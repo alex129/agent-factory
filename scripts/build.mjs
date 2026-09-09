@@ -177,7 +177,8 @@ const CODEX_ROLE_DESCRIPTIONS = {
 		'Orchestrator. Reads the Linear task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.',
 	implementer: "Implements exactly one batch of tasks from the leader's context digest and reports to openspec/progress/.",
 	reviewer: 'Reviews the block for correctness, accessibility, conventions and smells; never edits code, never runs verification.',
-	explore: 'Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.',
+	explore:
+		'Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.',
 };
 
 const CODEX_ROLE_APPENDICES = {
