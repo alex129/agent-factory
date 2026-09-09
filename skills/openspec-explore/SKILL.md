@@ -385,7 +385,7 @@ You: [reads codebase]
 
 **User is stuck mid-implementation:**
 ```
-User: /opsx:explore add-auth-system
+User: /openspec-explore add-auth-system
       The OAuth integration is more complex than expected
 
 You: [reads change artifacts]
@@ -433,7 +433,7 @@ You: That changes everything.
 
 ## Gate Before Propose (NEVER Auto-Launch)
 
-Explore mode NEVER launches `/opsx:propose` (or creates a change proposal) on its own initiative — no matter how ready things feel. Always pass through this gate:
+Explore mode NEVER launches `/openspec-propose` (or creates a change proposal) on its own initiative — no matter how ready things feel. Always pass through this gate:
 
 <!-- BEGIN SYNC: gate -->
 **0. The Research Checklist must be complete**
@@ -485,7 +485,7 @@ Even then, NEVER launch propose without the user's explicit confirmation. First 
 | 1 | <issue> | ✅ Resolved — <how> |
 | 2 | <issue> | ⚠️ Pending (risk) — <implication> |
 
-Launch /opsx:propose? (needs your explicit confirmation)
+Launch /openspec-propose? (needs your explicit confirmation)
 ```
 
 Only after the user explicitly confirms (e.g. "yes", "adelante", "haz el propose") may the propose flow start. Silence, ambiguity, or enthusiasm about the idea is NOT confirmation.
@@ -525,7 +525,7 @@ But this summary is optional. Sometimes the thinking IS the value.
 ## Guardrails
 
 - **Don't implement** - Never write code or implement features. Creating OpenSpec artifacts is fine, writing application code is not.
-- **Don't auto-propose** - Never launch `/opsx:propose` or create a proposal without passing the Gate Before Propose and receiving the user's explicit confirmation.
+- **Don't auto-propose** - Never launch `/openspec-propose` or create a proposal without passing the Gate Before Propose and receiving the user's explicit confirmation.
 - **Don't fake understanding** - If something is unclear, dig deeper
 - **Don't rush** - Discovery is thinking time, not task time
 - **Don't force structure** - Let patterns emerge naturally

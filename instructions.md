@@ -26,10 +26,10 @@
 
 | Comando | Acción |
 |---------|--------|
-| `/opsx:explore <tema>` | Explorar una idea |
-| `/opsx:propose <nombre>` | Crear change con artefactos |
-| `/opsx:apply [nombre]` | Implementar tareas |
-| `/opsx:archive [nombre]` | Archivar change completado |
+| `/openspec-explore <tema>` | Explorar una idea |
+| `/openspec-propose <nombre>` | Crear change con artefactos |
+| `/openspec-apply-change [nombre]` | Implementar tareas |
+| `/openspec-archive-change [nombre]` | Archivar change completado |
 
 ## Documentación por entorno
 

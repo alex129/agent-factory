@@ -18,9 +18,9 @@ I'll create a change with artifacts:
 
 When done, I'll launch the `openspec-to-linear` skill to create the Linear epic + subtasks.
 
-When ready to implement, run /opsx:apply
+When ready to implement, run /openspec-apply-change
 
-This flow consumes the exploration produced by `/opsx:explore` (`exploration.md`) as the primary source for every artifact.
+This flow consumes the exploration produced by `/openspec-explore` (`exploration.md`) as the primary source for every artifact.
 
 ---
 
@@ -38,7 +38,7 @@ This flow consumes the exploration produced by `/opsx:explore` (`exploration.md`
    **IMPORTANT**: Do NOT proceed without understanding what the user wants to build.
 
 <!-- BEGIN SYNC: locate-exploration -->
-2. **Locate the exploration (input from /opsx:explore)**
+2. **Locate the exploration (input from /openspec-explore)**
 
    Look for, in order:
    - `openspec/changes/<name>/exploration.md` (change already existed)
@@ -48,7 +48,7 @@ This flow consumes the exploration produced by `/opsx:explore` (`exploration.md`
    **If found**: read it fully. It is the primary source of truth for all artifacts. Its `Resolved Questions` section means those questions are ANSWERED — never re-ask the user any of them.
 
    **If NOT found**: do not silently continue. Warn and ask via **AskUserQuestion**:
-   > "No exploration found for this change. Without it, artifacts are based only on the description and gaps tend to surface mid-implementation. Run `/opsx:explore <name>` first (recommended), or continue without exploration?"
+   > "No exploration found for this change. Without it, artifacts are based only on the description and gaps tend to surface mid-implementation. Run `/openspec-explore <name>` first (recommended), or continue without exploration?"
 
    Options: "Run explore first" / "Continue without exploration". If the user picks explore, stop here.
 
@@ -132,7 +132,7 @@ After completing all artifacts and the Linear epic, summarize:
 - List of artifacts created with brief descriptions
 - Linear epic and subtasks created (IDs from the openspec-to-linear skill)
 - What's ready: "All artifacts created! Ready for implementation."
-- Prompt: "Run `/opsx:apply` or ask me to implement to start working on the tasks."
+- Prompt: "Run `/openspec-apply-change` or ask me to implement to start working on the tasks."
 
 **Tasks.md conventions (this project)**
 
