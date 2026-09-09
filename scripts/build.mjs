@@ -152,11 +152,6 @@ const CODEX_DISPATCH_COMMAND = 'bash "$(git rev-parse --show-toplevel)/.codex/ho
 const CODEX_DISPATCH_TIMEOUT = 30;
 const CODEX_EXECUTABLE_MODE = 0o755;
 
-const CODEX_MCP_ENDPOINTS = {
-	'linear-server': 'https://mcp.linear.app/mcp',
-	github: 'https://api.githubcopilot.com/mcp/',
-};
-
 const CODEX_ROLE_DESCRIPTIONS = {
 	leader:
 		'Orchestrator. Reads the Linear task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.',
@@ -172,19 +167,19 @@ const CODEX_ROLE_APPENDICES = {
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly when the protocol calls for one. The pipeline is invoked as \`$task\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Editing goes through \`apply_patch\`, and the source-write and verification hooks apply exactly as on Claude.
-- The Linear and GitHub MCP servers are declared under the connector names \`linear-server\` and \`github\`, so their tool ids match the skills (\`mcp__linear-server__…\`, \`mcp__github__…\`). Notion is a user-level MCP server, configured per developer.`,
+- Connect your own MCP connectors (Linear, GitHub, Notion) in Codex — the harness declares none. Name the Linear connector \`linear-server\` and the GitHub connector \`github\` so their tool ids match the skills (\`mcp__linear-server__…\`, \`mcp__github__…\`); Notion is configured per developer.`,
 	implementer: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook blocks every verification command (tests, typecheck, linters) — verification is the leader's responsibility, never yours.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills because the servers are declared as \`linear-server\` and \`github\`.`,
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
 	reviewer: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "reviewer"\`. You never edit code and never run verification: a PreToolUse hook blocks both \`apply_patch\` writes to source (\`apps/\`, \`packages/\`, \`src/\`, \`tests/\`) and verification commands. You may write only to \`openspec/progress/\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills because the servers are declared as \`linear-server\` and \`github\`.`,
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
 };
 
 const CODEX_AGENTS_APPENDIX = `# AGENTS.md — Fluxput Monorepo
@@ -199,7 +194,7 @@ You are running on the main thread, which is the **leader** role. Before doing a
 - Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type = "implementer"\` or \`agent_type = "reviewer"\` — never role-less. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to \`apps/\`, \`packages/\`, \`src/\`, \`tests/\` on the main thread. Delegate every code change to the implementer.
 - The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
-- Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. The Linear and GitHub MCP servers are declared as \`linear-server\` and \`github\` so their tool ids match the skills; Notion is configured per developer.
+- Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them \`linear-server\` and \`github\` so their tool ids match the skills; Notion is configured per developer.
 
 `;
 
@@ -266,11 +261,6 @@ function buildCodexConfig(neutral, codex) {
 		lines.push(`model = ${tomlString(codex.tiers[neutral.roles[role].tier])}`);
 		lines.push(`model_reasoning_effort = ${tomlString(codex.effort[neutral.roles[role].effort])}`);
 		lines.push(`config_file = "./agents/${role}.toml"`);
-	}
-	for (const server of codex.mcp_servers) {
-		lines.push('');
-		lines.push(`[mcp_servers.${server}]`);
-		lines.push(`url = ${tomlString(CODEX_MCP_ENDPOINTS[server])}`);
 	}
 	return `${lines.join('\n')}\n`;
 }

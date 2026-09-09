@@ -3,7 +3,6 @@ attribution: "🤖 Generated with OpenAI Codex"
 hook_path: "$(git rev-parse --show-toplevel)/harness/hooks"
 hook_matchers: [Bash, apply_patch]
 dispatch: codex-dispatch.sh
-mcp_servers: [linear-server, github]
 tiers:
   prime: gpt-5.6-sol
   builder: gpt-5.6-terra
