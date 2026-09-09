@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parse as parseYaml } from 'yaml';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -62,51 +63,6 @@ function readText(absPath) {
 
 function escapeRegExp(value) {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function parseValue(rest) {
-	if (rest.startsWith('[')) {
-		const inner = rest.slice(1, rest.lastIndexOf(']'));
-		if (inner.trim() === '') return [];
-		return inner
-			.split(',')
-			.map((item) => item.trim())
-			.filter((item) => item !== '');
-	}
-	if (rest.startsWith("'")) {
-		const body = rest.slice(1, rest.lastIndexOf("'"));
-		return body.split("''").join("'");
-	}
-	if (rest.startsWith('"')) {
-		const body = rest.slice(1, rest.lastIndexOf('"'));
-		return body.split('\\"').join('"').split('\\\\').join('\\');
-	}
-	return rest;
-}
-
-function parseYaml(text) {
-	const lines = [];
-	for (const raw of text.split('\n')) {
-		if (raw.trim() === '') continue;
-		if (raw.trimStart().startsWith('#')) continue;
-		lines.push({ indent: raw.length - raw.trimStart().length, text: raw.trim(), raw });
-	}
-	let cursor = 0;
-	function parseMap(indent) {
-		const node = {};
-		while (cursor < lines.length) {
-			const line = lines[cursor];
-			if (line.indent < indent) break;
-			if (line.indent > indent) throw new Error(`Unexpected indent: ${line.raw}`);
-			const colon = line.text.indexOf(':');
-			const key = line.text.slice(0, colon).trim();
-			const rest = line.text.slice(colon + 1).trim();
-			cursor += 1;
-			node[key] = rest === '' ? parseMap(indent + 2) : parseValue(rest);
-		}
-		return node;
-	}
-	return parseMap(0);
 }
 
 function readDirFiles(absDir, relBase) {
