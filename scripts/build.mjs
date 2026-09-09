@@ -1,0 +1,521 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+export function getRepoRoot() {
+	return path.resolve(SCRIPT_DIR, '..', '..');
+}
+
+const EXTERNAL_SKILLS = ['terraform-specialist', 'vercel-react-best-practices'];
+
+const AGENT_ROLES = ['leader', 'implementer', 'reviewer'];
+
+const SETTINGS_PLANS_DIRECTORY = '.claude/plans';
+const SETTINGS_MAIN_AGENT = 'leader';
+
+const CLAUDE_INSTRUCTIONS_APPENDIX = `# CLAUDE.md
+
+Fluxput: plataforma de soporte de campo. Monorepo pnpm con Clean Architecture.
+
+## Rol obligatorio: leader
+
+En este repositorio actúas siempre como el agente \`leader\`.
+Lee \`AGENTS.md\` para orientarte antes de cualquier acción.
+
+`;
+
+const GITATTRIBUTES_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
+const GITATTRIBUTES_END = '# END harness-generated';
+const GITATTRIBUTES_ENTRIES = [
+	'.claude/agents/** linguist-generated=true',
+	'.claude/skills/** linguist-generated=true',
+	'.claude/rules/** linguist-generated=true',
+	'.claude/settings.json linguist-generated=true',
+	'CLAUDE.md linguist-generated=true',
+	'.codex/agents/** linguist-generated=true',
+	'.codex/hooks/** linguist-generated=true',
+	'.codex/skills/** linguist-generated=true',
+	'.codex/config.toml linguist-generated=true',
+	'.codex/hooks.json linguist-generated=true',
+	'AGENTS.md linguist-generated=true',
+	'apps/web/AGENTS.md linguist-generated=true',
+	'apps/mobile/AGENTS.md linguist-generated=true',
+];
+
+const GITIGNORE_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
+const GITIGNORE_END = '# END harness-generated';
+const GITIGNORE_ENTRIES = [
+	'.codex/sessions/',
+	'.codex/history/',
+	'.codex/history.jsonl',
+	'.codex/log/',
+	'.codex/logs/',
+	'.codex/*.log',
+	'.codex/trust.json',
+];
+
+function readText(absPath) {
+	return fs.readFileSync(absPath, 'utf8');
+}
+
+function escapeRegExp(value) {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function parseValue(rest) {
+	if (rest.startsWith('[')) {
+		const inner = rest.slice(1, rest.lastIndexOf(']'));
+		if (inner.trim() === '') return [];
+		return inner
+			.split(',')
+			.map((item) => item.trim())
+			.filter((item) => item !== '');
+	}
+	if (rest.startsWith("'")) {
+		const body = rest.slice(1, rest.lastIndexOf("'"));
+		return body.split("''").join("'");
+	}
+	if (rest.startsWith('"')) {
+		const body = rest.slice(1, rest.lastIndexOf('"'));
+		return body.split('\\"').join('"').split('\\\\').join('\\');
+	}
+	return rest;
+}
+
+function parseYaml(text) {
+	const lines = [];
+	for (const raw of text.split('\n')) {
+		if (raw.trim() === '') continue;
+		if (raw.trimStart().startsWith('#')) continue;
+		lines.push({ indent: raw.length - raw.trimStart().length, text: raw.trim(), raw });
+	}
+	let cursor = 0;
+	function parseMap(indent) {
+		const node = {};
+		while (cursor < lines.length) {
+			const line = lines[cursor];
+			if (line.indent < indent) break;
+			if (line.indent > indent) throw new Error(`Unexpected indent: ${line.raw}`);
+			const colon = line.text.indexOf(':');
+			const key = line.text.slice(0, colon).trim();
+			const rest = line.text.slice(colon + 1).trim();
+			cursor += 1;
+			node[key] = rest === '' ? parseMap(indent + 2) : parseValue(rest);
+		}
+		return node;
+	}
+	return parseMap(0);
+}
+
+function readDirFiles(absDir, relBase) {
+	const entries = [];
+	for (const name of fs.readdirSync(absDir).sort()) {
+		const abs = path.join(absDir, name);
+		const rel = path.posix.join(relBase, name);
+		if (fs.statSync(abs).isDirectory()) {
+			entries.push(...readDirFiles(abs, rel));
+		} else {
+			entries.push({ path: rel, content: fs.readFileSync(abs) });
+		}
+	}
+	return entries;
+}
+
+function buildAgentFrontmatter(role, neutral, claude) {
+	const roleConfig = claude.roles[role];
+	const model = claude.tiers[neutral.tier];
+	const effortValue = claude.effort[neutral.effort];
+	const skills = neutral.skills ?? [];
+	const lines = [];
+	lines.push(`name: ${role}`);
+	lines.push(`description: ${roleConfig.description}`);
+	lines.push(`model: ${model}`);
+	lines.push(`color: ${roleConfig.color}`);
+	if (roleConfig.permission_mode) lines.push(`permissionMode: ${roleConfig.permission_mode}`);
+	lines.push(`maxTurns: ${roleConfig.max_turns}`);
+	if (effortValue !== undefined) lines.push(`effort: ${effortValue}`);
+	if (roleConfig.disallowed_tools) lines.push(`disallowedTools: ${roleConfig.disallowed_tools}`);
+	if (skills.length > 0) {
+		lines.push('skills:');
+		for (const skill of skills) lines.push(`  - ${skill}`);
+	}
+	lines.push('hooks:');
+	lines.push('  PreToolUse:');
+	lines.push(`    - matcher: "${claude.hook_matchers[0]}"`);
+	lines.push('      hooks:');
+	for (const hook of neutral.hooks) {
+		lines.push('        - type: command');
+		lines.push(`          command: "${claude.hook_path}/${hook}.sh"`);
+	}
+	return `---\n${lines.join('\n')}\n---\n`;
+}
+
+function buildSettings(neutralRoles, claude) {
+	const sessionHooks = neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [];
+	const settings = {
+		plansDirectory: SETTINGS_PLANS_DIRECTORY,
+		agent: SETTINGS_MAIN_AGENT,
+		hooks: {
+			PreToolUse: [
+				{
+					matcher: claude.hook_matchers[0],
+					hooks: sessionHooks.map((hook) => ({
+						type: 'command',
+						command: `${claude.hook_path}/${hook}.sh`,
+					})),
+				},
+			],
+		},
+	};
+	return `${JSON.stringify(settings, null, '\t')}\n`;
+}
+
+function applyGitattributes(current) {
+	const marker = new RegExp(`\\n?${escapeRegExp(GITATTRIBUTES_BEGIN)}[\\s\\S]*?${escapeRegExp(GITATTRIBUTES_END)}\\n?`);
+	let base = current.replace(marker, '');
+	if (!base.endsWith('\n')) base += '\n';
+	const block = `${[GITATTRIBUTES_BEGIN, ...GITATTRIBUTES_ENTRIES, GITATTRIBUTES_END].join('\n')}\n`;
+	return `${base}\n${block}`;
+}
+
+function applyGitignore(current) {
+	const marker = new RegExp(`\\n?${escapeRegExp(GITIGNORE_BEGIN)}[\\s\\S]*?${escapeRegExp(GITIGNORE_END)}\\n?`);
+	let base = current.replace(marker, '');
+	if (!base.endsWith('\n')) base += '\n';
+	const block = `${[GITIGNORE_BEGIN, ...GITIGNORE_ENTRIES, GITIGNORE_END].join('\n')}\n`;
+	return `${base}\n${block}`;
+}
+
+const CODEX_AGENT_ROLES = ['leader', 'implementer', 'reviewer'];
+const CODEX_MAIN_AGENT = 'leader';
+const CODEX_SANDBOX_MODE = 'workspace-write';
+const CODEX_AGENTS_MAX_DEPTH = 1;
+const CODEX_DISPATCH_COMMAND = 'bash "$(git rev-parse --show-toplevel)/.codex/hooks/dispatch.sh"';
+const CODEX_DISPATCH_TIMEOUT = 30;
+const CODEX_EXECUTABLE_MODE = 0o755;
+
+const CODEX_MCP_ENDPOINTS = {
+	'linear-server': 'https://mcp.linear.app/mcp',
+	github: 'https://api.githubcopilot.com/mcp/',
+};
+
+const CODEX_ROLE_DESCRIPTIONS = {
+	leader:
+		'Orchestrator. Reads the Linear task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.',
+	implementer: "Implements exactly one batch of tasks from the leader's context digest and reports to openspec/progress/.",
+	reviewer: 'Reviews the block for correctness, accessibility, conventions and smells; never edits code, never runs verification.',
+};
+
+const CODEX_ROLE_APPENDICES = {
+	leader: `## Platform notes (Codex)
+
+- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type = "implementer"\` or \`agent_type = "reviewer"\` — never role-less. A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- There is no \`AskUserQuestion\` tool: ask the user directly in chat and wait for the answer.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly when the protocol calls for one. The pipeline is invoked as \`$task\`.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Editing goes through \`apply_patch\`, and the source-write and verification hooks apply exactly as on Claude.
+- The Linear and GitHub MCP servers are declared under the connector names \`linear-server\` and \`github\`, so their tool ids match the skills (\`mcp__linear-server__…\`, \`mcp__github__…\`). Notion is a user-level MCP server, configured per developer.`,
+	implementer: `## Platform notes (Codex)
+
+- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook blocks every verification command (tests, typecheck, linters) — verification is the leader's responsibility, never yours.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills because the servers are declared as \`linear-server\` and \`github\`.`,
+	reviewer: `## Platform notes (Codex)
+
+- You are spawned by the leader with \`agent_type = "reviewer"\`. You never edit code and never run verification: a PreToolUse hook blocks both \`apply_patch\` writes to source (\`apps/\`, \`packages/\`, \`src/\`, \`tests/\`) and verification commands. You may write only to \`openspec/progress/\`.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills because the servers are declared as \`linear-server\` and \`github\`.`,
+};
+
+const CODEX_AGENTS_APPENDIX = `# AGENTS.md — Fluxput Monorepo
+
+Fluxput: plataforma de soporte de campo. Monorepo pnpm con Clean Architecture.
+
+## Agent harness — main-thread bootstrap (Codex)
+
+You are running on the main thread, which is the **leader** role. Before doing any work, read \`.codex/agents/leader.md\` — it is the full leader Orchestration Protocol — and follow it step by step without skipping steps.
+
+- Present the batch plan and get the user's approval before any implementation (leader step 5). There is no \`AskUserQuestion\` tool: ask in chat and wait for the answer.
+- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type = "implementer"\` or \`agent_type = "reviewer"\` — never role-less. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- You never write source yourself: a PreToolUse hook blocks writes to \`apps/\`, \`packages/\`, \`src/\`, \`tests/\` on the main thread. Delegate every code change to the implementer.
+- The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
+- Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. The Linear and GitHub MCP servers are declared as \`linear-server\` and \`github\` so their tool ids match the skills; Notion is configured per developer.
+
+`;
+
+const CODEX_HOOKS_JSON = `{
+	"hooks": {
+		"PreToolUse": [
+			{
+				"matcher": "Bash",
+				"hooks": [
+					{
+						"type": "command",
+						"command": ${JSON.stringify(CODEX_DISPATCH_COMMAND)},
+						"timeout": ${CODEX_DISPATCH_TIMEOUT},
+						"statusMessage": "Evaluating Bash command against harness policy"
+					}
+				]
+			},
+			{
+				"matcher": "apply_patch",
+				"hooks": [
+					{
+						"type": "command",
+						"command": ${JSON.stringify(CODEX_DISPATCH_COMMAND)},
+						"timeout": ${CODEX_DISPATCH_TIMEOUT},
+						"statusMessage": "Evaluating apply_patch target against harness policy"
+					}
+				]
+			}
+		]
+	}
+}
+`;
+
+function stripFrontmatter(text) {
+	if (!text.startsWith('---\n')) return text;
+	const end = text.indexOf('\n---\n', 4);
+	if (end === -1) return text;
+	return text.slice(end + 5).replace(/^\n+/, '');
+}
+
+function composeRoleInstructions(body, appendix) {
+	return `${body.replace(/^\n+/, '').replace(/\s+$/, '')}\n\n${appendix}\n`;
+}
+
+function tomlString(value) {
+	return `"${value.split('\\').join('\\\\').split('"').join('\\"')}"`;
+}
+
+function tomlMultiline(value) {
+	return `'''\n${value}'''`;
+}
+
+function buildCodexConfig(neutral, codex) {
+	const lines = [];
+	lines.push(`model = ${tomlString(codex.tiers[neutral.roles[CODEX_MAIN_AGENT].tier])}`);
+	lines.push(`model_reasoning_effort = ${tomlString(codex.effort[neutral.roles[CODEX_MAIN_AGENT].effort])}`);
+	lines.push('');
+	lines.push('[agents]');
+	lines.push(`max_depth = ${CODEX_AGENTS_MAX_DEPTH}`);
+	for (const role of CODEX_AGENT_ROLES) {
+		lines.push('');
+		lines.push(`[agents.${role}]`);
+		lines.push(`description = ${tomlString(CODEX_ROLE_DESCRIPTIONS[role])}`);
+		lines.push(`model = ${tomlString(codex.tiers[neutral.roles[role].tier])}`);
+		lines.push(`model_reasoning_effort = ${tomlString(codex.effort[neutral.roles[role].effort])}`);
+		lines.push(`config_file = "./agents/${role}.toml"`);
+	}
+	for (const server of codex.mcp_servers) {
+		lines.push('');
+		lines.push(`[mcp_servers.${server}]`);
+		lines.push(`url = ${tomlString(CODEX_MCP_ENDPOINTS[server])}`);
+	}
+	return `${lines.join('\n')}\n`;
+}
+
+function buildCodexAgentToml(role, neutral, codex, harnessDir) {
+	const model = codex.tiers[neutral.roles[role].tier];
+	const effort = codex.effort[neutral.roles[role].effort];
+	const lines = [];
+	lines.push(`description = ${tomlString(CODEX_ROLE_DESCRIPTIONS[role])}`);
+	lines.push(`model = ${tomlString(model)}`);
+	lines.push(`model_reasoning_effort = ${tomlString(effort)}`);
+	lines.push(`sandbox_mode = ${tomlString(CODEX_SANDBOX_MODE)}`);
+	if (role !== CODEX_MAIN_AGENT) {
+		const body = readText(path.join(harnessDir, 'roles', `${role}.md`));
+		const instructions = composeRoleInstructions(body, CODEX_ROLE_APPENDICES[role]);
+		lines.push(`developer_instructions = ${tomlMultiline(instructions)}`);
+	}
+	return `${lines.join('\n')}\n`;
+}
+
+export function buildCodexManifest(repoRoot) {
+	const harnessDir = path.join(repoRoot, 'harness');
+	const neutral = parseYaml(readText(path.join(harnessDir, 'roles.yaml')));
+	const codex = parseYaml(readText(path.join(harnessDir, 'providers', 'codex.yaml')));
+	const files = [];
+
+	files.push({
+		path: '.codex/config.toml',
+		content: Buffer.from(buildCodexConfig(neutral, codex), 'utf8'),
+	});
+
+	for (const role of CODEX_AGENT_ROLES) {
+		files.push({
+			path: `.codex/agents/${role}.toml`,
+			content: Buffer.from(buildCodexAgentToml(role, neutral, codex, harnessDir), 'utf8'),
+		});
+	}
+
+	const leaderBody = readText(path.join(harnessDir, 'roles', 'leader.md'));
+	files.push({
+		path: '.codex/agents/leader.md',
+		content: Buffer.from(composeRoleInstructions(leaderBody, CODEX_ROLE_APPENDICES.leader), 'utf8'),
+	});
+
+	files.push({
+		path: '.codex/hooks.json',
+		content: Buffer.from(CODEX_HOOKS_JSON, 'utf8'),
+	});
+
+	files.push({
+		path: '.codex/hooks/dispatch.sh',
+		content: Buffer.from(readText(path.join(harnessDir, 'hooks', 'codex-dispatch.sh')), 'utf8'),
+		mode: CODEX_EXECUTABLE_MODE,
+	});
+
+	const skillsRoot = path.join(repoRoot, '.agents', 'skills');
+	const skillNames = fs
+		.readdirSync(skillsRoot)
+		.filter((name) => fs.statSync(path.join(skillsRoot, name)).isDirectory() && !EXTERNAL_SKILLS.includes(name))
+		.sort();
+	for (const name of skillNames) {
+		for (const entry of readDirFiles(path.join(skillsRoot, name), `.codex/skills/${name}`)) {
+			files.push(entry);
+		}
+	}
+
+	const instructions = readText(path.join(harnessDir, 'instructions.md'));
+	files.push({
+		path: 'AGENTS.md',
+		content: Buffer.from(CODEX_AGENTS_APPENDIX + instructions, 'utf8'),
+	});
+
+	for (const rule of ['web', 'mobile']) {
+		files.push({
+			path: `apps/${rule}/AGENTS.md`,
+			content: Buffer.from(stripFrontmatter(readText(path.join(harnessDir, 'rules', `${rule}.md`))), 'utf8'),
+		});
+	}
+
+	files.push({
+		path: '.gitignore',
+		content: Buffer.from(applyGitignore(readText(path.join(repoRoot, '.gitignore'))), 'utf8'),
+	});
+
+	return {
+		files,
+		deletions: [],
+		managedDirs: ['.codex/agents', '.codex/hooks', '.codex/skills'],
+	};
+}
+
+export function buildClaudeManifest(repoRoot) {
+	const harnessDir = path.join(repoRoot, 'harness');
+	const neutral = parseYaml(readText(path.join(harnessDir, 'roles.yaml')));
+	const claude = parseYaml(readText(path.join(harnessDir, 'providers', 'claude.yaml')));
+	const files = [];
+
+	for (const role of AGENT_ROLES) {
+		const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude);
+		const body = readText(path.join(harnessDir, 'roles', `${role}.md`));
+		files.push({ path: `.claude/agents/${role}.md`, content: Buffer.from(frontmatter + body, 'utf8') });
+	}
+
+	const skillsRoot = path.join(repoRoot, '.agents', 'skills');
+	const skillNames = fs
+		.readdirSync(skillsRoot)
+		.filter((name) => fs.statSync(path.join(skillsRoot, name)).isDirectory() && !EXTERNAL_SKILLS.includes(name))
+		.sort();
+	for (const name of skillNames) {
+		for (const entry of readDirFiles(path.join(skillsRoot, name), `.claude/skills/${name}`)) {
+			files.push(entry);
+		}
+	}
+
+	for (const rule of ['web', 'mobile']) {
+		files.push({
+			path: `.claude/rules/${rule}.md`,
+			content: Buffer.from(readText(path.join(harnessDir, 'rules', `${rule}.md`)), 'utf8'),
+		});
+	}
+
+	files.push({
+		path: '.claude/settings.json',
+		content: Buffer.from(buildSettings(neutral.roles, claude), 'utf8'),
+	});
+
+	const instructions = readText(path.join(harnessDir, 'instructions.md'));
+	files.push({
+		path: 'CLAUDE.md',
+		content: Buffer.from(CLAUDE_INSTRUCTIONS_APPENDIX + instructions, 'utf8'),
+	});
+
+	files.push({
+		path: '.gitattributes',
+		content: Buffer.from(applyGitattributes(readText(path.join(repoRoot, '.gitattributes'))), 'utf8'),
+	});
+
+	return {
+		files,
+		deletions: ['.claude/commands', '.claude/hooks'],
+		managedDirs: ['.claude/agents', '.claude/skills', '.claude/rules'],
+	};
+}
+
+export function buildManifest(repoRoot) {
+	const claude = buildClaudeManifest(repoRoot);
+	const codex = buildCodexManifest(repoRoot);
+	return {
+		files: [...claude.files, ...codex.files],
+		deletions: [...claude.deletions, ...codex.deletions],
+		managedDirs: [...claude.managedDirs, ...codex.managedDirs],
+	};
+}
+
+export function writeManifest(repoRoot, manifest) {
+	for (const relDir of [...manifest.deletions, ...manifest.managedDirs]) {
+		fs.rmSync(path.join(repoRoot, relDir), { recursive: true, force: true });
+	}
+	for (const file of manifest.files) {
+		const abs = path.join(repoRoot, file.path);
+		fs.mkdirSync(path.dirname(abs), { recursive: true });
+		fs.writeFileSync(abs, file.content);
+		if (file.mode !== undefined) fs.chmodSync(abs, file.mode);
+	}
+}
+
+export function checkManifest(repoRoot, manifest) {
+	const problems = [];
+	for (const file of manifest.files) {
+		const abs = path.join(repoRoot, file.path);
+		if (!fs.existsSync(abs)) {
+			problems.push(`missing: ${file.path}`);
+			continue;
+		}
+		if (!fs.readFileSync(abs).equals(file.content)) {
+			problems.push(`differs: ${file.path}`);
+		}
+	}
+	for (const relDir of manifest.deletions) {
+		if (fs.existsSync(path.join(repoRoot, relDir))) {
+			problems.push(`not retired: ${relDir}`);
+		}
+	}
+	const expected = new Set(manifest.files.map((file) => file.path));
+	for (const relDir of manifest.managedDirs) {
+		const absDir = path.join(repoRoot, relDir);
+		if (!fs.existsSync(absDir)) continue;
+		for (const entry of readDirFiles(absDir, relDir)) {
+			if (!expected.has(entry.path)) problems.push(`stale: ${entry.path}`);
+		}
+	}
+	return problems;
+}
+
+function isMain() {
+	return process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+}
+
+if (isMain()) {
+	const repoRoot = getRepoRoot();
+	const manifest = buildManifest(repoRoot);
+	writeManifest(repoRoot, manifest);
+	console.log(`harness:build -> ${manifest.files.length} files written, retired ${manifest.deletions.join(', ')}`);
+}
