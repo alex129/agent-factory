@@ -11,6 +11,7 @@ tools:
   shell: Bash
   file_write: Write
   file_edit: Edit
+builtin_roles: [explore]
 roles:
   leader:
     description: '"Orchestrator. Reads Linear task, detects environment, decomposes work, and delegates to implementer/reviewer sub-agents. NEVER writes code directly.\n\nExamples:\n\n- user: \"/task FLUX-123\"\n  assistant: \"I''ll orchestrate the implementation of FLUX-123.\"\n\n- user: \"Implement the new catalog feature\"\n  assistant: \"This sounds like a task. Let me orchestrate the implementation.\""'

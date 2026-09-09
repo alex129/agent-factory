@@ -23,3 +23,11 @@ roles:
     can-edit-source: false
     can-verify: false
     skills: []
+  explore:
+    tier: builder
+    effort: rigorous
+    hooks: [block-source-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills: []

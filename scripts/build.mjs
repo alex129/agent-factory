@@ -13,6 +13,24 @@ const EXTERNAL_SKILLS = ['terraform-specialist', 'vercel-react-best-practices'];
 
 const AGENT_ROLES = ['leader', 'implementer', 'reviewer'];
 
+const CLAUDE_ROLE_TOKENS = {
+	'{{explore}}': 'Explore',
+	'{{agents-dir}}': '.claude/agents',
+};
+
+const CODEX_ROLE_TOKENS = {
+	'{{explore}}': 'explore',
+	'{{agents-dir}}': '.codex/agents',
+};
+
+function renderRoleBody(body, tokens) {
+	let rendered = body;
+	for (const [token, value] of Object.entries(tokens)) {
+		rendered = rendered.split(token).join(value);
+	}
+	return rendered;
+}
+
 const SETTINGS_PLANS_DIRECTORY = '.claude/plans';
 const SETTINGS_MAIN_AGENT = 'leader';
 
@@ -144,9 +162,11 @@ function applyGitignore(current) {
 	return `${base}\n${block}`;
 }
 
-const CODEX_AGENT_ROLES = ['leader', 'implementer', 'reviewer'];
+const CODEX_AGENT_ROLES = ['leader', 'implementer', 'reviewer', 'explore'];
 const CODEX_MAIN_AGENT = 'leader';
 const CODEX_SANDBOX_MODE = 'workspace-write';
+const CODEX_READ_ONLY_SANDBOX_MODE = 'read-only';
+const CODEX_READ_ONLY_ROLES = ['explore'];
 const CODEX_AGENTS_MAX_DEPTH = 1;
 const CODEX_DISPATCH_COMMAND = 'bash "$(git rev-parse --show-toplevel)/.codex/hooks/dispatch.sh"';
 const CODEX_DISPATCH_TIMEOUT = 30;
@@ -157,12 +177,13 @@ const CODEX_ROLE_DESCRIPTIONS = {
 		'Orchestrator. Reads the Linear task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.',
 	implementer: "Implements exactly one batch of tasks from the leader's context digest and reports to openspec/progress/.",
 	reviewer: 'Reviews the block for correctness, accessibility, conventions and smells; never edits code, never runs verification.',
+	explore: 'Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.',
 };
 
 const CODEX_ROLE_APPENDICES = {
 	leader: `## Platform notes (Codex)
 
-- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type = "implementer"\` or \`agent_type = "reviewer"\` — never role-less. A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"reviewer"\`, \`"explore"\`} — never role-less. Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
 - There is no \`AskUserQuestion\` tool: ask the user directly in chat and wait for the answer.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly when the protocol calls for one. The pipeline is invoked as \`$task\`.
@@ -180,6 +201,10 @@ const CODEX_ROLE_APPENDICES = {
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
+	explore: `## Platform notes (Codex)
+
+- You are spawned by the leader with \`agent_type = "explore"\` for a read-only broad-exploration step. Read with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines; never write source and never run verification (tests, typecheck, linters, builds) — a PreToolUse hook blocks both \`apply_patch\` writes to source and every verification command. Return your findings as conclusions with \`file:line\`, and state the breadth you searched.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`,
 };
 
 const CODEX_AGENTS_APPENDIX = `# AGENTS.md — Fluxput Monorepo
@@ -191,7 +216,7 @@ Fluxput: plataforma de soporte de campo. Monorepo pnpm con Clean Architecture.
 You are running on the main thread, which is the **leader** role. Before doing any work, read \`.codex/agents/leader.md\` — it is the full leader Orchestration Protocol — and follow it step by step without skipping steps.
 
 - Present the batch plan and get the user's approval before any implementation (leader step 5). There is no \`AskUserQuestion\` tool: ask in chat and wait for the answer.
-- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type = "implementer"\` or \`agent_type = "reviewer"\` — never role-less. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"reviewer"\`, \`"explore"\`} — never role-less. Use \`"explore"\` for the read-only broad-exploration step before planning. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to \`apps/\`, \`packages/\`, \`src/\`, \`tests/\` on the main thread. Delegate every code change to the implementer.
 - The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
 - Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them \`linear-server\` and \`github\` so their tool ids match the skills; Notion is configured per developer.
@@ -269,12 +294,13 @@ function buildCodexAgentToml(role, neutral, codex, harnessDir) {
 	const model = codex.tiers[neutral.roles[role].tier];
 	const effort = codex.effort[neutral.roles[role].effort];
 	const lines = [];
+	const sandboxMode = CODEX_READ_ONLY_ROLES.includes(role) ? CODEX_READ_ONLY_SANDBOX_MODE : CODEX_SANDBOX_MODE;
 	lines.push(`description = ${tomlString(CODEX_ROLE_DESCRIPTIONS[role])}`);
 	lines.push(`model = ${tomlString(model)}`);
 	lines.push(`model_reasoning_effort = ${tomlString(effort)}`);
-	lines.push(`sandbox_mode = ${tomlString(CODEX_SANDBOX_MODE)}`);
+	lines.push(`sandbox_mode = ${tomlString(sandboxMode)}`);
 	if (role !== CODEX_MAIN_AGENT) {
-		const body = readText(path.join(harnessDir, 'roles', `${role}.md`));
+		const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CODEX_ROLE_TOKENS);
 		const instructions = composeRoleInstructions(body, CODEX_ROLE_APPENDICES[role]);
 		lines.push(`developer_instructions = ${tomlMultiline(instructions)}`);
 	}
@@ -299,7 +325,7 @@ export function buildCodexManifest(repoRoot) {
 		});
 	}
 
-	const leaderBody = readText(path.join(harnessDir, 'roles', 'leader.md'));
+	const leaderBody = renderRoleBody(readText(path.join(harnessDir, 'roles', 'leader.md')), CODEX_ROLE_TOKENS);
 	files.push({
 		path: '.codex/agents/leader.md',
 		content: Buffer.from(composeRoleInstructions(leaderBody, CODEX_ROLE_APPENDICES.leader), 'utf8'),
@@ -358,9 +384,11 @@ export function buildClaudeManifest(repoRoot) {
 	const claude = parseYaml(readText(path.join(harnessDir, 'providers', 'claude.yaml')));
 	const files = [];
 
+	const builtinRoles = claude.builtin_roles ?? [];
 	for (const role of AGENT_ROLES) {
+		if (builtinRoles.includes(role)) continue;
 		const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude);
-		const body = readText(path.join(harnessDir, 'roles', `${role}.md`));
+		const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CLAUDE_ROLE_TOKENS);
 		files.push({ path: `.claude/agents/${role}.md`, content: Buffer.from(frontmatter + body, 'utf8') });
 	}
 

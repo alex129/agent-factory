@@ -39,6 +39,10 @@ case "$agent_type" in
     run_hook block-source-writes.sh
     run_hook block-verification.sh
     ;;
+  explore)
+    run_hook block-source-writes.sh
+    run_hook block-verification.sh
+    ;;
   *)
     run_hook block-leader-writes.sh
     run_hook block-source-writes.sh
