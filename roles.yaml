@@ -1,0 +1,25 @@
+roles:
+  leader:
+    tier: prime
+    effort: balanced
+    hooks: [block-leader-writes]
+    session_hooks: [allow-progress-cleanup]
+    can-edit-source: false
+    can-verify: true
+    skills: []
+  implementer:
+    tier: builder
+    effort: swift
+    hooks: [block-verification]
+    session_hooks: []
+    can-edit-source: true
+    can-verify: false
+    skills: [openspec-apply-change]
+  reviewer:
+    tier: prime
+    effort: rigorous
+    hooks: [block-source-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills: []

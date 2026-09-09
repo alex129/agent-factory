@@ -1,0 +1,33 @@
+provider: claude
+attribution: "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+hook_path: "$CLAUDE_PROJECT_DIR/harness/hooks"
+hook_matchers: [Bash]
+mcp_servers: [linear-server, github, notion]
+tiers:
+  prime: claude-opus-4-8
+  builder: claude-opus-4-8
+effort:
+  swift: low
+tools:
+  shell: Bash
+  file_write: Write
+  file_edit: Edit
+roles:
+  leader:
+    description: '"Orchestrator. Reads Linear task, detects environment, decomposes work, and delegates to implementer/reviewer sub-agents. NEVER writes code directly.\n\nExamples:\n\n- user: \"/task FLUX-123\"\n  assistant: \"I''ll orchestrate the implementation of FLUX-123.\"\n\n- user: \"Implement the new catalog feature\"\n  assistant: \"This sounds like a task. Let me orchestrate the implementation.\""'
+    color: purple
+    max_turns: 120
+    disallowed_tools: "Write, Edit"
+    notes: ""
+  implementer:
+    description: '"Implements one batch of an OpenSpec change. Invoked by the leader with a context digest. Never runs verification — the reviewer validates."'
+    color: blue
+    max_turns: 150
+    permission_mode: acceptEdits
+    notes: ""
+  reviewer:
+    description: '"Reviews implementation for correctness (bugs, edge cases, runtime safety), accessibility (WCAG 2.2 AA on web), conventions, SOLID principles, code readability, and code smells. Actively hunts for bugs that tests miss AND smells (bloaters, couplers, dispensables, error-handling and test smells). Demands code that is both correct and maintainable. Approves or rejects. NEVER edits code, NEVER runs tests."'
+    color: green
+    max_turns: 50
+    disallowed_tools: "Edit"
+    notes: ""
