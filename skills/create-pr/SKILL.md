@@ -103,4 +103,4 @@ Create the PR using `mcp__github__create_pull_request` targeting `$ARGUMENTS.bas
 - NEVER create the PR without showing the draft to the user first.
 - NEVER run git log/diff/show to "review" changes you already made in this conversation. You already know.
 - If the current branch has no commits ahead of `$ARGUMENTS.base`, tell the user and stop.
-- Always include `Generated with [Claude Code](https://claude.com/claude-code)` at the bottom of the body.
+- Always include `{{attribution}}` at the bottom of the body.

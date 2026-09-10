@@ -1,5 +1,6 @@
 provider: codex
-attribution: "🤖 Generated with OpenAI Codex"
+attribution: "Generated with OpenAI Codex"
+agent_name: "OpenAI Codex"
 hook_path: "$(git rev-parse --show-toplevel)/harness/hooks"
 hook_matchers: [Bash, apply_patch]
 dispatch: codex-dispatch.sh

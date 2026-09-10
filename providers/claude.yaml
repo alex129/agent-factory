@@ -1,5 +1,6 @@
 provider: claude
-attribution: "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+attribution: "Generated with [Claude Code](https://claude.com/claude-code)"
+agent_name: "Claude Code"
 hook_path: "$CLAUDE_PROJECT_DIR/harness/hooks"
 hook_matchers: [Bash]
 tiers:

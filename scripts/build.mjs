@@ -31,6 +31,20 @@ function renderRoleBody(body, tokens) {
 	return rendered;
 }
 
+function skillTokens(provider) {
+	return {
+		'{{attribution}}': provider.attribution,
+		'{{agent_name}}': provider.agent_name,
+	};
+}
+
+function renderSkillFiles(entries, tokens) {
+	return entries.map((entry) => ({
+		path: entry.path,
+		content: Buffer.from(renderRoleBody(entry.content.toString('utf8'), tokens), 'utf8'),
+	}));
+}
+
 const SETTINGS_PLANS_DIRECTORY = '.claude/plans';
 const SETTINGS_MAIN_AGENT = 'leader';
 
@@ -348,8 +362,9 @@ export function buildCodexManifest(repoRoot) {
 		.readdirSync(skillsRoot)
 		.filter((name) => fs.statSync(path.join(skillsRoot, name)).isDirectory() && !EXTERNAL_SKILLS.includes(name))
 		.sort();
+	const codexSkillTokens = skillTokens(codex);
 	for (const name of skillNames) {
-		for (const entry of readDirFiles(path.join(skillsRoot, name), `.codex/skills/${name}`)) {
+		for (const entry of renderSkillFiles(readDirFiles(path.join(skillsRoot, name), `.codex/skills/${name}`), codexSkillTokens)) {
 			files.push(entry);
 		}
 	}
@@ -398,8 +413,9 @@ export function buildClaudeManifest(repoRoot) {
 		.readdirSync(skillsRoot)
 		.filter((name) => fs.statSync(path.join(skillsRoot, name)).isDirectory() && !EXTERNAL_SKILLS.includes(name))
 		.sort();
+	const claudeSkillTokens = skillTokens(claude);
 	for (const name of skillNames) {
-		for (const entry of readDirFiles(path.join(skillsRoot, name), `.claude/skills/${name}`)) {
+		for (const entry of renderSkillFiles(readDirFiles(path.join(skillsRoot, name), `.claude/skills/${name}`), claudeSkillTokens)) {
 			files.push(entry);
 		}
 	}
