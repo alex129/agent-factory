@@ -162,7 +162,7 @@ function applyGitignore(current) {
 	return `${base}\n${block}`;
 }
 
-const CODEX_AGENT_ROLES = ['leader', 'implementer', 'reviewer', 'explore'];
+const CODEX_AGENT_ROLES = ['implementer', 'reviewer', 'explore'];
 const CODEX_MAIN_AGENT = 'leader';
 const CODEX_SANDBOX_MODE = 'workspace-write';
 const CODEX_READ_ONLY_SANDBOX_MODE = 'read-only';
