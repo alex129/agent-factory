@@ -1,6 +1,6 @@
 roles:
   leader:
-    tier: prime
+    tier: orchestrator
     effort: balanced
     hooks: [block-leader-writes]
     session_hooks: [allow-progress-cleanup]
