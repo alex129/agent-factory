@@ -41,8 +41,8 @@ Para convenciones, patrones y reglas específicas, los sub-agentes leen on-deman
 
 ## Grafo de código
 
-`graphify-out/graph.json` — grafo generado del repositorio: qué llama a qué, dónde vive cada símbolo, qué toca un cambio. Se consulta con `graphify explain` / `graphify path`.
+El artefacto commiteado es `graphify-out/graph.json.gz` junto con `graphify-out/manifest.json`. Antes de la primera consulta, ejecuta `pnpm graph:unpack` para restaurar de forma determinista el grafo local `graphify-out/graph.json`; es idempotente. Se consulta con `graphify explain` / `graphify path`.
 
-- El grafo está commiteado, pero el CLI NO viene con el repo. Antes de consultarlo, si `graphify` no está en el PATH: `uv tool install --upgrade 'graphifyy[sql,terraform]'` (o `pip install --upgrade 'graphifyy[sql,terraform]'`). Tarda segundos.
+- El artefacto está commiteado, pero el CLI NO viene con el repo. Si `graphify` no está en el PATH: `uv tool install 'graphifyy[sql,terraform]==0.9.62'` (o `pip install 'graphifyy[sql,terraform]==0.9.62'`). Tarda segundos.
 - Instálalo cuando lo necesites, no al arrancar la sesión.
 - Si la instalación falla (sin red, sin permisos), dilo explícitamente y cae a `Explore` — nunca inventes lo que habría respondido el grafo.
