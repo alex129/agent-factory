@@ -39,6 +39,12 @@ Para convenciones, patrones y reglas específicas, los sub-agentes leen on-deman
 - `apps/mobile/docs/` — Mobile
 - `packages/shared/docs/` — Shared
 
+## Harness del agente
+
+Esta configuración de agente se genera a partir de `harness/` (+ `.agents/skills/`). NUNCA edites a mano `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` ni los `apps/*/AGENTS.md` — son artefactos generados y cualquier edición manual se pierde en la siguiente regeneración.
+
+Para modificar el harness (modelos, roles, skills, hooks, reglas, instrucciones): lee primero `docs/harness/README.md`, edita el source correspondiente bajo `harness/` (o `.agents/skills/`), y luego ejecuta `pnpm harness:build`.
+
 ## Grafo de código
 
 El artefacto commiteado es `graphify-out/graph.json.gz` junto con `graphify-out/manifest.json`. Antes de la primera consulta, ejecuta `pnpm graph:unpack` para restaurar de forma determinista el grafo local `graphify-out/graph.json`; es idempotente. Se consulta con `graphify explain` / `graphify path`.
