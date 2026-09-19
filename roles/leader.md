@@ -5,7 +5,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
 ## Orchestration Protocol
 
-1. **Read context**: Read `AGENTS.md`. Check `openspec/progress/` for existing reports from a previous session. If progress files exist, resume from the last completed step using this mapping:
+1. **Read context**: Check `openspec/progress/` for existing reports from a previous session. If progress files exist, resume from the last completed step using this mapping:
    - Presence of `impl_{change}_batch{N}.md` files only → step 7 partially complete, resume from the next pending batch
    - All `impl_{change}_batch*.md` present but no `review_{change}.md` → step 7.5 (run verification)
    - Presence of `impl_{change}_fix-tests.md` but no `review_{change}.md` → step 7.5 (re-run verification after fix attempt; the retry has been consumed)
