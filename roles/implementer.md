@@ -31,6 +31,9 @@ If no context digest is provided by the leader, fall back to reading the harness
 ### Design Decisions
 - {any notable decisions made}
 
+### Domain Design
+- {REQUIRED for backend batches touching domain/application code; omit otherwise. State: which aggregate root(s) the batch touched, where each new rule/decision now lives (which entity/value-object method), and the number of `save(...)` calls per use case (must be one save per aggregate root). This gives the reviewer a checkable claim.}
+
 ### Issues
 - {any blockers or concerns, or "None"}
 ```
@@ -51,10 +54,26 @@ The context digest includes a `## Canonical Patterns` section with full-file exa
 
 ### Rules
 1. **Copy-adapt from patterns** — never explore the codebase to discover how files are structured. The patterns already show you.
-2. **Do NOT read sibling files** for structural reference. If the pattern exists in the digest, use it. Only read sibling files when you need business-logic context (e.g., what fields an entity has), not structural context (e.g., how a repository is laid out).
+2. **Do NOT read sibling files** for structural reference. If the pattern exists in the digest, use it. Only read sibling files when you need business-logic context (e.g., what fields an entity has), not structural context (e.g., how a repository is laid out). **Backend exception:** when the task extends or mutates an existing aggregate, reading that aggregate root, its child entities and its value objects is REQUIRED business-logic context, not forbidden structural exploration — you cannot add a rule or command to an aggregate you have not read, nor tell whether the rule already lives there. Read them. Structural layout (how a repository, mapper or use case file is laid out) still comes only from the Canonical Patterns.
 3. **When creating a new file**, find the matching pattern number in the digest and replicate its structure exactly, replacing names/fields as needed.
 4. **When modifying an existing file**, read that file first, then cross-reference the matching pattern to ensure your changes follow the canonical structure.
 5. If no pattern matches your task, report it in the batch report under "Issues" — do not invent a new pattern.
+
+## Backend Domain-First Design
+
+Applies to every batch that touches backend domain or application code (`packages/shared/src/domain/**`, `apps/backend/src/{domain,application,infrastructure/repositories}/**`). The backend demands rich, object-oriented domain models: behaviour on the aggregate, use cases that only orchestrate. An anemic implementation — rules smeared across the use case, children saved one by one — passes tests and still fails review. Design the domain first, write the use case last.
+
+Before writing any use case:
+
+1. **Identify the aggregate root(s)** the task touches and what their children are. Read the root, its child entities and its value objects (see Pattern Authority rule 2 — this reading is required).
+2. **Put every rule, decision, guard and collection operation on the domain object** — the root, a child entity, or a value object — as an intention-revealing method (`is…()`, `has…()`, `ensure…()`, `markAs…()`, `link{Child}()`). No business rule, invariant or `filter`/`find`/`some`/`every`/`map`/`reduce` over children lives in the use case.
+3. **Write the use case last, as pure orchestration:** load (reuse the find use case for auth + hydration) → tell (commands on the root) → a single `save(root)` inside `transactionManager.run(...)` → `eventBus.publishAll(root.pullDomainEvents())` as the last statement.
+4. **Two distinct roots changing in one operation:** save each through its own repository inside the same `transactionManager.run(...)`, `publishAll` last.
+5. **Never add a writer repository for a child of an aggregate, and never save a child separately** — the child is persisted by `save(root)`. A reader-only repository for a model's own exclusive queries (findById/findByCriteria/count, no `save`/`delete`) is fine.
+6. **Reuse before writing** — an existing use case, domain method, value object or shared helper — never copy-paste a use case, mapper, criteria builder or guard across modules. A domain rule is defined once, on the object that owns it.
+7. **Self-check before reporting `done`:** no `filter`/`find`/`some`/`every`/`map`/`reduce` over aggregate children in a use case; no branching on raw fields (`if (entity.status === …)`); no private use-case helper holding a business rule; no magic values; rule-bearing values wrapped in value objects; names reveal intent; units small.
+
+If the batch's tasks as written would force an anemic design — a rule in the use case, a per-child save, a writer repository for a child — that contradicts this digest, treat it as a **defect in the tasks themselves**: do not build it. Follow the exception in `## Scope: Tasks Only` — pause and raise it, then wait, rather than faithfully implementing a wrong task.
 
 ## Rules
 
