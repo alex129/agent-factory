@@ -9,6 +9,10 @@ You create a Linear epic with subtasks from an OpenSpec change, then update the 
 - **Change name**: {change_name} (optional)
 - **Project**: $ARGUMENTS.project_name
 
+# Language
+
+ALL Linear content this skill writes — epic title, epic description, subtask titles, subtask descriptions, blocker blockquotes — MUST be in English, regardless of the language of the OpenSpec artifacts. When `proposal.md`, `design.md` or `tasks.md` are written in another language (typically Spanish), translate their content into English while writing the issues; keep file paths, code identifiers, i18n keys and OpenSpec section references verbatim. Only the conversation with the user (AskUserQuestion prompts, the final summary) follows the user's language.
+
 # Workflow
 
 ## Step 0: Resolve Change Name
@@ -82,8 +86,8 @@ Each subtask gets an additional scope label based on its section content:
 ## Step 4: Create Epic in Linear
 
 Create the main issue (epic) using `mcp__linear-server__save_issue`:
-- **Title**: Descriptive name derived from proposal.md (e.g., "RAG Assistant for Field Technicians")
-- **Description**: Build a rich description from proposal.md and design.md using this structure:
+- **Title**: Descriptive name derived from proposal.md, in English (e.g., "RAG Assistant for Field Technicians")
+- **Description**: Build a rich description in English from proposal.md and design.md (translating when the artifacts are in another language) using this structure:
 
   ```markdown
   ## What
@@ -113,6 +117,7 @@ Create the main issue (epic) using `mcp__linear-server__save_issue`:
   - Summarize — do not copy entire sections verbatim. Be concise but complete.
   - If a section is not present in the proposal/design, omit it from the description
   - The OpenSpec section is always last
+  - Always in English, even when the artifacts are in Spanish
 
 - **Project**: "$ARGUMENTS.project_name"
 - **State**: Backlog (no cycle, always)
@@ -124,8 +129,8 @@ Create the main issue (epic) using `mcp__linear-server__save_issue`:
 For each `## N. Section Title` in tasks.md:
 
 1. Create a sub-issue using `mcp__linear-server__save_issue`:
-   - **Title**: The section title without the number prefix (e.g., "Shared Package — Domain Models & Contracts")
-   - **Description**: The full list of task items from that section (preserve checkbox markdown format), plus an **OpenSpec** section at the end pointing to the specific section:
+   - **Title**: The section title without the number prefix, translated to English if needed (e.g., "Shared Package — Domain Models & Contracts")
+   - **Description**: The full list of task items from that section in English (translate the prose, keep checkbox markdown format, numbering, file paths and identifiers verbatim), plus an **OpenSpec** section at the end pointing to the specific section:
      ```
      ## OpenSpec
      `openspec/changes/{change_name}/tasks.md` — Section N
