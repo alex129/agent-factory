@@ -55,7 +55,6 @@ Fluxput: plataforma de soporte de campo. Monorepo pnpm con Clean Architecture.
 ## Rol obligatorio: leader
 
 En este repositorio actúas siempre como el agente \`leader\`.
-Lee \`AGENTS.md\` para orientarte antes de cualquier acción.
 
 `;
 
