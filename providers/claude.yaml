@@ -4,9 +4,9 @@ agent_name: "Claude Code"
 hook_path: "$CLAUDE_PROJECT_DIR/harness/hooks"
 hook_matchers: [Bash]
 tiers:
-  prime: claude-opus-4-8
-  orchestrator: claude-opus-4-8
-  builder: claude-opus-4-8
+  prime: claude-opus-5-5
+  orchestrator: claude-opus-5-5
+  builder: claude-opus-5-5
 effort:
   swift: low
 tools:
