@@ -3,12 +3,19 @@
 # Curator-only (Design 11). The curator may write only under apps/<x>/docs/,
 # packages/<x>/docs/ and openspec/progress/ (relative, with an optional "./",
 # or under this repository's absolute root). Every write target of a Bash
-# command (redirects, tee, cp/mv/ln/install destinations, sed -i, rm, touch,
-# mkdir, truncate, dd of=, apply_patch headers) and of a Codex apply_patch
-# payload must sit under one of those prefixes, with no ".." segment and no
-# glob or expansion characters. Interpreters, mutating git subcommands and
-# package-manager scripts are denied outright. Fail-safe: a write whose target
-# cannot be parsed is denied, and so is a missing jq.
+# command (redirects, tee, cp destinations, mv, sed -i, rm, touch, mkdir,
+# apply_patch headers) and of a Codex apply_patch payload must sit under one
+# of those prefixes, with no ".." segment, no glob or expansion characters and
+# no git-metadata shape (HEAD, config, objects/, refs/, .git/ and the like).
+# The writers accept only an allow-list of short options. Only an allow-list
+# of command names runs: the curator's read commands, the parsed writers,
+# read-only git and graphify, and pnpm graph:unpack and the pinned graphify
+# CLI install. Directory changes, every other command, unknown wrapper or
+# compound-command keyword are denied. Fail-safe: a write whose target cannot be parsed is
+# denied, and so is a missing jq. An option through which an allow-listed
+# word would run another program (env options, git global options and
+# --ext-diff/--textconv, rg --pre/-z, sort --compress-program, sed e/w,
+# printf -v) is denied, and so is every environment assignment.
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "Blocked: jq is not available, so this hook cannot inspect the command. Install jq." >&2
@@ -23,23 +30,42 @@ PATCH=$(printf '%s' "$INPUT" | jq -r '.tool_input.patch // empty') || exit 2
 
 ALLOWED_TARGET='^(apps/[A-Za-z0-9_-][A-Za-z0-9._-]*/docs/|packages/[A-Za-z0-9_-][A-Za-z0-9._-]*/docs/|openspec/progress/)[^[:space:]]+$'
 PARENT_SEGMENT='(^|/)\.\.(/|$)'
+GIT_METADATA_FILE='(^|/)(HEAD|config|packed-refs|index|commondir|gitdir)/*$'
+GIT_METADATA_DIRECTORY='(^|/)(objects|refs|hooks|info|worktrees|\.git)(/|$)'
 PATCH_HEADER='^\*\*\*[[:space:]]+(Add File:|Update File:|Delete File:|Move to:)[[:space:]]*'
 HEREDOC_DELIMITER='^([[:space:]]*)([\"'"'"']?)([A-Za-z0-9_.-]+)([\"'"'"']?)'
 WRITE_REDIRECT='^(.*[^0-9<>]|)[0-9]*(>>|>|<>)[[:space:]]*([^[:space:]<>]*)(.*)$'
 READ_REDIRECT='[0-9]*<+[[:space:]]*[^[:space:]<>]*'
-SED_WRITING_SCRIPT='(^|[;{}/_])[wWe]([_/]|$)'
+SED_WRITING_SCRIPT='(^|[^A-Za-z0-9])[0-9gpiImM]*[ewW]([^A-Za-z0-9]|$)'
+SED_FLAG_LONG_OPTIONS=' --quiet --silent --debug --posix --regexp-extended --separate --sandbox --unbuffered --null-data --zero-terminated --follow-symlinks --binary --help --version '
+SED_FLAG_SHORT_OPTIONS='nrEsuzb'
+GIT_SAFE_GLOBAL_OPTIONS=' --no-pager -P --no-optional-locks --literal-pathspecs --no-replace-objects '
+GIT_PROGRAM_OPTIONS=' ext-diff textconv open-files-in-pager exec-path config-env '
+RG_PROGRAM_OPTIONS=' --pre --pre-glob --search-zip --hostname-bin '
+RG_VALUE_SHORT_OPTIONS='ABCEMTdefgjmrt'
+SORT_PROGRAM_OPTIONS=' compress-program '
+READER_OUTPUT_OPTIONS=' output '
+SORT_VALUE_SHORT_OPTIONS='ktST'
+UNIQ_VALUE_SHORT_OPTIONS='fsw'
+UNIQ_VALUE_LONG_OPTIONS=' skip-fields skip-chars check-chars '
 
-INTERPRETERS=' node nodejs python python2 python3 perl ruby bash sh zsh dash ksh fish deno bun php awk gawk mawk nawk lua tclsh pwsh osascript eval source . alias function sudo doas vi vim nvim nano emacs ed ex '
-OPAQUE_WRITERS=' patch tar unzip gunzip gzip zip bzip2 bunzip2 xz unxz 7z split csplit shred rsync scp sftp ftp curl wget '
-OPERAND_WRITERS=' rm rmdir unlink touch mkdir truncate chmod chown chgrp mv '
-DESTINATION_WRITERS=' cp ln install '
-PACKAGE_MANAGERS=' pnpm npm npx pnpx yarn bunx uv uvx pip pip3 '
-WRAPPERS=' env nohup time command exec nice builtin stdbuf timeout if then else elif do while until '
+PLAIN_READERS=' cat rg grep ls head tail wc diff jq echo printf true : '
+NO_OP_WORDS=' [ [[ test } '
+DIRECTORY_CHANGERS=' cd pushd popd '
+OPERAND_WRITERS=' rm mkdir touch tee mv '
+DESTINATION_WRITERS=' cp '
+TEE_SHORT_OPTIONS='a'
+CP_SHORT_OPTIONS='rRpfnv'
+MV_SHORT_OPTIONS='fnv'
+RM_SHORT_OPTIONS='frRv'
+MKDIR_SHORT_OPTIONS='pv'
+TOUCH_SHORT_OPTIONS=''
+WRAPPERS=' env nohup time command exec nice builtin stdbuf timeout '
 GIT_READ_SUBCOMMANDS=' status diff log show ls-files grep blame rev-parse describe cat-file ls-tree shortlog rev-list merge-base name-rev '
+GRAPHIFY_PACKAGE_MASKED='graphifyy_sql,terraform_==0.9.62'
+GRAPHIFY_PACKAGE_QUOTED="(^|[[:space:]])('graphifyy\\[sql,terraform\\]==0\\.9\\.62'|\"graphifyy\\[sql,terraform\\]==0\\.9\\.62\")([[:space:]]|$)"
 GRAPHIFY_READ_SUBCOMMANDS=' explain path query help --help -h --version '
 
-WROTE_SOMETHING=0
-CHANGED_DIRECTORY=0
 HEREDOC_BODIES=""
 MASKED=""
 STATEMENT_WITHOUT_REDIRECTS=""
@@ -52,9 +78,11 @@ openspec/progress/.
 Rejected: ${1}
 
 Distil learnings into the environment docs listed in your targets, and write
-your report under openspec/progress/. No other paths are writable, and shell
-writes whose target cannot be confirmed (interpreters, substitutions, globs,
-git checkout/restore/apply, package scripts) are denied.
+your report under openspec/progress/. No other paths are writable. Only the
+curator's read commands (cat, rg, grep, ls, head, tail, wc, sed, find, sort,
+uniq, diff, jq, echo, printf, read-only git and graphify, pnpm graph:unpack,
+the pinned graphify install) and the parsed writers run; interpreters, substitutions, globs, unknown
+commands and wrappers, and compound-command keywords are denied.
 EOF
   exit 2
 }
@@ -71,10 +99,30 @@ ensure_allowed_target() {
     *'$'* | *'`'* | *'*'* | *'?'* | *'['* | *']'* | *'{'* | *'}'* | *'~'* | *'\'*) deny "$target" ;;
   esac
   [[ "$target" =~ $PARENT_SEGMENT ]] && deny "$target"
-  target="${target#"$REPO_ROOT"/}"
-  target="${target#./}"
+  target=$(repository_relative "$target")
   [[ "$target" =~ $ALLOWED_TARGET ]] || deny "$1"
-  WROTE_SOMETHING=1
+  ensure_not_git_metadata_shape "$1"
+}
+
+repository_relative() {
+  local path="${1#"$REPO_ROOT"/}"
+  printf '%s' "${path#./}"
+}
+
+has_git_metadata_shape() {
+  local path shaped=1
+  path=$(repository_relative "$1")
+  shopt -s nocasematch
+  if [[ "$path" =~ $GIT_METADATA_FILE ]] || [[ "$path" =~ $GIT_METADATA_DIRECTORY ]]; then
+    shaped=0
+  fi
+  shopt -u nocasematch
+  return "$shaped"
+}
+
+ensure_not_git_metadata_shape() {
+  has_git_metadata_shape "$1" && deny "a path shaped like git metadata: $1"
+  return 0
 }
 
 ensure_patch_headers_allowed() {
@@ -264,67 +312,97 @@ split_statements() {
 }
 
 check_redirects() {
-  local statement="$1"
+  local statement="$1" target
   while [[ "$statement" =~ $WRITE_REDIRECT ]]; do
-    ensure_allowed_target "${BASH_REMATCH[3]}"
+    target="${BASH_REMATCH[3]}"
     statement="${BASH_REMATCH[1]} ${BASH_REMATCH[4]}"
+    ensure_allowed_target "$target"
   done
   STATEMENT_WITHOUT_REDIRECTS=$(printf '%s' "$statement" | sed -E "s/$READ_REDIRECT/ /g")
 }
 
-check_operand_writer() {
-  local name="$1"
-  shift
-  local -a operands=()
-  local skip_next=0 word
-  for word in "$@"; do
-    if [ "$skip_next" = "1" ]; then
-      skip_next=0
-      continue
-    fi
-    case "$name:$word" in
-      truncate:-s | truncate:-r | mkdir:-m | touch:-d | touch:-t | touch:-r) skip_next=1; continue ;;
-    esac
-    [[ "$word" == -* ]] && continue
-    operands+=("$word")
+writer_short_options() {
+  case "$1" in
+    tee) WRITER_OPTIONS="$TEE_SHORT_OPTIONS" ;;
+    cp) WRITER_OPTIONS="$CP_SHORT_OPTIONS" ;;
+    mv) WRITER_OPTIONS="$MV_SHORT_OPTIONS" ;;
+    rm) WRITER_OPTIONS="$RM_SHORT_OPTIONS" ;;
+    mkdir) WRITER_OPTIONS="$MKDIR_SHORT_OPTIONS" ;;
+    touch) WRITER_OPTIONS="$TOUCH_SHORT_OPTIONS" ;;
+    *) deny "a writer outside the curator's allow-list: $1" ;;
+  esac
+}
+
+ensure_writer_option_allowed() {
+  local name="$1" option="$2" cluster index
+  [[ "$option" == --* ]] && deny "$name $option"
+  cluster="${option#-}"
+  for ((index = 0; index < ${#cluster}; index++)); do
+    [[ "$WRITER_OPTIONS" == *"${cluster:index:1}"* ]] || deny "$name $option"
   done
-  [ "${#operands[@]}" -ge 1 ] || deny "$name with no parsable target"
-  for word in "${operands[@]}"; do
+}
+
+collect_writer_operands() {
+  local name="$1" word
+  shift
+  writer_short_options "$name"
+  WRITER_OPERANDS=()
+  for word in "$@"; do
+    if [[ "$word" == -?* ]]; then
+      ensure_writer_option_allowed "$name" "$word"
+    else
+      WRITER_OPERANDS+=("$word")
+    fi
+  done
+}
+
+check_operand_writer() {
+  local name="$1" word
+  collect_writer_operands "$@"
+  if [ "$name" != "tee" ] && [ "${#WRITER_OPERANDS[@]}" -eq 0 ]; then
+    deny "$name with no parsable target"
+  fi
+  for word in "${WRITER_OPERANDS[@]}"; do
     ensure_allowed_target "$word"
   done
+  return 0
 }
 
 check_destination_writer() {
-  local name="$1"
-  shift
-  local -a operands=()
-  local target_directory="" expect_target=0 word
-  for word in "$@"; do
-    if [ "$expect_target" = "1" ]; then
-      target_directory="$word"
-      expect_target=0
-      continue
-    fi
-    case "$word" in
-      -t | --target-directory) expect_target=1; continue ;;
-      --target-directory=*) target_directory="${word#--target-directory=}"; continue ;;
-      -*) continue ;;
-    esac
-    operands+=("$word")
+  local name="$1" word
+  collect_writer_operands "$@"
+  [ "${#WRITER_OPERANDS[@]}" -ge 2 ] || deny "$name with no parsable source and destination"
+  for word in "${WRITER_OPERANDS[@]}"; do
+    ensure_not_git_metadata_shape "$word"
   done
-  if [ "$expect_target" = "1" ]; then
-    deny "$name with no parsable target"
-  fi
-  if [ -n "$target_directory" ]; then
-    ensure_allowed_target "$target_directory"
-    return
-  fi
-  [ "${#operands[@]}" -ge 1 ] || deny "$name with no parsable target"
-  ensure_allowed_target "${operands[${#operands[@]}-1]}"
+  ensure_allowed_target "${WRITER_OPERANDS[${#WRITER_OPERANDS[@]}-1]}"
+}
+
+read_sed_short_options() {
+  local cluster="${1#-}" index char
+  for ((index = 0; index < ${#cluster}; index++)); do
+    char="${cluster:index:1}"
+    [[ "$SED_FLAG_SHORT_OPTIONS" == *"$char"* ]] && continue
+    case "$char" in
+      i) in_place=1; return ;;
+      l) [ "$index" -eq $((${#cluster} - 1)) ] && expect_value=1; return ;;
+      e)
+        has_script_flag=1
+        if [ "$index" -eq $((${#cluster} - 1)) ]; then
+          expect_script=1
+        else
+          scripts+=("${cluster:index+1}")
+        fi
+        return
+        ;;
+      f) deny "sed with a script file" ;;
+      *) deny "sed -$char" ;;
+    esac
+  done
 }
 
 check_sed() {
-  local in_place=0 has_script_flag=0 expect_script=0 word
+  local in_place=0 has_script_flag=0 expect_script=0 expect_value=0 options_ended=0 word
   local -a scripts=() operands=()
   for word in "$@"; do
     if [ "$expect_script" = "1" ]; then
@@ -332,19 +410,30 @@ check_sed() {
       expect_script=0
       continue
     fi
+    if [ "$expect_value" = "1" ]; then
+      expect_value=0
+      continue
+    fi
+    if [ "$options_ended" = "1" ]; then
+      operands+=("$word")
+      continue
+    fi
     case "$word" in
-      -f | --file | --file=* | -f*) deny "sed with a script file" ;;
-      -e | --expression) has_script_flag=1; expect_script=1; continue ;;
+      --) options_ended=1; continue ;;
+      --expression) has_script_flag=1; expect_script=1; continue ;;
       --expression=*) has_script_flag=1; scripts+=("${word#--expression=}"); continue ;;
       --in-place | --in-place=*) in_place=1; continue ;;
-      --*) continue ;;
-      -*)
-        [[ "$word" == *i* ]] && in_place=1
+      --line-length) expect_value=1; continue ;;
+      --line-length=*) continue ;;
+      --?*)
+        in_list "$word" "$SED_FLAG_LONG_OPTIONS" || deny "sed $word"
         continue
         ;;
+      -?*) read_sed_short_options "$word"; continue ;;
     esac
     operands+=("$word")
   done
+  [ "$expect_script" = "1" ] && deny "sed -e with no script"
   if [ "$has_script_flag" = "0" ] && [ "${#operands[@]}" -ge 1 ]; then
     scripts+=("${operands[0]}")
     operands=("${operands[@]:1}")
@@ -360,32 +449,93 @@ check_sed() {
   done
 }
 
+is_program_option() {
+  local name="${1#--}" program_option
+  name="${name%%=*}"
+  [ -n "$name" ] || return 1
+  for program_option in $2; do
+    [[ "$program_option" == "$name"* ]] && return 0
+  done
+  return 1
+}
+
 check_git() {
   local -a words=("$@")
   local index=0 word
-  while [ "$index" -lt "${#words[@]}" ]; do
-    case "${words[index]}" in
-      -C | -c | --git-dir | --work-tree | --namespace) index=$((index + 2)) ;;
-      -*) index=$((index + 1)) ;;
-      *) break ;;
-    esac
+  while [ "$index" -lt "${#words[@]}" ] && [[ "${words[index]}" == -* ]]; do
+    in_list "${words[index]}" "$GIT_SAFE_GLOBAL_OPTIONS" || deny "git global option ${words[index]}"
+    index=$((index + 1))
   done
   local subcommand="${words[index]}"
   in_list "$subcommand" "$GIT_READ_SUBCOMMANDS" || deny "git $subcommand"
-  for word in "${words[@]}"; do
-    [[ "$word" == --output* ]] && deny "git $subcommand --output"
+  for word in "${words[@]:index+1}"; do
+    case "$word" in
+      --output* | -O*) deny "git $subcommand $word" ;;
+      --text) ;;
+      --?*) is_program_option "$word" "$GIT_PROGRAM_OPTIONS" && deny "git $subcommand $word" ;;
+    esac
   done
+  return 0
 }
 
-check_package_manager() {
+short_options_include() {
+  local cluster="${1#-}" index char
+  for ((index = 0; index < ${#cluster}; index++)); do
+    char="${cluster:index:1}"
+    [ "$char" = "$2" ] && return 0
+    [[ "$3" == *"$char"* ]] && return 1
+  done
+  return 1
+}
+
+check_rg() {
+  local word
+  for word in "$@"; do
+    case "$word" in
+      --) ;;
+      --?*) in_list "${word%%=*}" "$RG_PROGRAM_OPTIONS" && deny "rg $word" ;;
+      -?*) short_options_include "$word" z "$RG_VALUE_SHORT_OPTIONS" && deny "rg $word" ;;
+    esac
+  done
+  return 0
+}
+
+check_printf() {
+  [[ "$1" == -v* ]] && deny "printf -v"
+  return 0
+}
+
+check_reader() {
   local name="$1"
   shift
+  case "$name" in
+    rg) check_rg "$@" ;;
+    printf) check_printf "$@" ;;
+  esac
+  return 0
+}
+
+check_pnpm() {
   local -a words=("$@")
   [ "${words[0]}" = "run" ] && words=("${words[@]:1}")
-  if [ "$name" = "pnpm" ] && [ "${#words[@]}" -eq 1 ] && [ "${words[0]}" = "graph:unpack" ]; then
+  if [ "${#words[@]}" -eq 1 ] && [ "${words[0]}" = "graph:unpack" ]; then
     return
   fi
-  deny "$name $*"
+  deny "pnpm $*"
+}
+
+is_graphify_install_package() {
+  [ "$1" = "$GRAPHIFY_PACKAGE_MASKED" ] && [[ "$CMD" =~ $GRAPHIFY_PACKAGE_QUOTED ]]
+}
+
+check_uv() {
+  [ "$#" -eq 3 ] && [ "$1" = "tool" ] && [ "$2" = "install" ] && is_graphify_install_package "$3" && return
+  deny "uv $*"
+}
+
+check_pip() {
+  [ "$#" -eq 2 ] && [ "$1" = "install" ] && is_graphify_install_package "$2" && return
+  deny "pip $*"
 }
 
 check_graphify() {
@@ -401,50 +551,93 @@ check_find() {
   done
 }
 
-is_mutating_name() {
-  in_list "$1" "$INTERPRETERS$OPAQUE_WRITERS$OPERAND_WRITERS$DESTINATION_WRITERS$PACKAGE_MANAGERS tee sed gsed dd git apply_patch applypatch "
+xargs_option_takes_value() {
+  case "$1" in
+    -n | -L | -P | -I | -d | -E | -s | -a | --max-args | --max-lines | --max-procs | --delimiter | --eof | --max-chars | --arg-file | --process-slot-var) return 0 ;;
+  esac
+  return 1
 }
 
 check_xargs() {
-  local word
-  for word in "$@"; do
-    is_mutating_name "${word##*/}" && deny "xargs ${word##*/}"
+  local -a words=("$@")
+  local index=0
+  while [ "$index" -lt "${#words[@]}" ]; do
+    case "${words[index]}" in
+      -*)
+        if xargs_option_takes_value "${words[index]}"; then
+          index=$((index + 2))
+        else
+          index=$((index + 1))
+        fi
+        ;;
+      *) break ;;
+    esac
   done
-  return 0
+  [ "$index" -lt "${#words[@]}" ] || return 0
+  in_list "${words[index]}" "$PLAIN_READERS" || deny "xargs ${words[index]}"
+  [ "${words[index]}" = "rg" ] && deny "xargs rg, whose options arrive on stdin"
+  check_reader "${words[@]:index}"
 }
 
-check_dd() {
-  local word
-  for word in "$@"; do
-    [[ "$word" == of=* ]] && ensure_allowed_target "${word#of=}"
-  done
+ensure_no_reader_output() {
+  local name="$1" option="$2" value_options="$3"
+  case "$option" in
+    --?*) is_program_option "$option" "$READER_OUTPUT_OPTIONS" && deny "$name $option" ;;
+    -?*) short_options_include "$option" o "$value_options" && deny "$name $option" ;;
+  esac
   return 0
 }
 
 check_sort() {
   local word
   for word in "$@"; do
+    ensure_no_reader_output sort "$word" "$SORT_VALUE_SHORT_OPTIONS"
     case "$word" in
-      -o* | --output | --output=*) deny "sort --output" ;;
+      --?*) is_program_option "$word" "$SORT_PROGRAM_OPTIONS" && deny "sort $word" ;;
     esac
   done
+  return 0
+}
+
+uniq_short_option_expects_value() {
+  local cluster="${1#-}" index char
+  for ((index = 0; index < ${#cluster}; index++)); do
+    char="${cluster:index:1}"
+    if [[ "$UNIQ_VALUE_SHORT_OPTIONS" == *"$char"* ]]; then
+      [ "$index" -eq $((${#cluster} - 1)) ]
+      return
+    fi
+  done
+  return 1
+}
+
+uniq_option_expects_value() {
+  case "$1" in
+    --*=*) return 1 ;;
+    --?*) is_program_option "$1" "$UNIQ_VALUE_LONG_OPTIONS" ;;
+    -?*) uniq_short_option_expects_value "$1" ;;
+    *) return 1 ;;
+  esac
 }
 
 check_uniq() {
   local -a operands=()
-  local word
+  local expect_value=0 options_ended=0 word
   for word in "$@"; do
-    [[ "$word" == -* ]] || operands+=("$word")
+    if [ "$expect_value" = "1" ]; then
+      expect_value=0
+      continue
+    fi
+    if [ "$options_ended" = "0" ] && [[ "$word" == -?* ]]; then
+      [ "$word" = "--" ] && { options_ended=1; continue; }
+      ensure_no_reader_output uniq "$word" "$UNIQ_VALUE_SHORT_OPTIONS"
+      uniq_option_expects_value "$word" && expect_value=1
+      continue
+    fi
+    operands+=("$word")
   done
-  [ "${#operands[@]}" -ge 2 ] && ensure_allowed_target "${operands[1]}"
+  [ "${#operands[@]}" -ge 2 ] && deny "uniq with an output file: ${operands[1]}"
   return 0
-}
-
-check_tee() {
-  local word
-  for word in "$@"; do
-    [[ "$word" == -* ]] || ensure_allowed_target "$word"
-  done
 }
 
 check_apply_patch() {
@@ -452,15 +645,26 @@ check_apply_patch() {
   ensure_patch_headers_allowed "$HEREDOC_BODIES"
 }
 
+is_denied_wrapper_option() {
+  case "$1:$2" in
+    time:-p) return 1 ;;
+    env:* | time:*) return 0 ;;
+  esac
+  return 1
+}
+
 wrapper_option_takes_value() {
   case "$1:$2" in
-    env:-u | env:--unset | env:-C | env:--chdir | env:-S | env:--split-string) return 0 ;;
     nice:-n | nice:--adjustment) return 0 ;;
     timeout:-s | timeout:--signal | timeout:-k | timeout:--kill-after) return 0 ;;
     stdbuf:-i | stdbuf:-o | stdbuf:-e) return 0 ;;
     exec:-a) return 0 ;;
   esac
   return 1
+}
+
+is_command_lookup() {
+  [ "$1" = "command" ] && [[ "$2" =~ ^-[pvV]*[vV][pvV]*$ ]]
 }
 
 strip_wrappers() {
@@ -477,13 +681,17 @@ strip_wrappers() {
     fi
     words[0]="$word"
     if [[ "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
-      words=("${words[@]:1}")
-      continue
+      deny "an environment assignment, which can point a reader at another program: ${word%%=*}"
     fi
     in_list "$word" "$WRAPPERS" || break
     wrapper="$word"
     words=("${words[@]:1}")
     while [ "${#words[@]}" -gt 0 ] && [[ "${words[0]}" == -* ]]; do
+      if is_command_lookup "$wrapper" "${words[0]}"; then
+        WORDS=()
+        return
+      fi
+      is_denied_wrapper_option "$wrapper" "${words[0]}" && deny "$wrapper ${words[0]}"
       if wrapper_option_takes_value "$wrapper" "${words[0]}"; then
         words=("${words[@]:2}")
       else
@@ -508,35 +716,35 @@ check_statement() {
   strip_wrappers "${words[@]}"
   [ "${#WORDS[@]}" -eq 0 ] && return
 
-  local command_word="${WORDS[0]}"
-  case "$command_word" in
-    '[' | '[[') return ;;
-    *'$'* | *'*'* | *'?'* | *'['* | *'{'* | *'~'*) deny "a command name that is not a plain word: $command_word" ;;
+  local name="${WORDS[0]}"
+  in_list "$name" "$NO_OP_WORDS" && return
+  case "$name" in
+    *'$'* | *'*'* | *'?'* | *'['* | *'{'* | *'~'* | *'/'*) deny "a command name that is not a plain word: $name" ;;
   esac
 
-  local name="${command_word##*/}"
   local -a args=("${WORDS[@]:1}")
-  if in_list "$name" "$INTERPRETERS" || in_list "$name" "$OPAQUE_WRITERS"; then
-    deny "$name"
+  if in_list "$name" "$PLAIN_READERS"; then
+    check_reader "$name" "${args[@]}"
+  elif in_list "$name" "$DIRECTORY_CHANGERS"; then
+    deny "a directory change, which the curator never needs: $name"
   elif in_list "$name" "$OPERAND_WRITERS"; then
     check_operand_writer "$name" "${args[@]}"
   elif in_list "$name" "$DESTINATION_WRITERS"; then
     check_destination_writer "$name" "${args[@]}"
-  elif in_list "$name" "$PACKAGE_MANAGERS"; then
-    check_package_manager "$name" "${args[@]}"
   else
     case "$name" in
-      tee) check_tee "${args[@]}" ;;
       sed | gsed) check_sed "${args[@]}" ;;
       git) check_git "${args[@]}" ;;
       graphify) check_graphify "${args[@]}" ;;
+      pnpm) check_pnpm "${args[@]}" ;;
+      uv) check_uv "${args[@]}" ;;
+      pip) check_pip "${args[@]}" ;;
       find) check_find "${args[@]}" ;;
       xargs) check_xargs "${args[@]}" ;;
-      dd) check_dd "${args[@]}" ;;
       sort) check_sort "${args[@]}" ;;
       uniq) check_uniq "${args[@]}" ;;
       apply_patch | applypatch) check_apply_patch ;;
-      cd | pushd | popd) CHANGED_DIRECTORY=1 ;;
+      *) deny "a command outside the curator's allow-list: $name" ;;
     esac
   fi
 }
@@ -554,9 +762,6 @@ check_command() {
 
 if [ -n "$CMD" ]; then
   check_command "$CMD"
-  if [ "$CHANGED_DIRECTORY" = "1" ] && [ "$WROTE_SOMETHING" = "1" ]; then
-    deny "a write after changing directory"
-  fi
 fi
 
 if [ -n "$PATCH" ]; then

@@ -35,10 +35,29 @@ is_single_simple_command() {
 }
 
 # The Biome auto-formatter in WRITE mode FIXES files, it is not a pass/fail gate,
-# so every role that may edit files may run it, as a single simple command.
-# Read-only biome, or a chained biome write, stays blocked.
+# so every role that may edit files may run it, as a single simple command whose
+# command is biome (directly, or through pnpm, npx or pnpm exec) and that carries
+# a standalone --write token. Read-only biome, or a chained biome write, stays
+# blocked.
 is_biome_write() {
-  is_single_simple_command "$1" && printf '%s\n' "$1" | grep -Eq 'biome([[:space:]]|$).*--write'
+  is_single_simple_command "$1" || return 1
+  local -a words
+  read -ra words <<< "$1"
+  while [ "${#words[@]}" -gt 0 ] && [[ "${words[0]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
+    words=("${words[@]:1}")
+  done
+  case "${words[0]}" in
+    pnpm | npx)
+      words=("${words[@]:1}")
+      [ "${words[0]}" = "exec" ] && words=("${words[@]:1}")
+      ;;
+  esac
+  [ "${words[0]##*/}" = "biome" ] || return 1
+  local word
+  for word in "${words[@]:1}"; do
+    [ "$word" = "--write" ] && return 0
+  done
+  return 1
 }
 
 # A package-manager invocation followed by any global options (--filter X
@@ -47,14 +66,38 @@ is_biome_write() {
 PACKAGE_SCRIPT_PREFIX='(pnpm|npm|yarn)([[:space:]]+(-[^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?|run|run-script))*[[:space:]]+'
 
 # Script names that are verification: test (any suffix, as at HEAD), its
-# aliases t/tst, and the root type check.
-VERIFICATION_SCRIPT='(test[^[:space:]]*|tst([^A-Za-z0-9_:-]|$)|t([^A-Za-z0-9_:-]|$)|ts-check)'
+# aliases t/tst, the e2e suites (any suffix) and the root type check.
+VERIFICATION_SCRIPT='(test[^[:space:]]*|tst([^A-Za-z0-9_:-]|$)|t([^A-Za-z0-9_:-]|$)|e2e[^[:space:]]*|ts-check)'
+
+# Yarn's per-workspace spellings: "yarn workspace <name> [run] <script>" and
+# "yarn workspaces foreach|run ... <script>".
+YARN_WORKSPACE_PREFIX='yarn([[:space:]]+-[^[:space:]]*)*[[:space:]]+(workspace[[:space:]]+[^[:space:]|;&]+|workspaces[[:space:]]+(foreach|run)([[:space:]]+[^[:space:]|;&]+)*)[[:space:]]+(run[[:space:]]+)?'
+
+# Nx runs package.json scripts as inferred targets, and its "build" and
+# "deploy" targets depend on "test" (nx.json targetDefaults), so an nx command
+# naming any of these targets launches verification.
+NX_TARGET='(test[^[:space:],]*|e2e[^[:space:],]*|ts-check|build[^[:space:],]*|deploy[^[:space:],]*)'
+
+# What may launch nx: pnpm/npm/yarn with options, exec or dlx; npx with
+# options; or the local node_modules/.bin path.
+NX_LAUNCHER='((pnpm|npm|yarn)([[:space:]]+(-[^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?|exec|dlx))*[[:space:]]+|npx([[:space:]]+-[^[:space:]]*)*[[:space:]]+|(\./)?node_modules/\.bin/)'
+
+# Where nx sits in command position: at the start, after a separator or an
+# opener, or after a wrapper (env, time, timeout <n>, xargs, sh -c, ...).
+NX_COMMAND_START='(^|[|;&(`])[[:space:]]*|(^|[|;&(`[:space:]])(env|time|nohup|exec|command|nice|xargs|timeout[[:space:]]+[^[:space:]]+|[a-z]*sh[[:space:]]+-[A-Za-z]*c)[[:space:]]+'
+
+# An nx command whose target is positional ("nx e2e web"), after
+# "run <project>:" or "<project>:", or given through -t/--target(s), as one
+# value or a comma list. A plain word "nx" in a read ("rg nx apps") does not
+# match because it is not in command position.
+NX_BLOCK_PATTERN='(('"$NX_COMMAND_START"')'"$NX_LAUNCHER"'?|[|;&(`[:space:]]'"$NX_LAUNCHER"')nx[[:space:]]+([^|;&<>]*[[:space:]:=,])?'"$NX_TARGET"
 
 # Verification commands blocked for every role. Each alternative is anchored at
 # the start (^), after a separator (| ; & whitespace) or after a subshell or
 # substitution opener (( `), so it cannot match inside an unrelated word.
-VERIFICATION_BLOCK_PATTERN='(^|[|;&(`[:space:]])(tsc([[:space:]]|$)|'"$PACKAGE_SCRIPT_PREFIX$VERIFICATION_SCRIPT"'|npx[[:space:]]+(jest|vitest|tsc|eslint|biome|prettier|playwright)|(\./)?node_modules/\.bin/(vitest|tsc|jest|eslint|biome|prettier|playwright)|playwright[[:space:]]+test|bun[[:space:]]+test|jest([[:space:]]|$)|vitest([[:space:]]|$)|biome[[:space:]]+(check|ci|lint)|eslint([[:space:]]|$)|prettier[[:space:]]+--(check|write)|e2e([[:space:]]|$)|pytest([[:space:]]|$)|cargo[[:space:]]+test|go[[:space:]]+test|mypy([[:space:]]|$)|ruff[[:space:]]+check)'
+VERIFICATION_BLOCK_PATTERN='(^|[|;&(`[:space:]])(tsc([[:space:]]|$)|'"$PACKAGE_SCRIPT_PREFIX$VERIFICATION_SCRIPT"'|'"$YARN_WORKSPACE_PREFIX$VERIFICATION_SCRIPT"'|npx[[:space:]]+(jest|vitest|tsc|eslint|biome|prettier|playwright)|(\./)?node_modules/\.bin/(vitest|tsc|jest|eslint|biome|prettier|playwright)|playwright[[:space:]]+test|bun[[:space:]]+test|jest([[:space:]]|$)|vitest([[:space:]]|$)|biome[[:space:]]+(check|ci|lint)|eslint([[:space:]]|$)|prettier[[:space:]]+--(check|write)|pytest([[:space:]]|$)|cargo[[:space:]]+test|go[[:space:]]+test|mypy([[:space:]]|$)|ruff[[:space:]]+check)'
 
 is_blocked_verification() {
-  printf '%s\n' "$1" | grep -Eq "$VERIFICATION_BLOCK_PATTERN"
+  printf '%s\n' "$1" | grep -Eq "$VERIFICATION_BLOCK_PATTERN" \
+    || printf '%s\n' "$1" | grep -Eq "$NX_BLOCK_PATTERN"
 }

@@ -127,6 +127,107 @@ test('block-unscoped-verification blocks an operator directly after test (C2) an
 	}
 });
 
+const VERIFICATION_HOOKS = ['block-verification.sh', 'block-unscoped-verification.sh'];
+
+const E2E_READS = [
+	['rg for e2e', 'rg -n e2e apps/web'],
+	['ls e2e directory', 'ls e2e'],
+	['ls nested e2e directory', 'ls apps/web/e2e'],
+	['cat an e2e file', 'cat apps/web/e2e/x.ts'],
+	['grep for e2e', 'grep -rn e2e apps/web/package.json'],
+];
+
+const E2E_RUNS = [
+	['filtered e2e with path', 'pnpm --filter web e2e e2e/domain/x/'],
+	['npm run e2e', 'npm run e2e'],
+	['-C dir e2e', 'pnpm -C apps/web e2e'],
+	['root e2e script', 'pnpm e2e'],
+	['e2e:ui script', 'pnpm --filter web e2e:ui'],
+	['playwright test', 'pnpm --filter web exec playwright test'],
+];
+
+test('verification hooks allow e2e reads and block e2e runs (W4)', () => {
+	for (const hook of VERIFICATION_HOOKS) {
+		for (const [label, command] of E2E_READS) {
+			assertExit(hook, bash(command), ALLOW, label);
+		}
+		for (const [label, command] of E2E_RUNS) {
+			assertExit(hook, bash(command), BLOCK, label);
+		}
+	}
+});
+
+const NX_AND_YARN_RUNS = [
+	['pnpm nx e2e', 'pnpm nx e2e web'],
+	['npx nx e2e', 'npx nx e2e web'],
+	['bare nx e2e', 'nx e2e web'],
+	['pnpm exec nx e2e', 'pnpm exec nx e2e web'],
+	['npx nx e2e mobile', 'npx nx e2e mobile'],
+	['yarn workspace e2e', 'yarn workspace web e2e'],
+	['yarn workspace run test', 'yarn workspace backend run test'],
+	['yarn workspaces foreach test', 'yarn workspaces foreach -A run test'],
+	['nx run project:e2e', 'nx run web:e2e'],
+	['pnpm nx test', 'pnpm nx test backend'],
+	['nx run-many -t test', 'nx run-many -t test'],
+	['nx run project:test', 'nx run backend:test'],
+	['nx affected -t e2e', 'nx affected -t e2e'],
+	['nx affected --targets list', 'nx affected --targets=lint,test'],
+	['nx run-many --target', 'npx nx run-many --target=e2e --all'],
+	['nx project:target shorthand', 'nx web:e2e'],
+	['nx ts-check target', 'pnpm nx ts-check web'],
+	['nx build depends on test', 'pnpm nx build web'],
+	['nx through node_modules', './node_modules/.bin/nx e2e web'],
+	['pnpm dlx nx', 'pnpm dlx nx e2e web'],
+	['filtered pnpm exec nx', 'pnpm --filter web exec nx e2e web'],
+	['bash -c nx', 'bash -c "npx nx e2e web"'],
+	['cd then nx', 'cd apps/web && nx e2e web'],
+	['chained nx', 'git status; nx test backend'],
+];
+
+const NX_READS = [
+	['rg for e2e', 'rg -n e2e apps/web'],
+	['rg for nx', 'rg nx apps'],
+	['cat nx.json', 'cat nx.json'],
+	['rg for a quoted nx test', 'rg -n "nx test" apps'],
+	['ls the nx binary', 'ls node_modules/.bin/nx'],
+	['nx project listing', 'pnpm nx show projects'],
+];
+
+test('verification hooks block nx and yarn workspace test/e2e runs and allow nx reads', () => {
+	for (const hook of VERIFICATION_HOOKS) {
+		for (const [label, command] of NX_AND_YARN_RUNS) {
+			assertExit(hook, bash(command), BLOCK, label);
+		}
+		for (const [label, command] of NX_READS) {
+			assertExit(hook, bash(command), ALLOW, label);
+		}
+	}
+});
+
+test('verification hooks exempt only a real biome --write command', () => {
+	const allowed = [
+		['pnpm biome write', 'pnpm biome check --write apps/web'],
+		['npx biome write', 'npx biome check --write x'],
+		['pnpm exec biome write', 'pnpm exec biome format --write x'],
+		['bare biome write', 'biome check --write x'],
+		['env-prefixed biome write', 'CI=1 pnpm biome check --write x'],
+	];
+	const blocked = [
+		['biome and --write as substrings', 'pnpm --filter web test --testNamePattern=biome --outputFile=r--write.json'],
+		['--write not standalone', 'pnpm biome check --write=x apps/web'],
+		['biome as an argument', 'pnpm --filter web test biome --write'],
+		['read-only biome', 'npx biome check x'],
+	];
+	for (const hook of VERIFICATION_HOOKS) {
+		for (const [label, command] of allowed) {
+			assertExit(hook, bash(command), ALLOW, label);
+		}
+		for (const [label, command] of blocked) {
+			assertExit(hook, bash(command), BLOCK, label);
+		}
+	}
+});
+
 test('block-unscoped-verification allows only the two scoped shapes', () => {
 	const allowed = [
 		['scoped vitest with path', 'pnpm --filter web exec vitest run src/a.test.ts'],
@@ -364,6 +465,300 @@ test('block-non-docs-writes keeps docs writes and ordinary reads allowed', () =>
 	for (const [label, payloadOrCommand] of allowed) {
 		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
 		assertExit('block-non-docs-writes.sh', payload, ALLOW, label);
+	}
+});
+
+test('block-non-docs-writes runs only allow-listed commands (N1)', () => {
+	const blocked = [
+		['setsid wrapper', 'setsid rm apps/web/src/a.ts'],
+		['flock wrapper', 'flock /tmp/l rm apps/web/src/a.ts'],
+		['script wrapper', 'script -qc "rm apps/web/src/a.ts" /dev/null'],
+		['case statement', 'case x in x) rm apps/web/src/a.ts;; esac'],
+		['if statement', 'if true; then rm apps/web/src/a.ts; fi'],
+		['for loop', 'for f in a; do rm apps/web/src/a.ts; done'],
+		['while loop', 'while true; do rm apps/web/src/a.ts; done'],
+		['function keyword', 'function f { rm apps/web/src/a.ts; }'],
+		['unknown binary', 'make docs'],
+		['awk', "awk '{print}' apps/web/docs/a.md"],
+		['path-qualified command', '/bin/rm apps/web/docs/a.md'],
+		['xargs with a non-reader', 'ls apps/web/docs | xargs -n 1 sh'],
+		['xargs with an option value then a writer', 'ls apps/web/src | xargs -I x rm x'],
+		['writer hidden before a docs redirect', 'rm apps/web/src/a.ts > apps/web/docs/a.md'],
+	];
+	for (const [label, command] of blocked) {
+		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+	}
+});
+
+test('block-non-docs-writes allows exactly the prescribed graphify install', () => {
+	const allowed = [
+		['uv tool install single-quoted', "uv tool install 'graphifyy[sql,terraform]==0.9.62'"],
+		['uv tool install double-quoted', 'uv tool install "graphifyy[sql,terraform]==0.9.62"'],
+		['pip install single-quoted', "pip install 'graphifyy[sql,terraform]==0.9.62'"],
+		['pip install double-quoted', 'pip install "graphifyy[sql,terraform]==0.9.62"'],
+	];
+	const blocked = [
+		['uv other package', "uv tool install 'requests==2.0'"],
+		['uv other version', "uv tool install 'graphifyy[sql,terraform]==0.9.61'"],
+		['uv other extras', "uv tool install 'graphifyy[sql]==0.9.62'"],
+		['uv unpinned', 'uv tool install graphifyy'],
+		['uv extra args', "uv tool install --force 'graphifyy[sql,terraform]==0.9.62'"],
+		['uv trailing args', "uv tool install 'graphifyy[sql,terraform]==0.9.62' requests"],
+		['uv pip install', "uv pip install 'graphifyy[sql,terraform]==0.9.62'"],
+		['uv run', 'uv run x.py'],
+		['unquoted glob spelling', 'uv tool install graphifyy[sql,terraform]==0.9.62'],
+		['pip other package', "pip install 'requests==2.0'"],
+		['pip other version', "pip install 'graphifyy[sql,terraform]==1.0.0'"],
+		['pip extra args', "pip install --target apps/web/src 'graphifyy[sql,terraform]==0.9.62'"],
+		['pip -r', 'pip install -r requirements.txt'],
+		['pip3', "pip3 install 'graphifyy[sql,terraform]==0.9.62'"],
+		['pip uninstall', 'pip uninstall graphifyy'],
+		['install then write', "pip install 'graphifyy[sql,terraform]==0.9.62' && rm apps/web/src/a.ts"],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	}
+	for (const [label, command] of blocked) {
+		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+	}
+});
+
+test('block-non-docs-writes keeps the curator workflow allowed under the allow-list', () => {
+	const allowed = [
+		['graph unpack when missing', '[ -f graphify-out/graph.json ] || pnpm graph:unpack'],
+		['graphify explain quoted', 'graphify explain "Route Manager"'],
+		['cat progress reports', 'cat openspec/progress/*.md'],
+		['wc docs', 'wc -l apps/web/docs/conventions.md'],
+		['git diff stat', 'git diff HEAD --stat'],
+		['git status short', 'git status --short'],
+		['git show', 'git show HEAD:apps/web/docs/conventions.md'],
+		['rg piped to head', 'rg -n "rule" apps/web/docs | head -20'],
+		['tail', 'tail -n 5 apps/web/docs/a.md'],
+		['sort and uniq', 'sort apps/web/docs/a.md | uniq -c'],
+		['diff', 'diff apps/web/docs/a.md apps/web/docs/b.md'],
+		['jq', 'jq . graphify-out/manifest.json'],
+		['printf into progress', 'printf "%s\\n" x > openspec/progress/curation_x.md'],
+		['xargs with a reader', 'ls apps/web/docs | xargs -n 1 wc -l'],
+		['command lookup', 'command -v graphify'],
+		['test builtin', 'test -f apps/web/docs/a.md && cat apps/web/docs/a.md'],
+		['brace group of reads', '{ cat apps/web/docs/a.md; cat apps/web/docs/b.md; }'],
+		['no-op', ': && true'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	}
+});
+
+test('block-non-docs-writes denies allow-listed words that execute a program', () => {
+	const blocked = [
+		['env -S', "env -S 'rm apps/web/src/a.ts'"],
+		['env --split-string', "env --split-string='touch apps/web/src/x.ts'"],
+		['timeout then env -S', "timeout 5 env -S 'rm x'"],
+		['env -C', 'env -C apps/web/src touch openspec/progress/x.md'],
+		['env -i', 'env -i cat apps/web/docs/a.md'],
+		['PATH assignment', 'PATH=apps/web/docs cat x'],
+		['bare PATH assignment then reader', 'PATH=apps/web/docs; cat x'],
+		['git external diff variable', 'GIT_EXTERNAL_DIFF=rm git diff'],
+		['env git pager variable', 'env GIT_PAGER=rm git log'],
+		['git -c fsmonitor', "git -c core.fsmonitor='rm -rf apps/web/src' status"],
+		['git -c diff.external', 'git -c diff.external=rm diff'],
+		['git --config-env', 'git --config-env=core.pager=X log'],
+		['git --exec-path', 'git --exec-path=apps/web/docs status'],
+		['git -C', 'git -C apps/web/docs/x status'],
+		['git --git-dir', 'git --git-dir=apps/web/docs/x/.git status'],
+		['git --work-tree', 'git --work-tree apps/web/docs status'],
+		['git --ext-diff', 'git diff --ext-diff'],
+		['git --textconv', 'git diff --textconv HEAD'],
+		['git grep --open-files-in-pager', 'git grep --open-files-in-pager=rm x'],
+		['git grep abbreviated pager', 'git grep --open-f=rm x'],
+		['git grep -O', 'git grep -Orm x'],
+		['git config written under docs', 'echo x > apps/web/docs/x/.git/config'],
+		['rg --pre', 'rg --pre rm x apps/web/src'],
+		['rg --pre=', 'rg --pre=rm x .'],
+		['rg --pre-glob', "rg --pre-glob '*.md' x ."],
+		['rg -z', 'rg -z x .'],
+		['rg clustered -z', 'rg -nz x .'],
+		['rg --search-zip', 'rg --search-zip x .'],
+		['rg --hostname-bin', 'rg --hostname-bin=rm x .'],
+		['xargs rg', 'ls apps/web/docs | xargs rg x'],
+		['sort --compress-program', 'sort --compress-program=rm apps/web/docs/a.md'],
+		['sort abbreviated compress', 'sort --compress=rm apps/web/docs/a.md'],
+		['printf -v', 'printf -v PATH apps/web/docs'],
+		['sed s///ge', "sed -n 's/x/rm y/ge' apps/web/docs/a.md"],
+		['sed s///gw', "sed -n 's/x/y/gw apps/web/src/a.ts' apps/web/docs/a.md"],
+		['sed abbreviated --expression', 'sed --expr=s/x/y/e apps/web/docs/a.md'],
+		['sed script attached to -e', 'sed -es/x/y/e apps/web/docs/a.md'],
+		['sed clustered -f', 'sed -nf apps/web/docs/s.sed apps/web/docs/a.md'],
+		['time -o', 'command time -o apps/web/src/a.ts ls'],
+		['install --strip-program', 'install -s --strip-program=apps/web/docs/x apps/web/docs/a apps/web/docs/b'],
+	];
+	for (const [label, command] of blocked) {
+		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+	}
+});
+
+test('block-non-docs-writes keeps the reader options the curator uses', () => {
+	const allowed = [
+		['git no-ext-diff', 'git diff --no-ext-diff HEAD'],
+		['git log patch', 'git log -p -5 -- apps/web/docs'],
+		['git no-pager', 'git --no-pager diff HEAD --stat'],
+		['git grep', 'git grep -n rule -- apps/web/docs'],
+		['rg no-config', 'rg -n --no-config x apps/web/docs'],
+		['rg with a pattern flag', 'rg -n -e foo -g "*.md" apps/web/docs'],
+		['sort unique', 'sort -u apps/web/docs/a.md'],
+		['sed address read', "sed -n '/error/p' apps/web/docs/a.md"],
+		['sed -e read', "sed -n -e '1,5p' apps/web/docs/a.md"],
+		['sed in-place on docs', "sed -i -e 's/a/b/g' apps/web/docs/a.md"],
+		['timeout reader', 'timeout 5 cat apps/web/docs/a.md'],
+		['env without options', 'env cat apps/web/docs/a.md'],
+		['time -p reader', 'time -p cat apps/web/docs/a.md'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	}
+});
+
+test('block-non-docs-writes keeps every command the curator intent requires', () => {
+	const allowed = [
+		['graph unpack', 'pnpm graph:unpack'],
+		['graph unpack when missing', '[ -f graphify-out/graph.json ] || pnpm graph:unpack'],
+		['command lookup', 'command -v graphify'],
+		['graphify install', "uv tool install 'graphifyy[sql,terraform]==0.9.62'"],
+		['graphify explain', 'graphify explain foo'],
+		['graphify path', 'graphify path "A" "B"'],
+		['git status short', 'git status --short'],
+		['git diff stat', 'git diff HEAD --stat'],
+		['git log oneline', 'git log --oneline -5'],
+		['git show stat', 'git show HEAD --stat'],
+		['cat', 'cat apps/web/docs/conventions.md'],
+		['rg -n', 'rg -n rule apps/web/docs'],
+		['grep -rn', 'grep -rn rule apps/web/docs'],
+		['sed range read', "sed -n '1,20p' apps/web/docs/conventions.md"],
+		['head', 'head -n 20 apps/web/docs/conventions.md'],
+		['tail', 'tail -n 20 apps/web/docs/conventions.md'],
+		['wc -l', 'wc -l apps/web/docs/conventions.md'],
+		['ls', 'ls apps/web/docs'],
+		['find by name', 'find apps/web/docs -name "*.md"'],
+		['heredoc into docs', "cat > apps/web/docs/conventions.md <<'EOF'\nx\nEOF"],
+		['heredoc into progress', "cat > openspec/progress/curation_x.md <<'EOF'\nx\nEOF"],
+		['redirect into docs', 'echo x > apps/web/docs/conventions.md'],
+		['redirect into progress', 'echo x > openspec/progress/curation_x.md'],
+		['tee into docs', 'echo x | tee apps/web/docs/conventions.md'],
+		['tee into progress', 'echo x | tee openspec/progress/curation_x.md'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	}
+});
+
+test('block-non-docs-writes denies directory changes and git metadata shapes', () => {
+	const blocked = [
+		['cd then git', 'cd apps/web/docs && git status --short'],
+		['pushd', 'pushd apps/web/docs'],
+		['popd', 'popd'],
+		['cd alone', 'cd apps/web/docs'],
+		['builtin cd', 'builtin cd apps/web/docs'],
+		['HEAD file', 'printf x > apps/web/docs/sample/HEAD'],
+		['objects directory', 'mkdir -p apps/web/docs/sample/objects'],
+		['config file', 'touch apps/web/docs/sample/config'],
+		['refs directory segment', 'echo x > openspec/progress/refs/a.md'],
+		['packed-refs file', 'echo x > apps/web/docs/sample/packed-refs'],
+		['index file', 'echo x > apps/web/docs/sample/index'],
+		['commondir file', 'echo x > apps/web/docs/sample/commondir'],
+		['gitdir file', 'echo x > apps/web/docs/sample/gitdir'],
+		['hooks directory segment', 'echo x > apps/web/docs/sample/hooks/a.md'],
+		['info directory segment', 'echo x > apps/web/docs/sample/info/a.md'],
+		['worktrees directory segment', 'mkdir -p apps/web/docs/sample/worktrees'],
+		['dot-git directory segment', 'mkdir -p apps/web/docs/sample/.git'],
+		['HEAD with a trailing slash', 'mkdir -p apps/web/docs/sample/HEAD/'],
+		['config in another case', 'touch apps/web/docs/sample/Config'],
+		['heredoc into config', "cat > apps/web/docs/sample/config <<'EOF'\n[core]\nEOF"],
+		['sed -i on config', "sed -i 's/a/b/' apps/web/docs/sample/config"],
+		['patch adds config', patch('*** Begin Patch\n*** Add File: apps/web/docs/sample/config\n+x\n*** End Patch')],
+		['cp a HEAD into a docs directory', 'cp .git/HEAD apps/web/docs/sample/'],
+		['cp -r a git directory into docs', 'cp -r .git apps/web/docs/sample'],
+		['mv objects into docs', 'mv apps/web/docs/objects apps/web/docs/sample/'],
+	];
+	for (const [label, payloadOrCommand] of blocked) {
+		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
+		assertExit('block-non-docs-writes.sh', payload, BLOCK, label);
+	}
+	const allowed = [
+		['doc named after a git word', 'echo x > apps/web/docs/config.md'],
+		['doc with a HEAD prefix', 'echo x > apps/web/docs/HEADER.md'],
+		['doc under a refs-like directory', 'echo x > apps/web/docs/references/a.md'],
+		['doc named index.md', 'echo x > apps/web/docs/index.md'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	}
+});
+
+test('block-non-docs-writes parses writer options against an allow-list', () => {
+	const blocked = [
+		['sort clustered -o', 'sort -ro apps/web/src/x apps/web/docs/a.md'],
+		['sort abbreviated --output', 'sort --outp=apps/web/src/x apps/web/docs/a.md'],
+		['sort -o to docs', 'sort -o apps/web/docs/b.md apps/web/docs/a.md'],
+		['sort --output', 'sort --output apps/web/docs/b.md apps/web/docs/a.md'],
+		['cp clustered -t', 'cp -rt apps/web/src apps/web/docs/a.md'],
+		['cp abbreviated --target-directory', 'cp --target=apps/web/src apps/web/docs/a.md'],
+		['cp -t to docs', 'cp -t apps/web/docs apps/web/docs/a.md'],
+		['cp long option', 'cp --recursive apps/web/docs/a apps/web/docs/b'],
+		['cp unknown short option', 'cp -a apps/web/docs/a apps/web/docs/b'],
+		['cp -S suffix value', 'cp -S x apps/web/docs/a.md apps/web/docs/b.md'],
+		['cp end of options', 'cp -- apps/web/docs/a.md apps/web/docs/b.md'],
+		['cp with one operand', 'cp apps/web/docs/a.md'],
+		['mv -t', 'mv -t apps/web/src apps/web/docs/a.md'],
+		['mv source outside docs', 'mv apps/web/src/a.ts apps/web/docs/a.ts'],
+		['mv -b backup', 'mv -b apps/web/docs/a.md apps/web/docs/b.md'],
+		['rm long option', 'rm --recursive openspec/progress/old'],
+		['rm -d', 'rm -d openspec/progress/old'],
+		['mkdir -m', 'mkdir -m 777 apps/web/docs/new'],
+		['mkdir --parents', 'mkdir --parents apps/web/docs/new'],
+		['touch -d', 'touch -d 2020-01-01 apps/web/docs/a.md'],
+		['touch -r', 'touch -r apps/web/docs/b.md apps/web/docs/a.md'],
+		['tee -p', 'echo x | tee -p apps/web/docs/a.md'],
+		['tee --append', 'echo x | tee --append apps/web/docs/a.md'],
+		['uniq -f value counted', 'uniq -f 1 apps/web/docs/a.md apps/web/src/x'],
+		['uniq output operand to docs', 'uniq apps/web/docs/a.md apps/web/docs/b.md'],
+		['uniq clustered -f value', 'uniq -cf 1 apps/web/docs/a.md apps/web/src/x'],
+		['uniq --skip-fields value', 'uniq --skip-fields 1 apps/web/docs/a.md apps/web/src/x'],
+		['uniq abbreviated --check-chars value', 'uniq --check 2 apps/web/docs/a.md apps/web/src/x'],
+		['uniq after end of options', 'uniq -- apps/web/docs/a.md apps/web/src/x'],
+		['uniq -o', 'uniq -o apps/web/src/x apps/web/docs/a.md'],
+		['ln', 'ln -s a apps/web/docs/b'],
+		['chmod', 'chmod 600 apps/web/docs/a.md'],
+		['chown', 'chown root apps/web/docs/a.md'],
+		['chgrp', 'chgrp root apps/web/docs/a.md'],
+		['install', 'install apps/web/docs/a.md apps/web/docs/b.md'],
+		['rmdir', 'rmdir apps/web/docs/old'],
+		['unlink', 'unlink apps/web/docs/a.md'],
+		['truncate', 'truncate -s 0 apps/web/docs/a.md'],
+		['dd', 'dd if=apps/web/docs/a.md of=apps/web/docs/b.md'],
+	];
+	for (const [label, command] of blocked) {
+		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+	}
+	const allowed = [
+		['tee -a progress', 'tee -a openspec/progress/curation_x.md'],
+		['tee to stdout only', 'echo x | tee'],
+		['cp within docs', 'cp apps/web/docs/a.md apps/web/docs/b.md'],
+		['cp -rf within docs', 'cp -rf apps/web/docs/a apps/web/docs/b'],
+		['cp from source into docs', 'cp apps/web/src/a.ts apps/web/docs/a.ts'],
+		['mv -fv within docs', 'mv -fv apps/web/docs/a.md apps/web/docs/b.md'],
+		['mkdir -p progress', 'mkdir -p openspec/progress/sub'],
+		['mkdir -pv docs', 'mkdir -pv apps/web/docs/sub'],
+		['rm -f progress', 'rm -f openspec/progress/old.md'],
+		['rm -rf progress', 'rm -rf openspec/progress/old'],
+		['touch docs', 'touch apps/web/docs/a.md'],
+		['sort reader', 'sort apps/web/docs/a.md'],
+		['sort with a separator and key', 'sort -t: -k2 apps/web/docs/a.md'],
+		['uniq -c reader', 'uniq -c apps/web/docs/a.md'],
+		['uniq -f value reader', 'uniq -f 1 apps/web/docs/a.md'],
+		['uniq --skip-chars value reader', 'uniq --skip-chars=2 apps/web/docs/a.md'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
 	}
 });
 
