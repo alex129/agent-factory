@@ -7,7 +7,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
 1. **Read context**: Check `openspec/progress/` for existing reports from a previous session. If progress files exist, resume from the last completed step using this mapping:
    - Presence of `impl_{change}_batch{N}.md` files only → step 7 partially complete, resume from the next pending batch
-   - Presence of `intent_{change}_batch{N}.md` with no matching `impl_{change}_batch{N}.md` → that batch's intent phase is pending: read the intent file, judge it (step 7b), and relaunch that batch's implementer (the original agent did not survive the session) with the Implementer Template plus the intent file path and your verdict (`OK` or a correction), stated in the prompt as the leader's verdict on that intent — that is the approved-intent branch of the implementer's step 4, so it implements and replies `done`/`blocked` instead of writing a new intent
+   - Presence of a pending intent file with no matching report — `intent_{change}_batch{N}.md` without `impl_{change}_batch{N}.md`, in Epic mode `intent_{change}_{flux-id}_batch{N}.md` without `impl_{change}_{flux-id}_batch{N}.md`, or in a fix round `intent_{change}_fix{N}.md` without `impl_{change}_fix{N}.md` → that batch's intent phase is pending: read the intent file, judge it (step 7b), and relaunch that batch's implementer (the original agent did not survive the session) with its template (the Implementer Template, or the Fix Template for a `fix{N}` intent) plus the intent file path and your verdict (`OK` or a correction), stated in the prompt as the leader's verdict on that intent — that is the approved-intent branch of the implementer's step 4, so it implements and replies `done`/`blocked` instead of writing a new intent
    - All `impl_{change}_batch*.md` present but no `review_{change}.md` → step 7.5 (run verification)
    - Presence of `impl_{change}_fix-tests.md` but no `review_{change}.md` → step 7.5 (re-run verification after fix attempt; the retry has been consumed)
    - Presence of `review_{change}.md` with `CHANGES_REQUESTED` → step 9, classify the findings and continue the fix loop
@@ -58,13 +58,16 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    Behaviours to preserve: {spec scenarios touching the files in scope + anything the tasks say must not change}
 
    ## Architecture
-   {full content of architecture.md}
+   {full content of architecture.md — backend, web, mobile}
 
    ## Conventions
    {full content of conventions.md}
 
    ## Canonical Patterns
-   {full content of patterns.md}
+   {full content of patterns.md — backend, web, mobile}
+
+   ## Domain models
+   {full content of domain-models.md — shared}
 
    ## Location knowledge
    {for each graph query you ran in step 3.6: the exact command, and its result reduced to the
@@ -82,7 +85,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
    **Intent rule**: `## Intent` is always the first section of the digest — implementers, the reviewer and the curator all receive it. It states what the change is *for*, so a sub-agent can tell a faithful edit from a harmful one. Build it from the proposal, the Linear task, the spec scenarios and the exploration; never leave a line empty — write `None` when a source has nothing for it.
 
-   Read the docs ONCE here. You will paste this block verbatim into every implementer and reviewer prompt below. The `## Canonical Patterns` section is mandatory for backend, web, and mobile environments (all have a `patterns.md`). For shared, omit it if the file does not exist.
+   Read the docs ONCE here. You will paste this block verbatim into every implementer and reviewer prompt below. Emit one section per doc in the environment's Harness Docs column, and omit the sections whose doc the environment does not list: `## Architecture` and `## Canonical Patterns` are mandatory for backend, web and mobile (all have `architecture.md` and `patterns.md`); shared emits `## Conventions` and `## Domain models` instead. `## Intent` and `## Conventions` are always present. The implementer's step 0 checks exactly this set.
 
 7. **Launch implementer(s)**: For each batch:
 
@@ -126,6 +129,8 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
      If at least one in-scope CRITICAL exists, launch the fix round automatically. If every CRITICAL is out of scope or contested, there is nothing to fix in this run: go to step 10 with the verdict and the Follow-ups (no curator, the block is not `APPROVED`).
 
+     **WARNING-only `CHANGES_REQUESTED`** (the report lists zero CRITICAL findings — a round-1 review may request changes for WARNING-level smells or readability alone): fix rounds exist only for in-scope CRITICALs, so launch no fix round and do not relaunch the reviewer for a different verdict. Record every WARNING as a Follow-up and go to step 10 — the block is not `APPROVED`, so no curator runs. Say first in the final result that the run ended with a WARNING-only `CHANGES_REQUESTED`.
+
      a. Before launching the fix, copy the current review report to `openspec/progress/review_{change}_round{N}.md` so it survives the reviewer overwriting it. Round 1's report becomes `round1`, and so on.
      b. Launch a correction implementer batch scoped to the in-scope CRITICAL findings only, using the Fix Template with report path `openspec/progress/impl_{change-name}_fix{N}.md` (N = the round being fixed).
      c. Capture the fix diff: the fix batch is uncommitted, so run `git diff HEAD` scoped to the files the fix implementer reported as Created/Modified (plus `git status --short` for files it newly created). This capture is **over-inclusive** — nothing is committed before step 11, so it contains the whole current state of those files versus `HEAD` (the round-1 implementation lines plus the fix), not only the lines the fix changed. Say so when you pass it on, and state that lines predating the fix are to be treated as OUTSIDE the fix diff for admissibility purposes.
@@ -138,10 +143,10 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 10. **Present final result — NO commit, NO cleanup**: Present to the user: a summary of what was implemented per queue entry, files changed (`git status --short`), verification results, and the reviewer verdict. Add these sections, writing `None` for an empty one:
     - **Decisions** — every choice you took without asking (untagged-section assignments, intent corrections, task-defect resolutions backed by evidence)
     - **Doubts** — every narrowest-safe-option you took where the evidence did not settle the question
-    - **Follow-ups** — out-of-scope or contested CRITICALs, Deferred Notes, unresolved findings at the round cap, and the curator's follow-ups
-    - **Aprendizajes incorporados** — from the curation report: each learning and the doc files edited, or `No-op` (omit when the curator did not run)
+    - **Follow-ups** — out-of-scope or contested CRITICALs, the WARNINGs of a WARNING-only `CHANGES_REQUESTED`, Deferred Notes, unresolved findings at the round cap, and the curator's follow-ups
+    - **Aprendizajes incorporados** — present whenever the curator ran: from the curation report, each learning with its evidence and the doc files edited, or, on `No-op`, the statement that no learnings were incorporated. Omit it only when the curator did not run
 
-    When the run ended early (second verification failure in step 7.5, or the round cap in step 9), say so first and include every relevant report. Do NOT commit anything and do NOT delete progress files — they hold the per-entry file lists needed in step 11. State explicitly that the work is ready and that commits will be created only when the user asks for them.
+    When the run ended early or unapproved (second verification failure in step 7.5, the round cap in step 9, or a `CHANGES_REQUESTED` with nothing in scope to fix), say so first and include every relevant report. Do NOT commit anything and do NOT delete progress files — they hold the per-entry file lists needed in step 11. State explicitly that the work is ready and that commits will be created only when the user asks for them.
 
 11. **Commit phase (only on the user's explicit order)**: When — and only when — the user explicitly asks to commit:
 
@@ -306,7 +311,7 @@ Launch with `subagent_type: 'implementer'`. Include in the prompt:
 - The specific tasks for this batch (copied from tasks.md)
 - The batch's risk tag from step 4: `risk: normal` or `risk: high`
 - On a `risk: high` batch, the intent instruction: "Before editing any file, write `openspec/progress/intent_{change-name}_batch{N}.md` (Epic mode: `intent_{change-name}_{flux-id}_batch{N}.md`) with your planned edits, the behaviour you will remove or alter, and the evidence for each removal. Reply ONLY `intent -> <that path>` and stop. I will continue this same conversation with `OK` or a correction; then implement and reply `done`/`blocked`."
-- Scoped checks: the implementer may run `pnpm --filter <pkg> exec vitest run [--project=unit] <path>…` (explicit path required) and `pnpm --filter <pkg> ts-check` as feedback while it works; they are not the gate — step 7.5 is
+- Scoped checks: the implementer may run `pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…` (explicit test-file path required: each a `.test.*`/`.spec.*` file, not a directory, not under `integration/` or `e2e/`) and `pnpm --filter <pkg> ts-check` as feedback while it works; they are not the gate — step 7.5 is
 - Report path: `openspec/progress/impl_{change-name}_batch{N}.md` — in Epic mode: `openspec/progress/impl_{change-name}_{flux-id}_batch{N}.md`
 
 Expected response (single line):
@@ -399,7 +404,7 @@ Launch with `subagent_type: 'implementer'`. Include in the prompt:
 
 - **Context digest** (built in step 6) — paste the full `--- CONTEXT DIGEST ---` block inline.
 - A `--- TEST FAILURE ---` block with the failing command(s) and the captured output tail.
-- Instruction: "The verification step failed. Investigate the failure and fix it — you may modify code or tests as appropriate. You may run scoped checks on the failing area — `pnpm --filter <pkg> exec vitest run [--project=unit] <path>…` with an explicit path, and `pnpm --filter <pkg> ts-check`; every other verification command is blocked by a hook. The leader will re-run the full verification after you report `done`."
+- Instruction: "The verification step failed. Investigate the failure and fix it — you may modify code or tests as appropriate. You may run scoped checks on the failing area — `pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…` with an explicit test-file path (a `.test.*`/`.spec.*` file, not a directory), and `pnpm --filter <pkg> ts-check`; every other verification command is blocked by a hook. The leader will re-run the full verification after you report `done`."
 - Report path: `openspec/progress/impl_{change-name}_fix-tests.md` — in Epic mode: `openspec/progress/impl_{change-name}_{flux-id}_fix-tests.md`
 
 Expected response (single line):
@@ -421,10 +426,11 @@ Expected response (single line):
 ## Error Handling
 
 - If the reviewer reports CRITICAL issues: classify them (step 9) — in-scope ones go to an automatic fix round, out-of-scope or contested ones to Follow-ups; never ask the user
+- If the reviewer returns `CHANGES_REQUESTED` with zero CRITICAL findings: no fix round; record the WARNINGs as Follow-ups and go to step 10 with the block not `APPROVED` (step 9)
 - If tests fail: first failure → Fix-Tests round; second failure → end the run and present the result (step 7.5)
 - If an implementer responds `blocked`: read the report, decide with evidence or take the narrowest safe option and record a Doubt, then relaunch the batch (step 7b)
 - If an implementer responds `intent`: read the intent file, check it against `## Intent`, the specs and the graph, and continue the same agent with {{continue-agent}}, sending `OK` or a correction (step 7b)
-- If the curator responds `done` with a `No-op` report: continue to step 10; the final result shows `No-op` under "Aprendizajes incorporados"
+- If the curator responds `done` with a `No-op` report: continue to step 10; the final result keeps the "Aprendizajes incorporados" section and states there that no learnings were incorporated
 - If a sub-agent response doesn't match the expected single-line format: reject it, re-launch with a reminder of the format
 - If the reviewer requests changes 3 consecutive times on the same block: the run ends. Present all review reports (`review_{change}_round1.md`, `review_{change}_round2.md`, and the current `review_{change}.md`) and every unresolved finding in the final result (step 10); do not launch the curator
 - If Linear task can't be read: ask user for task details manually
