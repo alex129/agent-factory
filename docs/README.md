@@ -4,7 +4,7 @@ Maintenance reference for the AI agent configuration: what to edit, what never t
 
 ## Mental model
 
-The harness is provider-agnostic. There is a single neutral source — `harness/` (instructions, role bodies, role/provider config, path-scoped rules, hook scripts) plus `.agents/skills/` (skills, the neutral unit shared across providers) — that the generator `scripts/harness/build.mjs` compiles into committed, per-provider outputs (`CLAUDE.md`, `AGENTS.md`, `.claude/*`, `.codex/*`, `apps/{web,mobile}/AGENTS.md`). You always edit the source and regenerate; you never hand-edit a generated file, because the next regeneration silently overwrites it.
+The harness is provider-agnostic. There is a single neutral source — `harness/` (instructions, role bodies, role/provider config, path-scoped rules, hook scripts) plus `.agents/skills/` (skills, the neutral unit shared across providers) — that the generator `scripts/harness/build.mjs` compiles into committed, per-provider outputs (`CLAUDE.md`, `AGENTS.md`, `.claude/*`, `.codex/*`, `apps/{web,mobile,backend}/AGENTS.md`). You always edit the source and regenerate; you never hand-edit a generated file, because the next regeneration silently overwrites it.
 
 ## Source vs generated
 
@@ -12,9 +12,9 @@ The harness is provider-agnostic. There is a single neutral source — `harness/
 |---|---|
 | `harness/instructions.md` | `CLAUDE.md` |
 | `harness/roles/{leader,implementer,reviewer,explore,curator}.md` | `AGENTS.md` |
-| `harness/roles.yaml` | `apps/web/AGENTS.md`, `apps/mobile/AGENTS.md` |
-| `harness/providers/{claude,codex}.yaml` | `.claude/agents/*.md`, `.claude/settings.json`, `.claude/skills/*`, `.claude/rules/*` |
-| `harness/rules/*.md` | `.codex/config.toml`, `.codex/agents/*.toml`, `.codex/agents/leader.md` |
+| `harness/roles.yaml` | `.codex/config.toml`, `.codex/agents/*.toml`, `.codex/agents/leader.md` |
+| `harness/providers/{claude,codex}.yaml` | `.claude/agents/*.md`, `.claude/settings.json`, `.claude/skills/*` |
+| `harness/rules/*.md` | `.claude/rules/*`, `apps/web/AGENTS.md`, `apps/mobile/AGENTS.md`, `apps/backend/AGENTS.md` |
 | `harness/hooks/*.sh` (incl. `codex-dispatch.sh`, `block-verification.sh`, `block-unscoped-verification.sh`, `block-non-docs-writes.sh`) | `.codex/hooks.json`, `.codex/hooks/dispatch.sh`, `.codex/skills/*` |
 | `harness/hooks/lib/*.sh` (shared matching logic sourced by the verification hooks, e.g. `verification-patterns.sh`) | |
 | `.agents/skills/*` | |
@@ -32,7 +32,7 @@ Hook roles: `block-verification.sh` blocks every verification command for review
 
 **The project instructions (CLAUDE.md / AGENTS.md)** — edit `harness/instructions.md`. Both generated files come from this one source plus a per-provider appendix, so a change here shows up in both after rebuilding.
 
-**A path-scoped rule** — edit or add a file under `harness/rules/`.
+**A path-scoped rule** — edit or add a file under `harness/rules/`. A new rule file `harness/rules/<app>.md` must also have its app added to `RULE_APPS` in `scripts/harness/build.mjs`; that constant drives `.claude/rules/<app>.md`, `apps/<app>/AGENTS.md` and its `.gitattributes` entry.
 
 **A skill** — edit the source under `.agents/skills/<name>/`. It is regenerated into `.claude/skills/` and `.codex/skills/`.
 

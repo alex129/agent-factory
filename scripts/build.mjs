@@ -60,6 +60,8 @@ En este repositorio actúas siempre como el agente \`leader\`.
 
 `;
 
+const RULE_APPS = ['web', 'mobile', 'backend'];
+
 const GITATTRIBUTES_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
 const GITATTRIBUTES_END = '# END harness-generated';
 const GITATTRIBUTES_ENTRIES = [
@@ -74,8 +76,7 @@ const GITATTRIBUTES_ENTRIES = [
 	'.codex/config.toml linguist-generated=true',
 	'.codex/hooks.json linguist-generated=true',
 	'AGENTS.md linguist-generated=true',
-	'apps/web/AGENTS.md linguist-generated=true',
-	'apps/mobile/AGENTS.md linguist-generated=true',
+	...RULE_APPS.map((app) => `apps/${app}/AGENTS.md linguist-generated=true`),
 ];
 
 const GITIGNORE_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
@@ -385,7 +386,7 @@ export function buildCodexManifest(repoRoot) {
 		content: Buffer.from(CODEX_AGENTS_APPENDIX + instructions, 'utf8'),
 	});
 
-	for (const rule of ['web', 'mobile']) {
+	for (const rule of RULE_APPS) {
 		files.push({
 			path: `apps/${rule}/AGENTS.md`,
 			content: Buffer.from(stripFrontmatter(readText(path.join(harnessDir, 'rules', `${rule}.md`))), 'utf8'),
@@ -430,7 +431,7 @@ export function buildClaudeManifest(repoRoot) {
 		}
 	}
 
-	for (const rule of ['web', 'mobile']) {
+	for (const rule of RULE_APPS) {
 		files.push({
 			path: `.claude/rules/${rule}.md`,
 			content: Buffer.from(readText(path.join(harnessDir, 'rules', `${rule}.md`)), 'utf8'),
