@@ -22,7 +22,7 @@ roles:
     disallowed_tools: "Write, Edit"
     notes: ""
   implementer:
-    description: '"Implements one batch of an OpenSpec change. Invoked by the leader with a context digest. Never runs verification — the reviewer validates."'
+    description: '"Implements one batch of an OpenSpec change. Invoked by the leader with a context digest. May run scoped checks on the files it touches; the leader runs the full verification gate."'
     color: blue
     max_turns: 150
     permission_mode: acceptEdits
@@ -32,4 +32,10 @@ roles:
     color: green
     max_turns: 50
     disallowed_tools: "Edit"
+    notes: ""
+  curator:
+    description: '"Curates generalizable learnings from an APPROVED block into the per-environment docs as rules with evidence. Launched by the leader once per block. No-op by default. NEVER writes code, NEVER asks questions, NEVER runs verification."'
+    color: yellow
+    max_turns: 60
+    permission_mode: acceptEdits
     notes: ""

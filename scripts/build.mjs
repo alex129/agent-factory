@@ -11,16 +11,18 @@ export function getRepoRoot() {
 
 const EXTERNAL_SKILLS = ['terraform-specialist', 'vercel-react-best-practices'];
 
-const AGENT_ROLES = ['leader', 'implementer', 'reviewer'];
+const AGENT_ROLES = ['leader', 'implementer', 'reviewer', 'curator'];
 
 const CLAUDE_ROLE_TOKENS = {
 	'{{explore}}': 'Explore',
 	'{{agents-dir}}': '.claude/agents',
+	'{{continue-agent}}': "`SendMessage` addressed to that implementer's agent id (the id returned when you launched it)",
 };
 
 const CODEX_ROLE_TOKENS = {
 	'{{explore}}': 'explore',
 	'{{agents-dir}}': '.codex/agents',
+	'{{continue-agent}}': '`followup_task` addressed to that same implementer agent',
 };
 
 function renderRoleBody(body, tokens) {
@@ -175,7 +177,7 @@ function applyGitignore(current) {
 	return `${base}\n${block}`;
 }
 
-const CODEX_AGENT_ROLES = ['implementer', 'reviewer', 'explore'];
+const CODEX_AGENT_ROLES = ['implementer', 'reviewer', 'curator', 'explore'];
 const CODEX_MAIN_AGENT = 'leader';
 const CODEX_SANDBOX_MODE = 'workspace-write';
 const CODEX_READ_ONLY_SANDBOX_MODE = 'read-only';
@@ -190,6 +192,8 @@ const CODEX_ROLE_DESCRIPTIONS = {
 		'Orchestrator. Reads the Linear task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.',
 	implementer: "Implements exactly one batch of tasks from the leader's context digest and reports to openspec/progress/.",
 	reviewer: 'Reviews the block for correctness, accessibility, conventions and smells; never edits code, never runs verification.',
+	curator:
+		'Curates generalizable learnings from an APPROVED block into the per-environment docs as rules with evidence; no-op by default, never writes code, never runs verification.',
 	explore:
 		'Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.',
 };
@@ -197,7 +201,8 @@ const CODEX_ROLE_DESCRIPTIONS = {
 const CODEX_ROLE_APPENDICES = {
 	leader: `## Platform notes (Codex)
 
-- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"reviewer"\`, \`"explore"\`} — never role-less. Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"reviewer"\`, \`"curator"\`, \`"explore"\`} — never role-less. Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. Use \`"curator"\` once per \`APPROVED\` block (step 9.5). A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- When a high-risk implementer replies \`intent -> <path>\`, it has stopped and is waiting: after judging the intent report, continue that **same** agent with \`followup_task\`, sending \`OK\` or your correction, then \`wait_agent\` again for its \`done\`/\`blocked\` reply. Never spawn a new implementer to continue a pending intent.
 - There is no \`AskUserQuestion\` tool: ask the user directly in chat and wait for the answer.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly when the protocol calls for one. The pipeline is invoked as \`$task\`.
@@ -205,7 +210,8 @@ const CODEX_ROLE_APPENDICES = {
 - Connect your own MCP connectors (Linear, GitHub, Notion) in Codex — the harness declares none. Name the Linear connector \`linear-server\` and the GitHub connector \`github\` so their tool ids match the skills (\`mcp__linear-server__…\`, \`mcp__github__…\`); Notion is configured per developer.`,
 	implementer: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook blocks every verification command (tests, typecheck, linters) — verification is the leader's responsibility, never yours.
+- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only scoped checks — \`pnpm --filter <pkg> exec vitest run <path>…\` with an explicit path, and \`pnpm --filter <pkg> ts-check\` — and blocks every other verification command (full test suites, root typecheck, linters). Scoped checks are feedback for you; the leader runs the full verification gate.
+- On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
@@ -215,6 +221,11 @@ const CODEX_ROLE_APPENDICES = {
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
+	curator: `## Platform notes (Codex)
+
+- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only to the target docs and \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes outside \`apps/*/docs/\`, \`packages/*/docs/\` and \`openspec/progress/\`, and blocks every verification command.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`,
 	explore: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "explore"\` for a read-only broad-exploration step. Read with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines; never write source and never run verification (tests, typecheck, linters, builds) — a PreToolUse hook blocks both \`apply_patch\` writes to source and every verification command. Return your findings as conclusions with \`file:line\`, and state the breadth you searched.
@@ -230,7 +241,7 @@ Fluxput: plataforma de soporte de campo. Monorepo pnpm con Clean Architecture.
 You are running on the main thread, which is the **leader** role. Before doing any work, read \`.codex/agents/leader.md\` — it is the full leader Orchestration Protocol — and follow it step by step without skipping steps.
 
 - Present the batch plan and get the user's approval before any implementation (leader step 5). There is no \`AskUserQuestion\` tool: ask in chat and wait for the answer.
-- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"reviewer"\`, \`"explore"\`} — never role-less. Use \`"explore"\` for the read-only broad-exploration step before planning. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"reviewer"\`, \`"curator"\`, \`"explore"\`} — never role-less. Use \`"explore"\` for the read-only broad-exploration step before planning, and \`"curator"\` once per \`APPROVED\` block. Continue an implementer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to \`apps/\`, \`packages/\`, \`src/\`, \`tests/\` on the main thread. Delegate every code change to the implementer.
 - The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
 - Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them \`linear-server\` and \`github\` so their tool ids match the skills; Notion is configured per developer.

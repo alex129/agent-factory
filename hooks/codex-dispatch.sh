@@ -33,6 +33,10 @@ run_hook() {
 
 case "$agent_type" in
   implementer)
+    run_hook block-unscoped-verification.sh
+    ;;
+  curator)
+    run_hook block-non-docs-writes.sh
     run_hook block-verification.sh
     ;;
   reviewer)
