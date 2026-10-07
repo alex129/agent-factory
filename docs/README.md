@@ -11,12 +11,18 @@ The harness is provider-agnostic. There is a single neutral source — `harness/
 | Edit here (source) | Never hand-edit (generated) |
 |---|---|
 | `harness/instructions.md` | `CLAUDE.md` |
-| `harness/roles/{leader,implementer,reviewer,explore}.md` | `AGENTS.md` |
+| `harness/roles/{leader,implementer,reviewer,explore,curator}.md` | `AGENTS.md` |
 | `harness/roles.yaml` | `apps/web/AGENTS.md`, `apps/mobile/AGENTS.md` |
 | `harness/providers/{claude,codex}.yaml` | `.claude/agents/*.md`, `.claude/settings.json`, `.claude/skills/*`, `.claude/rules/*` |
 | `harness/rules/*.md` | `.codex/config.toml`, `.codex/agents/*.toml`, `.codex/agents/leader.md` |
-| `harness/hooks/*.sh` (incl. `codex-dispatch.sh`) | `.codex/hooks.json`, `.codex/hooks/dispatch.sh`, `.codex/skills/*` |
+| `harness/hooks/*.sh` (incl. `codex-dispatch.sh`, `block-verification.sh`, `block-unscoped-verification.sh`, `block-non-docs-writes.sh`) | `.codex/hooks.json`, `.codex/hooks/dispatch.sh`, `.codex/skills/*` |
+| `harness/hooks/lib/*.sh` (shared matching logic sourced by the verification hooks, e.g. `verification-patterns.sh`) | |
 | `.agents/skills/*` | |
+| `scripts/harness/hooks.test.mjs` (hook tests) | |
+
+Hand-maintained, not generated: `.claude/routines/*.md` (e.g. `epic-task-implementer.md`) and `openspec/config.yaml`. They mirror the leader protocol by hand, so a change to the leader's flow must be copied into them in the same PR.
+
+Hook roles: `block-verification.sh` blocks every verification command for reviewer, explore and curator; `block-unscoped-verification.sh` is the implementer's hook and allows only `pnpm --filter <pkg> exec vitest run [--project=unit] <path>…` (explicit path) and `pnpm --filter <pkg> ts-check`; `block-non-docs-writes.sh` confines the curator's shell writes to `apps/*/docs/`, `packages/*/docs/` and `openspec/progress/`.
 
 ## How to change X
 
@@ -42,16 +48,18 @@ pnpm harness:build
 
 - `pnpm harness:build` regenerates every per-provider output from the neutral source and overwrites the generated files in place.
 - `pnpm harness:check` regenerates into a scratch tree and byte-diffs it against the committed outputs. CI runs this as the `harness-check` job and fails on any drift.
+- `pnpm harness:test` (`node --test scripts/harness/hooks.test.mjs`) spawns every hook with table-driven payloads and asserts its allow/deny decision. Run it after any edit under `harness/hooks/`; CI runs it in the `harness-check` job.
 - `.husky/pre-commit` runs `harness:build` and stages the regenerated paths automatically — it never blocks a commit, it just keeps generated output in sync.
 - A hand-edit to any generated file is invisible until someone regenerates, at which point it is silently overwritten. If you need a change to persist, it belongs in the source.
 
 ## Gotchas
 
 - **Fresh checkout**: run `pnpm install` before the first `pnpm harness:build` — the generator depends on the `yaml` package, and `harness:build` fails with a missing-module error without it.
-- **Restart after switching context**: after checking out a branch that adds/removes the harness, or after any change to hooks/config, restart the Claude Code session (hooks are snapshotted at session start) and restart the Codex desktop app (it loads project config only at startup). Skipping this shows up as non-blocking `PreToolUse ... No such file or directory` hook errors in Claude, or stale behaviour in Codex.
+- **Restart after switching context**: after checking out a branch that adds/removes the harness, or after any change to hooks/config, restart the Claude Code session (hooks are snapshotted at session start) and restart the Codex desktop app (it loads project config only at startup). Skipping this shows up as non-blocking `PreToolUse ... No such file or directory` hook errors in Claude, or stale behaviour in Codex. This applies after merging `harness-agent-autonomy-and-learning` too (new hooks and the `curator` role); Codex re-trust is not needed for it because `.codex/hooks.json` did not change.
+- **`pr-review` runs from `origin/main`**: a reviewer contract change (e.g. the `Repro test` cell or the removals audit) applies to PR reviews only once it is merged to main.
 - **Codex model slugs live only in `harness/providers/codex.yaml`** — there is no bare `gpt-5.6`; always use the concrete slug from that file.
 - **Codex trusts hooks by hash** — if `.codex/hooks.json` ever changes (a legitimate regeneration or otherwise), re-trust it in the Codex desktop app or hooks silently stop firing.
 
 ## Why it is built this way
 
-The full rationale (provider-agnostic design, the two-axis tier/effort model, drift enforcement, Codex hook-trust and startup-config constraints) is written up in the archived design doc: `openspec/changes/archive/2026-09-09-provider-agnostic-harness/design.md` (decisions D1–D16). This page is the steady-state "how to change it" reference; that doc is the "why".
+The full rationale (provider-agnostic design, the two-axis tier/effort model, drift enforcement, Codex hook-trust and startup-config constraints) is written up in the archived design doc: `openspec/changes/archive/2026-09-09-provider-agnostic-harness/design.md` (decisions D1–D16). D16 (Claude implementer at `effort: low`, Codex implementer `medium`) is superseded by `openspec/changes/harness-agent-autonomy-and-learning/design.md` Decision 3: the implementer now uses effort `balanced` (Claude model default, Codex `high`). That change also adds the scoped implementer checks, the autonomous review loop and the `curator` role. This page is the steady-state "how to change it" reference; that doc is the "why".

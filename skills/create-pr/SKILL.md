@@ -91,6 +91,7 @@ emoji type(scope): description (FLUX-XXX)
 Draft the body with:
 - **Summary** section with 1-3 bullet points
 - **Test Plan** section
+- **Aprendizajes incorporados** section (optional) — only when the run produced an `openspec/progress/curation_{change}.md` that is not `No-op`: one bullet per learning with its evidence and the doc file edited. Omit it otherwise.
 
 **Show the user the draft title and body. Ask for confirmation or edits before creating.**
 
