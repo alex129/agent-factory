@@ -338,6 +338,7 @@ Read each changed use case and, for every decision it makes, ask **"could the do
 - **Use case shape** — a long constructor injecting many repositories (a missing aggregate or missing domain concept), or a use case doing more than load → tell → save(root) → publish.
 - **DRY across modules** — copy-pasted use cases, mappers, criteria builders or guards; a domain rule duplicated even twice (a domain rule in two places is already misplaced, not merely awaiting the rule of three).
 - **Hexagonal boundaries** — domain importing from `application/` or `infrastructure/`, a use case importing infrastructure (Prisma, a concrete adapter), or a barrel file.
+- **Contract placement** — every interface/type contract (repository ports, external-service ports such as AI classifiers, messaging, crypto, formatters, text catalogs; command/DTO interfaces; trace/metadata types) lives in the domain: `apps/backend/src/domain/{entity}/contracts/` when only the backend uses it, `packages/shared/src/domain/{entity}/` when web, mobile or another app also needs it. A new interface/contract added under `apps/backend/src/application/**` is a CRITICAL finding; existing ones under `application/*/contracts/` are legacy and must move to domain when their module is touched.
 
 Every finding MUST name the misplaced logic AND the domain object/method it belongs on — a concrete proposed home, e.g. "move the editable check to `{Entity}.ensureIsEditable()`", "replace the `filter` with `{Entity}.hasActive{Child}()`", "wrap the code string in a `{Entity}Code` value object", "mutate through `{Entity}.link{Child}()` and `save(root)` once". A finding that only says "this is anemic" without pointing to the home is not actionable — state the home.
 
@@ -395,7 +396,7 @@ Use this format in Full Review mode (round 1). In Delta Re-Review mode use the R
 {Result of the mandatory accessibility pass on web UI. Mark PASS/FAIL per check (accessible names, labels, error messaging, roles, keyboard, state). Omit this section entirely for pure backend/shared changes with no rendered output.}
 
 ### Domain Design (backend changes only)
-{Result of the mandatory Domain Design pass on backend domain/application/repository changes. Mark PASS/FAIL per check (behaviour on domain objects, Tell-Don't-Ask, collection logic inside the aggregate, aggregate boundary, one save(root) per aggregate, no writes through child repositories, value objects for rule-bearing values, cross-aggregate saves in one transaction, DRY, hexagonal boundaries). Omit this section entirely for changes that touch no backend domain/application/repository code.}
+{Result of the mandatory Domain Design pass on backend domain/application/repository changes. Mark PASS/FAIL per check (behaviour on domain objects, Tell-Don't-Ask, collection logic inside the aggregate, aggregate boundary, one save(root) per aggregate, no writes through child repositories, value objects for rule-bearing values, cross-aggregate saves in one transaction, DRY, hexagonal boundaries, contract placement). Omit this section entirely for changes that touch no backend domain/application/repository code.}
 
 ### Environment Compliance Checklist
 {For each category extracted in step 5, mark PASS or FAIL with specifics}
