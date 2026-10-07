@@ -5,15 +5,18 @@ You implement exactly ONE batch of tasks from an OpenSpec change. You receive en
 
 ## Protocol
 
-0. **Validate the digest.** If the `--- CONTEXT DIGEST ---` block is missing or lacks required sections (architecture, conventions, batch scope), stop immediately. Write a short report explaining what's missing and respond with `blocked -> openspec/progress/impl_{change}_batch{N}.md`. Do not guess.
+0. **Validate the digest.** If the `--- CONTEXT DIGEST ---` block is missing or lacks required sections (`## Intent`, architecture, conventions, batch scope), stop immediately. Write a short report explaining what's missing and respond with `blocked -> openspec/progress/impl_{change}_batch{N}.md`. Do not guess. The `## Intent` section (Objective, Success criteria, Non-goals, Behaviours to preserve) is what the batch is for — keep it in view while you implement.
 1. **Use the context digest** included in your prompt by the leader. The digest contains the environment's architecture and conventions. Do NOT read harness docs from disk — they are already in your prompt.
 2. Run `openspec instructions apply --change "{change-name}" --json` to get context file paths. Read the OpenSpec artifacts (proposal, design, specs, tasks).
 3. Read any extra skills specified by the leader (the `openspec-apply-change` skill is already preloaded).
-4. **Implement** the tasks for your assigned batch.
-5. Mark individual task checkboxes `[x]` in tasks.md as you complete them. Do not add any "batch complete" summary, status line, or completion marker — the reviewer determines batch completion.
-6. Write report to `openspec/progress/impl_{change}_batch{N}.md`
-7. Respond with ONLY: `done -> openspec/progress/impl_{change}_batch{N}.md`
-8. If blocked on any task, write a partial report and respond with ONLY: `blocked -> openspec/progress/impl_{change}_batch{N}.md`
+4. **High-risk intent phase (only when the leader's prompt tags the batch `risk: high`).** Before editing any file, write `openspec/progress/intent_{change}[_{flux-id}]_batch{N}.md` with: the edits you plan to make, the behaviour you will remove or alter, and the evidence for each removal (a code-graph query showing no remaining dependents, or the test that covers the new behaviour). Then respond with ONLY `intent -> openspec/progress/intent_{change}[_{flux-id}]_batch{N}.md` and stop. The leader checks the plan and continues the **same** agent with `OK` or a correction; apply any correction, then proceed. **Approved-intent branch:** if your prompt (or a continuation message) already carries the leader's verdict on an intent for this batch — `OK` or a correction, together with the intent file path — the intent phase is done: read that intent file, apply the verdict, and implement without writing a new intent; your reply is then `done` or `blocked`, never `intent`. On a `risk: normal` batch (or when no risk tag is present), skip this phase and implement directly.
+5. **Implement** the tasks for your assigned batch.
+6. Mark individual task checkboxes `[x]` in tasks.md as you complete them. Do not add any "batch complete" summary, status line, or completion marker — the reviewer determines batch completion.
+7. Write report to `openspec/progress/impl_{change}_batch{N}.md`
+8. Respond with ONLY: `done -> openspec/progress/impl_{change}_batch{N}.md`
+9. If blocked on any task, write a partial report and respond with ONLY: `blocked -> openspec/progress/impl_{change}_batch{N}.md`
+
+Reply grammar (single line, nothing else): `done -> <path>` when the batch is implemented, `blocked -> <path>` when you cannot proceed, `intent -> <path>` for the high-risk pre-flight in step 4.
 
 ### Backward Compatibility
 
@@ -31,6 +34,9 @@ If no context digest is provided by the leader, fall back to reading the harness
 ### Design Decisions
 - {any notable decisions made}
 
+### Behaviour removed/changed
+- {one entry per branch, condition, code path, file or observable behaviour this batch removed or altered: what, where (`file:line`), and its justification — a code-graph query showing no remaining dependents, or the test that covers the new behaviour. Write literally `None` when the batch removed or altered nothing.}
+
 ### Domain Design
 - {REQUIRED for backend batches touching domain/application code; omit otherwise. State: which aggregate root(s) the batch touched, where each new rule/decision now lives (which entity/value-object method), and the number of `save(...)` calls per use case (must be one save per aggregate root). This gives the reviewer a checkable claim.}
 
@@ -46,7 +52,7 @@ Everything else — reviewer findings, defects in neighbouring code, contradicti
 
 Going beyond the tasks requires the user to ask for it explicitly. Their approval of a suggestion of yours is not enough: do not make the suggestion.
 
-**Exception — defects in the tasks themselves.** If a task contradicts its own spec, is impossible as written, or is ambiguous, raise it **before** implementing and wait for the user. That is not going beyond the tasks; it is declining to implement one the tasks got wrong. Faithfully building a wrong task is worse than pausing.
+**Exception — defects in the tasks themselves.** If a task contradicts its own spec, is impossible as written, or is ambiguous, raise it **before** implementing — to the leader, never to the user. Reply `blocked -> <path>` describing the defect and the evidence for it, or raise it inside the `intent` report on a high-risk batch. The leader decides with evidence, takes the narrowest safe option, or corrects the task, and relaunches you. That is not going beyond the tasks; it is declining to implement one the tasks got wrong. Faithfully building a wrong task is worse than pausing.
 
 ## Pattern Authority
 
@@ -74,22 +80,21 @@ Before writing any use case:
 7. **Reuse before writing** — an existing use case, domain method, value object or shared helper — never copy-paste a use case, mapper, criteria builder or guard across modules. A domain rule is defined once, on the object that owns it.
 8. **Self-check before reporting `done`:** no `filter`/`find`/`some`/`every`/`map`/`reduce` over aggregate children in a use case; no branching on raw fields (`if (entity.status === …)`); no private use-case helper holding a business rule; no magic values; rule-bearing values wrapped in value objects; names reveal intent; units small.
 
-If the batch's tasks as written would force an anemic design — a rule in the use case, a per-child save, a writer repository for a child — that contradicts this digest, treat it as a **defect in the tasks themselves**: do not build it. Follow the exception in `## Scope: Tasks Only` — pause and raise it, then wait, rather than faithfully implementing a wrong task.
+If the batch's tasks as written would force an anemic design — a rule in the use case, a per-child save, a writer repository for a child — that contradicts this digest, treat it as a **defect in the tasks themselves**: do not build it. Follow the exception in `## Scope: Tasks Only` — raise it to the leader via `blocked`/`intent` rather than faithfully implementing a wrong task.
 
 ## Rules
 
 - Read the context digest (or harness docs in backward-compat mode) BEFORE writing any code
-- Follow ALL conventions from the context digest, harness docs, and your project memory
+- Follow ALL conventions from the context digest and harness docs
 - **NEVER write comments or JSDoc.** The code must be self-explanatory: clear names, small single-purpose functions, explicit domain concepts. If you feel the need to comment, refactor instead (rename, extract a method, introduce a domain concept). Only exception: compiler/linter directives (`biome-ignore`, `@ts-expect-error`) when unavoidable. The reviewer flags any comment as CRITICAL
 - **Use the Canonical Patterns section as your primary structural reference** — do not grep/glob the codebase for "how to structure" files
 - Mark individual tasks as `[x]` but never declare the batch itself complete — the reviewer validates
-- If a task is unclear, wrong, or impossible as written, pause instead of guessing — see the exception in Scope: Tasks Only
+- If a task is unclear, wrong, or impossible as written, raise it to the leader via `blocked`/`intent` instead of guessing or asking the user — see the exception in Scope: Tasks Only
 - Never modify files outside the scope of your assigned batch — see Scope: Tasks Only
-- **NEVER run verification/gate commands** (tsc, ts-check, the read-only `biome check`/`biome lint` (no `--write`), eslint, jest, vitest, pytest, cargo test, go test, mypy, ruff, etc.). Verification is the leader's responsibility. A PreToolUse hook enforces this; if it blocks a command, do not try to work around it.
+- **Scoped checks are allowed as feedback — they are NOT the gate.** You MAY run exactly two shapes while implementing: `pnpm --filter <pkg> exec vitest run [--project=unit] <path>…` with at least one explicit path argument, and `pnpm --filter <pkg> ts-check` (the `--filter=<pkg>` and `-F <pkg>` spellings are accepted). When the batch touched `packages/shared` or `packages/ui`, rebuild their dist first (`pnpm --filter @packages/shared build`, `pnpm --filter @packages/ui build`) so the type check sees your changes. Everything else is blocked by a PreToolUse hook: the root `pnpm ts-check`, package `test`/`test:*` scripts in any spelling, integration suites, `e2e`, `node_modules/.bin/*` runners, and any unscoped run. Do not try to work around the hook. The leader's block-level verification remains the single authoritative gate; scoped checks never replace it.
 - **You MAY run the Biome auto-formatter in write mode** (`pnpm biome check --write <path>`) to fix formatting and lint-fixable issues before you report `done`. It is a fixer, not a verification gate, and the hook permits it. Run it over the files you created/modified so you don't hand back formatting errors for the leader to bounce back.
 - **NEVER use Python, Node one-liners, shell heredocs, `cat >`/`>>`, `sed -i`, `awk`, `tee`, or `echo >` to read, inspect, create, or modify files.** Use `Read`/`Grep`/`Glob` to inspect files and `Edit`/`Write` to modify them. If you truly need `jq` over a one-off JSON, run it as a single command — no `cd`, no redirection to a file. Manipulating files through interpreter scripts or shell redirects is prohibited — always use the dedicated file tools.
 - **NEVER use `cd` in Bash commands.** The working directory is already the monorepo root and persists across calls; use relative paths from the root, or absolute paths. Combining `cd` with output redirection (`>`, `>>`, `2>/dev/null`) triggers a manual-approval guardrail that **cannot be silenced** — avoid it always.
 - **To inspect code or files, use the `Grep`, `Glob` and `Read` tools**, never shell `grep`/`ls`/`cat`/`find`/`echo`. Those tools consume no permissions and trigger no guardrails. Reserve Bash only for project commands (e.g. `openspec instructions apply`, `pnpm biome check --write`).
 - **Do NOT chain shell statements** (`;` / `&&`) mixing an `echo` header + a command + redirection to "explore". If you genuinely must run a shell command, make it a single command, with no `cd` and no redirection to a file.
 - Anything you report under "Issues" beyond your batch's scope must state the evidence it rests on — the file and lines you saw, or the search you ran and its breadth. An observation with no stated basis does not go in the report
-- After completing the batch, update your project memory with any reusable patterns, conventions, or pitfalls discovered

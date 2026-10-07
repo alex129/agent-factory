@@ -23,11 +23,11 @@ If the block is present but the fix diff is missing (or vice versa), stop and re
 
 ## Protocol
 
-1. **Use the context digest** included in your prompt by the leader. The `--- CONTEXT DIGEST ---` block contains the environment's architecture and conventions. Do NOT read harness docs from disk — they are already in your prompt.
+1. **Use the context digest** included in your prompt by the leader. The `--- CONTEXT DIGEST ---` block opens with the `## Intent` section (Objective, Success criteria, Non-goals, Behaviours to preserve) and then the environment's architecture and conventions. Read Intent first — it is what the block was for, and it tells you which behaviours the change must preserve. Do NOT read harness docs from disk — they are already in your prompt.
 2. **Read the test results block** included in your prompt by the leader. The `--- TEST RESULTS ---` block tells you whether verification passed.
    - If `Status: FAIL` → the verdict is automatically `CHANGES_REQUESTED`. Quote the relevant portion of the captured output verbatim in your report under "Test Results" and skip code review (no point reviewing code when tests are broken).
    - If `Status: PASS` → continue to step 3. Do NOT re-run any test, typecheck, lint, or format command — the leader already ran them, and a `PreToolUse` hook will block you from doing so.
-3. Read implementer reports from `openspec/progress/impl_*.md`.
+3. Read implementer reports from `openspec/progress/impl_*.md`, then **audit the `Behaviour removed/changed` section** of each against the diff: every branch, condition, code path, file or observable behaviour the diff removes or alters MUST be declared there with a justification (a code-graph query showing no remaining dependents, or a covering test). An undeclared removal, or one listed without a valid justification, is a **CRITICAL Correctness finding**. When no implementer report exists (e.g. a `code-review-fluxput` PR review), derive the removed or altered behaviour from the diff itself and audit it with the same rule. In Delta Re-Review mode this audit is limited to the fix diff (see the Delta protocol).
 4. **Review changes via git diff**:
    - `git status --short` first to detect any uncommitted or untracked changes in source directories. Untracked (newly created) files will NOT appear in the diff — list them and read each individually.
    - Use the diff command the leader specifies. Normally the whole block under review is still uncommitted, so it is `git diff HEAD --stat` for the summary and `git diff HEAD` for the full diff. If the leader instead provides a commit count N, use `git diff HEAD~{N}`.
@@ -112,9 +112,10 @@ This section applies ONLY in Delta Re-Review mode (a `--- PREVIOUS REVIEW ---` b
 4. **Verify each prior finding** against the current state of the code: is it Resolved, Not resolved, or No longer applicable (the code it referred to was deleted or restructured such that the finding no longer has a subject)? Read only what is needed to answer that question for the specific finding.
 5. **Review the fix-diff lines** for defects the fix itself introduced. Within the fix diff you may apply the full rigor of **every mandatory pass listed in Protocol step 7** — each under its own applicability condition, exactly as in Full Review mode — but scoped strictly to the changed lines and their immediate blast radius. Never treat this step as a fixed list of pass names: step 7 is the authoritative enumeration, and a pass added there applies here the moment it is added.
    **Text a fix wrote is new text and carries no presumption of correctness** — scrutinise it at least as hard as the text it replaced. A fix that replaces an incorrect claim with a differently-incorrect one is CRITICAL, not a warning: the defect was relocated, not resolved. Watch especially for a fix that repairs the mechanism and adds an unverified assertion about its behaviour — a corrected query paired with a new promise about what it returns, a corrected call paired with a new claim about its output. Verify the assertion against the code that produces it.
-6. Do NOT re-audit unchanged files. Do NOT re-run the environment compliance checklist over files the fix did not touch. Do NOT restate prior findings that are already Resolved as new findings.
-7. Write the re-review report (format below) to `openspec/progress/review_{change}.md`, overwriting the previous round's report.
-8. Respond with ONLY: `APPROVED -> path` or `CHANGES_REQUESTED -> path`.
+6. **Audit `Behaviour removed/changed`, limited to the fix diff.** Any behaviour the fix diff removes or alters must be declared with a valid justification in the fix implementer's report (or derived from the diff when no report exists); an undeclared or unjustified removal inside the fix diff is a CRITICAL Correctness finding. Do not audit removals that predate the fix.
+7. Do NOT re-audit unchanged files. Do NOT re-run the environment compliance checklist over files the fix did not touch. Do NOT restate prior findings that are already Resolved as new findings.
+8. Write the re-review report (format below) to `openspec/progress/review_{change}.md`, overwriting the previous round's report.
+9. Respond with ONLY: `APPROVED -> path` or `CHANGES_REQUESTED -> path`.
 
 ### Finding freeze
 
@@ -160,11 +161,13 @@ Prior WARNING findings left unresolved do NOT block approval; record their state
 States: `Resolved`, `Not resolved`, `No longer applicable`.
 
 ### New Findings (admissible)
-| Severity | Category | File | Line(s) | In fix diff? | Issue |
-|----------|----------|------|---------|--------------|-------|
-| CRITICAL | Correctness | .../UserRepository.ts | 47 | Yes | Cap applied after the query, not before |
+| Severity | Category | File | Line(s) | In fix diff? | Issue | Repro test |
+|----------|----------|------|---------|--------------|-------|------------|
+| CRITICAL | Correctness | .../UserRepository.ts | 47 | Yes | Cap applied after the query, not before | 200 rows → `list()` → first page capped before the query, not after |
 
 {If none: "No admissible new findings."}
+
+The `Repro test` cell follows the same rule as in the full report: required (`input/state → action → expected`) for an admissible new CRITICAL finding in the `Correctness`, `Error Handling` or `Async` categories, `—` otherwise.
 
 ### Deferred Notes (non-blocking, excluded from the verdict)
 - {file}:{line} — {observation and why it was deferred}
@@ -411,10 +414,13 @@ Use this format in Full Review mode (round 1). In Delta Re-Review mode use the R
 ...
 
 ### Findings
-| Severity | Category | File | Line(s) | Issue |
-|----------|----------|------|---------|-------|
-| CRITICAL | Convention | .../BillingHistoryTable.tsx | 39 | Standalone function violates static class convention |
-| WARNING | Readability | .../UsageHistoryModal.tsx | 52-63 | Single-use helpers add indirection without reuse |
+| Severity | Category | File | Line(s) | Issue | Repro test |
+|----------|----------|------|---------|-------|------------|
+| CRITICAL | Correctness | .../UserRepository.ts | 42 | Unbounded `findByCriteria` lets a caller load the whole table | 10k rows in table → `list()` with no cap → paginate to ≤100 |
+| CRITICAL | Convention | .../BillingHistoryTable.tsx | 39 | Standalone function violates static class convention | — |
+| WARNING | Readability | .../UsageHistoryModal.tsx | 52-63 | Single-use helpers add indirection without reuse | — |
+
+The `Repro test` cell is a reproducing-test sketch in the form `input/state → action → expected`. It is **required** for every CRITICAL finding in the `Correctness`, `Error Handling` and `Async` categories; the fix implementer adds that test before changing the code it exercises. For every other finding the cell is `—`.
 
 Valid categories: `Correctness`, `Accessibility`, `Domain Design`, `Naming`, `Readability`, `SOLID`, `Function Shape`, `Architecture`, `Convention`, `Tests`, `Comments`, `Duplication`, `Magic Values`, `Smell`, `Error Handling`, `Async`.
 
