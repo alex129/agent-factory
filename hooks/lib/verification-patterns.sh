@@ -35,10 +35,12 @@ is_single_simple_command() {
 }
 
 # The Biome auto-formatter in WRITE mode FIXES files, it is not a pass/fail gate,
-# so every role that may edit files may run it, as a single simple command whose
-# command is biome (directly, or through pnpm, npx or pnpm exec) and that carries
-# a standalone --write token. Read-only biome, or a chained biome write, stays
-# blocked.
+# so every role that may edit files may run it, as a single simple command that
+# carries a standalone --write token and whose command word is exactly biome,
+# node_modules/.bin/biome or ./node_modules/.bin/biome, or exactly biome after
+# pnpm, npx or pnpm exec ("npx exec" runs the package exec, not Biome).
+# Another executable that only happens to be named biome, a read-only biome,
+# or a chained biome write stays blocked.
 is_biome_write() {
   is_single_simple_command "$1" || return 1
   local -a words
@@ -47,12 +49,18 @@ is_biome_write() {
     words=("${words[@]:1}")
   done
   case "${words[0]}" in
-    pnpm | npx)
+    pnpm)
       words=("${words[@]:1}")
       [ "${words[0]}" = "exec" ] && words=("${words[@]:1}")
+      [ "${words[0]}" = "biome" ] || return 1
       ;;
+    npx)
+      words=("${words[@]:1}")
+      [ "${words[0]}" = "biome" ] || return 1
+      ;;
+    biome | node_modules/.bin/biome | ./node_modules/.bin/biome) ;;
+    *) return 1 ;;
   esac
-  [ "${words[0]##*/}" = "biome" ] || return 1
   local word
   for word in "${words[@]:1}"; do
     [ "$word" = "--write" ] && return 0

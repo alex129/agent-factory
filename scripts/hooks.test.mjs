@@ -211,8 +211,16 @@ test('verification hooks exempt only a real biome --write command', () => {
 		['pnpm exec biome write', 'pnpm exec biome format --write x'],
 		['bare biome write', 'biome check --write x'],
 		['env-prefixed biome write', 'CI=1 pnpm biome check --write x'],
+		['npx biome format write', 'npx biome format --write x'],
+		['node_modules biome write', 'node_modules/.bin/biome check --write x'],
+		['dot node_modules biome write', './node_modules/.bin/biome check --write x'],
 	];
 	const blocked = [
+		['path-qualified other biome', '/tmp/biome --write vitest run x'],
+		['workspace-relative other biome', 'apps/web/biome --write pnpm test'],
+		['pnpm exec of another biome', 'pnpm exec apps/web/biome --write tsc'],
+		['npx of another biome', 'npx /tmp/biome --write vitest run x'],
+		['npx exec is not biome', 'npx exec biome format --write vitest run x'],
 		['biome and --write as substrings', 'pnpm --filter web test --testNamePattern=biome --outputFile=r--write.json'],
 		['--write not standalone', 'pnpm biome check --write=x apps/web'],
 		['biome as an argument', 'pnpm --filter web test biome --write'],
@@ -704,6 +712,9 @@ test('block-non-docs-writes parses writer options against an allow-list', () => 
 		['cp abbreviated --target-directory', 'cp --target=apps/web/src apps/web/docs/a.md'],
 		['cp -t to docs', 'cp -t apps/web/docs apps/web/docs/a.md'],
 		['cp long option', 'cp --recursive apps/web/docs/a apps/web/docs/b'],
+		['cp -rf within docs', 'cp -rf apps/web/docs/a apps/web/docs/b'],
+		['cp -r within docs', 'cp -r apps/web/docs/a apps/web/docs/b'],
+		['cp -R within docs', 'cp -R apps/web/docs/a apps/web/docs/b'],
 		['cp unknown short option', 'cp -a apps/web/docs/a apps/web/docs/b'],
 		['cp -S suffix value', 'cp -S x apps/web/docs/a.md apps/web/docs/b.md'],
 		['cp end of options', 'cp -- apps/web/docs/a.md apps/web/docs/b.md'],
@@ -743,7 +754,6 @@ test('block-non-docs-writes parses writer options against an allow-list', () => 
 		['tee -a progress', 'tee -a openspec/progress/curation_x.md'],
 		['tee to stdout only', 'echo x | tee'],
 		['cp within docs', 'cp apps/web/docs/a.md apps/web/docs/b.md'],
-		['cp -rf within docs', 'cp -rf apps/web/docs/a apps/web/docs/b'],
 		['cp from source into docs', 'cp apps/web/src/a.ts apps/web/docs/a.ts'],
 		['mv -fv within docs', 'mv -fv apps/web/docs/a.md apps/web/docs/b.md'],
 		['mkdir -p progress', 'mkdir -p openspec/progress/sub'],
@@ -759,6 +769,41 @@ test('block-non-docs-writes parses writer options against an allow-list', () => 
 	];
 	for (const [label, command] of allowed) {
 		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	}
+});
+
+test('block-non-docs-writes resolves symbolic links before allowing a write', () => {
+	const fixture = mkdtempSync(join(repoRoot, 'openspec', 'progress', '.hooktest-'));
+	const relativeFixture = `openspec/progress/${fixture.split('/').pop()}`;
+	try {
+		symlinkSync('../../../packages', join(fixture, 'link'));
+		symlinkSync('../../../packages/hooktest-missing.md', join(fixture, 'dangling.md'));
+		symlinkSync('.', join(fixture, 'sibling'));
+		const blocked = [
+			['redirect through a link out of progress', `printf x > ${relativeFixture}/link/a.md`],
+			['nested target through a link', `printf x > ${relativeFixture}/link/shared/new/a.md`],
+			['touch through a link', `touch ${relativeFixture}/link/a.md`],
+			['mkdir through a link', `mkdir -p ${relativeFixture}/link/new`],
+			['tee through a link', `printf x | tee ${relativeFixture}/link/a.md`],
+			['cp destination through a link', `cp openspec/progress/curation_x.md ${relativeFixture}/link/a.md`],
+			['redirect into a dangling link', `printf x > ${relativeFixture}/dangling.md`],
+			['absolute target through a link', `printf x > ${repoRoot}/${relativeFixture}/link/a.md`],
+		];
+		for (const [label, command] of blocked) {
+			assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+		}
+		const allowed = [
+			['progress report', 'printf x > openspec/progress/curation_x.md'],
+			['new file inside the fixture', `printf x > ${relativeFixture}/a.md`],
+			['link that stays inside progress', `printf x > ${relativeFixture}/sibling/a.md`],
+			['link that lands in another writable root', `printf x >> ${relativeFixture}/link/shared/docs/a.md`],
+			['new directory inside docs', 'mkdir -p apps/web/docs/hooktest-new/deeper'],
+		];
+		for (const [label, command] of allowed) {
+			assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+		}
+	} finally {
+		rmSync(fixture, { recursive: true, force: true });
 	}
 });
 

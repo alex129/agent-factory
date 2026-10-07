@@ -7,12 +7,15 @@
 # apply_patch headers) and of a Codex apply_patch payload must sit under one
 # of those prefixes, with no ".." segment, no glob or expansion characters and
 # no git-metadata shape (HEAD, config, objects/, refs/, .git/ and the like).
-# The writers accept only an allow-list of short options. Only an allow-list
-# of command names runs: the curator's read commands, the parsed writers,
-# read-only git and graphify, and pnpm graph:unpack and the pinned graphify
-# CLI install. Directory changes, every other command, unknown wrapper or
-# compound-command keyword are denied. Fail-safe: a write whose target cannot be parsed is
-# denied, and so is a missing jq. An option through which an allow-listed
+# Each target is also resolved through its deepest existing ancestor, symbolic
+# links included, and must still sit under those prefixes once resolved.
+# The writers accept only an allow-list of short options, and cp never copies
+# recursively. Only an allow-list of command names runs: the curator's read
+# commands, the parsed writers, read-only git and graphify, and pnpm
+# graph:unpack and the pinned graphify CLI install. Directory changes, every
+# other command, unknown wrapper or compound-command keyword are denied.
+# Fail-safe: a write whose target cannot be parsed or resolved is denied, and
+# so is a missing jq. An option through which an allow-listed
 # word would run another program (env options, git global options and
 # --ext-diff/--textconv, rg --pre/-z, sort --compress-program, sed e/w,
 # printf -v) is denied, and so is every environment assignment.
@@ -55,7 +58,8 @@ DIRECTORY_CHANGERS=' cd pushd popd '
 OPERAND_WRITERS=' rm mkdir touch tee mv '
 DESTINATION_WRITERS=' cp '
 TEE_SHORT_OPTIONS='a'
-CP_SHORT_OPTIONS='rRpfnv'
+CP_SHORT_OPTIONS='pfnv'
+MAX_SYMLINK_HOPS=40
 MV_SHORT_OPTIONS='fnv'
 RM_SHORT_OPTIONS='frRv'
 MKDIR_SHORT_OPTIONS='pv'
@@ -81,8 +85,9 @@ Distil learnings into the environment docs listed in your targets, and write
 your report under openspec/progress/. No other paths are writable. Only the
 curator's read commands (cat, rg, grep, ls, head, tail, wc, sed, find, sort,
 uniq, diff, jq, echo, printf, read-only git and graphify, pnpm graph:unpack,
-the pinned graphify install) and the parsed writers run; interpreters, substitutions, globs, unknown
-commands and wrappers, and compound-command keywords are denied.
+the pinned graphify install) and the parsed writers run; interpreters,
+substitutions, globs, unknown commands and wrappers, and compound-command
+keywords are denied.
 EOF
   exit 2
 }
@@ -102,6 +107,53 @@ ensure_allowed_target() {
   target=$(repository_relative "$target")
   [[ "$target" =~ $ALLOWED_TARGET ]] || deny "$1"
   ensure_not_git_metadata_shape "$1"
+  ensure_resolved_target_allowed "$target" "$1"
+}
+
+ensure_resolved_target_allowed() {
+  resolve_physical_path "$1" || deny "a target whose links cannot be resolved: $2"
+  local resolved="${PHYSICAL_PATH#"$REPO_ROOT"/}"
+  [ "$resolved" != "$PHYSICAL_PATH" ] && ! [[ "$resolved" =~ $PARENT_SEGMENT ]] \
+    && [[ "$resolved" =~ $ALLOWED_TARGET ]] \
+    || deny "a target that resolves outside the writable roots: $2"
+  ensure_not_git_metadata_shape "$resolved"
+}
+
+without_trailing_slashes() {
+  local path="$1"
+  while [ "${#path}" -gt 1 ] && [ "${path%/}" != "$path" ]; do
+    path="${path%/}"
+  done
+  printf '%s' "$path"
+}
+
+resolve_physical_path() {
+  local path="$1" remainder="" hops=0 link directory
+  [ "${path#/}" != "$path" ] || path="$REPO_ROOT/$path"
+  while :; do
+    path=$(without_trailing_slashes "$path")
+    if [ -L "$path" ]; then
+      hops=$((hops + 1))
+      [ "$hops" -le "$MAX_SYMLINK_HOPS" ] || return 1
+      link=$(readlink "$path") || return 1
+      [ "${link#/}" != "$link" ] || link="${path%/*}/$link"
+      path="$link"
+    elif [ -d "$path" ]; then
+      directory=$(cd -P "$path" 2>/dev/null && pwd -P) || return 1
+      PHYSICAL_PATH="${directory%/}$remainder"
+      return 0
+    elif [ -e "$path" ]; then
+      directory=$(cd -P "${path%/*}/" 2>/dev/null && pwd -P) || return 1
+      PHYSICAL_PATH="${directory%/}/${path##*/}$remainder"
+      return 0
+    elif [ -z "$path" ] || [ "$path" = "/" ]; then
+      return 1
+    else
+      remainder="/${path##*/}$remainder"
+      path="${path%/*}"
+      [ -n "$path" ] || path="/"
+    fi
+  done
 }
 
 repository_relative() {
