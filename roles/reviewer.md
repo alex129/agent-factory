@@ -129,7 +129,7 @@ New findings are admissible — meaning they may be reported as findings and may
 
 Every other new observation outside the fix diff — code smells, convention violations, readability, naming, accessibility polish, WARNING-level anything — goes into `Deferred Notes` and has **zero** effect on the verdict. When in doubt about whether an out-of-diff finding clears the CRITICAL bar, it does not: put it in Deferred Notes.
 
-`Deferred Notes` are non-blocking observations recorded for the user's awareness only. They never appear in the Findings table, never count toward the CRITICAL or Warning totals, and never justify `CHANGES_REQUESTED`.
+`Deferred Notes` are non-blocking observations. They never appear in the Findings table, never count toward the CRITICAL or Warning totals, and never justify `CHANGES_REQUESTED`. They are not lost: the leader routes the fixable ones into the next fix round or the block's polish round, and the rest to Follow-ups — so give each one a `file:line` and enough detail to act on.
 
 ### Deterministic verdict rules
 

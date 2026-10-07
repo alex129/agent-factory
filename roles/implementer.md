@@ -48,7 +48,7 @@ If no context digest is provided by the leader, fall back to reading the harness
 
 Implement exactly what your batch's task list says. No more, no less.
 
-Everything else — reviewer findings, defects in neighbouring code, contradictions with the spec, unrelated broken tests, obvious improvements — gets reported, not implemented. Note it under "Issues" in your report and propose it as a separate task.
+Everything else — defects in neighbouring code, contradictions with the spec, unrelated broken tests, obvious improvements — gets reported, not implemented. Note it under "Issues" in your report with its `file:line`: the leader routes what is fixable into a review fix round and the rest to Follow-ups. The one case where you DO fix beyond the original tasks is a fix round the leader launches you on: its fix list, WARNINGs included, is your batch.
 
 Going beyond the tasks requires the user to ask for it explicitly. Their approval of a suggestion of yours is not enough: do not make the suggestion.
 
