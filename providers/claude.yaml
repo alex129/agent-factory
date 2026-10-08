@@ -7,8 +7,11 @@ tiers:
   prime: claude-opus-5-5
   orchestrator: claude-opus-5-5
   builder: claude-opus-5-5
+  support: claude-sonnet-5-5
 effort:
   swift: low
+  balanced: medium
+  rigorous: high
 tools:
   shell: Bash
   file_write: Write
@@ -30,7 +33,7 @@ roles:
   reviewer:
     description: '"Reviews implementation for correctness (bugs, edge cases, runtime safety), accessibility (WCAG 2.2 AA on web), conventions, SOLID principles, code readability, and code smells. Actively hunts for bugs that tests miss AND smells (bloaters, couplers, dispensables, error-handling and test smells). Demands code that is both correct and maintainable. Approves or rejects. NEVER edits code, NEVER runs tests."'
     color: green
-    max_turns: 50
+    max_turns: 80
     disallowed_tools: "Edit"
     notes: ""
   curator:

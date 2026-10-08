@@ -14,7 +14,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    - Presence of `review_{change}.md` with `APPROVED` and no `curation_{change}.md` → step 9, `APPROVED` branch (a polish round if its fix list is not empty and no `impl_{change}_fix*.md` was launched on an `APPROVED` verdict yet, else step 9.5)
    - Presence of `curation_{change}.md` → step 10 (present final result and wait for the user's explicit commit order)
 
-   In Epic mode, implementation reports are namespaced per child (`impl_{change}_{flux-id}_batch{N}.md`) and there is a SINGLE block-level review report (`review_{change}.md`). Progress files persist until the commit phase (step 11) — resume the implementation queue at the first child without complete impl reports; once every child has impl reports, apply the mapping above at block level. If commits referencing this change's children already exist on the branch (`git log --oneline`), the commit phase already ran — resume step 11 for the children still uncommitted.
+   In Epic mode, implementation reports are namespaced per child (`impl_{change}_{flux-id}_batch{N}.md`) and the review is block-level: one `review_{change}.md`, or one `review_{change}_{env}.md` per environment when the block spans several (step 8) — the mapping above then reads the per-environment set as one verdict. Progress files persist until the commit phase (step 11) — resume the implementation queue at the first child without complete impl reports; once every child has impl reports, apply the mapping above at block level. If commits referencing this change's children already exist on the branch (`git log --oneline`), the commit phase already ran — resume step 11 for the children still uncommitted.
 
 2. **Detect environment**: Follow the Environment Detection rules below. Determine the target environment and look up the Environment Config table.
 
@@ -44,7 +44,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
 5. **Present plan and get approval (single gate)**: Show the user: environment detected, scope, number of batches, batch contents and each batch's risk tag, plus any Decision already recorded (step 3.5). If scope is `section N`, explicitly confirm that ONLY section N tasks will be implemented. In Epic/multi-issue mode, present the full queue (order, entry IDs, sections) and every entry's batch plan in ONE message. Ask to proceed. This is the ONLY mid-flow user stop: once approved, run implementation, verification, review, fix rounds and curation end-to-end without asking the user anything. A blocker or doubt is resolved by you with evidence, or by taking the narrowest safe option and recording a **Doubt**; the run ends early only at the stops defined in step 7.5 (second verification failure) and step 9 (round cap, a second process finding after the one allowed reviewer relaunch or an unfixable reviewer input, and a fix implementer that changed no files), and all of them end in the final result, not in a question.
 
-6. **Build context digest**: Read the harness docs for the detected environment (the Harness Docs listed for it in Environment Config, at its Harness Path). Build a context digest block that you will include **inline** in every sub-agent delegation prompt. This eliminates sub-agents needing to read harness docs themselves. Format:
+6. **Build context digest**: Build one context digest block per environment the block touches — a single-environment block has one digest; an Epic spanning shared, backend, web and mobile has four, each used only for the sub-agents working in that environment. The digest does NOT embed the harness docs: it names them by path and the sub-agent reads only the files its digest names. What goes inline is the knowledge only you hold (Intent, Location knowledge, Shared authoritative facts). Skim the docs yourself only as far as you need to name the patterns the batch depends on. Format:
 
 ```
    --- CONTEXT DIGEST ---
@@ -58,16 +58,16 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    Behaviours to preserve: {spec scenarios touching the files in scope + anything the tasks say must not change}
 
    ## Architecture
-   {full content of architecture.md — backend, web, mobile}
+   Authoritative text: `{harness path}/architecture.md` — read it in full (backend, web, mobile)
 
    ## Conventions
-   {full content of conventions.md}
+   Authoritative text: `{harness path}/conventions.md` — read it in full. Repo-wide rules (CLAUDE.md): never non-null assertions, never barrel files, never comments or JSDoc, always `Nullable<T>`, pnpm from the monorepo root
 
    ## Canonical Patterns
-   {full content of patterns.md — backend, web, mobile}
+   Authoritative text: `{harness path}/patterns.md` (backend, web, mobile). Required for this batch: {the numbered pattern headings the batch's tasks touch, e.g. "1 Domain Model, 7 Repository Interface, 8 Repository Implementation, 19 Use Case Unit Test"} — read those sections first, the rest only when a task needs them
 
    ## Domain models
-   {full content of domain-models.md — shared}
+   Authoritative text: `{harness path}/domain-models.md` — read it in full (shared)
 
    ## Location knowledge
    {for each graph query you ran in step 3.6: the exact command, and its result reduced to the
@@ -85,7 +85,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
    **Intent rule**: `## Intent` is always the first section of the digest — implementers, the reviewer and the curator all receive it. It states what the change is *for*, so a sub-agent can tell a faithful edit from a harmful one. Build it from the proposal, the Linear task, the spec scenarios and the exploration; never leave a line empty — write `None` when a source has nothing for it.
 
-   Read the docs ONCE here. You will paste this block verbatim into every implementer and reviewer prompt below. Emit one section per doc in the environment's Harness Docs column, and omit the sections whose doc the environment does not list: `## Architecture` and `## Canonical Patterns` are mandatory for backend, web and mobile (all have `architecture.md` and `patterns.md`); shared emits `## Conventions` and `## Domain models` instead. `## Intent` and `## Conventions` are always present. The implementer's step 0 checks exactly this set.
+   You will paste the environment's digest verbatim into every implementer and reviewer prompt for that environment. Emit one section per doc in the environment's Harness Docs column, and omit the sections whose doc the environment does not list: `## Architecture` and `## Canonical Patterns` are mandatory for backend, web and mobile (all have `architecture.md` and `patterns.md`); shared emits `## Conventions` and `## Domain models` instead. `## Intent` and `## Conventions` are always present. The implementer's step 0 checks exactly this set. Never paste a doc's content into a digest, and never hand a sub-agent the digest of an environment it does not work in: a sub-agent re-reads its prompt on every turn, so every byte in the digest is paid dozens of times.
 
 7. **Launch implementer(s)**: For each batch:
 
@@ -101,7 +101,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
    d. **Advance the queue**: When the current entry's batches are all `done`, continue directly with the next queue entry (back to step 4 for that entry) — no user pause. When the queue is empty, go to step 7.5.
 
-7.5. **MANDATORY — Run verification (tests/typecheck/linters)**: After ALL implementer batches of ALL queue entries report `done` (the whole block is implemented), YOU (the leader) run the verification command(s) for the detected environment via Bash, exactly once for the entire block — NEVER per entry. The reviewer does NOT run tests anymore — verification is the leader's responsibility so that tests execute deterministically a single time per block.
+7.5. **MANDATORY — Run verification (tests/typecheck/linters)**: After ALL implementer batches of ALL queue entries report `done` (the whole block is implemented), YOU (the leader) run the verification command(s) for the detected environment via Bash, exactly once for the entire block — NEVER per entry. When the block touches more than one environment, run the environments' commands **in parallel**: one background Bash call per environment, all launched in the same message, each writing to its own log that you read once every one has finished — never one environment after another. On a re-run after a fix round (step 9d) or a fix-tests round, re-run only the environments whose packages the fix touched (derive them from the fix implementer's Created/Modified lists; a fix confined to `apps/web` re-runs the web commands only, one that touches `packages/shared` re-runs every consumer). The reviewer does NOT run tests anymore — verification is the leader's responsibility so that tests execute deterministically a single time per block.
 
    - **Backend**: run `pnpm --filter backend test` for unit tests. Then, for each affected feature directory under `tests/integration/{feature}/`, run `pnpm test:backend:integration:debug tests/integration/{feature}/`. **Always use the `:debug` variant**, never the silent `test:backend:integration` — the debug variant prints stdout/stderr of each test so you can see the exact failure (stack traces, console.error from the app). Derive the feature from the OpenSpec change name or the directory of changed files. **NEVER** run `pnpm test:backend:integration:debug` without a directory scope — it will hang. If the change spans multiple features, run each scoped command separately.
    - **Web**: three-phase verification, run in this order:
@@ -121,6 +121,8 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
 8. **MANDATORY — Launch reviewer (once per block)**: After step 7.5 reports PASS, launch exactly 1 `reviewer` sub-agent using the Reviewer Template below, covering the ENTIRE block (every queue entry) in a single review — NEVER launch the reviewer per entry or per batch. THIS STEP IS NOT OPTIONAL. You MUST launch the reviewer before declaring any work complete, presenting final results, or offering to commit. The reviewer does NOT execute tests; it reviews code for **correctness (bugs and edge cases the tests missed), accessibility (WCAG 2.2 AA on web), Clean Code / SOLID / smells, and conventions**. A PASS from step 7.5 does NOT imply the change is bug-free or accessible — that is exactly what the reviewer must independently verify.
 
+   **Multi-environment blocks — one reviewer per environment, in parallel.** When the block's changes span more than one environment (an Epic with shared, backend, web and mobile children), launch one `reviewer` per environment in a single message, each with that environment's digest, the test results of that environment's commands, the implementer reports of that environment's entries, and the diff scoped to that environment's paths (`git diff HEAD -- <paths>` plus the untracked files under them; shared's paths are `packages/shared` and `packages/ui`). Each writes `openspec/progress/review_{change}_{env}.md`. Merge the verdicts: the block is `APPROVED` only when every reviewer approves; the round's fix list is the union of their fixable findings; the round cap (9f) counts block rounds, not reviewers. A single-environment block keeps the single reviewer and the single `review_{change}.md`. One reviewer over a four-environment block exhausts its turn limit on the diff alone and reviews each environment against the wrong docs.
+
 9. **Handle reviewer verdict**:
    Whatever the verdict, every finding the report carries — CRITICAL and WARNING rows of the Findings table, and Deferred Notes alike — is classified with the same rule, no user prompt. A finding is **fixable** when its evidence is admissible under `{{agents-dir}}/reviewer.md` "Evidence Standard for Findings" (a stated-breadth search counts — see Evidence Standard) AND either:
      - it is **in scope**: it targets lines changed by the block, or behaviour the block's tasks or specs require; or
@@ -128,17 +130,17 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
    A finding is **out of hand** — a **Follow-up** in step 10, never fixed in this run — when any of these holds: it needs its own OpenSpec change, or changes behaviour specified in `openspec/specs/` that the block does not touch; it changes user-visible behaviour, a public API or persisted data (schema, migration) the tasks did not ask for; it is a large refactor (it spreads over features or domains the block does not touch, or would add more than ~10 files to the diff); it needs a product decision nobody has taken; or its evidence is contested. The **fix list** of a round is every fixable finding, whatever its severity: a WARNING on the block's own code is finished in the same round as a CRITICAL, not deferred.
 
-   - `APPROVED` → if the fix list is empty, proceed to step 9.5. If it is not empty and no round has yet been launched on an `APPROVED` verdict for this block, launch ONE **polish round**: steps 9a–9d with that fix list, then apply 9e. At most one polish round per block — anything fixable the re-review reports after it goes to Follow-ups, and the block proceeds to step 9.5 on its `APPROVED`.
+   - `APPROVED` → build the **polish list**: the fixable findings that are CRITICAL or WARNING rows **in scope** (on lines the block changed). Deferred Notes and reachable-only findings do not enter it — they go to Follow-ups. If the polish list is empty, proceed to step 9.5. If it is not empty and no round has yet been launched on an `APPROVED` verdict for this block, launch ONE **polish round**: steps 9a–9d with that list, then apply 9e. At most one polish round per block — anything fixable the re-review reports after it goes to Follow-ups, and the block proceeds to step 9.5 on its `APPROVED`. A polish round costs a fix implementer, a verification pass and a delta re-review: it exists for defects on the block's own lines, not for cosmetics around them.
    - `CHANGES_REQUESTED` → read the review report — no user prompt. First check for a CRITICAL **process finding about your own input to the reviewer** (missing `## Intent` section in the digest, missing `--- TEST RESULTS ---` block, missing previous review or fix diff): it is not a code finding, so it is neither in scope nor a Follow-up. If one exists, classify nothing yet: fix your input and relaunch the reviewer for the same round with the same template, then handle that verdict. The relaunch does not count as a review round, launches no fix implementer, and its verdict replaces the one it reruns, so it adds nothing to the round cap's consecutive streak (9f). At most ONE process relaunch per round: if the relaunched reviewer again returns a CRITICAL process finding about your input, or you cannot fix the input, the run ends — go to step 10 with the block not `APPROVED` (no curator) and surface every review report. Otherwise build the fix list with the rule above and launch the fix round automatically when it is not empty. If every finding is out of hand (the fix list is empty), there is nothing to fix in this run: go to step 10 with the verdict and the Follow-ups (no curator, the block is not `APPROVED`). A `CHANGES_REQUESTED` whose findings are all WARNINGs is handled exactly the same way — its fixable WARNINGs are the fix list.
 
-     a. Before launching the fix, copy the current review report to `openspec/progress/review_{change}_round{N}.md` so it survives the reviewer overwriting it. Round 1's report becomes `round1`, and so on.
+     a. Before launching the fix, copy the current review report to `openspec/progress/review_{change}_round{N}.md` (per environment on a multi-environment block: `review_{change}_{env}_round{N}.md`) so it survives the reviewer overwriting it. Round 1's report becomes `round1`, and so on.
      b. Launch a correction implementer batch scoped to the round's fix list only, using the Fix Template with report path `openspec/progress/impl_{change-name}_fix{N}.md` (N = the round being fixed).
      c. If the fix implementer reports no Created/Modified files, the fix failed: do not launch a delta re-review with an empty fix diff. The run ends — go to step 10 with the block not `APPROVED` (no curator) and surface every review report and the fix report. Otherwise capture the fix diff: the fix batch is uncommitted, so run `git diff HEAD` scoped to the files the fix implementer reported as Created/Modified (plus `git status --short` for files it newly created). This capture is **over-inclusive** — nothing is committed before step 11, so it contains the whole current state of those files versus `HEAD` (the round-1 implementation lines plus the fix), not only the lines the fix changed. Say so when you pass it on, and state that lines predating the fix are to be treated as OUTSIDE the fix diff for admissibility purposes.
-     d. Return to step 7.5 (re-run verification), then re-launch the reviewer using the **Delta Re-Review Template** — NOT the Reviewer Template. Round 1 uses the Reviewer Template; every round after that uses the delta template.
+     d. Return to step 7.5 (re-run verification, scoped to the environments the fix touched), then re-launch the reviewer using the **Delta Re-Review Template** — NOT the Reviewer Template. Round 1 uses the Reviewer Template; every round after that uses the delta template. On a multi-environment block, re-launch only the reviewers of the environments the fix touched, in parallel; the other environments keep their previous verdict.
      e. Apply the re-review verdict with the same rules the reviewer uses: `APPROVED` (all prior CRITICALs resolved and no admissible new CRITICAL, regardless of Deferred Notes) → the `APPROVED` branch above (polish round if one is still due and the re-review left fixable findings, else step 9.5). `CHANGES_REQUESTED` (an unresolved prior CRITICAL or an admissible new CRITICAL) → repeat this step; the fix list of that round also carries every fixable WARNING, unresolved prior finding and Deferred Note the re-review reports.
      f. **Round cap**: after 3 consecutive `CHANGES_REQUESTED` verdicts on the same block, the run ends. A verdict rerun by a process relaunch counts once, not twice. Go to step 10 and surface ALL review reports (`review_{change}_round*.md` plus the current one) and every unresolved finding in the final result. Never start a 4th round, never launch the curator on a non-`APPROVED` block, and do not ask the user mid-flow how to proceed.
 
-9.5. **Launch the curator (only after `APPROVED`)**: Once the block's verdict is `APPROVED` — and never on a non-`APPROVED` block — launch exactly 1 `curator` sub-agent using the Curator Template below, once per block, before step 10. Read the curation report it references. A report containing `No-op` means nothing was curated; continue to step 10 either way.
+9.5. **Launch the curator (only after `APPROVED`)**: Once the block's verdict is `APPROVED` — and never on a non-`APPROVED` block — launch exactly 1 `curator` sub-agent using the Curator Template below, once per block, before step 10. Read the curation report it references. A report containing `No-op` means nothing was curated; continue to step 10 either way. If the curator cannot run — the launch fails, it dies before writing its report, or it fails again after ONE relaunch (rate limit, timeout, invalid output) — do not wait for the account or the service to recover and do not retry a third time: record `Curator: not run — <reason>` as a Decision, continue to step 10 and state it under "Aprendizajes incorporados". The curation can be run later by hand; the block's implementation does not depend on it.
 
 10. **Present final result — NO commit, NO cleanup**: Present to the user: a summary of what was implemented per queue entry, files changed (`git status --short`), verification results, and the reviewer verdict. Add these sections, writing `None` for an empty one:
     - **Decisions** — every choice you took without asking (untagged-section assignments, intent corrections, task-defect resolutions backed by evidence)
@@ -237,7 +239,10 @@ Node IDs are the repo-relative path with the extension dropped, segments lowerca
 - ❌ Skip the reviewer step for any reason
 - ❌ Use the Reviewer Template for a round after the first — rounds 2+ always use the Delta Re-Review Template with the previous report and the fix diff
 - ❌ Treat a Deferred Note or a WARNING as blocking — they never affect the verdict; fixable ones ride the next fix round or the single polish round, never a round of their own beyond that
-- ❌ Defer a fixable finding to Follow-ups because it is "only a WARNING" or sits one file away from the block — Follow-ups are for findings that are out of hand (step 9), nothing else
+- ❌ Defer a fixable finding to Follow-ups because it is "only a WARNING" or sits one file away from the block while the round is `CHANGES_REQUESTED` — Follow-ups are for findings that are out of hand (step 9) and, on an `APPROVED` verdict, for the Deferred Notes and reachable-only findings that do not justify a polish round, nothing else
+- ❌ Embed a harness doc's content in a context digest, or hand a sub-agent the digest of an environment it does not work in — the digest names the docs by path and carries only what you alone know (step 6)
+- ❌ Run the verification commands of several environments one after another, or re-run every environment after a fix that touched one — they run in parallel, and a re-run covers only the environments the fix touched (step 7.5)
+- ❌ Review a multi-environment block with a single reviewer — one reviewer per environment, in parallel (step 8)
 - ❌ Start a 4th review round on the same block — after 3 consecutive `CHANGES_REQUESTED` the run ends and the final result surfaces all reports and unresolved findings
 - ❌ Launch the reviewer before the ENTIRE block is implemented and verified — the reviewer runs once per block, never per entry or batch
 - ❌ Commit or stage anything before the user explicitly asks for commits (step 11)
@@ -305,7 +310,7 @@ A `Parallel?` yes is permission, not an instruction: it still yields to the same
 
 Launch with `subagent_type: 'implementer'`. Include in the prompt:
 
-- **Context digest** (built in step 6) — paste the full `--- CONTEXT DIGEST ---` block inline. This gives the implementer architecture and conventions without reading harness docs.
+- **Context digest** (built in step 6) — paste the environment's full `--- CONTEXT DIGEST ---` block inline. It names the docs the implementer must read (and the patterns this batch needs) and carries the Intent, location knowledge and shared facts.
 - Linear task ID and title
 - OpenSpec change name
 - Extra skills to read (from Environment Config)
@@ -327,6 +332,7 @@ Launch with `subagent_type: 'implementer'`, same contents as the Implementer Tem
 - The round's fix list from the review report, verbatim — every fixable CRITICAL, WARNING and Deferred Note, each with its severity and, where present, its `Repro test` sketch
 - Instruction: "For each finding that carries a `Repro test` sketch, first add that test (it must fail against the current code), then fix the code so it passes. Fix every finding in this list, WARNINGs included, and only these findings."
 - Report path: `openspec/progress/impl_{change-name}_fix{N}.md` (N = the round being fixed)
+- A **polish round** (the `APPROVED` branch of step 9) is launched on the cheaper model tier when the provider allows a per-launch override (Claude: `model: "sonnet"` in the Agent call): its list holds in-scope WARNINGs on the block's own lines, not design work. A `CHANGES_REQUESTED` fix round keeps the implementer's own model.
 
 Expected response (single line):
 - `done -> openspec/progress/impl_{change-name}_fix{N}.md`
@@ -337,7 +343,7 @@ Expected response (single line):
 
 Launch with `subagent_type: 'reviewer'`. Include in the prompt:
 
-- **Context digest** (built in step 6) — paste the full `--- CONTEXT DIGEST ---` block inline. This gives the reviewer conventions for checking without reading harness docs.
+- **Context digest** (built in step 6) — paste the environment's full `--- CONTEXT DIGEST ---` block inline. It names the conventions and patterns docs the reviewer builds its checklist from.
 - **Test results block** — paste the verification results captured in step 7.5 inline using this exact format:
 
   ```
@@ -353,14 +359,14 @@ Launch with `subagent_type: 'reviewer'`. Include in the prompt:
 
   The reviewer trusts this block and does NOT re-run any verification command. Do not include test commands as instructions — only as a record of what was already run.
 - ALL implementer reports for the block: `openspec/progress/impl_{change-name}_batch*.md` (in Epic mode, `openspec/progress/impl_{change-name}_{flux-id}_batch*.md` — ALL children), including any `fix-tests` batch from step 7.5 retry
-- Diff instruction: the whole block is uncommitted at review time — instruct the reviewer to review `git diff HEAD` plus the untracked files listed by `git status --short`, which together cover exactly this block's changes
+- Diff instruction: the whole block is uncommitted at review time — instruct the reviewer to review `git diff HEAD` plus the untracked files listed by `git status --short`, which together cover exactly this block's changes. On a multi-environment block, scope both to the environment's paths (`git diff HEAD -- <paths>`, `git status --short -- <paths>`)
 - **Review-focus reminder** — include this instruction verbatim so the passing tests do not lull the review: "Tests already PASS; that only covers the paths the author tested. Run your mandatory passes and treat their findings as first-class: (1) Correctness & Bug Detection — hunt for defects tests missed (unbounded/unvalidated input, destructive defaults, edge/empty/partial-failure states, null handling, swallowed or blank errors); (2) Accessibility — if this change touches web UI, audit it against WCAG 2.2 AA (accessible names, icon-button labels, keyboard operability, error announcement, roles); (3) Clean Code / SOLID / smells with full rigor. Do not approve on 'tests pass' alone."
 
 Expected response (single line):
 - `APPROVED -> openspec/progress/review_{change-name}.md`
 - `CHANGES_REQUESTED -> openspec/progress/review_{change-name}.md`
 
-The review report path is always block-level (`review_{change-name}.md`), also in Epic mode — there is exactly one review per block.
+The review report path is block-level (`review_{change-name}.md`) for a single-environment block; a multi-environment block has one report per environment (`review_{change-name}_{env}.md`), produced by parallel reviewers in the same round (step 8). There is exactly one review round per block at a time.
 
 ### Delta Re-Review Template (used in step 9 for every review round after the first)
 
@@ -430,7 +436,8 @@ Expected response (single line):
 - If the reviewer reports a CRITICAL process finding about your own input (missing `## Intent`, `--- TEST RESULTS ---` block, previous review or fix diff): fix the input and relaunch the reviewer for the same round; it is not a review round, adds nothing to the round cap's streak and launches no fix implementer. At most one process relaunch per round: a second process finding, or an input you cannot fix, ends the run at step 10 unapproved with every review report surfaced (step 9)
 - If a fix implementer reports no Created/Modified files: the fix failed; launch no delta re-review and end the run at step 10 unapproved, surfacing every review report and the fix report (step 9c)
 - If the reviewer returns `CHANGES_REQUESTED` with zero CRITICAL findings: same as any other round — the fixable WARNINGs are the fix list; an empty fix list ends the run at step 10 unapproved (step 9)
-- If the reviewer returns `APPROVED` with fixable findings left (WARNINGs or Deferred Notes): one polish round, then the curator; a second `APPROVED` with leftovers sends them to Follow-ups (step 9)
+- If the reviewer returns `APPROVED` with in-scope CRITICAL or WARNING findings left: one polish round, then the curator; Deferred Notes and reachable-only findings go to Follow-ups, and a second `APPROVED` with leftovers sends them to Follow-ups too (step 9)
+- If the curator fails to run after one relaunch (rate limit, timeout, no report): record `Curator: not run — <reason>` as a Decision and continue to step 10 without waiting (step 9.5)
 - If tests fail: first failure → Fix-Tests round; second failure → end the run and present the result (step 7.5)
 - If an implementer responds `blocked`: read the report, decide with evidence or take the narrowest safe option and record a Doubt, then relaunch the batch (step 7b)
 - If an implementer responds `intent`: read the intent file, check it against `## Intent`, the specs and the graph, and continue the same agent with {{continue-agent}}, sending `OK` or a correction (step 7b)
