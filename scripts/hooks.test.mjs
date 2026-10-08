@@ -659,6 +659,130 @@ test('block-non-docs-writes keeps every command the curator intent requires', ()
 	}
 });
 
+test('block-non-docs-writes denies substitutions inside double quotes', () => {
+	const blocked = [
+		['echo quoted substitution', 'echo "$(touch M)"'],
+		['cat quoted substitution', 'cat "$(touch M)"'],
+		['git log quoted substitution', 'git log "$(touch M)"'],
+		['quoted substitution redirected into progress', 'echo "a $(id) b" > openspec/progress/x.md'],
+		['quoted arithmetic expansion', 'echo "$((1+1))"'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['substitution nested in a quoted parameter default', 'echo "${X:-$(touch M)}"'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['backtick nested in a quoted parameter default', 'echo "${X:-`touch M`}"'],
+		['rg quoted substitution', 'rg "$(touch M)" docs'],
+		['substitution between quoted segments', 'echo "pre"$(touch M)"post"'],
+		['substitution after an escaped backslash', 'echo "\\\\$(touch M)"'],
+		['quoted backtick', 'echo "`touch M`"'],
+	];
+	for (const [label, command] of blocked) {
+		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+	}
+	const allowed = [
+		['plain quoted text into progress', 'echo "plain text" > openspec/progress/x.md'],
+		['rg quoted pattern', 'rg -n "foo bar" apps/web/docs'],
+		['graphify explain quoted', 'graphify explain "Route Manager"'],
+		['single-quoted substitution text into progress', "echo 'a$(b)' > openspec/progress/x.md"],
+		['escaped dollar inside double quotes', 'echo "\\$(touch M)" > openspec/progress/x.md'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['quoted parameter as reader argument', 'echo "${HOME}" "$VAR"'],
+		['process substitution text inside double quotes', 'echo "<(x) >(y)" > openspec/progress/x.md'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	}
+});
+
+test('block-non-docs-writes denies line continuations, crafted heredoc delimiters and unsafe parameter expansions', () => {
+	const blocked = [
+		['line continuation inside double quotes', 'echo "$\\\n(touch M)"'],
+		['line continuation unquoted', 'echo $\\\n(touch M)'],
+		['printf line continuation inside double quotes', 'printf "$\\\n(touch M)"'],
+		['line continuation inside an unquoted heredoc body', 'cat > openspec/progress/x.md <<EOF\n$\\\n(touch M)\nEOF'],
+		['partially single-quoted heredoc delimiter', "cat <<'E'OF\nEOF\ntouch M\nE"],
+		['backslash in heredoc delimiter', 'cat <<E\\OF\nEOF\ntouch M\nE'],
+		['partially double-quoted heredoc delimiter', 'cat <<"E"OF\nEOF\ntouch M\nE'],
+		['quoted heredoc delimiter suffix', "cat <<E'OF'\nEOF\ntouch M\nE"],
+		['empty quoted heredoc delimiter', "cat <<''\ntouch M\n"],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['prompt expansion', ": ${X:='$(touch M)'}; echo ${X@P}"],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['quoted prompt expansion', ': ${X:=\'$(touch M)\'}; echo "${X@P}"'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['prompt expansion alone', 'echo ${X@P}'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['quote transformation', 'echo "${X@Q}"'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['indirect expansion', 'echo ${!X}'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['assigning expansion', 'echo ${X=y}'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['colon assigning expansion', 'echo "${X:=y}"'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['subscripted assigning expansion', 'echo ${X[0]:=y}'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['nested prompt expansion', 'echo "${Y:-${X@P}}"'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['prompt expansion inside an unquoted heredoc body', 'cat > openspec/progress/x.md <<EOF\n${X@P}\nEOF'],
+	];
+	for (const [label, command] of blocked) {
+		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+	}
+	const allowed = [
+		['single-quoted heredoc into progress', "cat > openspec/progress/curation_x.md <<'EOF'\nx\nEOF"],
+		['unquoted heredoc into progress', 'cat > openspec/progress/curation_x.md <<EOF\nx\nEOF'],
+		['double-quoted heredoc into progress', 'cat > openspec/progress/curation_x.md <<"EOF"\nx\nEOF'],
+		['dash heredoc into progress', 'cat > openspec/progress/curation_x.md <<-EOF\n\tx\n\tEOF'],
+		['spaced heredoc into progress', "cat > openspec/progress/curation_x.md << 'EOF'\nx\nEOF"],
+		['line continuation text inside a quoted heredoc', "cat > apps/web/docs/a.md <<'EOF'\nrun \\\n  --flag\nEOF"],
+		['line continuation text inside single quotes', "echo 'a \\\n b' > openspec/progress/x.md"],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['quoted braced parameter', 'echo "${HOME}"'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['parameter default', 'echo ${X:-default}'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
+		['single-quoted prompt expansion text', "echo '${X@P}' > openspec/progress/x.md"],
+		['plain quoted text into progress', 'echo "plain" > openspec/progress/x.md'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	}
+});
+
+test('block-non-docs-writes denies control characters that desynchronise the heredoc parse', () => {
+	const blockedCommands = [
+		['carriage return after a heredoc delimiter', 'cat <<EOF\r\nEOF\r\ntouch M\nEOF'],
+		['vertical tab after a heredoc delimiter', 'cat <<EOF\x0b\nEOF\x0b\ntouch M\nEOF'],
+		['form feed after a heredoc delimiter', 'cat <<EOF\x0c\nEOF\x0c\ntouch M\nEOF'],
+		['carriage return after a quoted heredoc delimiter', "cat <<'EOF'\r\nEOF\r\ntouch M\nEOF"],
+		['carriage return inside a plain write', 'echo a\rb > openspec/progress/x.md'],
+		['escape character inside a plain write', 'echo a\x1bb > openspec/progress/x.md'],
+		['delete character inside a plain write', 'echo a\x7fb > openspec/progress/x.md'],
+		['null character inside a redirect target', 'echo x > open\0spec/progress/x.md'],
+	];
+	for (const [label, command] of blockedCommands) {
+		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+	}
+	const blockedPatches = [
+		['carriage return in a patch header', patch('*** Begin Patch\n*** Add File: openspec/progress/x.md\r\n+x\n*** End Patch')],
+		['null character in a patch header', patch('*** Begin Patch\n*** Add File: open\0spec/progress/x.md\n+x\n*** End Patch')],
+		['control character before a patch header', patch('*** Begin Patch\n\x0b*** Add File: apps/web/src/x.ts\n+x\n*** End Patch')],
+	];
+	for (const [label, payload] of blockedPatches) {
+		assertExit('block-non-docs-writes.sh', payload, BLOCK, label);
+	}
+	const allowed = [
+		['tab inside a write', bash('echo "a\tb" > openspec/progress/x.md')],
+		['tab-indented dash heredoc', bash('cat > openspec/progress/x.md <<-EOF\n\tx\n\tEOF')],
+		['quoted heredoc with line feeds', bash("cat > openspec/progress/x.md <<'EOF'\nx\nEOF")],
+		['heredoc delimiter followed by a redirect', bash('cat <<EOF>openspec/progress/x.md\nx\nEOF')],
+		['carriage return inside patch content', patch('*** Begin Patch\n*** Add File: openspec/progress/x.md\n+x\r\n*** End Patch')],
+	];
+	for (const [label, payload] of allowed) {
+		assertExit('block-non-docs-writes.sh', payload, ALLOW, label);
+	}
+});
+
 test('block-non-docs-writes denies directory changes and git metadata shapes', () => {
 	const blocked = [
 		['cd then git', 'cd apps/web/docs && git status --short'],

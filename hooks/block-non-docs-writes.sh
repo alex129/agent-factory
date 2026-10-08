@@ -18,7 +18,12 @@
 # so is a missing jq. An option through which an allow-listed
 # word would run another program (env options, git global options and
 # --ext-diff/--textconv, rg --pre/-z, sort --compress-program, sed e/w,
-# printf -v) is denied, and so is every environment assignment.
+# printf -v) is denied, and so is every environment assignment. So are line
+# continuations, heredoc delimiters that are not a plain (optionally fully
+# quoted) word, and parameter expansions that are indirect (${!x}), transform
+# (${x@P}), assign (${x=y}, ${x:=y}) or subscript (${x[i]}). Any ASCII control
+# character other than newline and tab in the command, or in an apply_patch
+# line that is not file content, is denied before anything is parsed.
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "Blocked: jq is not available, so this hook cannot inspect the command. Install jq." >&2
@@ -27,16 +32,20 @@ fi
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 2
 
+HAS_CONTROL_CHARACTER='any(explode[]; . < 9 or (. > 10 and . < 32) or . == 127)'
+PATCH_NON_CONTENT_LINES='[(.tool_input.patch // "") | split("\n")[] | select(test("^[-+ ]") | not)] | join("\n")'
+
 INPUT=$(cat)
-CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty') || exit 2
-PATCH=$(printf '%s' "$INPUT" | jq -r '.tool_input.patch // empty') || exit 2
 
 ALLOWED_TARGET='^(apps/[A-Za-z0-9_-][A-Za-z0-9._-]*/docs/|packages/[A-Za-z0-9_-][A-Za-z0-9._-]*/docs/|openspec/progress/)[^[:space:]]+$'
 PARENT_SEGMENT='(^|/)\.\.(/|$)'
 GIT_METADATA_FILE='(^|/)(HEAD|config|packed-refs|index|commondir|gitdir)/*$'
 GIT_METADATA_DIRECTORY='(^|/)(objects|refs|hooks|info|worktrees|\.git)(/|$)'
 PATCH_HEADER='^\*\*\*[[:space:]]+(Add File:|Update File:|Delete File:|Move to:)[[:space:]]*'
-HEREDOC_DELIMITER='^([[:space:]]*)([\"'"'"']?)([A-Za-z0-9_.-]+)([\"'"'"']?)'
+HEREDOC_OPERATOR=$'^[ \t]*[^ \t\n;&|<>()]+'
+HEREDOC_DELIMITER='^[A-Za-z_][A-Za-z0-9_]*$'
+PARAMETER_NAME='^#?([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[-@*#?$0])'
+LINE_CONTINUATION=$'\\\n'
 WRITE_REDIRECT='^(.*[^0-9<>]|)[0-9]*(>>|>|<>)[[:space:]]*([^[:space:]<>]*)(.*)$'
 READ_REDIRECT='[0-9]*<+[[:space:]]*[^[:space:]<>]*'
 SED_WRITING_SCRIPT='(^|[^A-Za-z0-9])[0-9gpiImM]*[ewW]([^A-Za-z0-9]|$)'
@@ -207,7 +216,6 @@ masked_quoted_char() {
 
 masked_escaped_char() {
   case "$1" in
-    $'\n') MASKED_CHAR=" " ;;
     [A-Za-z0-9/._-]) MASKED_CHAR="$1" ;;
     *) MASKED_CHAR="_" ;;
   esac
@@ -230,22 +238,45 @@ parse_heredoc_operator() {
     dash=1
     rest="${rest:1}"
   fi
-  [[ "$rest" =~ $HEREDOC_DELIMITER ]] || deny "an unparsable heredoc"
-  PENDING_DELIMITERS+=("${BASH_REMATCH[3]}")
-  if [ -n "${BASH_REMATCH[2]}${BASH_REMATCH[4]}" ]; then
-    PENDING_QUOTED+=(1)
-  else
-    PENDING_QUOTED+=(0)
-  fi
+  [[ "$rest" =~ $HEREDOC_OPERATOR ]] || deny "an unparsable heredoc"
+  local operator="${BASH_REMATCH[0]}"
+  local word="${operator#"${operator%%[![:space:]]*}"}" delimiter quoted=1
+  case "$word" in
+    \'?*\' | \"?*\") delimiter="${word:1:${#word}-2}" ;;
+    *) delimiter="$word"; quoted=0 ;;
+  esac
+  [[ "$delimiter" =~ $HEREDOC_DELIMITER ]] || deny "a heredoc delimiter that is not a plain word: $word"
+  PENDING_DELIMITERS+=("$delimiter")
+  PENDING_QUOTED+=("$quoted")
   PENDING_DASH+=("$dash")
-  HEREDOC_OPERATOR_LENGTH=$((2 + dash + ${#BASH_REMATCH[0]}))
+  HEREDOC_OPERATOR_LENGTH=$((2 + dash + ${#operator}))
+}
+
+ensure_safe_parameter_expansion() {
+  local expansion="$1"
+  [ "${expansion:0:1}" = "!" ] && deny "an indirect parameter expansion"
+  [[ "$expansion" =~ $PARAMETER_NAME ]] || deny "an unparsable parameter expansion"
+  case "${expansion:${#BASH_REMATCH[0]}:2}" in
+    '@'* | '='* | ':=' | '['*) deny "a parameter expansion that transforms, assigns or subscripts a variable" ;;
+  esac
+  return 0
+}
+
+ensure_safe_parameter_expansions() {
+  local rest="$1"
+  while [[ "$rest" == *'${'* ]]; do
+    rest="${rest#*'${'}"
+    ensure_safe_parameter_expansion "$rest"
+  done
 }
 
 append_heredoc_body() {
   if [ "$2" = "0" ]; then
     case "$1" in
       *'$('* | *'`'*) deny "a command substitution inside a heredoc" ;;
+      *"$LINE_CONTINUATION"*) deny "a line continuation inside a heredoc" ;;
     esac
+    ensure_safe_parameter_expansions "$1"
   fi
   HEREDOC_BODIES+="$1"$'\n'
 }
@@ -284,12 +315,18 @@ consume_heredoc_bodies() {
 
 # Rewrites the command so that only real shell syntax survives: quote marks
 # are dropped, operator and blank characters inside quotes or after a
-# backslash become "_", comments are dropped, and heredoc bodies are cut out
+# backslash become "_" (except "$(", "$((" and "`" inside double quotes, which
+# still expand there and so stay visible to the substitution guard), comments
+# are dropped, and heredoc bodies are cut out
 # (kept in HEREDOC_BODIES). An unterminated quote or heredoc is denied.
 mask_command() {
   local text="$1" out="" state="none" i=0 char
   while [ "$i" -lt "${#text}" ]; do
     char="${text:i:1}"
+    if [ "$state" != "single" ]; then
+      [ "${text:i:2}" = "$LINE_CONTINUATION" ] && deny "a line continuation, which the curator never needs"
+      [ "${text:i:2}" = '${' ] && ensure_safe_parameter_expansion "${text:i+2}"
+    fi
     case "$state" in
       single)
         if [ "$char" = "'" ]; then
@@ -304,6 +341,9 @@ mask_command() {
           state="none"
         elif [ "$char" = '\' ]; then
           out+="_"
+          i=$((i + 1))
+        elif [ "${text:i:2}" = '$(' ]; then
+          out+='$('
           i=$((i + 1))
         else
           masked_quoted_char "$char" double
@@ -811,6 +851,15 @@ check_command() {
     check_statement "$statement"
   done < <(split_statements "$(normalize_redirects "$MASKED")")
 }
+
+CMD_HAS_CONTROL_CHARACTER=$(printf '%s' "$INPUT" | jq -r "(.tool_input.command // \"\") | $HAS_CONTROL_CHARACTER") || exit 2
+PATCH_HEADERS_HAVE_CONTROL_CHARACTER=$(printf '%s' "$INPUT" | jq -r "$PATCH_NON_CONTENT_LINES | $HAS_CONTROL_CHARACTER") || exit 2
+if [ "$CMD_HAS_CONTROL_CHARACTER" = "true" ] || [ "$PATCH_HEADERS_HAVE_CONTROL_CHARACTER" = "true" ]; then
+  deny "a control character the curator never needs"
+fi
+
+CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty') || exit 2
+PATCH=$(printf '%s' "$INPUT" | jq -r '.tool_input.patch // empty') || exit 2
 
 if [ -n "$CMD" ]; then
   check_command "$CMD"
