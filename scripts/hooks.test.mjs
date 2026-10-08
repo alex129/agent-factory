@@ -783,6 +783,73 @@ test('block-non-docs-writes denies control characters that desynchronise the her
 	}
 });
 
+function patchWithLine(line) {
+	return ['*** Begin Patch', '*** Add File: openspec/progress/x.md', '+x', line, '+y', '*** End Patch'].join('\n');
+}
+
+const UNVERIFIABLE_PATCH_HEADERS = [
+	['space before an add header', patchWithLine(' *** Add File: apps/web/src/x.ts')],
+	['tab before an add header', patchWithLine('\t*** Add File: apps/web/src/x.ts')],
+	['no-break space before an add header', patchWithLine('\u{a0}*** Add File: apps/web/src/x.ts')],
+	['next-line character before an add header', patchWithLine('\u0085*** Add File: apps/web/src/x.ts')],
+	['ideographic space before an add header', patchWithLine('\u{3000}*** Add File: apps/web/src/x.ts')],
+	['space before a move header', updatePatch('apps/web/docs/a.md', [' *** Move to: apps/web/src/x.ts'])],
+	['add header without a space after the colon', patchWithLine('*** Add File:apps/web/src/x.ts')],
+	['no-break space inside an add header', patchWithLine('***\u{a0}Add File: apps/web/src/x.ts')],
+	['unknown header', patchWithLine('*** Frobnicate')],
+	['space before an unknown header', patchWithLine(' *** Frobnicate')],
+	['space and vertical tab before an add header', patchWithLine(' \v*** Add File: apps/web/src/x.ts')],
+	['delete-only patch outside the writable roots', deletePatch('apps/web/src/x.ts')],
+	[
+		'move header away from its update header',
+		['*** Begin Patch', '*** Update File: apps/web/docs/a.md', '@@', '-a', '+b', '*** Move to: apps/web/src/x.ts', '*** End Patch'].join('\n'),
+	],
+];
+
+const TARGETLESS_HEREDOC_PATCHES = [
+	['empty patch', ''],
+	['begin and end markers only', '*** Begin Patch\n*** End Patch'],
+];
+
+const LARGE_PATCH_LINE_COUNT = 2000;
+
+function largeProgressPatch() {
+	const contentLines = Array.from({ length: LARGE_PATCH_LINE_COUNT }, (_, index) => `+${String(index).padStart(69, 'x')}`);
+	return ['*** Begin Patch', '*** Add File: openspec/progress/x.md', ...contentLines, '*** End Patch'].join('\n');
+}
+
+function deletePatch(path) {
+	return ['*** Begin Patch', `*** Delete File: ${path}`, '*** End Patch'].join('\n');
+}
+
+const VERIFIABLE_PATCHES = [
+	['add progress report', patchHeader('openspec/progress/x.md')],
+	['update docs', updatePatch('apps/web/docs/conventions.md')],
+	['added content holding a header-like text', patchWithLine('+  *** literal text inside a doc')],
+	['added content starting with a header', patchWithLine('+*** Add File: apps/web/src/x.ts')],
+	['removed content holding a header-like text', updatePatch('apps/web/docs/conventions.md', ['-*** old text'])],
+	['trailing spaces after headers', '*** Begin Patch  \n*** Add File: openspec/progress/x.md  \n+x\n*** End Patch  '],
+	['end of file marker', updatePatch('apps/web/docs/conventions.md', ['*** End of File'])],
+	['delete-only patch inside the docs', deletePatch('apps/web/docs/a.md')],
+	['trailing whitespace after an add target', '*** Begin Patch\n*** Add File: openspec/progress/x.md   \n+x\n*** End Patch'],
+	['heredoc body larger than the argument limit', largeProgressPatch()],
+];
+
+test('block-non-docs-writes denies patch headers it cannot verify the way Codex trims them', () => {
+	for (const [label, body] of UNVERIFIABLE_PATCH_HEADERS) {
+		assertExit('block-non-docs-writes.sh', patch(body), BLOCK, `patch field: ${label}`);
+		assertExit('block-non-docs-writes.sh', bash(applyPatchHeredoc(body)), BLOCK, `apply_patch heredoc: ${label}`);
+	}
+	for (const [label, body] of TARGETLESS_HEREDOC_PATCHES) {
+		assertExit('block-non-docs-writes.sh', bash(applyPatchHeredoc(body)), BLOCK, `apply_patch heredoc: ${label}`);
+	}
+	for (const [label, body] of VERIFIABLE_PATCHES) {
+		assertExit('block-non-docs-writes.sh', patch(body), ALLOW, `patch field: ${label}`);
+		assertExit('block-non-docs-writes.sh', bash(applyPatchHeredoc(body)), ALLOW, `apply_patch heredoc: ${label}`);
+	}
+	assertExit('block-non-docs-writes.sh', patch(patchWithLine('+x\r')), ALLOW, 'patch field: carriage return in content');
+});
+
 test('block-non-docs-writes denies directory changes and git metadata shapes', () => {
 	const blocked = [
 		['cd then git', 'cd apps/web/docs && git status --short'],

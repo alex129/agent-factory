@@ -33,7 +33,24 @@ fi
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 2
 
 HAS_CONTROL_CHARACTER='any(explode[]; . < 9 or (. > 10 and . < 32) or . == 127)'
-PATCH_NON_CONTENT_LINES='[(.tool_input.patch // "") | split("\n")[] | select(test("^[-+ ]") | not)] | join("\n")'
+PATCH_LINE_DEFINITIONS='
+def patch_whitespace: "[\\s\\x{00a0}\\x{0085}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{feff}]";
+def codex_trimmed: sub("^" + patch_whitespace + "+"; "") | sub(patch_whitespace + "+$"; "");
+def looks_like_patch_header: codex_trimmed | startswith("***");
+def is_patch_content: test("^[-+ ]") and (looks_like_patch_header | not);
+'
+PATCH_NON_CONTENT_LINES="$PATCH_LINE_DEFINITIONS"'[(.tool_input.patch // "") | split("\n")[] | select(is_patch_content | not)] | join("\n")'
+PATCH_TARGET_HEADER='^\*\*\* (Add File|Update File|Delete File|Move to): '
+PATCH_HEADER_VERDICTS='
+split("\n")[]
+| select(looks_like_patch_header)
+| . as $line
+| codex_trimmed as $header
+| if ($line | startswith("***") | not) then "deny:a patch header the curator hook cannot verify: " + $header
+  elif ($header | IN("*** Begin Patch", "*** End Patch", "*** End of File")) then empty
+  elif ($header | test($target_header)) then "target:" + ($header | sub($target_header; ""))
+  else "deny:a patch header the curator hook cannot verify: " + $header
+  end'
 
 INPUT=$(cat)
 
@@ -41,7 +58,6 @@ ALLOWED_TARGET='^(apps/[A-Za-z0-9_-][A-Za-z0-9._-]*/docs/|packages/[A-Za-z0-9_-]
 PARENT_SEGMENT='(^|/)\.\.(/|$)'
 GIT_METADATA_FILE='(^|/)(HEAD|config|packed-refs|index|commondir|gitdir)/*$'
 GIT_METADATA_DIRECTORY='(^|/)(objects|refs|hooks|info|worktrees|\.git)(/|$)'
-PATCH_HEADER='^\*\*\*[[:space:]]+(Add File:|Update File:|Delete File:|Move to:)[[:space:]]*'
 HEREDOC_OPERATOR=$'^[ \t]*[^ \t\n;&|<>()]+'
 HEREDOC_DELIMITER='^[A-Za-z_][A-Za-z0-9_]*$'
 PARAMETER_NAME='^#?([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[-@*#?$0])'
@@ -186,22 +202,30 @@ ensure_not_git_metadata_shape() {
   return 0
 }
 
-ensure_patch_headers_allowed() {
-  local line target
-  while IFS= read -r line; do
-    [[ "$line" =~ $PATCH_HEADER ]] || continue
-    target="${line#"${BASH_REMATCH[0]}"}"
-    target="${target%"${target##*[![:space:]]}"}"
-    ensure_allowed_target "$target"
+ensure_patch_verdicts_allowed() {
+  local verdict
+  while IFS= read -r verdict; do
+    case "$verdict" in
+      '') ;;
+      target:*) ensure_allowed_target "${verdict#target:}" ;;
+      deny:*) deny "${verdict#deny:}" ;;
+      *) deny "a patch the curator hook cannot verify" ;;
+    esac
   done <<< "$1"
 }
 
-has_patch_header() {
-  local line
-  while IFS= read -r line; do
-    [[ "$line" =~ $PATCH_HEADER ]] && return 0
-  done <<< "$1"
-  return 1
+has_patch_target() {
+  [[ $'\n'"$1" == *$'\n'target:* ]]
+}
+
+patch_field_verdicts() {
+  printf '%s' "$INPUT" | jq -r --arg target_header "$PATCH_TARGET_HEADER" \
+    "$PATCH_LINE_DEFINITIONS (.tool_input.patch // \"\") | $PATCH_HEADER_VERDICTS"
+}
+
+patch_text_verdicts() {
+  printf '%s' "$1" | jq -Rrs --arg target_header "$PATCH_TARGET_HEADER" \
+    "$PATCH_LINE_DEFINITIONS . | $PATCH_HEADER_VERDICTS"
 }
 
 masked_quoted_char() {
@@ -733,8 +757,10 @@ check_uniq() {
 }
 
 check_apply_patch() {
-  has_patch_header "$HEREDOC_BODIES" || deny "apply_patch with no parsable target"
-  ensure_patch_headers_allowed "$HEREDOC_BODIES"
+  local verdicts
+  verdicts=$(patch_text_verdicts "$HEREDOC_BODIES") || deny "a patch the curator hook cannot parse"
+  ensure_patch_verdicts_allowed "$verdicts"
+  has_patch_target "$verdicts" || deny "apply_patch with no parsable target"
 }
 
 is_denied_wrapper_option() {
@@ -859,14 +885,12 @@ if [ "$CMD_HAS_CONTROL_CHARACTER" = "true" ] || [ "$PATCH_HEADERS_HAVE_CONTROL_C
 fi
 
 CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty') || exit 2
-PATCH=$(printf '%s' "$INPUT" | jq -r '.tool_input.patch // empty') || exit 2
+PATCH_VERDICTS=$(patch_field_verdicts) || deny "a patch the curator hook cannot parse"
 
 if [ -n "$CMD" ]; then
   check_command "$CMD"
 fi
 
-if [ -n "$PATCH" ]; then
-  ensure_patch_headers_allowed "$PATCH"
-fi
+ensure_patch_verdicts_allowed "$PATCH_VERDICTS"
 
 exit 0
