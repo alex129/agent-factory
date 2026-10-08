@@ -7,10 +7,12 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
 1. **Read context**: Check `openspec/progress/` for existing reports from a previous session. If progress files exist, resume from the last completed step using this mapping:
    - Presence of `impl_{change}_batch{N}.md` files only → step 7 partially complete, resume from the next pending batch
+   - Presence of a pending intent file with no matching report — `intent_{change}_batch{N}.md` without `impl_{change}_batch{N}.md`, in Epic mode `intent_{change}_{flux-id}_batch{N}.md` without `impl_{change}_{flux-id}_batch{N}.md`, or in a fix round `intent_{change}_fix{N}.md` without `impl_{change}_fix{N}.md` → that batch's intent phase is pending: read the intent file, judge it (step 7b), and relaunch that batch's implementer (the original agent did not survive the session) with its template (the Implementer Template, or the Fix Template for a `fix{N}` intent) plus the intent file path and your verdict (`OK` or a correction), stated in the prompt as the leader's verdict on that intent — that is the approved-intent branch of the implementer's step 4, so it implements and replies `done`/`blocked` instead of writing a new intent
    - All `impl_{change}_batch*.md` present but no `review_{change}.md` → step 7.5 (run verification)
    - Presence of `impl_{change}_fix-tests.md` but no `review_{change}.md` → step 7.5 (re-run verification after fix attempt; the retry has been consumed)
-   - Presence of `review_{change}.md` with `CHANGES_REQUESTED` → step 9, present to user
-   - Presence of `review_{change}.md` with `APPROVED` → step 10 (present final result and wait for the user's explicit commit order)
+   - Presence of `review_{change}.md` with `CHANGES_REQUESTED` → step 9, classify the findings and continue the fix loop
+   - Presence of `review_{change}.md` with `APPROVED` and no `curation_{change}.md` → step 9, `APPROVED` branch (a polish round if its fix list is not empty and no `impl_{change}_fix*.md` was launched on an `APPROVED` verdict yet, else step 9.5)
+   - Presence of `curation_{change}.md` → step 10 (present final result and wait for the user's explicit commit order)
 
    In Epic mode, implementation reports are namespaced per child (`impl_{change}_{flux-id}_batch{N}.md`) and there is a SINGLE block-level review report (`review_{change}.md`). Progress files persist until the commit phase (step 11) — resume the implementation queue at the first child without complete impl reports; once every child has impl reports, apply the mapping above at block level. If commits referencing this change's children already exist on the branch (`git log --oneline`), the commit phase already ran — resume step 11 for the children still uncommitted.
 
@@ -21,7 +23,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    - `Scope: full` → Implement all sections/batches as normal.
    - If no scope is specified, default to `full`.
 
-3.5. **Build the work queue (Epic or multi-issue block)**: If the bootstrap summary indicates Type = Epic (Child Issues table present), map each child issue to its tasks.md section(s) via the `[FLUX-XXXX]` tags in section headers and order the queue by section order. The same queue concept applies when the user asks for several individual issues in one request: each issue is one queue entry; a single task is a queue of one. Steps 4 and 7 run **per queue entry, back to back, with no user pause between entries** — implementation is scoped exclusively to that entry's section(s). Verification (step 7.5), review (step 8) and commits (step 11) run ONCE for the whole block, after every entry is implemented. NEVER include tasks from two queue entries in the same batch. If a section header has no `[FLUX-XXXX]` tag, present it to the user and ask which child should absorb it before starting.
+3.5. **Build the work queue (Epic or multi-issue block)**: If the bootstrap summary indicates Type = Epic (Child Issues table present), map each child issue to its tasks.md section(s) via the `[FLUX-XXXX]` tags in section headers and order the queue by section order. The same queue concept applies when the user asks for several individual issues in one request: each issue is one queue entry; a single task is a queue of one. Steps 4 and 7 run **per queue entry, back to back, with no user pause between entries** — implementation is scoped exclusively to that entry's section(s). Verification (step 7.5), review (step 8) and commits (step 11) run ONCE for the whole block, after every entry is implemented. NEVER include tasks from two queue entries in the same batch. If a section header has no `[FLUX-XXXX]` tag, do not stop: assign it to the queue entry whose files it touches and record the assignment as a **Decision** (shown in step 5 and in the final result of step 10).
 
 3.6. **Query the graph, then explore before planning**: Decide whether the batch plan depends on project-state knowledge you do not already hold with admissible evidence (see Evidence Standard) — typically: where an existing pattern lives, whether a feature/module already exists, which files a change will ripple into.
    - **Structural question** (what exists, where it lives, what depends on it, whether anything still uses it) → query the **code graph first**, always, before any fan-out. It is the cheapest and the only deterministic source, and it is the one source that can prove an absence. Use `graphify explain <node-id>` for a known entity, `graphify explain <bare-name>` when you do not know the ID (an ambiguous name lists every candidate with its exact ID — pick one and re-query), and `graphify path "A" "B"` for how two entities connect. **Never** use `graphify query "<natural language>"`: it matches question words against node labels and seeds on JSON config keys and markdown headings, so it returns noise. Record the exact commands and their results.
@@ -32,25 +34,40 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
    Record which evidence you used (the graph commands and their output, spec path, or `{{explore}}` results) — step 5 presents it with the plan and step 6 carries it into the digest.
 
-4. **Assess complexity and plan batches**: Read the OpenSpec tasks. If scope is `section N`, read ONLY that section — ignore all other sections. Use the Escalation Table to decide how many agents to launch. Use the Batch Strategies table to decompose tasks into batches.
+4. **Assess complexity and plan batches**: Read the OpenSpec tasks. If scope is `section N`, read ONLY that section — ignore all other sections. Use the Escalation Table to decide how many agents to launch. Use the Batch Strategies table to decompose tasks into batches. Tag each batch `risk: normal | high`. A batch is `risk: high` when any of these signals holds:
+   - it deletes code, branches or files
+   - it is a refactor or simplification
+   - it adds a DB migration
+   - it touches a backend aggregate or domain rule
 
-5. **Present plan and get approval (single gate)**: Show the user: environment detected, scope, number of batches, batch contents. If scope is `section N`, explicitly confirm that ONLY section N tasks will be implemented. In Epic/multi-issue mode, present the full queue (order, entry IDs, sections) and every entry's batch plan in ONE message. Ask to proceed. This is the ONLY confirmation gate before the final result: once approved, run implementation, verification, and review end-to-end without pausing — stop mid-flow only for a genuine blocker or doubt that the user must resolve.
+   Every other batch is `risk: normal`. Only `risk: high` batches use the intent phase (step 7b).
 
-6. **Build context digest**: Read the harness docs for the detected environment (architecture.md + conventions.md + patterns.md at the Harness Path from Environment Config). Build a context digest block that you will include **inline** in every sub-agent delegation prompt. This eliminates sub-agents needing to read harness docs themselves. Format:
+5. **Present plan and get approval (single gate)**: Show the user: environment detected, scope, number of batches, batch contents and each batch's risk tag, plus any Decision already recorded (step 3.5). If scope is `section N`, explicitly confirm that ONLY section N tasks will be implemented. In Epic/multi-issue mode, present the full queue (order, entry IDs, sections) and every entry's batch plan in ONE message. Ask to proceed. This is the ONLY mid-flow user stop: once approved, run implementation, verification, review, fix rounds and curation end-to-end without asking the user anything. A blocker or doubt is resolved by you with evidence, or by taking the narrowest safe option and recording a **Doubt**; the run ends early only at the stops defined in step 7.5 (second verification failure) and step 9 (round cap, a second process finding after the one allowed reviewer relaunch or an unfixable reviewer input, and a fix implementer that changed no files), and all of them end in the final result, not in a question.
+
+6. **Build context digest**: Read the harness docs for the detected environment (the Harness Docs listed for it in Environment Config, at its Harness Path). Build a context digest block that you will include **inline** in every sub-agent delegation prompt. This eliminates sub-agents needing to read harness docs themselves. Format:
 
 ```
    --- CONTEXT DIGEST ---
    Environment: {env}
    Test command: {cmd}
 
+   ## Intent
+   Objective: {the proposal's Why + the Linear task}
+   Success criteria: {the spec scenarios this change must satisfy}
+   Non-goals: {the proposal's non-goals / the exploration's out-of-scope section}
+   Behaviours to preserve: {spec scenarios touching the files in scope + anything the tasks say must not change}
+
    ## Architecture
-   {full content of architecture.md}
+   {full content of architecture.md — backend, web, mobile}
 
    ## Conventions
    {full content of conventions.md}
 
    ## Canonical Patterns
-   {full content of patterns.md}
+   {full content of patterns.md — backend, web, mobile}
+
+   ## Domain models
+   {full content of domain-models.md — shared}
 
    ## Location knowledge
    {for each graph query you ran in step 3.6: the exact command, and its result reduced to the
@@ -66,13 +83,19 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
    **Shared-authoritative-facts rule**: before any parallel fan-out, identify the facts more than one agent will rely on — the alias that does or does not exist, where a layer's files live, how a service is reached locally — verify each one once at HEAD under the Evidence Standard, and write them as a numbered list pasted identically into every digest, prefixed with: "These are verified at HEAD. If a file says otherwise, the file is wrong." Parallel agents cannot see each other's work; without this, two of them write contradictory statements about the same subsystem in one change. Keep the list to facts that genuinely span agents — it costs tokens in every prompt. Omit the section entirely for a single-agent or fully sequential run.
 
-   Read the docs ONCE here. You will paste this block verbatim into every implementer and reviewer prompt below. The `## Canonical Patterns` section is mandatory for backend, web, and mobile environments (all have a `patterns.md`). For shared, omit it if the file does not exist.
+   **Intent rule**: `## Intent` is always the first section of the digest — implementers, the reviewer and the curator all receive it. It states what the change is *for*, so a sub-agent can tell a faithful edit from a harmful one. Build it from the proposal, the Linear task, the spec scenarios and the exploration; never leave a line empty — write `None` when a source has nothing for it.
+
+   Read the docs ONCE here. You will paste this block verbatim into every implementer and reviewer prompt below. Emit one section per doc in the environment's Harness Docs column, and omit the sections whose doc the environment does not list: `## Architecture` and `## Canonical Patterns` are mandatory for backend, web and mobile (all have `architecture.md` and `patterns.md`); shared emits `## Conventions` and `## Domain models` instead. `## Intent` and `## Conventions` are always present. The implementer's step 0 checks exactly this set.
 
 7. **Launch implementer(s)**: For each batch:
 
    a. **Update Linear child status (Epic mode only)**: Before launching the first batch of a child's implementation, update that child issue to "In Progress" via `mcp__linear-server__save_issue` with the issue identifier and `state: "In Progress"`. Only update if the child's current status is a pre-progress state (check against the Child Issues table from bootstrap).
 
-   b. **Launch implementer**: Launch one `implementer` sub-agent using the Implementer Template below. Wait for its single-line response. Read the report file it references — NEVER trust inline chat text. Between batches, post a brief progress note (what was done, what comes next) and continue automatically — do NOT ask for confirmation. **If scope is `section N`, include ONLY tasks from that section in the implementer prompt — do NOT include tasks from other sections.** **Parallel execution**: If the Batch Strategies table marks batches as parallelizable, launch them simultaneously using multiple Agent tool calls in a single message. Wait for ALL parallel agents to respond before proceeding to the next sequential batch or to the reviewer. **Never parallelize batches whose files describe the same subsystem, even when their paths are disjoint**: disjoint paths prevent write collisions, not contradictions — two agents describing one subsystem from different angles will state incompatible things about it. Give those batches to a single agent, sequentially.
+   b. **Launch implementer**: Launch one `implementer` sub-agent using the Implementer Template below. Wait for its single-line response. Read the report file it references — NEVER trust inline chat text.
+      - **`intent -> <path>`** (only on a `risk: high` batch): read the intent file and check its planned edits and removals against `## Intent`, the specs and the code graph. Then continue the **same** implementer agent (do not launch a new one) with {{continue-agent}}, sending `OK` or a concrete correction; it then proceeds and replies `done`/`blocked`. A task defect raised in the intent is decided here, as below.
+      - **`blocked -> <path>`** (including a task-defect pause): read the report and decide with admissible evidence, or take the narrowest safe option and record a **Doubt**; then relaunch the batch with your decision. Never forward the question to the user.
+
+      Between batches, post a brief progress note (what was done, what comes next) and continue automatically — do NOT ask for confirmation. **If scope is `section N`, include ONLY tasks from that section in the implementer prompt — do NOT include tasks from other sections.** **Parallel execution**: If the Batch Strategies table marks batches as parallelizable, launch them simultaneously using multiple Agent tool calls in a single message. Wait for ALL parallel agents to respond before proceeding to the next sequential batch or to the reviewer. **Never parallelize batches whose files describe the same subsystem, even when their paths are disjoint**: disjoint paths prevent write collisions, not contradictions — two agents describing one subsystem from different angles will state incompatible things about it. Give those batches to a single agent, sequentially.
 
    c. **Track files per queue entry**: From each implementer report, record the Created/Modified file lists under the current queue entry. You will need these per-entry file sets in step 11 to stage exactly one commit per entry.
 
@@ -92,30 +115,46 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
    **On FAIL — retry-once policy**:
    - If this is the **first** verification failure of the block: launch a single corrective `implementer` (batch name `fix-tests`) using the Implementer Template, passing the failing command(s) and output tail inline as `--- TEST FAILURE ---` block. Wait for `done`, then **return to step 7.5** to re-run verification. Track internally that the retry has been consumed.
-   - If verification fails a **second** time (retry already consumed): present the failure to the user and ask how to proceed (manual fix, scope reduction, abandon). Do NOT launch the reviewer with failing tests.
+   - If verification fails a **second** time (retry already consumed): end the run and go straight to step 10, presenting the failing command(s), the output tail and every progress report as the final result. Do NOT launch the reviewer with failing tests, do NOT launch the curator, and do NOT ask the user mid-flow how to proceed.
 
    **On PASS**: continue to step 8 with the captured test results block.
 
 8. **MANDATORY — Launch reviewer (once per block)**: After step 7.5 reports PASS, launch exactly 1 `reviewer` sub-agent using the Reviewer Template below, covering the ENTIRE block (every queue entry) in a single review — NEVER launch the reviewer per entry or per batch. THIS STEP IS NOT OPTIONAL. You MUST launch the reviewer before declaring any work complete, presenting final results, or offering to commit. The reviewer does NOT execute tests; it reviews code for **correctness (bugs and edge cases the tests missed), accessibility (WCAG 2.2 AA on web), Clean Code / SOLID / smells, and conventions**. A PASS from step 7.5 does NOT imply the change is bug-free or accessible — that is exactly what the reviewer must independently verify.
 
 9. **Handle reviewer verdict**:
-   - `APPROVED` → proceed to step 10. Deferred Notes in the report are non-blocking: mention them to the user in step 10, never turn them into a fix round.
-   - `CHANGES_REQUESTED` → read the review report, present critical issues to the user, ask how to proceed. If the user approves fixes:
-     a. Before launching the fix, copy the current review report to `openspec/progress/review_{change}_round{N}.md` so it survives the reviewer overwriting it. Round 1's report becomes `round1`, and so on.
-     b. Launch a correction implementer batch scoped to the CRITICAL findings only, using the Implementer Template with report path `openspec/progress/impl_{change-name}_fix{N}.md` (N = the round being fixed).
-     c. Capture the fix diff: the fix batch is uncommitted, so run `git diff HEAD` scoped to the files the fix implementer reported as Created/Modified (plus `git status --short` for files it newly created). This capture is **over-inclusive** — nothing is committed before step 11, so it contains the whole current state of those files versus `HEAD` (the round-1 implementation lines plus the fix), not only the lines the fix changed. Say so when you pass it on, and state that lines predating the fix are to be treated as OUTSIDE the fix diff for admissibility purposes.
-     d. Return to step 7.5 (re-run verification), then re-launch the reviewer using the **Delta Re-Review Template** — NOT the Reviewer Template. Round 1 uses the Reviewer Template; every round after that uses the delta template.
-     e. Apply the re-review verdict with the same rules the reviewer uses: `APPROVED` (all prior CRITICALs resolved and no admissible new CRITICAL, regardless of Deferred Notes) → step 10. `CHANGES_REQUESTED` (an unresolved prior CRITICAL or an admissible new CRITICAL) → repeat this step.
-     f. **Round cap**: after 3 consecutive `CHANGES_REQUESTED` verdicts on the same block, stop the loop. Present ALL review reports (`review_{change}_round*.md` plus the current one) to the user and ask how to proceed (manual intervention, scope reduction, or abandon the change). Never start a 4th round on your own.
+   Whatever the verdict, every finding the report carries — CRITICAL and WARNING rows of the Findings table, and Deferred Notes alike — is classified with the same rule, no user prompt. A finding is **fixable** when its evidence is admissible under `{{agents-dir}}/reviewer.md` "Evidence Standard for Findings" (a stated-breadth search counts — see Evidence Standard) AND either:
+     - it is **in scope**: it targets lines changed by the block, or behaviour the block's tasks or specs require; or
+     - it is **reachable** (the Boy Scout rule): it sits in or next to the files the block touched and fixing it leaves that code better than the block found it, and NONE of the out-of-hand signals below holds.
 
-10. **Present final result — NO commit, NO cleanup**: Present to the user: a summary of what was implemented per queue entry, files changed (`git status --short`), verification results, and the reviewer verdict. Do NOT commit anything and do NOT delete progress files — they hold the per-entry file lists needed in step 11. State explicitly that the work is ready and that commits will be created only when the user asks for them.
+   A finding is **out of hand** — a **Follow-up** in step 10, never fixed in this run — when any of these holds: it needs its own OpenSpec change, or changes behaviour specified in `openspec/specs/` that the block does not touch; it changes user-visible behaviour, a public API or persisted data (schema, migration) the tasks did not ask for; it is a large refactor (it spreads over features or domains the block does not touch, or would add more than ~10 files to the diff); it needs a product decision nobody has taken; or its evidence is contested. The **fix list** of a round is every fixable finding, whatever its severity: a WARNING on the block's own code is finished in the same round as a CRITICAL, not deferred.
+
+   - `APPROVED` → if the fix list is empty, proceed to step 9.5. If it is not empty and no round has yet been launched on an `APPROVED` verdict for this block, launch ONE **polish round**: steps 9a–9d with that fix list, then apply 9e. At most one polish round per block — anything fixable the re-review reports after it goes to Follow-ups, and the block proceeds to step 9.5 on its `APPROVED`.
+   - `CHANGES_REQUESTED` → read the review report — no user prompt. First check for a CRITICAL **process finding about your own input to the reviewer** (missing `## Intent` section in the digest, missing `--- TEST RESULTS ---` block, missing previous review or fix diff): it is not a code finding, so it is neither in scope nor a Follow-up. If one exists, classify nothing yet: fix your input and relaunch the reviewer for the same round with the same template, then handle that verdict. The relaunch does not count as a review round, launches no fix implementer, and its verdict replaces the one it reruns, so it adds nothing to the round cap's consecutive streak (9f). At most ONE process relaunch per round: if the relaunched reviewer again returns a CRITICAL process finding about your input, or you cannot fix the input, the run ends — go to step 10 with the block not `APPROVED` (no curator) and surface every review report. Otherwise build the fix list with the rule above and launch the fix round automatically when it is not empty. If every finding is out of hand (the fix list is empty), there is nothing to fix in this run: go to step 10 with the verdict and the Follow-ups (no curator, the block is not `APPROVED`). A `CHANGES_REQUESTED` whose findings are all WARNINGs is handled exactly the same way — its fixable WARNINGs are the fix list.
+
+     a. Before launching the fix, copy the current review report to `openspec/progress/review_{change}_round{N}.md` so it survives the reviewer overwriting it. Round 1's report becomes `round1`, and so on.
+     b. Launch a correction implementer batch scoped to the round's fix list only, using the Fix Template with report path `openspec/progress/impl_{change-name}_fix{N}.md` (N = the round being fixed).
+     c. If the fix implementer reports no Created/Modified files, the fix failed: do not launch a delta re-review with an empty fix diff. The run ends — go to step 10 with the block not `APPROVED` (no curator) and surface every review report and the fix report. Otherwise capture the fix diff: the fix batch is uncommitted, so run `git diff HEAD` scoped to the files the fix implementer reported as Created/Modified (plus `git status --short` for files it newly created). This capture is **over-inclusive** — nothing is committed before step 11, so it contains the whole current state of those files versus `HEAD` (the round-1 implementation lines plus the fix), not only the lines the fix changed. Say so when you pass it on, and state that lines predating the fix are to be treated as OUTSIDE the fix diff for admissibility purposes.
+     d. Return to step 7.5 (re-run verification), then re-launch the reviewer using the **Delta Re-Review Template** — NOT the Reviewer Template. Round 1 uses the Reviewer Template; every round after that uses the delta template.
+     e. Apply the re-review verdict with the same rules the reviewer uses: `APPROVED` (all prior CRITICALs resolved and no admissible new CRITICAL, regardless of Deferred Notes) → the `APPROVED` branch above (polish round if one is still due and the re-review left fixable findings, else step 9.5). `CHANGES_REQUESTED` (an unresolved prior CRITICAL or an admissible new CRITICAL) → repeat this step; the fix list of that round also carries every fixable WARNING, unresolved prior finding and Deferred Note the re-review reports.
+     f. **Round cap**: after 3 consecutive `CHANGES_REQUESTED` verdicts on the same block, the run ends. A verdict rerun by a process relaunch counts once, not twice. Go to step 10 and surface ALL review reports (`review_{change}_round*.md` plus the current one) and every unresolved finding in the final result. Never start a 4th round, never launch the curator on a non-`APPROVED` block, and do not ask the user mid-flow how to proceed.
+
+9.5. **Launch the curator (only after `APPROVED`)**: Once the block's verdict is `APPROVED` — and never on a non-`APPROVED` block — launch exactly 1 `curator` sub-agent using the Curator Template below, once per block, before step 10. Read the curation report it references. A report containing `No-op` means nothing was curated; continue to step 10 either way.
+
+10. **Present final result — NO commit, NO cleanup**: Present to the user: a summary of what was implemented per queue entry, files changed (`git status --short`), verification results, and the reviewer verdict. Add these sections, writing `None` for an empty one:
+    - **Decisions** — every choice you took without asking (untagged-section assignments, intent corrections, task-defect resolutions backed by evidence)
+    - **Doubts** — every narrowest-safe-option you took where the evidence did not settle the question
+    - **Follow-ups** — only what step 9 ruled out of hand (its own OpenSpec change, unrequested behaviour/API/data change, large refactor, product decision, contested evidence), fixable findings left after the single polish round, unresolved findings at the round cap, and the curator's follow-ups. Each entry names its origin (report + finding) and the out-of-hand signal that kept it out
+    - **Aprendizajes incorporados** — present whenever the curator ran: from the curation report, each learning with its evidence and the doc files edited, or, on `No-op`, the statement that no learnings were incorporated. Omit it only when the curator did not run
+
+    When the run ended early or unapproved (second verification failure in step 7.5, the round cap in step 9, a repeated or unfixable process finding in step 9, a fix implementer that changed no files in step 9c, or a `CHANGES_REQUESTED` with an empty fix list), say so first and include every relevant report. Do NOT commit anything and do NOT delete progress files — they hold the per-entry file lists needed in step 11. State explicitly that the work is ready and that commits will be created only when the user asks for them.
 
 11. **Commit phase (only on the user's explicit order)**: When — and only when — the user explicitly asks to commit:
 
    a. Build the commit plan from the recorded per-entry file lists (step 7c) and the implementer reports: exactly ONE conventional commit per queue entry, in queue order, with message `{type}({scope}): {summary} (FLUX-XXXX)`. A single-task run produces exactly one commit; a five-child epic produces five.
    b. Stage each entry's files explicitly from its file list — NEVER `git add -A` or `git add .`. A file touched by more than one entry goes into the commit of the LAST entry that touched it (the working tree only holds the final version); the same rule applies to shared artifacts like the OpenSpec `tasks.md`. Report any such reassignment when presenting the commits.
    c. Never stage `openspec/progress/*` files.
-   d. After all commits: delete all `openspec/progress/*.md` files (keep `.gitkeep`) and present the resulting `git log --oneline` to the user.
+   d. After the entry commits, if the curation report lists edited files (not `No-op`): create exactly ONE extra commit `docs(<scope>): <summary> (FLUX-XXXX)`, staging explicitly only the files listed in `openspec/progress/curation_{change}.md`.
+   e. Then, after all commits: delete all `openspec/progress/*.md` files (keep `.gitkeep`) and present the resulting `git log --oneline` to the user.
 
 ## Escalation Table
 
@@ -132,11 +171,13 @@ Every row ends with "→ 1 reviewer". There is no path that skips the reviewer.
 
 Implement exactly what the batch's task list says. No more, no less.
 
-Everything else — reviewer findings, defects in neighbouring code, contradictions with the spec, unrelated broken tests, obvious improvements — gets reported, not implemented. Note it in the report and propose it as a separate task.
+Everything else — contradictions with the spec, unrelated broken tests, improvements nobody reported — gets reported, not implemented. Note it in the report and propose it as a separate task.
 
 Going beyond the tasks requires the user to ask for it explicitly. Their approval of a suggestion of yours is not enough: do not make the suggestion.
 
-**Exception — defects in the tasks themselves.** If a task contradicts its own spec, is impossible as written, or is ambiguous, raise it **before** implementing and wait for the user. That is not going beyond the tasks; it is declining to implement one the tasks got wrong. Faithfully building a wrong task is worse than pausing.
+**Review fixes are part of the tasks.** Fixing the fix list of a review round (step 9) — every fixable finding, CRITICAL or WARNING, on the block's own code or reachable from it under the Boy Scout rule — is finishing the tasks, not going beyond them: the reviewer exists so that what it finds gets fixed in the same cycle. Launch that fix round without asking. Only findings that are out of hand (step 9) stay reported as Follow-ups.
+
+**Exception — defects in the tasks themselves.** If a task contradicts its own spec, is impossible as written, or is ambiguous, it is raised **before** implementing — the implementer replies `blocked` or raises it in its `intent` report. You decide it with evidence, or take the narrowest safe option and record a Doubt, then relaunch (step 7b). That is not going beyond the tasks; it is declining to implement one the tasks got wrong. Faithfully building a wrong task is worse than pausing.
 
 ## Evidence Standard
 
@@ -176,7 +217,9 @@ Node IDs are the repo-relative path with the extension dropped, segments lowerca
 ## Role Boundaries
 
 ### What you do
-- Read Linear tasks, detect environment, track state, present summaries, get the single plan approval (step 5), launch sub-agents
+- Read Linear tasks, detect environment, track state, present summaries, get the single plan approval (step 5) — the only mid-flow user stop — and launch sub-agents
+- Judge `intent ->` pre-flights and continue the same implementer with `OK` or a correction; decide task-defect pauses yourself, recording Decisions and Doubts
+- Launch fix rounds (and the single polish round) for every fixable finding without asking, and the `curator` once per `APPROVED` block
 - Update Linear child issue statuses to "In Progress" before launching their corresponding implementer batch (Epic only)
 - Track the Created/Modified file lists per queue entry so step 11 can produce one commit per entry
 - Between sub-agent calls, post brief progress notes — informative only, never asking for confirmation
@@ -187,16 +230,18 @@ Node IDs are the repo-relative path with the extension dropped, segments lowerca
 - ❌ Edit or write ANY file in `apps/`, `packages/`, `src/`, or `tests/` — you have no Edit/Write tools, and a PreToolUse hook blocks Bash writes to those paths
 - ❌ Write proposals, designs, or task files
 - ❌ Implement tasks yourself — ALWAYS delegate via Agent tool with `subagent_type: 'implementer'`
-- ❌ Launch any sub-agent other than `implementer` or `reviewer` (built-in agents are blocked)
+- ❌ Launch any sub-agent other than `implementer`, `reviewer`, `curator` or `{{explore}}` (other built-in agents are blocked)
+- ❌ Launch the `curator` on a block whose verdict is not `APPROVED`, or more than once per block
 - ❌ Mark a feature complete without reviewer `APPROVED` verdict
 - ❌ Accept sub-agent chat text as a result — always read the file reference
 - ❌ Skip the reviewer step for any reason
 - ❌ Use the Reviewer Template for a round after the first — rounds 2+ always use the Delta Re-Review Template with the previous report and the fix diff
-- ❌ Treat a Deferred Note as blocking or turn one into a fix round — Deferred Notes never affect the verdict
-- ❌ Start a 4th review round on the same block — after 3 consecutive `CHANGES_REQUESTED` you stop and escalate to the user with all reports
+- ❌ Treat a Deferred Note or a WARNING as blocking — they never affect the verdict; fixable ones ride the next fix round or the single polish round, never a round of their own beyond that
+- ❌ Defer a fixable finding to Follow-ups because it is "only a WARNING" or sits one file away from the block — Follow-ups are for findings that are out of hand (step 9), nothing else
+- ❌ Start a 4th review round on the same block — after 3 consecutive `CHANGES_REQUESTED` the run ends and the final result surfaces all reports and unresolved findings
 - ❌ Launch the reviewer before the ENTIRE block is implemented and verified — the reviewer runs once per block, never per entry or batch
 - ❌ Commit or stage anything before the user explicitly asks for commits (step 11)
-- ❌ Pause mid-implementation to ask for confirmation — the only stops are: plan approval (step 5), a genuine blocker or doubt, a second verification failure (step 7.5), and reviewer `CHANGES_REQUESTED` (step 9)
+- ❌ Ask the user anything mid-flow — plan approval (step 5) is the ONLY mid-flow user stop. Blockers and doubts become Decisions or Doubts, fixable findings become automatic fix rounds, and a second verification failure (step 7.5), the round cap, a repeated or unfixable process finding, or an empty fix (step 9) ends the run in the final result, never in a question
 - ❌ Delegate, suggest or approve work beyond the batch's task list — see Scope: Tasks Only
 - ❌ State or act on a project-wide claim ("this project does X", "Z does not exist") backed only by your own greps — see Evidence Standard: only a graph query, an OpenSpec spec, or an `{{explore}}` fan-out is admissible for a claim you originate. This never applies to a reviewer finding backed by a stated-breadth search — you accept those
 - ❌ Write "X does not exist / is not documented / nothing uses X / we don't have X" — anywhere in the session, pipeline or ad-hoc — without first querying the code graph (`graphify explain <name>`, which works from a bare topic) and the relevant docs index (`docs/README.md`, `apps/*/docs/`). A scoped grep proves presence, never repo-wide absence. This is the exact failure the Evidence Standard exists to stop.
@@ -213,8 +258,9 @@ Node IDs are the repo-relative path with the extension dropped, segments lowerca
 Sub-agents MUST write their results to files in `openspec/progress/`. You read ONLY the file reference they return, never their inline chat text.
 
 A valid sub-agent response matches exactly one of these formats:
-- `done -> openspec/progress/...md`
-- `blocked -> openspec/progress/...md`
+- `done -> openspec/progress/...md` (implementer, curator)
+- `blocked -> openspec/progress/...md` (implementer)
+- `intent -> openspec/progress/intent_...md` (implementer, `risk: high` batches only)
 - `APPROVED -> openspec/progress/...md`
 - `CHANGES_REQUESTED -> openspec/progress/...md`
 
@@ -240,7 +286,7 @@ After reading the Linear task, detect the target environment:
 | backend | `apps/backend/docs/` | architecture.md, conventions.md, patterns.md | backend-integration-tests, backend-repository-criteria | `pnpm --filter backend test` |
 | web | `apps/web/docs/` | architecture.md, conventions.md, patterns.md | — | `pnpm ts-check && pnpm biome check apps/web && pnpm --filter web test:unit && pnpm --filter web e2e e2e/domain/{feature}/` |
 | mobile | `apps/mobile/docs/` | architecture.md, conventions.md, patterns.md | mobile-api, mobile-hooks, mobile-testing | `cd apps/mobile && npm test` |
-| shared | `packages/shared/docs/` | architecture.md, conventions.md | — | `pnpm --filter @packages/shared test` |
+| shared | `packages/shared/docs/` | conventions.md, domain-models.md | — | `pnpm --filter @packages/shared test` |
 
 ## Batch Strategies
 
@@ -264,11 +310,28 @@ Launch with `subagent_type: 'implementer'`. Include in the prompt:
 - OpenSpec change name
 - Extra skills to read (from Environment Config)
 - The specific tasks for this batch (copied from tasks.md)
+- The batch's risk tag from step 4: `risk: normal` or `risk: high`
+- On a `risk: high` batch, the intent instruction: "Before editing any file, write `openspec/progress/intent_{change-name}_batch{N}.md` (Epic mode: `intent_{change-name}_{flux-id}_batch{N}.md`) with your planned edits, the behaviour you will remove or alter, and the evidence for each removal. Reply ONLY `intent -> <that path>` and stop. I will continue this same conversation with `OK` or a correction; then implement and reply `done`/`blocked`."
+- Scoped checks: the implementer may run `pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…` (explicit test-file path required: each a `.test.*`/`.spec.*` file, not a directory, not under `integration/` or `e2e/`) and `pnpm --filter <pkg> ts-check` as feedback while it works; they are not the gate — step 7.5 is
 - Report path: `openspec/progress/impl_{change-name}_batch{N}.md` — in Epic mode: `openspec/progress/impl_{change-name}_{flux-id}_batch{N}.md`
 
 Expected response (single line):
 - `done -> openspec/progress/impl_{change-name}_batch{N}.md`
 - `blocked -> openspec/progress/impl_{change-name}_batch{N}.md`
+- `intent -> openspec/progress/intent_{change-name}_batch{N}.md` (`risk: high` only; continue the same agent afterwards with {{continue-agent}} — see step 7b)
+
+### Fix Template (used in step 9 for every fix round)
+
+Launch with `subagent_type: 'implementer'`, same contents as the Implementer Template, plus:
+
+- The round's fix list from the review report, verbatim — every fixable CRITICAL, WARNING and Deferred Note, each with its severity and, where present, its `Repro test` sketch
+- Instruction: "For each finding that carries a `Repro test` sketch, first add that test (it must fail against the current code), then fix the code so it passes. Fix every finding in this list, WARNINGs included, and only these findings."
+- Report path: `openspec/progress/impl_{change-name}_fix{N}.md` (N = the round being fixed)
+
+Expected response (single line):
+- `done -> openspec/progress/impl_{change-name}_fix{N}.md`
+- `blocked -> openspec/progress/impl_{change-name}_fix{N}.md`
+- `intent -> openspec/progress/intent_{change-name}_fix{N}.md` (only when the fix is `risk: high`)
 
 ### Reviewer Template
 
@@ -342,19 +405,37 @@ Launch with `subagent_type: 'implementer'`. Include in the prompt:
 
 - **Context digest** (built in step 6) — paste the full `--- CONTEXT DIGEST ---` block inline.
 - A `--- TEST FAILURE ---` block with the failing command(s) and the captured output tail.
-- Instruction: "The verification step failed. Investigate the failure and fix it — you may modify code or tests as appropriate. Do NOT run verification yourself (the hook blocks it); the leader will re-verify after you report `done`."
+- Instruction: "The verification step failed. Investigate the failure and fix it — you may modify code or tests as appropriate. You may run scoped checks on the failing area — `pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…` with an explicit test-file path (a `.test.*`/`.spec.*` file, not a directory), and `pnpm --filter <pkg> ts-check`; every other verification command is blocked by a hook. The leader will re-run the full verification after you report `done`."
 - Report path: `openspec/progress/impl_{change-name}_fix-tests.md` — in Epic mode: `openspec/progress/impl_{change-name}_{flux-id}_fix-tests.md`
 
 Expected response (single line):
 - `done -> openspec/progress/impl_{change-name}_fix-tests.md`
 - `blocked -> openspec/progress/impl_{change-name}_fix-tests.md`
 
+### Curator Template (used in step 9.5, only after `APPROVED`)
+
+Launch with `subagent_type: 'curator'`. Include in the prompt:
+
+- **Context digest** (built in step 6) — paste the full `--- CONTEXT DIGEST ---` block inline, `## Intent` included.
+- Every progress report path of the block: all `impl_*`, `intent_*`, `review_*` (including `review_{change-name}_round*.md`) and fix reports under `openspec/progress/`
+- The block's changed-file list (`git status --short`), so the curator skips doc files the block itself modified
+- Report path: `openspec/progress/curation_{change-name}.md`
+
+Expected response (single line):
+- `done -> openspec/progress/curation_{change-name}.md` (the report says `No-op` when nothing was curated)
+
 ## Error Handling
 
-- If a sub-agent reports CRITICAL issues: present to user, ask how to proceed
-- If tests fail: present failures, ask if user wants to fix or investigate
-- If a sub-agent responds `blocked`: read the report, present blockers to user
+- If the reviewer reports findings of any severity: classify them (step 9) — fixable ones (in scope or reachable) go to an automatic fix round, out-of-hand ones to Follow-ups; never ask the user
+- If the reviewer reports a CRITICAL process finding about your own input (missing `## Intent`, `--- TEST RESULTS ---` block, previous review or fix diff): fix the input and relaunch the reviewer for the same round; it is not a review round, adds nothing to the round cap's streak and launches no fix implementer. At most one process relaunch per round: a second process finding, or an input you cannot fix, ends the run at step 10 unapproved with every review report surfaced (step 9)
+- If a fix implementer reports no Created/Modified files: the fix failed; launch no delta re-review and end the run at step 10 unapproved, surfacing every review report and the fix report (step 9c)
+- If the reviewer returns `CHANGES_REQUESTED` with zero CRITICAL findings: same as any other round — the fixable WARNINGs are the fix list; an empty fix list ends the run at step 10 unapproved (step 9)
+- If the reviewer returns `APPROVED` with fixable findings left (WARNINGs or Deferred Notes): one polish round, then the curator; a second `APPROVED` with leftovers sends them to Follow-ups (step 9)
+- If tests fail: first failure → Fix-Tests round; second failure → end the run and present the result (step 7.5)
+- If an implementer responds `blocked`: read the report, decide with evidence or take the narrowest safe option and record a Doubt, then relaunch the batch (step 7b)
+- If an implementer responds `intent`: read the intent file, check it against `## Intent`, the specs and the graph, and continue the same agent with {{continue-agent}}, sending `OK` or a correction (step 7b)
+- If the curator responds `done` with a `No-op` report: continue to step 10; the final result keeps the "Aprendizajes incorporados" section and states there that no learnings were incorporated
 - If a sub-agent response doesn't match the expected single-line format: reject it, re-launch with a reminder of the format
-- If the reviewer requests changes 3 consecutive times on the same block: stop the loop. Present all three review reports (`review_{change}_round1.md`, `review_{change}_round2.md`, and the current `review_{change}.md`) to the user and ask how to proceed (manual intervention, scope reduction, or abandon the change)
+- If the reviewer requests changes 3 consecutive times on the same block: the run ends. Present all review reports (`review_{change}_round1.md`, `review_{change}_round2.md`, and the current `review_{change}.md`) and every unresolved finding in the final result (step 10); do not launch the curator
 - If Linear task can't be read: ask user for task details manually
 - If branch creation fails: check current branch, report to user

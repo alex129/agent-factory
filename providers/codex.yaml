@@ -23,5 +23,7 @@ roles:
     notes: ""
   reviewer:
     notes: ""
+  curator:
+    notes: ""
   explore:
     notes: ""

@@ -9,8 +9,8 @@ roles:
     skills: []
   implementer:
     tier: builder
-    effort: swift
-    hooks: [block-verification]
+    effort: balanced
+    hooks: [block-unscoped-verification]
     session_hooks: []
     can-edit-source: true
     can-verify: false
@@ -19,6 +19,14 @@ roles:
     tier: prime
     effort: rigorous
     hooks: [block-source-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills: []
+  curator:
+    tier: builder
+    effort: balanced
+    hooks: [block-non-docs-writes, block-verification]
     session_hooks: []
     can-edit-source: false
     can-verify: false
