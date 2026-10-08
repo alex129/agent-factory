@@ -1,7 +1,7 @@
 roles:
   leader:
     tier: orchestrator
-    effort: balanced
+    effort: rigorous
     hooks: [block-leader-writes]
     session_hooks: [allow-progress-cleanup]
     can-edit-source: false
@@ -24,7 +24,7 @@ roles:
     can-verify: false
     skills: []
   curator:
-    tier: builder
+    tier: support
     effort: balanced
     hooks: [block-non-docs-writes, block-verification]
     session_hooks: []
