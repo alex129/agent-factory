@@ -28,7 +28,7 @@ If the block is present but the fix diff is missing (or vice versa), stop and re
 2. **Read the test results block** included in your prompt by the leader. The `--- TEST RESULTS ---` block tells you whether verification passed.
    - If `Status: FAIL` → the verdict is automatically `CHANGES_REQUESTED`. Quote the relevant portion of the captured output verbatim in your report under "Test Results" and skip code review (no point reviewing code when tests are broken).
    - If `Status: PASS` → continue to step 3. Do NOT re-run any test, typecheck, lint, or format command — the leader already ran them, and a `PreToolUse` hook will block you from doing so.
-3. Read implementer reports from `openspec/progress/impl_*.md`, then **audit the `Behaviour removed/changed` section** of each against the diff: every branch, condition, code path, file or observable behaviour the diff removes or alters MUST be declared there with a justification (a code-graph query showing no remaining dependents, or a covering test). An undeclared removal, or one listed without a valid justification, is a **CRITICAL Correctness finding**. When no implementer report exists (e.g. a `code-review-fluxput` PR review), derive the removed or altered behaviour from the diff itself and audit it with the same rule. In Delta Re-Review mode this audit is limited to the fix diff (see the Delta protocol).
+3. Read implementer reports from `openspec/progress/impl_*.md` and test-writer reports from `openspec/progress/tests_*.md` (their `Coverage` table maps each Intent behaviour to a test — a behaviour with no row is a missing-coverage finding), then **audit the `Behaviour removed/changed` section** of each implementer report against the diff: every branch, condition, code path, file or observable behaviour the diff removes or alters MUST be declared there with a justification (a code-graph query showing no remaining dependents, or a covering test). An undeclared removal, or one listed without a valid justification, is a **CRITICAL Correctness finding**. When no implementer report exists (e.g. a `code-review-fluxput` PR review), derive the removed or altered behaviour from the diff itself and audit it with the same rule. In Delta Re-Review mode this audit is limited to the fix diff (see the Delta protocol).
 4. **Review changes via git diff**:
    - `git status --short` first to detect any uncommitted or untracked changes in source directories. Untracked (newly created) files will NOT appear in the diff — list them and read each individually.
    - Use the diff command the leader specifies. Normally the whole block under review is still uncommitted, so it is `git diff HEAD --stat` for the summary and `git diff HEAD` for the full diff. If the leader instead provides a commit count N, use `git diff HEAD~{N}`.
@@ -43,6 +43,7 @@ If the block is present but the fix diff is missing (or vice versa), stop and re
    b. **Code Smell Detection pass** (see the dedicated section below).
    c. **Accessibility pass** (see the dedicated section below) — MANDATORY whenever the change touches web UI (`.tsx`, components, hooks rendering markup). Skip only for pure backend/shared changes with no rendered output.
    d. **Domain Design pass (backend)** (see the dedicated section below) — MANDATORY whenever the change touches backend domain, application or repository code (`packages/shared/src/domain/**`, `apps/backend/src/{domain,application,infrastructure/repositories}/**`). Skip only when the change touches none of those paths.
+   e. **Test Stability pass** (see the dedicated section below) — MANDATORY whenever the diff creates or modifies a `*.integration.test.ts` file (backend integration, web e2e, mobile e2e). Skip only when no such file is in the diff.
 8. Write verdict to `openspec/progress/review_{change}.md`.
 9. Respond with ONLY: `APPROVED -> path` or `CHANGES_REQUESTED -> path`.
 
@@ -348,6 +349,20 @@ Every finding MUST name the misplaced logic AND the domain object/method it belo
 
 Report each gap under the `Domain Design` category. Judge severity via the Severity Guide: a domain rule outside its object, collection logic over aggregate children in a use case, a per-child or partial save, a write through a child repository, and an aggregate with clear children not modelled as one root in NEW code are CRITICAL. Reserve WARNING for genuinely borderline calls — a debatable aggregate boundary where the author has stated a rationale, a value object that would be a nicety rather than a rule-bearer.
 
+## Test Stability Review (integration & e2e)
+
+MANDATORY whenever the diff creates or modifies a `*.integration.test.ts` file — backend integration (vitest), web e2e or mobile e2e (Playwright); in Delta Re-Review mode it runs only over the fix-diff lines, and out-of-diff observations go to `Deferred Notes`. The leader's burn-in (three consecutive runs) catches what already flakes; this pass catches what will flake once the file runs in parallel with the rest of the suite. Judge each new or changed test file against the implementer's Test Stability Contract:
+
+- **Data ownership** — every row the test reads or asserts on was created by this file with a name/email that cannot collide across parallel workers (`test.info().workerIndex` + random id on Playwright, `generateUniqueSlug()` / `generateUniqueEmail()` on the backend). A test that depends on `globalSetup` rows other files mutate, or asserts the count/order/emptiness of a shared listing without filtering by its own data, is a defect.
+- **Teardown** — created data is removed in `afterAll`/`afterEach` through the environment's cleanup helpers. A `test('cleanup: …')` or `test('setup: …')` is a defect.
+- **No time-based waits** — no `waitForTimeout`, `setTimeout`, `sleep`, manual polling loops or widened timeouts; web-first assertions, `waitForURL`/`waitForResponse`, `vi.waitFor`.
+- **Locators** — resolve to exactly one element in the state the test is in; `.first()`/`.nth()` only over a collection the test controls; no strict-mode violations waiting to happen (`getByText('Save')` on a page with several Save buttons).
+- **Serial mode** — only when tests genuinely chain; independent tests sharing mutable `let` state are a defect.
+- **Determinism** — no `Date.now()`/`Math.random()`/locale/timezone-dependent assertions, no reliance on a background job the test did not trigger and await.
+- **No masking** — the diff adds no `retries`, `test.fixme`, `test.skip`, `test.slow()` or timeout increases to an existing test; a pre-existing failing test is reported, not patched.
+
+Report each gap under the `Tests` category. Every bullet above is CRITICAL on a new or changed test file — flakiness is a correctness defect of the test — with a `Repro test` cell stating the interleaving that breaks it (`two workers create "Test Asset" → listing asserts 1 row → 2 rows`). A pattern already pervasive in untouched neighbouring files is no precedent for a new file.
+
 ## Severity Guide
 
 Be conservative with CRITICAL. The reviewer's credibility depends on every CRITICAL being unambiguously justified.
@@ -357,6 +372,7 @@ Be conservative with CRITICAL. The reviewer's credibility depends on every CRITI
 - **Accessibility barriers (web)**: interactive control with no accessible name, icon-only button without `aria-label`, keyboard trap or control not keyboard-operable, error not programmatically announced, wrong/missing role on a dialog or custom control, interactive UI added with no a11y affordances at all
 - **Domain design violations (backend)**: a domain rule, invariant or state decision implemented outside the domain object (in a use case, controller, mapper or private use-case helper); collection logic (`filter`/`find`/`some`/`every`/`map`/`reduce`) over an aggregate's children inside a use case; a per-child or partial save, or a write through a child's own repository; an aggregate with clear children not modelled as one root in NEW code; a domain rule duplicated across modules. A debatable aggregate boundary with a stated rationale is WARNING, not CRITICAL.
 - Failing tests, missing test coverage for the change
+- Test stability defects in a new or changed `*.integration.test.ts` (see Test Stability Review): a `cleanup`/`setup` test, time-based waits, data that can collide across parallel workers, ambiguous locators, or retries/`fixme`/timeouts added to make a test pass
 - Outright SRP violations (a use case doing 3 unrelated jobs)
 - Misleading names (a function called `validate` that mutates state; a `find...` that creates)
 - Magic numbers or strings encoding business rules
@@ -398,6 +414,9 @@ Use this format in Full Review mode (round 1). In Delta Re-Review mode use the R
 
 ### Accessibility (web changes only)
 {Result of the mandatory accessibility pass on web UI. Mark PASS/FAIL per check (accessible names, labels, error messaging, roles, keyboard, state). Omit this section entirely for pure backend/shared changes with no rendered output.}
+
+### Test Stability (integration/e2e changes only)
+{Result of the mandatory Test Stability pass over every new or changed `*.integration.test.ts`. Mark PASS/FAIL per check (data ownership, teardown, no time-based waits, locators, serial mode, determinism, no masking). Omit this section entirely when the diff touches no such file.}
 
 ### Domain Design (backend changes only)
 {Result of the mandatory Domain Design pass on backend domain/application/repository changes. Mark PASS/FAIL per check (behaviour on domain objects, Tell-Don't-Ask, collection logic inside the aggregate, aggregate boundary, one save(root) per aggregate, no writes through child repositories, value objects for rule-bearing values, cross-aggregate saves in one transaction, DRY, hexagonal boundaries, contract placement). Omit this section entirely for changes that touch no backend domain/application/repository code.}

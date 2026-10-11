@@ -22,6 +22,8 @@ roles:
     notes: ""
   implementer:
     notes: ""
+  test-writer:
+    notes: ""
   reviewer:
     notes: ""
   curator:

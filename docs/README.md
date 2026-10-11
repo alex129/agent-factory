@@ -11,7 +11,7 @@ The harness is provider-agnostic. There is a single neutral source — `harness/
 | Edit here (source) | Never hand-edit (generated) |
 |---|---|
 | `harness/instructions.md` | `CLAUDE.md` |
-| `harness/roles/{leader,implementer,reviewer,explore,curator}.md` | `AGENTS.md` |
+| `harness/roles/{leader,implementer,test-writer,reviewer,explore,curator}.md` | `AGENTS.md` |
 | `harness/roles.yaml` | `.codex/config.toml`, `.codex/agents/*.toml`, `.codex/agents/leader.md` |
 | `harness/providers/{claude,codex}.yaml` | `.claude/agents/*.md`, `.claude/settings.json`, `.claude/skills/*` |
 | `harness/rules/*.md` | `.claude/rules/*`, `apps/web/AGENTS.md`, `apps/mobile/AGENTS.md`, `apps/backend/AGENTS.md` |
@@ -22,7 +22,7 @@ The harness is provider-agnostic. There is a single neutral source — `harness/
 
 Hand-maintained, not generated: `.claude/routines/*.md` (e.g. `epic-task-implementer.md`) and `openspec/config.yaml`. They mirror the leader protocol by hand, so a change to the leader's flow must be copied into them in the same PR.
 
-Hook roles: `block-verification.sh` blocks every verification command for reviewer, explore and curator; `block-unscoped-verification.sh` is the implementer's hook and allows only `pnpm --filter <pkg> exec vitest run [--project=unit] <path>…` (explicit path) and `pnpm --filter <pkg> ts-check`; `block-non-docs-writes.sh` confines the curator's shell writes to `apps/*/docs/`, `packages/*/docs/` and `openspec/progress/`.
+Hook roles: `block-verification.sh` blocks every verification command for reviewer, explore and curator; `block-unscoped-verification.sh` is the implementer's hook and allows only `pnpm --filter <pkg> exec vitest run [--project=unit] <path>…` (explicit path) and `pnpm --filter <pkg> ts-check`; `block-unscoped-test-runs.sh` is the test-writer's (the role that writes every test — unit, integration, e2e — after the implementer) and adds scoped runs of explicit `*.integration.test.ts` files (`playwright test [--retries=0] e2e/…`, `vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…`), never a suite, directory or shard; `block-non-docs-writes.sh` confines the curator's shell writes to `apps/*/docs/`, `packages/*/docs/` and `openspec/progress/`.
 
 ## How to change X
 

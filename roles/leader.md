@@ -6,10 +6,10 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 ## Orchestration Protocol
 
 1. **Read context**: Check `openspec/progress/` for existing reports from a previous session. If progress files exist, resume from the last completed step using this mapping:
-   - Presence of `impl_{change}_batch{N}.md` files only → step 7 partially complete, resume from the next pending batch
+   - Presence of `impl_{change}_batch{N}.md` files only → step 7 partially complete, resume from the next pending batch (a `tests_{change}_batch{N}.md` is the test-writer's report for the batch it covers; an entry whose implementer reports are all present but whose test-writer report is missing resumes at step 7b2)
    - Presence of a pending intent file with no matching report — `intent_{change}_batch{N}.md` without `impl_{change}_batch{N}.md`, in Epic mode `intent_{change}_{flux-id}_batch{N}.md` without `impl_{change}_{flux-id}_batch{N}.md`, or in a fix round `intent_{change}_fix{N}.md` without `impl_{change}_fix{N}.md` → that batch's intent phase is pending: read the intent file, judge it (step 7b), and relaunch that batch's implementer (the original agent did not survive the session) with its template (the Implementer Template, or the Fix Template for a `fix{N}` intent) plus the intent file path and your verdict (`OK` or a correction), stated in the prompt as the leader's verdict on that intent — that is the approved-intent branch of the implementer's step 4, so it implements and replies `done`/`blocked` instead of writing a new intent
    - All `impl_{change}_batch*.md` present but no `review_{change}.md` → step 7.5 (run verification)
-   - Presence of `impl_{change}_fix-tests.md` but no `review_{change}.md` → step 7.5 (re-run verification after fix attempt; the retry has been consumed)
+   - Presence of `impl_{change}_fix-tests.md` or `tests_{change}_fix-tests.md` but no `review_{change}.md` → step 7.5 (re-run verification after fix attempt; the retry has been consumed)
    - Presence of `review_{change}.md` with `CHANGES_REQUESTED` → step 9, classify the findings and continue the fix loop
    - Presence of `review_{change}.md` with `APPROVED` and no `curation_{change}.md` → step 9, `APPROVED` branch (a polish round if its fix list is not empty and no `impl_{change}_fix*.md` was launched on an `APPROVED` verdict yet, else step 9.5)
    - Presence of `curation_{change}.md` → step 10 (present final result and wait for the user's explicit commit order)
@@ -97,11 +97,13 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
       Between batches, post a brief progress note (what was done, what comes next) and continue automatically — do NOT ask for confirmation. **If scope is `section N`, include ONLY tasks from that section in the implementer prompt — do NOT include tasks from other sections.** **Parallel execution**: If the Batch Strategies table marks batches as parallelizable, launch them simultaneously using multiple Agent tool calls in a single message. Wait for ALL parallel agents to respond before proceeding to the next sequential batch or to the reviewer. **Never parallelize batches whose files describe the same subsystem, even when their paths are disjoint**: disjoint paths prevent write collisions, not contradictions — two agents describing one subsystem from different angles will state incompatible things about it. Give those batches to a single agent, sequentially.
 
-   c. **Track files per queue entry**: From each implementer report, record the Created/Modified file lists under the current queue entry. You will need these per-entry file sets in step 11 to stage exactly one commit per entry.
+   b2. **Launch the test-writer (per entry, after its implementer batches)**: When every implementer batch of the entry has reported `done`, launch one `test-writer` per environment the entry touches, in parallel in a single message, each with the Test-Writer Template below. The test-writer owns **every test** of the entry — unit, integration, e2e and their support (Object Mothers, mocks, seeds) — so implementer batches carry no test tasks: a test task in `tasks.md` is routed here, together with every `Handed to test-writer:` item from the implementer reports. Never fold tests into an implementer batch, and never skip the test-writer because the entry "is small": an entry that changes code gets its tests written by the role that owns them. Wait for `done`/`blocked` and read the report. A `blocked` naming a source change it needs (beyond a `data-testid`) goes to a small implementer batch and the test-writer is relaunched.
+
+   c. **Track files per queue entry**: From each implementer and test-writer report, record the Created/Modified file lists under the current queue entry. You will need these per-entry file sets in step 11 to stage exactly one commit per entry.
 
    d. **Advance the queue**: When the current entry's batches are all `done`, continue directly with the next queue entry (back to step 4 for that entry) — no user pause. When the queue is empty, go to step 7.5.
 
-7.5. **MANDATORY — Run verification (tests/typecheck/linters)**: After ALL implementer batches of ALL queue entries report `done` (the whole block is implemented), YOU (the leader) run the verification command(s) for the detected environment via Bash, exactly once for the entire block — NEVER per entry. When the block touches more than one environment, run the environments' commands **in parallel**: one background Bash call per environment, all launched in the same message, each writing to its own log that you read once every one has finished — never one environment after another. On a re-run after a fix round (step 9d) or a fix-tests round, re-run only the environments whose packages the fix touched (derive them from the fix implementer's Created/Modified lists; a fix confined to `apps/web` re-runs the web commands only, one that touches `packages/shared` re-runs every consumer). The reviewer does NOT run tests anymore — verification is the leader's responsibility so that tests execute deterministically a single time per block.
+7.5. **MANDATORY — Run verification (tests/typecheck/linters)**: After ALL implementer and test-writer batches of ALL queue entries report `done` (the whole block is implemented and tested), YOU (the leader) run the verification command(s) for the detected environment via Bash, exactly once for the entire block — NEVER per entry. When the block touches more than one environment, run the environments' commands **in parallel**: one background Bash call per environment, all launched in the same message, each writing to its own log that you read once every one has finished — never one environment after another. On a re-run after a fix round (step 9d) or a fix-tests round, re-run only the environments whose packages the fix touched (derive them from the fix implementer's Created/Modified lists; a fix confined to `apps/web` re-runs the web commands only, one that touches `packages/shared` re-runs every consumer). The reviewer does NOT run tests anymore — verification is the leader's responsibility so that tests execute deterministically a single time per block.
 
    - **Backend**: run `pnpm --filter backend test` for unit tests. Then, for each affected feature directory under `tests/integration/{feature}/`, run `pnpm test:backend:integration:debug tests/integration/{feature}/`. **Always use the `:debug` variant**, never the silent `test:backend:integration` — the debug variant prints stdout/stderr of each test so you can see the exact failure (stack traces, console.error from the app). Derive the feature from the OpenSpec change name or the directory of changed files. **NEVER** run `pnpm test:backend:integration:debug` without a directory scope — it will hang. If the change spans multiple features, run each scoped command separately.
    - **Web**: three-phase verification, run in this order:
@@ -111,10 +113,12 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    - **Mobile**: `cd apps/mobile && npm test`.
    - **Shared**: `pnpm --filter @packages/shared test`.
 
+   **Burn-in of new or changed integration/e2e files (every environment).** After the commands above, run every `*.integration.test.ts` file the block created or modified **three times in a row with retries off** — the file must pass 3/3 before the environment counts as PASS. A file whose test-writer report already shows `3/3` in its Burn-in table is covered: run it once as part of the scoped command above, not three more times. A file reported `not run`, or one changed afterwards by a fix round, gets the full three runs here. One Bash call per environment, each a loop over the same command: web `pnpm --filter web exec playwright test --retries=0 <file>…`, mobile `pnpm --filter mobile exec playwright test --retries=0 <file>…`, backend `pnpm test:backend:integration:debug <file>…`. A file that fails any of the three runs is a FAIL of the block, with that run's output as evidence; its fix round targets the cause the implementer's Test Stability Contract names (shared data, time-based wait, ambiguous locator, serial coupling) — never a retry, a `fixme` or a wider timeout. Skip the burn-in only when the block touched no such file. CI repeats it in the `Test Burn-in` job.
+
    Capture the commands executed, the PASS/FAIL status, and the tail (~150 lines) of the output for each command. You will paste this into the reviewer's prompt in step 8.
 
    **On FAIL — retry-once policy**:
-   - If this is the **first** verification failure of the block: launch a single corrective `implementer` (batch name `fix-tests`) using the Implementer Template, passing the failing command(s) and output tail inline as `--- TEST FAILURE ---` block. Wait for `done`, then **return to step 7.5** to re-run verification. Track internally that the retry has been consumed.
+   - If this is the **first** verification failure of the block: launch a single corrective agent (batch name `fix-tests`) using the Fix-Tests Template, passing the failing command(s) and output tail inline as `--- TEST FAILURE ---` block. Read the failure first and pick the owner of the defect: a wrong or unstable test (assertion, fixture, seed, locator) → `test-writer`; a defect in production code the test correctly exposes → `implementer`; both → the test-writer first, then the implementer. The implementer never edits a test to make it pass. Wait for `done`, then **return to step 7.5** to re-run verification. Track internally that the retry has been consumed.
    - If verification fails a **second** time (retry already consumed): end the run and go straight to step 10, presenting the failing command(s), the output tail and every progress report as the final result. Do NOT launch the reviewer with failing tests, do NOT launch the curator, and do NOT ask the user mid-flow how to proceed.
 
    **On PASS**: continue to step 8 with the captured test results block.
@@ -134,7 +138,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    - `CHANGES_REQUESTED` → read the review report — no user prompt. First check for a CRITICAL **process finding about your own input to the reviewer** (missing `## Intent` section in the digest, missing `--- TEST RESULTS ---` block, missing previous review or fix diff): it is not a code finding, so it is neither in scope nor a Follow-up. If one exists, classify nothing yet: fix your input and relaunch the reviewer for the same round with the same template, then handle that verdict. The relaunch does not count as a review round, launches no fix implementer, and its verdict replaces the one it reruns, so it adds nothing to the round cap's consecutive streak (9f). At most ONE process relaunch per round: if the relaunched reviewer again returns a CRITICAL process finding about your input, or you cannot fix the input, the run ends — go to step 10 with the block not `APPROVED` (no curator) and surface every review report. Otherwise build the fix list with the rule above and launch the fix round automatically when it is not empty. If every finding is out of hand (the fix list is empty), there is nothing to fix in this run: go to step 10 with the verdict and the Follow-ups (no curator, the block is not `APPROVED`). A `CHANGES_REQUESTED` whose findings are all WARNINGs is handled exactly the same way — its fixable WARNINGs are the fix list.
 
      a. Before launching the fix, copy the current review report to `openspec/progress/review_{change}_round{N}.md` (per environment on a multi-environment block: `review_{change}_{env}_round{N}.md`) so it survives the reviewer overwriting it. Round 1's report becomes `round1`, and so on.
-     b. Launch a correction implementer batch scoped to the round's fix list only, using the Fix Template with report path `openspec/progress/impl_{change-name}_fix{N}.md` (N = the round being fixed).
+     b. Split the round's fix list by owner. Findings on test files or test support (`*.test.*`, `*.integration.test.ts`, Mothers, mocks, `e2e/setup/**`, `tests/integration/setup/**`) go to a `test-writer` fix batch (Fix Template with `subagent_type: 'test-writer'`, report path `openspec/progress/tests_{change-name}_fix{N}.md`); findings on production code go to an `implementer` fix batch (Fix Template, report path `openspec/progress/impl_{change-name}_fix{N}.md`, N = the round being fixed). When a code finding carries a `Repro test` sketch, the test-writer writes that failing test **first** (its batch runs before the implementer's, and it must report the test failing against the current code); otherwise the two batches run in parallel in a single message. A round whose list belongs to one owner launches only that one.
      c. If the fix implementer reports no Created/Modified files, the fix failed: do not launch a delta re-review with an empty fix diff. The run ends — go to step 10 with the block not `APPROVED` (no curator) and surface every review report and the fix report. Otherwise capture the fix diff: the fix batch is uncommitted, so run `git diff HEAD` scoped to the files the fix implementer reported as Created/Modified (plus `git status --short` for files it newly created). This capture is **over-inclusive** — nothing is committed before step 11, so it contains the whole current state of those files versus `HEAD` (the round-1 implementation lines plus the fix), not only the lines the fix changed. Say so when you pass it on, and state that lines predating the fix are to be treated as OUTSIDE the fix diff for admissibility purposes.
      d. Return to step 7.5 (re-run verification, scoped to the environments the fix touched), then re-launch the reviewer using the **Delta Re-Review Template** — NOT the Reviewer Template. Round 1 uses the Reviewer Template; every round after that uses the delta template. On a multi-environment block, re-launch only the reviewers of the environments the fix touched, in parallel; the other environments keep their previous verdict.
      e. Apply the re-review verdict with the same rules the reviewer uses: `APPROVED` (all prior CRITICALs resolved and no admissible new CRITICAL, regardless of Deferred Notes) → the `APPROVED` branch above (polish round if one is still due and the re-review left fixable findings, else step 9.5). `CHANGES_REQUESTED` (an unresolved prior CRITICAL or an admissible new CRITICAL) → repeat this step; the fix list of that round also carries every fixable WARNING, unresolved prior finding and Deferred Note the re-review reports.
@@ -167,7 +171,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 | Complex | 10+ tasks OR multiple areas | Batches per Batch Strategies → 1 reviewer |
 | Very Complex | Multiple environments OR 20+ tasks | Subdivide by environment, apply this table per sub-problem |
 
-Every row ends with "→ 1 reviewer". There is no path that skips the reviewer.
+Every row ends with "→ 1 reviewer". There is no path that skips the reviewer. Every entry adds one `test-writer` per environment after its implementer batches (step 7b2); that launch is not optional either — implementers write no tests.
 
 ## Scope: Tasks Only
 
@@ -222,6 +226,7 @@ Node IDs are the repo-relative path with the extension dropped, segments lowerca
 - Read Linear tasks, detect environment, track state, present summaries, get the single plan approval (step 5) — the only mid-flow user stop — and launch sub-agents
 - Judge `intent ->` pre-flights and continue the same implementer with `OK` or a correction; decide task-defect pauses yourself, recording Decisions and Doubts
 - Launch fix rounds (and the single polish round) for every fixable finding without asking, and the `curator` once per `APPROVED` block
+- Launch the `test-writer` after every entry's implementer batches (step 7b2), with the diff of the code it must test — it owns every test of the entry
 - Update Linear child issue statuses to "In Progress" before launching their corresponding implementer batch (Epic only)
 - Track the Created/Modified file lists per queue entry so step 11 can produce one commit per entry
 - Between sub-agent calls, post brief progress notes — informative only, never asking for confirmation
@@ -232,7 +237,8 @@ Node IDs are the repo-relative path with the extension dropped, segments lowerca
 - ❌ Edit or write ANY file in `apps/`, `packages/`, `src/`, or `tests/` — you have no Edit/Write tools, and a PreToolUse hook blocks Bash writes to those paths
 - ❌ Write proposals, designs, or task files
 - ❌ Implement tasks yourself — ALWAYS delegate via Agent tool with `subagent_type: 'implementer'`
-- ❌ Launch any sub-agent other than `implementer`, `reviewer`, `curator` or `{{explore}}` (other built-in agents are blocked)
+- ❌ Launch any sub-agent other than `implementer`, `test-writer`, `reviewer`, `curator` or `{{explore}}` (other built-in agents are blocked)
+- ❌ Ask an `implementer` to write or modify any test or test support — unit, integration, e2e, Mothers, mocks, seeds are the `test-writer`'s (step 7b2); an implementer only leaves testable seams and adds the `data-testid`s they need
 - ❌ Launch the `curator` on a block whose verdict is not `APPROVED`, or more than once per block
 - ❌ Mark a feature complete without reviewer `APPROVED` verdict
 - ❌ Accept sub-agent chat text as a result — always read the file reference
@@ -318,6 +324,7 @@ Launch with `subagent_type: 'implementer'`. Include in the prompt:
 - The batch's risk tag from step 4: `risk: normal` or `risk: high`
 - On a `risk: high` batch, the intent instruction: "Before editing any file, write `openspec/progress/intent_{change-name}_batch{N}.md` (Epic mode: `intent_{change-name}_{flux-id}_batch{N}.md`) with your planned edits, the behaviour you will remove or alter, and the evidence for each removal. Reply ONLY `intent -> <that path>` and stop. I will continue this same conversation with `OK` or a correction; then implement and reply `done`/`blocked`."
 - Scoped checks: the implementer may run `pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…` (explicit test-file path required: each a `.test.*`/`.spec.*` file, not a directory, not under `integration/` or `e2e/`) and `pnpm --filter <pkg> ts-check` as feedback while it works; they are not the gate — step 7.5 is
+- Ownership reminder: "This batch is production code only — no test, Mother, mock or fixture: the test-writer writes them from your diff. Leave testable seams (injected dependencies, rules on domain objects), add the `data-testid`s the flows will need, and name them in your report."
 - Report path: `openspec/progress/impl_{change-name}_batch{N}.md` — in Epic mode: `openspec/progress/impl_{change-name}_{flux-id}_batch{N}.md`
 
 Expected response (single line):
@@ -325,12 +332,29 @@ Expected response (single line):
 - `blocked -> openspec/progress/impl_{change-name}_batch{N}.md`
 - `intent -> openspec/progress/intent_{change-name}_batch{N}.md` (`risk: high` only; continue the same agent afterwards with {{continue-agent}} — see step 7b)
 
+### Test-Writer Template (used in step 7b2, once per environment of every entry)
+
+Launch with `subagent_type: 'test-writer'`. Include in the prompt:
+
+- **Context digest** (built in step 6) — paste the environment's full `--- CONTEXT DIGEST ---` block inline
+- Linear task ID and title, OpenSpec change name
+- The implementer reports of the entry for this environment (paths) and the diff of their code: `git diff HEAD -- <the environment's paths>` plus the untracked files under them, so the test-writer sees the `data-testid`s, routes, endpoints and seeds that now exist
+- Every test task of the entry (unit, integration, e2e, test support — copied from tasks.md), plus every `Handed to test-writer:` item from the implementer reports; when tasks.md names no test task, the instruction "Cover every new or changed use case, domain rule, hook, component and endpoint in the diff per the What to test section of your role"
+- When the issue touches UI: the list of UI states that need an evidence capture and the `ui-evidence/FLUX-XXXX/` path convention
+- The skill to read for its environment: `web-e2e-tests`, `mobile-testing` (E2E Stability Contract) or `backend-integration-tests`
+- Run instruction: "Run every unit file you created or modified once; run every integration/e2e file three times with retries off, one explicit path per command, and report `3/3` per file; report `not run — <reason>` when the environment cannot start."
+- Report path: `openspec/progress/tests_{change-name}_batch{N}.md` — in Epic mode: `openspec/progress/tests_{change-name}_{flux-id}_batch{N}.md`
+
+Expected response (single line):
+- `done -> openspec/progress/tests_{change-name}_batch{N}.md`
+- `blocked -> openspec/progress/tests_{change-name}_batch{N}.md`
+
 ### Fix Template (used in step 9 for every fix round)
 
 Launch with `subagent_type: 'implementer'`, same contents as the Implementer Template, plus:
 
 - The round's fix list from the review report, verbatim — every fixable CRITICAL, WARNING and Deferred Note, each with its severity and, where present, its `Repro test` sketch
-- Instruction: "For each finding that carries a `Repro test` sketch, first add that test (it must fail against the current code), then fix the code so it passes. Fix every finding in this list, WARNINGs included, and only these findings."
+- Instruction to the test-writer: "For each finding that carries a `Repro test` sketch, add that test and report it failing against the current code. Fix every test finding in this list, WARNINGs included, and only these findings." Instruction to the implementer: "The repro tests for this round are already in the tree; fix the code so they pass. Fix every code finding in this list, WARNINGs included, and only these findings — never edit a test."
 - Report path: `openspec/progress/impl_{change-name}_fix{N}.md` (N = the round being fixed)
 - A **polish round** (the `APPROVED` branch of step 9) is launched on the cheaper model tier when the provider allows a per-launch override (Claude: `model: "sonnet"` in the Agent call): its list holds in-scope WARNINGs on the block's own lines, not design work. A `CHANGES_REQUESTED` fix round keeps the implementer's own model.
 
@@ -358,7 +382,7 @@ Launch with `subagent_type: 'reviewer'`. Include in the prompt:
   ```
 
   The reviewer trusts this block and does NOT re-run any verification command. Do not include test commands as instructions — only as a record of what was already run.
-- ALL implementer reports for the block: `openspec/progress/impl_{change-name}_batch*.md` (in Epic mode, `openspec/progress/impl_{change-name}_{flux-id}_batch*.md` — ALL children), including any `fix-tests` batch from step 7.5 retry
+- ALL implementer and test-writer reports for the block: `openspec/progress/impl_{change-name}_batch*.md` and `openspec/progress/tests_{change-name}_batch*.md` (in Epic mode, with the `{flux-id}` segment — ALL children), including any `fix-tests` batch from step 7.5 retry
 - Diff instruction: the whole block is uncommitted at review time — instruct the reviewer to review `git diff HEAD` plus the untracked files listed by `git status --short`, which together cover exactly this block's changes. On a multi-environment block, scope both to the environment's paths (`git diff HEAD -- <paths>`, `git status --short -- <paths>`)
 - **Review-focus reminder** — include this instruction verbatim so the passing tests do not lull the review: "Tests already PASS; that only covers the paths the author tested. Run your mandatory passes and treat their findings as first-class: (1) Correctness & Bug Detection — hunt for defects tests missed (unbounded/unvalidated input, destructive defaults, edge/empty/partial-failure states, null handling, swallowed or blank errors); (2) Accessibility — if this change touches web UI, audit it against WCAG 2.2 AA (accessible names, icon-button labels, keyboard operability, error announcement, roles); (3) Clean Code / SOLID / smells with full rigor. Do not approve on 'tests pass' alone."
 
@@ -405,25 +429,25 @@ Expected response (single line):
 - `APPROVED -> openspec/progress/review_{change-name}.md`
 - `CHANGES_REQUESTED -> openspec/progress/review_{change-name}.md`
 
-### Fix-Tests Implementer Template (only used in step 7.5 on first failure)
+### Fix-Tests Template (only used in step 7.5 on first failure)
 
-Launch with `subagent_type: 'implementer'`. Include in the prompt:
+Launch with `subagent_type: 'test-writer'` when the defect is in a test or test support, `subagent_type: 'implementer'` when it is in production code (step 7.5 decides from the failure output). Include in the prompt:
 
 - **Context digest** (built in step 6) — paste the full `--- CONTEXT DIGEST ---` block inline.
 - A `--- TEST FAILURE ---` block with the failing command(s) and the captured output tail.
-- Instruction: "The verification step failed. Investigate the failure and fix it — you may modify code or tests as appropriate. You may run scoped checks on the failing area — `pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…` with an explicit test-file path (a `.test.*`/`.spec.*` file, not a directory), and `pnpm --filter <pkg> ts-check`; every other verification command is blocked by a hook. The leader will re-run the full verification after you report `done`."
-- Report path: `openspec/progress/impl_{change-name}_fix-tests.md` — in Epic mode: `openspec/progress/impl_{change-name}_{flux-id}_fix-tests.md`
+- Instruction to the test-writer: "The verification step failed in a test you own. Fix its cause (assertion, fixture, seed, locator, stability) — never with retries, `skip`/`fixme` or wider timeouts — and run the file with your scoped commands; the leader re-runs the full verification after you report `done`." Instruction to the implementer: "The verification step failed on production code. Fix the code so the test passes — never edit the test. You may run `pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…` and `pnpm --filter <pkg> ts-check`; every other verification command is blocked by a hook."
+- Report path: `openspec/progress/impl_{change-name}_fix-tests.md` for the implementer, `openspec/progress/tests_{change-name}_fix-tests.md` for the test-writer — in Epic mode with the `{flux-id}` segment, as for batches
 
 Expected response (single line):
-- `done -> openspec/progress/impl_{change-name}_fix-tests.md`
-- `blocked -> openspec/progress/impl_{change-name}_fix-tests.md`
+- `done -> openspec/progress/{impl|tests}_{change-name}_fix-tests.md`
+- `blocked -> openspec/progress/{impl|tests}_{change-name}_fix-tests.md`
 
 ### Curator Template (used in step 9.5, only after `APPROVED`)
 
 Launch with `subagent_type: 'curator'`. Include in the prompt:
 
 - **Context digest** (built in step 6) — paste the full `--- CONTEXT DIGEST ---` block inline, `## Intent` included.
-- Every progress report path of the block: all `impl_*`, `intent_*`, `review_*` (including `review_{change-name}_round*.md`) and fix reports under `openspec/progress/`
+- Every progress report path of the block: all `impl_*`, `tests_*`, `intent_*`, `review_*` (including `review_{change-name}_round*.md`) and fix reports under `openspec/progress/`
 - The block's changed-file list (`git status --short`), so the curator skips doc files the block itself modified
 - Report path: `openspec/progress/curation_{change-name}.md`
 

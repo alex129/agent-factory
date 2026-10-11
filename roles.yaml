@@ -15,6 +15,14 @@ roles:
     can-edit-source: true
     can-verify: false
     skills: [openspec-apply-change]
+  test-writer:
+    tier: support
+    effort: balanced
+    hooks: [block-unscoped-test-runs]
+    session_hooks: []
+    can-edit-source: true
+    can-verify: false
+    skills: [web-e2e-tests, mobile-testing, backend-integration-tests]
   reviewer:
     tier: prime
     effort: rigorous

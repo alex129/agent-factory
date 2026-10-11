@@ -318,6 +318,58 @@ test('block-unscoped-verification allows nothing wider than the two scoped shape
 	}
 });
 
+test('block-unscoped-test-runs allows the implementer shapes plus scoped integration and e2e files', () => {
+	const allowed = [
+		['web e2e file', 'pnpm --filter web exec playwright test e2e/domain/business/asset-client-card.integration.test.ts'],
+		['web e2e file retries off', 'pnpm --filter web exec playwright test --retries=0 e2e/domain/business/asset-client-card.integration.test.ts'],
+		[
+			'mobile e2e two files',
+			'pnpm -F mobile exec playwright test --retries=0 e2e/domain/agenda/a.integration.test.ts e2e/domain/agenda/b.integration.test.ts',
+		],
+		[
+			'backend integration file',
+			'pnpm --filter backend exec vitest run --config vitest.config.integration.mts tests/integration/asset/createAsset.integration.test.ts',
+		],
+		[
+			'backend integration retry off',
+			'pnpm --filter=backend exec vitest run --config vitest.config.integration.mts --retry=0 tests/integration/asset/createAsset.integration.test.ts',
+		],
+		['unit file', 'pnpm --filter web exec vitest run --project=unit src/a.test.ts'],
+		['ts-check', 'pnpm --filter backend ts-check'],
+		['biome write', 'pnpm biome check --write apps/web/e2e'],
+		['git diff', 'git diff HEAD -- apps/web/src'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-unscoped-test-runs.sh', bash(command), ALLOW, label);
+	}
+});
+
+test('block-unscoped-test-runs blocks suites, directories, shards, scripts and chaining', () => {
+	const blocked = [
+		['whole web e2e', 'pnpm --filter web exec playwright test'],
+		['e2e directory', 'pnpm --filter web exec playwright test e2e/domain/business/'],
+		['e2e glob', 'pnpm --filter web exec playwright test e2e/domain/business/*.integration.test.ts'],
+		['e2e shard', 'pnpm --filter web exec playwright test --shard=1/4 e2e/domain/business/a.integration.test.ts'],
+		['e2e retries on', 'pnpm --filter web exec playwright test --retries=2 e2e/domain/business/a.integration.test.ts'],
+		['e2e script', 'pnpm --filter web e2e e2e/domain/business/'],
+		['unit file passed as e2e', 'pnpm --filter web exec playwright test src/a.test.ts'],
+		['integration without config', 'pnpm --filter backend exec vitest run tests/integration/asset/createAsset.integration.test.ts'],
+		['integration directory', 'pnpm --filter backend exec vitest run --config vitest.config.integration.mts tests/integration/asset/'],
+		['integration script', 'pnpm test:backend:integration:debug tests/integration/asset/'],
+		['root ts-check', 'pnpm ts-check'],
+		[
+			'chained runs',
+			'pnpm --filter web exec playwright test --retries=0 e2e/domain/a.integration.test.ts && pnpm --filter web exec playwright test --retries=0 e2e/domain/a.integration.test.ts',
+		],
+		['loop', 'for i in 1 2 3; do pnpm --filter web exec playwright test --retries=0 e2e/domain/a.integration.test.ts; done'],
+		['npm test via cd', 'cd apps/mobile && npm test'],
+		['parent traversal', 'pnpm --filter web exec playwright test e2e/../src/a.integration.test.ts'],
+	];
+	for (const [label, command] of blocked) {
+		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, label);
+	}
+});
+
 test('block-non-docs-writes allows writes under docs and progress', () => {
 	const allowed = [
 		['backend docs redirect', 'echo x > apps/backend/docs/patterns.md'],

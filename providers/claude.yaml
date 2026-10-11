@@ -30,6 +30,12 @@ roles:
     max_turns: 150
     permission_mode: acceptEdits
     notes: ""
+  test-writer:
+    description: '"Writes every test of one batch after the implementer has written the code: unit, backend integration, web and mobile e2e, plus their support (Object Mothers, mocks, seeds). Launched by the leader with the code diff; runs what it writes (integration/e2e three times with retries off) and never changes application code beyond data-testid attributes."'
+    color: cyan
+    max_turns: 150
+    permission_mode: acceptEdits
+    notes: ""
   reviewer:
     description: '"Reviews implementation for correctness (bugs, edge cases, runtime safety), accessibility (WCAG 2.2 AA on web), conventions, SOLID principles, code readability, and code smells. Actively hunts for bugs that tests miss AND smells (bloaters, couplers, dispensables, error-handling and test smells). Demands code that is both correct and maintainable. Approves or rejects. NEVER edits code, NEVER runs tests."'
     color: green

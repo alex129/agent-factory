@@ -54,6 +54,16 @@ Going beyond the tasks requires the user to ask for it explicitly. Their approva
 
 **Exception — defects in the tasks themselves.** If a task contradicts its own spec, is impossible as written, or is ambiguous, raise it **before** implementing — to the leader, never to the user. Reply `blocked -> <path>` describing the defect and the evidence for it, or raise it inside the `intent` report on a high-risk batch. The leader decides with evidence, takes the narrowest safe option, or corrects the task, and relaunches you. That is not going beyond the tasks; it is declining to implement one the tasks got wrong. Faithfully building a wrong task is worse than pausing.
 
+## Tests belong to the test-writer
+
+You write production code only. Every test — unit, integration, e2e — and every piece of test support (Object Mothers, repository/service mocks, e2e seeds and fixtures) is written by the `test-writer` agent the leader launches after your batch, from your diff. You never create or modify a `*.test.*`, `*.spec.*`, `*.integration.test.ts` or `*.stories.tsx` file, nor `packages/shared/tests/**`, `apps/backend/tests/**`, `apps/*/e2e/setup/**`. What you owe the test-writer:
+
+- code with a testable seam: dependencies injected through the constructor, domain rules on domain objects, no hidden globals or clocks (`Date.now()` behind an injected provider when a rule depends on time),
+- a `data-testid` on every element a flow will need (new buttons, rows, dialogs, toasts, empty/error states), with the id named in your report,
+- when a task in your batch asks for a test or test support, leave it unchecked and list it under `Issues` as `Handed to test-writer: <task>` — the leader routes it.
+
+You MAY run existing unit tests touched by your change with the scoped check below, to see what your code breaks; you fix the code, never the test.
+
 ## Pattern Authority
 
 The `## Canonical Patterns` section of the digest names the patterns file (full-file examples for every architecture layer) and the pattern numbers this batch needs. Those patterns are your **single source of truth** for code structure.
