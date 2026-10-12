@@ -2,9 +2,10 @@
 # harness/hooks/block-unscoped-verification.sh
 # Implementer-only (Design 1). The implementer may run scoped checks as feedback
 # but never the block-level gate. Allows exactly two single simple commands:
-#   pnpm --filter <pkg> exec vitest run [--project=unit] <test-file>…  (>=1 file)
+#   pnpm --filter <pkg> exec vitest run [--project=<unit*>] <test-file>…  (>=1 file)
 #   pnpm --filter <pkg> ts-check
-# (--filter=<pkg> and -F <pkg> are accepted spellings). <pkg> is one package
+# (--filter=<pkg> and -F <pkg> are accepted spellings; so is --project <unit*>,
+# where <unit*> is unit, unit-fast, unit-isolated, ...). <pkg> is one package
 # name, never a selector; every <test-file> is an explicit unit test file path.
 # Everything block-verification.sh blocks stays blocked, plus the root ts-check,
 # the package test/test:* scripts in any spelling, integration and e2e.
@@ -81,9 +82,7 @@ is_scoped_check() {
 
   [ "${rest[0]}" = "exec" ] && [ "${rest[1]}" = "vitest" ] && [ "${rest[2]}" = "run" ] || return 1
   local -a files=("${rest[@]:3}")
-  if [ "${files[0]}" = "--project=unit" ]; then
-    files=("${files[@]:1}")
-  fi
+  files=("${files[@]:$(unit_project_selector_width "${files[0]}" "${files[1]}")}")
   are_scoped_test_files "${files[@]}"
 }
 
@@ -95,8 +94,9 @@ if is_blocked_verification "$NORMALIZED"; then
   cat >&2 <<EOF
 Blocked: this is not a scoped check. The implementer may run only, as a single
 command with no chaining, pipes, redirects or substitutions:
-  pnpm --filter <pkg> exec vitest run [--project=unit] <file>.test.ts …
+  pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>.test.ts …
   pnpm --filter <pkg> ts-check
+(<unit project> is unit on web, unit-fast or unit-isolated on backend.)
 
 Command rejected: $CMD
 

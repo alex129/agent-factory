@@ -56,6 +56,8 @@ Integration and e2e files: **three times in a row with retries off**, one explic
 
 These, plus `pnpm --filter <pkg> ts-check`, are the only test commands the hook allows. A file that fails any of the three runs is not finished: fix the cause named in the contract and start the three runs again. Report the result per file as `3/3` with the three run durations. When the environment cannot start (no Docker, port in use, the sandbox of a cloud routine), do not fake it: report `not run — <reason>` per file so the leader runs it and CI's `Test Burn-in` job gates it.
 
+**Format before you report.** Before replying `done`, run the Biome auto-formatter in write mode over every file you created or modified, in one command with explicit file paths: `pnpm biome check --write <file> <file> …`. It is a fixer, not a gate, and the hook allows it. A formatting or lint-fixable error in a file you wrote fails the leader's verification and comes back to you as a fix round.
+
 ## UI evidence captures
 
 When the leader lists UI states to capture, each state's e2e test asserts it (`await expect(locator).toBeVisible()`) and immediately calls `page.screenshot({ path: 'ui-evidence/FLUX-XXXX/<env>-<NN>-<slug>.png' })` — `NN` in flow order, `slug` naming the state. Only the states the issue introduces or changes get a capture; never `toHaveScreenshot`.
