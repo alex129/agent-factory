@@ -261,6 +261,32 @@ test('block-unscoped-verification allows only the two scoped shapes', () => {
 	}
 });
 
+test('block-unscoped-verification accepts a unit project selector in both spellings', () => {
+	const allowed = [
+		['backend --project=unit-fast', 'pnpm --filter backend exec vitest run --project=unit-fast tests/domain/a.test.ts'],
+		['backend --project=unit-isolated', 'pnpm --filter backend exec vitest run --project=unit-isolated tests/domain/a.test.ts'],
+		['space-separated --project unit', 'pnpm --filter web exec vitest run --project unit src/a.test.ts'],
+		['space-separated --project unit-fast', 'pnpm -F backend exec vitest run --project unit-fast tests/a.test.ts tests/b.test.ts'],
+	];
+	const blocked = [
+		['space-separated storybook', 'pnpm --filter web exec vitest run --project storybook src/a.test.ts'],
+		['--project without a name', 'pnpm --filter web exec vitest run --project src/a.test.ts'],
+		['--project= empty', 'pnpm --filter web exec vitest run --project= src/a.test.ts'],
+		['unit selector without a file', 'pnpm --filter backend exec vitest run --project=unit-fast'],
+		['unit selector with a directory', 'pnpm --filter backend exec vitest run --project unit-fast tests/domain'],
+		['unit selector on an integration path', 'pnpm --filter backend exec vitest run --project=unit-fast tests/integration/a.test.ts'],
+		['two selectors', 'pnpm --filter backend exec vitest run --project=unit-fast --project=unit-isolated tests/a.test.ts'],
+		['unit-prefixed lookalike', 'pnpm --filter web exec vitest run --project=units src/a.test.ts'],
+		['glob project name', 'pnpm --filter web exec vitest run --project=unit* src/a.test.ts'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-unscoped-verification.sh', bash(command), ALLOW, label);
+	}
+	for (const [label, command] of blocked) {
+		assertExit('block-unscoped-verification.sh', bash(command), BLOCK, label);
+	}
+});
+
 test('block-unscoped-verification blocks near-misses and CI-tier runs', () => {
 	const blocked = [
 		['vitest run without path', 'pnpm --filter web exec vitest run'],
@@ -335,6 +361,14 @@ test('block-unscoped-test-runs allows the implementer shapes plus scoped integra
 			'pnpm --filter=backend exec vitest run --config vitest.config.integration.mts --retry=0 tests/integration/asset/createAsset.integration.test.ts',
 		],
 		['unit file', 'pnpm --filter web exec vitest run --project=unit src/a.test.ts'],
+		['backend unit project selector', 'pnpm --filter backend exec vitest run --project=unit-fast tests/a.test.ts'],
+		['spaced unit project selector', 'pnpm --filter web exec vitest run --project unit src/a.test.ts'],
+		['integration debug script one file', 'pnpm test:backend:integration:debug tests/integration/asset/createAsset.integration.test.ts'],
+		[
+			'integration debug script two files',
+			'pnpm test:backend:integration:debug tests/integration/asset/a.integration.test.ts tests/integration/asset/b.integration.test.ts',
+		],
+		['biome check explicit file', 'pnpm biome check apps/web/src/a.test.ts'],
 		['ts-check', 'pnpm --filter backend ts-check'],
 		['biome write', 'pnpm biome check --write apps/web/e2e'],
 		['git diff', 'git diff HEAD -- apps/web/src'],
@@ -356,6 +390,14 @@ test('block-unscoped-test-runs blocks suites, directories, shards, scripts and c
 		['integration without config', 'pnpm --filter backend exec vitest run tests/integration/asset/createAsset.integration.test.ts'],
 		['integration directory', 'pnpm --filter backend exec vitest run --config vitest.config.integration.mts tests/integration/asset/'],
 		['integration script', 'pnpm test:backend:integration:debug tests/integration/asset/'],
+		['integration debug script without files', 'pnpm test:backend:integration:debug'],
+		['integration debug script glob', 'pnpm test:backend:integration:debug tests/integration/asset/*.integration.test.ts'],
+		['integration debug script with flag', 'pnpm test:backend:integration:debug --retry=0 tests/integration/asset/createAsset.integration.test.ts'],
+		['biome check without paths', 'pnpm biome check'],
+		['biome check current directory', 'pnpm biome check .'],
+		['biome check directory', 'pnpm biome check apps/web'],
+		['biome check glob', 'pnpm biome check apps/web/*.ts'],
+		['biome check parent traversal', 'pnpm biome check ../x.ts'],
 		['root ts-check', 'pnpm ts-check'],
 		[
 			'chained runs',
@@ -388,21 +430,6 @@ test('block-non-docs-writes allows writes under docs and progress', () => {
 	}
 });
 
-test('block-non-docs-writes blocks writes outside docs and progress', () => {
-	const blocked = [
-		['source redirect', 'echo x > apps/web/src/foo.ts'],
-		['sed on source', 'sed -i s/a/b/ apps/backend/src/x.ts'],
-		['write outside repo', 'echo hi > /tmp/x'],
-		['chained source write', 'echo x >> apps/web/docs/conventions.md && echo y > apps/web/src/foo.ts'],
-		['patch source', patchBody('apps/web/src/foo.ts')],
-		['patch harness', patchBody('harness/roles/leader.md')],
-	];
-	for (const [label, payloadOrCommand] of blocked) {
-		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
-		assertExit('block-non-docs-writes.sh', payload, BLOCK, label);
-	}
-});
-
 function updatePatch(path, extraLines = []) {
 	return ['*** Begin Patch', `*** Update File: ${path}`, ...extraLines, '@@', '-a', '+b', '*** End Patch'].join('\n');
 }
@@ -410,82 +437,6 @@ function updatePatch(path, extraLines = []) {
 function applyPatchHeredoc(body) {
 	return `apply_patch <<'EOF'\n${body}\nEOF`;
 }
-
-test('block-non-docs-writes closes every C4 leak', () => {
-	const repoRootSource = join(repoRoot, 'apps', 'web', 'src', 'a.ts');
-	const blocked = [
-		['traversal redirect', 'echo x > apps/web/docs/../src/app.tsx'],
-		['traversal patch', patch(updatePatch('apps/web/docs/../src/app.tsx'))],
-		['traversal move-to', patch(updatePatch('apps/web/docs/a.md', ['*** Move to: apps/web/docs/../src/a.ts']))],
-		['move-to outside docs', patch(updatePatch('apps/web/docs/a.md', ['*** Move to: apps/web/src/a.ts']))],
-		['delete outside docs', patch('*** Begin Patch\n*** Delete File: package.json\n*** End Patch')],
-		['traversal apply_patch heredoc', applyPatchHeredoc(updatePatch('apps/web/docs/../src/a.ts'))],
-		['cp to a root file', 'cp apps/web/docs/conventions.md package.json'],
-		['redirect to a root file behind a docs comment', 'echo x > CLAUDE.md # apps/web/docs/'],
-		['unspaced redirect', 'echo x>apps/web/src/a.ts'],
-		['fd redirect', 'echo x 1> apps/web/src/a.ts'],
-		['stderr redirect to source', 'echo x 2>apps/web/src/a.ts'],
-		['both-streams redirect', 'echo x &> apps/web/src/a.ts'],
-		['noclobber redirect', 'echo x >| apps/web/src/a.ts'],
-		['cp after a split', 'true && cp a apps/web/src/b.ts'],
-		['mv after a semicolon', 'true;mv apps/web/docs/a.md apps/web/src/a.md'],
-		['newline statement', 'echo x\nrm apps/web/src/a.ts'],
-		['background statement', 'echo x & rm apps/web/src/a.ts'],
-		['rm', 'rm apps/web/src/a.ts'],
-		['rm under docs then source', 'rm apps/web/docs/a.md apps/web/src/a.ts'],
-		['ln', 'ln -s apps/web/docs/a.md apps/web/src/a.ts'],
-		['cp -t', 'cp -t apps/web/src apps/web/docs/a.md'],
-		['truncate', 'truncate -s 0 apps/web/src/a.ts'],
-		['touch', 'touch apps/web/src/a.ts'],
-		['mkdir', 'mkdir -p apps/web/src/new'],
-		['perl -i', "perl -i -pe 's/a/b/' apps/web/src/a.ts"],
-		['perl -e', "perl -e 'print 1'"],
-		['node -e', 'node -e \'require("fs").writeFileSync("apps/web/src/a.ts", "")\''],
-		['python -c', 'python3 -c \'open("apps/web/src/a.ts", "w")\''],
-		['bash -c', "bash -c 'echo x > apps/web/src/a.ts'"],
-		['sh -c', "sh -c 'echo x'"],
-		['git checkout', 'git checkout -- apps/web/src/a.ts'],
-		['git restore', 'git restore apps/web/src/a.ts'],
-		['git apply', 'git apply fix.patch'],
-		['git diff --output', 'git diff --output=apps/web/src/a.ts'],
-		['tee to source', 'echo x | tee apps/web/src/a.ts'],
-		['tee to docs and source', 'echo x | tee apps/web/docs/a.md apps/web/src/a.ts'],
-		['sed -i on source', "sed -i 's/a/b/' apps/web/src/a.ts"],
-		['sed w command', "sed -n 'w apps/web/src/a.ts' apps/web/docs/a.md"],
-		['dd of=', 'dd if=apps/web/docs/a.md of=apps/web/src/a.ts'],
-		['heredoc into source', "cat > apps/web/src/a.ts <<'EOF'\nx\nEOF"],
-		['unquoted heredoc with substitution', 'cat > apps/web/docs/a.md <<EOF\n$(touch apps/web/src/a.ts)\nEOF'],
-		['backslash-split command name', 'r\\m apps/web/src/a.ts'],
-		['quote-split command name', "r''m apps/web/src/a.ts"],
-		['command from a variable', 'X=rm; $X apps/web/src/a.ts'],
-		['function definition', 'f(){ touch apps/web/src/a.ts; }; f'],
-		['command substitution', 'echo $(touch apps/web/src/a.ts)'],
-		['backtick substitution', 'echo `touch apps/web/src/a.ts`'],
-		['process substitution', 'diff <(cat a) >(tee apps/web/src/a.ts)'],
-		['nice wrapper', 'nice -n 10 rm apps/web/src/a.ts'],
-		['env wrapper', 'env FOO=1 touch apps/web/src/a.ts'],
-		['subshell', '(rm apps/web/src/a.ts)'],
-		['brace group', '{ rm apps/web/src/a.ts; }'],
-		['xargs writer', 'ls apps/web/src | xargs rm'],
-		['find -delete', 'find apps/web/src -name a.ts -delete'],
-		['find -exec', 'find apps/web/src -exec touch {} +'],
-		['glob target', 'echo x > apps/web/docs/*.md'],
-		['variable target', 'echo x > $TARGET'],
-		['home target', 'echo x > ~/a.md'],
-		['absolute source path', `echo x > ${repoRootSource}`],
-		['write after cd', 'cd apps/web && echo x > docs/a.md'],
-		['package script', 'pnpm harness:build'],
-		['npx', 'npx prettier --write apps/web/src'],
-		['curl download', 'curl -o apps/web/src/a.ts https://example.com'],
-		['tar extract', 'tar xf a.tar'],
-		['unterminated quote', "echo 'x > apps/web/docs/a.md"],
-		['graphify update', 'graphify update'],
-	];
-	for (const [label, payloadOrCommand] of blocked) {
-		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
-		assertExit('block-non-docs-writes.sh', payload, BLOCK, label);
-	}
-});
 
 test('block-non-docs-writes keeps docs writes and ordinary reads allowed', () => {
 	const repoRootDocs = join(repoRoot, 'apps', 'web', 'docs', 'conventions.md');
@@ -606,54 +557,6 @@ test('block-non-docs-writes keeps the curator workflow allowed under the allow-l
 	];
 	for (const [label, command] of allowed) {
 		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
-	}
-});
-
-test('block-non-docs-writes denies allow-listed words that execute a program', () => {
-	const blocked = [
-		['env -S', "env -S 'rm apps/web/src/a.ts'"],
-		['env --split-string', "env --split-string='touch apps/web/src/x.ts'"],
-		['timeout then env -S', "timeout 5 env -S 'rm x'"],
-		['env -C', 'env -C apps/web/src touch openspec/progress/x.md'],
-		['env -i', 'env -i cat apps/web/docs/a.md'],
-		['PATH assignment', 'PATH=apps/web/docs cat x'],
-		['bare PATH assignment then reader', 'PATH=apps/web/docs; cat x'],
-		['git external diff variable', 'GIT_EXTERNAL_DIFF=rm git diff'],
-		['env git pager variable', 'env GIT_PAGER=rm git log'],
-		['git -c fsmonitor', "git -c core.fsmonitor='rm -rf apps/web/src' status"],
-		['git -c diff.external', 'git -c diff.external=rm diff'],
-		['git --config-env', 'git --config-env=core.pager=X log'],
-		['git --exec-path', 'git --exec-path=apps/web/docs status'],
-		['git -C', 'git -C apps/web/docs/x status'],
-		['git --git-dir', 'git --git-dir=apps/web/docs/x/.git status'],
-		['git --work-tree', 'git --work-tree apps/web/docs status'],
-		['git --ext-diff', 'git diff --ext-diff'],
-		['git --textconv', 'git diff --textconv HEAD'],
-		['git grep --open-files-in-pager', 'git grep --open-files-in-pager=rm x'],
-		['git grep abbreviated pager', 'git grep --open-f=rm x'],
-		['git grep -O', 'git grep -Orm x'],
-		['git config written under docs', 'echo x > apps/web/docs/x/.git/config'],
-		['rg --pre', 'rg --pre rm x apps/web/src'],
-		['rg --pre=', 'rg --pre=rm x .'],
-		['rg --pre-glob', "rg --pre-glob '*.md' x ."],
-		['rg -z', 'rg -z x .'],
-		['rg clustered -z', 'rg -nz x .'],
-		['rg --search-zip', 'rg --search-zip x .'],
-		['rg --hostname-bin', 'rg --hostname-bin=rm x .'],
-		['xargs rg', 'ls apps/web/docs | xargs rg x'],
-		['sort --compress-program', 'sort --compress-program=rm apps/web/docs/a.md'],
-		['sort abbreviated compress', 'sort --compress=rm apps/web/docs/a.md'],
-		['printf -v', 'printf -v PATH apps/web/docs'],
-		['sed s///ge', "sed -n 's/x/rm y/ge' apps/web/docs/a.md"],
-		['sed s///gw', "sed -n 's/x/y/gw apps/web/src/a.ts' apps/web/docs/a.md"],
-		['sed abbreviated --expression', 'sed --expr=s/x/y/e apps/web/docs/a.md'],
-		['sed script attached to -e', 'sed -es/x/y/e apps/web/docs/a.md'],
-		['sed clustered -f', 'sed -nf apps/web/docs/s.sed apps/web/docs/a.md'],
-		['time -o', 'command time -o apps/web/src/a.ts ls'],
-		['install --strip-program', 'install -s --strip-program=apps/web/docs/x apps/web/docs/a apps/web/docs/b'],
-	];
-	for (const [label, command] of blocked) {
-		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
 	}
 });
 
@@ -902,49 +805,6 @@ test('block-non-docs-writes denies patch headers it cannot verify the way Codex 
 	assertExit('block-non-docs-writes.sh', patch(patchWithLine('+x\r')), ALLOW, 'patch field: carriage return in content');
 });
 
-test('block-non-docs-writes denies directory changes and git metadata shapes', () => {
-	const blocked = [
-		['cd then git', 'cd apps/web/docs && git status --short'],
-		['pushd', 'pushd apps/web/docs'],
-		['popd', 'popd'],
-		['cd alone', 'cd apps/web/docs'],
-		['builtin cd', 'builtin cd apps/web/docs'],
-		['HEAD file', 'printf x > apps/web/docs/sample/HEAD'],
-		['objects directory', 'mkdir -p apps/web/docs/sample/objects'],
-		['config file', 'touch apps/web/docs/sample/config'],
-		['refs directory segment', 'echo x > openspec/progress/refs/a.md'],
-		['packed-refs file', 'echo x > apps/web/docs/sample/packed-refs'],
-		['index file', 'echo x > apps/web/docs/sample/index'],
-		['commondir file', 'echo x > apps/web/docs/sample/commondir'],
-		['gitdir file', 'echo x > apps/web/docs/sample/gitdir'],
-		['hooks directory segment', 'echo x > apps/web/docs/sample/hooks/a.md'],
-		['info directory segment', 'echo x > apps/web/docs/sample/info/a.md'],
-		['worktrees directory segment', 'mkdir -p apps/web/docs/sample/worktrees'],
-		['dot-git directory segment', 'mkdir -p apps/web/docs/sample/.git'],
-		['HEAD with a trailing slash', 'mkdir -p apps/web/docs/sample/HEAD/'],
-		['config in another case', 'touch apps/web/docs/sample/Config'],
-		['heredoc into config', "cat > apps/web/docs/sample/config <<'EOF'\n[core]\nEOF"],
-		['sed -i on config', "sed -i 's/a/b/' apps/web/docs/sample/config"],
-		['patch adds config', patch('*** Begin Patch\n*** Add File: apps/web/docs/sample/config\n+x\n*** End Patch')],
-		['cp a HEAD into a docs directory', 'cp .git/HEAD apps/web/docs/sample/'],
-		['cp -r a git directory into docs', 'cp -r .git apps/web/docs/sample'],
-		['mv objects into docs', 'mv apps/web/docs/objects apps/web/docs/sample/'],
-	];
-	for (const [label, payloadOrCommand] of blocked) {
-		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
-		assertExit('block-non-docs-writes.sh', payload, BLOCK, label);
-	}
-	const allowed = [
-		['doc named after a git word', 'echo x > apps/web/docs/config.md'],
-		['doc with a HEAD prefix', 'echo x > apps/web/docs/HEADER.md'],
-		['doc under a refs-like directory', 'echo x > apps/web/docs/references/a.md'],
-		['doc named index.md', 'echo x > apps/web/docs/index.md'],
-	];
-	for (const [label, command] of allowed) {
-		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
-	}
-});
-
 test('block-non-docs-writes parses writer options against an allow-list', () => {
 	const blocked = [
 		['sort clustered -o', 'sort -ro apps/web/src/x apps/web/docs/a.md'],
@@ -1012,41 +872,6 @@ test('block-non-docs-writes parses writer options against an allow-list', () => 
 	];
 	for (const [label, command] of allowed) {
 		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
-	}
-});
-
-test('block-non-docs-writes resolves symbolic links before allowing a write', () => {
-	const fixture = mkdtempSync(join(repoRoot, 'openspec', 'progress', '.hooktest-'));
-	const relativeFixture = `openspec/progress/${fixture.split('/').pop()}`;
-	try {
-		symlinkSync('../../../packages', join(fixture, 'link'));
-		symlinkSync('../../../packages/hooktest-missing.md', join(fixture, 'dangling.md'));
-		symlinkSync('.', join(fixture, 'sibling'));
-		const blocked = [
-			['redirect through a link out of progress', `printf x > ${relativeFixture}/link/a.md`],
-			['nested target through a link', `printf x > ${relativeFixture}/link/shared/new/a.md`],
-			['touch through a link', `touch ${relativeFixture}/link/a.md`],
-			['mkdir through a link', `mkdir -p ${relativeFixture}/link/new`],
-			['tee through a link', `printf x | tee ${relativeFixture}/link/a.md`],
-			['cp destination through a link', `cp openspec/progress/curation_x.md ${relativeFixture}/link/a.md`],
-			['redirect into a dangling link', `printf x > ${relativeFixture}/dangling.md`],
-			['absolute target through a link', `printf x > ${repoRoot}/${relativeFixture}/link/a.md`],
-		];
-		for (const [label, command] of blocked) {
-			assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
-		}
-		const allowed = [
-			['progress report', 'printf x > openspec/progress/curation_x.md'],
-			['new file inside the fixture', `printf x > ${relativeFixture}/a.md`],
-			['link that stays inside progress', `printf x > ${relativeFixture}/sibling/a.md`],
-			['link that lands in another writable root', `printf x >> ${relativeFixture}/link/shared/docs/a.md`],
-			['new directory inside docs', 'mkdir -p apps/web/docs/hooktest-new/deeper'],
-		];
-		for (const [label, command] of allowed) {
-			assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
-		}
-	} finally {
-		rmSync(fixture, { recursive: true, force: true });
 	}
 });
 

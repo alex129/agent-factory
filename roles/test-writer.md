@@ -46,15 +46,17 @@ The reviewer's Test Stability pass rejects any of these as CRITICAL, and the lea
 
 ## Run what you wrote
 
-Unit files: run each one once with `pnpm --filter <pkg> exec vitest run [--project=unit] <file>` — it must pass, and when you touched `packages/shared` test support, rebuild it first (`pnpm --filter @packages/shared build`) or the backend resolves stale code.
+Unit files: run each one once with `pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>` (`<unit project>` is `unit` on web, `unit-fast` or `unit-isolated` on backend; `--project <name>` is also accepted) — it must pass, and when you touched `packages/shared` test support, rebuild it first (`pnpm --filter @packages/shared build`) or the backend resolves stale code.
 
 Integration and e2e files: **three times in a row with retries off**, one explicit file path per command, as separate single commands (the hook allows no loops or chaining):
 
 - Web: `pnpm --filter web exec playwright test --retries=0 e2e/domain/{feature}/{flow}.integration.test.ts`
 - Mobile: `pnpm --filter mobile exec playwright test --retries=0 e2e/domain/{feature}/{flow}.integration.test.ts`
-- Backend: `pnpm --filter backend exec vitest run --config vitest.config.integration.mts --retry=0 tests/integration/{feature}/{name}.integration.test.ts`
+- Backend: `pnpm --filter backend exec vitest run --config vitest.config.integration.mts --retry=0 tests/integration/{feature}/{name}.integration.test.ts`, or the root debug script with explicit files: `pnpm test:backend:integration:debug tests/integration/{feature}/{name}.integration.test.ts`
 
-These, plus `pnpm --filter <pkg> ts-check`, are the only test commands the hook allows. A file that fails any of the three runs is not finished: fix the cause named in the contract and start the three runs again. Report the result per file as `3/3` with the three run durations. When the environment cannot start (no Docker, port in use, the sandbox of a cloud routine), do not fake it: report `not run — <reason>` per file so the leader runs it and CI's `Test Burn-in` job gates it.
+These, plus `pnpm --filter <pkg> ts-check` and a read-only `pnpm biome check <file> <file> …` over explicit file paths, are the only test commands the hook allows. A file that fails any of the three runs is not finished: fix the cause named in the contract and start the three runs again. Report the result per file as `3/3` with the three run durations. When the environment cannot start (no Docker, port in use, the sandbox of a cloud routine), do not fake it: report `not run — <reason>` per file so the leader runs it and CI's `Test Burn-in` job gates it.
+
+**Format before you report.** Before replying `done`, run the Biome auto-formatter in write mode over every file you created or modified, in one command with explicit file paths: `pnpm biome check --write <file> <file> …`. It is a fixer, not a gate, and the hook allows it. A formatting or lint-fixable error in a file you wrote fails the leader's verification and comes back to you as a fix round.
 
 ## UI evidence captures
 

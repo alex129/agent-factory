@@ -68,6 +68,23 @@ is_biome_write() {
   return 1
 }
 
+# A vitest unit-project selector placed right after "vitest run": the
+# --project=<name> or --project <name> spelling, where <name> is a unit
+# project (web "unit", backend "unit-fast"/"unit-isolated"). Prints how many
+# leading words form the selector (0, 1 or 2) so the caller can skip them.
+# Any other project (storybook, ...) is not a selector and stays blocked.
+UNIT_PROJECT_NAME='^unit(-[A-Za-z0-9]+)*$'
+
+unit_project_selector_width() {
+  if [[ "$1" == --project=* ]] && [[ "${1#--project=}" =~ $UNIT_PROJECT_NAME ]]; then
+    echo 1
+  elif [ "$1" = "--project" ] && [[ "$2" =~ $UNIT_PROJECT_NAME ]]; then
+    echo 2
+  else
+    echo 0
+  fi
+}
+
 # A package-manager invocation followed by any global options (--filter X
 # repeated, -r/--recursive, -C/--dir X, -w, ...) and an optional "run", so every
 # spelling of "pnpm <options> [run] <script>" reaches the script name.
