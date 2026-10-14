@@ -35,28 +35,6 @@ Check if the Linear task has child issues:
 - If no children:
   - Type = **Task**
 
-### Step 1.6: Reflect "In Progress" in the Notion roadmap (best-effort)
-
-Right after the Linear In Progress transition above, mirror the same state into the Notion "Project Planning" roadmap. This whole step is **best-effort and non-blocking**: on any failure, ambiguity, or MCP error, skip it and continue the bootstrap — never abort.
-
-This step must be **IDEMPOTENT** and must **fire regardless of whether the Linear write in Step 1 actually changed anything**. Step 1 is a no-op when the issue is already In Progress (e.g. an upstream caller moved it there before invoking this skill), but the Notion write below must still run and ensure the row reads `En progreso`.
-
-1. **Extract the Notion ID** from the Linear issue title using the anchored regex `\(([A-Z]{2,4}-\d{1,3})\)\s*$` (e.g., `Client card on the asset detail page (EQP-5)` → `EQP-5`). If there is **no match**, the issue is not on the roadmap board (bug, chore, DevOps) — **skip silently**: no log, no notification. This is the normal majority case.
-
-2. **Resolve the row with a single read** via `mcp__notion__notion-query-data-sources`, binding the extracted ID:
-
-   ```sql
-   SELECT url, "Back", "Front" FROM "collection://31f55485-1fda-81f8-b9bf-000ba3be5f81" WHERE "userDefined:ID" = ?
-   ```
-
-   If it returns **zero rows** (possible typo or removed row), skip — you may note it internally, but do NOT notify or fail.
-
-3. **Never-regress guard**: never lower a status. If the returned `Back` or `Front` is already `Listo` or `Pendiente release`, do NOT set that property back to `En progreso`. Only advance a property that is at `Sin empezar` or `En progreso`.
-
-4. Otherwise call `mcp__notion__notion-update-page` with `command: update_properties` on that row's page id (derived from the returned `url`), setting `Back` = `En progreso` and `Front` = `En progreso`. Set nothing else — never touch `Entorno`, `Deploy`, or any other property.
-
-5. **Non-blocking**: any Notion/MCP error is swallowed and the bootstrap continues to Step 2.
-
 ### Step 2: Detect Environment
 
 1. Check Linear task labels for: `backend`, `web`, `mobile`, `shared`
