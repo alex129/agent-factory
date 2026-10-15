@@ -234,7 +234,7 @@ const CODEX_ROLE_DESCRIPTIONS = {
 		'Writes every test of one batch after the implementer, from the code diff: unit, integration, e2e and their support; runs what it writes and reports to openspec/progress/.',
 	reviewer: 'Reviews the block for correctness, accessibility, conventions and smells; never edits code, never runs verification.',
 	curator:
-		'Curates generalizable learnings from an APPROVED block into the per-environment docs as rules with evidence; no-op by default, never writes code, never runs verification.',
+		'Queues the generalizable learnings of an APPROVED block as openspec/learnings/pending/<issue>.md with their proposed destination (conventions or skill); the nightly learnings-curator routine applies them. Launched by the leader once per APPROVED round. NEVER edits docs or skills, NEVER writes code, NEVER asks questions, NEVER runs verification.',
 	explore:
 		'Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.',
 };

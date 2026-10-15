@@ -1,9 +1,9 @@
 #!/bin/bash
 # harness/hooks/block-non-docs-writes.sh
-# Curator-only (Design 11). The curator may write only under apps/<x>/docs/,
-# packages/<x>/docs/, .agents/skills/<name>/ and openspec/progress/, and to the
-# single file harness/roles.yaml (relative, with an optional "./", or under
-# this repository's absolute root). Every write target of a Bash
+# Curator-only (Design 11). The curator may write only its learnings queue
+# file, openspec/learnings/pending/<issue>.md, and under openspec/progress/
+# (relative, with an optional "./", or under this repository's absolute
+# root). Every write target of a Bash
 # command (redirects, tee, cp destinations, mv, sed -i, rm, touch, mkdir,
 # apply_patch headers) and of a Codex apply_patch payload must sit under one
 # of those prefixes, with no ".." segment, no glob or expansion characters and
@@ -55,7 +55,7 @@ split("\n")[]
 
 INPUT=$(cat)
 
-ALLOWED_TARGET='^((apps/[A-Za-z0-9_-][A-Za-z0-9._-]*/docs/|packages/[A-Za-z0-9_-][A-Za-z0-9._-]*/docs/|openspec/progress/|\.agents/skills/[A-Za-z0-9_-][A-Za-z0-9._-]*/)[^[:space:]]+|harness/roles\.yaml)$'
+ALLOWED_TARGET='^(openspec/progress/[^[:space:]]+|openspec/learnings/pending/[^/]+\.md)$'
 PARENT_SEGMENT='(^|/)\.\.(/|$)'
 GIT_METADATA_FILE='(^|/)(HEAD|config|packed-refs|index|commondir|gitdir)/*$'
 GIT_METADATA_DIRECTORY='(^|/)(objects|refs|hooks|info|worktrees|\.git)(/|$)'
@@ -102,14 +102,14 @@ STATEMENT_WITHOUT_REDIRECTS=""
 
 deny() {
   cat >&2 <<EOF
-Blocked: the curator may write only under apps/*/docs/, packages/*/docs/,
-.agents/skills/<name>/, openspec/progress/ and to harness/roles.yaml.
+Blocked: the curator may write only openspec/learnings/pending/<issue>.md and
+under openspec/progress/.
 
 Rejected: ${1}
 
-Distil learnings into the environment conventions or the owning skill, register
-a new skill in the skills lists of harness/roles.yaml, and write your report
-under openspec/progress/. No other paths are writable. Only the
+Queue learnings in openspec/learnings/pending/<issue>.md and write your report
+under openspec/progress/; the nightly learnings-curator routine applies them to
+docs and skills. No other paths are writable. Only the
 curator's read commands (cat, rg, grep, ls, head, tail, wc, sed, find, sort,
 uniq, diff, jq, echo, printf, read-only git and graphify, pnpm graph:unpack,
 the pinned graphify install) and the parsed writers run; interpreters,

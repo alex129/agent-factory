@@ -412,16 +412,23 @@ test('block-unscoped-test-runs blocks suites, directories, shards, scripts and c
 	}
 });
 
-test('block-non-docs-writes allows writes under docs and progress', () => {
+const QUEUE = 'openspec/learnings/pending';
+const QUEUE_FILE = `${QUEUE}/FLUX-2301.md`;
+
+test('block-non-docs-writes allows writes to the learnings queue file and progress', () => {
 	const allowed = [
-		['backend docs redirect', 'echo x > apps/backend/docs/patterns.md'],
-		['web docs append', 'echo x >> apps/web/docs/conventions.md'],
-		['shared docs', 'echo x > packages/shared/docs/domain-models.md'],
+		['queue redirect', `echo x > ${QUEUE_FILE}`],
+		['queue append', `echo x >> ${QUEUE_FILE}`],
+		['dot-slash queue redirect', `echo x > ./${QUEUE_FILE}`],
+		['absolute repo queue redirect', `echo x > ${join(repoRoot, QUEUE_FILE)}`],
+		['queue tee', `echo x | tee ${QUEUE_FILE}`],
+		['queue tee append', `echo x | tee -a ${QUEUE_FILE}`],
+		['sed on queue file', `sed -i s/a/b/ ${QUEUE_FILE}`],
 		['progress report', 'echo x > openspec/progress/curation_change.md'],
-		['sed on docs', 'sed -i s/a/b/ apps/backend/docs/conventions.md'],
 		['read source, no write', 'cat apps/web/src/foo.ts'],
 		['git status', 'git status'],
-		['patch docs', patchBody('apps/web/docs/conventions.md')],
+		['patch new queue file', patchBody(QUEUE_FILE)],
+		['patch existing queue file', patch(updatePatch(QUEUE_FILE))],
 		['patch progress', patchBody('openspec/progress/curation_change.md')],
 	];
 	for (const [label, payloadOrCommand] of allowed) {
@@ -432,10 +439,8 @@ test('block-non-docs-writes allows writes under docs and progress', () => {
 
 test('block-non-docs-writes checks redirect targets under every bash, 3.2 included', () => {
 	const allowed = [
-		['redirect into docs', 'echo x > apps/web/docs/x.md'],
-		['append redirect into docs', 'echo x >> apps/web/docs/x.md'],
-		['redirect into a skill', 'echo x > .agents/skills/web-e2e-tests/SKILL.md'],
-		['redirect into the roles mapping', 'echo x >> harness/roles.yaml'],
+		['redirect into the queue', `echo x > ${QUEUE}/x.md`],
+		['append redirect into the queue', `echo x >> ${QUEUE}/x.md`],
 	];
 	for (const [label, command] of allowed) {
 		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
@@ -445,6 +450,9 @@ test('block-non-docs-writes checks redirect targets under every bash, 3.2 includ
 		['append redirect into source', 'echo x >> apps/web/src/a.ts'],
 		['fd-numbered redirect into source', 'echo x 1> apps/web/src/a.ts'],
 		['redirect with no space into source', 'echo x >apps/web/src/a.ts'],
+		['redirect into docs', 'echo x > apps/web/docs/x.md'],
+		['redirect into a skill', 'echo x > .agents/skills/web-e2e-tests/SKILL.md'],
+		['redirect into the roles mapping', 'echo x >> harness/roles.yaml'],
 		['redirect into the skills root', 'echo x > .agents/skills/README.md'],
 		['redirect into the leader role', 'echo x >> harness/roles/leader.md'],
 		['redirect into a generated skill copy', 'echo x > .claude/skills/web-e2e-tests/SKILL.md'],
@@ -454,27 +462,33 @@ test('block-non-docs-writes checks redirect targets under every bash, 3.2 includ
 	}
 });
 
-test('block-non-docs-writes allows skill sources and the roles skills mapping', () => {
+test('block-non-docs-writes denies docs, skills, the roles mapping and the rest of openspec/learnings', () => {
 	const repoRootSkill = join(repoRoot, '.agents', 'skills', 'web-e2e-tests', 'SKILL.md');
-	const allowed = [
-		['skill redirect', 'echo x >> .agents/skills/web-e2e-tests/SKILL.md'],
+	const blocked = [
+		['web conventions redirect', 'echo x >> apps/web/docs/conventions.md'],
+		['backend docs tee', 'tee apps/backend/docs/conventions.md'],
+		['shared docs sed', 'sed -i s/a/b/ packages/shared/docs/conventions.md'],
+		['patch docs', patchBody('apps/web/docs/conventions.md')],
+		['skill redirect', 'echo x >> .agents/skills/x/SKILL.md'],
 		['dot-slash skill redirect', 'echo x > ./.agents/skills/mobile-testing/SKILL.md'],
 		['absolute repo skill redirect', `echo x > ${repoRootSkill}`],
-		['new skill file', 'echo x > .agents/skills/web-query-cache/SKILL.md'],
-		['skill reference file', 'echo x > .agents/skills/backend-integration-tests/references/seeding.md'],
 		['sed on skill', 'sed -i s/a/b/ .agents/skills/web-e2e-tests/SKILL.md'],
 		['mkdir inside new skill', 'mkdir -p .agents/skills/web-query-cache/references'],
 		['patch new skill', patchBody('.agents/skills/web-query-cache/SKILL.md')],
-		['patch existing skill', patch(updatePatch('.agents/skills/mobile-hooks/SKILL.md'))],
 		['patch roles mapping', patch(updatePatch('harness/roles.yaml'))],
 		['sed on roles mapping', 'sed -i s/a/b/ harness/roles.yaml'],
-		['dot-slash roles mapping', 'echo x >> ./harness/roles.yaml'],
-	];
-	for (const [label, payloadOrCommand] of allowed) {
-		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
-		assertExit('block-non-docs-writes.sh', payload, ALLOW, label);
-	}
-	const blocked = [
+		['tee roles mapping', 'tee harness/roles.yaml'],
+		['archive redirect', 'echo x > openspec/learnings/archive/2026-10-15/FLUX-2301.md'],
+		['move queue file into the archive', `mv ${QUEUE_FILE} openspec/learnings/archive/2026-10-15/FLUX-2301.md`],
+		['patch archive', patchBody('openspec/learnings/archive/2026-10-15/FLUX-2301.md')],
+		['learnings readme redirect', 'echo x > openspec/learnings/README.md'],
+		['learnings readme patch', patch(updatePatch('openspec/learnings/README.md'))],
+		['queue subdirectory', `echo x > ${QUEUE}/sub/FLUX-2301.md`],
+		['queue gitkeep', `rm ${QUEUE}/.gitkeep`],
+		['queue directory itself', `rm -r ${QUEUE}`],
+		['queue non-markdown file', `echo x > ${QUEUE}/FLUX-2301.txt`],
+		['parent escape from queue', `tee ${QUEUE}/../README.md`],
+		['glob into queue', `tee ${QUEUE}/*.md`],
 		['skills root file', 'tee .agents/skills/README.md'],
 		['skill directory itself', 'rm -r .agents/skills/web-e2e-tests'],
 		['skill directory trailing slash', 'rm -r .agents/skills/web-e2e-tests/'],
@@ -508,22 +522,21 @@ function applyPatchHeredoc(body) {
 	return `apply_patch <<'EOF'\n${body}\nEOF`;
 }
 
-test('block-non-docs-writes keeps docs writes and ordinary reads allowed', () => {
-	const repoRootDocs = join(repoRoot, 'apps', 'web', 'docs', 'conventions.md');
+test('block-non-docs-writes keeps queue writes and ordinary reads allowed', () => {
 	const allowed = [
-		['docs redirect', 'echo x > apps/web/docs/conventions.md'],
-		['dot-slash docs redirect', 'echo x > ./apps/web/docs/conventions.md'],
-		['absolute repo docs redirect', `echo x > ${repoRootDocs}`],
-		['quoted docs target', 'echo "a > b" > "apps/web/docs/my notes.md"'],
+		['queue redirect', `echo x > ${QUEUE_FILE}`],
+		['dot-slash queue redirect', `echo x > ./${QUEUE_FILE}`],
+		['absolute repo queue redirect', `echo x > ${join(repoRoot, QUEUE_FILE)}`],
+		['quoted queue target', `echo "a > b" > "${QUEUE}/my notes.md"`],
 		['tee progress', 'tee openspec/progress/curation_x.md'],
-		['piped tee docs', 'echo x | tee -a packages/shared/docs/conventions.md'],
-		['patch shared docs', patch(updatePatch('packages/shared/docs/conventions.md'))],
-		['patch move within docs', patch(updatePatch('apps/web/docs/a.md', ['*** Move to: apps/web/docs/b.md']))],
-		['apply_patch heredoc docs', applyPatchHeredoc(updatePatch('apps/web/docs/conventions.md', [' rm x']))],
-		['heredoc into docs', "cat > apps/web/docs/a.md <<'EOF'\n> a quote; with > operators | and $(dollars)\nEOF"],
-		['cp within docs', 'cp apps/web/docs/a.md apps/web/docs/b.md'],
-		['mv within docs', 'mv apps/web/docs/a.md apps/web/docs/b.md'],
-		['mkdir under docs', 'mkdir -p apps/web/docs/patterns'],
+		['piped tee queue', `echo x | tee -a ${QUEUE_FILE}`],
+		['patch queue', patch(updatePatch(QUEUE_FILE))],
+		['patch move within the queue', patch(updatePatch(`${QUEUE}/a.md`, [`*** Move to: ${QUEUE}/b.md`]))],
+		['apply_patch heredoc queue', applyPatchHeredoc(updatePatch(QUEUE_FILE, [' rm x']))],
+		['heredoc into the queue', `cat > ${QUEUE}/a.md <<'EOF'\n> a quote; with > operators | and $(dollars)\nEOF`],
+		['cp within the queue', `cp ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['mv within the queue', `mv ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['mkdir under progress', 'mkdir -p openspec/progress/sub'],
 		['rm progress', 'rm openspec/progress/curation_x.md'],
 		['stderr to dev null', 'cat apps/web/src/a.ts 2>/dev/null'],
 		['stderr to stdout', 'grep -rn foo apps/web/src 2>&1 | head -20'],
@@ -564,7 +577,7 @@ test('block-non-docs-writes runs only allow-listed commands (N1)', () => {
 		['path-qualified command', '/bin/rm apps/web/docs/a.md'],
 		['xargs with a non-reader', 'ls apps/web/docs | xargs -n 1 sh'],
 		['xargs with an option value then a writer', 'ls apps/web/src | xargs -I x rm x'],
-		['writer hidden before a docs redirect', 'rm apps/web/src/a.ts > apps/web/docs/a.md'],
+		['writer hidden before a queue redirect', `rm apps/web/src/a.ts > ${QUEUE}/a.md`],
 	];
 	for (const [label, command] of blocked) {
 		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
@@ -641,7 +654,7 @@ test('block-non-docs-writes keeps the reader options the curator uses', () => {
 		['sort unique', 'sort -u apps/web/docs/a.md'],
 		['sed address read', "sed -n '/error/p' apps/web/docs/a.md"],
 		['sed -e read', "sed -n -e '1,5p' apps/web/docs/a.md"],
-		['sed in-place on docs', "sed -i -e 's/a/b/g' apps/web/docs/a.md"],
+		['sed in-place on the queue', `sed -i -e 's/a/b/g' ${QUEUE}/a.md`],
 		['timeout reader', 'timeout 5 cat apps/web/docs/a.md'],
 		['env without options', 'env cat apps/web/docs/a.md'],
 		['time -p reader', 'time -p cat apps/web/docs/a.md'],
@@ -672,11 +685,11 @@ test('block-non-docs-writes keeps every command the curator intent requires', ()
 		['wc -l', 'wc -l apps/web/docs/conventions.md'],
 		['ls', 'ls apps/web/docs'],
 		['find by name', 'find apps/web/docs -name "*.md"'],
-		['heredoc into docs', "cat > apps/web/docs/conventions.md <<'EOF'\nx\nEOF"],
+		['heredoc into the queue', `cat > ${QUEUE_FILE} <<'EOF'\nx\nEOF`],
 		['heredoc into progress', "cat > openspec/progress/curation_x.md <<'EOF'\nx\nEOF"],
-		['redirect into docs', 'echo x > apps/web/docs/conventions.md'],
+		['redirect into the queue', `echo x > ${QUEUE_FILE}`],
 		['redirect into progress', 'echo x > openspec/progress/curation_x.md'],
-		['tee into docs', 'echo x | tee apps/web/docs/conventions.md'],
+		['tee into the queue', `echo x | tee ${QUEUE_FILE}`],
 		['tee into progress', 'echo x | tee openspec/progress/curation_x.md'],
 	];
 	for (const [label, command] of allowed) {
@@ -759,7 +772,7 @@ test('block-non-docs-writes denies line continuations, crafted heredoc delimiter
 		['double-quoted heredoc into progress', 'cat > openspec/progress/curation_x.md <<"EOF"\nx\nEOF'],
 		['dash heredoc into progress', 'cat > openspec/progress/curation_x.md <<-EOF\n\tx\n\tEOF'],
 		['spaced heredoc into progress', "cat > openspec/progress/curation_x.md << 'EOF'\nx\nEOF"],
-		['line continuation text inside a quoted heredoc', "cat > apps/web/docs/a.md <<'EOF'\nrun \\\n  --flag\nEOF"],
+		['line continuation text inside a quoted heredoc', `cat > ${QUEUE}/a.md <<'EOF'\nrun \\\n  --flag\nEOF`],
 		['line continuation text inside single quotes', "echo 'a \\\n b' > openspec/progress/x.md"],
 		// biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell parameter expansion used as a hook payload
 		['quoted braced parameter', 'echo "${HOME}"'],
@@ -818,7 +831,7 @@ const UNVERIFIABLE_PATCH_HEADERS = [
 	['no-break space before an add header', patchWithLine('\u{a0}*** Add File: apps/web/src/x.ts')],
 	['next-line character before an add header', patchWithLine('\u0085*** Add File: apps/web/src/x.ts')],
 	['ideographic space before an add header', patchWithLine('\u{3000}*** Add File: apps/web/src/x.ts')],
-	['space before a move header', updatePatch('apps/web/docs/a.md', [' *** Move to: apps/web/src/x.ts'])],
+	['space before a move header', updatePatch(`${QUEUE}/a.md`, [' *** Move to: apps/web/src/x.ts'])],
 	['add header without a space after the colon', patchWithLine('*** Add File:apps/web/src/x.ts')],
 	['no-break space inside an add header', patchWithLine('***\u{a0}Add File: apps/web/src/x.ts')],
 	['unknown header', patchWithLine('*** Frobnicate')],
@@ -827,7 +840,7 @@ const UNVERIFIABLE_PATCH_HEADERS = [
 	['delete-only patch outside the writable roots', deletePatch('apps/web/src/x.ts')],
 	[
 		'move header away from its update header',
-		['*** Begin Patch', '*** Update File: apps/web/docs/a.md', '@@', '-a', '+b', '*** Move to: apps/web/src/x.ts', '*** End Patch'].join('\n'),
+		['*** Begin Patch', `*** Update File: ${QUEUE}/a.md`, '@@', '-a', '+b', '*** Move to: apps/web/src/x.ts', '*** End Patch'].join('\n'),
 	],
 ];
 
@@ -849,13 +862,13 @@ function deletePatch(path) {
 
 const VERIFIABLE_PATCHES = [
 	['add progress report', patchHeader('openspec/progress/x.md')],
-	['update docs', updatePatch('apps/web/docs/conventions.md')],
+	['update queue file', updatePatch(QUEUE_FILE)],
 	['added content holding a header-like text', patchWithLine('+  *** literal text inside a doc')],
 	['added content starting with a header', patchWithLine('+*** Add File: apps/web/src/x.ts')],
-	['removed content holding a header-like text', updatePatch('apps/web/docs/conventions.md', ['-*** old text'])],
+	['removed content holding a header-like text', updatePatch(QUEUE_FILE, ['-*** old text'])],
 	['trailing spaces after headers', '*** Begin Patch  \n*** Add File: openspec/progress/x.md  \n+x\n*** End Patch  '],
-	['end of file marker', updatePatch('apps/web/docs/conventions.md', ['*** End of File'])],
-	['delete-only patch inside the docs', deletePatch('apps/web/docs/a.md')],
+	['end of file marker', updatePatch(QUEUE_FILE, ['*** End of File'])],
+	['delete-only patch inside the queue', deletePatch(`${QUEUE}/a.md`)],
 	['trailing whitespace after an add target', '*** Begin Patch\n*** Add File: openspec/progress/x.md   \n+x\n*** End Patch'],
 	['heredoc body larger than the argument limit', largeProgressPatch()],
 ];
@@ -877,48 +890,48 @@ test('block-non-docs-writes denies patch headers it cannot verify the way Codex 
 
 test('block-non-docs-writes parses writer options against an allow-list', () => {
 	const blocked = [
-		['sort clustered -o', 'sort -ro apps/web/src/x apps/web/docs/a.md'],
-		['sort abbreviated --output', 'sort --outp=apps/web/src/x apps/web/docs/a.md'],
-		['sort -o to docs', 'sort -o apps/web/docs/b.md apps/web/docs/a.md'],
-		['sort --output', 'sort --output apps/web/docs/b.md apps/web/docs/a.md'],
-		['cp clustered -t', 'cp -rt apps/web/src apps/web/docs/a.md'],
-		['cp abbreviated --target-directory', 'cp --target=apps/web/src apps/web/docs/a.md'],
-		['cp -t to docs', 'cp -t apps/web/docs apps/web/docs/a.md'],
-		['cp long option', 'cp --recursive apps/web/docs/a apps/web/docs/b'],
-		['cp -rf within docs', 'cp -rf apps/web/docs/a apps/web/docs/b'],
-		['cp -r within docs', 'cp -r apps/web/docs/a apps/web/docs/b'],
-		['cp -R within docs', 'cp -R apps/web/docs/a apps/web/docs/b'],
-		['cp unknown short option', 'cp -a apps/web/docs/a apps/web/docs/b'],
-		['cp -S suffix value', 'cp -S x apps/web/docs/a.md apps/web/docs/b.md'],
-		['cp end of options', 'cp -- apps/web/docs/a.md apps/web/docs/b.md'],
-		['cp with one operand', 'cp apps/web/docs/a.md'],
-		['mv -t', 'mv -t apps/web/src apps/web/docs/a.md'],
-		['mv source outside docs', 'mv apps/web/src/a.ts apps/web/docs/a.ts'],
-		['mv -b backup', 'mv -b apps/web/docs/a.md apps/web/docs/b.md'],
+		['sort clustered -o', `sort -ro apps/web/src/x ${QUEUE}/a.md`],
+		['sort abbreviated --output', `sort --outp=apps/web/src/x ${QUEUE}/a.md`],
+		['sort -o to the queue', `sort -o ${QUEUE}/b.md ${QUEUE}/a.md`],
+		['sort --output', `sort --output ${QUEUE}/b.md ${QUEUE}/a.md`],
+		['cp clustered -t', `cp -rt apps/web/src ${QUEUE}/a.md`],
+		['cp abbreviated --target-directory', `cp --target=apps/web/src ${QUEUE}/a.md`],
+		['cp -t to the queue', `cp -t ${QUEUE} ${QUEUE}/a.md`],
+		['cp long option', `cp --recursive ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['cp -rf within the queue', `cp -rf ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['cp -r within the queue', `cp -r ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['cp -R within the queue', `cp -R ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['cp unknown short option', `cp -a ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['cp -S suffix value', `cp -S x ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['cp end of options', `cp -- ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['cp with one operand', `cp ${QUEUE}/a.md`],
+		['mv -t', `mv -t apps/web/src ${QUEUE}/a.md`],
+		['mv source outside the queue', `mv apps/web/src/a.ts ${QUEUE}/a.md`],
+		['mv -b backup', `mv -b ${QUEUE}/a.md ${QUEUE}/b.md`],
 		['rm long option', 'rm --recursive openspec/progress/old'],
 		['rm -d', 'rm -d openspec/progress/old'],
-		['mkdir -m', 'mkdir -m 777 apps/web/docs/new'],
-		['mkdir --parents', 'mkdir --parents apps/web/docs/new'],
-		['touch -d', 'touch -d 2020-01-01 apps/web/docs/a.md'],
-		['touch -r', 'touch -r apps/web/docs/b.md apps/web/docs/a.md'],
-		['tee -p', 'echo x | tee -p apps/web/docs/a.md'],
-		['tee --append', 'echo x | tee --append apps/web/docs/a.md'],
+		['mkdir -m', 'mkdir -m 777 openspec/progress/new'],
+		['mkdir --parents', 'mkdir --parents openspec/progress/new'],
+		['touch -d', `touch -d 2020-01-01 ${QUEUE}/a.md`],
+		['touch -r', `touch -r ${QUEUE}/b.md ${QUEUE}/a.md`],
+		['tee -p', `echo x | tee -p ${QUEUE}/a.md`],
+		['tee --append', `echo x | tee --append ${QUEUE}/a.md`],
 		['uniq -f value counted', 'uniq -f 1 apps/web/docs/a.md apps/web/src/x'],
-		['uniq output operand to docs', 'uniq apps/web/docs/a.md apps/web/docs/b.md'],
+		['uniq output operand to the queue', `uniq ${QUEUE}/a.md ${QUEUE}/b.md`],
 		['uniq clustered -f value', 'uniq -cf 1 apps/web/docs/a.md apps/web/src/x'],
 		['uniq --skip-fields value', 'uniq --skip-fields 1 apps/web/docs/a.md apps/web/src/x'],
 		['uniq abbreviated --check-chars value', 'uniq --check 2 apps/web/docs/a.md apps/web/src/x'],
 		['uniq after end of options', 'uniq -- apps/web/docs/a.md apps/web/src/x'],
-		['uniq -o', 'uniq -o apps/web/src/x apps/web/docs/a.md'],
-		['ln', 'ln -s a apps/web/docs/b'],
-		['chmod', 'chmod 600 apps/web/docs/a.md'],
-		['chown', 'chown root apps/web/docs/a.md'],
-		['chgrp', 'chgrp root apps/web/docs/a.md'],
-		['install', 'install apps/web/docs/a.md apps/web/docs/b.md'],
-		['rmdir', 'rmdir apps/web/docs/old'],
-		['unlink', 'unlink apps/web/docs/a.md'],
-		['truncate', 'truncate -s 0 apps/web/docs/a.md'],
-		['dd', 'dd if=apps/web/docs/a.md of=apps/web/docs/b.md'],
+		['uniq -o', `uniq -o apps/web/src/x ${QUEUE}/a.md`],
+		['ln', `ln -s a ${QUEUE}/b.md`],
+		['chmod', `chmod 600 ${QUEUE}/a.md`],
+		['chown', `chown root ${QUEUE}/a.md`],
+		['chgrp', `chgrp root ${QUEUE}/a.md`],
+		['install', `install ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['rmdir', 'rmdir openspec/progress/old'],
+		['unlink', `unlink ${QUEUE}/a.md`],
+		['truncate', `truncate -s 0 ${QUEUE}/a.md`],
+		['dd', `dd if=${QUEUE}/a.md of=${QUEUE}/b.md`],
 	];
 	for (const [label, command] of blocked) {
 		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
@@ -926,14 +939,14 @@ test('block-non-docs-writes parses writer options against an allow-list', () => 
 	const allowed = [
 		['tee -a progress', 'tee -a openspec/progress/curation_x.md'],
 		['tee to stdout only', 'echo x | tee'],
-		['cp within docs', 'cp apps/web/docs/a.md apps/web/docs/b.md'],
-		['cp from source into docs', 'cp apps/web/src/a.ts apps/web/docs/a.ts'],
-		['mv -fv within docs', 'mv -fv apps/web/docs/a.md apps/web/docs/b.md'],
+		['cp within the queue', `cp ${QUEUE}/a.md ${QUEUE}/b.md`],
+		['cp from source into the queue', `cp apps/web/src/a.ts ${QUEUE}/a.md`],
+		['mv -fv within the queue', `mv -fv ${QUEUE}/a.md ${QUEUE}/b.md`],
 		['mkdir -p progress', 'mkdir -p openspec/progress/sub'],
-		['mkdir -pv docs', 'mkdir -pv apps/web/docs/sub'],
+		['mkdir -pv progress', 'mkdir -pv openspec/progress/sub'],
 		['rm -f progress', 'rm -f openspec/progress/old.md'],
 		['rm -rf progress', 'rm -rf openspec/progress/old'],
-		['touch docs', 'touch apps/web/docs/a.md'],
+		['touch the queue', `touch ${QUEUE}/a.md`],
 		['sort reader', 'sort apps/web/docs/a.md'],
 		['sort with a separator and key', 'sort -t: -k2 apps/web/docs/a.md'],
 		['uniq -c reader', 'uniq -c apps/web/docs/a.md'],

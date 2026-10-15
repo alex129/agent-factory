@@ -82,6 +82,7 @@ roles:
     can-edit-source: false
     can-verify: false
     skills:
+      - curate-learnings
       - shared-domain-model
       - backend-domain-model
       - backend-use-cases

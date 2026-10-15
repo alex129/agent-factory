@@ -43,7 +43,7 @@ roles:
     disallowed_tools: "Edit"
     notes: ""
   curator:
-    description: '"Curates generalizable learnings from an APPROVED block into the per-environment docs as rules with evidence. Launched by the leader once per block. No-op by default. NEVER writes code, NEVER asks questions, NEVER runs verification."'
+    description: '"Queues the generalizable learnings of an APPROVED block as openspec/learnings/pending/<issue>.md with their proposed destination (conventions or skill); the nightly learnings-curator routine applies them. Launched by the leader once per APPROVED round. NEVER edits docs or skills, NEVER writes code, NEVER asks questions, NEVER runs verification."'
     color: yellow
     max_turns: 60
     permission_mode: acceptEdits
