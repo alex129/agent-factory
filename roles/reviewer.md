@@ -105,6 +105,7 @@ This section applies ONLY in Delta Re-Review mode (a `--- PREVIOUS REVIEW ---` b
 
   This block is **over-inclusive**: nothing is committed before the leader's commit phase, so `git diff HEAD` over those files shows their whole current state versus `HEAD` — the round-1 implementation lines as well as the fix's own lines. Treat lines that predate the fix as **outside** the fix diff for admissibility purposes: a new finding on them clears the freeze bar only if it is a CRITICAL correctness or security defect with a concrete triggering input or state. Use the previous round's report and the fix implementer's report to tell the fix's lines from the pre-existing ones.
 - `--- TEST RESULTS ---` — as always. `Status: FAIL` still forces `CHANGES_REQUESTED` and still short-circuits code review.
+- A diff given as a path is read in full and its line count is stated under Inputs. The leader passes the fix diff as a scratchpad file path instead of inline when it exceeds 400 lines; read the whole file before reviewing, never a head or a sample of it.
 
 ### Delta protocol
 
@@ -147,6 +148,9 @@ Prior WARNING findings left unresolved do NOT block approval; record their state
 
 ```markdown
 ## Re-Review Report: {change-name} (round {N})
+
+### Inputs
+- Fix diff: {inline / `<path>` — {N} lines, read in full}
 
 ### Test Results
 - Source: leader (step 7.5)
