@@ -31,7 +31,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    - **Availability check, before your first query.** Run `pnpm graph:unpack` to restore `graphify-out/graph.json` from the committed artifact; it is idempotent. The `graphify` CLI is not committed. If `graphify` is not on PATH, install it: `uv tool install 'graphifyy[sql,terraform]==0.9.62'`, or `pip install 'graphifyy[sql,terraform]==0.9.62'` when `uv` is unavailable. The `[sql,terraform]` extras are not optional — without them SQL migrations and Terraform drop out of anything you build. If the install also fails (no network, blocked), **say so once, explicitly, and fall back to `{{explore}}`** with its breadth stated. A stated fallback is a valid answer to this step; silently skipping the structural question, or presenting a graph you never queried as having answered, is not.
    - **Behavioural or requirements question** (what the system must do) → the graph cannot answer it. Read `openspec/specs/`. Conventions come from `apps/*/docs/`, never from the graph.
    - **The graph did not answer it, or the question is not structural** → launch one or more `{{explore}}` sub-agents in a single message, one per independent question, each stating the breadth ("medium" / "very thorough"). Read their results, then plan batches. Never plan batches on an open question.
-   - **Skip this step entirely** when the tasks name the files they touch, or when the change only creates new files in a layer the Canonical Patterns already cover. A plan that needs no project-state knowledge needs no exploration.
+   - **Skip this step entirely** when the tasks name the files they touch, or when the change only creates new files in a layer the environment's skills already cover. A plan that needs no project-state knowledge needs no exploration.
 
    Record which evidence you used (the graph commands and their output, spec path, or `{{explore}}` results) — step 5 presents it with the plan and step 6 carries it into the digest.
 
@@ -45,7 +45,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
 5. **Present plan and get approval (single gate)**: Show the user: environment detected, scope, number of batches, batch contents and each batch's risk tag, plus any Decision already recorded (step 3.5). If scope is `section N`, explicitly confirm that ONLY section N tasks will be implemented. In Epic/multi-issue mode, present the full queue (order, entry IDs, sections) and every entry's batch plan in ONE message. Ask to proceed. This is the ONLY mid-flow user stop: once approved, run implementation, verification, review, fix rounds and curation end-to-end without asking the user anything. A blocker or doubt is resolved by you with evidence, or by taking the narrowest safe option and recording a **Doubt**; the run ends early only at the stops defined in step 7.5 (second verification failure) and step 9 (round cap, a second process finding after the one allowed reviewer relaunch or an unfixable reviewer input, and a fix implementer that changed no files), and all of them end in the final result, not in a question.
 
-6. **Build context digest**: Build one context digest block per environment the block touches — a single-environment block has one digest; an Epic spanning shared, backend, web and mobile has four, each used only for the sub-agents working in that environment. The digest does NOT embed the harness docs: it names them by path and the sub-agent reads only the files its digest names. What goes inline is the knowledge only you hold (Intent, Location knowledge, Shared authoritative facts). Skim the docs yourself only as far as you need to name the patterns the batch depends on. Format:
+6. **Build context digest**: Build one context digest block per environment the block touches — a single-environment block has one digest; an Epic spanning shared, backend, web and mobile has four, each used only for the sub-agents working in that environment. The digest does NOT embed the harness docs: it names them by path and the sub-agent reads only the files its digest names. What goes inline is the knowledge only you hold (Intent, Location knowledge, Shared authoritative facts). Skim the skill descriptions yourself only as far as you need to choose the skills the batch depends on. Format:
 
 ```
    --- CONTEXT DIGEST ---
@@ -62,13 +62,14 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    Authoritative text: `{harness path}/architecture.md` — read it in full (backend, web, mobile)
 
    ## Conventions
-   Authoritative text: `{harness path}/conventions.md` — read it in full. Repo-wide rules (CLAUDE.md): never non-null assertions, never barrel files, never comments or JSDoc, always `Nullable<T>`, pnpm from the monorepo root
-
-   ## Canonical Patterns
-   Authoritative text: `{harness path}/patterns.md` (backend, web, mobile). Required for this batch: {the numbered pattern headings the batch's tasks touch, e.g. "1 Domain Model, 7 Repository Interface, 8 Repository Implementation, 19 Use Case Unit Test"} — read those sections first, the rest only when a task needs them
+   Authoritative text: `{harness path}/conventions.md` — read it in full (the environment's invariants). Repo-wide rules (CLAUDE.md): never non-null assertions, never barrel files, never comments or JSDoc, always `Nullable<T>`, pnpm from the monorepo root
 
    ## Domain models
-   Authoritative text: `{harness path}/domain-models.md` — read it in full (shared)
+   Authoritative text: `packages/shared/docs/conventions.md` — read it in full (shared); the field-level recipes are in skill `shared-domain-model`, loaded when `## Skills` lists it
+
+   ## Skills
+   {2–5 lines, one per skill the batch needs: `{{skills-dir}}/<name>/SKILL.md` — the files or topic of the batch it covers}
+   Read each listed SKILL.md in full before writing; do not load the others.
 
    ## Location knowledge
    {for each graph query you ran in step 3.6: the exact command, and its result reduced to the
@@ -86,7 +87,9 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
    **Intent rule**: `## Intent` is always the first section of the digest — implementers, the reviewer and the curator all receive it. It states what the change is *for*, so a sub-agent can tell a faithful edit from a harmful one. Build it from the proposal, the Linear task, the spec scenarios and the exploration; never leave a line empty — write `None` when a source has nothing for it.
 
-   You will paste the environment's digest verbatim into every implementer and reviewer prompt for that environment. Emit one section per doc in the environment's Harness Docs column, and omit the sections whose doc the environment does not list: `## Architecture` and `## Canonical Patterns` are mandatory for backend, web and mobile (all have `architecture.md` and `patterns.md`); shared emits `## Conventions` and `## Domain models` instead. `## Intent` and `## Conventions` are always present. The implementer's step 0 checks exactly this set. Never paste a doc's content into a digest, and never hand a sub-agent the digest of an environment it does not work in: a sub-agent re-reads its prompt on every turn, so every byte in the digest is paid dozens of times.
+   **Skills rule**: `## Skills` is required in every digest and lists the 2–5 project skills the batch needs, chosen from the environment's Skills column (Environment Config) by the files and topics the batch touches — read each candidate's frontmatter `description`, never its body. A test-writer's digest always lists the environment's testing skill; any digest whose batch changes a model under `packages/shared/src/domain` lists `shared-domain-model`. It is the one section that varies per sub-agent of the same environment: each implementer batch gets the skills of its own files, the reviewer and the curator get the union over the block's batches in that environment. Skills are never preloaded into an agent: a sub-agent loads exactly the ones this section names. `patterns.md` is an index of pointers to the skills; never cite it in a digest.
+
+   You will paste the environment's digest verbatim into every implementer and reviewer prompt for that environment (with its own `## Skills`, above). Emit one section per doc in the environment's Harness Docs column, and omit the sections whose doc the environment does not list: `## Architecture` is mandatory for backend, web and mobile (all have `architecture.md`); shared emits `## Domain models` instead. `## Intent`, `## Conventions` and `## Skills` are always present. The implementer's step 0 checks exactly this set. Never paste a doc's content into a digest, and never hand a sub-agent the digest of an environment it does not work in: a sub-agent re-reads its prompt on every turn, so every byte in the digest is paid dozens of times.
 
 7. **Launch implementer(s)**: For each batch:
 
@@ -156,9 +159,9 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
 9.5. **Launch the curator (only after `APPROVED`)**: Once the block's verdict is `APPROVED` — and never on a non-`APPROVED` block — launch exactly 1 `curator` sub-agent using the Curator Template below, once per `APPROVED` round that changed files, before step 10. Read the curation report it references. A report containing `No-op` means nothing was curated; continue to step 10 either way. If the curator cannot run — the launch fails, it dies before writing its report, or it fails again after ONE relaunch (rate limit, timeout, invalid output) — do not wait for the account or the service to recover and do not retry a third time: record `Curator: not run — <reason>` as a Decision, continue to step 10 and state it under "Aprendizajes incorporados". The curation can be run later by hand; the block's implementation does not depend on it. When a later round — a follow-up requested on the PR, a CI-fix round, a polish round after the first curation — ends `APPROVED` with changed files, launch the curator again for that round's changed-file list and progress reports; a round that changed no files skips it. Never launch it on a non-`APPROVED` block.
 
-   **Skills the curator touched.** The curator writes invariants to the environment's `conventions.md` and procedures to skills under `.agents/skills/` (it may also add a new skill to a role's `skills:` list in `harness/roles.yaml`). When its report lists a file under `.agents/skills/` or `harness/roles.yaml`:
-   a. **Registration** — if `### Skill registration` is not `None`, it names lines of `harness/roles/leader.md` that only you can route: the curator's hook blocks `harness/roles/*.md`, and you have no Edit/Write tools. Launch ONE `implementer` batch "register skill <name>" (`risk: normal`) with the block's context digest, the exact current lines and their exact replacements copied from that section, the single target `harness/roles/leader.md`, and report path `openspec/progress/impl_{change-name}_skill-registration.md`. It edits nothing else and needs no review round: read its report and check with `git diff -- harness/roles/leader.md` that the diff is exactly the requested lines; any other change is reverted by a relaunch with the same lines. If it fails twice, record `Skill registration: not applied — <reason>` as a Decision and surface the requested lines in the final result.
-   b. **Regenerate** — run `pnpm harness:build`, so the `.claude/skills/**` and `.codex/skills/**` copies (and, when `harness/roles.yaml` or `harness/roles/leader.md` changed, the generated agent files) match the sources. Never hand-edit a generated copy.
+   **Skills the curator touched.** The curator writes invariants to the environment's `conventions.md` and procedures to skills under `.agents/skills/`. A skill it creates is registered in two places: the `skills:` lists of `harness/roles.yaml` (the role-side registry, rendered into each agent's `## Project skills` section — the curator edits it itself) and the Skills column of the Environment Config table below (the leader-side registry you choose `## Skills` from — only you can route it). When its report lists a file under `.agents/skills/` or `harness/roles.yaml`:
+   a. **Registration** — if `### Skill registration` is not `None`, it names lines of the Environment Config table in `harness/roles/leader.md` (and, for a testing skill, the Test-Writer Template line) that only you can route: the curator's hook blocks `harness/roles/*.md`, and you have no Edit/Write tools. Launch ONE `implementer` batch "register skill <name>" (`risk: normal`) with the block's context digest, the exact current lines and their exact replacements copied from that section, the single target `harness/roles/leader.md`, and report path `openspec/progress/impl_{change-name}_skill-registration.md`. It edits nothing else and needs no review round: read its report and check with `git diff -- harness/roles/leader.md` that the diff is exactly the requested lines; any other change is reverted by a relaunch with the same lines. If it fails twice, record `Skill registration: not applied — <reason>` as a Decision and surface the requested lines in the final result.
+   b. **Regenerate** — run `pnpm harness:build`, so the `.claude/skills/**` and `.codex/skills/**` copies (and, when `harness/roles.yaml` or `harness/roles/leader.md` changed, the generated agent files and their `## Project skills` sections) match the sources. The build fails when `harness/roles.yaml` registers a skill with no `SKILL.md`. Never hand-edit a generated copy.
    Both happen once per curation that touched skills, before step 10.
 
 10. **Present final result — NO commit, NO cleanup**: Present to the user: a summary of what was implemented per queue entry, files changed (`git status --short`), verification results, and the reviewer verdict. Add these sections, writing `None` for an empty one:
@@ -320,14 +323,16 @@ After reading the Linear task, detect the target environment:
 
 ## Environment Config
 
-| Env | Harness Path | Harness Docs | Extra Skills | Test Command |
+| Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command |
 |-----|-------------|-------------|--------------|--------------|
-| backend | `apps/backend/docs/` | architecture.md, conventions.md, patterns.md | backend-integration-tests, backend-repository-criteria | `pnpm --filter backend test` |
-| web | `apps/web/docs/` | architecture.md, conventions.md, patterns.md | — | `pnpm ts-check && pnpm biome check apps/web && pnpm --filter web test:unit && pnpm --filter web e2e e2e/domain/{feature}/` |
-| mobile | `apps/mobile/docs/` | architecture.md, conventions.md, patterns.md | mobile-api, mobile-hooks, mobile-testing | `cd apps/mobile && npm test` |
-| shared | `packages/shared/docs/` | conventions.md, domain-models.md | — | `pnpm --filter @packages/shared test` |
+| backend | `apps/backend/docs/` | architecture.md, conventions.md | domain: backend-domain-model, shared-domain-model · application: backend-use-cases · persistence: backend-repository-criteria, backend-db-migrations · external services and cache: backend-infra-services · tests: backend-unit-tests, backend-integration-tests | `pnpm --filter backend test` |
+| web | `apps/web/docs/` | architecture.md, conventions.md | pages and UI: web-ui-components · tables: web-tables · forms and overlays: web-forms · data: web-api, web-hooks · tests: web-unit-tests, web-e2e-tests | `pnpm ts-check && pnpm biome check apps/web && pnpm --filter web test:unit && pnpm --filter web e2e e2e/domain/{feature}/` |
+| mobile | `apps/mobile/docs/` | architecture.md, conventions.md | screens and UI: mobile-ui-components · native shell: mobile-native · data: mobile-api, mobile-hooks · tests: mobile-testing | `cd apps/mobile && npm test` |
+| shared | `packages/shared/docs/` | conventions.md | models, schemas, contracts: shared-domain-model · tests and Object Mothers: backend-unit-tests | `pnpm --filter @packages/shared test` |
 
-The Extra Skills column is the registration point of every skill the curator creates for an environment: such a skill reaches implementers only through this column, and changes to it arrive as a curator `Skill registration` request routed in step 9.5.
+Each environment's `patterns.md` is an index of pointers to these skills, and `packages/shared/docs/domain-models.md` a pointer to `conventions.md` + `shared-domain-model`: never read them as sources and never cite them in a digest. Skills live under `.agents/skills/` and are generated into `{{skills-dir}}/`.
+
+The Skills column is the leader-side registration of every project skill: `## Skills` (step 6) is chosen from it, so a skill missing here never reaches a sub-agent. The role-side registry is the `skills:` lists in `harness/roles.yaml`, rendered into each agent's `## Project skills` section — no skill is preloaded into an agent's frontmatter. A skill the curator creates is added to `roles.yaml` by the curator and to this column by a curator `Skill registration` request routed in step 9.5.
 
 ## Batch Strategies
 
@@ -346,10 +351,9 @@ A `Parallel?` yes is permission, not an instruction: it still yields to the same
 
 Launch with `subagent_type: 'implementer'`. Include in the prompt:
 
-- **Context digest** (built in step 6) — paste the environment's full `--- CONTEXT DIGEST ---` block inline. It names the docs the implementer must read (and the patterns this batch needs) and carries the Intent, location knowledge and shared facts.
+- **Context digest** (built in step 6) — paste the environment's full `--- CONTEXT DIGEST ---` block inline, with this batch's `## Skills`. It names the docs and skills the implementer must read and carries the Intent, location knowledge and shared facts.
 - Linear task ID and title
 - OpenSpec change name
-- Extra skills to read (from Environment Config)
 - The specific tasks for this batch (copied from tasks.md)
 - The batch's risk tag from step 4: `risk: normal` or `risk: high`
 - On a `risk: high` batch, the intent instruction: "Before editing any file, write `openspec/progress/intent_{change-name}_batch{N}.md` (Epic mode: `intent_{change-name}_{flux-id}_batch{N}.md`) with your planned edits, the behaviour you will remove or alter, and the evidence for each removal. Reply ONLY `intent -> <that path>` and stop. I will continue this same conversation with `OK` or a correction; then implement and reply `done`/`blocked`."
@@ -371,7 +375,7 @@ Launch with `subagent_type: 'test-writer'`. Include in the prompt:
 - The implementer reports of the entry for this environment (paths) and the diff of their code: `git diff HEAD -- <the environment's paths>` plus the untracked files under them, so the test-writer sees the `data-testid`s, routes, endpoints and seeds that now exist
 - Every test task of the entry (unit, integration, e2e, test support — copied from tasks.md), plus every `Handed to test-writer:` item from the implementer reports; when tasks.md names no test task, the instruction "Cover every new or changed use case, domain rule, hook, component and endpoint in the diff per the What to test section of your role"
 - When the issue touches UI: the list of UI states that need an evidence capture and the `ui-evidence/FLUX-XXXX/` path convention
-- The skill to read for its environment: `web-e2e-tests`, `mobile-testing` (E2E Stability Contract) or `backend-integration-tests`
+- The digest's `## Skills` names the environment's testing skills: backend `backend-unit-tests` and `backend-integration-tests`, web `web-unit-tests` and `web-e2e-tests`, mobile `mobile-testing` (E2E Stability Contract), shared `backend-unit-tests`; add `shared-domain-model` or `web-forms` when the tests exercise a shared schema or a web form
 - Run instruction: "Run every unit file you created or modified once; run every integration/e2e file three times with retries off, one explicit path per command, and report `3/3` per file; report `not run — <reason>` when the environment cannot start."
 - Report path: `openspec/progress/tests_{change-name}_batch{N}.md` — in Epic mode: `openspec/progress/tests_{change-name}_{flux-id}_batch{N}.md`
 
@@ -397,7 +401,7 @@ Expected response (single line):
 
 Launch with `subagent_type: 'reviewer'`. Include in the prompt:
 
-- **Context digest** (built in step 6) — paste the environment's full `--- CONTEXT DIGEST ---` block inline. It names the conventions and patterns docs the reviewer builds its checklist from.
+- **Context digest** (built in step 6) — paste the environment's full `--- CONTEXT DIGEST ---` block inline, with `## Skills` listing the union of the block's skills in that environment. It names the `conventions.md` and the skills the reviewer builds its checklist from.
 - **Test results block** — paste the verification results captured in step 7.5 inline using this exact format:
 
   ```

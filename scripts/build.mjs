@@ -13,15 +13,20 @@ const EXTERNAL_SKILLS = ['terraform-specialist', 'vercel-react-best-practices'];
 
 const AGENT_ROLES = ['leader', 'implementer', 'test-writer', 'reviewer', 'curator'];
 
+const CLAUDE_SKILLS_DIR = '.claude/skills';
+const CODEX_SKILLS_DIR = '.codex/skills';
+
 const CLAUDE_ROLE_TOKENS = {
 	'{{explore}}': 'Explore',
 	'{{agents-dir}}': '.claude/agents',
+	'{{skills-dir}}': CLAUDE_SKILLS_DIR,
 	'{{continue-agent}}': "`SendMessage` addressed to that implementer's agent id (the id returned when you launched it)",
 };
 
 const CODEX_ROLE_TOKENS = {
 	'{{explore}}': 'explore',
 	'{{agents-dir}}': '.codex/agents',
+	'{{skills-dir}}': CODEX_SKILLS_DIR,
 	'{{continue-agent}}': '`followup_task` addressed to that same implementer agent',
 };
 
@@ -117,7 +122,6 @@ function buildAgentFrontmatter(role, neutral, claude) {
 	const roleConfig = claude.roles[role];
 	const model = claude.tiers[neutral.tier];
 	const effortValue = claude.effort[neutral.effort];
-	const skills = neutral.skills ?? [];
 	const lines = [];
 	lines.push(`name: ${role}`);
 	lines.push(`description: ${roleConfig.description}`);
@@ -127,10 +131,6 @@ function buildAgentFrontmatter(role, neutral, claude) {
 	lines.push(`maxTurns: ${roleConfig.max_turns}`);
 	if (effortValue !== undefined) lines.push(`effort: ${effortValue}`);
 	if (roleConfig.disallowed_tools) lines.push(`disallowedTools: ${roleConfig.disallowed_tools}`);
-	if (skills.length > 0) {
-		lines.push('skills:');
-		for (const skill of skills) lines.push(`  - ${skill}`);
-	}
 	lines.push('hooks:');
 	lines.push('  PreToolUse:');
 	lines.push(`    - matcher: "${claude.hook_matchers[0]}"`);
@@ -140,6 +140,49 @@ function buildAgentFrontmatter(role, neutral, claude) {
 		lines.push(`          command: "${claude.hook_path}/${hook}.sh"`);
 	}
 	return `---\n${lines.join('\n')}\n---\n`;
+}
+
+const PROJECT_SKILLS_HEADING = '## Project skills (load on demand)';
+const PROJECT_SKILLS_INTRO =
+	'Registered for your role in `harness/roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
+const PROJECT_SKILLS_NONE = 'None registered for this role in `harness/roles.yaml`.';
+
+function readSkillDescription(repoRoot, name) {
+	const skillFile = path.join(repoRoot, '.agents', 'skills', name, 'SKILL.md');
+	if (!fs.existsSync(skillFile)) {
+		throw new Error(`harness/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
+	}
+	const relPath = `.agents/skills/${name}/SKILL.md`;
+	const frontmatter = readText(skillFile).match(/^---\n([\s\S]*?)\n---\n/);
+	if (!frontmatter) throw new Error(`${relPath} has no frontmatter block`);
+	let metadata;
+	try {
+		metadata = parseYaml(frontmatter[1]);
+	} catch (error) {
+		throw new Error(`${relPath} has invalid YAML frontmatter: ${error.message}`);
+	}
+	for (const field of ['name', 'description']) {
+		const value = metadata?.[field];
+		if (typeof value !== 'string' || value.trim() === '') {
+			throw new Error(`${relPath} frontmatter needs a non-empty \`${field}\``);
+		}
+	}
+	return metadata.description.replace(/\s+/g, ' ').trim();
+}
+
+function firstSentence(text) {
+	const match = text.match(/^.*?[.!?](?=\s+[A-Z`"(]|$)/);
+	return match ? match[0] : text;
+}
+
+function renderProjectSkillsSection(repoRoot, skills, skillsDir) {
+	if (skills.length === 0) return `${PROJECT_SKILLS_HEADING}\n\n${PROJECT_SKILLS_NONE}\n`;
+	const lines = skills.map((name) => `- \`${name}\` — ${firstSentence(readSkillDescription(repoRoot, name))} — \`${skillsDir}/${name}/SKILL.md\``);
+	return `${PROJECT_SKILLS_HEADING}\n\n${PROJECT_SKILLS_INTRO}\n\n${lines.join('\n')}\n`;
+}
+
+function appendProjectSkills(body, section) {
+	return `${body.replace(/\s+$/, '')}\n\n${section}`;
 }
 
 function buildSettings(neutralRoles, claude) {
@@ -223,7 +266,7 @@ const CODEX_ROLE_APPENDICES = {
 - You are spawned by the leader with \`agent_type = "test-writer"\` after the implementer batches of your entry, to write every test of the entry (unit, integration, e2e and their support). Write files with \`apply_patch\`. A PreToolUse hook allows only scoped runs of explicit test files, each with exactly one \`--filter <pkg>\` and no chaining: \`pnpm --filter <pkg> exec playwright test [--retries=0] e2e/…/<flow>.integration.test.ts…\`, \`pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…/<name>.integration.test.ts…\`, the implementer's unit shapes and \`pnpm --filter <pkg> ts-check\`. Whole suites, directories, shards and package test/e2e scripts are blocked.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` of {{role-skills}} directly.`,
+- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
 	reviewer: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "reviewer"\`. You never edit code and never run verification: a PreToolUse hook blocks both \`apply_patch\` writes to source (\`apps/\`, \`packages/\`, \`src/\`, \`tests/\`) and verification commands. You may write only to \`openspec/progress/\`.
@@ -335,7 +378,14 @@ function renderCodexAppendix(role, neutral) {
 	return renderRoleBody(CODEX_ROLE_APPENDICES[role], { '{{role-skills}}': listSkillsAsAlternatives(skills) });
 }
 
-function buildCodexAgentToml(role, neutral, codex, harnessDir) {
+function buildCodexRoleBody(role, neutral, repoRoot) {
+	const harnessDir = path.join(repoRoot, 'harness');
+	const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CODEX_ROLE_TOKENS);
+	const skills = neutral.roles[role].skills ?? [];
+	return appendProjectSkills(body, renderProjectSkillsSection(repoRoot, skills, CODEX_SKILLS_DIR));
+}
+
+function buildCodexAgentToml(role, neutral, codex, repoRoot) {
 	const model = codex.tiers[neutral.roles[role].tier];
 	const effort = codex.effort[neutral.roles[role].effort];
 	const lines = [];
@@ -345,7 +395,7 @@ function buildCodexAgentToml(role, neutral, codex, harnessDir) {
 	lines.push(`model_reasoning_effort = ${tomlString(effort)}`);
 	lines.push(`sandbox_mode = ${tomlString(sandboxMode)}`);
 	if (role !== CODEX_MAIN_AGENT) {
-		const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CODEX_ROLE_TOKENS);
+		const body = buildCodexRoleBody(role, neutral, repoRoot);
 		const instructions = composeRoleInstructions(body, renderCodexAppendix(role, neutral));
 		lines.push(`developer_instructions = ${tomlMultiline(instructions)}`);
 	}
@@ -366,11 +416,11 @@ export function buildCodexManifest(repoRoot) {
 	for (const role of CODEX_AGENT_ROLES) {
 		files.push({
 			path: `.codex/agents/${role}.toml`,
-			content: Buffer.from(buildCodexAgentToml(role, neutral, codex, harnessDir), 'utf8'),
+			content: Buffer.from(buildCodexAgentToml(role, neutral, codex, repoRoot), 'utf8'),
 		});
 	}
 
-	const leaderBody = renderRoleBody(readText(path.join(harnessDir, 'roles', 'leader.md')), CODEX_ROLE_TOKENS);
+	const leaderBody = buildCodexRoleBody(CODEX_MAIN_AGENT, neutral, repoRoot);
 	files.push({
 		path: '.codex/agents/leader.md',
 		content: Buffer.from(composeRoleInstructions(leaderBody, CODEX_ROLE_APPENDICES.leader), 'utf8'),
@@ -435,7 +485,11 @@ export function buildClaudeManifest(repoRoot) {
 		if (builtinRoles.includes(role)) continue;
 		const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude);
 		const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CLAUDE_ROLE_TOKENS);
-		files.push({ path: `.claude/agents/${role}.md`, content: Buffer.from(frontmatter + body, 'utf8') });
+		const skillsSection = renderProjectSkillsSection(repoRoot, neutral.roles[role].skills ?? [], CLAUDE_SKILLS_DIR);
+		files.push({
+			path: `.claude/agents/${role}.md`,
+			content: Buffer.from(frontmatter + appendProjectSkills(body, skillsSection), 'utf8'),
+		});
 	}
 
 	const skillsRoot = path.join(repoRoot, '.agents', 'skills');

@@ -187,11 +187,12 @@ Environment: <backend|web|mobile|shared> at <apps/backend|apps/web|apps/mobile|p
 Location knowledge (from the code graph, verified in Step 0 — trust it, do not re-derive):
 <paste the Step 0 graph findings relevant to this environment: exact file paths, dependency edges, and proven absences, each with the graphify command it came from; or "N/A — graph unavailable, fallback stated">
 
-1. Read ALL docs for this environment (every file, no skipping):
-   - backend: apps/backend/docs/README.md, architecture.md, conventions.md, patterns.md
-   - web: apps/web/docs/README.md, architecture.md, conventions.md, patterns.md
-   - mobile: apps/mobile/docs/README.md, architecture.md, conventions.md, patterns.md
-   - shared: packages/shared/docs/README.md, conventions.md, domain-models.md, package-placement.md
+1. Read the docs for this environment in full, then the skills the idea touches:
+   - backend: apps/backend/docs/README.md, architecture.md, conventions.md; skills .claude/skills/backend-*/SKILL.md (+ shared-domain-model for models under packages/shared/src/domain)
+   - web: apps/web/docs/README.md, architecture.md, conventions.md; skills .claude/skills/web-*/SKILL.md
+   - mobile: apps/mobile/docs/README.md, architecture.md, conventions.md; skills .claude/skills/mobile-*/SKILL.md
+   - shared: packages/shared/docs/README.md, conventions.md, package-placement.md; skill .claude/skills/shared-domain-model/SKILL.md
+   Read each skill's frontmatter description first and its body only when the description matches the idea. Never read patterns.md (an index of pointers to the skills) or domain-models.md (a pointer to conventions.md + shared-domain-model) as sources.
 2. Locate the code relevant to the idea: routes/use cases/repositories/entities (backend), components/hooks/api files (web/mobile), types/schemas/error maps (shared).
 3. Trace the involved business logic end to end: validations, RBAC, domain events, side effects.
 4. List integration points the change will touch or must not break.
@@ -262,7 +263,7 @@ environments: [shared, backend, web, mobile]  # only the affected ones
 |---|---|---|
 
 ## Conventions That Apply
-<!-- Grouped per environment; every bullet cites doc path and section -->
+<!-- Grouped per environment; every bullet cites its conventions.md or skill path and section, never patterns.md -->
 ### Backend
 - <convention> (apps/backend/docs/conventions.md — "<section>")
 ### Shared
