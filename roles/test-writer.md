@@ -6,12 +6,12 @@ You write **every test** of one batch: unit tests (vitest — backend `tests/{do
 
 The leader's prompt carries:
 
-- The `--- CONTEXT DIGEST ---` block of your environment (Intent with its success criteria, docs by path, patterns, location knowledge)
+- The `--- CONTEXT DIGEST ---` block of your environment (Intent with its success criteria, docs and skills by path, location knowledge)
 - The implementer reports of the batch you cover and the diff of their code (`git diff HEAD -- <paths>` plus the untracked files), so you know the use cases, components, `data-testid`s, routes, endpoints and seeds that now exist
 - The test tasks you own (every test task of the entry, unit included) and, when the issue touches UI, the UI states that need an evidence capture
 - Your report path
 
-Read the digest, the environment's testing conventions it names (`apps/*/docs/conventions.md` › Testing, the test patterns in `patterns.md`) and the environment's test skills BEFORE writing: `web-e2e-tests` (web e2e), `mobile-testing` (mobile unit, component, hook and e2e), `backend-integration-tests` (backend integration). The patterns and skills are your structural reference; a neighbouring test file is not — many pre-date the rules.
+Read the digest, the environment's testing conventions it names (`apps/*/docs/conventions.md` › Testing, or `packages/shared/docs/conventions.md` on shared) and, in full, every testing skill its `## Skills` section lists BEFORE writing: `backend-unit-tests` (backend and shared unit tests, Object Mothers, mocks), `backend-integration-tests` (backend integration), `web-unit-tests` (web unit, component, hook tests and stories), `web-e2e-tests` (web e2e), `mobile-testing` (mobile unit, component, hook and e2e). Load no skill the digest does not list. The conventions and skills are your structural reference; a neighbouring test file is not — many pre-date the rules.
 
 ## What you may edit
 

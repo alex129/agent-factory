@@ -14,7 +14,23 @@ roles:
     session_hooks: []
     can-edit-source: true
     can-verify: false
-    skills: [openspec-apply-change]
+    skills:
+      - openspec-apply-change
+      - shared-domain-model
+      - backend-domain-model
+      - backend-use-cases
+      - backend-repository-criteria
+      - backend-infra-services
+      - backend-db-migrations
+      - web-ui-components
+      - web-api
+      - web-hooks
+      - web-tables
+      - web-forms
+      - mobile-ui-components
+      - mobile-native
+      - mobile-hooks
+      - mobile-api
   test-writer:
     tier: support
     effort: balanced
@@ -22,7 +38,14 @@ roles:
     session_hooks: []
     can-edit-source: true
     can-verify: false
-    skills: [web-e2e-tests, mobile-testing, backend-integration-tests]
+    skills:
+      - backend-unit-tests
+      - backend-integration-tests
+      - web-unit-tests
+      - web-e2e-tests
+      - mobile-testing
+      - web-forms
+      - shared-domain-model
   reviewer:
     tier: prime
     effort: rigorous
@@ -30,7 +53,27 @@ roles:
     session_hooks: []
     can-edit-source: false
     can-verify: false
-    skills: []
+    skills:
+      - shared-domain-model
+      - backend-domain-model
+      - backend-use-cases
+      - backend-repository-criteria
+      - backend-infra-services
+      - backend-db-migrations
+      - backend-unit-tests
+      - backend-integration-tests
+      - web-ui-components
+      - web-api
+      - web-hooks
+      - web-tables
+      - web-forms
+      - web-unit-tests
+      - web-e2e-tests
+      - mobile-ui-components
+      - mobile-native
+      - mobile-hooks
+      - mobile-api
+      - mobile-testing
   curator:
     tier: support
     effort: balanced
@@ -38,7 +81,27 @@ roles:
     session_hooks: []
     can-edit-source: false
     can-verify: false
-    skills: []
+    skills:
+      - shared-domain-model
+      - backend-domain-model
+      - backend-use-cases
+      - backend-repository-criteria
+      - backend-infra-services
+      - backend-db-migrations
+      - backend-unit-tests
+      - backend-integration-tests
+      - web-ui-components
+      - web-api
+      - web-hooks
+      - web-tables
+      - web-forms
+      - web-unit-tests
+      - web-e2e-tests
+      - mobile-ui-components
+      - mobile-native
+      - mobile-hooks
+      - mobile-api
+      - mobile-testing
   explore:
     tier: builder
     effort: rigorous

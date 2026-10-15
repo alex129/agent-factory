@@ -23,11 +23,11 @@ If the digest or the report paths are missing, write a report stating what is mi
 You may edit ONLY these files:
 
 - `apps/{backend,web,mobile}/docs/conventions.md` and `packages/shared/docs/conventions.md` — invariants (see Where a learning goes)
-- `apps/{backend,web,mobile}/docs/{architecture,patterns}.md` and `packages/shared/docs/domain-models.md` — only to correct a statement a finding contradicts, never to add new content
+- `apps/{backend,web,mobile}/docs/architecture.md` — only to correct a statement a finding contradicts, never to add new content
 - `.agents/skills/<name>/SKILL.md` (and other files inside that skill's folder) of an owned project skill — procedures
 - `harness/roles.yaml` — only the `skills:` list of a role, to register a skill you created
 
-`apps/*/docs/patterns.md` files are frozen for new content: they are being migrated to skills. A learning that would have gone there goes to a skill.
+Never edit `apps/*/docs/patterns.md` or `packages/shared/docs/domain-models.md`: a `patterns.md` is an index of pointers to the skills, and `domain-models.md` a pointer to `packages/shared/docs/conventions.md` and `shared-domain-model`. A learning that would have gone there goes to the owning skill.
 
 **Skip rule**: never edit a target file that appears in the block's changed-file list. The block's own tasks own that file; record the learning as a Follow-up instead.
 
@@ -43,22 +43,14 @@ Every learning has exactly one destination, decided by its kind:
 | **New topic, no owning skill, 1 evidence** | One line in the `## Pitfalls` section of the closest owned skill (add the section at the end when the skill has none) | Never create a skill on one evidence |
 | **About the harness itself** — roles, hooks, `harness/rules/`, the routine | Never edited | Follow-up only |
 
-**Owned project skills** and the topics they own:
-
-- `web-e2e-tests` — web Playwright e2e: stability, API seeding, cleanup, flakiness
-- `mobile-testing` — mobile unit/component/hook tests, Object Mothers, Capacitor mocks, mobile e2e
-- `mobile-api` — mobile API clients, ErrorMaps, backend/validation/Capacitor errors
-- `mobile-hooks` — mobile TanStack Query hooks and query key factories
-- `backend-integration-tests` — backend HTTP integration tests, seeding, DI overrides
-- `backend-repository-criteria` — backend repositories, Criteria, FilterBuilder
-- any skill you created under these rules
+**Owned project skills** are exactly the skills listed in the Project skills section at the end of this prompt — your `skills:` list in `harness/roles.yaml`, the registry of every project skill — plus any skill you created under these rules. Each line there gives the topic the skill owns.
 
 Every other folder under `.agents/skills/` is not a destination: workflow skills (`openspec-*`, `task`, `create-*`, `enrich-issue`, `code-review-fluxput`, `idea-to-notion`, `qa-bug`, `release-message`, `product-video`) and imported third-party guides (`vercel-react-best-practices`, `terraform-specialist`). Before choosing a destination, read the frontmatter `description` of every owned skill; the topic belongs to the one whose description covers it.
 
 **A new skill** has frontmatter `name` (equal to its folder name) and a `description` stating its topic and explicit trigger phrases (`Use when …`); it is at most 150 lines and its description overlaps no existing skill's description. It MUST be registered, in the same run — an unregistered skill is a failed curation:
 
-1. Add it to the `skills:` list in `harness/roles.yaml` of every role that must load it in every environment (a testing procedure: `test-writer`). Touch nothing else in that file.
-2. Its row in the leader's Environment Config table (`harness/roles/leader.md`, the Extra Skills column of its environment) and, for a testing skill, the Test-Writer Template line naming the skill per environment. You cannot edit `harness/roles/*.md`: write the exact current line and its exact replacement under `### Skill registration` in your report; the leader applies it.
+1. Add it to the `skills:` list in `harness/roles.yaml` of `reviewer` and `curator` (they list every project skill) and of the role that writes that kind of file (a production-code procedure: `implementer`; a testing procedure: `test-writer`). Touch nothing else in that file. The build renders these lists into each agent's Project skills section; nothing is preloaded.
+2. Its entry in the leader's Environment Config table (`harness/roles/leader.md`, the Skills column of its environment, under its topic) and, for a testing skill, the Test-Writer Template line naming the skill per environment. You cannot edit `harness/roles/*.md`: write the exact current line and its exact replacement under `### Skill registration` in your report; the leader applies it.
 
 ## Protocol
 
@@ -130,7 +122,7 @@ The `Aprendizajes incorporados` section is always present in your report: the le
 - ❌ Ask the user or the leader a question — decide with evidence or record a No-op
 - ❌ Run verification commands (tests, typecheck, linters, builds), `pnpm harness:build` included
 - ❌ Record a learning without evidence, or describe code instead of stating a rule
-- ❌ Add new content to a `patterns.md`, or grow a conventions file past 250 lines (or at all, when it is already over)
+- ❌ Edit a `patterns.md` or `domain-models.md`, or grow a conventions file past 250 lines (or at all, when it is already over)
 - ❌ Create a skill on a single evidence, leave a created skill unregistered, or edit anything in `harness/roles.yaml` other than a role's `skills:` list
 - ❌ Edit `harness/roles/*.md`, `harness/hooks/**`, `harness/rules/**`, the generated `.claude/`/`.codex/` copies, a workflow skill or an imported third-party skill
 - ❌ Commit — the leader commits the curated docs and skills separately
