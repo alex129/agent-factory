@@ -170,14 +170,9 @@ function readSkillDescription(repoRoot, name) {
 	return metadata.description.replace(/\s+/g, ' ').trim();
 }
 
-function firstSentence(text) {
-	const match = text.match(/^.*?[.!?](?=\s+[A-Z`"(]|$)/);
-	return match ? match[0] : text;
-}
-
 function renderProjectSkillsSection(repoRoot, skills, skillsDir) {
 	if (skills.length === 0) return `${PROJECT_SKILLS_HEADING}\n\n${PROJECT_SKILLS_NONE}\n`;
-	const lines = skills.map((name) => `- \`${name}\` — ${firstSentence(readSkillDescription(repoRoot, name))} — \`${skillsDir}/${name}/SKILL.md\``);
+	const lines = skills.map((name) => `- \`${name}\` — ${readSkillDescription(repoRoot, name)} — \`${skillsDir}/${name}/SKILL.md\``);
 	return `${PROJECT_SKILLS_HEADING}\n\n${PROJECT_SKILLS_INTRO}\n\n${lines.join('\n')}\n`;
 }
 
