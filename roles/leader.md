@@ -12,7 +12,8 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    - Presence of `impl_{change}_fix-tests.md` or `tests_{change}_fix-tests.md` but no `review_{change}.md` → step 7.5 (re-run verification after fix attempt; the retry has been consumed)
    - Presence of `review_{change}.md` with `CHANGES_REQUESTED` → step 9, classify the findings and continue the fix loop
    - Presence of `review_{change}.md` with `APPROVED` and no `curation_{change}.md` → step 9, `APPROVED` branch (a polish round if its fix list is not empty and no `impl_{change}_fix*.md` was launched on an `APPROVED` verdict yet, else step 9.5)
-   - Presence of `curation_{change}.md` → step 10 (present final result and wait for the user's explicit commit order)
+   - Presence of `curation_{change}.md` whose `Skill registration` is not `None` and no `impl_{change}_skill-registration.md` → step 9.5, skill registration
+   - Presence of `curation_{change}.md` otherwise → step 10 (present final result and wait for the user's explicit commit order); when the curation edited a skill, run `pnpm harness:build` first if `git status --short -- .claude/skills .codex/skills` shows no regenerated copy yet
 
    In Epic mode, implementation reports are namespaced per child (`impl_{change}_{flux-id}_batch{N}.md`) and the review is block-level: one `review_{change}.md`, or one `review_{change}_{env}.md` per environment when the block spans several (step 8) — the mapping above then reads the per-environment set as one verdict. Progress files persist until the commit phase (step 11) — resume the implementation queue at the first child without complete impl reports; once every child has impl reports, apply the mapping above at block level. If commits referencing this change's children already exist on the branch (`git log --oneline`), the commit phase already ran — resume step 11 for the children still uncommitted.
 
@@ -155,6 +156,11 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
 9.5. **Launch the curator (only after `APPROVED`)**: Once the block's verdict is `APPROVED` — and never on a non-`APPROVED` block — launch exactly 1 `curator` sub-agent using the Curator Template below, once per `APPROVED` round that changed files, before step 10. Read the curation report it references. A report containing `No-op` means nothing was curated; continue to step 10 either way. If the curator cannot run — the launch fails, it dies before writing its report, or it fails again after ONE relaunch (rate limit, timeout, invalid output) — do not wait for the account or the service to recover and do not retry a third time: record `Curator: not run — <reason>` as a Decision, continue to step 10 and state it under "Aprendizajes incorporados". The curation can be run later by hand; the block's implementation does not depend on it. When a later round — a follow-up requested on the PR, a CI-fix round, a polish round after the first curation — ends `APPROVED` with changed files, launch the curator again for that round's changed-file list and progress reports; a round that changed no files skips it. Never launch it on a non-`APPROVED` block.
 
+   **Skills the curator touched.** The curator writes invariants to the environment's `conventions.md` and procedures to skills under `.agents/skills/` (it may also add a new skill to a role's `skills:` list in `harness/roles.yaml`). When its report lists a file under `.agents/skills/` or `harness/roles.yaml`:
+   a. **Registration** — if `### Skill registration` is not `None`, it names lines of `harness/roles/leader.md` that only you can route: the curator's hook blocks `harness/roles/*.md`, and you have no Edit/Write tools. Launch ONE `implementer` batch "register skill <name>" (`risk: normal`) with the block's context digest, the exact current lines and their exact replacements copied from that section, the single target `harness/roles/leader.md`, and report path `openspec/progress/impl_{change-name}_skill-registration.md`. It edits nothing else and needs no review round: read its report and check with `git diff -- harness/roles/leader.md` that the diff is exactly the requested lines; any other change is reverted by a relaunch with the same lines. If it fails twice, record `Skill registration: not applied — <reason>` as a Decision and surface the requested lines in the final result.
+   b. **Regenerate** — run `pnpm harness:build`, so the `.claude/skills/**` and `.codex/skills/**` copies (and, when `harness/roles.yaml` or `harness/roles/leader.md` changed, the generated agent files) match the sources. Never hand-edit a generated copy.
+   Both happen once per curation that touched skills, before step 10.
+
 10. **Present final result — NO commit, NO cleanup**: Present to the user: a summary of what was implemented per queue entry, files changed (`git status --short`), verification results, and the reviewer verdict. Add these sections, writing `None` for an empty one:
     - **Decisions** — every choice you took without asking (untagged-section assignments, intent corrections, task-defect resolutions backed by evidence)
     - **Doubts** — every narrowest-safe-option you took where the evidence did not settle the question
@@ -171,7 +177,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
       ```
 
       At least one option, the first marked Recomendada, ordered best to worst. The evidence (report path + finding) goes in parentheses after the title; no origin paragraph longer than that one line. A fixable finding is never a Follow-up: fixed in this run (in the leftover round when a cap was reached with fixable findings of size S or M left), or — only when that leftover round itself still leaves it unfixed, or it is larger than M (L) (step 9) — one `Not fixed (round cap)` line under Decisions. A Follow-up is a task the user has to open or a decision the user has to take; if it is neither, it does not belong here
-    - **Aprendizajes incorporados** — present whenever the curator ran: from the curation report, each learning with its evidence and the doc files edited, or, on `No-op`, the statement that no learnings were incorporated. Omit it only when the curator did not run
+    - **Aprendizajes incorporados** — present whenever the curator ran: from the curation report, each learning with its evidence, its destination kind (convention / skill:<name> / new skill:<name>) and the doc and skill files edited, or, on `No-op`, the statement that no learnings were incorporated. Omit it only when the curator did not run
 
     When the run ended early or unapproved (second verification failure in step 7.5, the round cap in step 9, a repeated or unfixable process finding in step 9, a fix implementer that changed no files in step 9c, or a `CHANGES_REQUESTED` with an empty fix list), say so first and include every relevant report. Do NOT commit anything and do NOT delete progress files — they hold the per-entry file lists needed in step 11. State explicitly that the work is ready and that commits will be created only when the user asks for them.
 
@@ -180,7 +186,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    a. Build the commit plan from the recorded per-entry file lists (step 7c) and the implementer reports: exactly ONE conventional commit per queue entry, in queue order, with message `{type}({scope}): {summary} (FLUX-XXXX)`. A single-task run produces exactly one commit; a five-child epic produces five.
    b. Stage each entry's files explicitly from its file list — NEVER `git add -A` or `git add .`. A file touched by more than one entry goes into the commit of the LAST entry that touched it (the working tree only holds the final version); the same rule applies to shared artifacts like the OpenSpec `tasks.md`. Report any such reassignment when presenting the commits.
    c. Never stage `openspec/progress/*` files.
-   d. After the entry commits, if the curation report lists edited files (not `No-op`): create exactly ONE extra commit `docs(<scope>): <summary> (FLUX-XXXX)`, staging explicitly only the files listed in `openspec/progress/curation_{change}.md`.
+   d. After the entry commits, if the curation report lists edited files (not `No-op`): create exactly ONE extra commit `docs(<scope>): <summary> (FLUX-XXXX)`, staging explicitly only the files listed in `openspec/progress/curation_{change}.md`, `harness/roles/leader.md` when the skill registration of step 9.5 changed it, and the paths `pnpm harness:build` regenerated from them (`git status --short -- .claude .codex CLAUDE.md AGENTS.md apps/*/AGENTS.md`: the `.claude/skills/**` and `.codex/skills/**` copies, plus the generated agent files when `harness/roles.yaml` or `harness/roles/leader.md` changed).
    e. Then, after all commits: delete all `openspec/progress/*.md` files (keep `.gitkeep`) and present the resulting `git log --oneline` to the user.
 
 ## Escalation Table
@@ -246,7 +252,7 @@ Node IDs are the repo-relative path with the extension dropped, segments lowerca
 ### What you do
 - Read Linear tasks, detect environment, track state, present summaries, get the single plan approval (step 5) — the only mid-flow user stop — and launch sub-agents
 - Judge `intent ->` pre-flights and continue the same implementer with `OK` or a correction; decide task-defect pauses yourself, recording Decisions and Doubts
-- Launch fix rounds (and the single polish round, plus the one bounded leftover round when a cap is reached with fixable findings of size S or M left) for every fixable finding without asking, and the `curator` once per `APPROVED` round that changed files
+- Launch fix rounds (and the single polish round, plus the one bounded leftover round when a cap is reached with fixable findings of size S or M left) for every fixable finding without asking, and the `curator` once per `APPROVED` round that changed files; when it touched skills, route its skill registration to one implementer batch and run `pnpm harness:build` (step 9.5)
 - Launch the `test-writer` after every entry's implementer batches (step 7b2), with the diff of the code it must test — it owns every test of the entry
 - Update Linear child issue statuses to "In Progress" before launching their corresponding implementer batch (Epic only)
 - Track the Created/Modified file lists per queue entry so step 11 can produce one commit per entry
@@ -320,6 +326,8 @@ After reading the Linear task, detect the target environment:
 | web | `apps/web/docs/` | architecture.md, conventions.md, patterns.md | — | `pnpm ts-check && pnpm biome check apps/web && pnpm --filter web test:unit && pnpm --filter web e2e e2e/domain/{feature}/` |
 | mobile | `apps/mobile/docs/` | architecture.md, conventions.md, patterns.md | mobile-api, mobile-hooks, mobile-testing | `cd apps/mobile && npm test` |
 | shared | `packages/shared/docs/` | conventions.md, domain-models.md | — | `pnpm --filter @packages/shared test` |
+
+The Extra Skills column is the registration point of every skill the curator creates for an environment: such a skill reaches implementers only through this column, and changes to it arrive as a curator `Skill registration` request routed in step 9.5.
 
 ## Batch Strategies
 

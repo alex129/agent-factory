@@ -430,6 +430,76 @@ test('block-non-docs-writes allows writes under docs and progress', () => {
 	}
 });
 
+test('block-non-docs-writes checks redirect targets under every bash, 3.2 included', () => {
+	const allowed = [
+		['redirect into docs', 'echo x > apps/web/docs/x.md'],
+		['append redirect into docs', 'echo x >> apps/web/docs/x.md'],
+		['redirect into a skill', 'echo x > .agents/skills/web-e2e-tests/SKILL.md'],
+		['redirect into the roles mapping', 'echo x >> harness/roles.yaml'],
+	];
+	for (const [label, command] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	}
+	const blocked = [
+		['redirect into source', 'echo x > apps/web/src/a.ts'],
+		['append redirect into source', 'echo x >> apps/web/src/a.ts'],
+		['fd-numbered redirect into source', 'echo x 1> apps/web/src/a.ts'],
+		['redirect with no space into source', 'echo x >apps/web/src/a.ts'],
+		['redirect into the skills root', 'echo x > .agents/skills/README.md'],
+		['redirect into the leader role', 'echo x >> harness/roles/leader.md'],
+		['redirect into a generated skill copy', 'echo x > .claude/skills/web-e2e-tests/SKILL.md'],
+	];
+	for (const [label, command] of blocked) {
+		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+	}
+});
+
+test('block-non-docs-writes allows skill sources and the roles skills mapping', () => {
+	const repoRootSkill = join(repoRoot, '.agents', 'skills', 'web-e2e-tests', 'SKILL.md');
+	const allowed = [
+		['skill redirect', 'echo x >> .agents/skills/web-e2e-tests/SKILL.md'],
+		['dot-slash skill redirect', 'echo x > ./.agents/skills/mobile-testing/SKILL.md'],
+		['absolute repo skill redirect', `echo x > ${repoRootSkill}`],
+		['new skill file', 'echo x > .agents/skills/web-query-cache/SKILL.md'],
+		['skill reference file', 'echo x > .agents/skills/backend-integration-tests/references/seeding.md'],
+		['sed on skill', 'sed -i s/a/b/ .agents/skills/web-e2e-tests/SKILL.md'],
+		['mkdir inside new skill', 'mkdir -p .agents/skills/web-query-cache/references'],
+		['patch new skill', patchBody('.agents/skills/web-query-cache/SKILL.md')],
+		['patch existing skill', patch(updatePatch('.agents/skills/mobile-hooks/SKILL.md'))],
+		['patch roles mapping', patch(updatePatch('harness/roles.yaml'))],
+		['sed on roles mapping', 'sed -i s/a/b/ harness/roles.yaml'],
+		['dot-slash roles mapping', 'echo x >> ./harness/roles.yaml'],
+	];
+	for (const [label, payloadOrCommand] of allowed) {
+		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
+		assertExit('block-non-docs-writes.sh', payload, ALLOW, label);
+	}
+	const blocked = [
+		['skills root file', 'tee .agents/skills/README.md'],
+		['skill directory itself', 'rm -r .agents/skills/web-e2e-tests'],
+		['skill directory trailing slash', 'rm -r .agents/skills/web-e2e-tests/'],
+		['parent escape from skill', 'tee .agents/skills/web-e2e-tests/../../../apps/web/src/a.ts'],
+		['other .agents path', 'tee .agents/config.md'],
+		['skill moved out of skills', 'mv .agents/skills/web-e2e-tests/SKILL.md apps/web/src/SKILL.md'],
+		['generated claude skill copy', 'cp .agents/skills/web-e2e-tests/SKILL.md .claude/skills/web-e2e-tests/SKILL.md'],
+		['generated codex skill copy', patchBody('.codex/skills/web-e2e-tests/SKILL.md')],
+		['leader role body', 'tee -a harness/roles/leader.md'],
+		['curator role body', patch(updatePatch('harness/roles/curator.md'))],
+		['harness rules', 'sed -i s/a/b/ harness/rules/web.md'],
+		['provider yaml', patch(updatePatch('harness/providers/claude.yaml'))],
+		['harness hook', 'tee harness/hooks/block-non-docs-writes.sh'],
+		['roles yaml lookalike', 'tee harness/roles.yaml.bak'],
+		['roles yaml in another dir', 'tee apps/web/roles.yaml'],
+		['routine', patch(updatePatch('.claude/routines/epic-task-implementer.md'))],
+		['git metadata shape inside skill', 'tee .agents/skills/web-e2e-tests/config'],
+		['glob into skills', 'tee .agents/skills/*/SKILL.md'],
+	];
+	for (const [label, payloadOrCommand] of blocked) {
+		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
+		assertExit('block-non-docs-writes.sh', payload, BLOCK, label);
+	}
+});
+
 function updatePatch(path, extraLines = []) {
 	return ['*** Begin Patch', `*** Update File: ${path}`, ...extraLines, '@@', '-a', '+b', '*** End Patch'].join('\n');
 }

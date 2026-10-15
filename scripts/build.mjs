@@ -223,7 +223,7 @@ const CODEX_ROLE_APPENDICES = {
 - You are spawned by the leader with \`agent_type = "test-writer"\` after the implementer batches of your entry, to write every test of the entry (unit, integration, e2e and their support). Write files with \`apply_patch\`. A PreToolUse hook allows only scoped runs of explicit test files, each with exactly one \`--filter <pkg>\` and no chaining: \`pnpm --filter <pkg> exec playwright test [--retries=0] e2e/…/<flow>.integration.test.ts…\`, \`pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…/<name>.integration.test.ts…\`, the implementer's unit shapes and \`pnpm --filter <pkg> ts-check\`. Whole suites, directories, shards and package test/e2e scripts are blocked.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` of \`web-e2e-tests\`, \`mobile-testing\` or \`backend-integration-tests\` directly.`,
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` of {{role-skills}} directly.`,
 	reviewer: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "reviewer"\`. You never edit code and never run verification: a PreToolUse hook blocks both \`apply_patch\` writes to source (\`apps/\`, \`packages/\`, \`src/\`, \`tests/\`) and verification commands. You may write only to \`openspec/progress/\`.
@@ -232,7 +232,7 @@ const CODEX_ROLE_APPENDICES = {
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
 	curator: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only to the target docs and \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes outside \`apps/*/docs/\`, \`packages/*/docs/\` and \`openspec/progress/\`, and blocks every verification command.
+- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only to your target files and \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes outside \`apps/*/docs/\`, \`packages/*/docs/\`, \`.agents/skills/<name>/\`, \`openspec/progress/\` and the single file \`harness/roles.yaml\`, and blocks every verification command, \`pnpm harness:build\` included.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`,
 	explore: `## Platform notes (Codex)
@@ -324,6 +324,17 @@ function buildCodexConfig(neutral, codex) {
 	return `${lines.join('\n')}\n`;
 }
 
+function listSkillsAsAlternatives(skills) {
+	const quoted = skills.map((skill) => `\`${skill}\``);
+	if (quoted.length <= 1) return quoted.join('');
+	return `${quoted.slice(0, -1).join(', ')} or ${quoted[quoted.length - 1]}`;
+}
+
+function renderCodexAppendix(role, neutral) {
+	const skills = neutral.roles[role].skills ?? [];
+	return renderRoleBody(CODEX_ROLE_APPENDICES[role], { '{{role-skills}}': listSkillsAsAlternatives(skills) });
+}
+
 function buildCodexAgentToml(role, neutral, codex, harnessDir) {
 	const model = codex.tiers[neutral.roles[role].tier];
 	const effort = codex.effort[neutral.roles[role].effort];
@@ -335,7 +346,7 @@ function buildCodexAgentToml(role, neutral, codex, harnessDir) {
 	lines.push(`sandbox_mode = ${tomlString(sandboxMode)}`);
 	if (role !== CODEX_MAIN_AGENT) {
 		const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CODEX_ROLE_TOKENS);
-		const instructions = composeRoleInstructions(body, CODEX_ROLE_APPENDICES[role]);
+		const instructions = composeRoleInstructions(body, renderCodexAppendix(role, neutral));
 		lines.push(`developer_instructions = ${tomlMultiline(instructions)}`);
 	}
 	return `${lines.join('\n')}\n`;
