@@ -105,6 +105,7 @@ This section applies ONLY in Delta Re-Review mode (a `--- PREVIOUS REVIEW ---` b
 
   This block is **over-inclusive**: nothing is committed before the leader's commit phase, so `git diff HEAD` over those files shows their whole current state versus `HEAD` — the round-1 implementation lines as well as the fix's own lines. Treat lines that predate the fix as **outside** the fix diff for admissibility purposes: a new finding on them clears the freeze bar only if it is a CRITICAL correctness or security defect with a concrete triggering input or state. Use the previous round's report and the fix implementer's report to tell the fix's lines from the pre-existing ones.
 - `--- TEST RESULTS ---` — as always. `Status: FAIL` still forces `CHANGES_REQUESTED` and still short-circuits code review.
+- A diff given as a path is read in full and its line count is stated under Inputs. The leader passes the fix diff as a scratchpad file path instead of inline when it exceeds 400 lines; read the whole file before reviewing, never a head or a sample of it.
 
 ### Delta protocol
 
@@ -130,7 +131,7 @@ New findings are admissible — meaning they may be reported as findings and may
 
 Every other new observation outside the fix diff — code smells, convention violations, readability, naming, accessibility polish, WARNING-level anything — goes into `Deferred Notes` and has **zero** effect on the verdict. When in doubt about whether an out-of-diff finding clears the CRITICAL bar, it does not: put it in Deferred Notes.
 
-`Deferred Notes` are non-blocking observations. They never appear in the Findings table, never count toward the CRITICAL or Warning totals, and never justify `CHANGES_REQUESTED`. They are not lost: the leader routes the fixable ones into the next fix round or the block's polish round, and the out-of-hand ones to Follow-ups — so give each one a `file:line` and enough detail to act on. The Severity Guide's bar applies to them unchanged: a note needs a concrete case in the code under review. A preventive observation with no real occurrence, a style preference, or a pattern already pervasive in the codebase is not a note — leave it out.
+`Deferred Notes` are non-blocking observations. They never appear in the Findings table, never count toward the CRITICAL or Warning totals, and never justify `CHANGES_REQUESTED`. They are not lost: the leader routes the fixable ones into the next fix round or the block's polish round, and the out-of-hand ones to Follow-ups — so give each one a `file:line` and enough detail to act on. A Deferred Note is still classified by the leader with step 9's hard signals, so state its size (S/M/L) and the files it touches explicitly — most Deferred Notes are expected to be fixed in the next round, not deferred to a follow-up. The Severity Guide's bar applies to them unchanged: a note needs a concrete case in the code under review. A preventive observation with no real occurrence, a style preference, or a pattern already pervasive in the codebase is not a note — leave it out.
 
 ### Deterministic verdict rules
 
@@ -147,6 +148,9 @@ Prior WARNING findings left unresolved do NOT block approval; record their state
 
 ```markdown
 ## Re-Review Report: {change-name} (round {N})
+
+### Inputs
+- Fix diff: {inline / `<path>` — {N} lines, read in full}
 
 ### Test Results
 - Source: leader (step 7.5)
@@ -172,7 +176,7 @@ States: `Resolved`, `Not resolved`, `No longer applicable`.
 The `Repro test` cell follows the same rule as in the full report: required (`input/state → action → expected`) for an admissible new CRITICAL finding in the `Correctness`, `Error Handling` or `Async` categories, `—` otherwise.
 
 ### Deferred Notes (non-blocking, excluded from the verdict)
-- {file}:{line} — {observation and why it was deferred}
+- {file}:{line} — {observation and why it was deferred} — size {S/M/L}; files: {files it touches}
 
 {If none: "None."}
 
