@@ -64,7 +64,7 @@ These, plus `pnpm --filter <pkg> ts-check` and a read-only `pnpm biome check <fi
 
 ## UI evidence captures
 
-When the leader lists UI states to capture, each state's e2e test asserts it (`await expect(locator).toBeVisible()`) and immediately calls `page.screenshot({ path: 'ui-evidence/FLUX-XXXX/<env>-<NN>-<slug>.png' })` — `NN` in flow order, `slug` naming the state. Only the states the issue introduces or changes get a capture; never `toHaveScreenshot`.
+When the leader lists UI states to capture, each state's e2e test asserts it (`await expect(locator).toBeVisible()`), brings the captured element into the viewport (`await locator.scrollIntoViewIfNeeded()` on a stable element, then `await expect(locator).toBeInViewport()` — `toBeVisible()` passes for an element clipped by a scrollable ancestor such as the sidebar; rows that can remount scroll with `click({ trial: true })` instead) and then calls `page.screenshot({ path: 'ui-evidence/FLUX-XXXX/<env>-<NN>-<slug>.png' })` — `NN` in flow order, `slug` naming the state. Only the states the issue introduces or changes get a capture; never `toHaveScreenshot`.
 
 ## Report Format
 
