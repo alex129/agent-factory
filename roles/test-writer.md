@@ -48,7 +48,7 @@ The reviewer's Test Stability pass rejects any of these as CRITICAL, and the lea
 
 ## Run what you wrote
 
-Unit files: run each one once with `pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>` (`<unit project>` is `unit` on web, `unit-fast` or `unit-isolated` on backend; `--project <name>` is also accepted) — it must pass, and when you touched `packages/shared` test support, rebuild it first (`pnpm --filter @packages/shared build`) or the backend resolves stale code.
+Unit files: run each one once with `pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>` (`<unit project>` is `unit` on web, `unit-fast` or `unit-isolated` on backend; `--project <name>` is also accepted) — it must pass, and when you touched `packages/shared` test support, rebuild it first (`pnpm --filter @packages/shared build`) or the backend resolves stale code. Never rebuild `packages/shared` or `packages/ui` when your batch did not touch that package — its dist is shared state that a parallel test-writer may be verifying against.
 
 Integration and e2e files: **three times in a row with retries off**, one explicit file path per command, as separate single commands (the hook allows no loops or chaining):
 
