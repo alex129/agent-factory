@@ -4,19 +4,29 @@ Maintenance reference for the AI agent configuration: what to edit, what never t
 
 ## Mental model
 
-The harness is provider-agnostic. There is a single neutral source — `harness/` (instructions, role bodies, role/provider config, path-scoped rules, hook scripts) plus `.agents/skills/` (skills, the neutral unit shared across providers) — that the generator `scripts/harness/build.mjs` compiles into committed, per-provider outputs (`CLAUDE.md`, `AGENTS.md`, `.claude/*`, `.codex/*`, `apps/{web,mobile}/AGENTS.md`). You always edit the source and regenerate; you never hand-edit a generated file, because the next regeneration silently overwrites it.
+The harness is provider-agnostic. There is a single neutral source — `harness/` (instructions, role bodies, role/provider config, path-scoped rules, hook scripts) plus `.agents/skills/` (skills, the neutral unit shared across providers) — that the generator `scripts/harness/build.mjs` compiles into committed, per-provider outputs (`CLAUDE.md`, `AGENTS.md`, `.claude/*`, `.codex/*`, `apps/{web,mobile,backend}/AGENTS.md`). You always edit the source and regenerate; you never hand-edit a generated file, because the next regeneration silently overwrites it.
 
 ## Source vs generated
 
 | Edit here (source) | Never hand-edit (generated) |
 |---|---|
 | `harness/instructions.md` | `CLAUDE.md` |
-| `harness/roles/{leader,implementer,reviewer,explore}.md` | `AGENTS.md` |
-| `harness/roles.yaml` | `apps/web/AGENTS.md`, `apps/mobile/AGENTS.md` |
-| `harness/providers/{claude,codex}.yaml` | `.claude/agents/*.md`, `.claude/settings.json`, `.claude/skills/*`, `.claude/rules/*` |
-| `harness/rules/*.md` | `.codex/config.toml`, `.codex/agents/*.toml`, `.codex/agents/leader.md` |
-| `harness/hooks/*.sh` (incl. `codex-dispatch.sh`) | `.codex/hooks.json`, `.codex/hooks/dispatch.sh`, `.codex/skills/*` |
+| `harness/roles/{leader,implementer,test-writer,reviewer,explore,curator}.md` | `AGENTS.md` |
+| `harness/roles.yaml` | `.codex/config.toml`, `.codex/agents/*.toml`, `.codex/agents/leader.md` |
+| `harness/providers/{claude,codex}.yaml` | `.claude/agents/*.md`, `.claude/settings.json`, `.claude/skills/*` |
+| `harness/rules/*.md` | `.claude/rules/*`, `apps/web/AGENTS.md`, `apps/mobile/AGENTS.md`, `apps/backend/AGENTS.md` |
+| `harness/hooks/*.sh` (incl. `codex-dispatch.sh`, `block-verification.sh`, `block-unscoped-verification.sh`, `block-non-docs-writes.sh`) | `.codex/hooks.json`, `.codex/hooks/dispatch.sh`, `.codex/skills/*` |
+| `harness/hooks/lib/*.sh` (shared matching logic sourced by the verification hooks, e.g. `verification-patterns.sh`) | |
 | `.agents/skills/*` | |
+| `scripts/harness/hooks.test.mjs` (hook tests) | |
+
+Hand-maintained, not generated: `.claude/routines/*.md` (e.g. `epic-task-implementer.md`, `learnings-curator.md`), `openspec/config.yaml` and `openspec/learnings/` (written by agents, see "Where learnings go"). They mirror the leader protocol by hand, so a change to the leader's flow must be copied into them in the same PR. Also hand-maintained: `.claude/environments/*.sh`, the cloud environment setup scripts, each pasted verbatim into the claude.ai environment of the same name (there is no API sync); routines point at them with `environment:` / `setup_script_file:`.
+
+Hook roles: `block-verification.sh` blocks every verification command for reviewer, explore and curator; `block-unscoped-verification.sh` is the implementer's hook and allows only `pnpm --filter <pkg> exec vitest run [--project=<unit*>] <path>…` (explicit path; the selector is `--project=<name>` or `--project <name>` with a `unit*` name — web `unit`, backend `unit-fast`/`unit-isolated` — never `storybook`) and `pnpm --filter <pkg> ts-check`; `block-unscoped-test-runs.sh` is the test-writer's (the role that writes every test — unit, integration, e2e — after the implementer) and adds scoped runs of explicit `*.integration.test.ts` files (`playwright test [--retries=0] e2e/…`, `vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…`), never a suite, directory or shard; `block-non-docs-writes.sh` confines the curator's shell writes to its learnings queue file `openspec/learnings/pending/<issue>.md` and to `openspec/progress/` — never docs, skills or `harness/roles.yaml`.
+
+**Where learnings go.** A feature run never edits docs or skills. Its curator writes one queue file per block, `openspec/learnings/pending/FLUX-XXXX.md`, committed in the feature PR: each entry proposes a rule with its kind (invariant / procedure), proposed destination, size and evidence. The nightly `learnings-curator` routine (`.claude/routines/learnings-curator.md`) consolidates the merged queue in ONE docs PR per day — invariants into `apps/<env>/docs/conventions.md` or `packages/shared/docs/conventions.md` (250-line budget each), procedures into the owning skill under `.agents/skills/`, a new skill (two independent evidences) registered in `harness/roles.yaml` and the Skills column of the leader's Environment Config table — and moves each processed file to `openspec/learnings/archive/YYYY-MM-DD/FLUX-XXXX.md` with an `Aplicado en:` line per entry, for traceability. The skill `curate-learnings` (`.agents/skills/curate-learnings/SKILL.md`) is the single home of that procedure — the queue format, the routing rules, the evidence threshold and how an entry is applied — used by both the curator and the routine; neither the curator role nor `openspec/learnings/README.md` restates it. `openspec/learnings/` is hand-maintained by agents (the curator writes `pending/`, the routine writes `archive/`), never generated by `harness:build`, and the graph never re-extracts `archive/`.
+
+**Skills registry and on-demand loading.** The `skills:` list of each role in `harness/roles.yaml` is the registry of the project skills that role may load (implementer: the production-code skills plus `openspec-apply-change`; test-writer: the testing skills plus `web-forms` and `shared-domain-model` as context; reviewer: every project skill; curator: every project skill plus `curate-learnings`, which no other role lists). The build never emits `skills:` into an agent's frontmatter — a frontmatter `skills:` entry preloads the whole skill at launch, so listing the registry there would load more than the old docs did. Instead it renders each role's list into a `## Project skills (load on demand)` section at the end of the generated agent body, one line per skill with its full `description` (whitespace collapsed to a single line) and its generated `SKILL.md` path, and fails when a registered skill has no `.agents/skills/<name>/SKILL.md`. What a sub-agent actually reads is chosen per batch by the leader: the context digest's required `## Skills` section names the skills the agent needs (from the Skills column of the leader's Environment Config table) — 2–5 for an implementer or test-writer batch (the skills of its own files), the uncapped union over the block's batches in that environment for the reviewer and the curator, and every skill whose topic the diff touches in the PR-review digest built by `code-review-fluxput` — and the sub-agent reads exactly those. Never add a frontmatter preload.
 
 ## How to change X
 
@@ -26,9 +36,9 @@ The harness is provider-agnostic. There is a single neutral source — `harness/
 
 **The project instructions (CLAUDE.md / AGENTS.md)** — edit `harness/instructions.md`. Both generated files come from this one source plus a per-provider appendix, so a change here shows up in both after rebuilding.
 
-**A path-scoped rule** — edit or add a file under `harness/rules/`.
+**A path-scoped rule** — edit or add a file under `harness/rules/`. A new rule file `harness/rules/<app>.md` must also have its app added to `RULE_APPS` in `scripts/harness/build.mjs`; that constant drives `.claude/rules/<app>.md`, `apps/<app>/AGENTS.md` and its `.gitattributes` entry.
 
-**A skill** — edit the source under `.agents/skills/<name>/`. It is regenerated into `.claude/skills/` and `.codex/skills/`.
+**A skill** — edit the source under `.agents/skills/<name>/`. It is regenerated into `.claude/skills/` and `.codex/skills/`. A new project skill also goes into the `skills:` lists of `harness/roles.yaml` and the Skills column of the leader's Environment Config table (see "Skills registry and on-demand loading").
 
 **A hook** — edit the script under `harness/hooks/`. Codex hook wiring (`hooks.json`) is a fixed template that does not vary with roles.
 
@@ -42,16 +52,18 @@ pnpm harness:build
 
 - `pnpm harness:build` regenerates every per-provider output from the neutral source and overwrites the generated files in place.
 - `pnpm harness:check` regenerates into a scratch tree and byte-diffs it against the committed outputs. CI runs this as the `harness-check` job and fails on any drift.
+- `pnpm harness:test` (`node --test scripts/harness/hooks.test.mjs`) spawns every hook with table-driven payloads and asserts its allow/deny decision. Run it after any edit under `harness/hooks/`; CI runs it in the `harness-check` job.
 - `.husky/pre-commit` runs `harness:build` and stages the regenerated paths automatically — it never blocks a commit, it just keeps generated output in sync.
 - A hand-edit to any generated file is invisible until someone regenerates, at which point it is silently overwritten. If you need a change to persist, it belongs in the source.
 
 ## Gotchas
 
 - **Fresh checkout**: run `pnpm install` before the first `pnpm harness:build` — the generator depends on the `yaml` package, and `harness:build` fails with a missing-module error without it.
-- **Restart after switching context**: after checking out a branch that adds/removes the harness, or after any change to hooks/config, restart the Claude Code session (hooks are snapshotted at session start) and restart the Codex desktop app (it loads project config only at startup). Skipping this shows up as non-blocking `PreToolUse ... No such file or directory` hook errors in Claude, or stale behaviour in Codex.
+- **Restart after switching context**: after checking out a branch that adds/removes the harness, or after any change to hooks/config, restart the Claude Code session (hooks are snapshotted at session start) and restart the Codex desktop app (it loads project config only at startup). Skipping this shows up as non-blocking `PreToolUse ... No such file or directory` hook errors in Claude, or stale behaviour in Codex. This applies after merging `harness-agent-autonomy-and-learning` too (new hooks and the `curator` role); Codex re-trust is not needed for it because `.codex/hooks.json` did not change.
+- **`pr-review` runs from `origin/main`**: a reviewer contract change (e.g. the `Repro test` cell or the removals audit) applies to PR reviews only once it is merged to main.
 - **Codex model slugs live only in `harness/providers/codex.yaml`** — there is no bare `gpt-5.6`; always use the concrete slug from that file.
 - **Codex trusts hooks by hash** — if `.codex/hooks.json` ever changes (a legitimate regeneration or otherwise), re-trust it in the Codex desktop app or hooks silently stop firing.
 
 ## Why it is built this way
 
-The full rationale (provider-agnostic design, the two-axis tier/effort model, drift enforcement, Codex hook-trust and startup-config constraints) is written up in the archived design doc: `openspec/changes/archive/2026-09-09-provider-agnostic-harness/design.md` (decisions D1–D16). This page is the steady-state "how to change it" reference; that doc is the "why".
+The full rationale (provider-agnostic design, the two-axis tier/effort model, drift enforcement, Codex hook-trust and startup-config constraints) is written up in the archived design doc: `openspec/changes/archive/2026-09-09-provider-agnostic-harness/design.md` (decisions D1–D16). D16 (Claude implementer at `effort: low`, Codex implementer `medium`) is superseded by `openspec/changes/harness-agent-autonomy-and-learning/design.md` Decision 3: the implementer now uses effort `balanced` (Claude `medium`, Codex `high`); `rigorous` maps to `high` on both. Tiers: `prime`/`orchestrator`/`builder` run the Opus-class model, `support` (curator) the Sonnet-class one — the curator writes the learnings queue from reports it is handed and does not need the top tier. That change also adds the scoped implementer checks, the autonomous review loop and the `curator` role. This page is the steady-state "how to change it" reference; that doc is the "why".

@@ -20,6 +20,7 @@
 | Backend integration | `pnpm test:backend:integration:debug tests/integration/{feature}/` |
 | Web | `pnpm ts-check && pnpm biome check apps/web` |
 | Mobile | `cd apps/mobile && npm test` |
+| Web/Mobile e2e lint | `pnpm lint:e2e-stability --files <files>` |
 | Shared | `pnpm --filter @packages/shared test` |
 
 ## OpenSpec

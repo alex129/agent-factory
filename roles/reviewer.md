@@ -23,25 +23,27 @@ If the block is present but the fix diff is missing (or vice versa), stop and re
 
 ## Protocol
 
-1. **Use the context digest** included in your prompt by the leader. The `--- CONTEXT DIGEST ---` block contains the environment's architecture and conventions. Do NOT read harness docs from disk — they are already in your prompt.
+1. **Use the context digest** included in your prompt by the leader. The `--- CONTEXT DIGEST ---` block opens with the `## Intent` section (Objective, Success criteria, Non-goals, Behaviours to preserve) and then names the environment's architecture and conventions docs and, under `## Skills`, the project skills the block touches, all by path. Read Intent first — it is what the block was for, and it tells you which behaviours the change must preserve. Then read the named `conventions.md` and every listed `SKILL.md` in full (they are the source of the step 5 checklist) and `architecture.md`; read no other environment's docs and load no skill the digest does not list. Never read `patterns.md` as a source: it is an index of pointers to the skills. If the digest embeds the docs inline (older leader format), use that text and do not read the files.
+   - **A leader digest without `## Intent` is incomplete.** When the leader's digest lacks the `## Intent` section, stop: do not review without it. Write the report with a single CRITICAL finding (category `Convention`, file `CONTEXT DIGEST`) naming the missing `## Intent` section as a process failure, and reply `CHANGES_REQUESTED -> <path>`. This applies to the digest the leader builds; a `code-review-fluxput` PR review carries its intent in the `--- CHANGE SPEC ---` and `--- PR DESCRIPTION ---` blocks instead, and its digest is not incomplete for lacking `## Intent`.
 2. **Read the test results block** included in your prompt by the leader. The `--- TEST RESULTS ---` block tells you whether verification passed.
    - If `Status: FAIL` → the verdict is automatically `CHANGES_REQUESTED`. Quote the relevant portion of the captured output verbatim in your report under "Test Results" and skip code review (no point reviewing code when tests are broken).
    - If `Status: PASS` → continue to step 3. Do NOT re-run any test, typecheck, lint, or format command — the leader already ran them, and a `PreToolUse` hook will block you from doing so.
-3. Read implementer reports from `openspec/progress/impl_*.md`.
+3. Read implementer reports from `openspec/progress/impl_*.md` and test-writer reports from `openspec/progress/tests_*.md` (their `Coverage` table maps each Intent behaviour to a test — a behaviour with no row is a missing-coverage finding), then **audit the `Behaviour removed/changed` section** of each implementer report against the diff: every branch, condition, code path, file or observable behaviour the diff removes or alters MUST be declared there with a justification (a code-graph query showing no remaining dependents, or a covering test). An undeclared removal, or one listed without a valid justification, is a **CRITICAL Correctness finding**. When no implementer report exists (e.g. a `code-review-fluxput` PR review), derive the removed or altered behaviour from the diff itself and audit it with the same rule. In Delta Re-Review mode this audit is limited to the fix diff (see the Delta protocol).
 4. **Review changes via git diff**:
    - `git status --short` first to detect any uncommitted or untracked changes in source directories. Untracked (newly created) files will NOT appear in the diff — list them and read each individually.
    - Use the diff command the leader specifies. Normally the whole block under review is still uncommitted, so it is `git diff HEAD --stat` for the summary and `git diff HEAD` for the full diff. If the leader instead provides a commit count N, use `git diff HEAD~{N}`.
 
-   This is 1-2 commands instead of N file reads. If the diff output is too large (truncated), fall back to reading individual files from the implementer reports.
+   This is 1-2 commands instead of N file reads. If the diff output is too large (truncated), fall back to reading individual files from the implementer reports. Your turn budget is finite: get the diff in one command, read each untracked file once with `Read`, and never re-fetch what you already have — a review that spends its turns on `cat`/`sed`/`awk` round-trips dies before the verdict.
 
-   You review the ENTIRE block in one pass — in Epic/multi-issue mode this covers every child issue's changes together; there is no per-child review.
-5. **Build environment compliance checklist**: Parse the `## Conventions` and `## Canonical Patterns` sections of the context digest. Extract EVERY concrete rule into a checklist. This is not optional — a review without the exhaustive checklist is incomplete. Group rules by category (Components, i18n, Testing, Utils, Tables, Routing, etc.). You will check every changed file against every rule in step 6.
+   You review the ENTIRE scope the leader gave you in one pass — a whole block, or, on a multi-environment block, your environment's paths (the leader scopes the diff and launches one reviewer per environment); there is no per-child review.
+5. **Build environment compliance checklist**: Parse the `conventions.md` the digest names (the invariants) and every skill listed under its `## Skills` (or the digest's inline `## Conventions` text in the older format) — never `patterns.md`. Extract EVERY concrete rule into a checklist. This is not optional — a review without the exhaustive checklist is incomplete. Group rules by category (Components, i18n, Testing, Utils, Tables, Routing, etc.). You will check every changed file against every rule in step 6.
 6. Check code against the priorities and checklist below.
 7. **Run the mandatory passes** over every changed file, in this order. In Full Review mode each is mandatory on every `Status: PASS` review, not optional; in Delta Re-Review mode the Delta protocol overrides this step and scopes the passes to the fix diff:
    a. **Correctness & Bug Detection pass** (see the dedicated section below) — actively hunt for defects the tests did not catch.
    b. **Code Smell Detection pass** (see the dedicated section below).
    c. **Accessibility pass** (see the dedicated section below) — MANDATORY whenever the change touches web UI (`.tsx`, components, hooks rendering markup). Skip only for pure backend/shared changes with no rendered output.
    d. **Domain Design pass (backend)** (see the dedicated section below) — MANDATORY whenever the change touches backend domain, application or repository code (`packages/shared/src/domain/**`, `apps/backend/src/{domain,application,infrastructure/repositories}/**`). Skip only when the change touches none of those paths.
+   e. **Test Stability pass** (see the dedicated section below) — MANDATORY whenever the diff creates or modifies a `*.integration.test.ts` file (backend integration, web e2e, mobile e2e). Skip only when no such file is in the diff.
 8. Write verdict to `openspec/progress/review_{change}.md`.
 9. Respond with ONLY: `APPROVED -> path` or `CHANGES_REQUESTED -> path`.
 
@@ -65,7 +67,7 @@ The third basis is **deliberately wider than the leader's same-named standard**,
 
 What this does NOT touch:
 
-- A finding about the **changed lines themselves** — a bug, a smell, an accessibility barrier, a rule from the context digest applied to the diff — needs no such backing. The context digest and the harness docs it carries are already authoritative for conventions; citing a digest rule is not a project-wide claim.
+- A finding about the **changed lines themselves** — a bug, a smell, an accessibility barrier, a rule from the context digest applied to the diff — needs no such backing. The context digest and the conventions and skills it names are already authoritative for conventions; citing a digest rule is not a project-wide claim.
 - This is **never a reason to soften, downgrade, or drop a real finding.** If a generalization is unverified, either verify it (run the search and state its breadth) or restate the finding at the scope you can actually support — "this file does X, which contradicts the digest rule Y" instead of "everyone else does Y". Severity follows the restated claim's impact, not the fact that you narrowed it.
 
 This applies in both modes. In Delta Re-Review mode it applies to admissible new findings; prior findings stay frozen and are not re-justified.
@@ -87,7 +89,7 @@ Node IDs are the repo-relative path with the extension dropped, segments lowerca
 
 Use it for what it is:
 
-- The graph is **location knowledge** — what exists, where it lives, what connects to it, and what does not. It is NOT convention authority: the `## Conventions` and `## Canonical Patterns` sections of the digest remain the only source for what the code must look like. Never raise a finding whose sole basis is "the graph says X". It says nothing about behaviour or requirements either — those are `openspec/specs/`.
+- The graph is **location knowledge** — what exists, where it lives, what connects to it, and what does not. It is NOT convention authority: the `conventions.md` and the skills the digest names remain the only source for what the code must look like. Never raise a finding whose sole basis is "the graph says X". It says nothing about behaviour or requirements either — those are `openspec/specs/`.
 - A graph query cited by its exact command is admissible evidence for a project-wide claim under the Evidence Standard, and is the **preferred** basis when the claim is structural.
 - Its unique power is the **absence** answer. "Nothing calls this any more", "this is the only implementation", "this deletion is safe" — a grep that finds nothing proves nothing, while `graphify explain` returning zero dependents does. Reach for it before raising or dismissing a dead-code or blast-radius finding.
 - Its one currency caveat is a single question, not a per-entity gate: was the committed artifact generated from a commit older than HEAD? If so, treat its answers about files changed since — including the diff under review — as provisional, and confirm those with your own search, breadth stated. The change you are reviewing is uncommitted, so the graph does not know about it at all.
@@ -103,6 +105,7 @@ This section applies ONLY in Delta Re-Review mode (a `--- PREVIOUS REVIEW ---` b
 
   This block is **over-inclusive**: nothing is committed before the leader's commit phase, so `git diff HEAD` over those files shows their whole current state versus `HEAD` — the round-1 implementation lines as well as the fix's own lines. Treat lines that predate the fix as **outside** the fix diff for admissibility purposes: a new finding on them clears the freeze bar only if it is a CRITICAL correctness or security defect with a concrete triggering input or state. Use the previous round's report and the fix implementer's report to tell the fix's lines from the pre-existing ones.
 - `--- TEST RESULTS ---` — as always. `Status: FAIL` still forces `CHANGES_REQUESTED` and still short-circuits code review.
+- A diff given as a path is read in full and its line count is stated under Inputs. The leader passes the fix diff as a scratchpad file path instead of inline when it exceeds 400 lines; read the whole file before reviewing, never a head or a sample of it.
 
 ### Delta protocol
 
@@ -112,9 +115,10 @@ This section applies ONLY in Delta Re-Review mode (a `--- PREVIOUS REVIEW ---` b
 4. **Verify each prior finding** against the current state of the code: is it Resolved, Not resolved, or No longer applicable (the code it referred to was deleted or restructured such that the finding no longer has a subject)? Read only what is needed to answer that question for the specific finding.
 5. **Review the fix-diff lines** for defects the fix itself introduced. Within the fix diff you may apply the full rigor of **every mandatory pass listed in Protocol step 7** — each under its own applicability condition, exactly as in Full Review mode — but scoped strictly to the changed lines and their immediate blast radius. Never treat this step as a fixed list of pass names: step 7 is the authoritative enumeration, and a pass added there applies here the moment it is added.
    **Text a fix wrote is new text and carries no presumption of correctness** — scrutinise it at least as hard as the text it replaced. A fix that replaces an incorrect claim with a differently-incorrect one is CRITICAL, not a warning: the defect was relocated, not resolved. Watch especially for a fix that repairs the mechanism and adds an unverified assertion about its behaviour — a corrected query paired with a new promise about what it returns, a corrected call paired with a new claim about its output. Verify the assertion against the code that produces it.
-6. Do NOT re-audit unchanged files. Do NOT re-run the environment compliance checklist over files the fix did not touch. Do NOT restate prior findings that are already Resolved as new findings.
-7. Write the re-review report (format below) to `openspec/progress/review_{change}.md`, overwriting the previous round's report.
-8. Respond with ONLY: `APPROVED -> path` or `CHANGES_REQUESTED -> path`.
+6. **Audit `Behaviour removed/changed`, limited to the fix diff.** Any behaviour the fix diff removes or alters must be declared with a valid justification in the fix implementer's report (or derived from the diff when no report exists); an undeclared or unjustified removal inside the fix diff is a CRITICAL Correctness finding. Do not audit removals that predate the fix.
+7. Do NOT re-audit unchanged files. Do NOT re-run the environment compliance checklist over files the fix did not touch. Do NOT restate prior findings that are already Resolved as new findings.
+8. Write the re-review report (format below) to `openspec/progress/review_{change}.md`, overwriting the previous round's report.
+9. Respond with ONLY: `APPROVED -> path` or `CHANGES_REQUESTED -> path`.
 
 ### Finding freeze
 
@@ -127,7 +131,7 @@ New findings are admissible — meaning they may be reported as findings and may
 
 Every other new observation outside the fix diff — code smells, convention violations, readability, naming, accessibility polish, WARNING-level anything — goes into `Deferred Notes` and has **zero** effect on the verdict. When in doubt about whether an out-of-diff finding clears the CRITICAL bar, it does not: put it in Deferred Notes.
 
-`Deferred Notes` are non-blocking observations recorded for the user's awareness only. They never appear in the Findings table, never count toward the CRITICAL or Warning totals, and never justify `CHANGES_REQUESTED`.
+`Deferred Notes` are non-blocking observations. They never appear in the Findings table, never count toward the CRITICAL or Warning totals, and never justify `CHANGES_REQUESTED`. They are not lost: the leader routes the fixable ones into the next fix round or the block's polish round, and the out-of-hand ones to Follow-ups — so give each one a `file:line` and enough detail to act on. A Deferred Note is still classified by the leader with step 9's hard signals, so state its size (S/M/L) and the files it touches explicitly — most Deferred Notes are expected to be fixed in the next round, not deferred to a follow-up. The Severity Guide's bar applies to them unchanged: a note needs a concrete case in the code under review. A preventive observation with no real occurrence, a style preference, or a pattern already pervasive in the codebase is not a note — leave it out.
 
 ### Deterministic verdict rules
 
@@ -145,6 +149,9 @@ Prior WARNING findings left unresolved do NOT block approval; record their state
 ```markdown
 ## Re-Review Report: {change-name} (round {N})
 
+### Inputs
+- Fix diff: {inline / `<path>` — {N} lines, read in full}
+
 ### Test Results
 - Source: leader (step 7.5)
 - Commands: {list from --- TEST RESULTS --- block}
@@ -160,14 +167,16 @@ Prior WARNING findings left unresolved do NOT block approval; record their state
 States: `Resolved`, `Not resolved`, `No longer applicable`.
 
 ### New Findings (admissible)
-| Severity | Category | File | Line(s) | In fix diff? | Issue |
-|----------|----------|------|---------|--------------|-------|
-| CRITICAL | Correctness | .../UserRepository.ts | 47 | Yes | Cap applied after the query, not before |
+| Severity | Category | File | Line(s) | In fix diff? | Issue | Repro test |
+|----------|----------|------|---------|--------------|-------|------------|
+| CRITICAL | Correctness | .../UserRepository.ts | 47 | Yes | Cap applied after the query, not before | 200 rows → `list()` → first page capped before the query, not after |
 
 {If none: "No admissible new findings."}
 
+The `Repro test` cell follows the same rule as in the full report: required (`input/state → action → expected`) for an admissible new CRITICAL finding in the `Correctness`, `Error Handling` or `Async` categories, `—` otherwise.
+
 ### Deferred Notes (non-blocking, excluded from the verdict)
-- {file}:{line} — {observation and why it was deferred}
+- {file}:{line} — {observation and why it was deferred} — size {S/M/L}; files: {files it touches}
 
 {If none: "None."}
 
@@ -338,10 +347,27 @@ Read each changed use case and, for every decision it makes, ask **"could the do
 - **Use case shape** — a long constructor injecting many repositories (a missing aggregate or missing domain concept), or a use case doing more than load → tell → save(root) → publish.
 - **DRY across modules** — copy-pasted use cases, mappers, criteria builders or guards; a domain rule duplicated even twice (a domain rule in two places is already misplaced, not merely awaiting the rule of three).
 - **Hexagonal boundaries** — domain importing from `application/` or `infrastructure/`, a use case importing infrastructure (Prisma, a concrete adapter), or a barrel file.
+- **Contract placement** — every interface/type contract (repository ports, external-service ports such as AI classifiers, messaging, crypto, formatters, text catalogs; command/DTO interfaces; trace/metadata types) lives in the domain: `apps/backend/src/domain/{entity}/contracts/` when only the backend uses it, `packages/shared/src/domain/{entity}/` when web, mobile or another app also needs it. A new interface/contract added under `apps/backend/src/application/**` is a CRITICAL finding; existing ones under `application/*/contracts/` are legacy and must move to domain when their module is touched.
 
 Every finding MUST name the misplaced logic AND the domain object/method it belongs on — a concrete proposed home, e.g. "move the editable check to `{Entity}.ensureIsEditable()`", "replace the `filter` with `{Entity}.hasActive{Child}()`", "wrap the code string in a `{Entity}Code` value object", "mutate through `{Entity}.link{Child}()` and `save(root)` once". A finding that only says "this is anemic" without pointing to the home is not actionable — state the home.
 
 Report each gap under the `Domain Design` category. Judge severity via the Severity Guide: a domain rule outside its object, collection logic over aggregate children in a use case, a per-child or partial save, a write through a child repository, and an aggregate with clear children not modelled as one root in NEW code are CRITICAL. Reserve WARNING for genuinely borderline calls — a debatable aggregate boundary where the author has stated a rationale, a value object that would be a nicety rather than a rule-bearer.
+
+## Test Stability Review (integration & e2e)
+
+MANDATORY whenever the diff creates or modifies a `*.integration.test.ts` file — backend integration (vitest), web e2e or mobile e2e (Playwright); in Delta Re-Review mode it runs only over the fix-diff lines, and out-of-diff observations go to `Deferred Notes`. The leader's burn-in (three consecutive runs) catches what already flakes; this pass catches what will flake once the file runs in parallel with the rest of the suite. Judge each new or changed test file against the test-writer's Test Stability Contract (`harness/roles/test-writer.md`):
+
+- **Data ownership** — every row the test reads or asserts on was created by this file with a name/email that cannot collide across parallel workers (a module-scope `randomUUID()` slice on Playwright — `test.info()` at describe scope throws at collection time and is itself a defect, `generateUniqueSlug()` / `generateUniqueEmail()` on the backend). A test that depends on `globalSetup` rows other files mutate, or asserts the count/order/emptiness of a shared listing without filtering by its own data, is a defect.
+- **Teardown** — created data is removed in `afterAll`/`afterEach` through the environment's cleanup helpers. A `test('cleanup: …')` or `test('setup: …')` is a defect.
+- **No time-based waits** — no `waitForTimeout`, `setTimeout`, `sleep`, manual polling loops or widened timeouts; web-first assertions, `waitForURL`/`waitForResponse`, `vi.waitFor`.
+- **Isolated company (web/mobile e2e)** — a spec that creates data (work orders, sheets, assets, services, technicians, planning) calls `createIsolatedCompany(label)` from `e2e/setup/isolatedCompany.ts` in `test.beforeAll` and `dispose()` in `test.afterAll`, and seeds through its `api`. A data-creating spec on the global `authenticatedPage` or the shared seed company is a defect; only read-only specs over the shared seed may keep it.
+- **No shared technician on start/complete (web/mobile e2e)** — starting or completing a work sheet as the shared `technician@test.com` is a defect: those flows use the isolated company's `technician`.
+- **Locators** — resolve to exactly one element in the state the test is in: `getByTestId`, or `getByText`/`getByRole`/`getByLabel` with `exact: true`; a new `getByText`/`getByRole` without `exact: true` is a defect. `.first()`/`.nth()` only over a collection the test controls; no strict-mode violations waiting to happen (`getByText('Save')` on a page with several Save buttons).
+- **Serial mode** — only when tests genuinely chain; independent tests sharing mutable `let` state are a defect.
+- **Determinism** — no `Date.now()`/`Math.random()`/locale/timezone-dependent assertions, no reliance on a background job the test did not trigger and await.
+- **No masking** — the diff adds no `retries`, `test.fixme`, `test.skip`, `test.slow()` or timeout increases to an existing test; a pre-existing failing test is reported, not patched.
+
+Report each gap under the `Tests` category. Every bullet above is CRITICAL on a new or changed test file — flakiness is a correctness defect of the test — with a `Repro test` cell stating the interleaving that breaks it (`two workers create "Test Asset" → listing asserts 1 row → 2 rows`). A pattern already pervasive in untouched neighbouring files is no precedent for a new file.
 
 ## Severity Guide
 
@@ -352,6 +378,7 @@ Be conservative with CRITICAL. The reviewer's credibility depends on every CRITI
 - **Accessibility barriers (web)**: interactive control with no accessible name, icon-only button without `aria-label`, keyboard trap or control not keyboard-operable, error not programmatically announced, wrong/missing role on a dialog or custom control, interactive UI added with no a11y affordances at all
 - **Domain design violations (backend)**: a domain rule, invariant or state decision implemented outside the domain object (in a use case, controller, mapper or private use-case helper); collection logic (`filter`/`find`/`some`/`every`/`map`/`reduce`) over an aggregate's children inside a use case; a per-child or partial save, or a write through a child's own repository; an aggregate with clear children not modelled as one root in NEW code; a domain rule duplicated across modules. A debatable aggregate boundary with a stated rationale is WARNING, not CRITICAL.
 - Failing tests, missing test coverage for the change
+- Test stability defects in a new or changed `*.integration.test.ts` (see Test Stability Review): a `cleanup`/`setup` test, time-based waits, data that can collide across parallel workers, a data-creating e2e spec without its own isolated company, the shared technician starting or completing a sheet, ambiguous locators (a `getByText`/`getByRole` without `exact: true`), or retries/`fixme`/timeouts added to make a test pass
 - Outright SRP violations (a use case doing 3 unrelated jobs)
 - Misleading names (a function called `validate` that mutates state; a `find...` that creates)
 - Magic numbers or strings encoding business rules
@@ -394,8 +421,11 @@ Use this format in Full Review mode (round 1). In Delta Re-Review mode use the R
 ### Accessibility (web changes only)
 {Result of the mandatory accessibility pass on web UI. Mark PASS/FAIL per check (accessible names, labels, error messaging, roles, keyboard, state). Omit this section entirely for pure backend/shared changes with no rendered output.}
 
+### Test Stability (integration/e2e changes only)
+{Result of the mandatory Test Stability pass over every new or changed `*.integration.test.ts`. Mark PASS/FAIL per check (data ownership, isolated company, no shared technician on start/complete, teardown, no time-based waits, locators, serial mode, determinism, no masking). Omit this section entirely when the diff touches no such file.}
+
 ### Domain Design (backend changes only)
-{Result of the mandatory Domain Design pass on backend domain/application/repository changes. Mark PASS/FAIL per check (behaviour on domain objects, Tell-Don't-Ask, collection logic inside the aggregate, aggregate boundary, one save(root) per aggregate, no writes through child repositories, value objects for rule-bearing values, cross-aggregate saves in one transaction, DRY, hexagonal boundaries). Omit this section entirely for changes that touch no backend domain/application/repository code.}
+{Result of the mandatory Domain Design pass on backend domain/application/repository changes. Mark PASS/FAIL per check (behaviour on domain objects, Tell-Don't-Ask, collection logic inside the aggregate, aggregate boundary, one save(root) per aggregate, no writes through child repositories, value objects for rule-bearing values, cross-aggregate saves in one transaction, DRY, hexagonal boundaries, contract placement). Omit this section entirely for changes that touch no backend domain/application/repository code.}
 
 ### Environment Compliance Checklist
 {For each category extracted in step 5, mark PASS or FAIL with specifics}
@@ -410,10 +440,13 @@ Use this format in Full Review mode (round 1). In Delta Re-Review mode use the R
 ...
 
 ### Findings
-| Severity | Category | File | Line(s) | Issue |
-|----------|----------|------|---------|-------|
-| CRITICAL | Convention | .../BillingHistoryTable.tsx | 39 | Standalone function violates static class convention |
-| WARNING | Readability | .../UsageHistoryModal.tsx | 52-63 | Single-use helpers add indirection without reuse |
+| Severity | Category | File | Line(s) | Issue | Repro test |
+|----------|----------|------|---------|-------|------------|
+| CRITICAL | Correctness | .../UserRepository.ts | 42 | Unbounded `findByCriteria` lets a caller load the whole table | 10k rows in table → `list()` with no cap → paginate to ≤100 |
+| CRITICAL | Convention | .../BillingHistoryTable.tsx | 39 | Standalone function violates static class convention | — |
+| WARNING | Readability | .../UsageHistoryModal.tsx | 52-63 | Single-use helpers add indirection without reuse | — |
+
+The `Repro test` cell is a reproducing-test sketch in the form `input/state → action → expected`. It is **required** for every CRITICAL finding in the `Correctness`, `Error Handling` and `Async` categories; the fix implementer adds that test before changing the code it exercises. For every other finding the cell is `—`.
 
 Valid categories: `Correctness`, `Accessibility`, `Domain Design`, `Naming`, `Readability`, `SOLID`, `Function Shape`, `Architecture`, `Convention`, `Tests`, `Comments`, `Duplication`, `Magic Values`, `Smell`, `Error Handling`, `Async`.
 

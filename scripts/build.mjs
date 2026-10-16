@@ -11,16 +11,23 @@ export function getRepoRoot() {
 
 const EXTERNAL_SKILLS = ['terraform-specialist', 'vercel-react-best-practices'];
 
-const AGENT_ROLES = ['leader', 'implementer', 'reviewer'];
+const AGENT_ROLES = ['leader', 'implementer', 'test-writer', 'reviewer', 'curator'];
+
+const CLAUDE_SKILLS_DIR = '.claude/skills';
+const CODEX_SKILLS_DIR = '.codex/skills';
 
 const CLAUDE_ROLE_TOKENS = {
 	'{{explore}}': 'Explore',
 	'{{agents-dir}}': '.claude/agents',
+	'{{skills-dir}}': CLAUDE_SKILLS_DIR,
+	'{{continue-agent}}': "`SendMessage` addressed to that implementer's agent id (the id returned when you launched it)",
 };
 
 const CODEX_ROLE_TOKENS = {
 	'{{explore}}': 'explore',
 	'{{agents-dir}}': '.codex/agents',
+	'{{skills-dir}}': CODEX_SKILLS_DIR,
+	'{{continue-agent}}': '`followup_task` addressed to that same implementer agent',
 };
 
 function renderRoleBody(body, tokens) {
@@ -58,6 +65,8 @@ En este repositorio actúas siempre como el agente \`leader\`.
 
 `;
 
+const RULE_APPS = ['web', 'mobile', 'backend'];
+
 const GITATTRIBUTES_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
 const GITATTRIBUTES_END = '# END harness-generated';
 const GITATTRIBUTES_ENTRIES = [
@@ -72,8 +81,7 @@ const GITATTRIBUTES_ENTRIES = [
 	'.codex/config.toml linguist-generated=true',
 	'.codex/hooks.json linguist-generated=true',
 	'AGENTS.md linguist-generated=true',
-	'apps/web/AGENTS.md linguist-generated=true',
-	'apps/mobile/AGENTS.md linguist-generated=true',
+	...RULE_APPS.map((app) => `apps/${app}/AGENTS.md linguist-generated=true`),
 ];
 
 const GITIGNORE_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
@@ -114,7 +122,6 @@ function buildAgentFrontmatter(role, neutral, claude) {
 	const roleConfig = claude.roles[role];
 	const model = claude.tiers[neutral.tier];
 	const effortValue = claude.effort[neutral.effort];
-	const skills = neutral.skills ?? [];
 	const lines = [];
 	lines.push(`name: ${role}`);
 	lines.push(`description: ${roleConfig.description}`);
@@ -124,10 +131,6 @@ function buildAgentFrontmatter(role, neutral, claude) {
 	lines.push(`maxTurns: ${roleConfig.max_turns}`);
 	if (effortValue !== undefined) lines.push(`effort: ${effortValue}`);
 	if (roleConfig.disallowed_tools) lines.push(`disallowedTools: ${roleConfig.disallowed_tools}`);
-	if (skills.length > 0) {
-		lines.push('skills:');
-		for (const skill of skills) lines.push(`  - ${skill}`);
-	}
 	lines.push('hooks:');
 	lines.push('  PreToolUse:');
 	lines.push(`    - matcher: "${claude.hook_matchers[0]}"`);
@@ -137,6 +140,44 @@ function buildAgentFrontmatter(role, neutral, claude) {
 		lines.push(`          command: "${claude.hook_path}/${hook}.sh"`);
 	}
 	return `---\n${lines.join('\n')}\n---\n`;
+}
+
+const PROJECT_SKILLS_HEADING = '## Project skills (load on demand)';
+const PROJECT_SKILLS_INTRO =
+	'Registered for your role in `harness/roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
+const PROJECT_SKILLS_NONE = 'None registered for this role in `harness/roles.yaml`.';
+
+function readSkillDescription(repoRoot, name) {
+	const skillFile = path.join(repoRoot, '.agents', 'skills', name, 'SKILL.md');
+	if (!fs.existsSync(skillFile)) {
+		throw new Error(`harness/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
+	}
+	const relPath = `.agents/skills/${name}/SKILL.md`;
+	const frontmatter = readText(skillFile).match(/^---\n([\s\S]*?)\n---\n/);
+	if (!frontmatter) throw new Error(`${relPath} has no frontmatter block`);
+	let metadata;
+	try {
+		metadata = parseYaml(frontmatter[1]);
+	} catch (error) {
+		throw new Error(`${relPath} has invalid YAML frontmatter: ${error.message}`);
+	}
+	for (const field of ['name', 'description']) {
+		const value = metadata?.[field];
+		if (typeof value !== 'string' || value.trim() === '') {
+			throw new Error(`${relPath} frontmatter needs a non-empty \`${field}\``);
+		}
+	}
+	return metadata.description.replace(/\s+/g, ' ').trim();
+}
+
+function renderProjectSkillsSection(repoRoot, skills, skillsDir) {
+	if (skills.length === 0) return `${PROJECT_SKILLS_HEADING}\n\n${PROJECT_SKILLS_NONE}\n`;
+	const lines = skills.map((name) => `- \`${name}\` — ${readSkillDescription(repoRoot, name)} — \`${skillsDir}/${name}/SKILL.md\``);
+	return `${PROJECT_SKILLS_HEADING}\n\n${PROJECT_SKILLS_INTRO}\n\n${lines.join('\n')}\n`;
+}
+
+function appendProjectSkills(body, section) {
+	return `${body.replace(/\s+$/, '')}\n\n${section}`;
 }
 
 function buildSettings(neutralRoles, claude) {
@@ -175,7 +216,7 @@ function applyGitignore(current) {
 	return `${base}\n${block}`;
 }
 
-const CODEX_AGENT_ROLES = ['implementer', 'reviewer', 'explore'];
+const CODEX_AGENT_ROLES = ['implementer', 'test-writer', 'reviewer', 'curator', 'explore'];
 const CODEX_MAIN_AGENT = 'leader';
 const CODEX_SANDBOX_MODE = 'workspace-write';
 const CODEX_READ_ONLY_SANDBOX_MODE = 'read-only';
@@ -189,7 +230,11 @@ const CODEX_ROLE_DESCRIPTIONS = {
 	leader:
 		'Orchestrator. Reads the Linear task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.',
 	implementer: "Implements exactly one batch of tasks from the leader's context digest and reports to openspec/progress/.",
+	'test-writer':
+		'Writes every test of one batch after the implementer, from the code diff: unit, integration, e2e and their support; runs what it writes and reports to openspec/progress/.',
 	reviewer: 'Reviews the block for correctness, accessibility, conventions and smells; never edits code, never runs verification.',
+	curator:
+		'Queues the generalizable learnings of an APPROVED block as openspec/learnings/pending/<issue>.md with their proposed destination (conventions or skill); the nightly learnings-curator routine applies them. Launched by the leader once per APPROVED round. NEVER edits docs or skills, NEVER writes code, NEVER asks questions, NEVER runs verification.',
 	explore:
 		'Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.',
 };
@@ -197,7 +242,8 @@ const CODEX_ROLE_DESCRIPTIONS = {
 const CODEX_ROLE_APPENDICES = {
 	leader: `## Platform notes (Codex)
 
-- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"reviewer"\`, \`"explore"\`} — never role-less. Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"curator"\`, \`"explore"\`} — never role-less. Use \`"test-writer"\` for the integration/e2e test batch that follows an entry's implementer batches (step 7). Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. Use \`"curator"\` once per \`APPROVED\` block (step 9.5). A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- When a high-risk implementer replies \`intent -> <path>\`, it has stopped and is waiting: after judging the intent report, continue that **same** agent with \`followup_task\`, sending \`OK\` or your correction, then \`wait_agent\` again for its \`done\`/\`blocked\` reply. Never spawn a new implementer to continue a pending intent.
 - There is no \`AskUserQuestion\` tool: ask the user directly in chat and wait for the answer.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly when the protocol calls for one. The pipeline is invoked as \`$task\`.
@@ -205,16 +251,28 @@ const CODEX_ROLE_APPENDICES = {
 - Connect your own MCP connectors (Linear, GitHub, Notion) in Codex — the harness declares none. Name the Linear connector \`linear-server\` and the GitHub connector \`github\` so their tool ids match the skills (\`mcp__linear-server__…\`, \`mcp__github__…\`); Notion is configured per developer.`,
 	implementer: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook blocks every verification command (tests, typecheck, linters) — verification is the leader's responsibility, never yours.
+- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only two scoped checks, each with exactly one \`--filter <pkg>\`: \`pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…\`, where every path is a \`.test.*\`/\`.spec.*\` file (not a directory, not under \`integration/\` or \`e2e/\`), and \`pnpm --filter <pkg> ts-check\`. It blocks every other verification command: the root \`pnpm ts-check\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate.
+- On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
+	'test-writer': `## Platform notes (Codex)
+
+- You are spawned by the leader with \`agent_type = "test-writer"\` after the implementer batches of your entry, to write every test of the entry (unit, integration, e2e and their support). Write files with \`apply_patch\`. A PreToolUse hook allows only scoped runs of explicit test files, each with exactly one \`--filter <pkg>\` and no chaining: \`pnpm --filter <pkg> exec playwright test [--retries=0] e2e/…/<flow>.integration.test.ts…\`, \`pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…/<name>.integration.test.ts…\`, the implementer's unit shapes and \`pnpm --filter <pkg> ts-check\`. Whole suites, directories, shards and package test/e2e scripts are blocked.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
 	reviewer: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "reviewer"\`. You never edit code and never run verification: a PreToolUse hook blocks both \`apply_patch\` writes to source (\`apps/\`, \`packages/\`, \`src/\`, \`tests/\`) and verification commands. You may write only to \`openspec/progress/\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
+	curator: `## Platform notes (Codex)
+
+- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only to your target files and \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes outside \`apps/*/docs/\`, \`packages/*/docs/\`, \`.agents/skills/<name>/\`, \`openspec/progress/\` and the single file \`harness/roles.yaml\`, and blocks every verification command, \`pnpm harness:build\` included.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`,
 	explore: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "explore"\` for a read-only broad-exploration step. Read with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines; never write source and never run verification (tests, typecheck, linters, builds) — a PreToolUse hook blocks both \`apply_patch\` writes to source and every verification command. Return your findings as conclusions with \`file:line\`, and state the breadth you searched.
@@ -230,7 +288,7 @@ Fluxput: plataforma de soporte de campo. Monorepo pnpm con Clean Architecture.
 You are running on the main thread, which is the **leader** role. Before doing any work, read \`.codex/agents/leader.md\` — it is the full leader Orchestration Protocol — and follow it step by step without skipping steps.
 
 - Present the batch plan and get the user's approval before any implementation (leader step 5). There is no \`AskUserQuestion\` tool: ask in chat and wait for the answer.
-- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"reviewer"\`, \`"explore"\`} — never role-less. Use \`"explore"\` for the read-only broad-exploration step before planning. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"curator"\`, \`"explore"\`} — never role-less. Use \`"test-writer"\` for the integration/e2e test batch that follows an entry's implementer batches (step 7). Use \`"explore"\` for the read-only broad-exploration step before planning, and \`"curator"\` once per \`APPROVED\` block. Continue an implementer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to \`apps/\`, \`packages/\`, \`src/\`, \`tests/\` on the main thread. Delegate every code change to the implementer.
 - The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
 - Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them \`linear-server\` and \`github\` so their tool ids match the skills; Notion is configured per developer.
@@ -304,7 +362,25 @@ function buildCodexConfig(neutral, codex) {
 	return `${lines.join('\n')}\n`;
 }
 
-function buildCodexAgentToml(role, neutral, codex, harnessDir) {
+function listSkillsAsAlternatives(skills) {
+	const quoted = skills.map((skill) => `\`${skill}\``);
+	if (quoted.length <= 1) return quoted.join('');
+	return `${quoted.slice(0, -1).join(', ')} or ${quoted[quoted.length - 1]}`;
+}
+
+function renderCodexAppendix(role, neutral) {
+	const skills = neutral.roles[role].skills ?? [];
+	return renderRoleBody(CODEX_ROLE_APPENDICES[role], { '{{role-skills}}': listSkillsAsAlternatives(skills) });
+}
+
+function buildCodexRoleBody(role, neutral, repoRoot) {
+	const harnessDir = path.join(repoRoot, 'harness');
+	const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CODEX_ROLE_TOKENS);
+	const skills = neutral.roles[role].skills ?? [];
+	return appendProjectSkills(body, renderProjectSkillsSection(repoRoot, skills, CODEX_SKILLS_DIR));
+}
+
+function buildCodexAgentToml(role, neutral, codex, repoRoot) {
 	const model = codex.tiers[neutral.roles[role].tier];
 	const effort = codex.effort[neutral.roles[role].effort];
 	const lines = [];
@@ -314,8 +390,8 @@ function buildCodexAgentToml(role, neutral, codex, harnessDir) {
 	lines.push(`model_reasoning_effort = ${tomlString(effort)}`);
 	lines.push(`sandbox_mode = ${tomlString(sandboxMode)}`);
 	if (role !== CODEX_MAIN_AGENT) {
-		const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CODEX_ROLE_TOKENS);
-		const instructions = composeRoleInstructions(body, CODEX_ROLE_APPENDICES[role]);
+		const body = buildCodexRoleBody(role, neutral, repoRoot);
+		const instructions = composeRoleInstructions(body, renderCodexAppendix(role, neutral));
 		lines.push(`developer_instructions = ${tomlMultiline(instructions)}`);
 	}
 	return `${lines.join('\n')}\n`;
@@ -335,11 +411,11 @@ export function buildCodexManifest(repoRoot) {
 	for (const role of CODEX_AGENT_ROLES) {
 		files.push({
 			path: `.codex/agents/${role}.toml`,
-			content: Buffer.from(buildCodexAgentToml(role, neutral, codex, harnessDir), 'utf8'),
+			content: Buffer.from(buildCodexAgentToml(role, neutral, codex, repoRoot), 'utf8'),
 		});
 	}
 
-	const leaderBody = renderRoleBody(readText(path.join(harnessDir, 'roles', 'leader.md')), CODEX_ROLE_TOKENS);
+	const leaderBody = buildCodexRoleBody(CODEX_MAIN_AGENT, neutral, repoRoot);
 	files.push({
 		path: '.codex/agents/leader.md',
 		content: Buffer.from(composeRoleInstructions(leaderBody, CODEX_ROLE_APPENDICES.leader), 'utf8'),
@@ -374,7 +450,7 @@ export function buildCodexManifest(repoRoot) {
 		content: Buffer.from(CODEX_AGENTS_APPENDIX + instructions, 'utf8'),
 	});
 
-	for (const rule of ['web', 'mobile']) {
+	for (const rule of RULE_APPS) {
 		files.push({
 			path: `apps/${rule}/AGENTS.md`,
 			content: Buffer.from(stripFrontmatter(readText(path.join(harnessDir, 'rules', `${rule}.md`))), 'utf8'),
@@ -404,7 +480,11 @@ export function buildClaudeManifest(repoRoot) {
 		if (builtinRoles.includes(role)) continue;
 		const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude);
 		const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CLAUDE_ROLE_TOKENS);
-		files.push({ path: `.claude/agents/${role}.md`, content: Buffer.from(frontmatter + body, 'utf8') });
+		const skillsSection = renderProjectSkillsSection(repoRoot, neutral.roles[role].skills ?? [], CLAUDE_SKILLS_DIR);
+		files.push({
+			path: `.claude/agents/${role}.md`,
+			content: Buffer.from(frontmatter + appendProjectSkills(body, skillsSection), 'utf8'),
+		});
 	}
 
 	const skillsRoot = path.join(repoRoot, '.agents', 'skills');
@@ -419,7 +499,7 @@ export function buildClaudeManifest(repoRoot) {
 		}
 	}
 
-	for (const rule of ['web', 'mobile']) {
+	for (const rule of RULE_APPS) {
 		files.push({
 			path: `.claude/rules/${rule}.md`,
 			content: Buffer.from(readText(path.join(harnessDir, 'rules', `${rule}.md`)), 'utf8'),

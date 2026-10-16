@@ -8,6 +8,7 @@ tiers:
   prime: gpt-5.6-sol
   orchestrator: gpt-5.6-terra
   builder: gpt-5.6-terra
+  support: gpt-5.6-terra
 effort:
   balanced: high
   swift: medium
@@ -21,7 +22,11 @@ roles:
     notes: ""
   implementer:
     notes: ""
+  test-writer:
+    notes: ""
   reviewer:
+    notes: ""
+  curator:
     notes: ""
   explore:
     notes: ""
