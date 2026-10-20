@@ -241,6 +241,7 @@ When readability conflicts with an established codebase pattern, the pattern usu
 - [ ] No barrel files (`index.ts`)
 - [ ] No non-null assertions (`!`)
 - [ ] `Nullable<T>` used instead of `T | null`
+- [ ] When the change deletes or renames a pattern (a schema, a file path, an API, a convention), grep `.agents/skills/**` and `**/docs/**` for the old name; any stale snippet left behind is a finding
 
 ### Environment-specific (MANDATORY — derived from context digest)
 
@@ -249,7 +250,7 @@ The environment-specific checklist is NOT the short list below — it is the **e
 **Minimum baseline** (always check even without context digest):
 
 #### Backend
-- [ ] Domain models: `toPrimitives`, `fromPrimitives`, `toJson` and the `{Entity}PrimitivesSchema` codec (cache rehydration and `validate()` go through it); no `fromJson` (sole exception `PlanningConfig`)
+- [ ] Domain models: `toPrimitives`, `fromPrimitives`, `toJson` and the `{Entity}PrimitivesSchema` codec (cache rehydration and `validate()` go through it); no `fromJson`
 - [ ] No dedicated `findByXxx` — uses `findByCriteria` with Criteria pattern
 - [ ] Use cases return domain entities (controllers handle `.toJson()`)
 - [ ] Object Mothers in tests, no hardcoded mock data
