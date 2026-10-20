@@ -249,7 +249,7 @@ The environment-specific checklist is NOT the short list below — it is the **e
 **Minimum baseline** (always check even without context digest):
 
 #### Backend
-- [ ] Domain models: `toPrimitives`, `fromPrimitives`, `toJson` and the `{Entity}PrimitivesSchema` codec (cache rehydration and `validate()` go through it); no `fromJson` (sole exception `PlanningConfig`)
+- [ ] Domain models: `toPrimitives`, `fromPrimitives`, `toJson` and the `{Entity}PrimitivesSchema` codec (cache rehydration and `validate()` go through it); no `fromJson`
 - [ ] No dedicated `findByXxx` — uses `findByCriteria` with Criteria pattern
 - [ ] Use cases return domain entities (controllers handle `.toJson()`)
 - [ ] Object Mothers in tests, no hardcoded mock data
