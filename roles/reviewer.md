@@ -265,7 +265,8 @@ The environment-specific checklist is NOT the short list below — it is the **e
 #### Web
 - [ ] i18n: no hardcoded user-facing text (includes aria-labels, tooltips, alt text)
 - [ ] WCAG 2.2 Level AA accessible
-- [ ] `@packages/shared` imports from main entry only
+- [ ] `@packages/shared` imports from main entry only (tests and stories may also import `@packages/shared/tests/mocks`)
+- [ ] Test and story fixtures come from contract mothers (`{Entity}ResponseMother`, `Create/Update{Entity}RequestMother`, `PaginatedResponseMother.of`) — no domain class, Builder or class mother, no `.toJson()` / `.toPrimitives()` / `.toManagedJson()`
 - [ ] No hardcoded route strings — use RouteManager
 - [ ] Max 150 lines per component file
 
@@ -309,7 +310,7 @@ Hunt for these smell families in the changed code:
 - **Error handling** — overly broad catch, swallowed or absorbed errors, control-flow-by-exception, fragile string coupling to `error.name` / error messages.
 - **Async & data** — needless sequential `await`s where `Promise.all` is safe, N+1-shaped loops, unbounded loops/recursion, mutation of shared state.
 - **Naming smells** — vague or misleading names, inconsistent vocabulary for one concept, leftover names after a rename.
-- **Test smells** — mocked use cases (should be real use cases + mocked repositories), hardcoded UUIDs/data instead of Object Mothers + `Uuid.generate()`, assertions on implementation detail, missing edge cases, `any` in mocks.
+- **Test smells** — mocked use cases (should be real use cases + mocked repositories), hardcoded UUIDs/data instead of Object Mothers + `Uuid.generate()`, a web or mobile test or story that instantiates a domain class, Builder or class mother or calls `.toJson()` / `.toPrimitives()` instead of using a contract mother from `@packages/shared/tests/mocks`, assertions on implementation detail, missing edge cases, `any` in mocks.
 
 Assign each smell a severity via the Severity Guide: most bloaters/couplers/dispensables are WARNING unless they encode a real defect or violate a hard convention (then CRITICAL). Report smells in the Findings table under the `Smell` category, naming the specific family in the issue text (e.g. "Smell (feature envy)"). Avoid false positives — anything idiomatic for this codebase or mandated by the change's spec is NOT a smell.
 

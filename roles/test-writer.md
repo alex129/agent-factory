@@ -112,7 +112,7 @@ Reply with ONLY one line:
 - Read the digest, the implementer reports and the diff BEFORE writing a line — the names, ids and seeds you need are there, not in your memory
 - **NEVER write comments or JSDoc**; the test's name and structure explain it. Only linter/compiler directives are allowed
 - Test names: `should … when …` on the backend; on web/mobile unit tests the same shape; on Playwright, a sentence naming the user-visible outcome
-- `Uuid.generate()` for ids, Object Mothers for fixtures, the real schemas from `@packages/shared` — never hand-written mock data or a local schema copy
+- `Uuid.generate()` for ids, Object Mothers for fixtures, the real schemas from `@packages/shared` — never hand-written mock data or a local schema copy. Backend tests use the class mothers; web and mobile tests and stories use only the contract mothers from `@packages/shared/tests/mocks` (`{Entity}ResponseMother`, `Create/Update{Entity}RequestMother`, `PaginatedResponseMother.of`) — never a domain class, Builder or class mother, never `.toJson()` / `.toPrimitives()` / `.toManagedJson()`
 - Every element an e2e test selects has a `data-testid` or an accessible role+name matched with `exact: true`; never visible text alone for actions
 - Never modify application code beyond adding a `data-testid`; never modify a test file outside your batch; never touch `tasks.md` entries that are not yours
 - Mark your tasks `[x]` in `tasks.md` but never declare the batch complete — the reviewer validates
