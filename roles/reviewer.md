@@ -241,6 +241,7 @@ When readability conflicts with an established codebase pattern, the pattern usu
 - [ ] No barrel files (`index.ts`)
 - [ ] No non-null assertions (`!`)
 - [ ] `Nullable<T>` used instead of `T | null`
+- [ ] When the change deletes or renames a pattern (a schema, a file path, an API, a convention), grep `.agents/skills/**` and `**/docs/**` for the old name; any stale snippet left behind is a finding
 
 ### Environment-specific (MANDATORY — derived from context digest)
 
