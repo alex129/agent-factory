@@ -98,31 +98,11 @@ VERIFICATION_SCRIPT='(test[^[:space:]]*|tst([^A-Za-z0-9_:-]|$)|t([^A-Za-z0-9_:-]
 # "yarn workspaces foreach|run ... <script>".
 YARN_WORKSPACE_PREFIX='yarn([[:space:]]+-[^[:space:]]*)*[[:space:]]+(workspace[[:space:]]+[^[:space:]|;&]+|workspaces[[:space:]]+(foreach|run)([[:space:]]+[^[:space:]|;&]+)*)[[:space:]]+(run[[:space:]]+)?'
 
-# Nx runs package.json scripts as inferred targets, and its "build" and
-# "deploy" targets depend on "test" (nx.json targetDefaults), so an nx command
-# naming any of these targets launches verification.
-NX_TARGET='(test[^[:space:],]*|e2e[^[:space:],]*|ts-check|build[^[:space:],]*|deploy[^[:space:],]*)'
-
-# What may launch nx: pnpm/npm/yarn with options, exec or dlx; npx with
-# options; or the local node_modules/.bin path.
-NX_LAUNCHER='((pnpm|npm|yarn)([[:space:]]+(-[^[:space:]]*([[:space:]]+[^-[:space:]][^[:space:]]*)?|exec|dlx))*[[:space:]]+|npx([[:space:]]+-[^[:space:]]*)*[[:space:]]+|(\./)?node_modules/\.bin/)'
-
-# Where nx sits in command position: at the start, after a separator or an
-# opener, or after a wrapper (env, time, timeout <n>, xargs, sh -c, ...).
-NX_COMMAND_START='(^|[|;&(`])[[:space:]]*|(^|[|;&(`[:space:]])(env|time|nohup|exec|command|nice|xargs|timeout[[:space:]]+[^[:space:]]+|[a-z]*sh[[:space:]]+-[A-Za-z]*c)[[:space:]]+'
-
-# An nx command whose target is positional ("nx e2e web"), after
-# "run <project>:" or "<project>:", or given through -t/--target(s), as one
-# value or a comma list. A plain word "nx" in a read ("rg nx apps") does not
-# match because it is not in command position.
-NX_BLOCK_PATTERN='(('"$NX_COMMAND_START"')'"$NX_LAUNCHER"'?|[|;&(`[:space:]]'"$NX_LAUNCHER"')nx[[:space:]]+([^|;&<>]*[[:space:]:=,])?'"$NX_TARGET"
-
 # Verification commands blocked for every role. Each alternative is anchored at
 # the start (^), after a separator (| ; & whitespace) or after a subshell or
 # substitution opener (( `), so it cannot match inside an unrelated word.
 VERIFICATION_BLOCK_PATTERN='(^|[|;&(`[:space:]])(tsc([[:space:]]|$)|'"$PACKAGE_SCRIPT_PREFIX$VERIFICATION_SCRIPT"'|'"$YARN_WORKSPACE_PREFIX$VERIFICATION_SCRIPT"'|npx[[:space:]]+(jest|vitest|tsc|eslint|biome|prettier|playwright)|(\./)?node_modules/\.bin/(vitest|tsc|jest|eslint|biome|prettier|playwright)|playwright[[:space:]]+test|bun[[:space:]]+test|jest([[:space:]]|$)|vitest([[:space:]]|$)|biome[[:space:]]+(check|ci|lint)|eslint([[:space:]]|$)|prettier[[:space:]]+--(check|write)|pytest([[:space:]]|$)|cargo[[:space:]]+test|go[[:space:]]+test|mypy([[:space:]]|$)|ruff[[:space:]]+check)'
 
 is_blocked_verification() {
-  printf '%s\n' "$1" | grep -Eq "$VERIFICATION_BLOCK_PATTERN" \
-    || printf '%s\n' "$1" | grep -Eq "$NX_BLOCK_PATTERN"
+  printf '%s\n' "$1" | grep -Eq "$VERIFICATION_BLOCK_PATTERN"
 }

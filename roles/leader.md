@@ -232,7 +232,7 @@ Query it with exactly two commands:
 - `graphify explain <node-id>` — the node plus every connection, each with direction, relation type, confidence and `file:line`. Pass a **bare symbol name** when you do not know the ID: an ambiguous name returns every candidate with its exact ID, so you pick and re-query. It fails safe; it is never silently wrong.
 - `graphify path "A" "B"` — the shortest path between two entities.
 
-**Never use `graphify query "<natural language>"`.** It tokenises the question and matches the words against node labels, so it seeds on JSON config keys (`module` from `tsconfig.json`, `dependsOn` from `nx.json`) and markdown headings and returns noise. This is measured, not suspected. You always know the entity name, so the two commands above are always available to you.
+**Never use `graphify query "<natural language>"`.** It tokenises the question and matches the words against node labels, so it seeds on JSON config keys (`module` from `tsconfig.json`, `files` from `biome.json`) and markdown headings and returns noise. This is measured, not suspected. You always know the entity name, so the two commands above are always available to you.
 
 Node IDs are the repo-relative path with the extension dropped, segments lowercased with non-alphanumerics replaced by `_` and joined, then `_` plus the symbol — `apps/backend/src/domain/credit/contracts/CreditAccountRepository.ts` → `apps_backend_src_domain_credit_contracts_creditaccountrepository_creditaccountrepository`. An ID shaped `packages_<pkg>_index_<symbol>` is a barrel re-export, not a real node: resolve it by looking that symbol up among the package's own nodes; for the few that are pure types, read the source.
 

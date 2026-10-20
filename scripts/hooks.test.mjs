@@ -157,49 +157,16 @@ test('verification hooks allow e2e reads and block e2e runs (W4)', () => {
 	}
 });
 
-const NX_AND_YARN_RUNS = [
-	['pnpm nx e2e', 'pnpm nx e2e web'],
-	['npx nx e2e', 'npx nx e2e web'],
-	['bare nx e2e', 'nx e2e web'],
-	['pnpm exec nx e2e', 'pnpm exec nx e2e web'],
-	['npx nx e2e mobile', 'npx nx e2e mobile'],
+const YARN_WORKSPACE_RUNS = [
 	['yarn workspace e2e', 'yarn workspace web e2e'],
 	['yarn workspace run test', 'yarn workspace backend run test'],
 	['yarn workspaces foreach test', 'yarn workspaces foreach -A run test'],
-	['nx run project:e2e', 'nx run web:e2e'],
-	['pnpm nx test', 'pnpm nx test backend'],
-	['nx run-many -t test', 'nx run-many -t test'],
-	['nx run project:test', 'nx run backend:test'],
-	['nx affected -t e2e', 'nx affected -t e2e'],
-	['nx affected --targets list', 'nx affected --targets=lint,test'],
-	['nx run-many --target', 'npx nx run-many --target=e2e --all'],
-	['nx project:target shorthand', 'nx web:e2e'],
-	['nx ts-check target', 'pnpm nx ts-check web'],
-	['nx build depends on test', 'pnpm nx build web'],
-	['nx through node_modules', './node_modules/.bin/nx e2e web'],
-	['pnpm dlx nx', 'pnpm dlx nx e2e web'],
-	['filtered pnpm exec nx', 'pnpm --filter web exec nx e2e web'],
-	['bash -c nx', 'bash -c "npx nx e2e web"'],
-	['cd then nx', 'cd apps/web && nx e2e web'],
-	['chained nx', 'git status; nx test backend'],
 ];
 
-const NX_READS = [
-	['rg for e2e', 'rg -n e2e apps/web'],
-	['rg for nx', 'rg nx apps'],
-	['cat nx.json', 'cat nx.json'],
-	['rg for a quoted nx test', 'rg -n "nx test" apps'],
-	['ls the nx binary', 'ls node_modules/.bin/nx'],
-	['nx project listing', 'pnpm nx show projects'],
-];
-
-test('verification hooks block nx and yarn workspace test/e2e runs and allow nx reads', () => {
+test('verification hooks block yarn workspace test/e2e runs', () => {
 	for (const hook of VERIFICATION_HOOKS) {
-		for (const [label, command] of NX_AND_YARN_RUNS) {
+		for (const [label, command] of YARN_WORKSPACE_RUNS) {
 			assertExit(hook, bash(command), BLOCK, label);
-		}
-		for (const [label, command] of NX_READS) {
-			assertExit(hook, bash(command), ALLOW, label);
 		}
 	}
 });
