@@ -9,7 +9,7 @@ How a learning travels from a feature run to the docs: a run queues it in `opens
 
 ## Queue File Contract
 
-One file per issue, `openspec/learnings/pending/<issue>.md`, on `develop`. The frontmatter names the run; each entry is a `## N.` section with exactly these fields:
+One file per issue, `openspec/learnings/pending/<issue>.md`, on `develop`. `<issue>` is a Linear id (`FLUX-XXXX.md`) for a feature run, or `nightly-YYYY-MM-DD` (`nightly-YYYY-MM-DD.md`, with `issue: nightly-YYYY-MM-DD` in the frontmatter) for a run of the `nightly-repair` routine, which has no Linear issue. Both names are valid queue files and are curated, merged, cited and archived the same way. The frontmatter names the run; each entry is a `## N.` section with exactly these fields:
 
 ```md
 ---
@@ -105,7 +105,7 @@ An edit whose gate step fails is reverted (`git checkout -- <file>`), not report
 Each processed queue file moves (`git mv`) to `openspec/learnings/archive/YYYY-MM-DD/<issue>.md`, YYYY-MM-DD being the curation date. Under each entry append exactly one result line:
 
 - `Aplicado en: <file> › <section>`
-- `Fusionado con FLUX-YYYY`
+- `Fusionado con FLUX-YYYY` (or `Fusionado con nightly-YYYY-MM-DD`)
 - `Descartado: <motivo>`
 
 Every entry of every file gets one of the three; a file is archived only when all its entries have one. Nothing stays in `pending/` that the curation read.

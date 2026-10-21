@@ -42,7 +42,7 @@ A test that only passes sometimes is a defect of your batch, not noise. Every fi
 - **Serial only for real dependency.** `test.describe.configure({ mode: 'serial' })` only when step N consumes what step N-1 created; otherwise every test stands alone and no mutable `let` is shared between tests.
 - **Deterministic inputs.** No assertion that depends on `Date.now()`, `Math.random()`, the machine's locale or timezone, or a background job the test did not trigger and await. Unit tests that need time use fake timers and restore them.
 - **No module-cache leaks in unit tests.** The unit projects share one module graph across files (`isolate: false`): no `vi.mock` of a module other files also mock, no `vi.stubGlobal`, no mutable module-level state — mock through injection, and move a test that needs a module mock to the isolated project the environment's conventions name.
-- **Never hide flakiness.** No `retries`, `test.fixme`/`test.skip`, `test.slow()` or wider timeouts to make a failing test pass — fix its cause. A pre-existing test you did not touch that fails is reported under `Issues`, not patched.
+- **Never hide flakiness.** No `retries`, `test.fixme`/`test.skip`, `test.slow()` or wider timeouts to make a failing test pass — fix its cause. A pre-existing test you did not touch that fails is reported under `Issues`, not patched — except when the digest of the `nightly-repair` routine declares that nightly failure in scope: then you fix it at its cause like any test of your batch, and quarantine (`@flaky`, `quarantine.txt`) stays forbidden.
 
 The reviewer's Test Stability pass rejects any of these as CRITICAL, and the leader's and CI's burn-in rerun your integration/e2e files three times.
 
