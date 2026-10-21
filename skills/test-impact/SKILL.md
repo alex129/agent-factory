@@ -114,6 +114,7 @@ One JSON object with three arrays of **full repo-relative paths** of existing `*
 ```
 
 - A path that does not exist fails the Preflight run, naming the path: check every path before dispatching.
+- Only paths ending in `.integration.test.ts` are valid: never a dependency-project file (`apps/<env>/e2e/domain/auth/setup.ts`, `apps/web/e2e/setup/warmup.ts`), a helper, a fixture or a seed. The plan rejects them; the full CI level runs those projects.
 - A file already in the diff can be omitted; the plan drops it from `impacted` because it runs ×3 as changed.
 - The JSON is passed as a string in `inputs.impacted` of the `preflight.yml` dispatch.
 
