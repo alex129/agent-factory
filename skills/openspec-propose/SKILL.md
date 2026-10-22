@@ -141,8 +141,6 @@ After completing all artifacts and the Linear epic, summarize:
 - Tests travel INSIDE each task, never as a separate task or final block: Shared tasks include their unit tests; Backend tasks include unit tests (use cases) and integration tests (routes/RBAC/contracts); Web tasks include unit tests plus one final e2e task covering the full user flow.
 - Never add a "Verification" / "QA" / "final checks" group — verification belongs to each task and to the reviewer.
 - A "Verify with" line may name ONLY the implementer's scoped checks: `pnpm --filter <pkg> exec vitest run [--project=unit] <path>` with an explicit path, or `pnpm --filter <pkg> ts-check`. Integration and e2e tests are written inside the task but executed by the leader gate / CI, so they never appear in "Verify with".
-- When Shared source changes, the task must mention rebuilding the shared dist (`pnpm --filter @packages/shared build`) so backend tests don't run stale code.
-
 **Artifact Creation Guidelines**
 
 - Follow the `instruction` field from `openspec instructions` for each artifact type

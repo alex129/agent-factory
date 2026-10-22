@@ -48,9 +48,9 @@ The reviewer's Test Stability pass rejects any of these as CRITICAL, and the lea
 
 ## Run what you wrote
 
-Unit files: run each one once with `pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>` (`<unit project>` is `unit` on web, `unit-fast` or `unit-isolated` on backend; `--project <name>` is also accepted) — it must pass, and when you touched `packages/shared` test support, rebuild it first (`pnpm --filter @packages/shared build`) or the backend resolves stale code. Never rebuild `packages/shared` or `packages/ui` when your batch did not touch that package — its dist is shared state that a parallel test-writer may be verifying against.
+Unit files: run each one once with `pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>` (`<unit project>` is `unit` on web, `unit-fast` or `unit-isolated` on backend; `--project <name>` is also accepted) — it must pass. Vitest reads `packages/shared` and `packages/ui` from source, so a change to their code or test support needs no build.
 
-Integration and e2e files: **three times in a row with retries off**, one explicit file path per command, as separate single commands (the hook allows no loops or chaining):
+Integration and e2e files: **three times in a row with retries off**, one explicit file path per command, as separate single commands (the hook allows no loops or chaining). Playwright and the tsx-spawned e2e backend and fixtures read `packages/shared` and `packages/ui` from `dist`, not source: for web and mobile e2e, when the block changed `packages/shared` or `packages/ui`, run `pnpm --filter @packages/shared --filter @packages/ui build` once before the first e2e run (backend integration runs under Vitest and reads source, so it needs no build).
 
 - Web: `pnpm --filter web exec playwright test --retries=0 e2e/domain/{feature}/{flow}.integration.test.ts`
 - Mobile: `pnpm --filter mobile exec playwright test --retries=0 e2e/domain/{feature}/{flow}.integration.test.ts`

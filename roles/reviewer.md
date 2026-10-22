@@ -267,7 +267,7 @@ The environment-specific checklist is NOT the short list below — it is the **e
 #### Web
 - [ ] i18n: no hardcoded user-facing text (includes aria-labels, tooltips, alt text)
 - [ ] WCAG 2.2 Level AA accessible
-- [ ] `@packages/shared` and `@packages/ui` imported by the file subpath that declares the symbol (`@packages/shared/domain/<path>`, `@packages/ui/components/<file>`), never the bare package; mothers (`@packages/shared/tests/mocks/<entity>/<Mother>`) only from tests, stories, e2e and test setup files
+- [ ] `@packages/shared` and `@packages/ui` imported by the file subpath that declares the symbol (`@packages/shared/domain/<path>`, `@packages/ui/components/<file>`), never the bare package; mothers (`@packages/shared/tests/mocks/<entity>/<Mother>`) only from Vitest tests, stories and Vitest setup files — never Playwright e2e or code run by node/tsx (mothers have no `dist`)
 - [ ] Test and story fixtures come from contract mothers (`{Entity}ResponseMother`, `Create/Update{Entity}RequestMother`, `PaginatedResponseMother.of`) — no domain class, Builder or class mother, no `.toJson()` / `.toPrimitives()` / `.toManagedJson()`
 - [ ] No hardcoded route strings — use RouteManager
 - [ ] Max 150 lines per component file
