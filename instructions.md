@@ -21,6 +21,7 @@
 | Web | `pnpm ts-check && pnpm biome check apps/web` |
 | Mobile | `cd apps/mobile && npm test` |
 | Web/Mobile e2e lint | `pnpm lint:e2e-stability --files <files>` |
+| Web/Mobile UI evidence test ids | `pnpm lint:ui-evidence-testids --base origin/<base>` |
 | Shared | `pnpm --filter @packages/shared test` |
 
 ## OpenSpec

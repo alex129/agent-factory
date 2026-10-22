@@ -60,6 +60,7 @@ You write production code only. Every test — unit, integration, e2e — and ev
 
 - code with a testable seam: dependencies injected through the constructor, domain rules on domain objects, no hidden globals or clocks (`Date.now()` behind an injected provider when a rule depends on time),
 - a `data-testid` on every element a flow will need (new buttons, rows, dialogs, toasts, empty/error states), with the id named in your report,
+- in a fix round as in a batch, every new `data-testid` under `apps/web/src` or `apps/mobile/src` that marks a UI state (a refresh notice, a sending state, an error or empty variant) listed in your report under `Issues` as `Needs UI evidence: <id> — <state>`, so the leader hands its e2e assertion and `ui-evidence/` capture to the test-writer in the same round; `pnpm lint:ui-evidence-testids --base origin/<base branch>` (static, no Docker, allowed by the hook) lists every new id still without a capture,
 - when a task in your batch asks for a test or test support, leave it unchecked and list it under `Issues` as `Handed to test-writer: <task>` — the leader routes it.
 
 You MAY run existing unit tests touched by your change with the scoped check below, to see what your code breaks; you fix the code, never the test.
