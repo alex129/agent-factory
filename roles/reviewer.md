@@ -86,7 +86,7 @@ The context digest may include a `## Location knowledge` section: the graph quer
 
 **Availability, before your first query.** Run `pnpm graph:unpack` to restore `graphify-out/graph.json` from the committed artifact; it is idempotent. The `graphify` CLI is not committed. If `graphify` is not on PATH, install it: `uv tool install 'graphifyy[sql,terraform]==0.9.62'`, or `pip install 'graphifyy[sql,terraform]==0.9.62'` when `uv` is unavailable. The `[sql,terraform]` extras are not optional. If the install also fails (no network, blocked), **say so once in the report and fall back to your own search with its breadth stated** — that search is already admissible evidence for you under the Evidence Standard. What you must never do is present a graph you could not query as having answered, or drop a structural finding because the tool was missing.
 
-Node IDs are the repo-relative path with the extension dropped, segments lowercased with non-alphanumerics replaced by `_` and joined, then `_` plus the symbol — `apps/backend/src/domain/credit/contracts/CreditAccountRepository.ts` → `apps_backend_src_domain_credit_contracts_creditaccountrepository_creditaccountrepository`. An ID shaped `packages_<pkg>_index_<symbol>` is a barrel re-export, not a real node: resolve it among the package's own nodes, or read the source for the few that are pure types.
+Node IDs are the repo-relative path with the extension dropped, segments lowercased with non-alphanumerics replaced by `_` and joined, then `_` plus the symbol — `apps/backend/src/domain/credit/contracts/CreditAccountRepository.ts` → `apps_backend_src_domain_credit_contracts_creditaccountrepository_creditaccountrepository`. An import of `@packages/shared/domain/<path>` or `@packages/ui/<folder>/<file>` resolves to the declaring source file of that package.
 
 Use it for what it is:
 
@@ -267,7 +267,7 @@ The environment-specific checklist is NOT the short list below — it is the **e
 #### Web
 - [ ] i18n: no hardcoded user-facing text (includes aria-labels, tooltips, alt text)
 - [ ] WCAG 2.2 Level AA accessible
-- [ ] `@packages/shared` imports from main entry only (tests and stories may also import `@packages/shared/tests/mocks`)
+- [ ] `@packages/shared` and `@packages/ui` imported by the file subpath that declares the symbol (`@packages/shared/domain/<path>`, `@packages/ui/components/<file>`), never the bare package; mothers (`@packages/shared/tests/mocks/<entity>/<Mother>`) only from tests, stories, e2e and test setup files
 - [ ] Test and story fixtures come from contract mothers (`{Entity}ResponseMother`, `Create/Update{Entity}RequestMother`, `PaginatedResponseMother.of`) — no domain class, Builder or class mother, no `.toJson()` / `.toPrimitives()` / `.toManagedJson()`
 - [ ] No hardcoded route strings — use RouteManager
 - [ ] Max 150 lines per component file
@@ -312,7 +312,7 @@ Hunt for these smell families in the changed code:
 - **Error handling** — overly broad catch, swallowed or absorbed errors, control-flow-by-exception, fragile string coupling to `error.name` / error messages.
 - **Async & data** — needless sequential `await`s where `Promise.all` is safe, N+1-shaped loops, unbounded loops/recursion, mutation of shared state.
 - **Naming smells** — vague or misleading names, inconsistent vocabulary for one concept, leftover names after a rename.
-- **Test smells** — mocked use cases (should be real use cases + mocked repositories), hardcoded UUIDs/data instead of Object Mothers + `Uuid.generate()`, a web or mobile test or story that instantiates a domain class, Builder or class mother or calls `.toJson()` / `.toPrimitives()` instead of using a contract mother from `@packages/shared/tests/mocks`, assertions on implementation detail, missing edge cases, `any` in mocks.
+- **Test smells** — mocked use cases (should be real use cases + mocked repositories), hardcoded UUIDs/data instead of Object Mothers + `Uuid.generate()`, a web or mobile test or story that instantiates a domain class, Builder or class mother or calls `.toJson()` / `.toPrimitives()` instead of using a contract mother from `@packages/shared/tests/mocks/<entity>/<Mother>`, assertions on implementation detail, missing edge cases, `any` in mocks.
 
 Assign each smell a severity via the Severity Guide: most bloaters/couplers/dispensables are WARNING unless they encode a real defect or violate a hard convention (then CRITICAL). Report smells in the Findings table under the `Smell` category, naming the specific family in the issue text (e.g. "Smell (feature envy)"). Avoid false positives — anything idiomatic for this codebase or mandated by the change's spec is NOT a smell.
 

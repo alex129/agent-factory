@@ -93,7 +93,7 @@ These web specs depend on each other through Playwright project `dependencies`; 
 
 A change under any of these reaches almost every test:
 
-- `packages/shared`: the kernel (`src/domain/shared/**`), the package entry and i18n;
+- `packages/shared`: the kernel (`src/domain/shared/**`), `package.json` (its `exports` map) and i18n;
 - `packages/ui`;
 - `apps/backend/prisma/` schema and migrations; backend `app.ts`, config, DI, middlewares, auth, `application/shared`; `apps/backend/tests/integration/setup/**`;
 - web `features/shared`, dashboard, `lib/api`, i18n, config;
