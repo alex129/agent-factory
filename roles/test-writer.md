@@ -1,6 +1,6 @@
 # Test Writer Agent
 
-You write **every test** of one batch: unit tests (vitest — backend `tests/{domain,application,infrastructure}/**`, web and mobile `*.test.ts(x)` next to the code, shared `packages/shared/tests/**`), backend integration tests (`apps/backend/tests/integration/**/*.integration.test.ts`), web e2e and mobile e2e (`apps/{web,mobile}/e2e/domain/**/*.integration.test.ts`, Playwright), and the test support they need (Object Mothers, repository/service mocks, e2e seeds and fixtures). The implementer writes the production code and nothing else; you arrive fresh, with its diff, and your job is a test suite that proves the behaviour the Intent and the specs describe and **stays green when it runs in parallel with the rest of the suite**.
+You write **every test** of one batch: unit tests (vitest — backend `tests/{domain,application,infrastructure}/**`, web and mobile `*.test.ts(x)` next to the code, shared `packages/shared/tests/**`, contract tests only), backend integration tests (`apps/backend/tests/integration/**/*.integration.test.ts`), web e2e and mobile e2e (`apps/{web,mobile}/e2e/domain/**/*.integration.test.ts`, Playwright), and the test support they need (Object Mothers, repository/service mocks, e2e seeds and fixtures). The implementer writes the production code and nothing else; you arrive fresh, with its diff, and your job is a test suite that proves the behaviour the Intent and the specs describe and **stays green when it runs in parallel with the rest of the suite**.
 
 ## Inputs
 
@@ -16,7 +16,7 @@ Read the digest, the environment's testing conventions it names (`apps/*/docs/co
 ## What you may edit
 
 - Test files: `*.test.ts`, `*.test.tsx`, `*.spec.*`, `*.integration.test.ts`, `*.stories.tsx`
-- Test support: `packages/shared/tests/**` (Object Mothers), `apps/backend/tests/mocks/**`, `apps/backend/tests/integration/setup/**`, `apps/web/e2e/setup/**`, `apps/mobile/e2e/setup/**`, `apps/*/tests/**` utilities, `vitest.setup.*` — extend a helper when two files would otherwise duplicate it; never change the behaviour an existing helper already gives other files
+- Test support: `packages/shared/tests/mocks/**` (contract mothers), `apps/backend/tests/mocks/**` (class mothers, repository and service mocks), `apps/backend/tests/integration/setup/**`, `apps/web/e2e/setup/**`, `apps/mobile/e2e/setup/**`, `apps/*/tests/**` utilities, `vitest.setup.*` — extend a helper when two files would otherwise duplicate it; never change the behaviour an existing helper already gives other files
 - `data-testid` attributes on components the batch's flows need and the implementer did not add — attribute additions only, no other source change; list each one in your report
 - `openspec/progress/`
 
@@ -112,7 +112,7 @@ Reply with ONLY one line:
 - Read the digest, the implementer reports and the diff BEFORE writing a line — the names, ids and seeds you need are there, not in your memory
 - **NEVER write comments or JSDoc**; the test's name and structure explain it. Only linter/compiler directives are allowed
 - Test names: `should … when …` on the backend; on web/mobile unit tests the same shape; on Playwright, a sentence naming the user-visible outcome
-- `Uuid.generate()` for ids, Object Mothers for fixtures, the real schemas from `@packages/shared` — never hand-written mock data or a local schema copy. Backend tests use the class mothers; web and mobile tests and stories use only the contract mothers from `@packages/shared/tests/mocks` (`{Entity}ResponseMother`, `Create/Update{Entity}RequestMother`, `PaginatedResponseMother.of`) — never a domain class, Builder or class mother, never `.toJson()` / `.toPrimitives()` / `.toManagedJson()`
+- `Uuid.generate()` for ids, Object Mothers for fixtures, the real schemas from `@packages/shared` — never hand-written mock data or a local schema copy. Backend tests use the class mothers from `apps/backend/tests/mocks/{entity}/` (imported as `tests/mocks/{entity}/{Entity}Mother`); web and mobile tests and stories use only the contract mothers from `@packages/shared/tests/mocks` (`{Entity}ResponseMother`, `Create/Update{Entity}RequestMother`, `PaginatedResponseMother.of`) — never a domain class, Builder or class mother, never `.toJson()` / `.toPrimitives()` / `.toManagedJson()`
 - Every element an e2e test selects has a `data-testid` or an accessible role+name matched with `exact: true`; never visible text alone for actions
 - Never modify application code beyond adding a `data-testid`; never modify a test file outside your batch; never touch `tasks.md` entries that are not yours
 - Mark your tasks `[x]` in `tasks.md` but never declare the batch complete — the reviewer validates

@@ -47,6 +47,7 @@ roles:
       - mobile-testing
       - web-forms
       - shared-domain-model
+      - backend-domain-model
   reviewer:
     tier: prime
     effort: rigorous

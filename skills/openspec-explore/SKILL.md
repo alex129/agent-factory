@@ -156,8 +156,8 @@ Determine affected environments with evidence, not guesses:
 
 | Signal in the idea | Environment |
 |---|---|
-| New/changed domain concepts, types, Zod schemas, error maps | Shared (`packages/shared`) |
-| New/changed endpoints, persistence, business rules, RBAC, jobs, external integrations | Backend (`apps/backend`) |
+| New/changed HTTP contracts (Zod schemas), enums, error codes and maps, helpers web/mobile execute | Shared (`packages/shared`) |
+| New/changed domain models (entities, value objects, events), endpoints, persistence, business rules, RBAC, jobs, external integrations | Backend (`apps/backend`) |
 | Web UI, web-only flows, next-intl texts | Web (`apps/web`) |
 | Mobile UI, offline behavior, Capacitor plugins | Mobile (`apps/mobile`) |
 
@@ -188,11 +188,11 @@ Location knowledge (from the code graph, verified in Step 0 — trust it, do not
 <paste the Step 0 graph findings relevant to this environment: exact file paths, dependency edges, and proven absences, each with the graphify command it came from; or "N/A — graph unavailable, fallback stated">
 
 1. Read the docs for this environment in full, then the skills the idea touches:
-   - backend: apps/backend/docs/README.md, architecture.md, conventions.md; skills .claude/skills/backend-*/SKILL.md (+ shared-domain-model for models under packages/shared/src/domain)
+   - backend: apps/backend/docs/README.md, architecture.md, conventions.md; skills .claude/skills/backend-*/SKILL.md (+ shared-domain-model for the HTTP contracts, enums and error codes under packages/shared/src/domain)
    - web: apps/web/docs/README.md, architecture.md, conventions.md; skills .claude/skills/web-*/SKILL.md
    - mobile: apps/mobile/docs/README.md, architecture.md, conventions.md; skills .claude/skills/mobile-*/SKILL.md
    - shared: packages/shared/docs/README.md, conventions.md, package-placement.md; skill .claude/skills/shared-domain-model/SKILL.md
-   Read each skill's frontmatter description first and its body only when the description matches the idea. Never read patterns.md (an index of pointers to the skills) or domain-models.md (a pointer to conventions.md + shared-domain-model) as sources.
+   Read each skill's frontmatter description first and its body only when the description matches the idea. Never read patterns.md (an index of pointers to the skills) or domain-models.md (a pointer to apps/backend/docs/conventions.md + backend-domain-model) as sources.
 2. Locate the code relevant to the idea: routes/use cases/repositories/entities (backend), components/hooks/api files (web/mobile), types/schemas/error maps (shared).
 3. Trace the involved business logic end to end: validations, RBAC, domain events, side effects.
 4. List integration points the change will touch or must not break.
