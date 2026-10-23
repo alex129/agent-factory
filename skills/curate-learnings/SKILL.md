@@ -9,7 +9,7 @@ How a learning travels from a feature run to the docs: a run queues it in `opens
 
 ## Queue File Contract
 
-One file per issue, `openspec/learnings/pending/<issue>.md`, on `develop`. The frontmatter names the run; each entry is a `## N.` section with exactly these fields:
+One file per issue, `openspec/learnings/pending/<issue>.md`, on `develop`. `<issue>` is a Linear id (`FLUX-XXXX.md`) for a feature run, or `nightly-YYYY-MM-DD` (`nightly-YYYY-MM-DD.md`, with `issue: nightly-YYYY-MM-DD` in the frontmatter) for a run of the `nightly-repair` routine, which has no Linear issue. Both names are valid queue files and are curated, merged, cited and archived the same way. The frontmatter names the run; each entry is a `## N.` section with exactly these fields:
 
 ```md
 ---
@@ -61,7 +61,7 @@ Read every pending file before deciding anything.
 | **New topic, no owning skill, ≥ 2 independent evidences** | A new skill `.agents/skills/<env>-<topic>/SKILL.md` | Create it and register it (Creating and Registering a Skill) |
 | **New topic, no owning skill, 1 evidence** | One line in `## Pitfalls` of the closest owned skill (add the section at the end when missing) | Never create a skill on one evidence |
 
-Never a destination: `apps/*/docs/patterns.md` (an index of pointers to the skills), `packages/shared/docs/domain-models.md` (a pointer), the generated `.claude/`/`.codex/` copies, workflow skills (`openspec-*`, `task`, `create-*`, `enrich-issue`, `code-review-fluxput`, `idea-to-notion`, `qa-bug`, `release-message`, `product-video`, `curate-learnings`) and imported third-party guides (`vercel-react-best-practices`, `terraform-specialist`). The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
+Never a destination: `apps/*/docs/patterns.md` (an index of pointers to the skills), `packages/shared/docs/domain-models.md` (a pointer), the generated `.claude/`/`.codex/` copies, workflow skills (`openspec-*`, `task`, `create-*`, `enrich-issue`, `code-review-fluxput`, `idea-to-notion`, `qa-report`, `release-message`, `product-video`, `curate-learnings`) and imported third-party guides (`vercel-react-best-practices`, `terraform-specialist`). The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
 
 ## Creating and Registering a Skill
 
@@ -105,7 +105,7 @@ An edit whose gate step fails is reverted (`git checkout -- <file>`), not report
 Each processed queue file moves (`git mv`) to `openspec/learnings/archive/YYYY-MM-DD/<issue>.md`, YYYY-MM-DD being the curation date. Under each entry append exactly one result line:
 
 - `Aplicado en: <file> › <section>`
-- `Fusionado con FLUX-YYYY`
+- `Fusionado con FLUX-YYYY` (or `Fusionado con nightly-YYYY-MM-DD`)
 - `Descartado: <motivo>`
 
 Every entry of every file gets one of the three; a file is archived only when all its entries have one. Nothing stays in `pending/` that the curation read.

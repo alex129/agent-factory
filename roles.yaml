@@ -6,7 +6,8 @@ roles:
     session_hooks: [allow-progress-cleanup]
     can-edit-source: false
     can-verify: true
-    skills: []
+    skills:
+      - test-impact
   implementer:
     tier: builder
     effort: balanced
@@ -46,6 +47,7 @@ roles:
       - mobile-testing
       - web-forms
       - shared-domain-model
+      - backend-domain-model
   reviewer:
     tier: prime
     effort: rigorous
@@ -103,6 +105,7 @@ roles:
       - mobile-hooks
       - mobile-api
       - mobile-testing
+      - test-impact
   explore:
     tier: builder
     effort: rigorous

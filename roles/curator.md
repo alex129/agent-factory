@@ -58,8 +58,6 @@ Query it with exactly two commands:
 
 **Never use `graphify query "<natural language>"`.** It matches the words of the question against node labels, so it seeds on JSON config keys and markdown headings and returns noise.
 
-An ID shaped `packages_<pkg>_index_<symbol>` is a barrel re-export, not a real node: resolve it by looking that symbol up among the package's own nodes, or read the source for the few that are pure types.
-
 The graph is **location knowledge only**. It tells you where a topic is documented, never what the convention or the required behaviour is: for a convention, open the doc under `apps/*/docs/` or `packages/*/docs/`; for behaviour, open `openspec/specs/`. Never cite the graph as the source of a rule.
 
 ## Report Format

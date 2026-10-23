@@ -27,6 +27,7 @@ If the block is present but the fix diff is missing (or vice versa), stop and re
    - **A leader digest without `## Intent` is incomplete.** When the leader's digest lacks the `## Intent` section, stop: do not review without it. Write the report with a single CRITICAL finding (category `Convention`, file `CONTEXT DIGEST`) naming the missing `## Intent` section as a process failure, and reply `CHANGES_REQUESTED -> <path>`. This applies to the digest the leader builds; a `code-review-fluxput` PR review carries its intent in the `--- CHANGE SPEC ---` and `--- PR DESCRIPTION ---` blocks instead, and its digest is not incomplete for lacking `## Intent`.
 2. **Read the test results block** included in your prompt by the leader. The `--- TEST RESULTS ---` block tells you whether verification passed.
    - If `Status: FAIL` → the verdict is automatically `CHANGES_REQUESTED`. Quote the relevant portion of the captured output verbatim in your report under "Test Results" and skip code review (no point reviewing code when tests are broken).
+   - **PR-CI carve-out.** In a `code-review-fluxput` PR review, a `Status: FAIL` block that carries the PR-CI instruction (`Do NOT skip the code review…` / `Do NOT auto-return CHANGES_REQUESTED because of it…`) reports the PR's CI state and is information, not the leader's verification gate: run every mandatory pass in full, exactly as on a PASS, quote the failing jobs under "Test Results", and let the verdict follow your findings. The same holds for `RUNNING` and `NOT RUN` in that review. The automatic `CHANGES_REQUESTED` above still applies to every `Status: FAIL` coming from the leader's own verification (step 7.5).
    - If `Status: PASS` → continue to step 3. Do NOT re-run any test, typecheck, lint, or format command — the leader already ran them, and a `PreToolUse` hook will block you from doing so.
 3. Read implementer reports from `openspec/progress/impl_*.md` and test-writer reports from `openspec/progress/tests_*.md` (their `Coverage` table maps each Intent behaviour to a test — a behaviour with no row is a missing-coverage finding), then **audit the `Behaviour removed/changed` section** of each implementer report against the diff: every branch, condition, code path, file or observable behaviour the diff removes or alters MUST be declared there with a justification (a code-graph query showing no remaining dependents, or a covering test). An undeclared removal, or one listed without a valid justification, is a **CRITICAL Correctness finding**. When no implementer report exists (e.g. a `code-review-fluxput` PR review), derive the removed or altered behaviour from the diff itself and audit it with the same rule. In Delta Re-Review mode this audit is limited to the fix diff (see the Delta protocol).
 4. **Review changes via git diff**:
@@ -42,7 +43,7 @@ If the block is present but the fix diff is missing (or vice versa), stop and re
    a. **Correctness & Bug Detection pass** (see the dedicated section below) — actively hunt for defects the tests did not catch.
    b. **Code Smell Detection pass** (see the dedicated section below).
    c. **Accessibility pass** (see the dedicated section below) — MANDATORY whenever the change touches web UI (`.tsx`, components, hooks rendering markup). Skip only for pure backend/shared changes with no rendered output.
-   d. **Domain Design pass (backend)** (see the dedicated section below) — MANDATORY whenever the change touches backend domain, application or repository code (`packages/shared/src/domain/**`, `apps/backend/src/{domain,application,infrastructure/repositories}/**`). Skip only when the change touches none of those paths.
+   d. **Domain Design pass (backend)** (see the dedicated section below) — MANDATORY whenever the change touches backend domain, application or repository code (`apps/backend/src/{domain,application,infrastructure/repositories}/**`). Skip only when the change touches none of those paths.
    e. **Test Stability pass** (see the dedicated section below) — MANDATORY whenever the diff creates or modifies a `*.integration.test.ts` file (backend integration, web e2e, mobile e2e). Skip only when no such file is in the diff.
 8. Write verdict to `openspec/progress/review_{change}.md`.
 9. Respond with ONLY: `APPROVED -> path` or `CHANGES_REQUESTED -> path`.
@@ -85,7 +86,7 @@ The context digest may include a `## Location knowledge` section: the graph quer
 
 **Availability, before your first query.** Run `pnpm graph:unpack` to restore `graphify-out/graph.json` from the committed artifact; it is idempotent. The `graphify` CLI is not committed. If `graphify` is not on PATH, install it: `uv tool install 'graphifyy[sql,terraform]==0.9.62'`, or `pip install 'graphifyy[sql,terraform]==0.9.62'` when `uv` is unavailable. The `[sql,terraform]` extras are not optional. If the install also fails (no network, blocked), **say so once in the report and fall back to your own search with its breadth stated** — that search is already admissible evidence for you under the Evidence Standard. What you must never do is present a graph you could not query as having answered, or drop a structural finding because the tool was missing.
 
-Node IDs are the repo-relative path with the extension dropped, segments lowercased with non-alphanumerics replaced by `_` and joined, then `_` plus the symbol — `apps/backend/src/domain/credit/contracts/CreditAccountRepository.ts` → `apps_backend_src_domain_credit_contracts_creditaccountrepository_creditaccountrepository`. An ID shaped `packages_<pkg>_index_<symbol>` is a barrel re-export, not a real node: resolve it among the package's own nodes, or read the source for the few that are pure types.
+Node IDs are the repo-relative path with the extension dropped, segments lowercased with non-alphanumerics replaced by `_` and joined, then `_` plus the symbol — `apps/backend/src/domain/credit/contracts/CreditAccountRepository.ts` → `apps_backend_src_domain_credit_contracts_creditaccountrepository_creditaccountrepository`. An import of `@packages/shared/domain/<path>` or `@packages/ui/<folder>/<file>` resolves to the declaring source file of that package.
 
 Use it for what it is:
 
@@ -104,12 +105,12 @@ This section applies ONLY in Delta Re-Review mode (a `--- PREVIOUS REVIEW ---` b
 - `--- FIX DIFF ---` — the diff of the corrective batch (the fix is uncommitted, so the leader produces it with `git diff HEAD` scoped to the files the fix implementer reported). The lines it touches are the **fix diff**.
 
   This block is **over-inclusive**: nothing is committed before the leader's commit phase, so `git diff HEAD` over those files shows their whole current state versus `HEAD` — the round-1 implementation lines as well as the fix's own lines. Treat lines that predate the fix as **outside** the fix diff for admissibility purposes: a new finding on them clears the freeze bar only if it is a CRITICAL correctness or security defect with a concrete triggering input or state. Use the previous round's report and the fix implementer's report to tell the fix's lines from the pre-existing ones.
-- `--- TEST RESULTS ---` — as always. `Status: FAIL` still forces `CHANGES_REQUESTED` and still short-circuits code review.
+- `--- TEST RESULTS ---` — as always. `Status: FAIL` still forces `CHANGES_REQUESTED` and still short-circuits code review, except under the PR-CI carve-out of Protocol step 2.
 - A diff given as a path is read in full and its line count is stated under Inputs. The leader passes the fix diff as a scratchpad file path instead of inline when it exceeds 400 lines; read the whole file before reviewing, never a head or a sample of it.
 
 ### Delta protocol
 
-1. Read the test results block. On `Status: FAIL`, the verdict is `CHANGES_REQUESTED`; quote the output and stop.
+1. Read the test results block. On `Status: FAIL`, the verdict is `CHANGES_REQUESTED`; quote the output and stop — unless the PR-CI carve-out of Protocol step 2 applies, in which case continue and let the verdict follow the findings.
 2. Read the previous review report and extract every prior finding with its severity, file and line.
 3. Read the fix diff. Also run `git status --short` to catch files the fix newly created (untracked files do not appear in a diff) and read those in full.
 4. **Verify each prior finding** against the current state of the code: is it Resolved, Not resolved, or No longer applicable (the code it referred to was deleted or restructured such that the finding no longer has a subject)? Read only what is needed to answer that question for the specific finding.
@@ -137,7 +138,7 @@ Every other new observation outside the fix diff — code smells, convention vio
 
 Compute the verdict mechanically, in this order:
 
-1. If the test results block says `Status: FAIL` → `CHANGES_REQUESTED`.
+1. If the test results block says `Status: FAIL` and the PR-CI carve-out of Protocol step 2 does not apply → `CHANGES_REQUESTED`.
 2. Else if at least one prior **CRITICAL** finding is Not resolved → `CHANGES_REQUESTED`.
 3. Else if at least one **admissible new CRITICAL** exists (inside the fix diff, or outside it and clearing the freeze bar) → `CHANGES_REQUESTED`.
 4. Else → `APPROVED`, regardless of how many Deferred Notes or WARNINGs exist.
@@ -241,6 +242,7 @@ When readability conflicts with an established codebase pattern, the pattern usu
 - [ ] No barrel files (`index.ts`)
 - [ ] No non-null assertions (`!`)
 - [ ] `Nullable<T>` used instead of `T | null`
+- [ ] When the change deletes or renames a pattern (a schema, a file path, an API, a convention), grep `.agents/skills/**` and `**/docs/**` for the old name; any stale snippet left behind is a finding
 
 ### Environment-specific (MANDATORY — derived from context digest)
 
@@ -249,7 +251,7 @@ The environment-specific checklist is NOT the short list below — it is the **e
 **Minimum baseline** (always check even without context digest):
 
 #### Backend
-- [ ] Domain models: `toPrimitives`, `toJson`, `fromPrimitives`, `fromJson`
+- [ ] Domain models: `toPrimitives`, `fromPrimitives`, `toJson` and the `{Entity}PrimitivesSchema` codec (cache rehydration and `validate()` go through it); no `fromJson`
 - [ ] No dedicated `findByXxx` — uses `findByCriteria` with Criteria pattern
 - [ ] Use cases return domain entities (controllers handle `.toJson()`)
 - [ ] Object Mothers in tests, no hardcoded mock data
@@ -265,7 +267,8 @@ The environment-specific checklist is NOT the short list below — it is the **e
 #### Web
 - [ ] i18n: no hardcoded user-facing text (includes aria-labels, tooltips, alt text)
 - [ ] WCAG 2.2 Level AA accessible
-- [ ] `@packages/shared` imports from main entry only
+- [ ] `@packages/shared` and `@packages/ui` imported by the file subpath that declares the symbol (`@packages/shared/domain/<path>`, `@packages/ui/components/<file>`), never the bare package; mothers (`@packages/shared/tests/mocks/<entity>/<Mother>`) only from Vitest tests, stories and Vitest setup files — never Playwright e2e or code run by node/tsx (mothers have no `dist`)
+- [ ] Test and story fixtures come from contract mothers (`{Entity}ResponseMother`, `Create/Update{Entity}RequestMother`, `PaginatedResponseMother.of`) — no domain class, Builder or class mother, no `.toJson()` / `.toPrimitives()` / `.toManagedJson()`
 - [ ] No hardcoded route strings — use RouteManager
 - [ ] Max 150 lines per component file
 
@@ -309,7 +312,7 @@ Hunt for these smell families in the changed code:
 - **Error handling** — overly broad catch, swallowed or absorbed errors, control-flow-by-exception, fragile string coupling to `error.name` / error messages.
 - **Async & data** — needless sequential `await`s where `Promise.all` is safe, N+1-shaped loops, unbounded loops/recursion, mutation of shared state.
 - **Naming smells** — vague or misleading names, inconsistent vocabulary for one concept, leftover names after a rename.
-- **Test smells** — mocked use cases (should be real use cases + mocked repositories), hardcoded UUIDs/data instead of Object Mothers + `Uuid.generate()`, assertions on implementation detail, missing edge cases, `any` in mocks.
+- **Test smells** — mocked use cases (should be real use cases + mocked repositories), hardcoded UUIDs/data instead of Object Mothers + `Uuid.generate()`, a web or mobile test or story that instantiates a domain class, Builder or class mother or calls `.toJson()` / `.toPrimitives()` instead of using a contract mother from `@packages/shared/tests/mocks/<entity>/<Mother>`, assertions on implementation detail, missing edge cases, `any` in mocks.
 
 Assign each smell a severity via the Severity Guide: most bloaters/couplers/dispensables are WARNING unless they encode a real defect or violate a hard convention (then CRITICAL). Report smells in the Findings table under the `Smell` category, naming the specific family in the issue text (e.g. "Smell (feature envy)"). Avoid false positives — anything idiomatic for this codebase or mandated by the change's spec is NOT a smell.
 
@@ -333,7 +336,7 @@ Report each accessibility gap under the `Accessibility` category. Barriers that 
 
 ## Domain Design Review (Backend)
 
-MANDATORY on every backend change that touches domain, application or repository code (`packages/shared/src/domain/**`, `apps/backend/src/{domain,application,infrastructure/repositories}/**`) in Full Review mode; in Delta Re-Review mode it runs only over the fix-diff lines and their immediate blast radius. Skip it entirely only for changes that touch none of those paths. The backend architecture demands rich, object-oriented domain models — behaviour on the domain objects, aggregates persisted as a whole, use cases that only orchestrate. An anemic implementation that passes tests, typecheck and lint is still `CHANGES_REQUESTED`: a green build with business rules smeared across use cases is exactly the defect this pass exists to catch.
+MANDATORY on every backend change that touches domain, application or repository code (`apps/backend/src/{domain,application,infrastructure/repositories}/**`) in Full Review mode; in Delta Re-Review mode it runs only over the fix-diff lines and their immediate blast radius. Skip it entirely only for changes that touch none of those paths. The backend architecture demands rich, object-oriented domain models — behaviour on the domain objects, aggregates persisted as a whole, use cases that only orchestrate. An anemic implementation that passes tests, typecheck and lint is still `CHANGES_REQUESTED`: a green build with business rules smeared across use cases is exactly the defect this pass exists to catch.
 
 Read each changed use case and, for every decision it makes, ask **"could the domain object do this?"** If the answer is yes, the logic is misplaced. Check each changed file against:
 
@@ -347,7 +350,7 @@ Read each changed use case and, for every decision it makes, ask **"could the do
 - **Use case shape** — a long constructor injecting many repositories (a missing aggregate or missing domain concept), or a use case doing more than load → tell → save(root) → publish.
 - **DRY across modules** — copy-pasted use cases, mappers, criteria builders or guards; a domain rule duplicated even twice (a domain rule in two places is already misplaced, not merely awaiting the rule of three).
 - **Hexagonal boundaries** — domain importing from `application/` or `infrastructure/`, a use case importing infrastructure (Prisma, a concrete adapter), or a barrel file.
-- **Contract placement** — every interface/type contract (repository ports, external-service ports such as AI classifiers, messaging, crypto, formatters, text catalogs; command/DTO interfaces; trace/metadata types) lives in the domain: `apps/backend/src/domain/{entity}/contracts/` when only the backend uses it, `packages/shared/src/domain/{entity}/` when web, mobile or another app also needs it. A new interface/contract added under `apps/backend/src/application/**` is a CRITICAL finding; existing ones under `application/*/contracts/` are legacy and must move to domain when their module is touched.
+- **Contract placement** — every interface/type contract (repository ports, external-service ports such as AI classifiers, messaging, crypto, formatters, text catalogs; command/DTO interfaces; trace/metadata types) lives in the backend domain: `apps/backend/src/domain/{entity}/contracts/`. A new interface/contract added under `apps/backend/src/application/**`, or a domain class, `Props`, codec, event, builder or port added under `packages/shared`, is a CRITICAL finding; existing ones under `application/*/contracts/` are legacy and must move to domain when their module is touched.
 
 Every finding MUST name the misplaced logic AND the domain object/method it belongs on — a concrete proposed home, e.g. "move the editable check to `{Entity}.ensureIsEditable()`", "replace the `filter` with `{Entity}.hasActive{Child}()`", "wrap the code string in a `{Entity}Code` value object", "mutate through `{Entity}.link{Child}()` and `save(root)` once". A finding that only says "this is anemic" without pointing to the home is not actionable — state the home.
 
@@ -365,7 +368,7 @@ MANDATORY whenever the diff creates or modifies a `*.integration.test.ts` file �
 - **Locators** — resolve to exactly one element in the state the test is in: `getByTestId`, or `getByText`/`getByRole`/`getByLabel` with `exact: true`; a new `getByText`/`getByRole` without `exact: true` is a defect. `.first()`/`.nth()` only over a collection the test controls; no strict-mode violations waiting to happen (`getByText('Save')` on a page with several Save buttons).
 - **Serial mode** — only when tests genuinely chain; independent tests sharing mutable `let` state are a defect.
 - **Determinism** — no `Date.now()`/`Math.random()`/locale/timezone-dependent assertions, no reliance on a background job the test did not trigger and await.
-- **No masking** — the diff adds no `retries`, `test.fixme`, `test.skip`, `test.slow()` or timeout increases to an existing test; a pre-existing failing test is reported, not patched.
+- **No masking** — the diff adds no `retries`, `test.fixme`, `test.skip`, `test.slow()` or timeout increases to an existing test; a pre-existing failing test is reported, not patched — except when the digest of the `nightly-repair` routine declares that nightly failure in scope: then fixing it at its cause is allowed and is judged like any changed test, while quarantine (`@flaky`, `quarantine.txt`), `retries`, `test.fixme` and wider timeouts stay CRITICAL.
 
 Report each gap under the `Tests` category. Every bullet above is CRITICAL on a new or changed test file — flakiness is a correctness defect of the test — with a `Repro test` cell stating the interleaving that breaks it (`two workers create "Test Asset" → listing asserts 1 row → 2 rows`). A pattern already pervasive in untouched neighbouring files is no precedent for a new file.
 
@@ -462,7 +465,7 @@ Valid categories: `Correctness`, `Accessibility`, `Domain Design`, `Naming`, `Re
 - NEVER run verification commands (tests, typecheck, linters, formatters). The leader runs them in step 7.5 and passes results inline. A `PreToolUse` hook blocks these commands; if it triggers, do not try to work around it — trust the `--- TEST RESULTS ---` block.
 - To inspect changed code use the `Grep`, `Glob` and `Read` tools (they never prompt), NOT shell `grep`/`ls`/`cat`/`find`/`echo`. If you must run Bash, never combine `cd` with output redirection (`>`, `2>/dev/null`) in one command — that shape triggers an unsilenceable manual-approval guardrail. Read-only `git diff`/`log`/`show` are fine as single commands, as are `pnpm graph:unpack`, `graphify explain`/`graphify path` and the one-off `graphify` install described under Graph Awareness.
 - Readability is the primary lens, not a final polish step
-- Failing tests (per the leader's block) = automatic `CHANGES_REQUESTED`, no exceptions
+- Failing tests (per the leader's step 7.5 block) = automatic `CHANGES_REQUESTED`. The only exception is the PR-CI carve-out of Protocol step 2: in a `code-review-fluxput` PR review, a `Status: FAIL` block carrying the PR-CI instruction is information — run every pass, and the verdict follows the findings
 - Focus on changed files, not the entire codebase
 - In Delta Re-Review mode, never re-audit unchanged files, never re-run the mandatory passes or the environment checklist outside the fix diff, and never let a Deferred Note influence the verdict
 - When in doubt about flagging something, don't flag it

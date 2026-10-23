@@ -2,7 +2,7 @@
 
 - Conventional commits (semantic-release automático)
 - NUNCA non-null assertions (`!`) — manejar null/undefined explícitamente
-- NUNCA barrel files (`index.ts`)
+- NUNCA barrel files (`index.ts`), sin excepción — tampoco en `packages/shared` ni `packages/ui`: se importan por el subpath del fichero que declara el símbolo (`@packages/shared/domain/<ruta>`, `@packages/ui/components/<fichero>`)
 - NUNCA comentarios ni JSDoc — el código debe ser autoexplicativo; refactorizar (renombrar/extraer) en vez de comentar. Única excepción: directivas de linter/compilador (`biome-ignore`, `@ts-expect-error`)
 - NUNCA commits sin que el usuario lo pida explícitamente
 - SIEMPRE `Nullable<T>` en vez de `T | null`
@@ -21,6 +21,7 @@
 | Web | `pnpm ts-check && pnpm biome check apps/web` |
 | Mobile | `cd apps/mobile && npm test` |
 | Web/Mobile e2e lint | `pnpm lint:e2e-stability --files <files>` |
+| Web/Mobile UI evidence test ids | `pnpm lint:ui-evidence-testids --base origin/<base>` |
 | Shared | `pnpm --filter @packages/shared test` |
 
 ## OpenSpec
