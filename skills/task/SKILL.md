@@ -3,7 +3,7 @@ name: task
 description: >
   Bootstrap pipeline for Linear tasks. Reads the task, detects environment, resolves OpenSpec reference,
   creates git branch, and returns context to the current leader session for orchestration.
-  Trigger: When user says "/task <FLUX-XXX>" or asks to implement a Linear task.
+  Trigger: When user says "/task [FLUX-XXX]" or asks to implement a Linear task.
 ---
 
 # Task Bootstrap

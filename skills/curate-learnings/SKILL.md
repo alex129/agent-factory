@@ -61,7 +61,7 @@ Read every pending file before deciding anything.
 | **New topic, no owning skill, ≥ 2 independent evidences** | A new skill `.agents/skills/<env>-<topic>/SKILL.md` | Create it and register it (Creating and Registering a Skill) |
 | **New topic, no owning skill, 1 evidence** | One line in `## Pitfalls` of the closest owned skill (add the section at the end when missing) | Never create a skill on one evidence |
 
-Never a destination: `apps/*/docs/patterns.md` (an index of pointers to the skills), `packages/shared/docs/domain-models.md` (a pointer), the generated `.claude/`/`.codex/` copies, workflow skills (`openspec-*`, `task`, `create-*`, `enrich-issue`, `code-review-fluxput`, `idea-to-notion`, `qa-bug`, `release-message`, `product-video`, `curate-learnings`) and imported third-party guides (`vercel-react-best-practices`, `terraform-specialist`). The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
+Never a destination: `apps/*/docs/patterns.md` (an index of pointers to the skills), `packages/shared/docs/domain-models.md` (a pointer), the generated `.claude/`/`.codex/` copies, workflow skills (`openspec-*`, `task`, `create-*`, `enrich-issue`, `code-review-fluxput`, `idea-to-notion`, `qa-report`, `release-message`, `product-video`, `curate-learnings`) and imported third-party guides (`vercel-react-best-practices`, `terraform-specialist`). The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
 
 ## Creating and Registering a Skill
 
