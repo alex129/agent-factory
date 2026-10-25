@@ -159,7 +159,24 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
 
 9.5. **Launch the curator (only after `APPROVED`)**: Once the block's verdict is `APPROVED` — and never on a non-`APPROVED` block — launch exactly 1 `curator` sub-agent using the Curator Template below, once per `APPROVED` round that changed files, before step 10. Read the curation report it references. Its only output besides the report is the learnings queue file `openspec/learnings/pending/{FLUX-XXXX}.md` (one per block, appended to by a later round of the same issue); it never edits docs, skills or `harness/roles.yaml` — the nightly `learnings-curator` routine applies the merged queue in its own docs PR, so a feature run never runs `pnpm harness:build` for curation and never registers a skill. A report containing `No-op` means nothing was queued and no queue file was written; continue to step 10 either way. If the curator cannot run — the launch fails, it dies before writing its report, or it fails again after ONE relaunch (rate limit, timeout, invalid output) — do not wait for the account or the service to recover and do not retry a third time: record `Curator: not run — <reason>` as a Decision, continue to step 10 and state it under "Aprendizajes en cola". The curation can be run later by hand; the block's implementation does not depend on it. When a later round — a follow-up requested on the PR, a CI-fix round, a polish round after the first curation — ends `APPROVED` with changed files, launch the curator again for that round's changed-file list and progress reports; a round that changed no files skips it. Never launch it on a non-`APPROVED` block.
 
-10. **Present final result — NO commit, NO cleanup**: Present to the user: a summary of what was implemented per queue entry, files changed (`git status --short`), verification results, and the reviewer verdict. Add these sections, writing `None` for an empty one:
+10. **Present final result — NO commit, NO cleanup**: Open the final result with the **Resumen**, then present files changed (`git status --short`), verification results, and the reviewer verdict. Add these sections, writing `None` for an empty one:
+    - **Resumen** — carried into the PR body as its first section. In Spanish, plain language, at most ~15 lines, readable by someone who has not seen the code. It is the summary of what was implemented per queue entry. Exactly this shape:
+
+      ```
+      ## Resumen
+      **Qué:** <1–2 líneas: lo que ahora existe o cambia, en lenguaje de producto>
+      **Por qué:** <1 línea: el problema o la petición de origen, con FLUX-XXXX>
+      **Para qué:** <1 línea: el beneficio para el usuario o el equipo>
+
+      **Ejemplos:**
+      - Antes: <…> → Ahora: <…>
+      - <entorno>: <cambio concreto en una línea, con fichero o endpoint>
+
+      **Qué se ha tocado:** <entornos y áreas, una línea>
+      **Dónde mirar primero:** <1–2 ficheros clave y por qué>
+      ```
+
+      `Ejemplos` holds 2–4 lines. In Epic mode it holds exactly one line per child instead: the 2–4 cap does not apply, and the ~15-line cap grows by the lines beyond 4. Build it only from `## Intent`, the implementer and test-writer reports, the review verdict and `git status --short`; claim nothing beyond those sources. No test status, decisions or follow-ups inside it — they have their own sections. On an early or unapproved end it still comes first: `Qué` describes what exists now and states that the run ended unapproved
     - **Decisions** — every choice you took without asking (untagged-section assignments, intent corrections, task-defect resolutions backed by evidence)
     - **Doubts** — every narrowest-safe-option you took where the evidence did not settle the question
     - **Follow-ups** — only what step 9 ruled out of hand by a hard signal (unrequested persisted-data or public-API change, size L or more, its own OpenSpec change) and the curator's follow-ups. Every entry has exactly this compact, decision-ready shape — it is the only accepted shape:
@@ -177,7 +194,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
       At least one option, the first marked Recomendada, ordered best to worst. The evidence (report path + finding) goes in parentheses after the title; no origin paragraph longer than that one line. A fixable finding is never a Follow-up: fixed in this run (in the leftover round when a cap was reached with fixable findings of size S or M left), or — only when that leftover round itself still leaves it unfixed, or it is larger than M (L) (step 9) — one `Not fixed (round cap)` line under Decisions. A Follow-up is a task the user has to open or a decision the user has to take; if it is neither, it does not belong here
     - **Aprendizajes en cola** — present whenever the curator ran, and carried into the PR body: the queue file path `openspec/learnings/pending/{FLUX-XXXX}.md` and a table with one row per entry (rule, kind invariant / procedure, proposed destination, size), copied from the curation report, or, on `No-op`, the statement that no learnings were queued. Omit it only when the curator did not run
 
-    When the run ended early or unapproved (second verification failure in step 7.5, the round cap in step 9, a repeated or unfixable process finding in step 9, a fix implementer that changed no files in step 9c, or a `CHANGES_REQUESTED` with an empty fix list), say so first and include every relevant report. Do NOT commit anything and do NOT delete progress files — they hold the per-entry file lists needed in step 11. State explicitly that the work is ready and that commits will be created only when the user asks for them.
+    When the run ended early or unapproved (second verification failure in step 7.5, the round cap in step 9, a repeated or unfixable process finding in step 9, a fix implementer that changed no files in step 9c, or a `CHANGES_REQUESTED` with an empty fix list), say so first, right after the Resumen, and include every relevant report. Do NOT commit anything and do NOT delete progress files — they hold the per-entry file lists needed in step 11. State explicitly that the work is ready and that commits will be created only when the user asks for them.
 
 11. **Commit phase (only on the user's explicit order)**: When — and only when — the user explicitly asks to commit:
 
