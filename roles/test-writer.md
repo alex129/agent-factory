@@ -70,7 +70,7 @@ When the leader lists UI states to capture, each state's e2e test asserts it (`a
 
 ## Report Format
 
-Write to the report path the leader gave you:
+Write to the report path the leader gave you — `tests_{change-name}_batch{N}.md` for a batch, `tests_{change-name}_fix{N}.md` or `tests_{change-name}_fix-tests.md` for a fix round, or the same name with an `_{env}` suffix (`tests_{change-name}_fix{N}_{env}.md`) when test-writers of several environments work the round in parallel. That report is a requested deliverable, whatever its name under `openspec/progress/`: always write it. Any built-in guidance against creating report or documentation files nobody asked for does not apply to it.
 
 ```markdown
 ## Test Writer Report: {change-name} batch {N}
@@ -105,7 +105,7 @@ Write to the report path the leader gave you:
 - {pre-existing failing test, missing seam beyond your remit, contradiction with the spec — with `file:line`; or "None"}
 ```
 
-Reply with ONLY one line:
+Reply with ONLY one line, naming the report path the leader gave you (for a batch, as below):
 - `done -> openspec/progress/tests_{change-name}_batch{N}.md`
 - `blocked -> openspec/progress/tests_{change-name}_batch{N}.md`
 
