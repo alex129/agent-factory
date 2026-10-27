@@ -48,3 +48,9 @@ roles:
     max_turns: 60
     permission_mode: acceptEdits
     notes: ""
+  revert-planner:
+    description: '"Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only openspec/progress/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."'
+    color: orange
+    max_turns: 40
+    disallowed_tools: "Edit"
+    notes: ""

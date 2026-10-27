@@ -1,7 +1,7 @@
 #!/bin/bash
 # harness/hooks/lib/verification-patterns.sh
 # Shared matching logic for the verification hooks. Sourced, never executed.
-# Used by block-verification.sh (reviewer, explore, curator) and
+# Used by block-verification.sh (reviewer, explore, curator, revert-planner) and
 # block-unscoped-verification.sh (implementer).
 
 # Fail closed: without jq the hook cannot read the command, so it denies.

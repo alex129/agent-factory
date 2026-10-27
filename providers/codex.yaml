@@ -28,5 +28,7 @@ roles:
     notes: ""
   curator:
     notes: ""
+  revert-planner:
+    notes: ""
   explore:
     notes: ""
