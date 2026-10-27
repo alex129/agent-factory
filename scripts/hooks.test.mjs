@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -970,6 +970,70 @@ test('verification hooks fail closed when the shared library is missing', () => 
 	}
 });
 
+test('write hooks fail closed when the shared allow-list library is missing', () => {
+	const directory = mkdtempSync(join(tmpdir(), 'hooks-write-lib-'));
+	try {
+		for (const hook of ['block-non-docs-writes.sh', 'block-non-progress-writes.sh']) {
+			copyFileSync(join(hooksDir, hook), join(directory, hook));
+			const result = spawnSync('bash', [join(directory, hook)], {
+				input: JSON.stringify(bash('echo x > openspec/progress/report.md')),
+				encoding: 'utf8',
+			});
+			assert.equal(result.status, BLOCK, `${hook}: missing allow-list library`);
+		}
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test('write-fence hooks fail closed when WRITE_FENCE_ROLE or ALLOWED_TARGET is empty', () => {
+	const directory = mkdtempSync(join(tmpdir(), 'hooks-write-config-'));
+	const library = join(repoRoot, 'harness', 'hooks', 'lib', 'write-allowlist.sh');
+	const wrapperFor = (role, target) =>
+		[
+			'#!/bin/bash',
+			`REPO_ROOT='${realpathSync(repoRoot)}'`,
+			`source '${library}' || exit 2`,
+			`WRITE_FENCE_ROLE='${role}'`,
+			`ALLOWED_TARGET='${target}'`,
+			"WRITABLE_SCOPE='writable roots'",
+			"DENY_SCOPE='scope'",
+			"DENY_GUIDANCE='guidance'",
+			'run_write_allowlist_hook',
+			'',
+		].join('\n');
+	const run = (role, target) => {
+		const wrapper = join(directory, 'wrapper.sh');
+		writeFileSync(wrapper, wrapperFor(role, target));
+		return spawnSync('bash', [wrapper], {
+			input: JSON.stringify(bash('echo x > openspec/progress/report.md')),
+			encoding: 'utf8',
+		});
+	};
+	try {
+		const configured = run('curator', '^openspec/progress/[^[:space:]]+$');
+		assert.equal(configured.status, ALLOW, 'a configured hook allows the payload');
+
+		const emptyTarget = run('curator', '');
+		assert.equal(emptyTarget.status, BLOCK, 'empty ALLOWED_TARGET exit');
+		assert.match(
+			emptyTarget.stderr,
+			/Blocked: this write-fence hook is misconfigured: ALLOWED_TARGET is not set, so it cannot decide which writes to allow\./,
+			'empty ALLOWED_TARGET message',
+		);
+
+		const emptyRole = run('', '^openspec/progress/[^[:space:]]+$');
+		assert.equal(emptyRole.status, BLOCK, 'empty WRITE_FENCE_ROLE exit');
+		assert.match(
+			emptyRole.stderr,
+			/Blocked: this write-fence hook is misconfigured: WRITE_FENCE_ROLE is not set, so it cannot decide which writes to allow\./,
+			'empty WRITE_FENCE_ROLE message',
+		);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
 test('block-source-writes decisions are unchanged', () => {
 	assertExit('block-source-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
 	assertExit('block-source-writes.sh', bash('sed -i s/a/b/ packages/shared/src/x.ts'), BLOCK, 'sed source');
@@ -1000,4 +1064,153 @@ test('allow-progress-cleanup decisions are unchanged', () => {
 
 	const nonDestructive = runHook('allow-progress-cleanup.sh', bash('git status'));
 	assert.equal(nonDestructive.stdout.trim(), '', 'non-destructive defers (no decision)');
+});
+
+const REVERT_HOOK = 'block-non-progress-writes.sh';
+const REVERT_REPORT = 'openspec/progress/revert_pr-rollback-assessment.md';
+
+test('block-non-progress-writes allows only the revert report and the revert-planner read workflow', () => {
+	const allowed = [
+		['report redirect', `echo x > ${REVERT_REPORT}`],
+		['report append', `echo x >> ${REVERT_REPORT}`],
+		['dot-slash report redirect', `echo x > ./${REVERT_REPORT}`],
+		['absolute repo report redirect', `echo x > ${join(repoRoot, REVERT_REPORT)}`],
+		['report tee', `echo x | tee ${REVERT_REPORT}`],
+		['report tee append', `echo x | tee -a ${REVERT_REPORT}`],
+		['report heredoc', `cat > ${REVERT_REPORT} <<'EOF'\nrollback $(none)\nEOF`],
+		['patch new report', patchBody(REVERT_REPORT)],
+		['patch existing report', patch(updatePatch(REVERT_REPORT))],
+		['dot-slash patch report', patchBody(`./${REVERT_REPORT}`)],
+		['absolute patch report', patchBody(join(repoRoot, REVERT_REPORT))],
+		['apply_patch heredoc report', applyPatchHeredoc(updatePatch(REVERT_REPORT))],
+		['rm report', `rm ${REVERT_REPORT}`],
+		['changed migrations', 'git diff --name-only --diff-filter=AM abc1234...HEAD -- apps/backend/prisma/migrations'],
+		['migrations at a sha', 'git ls-tree abc1234 apps/backend/prisma/migrations/'],
+		['merge base', 'git merge-base origin/develop HEAD'],
+		['schema at a sha', 'git show abc1234:apps/backend/prisma/schema.prisma'],
+		['cat migrations', 'cat apps/backend/prisma/migrations/20260101000000_x/migration.sql'],
+		['rg migrations', 'rg -n "DROP COLUMN" apps/backend/prisma/migrations'],
+		['graph unpack', 'pnpm graph:unpack'],
+		['graphify explain', 'graphify explain WorkOrder'],
+		['graphify path', 'graphify path "WorkOrder" "Asset"'],
+		['pinned graphify install', "uv tool install 'graphifyy[sql,terraform]==0.9.62'"],
+		['stderr to dev null', 'cat apps/backend/prisma/schema.prisma 2>/dev/null'],
+	];
+	for (const [label, payloadOrCommand] of allowed) {
+		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
+		assertExit(REVERT_HOOK, payload, ALLOW, label);
+	}
+});
+
+test('block-non-progress-writes denies every path except the revert report and every unlisted command', () => {
+	const blocked = [
+		['implementer report', 'echo x > openspec/progress/impl_x_batch1.md'],
+		['curation report', 'echo x > openspec/progress/curation_x.md'],
+		['revert report with another extension', 'echo x > openspec/progress/revert_x.txt'],
+		['revert report in a subdirectory', 'echo x > openspec/progress/revert_x/y.md'],
+		['revert report with no change name', 'echo x > openspec/progress/revert_.md'],
+		['progress tee of another report', 'tee openspec/progress/tests_x_batch1.md'],
+		['patch another progress report', patchBody('openspec/progress/impl_x_batch1.md')],
+		['patch revert report with another extension', patchBody('openspec/progress/revert_x.txt')],
+		['learnings queue redirect', 'echo x > openspec/learnings/pending/FLUX-1.md'],
+		['learnings queue patch', patchBody('openspec/learnings/pending/FLUX-1.md')],
+		['migration sql redirect', 'echo x > apps/backend/prisma/migrations/20260101000000_x/migration.sql'],
+		['migration sql patch', patch(updatePatch('apps/backend/prisma/migrations/20260101000000_x/migration.sql'))],
+		['schema redirect', 'echo x >> apps/backend/prisma/schema.prisma'],
+		['schema sed', 'sed -i s/a/b/ apps/backend/prisma/schema.prisma'],
+		['rollback doc', 'echo x > docs/infrastructure/ROLLBACK.md'],
+		['migrations skill', 'echo x > .agents/skills/backend-db-migrations/SKILL.md'],
+		['roles mapping', 'tee harness/roles.yaml'],
+		['harness hook', 'tee harness/hooks/block-non-progress-writes.sh'],
+		['workflow', 'echo x > .github/workflows/ci.yml'],
+		['source file', 'echo x > apps/backend/src/a.ts'],
+		['patch source', patchBody('apps/backend/src/a.ts')],
+		['parent segment from progress', 'echo x > openspec/progress/../learnings/pending/FLUX-1.md'],
+		['parent segment inside the name', `echo x > openspec/progress/revert_x/../impl_x.md`],
+		['glob in the report name', 'tee openspec/progress/revert_*.md'],
+		['expansion in the report name', 'tee openspec/progress/revert_$X.md'],
+		['git metadata under progress', 'tee openspec/progress/HEAD'],
+		['git config', 'echo x > .git/config'],
+		['git refs', 'echo x > .git/refs/heads/x'],
+		['mkdir progress', 'mkdir openspec/progress'],
+		['mkdir progress subdirectory', 'mkdir -p openspec/progress/sub'],
+		['rm another progress report', 'rm openspec/progress/impl_x_batch1.md'],
+		['rm recursive progress', 'rm -r openspec/progress'],
+		['cp into source', `cp ${REVERT_REPORT} apps/backend/src/a.ts`],
+		['mv report out', `mv ${REVERT_REPORT} openspec/progress/impl_x.md`],
+		['touch another report', 'touch openspec/progress/curation_x.md'],
+		['cd', 'cd apps/backend'],
+		['cd chained with a read', 'cd apps/backend && cat package.json'],
+		['node interpreter', 'node -e "1"'],
+		['python interpreter', 'python3 -c "1"'],
+		['bash interpreter', 'bash -c "echo x"'],
+		['pnpm test', 'pnpm test'],
+		['pnpm backend test', 'pnpm --filter backend test'],
+		['pnpm ts-check', 'pnpm ts-check'],
+		['pnpm harness build', 'pnpm harness:build'],
+		['unknown command', 'curl https://example.com'],
+		['unpinned graphify install', 'uv tool install graphifyy'],
+		['git commit', 'git commit -m x'],
+		['git checkout', 'git checkout develop'],
+		['command substitution write', `echo $(echo x) > ${REVERT_REPORT}`],
+	];
+	for (const [label, payloadOrCommand] of blocked) {
+		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
+		assertExit(REVERT_HOOK, payload, BLOCK, label);
+	}
+});
+
+test('block-non-progress-writes denies a symlink under progress that resolves outside the report', () => {
+	const directory = mkdtempSync(join(tmpdir(), 'hooks-revert-'));
+	const linkName = `revert_symlink_${process.pid}.md`;
+	const linkPath = join(repoRoot, 'openspec', 'progress', linkName);
+	try {
+		symlinkSync(join(directory, 'outside.md'), linkPath);
+		assertExit(REVERT_HOOK, bash(`echo x > openspec/progress/${linkName}`), BLOCK, 'redirect through a symlink');
+		assertExit(REVERT_HOOK, patchBody(`openspec/progress/${linkName}`), BLOCK, 'patch through a symlink');
+	} finally {
+		rmSync(linkPath, { force: true });
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+function runDispatch(agentType, payload) {
+	const result = spawnSync('bash', [join(hooksDir, 'codex-dispatch.sh')], {
+		input: JSON.stringify({ agent_type: agentType, ...payload }),
+		encoding: 'utf8',
+		cwd: repoRoot,
+	});
+	return { code: result.status, stderr: result.stderr };
+}
+
+test('codex-dispatch revert-planner arm allows its report and blocks source writes, the queue and verification', () => {
+	const allowed = [
+		['report redirect', bash(`echo x > ${REVERT_REPORT}`)],
+		['report patch', patchBody(REVERT_REPORT)],
+		['read workflow', bash('git merge-base origin/develop HEAD')],
+	];
+	for (const [label, payload] of allowed) {
+		assert.equal(runDispatch('revert-planner', payload).code, ALLOW, `revert-planner: ${label}`);
+	}
+	const blocked = [
+		['source redirect', bash('echo x > apps/backend/src/a.ts')],
+		['source patch', patchBody('apps/backend/src/a.ts')],
+		['learnings queue redirect', bash('echo x > openspec/learnings/pending/FLUX-1.md')],
+		['learnings queue patch', patchBody('openspec/learnings/pending/FLUX-1.md')],
+		['other progress report', bash('echo x > openspec/progress/impl_x_batch1.md')],
+		['backend test', bash('pnpm --filter backend test')],
+		['ts-check', bash('pnpm ts-check')],
+	];
+	for (const [label, payload] of blocked) {
+		const { code, stderr } = runDispatch('revert-planner', payload);
+		assert.equal(code, BLOCK, `revert-planner: ${label}`);
+		assert.match(stderr, /^Blocked:/, `revert-planner: ${label} is denied by a hook, not by a crash`);
+	}
+});
+
+test('block-verification blocks the verification commands the revert-planner must never run', () => {
+	for (const command of ['pnpm --filter backend test', 'pnpm ts-check', 'pnpm test']) {
+		assertExit('block-verification.sh', bash(command), BLOCK, command);
+	}
+	assertExit('block-verification.sh', bash('git merge-base origin/develop HEAD'), ALLOW, 'read workflow');
 });

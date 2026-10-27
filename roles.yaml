@@ -106,6 +106,16 @@ roles:
       - mobile-api
       - mobile-testing
       - test-impact
+  revert-planner:
+    tier: support
+    effort: balanced
+    hooks: [block-non-progress-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - backend-db-migrations
+      - backend-domain-model
   explore:
     tier: builder
     effort: rigorous

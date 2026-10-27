@@ -42,6 +42,10 @@ case "$agent_type" in
     run_hook block-non-docs-writes.sh
     run_hook block-verification.sh
     ;;
+  revert-planner)
+    run_hook block-non-progress-writes.sh
+    run_hook block-verification.sh
+    ;;
   reviewer)
     run_hook block-source-writes.sh
     run_hook block-verification.sh

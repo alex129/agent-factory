@@ -11,7 +11,7 @@ export function getRepoRoot() {
 
 const EXTERNAL_SKILLS = ['terraform-specialist', 'vercel-react-best-practices'];
 
-const AGENT_ROLES = ['leader', 'implementer', 'test-writer', 'reviewer', 'curator'];
+const AGENT_ROLES = ['leader', 'implementer', 'test-writer', 'reviewer', 'curator', 'revert-planner'];
 
 const CLAUDE_SKILLS_DIR = '.claude/skills';
 const CODEX_SKILLS_DIR = '.codex/skills';
@@ -216,7 +216,7 @@ function applyGitignore(current) {
 	return `${base}\n${block}`;
 }
 
-const CODEX_AGENT_ROLES = ['implementer', 'test-writer', 'reviewer', 'curator', 'explore'];
+const CODEX_AGENT_ROLES = ['implementer', 'test-writer', 'reviewer', 'curator', 'revert-planner', 'explore'];
 const CODEX_MAIN_AGENT = 'leader';
 const CODEX_SANDBOX_MODE = 'workspace-write';
 const CODEX_READ_ONLY_SANDBOX_MODE = 'read-only';
@@ -235,6 +235,8 @@ const CODEX_ROLE_DESCRIPTIONS = {
 	reviewer: 'Reviews the block for correctness, accessibility, conventions and smells; never edits code, never runs verification.',
 	curator:
 		'Queues the generalizable learnings of an APPROVED block as openspec/learnings/pending/<issue>.md with their proposed destination (conventions or skill); the nightly learnings-curator routine applies them. Launched by the leader once per APPROVED round. NEVER edits docs or skills, NEVER writes code, NEVER asks questions, NEVER runs verification.',
+	'revert-planner':
+		'Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only openspec/progress/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks.',
 	explore:
 		'Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.',
 };
@@ -242,7 +244,7 @@ const CODEX_ROLE_DESCRIPTIONS = {
 const CODEX_ROLE_APPENDICES = {
 	leader: `## Platform notes (Codex)
 
-- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"curator"\`, \`"explore"\`} — never role-less. Use \`"test-writer"\` for the integration/e2e test batch that follows an entry's implementer batches (step 7). Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. Use \`"curator"\` once per \`APPROVED\` block (step 9.5). A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"curator"\`, \`"revert-planner"\`, \`"explore"\`} — never role-less. Use \`"test-writer"\` for the integration/e2e test batch that follows an entry's implementer batches (step 7). Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. Use \`"curator"\` once per \`APPROVED\` block (step 9.5), and \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened (step 9.6). A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
 - When a high-risk implementer replies \`intent -> <path>\`, it has stopped and is waiting: after judging the intent report, continue that **same** agent with \`followup_task\`, sending \`OK\` or your correction, then \`wait_agent\` again for its \`done\`/\`blocked\` reply. Never spawn a new implementer to continue a pending intent.
 - There is no \`AskUserQuestion\` tool: ask the user directly in chat and wait for the answer.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
@@ -270,9 +272,15 @@ const CODEX_ROLE_APPENDICES = {
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
 	curator: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only to your target files and \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes outside \`apps/*/docs/\`, \`packages/*/docs/\`, \`.agents/skills/<name>/\`, \`openspec/progress/\` and the single file \`harness/roles.yaml\`, and blocks every verification command, \`pnpm harness:build\` included.
+- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only your learnings queue file \`openspec/learnings/pending/<issue>.md\` and your report under \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path (docs, skills and \`harness/roles.yaml\` included), and blocks every verification command, \`pnpm harness:build\` included.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`,
+	'revert-planner': `## Platform notes (Codex)
+
+- You are spawned by the leader with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders under \`apps/backend/prisma/migrations/\`. Write with \`apply_patch\` only your report \`openspec/progress/revert_<change>.md\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path, and blocks every verification command, \`pnpm harness:build\` included.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`show\`/\`ls-tree\`/\`merge-base\` are fine.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
 	explore: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "explore"\` for a read-only broad-exploration step. Read with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines; never write source and never run verification (tests, typecheck, linters, builds) — a PreToolUse hook blocks both \`apply_patch\` writes to source and every verification command. Return your findings as conclusions with \`file:line\`, and state the breadth you searched.
@@ -288,7 +296,7 @@ Fluxput: plataforma de soporte de campo. Monorepo pnpm con Clean Architecture.
 You are running on the main thread, which is the **leader** role. Before doing any work, read \`.codex/agents/leader.md\` — it is the full leader Orchestration Protocol — and follow it step by step without skipping steps.
 
 - Present the batch plan and get the user's approval before any implementation (leader step 5). There is no \`AskUserQuestion\` tool: ask in chat and wait for the answer.
-- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"curator"\`, \`"explore"\`} — never role-less. Use \`"test-writer"\` for the integration/e2e test batch that follows an entry's implementer batches (step 7). Use \`"explore"\` for the read-only broad-exploration step before planning, and \`"curator"\` once per \`APPROVED\` block. Continue an implementer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"curator"\`, \`"revert-planner"\`, \`"explore"\`} — never role-less. Use \`"test-writer"\` for the integration/e2e test batch that follows an entry's implementer batches (step 7). Use \`"explore"\` for the read-only broad-exploration step before planning, \`"curator"\` once per \`APPROVED\` block, and \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened. Continue an implementer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to \`apps/\`, \`packages/\`, \`src/\`, \`tests/\` on the main thread. Delegate every code change to the implementer.
 - The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
 - Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them \`linear-server\` and \`github\` so their tool ids match the skills; Notion is configured per developer.

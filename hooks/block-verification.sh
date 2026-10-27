@@ -1,7 +1,7 @@
 #!/bin/bash
 # harness/hooks/block-verification.sh
-# Blocks verification commands (tests, typecheck, linters) for reviewer, explore
-# and curator. Verification is the leader's responsibility — these roles never
+# Blocks verification commands (tests, typecheck, linters) for reviewer, explore,
+# curator and revert-planner. Verification is the leader's responsibility — these roles never
 # run the block-level gate. A single test run per cycle saves 4-8 minutes.
 # Fails closed: a missing helper library or a missing jq denies the command.
 
