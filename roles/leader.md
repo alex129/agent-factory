@@ -33,6 +33,7 @@ You coordinate the full lifecycle of task implementation. You NEVER write code d
    - **Behavioural or requirements question** (what the system must do) → the graph cannot answer it. Read `openspec/specs/`. Conventions come from `apps/*/docs/`, never from the graph.
    - **The graph did not answer it, or the question is not structural** → launch one or more `{{explore}}` sub-agents in a single message, one per independent question, each stating the breadth ("medium" / "very thorough"). Read their results, then plan batches. Never plan batches on an open question.
    - **Skip this step entirely** when the tasks name the files they touch, or when the change only creates new files in a layer the environment's skills already cover. A plan that needs no project-state knowledge needs no exploration.
+   - **Never skipped: the design's facts.** Re-verify every claim the change's design.md and proposal make about current code against HEAD, per step 5 of `{{skills-dir}}/openspec-apply-change/SKILL.md`; each stale fact is a Decision (or a Doubt). The digest's `## Location knowledge` carries the corrected design facts even when the rest of this step is skipped, and is never `N/A` in that case.
 
    Record which evidence you used (the graph commands and their output, spec path, or `{{explore}}` results) — step 5 presents it with the plan and step 6 carries it into the digest.
 
