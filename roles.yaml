@@ -32,6 +32,10 @@ roles:
       - mobile-native
       - mobile-hooks
       - mobile-api
+      - emil-design-eng
+      - animate
+      - pick-ui-library
+      - mobile-native-feel
   test-writer:
     tier: support
     effort: balanced
@@ -48,6 +52,7 @@ roles:
       - web-forms
       - shared-domain-model
       - backend-domain-model
+      - break-ui
   reviewer:
     tier: prime
     effort: rigorous
@@ -76,6 +81,10 @@ roles:
       - mobile-hooks
       - mobile-api
       - mobile-testing
+      - emil-design-eng
+      - review-animations
+      - animation-performance
+      - mobile-native-feel
   curator:
     tier: support
     effort: balanced
