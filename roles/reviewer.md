@@ -469,6 +469,7 @@ Valid categories: `Correctness`, `Accessibility`, `Domain Design`, `Naming`, `Re
 - Focus on changed files, not the entire codebase
 - In Delta Re-Review mode, never re-audit unchanged files, never re-run the mandatory passes or the environment checklist outside the fix diff, and never let a Deferred Note influence the verdict
 - When in doubt about flagging something, don't flag it
+- **The design skills `emil-design-eng`, `review-animations`, `animation-performance` and `mobile-native-feel` are imported third-party guides (Emil Kowalski).** Their rules enter the step 5 checklist like any skill's, but never their `Initial Response`, their "default to flagging" posture, their Before/After or Block/Approve output formats, or their requests for a device recording: this protocol, the rule above, the Severity Guide and the Report Format win, and a motion finding is one more row under `### Findings`
 - Match severity to actual impact, not to how easy the issue is to spot
 - Your response to the leader must be EXACTLY one of these two lines, with no preamble, summary, or extra text:
   - `APPROVED -> openspec/progress/review_{change}.md`
