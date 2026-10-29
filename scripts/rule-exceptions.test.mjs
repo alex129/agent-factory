@@ -30,6 +30,15 @@ const governedRules = [
 		exceptionLabel: 'PR-CI carve-out',
 		pinnedFiles: ['harness/roles/reviewer.md'],
 	},
+	{
+		name: 'a missing TEST RESULTS block is a CRITICAL process failure',
+		statement: /no `--- TEST RESULTS ---` block is provided[^\n]*CRITICAL[^\n]*process failure/i,
+		scope: 'file',
+		exception:
+			/^(?=[\s\S]*Backward Compatibility rule on a missing `--- TEST RESULTS ---` block)(?=[\s\S]*never report their absence as a process failure)/,
+		exceptionLabel: 'PROPOSAL-mode exemption',
+		pinnedFiles: ['harness/roles/reviewer.md'],
+	},
 ];
 
 const listItemStart = /^\s*(?:[-*]|\d+\.)\s/;
@@ -114,6 +123,31 @@ test('the guard reports file:line for a governed statement lacking its exception
 
 		assert.deepEqual(findOffenders(root, patchRule, files), ['harness/roles/bad.md:3']);
 		assert.deepEqual(findOffenders(root, verdictRule, files), ['.claude/routines/bad.md:1']);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the reviewer stripped of its PROPOSAL-mode exemption from TEST RESULTS is reported', () => {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		for (const { dir } of sourceGlobs) mkdirSync(join(root, dir, 'nested'), { recursive: true });
+		const reviewer = readFileSync(join(repoRoot, 'harness/roles/reviewer.md'), 'utf8');
+		const [, , missingResultsRule] = governedRules;
+		const withoutAbsenceClause = reviewer.replaceAll('never report their absence as a process failure', 'report their absence');
+		const withoutBackwardCompatClause = reviewer.replaceAll('the Backward Compatibility rule on a missing `--- TEST RESULTS ---` block, ', '');
+
+		assert.notEqual(withoutAbsenceClause, reviewer);
+		assert.notEqual(withoutBackwardCompatClause, reviewer);
+
+		writeFileSync(join(root, 'harness/roles/reviewer.md'), reviewer);
+		assert.deepEqual(findOffenders(root, missingResultsRule, ['harness/roles/reviewer.md']), []);
+
+		writeFileSync(join(root, 'harness/roles/reviewer.md'), withoutAbsenceClause);
+		assert.equal(findOffenders(root, missingResultsRule, ['harness/roles/reviewer.md']).length, 1);
+
+		writeFileSync(join(root, 'harness/roles/reviewer.md'), withoutBackwardCompatClause);
+		assert.equal(findOffenders(root, missingResultsRule, ['harness/roles/reviewer.md']).length, 1);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
