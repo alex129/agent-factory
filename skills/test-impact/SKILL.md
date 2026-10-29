@@ -87,7 +87,6 @@ Integration folders are under `apps/backend/tests/integration/`; web areas under
 These web specs depend on each other through Playwright project `dependencies`; selecting one always selects the other (the Preflight plan also expands them):
 
 - `apps/web/e2e/domain/channels/channels.integration.test.ts` ↔ `apps/web/e2e/domain/channels/whatsapp-functions.integration.test.ts`
-- `apps/web/e2e/domain/customization/operations-settings.integration.test.ts` ↔ `apps/web/e2e/domain/operations/work-sheet-visit-travel-times.integration.test.ts`
 
 ## Cross-cutting paths (WIDE impact)
 
