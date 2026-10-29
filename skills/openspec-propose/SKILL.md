@@ -11,12 +11,12 @@ metadata:
 
 Propose a new change - create the change and generate all artifacts in one step.
 
-I'll create a change with artifacts:
+I'll create a change whose artifacts an `implementer` artifact batch writes:
 - proposal.md (what & why)
 - design.md (how)
 - tasks.md (implementation steps)
 
-When done, I'll launch the `openspec-to-linear` skill to create the Linear epic + subtasks.
+When done, the artifacts go through the mandatory proposal audit (skill `openspec-audit-proposal`, `propose` context). Only an APPROVED verdict, or your explicit override of a non-APPROVED one, launches the `openspec-to-linear` skill to create the Linear epic + subtasks.
 
 When ready to implement, run /openspec-apply-change
 
@@ -34,6 +34,8 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    > "What change do you want to work on? Describe what you want to build or fix."
 
    From their description, derive a kebab-case name (e.g., "add user authentication" → `add-user-auth`).
+
+   The name never ends in `apps`, `packages`, `src` or `tests` (e.g. `fix-shared-packages` → `fix-shared-package-imports`): the leader's Bash write of `openspec/changes/<name>/review.md` would contain one of those path segments and be blocked (see Change-Name Fallback in skill `openspec-audit-proposal`). Pick a different name when the derived one would.
 
    **IMPORTANT**: Do NOT proceed without understanding what the user wants to build.
 
@@ -73,13 +75,15 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    - `applyRequires`: array of artifact IDs needed before implementation (e.g., `["tasks"]`)
    - `artifacts`: list of all artifacts with their status and dependencies
 
-5. **Create artifacts in sequence until apply-ready**
+5. **Create artifacts in sequence until apply-ready, through the implementer artifact batch**
 
-   Use the **TodoWrite tool** to track progress through the artifacts.
+   This session never writes an artifact itself. Launch one `implementer` whose prompt says `artifact batch`, with:
+   - a context digest whose `## Intent` comes from the exploration's Problem & Goal and the user's ask, never from a proposal, per the `leader-evidence-grounding` capability (without an `exploration.md`: the user's ask, with that gap stated in the section); `## Conventions` naming the docs of every environment the change touches; `## Skills` listing `openspec-propose` and `openspec-explore`;
+   - the change name and the report path `openspec/progress/impl_{change}_propose.md`.
 
-   Loop through artifacts in dependency order (artifacts with no pending dependencies first):
+   The batch writes only under `openspec/changes/<name>/`, runs `openspec validate <name> --strict` and replies `done -> <path>` or `blocked -> <path>`. Use the **TodoWrite tool** to track progress through the artifacts.
 
-   a. **For each artifact that is `ready` (dependencies satisfied)**:
+   a. **What the artifact batch does, in dependency order, for each artifact that is `ready` (dependencies satisfied)**:
       - Get instructions:
         ```bash
         openspec instructions <artifact-id> --change "<name>" --json
@@ -108,39 +112,45 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
       - Show brief progress: "Created <artifact-id>"
 
    b. **Continue until all `applyRequires` artifacts are complete**
-      - After creating each artifact, re-run `openspec status --change "<name>" --json`
+      - On `done`, read the report, then re-run `openspec status --change "<name>" --json`
       - Check if every artifact ID in `applyRequires` has `status: "done"` in the artifacts array
-      - Stop when all `applyRequires` artifacts are done
+      - Relaunch the artifact batch for any `applyRequires` artifact still missing; stop when all are done
 
-   c. **If an artifact requires user input** (unclear context):
-      - Use **AskUserQuestion tool** to clarify
-      - Then continue with creation
+   c. **If the artifact batch replies `blocked`** (an artifact needs user input):
+      - Read its report and use the **AskUserQuestion tool** to ask the user the question it names
+      - Relaunch the artifact batch with the answer, then continue with creation
 
-6. **Show final status**
+6. **Audit the proposal**
+
+   Show the status, then run the mandatory proposal audit:
    ```bash
    openspec status --change "<name>"
    ```
+   Follow skill `openspec-audit-proposal` in the `propose` context. It may ask the user about product decisions, fixes the rest through artifact batches, and writes `openspec/changes/<name>/review.md`. If findings remain at the cap, show them and let the user decide whether to edit the artifacts (a new audit run follows the edits) or to override.
 
 7. **Create the Linear epic**
 
-   Once all `applyRequires` artifacts are done, invoke the **`openspec-to-linear`** skill (via the Skill tool) passing the change name `<name>` as argument. That skill creates the Linear epic with subtasks in Backlog (no cycle), asks which user to assign ALL issues to, sets internal blockedBy dependencies between subtasks, checks whether the epic is blocked by other pending epics/tasks in backlog (setting `blockedBy`/`relatedTo` on the epic or affected subtasks), and updates tasks.md with the Linear IDs.
+   Only when `review.md` is fresh and APPROVED, or when the user explicitly overrides a non-APPROVED verdict at the cap (pass that override on to `openspec-to-linear`, so its precondition does not refuse), invoke the **`openspec-to-linear`** skill (via the Skill tool) passing the change name `<name>` as argument. That skill creates the Linear epic with subtasks in Backlog (no cycle), asks which user to assign ALL issues to, sets internal blockedBy dependencies between subtasks, checks whether the epic is blocked by other pending epics/tasks in backlog (setting `blockedBy`/`relatedTo` on the epic or affected subtasks), and updates tasks.md with the Linear IDs.
 
 **Output**
 
-After completing all artifacts and the Linear epic, summarize:
+After completing all artifacts, the audit and the Linear epic, summarize:
 - Change name and location
 - List of artifacts created with brief descriptions
-- Linear epic and subtasks created (IDs from the openspec-to-linear skill)
+- Proposal audit: verdict, rounds, the path `openspec/changes/<name>/review.md`, and the unresolved findings or the user's override
+- Linear epic and subtasks created (IDs from the openspec-to-linear skill), only when step 7 ran
 - What's ready: "All artifacts created! Ready for implementation."
 - Prompt: "Run `/openspec-apply-change` or ask me to implement to start working on the tasks."
 
 **Tasks.md conventions (this project)**
 
-- Condensed batches, not atomic steps: each task is a coherent block of work completable in one session (e.g. "domain multi-cardinality: VO + entity + builder + schemas, with unit tests"), never a checklist of file-by-file micro-steps. A change of medium size should land around 6-10 tasks total.
-- Group by environment in dependency order: `## 1. Shared` → `## 2. Backend` → `## 3. Web` / `## 4. Mobile` (only the groups the change touches).
-- Tests travel INSIDE each task, never as a separate task or final block: Shared tasks include their unit tests; Backend tasks include unit tests (use cases) and integration tests (routes/RBAC/contracts); Web tasks include unit tests plus one final e2e task covering the full user flow.
+- Condensed batches, not atomic steps: each task is a coherent block of work completable in one session (e.g. "domain multi-cardinality: VO + entity + builder + schemas"), never a checklist of file-by-file micro-steps. A change of medium size should land around 6-10 tasks total.
+- Group by environment in dependency order: `## 1. Shared` → `## 2. Backend` → `## 3. Web` / `## 4. Mobile` (only the groups the change touches), or `## N. Harness: <area>` sections, one per coherent area, for a harness change.
+- Within a section, production tasks first, then that environment's test task(s) marked `(test-writer)` (Shared: unit; Backend: unit for use cases and domain, integration for routes/RBAC/contracts; Web / Mobile: unit plus one e2e task covering the full user flow; Harness: `scripts/harness/*.test.mjs`). Tests and their support (Object Mothers, mocks, seeds, e2e fixtures) never go inside a production task; the leader routes the `(test-writer)` tasks to the test-writer.
 - Never add a "Verification" / "QA" / "final checks" group — verification belongs to each task and to the reviewer.
-- A "Verify with" line may name ONLY the implementer's scoped checks: `pnpm --filter <pkg> exec vitest run [--project=unit] <path>` with an explicit path, or `pnpm --filter <pkg> ts-check`. Integration and e2e tests are written inside the task but executed by the leader gate / CI, so they never appear in "Verify with".
+- A "Verify with" line is optional. On a production task it names ONLY `pnpm --filter <pkg> ts-check` or `pnpm --filter <pkg> exec vitest run [--project=<unit project>] <path>` over a test file that already exists (backend `unit-fast` or `unit-isolated`, web `unit`); in a `Harness: <area>` section, `pnpm harness:build` then `pnpm harness:check`. A harness `(test-writer)` task may name `pnpm harness:test`. Integration and e2e runs belong to the leader gate and CI, never to "Verify with".
+- Same shape as the `tasks` rules of `openspec/config.yaml`.
+
 **Artifact Creation Guidelines**
 
 - Follow the `instruction` field from `openspec instructions` for each artifact type
@@ -156,6 +166,6 @@ After completing all artifacts and the Linear epic, summarize:
 - Always read dependency artifacts before creating a new one
 - If context is critically unclear, ask the user - but prefer making reasonable decisions to keep momentum
 - If a change with that name already exists, ask if user wants to continue it or create a new one
-- Verify each artifact file exists after writing before proceeding to next
+- Never write an artifact in this session: the implementer artifact batch writes every one (step 5); check that each exists with `openspec status` before proceeding
 - If `exploration.md` exists, treat it as the source of truth; never contradict its Decisions without flagging it to the user
 - Never re-ask the user anything already answered in `exploration.md` (Resolved Questions / Decisions)
