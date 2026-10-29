@@ -5,7 +5,7 @@ description: "Use when an OpenSpec change must pass the mandatory proposal audit
 
 # OpenSpec Audit Proposal
 
-The leader session runs this loop over one change, `openspec/changes/<change>/`: the `reviewer` audits the artifacts in PROPOSAL mode, an `implementer` artifact batch fixes what evidence settles, the reviewer re-reviews the fix in delta mode, and the leader persists the verdict in `openspec/changes/<change>/review.md` together with a hash of the artifacts it covers. Every caller names one context; the context decides what happens to product decisions and to findings left at the cap. The reviewer never edits an artifact, and the leader never writes artifact content: an implementer `artifact batch` does. The leader's only writes under `openspec/changes/`, each a Bash command, are `review.md` (step 7), the ` [FLUX-<n>]` header tags and blocker blockquotes `openspec-to-linear` adds to `tasks.md` (its Steps 5.6.3 and 6), and the `openspec new change` scaffold and the `mv` of `exploration.md` into the change (`openspec-propose` step 3).
+The leader session runs this loop over one change, `openspec/changes/<change>/`: the `reviewer` audits the artifacts in PROPOSAL mode, an `implementer` artifact batch fixes what evidence settles, the reviewer re-reviews the fix in delta mode, and the leader persists the verdict in `openspec/changes/<change>/review.md` together with a hash of the artifacts it covers. Every caller names one context; the context decides what happens to product decisions and to findings left at the cap. The reviewer never edits an artifact, and the leader never writes artifact content: an implementer `artifact batch` does. In this loop the leader writes only `review.md`, with Bash (step 7); its full set of bounded writes under `openspec/changes/` is `harness/roles/leader.md` › What you NEVER do.
 
 This skill is distinct from `openspec-review-proposal`, the human walkthrough of a proposer PR's Open Items, invoked only by a user as a slash command. This one is the agent audit every proposal goes through.
 
@@ -15,7 +15,7 @@ This skill is distinct from `openspec-review-proposal`, the human walkthrough of
 |---|---|---|---|
 | `propose` | interactive `openspec-propose`; `openspec-to-linear` run by a user; the leader at the `/task` plan gate, on the user's request | Ask the user before fixing it; the answer joins the fix list | Stop, show the findings; the user decides whether to edit or override |
 | `planning-gate` | `/task` through the leader (the "Never skipped" bullet of step 3.6); `epic-task-implementer` | Never asked and never fixed: it goes to the step-5 plan Doubts (leader) or to the routine's doubt triage | Not fixed; same destination as a product decision |
-| `unattended` | `qa-bug-proposer`, `backlog-dev-proposer` | Never asked: the artifact batch records it as an Open Item with the conservative option applied, and the finding counts as resolved for the verdict | The non-APPROVED verdict is recorded in `review.md` |
+| `unattended` | `qa-bug-proposer`, `backlog-dev-proposer` | Never asked: the artifact batch records it as an Open Item with the conservative option applied (`harness/roles/reviewer.md` › Proposal Review › Verdict counts it as resolved) | The non-APPROVED verdict is recorded in `review.md` |
 
 An artifact batch that needs a user input replies `blocked`. Only in the `propose` context does the leader ask the user and relaunch the batch with the answer; in the other two the blocked item becomes a product decision of that context.
 
@@ -120,7 +120,7 @@ Report: openspec/progress/proposal-review_{change}.md
 --- END PROPOSAL REVIEW ---
 ```
 
-Expected reply: `APPROVED -> <report path>` or `CHANGES_REQUESTED -> <report path>`. APPROVED means no unresolved CRITICAL; an `unattended` Open Item carrying the conservative option counts as resolved.
+Expected reply: `APPROVED -> <report path>` or `CHANGES_REQUESTED -> <report path>`, decided by `harness/roles/reviewer.md` › Proposal Review › Verdict.
 
 APPROVED ends the run: go to step 7. Its WARNINGs stay listed in the report that becomes `review.md`.
 
@@ -175,7 +175,7 @@ Diff:
 --- END FIX DIFF ---
 ```
 
-The snapshot diff holds exactly the lines the fix batch changed, also for an untracked new change. In this re-review a prior finding whose suggested fix was applied, a deliberate drop of its subject included, is `Resolved`; one whose subject was removed on purpose otherwise is `No longer applicable`. Then return to step 3's verdict handling and step 4.
+The snapshot diff holds exactly the lines the fix batch changed, also for an untracked new change. The reviewer judges each prior finding per `harness/roles/reviewer.md` › Proposal Review › Proposal delta re-review. Then return to step 3's verdict handling and step 4.
 
 **Cross-session delta.** When a gate finds `review.md` stale, round 1 of the new run is a delta re-review only when a verified `<base>` exists, in the same session as in a later one or a fresh routine container (step 8 removed the previous run's snapshots): `review.md` is the PREVIOUS REVIEW, and the FIX DIFF is `git diff <base> -- openspec/changes/<change>`. The cases below decide whether such a `<base>` exists; when none does, round 1 is a FULL audit (no previous review, no fix diff).
 
@@ -221,7 +221,7 @@ Keep the appended text free of `apps/`, `packages/`, `src/` and `tests/`: refer 
 
 The `- Artifact hash:` and `- Verdict:` lines are what every later Freshness Check reads; a re-audit replaces the whole file through step 7.3.
 
-**Change-Name Fallback.** `harness/hooks/block-leader-writes.sh:10-11` blocks a leader `cp` or `>>` whose text contains `apps/`, `packages/`, `src/` or `tests/`, and `openspec/changes/<change>/` contains one of them when the change name ends in `apps`, `packages`, `src` or `tests`. `openspec-propose` and the proposer routines' slug rules forbid such names, so only a change created before this rule reaches the fallback. The snapshot in step 5 is never blocked (it starts with `test`, and its text holds `openspec/changes/<change>` followed by a space), so the leader runs it itself in every case. Only steps 7.3-7.4 move: the leader computes 7.1 and 7.2, then launches a final artifact batch after the final verdict that writes `openspec/changes/<change>/review.md` with the same content (the final report, verdict, rounds, the hash the leader recomputed and HEAD). This is the single exception to the leader writing `review.md` with Bash.
+**Change-Name Fallback.** `harness/hooks/block-leader-writes.sh:10-11` blocks a leader `cp` or `>>` whose text contains `apps/`, `packages/`, `src/` or `tests/`, and `openspec/changes/<change>/` contains one of them when the change name ends in `apps`, `packages`, `src` or `tests`. `openspec-propose` and the proposer routines' slug rules forbid such names, so only a change created before this rule reaches the fallback. The snapshot in step 5 is never blocked (it starts with `test`, and its text holds `openspec/changes/<change>` followed by a space), so the leader runs it itself in every case. Only steps 7.3-7.4 move: the leader computes 7.1 and 7.2, then launches a final artifact batch after the final verdict that writes `openspec/changes/<change>/review.md` with the same content (the final report, verdict, rounds, the hash the leader recomputed and HEAD). The batch prompt says `artifact batch`, names `Change-Name Fallback` and carries the full `review.md` content to write. This is the single exception to the leader writing `review.md` with Bash.
 
 ### 8. Clean up and hand back to the caller
 
@@ -233,7 +233,7 @@ rm -rf openspec/progress/proposal-review_{change}.md openspec/progress/proposal-
 
 Without this cleanup a later session could not tell this finished run from an interrupted one (see Resume).
 
-Report the verdict, the rounds, the path of `review.md` and the unresolved findings with their destination per context. The caller commits: in `/task`, step 11 adds `docs(openspec): audit <change> (FLUX-<n>)` before the entry commits, staging `review.md` and the audited artifacts no entry's file list carries (`tasks.md` follows the last-entry rule), and still removes any `proposal-snapshot_*_run*_round*` directory left with the progress files, as a safety net; `epic-task-implementer` does the same in its point 4; a proposer routine ships `review.md` in its PR.
+Report the verdict, the rounds, the path of `review.md` and the unresolved findings with their destination per context. The caller commits `review.md` and the audited artifacts under its own commit rule: `/task` in leader step 11a (step 11e removes any leftover snapshot directory as a safety net), `epic-task-implementer` in its Phase 4 point 4, and a proposer routine in its PR commit.
 
 ## Guardrails
 

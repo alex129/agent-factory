@@ -126,7 +126,7 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    ```bash
    openspec status --change "<name>"
    ```
-   Follow skill `openspec-audit-proposal` in the `propose` context. It may ask the user about product decisions, fixes the rest through artifact batches, and writes `openspec/changes/<name>/review.md`. If findings remain at the cap, show them and let the user decide whether to edit the artifacts (a new audit run follows the edits) or to override.
+   Follow skill `openspec-audit-proposal` in the `propose` context. It writes `openspec/changes/<name>/review.md`. If findings remain at the cap, show them and let the user decide whether to edit the artifacts or to override (the override is step 7's).
 
 7. **Create the Linear epic**
 
