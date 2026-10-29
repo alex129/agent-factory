@@ -35,6 +35,7 @@ roles:
       - mobile-native
       - mobile-hooks
       - mobile-api
+      - dependency-management
       - emil-design-eng
       - animate
       - pick-ui-library
@@ -84,6 +85,7 @@ roles:
       - mobile-hooks
       - mobile-api
       - mobile-testing
+      - dependency-management
       - emil-design-eng
       - review-animations
       - animation-performance
@@ -119,6 +121,7 @@ roles:
       - mobile-hooks
       - mobile-api
       - mobile-testing
+      - dependency-management
       - test-impact
   revert-planner:
     tier: support
