@@ -8,6 +8,7 @@ roles:
     can-verify: true
     skills:
       - test-impact
+      - openspec-audit-proposal
   implementer:
     tier: builder
     effort: balanced
@@ -17,6 +18,8 @@ roles:
     can-verify: false
     skills:
       - openspec-apply-change
+      - openspec-propose
+      - openspec-explore
       - shared-domain-model
       - backend-domain-model
       - backend-use-cases
@@ -87,6 +90,8 @@ roles:
       - review-animations
       - animation-performance
       - mobile-native-feel
+      - openspec-propose
+      - openspec-explore
   curator:
     tier: support
     effort: balanced

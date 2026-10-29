@@ -26,6 +26,15 @@ ALL Linear content this skill writes — epic title, epic description, subtask t
   - If exactly one change exists, use it automatically
   - If multiple changes exist, present the list and ask the user which one to use
 
+## Step 0.5: Proposal Review Precondition
+
+Every change passes the mandatory proposal audit before Linear issues exist. Run the Freshness Check of skill `openspec-audit-proposal` on `openspec/changes/{change_name}/review.md`:
+
+- **fresh and APPROVED** → continue with Step 1.
+- **missing, stale, or fresh but not APPROVED** → **refuse**: create nothing in Linear, report the state (and, for a non-APPROVED verdict, its unresolved findings), and offer to run the audit in the `propose` context. Continue with Step 1 once that audit ends APPROVED.
+
+The one exception is an explicit user override, given in the user's own message or passed on by `openspec-propose` step 7 after the user overrode a non-APPROVED verdict at the cap. Silence, or the user's approval of something else, is not an override. Name the override in the Step 7 summary.
+
 ## Step 1: Read OpenSpec Change
 
 - Read `openspec/changes/{change_name}/tasks.md`
@@ -78,10 +87,11 @@ Each subtask gets an additional scope label based on its section content:
 
 | Section contains | Scope Label |
 |---|---|
-| "Backend", "Domain", "Application", "Infrastructure", "Database", "Integration Tests", "Unit Tests" | "Backend" |
+| "Backend", "Domain", "Application", "Infrastructure", "Database" | "Backend" |
 | "Frontend", "Web" | "Frontend" |
 | "Mobile" | "Mobile" |
-| "Shared Package" | "Backend" + "Frontend" (or just the type label if unclear) |
+| "Shared" | "Backend" + "Frontend" (or just the type label if unclear) |
+| "Harness" | "harness" |
 
 ## Step 4: Create Epic in Linear
 
@@ -153,11 +163,11 @@ Apply these rules based on section scope labels and natural ordering:
 
 | Dependency pattern | Relationship |
 |---|---|
-| Shared Package sections → Backend/Frontend/Mobile sections that import shared types | Backend/Frontend/Mobile **blocked by** Shared |
+| Shared sections → Backend/Frontend/Mobile sections that import shared types | Backend/Frontend/Mobile **blocked by** Shared |
 | Backend Domain/Application/Infrastructure → Frontend/Mobile sections that call those endpoints | Frontend/Mobile **blocked by** Backend |
 | Backend Domain → Backend Application → Backend Infrastructure | Natural order, set **blocked by** chain |
 | Foundation sections (API + Hooks) → UI sections (Components + Routes) within same app | UI **blocked by** Foundation |
-| Implementation sections → Test sections for the same app | Tests **blocked by** Implementation |
+| An earlier Harness section whose files a later Harness section builds on | Later Harness section **blocked by** the earlier one |
 
 ### 5.5.2 How to detect dependencies
 
@@ -208,6 +218,10 @@ Compare the new change's proposal/design/tasks against each candidate:
    ```markdown
    > Web tasks (section 3) are **blocked by FLUX-XXX (`work-order-list-v2`)**: they build on the v2 list page.
    ```
+   Write it with Bash, never the `Edit` or `Write` tool (the leader has neither): one command per blocker inserts the blockquote and a blank line right above the first `## ` header, so successive blockers keep their order. Escape `/`, `&` and `\` inside the blocker text, and write `'` as `'\''` (the `sed` script is single-quoted). Name no code path containing `apps/`, `packages/`, `src/` or `tests/` in the blocker text: refer to the blocking work by change and section, because `harness/hooks/block-leader-writes.sh` denies a leader `sed -i` whose text contains one of them:
+   ```bash
+   sed -i '0,/^## /s//> <blocker text>\n\n## /' openspec/changes/{change_name}/tasks.md
+   ```
 
 ## Step 6: Update tasks.md with Linear IDs
 
@@ -223,7 +237,11 @@ For each section header in tasks.md, append the Linear issue ID:
 ## 1. Shared Package — Domain Models & Contracts [FLUX-123]
 ```
 
-Use the `Edit` tool to update each section header.
+Update each section header with Bash, never the `Edit` or `Write` tool (the leader has neither): one `sed -i` per section, anchored on that header's exact number, skipping a header that already ends in `[FLUX-<n>]`:
+
+```bash
+sed -i -E 's/^(## <N>\. .*[^[:space:]])[[:space:]]*$/\1 [FLUX-<id>]/' openspec/changes/{change_name}/tasks.md
+```
 
 ## Step 7: Summary
 
@@ -237,6 +255,7 @@ After completing all operations, provide a summary:
 
 # Error Handling
 - If `openspec/changes/{change_name}/` does not exist, stop and report the error
+- If `review.md` is missing, stale or not APPROVED and the user did not explicitly override, stop and report its state (Step 0.5)
 - If Linear API calls fail for a subtask, log the error and continue with the next section
 - If project "$ARGUMENTS.project_name" is not found, stop and report the error
 - If label creation fails, use "Feature" as fallback type label

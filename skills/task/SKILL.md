@@ -37,10 +37,11 @@ Check if the Linear task has child issues:
 
 ### Step 2: Detect Environment
 
-1. Check Linear task labels for: `backend`, `web`, `mobile`, `shared`
-2. If no label, check description for keywords (e.g., "API endpoint" → backend, "component" → web/mobile, "domain model" → shared)
-3. If multi-environment (description mentions multiple areas): detect all affected environments
-4. If ambiguous, ask the user: "Which environment? [backend/web/mobile/shared]"
+1. Check Linear task labels for: `backend`, `web`, `mobile`, `shared`, `harness`
+2. A change (resolved in Step 3) whose `tasks.md` sections are all `## N. Harness: <area>` is `harness`
+3. If no label, check description for keywords (e.g., "API endpoint" → backend, "component" → web/mobile, "domain model" → shared)
+4. If multi-environment (description mentions multiple areas): detect all affected environments
+5. If ambiguous, ask the user: "Which environment? [backend/web/mobile/shared/harness]"
 
 ### Step 3: Detect OpenSpec Reference and Scope
 
@@ -49,6 +50,10 @@ Check if the task description contains an `## OpenSpec` reference:
 - **Change-level**: `` `openspec/changes/{change_name}/` ``
 
 Record what was found (change name, scope) for the bootstrap summary.
+
+**Proposal review state.** When a change was found, run `openspec-audit-proposal` › Freshness Check on `openspec/changes/{change_name}/review.md` and record for the bootstrap summary exactly the one state that check yields: `missing`, `stale` or `fresh — <verdict>` (`APPROVED` or `CHANGES_REQUESTED`).
+
+This skill only reports the state. The leader acts on it in the "Never skipped" bullet of Protocol step 3.6.
 
 **Determine scope:**
 - If the reference is **section-level** (`— Section N`): scope is `section` with the section number(s).
@@ -87,6 +92,7 @@ Present the gathered context and suggest next steps:
 **Branch**: {branch-name}
 **OpenSpec**: {change-name or "None found"}
 **Scope**: {full | section N | N/A}
+**Proposal review**: {missing | stale | fresh — APPROVED | fresh — CHANGES_REQUESTED | N/A (no OpenSpec)}
 ```
 
 If Type is **Epic**, append the child issues table:
@@ -105,6 +111,8 @@ Then, based on what was found:
 - **OpenSpec found (section-level)**: "OpenSpec change `{change-name}` found, scoped to section {N}. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6 (Explore before planning), reading ONLY section {N} of `openspec/changes/{change-name}/tasks.md`."
 
 - **OpenSpec found (full scope)**: "OpenSpec change `{change-name}` found with full scope. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6 (Explore before planning), reading all sections of `openspec/changes/{change-name}/tasks.md`."
+
+- **OpenSpec found, proposal review `missing` or `stale`**: append to the line above: "The proposal review is {missing | stale}: the "Never skipped" bullet of Protocol step 3.6 runs the proposal audit (`planning-gate` context, subject to its Lowest-Open-Section Rule) before re-verifying the design facts." For `fresh — CHANGES_REQUESTED` append instead: "The proposal review is fresh but not APPROVED: step 3.6 handles it per `openspec-audit-proposal` › Freshness Check, and step 5 lists its unresolved findings under Doubts."
 
 If Type is **Epic**, append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. Nothing is committed during the flow — when the user explicitly asks to commit, one commit per child is created at the end."
 

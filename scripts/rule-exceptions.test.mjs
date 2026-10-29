@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -30,13 +30,75 @@ const governedRules = [
 		exceptionLabel: 'PR-CI carve-out',
 		pinnedFiles: ['harness/roles/reviewer.md'],
 	},
+	{
+		name: 'a missing TEST RESULTS block is a CRITICAL process failure',
+		statement: /no `--- TEST RESULTS ---` block is provided[^\n]*CRITICAL[^\n]*process failure/i,
+		scope: 'file',
+		exception:
+			/^(?=[\s\S]*Backward Compatibility rule on a missing `--- TEST RESULTS ---` block)(?=[\s\S]*never report their absence as a process failure)/,
+		exceptionLabel: 'PROPOSAL-mode exemption',
+		pinnedFiles: ['harness/roles/reviewer.md'],
+	},
 ];
 
 const listItemStart = /^\s*(?:[-*]|\d+\.)\s/;
 
-function collectSourceFiles(root) {
+const ownershipGlobs = [...sourceGlobs, { dir: 'docs/harness', match: (name) => name.endsWith('.md') }];
+
+const skillOwner = '.agents/skills/openspec-audit-proposal/SKILL.md';
+
+const ownedRules = [
+	{
+		name: 'R1 Freshness Hash',
+		signature: /git hash-object --stdin|checkbox state of every task|normalized (artifacts|`tasks\.md`)/,
+		owners: [skillOwner],
+	},
+	{
+		name: 'R2 Freshness Check',
+		signature:
+			/Different → \*\*stale|Equal → \*\*fresh|hash differs from the current|hashes match|re-audits? a fresh|no re-audit|until a user runs a `propose`-context audit/,
+		owners: [skillOwner],
+	},
+	{ name: 'R3 Lowest-Open-Section', signature: /lowest-numbered `## N\.` section/, owners: [skillOwner] },
+	{ name: 'R4 Resume', signature: /-nt openspec\/changes|newer than `review\.md`|R above the run number/, owners: [skillOwner] },
+	{
+		name: 'R5 Snapshot and run number',
+		signature: /test -d openspec\/progress\/proposal-snapshot|1 \+ the highest run number/,
+		owners: [skillOwner],
+	},
+	{
+		name: 'R6 Cross-session base',
+		signature: /commit that last committed|git log -1 --format=%H -- openspec\/changes|git worktree add --detach/,
+		owners: [skillOwner],
+	},
+	{ name: 'R7 review.md and Audit record', signature: /`- (Artifact hash|Verdict):`|`- Run` line|^## Audit record$/m, owners: [skillOwner] },
+	{ name: 'R8 Round cap', signature: /at most 3 review rounds|capped at 3 rounds|no extra round for leftovers/, owners: [skillOwner] },
+	{ name: 'R9 Change-Name Fallback', signature: /final artifact batch|block-leader-writes\.sh:10-11/, owners: [skillOwner] },
+	{ name: 'R10 Frozen breakdown', signature: /never adds, removes, renumbers or retags/, owners: [skillOwner] },
+	{
+		name: 'R11 Contexts',
+		signature: /records it as an Open Item with the conservative option applied|left at the cap are not fixed|never asks and (sends|records)/,
+		owners: [skillOwner],
+	},
+	{
+		name: 'A prior-finding states and verdict',
+		signature: /`No longer applicable`|APPROVED means no unresolved CRITICAL/,
+		owners: ['harness/roles/reviewer.md'],
+	},
+	{
+		name: 'B audit commit staging',
+		signature: /(staging|It stages) `review\.md` and the audited artifacts/,
+		owners: ['harness/roles/leader.md', '.claude/routines/epic-task-implementer.md'],
+	},
+];
+
+function findRestatements(root, rule, files) {
+	return files.filter((file) => !rule.owners.includes(file) && rule.signature.test(readFileSync(join(root, file), 'utf8')));
+}
+
+function collectSourceFiles(root, globs = sourceGlobs) {
 	const files = [];
-	for (const { dir, match, recursive } of sourceGlobs) {
+	for (const { dir, match, recursive } of globs) {
 		const found = [];
 		const walk = (current) => {
 			for (const entry of readdirSync(join(root, current), { withFileTypes: true })) {
@@ -114,6 +176,67 @@ test('the guard reports file:line for a governed statement lacking its exception
 
 		assert.deepEqual(findOffenders(root, patchRule, files), ['harness/roles/bad.md:3']);
 		assert.deepEqual(findOffenders(root, verdictRule, files), ['.claude/routines/bad.md:1']);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the reviewer stripped of its PROPOSAL-mode exemption from TEST RESULTS is reported', () => {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		for (const { dir } of sourceGlobs) mkdirSync(join(root, dir, 'nested'), { recursive: true });
+		const reviewer = readFileSync(join(repoRoot, 'harness/roles/reviewer.md'), 'utf8');
+		const [, , missingResultsRule] = governedRules;
+		const withoutAbsenceClause = reviewer.replaceAll('never report their absence as a process failure', 'report their absence');
+		const withoutBackwardCompatClause = reviewer.replaceAll('the Backward Compatibility rule on a missing `--- TEST RESULTS ---` block, ', '');
+
+		assert.notEqual(withoutAbsenceClause, reviewer);
+		assert.notEqual(withoutBackwardCompatClause, reviewer);
+
+		writeFileSync(join(root, 'harness/roles/reviewer.md'), reviewer);
+		assert.deepEqual(findOffenders(root, missingResultsRule, ['harness/roles/reviewer.md']), []);
+
+		writeFileSync(join(root, 'harness/roles/reviewer.md'), withoutAbsenceClause);
+		assert.equal(findOffenders(root, missingResultsRule, ['harness/roles/reviewer.md']).length, 1);
+
+		writeFileSync(join(root, 'harness/roles/reviewer.md'), withoutBackwardCompatClause);
+		assert.equal(findOffenders(root, missingResultsRule, ['harness/roles/reviewer.md']).length, 1);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+const ownershipFiles = collectSourceFiles(repoRoot, ownershipGlobs);
+
+for (const rule of ownedRules) {
+	test(`${rule.name} is stated in its owner file(s) only`, () => {
+		for (const owner of rule.owners) {
+			assert.ok(ownershipFiles.includes(owner), `owner ${owner} is not a scanned source file`);
+			assert.ok(rule.signature.test(readFileSync(join(repoRoot, owner), 'utf8')), `owner ${owner} no longer states ${rule.name}`);
+		}
+		const restatements = findRestatements(repoRoot, rule, ownershipFiles);
+		assert.deepEqual(restatements, [], `${rule.name} restated outside its owner at:\n${restatements.join('\n')}`);
+	});
+}
+
+test('a rule signature pasted into a non-owner file is reported', () => {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		for (const { dir } of ownershipGlobs) cpSync(join(repoRoot, dir), join(root, dir), { recursive: true });
+		const files = collectSourceFiles(root, ownershipGlobs);
+		for (const rule of ownedRules) assert.deepEqual(findRestatements(root, rule, files), [], `${rule.name} already restated in the copied tree`);
+
+		const pastes = [
+			['harness/roles/implementer.md', 'The audit re-reads the lowest-numbered `## N.` section first.\n', 'R3 Lowest-Open-Section'],
+			['docs/harness/README.md', '\n## Audit record\n', 'R7 review.md and Audit record'],
+			['.claude/routines/epic-task-implementer.md', 'Verdicts of APPROVED means no unresolved CRITICAL.\n', 'A prior-finding states and verdict'],
+			['harness/roles/reviewer.md', 'The leader is staging `review.md` and the audited artifacts.\n', 'B audit commit staging'],
+		];
+		for (const [file, line, ruleName] of pastes) {
+			const rule = ownedRules.find((candidate) => candidate.name === ruleName);
+			appendFileSync(join(root, file), line);
+			assert.deepEqual(findRestatements(root, rule, files), [file], `${ruleName} pasted into ${file} is not reported`);
+		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
