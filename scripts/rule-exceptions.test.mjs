@@ -18,9 +18,9 @@ const governedRules = [
 		name: 'a pre-existing failing test is reported, not patched',
 		statement: /not patched|instead of reporting it/i,
 		scope: 'block',
-		exception: /nightly-repair/,
-		exceptionLabel: 'nightly-repair',
-		pinnedFiles: ['harness/roles/test-writer.md', 'harness/roles/reviewer.md', '.agents/skills/web-e2e-tests/SKILL.md'],
+		exception: /nightly-repair|the digest declares that failure in scope/,
+		exceptionLabel: 'nightly-repair or the digest declares that failure in scope',
+		pinnedFiles: ['harness/roles/test-writer.md', 'harness/roles/reviewer-tests.md', '.agents/skills/web-e2e-tests/SKILL.md'],
 	},
 	{
 		name: 'a failing verification status forces CHANGES_REQUESTED',
@@ -28,7 +28,7 @@ const governedRules = [
 		scope: 'file',
 		exception: /PR-CI carve-out/,
 		exceptionLabel: 'PR-CI carve-out',
-		pinnedFiles: ['harness/roles/reviewer.md'],
+		pinnedFiles: ['harness/roles/review-core.md'],
 	},
 	{
 		name: 'a missing TEST RESULTS block is a CRITICAL process failure',
@@ -37,7 +37,7 @@ const governedRules = [
 		exception:
 			/^(?=[\s\S]*Backward Compatibility rule on a missing `--- TEST RESULTS ---` block)(?=[\s\S]*never report their absence as a process failure)/,
 		exceptionLabel: 'PROPOSAL-mode exemption',
-		pinnedFiles: ['harness/roles/reviewer.md'],
+		pinnedFiles: ['harness/roles/review-core.md'],
 	},
 ];
 
@@ -82,7 +82,7 @@ const ownedRules = [
 	{
 		name: 'A prior-finding states and verdict',
 		signature: /`No longer applicable`|APPROVED means no unresolved CRITICAL/,
-		owners: ['harness/roles/reviewer.md'],
+		owners: ['harness/roles/review-core.md'],
 	},
 	{ name: 'R12 Overlapping changes', signature: /openspec\/changes\/\*\/specs\//, owners: [skillOwner] },
 	{ name: 'R13 Final full review', signature: /proposal-review_\{change\}_final\.md/, owners: [skillOwner] },
@@ -177,26 +177,28 @@ test('the guard reports file:line for a governed statement lacking its exception
 	}
 });
 
-test('the reviewer stripped of its PROPOSAL-mode exemption from TEST RESULTS is reported', () => {
+test('the review core stripped of its PROPOSAL-mode exemption from TEST RESULTS is reported', () => {
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 	try {
 		for (const { dir } of sourceGlobs) mkdirSync(join(root, dir, 'nested'), { recursive: true });
+		const core = readFileSync(join(repoRoot, 'harness/roles/review-core.md'), 'utf8');
 		const reviewer = readFileSync(join(repoRoot, 'harness/roles/reviewer.md'), 'utf8');
 		const [, , missingResultsRule] = governedRules;
-		const withoutAbsenceClause = reviewer.replaceAll('never report their absence as a process failure', 'report their absence');
-		const withoutBackwardCompatClause = reviewer.replaceAll('the Backward Compatibility rule on a missing `--- TEST RESULTS ---` block, ', '');
+		const withoutAbsenceClause = core.replaceAll('never report their absence as a process failure', 'report their absence');
+		const withoutBackwardCompatClause = core.replaceAll('the Backward Compatibility rule on a missing `--- TEST RESULTS ---` block: ', '');
 
-		assert.notEqual(withoutAbsenceClause, reviewer);
-		assert.notEqual(withoutBackwardCompatClause, reviewer);
+		assert.ok(reviewer.includes('never report their absence as a process failure'));
+		assert.notEqual(withoutAbsenceClause, core);
+		assert.notEqual(withoutBackwardCompatClause, core);
 
-		writeFileSync(join(root, 'harness/roles/reviewer.md'), reviewer);
-		assert.deepEqual(findOffenders(root, missingResultsRule, ['harness/roles/reviewer.md']), []);
+		writeFileSync(join(root, 'harness/roles/review-core.md'), core);
+		assert.deepEqual(findOffenders(root, missingResultsRule, ['harness/roles/review-core.md']), []);
 
-		writeFileSync(join(root, 'harness/roles/reviewer.md'), withoutAbsenceClause);
-		assert.equal(findOffenders(root, missingResultsRule, ['harness/roles/reviewer.md']).length, 1);
+		writeFileSync(join(root, 'harness/roles/review-core.md'), withoutAbsenceClause);
+		assert.equal(findOffenders(root, missingResultsRule, ['harness/roles/review-core.md']).length, 1);
 
-		writeFileSync(join(root, 'harness/roles/reviewer.md'), withoutBackwardCompatClause);
-		assert.equal(findOffenders(root, missingResultsRule, ['harness/roles/reviewer.md']).length, 1);
+		writeFileSync(join(root, 'harness/roles/review-core.md'), withoutBackwardCompatClause);
+		assert.equal(findOffenders(root, missingResultsRule, ['harness/roles/review-core.md']).length, 1);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
