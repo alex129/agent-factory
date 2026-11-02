@@ -180,8 +180,41 @@ function appendProjectSkills(body, section) {
 	return `${body.replace(/\s+$/, '')}\n\n${section}`;
 }
 
-function buildSettings(neutralRoles, claude) {
-	const sessionHooks = neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [];
+function readGlobalHooks(neutral, repoRoot) {
+	const globalHooks = neutral.global_hooks ?? [];
+	if (!Array.isArray(globalHooks) || globalHooks.some((name) => typeof name !== 'string' || name.trim() === '')) {
+		throw new Error('harness/roles.yaml `global_hooks` must be a list of hook names');
+	}
+	for (const name of globalHooks) {
+		if (!fs.existsSync(path.join(repoRoot, 'harness', 'hooks', `${name}.sh`))) {
+			throw new Error(`harness/roles.yaml lists global hook "${name}" but harness/hooks/${name}.sh does not exist`);
+		}
+	}
+	return globalHooks;
+}
+
+const CODEX_DISPATCH_SOURCE = 'harness/hooks/codex-dispatch.sh';
+const CODEX_DISPATCH_CASE = /^\s*case\s/m;
+
+function codexDispatchRunsHook(dispatch, name) {
+	const caseStart = dispatch.search(CODEX_DISPATCH_CASE);
+	const beforeCase = caseStart < 0 ? dispatch : dispatch.slice(0, caseStart);
+	const hookLine = new RegExp(`^\\s*(?:[A-Za-z_]\\w*=\\S*\\s+)*run_hook\\s+${escapeRegExp(name)}\\.sh\\s*$`, 'm');
+	return hookLine.test(beforeCase);
+}
+
+function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
+	for (const name of globalHooks) {
+		if (!codexDispatchRunsHook(dispatch, name)) {
+			throw new Error(
+				`harness/roles.yaml lists global hook "${name}" but ${CODEX_DISPATCH_SOURCE} (codex-dispatch) does not run \`run_hook ${name}.sh\` before its \`case\``,
+			);
+		}
+	}
+}
+
+function buildSettings(neutralRoles, globalHooks, claude) {
+	const sessionHooks = [...globalHooks, ...(neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
 	const settings = {
 		plansDirectory: SETTINGS_PLANS_DIRECTORY,
 		agent: SETTINGS_MAIN_AGENT,
@@ -436,9 +469,11 @@ export function buildCodexManifest(repoRoot) {
 		content: Buffer.from(CODEX_HOOKS_JSON, 'utf8'),
 	});
 
+	const dispatch = readText(path.join(harnessDir, 'hooks', 'codex-dispatch.sh'));
+	assertCodexDispatchRunsGlobalHooks(readGlobalHooks(neutral, repoRoot), dispatch);
 	files.push({
 		path: '.codex/hooks/dispatch.sh',
-		content: Buffer.from(readText(path.join(harnessDir, 'hooks', 'codex-dispatch.sh')), 'utf8'),
+		content: Buffer.from(dispatch, 'utf8'),
 		mode: CODEX_EXECUTABLE_MODE,
 	});
 
@@ -518,7 +553,7 @@ export function buildClaudeManifest(repoRoot) {
 
 	files.push({
 		path: '.claude/settings.json',
-		content: Buffer.from(buildSettings(neutral.roles, claude), 'utf8'),
+		content: Buffer.from(buildSettings(neutral.roles, readGlobalHooks(neutral, repoRoot), claude), 'utf8'),
 	});
 
 	const instructions = readText(path.join(harnessDir, 'instructions.md'));
