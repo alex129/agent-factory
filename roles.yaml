@@ -1,3 +1,4 @@
+global_hooks: [danger-guard]
 roles:
   leader:
     tier: orchestrator

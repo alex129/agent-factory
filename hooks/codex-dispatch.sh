@@ -31,6 +31,8 @@ run_hook() {
   fi
 }
 
+HARNESS_PROVIDER=codex run_hook danger-guard.sh
+
 case "$agent_type" in
   implementer)
     run_hook block-unscoped-verification.sh
