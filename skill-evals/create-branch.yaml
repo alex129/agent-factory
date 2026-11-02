@@ -1,0 +1,28 @@
+skill: create-branch
+column: session
+
+should_trigger:
+  - prompt: "Create a git branch for FLUX-2533."
+    why: "Creating a git branch from a Linear task ID is the whole description."
+  - prompt: "I need a new branch for Linear task FLUX-2604, named per our branch-naming convention."
+    why: "The skill follows the project's branch-naming convention for a Linear task ID."
+  - prompt: "What should the branch for the fix FLUX-2611 be called? Create it."
+    why: "Naming and creating the branch from the task ID is exactly the skill's job."
+  - prompt: "Make a branch from Linear task ID FLUX-2588 using the conventional-commit prefix."
+    why: "The description names the conventional-commit conventions for the branch."
+  - prompt: "Just create the git branch for FLUX-2620, I'll handle the rest."
+    why: "Only the branch creation from a task ID, without the rest of the pipeline."
+
+should_not_trigger:
+  - prompt: "Open a pull request for my branch, it's already pushed."
+    route_to: create-pr
+    why: "Opening a PR of pushed code is create-pr; create-branch only creates the branch."
+  - prompt: "/task FLUX-2533 and run the whole bootstrap."
+    route_to: task
+    why: "The full bootstrap (read task, detect environment, resolve OpenSpec, branch) is task."
+  - prompt: "Create a Linear issue for the broken date picker from these screenshots."
+    route_to: create-issue
+    why: "Creating a Linear issue is create-issue; create-branch needs an existing task ID."
+  - prompt: "Commit my staged changes with a conventional commit message."
+    route_to: none
+    why: "create-branch follows conventional-commit conventions to name a branch but does not commit; no session skill owns committing."
