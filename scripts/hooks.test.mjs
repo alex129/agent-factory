@@ -1407,7 +1407,7 @@ const GUARD_BINARIES = new Set([
 	'xargs',
 ]);
 
-const MENTIONED_AS_GUARDED = new Set(['git reset --hard']);
+const MENTIONED_AS_GUARDED = new Set(['git reset --hard', 'git clean -f']);
 
 function markdownFiles(dir) {
 	const found = [];

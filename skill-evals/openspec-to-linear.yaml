@@ -1,0 +1,28 @@
+skill: openspec-to-linear
+column: session
+
+should_trigger:
+  - prompt: "Create a Linear epic with subtasks from the openspec change contacts-export."
+    why: "Creating a Linear epic with subtasks from an OpenSpec change is the description."
+  - prompt: "The change worksheet-signatures passed the audit. Create its Linear epic and write the Linear IDs back into the change artifacts."
+    why: "The skill updates the change artifacts with the created Linear IDs."
+  - prompt: "Turn the tasks of the OpenSpec change notifications-digest into Linear subtasks under one epic."
+    why: "An OpenSpec change becomes a Linear epic with subtasks."
+  - prompt: "Generate the Linear epic for this OpenSpec change and update its artifacts with the created IDs."
+    why: "Epic creation followed by updating the change artifacts with the Linear IDs."
+  - prompt: "Mirror the OpenSpec change harness-skill-evals in Linear: one epic and its subtasks."
+    why: "Creating the Linear epic and subtasks of an OpenSpec change."
+
+should_not_trigger:
+  - prompt: "Create one Linear issue for the broken date picker."
+    route_to: create-issue
+    why: "A single issue from user context is create-issue, not an epic from an OpenSpec change."
+  - prompt: "Run the mandatory proposal audit on contacts-export before it goes to Linear."
+    route_to: openspec-audit-proposal
+    why: "The audit runs before openspec-to-linear and is owned by openspec-audit-proposal."
+  - prompt: "Archive the openspec change contacts-export now that it is implemented."
+    route_to: openspec-archive-change
+    why: "Archiving a completed change is openspec-archive-change."
+  - prompt: "Implement the first subtask of the Linear epic FLUX-2583."
+    route_to: task
+    why: "Implementing a Linear task is the task bootstrap; openspec-to-linear only creates the issues."

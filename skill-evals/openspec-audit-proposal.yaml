@@ -1,0 +1,28 @@
+skill: openspec-audit-proposal
+column: session
+
+should_trigger:
+  - prompt: "Run the mandatory proposal audit on the OpenSpec change contacts-export."
+    why: "The description triggers when an OpenSpec change must pass the mandatory proposal audit."
+  - prompt: "openspec-propose just wrote the artifacts for worksheet-signatures. Audit the proposal before openspec-to-linear runs."
+    why: "The audit runs after openspec-propose writes its artifacts and before openspec-to-linear creates Linear issues."
+  - prompt: "Audit this change: openspec validate --strict, the reviewer in PROPOSAL mode, artifact-fix batches, and the verdict persisted in review.md."
+    why: "The loop the skill owns: validate --strict, reviewer PROPOSAL mode, implementer artifact-fix batches, verdict in review.md."
+  - prompt: "The proposer routine is about to open its PR. Run the proposal audit loop on the change first."
+    why: "The audit runs before a proposer routine opens its PR."
+  - prompt: "The review.md freshness hash of notifications-digest is stale after my design edit; re-run the proposal audit."
+    why: "The freshness hash and the verdict persisted in review.md belong to the audit loop."
+
+should_not_trigger:
+  - prompt: "/openspec-review-proposal https://github.com/fluxput/fluxput-app/pull/903"
+    route_to: openspec-review-proposal
+    why: "The human Open-Items walkthrough of a proposal PR is the 'Not' clause naming openspec-review-proposal."
+  - prompt: "Propose a new change for offline worksheets with design, specs and tasks."
+    route_to: openspec-propose
+    why: "Writing the artifacts is openspec-propose; the audit comes after."
+  - prompt: "Create the Linear epic for the audited change contacts-export."
+    route_to: openspec-to-linear
+    why: "Creating Linear issues after the audit is openspec-to-linear."
+  - prompt: "Review the code in PR #880 and comment inline on GitHub."
+    route_to: code-review-fluxput
+    why: "A code review of a PR is code-review-fluxput, not a proposal audit."
