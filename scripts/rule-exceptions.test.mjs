@@ -59,7 +59,6 @@ const ownedRules = [
 			/Different → \*\*stale|Equal → \*\*fresh|hash differs from the current|hashes match|re-audits? a fresh|no re-audit|until a user runs a `propose`-context audit/,
 		owners: [skillOwner],
 	},
-	{ name: 'R3 Lowest-Open-Section', signature: /lowest-numbered `## N\.` section/, owners: [skillOwner] },
 	{ name: 'R4 Resume', signature: /-nt openspec\/changes|newer than `review\.md`|R above the run number/, owners: [skillOwner] },
 	{
 		name: 'R5 Snapshot and run number',
@@ -85,11 +84,8 @@ const ownedRules = [
 		signature: /`No longer applicable`|APPROVED means no unresolved CRITICAL/,
 		owners: ['harness/roles/reviewer.md'],
 	},
-	{
-		name: 'B audit commit staging',
-		signature: /(staging|It stages) `review\.md` and the audited artifacts/,
-		owners: ['harness/roles/leader.md', '.claude/routines/epic-task-implementer.md'],
-	},
+	{ name: 'R12 Overlapping changes', signature: /openspec\/changes\/\*\/specs\//, owners: [skillOwner] },
+	{ name: 'R13 Final full review', signature: /proposal-review_\{change\}_final\.md/, owners: [skillOwner] },
 ];
 
 function findRestatements(root, rule, files) {
@@ -227,16 +223,76 @@ test('a rule signature pasted into a non-owner file is reported', () => {
 		for (const rule of ownedRules) assert.deepEqual(findRestatements(root, rule, files), [], `${rule.name} already restated in the copied tree`);
 
 		const pastes = [
-			['harness/roles/implementer.md', 'The audit re-reads the lowest-numbered `## N.` section first.\n', 'R3 Lowest-Open-Section'],
+			['harness/roles/implementer.md', 'The leader never adds, removes, renumbers or retags the breakdown.\n', 'R10 Frozen breakdown'],
 			['docs/harness/README.md', '\n## Audit record\n', 'R7 review.md and Audit record'],
 			['.claude/routines/epic-task-implementer.md', 'Verdicts of APPROVED means no unresolved CRITICAL.\n', 'A prior-finding states and verdict'],
-			['harness/roles/reviewer.md', 'The leader is staging `review.md` and the audited artifacts.\n', 'B audit commit staging'],
+			['harness/roles/reviewer.md', 'The loop runs at most 3 review rounds.\n', 'R8 Round cap'],
+			['harness/roles/reviewer.md', 'Report: openspec/progress/proposal-review_{change}_final.md\n', 'R13 Final full review'],
+			['harness/roles/leader.md', 'grep -n x openspec/changes/*/specs/y/spec.md\n', 'R12 Overlapping changes'],
 		];
 		for (const [file, line, ruleName] of pastes) {
 			const rule = ownedRules.find((candidate) => candidate.name === ruleName);
 			appendFileSync(join(root, file), line);
 			assert.deepEqual(findRestatements(root, rule, files), [file], `${ruleName} pasted into ${file} is not reported`);
 		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+const bannedEverywhere = ['planning-gate', 'Lowest-Open-Section'];
+
+const bannedPerFile = [
+	['harness/roles/leader.md', ['get approval (single gate)', 'Ask to proceed', '"Which environment?', 'If ambiguous, ask the user']],
+	['.agents/skills/task/SKILL.md', ['Ask the user for approval', 'ask the user: "Which environment?']],
+	['scripts/harness/build.mjs', ["get the user's approval"]],
+];
+
+function findStartStops(root, files) {
+	const found = [];
+	for (const file of files) {
+		const content = readFileSync(join(root, file), 'utf8');
+		for (const phrase of bannedEverywhere) if (content.includes(phrase)) found.push(`${file}: ${phrase}`);
+	}
+	for (const [file, phrases] of bannedPerFile) {
+		const content = readFileSync(join(root, file), 'utf8');
+		for (const phrase of phrases) if (content.includes(phrase)) found.push(`${file}: ${phrase}`);
+	}
+	return found;
+}
+
+test('no harness source keeps a human stop between the issue and the final result', () => {
+	assert.deepEqual(findStartStops(repoRoot, ownershipFiles), []);
+});
+
+test('build.mjs keeps a chat substitute for AskUserQuestion', () => {
+	const build = readFileSync(join(repoRoot, 'scripts/harness/build.mjs'), 'utf8');
+	assert.ok(build.includes('There is no \\`AskUserQuestion\\` tool'), 'build.mjs lost the AskUserQuestion substitute');
+	assert.ok(build.includes('ask the user directly in chat and wait for the answer'), 'build.mjs lost the chat substitute wording');
+});
+
+test('the harness README lists pnpm harness:test as running this file', () => {
+	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	assert.match(readme, /`pnpm harness:test`[^\n]*scripts\/harness\/rule-exceptions\.test\.mjs/);
+});
+
+test('a start stop pasted into a harness source is reported', () => {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		for (const { dir } of ownershipGlobs) cpSync(join(repoRoot, dir), join(root, dir), { recursive: true });
+		mkdirSync(join(root, 'scripts/harness'), { recursive: true });
+		cpSync(join(repoRoot, 'scripts/harness/build.mjs'), join(root, 'scripts/harness/build.mjs'));
+		const files = collectSourceFiles(root, ownershipGlobs);
+		assert.deepEqual(findStartStops(root, files), []);
+
+		appendFileSync(join(root, 'harness/roles/implementer.md'), 'Run the planning-gate first.\n');
+		assert.deepEqual(findStartStops(root, files), ['harness/roles/implementer.md: planning-gate']);
+
+		appendFileSync(join(root, 'scripts/harness/build.mjs'), "\nget the user's approval\n");
+		assert.deepEqual(findStartStops(root, files), [
+			'harness/roles/implementer.md: planning-gate',
+			"scripts/harness/build.mjs: get the user's approval",
+		]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -249,4 +305,18 @@ test('a missing source directory fails loudly', () => {
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+test('leader step 11e keeps the files of an audit in progress', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const start = leader.indexOf('   e. Then, after all commits:');
+	assert.notEqual(start, -1);
+	const rest = leader.slice(start + 1);
+	const next = rest.search(/\n(?:#+ |\d+\. | {3}[a-z]\. )/);
+	const step = next === -1 ? rest : rest.slice(0, next);
+	assert.match(step, /audit in progress/i);
+	assert.match(
+		step,
+		/(keep|leave|preserve|skip)[^.\n]*(Files table|audit'?s? files|audit skill)|(Files table|audit'?s? files)[^.\n]*(kept|left|preserved|stay)/i,
+	);
 });

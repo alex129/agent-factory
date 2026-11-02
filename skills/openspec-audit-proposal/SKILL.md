@@ -1,6 +1,6 @@
 ---
 name: openspec-audit-proposal
-description: "Use when an OpenSpec change must pass the mandatory proposal audit — after `openspec-propose` writes its artifacts, before `openspec-to-linear` creates Linear issues, before a proposer routine opens its PR, or when `/task` or `epic-task-implementer` plans from a change whose `review.md` is missing or stale. Owns the loop: freshness hash, digest, `openspec validate --strict`, reviewer PROPOSAL mode, finding classification per context (`propose`, `planning-gate`, `unattended`), implementer artifact-fix batches with a snapshot fix diff, delta re-review capped at 3 rounds per run, and the verdict persisted in `openspec/changes/<change>/review.md`. Not the human Open-Items walkthrough of a proposal PR (skill `openspec-review-proposal`)."
+description: "Use when an OpenSpec change must pass the mandatory proposal audit — after `openspec-propose` writes its artifacts, before `openspec-to-linear` creates Linear issues, before a proposer routine opens its PR. Owns the loop: freshness hash, digest, `openspec validate --strict`, reviewer PROPOSAL mode, finding classification per context (`propose`, `unattended`), an overlap digest naming the other active changes that overlap the audited one, implementer artifact-fix batches with a snapshot fix diff, delta re-review capped at 3 rounds per run, a final full review after a round-3 approval, and the verdict persisted in `openspec/changes/<change>/review.md`. Not the human Open-Items walkthrough of a proposal PR (skill `openspec-review-proposal`)."
 ---
 
 # OpenSpec Audit Proposal
@@ -13,11 +13,12 @@ This skill is distinct from `openspec-review-proposal`, the human walkthrough of
 
 | Context | Callers | Product-decision finding | Findings left at the cap |
 |---|---|---|---|
-| `propose` | interactive `openspec-propose`; `openspec-to-linear` run by a user; the leader at the `/task` plan gate, on the user's request | Ask the user before fixing it; the answer joins the fix list | Stop, show the findings; the user decides whether to edit or override |
-| `planning-gate` | `/task` through the leader (the "Never skipped" bullet of step 3.6); `epic-task-implementer` | Never asked and never fixed: it goes to the step-5 plan Doubts (leader) or to the routine's doubt triage | Not fixed; same destination as a product decision |
+| `propose` | interactive `openspec-propose`; `openspec-to-linear` run by a user; an audit a user requests directly, outside any implementation run | Ask the user before fixing it; the answer joins the fix list | Stop, show the findings; the user decides whether to edit or override |
 | `unattended` | `qa-bug-proposer`, `backlog-dev-proposer` | Never asked: the artifact batch records it as an Open Item with the conservative option applied (`harness/roles/reviewer.md` › Proposal Review › Verdict counts it as resolved) | The non-APPROVED verdict is recorded in `review.md` |
 
-An artifact batch that needs a user input replies `blocked`. Only in the `propose` context does the leader ask the user and relaunch the batch with the answer; in the other two the blocked item becomes a product decision of that context.
+`/task` and `epic-task-implementer` never run this audit: at implementation start they only run the Freshness Check and record a missing, stale or non-APPROVED `review.md` as a Doubt (`harness/roles/leader.md` step 3.6).
+
+An artifact batch that needs a user input replies `blocked`. Only in the `propose` context does the leader ask the user and relaunch the batch with the answer; in `unattended` the blocked item becomes a product decision of that context.
 
 A user override in the `propose` context is the caller's decision (`openspec-propose` step 7, the `openspec-to-linear` precondition); `review.md` keeps the reviewer's verdict.
 
@@ -45,18 +46,8 @@ Only the last `## Audit record` of `review.md` counts: when the file holds more 
 | State | What the gate does |
 |---|---|
 | fresh, APPROVED | No audit. Plan or proceed. |
-| fresh, not APPROVED | No audit. In `planning-gate`, the unresolved findings of `review.md` go straight to the step-5 plan Doubts or to the routine's doubt triage. In `/task` the user clears them at the plan gate by asking the leader for an audit in the `propose` context, which starts from those findings (step 1); in `epic-task-implementer`, which has no plan gate, they stay in triage on every run until a user runs a `propose`-context audit outside the routine. |
-| missing or stale | Audit, subject to the Lowest-Open-Section Rule. |
-
-Only a missing or stale `review.md` triggers a `planning-gate` audit.
-
-## Lowest-Open-Section Rule
-
-Section-scoped `/task` runs (`Scope: section N`) of one change may run in parallel, and two runs must never both write and commit `review.md` or the artifacts. For a missing or stale `review.md`:
-
-- Find the lowest-numbered `## N.` section of `tasks.md` that still has an unticked `- [ ]` task.
-- The run whose scope includes that section audits. A `Scope: full` run always does, and so does every `epic-task-implementer` run, which implements a whole epic and never a child or a single section.
-- Any other section-scoped `/task` run does not audit and lists `audit pending in section N's run` (N = that lowest open section) under the step-5 plan Doubts.
+| fresh, not APPROVED | No audit. The caller handles its unresolved findings: a proposal-time caller per its own rule, an implementation run as a Doubt (Contexts). |
+| missing or stale | A proposal-time caller audits. An implementation run records the state as a Doubt and never audits (Contexts). |
 
 ## Files
 
@@ -66,6 +57,7 @@ Section-scoped `/task` runs (`Scope: section N`) of one change may run in parall
 | `openspec/progress/proposal-review_{change}_round{N}.md` | leader, `cp` of round N's report before round N+1 |
 | `openspec/progress/impl_{change}_proposal-fix{N}.md` | implementer artifact batch of round N |
 | `openspec/progress/proposal-snapshot_{change}_run{R}_round{N}/` | leader, before the fix batch of round N of run R |
+| `openspec/progress/proposal-review_{change}_final.md` | reviewer, final full review (step 3) |
 | `openspec/changes/<change>/review.md` | leader with Bash at the final verdict (see Change-Name Fallback for the single exception) |
 
 Every file under `openspec/progress/` above belongs to one run and is removed in step 8, once that run's `review.md` holds its content.
@@ -74,17 +66,21 @@ Every file under `openspec/progress/` above belongs to one run and is removed in
 
 A session that finds these progress files for the change (leader step 1) judges them against `openspec/changes/<change>/review.md`:
 
+- **Final full review in progress** when `proposal-review_{change}_final.md` exists and `review.md` is missing or older than it (`[ openspec/progress/proposal-review_{change}_final.md -nt openspec/changes/<change>/review.md ]`). This is judged before the bullets below. An APPROVED `_final.md` resumes at step 7. For a CHANGES_REQUESTED one, any round report, fix report or snapshot older than `_final.md` (`[ openspec/progress/proposal-review_{change}_final.md -nt <file> ]`) is run R's, because step 3 removes run R's files before run R+1 writes any. When such a file is present, or `proposal-review_{change}.md` is missing or not newer than `_final.md` (step 3's copy is a plain `cp`, so it is newer), the session stopped before run R+1 began: finish the `- Run: R` append (when `_final.md` has no such line, R is the highest run of the snapshots still present), the removal and the copy of step 3's Final full review, then start run R+1 at step 4. Otherwise every file present belongs to run R+1: resume run R+1 where those files say, by the bullets below.
+- **Final full review not yet run** when there is no `_final.md` and `proposal-review_{change}.md` is an APPROVED report of round 3 (`proposal-review_{change}_round1.md` and `proposal-review_{change}_round2.md` present), and `review.md` is missing or older than `proposal-review_{change}.md`: go back to step 3's Final full review and relaunch the final reviewer instead of going to step 4.
 - **Audit in progress** when any of these holds: `review.md` is missing; a `proposal-snapshot_{change}_run{R}_round{N}/` directory has an R above the run number on the `- Run` line of the `## Audit record` of `review.md`; or `proposal-review_{change}.md` is newer than `review.md` (`[ openspec/progress/proposal-review_{change}.md -nt openspec/changes/<change>/review.md ]`). Resume the loop from the last file present: a round's report with no fix report for that round goes to its classification step (step 4), and its fix batch reuses that round's snapshot when it exists (step 5); a fix report goes to its delta re-review (step 6). Take R from the snapshot directory names, or compute it as step 1 does when none exists.
 - **Audit done** otherwise: the files are leftovers of a finished run whose step 8 cleanup did not run. Remove them as step 8 does, then judge `review.md` by the Freshness Check: a fresh one needs no audit, and a stale one starts a NEW run (step 1), never a resume of the finished one.
+
+An implementation run (`/task`, `epic-task-implementer`) applies only the cleanup of a finished run's leftovers (Audit done) and records an audit in progress, or a stale `review.md`, as a Doubt. It never resumes a run and never starts a new one (step 1). Resuming an audit in progress and starting a new run on a stale `review.md` stay with a session running `openspec-propose`, an audit a user requested, or a proposer routine.
 
 ## Procedure
 
 ### 1. Start the run
 
-- Compute R once, before round 1: 1 + the highest run number among the existing `openspec/progress/proposal-snapshot_{change}_run*` directories and the `- Run` line of the `## Audit record` of an existing `review.md`, 1 when there is neither. Reuse it for every round of this run.
+- Compute R once, before round 1: 1 + the highest run number among the existing `openspec/progress/proposal-snapshot_{change}_run*` directories, the `- Run` line of the `## Audit record` of an existing `review.md`, and an existing `openspec/progress/proposal-review_{change}_final.md`, counted as run R from its `- Run: R` line (step 3), 1 when there is none of them. The last one makes a run started by a final full review compute R+1, although step 3 removed run R's snapshots. Reuse it for every round of this run.
 - The round counter starts at 1 with each run.
 - Compute the Freshness Hash. It identifies the artifacts this run starts from; it is never the hash written to `review.md`.
-- **`propose` run on a fresh non-APPROVED `review.md`.** When the user asks for a `propose`-context audit of a change whose `review.md` is fresh but not APPROVED (the `/task` plan gate, a user-run `openspec-to-linear`, or a user clearing the `epic-task-implementer` triage), the run does not review the unchanged artifacts again. Its round 1 starts at step 4 with the findings of `review.md` as the round-1 report, copied without its audit record (everything from the `---` line that precedes `## Audit record` is dropped), so step 7 appends the only record of the rewritten `review.md`:
+- **`propose` run on a fresh non-APPROVED `review.md`.** When the user asks for a `propose`-context audit of a change whose `review.md` is fresh but not APPROVED (a user-run `openspec-to-linear`, or a user clearing a review Doubt that `/task` or `epic-task-implementer` recorded), the run does not review the unchanged artifacts again. Its round 1 starts at step 4 with the findings of `review.md` as the round-1 report, copied without its audit record (everything from the `---` line that precedes `## Audit record` is dropped), so step 7 appends the only record of the rewritten `review.md`:
 
   ```bash
   awk '/^## Audit record$/{exit} {line[++n]=$0} END{while (n>0 && (line[n]=="" || line[n]=="---")) n--; for (i=1;i<=n;i++) print line[i]}' openspec/changes/<change>/review.md > openspec/progress/proposal-review_{change}.md
@@ -100,6 +96,7 @@ Build one context digest for the reviewer:
 - `## Conventions` and `## Skills` — every environment `tasks.md` touches (the harness environment's doc is `docs/harness/README.md`), plus `openspec-propose` and `openspec-explore` under `## Skills`.
 - `## Location knowledge` — the graph queries and reads already done for this change, reduced to paths and edges, or `N/A`.
 - The main specs the deltas modify (`openspec/specs/<capability>/spec.md`).
+- `## Overlapping changes` — every other active change under `openspec/changes/` (`archive/` excluded) that shares with this change a `### Requirement:` header of a delta of the same capability (`grep -n '^### Requirement:' openspec/changes/*/specs/<capability>/spec.md`, for each capability this change has a delta of), a delta of the same capability spec, or a source file both changes' `tasks.md` or `design.md` name as an edit target (a grep of this change's edited paths across the other changes' `tasks.md` and `design.md`). Each entry names the change, the shared requirement or file and the artifact lines. They give the affected file (that change's spec delta, `tasks.md` or `design.md` path) the audited change's `design.md` must cite (`harness/roles/reviewer.md` › Proposal checklist, check (f)). With no overlap the section says `None`. A MODIFIED block of a requirement another active change modifies is written on top of the version of the change that archives first, and the artifacts state that order.
 
 Run `openspec validate <change> --strict` and keep its full output for the block. A failing validation is not fixed before the review: the reviewer reports it as a CRITICAL Pipeline finding and it enters the fix list like any other.
 
@@ -110,7 +107,7 @@ Launch the `reviewer` with the digest and this block, whose presence selects PRO
 ```
 --- PROPOSAL REVIEW ---
 Change: <change>
-Context: <propose | planning-gate | unattended>
+Context: <propose | unattended>
 Artifacts: <every file under openspec/changes/<change>/ except review.md>
 Environments affected: <from tasks.md>
 Main specs touched: <openspec/specs/<capability>/spec.md, one per modified capability, or "none">
@@ -122,7 +119,20 @@ Report: openspec/progress/proposal-review_{change}.md
 
 Expected reply: `APPROVED -> <report path>` or `CHANGES_REQUESTED -> <report path>`, decided by `harness/roles/reviewer.md` › Proposal Review › Verdict.
 
-APPROVED ends the run: go to step 7. Its WARNINGs stay listed in the report that becomes `review.md`.
+APPROVED in round 1 or 2 ends the run: go to step 7. Its WARNINGs stay listed in the report that becomes `review.md`. APPROVED in round 3 goes to the Final full review below, except in a run started by a final full review (`openspec/progress/proposal-review_{change}_final.md` exists), which goes to step 7.
+
+#### Final full review
+
+Launch a new reviewer with the digest and the `--- PROPOSAL REVIEW ---` block (fresh `openspec validate <change> --strict` output) whose `Report:` line is `openspec/progress/proposal-review_{change}_final.md`, with no `--- PREVIOUS REVIEW ---` and no fix diff. It is not a round: the round counter does not move.
+
+- **No CRITICAL** → go to step 7 with that report.
+- **A CRITICAL** → APPROVED is not persisted. In this order:
+  1. Append the line `- Run: R` to `_final.md`, so step 1 counts it as run R: `printf '\n- Run: %s\n' <R> >> openspec/progress/proposal-review_{change}_final.md`
+  2. Remove run R's round reports, fix reports and snapshots, keeping `_final.md`: `rm -rf openspec/progress/proposal-review_{change}.md openspec/progress/proposal-review_{change}_round*.md openspec/progress/impl_{change}_proposal-fix*.md openspec/progress/proposal-snapshot_{change}_run{R}_round*`
+  3. `cp openspec/progress/proposal-review_{change}_final.md openspec/progress/proposal-review_{change}.md`, run R+1's round-1 report.
+  4. Start run R+1 (step 1) and go to step 4.
+
+A run started this way has no final full review of its own: its APPROVED in any round, or its cap, goes to step 7.
 
 ### 4. Classify the findings
 
@@ -133,14 +143,13 @@ On CHANGES_REQUESTED in round 1 or 2, sort every finding of the report, WARNINGs
 - **Fixable by evidence** — HEAD, the specs or the exploration settle the correct text. It goes to the fix list.
 - **Product decision** — the correct text is a choice no evidence settles. It is handled per the Contexts table.
 
-Two rules override the first bucket:
+One rule overrides the first bucket:
 
 - **Frozen breakdown.** Once the `## N.` headers of `tasks.md` carry `[FLUX-<n>]` tags, a fix never adds, removes, renumbers or retags a `## N.` section. A finding that needs that is a product decision.
-- **`Scope: section N`.** A run scoped to section N fixes only inside section N. A finding on another section is a product decision.
 
 **Open Item markers** (`unattended`) go only in `exploration.md`, `proposal.md`, `design.md` or `tasks.md`, never in a spec delta's requirement text: there the conservative option is written as plain requirement text and the Open Item is tracked in the PR.
 
-When the fix list is empty (every CRITICAL is a product decision of `planning-gate`), skip to step 7.
+When the fix list is empty, skip to step 7.
 
 ### 5. Snapshot and fix batch
 
@@ -152,7 +161,7 @@ test -d openspec/progress/proposal-snapshot_{change}_run{R}_round{N} || cp -r op
 
 An existing snapshot of the same run and round exists only on a resume (see Resume): it was taken before the interrupted fix batch, so reuse it and never retake it, or the edits that batch already applied drop out of the next FIX DIFF. A new run never collides with an older directory, because step 1 numbers R above every existing one.
 
-Then launch an `implementer` whose prompt says `artifact batch`, with the same digest (`## Intent`, `## Conventions`, `## Skills` listing `openspec-propose` and `openspec-explore`), the change name, round N, the fix list (each item: finding, `artifact:line`, suggested fix or the user's answer, and in `unattended` the Open Items to record with their conservative option), the frozen-breakdown and `Scope: section N` limits, and the report path `openspec/progress/impl_{change}_proposal-fix{N}.md`. The batch writes only under `openspec/changes/<change>/`, runs `openspec validate <change> --strict` before replying, and replies `done -> <path>` or `blocked -> <path>`.
+Then launch an `implementer` whose prompt says `artifact batch`, with the same digest (`## Intent`, `## Conventions`, `## Skills` listing `openspec-propose` and `openspec-explore`), the change name, round N, the fix list (each item: finding, `artifact:line`, suggested fix or the user's answer, and in `unattended` the Open Items to record with their conservative option), the frozen-breakdown limit, and the report path `openspec/progress/impl_{change}_proposal-fix{N}.md`. The batch writes only under `openspec/changes/<change>/`, runs `openspec validate <change> --strict` before replying, and replies `done -> <path>` or `blocked -> <path>`.
 
 ### 6. Delta re-review
 
@@ -200,7 +209,7 @@ After the final verdict (APPROVED, the cap, or no fix list left), the leader wri
 
 1. Recompute the Freshness Hash over the artifacts as they stand now. Never reuse the step-1 value, which predates the fix batches.
 2. `git rev-parse HEAD`.
-3. `cp openspec/progress/proposal-review_{change}.md openspec/changes/<change>/review.md`
+3. `cp openspec/progress/proposal-review_{change}_final.md openspec/changes/<change>/review.md` when a final full review ran with no CRITICAL, `cp openspec/progress/proposal-review_{change}.md openspec/changes/<change>/review.md` otherwise.
 4. Append the record with `printf '…' >> openspec/changes/<change>/review.md`:
 
 ```markdown
@@ -210,7 +219,7 @@ After the final verdict (APPROVED, the cap, or no fix list left), the leader wri
 ## Audit record
 
 - Verdict: APPROVED | CHANGES_REQUESTED
-- Run {R} (context <context>): round 1 <verdict> (<c> CRITICAL, <w> WARNING) → round 2 …
+- Run {R} (context <context>): round 1 <verdict> (<c> CRITICAL, <w> WARNING) → round 2 … [→ final full review <verdict>, when one ran]
 - Rounds: <number of review rounds in this run>
 - Unresolved findings: <none, or one entry per finding: severity, category, artifact:line, and where it went (Doubts, triage, Open Item, user override)>
 - Artifact hash: <hash from 7.1>
@@ -228,18 +237,20 @@ The `- Artifact hash:` and `- Verdict:` lines are what every later Freshness Che
 Once `review.md` is written, remove this run's progress files, whose content `review.md` now holds:
 
 ```bash
-rm -rf openspec/progress/proposal-review_{change}.md openspec/progress/proposal-review_{change}_round*.md openspec/progress/impl_{change}_proposal-fix*.md openspec/progress/proposal-snapshot_{change}_run{R}_round*
+rm -rf openspec/progress/proposal-review_{change}.md openspec/progress/proposal-review_{change}_round*.md openspec/progress/impl_{change}_proposal-fix*.md openspec/progress/proposal-snapshot_{change}_run{R}_round* openspec/progress/proposal-review_{change}_final.md
 ```
+
+The previous run's files need no extra removal: step 3 removed them before the run started by a final full review.
 
 Without this cleanup a later session could not tell this finished run from an interrupted one (see Resume).
 
-Report the verdict, the rounds, the path of `review.md` and the unresolved findings with their destination per context. The caller commits `review.md` and the audited artifacts under its own commit rule: `/task` in leader step 11a (step 11e removes any leftover snapshot directory as a safety net), `epic-task-implementer` in its Phase 4 point 4, and a proposer routine in its PR commit.
+Report the verdict, the rounds, the path of `review.md` and the unresolved findings with their destination per context. The caller commits `review.md` and the audited artifacts under its own commit rule: the user after `openspec-propose` or a direct audit, and a proposer routine in its PR commit.
 
 ## Guardrails
 
 - Never fix a finding in the reviewer's place and never let the reviewer edit an artifact.
-- Never ask the user in `planning-gate` or `unattended`.
-- In `planning-gate` and `unattended`, never re-audit a fresh `review.md`, APPROVED or not, on your own initiative. Only a user's request for a `propose`-context audit re-audits a fresh non-APPROVED one, starting at step 4 (step 1).
+- Never ask the user in `unattended`.
+- In `unattended`, never re-audit a fresh `review.md`, APPROVED or not, on your own initiative. Only a user's request for a `propose`-context audit re-audits a fresh non-APPROVED one, starting at step 4 (step 1).
 - Never write a `review.md` hash computed before the last fix batch.
-- Never reshape a tagged `## N.` section, and never fix outside section N under `Scope: section N`.
+- Never reshape a tagged `## N.` section.
 - Never put an Open Item marker in a spec delta's requirement text.

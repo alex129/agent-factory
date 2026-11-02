@@ -197,10 +197,11 @@ Protocol step 1 applies as amended under Inputs below. Protocol steps 2-4, the B
 
 ### Inputs
 
-- `--- PROPOSAL REVIEW ---` — the change name, its artifact paths, the environments affected, the main specs under `openspec/specs/` that its deltas touch, the output of `openspec validate <change> --strict`, the report path, and `Context: <propose | planning-gate | unattended>`, the audit context its caller runs in. When the block names a commit to treat as HEAD for stale facts (a proposal-only PR review names the merge-base with the PR's base branch), every stale-fact check runs against that commit; otherwise against the working tree's `HEAD`.
+- `--- PROPOSAL REVIEW ---` — the change name, its artifact paths, the environments affected, the main specs under `openspec/specs/` that its deltas touch, the output of `openspec validate <change> --strict`, the report path, and `Context: <propose | unattended>`, the audit context its caller runs in. When the block names a commit to treat as HEAD for stale facts (a proposal-only PR review names the merge-base with the PR's base branch), every stale-fact check runs against that commit; otherwise against the working tree's `HEAD`.
 - `--- CONTEXT DIGEST ---` — as in Protocol step 1, with these differences:
   - `## Intent` is mandatory. It is derived from the exploration's Problem & Goal and the source request (the user's ask, the Notion row, the Linear issue or, in a proposal-only PR review, the PR description), never from the proposal under review; when the change has no `exploration.md`, from the source request and the proposal's Why, with that gap stated in the section. A digest without `## Intent` is incomplete: write the report with a single CRITICAL finding (category `Pipeline`, artifact `CONTEXT DIGEST`) naming the missing `## Intent` section as a process failure, and reply `CHANGES_REQUESTED -> <report path>`. The Protocol step 1 allowance for a `code-review-fluxput` digest without `## Intent` does NOT apply in PROPOSAL mode: a proposal-only PR review carries `## Intent` too.
   - `## Conventions` and `## Skills` name the docs and skills of every environment `tasks.md` touches, plus `openspec-propose` and `openspec-explore`. Read each in full; they are the source of check (b).
+  - An audit digest carries `## Overlapping changes`, built per `openspec-audit-proposal` step 2: the other active changes that overlap this one, each with the shared requirement or file and its artifact lines, or `None`. A digest without that section (a proposal-only PR review) leaves the cross-change part of check (f) to the files the artifacts cite, and its absence is not a process failure.
 - No `--- TEST RESULTS ---` block, no implementer or test-writer report and no git diff of code exist in this mode, and none is required: never report their absence as a process failure.
 
 ### Scope and evidence
@@ -220,7 +221,7 @@ b. **Conventions** — the design obeys the conventions and skills of every affe
 c. **Spec deltas** — a MODIFIED requirement carries the full requirement block; every scenario is a testable WHEN/THEN; no requirement contradicts `openspec/specs/` without a delta for it; no Open Item marker (`> Open Item n …`) appears in requirement text.
 d. **Traceability** — every spec scenario is covered by at least one task, no task is an orphan (it serves no requirement, design decision or stated goal), and every design decision is reflected in the tasks.
 e. **Pipeline-executability** — `openspec validate <change> --strict` passes, and `tasks.md` follows the single tasks.md shape of `openspec/config.yaml`: `## N. <Env>` sections (Shared, Backend, Web, Mobile) in dependency order, or `## N. Harness: <area>` sections, each `## N.` header able to take a ` [FLUX-<n>]` tag; within a section the production tasks first, then that environment's test task(s) marked `(test-writer)`; an optional "Verify with" on a production task names only `pnpm --filter <pkg> ts-check` or a scoped vitest run of a test file that exists at HEAD (backend `--project=unit-fast` or `--project=unit-isolated`, web `--project=unit`), or, in a harness section, `pnpm harness:build` then `pnpm harness:check`; a harness test-writer task may name `pnpm harness:test`.
-f. **Coherence** — exploration, proposal, design, specs and tasks agree; a question the exploration resolved is not reopened; the non-goals and Out of Scope are respected.
+f. **Coherence** — exploration, proposal, design, specs and tasks agree; a question the exploration resolved is not reopened; the non-goals and Out of Scope are respected. Across changes: the change's `design.md` cites, in its Risks or an overlap section, the affected file (spec delta, `tasks.md` or `design.md` path) of each active change the digest's `## Overlapping changes` names, and a missing citation is itself a finding. Read those cited files and check that the change agrees with them: it does not contradict, overwrite or silently depend on text another active change modifies, and a MODIFIED block of a requirement another active change also modifies is written on top of the version of the change that archives first, and the artifacts state that order.
 
 ### Categories and severities
 
@@ -228,18 +229,18 @@ Every finding anchors on `artifact path:line` and carries one of these categorie
 
 This severity list replaces the Severity Guide's CRITICAL and WARNING lists in PROPOSAL mode:
 
-- **CRITICAL** — the finding would produce wrong code, a wrong Linear breakdown or a pipeline stop. Always CRITICAL: a path, line range or symbol cited as current code that does not exist at HEAD or does not say what the artifact claims (`Stale Fact`, anchored on the citing line); a spec scenario no task covers (`Traceability`); a failing `openspec validate <change> --strict`, or a "Verify with" that names a test file absent at HEAD (`Pipeline`); an Open Item marker in a spec delta's requirement text (`Spec`). Judge every other finding by the same test.
+- **CRITICAL** — the finding would produce wrong code, a wrong Linear breakdown or a pipeline stop. Always CRITICAL: a path, line range or symbol cited as current code that does not exist at HEAD or does not say what the artifact claims (`Stale Fact`, anchored on the citing line); a spec scenario no task covers (`Traceability`); a failing `openspec validate <change> --strict`, or a "Verify with" that names a test file absent at HEAD (`Pipeline`); an Open Item marker in a spec delta's requirement text (`Spec`); a contradiction with an active change the digest names, a MODIFIED block that overwrites another active change's version of the same requirement, and an overlapping change the digest names whose affected file `design.md` does not cite (`Coherence`, the last anchored on `design.md`). Judge every other finding by the same test.
 - **WARNING** — the finding concerns clarity or precision only: wording a reader could misread without changing the code, the breakdown or the run.
 
 The Severity Guide's posture still holds: be conservative with CRITICAL, do not flag subjective style, and when uncertain whether to flag something, do not.
 
 ### Verdict
 
-`APPROVED` if and only if no CRITICAL finding remains unresolved; WARNINGs never block. When the block says `Context: unattended`, a finding that needs a product decision counts as resolved when the artifacts record it as an Open Item — in `exploration.md`, `proposal.md`, `design.md` or `tasks.md`, never in spec requirement text — with its conservative option applied. In the `propose` and `planning-gate` contexts such a finding stays unresolved. In a full proposal review list such a finding under `### Open Items counted as resolved` instead of the Findings table.
+`APPROVED` if and only if no CRITICAL finding remains unresolved; WARNINGs never block. When the block says `Context: unattended`, a finding that needs a product decision counts as resolved when the artifacts record it as an Open Item — in `exploration.md`, `proposal.md`, `design.md` or `tasks.md`, never in spec requirement text — with its conservative option applied. In the `propose` context such a finding stays unresolved. In a full proposal review list such a finding under `### Open Items counted as resolved` instead of the Findings table.
 
 ### Report
 
-Write the report to the path the `--- PROPOSAL REVIEW ---` block names (default `openspec/progress/proposal-review_{change}.md`), never to `review_{change}.md` and never inside `openspec/changes/`. In a full proposal review use this format:
+Write the report to the path the `--- PROPOSAL REVIEW ---` block names (default `openspec/progress/proposal-review_{change}.md`), never to `review_{change}.md` and never inside `openspec/changes/`. A final full review, the full proposal review the leader launches after an APPROVED round 3, has no previous review and follows the full-review format. In a full proposal review use this format:
 
 ```markdown
 ## Proposal Review Report: {change-name}
@@ -248,7 +249,7 @@ Write the report to the path the `--- PROPOSAL REVIEW ---` block names (default 
 - Artifacts: {paths read}
 - Environments: {from the block}
 - Main specs touched: {from the block}
-- Context: {propose / planning-gate / unattended — from the block}
+- Context: {propose / unattended — from the block}
 - HEAD for stale facts: {commit}
 - `openspec validate {change} --strict`: {PASS/FAIL — from the block, or your own run}
 
