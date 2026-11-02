@@ -1595,7 +1595,8 @@ test('danger-guard fails open when node is missing from PATH', () => {
 });
 
 const CLEANUP_HOOK = 'allow-progress-cleanup.sh';
-const GUARD_AGENT_TYPES = ['leader', 'implementer', 'test-writer', 'reviewer', 'explore', 'curator', 'revert-planner'];
+const REVIEW_PANEL_TYPES = ['reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests', 'finding-verifier'];
+const GUARD_AGENT_TYPES = ['leader', 'implementer', 'test-writer', 'reviewer', 'explore', 'curator', 'revert-planner', ...REVIEW_PANEL_TYPES];
 const PROGRESS_COMPOUND = 'rm -rf openspec/progress/x && git reset --hard';
 const GUARD_DENY_REASON = /^git-reset-hard: irreversible; ask the person in chat/;
 
@@ -1624,6 +1625,46 @@ test('codex-dispatch ends a progress cleanup compound in the guard deny', () => 
 		const { code, stderr } = runDispatch(agentType, bash(PROGRESS_COMPOUND));
 		assert.equal(code, BLOCK, `${agentType}: exit 2`);
 		assert.match(stderr, GUARD_DENY_REASON, `${agentType}: guard reason`);
+	}
+});
+
+test('codex-dispatch review-panel arms deny source writes and verification and allow a progress report', () => {
+	for (const agentType of REVIEW_PANEL_TYPES) {
+		const sourceWrite = runDispatch(agentType, bash('echo x > apps/backend/src/a.ts'));
+		assert.equal(sourceWrite.code, BLOCK, `${agentType}: source write`);
+		assert.match(sourceWrite.stderr, /^Blocked:/, `${agentType}: source write is denied by a hook`);
+		const verification = runDispatch(agentType, bash('pnpm test'));
+		assert.equal(verification.code, BLOCK, `${agentType}: pnpm test`);
+		assert.match(verification.stderr, /^Blocked:/, `${agentType}: pnpm test is denied by a hook`);
+		assert.equal(runDispatch(agentType, bash('echo x > openspec/progress/review_x.md')).code, ALLOW, `${agentType}: progress write`);
+	}
+});
+
+test('codex-dispatch gives an unknown agent type the leader policy', () => {
+	assert.equal(runDispatch('reviewer-unknown', bash('pnpm test')).code, ALLOW, 'leader policy runs verification');
+	assert.equal(runDispatch('reviewer-unknown', bash('echo x > apps/backend/src/a.ts')).code, BLOCK, 'leader policy blocks source writes');
+	assert.equal(runDispatch('reviewer-unknown', bash('git reset --hard')).code, BLOCK, 'guard still applies');
+});
+
+const CONSOLIDATE_COMMANDS = [
+	'node scripts/harness/review-consolidate.mjs merge --change x',
+	'node scripts/harness/review-consolidate.mjs finalize --change x',
+];
+
+test('the leader claude hooks allow the review-consolidate merge and finalize commands', () => {
+	for (const command of CONSOLIDATE_COMMANDS) {
+		assertExit('block-leader-writes.sh', bash(command), ALLOW, `block-leader-writes: ${command}`);
+		const guard = runGuard(command, repoRoot);
+		assert.equal(guard.code, ALLOW, `danger-guard: ${command}: exit 0`);
+		assert.equal(guard.stdout.trim(), '', `danger-guard: ${command}: no decision`);
+		assert.equal(cleanupDecision(command), '', `allow-progress-cleanup: ${command}: defers`);
+	}
+});
+
+test('codex-dispatch gives the leader the review-consolidate merge and finalize commands', () => {
+	for (const command of CONSOLIDATE_COMMANDS) {
+		assert.equal(runDispatch('leader', bash(command)).code, ALLOW, `leader: ${command}`);
+		assert.equal(runDispatch(undefined, bash(command)).code, ALLOW, `no agent_type: ${command}`);
 	}
 });
 
