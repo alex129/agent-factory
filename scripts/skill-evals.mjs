@@ -21,6 +21,13 @@ const CASES_EXTENSION = '.yaml';
 const ENVIRONMENT_CONFIG_HEADING = '## Environment Config';
 const SKILLS_HEADER_PREFIX = 'Skills';
 const FRONTMATTER_BLOCK = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const DESCRIPTION_KEY_LINE = /^description:/;
+const QUOTED_OR_BLOCK_SCALAR_INDICATORS = ['"', "'", '|', '>'];
+const INLINE_COMMENT_MARKER = /[ \t]#/;
+const COMMENT_INDICATOR = '#';
+const LEADING_NODE_PROPERTIES = /^(?:[!&]\S*[ \t]+)+/;
+export const DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE =
+	'description is an unquoted plain scalar containing " #"; YAML drops the rest as a comment — quote it or use a ">" block scalar';
 const SKILL_NAME_TOKEN = /[a-z0-9-]+/g;
 const TABLE_SEPARATOR_ROW = /^\|[\s:|-]+\|?$/;
 const NAME_TOKEN_REPEATS = 3;
@@ -167,6 +174,43 @@ function parseFrontmatterYaml(block, relPath) {
 	}
 }
 
+function isIndentedOrBlank(line) {
+	return line.trim() === '' || /^[ \t]/.test(line);
+}
+
+function isFullLineComment(line) {
+	return line.trim().startsWith(COMMENT_INDICATOR);
+}
+
+function endsPlainScalar(line) {
+	return !isIndentedOrBlank(line) || isFullLineComment(line);
+}
+
+function rawDescriptionFragments(frontmatterBlock) {
+	const lines = frontmatterBlock.split(/\r?\n/);
+	const keyIndex = lines.findIndex((line) => DESCRIPTION_KEY_LINE.test(line));
+	if (keyIndex < 0) return [];
+	const firstValue = lines[keyIndex].replace(DESCRIPTION_KEY_LINE, ' ');
+	const afterKey = lines.slice(keyIndex + 1);
+	const continuationEnd = afterKey.findIndex(endsPlainScalar);
+	const continuation = continuationEnd < 0 ? afterKey : afterKey.slice(0, continuationEnd);
+	return [firstValue, ...continuation].filter((fragment) => fragment.trim() !== '');
+}
+
+function withoutNodeProperties(fragment) {
+	return fragment.trim().replace(LEADING_NODE_PROPERTIES, '');
+}
+
+function isQuotedOrBlockScalar(firstFragment) {
+	return QUOTED_OR_BLOCK_SCALAR_INDICATORS.includes(withoutNodeProperties(firstFragment)[0]);
+}
+
+export function isDescriptionTruncatedByComment(frontmatterBlock) {
+	const fragments = rawDescriptionFragments(frontmatterBlock);
+	if (fragments.length === 0 || isQuotedOrBlockScalar(fragments[0])) return false;
+	return fragments.some((fragment) => INLINE_COMMENT_MARKER.test(fragment));
+}
+
 export function parseSkillFrontmatter(markdown, relPath) {
 	const block = markdown.match(FRONTMATTER_BLOCK);
 	if (!block) throw new Error(`${relPath} has no frontmatter block`);
@@ -175,6 +219,7 @@ export function parseSkillFrontmatter(markdown, relPath) {
 	return {
 		declaredName: stringOrEmpty(frontmatter.name),
 		description: stringOrEmpty(frontmatter.description),
+		descriptionTruncatedByComment: isDescriptionTruncatedByComment(block[1]),
 		disableModelInvocation: frontmatter['disable-model-invocation'] === true,
 		generatedBy: readGeneratedBy(frontmatter),
 	};
@@ -523,12 +568,21 @@ function staleLockViolations(context) {
 		.map((name) => violation(SKILLS_LOCK_FILE, `${name} has no skill folder under ${SKILLS_DIR}`));
 }
 
+function truncatedDescriptionViolations(context) {
+	return context.skills
+		.filter((skill) => skill.descriptionTruncatedByComment === true && isOwnedSkill(skill, context.lockedSkillNames))
+		.map((skill) => skill.name)
+		.sort(compareNames)
+		.map((name) => violation(`${SKILLS_DIR}/${name}/${SKILL_FILE}`, DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE));
+}
+
 export function validateSkillEvals(context) {
 	return [
 		...context.casesFiles.flatMap((casesFile) => validateCasesFile(casesFile, context)),
 		...validateCrossFilePrompts(context.casesFiles),
 		...missingCasesFileViolations(context),
 		...staleLockViolations(context),
+		...truncatedDescriptionViolations(context),
 	];
 }
 

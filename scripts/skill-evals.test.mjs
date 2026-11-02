@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runSkillEvals } from './skill-evals.mjs';
+import { DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE, isDescriptionTruncatedByComment, runSkillEvals } from './skill-evals.mjs';
 
 const FIXTURE_FLOOR = 0.8;
 const FIXTURE_CEILING = 0.6;
@@ -99,8 +99,9 @@ function baseSpec() {
 	};
 }
 
-function skillMarkdown(name, { description, disable, generatedBy }) {
-	const lines = ['---', `name: ${name}`, `description: ${JSON.stringify(description)}`];
+function skillMarkdown(name, { description, rawDescriptionLines, disable, generatedBy }) {
+	const descriptionLines = rawDescriptionLines ?? [`description: ${JSON.stringify(description)}`];
+	const lines = ['---', `name: ${name}`, ...descriptionLines];
 	if (disable) lines.push('disable-model-invocation: true');
 	if (generatedBy) lines.push('metadata:', `  generatedBy: ${JSON.stringify(generatedBy)}`);
 	lines.push('---', '', `# ${name}`, '');
@@ -388,6 +389,85 @@ describe('skill routing evals: violations', () => {
 		assert.ok(findViolation(result, { file: casesPath('web-forms'), message: 'missing top-level key "column"' }));
 		assert.ok(findViolation(result, { file: casesPath('web-tables'), message: 'unknown top-level key "extra"' }));
 		assert.ok(findViolation(result, { file: 'skills-lock.json', message: 'stale-skill has no skill folder' }));
+	});
+});
+
+const TRUNCATING_DESCRIPTION_LINES = ['description: Publishes release notes in the #releases channel. Use it for every release.'];
+
+function truncatedDescriptionFile(name) {
+	return `.agents/skills/${name}/SKILL.md`;
+}
+
+function truncatedDescriptionViolations(result) {
+	return result.violations.filter((violation) => violation.message === DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE);
+}
+
+const predicateRows = [
+	{ name: 'a double-quoted description is not truncated', block: 'name: x\ndescription: "Notes in the #releases channel"', expected: false },
+	{ name: 'a single-quoted description is not truncated', block: "name: x\ndescription: 'Notes in the #releases channel'", expected: false },
+	{ name: 'a folded block scalar is not truncated', block: 'name: x\ndescription: >\n  Notes in the #releases channel', expected: false },
+	{ name: 'a literal block scalar is not truncated', block: 'name: x\ndescription: |\n  Notes in the #releases channel', expected: false },
+	{
+		name: 'a space and hash on a plain continuation line is truncated',
+		block: 'name: x\ndescription: Notes in the\n  releases channel #releases here',
+		expected: true,
+	},
+	{ name: 'a space and hash on the first plain line is truncated', block: 'name: x\ndescription: Notes in the #releases channel', expected: true },
+	{ name: 'a hash after a letter is not truncated', block: 'name: x\ndescription: C# skill for builds', expected: false },
+	{ name: 'a hash inside a word is not truncated', block: 'name: x\ndescription: Handles a#b tokens', expected: false },
+	{
+		name: 'a nested metadata description with a space and hash is not truncated',
+		block: 'name: x\ndescription: Plain text\nmetadata:\n  description: Notes in the #releases channel',
+		expected: false,
+	},
+	{ name: 'a hash in a later top-level key is not truncated', block: 'name: x\ndescription: Plain text\nother: value #comment', expected: false },
+	{
+		name: 'a full-line comment indented under a plain description is not truncated',
+		block: 'name: x\ndescription: Use when x\n  # note',
+		expected: false,
+	},
+	{ name: 'a quoted scalar after a tag is not truncated', block: 'name: x\ndescription: !!str "a #b"', expected: false },
+	{ name: 'a quoted scalar after an anchor is not truncated', block: 'name: x\ndescription: &d "a #b"', expected: false },
+	{ name: 'a plain scalar after a tag with a space and hash is truncated', block: 'name: x\ndescription: !!str a #b', expected: true },
+];
+
+describe('skill routing evals: description truncated by a YAML comment', () => {
+	for (const row of predicateRows) {
+		test(row.name, () => {
+			assert.equal(isDescriptionTruncatedByComment(row.block), row.expected);
+		});
+	}
+
+	test('an owned skill with an unquoted description containing a space and hash fails naming its SKILL.md', () => {
+		const result = runFixture((spec) => {
+			spec.skills['web-tables'].rawDescriptionLines = TRUNCATING_DESCRIPTION_LINES;
+		});
+		const violations = truncatedDescriptionViolations(result);
+		assert.equal(violations.length, 1);
+		assert.equal(violations[0].file, truncatedDescriptionFile('web-tables'));
+		assert.equal(violations[0].message, DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE);
+	});
+
+	test('an owned skill with a quoted or folded description reports no such violation', () => {
+		const result = runFixture((spec) => {
+			spec.skills['web-tables'].rawDescriptionLines = ['description: "Publishes notes in the #releases channel"'];
+			spec.skills['web-hooks'].rawDescriptionLines = ['description: >', '  Publishes notes in the #releases channel'];
+		});
+		assert.deepEqual(truncatedDescriptionViolations(result), []);
+	});
+
+	test('a skill listed in skills-lock.json with the same description is not checked', () => {
+		const result = runFixture((spec) => {
+			spec.skills['emil-design-eng'].rawDescriptionLines = TRUNCATING_DESCRIPTION_LINES;
+		});
+		assert.deepEqual(truncatedDescriptionViolations(result), []);
+	});
+
+	test('a skill carrying metadata.generatedBy with the same description is not checked', () => {
+		const result = runFixture((spec) => {
+			spec.skills['openspec-propose'].rawDescriptionLines = TRUNCATING_DESCRIPTION_LINES;
+		});
+		assert.deepEqual(truncatedDescriptionViolations(result), []);
 	});
 });
 
