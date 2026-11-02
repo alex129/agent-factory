@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1298,6 +1310,7 @@ const guardFlagged = [
 	['git-reset-hard', 'function f { git reset --hard; }; f', guardRepo],
 	['git-reset-hard', 'time { git reset --hard; }', guardRepo],
 	['git-reset-hard', 'coproc git reset --hard', guardRepo],
+	['git-reset-hard', 'case $x in a) git reset --hard;; esac', guardRepo],
 ];
 
 test('danger-guard asks for a flagged command when the session is not remote', () => {
@@ -1369,6 +1382,187 @@ test('danger-guard stays silent on commands that must pass', () => {
 			assert.equal(result.code, ALLOW, `${command}: exit 0`);
 			assert.equal(result.stdout, '', `${command}: no stdout`);
 			assert.equal(result.stderr, '', `${command}: no stderr`);
+		}
+	}
+});
+
+const GUARD_BINARIES = new Set([
+	'git',
+	'rm',
+	'find',
+	'prisma',
+	'npx',
+	'pnpm',
+	'psql',
+	'mysql',
+	'dropdb',
+	'terraform',
+	'docker',
+	'docker-compose',
+	'xargs',
+]);
+
+const MENTIONED_AS_GUARDED = new Set(['git reset --hard']);
+
+function markdownFiles(dir) {
+	const found = [];
+	for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+		const path = join(dir, entry.name);
+		if (entry.isDirectory()) {
+			found.push(...markdownFiles(path));
+		} else if (entry.name.endsWith('.md')) {
+			found.push(path);
+		}
+	}
+	return found;
+}
+
+function inlineSpans(line) {
+	const spans = [];
+	let index = 0;
+	while (index < line.length) {
+		if (line[index] !== '`') {
+			index += 1;
+			continue;
+		}
+		let end = index;
+		while (line[end] === '`') {
+			end += 1;
+		}
+		const length = end - index;
+		let close = -1;
+		let cursor = end;
+		while (cursor < line.length) {
+			if (line[cursor] !== '`') {
+				cursor += 1;
+				continue;
+			}
+			let runEnd = cursor;
+			while (line[runEnd] === '`') {
+				runEnd += 1;
+			}
+			if (runEnd - cursor === length) {
+				close = cursor;
+				break;
+			}
+			cursor = runEnd;
+		}
+		if (close === -1) {
+			index = end;
+			continue;
+		}
+		let content = line.slice(end, close);
+		if (content.length > 2 && content.startsWith(' ') && content.endsWith(' ') && content.trim() !== '') {
+			content = content.slice(1, -1);
+		}
+		spans.push(content.trim());
+		index = close + length;
+	}
+	return spans;
+}
+
+function commandSpans(text) {
+	const spans = [];
+	let fence = null;
+	for (const line of text.split('\n')) {
+		const trimmed = line.trim();
+		const run = trimmed.match(/^(`{3,}|~{3,})/);
+		if (fence === null && run) {
+			fence = { char: run[1][0], length: run[1].length };
+		} else if (fence !== null) {
+			const closing = trimmed.match(/^(`{3,}|~{3,})\s*$/);
+			if (closing && closing[1][0] === fence.char && closing[1].length >= fence.length) {
+				fence = null;
+			} else {
+				spans.push(trimmed.replace(/^\$ /, ''));
+			}
+		} else {
+			spans.push(...inlineSpans(line));
+		}
+	}
+	return spans;
+}
+
+function resolvePlaceholders(span) {
+	return span.replace(/<[A-Za-z][^<>\s|]*>/g, 'x').replace(/(?<!\$)\{[A-Za-z_][^{}\s]*\}/g, 'x');
+}
+
+function prescribedCommands() {
+	const files = [
+		...markdownFiles(join(repoRoot, 'harness', 'roles')),
+		...markdownFiles(join(repoRoot, '.agents', 'skills')),
+		...markdownFiles(join(repoRoot, '.claude', 'routines')),
+	];
+	const commands = [];
+	for (const file of files) {
+		const seen = new Set();
+		for (const span of commandSpans(readFileSync(file, 'utf8'))) {
+			const firstWord = span.split(/\s+/)[0];
+			if (!GUARD_BINARIES.has(firstWord) || seen.has(span)) {
+				continue;
+			}
+			seen.add(span);
+			commands.push({ file: file.slice(repoRoot.length + 1), span, command: resolvePlaceholders(span) });
+		}
+	}
+	return commands;
+}
+
+test('commandSpans extracts multi-backtick spans, nested fences and tilde fences', () => {
+	assert.deepEqual(commandSpans('run ``pnpm a `b` c`` now'), ['pnpm a `b` c']);
+	assert.deepEqual(commandSpans('run `` `pnpm x` `` now'), ['`pnpm x`']);
+	assert.deepEqual(commandSpans('run `pnpm build` and `pnpm dev`'), ['pnpm build', 'pnpm dev']);
+	assert.deepEqual(commandSpans('a ``` b'), []);
+	assert.deepEqual(commandSpans('````markdown\n```bash\npnpm in\n```\n````\n`pnpm after`'), ['```bash', 'pnpm in', '```', 'pnpm after']);
+	assert.deepEqual(commandSpans('~~~\n```\n$ pnpm in\n~~~\n`pnpm out`'), ['```', 'pnpm in', 'pnpm out']);
+});
+
+test('danger-guard stays silent on every command the roles, skills and routines prescribe', () => {
+	const commands = prescribedCommands();
+	assert.ok(commands.length > 50, `extracted ${commands.length} prescribed commands`);
+	const excluded = new Set();
+	const judged = new Set();
+	for (const { file, span, command } of commands) {
+		if (MENTIONED_AS_GUARDED.has(span)) {
+			excluded.add(span);
+			continue;
+		}
+		if (judged.has(command)) {
+			continue;
+		}
+		judged.add(command);
+		const result = runGuard(command, repoRoot);
+		assert.equal(result.code, ALLOW, `${file}: \`${span}\` exit 0`);
+		assert.equal(result.stdout, '', `${file}: \`${span}\` flagged by the guard: ${result.stdout}`);
+		assert.equal(result.stderr, '', `${file}: \`${span}\` flagged by the guard: ${result.stderr}`);
+	}
+	assert.ok(excluded.size > 0, 'the exclusion set is still exercised');
+});
+
+const documentedLimits = [
+	['command substitution $(…)', 'echo $(git reset --hard)'],
+	['command substitution in a variable', 'x=$(rm -rf .)'],
+	['backticks', 'echo `git reset --hard`'],
+	['process substitution <(…)', 'cat <(git reset --hard)'],
+	['process substitution >(…)', 'tee >(git reset --hard)'],
+	['alias invoked later', "alias nuke='git reset --hard'; nuke"],
+	['call to a shell function', 'f() { git reset "$@"; }; f --hard'],
+	['heredoc body fed to bash', "bash <<'EOF'\ngit reset --hard\nEOF"],
+	['heredoc body fed to psql', "psql <<'SQL'\nTRUNCATE users;\nSQL"],
+	['xargs with a literal operand', 'ls | xargs rm -rf x'],
+	['xargs in -I mode', 'ls | xargs -I{} rm -rf {}'],
+	['xargs in --replace mode', 'ls | xargs --replace rm -rf {}'],
+	['earlier cd in the same command', 'cd .. && rm -rf fluxput-app'],
+	['git restore --staged only unstages', 'git restore --staged .'],
+];
+
+test('danger-guard stays silent on one example of each documented limit', () => {
+	for (const [limit, command] of documentedLimits) {
+		for (const extra of [{}, { CLAUDE_CODE_REMOTE: 'true' }, { HARNESS_PROVIDER: 'codex' }]) {
+			const result = runGuard(command, guardRepo, extra);
+			assert.equal(result.code, ALLOW, `${limit}: ${command}: exit 0`);
+			assert.equal(result.stdout, '', `${limit}: ${command}: no stdout`);
+			assert.equal(result.stderr, '', `${limit}: ${command}: no stderr`);
 		}
 	}
 });
