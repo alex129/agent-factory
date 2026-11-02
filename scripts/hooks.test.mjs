@@ -1288,6 +1288,11 @@ const guardFlagged = [
 	['recursive-delete-dangerous', 'find . -delete', guardRepo],
 	['recursive-delete-dangerous', 'find openspec/progress -exec rm -rf ~ {} + -delete', guardRepo],
 	['recursive-delete-dangerous', 'find . -name x -exec rm -rf {} ;', guardRepo],
+	['recursive-delete-dangerous', 'find . -name x -exec rm -rf {} \\;', guardRepo],
+	['recursive-delete-dangerous', "find . -name x -exec rm -rf {} ';' -print", guardRepo],
+	['recursive-delete-dangerous', "find . -exec echo {} ';' -exec rm -rf ~ ';'", guardRepo],
+	['recursive-delete-dangerous', 'find . -exec echo {} \\; -exec rm -rf ~ \\;', guardRepo],
+	['recursive-delete-dangerous', 'find . -exec echo {} + -exec rm -rf ~ +', guardRepo],
 	['sql-drop', 'psql -c "DROP TABLE t"', guardRepo],
 	['sql-drop', 'dropdb fluxput_dev', guardRepo],
 	['prisma-reset', 'npx prisma migrate reset', guardRepo],
@@ -1497,8 +1502,8 @@ function prescribedCommands() {
 	for (const file of files) {
 		const seen = new Set();
 		for (const span of commandSpans(readFileSync(file, 'utf8'))) {
-			const firstWord = span.split(/\s+/)[0];
-			if (!GUARD_BINARIES.has(firstWord) || seen.has(span)) {
+			const containsGuardedBinary = span.split(/[\s;&|(){}'"`]+/).some((token) => GUARD_BINARIES.has(token));
+			if (!containsGuardedBinary || seen.has(span)) {
 				continue;
 			}
 			seen.add(span);
