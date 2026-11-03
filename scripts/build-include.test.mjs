@@ -303,6 +303,24 @@ describe('generated role bodies', () => {
 		}
 	});
 
+	test('carry the review core text with its Leader Claims section in every lens on both providers', () => {
+		const core = readFileSync(join(REPO_ROOT, 'harness', 'roles', 'review-core.md'), 'utf8');
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const codex = buildCodexManifest(REPO_ROOT);
+		for (const role of ['reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests']) {
+			const bodies = [
+				[`Claude ${role}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`), CLAUDE_EXPLORE, CLAUDE_AGENTS_DIR],
+				[`Codex ${role}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`), CODEX_EXPLORE, CODEX_AGENTS_DIR],
+			];
+			for (const [label, body, explore, agentsDir] of bodies) {
+				assert.ok(body.includes(renderCore(core, explore, agentsDir)), `${label} lacks the review core text`);
+				assert.ok(body.includes('\n## Leader Claims\n'), `${label} lacks ## Leader Claims`);
+				assert.ok(body.includes('`--- LEADER CLAIMS ---`'), `${label} lacks the LEADER CLAIMS rule`);
+				assert.ok(!body.includes('{{include:'), `${label} keeps an include token`);
+			}
+		}
+	});
+
 	test('place the search-before-create fragment text inside its own section in the conventions lens on both providers', () => {
 		const bodies = [
 			['Claude reviewer-conventions', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/reviewer-conventions.md`)],

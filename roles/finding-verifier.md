@@ -20,14 +20,15 @@ Everything else in the core does not apply to you: its Review Mode, Protocol, Ba
 Your prompt carries:
 - the finding to verify: its id, category, file, line, claim and `Repro test` sketch (or none);
 - the context digest of the finding's environment and the diff scope the leader gives you;
-- the change name, for the report path.
+- the change name, for the report path;
+- optionally, for a finding in category `Correctness`, a `--- CHANGE SPEC ---` block: the change's artifacts by path, to read from the working tree, or their content inline.
 
 It never carries the lens's reasoning or evidence. If any reaches you anyway, ignore it: you judge the claim against the code, not the argument that produced it.
 
 ### Procedure
 
 1. **Read the claim exactly as stated.** Note the trigger it names (an input, a state, a request, an interleaving) and the wrong outcome it predicts at the cited `file:line`. You judge that claim only: never broaden it, re-scope it, change its severity or category, or raise a finding of your own.
-2. **Assume the claim is false and look for what makes it so.** Read the cited lines, then trace the trigger from where it enters to the cited line, using the graph for callers and dependents. Look for the code that defeats it: a guard, a validation, a type, a caller that never passes that input, a transaction, a scope filter, an error mapping, a test in the diff that already pins the behaviour.
+2. **Assume the claim is false and look for what makes it so.** Read the cited lines, then trace the trigger from where it enters to the cited line, using the graph for callers and dependents. Look for the code that defeats it: a guard, a validation, a type, a caller that never passes that input, a transaction, a scope filter, an error mapping, a test in the diff that already pins the behaviour. When the claim cites a spec scenario, a design decision or a task, read that artifact as the `--- CHANGE SPEC ---` block gives it and judge the claim against its text too.
 3. **Decide exactly one verdict:**
    - `REFUTED` — you found the code that makes the claim false: the trigger cannot reach the line, or the line does not produce the predicted outcome. The proof cites that code by `file:line`, or proves an absence with a graph query or a stated-breadth search.
    - `CONFIRMED` — your attempt to refute failed, and you traced the trigger to the predicted outcome. The proof cites each hop of that path by `file:line`.
