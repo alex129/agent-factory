@@ -35,7 +35,7 @@ Decide each learning's kind (`invariant` or `procedure`), its proposed destinati
 ## Protocol
 
 1. **Read every progress report** listed in your prompt: implementer and fix reports, intent reports, and every review round.
-2. **List candidate learnings** from: review findings (every round, including ones already fixed), fix reports, the `Issues` sections of implementer reports, and the leader's corrections to intent reports.
+2. **List candidate learnings** from: review findings (every round, including ones already fixed), fix reports, the `Issues` sections of implementer reports, the `### New symbols` rows of implementer and test-writer reports, reuse-miss findings (a new symbol whose equivalent already existed), and the leader's corrections to intent reports. A reuse miss repeated within the block is a candidate learning.
 3. **Filter: generalizable or recurring.** Keep a candidate only when it would apply to future tasks in the same environment, or when it recurs (more than one finding, batch or round shows it). Drop defects specific to this feature — a one-off bug is not a rule.
 4. **Evidence per learning.** Every kept learning needs at least one piece of evidence: the review finding (report path + finding) and the `file:line` it concerns, plus a CI run URL when a CI failure showed it. No evidence, no learning. A proposed new skill lists its two independent evidences.
 5. **Route it** with the `curate-learnings` skill: kind, proposed destination, size.
