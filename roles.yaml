@@ -89,7 +89,6 @@ roles:
       - dependency-management
       - security-review
       - openspec-propose
-      - openspec-explore
   reviewer-correctness:
     tier: prime
     effort: rigorous

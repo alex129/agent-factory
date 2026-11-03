@@ -169,7 +169,7 @@ Decisions and test status live in the PR description only. They are never PR com
 
 ## Progress cleanup
 
-Only after the Comments stage, never right after the commits: the PR body and the comments are built from the progress reports, so a resumed run still has them until here. Run step 11e's cleanup now: delete `openspec/progress/*.md` and the proposal audit's `openspec/progress/proposal-snapshot_*_run*_round*` directories (keep `.gitkeep`), within the bounds step 11e gives. Nothing changes in what is committed, because step 11c never stages `openspec/progress/*`.
+Only after the Comments stage, never right after the commits: the PR body and the comments are built from the progress reports, so a resumed run still has them until here. Run step 11e's cleanup now: delete `openspec/progress/*.md` as step 11e states, leaving the files of the proposal audit's Files table in place (keep `.gitkeep`). Nothing changes in what is committed, because step 11c never stages `openspec/progress/*`.
 
 ## Watch
 
