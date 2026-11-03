@@ -55,34 +55,34 @@ const ownedRules = [
 	},
 	{
 		name: 'R2 Freshness Check',
-		signature:
-			/Different → \*\*stale|Equal → \*\*fresh|hash differs from the current|hashes match|re-audits? a fresh|no re-audit|until a user runs a `propose`-context audit/,
+		signature: /Different → \*\*stale|Equal → \*\*fresh/,
 		owners: [skillOwner],
 	},
-	{ name: 'R4 Resume', signature: /-nt openspec\/changes|newer than `review\.md`|R above the run number/, owners: [skillOwner] },
+	{ name: 'R3 Light audit belongs to the spec flow', signature: /belongs to the spec flow only/, owners: [skillOwner] },
 	{
-		name: 'R5 Snapshot and run number',
-		signature: /test -d openspec\/progress\/proposal-snapshot|1 \+ the highest run number/,
+		name: 'R4 Single reviewer pass and single fix batch',
+		signature: /runs once per audit|second reviewer pass or a second fix batch/,
 		owners: [skillOwner],
 	},
+	{ name: 'R5 Two audit contexts', signature: /Ask the user before the fix batch; the answer joins the fix list/, owners: [skillOwner] },
+	{ name: 'R6 No implementation flow runs the audit', signature: /Never run this audit from an implementation flow/, owners: [skillOwner] },
+	{ name: 'R7 review.md and Audit record', signature: /`- (Artifact hash|Verdict):`|^## Audit record$/m, owners: [skillOwner] },
+	{ name: 'R8 Change-Name Fallback', signature: /final artifact batch|block-leader-writes\.sh:10-11/, owners: [skillOwner] },
+	{ name: 'R9 Frozen breakdown', signature: /never adds, removes, renumbers or retags/, owners: [skillOwner] },
 	{
-		name: 'R6 Cross-session base',
-		signature: /commit that last committed|git log -1 --format=%H -- openspec\/changes|git worktree add --detach/,
-		owners: [skillOwner],
-	},
-	{ name: 'R7 review.md and Audit record', signature: /`- (Artifact hash|Verdict):`|`- Run` line|^## Audit record$/m, owners: [skillOwner] },
-	{ name: 'R8 Round cap', signature: /at most 3 review rounds|capped at 3 rounds|no extra round for leftovers/, owners: [skillOwner] },
-	{ name: 'R9 Change-Name Fallback', signature: /final artifact batch|block-leader-writes\.sh:10-11/, owners: [skillOwner] },
-	{ name: 'R10 Frozen breakdown', signature: /never adds, removes, renumbers or retags/, owners: [skillOwner] },
-	{
-		name: 'R11 Contexts',
-		signature: /records it as an Open Item with the conservative option applied|left at the cap are not fixed|never asks and (sends|records)/,
+		name: 'R10 Contexts',
+		signature: /records it as an Open Item with the conservative option applied/,
 		owners: [skillOwner],
 	},
 	{
 		name: 'A prior-finding states and verdict',
 		signature: /`No longer applicable`|APPROVED means no unresolved CRITICAL/,
 		owners: ['harness/roles/review-core.md'],
+	},
+	{
+		name: 'B leader writes review.md only in the spec flow',
+		signature: /`review\.md`, only in the spec flow \(`openspec-propose`[^)]*the proposer routines' `unattended` audit/,
+		owners: ['harness/roles/leader.md'],
 	},
 	{
 		name: 'Conformance rule: a task ticked as done but not implemented is CRITICAL',
@@ -95,7 +95,6 @@ const ownedRules = [
 		owners: ['harness/roles/review-core.md'],
 	},
 	{ name: 'R12 Overlapping changes', signature: /openspec\/changes\/\*\/specs\//, owners: [skillOwner] },
-	{ name: 'R13 Final full review', signature: /proposal-review_\{change\}_final\.md/, owners: [skillOwner] },
 	{
 		name: 'R14 New symbol definition',
 		signature: /new public method (added )?to an existing class/,
@@ -133,6 +132,8 @@ const ownedRules = [
 		owners: ['harness/roles/test-writer.md'],
 	},
 ];
+
+const removedAuditCommit = /docs\(openspec\): audit/;
 
 function findRestatements(root, rule, files) {
 	return files.filter((file) => !rule.owners.includes(file) && rule.signature.test(readFileSync(join(root, file), 'utf8')));
@@ -271,11 +272,16 @@ test('a rule signature pasted into a non-owner file is reported', () => {
 		for (const rule of ownedRules) assert.deepEqual(findRestatements(root, rule, files), [], `${rule.name} already restated in the copied tree`);
 
 		const pastes = [
-			['harness/roles/implementer.md', 'The leader never adds, removes, renumbers or retags the breakdown.\n', 'R10 Frozen breakdown'],
+			['harness/roles/implementer.md', 'The proposal audit belongs to the spec flow only.\n', 'R3 Light audit belongs to the spec flow'],
 			['docs/harness/README.md', '\n## Audit record\n', 'R7 review.md and Audit record'],
 			['.claude/routines/epic-task-implementer.md', 'Verdicts of APPROVED means no unresolved CRITICAL.\n', 'A prior-finding states and verdict'],
-			['harness/roles/reviewer.md', 'The loop runs at most 3 review rounds.\n', 'R8 Round cap'],
-			['harness/roles/reviewer.md', 'Report: openspec/progress/proposal-review_{change}_final.md\n', 'R13 Final full review'],
+			[
+				'harness/roles/reviewer.md',
+				"The leader writes `review.md`, only in the spec flow (`openspec-propose`, the proposer routines' `unattended` audit).\n",
+				'B leader writes review.md only in the spec flow',
+			],
+			['.claude/routines/epic-task-implementer.md', 'Ask the user before the fix batch; the answer joins the fix list.\n', 'R5 Two audit contexts'],
+			['harness/roles/test-writer.md', 'The leader never adds, removes, renumbers or retags the breakdown.\n', 'R9 Frozen breakdown'],
 			['harness/roles/leader.md', 'grep -n x openspec/changes/*/specs/y/spec.md\n', 'R12 Overlapping changes'],
 		];
 		for (const [file, line, ruleName] of pastes) {
@@ -286,6 +292,74 @@ test('a rule signature pasted into a non-owner file is reported', () => {
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+test('no source file states the removed docs(openspec): audit commit', () => {
+	const offenders = ownershipFiles.filter((file) => removedAuditCommit.test(readFileSync(join(repoRoot, file), 'utf8')));
+	assert.deepEqual(offenders, [], `the audit commit is gone but is still named at:\n${offenders.join('\n')}`);
+});
+
+test('the audit skill states the light audit: one reviewer pass, one fix batch, two contexts', () => {
+	const skill = readFileSync(join(repoRoot, skillOwner), 'utf8');
+	assert.match(skill, /one reviewer pass in PROPOSAL mode for size M or L/);
+	assert.match(skill, /at most one implementer artifact fix batch/);
+	assert.match(skill, /names one of two contexts/);
+	assert.match(skill, /never reads `review\.md`/);
+	assert.doesNotMatch(skill, /planning-gate|proposal-snapshot|3 review rounds/);
+});
+
+function sliceBetween(content, startPattern, endPattern, label) {
+	const start = content.search(startPattern);
+	assert.notEqual(start, -1, `${label} is missing`);
+	const rest = content.slice(start + 1);
+	const end = rest.search(endPattern);
+	return end === -1 ? content.slice(start) : content.slice(start, start + 1 + end);
+}
+
+function leaderStepThreeSix() {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	return sliceBetween(leader, /^3\.6\. /m, /^\d+(?:\.\d+)?\. /m, 'leader step 3.6');
+}
+
+test('the audit skill runs the reviewer pass for a skip_specs change whatever its size and context', () => {
+	const skill = readFileSync(join(repoRoot, skillOwner), 'utf8');
+	const step = sliceBetween(skill, /^### 3\. Step B/m, /^### /m, 'audit step 3 (Step B)');
+	const decision = step.slice(0, step.indexOf('Build one context digest'));
+	assert.match(decision, /skip_specs/, 'the step deciding when the reviewer pass runs does not name skip_specs changes');
+	const skipSentence = decision.split('\n').find((line) => /^Skip this step/.test(line));
+	if (skipSentence) assert.match(skipSentence, /skip_specs/, 'the size-S skip sentence does not exclude skip_specs changes');
+});
+
+test('every step-3.6 bullet the task skill quotes exists in leader step 3.6 and the task skill names no review freshness check', () => {
+	const task = readFileSync(join(repoRoot, '.agents/skills/task/SKILL.md'), 'utf8');
+	const quoted = [...task.matchAll(/"Never skipped: ([^"]+)"/g)].map((match) => match[1]);
+	assert.ok(quoted.length > 0, 'the task skill quotes no "Never skipped" bullet of step 3.6');
+	const bullets = [...leaderStepThreeSix().matchAll(/\*\*Never skipped: ([^*]+?)\.?\*\*/g)].map((match) => match[1]);
+	const missing = quoted.filter((name) => !bullets.includes(name));
+	assert.deepEqual(missing, [], `the task skill quotes step-3.6 bullets that do not exist: ${missing.join(' | ')}`);
+	assert.doesNotMatch(task, /review freshness check|Freshness Check/i);
+});
+
+test('the task skill bootstrap reads no review.md and reports no proposal review state', () => {
+	const task = readFileSync(join(repoRoot, '.agents/skills/task/SKILL.md'), 'utf8');
+	assert.doesNotMatch(task, /review\.md/);
+	assert.doesNotMatch(task, /Proposal review state/i);
+});
+
+test('leader step 3.6 design-facts bullet states the run never runs the audit and never reads review.md', () => {
+	const step = leaderStepThreeSix();
+	const bullet = step.split('\n').find((line) => line.startsWith("   - **Never skipped: the design's facts against HEAD.**"));
+	assert.ok(bullet, 'leader step 3.6 lost its "Never skipped: the design\'s facts against HEAD" bullet');
+	assert.match(bullet, /this run never runs it and never reads `openspec\/changes\/<change>\/review\.md`/);
+	assert.doesNotMatch(step, /Freshness Check|freshness check/);
+});
+
+test('the epic routine Phase 3 point 3 never runs the audit and never reads review.md', () => {
+	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const phase = sliceBetween(epic, /^## PHASE 3 /m, /^## /m, 'epic routine Phase 3');
+	const point = sliceBetween(phase, /^3\. /m, /^\d+\. /m, 'epic routine Phase 3 point 3');
+	assert.match(point, /this routine never runs it and never reads `openspec\/changes\/<change>\/review\.md`/);
+	assert.doesNotMatch(point, /Proposal review state|Freshness Check/);
 });
 
 test('R14 New symbol definition pasted into the conventions lens source or the PR review skill is reported', () => {
@@ -511,8 +585,8 @@ test('openspec-propose classifies the work into tiers with a spec-less tier and 
 
 test('the reviewer PROPOSAL checks replace spec deltas of a skip_specs change with two spec-less checks and a CRITICAL rule', () => {
 	const reviewer = readFileSync(join(repoRoot, 'harness/roles/reviewer.md'), 'utf8');
-	const specCheck = reviewer.split('\n').find((line) => line.startsWith('c. **Spec deltas**'));
-	assert.ok(specCheck, 'the reviewer lost its Proposal Review check (c) Spec deltas');
+	const specCheck = reviewer.split('\n').find((line) => line.startsWith('a. **Spec deltas**'));
+	assert.ok(specCheck, 'the reviewer lost its Proposal Review check (a) Spec deltas');
 	assert.match(specCheck, /\*\*Spec-less branch:\*\* for a change whose `\.openspec\.yaml` sets `skip_specs: true`/);
 	assert.match(specCheck, /the absence of spec deltas is not a finding/);
 	assert.match(specCheck, /`proposal\.md` states explicitly that the change introduces no user-visible behaviour change/);
@@ -658,7 +732,7 @@ test('code-review-fluxput step 4b.1a runs the Freshness Check and stops on a fre
 	const start = skill.search(/^1a\. \*\*Skip a fresh APPROVED audit\.\*\*/m);
 	assert.notEqual(start, -1, 'code-review-fluxput lost its step 4b.1a');
 	const proposalStart = skill.indexOf('### 4b. Proposal-only PR');
-	const validateStart = skill.indexOf('\n2. **Validate in the worktree**', start);
+	const validateStart = skill.indexOf('\n2. **Run the deterministic checks in the worktree**', start);
 	assert.ok(proposalStart !== -1 && proposalStart < start, 'step 1a is no longer inside section 4b');
 	assert.notEqual(validateStart, -1, 'step 1a is no longer followed by step 4b.2');
 	const step = skill.slice(start, validateStart);
@@ -1474,9 +1548,7 @@ test('leader step 11e keeps the files of an audit in progress', () => {
 	const rest = leader.slice(start + 1);
 	const next = rest.search(/\n(?:#+ |\d+\. | {3}[a-z]\. )/);
 	const step = next === -1 ? rest : rest.slice(0, next);
-	assert.match(step, /audit in progress/i);
-	assert.match(
-		step,
-		/(keep|leave|preserve|skip)[^.\n]*(Files table|audit'?s? files|audit skill)|(Files table|audit'?s? files)[^.\n]*(kept|left|preserved|stay)/i,
-	);
+	assert.match(step, /except the files of the proposal audit's Files table/);
+	assert.match(step, /are left in place for any change, whether that audit is finished or in progress/);
+	assert.doesNotMatch(step, /Resume classifies|snapshot directories/);
 });

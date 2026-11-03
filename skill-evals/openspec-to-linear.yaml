@@ -17,7 +17,7 @@ should_not_trigger:
   - prompt: "Create one Linear issue for the broken date picker."
     route_to: create-issue
     why: "A single issue from user context is create-issue, not an epic from an OpenSpec change."
-  - prompt: "Run the mandatory proposal audit on contacts-export before it goes to Linear."
+  - prompt: "Run the light proposal audit on contacts-export before it goes to Linear."
     route_to: openspec-audit-proposal
     why: "The audit runs before openspec-to-linear and is owned by openspec-audit-proposal."
   - prompt: "Archive the openspec change contacts-export now that it is implemented."

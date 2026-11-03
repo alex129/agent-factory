@@ -16,9 +16,9 @@ I'll create a change whose artifacts an `implementer` artifact batch writes:
 - design.md (how)
 - tasks.md (implementation steps)
 
-When done, the artifacts go through the mandatory proposal audit (skill `openspec-audit-proposal`, `propose` context). Only an APPROVED verdict, or your explicit override of a non-APPROVED one, launches the `openspec-to-linear` skill to create the Linear epic + subtasks.
+When done, the artifacts go through the light proposal audit (skill `openspec-audit-proposal`, `propose` context). Only an APPROVED verdict, or your explicit override of a non-APPROVED one, launches the `openspec-to-linear` skill to create the Linear epic + subtasks.
 
-When ready to implement, run `/task <FLUX-XXX>` on the created issues.
+For tier-1 and tier-2 work (step 1.5) the flow ends once `openspec-to-linear` has created the Linear issues: implementation is a separate flow, run later, and this skill never starts or suggests it. Tier-3 work creates no change and ends at step 1.5.
 
 This flow consumes the exploration produced by `/openspec-explore` (`exploration.md`) as the primary source for every artifact.
 
@@ -59,7 +59,7 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    - `openspec/explorations/<name>.md`
    - If no exact match, list `openspec/explorations/` and match by frontmatter `change:` field.
 
-   **If found**: read it fully. It is the primary source of truth for all artifacts. Its `Resolved Questions` section means those questions are ANSWERED — never re-ask the user any of them.
+   **If found**: read it fully, including its frontmatter `size:` and `environments:`. It is the primary source of truth for all artifacts. Its `Resolved Questions` section means those questions are ANSWERED — never re-ask the user any of them.
 
    **If NOT found**: do not silently continue. Warn and ask via **AskUserQuestion**:
    > "No exploration found for this change. Without it, artifacts are based only on the description and gaps tend to surface mid-implementation. Run `/openspec-explore <name>` first (recommended), or continue without exploration?"
@@ -90,11 +90,12 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
 5. **Create artifacts in sequence until apply-ready, through the implementer artifact batch**
 
    This session never writes an artifact itself. Launch one `implementer` whose prompt says `artifact batch`, with:
-   - a context digest whose `## Intent` comes from the exploration's Problem & Goal and the user's ask, never from a proposal, per the `leader-evidence-grounding` capability (without an `exploration.md`: the user's ask, with that gap stated in the section); `## Conventions` naming the docs of every environment the change touches; `## Skills` listing `openspec-propose` and `openspec-explore`;
+   - a context digest whose `## Intent` comes from the exploration's Problem & Goal and the user's ask, never from a proposal, per the `leader-evidence-grounding` capability (without an `exploration.md`: the user's ask, with that gap stated in the section); `## Conventions` naming `openspec/config.yaml` only, never environment docs; `## Skills` listing `openspec-propose` and `openspec-explore`;
+   - an inline `--- EXPLORATION ---` block carrying the exploration's size and environments (frontmatter), Problem & Goal, Decisions, Resolved Questions, Capabilities & Specs Affected, Edge Cases, Out of Scope, Affected Surfaces and Open Risks, copied from `exploration.md` (omitted when there is no exploration);
    - the change name and the report path `openspec/progress/impl_{change}_propose.md`;
    - for tier-2 work (step 1.5), the word `skip_specs`: the batch then writes `skip_specs: true` into `.openspec.yaml` and no spec delta (`harness/roles/implementer.md` › `## Artifact Batch`). Tier-1 work gets no such word.
 
-   The batch writes only under `openspec/changes/<name>/`, runs `openspec validate <name> --strict` and replies `done -> <path>` or `blocked -> <path>`. Use the **TodoWrite tool** to track progress through the artifacts.
+   The batch reads nothing beyond `openspec instructions`, `openspec/config.yaml` and the inline block — no environment docs or skills; it reads `exploration.md` itself only when the prompt carries no inline block. It writes only under `openspec/changes/<name>/`, runs `openspec validate <name> --strict` and replies `done -> <path>` or `blocked -> <path>`. Use the **TodoWrite tool** to track progress through the artifacts.
 
    a. **What the artifact batch does, in dependency order, for each artifact that is `ready` (dependencies satisfied)**:
       - Get instructions:
@@ -110,14 +111,14 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
         - `dependencies`: Completed artifacts to read for context
       - Read any completed dependency files for context
 <!-- BEGIN SYNC: exploration-mapping -->
-      - Read `exploration.md` FIRST (if present) and map it into the artifact:
+      - Use the inline exploration FIRST (fallback when the prompt carries none: read `exploration.md`, if present) and map it into the artifact:
 
-        | exploration.md section | Feeds artifact |
+        | exploration section | Feeds artifact |
         |---|---|
         | Problem & Goal, Out of Scope | proposal.md |
-        | Decisions, Business Logic, Code Map, Conventions That Apply | design.md |
+        | Decisions, Affected Surfaces | design.md |
         | Capabilities & Specs Affected, Edge Cases | specs/<capability>/spec.md deltas |
-        | Code Map, Affected Environments | tasks.md (environment grouping and batches) |
+        | Affected Surfaces, environments, size | tasks.md (environment grouping and batches) |
         | Resolved Questions, Open Risks | do not re-ask; carry accepted risks into proposal.md |
 <!-- END SYNC: exploration-mapping -->
       - Create the artifact file using `template` as the structure
@@ -135,25 +136,27 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
 
 6. **Audit the proposal**
 
-   Show the status, then run the mandatory proposal audit:
+   Show the status, then run the light proposal audit:
    ```bash
    openspec status --change "<name>"
    ```
-   Follow skill `openspec-audit-proposal` in the `propose` context. It writes `openspec/changes/<name>/review.md`. If findings remain at the cap, show them and let the user decide whether to edit the artifacts or to override (the override is step 7's).
+   Follow skill `openspec-audit-proposal` in the `propose` context: `openspec validate <name> --strict` and `pnpm openspec:check <name>` always, one reviewer pass when the exploration's size is M or L (M when the size is missing) and always, whatever the size, for a `skip_specs: true` change, at most one artifact fix batch. It writes `openspec/changes/<name>/review.md`. If a CRITICAL finding remains after the fix batch, show the findings and let the user decide whether to edit the artifacts (and run a new audit) or to override (the override is step 7's).
 
 7. **Create the Linear epic**
 
-   Only when `review.md` is fresh and APPROVED, or when the user explicitly overrides a non-APPROVED verdict at the cap (pass that override on to `openspec-to-linear`, so its precondition does not refuse), invoke the **`openspec-to-linear`** skill (via the Skill tool) passing the change name `<name>` as argument. That skill creates the Linear epic with subtasks in Backlog (no cycle), asks which user to assign ALL issues to, sets internal blockedBy dependencies between subtasks, checks whether the epic is blocked by other pending epics/tasks in backlog (setting `blockedBy`/`relatedTo` on the epic or affected subtasks), and updates tasks.md with the Linear IDs.
+   Only when `review.md` is fresh and APPROVED, or when the user explicitly overrides a non-APPROVED verdict (pass that override on to `openspec-to-linear`, so its precondition does not refuse), invoke the **`openspec-to-linear`** skill (via the Skill tool) passing the change name `<name>` as argument. That skill creates the Linear epic with subtasks in Backlog (no cycle), asks which user to assign ALL issues to, sets internal blockedBy dependencies between subtasks, checks whether the epic is blocked by other pending epics/tasks in backlog (setting `blockedBy`/`relatedTo` on the epic or affected subtasks), and updates tasks.md with the Linear IDs.
+
+   The flow ends here.
 
 **Output**
 
 After completing all artifacts, the audit and the Linear epic, summarize:
 - Change name and location
 - List of artifacts created with brief descriptions
-- Proposal audit: verdict, rounds, the path `openspec/changes/<name>/review.md`, and the unresolved findings or the user's override
+- Proposal audit: verdict, size, the path `openspec/changes/<name>/review.md`, and the unresolved findings or the user's override
+- `review.md` and the artifacts are left uncommitted, for the user to commit on an explicit order
 - Linear epic and subtasks created (IDs from the openspec-to-linear skill), only when step 7 ran
-- What's ready: "All artifacts created! Ready for implementation."
-- Prompt: "Run `/task <FLUX-XXX>` on the created issues to start working on the tasks."
+- End of the spec flow: "Specs, scenarios, tasks and Linear issues are ready. Implementation is a separate flow." Never suggest a command that starts implementation and never offer to implement.
 
 **Tasks.md conventions (this project)**
 
