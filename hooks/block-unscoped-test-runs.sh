@@ -32,8 +32,6 @@ if is_biome_write "$CMD"; then
 fi
 
 SCOPED_PACKAGE='^@?[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?$'
-UNIT_TEST_FILE='^[A-Za-z0-9_@/][A-Za-z0-9_@/.+-]*\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
-NON_UNIT_SEGMENT='(^|/)(integration|e2e)(/|$)'
 E2E_TEST_FILE='^e2e/[A-Za-z0-9_@/.+-]+\.integration\.test\.ts$'
 INTEGRATION_TEST_FILE='^tests/integration/[A-Za-z0-9_@/.+-]+\.integration\.test\.ts$'
 INTEGRATION_CONFIG='vitest.config.integration.mts'
@@ -42,10 +40,6 @@ BIOME_TARGET_FILE='^[A-Za-z0-9_@/][A-Za-z0-9_@/.+-]*\.(ts|tsx|mts|cts|js|jsx|mjs
 
 is_scoped_package() {
   [[ "$1" =~ $SCOPED_PACKAGE ]] && [[ "$1" != *..* ]]
-}
-
-is_unit_test_file() {
-  [[ "$1" =~ $UNIT_TEST_FILE ]] && [[ "$1" != *..* ]] && ! [[ "$1" =~ $NON_UNIT_SEGMENT ]]
 }
 
 is_e2e_test_file() {
@@ -70,14 +64,9 @@ all_match() {
   done
 }
 
-has_only_plain_words() {
-  [[ "$1" =~ ^[A-Za-z0-9\ @/._=+-]+$ ]]
-}
-
 is_scoped_check() {
-  has_only_plain_words "$1" || return 1
-  local -a words
-  read -ra words <<< "$1"
+  split_scoped_words "$1" || return 1
+  local -a words=("${SCOPED_WORDS[@]}")
   [ "${words[0]}" = "pnpm" ] || return 1
 
   local package next
@@ -120,7 +109,7 @@ is_scoped_check() {
     return
   fi
   files=("${files[@]:$(unit_project_selector_width "${files[0]}" "${files[1]}")}")
-  all_match is_unit_test_file "${files[@]}"
+  all_match is_scoped_unit_test_file "${files[@]}"
 }
 
 is_scoped_integration_script() {

@@ -217,6 +217,62 @@ test('verification hooks exempt only a real biome --write command', () => {
 	}
 });
 
+const ROUTE_GROUP_TEST = 'src/app/[locale]/(dashboard)/account/page.test.tsx';
+
+const UNIT_RUN_HOOKS = ['block-unscoped-verification.sh', 'block-unscoped-test-runs.sh'];
+
+function assertBlockedOnUnitRunHooks(blocked) {
+	for (const hook of UNIT_RUN_HOOKS) {
+		for (const [label, command] of blocked) {
+			assertExit(hook, bash(command), BLOCK, label);
+		}
+	}
+}
+
+test('unit-run hooks block an unquoted bracket or parenthesis path the shell would glob', () => {
+	assertBlockedOnUnitRunHooks([
+		['unquoted whole bracket segment with unit selector', 'pnpm --filter web exec vitest run --project=unit src/app/[ie]/x.test.ts'],
+		['unquoted whole bracket segment without selector', 'pnpm --filter web exec vitest run src/app/[ie]/x.test.ts'],
+		['unquoted route-group unit file', `pnpm --filter web exec vitest run --project=unit ${ROUTE_GROUP_TEST}`],
+		['unquoted route-group file without selector', `pnpm --filter web exec vitest run ${ROUTE_GROUP_TEST}`],
+		['unquoted parenthesis segment', 'pnpm --filter web exec vitest run --project=unit src/app/(dashboard)/x.test.tsx'],
+		['unquoted bracket path next to a quoted one', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' src/app/[ie]/x.test.ts`],
+	]);
+});
+
+test('unit-run hooks block a substitution inside the quotes the shell expands', () => {
+	assertBlockedOnUnitRunHooks([
+		['command substitution inside double quotes', 'pnpm --filter web exec vitest run --project=unit "src/app/$(id)/page.test.tsx"'],
+		['whole path as command substitution inside double quotes', 'pnpm --filter web exec vitest run --project=unit "$(echo src/a.test.ts)"'],
+		['variable inside double quotes', 'pnpm --filter web exec vitest run --project=unit "src/app/$x/page.test.tsx"'],
+		['braced variable inside double quotes', `pnpm --filter web exec vitest run --project=unit "src/app/\${x}/page.test.tsx"`],
+		['backtick inside double quotes', 'pnpm --filter web exec vitest run --project=unit "src/app/`id`/page.test.tsx"'],
+		['backtick inside single quotes', "pnpm --filter web exec vitest run --project=unit 'src/app/`id`/page.test.tsx'"],
+		['double-quoted route-group path with substitution', 'pnpm --filter web exec vitest run "src/app/[locale]/(dashboard)/$(id)/page.test.tsx"'],
+	]);
+});
+
+test('unit-run hooks block control operators and unscoped runs around a route-group path', () => {
+	assertBlockedOnUnitRunHooks([
+		['command substitution around route-group path', `pnpm --filter web exec vitest run --project=unit $(echo '${ROUTE_GROUP_TEST}')`],
+		['command substitution inside quoted path', "pnpm --filter web exec vitest run --project=unit '$(id)/page.test.tsx'"],
+		['semicolon after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}'; rm -rf x`],
+		['semicolon after double-quoted route-group path', `pnpm --filter web exec vitest run --project=unit "${ROUTE_GROUP_TEST}"; pnpm test`],
+		['and-chain after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' && pnpm test`],
+		['and-chain after double-quoted route-group path', `pnpm --filter web exec vitest run --project=unit "${ROUTE_GROUP_TEST}" && pnpm test`],
+		['or-chain after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' || pnpm test`],
+		['pipe after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' | cat`],
+		['redirect after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' > out.txt`],
+		['background after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' &`],
+		['backticks around route-group path', `pnpm --filter web exec vitest run --project=unit \`echo '${ROUTE_GROUP_TEST}'\``],
+		['subshell with route-group path', 'pnpm --filter web exec vitest run --project=unit (pnpm test)'],
+		['unscoped vitest run', 'pnpm --filter web exec vitest run'],
+		['unscoped vitest run with --project=unit', 'pnpm --filter web exec vitest run --project=unit'],
+		['unscoped vitest run with --project unit', 'pnpm --filter web exec vitest run --project unit'],
+		['unscoped backend unit-fast run', 'pnpm --filter backend exec vitest run --project=unit-fast'],
+	]);
+});
+
 test('block-unscoped-verification allows only the two scoped shapes', () => {
 	const allowed = [
 		['scoped vitest with path', 'pnpm --filter web exec vitest run src/a.test.ts'],
@@ -236,6 +292,11 @@ test('block-unscoped-verification allows only the two scoped shapes', () => {
 		['rg', 'rg -n foo apps/web/src'],
 		['cat', 'cat apps/web/src/a.ts'],
 		['grep', 'grep -rn foo apps/web/src'],
+		['green run of a unit file', 'pnpm --filter web exec vitest run --project=unit src/features/x/X.test.tsx'],
+		['single-quoted route-group unit file', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}'`],
+		['double-quoted route-group unit file', `pnpm --filter web exec vitest run --project=unit "${ROUTE_GROUP_TEST}"`],
+		['route-group file without selector', `pnpm --filter web exec vitest run '${ROUTE_GROUP_TEST}'`],
+		['route-group file mixed with a plain file', `pnpm --filter web exec vitest run --project unit '${ROUTE_GROUP_TEST}' src/a.test.ts`],
 	];
 	for (const [label, command] of allowed) {
 		assertExit('block-unscoped-verification.sh', bash(command), ALLOW, label);
@@ -319,6 +380,22 @@ test('block-unscoped-verification allows nothing wider than the two scoped shape
 		['cd prefix', 'cd apps/web && pnpm --filter web exec vitest run src/a.test.ts'],
 		['ts-check with extra args', 'pnpm --filter web ts-check --watch'],
 		['run ts-check with filter', 'pnpm --filter web run ts-check'],
+		['quoted path with a space', "pnpm --filter web exec vitest run --project=unit 'src/app/[locale]/a b.test.tsx'"],
+		['quoted path with a dollar', "pnpm --filter web exec vitest run --project=unit 'src/app/$x/page.test.tsx'"],
+		['unmatched quotes', `pnpm --filter web exec vitest run 'src/a.test.ts"`],
+		['doubled single quotes', "pnpm --filter web exec vitest run ''src/a.test.ts''"],
+		['unquoted bracket that is not a whole segment', 'pnpm --filter web exec vitest run src/[i]ntegration/x.test.ts'],
+		['quoted e2e path', "pnpm --filter web exec vitest run 'e2e/[locale]/x.test.ts'"],
+		['quoted parent traversal', "pnpm --filter web exec vitest run 'src/../x.test.ts'"],
+		['quoted catch-all segment', "pnpm --filter web exec vitest run 'src/app/[locale]/[...slug]/x.test.ts'"],
+		['quoted package name', "pnpm --filter 'web' ts-check"],
+		['quoted project selector', "pnpm --filter web exec vitest run --project='unit' src/a.test.ts"],
+		['quoted project flag', "pnpm --filter web exec vitest run '--project=unit' src/a.test.ts"],
+		['route-group file with trailing flag', `pnpm --filter web exec vitest run '${ROUTE_GROUP_TEST}' --watch`],
+		['unscoped run with selector only', 'pnpm --filter web exec vitest run --project=unit'],
+		['unscoped run on a quoted directory', "pnpm --filter web exec vitest run 'src/app'"],
+		['quoted route-group path on playwright', `pnpm --filter web exec playwright test '${ROUTE_GROUP_TEST}'`],
+		['quoted route-group path on biome', `pnpm biome check '${ROUTE_GROUP_TEST}'`],
 	];
 	for (const [label, command] of blocked) {
 		assertExit('block-unscoped-verification.sh', bash(command), BLOCK, label);
@@ -353,6 +430,11 @@ test('block-unscoped-test-runs allows the implementer shapes plus scoped integra
 		['ts-check', 'pnpm --filter backend ts-check'],
 		['biome write', 'pnpm biome check --write apps/web/e2e'],
 		['git diff', 'git diff HEAD -- apps/web/src'],
+		['red run of a unit file', 'pnpm --filter web exec vitest run --project=unit src/features/x/X.test.tsx'],
+		['single-quoted route-group unit file', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}'`],
+		['double-quoted route-group unit file', `pnpm --filter web exec vitest run --project=unit "${ROUTE_GROUP_TEST}"`],
+		['route-group file without selector', `pnpm --filter web exec vitest run '${ROUTE_GROUP_TEST}'`],
+		['route-group file mixed with a plain file', `pnpm --filter web exec vitest run --project unit '${ROUTE_GROUP_TEST}' src/a.test.ts`],
 	];
 	for (const [label, command] of allowed) {
 		assertExit('block-unscoped-test-runs.sh', bash(command), ALLOW, label);
@@ -387,6 +469,14 @@ test('block-unscoped-test-runs blocks suites, directories, shards, scripts and c
 		['loop', 'for i in 1 2 3; do pnpm --filter web exec playwright test --retries=0 e2e/domain/a.integration.test.ts; done'],
 		['npm test via cd', 'cd apps/mobile && npm test'],
 		['parent traversal', 'pnpm --filter web exec playwright test e2e/../src/a.integration.test.ts'],
+		['quoted e2e path', "pnpm --filter web exec playwright test 'e2e/domain/business/a.integration.test.ts'"],
+		[
+			'quoted integration path',
+			"pnpm --filter backend exec vitest run --config vitest.config.integration.mts 'tests/integration/a/b.integration.test.ts'",
+		],
+		['quoted integration script path', "pnpm test:backend:integration:debug 'tests/integration/a/b.integration.test.ts'"],
+		['quoted biome path', `pnpm biome check '${ROUTE_GROUP_TEST}'`],
+		['bracketed integration script path', 'pnpm test:backend:integration:debug tests/integration/[a]/b.integration.test.ts'],
 	];
 	for (const [label, command] of blocked) {
 		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, label);
