@@ -127,6 +127,11 @@ const ownedRules = [
 		signature: /A post-approval round is \*\*not\*\* a re-review round|never takes `--previous` from the block/,
 		owners: ['harness/roles/leader.md'],
 	},
+	{
+		name: 'Behaviour claims pinned with an exact-output test',
+		signature: /never a looser match|`Claim not testable: /,
+		owners: ['harness/roles/test-writer.md'],
+	},
 ];
 
 function findRestatements(root, rule, files) {
@@ -1353,6 +1358,113 @@ test('the post-approval round cap pasted into a routine is reported', () => {
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+test('the exact-output pinning rule of behaviour claims pasted into the leader or a routine is reported', () => {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		const claimsRule = ownedRules.find((rule) => rule.name === 'Behaviour claims pinned with an exact-output test');
+		assert.ok(claimsRule, 'the owned-rule table lost the behaviour-claims pinning rule');
+		const [owner] = claimsRule.owners;
+		const leader = 'harness/roles/leader.md';
+		const nightly = '.claude/routines/nightly-repair.md';
+		const files = plantOwnedRuleTree(
+			root,
+			owner,
+			'Assert that exact output or exit code — never a looser match. A claim no test can assert goes under `Issues` as `Claim not testable: <claim> — <reason>`.\n',
+			[leader, nightly],
+		);
+		assert.deepEqual(findRestatements(root, claimsRule, files), []);
+
+		appendFileSync(join(root, leader), 'The test-writer asserts the exact output of each claim, never a looser match.\n');
+		assert.deepEqual(findRestatements(root, claimsRule, files), [leader]);
+
+		appendFileSync(join(root, nightly), 'Report an unassertable claim as `Claim not testable: <claim>`.\n');
+		assert.deepEqual(findRestatements(root, claimsRule, files), [nightly, leader]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the implementer and test-writer report formats carry the behaviour-claims and claims-pinned sections and the test-writer Fix round mode pins every claim', () => {
+	const implementer = readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8');
+	const implementerFormatStart = implementer.indexOf('\n## Report Format');
+	assert.notEqual(implementerFormatStart, -1, 'the implementer lost its Report Format');
+	const implementerFormat = implementer.slice(implementerFormatStart, implementer.indexOf('\n## Scope: Tasks Only', implementerFormatStart + 1));
+	assert.match(implementerFormat, /^### Behaviour claims$/m);
+	assert.match(implementerFormat, /^\| Claim \| Command \| Exact expected output \/ exit code \|$/m);
+	assert.match(implementerFormat, /fix rounds and fix-tests batches only/);
+	assert.match(implementerFormat, /The test-writer pins each row with a test \(its Fix round mode\)/);
+
+	const testWriter = readFileSync(join(repoRoot, 'harness/roles/test-writer.md'), 'utf8');
+	const fixRoundStart = testWriter.indexOf('\n## Fix round mode');
+	assert.notEqual(fixRoundStart, -1, 'the test-writer lost its Fix round mode');
+	const fixRound = testWriter.slice(fixRoundStart, testWriter.indexOf('\n## ', fixRoundStart + 1));
+	const claimsParagraph = fixRound.split('\n').find((line) => line.startsWith('**Behaviour claims.**'));
+	assert.ok(claimsParagraph, 'the test-writer Fix round mode lost its Behaviour claims paragraph');
+	assert.match(claimsParagraph, /asserts that exact output or exit code — never a looser match/);
+	assert.match(claimsParagraph, /Report each row under `### Claims pinned`/);
+	assert.match(claimsParagraph, /never leave a claim unpinned/);
+	assert.match(claimsParagraph, /your batch runs after that implementer, on the fixed code/);
+	assert.match(claimsParagraph, /a claim test must pass like every Fix round test/);
+	assert.match(claimsParagraph, /one that fails keeps its exact assertion and goes under `Issues` as `Claim not met: <claim> — <actual output>`/);
+	assert.match(claimsParagraph, /a claim no test can assert goes under `Issues` as `Claim not testable: <claim> — <reason>`/);
+	assert.doesNotMatch(claimsParagraph, /before the round's implementer/);
+	assert.doesNotMatch(claimsParagraph, /leader's prompt carries/);
+	assert.match(fixRound, /A batch with such findings runs before any implementer of the round/);
+
+	const testWriterFormatStart = testWriter.indexOf('\n## Report Format');
+	assert.notEqual(testWriterFormatStart, -1, 'the test-writer lost its Report Format');
+	const testWriterFormat = testWriter.slice(testWriterFormatStart, testWriter.indexOf('\n## Rules', testWriterFormatStart + 1));
+	assert.match(testWriterFormat, /^### Claims pinned$/m);
+	assert.match(testWriterFormat, /^\| Claim \| Test \| Result \|$/m);
+	assert.match(testWriterFormat, /Fix round and fix-tests modes, one row per `### Behaviour claims` row/);
+});
+
+test('the leader Fix and Fix-Tests Templates launch a test-writer claims batch after the implementer whose report lists behaviour claims', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const fixStart = leader.indexOf('### Fix Template');
+	assert.notEqual(fixStart, -1, 'the leader lost its Fix Template');
+	const fix = leader.slice(fixStart, leader.indexOf('\n### ', fixStart + 1));
+	const fixClaims = fix.split('\n').find((line) => line.startsWith('- Behaviour claims of the fix:'));
+	assert.ok(fixClaims, 'the Fix Template lost its Behaviour claims bullet');
+	assert.match(fixClaims, /you pass every `### Behaviour claims` row of the round's implementer report/);
+	assert.match(fixClaims, /to the round's test-writer in one claims batch launched after that implementer, before step 9d re-runs verification/);
+	assert.match(
+		fixClaims,
+		/this template with `subagent_type: 'test-writer'`, the line `Mode: fix round`, those rows verbatim in place of the fix list/,
+	);
+	assert.match(fixClaims, /report path `openspec\/progress\/tests_\{change-name\}_fix\{N\}_claims\.md`/);
+	assert.match(fixClaims, /`tests_\{change-name\}_fix\{N\}_claims_\{env\}\.md`/);
+	assert.doesNotMatch(fixClaims, /repro-first/i);
+	assert.doesNotMatch(fixClaims, /decided fix's claims/);
+	assert.match(fixClaims, /`### Claims pinned`/);
+	assert.match(fixClaims, /a claim with no row there is a fix-round gap you send back to the test-writer/);
+
+	const fixTestsStart = leader.indexOf('### Fix-Tests Template');
+	assert.notEqual(fixTestsStart, -1, 'the leader lost its Fix-Tests Template');
+	const fixTests = leader.slice(fixTestsStart, leader.indexOf('\n### ', fixTestsStart + 1));
+	const fixTestsClaims = fixTests.split('\n').find((line) => line.startsWith('- Behaviour claims:'));
+	assert.ok(fixTestsClaims, 'the Fix-Tests Template lost its Behaviour claims bullet');
+	assert.match(fixTestsClaims, /you pass every `### Behaviour claims` row of the implementer's fix-tests report to a test-writer fix-tests batch/);
+	assert.match(fixTestsClaims, /pins each one as the Fix Template states/);
+	assert.match(fixTestsClaims, /launched after it and before you return to step 7\.5/);
+	assert.match(fixTestsClaims, /`Mode: fix round`, those rows verbatim in place of the `--- TEST FAILURE ---` block/);
+	assert.match(fixTestsClaims, /report path `openspec\/progress\/tests_\{change-name\}_fix-tests_claims\.md`/);
+
+	const stepNineB = leader.split('\n').find((line) => line.startsWith("     b. Split the round's fix list by owner."));
+	assert.ok(stepNineB, 'the leader lost step 9b');
+	assert.match(
+		stepNineB,
+		/\*\*Claims batch:\*\* when the round's implementer fix report lists `### Behaviour claims` rows, one test-writer claims batch runs after it and before step 9d/,
+	);
+
+	const stepSevenFiveRetry = leader.split('\n').find((line) => line.includes('batch name `fix-tests`'));
+	assert.ok(stepSevenFiveRetry, 'the leader lost the step 7.5 fix-tests retry');
+	assert.match(
+		stepSevenFiveRetry,
+		/When the implementer's fix-tests report lists `### Behaviour claims` rows, one test-writer claims batch runs after it/,
+	);
 });
 
 test('leader step 11e keeps the files of an audit in progress', () => {

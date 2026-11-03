@@ -88,12 +88,14 @@ After the entry's green batches: write the backend integration tests, the web an
 
 ## Fix round mode
 
-In a fix round, the leader's fix list gives some findings a `Repro test` sketch (`input/state → action → expected`), each under its finding id (`F<n>`). Your batch runs before any implementer of the round, and for each such finding:
+In a fix round, the leader's fix list gives some findings a `Repro test` sketch (`input/state → action → expected`), each under its finding id (`F<n>`). A batch with such findings runs before any implementer of the round, and for each such finding:
 
 - **Write the test first**, before any code changes: the sketch's input or state, through the entry point it names, asserting the expected outcome.
 - **Run it scoped**, with the commands of "Run what you wrote" below: a unit file once; an integration or e2e file three times with retries off.
 - **Report it per finding id** under `### Repro results` as `fails` or `passes` against the current code. A `fails` repro goes to the implementer, who fixes the code until it passes. A `passes` repro refutes its finding: the implementer changes no code for it.
 - **Keep a passing repro** in the diff as a regression pin. Never weaken, loosen or rewrite a repro so that it fails: it must test exactly what the sketch states, and its result is reported as it is.
+
+**Behaviour claims.** When your prompt carries the `### Behaviour claims` rows of the round's implementer report (a claim, its command, the exact expected output or exit code), your batch runs after that implementer, on the fixed code: turn each row into a test that runs that command, or the entry point behind it, and asserts that exact output or exit code — never a looser match. Report each row under `### Claims pinned` and run it as "Run what you wrote" says: a claim test must pass like every Fix round test, and one that fails keeps its exact assertion and goes under `Issues` as `Claim not met: <claim> — <actual output>`; never leave a claim unpinned: a claim no test can assert goes under `Issues` as `Claim not testable: <claim> — <reason>`.
 
 Then fix every test finding of the list, WARNINGs included, and only these findings. A fix-tests batch (step 7.5) fixes the cause of the failure its `--- TEST FAILURE ---` block shows, in a test or test support you own.
 
@@ -176,6 +178,12 @@ Write to the report path the leader gave you — by mode: `tests_{change-name}[_
 |---------|------|---------------------------------|
 | F1 | {file › test name} | fails / passes |
 {Fix rounds only, one row per finding with a `Repro test` sketch; omit outside a fix round.}
+
+### Claims pinned
+| Claim | Test | Result |
+|-------|------|--------|
+| {claim as the `### Behaviour claims` row states it} | {file › test name} | passes / fails |
+{Fix round and fix-tests modes, one row per `### Behaviour claims` row of the implementer report your prompt carries; omit when there is none.}
 
 ### New symbols
 | Symbol | file:line | Search run | Candidates found | Why none fits |

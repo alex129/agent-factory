@@ -75,6 +75,11 @@ When the leader's prompt says `contract batch`, you write the contract of one qu
 ### Disputed tests
 - {one `Disputed test: <file › test> — <evidence>` line per red test you dispute (your reply is then `blocked`), or `None`}
 
+### Behaviour claims
+| Claim | Command | Exact expected output / exit code |
+|-------|---------|-----------------------------------|
+| {fix rounds and fix-tests batches only, omit otherwise: one row per observable property your fix claims about a command's or script's output, exit code or produced text (e.g. "verify never prints a bare `seal mismatch`"), with the command that shows it and the exact output or exit code it must give; write literally `None` instead of the table when the fix claims none. The test-writer pins each row with a test (its Fix round mode), so claim only what you would have a test assert.} | | |
+
 ### Domain Design
 - {REQUIRED for backend batches touching domain/application code; omit otherwise. State: which aggregate root(s) the batch touched, where each new rule/decision now lives (which entity/value-object method), and the number of `save(...)` calls per use case (must be one save per aggregate root). This gives the reviewer a checkable claim.}
 
