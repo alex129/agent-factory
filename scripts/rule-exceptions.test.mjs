@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -86,6 +86,11 @@ const ownedRules = [
 	},
 	{ name: 'R12 Overlapping changes', signature: /openspec\/changes\/\*\/specs\//, owners: [skillOwner] },
 	{ name: 'R13 Final full review', signature: /proposal-review_\{change\}_final\.md/, owners: [skillOwner] },
+	{
+		name: 'R14 New symbol definition',
+		signature: /new public method (added )?to an existing class/,
+		owners: ['harness/roles/search-before-create.md'],
+	},
 ];
 
 function findRestatements(root, rule, files) {
@@ -239,6 +244,37 @@ test('a rule signature pasted into a non-owner file is reported', () => {
 		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('R14 New symbol definition pasted into the conventions lens source or the PR review skill is reported', () => {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		for (const { dir } of ownershipGlobs) cpSync(join(repoRoot, dir), join(root, dir), { recursive: true });
+		const files = collectSourceFiles(root, ownershipGlobs);
+		const rule = ownedRules.find((candidate) => candidate.name === 'R14 New symbol definition');
+		const lens = 'harness/roles/reviewer-conventions.md';
+		const skill = '.agents/skills/code-review-fluxput/SKILL.md';
+		assert.ok(files.includes(lens) && files.includes(skill), 'the conventions lens or the PR review skill is not a scanned source');
+		assert.deepEqual(findRestatements(root, rule, files), []);
+
+		appendFileSync(join(root, lens), 'A new symbol is any new public method added to an existing class.\n');
+		assert.deepEqual(findRestatements(root, rule, files), [lens]);
+
+		appendFileSync(join(root, skill), 'Count a new public method to an existing class as a new symbol.\n');
+		assert.deepEqual(findRestatements(root, rule, files), [skill, lens]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the search-before-create fragment names no project path or symbol', () => {
+	const fragmentPath = 'harness/roles/search-before-create.md';
+	assert.ok(existsSync(join(repoRoot, fragmentPath)), `${fragmentPath} does not exist`);
+	const fragment = readFileSync(join(repoRoot, fragmentPath), 'utf8');
+	assert.doesNotMatch(fragment, /(^|[^\w])(apps|packages)\//, 'fragment names an apps/ or packages/ path');
+	for (const symbol of ['AssetDisplayName', 'findById']) {
+		assert.ok(!fragment.includes(symbol), `fragment names the project symbol ${symbol}`);
 	}
 });
 

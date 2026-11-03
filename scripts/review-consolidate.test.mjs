@@ -428,6 +428,37 @@ describe('files the merge reads', () => {
 		assert.equal(mergedFindings(root).length, 1);
 	});
 
+	test('reads a conventions report carrying a Reuse Audit prose section by its json findings block only', () => {
+		const root = createEnv();
+		const reuseMiss = finding({
+			category: 'Duplication',
+			file: 'src/new-helper.ts',
+			line: 3,
+			endLine: 3,
+			claim: 'new helper re-implements the existing one',
+			evidence: 'src/existing-helper.ts:12',
+		});
+		const report = [
+			'## Review Report: c — conventions (web)',
+			'',
+			'### Reuse Audit',
+			'- `src/new-helper.ts:3` — derived from the diff — graph and grep re-run — `src/existing-helper.ts:12`',
+			'- `src/other.ts:8` — declared in `impl_c_batch1.md` — search re-run — none',
+			'',
+			lensReport([reuseMiss]),
+		].join('\n');
+		writeProgress(root, 'review_c_conventions_web.md', report);
+
+		succeed(run(root, mergeArgs()));
+
+		const merged = mergedFindings(root);
+		assert.equal(merged.length, 1);
+		assert.equal(merged[0].category, 'Duplication');
+		assert.equal(merged[0].file, 'src/new-helper.ts');
+		assert.equal(merged[0].claim, 'new helper re-implements the existing one');
+		assert.deepEqual(merged[0].sources, ['conventions_web']);
+	});
+
 	test('fails naming the progress directory when no lens report exists', () => {
 		const root = createEnv();
 		writeProgress(root, 'review_c_correctness_round1.md', lensReport([]));
