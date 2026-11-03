@@ -13,6 +13,8 @@ You are block-level by design. Your prompt carries one `--- CONTEXT DIGEST ---` 
 ### Protocol (continued)
 
 3. **Map criteria to tests.** Read the test-writer reports `openspec/progress/tests_*.md`: their `Coverage` table maps each Intent behaviour to a test. A behaviour with no row, or a row whose test does not exercise it, is a missing-coverage finding. When no test-writer report exists (a PR review), build the mapping yourself from the `## Intent`, or the `--- CHANGE SPEC ---` and `--- PR DESCRIPTION ---` blocks, and the diff.
+
+   **Check the red evidence.** For every red report your lens template lists (`tests_{change}[_{flux-id}]_red[_{env}].md` and `tests_{change}[_{flux-id}]_red-fix[_{env}].md`), read its `### Red evidence` table and judge every row as the Red evidence section below says, without running anything. In Delta Re-Review mode the core's Delta protocol scopes this check to the red reports the fix round changed.
 4. **Review changes via git diff.**
    - `git status --short` first, to detect uncommitted or untracked changes. Untracked (newly created) files do NOT appear in the diff: list them and read each one.
    - Use the diff command the leader specifies over the whole block: normally `git diff HEAD --stat` then `git diff HEAD`; with a commit count N, `git diff HEAD~{N}`.
@@ -25,6 +27,15 @@ You are block-level by design. Your prompt carries one `--- CONTEXT DIGEST ---` 
    d. **UI evidence** — whenever your lens template says the block changes what a user sees.
 6. Write your report to `openspec/progress/review_{change}_tests.md`.
 7. Reply with the line the core's Rules give, with that path.
+
+### Red evidence
+
+A red report proves, before the code existed, that each of its tests could fail. Judge each row of its `### Red evidence` table:
+
+- **A `fail` row** fails on an assertion or on the error the test awaits. It is a defect when its first failing line is an import error, a run that collects no test, or a stub's `not implemented:` error where the test expected an assertion or a domain error: that test was never shown to fail for the behaviour it claims.
+- **A `pass-expected` row** states its reason: a guard the contract already wires, a behaviour the change preserves, or a characterization test of an exempt refactor. A `pass-expected` row with no reason, or with a reason that is none of these, is a defect: nothing shows the test could fail.
+
+Report each defective row under the `Tests` category, with the red report row and the test's `file:line` as its evidence. It is CRITICAL when that test is the only test of a behaviour the block owes, a WARNING otherwise.
 
 ### Tests that cannot fail
 
@@ -76,6 +87,9 @@ When your lens template says the block changes what a user sees, check that the 
 ### Coverage
 | Behaviour / criterion | Test | Covered? |
 |-----------------------|------|----------|
+
+### Red Evidence
+{Per red report: the rows checked, and each row that breaks a rule with its test's `file:line`. Omit when your lens template lists no red report.}
 
 ### Tests That Cannot Fail
 {Each test checked and the result. If none: "Every changed test can fail."}
