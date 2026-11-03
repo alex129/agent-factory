@@ -37,9 +37,39 @@ roles:
     permission_mode: acceptEdits
     notes: ""
   reviewer:
-    description: '"Reviews implementation for correctness (bugs, edge cases, runtime safety), accessibility (WCAG 2.2 AA on web), conventions, SOLID principles, code readability, and code smells. Actively hunts for bugs that tests miss AND smells (bloaters, couplers, dispensables, error-handling and test smells). Demands code that is both correct and maintainable. Approves or rejects. NEVER edits code, NEVER runs tests."'
+    description: '"Reviews the artifacts of one OpenSpec change in PROPOSAL mode (exploration, proposal, design, spec deltas, tasks) before any Linear issue or code depends on them. Code review of a block or pull request belongs to the review panel lenses. Approves or rejects. NEVER edits artifacts or code, NEVER runs tests."'
     color: green
     max_turns: 80
+    disallowed_tools: "Edit"
+    notes: ""
+  reviewer-correctness:
+    description: '"Correctness lens of the review panel: hunts bugs, edge cases and runtime-safety defects in one environment''s diff, audits removed or changed behaviour and requirements conformance, and sketches a Repro test per bug. NEVER edits code, NEVER runs tests."'
+    color: green
+    max_turns: 80
+    disallowed_tools: "Edit"
+    notes: ""
+  reviewer-conventions:
+    description: '"Conventions lens of the review panel: checks one environment''s diff against its conventions and skills, code smells, accessibility and domain design. NEVER edits code, NEVER runs tests."'
+    color: cyan
+    max_turns: 80
+    disallowed_tools: "Edit"
+    notes: ""
+  reviewer-security:
+    description: '"Security lens of the review panel: reviews every block that touches backend, with every touched environment''s digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data. NEVER edits code, NEVER runs tests."'
+    color: red
+    max_turns: 80
+    disallowed_tools: "Edit"
+    notes: ""
+  reviewer-tests:
+    description: '"Tests lens of the review panel: maps criteria to tests across every touched environment and flags missing coverage, tests that cannot fail, test smells, unstable tests and missing UI evidence. NEVER edits code, NEVER runs tests."'
+    color: pink
+    max_turns: 80
+    disallowed_tools: "Edit"
+    notes: ""
+  finding-verifier:
+    description: '"Read-only verifier of the review panel: takes one consolidated CRITICAL finding, assumes it is false, traces the code and replies CONFIRMED, REFUTED or UNPROVEN with file:line proof. NEVER edits code, NEVER runs anything."'
+    color: orange
+    max_turns: 40
     disallowed_tools: "Edit"
     notes: ""
   curator:

@@ -45,7 +45,7 @@ A test that only passes sometimes is a defect of your batch, not noise. Every fi
 - **No module-cache leaks in unit tests.** The unit projects share one module graph across files (`isolate: false`): no `vi.mock` of a module other files also mock, no `vi.stubGlobal`, no mutable module-level state — mock through injection, and move a test that needs a module mock to the isolated project the environment's conventions name.
 - **Never hide flakiness.** No `retries`, `test.fixme`/`test.skip`, `test.slow()` or wider timeouts to make a failing test pass — fix its cause. A pre-existing test you did not touch that fails is reported under `Issues`, not patched — except when the digest of the `nightly-repair` routine declares that nightly failure in scope: then you fix it at its cause like any test of your batch, and quarantine (`@flaky`, `quarantine.txt`) stays forbidden.
 
-The reviewer's Test Stability pass rejects any of these as CRITICAL, and the leader's and CI's burn-in rerun your integration/e2e files three times.
+The tests lens's Test Stability Review rejects any of these as CRITICAL, and the leader's and CI's burn-in rerun your integration/e2e files three times.
 
 ## Run what you wrote
 
@@ -64,6 +64,15 @@ Web and mobile UI changes, in a fix round as in a batch: when the diff you cover
 These, plus `pnpm --filter <pkg> ts-check` and a read-only `pnpm biome check <file> <file> …` over explicit file paths, and, on a harness test task (`## N. Harness: <area>`), `pnpm harness:test`, are the only test commands you run. A file that fails any of the three runs is not finished: fix the cause named in the contract and start the three runs again. Report the result per file as `3/3` with the three run durations. When the environment cannot start (no Docker, port in use, the sandbox of a cloud routine), do not fake it: report `not run — <reason>` per file so the leader runs it and CI's `Test Burn-in (<env>, chunk n)` jobs, inside the `CI` gate, gate it — in the cloud routine, report `Burn-in: preflight`, since its `Preflight` workflow burns the file in before the PR exists.
 
 **Format before you report.** Before replying `done`, run the Biome auto-formatter in write mode over every file you created or modified, in one command with explicit file paths: `pnpm biome check --write <file> <file> …`. It is a fixer, not a gate, and the hook allows it. A formatting or lint-fixable error in a file you wrote fails the leader's verification and comes back to you as a fix round.
+
+## Repro-first (fix rounds)
+
+In a fix round, the leader's fix list gives some findings a `Repro test` sketch (`input/state → action → expected`), each under its finding id (`F<n>`). Your batch runs before any implementer of the round, and for each such finding:
+
+- **Write the test first**, before any code changes: the sketch's input or state, through the entry point it names, asserting the expected outcome.
+- **Run it scoped**, with the commands of "Run what you wrote" above: a unit file once; an integration or e2e file three times with retries off.
+- **Report it per finding id** under `### Repro results` as `fails` or `passes` against the current code. A `fails` repro goes to the implementer, who fixes the code until it passes. A `passes` repro refutes its finding: the implementer changes no code for it.
+- **Keep a passing repro** in the diff as a regression pin. Never weaken, loosen or rewrite a repro so that it fails: it must test exactly what the sketch states, and its result is reported as it is.
 
 ## UI evidence captures
 
@@ -101,6 +110,12 @@ Write to the report path the leader gave you — `tests_{change-name}_batch{N}.m
 
 ### Stability notes
 - {how each integration/e2e file owns its data (suffix), what it cleans up, any serial dependency and why — one line each}
+
+### Repro results
+| Finding | Test | Result against the current code |
+|---------|------|---------------------------------|
+| F1 | {file › test name} | fails / passes |
+{Fix rounds only, one row per finding with a `Repro test` sketch; omit outside a fix round.}
 
 ### Issues
 - {pre-existing failing test, missing seam beyond your remit, contradiction with the spec — with `file:line`; or "None"}
