@@ -95,7 +95,7 @@ Build one context digest for the reviewer:
 - `## Intent` — per the `leader-evidence-grounding` capability for proposal audits and artifact batches: from the exploration's Problem & Goal (`openspec/changes/<change>/exploration.md`) and the source request (the user's ask, the Notion row, the Linear issue or, in a proposal-only PR review, the PR description), never from the proposal under review. When the change has no `exploration.md`, derive it from the source request and the proposal's Why and state in the section that no exploration exists. No line left empty: write `None` when a source has nothing for it.
 - `## Conventions` and `## Skills` — every environment `tasks.md` touches (the harness environment's doc is `docs/harness/README.md`), plus `openspec-propose` and `openspec-explore` under `## Skills`.
 - `## Location knowledge` — the graph queries and reads already done for this change, reduced to paths and edges, or `N/A`.
-- The main specs the deltas modify (`openspec/specs/<capability>/spec.md`).
+- The main specs the deltas modify (`openspec/specs/<capability>/spec.md`). A change whose `.openspec.yaml` sets `skip_specs: true` has no delta and touches none: state `none — skip_specs`.
 - `## Overlapping changes` — every other active change under `openspec/changes/` (`archive/` excluded) that shares with this change a `### Requirement:` header of a delta of the same capability (`grep -n '^### Requirement:' openspec/changes/*/specs/<capability>/spec.md`, for each capability this change has a delta of), a delta of the same capability spec, or a source file both changes' `tasks.md` or `design.md` name as an edit target (a grep of this change's edited paths across the other changes' `tasks.md` and `design.md`). Each entry names the change, the shared requirement or file and the artifact lines. They give the affected file (that change's spec delta, `tasks.md` or `design.md` path) the audited change's `design.md` must cite (`harness/roles/reviewer.md` › Proposal checklist, check (f)). With no overlap the section says `None`. A MODIFIED block of a requirement another active change modifies is written on top of the version of the change that archives first, and the artifacts state that order.
 
 Run `openspec validate <change> --strict` and keep its full output for the block. A failing validation is not fixed before the review: the reviewer reports it as a CRITICAL Pipeline finding and it enters the fix list like any other.
@@ -110,7 +110,7 @@ Change: <change>
 Context: <propose | unattended>
 Artifacts: <every file under openspec/changes/<change>/ except review.md>
 Environments affected: <from tasks.md>
-Main specs touched: <openspec/specs/<capability>/spec.md, one per modified capability, or "none">
+Main specs touched: <openspec/specs/<capability>/spec.md, one per modified capability; "none — skip_specs" when .openspec.yaml sets skip_specs: true; or "none">
 Validate (openspec validate <change> --strict):
   <full output>
 Report: openspec/progress/proposal-review_{change}.md

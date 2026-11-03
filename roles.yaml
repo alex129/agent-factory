@@ -18,7 +18,6 @@ roles:
     can-edit-source: true
     can-verify: false
     skills:
-      - openspec-apply-change
       - openspec-propose
       - openspec-explore
       - shared-domain-model

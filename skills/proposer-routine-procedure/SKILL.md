@@ -1,0 +1,150 @@
+---
+name: proposer-routine-procedure
+description: "Use when running the backlog-dev-proposer or qa-bug-proposer routine: the procedure both proposer routines share, read by path — execution discipline, the GitHub signature, the resume of answered Open Items with its re-audit, the environment setup, the unattended Research Phase, the tier rule, the proposal and its unattended audit, the pull-request mechanics, the Notion write-back idempotency, the Linear epic phase and the shared prohibitions. Never loaded on its own."
+disable-model-invocation: true
+---
+
+# Proposer Routine Procedure
+
+The common procedure of `backlog-dev-proposer` and `qa-bug-proposer`. Each routine reads this file in full before its Phase 1 and follows a section wherever one of its phases says so. "Phase N" here names the calling routine's phase: both routines number their phases the same way. The routine keeps its own input, run mode, claim and recovery rules, slug rules, PR body, and the Notion and Linear specifics it adds as its own bullets.
+
+## Parameters
+
+| Parameter | `backlog-dev-proposer` | `qa-bug-proposer` |
+|---|---|---|
+| `<label>` | `backlog-proposal` | `qa-proposal` |
+| `<answered label>` | `backlog-proposal:answered` | `qa-proposal:answered` |
+| `<marker>` | `<!-- backlog-dev-proposer <ID> -->` | `<!-- qa-bug-proposer BUG-n -->` |
+| `<ID>` | the row's `userDefined:ID`, e.g. `OPS-20` | the ticket's `BUG-n` |
+| `<source>` | the claimed Notion Backlog Dev row | the claimed Notion QA ticket |
+| `<source reference block>` | `## Backlog Dev\nNotion <ID> — <url>\nPR — <pr url>` | `## QA\nNotion BUG-n — <url>\nPR — <pr url>` |
+
+## Execution discipline
+
+Applies to every phase.
+
+### Sub-agent supervision — hard rule
+- NEVER wait on a sub-agent without a deadline. Every wait carries an absolute deadline AND stall detection: if the agent's transcript has gone >5 minutes without writing, consider it dead — kill it and relaunch it with a narrower scope.
+- An agent that returns invalid output or never writes its expected report counts as dead: resume it ONCE; if it fails again, relaunch from scratch with a narrower scope.
+- NEVER end a turn waiting for a signal that may never arrive. Always pair any wait with a timed fallback wake-up.
+
+### Parallelism by default
+- Launch in parallel every batch of research sub-agents whose files do not overlap. The per-environment Explore agents and the OpenSpec-history agent in Phase 5 always launch together, in one message, never sequentially.
+
+### Evidence before planning — no guessing
+- NEVER generalize about project-wide state ("the project does X", "feature Z does not exist") from your own greps. Admissible evidence is only: a code-graph query, an OpenSpec spec under `openspec/specs/`, or the result of an `Explore` agent fan-out, with its search breadth stated.
+- Before the first graph availability check or query, run `pnpm graph:unpack` (restores the ignored local `graphify-out/graph.json` from the committed `graphify-out/graph.json.gz`, idempotently).
+- Query the graph with `graphify explain <node-id>` (a bare symbol name works — an ambiguous name lists candidates with exact IDs, re-query with one) and `graphify path "A" "B"`. NEVER use `graphify query "<natural language>"` — it seeds on config keys and headings and returns noise.
+- Node IDs are the repo-relative path with the extension dropped, segments lowercased with non-alphanumerics replaced by `_` and joined, then `_` plus the symbol — e.g. `apps/backend/src/domain/credit/contracts/CreditAccountRepository.ts` → `apps_backend_src_domain_credit_contracts_creditaccountrepository_creditaccountrepository`. An import of `@packages/shared/domain/<path>` or `@packages/ui/<folder>/<file>` resolves to the declaring source file of that package.
+- Try the graph FIRST on any structural question. It answers nothing about behaviour (`openspec/specs/`), conventions (`apps/*/docs/`) or operations (`docs/`) — never cite it for those.
+- Graph currency: was it built from a commit older than HEAD? If so, treat its answers about files merged since as provisional and confirm with `Explore`.
+- If `graphify` is genuinely unavailable and cannot be installed, say so explicitly (PR body + report) and fall back to an `Explore` fan-out, labelled as exploration — never invent what the graph would have answered.
+- There is nobody to ask here. An unverifiable claim becomes an **Open Item**, never a guess — see the structured format in › Unattended Research.
+
+## Signature
+
+CRITICAL: every GitHub publication you make (PR body, PR comments, thread replies) ends with this line, on its own, at the very end:
+
+```
+<!-- claude-routine -->
+```
+
+It is an HTML comment: it does not render. It is the only way to tell what you wrote from what a human wrote. "Mine" / "human" applied to a comment means: written without / with that signature (a human comment carries no signature; yours always does). Never omit it — omitting it makes the routine read its own output as a human answer on the next pass and loop forever.
+
+## Resume answered Open Items
+
+Phase 1, always first.
+
+1. List open GitHub PRs authored by me carrying the label `<label>`. If labels cannot be applied in this repo, fall back to the marker: the HTML comment `<marker>` in the PR body identifies mine.
+2. In each such PR, the Open Item threads are the comments I posted (signed) in Phase 7. An Open Item is **ANSWERED** when a human (unsigned) reply exists later in its thread with no later signed reply from me.
+3. Before launching step 4's artifact batch for an answered PR, sync onto the PR's actual head branch — never rely on the session's default push target for this phase:
+   - `git fetch origin <pr-head-branch>` (the PR's head, shaped `claude/<slug>`), then check out that branch, so step 4's artifact batch, re-audit and commit all run on it.
+   - Commit there (step 4's `docs(openspec): address open items` commit).
+   - Push with `git push origin HEAD:<pr-head-branch>` explicitly.
+   - If that push is rejected (branch protection, permission, or non-fast-forward after one `git pull --rebase` attempt): do NOT open a second PR and do NOT leave the artifact change half-applied on any other branch. Reply in the item's thread (signed, Spanish) that the update could not be pushed and a human must apply it, leave the item open, and record the incident for the report.
+4. For each answered item:
+   - If the answer is a clear decision that fits inside a proposal (choice between options, a scoping clarification, a missing acceptance criterion): apply it to the change's artifacts (exploration.md / proposal.md / design.md / specs deltas / tasks.md) through an implementer `artifact batch`, never in this session: one batch per PR, launched once every answered item is collected, whose prompt lists each answer with its item, the rule to keep the artifacts mutually consistent and to keep Open Item markers out of spec delta requirement text (› Proposal and audit, marker rule), and the report path `openspec/progress/impl_<slug>_open-items.md` — re-run `openspec status --change "<name>" --json` after its `done` and relaunch it with anything the status flags. A `blocked` reply means the answer does not settle the artifact: handle that item as an ambiguous answer (next bullet). Once every answered item of the PR is applied, run the re-audit below, then commit `docs(openspec): address open items <change> (<ID>)` — the answers, the audit's artifact fixes and `review.md` together — and push to the PR branch (`claude/<slug>`, harness-wired — accept it, never fight it). Reply in the thread (signed, one or two sentences in Spanish, what changed). Tick the item in the PR body's Open Items checklist. Remove the `<answered label>` label if present.
+   - If the answer is ambiguous, or asks for something outside a proposal's scope (e.g. "just implement it now"): do NOT change any artifact. Reply (signed, Spanish) asking for the missing decision, or explaining that implementation happens later via the `epic-task-implementer` routine once the Linear epic is moved into the active cycle — and leave the item open.
+   - **Re-audit.** When at least one answer changed an artifact, run the skill `openspec-audit-proposal` on the change in the `unattended` context (as in › Proposal and audit) before the commit, so the answer re-enters through the reviewer. Round 1 is a delta re-review or a full audit as `openspec-audit-proposal` › Delta re-review › Cross-session delta decides, including for a PR that carries no `review.md`. The audit rewrites `review.md`. Every Open Item it records gets its PR comment (› Pull request step 3) and an unticked line in the PR body's `## Open Items` checklist.
+5. Reply LAST, only after the push has landed — if you reply first and the artifact update fails, the item is marked handled and never recovered.
+6. Never implement application code or tests, in this phase or any other — the routine writes OpenSpec artifacts and PR/Notion/Linear metadata only.
+7. **Completion check → Linear.** After handling the answers of a PR, re-read its body's `## Open Items` checklist. If every item is ticked (none left open, the items the re-audit added included) and the PR has no Linear epic yet (no `## Linear` section in the body), run Phase 9 on that PR now, in this same run; Phase 9 itself checks that `review.md` is fresh and APPROVED. If any item is still open, do nothing more — Linear waits until the last item is resolved.
+
+## Environment
+
+Phase 4.
+
+1. `pnpm install --frozen-lockfile` at the repository root (the setup script warms the pnpm store but node_modules never survives the fresh clone).
+2. Verify `graphify` is on PATH; if missing, install it (`uv tool install 'graphifyy[sql,terraform]==0.9.62'`, fallback `pip install`). If impossible, state it explicitly in the PR and use `Explore` for every structural question this run, labelled as exploration.
+3. Verify `openspec --version`; if missing, install it (`npm i -g @fission-ai/openspec@1.13.0`). If impossible: **STOP** — release nothing new (do not push, do not open a PR), add a Notion page comment on the claimed `<source>` explaining that the CLI could not be installed, and finish. A proposal cannot be produced without it.
+4. `git fetch origin develop`. Base all your work on `origin/develop`. Pushes land on the harness-wired `claude/<slug>` branch — accept it as-is, never fight it, never try to rename or repoint it.
+
+## Unattended Research
+
+Phase 5 step 3. The routine names the Change idea, the history keywords and what counts as an ungroundable gap. Run the Research Phase from `openspec-explore` Steps 0–3, adapted to run unattended (no user to ask — every doubt becomes an Open Item instead):
+
+- **Step 0 — classify environments.** Run `pnpm graph:unpack`, confirm `graphify` is available. Identify the `<source>`'s 2–4 central entities and run `graphify explain <name>` on each; use `graphify path "A" "B"` to trace connections. Grep the `<source>`'s keywords across `packages/shared/src`, `apps/backend/src`, `apps/web/src`, `apps/mobile/src` to complement the graph. Read the related capability spec(s) under `openspec/specs/<capability>/spec.md`. Record every graph command run, reduced to the file paths, edges and absences that matter.
+- **Step 1 — fan out in ONE message**: one Explore (read-only) sub-agent per affected environment, using the per-environment agent prompt from `openspec-explore` (Change idea = the routine's; Location knowledge = the Step 0 graph findings reduced for that environment), PLUS the OpenSpec-history agent prompt from the same skill (keywords = the routine's). Paste both prompts verbatim, filled in.
+- **Step 2 — consolidate.** Merge every sub-agent report. Every open question is either resolved by evidence (record exactly where — file, spec, or prior art) or becomes an **Open Item** with these fields, never a guess:
+  - **Title**: one line.
+  - **Context**: 1–3 sentences on where it came up and why it's ambiguous.
+  - **Possible solutions**: at least two concrete options with trade-offs.
+  - **What I did**: which option you implemented in the artifacts (the most conservative one), or "left as Open Item, no artifact change".
+  - **Recommendation**: the option you would pick, and why.
+  NEVER ask a user — there is nobody to ask. If the routine's ungroundable gap remains after the fan-out, proceed anyway: state that gap as an Open Item and mark the proposal incomplete in the PR rather than blocking.
+- **Step 3 — write `openspec/explorations/<slug>.md`** using the `openspec-explore` template verbatim, `status: ready`, every Open Item listed under `## Open Risks`, and the full Research Checklist ticked with evidence.
+
+## Tier rule
+
+Before the artifact batch, classify the `<source>` with the tiers of `openspec-propose` › step 1.5 (Classify the work), adapted: a proposer routine always creates a change, because its output is a proposal PR, so it never takes tier 3 (small technical work, no change). A `<source>` that changes user-visible or spec-specified behaviour is tier 1, the full flow. A technical one — it changes no user-visible or spec-specified behaviour, whatever its size — gets the tier-2 shape: the artifact batch's prompt says `skip_specs`, so the change's `.openspec.yaml` sets `skip_specs: true` and the change has no spec delta; the audit and the Linear epic still run. When it is unclear, it is tier 1.
+
+## Proposal and audit
+
+Phase 6 (openspec-propose, without Linear). The routine's own Phase 6 rules travel in the artifact batch's prompt next to the rules below.
+
+1. `openspec new change "<slug>"`, then move the exploration into it (`openspec/changes/<slug>/exploration.md`).
+2. Never write an artifact in this session: launch one `implementer` whose prompt says `artifact batch`, as `openspec-propose` step 5 describes, with a context digest whose `## Intent` comes from the exploration's Problem & Goal and the `<source>`, the change name `<slug>`, the tier (› Tier rule; `skip_specs` for tier 2), the rules of this section and the routine's own Phase 6 rules, and the report path `openspec/progress/impl_<slug>_propose.md`. It loops `openspec status --change "<slug>" --json` and `openspec instructions <artifact> --change "<slug>" --json`, creating `proposal.md`, `design.md`, the capability `specs/<capability>/spec.md` deltas (none for tier 2), and `tasks.md` in dependency order, until every artifact in `applyRequires` is `done`; on its `done`, re-run `openspec status --change "<slug>" --json` and relaunch it for any `applyRequires` artifact still missing. Its `blocked` reply never reaches a user: the blocked decision becomes an Open Item, and a relaunched batch applies its conservative option (marker rule below). The batch follows the exploration → artifact mapping table from `openspec-propose` (Problem & Goal / Out of Scope → proposal.md; Decisions / Business Logic / Code Map / Conventions → design.md; Capabilities & Specs Affected / Edge Cases → spec deltas; Code Map / Affected Environments → tasks.md grouping; Resolved Questions / Open Risks → carried forward, never re-litigated).
+3. **Tasks shape.** `tasks.md` follows the single shape in the `tasks` rules of `openspec/config.yaml` exactly (one `## N. <Env>` section per environment in dependency order, production tasks first, then that environment's `(test-writer)` tasks, which the leader classifies by path: red when a task names unit test files, close when it names integration, e2e or UI evidence files, split when it names both; a production task's "Verify with" may name a unit test file that a red `(test-writer)` task of the same section creates); create only the sections the `<source>` touches.
+4. **Marker rule.** Where an Open Item exists, implement the most conservative option directly in the artifacts. Mark the spot with `> Open Item n — see PR comment` so a reviewer can find it, but only in `exploration.md`, `proposal.md`, `design.md` or `tasks.md`: in a spec delta, write the conservative option as plain requirement text with no marker, and track the Open Item in the PR (its comment names the spec delta and requirement it shaped).
+5. HARD stops: do not invoke `openspec-to-linear` here (step 7 of `openspec-propose`) or anywhere outside Phase 9 — it runs only once every Open Item of the PR is resolved; never archive a change, and never write under `apps/`, `packages/`, or `tests/`, in this phase or any other.
+6. **Proposal audit (unattended).** Once every `applyRequires` artifact is done, invoke the skill `openspec-audit-proposal` via the Skill tool on `<slug>` in the `unattended` context and follow it exactly. Its `## Intent` comes from the exploration's Problem & Goal and the `<source>`. The `unattended` row of `openspec-audit-proposal` › Contexts governs product decisions and the cap; the Open Items its artifact batch records follow the marker rule of step 4. The audit writes `openspec/changes/<slug>/review.md`, which ships in the PR with the Phase 7 commit. Every Open Item it records joins this proposal's Open Items (Phase 7 checklist and comments) like those of Phase 5. Never stage `openspec/progress/`.
+
+## Pull request
+
+Phase 7 steps 3–5, after the routine's commit, PR and body (steps 1–2).
+
+3. Post one PR comment per Open Item, each with the five structured fields (Title / Context / Possible solutions / What I did / Recommendation) written in Spanish, signed.
+4. Add the label `<label>` to the PR (create the label if it does not exist). If labels cannot be created or applied in this repo, rely on the body marker as the fallback and say so in the report.
+5. If push or PR creation fails, retry once. If it fails again: do NOT release the claim (leave every claim property the routine names as it is), add a Notion page comment (Spanish) describing the failure and this session's URL, and finish.
+
+## Notion write-back
+
+Phase 8 steps 2–3, after the routine's property write (step 1).
+
+2. This must be idempotent: re-running never creates a second PR, because Phase 3 never selects a `<source>` with `Person` already set, and Phase 2 never retries a `<source>` that already has `PR propuesta` set.
+3. If the proposal has ZERO Open Items, there is nothing to wait for: run Phase 9 on the new PR right now.
+
+## Linear epic
+
+Phase 9 (openspec-to-linear, unattended). Runs on ONE open proposal PR, only when reached from Phase 1 step 7 (all Open Items resolved) or Phase 8 step 3 (zero Open Items). Work on the PR's head branch (`git fetch origin claude/<slug>` and check it out) — the change's artifacts live there, not on `develop`.
+
+1. **Idempotency first.** The slug and the `<ID>` come from the PR title (`docs(openspec): propose <slug> (<ID>)`) and the slug must exist as `openspec/changes/<slug>/` on the PR branch. Skip this phase entirely — report it, create nothing — when any of these holds: the PR body has a `## Linear` section; a `tasks.md` section header already carries `[FLUX-XXX]`; or `mcp__linear-server__list_issues` finds an issue whose description contains `openspec/changes/<slug>/`. Skip it too — create nothing, report the `review.md` state — unless every Open Item of the PR body is ticked AND `openspec/changes/<slug>/review.md` on the PR branch is fresh and APPROVED under the Freshness Check of the skill `openspec-audit-proposal` (a missing, stale or non-APPROVED `review.md` creates nothing).
+2. **Resolve the assignee = the PR's author.** Read the PR's `author` login from GitHub (`gh pr view <number> --json author` or `mcp__github__pull_request_read`). Map that GitHub user to a Linear user with `mcp__linear-server__list_users`: match by email first, then by display name / GitHub handle. That single Linear user is the assignee for ALL issues (epic + every subtask). If no Linear user matches unambiguously: create everything unassigned, say so in the PR body and the report — never guess a person.
+3. **Resolve the Linear project** without asking: with `mcp__linear-server__list_projects`, pick the project that the most recent archived changes' epics belong to (take a `[FLUX-XXX]` from a `tasks.md` header under `openspec/changes/archive/`, `get_issue` it, read its project). If that lookup fails and the team has exactly one active project, use it. If it is still ambiguous: skip Linear creation, post a signed PR comment (Spanish) asking a human to run `openspec-to-linear`, record the incident, and finish.
+4. Invoke the `openspec-to-linear` skill via the Skill tool with the change name `<slug>`, following it exactly except for these unattended adaptations, plus the routine's own Phase 9 bullets (type label, and any epic-title rule):
+   - **Step 2.5** (assignee): do not ask — use the assignee resolved in step 2 for the epic and every subtask.
+   - **Step 5.6.3** (epic-level blockers): do not ask — apply `blockedBy` only for explicit signals (the artifacts name the other change or its FLUX ID, or the change consumes something the other one introduces); for "same spec files" or "same domain" signals apply `relatedTo` at most. Document each applied blocker in `tasks.md` as the skill describes.
+   - The `<source>` reference must reach Linear: append `<source reference block>` to the epic description.
+   - Every issue stays in Backlog, no cycle — as the skill mandates.
+5. **Push the IDs.** After the skill's Step 6 edited `tasks.md`: commit `docs(openspec): link linear epic <slug> (FLUX-<epic>, <ID>)` on the PR branch and push with `git push origin HEAD:claude/<slug>`. If the push is rejected (after one `git pull --rebase`): do NOT open another PR; post a signed PR comment (Spanish) with the epic + subtask IDs so a human can add them to `tasks.md`, and record the incident.
+6. **Announce — LAST, only after the push landed.** Edit the PR body to add a `## Linear` section (Spanish): epic ID + URL, assignee, subtask IDs, applied blockers, and the line "Lista para mergear." Keep the marker and the signature at the end. Add a Notion page comment (Spanish) on the `<ID>` `<source>` with the epic ID + URL. Touch no Notion property — the properties the routine's Phase 9 names stay as they are.
+7. If Linear creation fails midway (some issues created, others not): do not retry from scratch — finish the missing subtasks under the existing epic, then continue from step 5. If the epic itself cannot be created after one retry: post a signed PR comment (Spanish) saying the epic was not created and a human must run `openspec-to-linear`, and record the incident. Never write the `## Linear` section for a half-done run — that section is what makes step 1 skip next time.
+8. Never move any Linear issue out of Backlog, never assign a cycle, never assign anybody but the PR author.
+
+## Shared prohibitions
+
+- Never open a proposal PR without the Phase 6 proposal audit's `review.md`.
+- Never push to `main` or `develop`.
+- Never mark a PR as draft, never merge a PR.
+- Never send a Slack message — this routine has no Slack connector.
+- Never present something you did not actually execute as done, in the report or in the PR.

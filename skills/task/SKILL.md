@@ -118,6 +118,6 @@ Then, based on what was found:
 
 If Type is **Epic**, append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. Nothing is committed during the flow — when the user explicitly asks to commit, one commit per child is created at the end."
 
-- **No OpenSpec found**: "No OpenSpec reference found in the task description. Use `/openspec-explore` to investigate the codebase, then `/openspec-propose` to create change artifacts before implementing."
+- **No OpenSpec found**: "No OpenSpec reference found in the task description. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6, planning from the issue description. Step 3.6's "Never skipped: the review freshness check, then the design's facts" bullet does not apply (no change); its "Never skipped: reuse check" bullet still applies when a task taken from the issue description creates a new symbol; and step 7.4 checks the main specs after implementation."
 
 **Bootstrap complete. Continuing as leader.**

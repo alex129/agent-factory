@@ -18,7 +18,7 @@ I'll create a change whose artifacts an `implementer` artifact batch writes:
 
 When done, the artifacts go through the mandatory proposal audit (skill `openspec-audit-proposal`, `propose` context). Only an APPROVED verdict, or your explicit override of a non-APPROVED one, launches the `openspec-to-linear` skill to create the Linear epic + subtasks.
 
-When ready to implement, run /openspec-apply-change
+When ready to implement, run `/task <FLUX-XXX>` on the created issues.
 
 This flow consumes the exploration produced by `/openspec-explore` (`exploration.md`) as the primary source for every artifact.
 
@@ -38,6 +38,18 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    The name never ends in `apps`, `packages`, `src` or `tests` (e.g. `fix-shared-packages` → `fix-shared-package-imports`): the leader's Bash write of `openspec/changes/<name>/review.md` would contain one of those path segments and be blocked (see Change-Name Fallback in skill `openspec-audit-proposal`). Pick a different name when the derived one would.
 
    **IMPORTANT**: Do NOT proceed without understanding what the user wants to build.
+
+1.5. **Classify the work**
+
+   Put the work in exactly one tier before anything else is created:
+
+   | Tier | What it is | Examples | What this skill does |
+   |---|---|---|---|
+   | 1. Product work | Changes user-visible behaviour, or behaviour a requirement under `openspec/specs/` specifies | a new feature, a new screen, a changed error message or validation rule | The full flow below, unchanged: exploration, proposal, design, spec deltas, tasks, the proposal audit and the Linear epic |
+   | 2. Large technical work | Changes no user-visible or spec-specified behaviour, and is too large for a single issue | a library or framework migration, a domain move, a large harness change | The flow below with `skip_specs`: step 5's artifact-batch prompt says `skip_specs`, so the change's `.openspec.yaml` sets `skip_specs: true` and it has proposal.md, design.md and tasks.md and no file under `specs/`. The proposal audit and the Linear epic still run |
+   | 3. Small technical work | Changes no user-visible or spec-specified behaviour, and fits in one issue | a dependency bump, a contained refactor | No OpenSpec change. Tell the user to create a Linear issue (skill `create-issue`) and implement it with `/task <FLUX-XXX>`, then stop: no later step runs |
+
+   When it is unclear whether the work changes user-visible or spec-specified behaviour, it is tier 1. State the tier and its reason to the user before step 2.
 
 <!-- BEGIN SYNC: locate-exploration -->
 2. **Locate the exploration (input from /openspec-explore)**
@@ -79,7 +91,8 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
 
    This session never writes an artifact itself. Launch one `implementer` whose prompt says `artifact batch`, with:
    - a context digest whose `## Intent` comes from the exploration's Problem & Goal and the user's ask, never from a proposal, per the `leader-evidence-grounding` capability (without an `exploration.md`: the user's ask, with that gap stated in the section); `## Conventions` naming the docs of every environment the change touches; `## Skills` listing `openspec-propose` and `openspec-explore`;
-   - the change name and the report path `openspec/progress/impl_{change}_propose.md`.
+   - the change name and the report path `openspec/progress/impl_{change}_propose.md`;
+   - for tier-2 work (step 1.5), the word `skip_specs`: the batch then writes `skip_specs: true` into `.openspec.yaml` and no spec delta (`harness/roles/implementer.md` › `## Artifact Batch`). Tier-1 work gets no such word.
 
    The batch writes only under `openspec/changes/<name>/`, runs `openspec validate <name> --strict` and replies `done -> <path>` or `blocked -> <path>`. Use the **TodoWrite tool** to track progress through the artifacts.
 
@@ -140,7 +153,7 @@ After completing all artifacts, the audit and the Linear epic, summarize:
 - Proposal audit: verdict, rounds, the path `openspec/changes/<name>/review.md`, and the unresolved findings or the user's override
 - Linear epic and subtasks created (IDs from the openspec-to-linear skill), only when step 7 ran
 - What's ready: "All artifacts created! Ready for implementation."
-- Prompt: "Run `/openspec-apply-change` or ask me to implement to start working on the tasks."
+- Prompt: "Run `/task <FLUX-XXX>` on the created issues to start working on the tasks."
 
 **Tasks.md conventions (this project)**
 

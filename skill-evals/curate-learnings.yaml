@@ -20,8 +20,8 @@ should_not_trigger:
     route_to: openspec-explore
     why: "Thinking an idea through before a change is openspec-explore; curate-learnings applies learnings already queued."
   - prompt: "Sync the delta specs from the harness-skill-evals change into the main specs without archiving it."
-    route_to: openspec-sync-specs
-    why: "Merging delta specs into main specs is openspec-sync-specs, not the docs and skills curation."
+    route_to: none
+    why: "Delta specs reach the main specs only through openspec archive; the docs and skills curation never touches main specs."
   - prompt: "Turn this product idea about offline worksheets into a Notion task."
     route_to: idea-to-notion
     why: "A product idea for the Notion board is idea-to-notion; curate-learnings handles agent learnings, not product ideas."

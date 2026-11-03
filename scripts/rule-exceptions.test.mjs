@@ -91,6 +91,17 @@ const ownedRules = [
 		signature: /new public method (added )?to an existing class/,
 		owners: ['harness/roles/search-before-create.md'],
 	},
+	{
+		name: 'D12 Open-Item resume',
+		signature: /\*\*ANSWERED\*\* when a human \(unsigned\) reply/,
+		owners: ['.agents/skills/proposer-routine-procedure/SKILL.md'],
+	},
+	{
+		name: 'D12 Step-9 hard signal',
+		signature:
+			/spread(s|ing) over roughly 10\+ files|persisted data \(schema[,/] ?migration\) or a public API contract|persisted-data or public-API change/,
+		owners: ['harness/roles/leader.md'],
+	},
 ];
 
 function findRestatements(root, rule, files) {
@@ -268,6 +279,81 @@ test('R14 New symbol definition pasted into the conventions lens source or the P
 	}
 });
 
+function plantOwnedRuleTree(root, owner, ownerText, routines) {
+	for (const { dir } of ownershipGlobs) mkdirSync(join(root, dir), { recursive: true });
+	mkdirSync(join(root, '.agents/skills/plain'), { recursive: true });
+	writeFileSync(join(root, '.agents/skills/plain/SKILL.md'), 'plain\n');
+	writeFileSync(join(root, 'harness/roles/plain.md'), 'plain\n');
+	writeFileSync(join(root, 'docs/harness/README.md'), 'plain\n');
+	for (const routine of routines) writeFileSync(join(root, routine), 'plain\n');
+	mkdirSync(join(root, dirname(owner)), { recursive: true });
+	writeFileSync(join(root, owner), ownerText);
+	return collectSourceFiles(root, ownershipGlobs);
+}
+
+test('the Open-Item resume rule restated in a proposer routine is reported', () => {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		const rule = ownedRules.find((candidate) => candidate.name === 'D12 Open-Item resume');
+		const [owner] = rule.owners;
+		const backlog = '.claude/routines/backlog-dev-proposer.md';
+		const qa = '.claude/routines/qa-bug-proposer.md';
+		const files = plantOwnedRuleTree(root, owner, 'An Open Item is **ANSWERED** when a human (unsigned) reply exists later in its thread.\n', [
+			backlog,
+			qa,
+		]);
+		assert.ok(files.includes(owner), `${owner} is not a scanned source`);
+		assert.deepEqual(findRestatements(root, rule, files), []);
+
+		appendFileSync(join(root, backlog), 'An Open Item is **ANSWERED** when a human (unsigned) reply exists later in its thread.\n');
+		assert.deepEqual(findRestatements(root, rule, files), [backlog]);
+
+		appendFileSync(join(root, qa), 'It counts as **ANSWERED** when a human (unsigned) reply follows my signed comment.\n');
+		assert.deepEqual(findRestatements(root, rule, files), [backlog, qa]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the step-9 hard signal restated in the epic routine in either form is reported', () => {
+	const rule = ownedRules.find((candidate) => candidate.name === 'D12 Step-9 hard signal');
+	const [owner] = rule.owners;
+	const epic = '.claude/routines/epic-task-implementer.md';
+	const forms = [
+		'it spreads over roughly 10+ files or 2+ features/domains the issue does not touch;\n',
+		'a change spreading over roughly 10+ files or 2+ features the issue does not touch;\n',
+		'it changes persisted data (schema, migration) or a public API contract the tasks did not ask for;\n',
+		'it changes persisted data (schema/migration) or a public API contract the issue did not ask for;\n',
+		'out of hand by a hard signal (unrequested persisted-data or public-API change, size L or more);\n',
+	];
+	for (const form of forms) {
+		const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+		try {
+			const files = plantOwnedRuleTree(root, owner, '- it spreads over roughly 10+ files, or over 2+ features;\n', [epic]);
+			assert.ok(files.includes(owner), `${owner} is not a scanned source`);
+			assert.deepEqual(findRestatements(root, rule, files), []);
+
+			appendFileSync(join(root, epic), form);
+			assert.deepEqual(findRestatements(root, rule, files), [epic], `form "${form.trim()}" is not reported`);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}
+});
+
+test('the step-9 hard signal signature matches the leader alone and not the genuine-doubt line of the epic routine', () => {
+	const rule = ownedRules.find((candidate) => candidate.name === 'D12 Step-9 hard signal');
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	assert.match(leader, /persisted data \(schema, migration\) or a public API contract/);
+	assert.match(leader, /persisted-data or public-API change/);
+	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const doubt = epic.split('\n').find((line) => line.includes('**A genuine doubt**'));
+	assert.ok(doubt, 'the epic routine lost its genuine-doubt point');
+	assert.match(doubt, /a public API, persisted data/);
+	assert.doesNotMatch(doubt, rule.signature);
+	assert.deepEqual(findRestatements(repoRoot, rule, ownershipFiles), []);
+});
+
 test('the search-before-create fragment names no project path or symbol', () => {
 	const fragmentPath = 'harness/roles/search-before-create.md';
 	assert.ok(existsSync(join(repoRoot, fragmentPath)), `${fragmentPath} does not exist`);
@@ -343,6 +429,214 @@ test('a missing source directory fails loudly', () => {
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+test('the task skill hands an issue without OpenSpec to the Orchestration Protocol instead of explore and propose', () => {
+	const task = readFileSync(join(repoRoot, '.agents/skills/task/SKILL.md'), 'utf8');
+	const line = task.split('\n').find((candidate) => candidate.includes('**No OpenSpec found**'));
+	assert.ok(line, 'the task skill lost its "No OpenSpec found" outcome');
+	assert.match(line, /Orchestration Protocol/);
+	assert.match(line, /step 7\.4/);
+	assert.doesNotMatch(line, /\/openspec-(explore|propose)/);
+});
+
+test('the leader checks the main specs of a standalone issue in step 7.4', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	assert.match(leader, /^7\.4\. \*\*Main-spec check for a standalone issue\*\*/m);
+});
+
+test('both proposer routines read the shared procedure skill by path and the skill is never model-invoked', () => {
+	for (const routine of ['.claude/routines/backlog-dev-proposer.md', '.claude/routines/qa-bug-proposer.md']) {
+		const content = readFileSync(join(repoRoot, routine), 'utf8');
+		assert.ok(content.includes('`.claude/skills/proposer-routine-procedure/SKILL.md`'), `${routine} no longer names the shared procedure path`);
+	}
+	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const frontmatter = skill.match(/^---\n([\s\S]*?)\n---\n/);
+	assert.ok(frontmatter, 'proposer-routine-procedure lost its frontmatter');
+	assert.match(frontmatter[1], /^disable-model-invocation: true$/m);
+});
+
+test('the epic routine references leader protocol steps 9.5 and 11 and step 7.4 for a standalone issue', () => {
+	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	assert.match(epic, /Orchestration Protocol step 11\b/);
+	assert.match(epic, /Orchestration Protocol step 9\.5\b/);
+	const standalone = epic.split('\n').find((line) => line.includes('standalone issue with no OpenSpec change'));
+	assert.ok(standalone, 'the epic routine lost its standalone-issue exception');
+	assert.match(standalone, /step 7\.4/);
+});
+
+test('the harness README no longer asks to mirror the leader protocol by hand', () => {
+	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	assert.ok(!readme.includes('mirror the leader protocol by hand'), 'the README still asks to mirror the leader protocol by hand');
+});
+
+test('openspec-propose classifies the work into tiers with a spec-less tier and a no-change tier', () => {
+	const propose = readFileSync(join(repoRoot, '.agents/skills/openspec-propose/SKILL.md'), 'utf8');
+	const start = propose.indexOf('**Classify the work**');
+	assert.notEqual(start, -1, 'openspec-propose lost its classification step');
+	const step = propose.slice(start, propose.indexOf('\n2. ', start));
+	assert.match(step, /`skip_specs`/);
+	assert.match(step, /`create-issue`/);
+});
+
+test('the reviewer PROPOSAL checks replace spec deltas of a skip_specs change with two spec-less checks and a CRITICAL rule', () => {
+	const reviewer = readFileSync(join(repoRoot, 'harness/roles/reviewer.md'), 'utf8');
+	const specCheck = reviewer.split('\n').find((line) => line.startsWith('c. **Spec deltas**'));
+	assert.ok(specCheck, 'the reviewer lost its Proposal Review check (c) Spec deltas');
+	assert.match(specCheck, /\*\*Spec-less branch:\*\* for a change whose `\.openspec\.yaml` sets `skip_specs: true`/);
+	assert.match(specCheck, /the absence of spec deltas is not a finding/);
+	assert.match(specCheck, /`proposal\.md` states explicitly that the change introduces no user-visible behaviour change/);
+	assert.match(
+		specCheck,
+		/no artifact of the change describes a user-visible behaviour change, or a change to behaviour that a requirement under `openspec\/specs\/` specifies/,
+	);
+	const critical = reviewer.split('\n').find((line) => line.startsWith('- **CRITICAL**'));
+	assert.ok(critical, 'the reviewer lost its CRITICAL severity list');
+	assert.match(
+		critical,
+		/for a change whose `\.openspec\.yaml` sets `skip_specs: true`, a `proposal\.md` that does not state that the change introduces no user-visible behaviour change, or an artifact that describes a user-visible behaviour change or a change to behaviour a requirement under `openspec\/specs\/` specifies \(`Spec`\), and any file under the change's `specs\/` folder \(`Pipeline`\)/,
+	);
+});
+
+test('the proposer routine procedure never takes tier 3 and gives a technical source the tier-2 skip_specs shape', () => {
+	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const start = skill.indexOf('\n## Tier rule\n');
+	assert.notEqual(start, -1, 'proposer-routine-procedure lost its Tier rule section');
+	const section = skill.slice(start, skill.indexOf('\n## ', start + 1));
+	assert.match(
+		section,
+		/a proposer routine always creates a change, because its output is a proposal PR, so it never takes tier 3 \(small technical work, no change\)/,
+	);
+	assert.match(section, /gets the tier-2 shape: the artifact batch's prompt says `skip_specs`/);
+	assert.match(section, /When it is unclear, it is tier 1\./);
+});
+
+const deletedSkills = ['openspec-apply-change', 'openspec-bulk-archive-change', 'openspec-sync-specs'];
+
+const deletedSkillScanFiles = ['harness/instructions.md', 'harness/roles.yaml'];
+
+function findDeletedSkillMentions(root) {
+	const found = [];
+	for (const skill of deletedSkills) {
+		if (existsSync(join(root, '.agents/skills', skill))) found.push(`.agents/skills/${skill}/`);
+	}
+	const files = [
+		...collectSourceFiles(root, [...ownershipGlobs, { dir: 'harness/skill-evals', match: (name) => name.endsWith('.yaml') }]),
+		...deletedSkillScanFiles,
+	];
+	for (const file of files) {
+		const content = readFileSync(join(root, file), 'utf8');
+		for (const skill of deletedSkills) if (content.includes(skill)) found.push(`${file}: ${skill}`);
+	}
+	return found;
+}
+
+test('the deleted apply and spec-sync skills have no folder and no mention in a harness source', () => {
+	const found = findDeletedSkillMentions(repoRoot);
+	assert.deepEqual(found, [], `deleted skills still present at:\n${found.join('\n')}`);
+});
+
+test('a planted deleted-skill folder or mention is reported', () => {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		for (const { dir } of ownershipGlobs) mkdirSync(join(root, dir), { recursive: true });
+		writeFileSync(join(root, 'harness/roles/clean.md'), 'plain\n');
+		writeFileSync(join(root, '.claude/routines/clean.md'), 'plain\n');
+		mkdirSync(join(root, '.agents/skills/openspec-archive-change'), { recursive: true });
+		writeFileSync(join(root, '.agents/skills/openspec-archive-change/SKILL.md'), 'Run openspec archive.\n');
+		writeFileSync(join(root, 'docs/harness/README.md'), 'plain\n');
+		writeFileSync(join(root, 'harness/instructions.md'), 'plain\n');
+		writeFileSync(join(root, 'harness/roles.yaml'), 'roles: {}\n');
+		mkdirSync(join(root, 'harness/skill-evals'), { recursive: true });
+		writeFileSync(join(root, 'harness/skill-evals/openspec-archive-change.yaml'), 'skill: openspec-archive-change\n');
+		assert.deepEqual(findDeletedSkillMentions(root), []);
+
+		mkdirSync(join(root, '.agents/skills/openspec-sync-specs'), { recursive: true });
+		assert.deepEqual(findDeletedSkillMentions(root), ['.agents/skills/openspec-sync-specs/']);
+
+		appendFileSync(join(root, 'harness/roles.yaml'), 'skills: [openspec-apply-change]\n');
+		appendFileSync(join(root, 'docs/harness/README.md'), 'Run openspec-bulk-archive-change.\n');
+		appendFileSync(join(root, 'harness/instructions.md'), '`/openspec-sync-specs`\n');
+		appendFileSync(
+			join(root, 'harness/skill-evals/openspec-archive-change.yaml'),
+			'    why: "Applying tasks is openspec-apply-change, not archiving."\n',
+		);
+		assert.deepEqual(findDeletedSkillMentions(root), [
+			'.agents/skills/openspec-sync-specs/',
+			'docs/harness/README.md: openspec-bulk-archive-change',
+			'harness/skill-evals/openspec-archive-change.yaml: openspec-apply-change',
+			'harness/instructions.md: openspec-sync-specs',
+			'harness/roles.yaml: openspec-apply-change',
+		]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('openspec-archive-change archives only through the openspec archive command', () => {
+	const archive = readFileSync(join(repoRoot, '.agents/skills/openspec-archive-change/SKILL.md'), 'utf8');
+	assert.match(archive, /`openspec archive <name> -y`/);
+	assert.match(archive, /`openspec archive <name> -y --skip-specs`/);
+	assert.doesNotMatch(archive, /mkdir -p openspec\/changes\/archive/);
+	assert.doesNotMatch(archive, /\bmv openspec\/changes\//);
+	assert.doesNotMatch(archive, /Sync anyway/);
+	assert.doesNotMatch(archive, /subagent_type/);
+});
+
+test('the implementer reads the artifacts the leader names instead of running openspec instructions apply', () => {
+	const implementer = readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8');
+	assert.doesNotMatch(implementer, /openspec instructions apply/);
+	assert.match(implementer, /^2\. \*\*Read the change artifacts the leader's prompt names\*\*/m);
+});
+
+test('the leader Implementer Template names the artifact paths or the standalone-issue form', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const start = leader.indexOf('### Implementer Template');
+	assert.notEqual(start, -1, 'the leader lost its Implementer Template');
+	const end = leader.indexOf('\n### ', start + 1);
+	const template = leader.slice(start, end === -1 ? undefined : end);
+	assert.match(template, /`openspec\/changes\/<change>\/proposal\.md`/);
+	assert.match(template, /`tasks\.md`/);
+	assert.match(template, /none — standalone issue `<FLUX-n>`/);
+});
+
+test('openspec-to-linear writes an epic of Why and OpenSpec and subtasks that point to their tasks.md section', () => {
+	const skill = readFileSync(join(repoRoot, '.agents/skills/openspec-to-linear/SKILL.md'), 'utf8');
+	const epicStart = skill.indexOf('## Step 4: Create Epic in Linear');
+	const subtaskStart = skill.indexOf('## Step 5: Create Subtasks per Section');
+	const subtaskEnd = skill.indexOf('\n## Step 5.5', subtaskStart);
+	assert.notEqual(epicStart, -1, 'openspec-to-linear lost its Step 4');
+	assert.notEqual(subtaskStart, -1, 'openspec-to-linear lost its Step 5');
+	const epic = skill.slice(epicStart, subtaskStart);
+	const template = epic.match(/```markdown\n([\s\S]*?)\n\s*```/);
+	assert.ok(template, 'Step 4 lost its epic description template');
+	const headings = template[1]
+		.split('\n')
+		.map((line) => line.trim())
+		.filter((line) => line.startsWith('## '));
+	assert.deepEqual(headings, ['## Why', '## OpenSpec']);
+	const subtasks = skill.slice(subtaskStart, subtaskEnd === -1 ? undefined : subtaskEnd);
+	assert.doesNotMatch(subtasks, /full list of task items/);
+	assert.ok(
+		subtasks.includes('`openspec/changes/{change_name}/tasks.md` — Section N'),
+		'Step 5 lost the OpenSpec block that points to the tasks.md section',
+	);
+});
+
+test('code-review-fluxput step 4b.1a runs the Freshness Check and stops on a fresh APPROVED review', () => {
+	const skill = readFileSync(join(repoRoot, '.agents/skills/code-review-fluxput/SKILL.md'), 'utf8');
+	const start = skill.search(/^1a\. \*\*Skip a fresh APPROVED audit\.\*\*/m);
+	assert.notEqual(start, -1, 'code-review-fluxput lost its step 4b.1a');
+	const proposalStart = skill.indexOf('### 4b. Proposal-only PR');
+	const validateStart = skill.indexOf('\n2. **Validate in the worktree**', start);
+	assert.ok(proposalStart !== -1 && proposalStart < start, 'step 1a is no longer inside section 4b');
+	assert.notEqual(validateStart, -1, 'step 1a is no longer followed by step 4b.2');
+	const step = skill.slice(start, validateStart);
+	assert.match(step, /Freshness Check of skill `openspec-audit-proposal`/);
+	assert.match(step, /\*\*Fresh and APPROVED\*\* → skip steps 4b\.2–4b\.6/);
+	assert.match(step, /`event: "COMMENT"`/);
+	assert.match(step, /and stop\./);
+	assert.match(step, /\*\*Missing, stale, or fresh but not APPROVED\*\* → continue with step 4b\.2/);
 });
 
 test('leader step 11e keeps the files of an audit in progress', () => {
