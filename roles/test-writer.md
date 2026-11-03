@@ -51,6 +51,8 @@ The rule below applies to the new test-support symbols you create (Object Mother
 - **E2E (web, mobile, Close)** — one flow per user-visible change the issue introduces, driving every new or changed screen state and asserting it; the evidence captures live here.
 - The Intent and the specs tell you what must be true. In Red there is no implementation yet: assert what must be true, not what the contract's stubs return. In Close the diff tells you what changed: test the Intent against it — a test that only restates the implementation proves nothing.
 
+**Pins of source text (harness tests).** A harness test that asserts a rule's wording is a pin of source text, and it matches a phrase that occurs only in the clause under test — never a pointer, heading or name elsewhere in the same sentence, which would survive the clause's removal and keep the pin green. Before you report a pin, confirm it goes red when that clause is removed: delete the clause in a scratch copy of the source, never in the real file, and apply the pin's matchers to that copy.
+
 ## Test Stability Contract (integration & e2e, and unit where it applies)
 
 A test that only passes sometimes is a defect of your batch, not noise. Every file you create or modify:

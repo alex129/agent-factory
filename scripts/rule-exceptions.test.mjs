@@ -482,7 +482,7 @@ test('every deliver-pr section the epic routine points to is a section of the de
 	);
 });
 
-test('the epic routine SUBSEQUENT TURNS keep their trigger line and Slack DM point and read the PR per deliver-pr Review comments in later turns', () => {
+function epicSubsequentTurns() {
 	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
 	const start = epic.indexOf('\n## SUBSEQUENT TURNS');
 	const end = epic.indexOf('\n## WRAP-UP', start);
@@ -490,6 +490,11 @@ test('the epic routine SUBSEQUENT TURNS keep their trigger line and Slack DM poi
 	const lines = epic.slice(start, end).split('\n');
 	const trigger = lines.find((line) => line.startsWith('When I tell you to read the comments and continue'));
 	assert.ok(trigger, 'SUBSEQUENT TURNS lost its trigger line');
+	return { lines, trigger };
+}
+
+test('the epic routine SUBSEQUENT TURNS keep their trigger line and Slack DM point and read the PR per deliver-pr Review comments in later turns', () => {
+	const { lines, trigger } = epicSubsequentTurns();
 	assert.ok(trigger.endsWith(':'), 'the SUBSEQUENT TURNS trigger line no longer introduces the numbered points');
 	assert.ok(
 		lines.some((line) => line.startsWith('1. Read the PR per `.claude/skills/deliver-pr/SKILL.md` › Review comments in later turns')),
@@ -527,39 +532,35 @@ test('deliver-pr Archive and Linear never re-runs a failed openspec archive and 
 		'Archive and Linear lost its never-re-run rule for a failed archive',
 	);
 	assert.match(
-		resumeArchiveRow(),
+		resumeRow('Archive and Linear'),
 		/\bfail[^|]*\bincident\b/,
 		'the Resume Archive and Linear row does not make a failed archive the archive incident',
 	);
 });
 
-function resumeArchiveRow() {
+function resumeRow(name) {
 	const row = markdownSection(deliverPrSkill(), 'Resume')
 		.split('\n')
-		.find((line) => line.startsWith('| Archive and Linear |'));
-	assert.ok(row, 'Resume lost its Archive and Linear row');
-	return row;
-}
-
-function resumeCommentsRow() {
-	const row = markdownSection(deliverPrSkill(), 'Resume')
-		.split('\n')
-		.find((line) => line.startsWith('| Comments |'));
-	assert.ok(row, 'Resume lost its Comments row');
+		.find((line) => line.startsWith(`| ${name} |`));
+	assert.ok(row, `Resume lost its ${name} row`);
 	return row;
 }
 
 test('the deliver-pr Resume Archive and Linear row never counts a change still in place as done', () => {
-	assert.doesNotMatch(resumeArchiveRow(), /counts as done/, 'the Resume Archive and Linear row counts a change still in place as done');
+	assert.doesNotMatch(resumeRow('Archive and Linear'), /counts as done/, 'the Resume Archive and Linear row counts a change still in place as done');
 });
 
 test('the deliver-pr Resume Archive and Linear row never claims the archive incident is already reported', () => {
-	assert.doesNotMatch(resumeArchiveRow(), /already reported/, 'the Resume Archive and Linear row claims the incident is already reported');
+	assert.doesNotMatch(
+		resumeRow('Archive and Linear'),
+		/already reported/,
+		'the Resume Archive and Linear row claims the incident is already reported',
+	);
 });
 
 test('the deliver-pr Resume Archive and Linear row has the resumed run run openspec archive once', () => {
 	assert.match(
-		resumeArchiveRow(),
+		resumeRow('Archive and Linear'),
 		/\bruns `openspec archive[^`]*`[^|]*\bonce\b/,
 		'the Resume Archive and Linear row does not have the resumed run run `openspec archive` once',
 	);
@@ -571,13 +572,13 @@ test('deliver-pr reports a failed archive on resume as the archive incident in t
 	const failedArchiveSentence = sentencesOf(archiveSection).find((sentence) => sentence.startsWith('A failed `openspec archive`'));
 	const sectionReportsBoth = /\bin the PR\b[^.]*\bcaller's notification\b/.test(failedArchiveSentence ?? '');
 	assert.ok(
-		reportsBoth(resumeArchiveRow()) || sectionReportsBoth,
+		reportsBoth(resumeRow('Archive and Linear')) || sectionReportsBoth,
 		'neither the Resume Archive and Linear row nor Archive and Linear reports the archive incident in the PR body and the caller notification',
 	);
 });
 
 test('the deliver-pr Resume Archive and Linear row updates the open pull request body to drop the earlier archive failure when the resumed archive succeeds', () => {
-	const row = resumeArchiveRow();
+	const row = resumeRow('Archive and Linear');
 	assert.match(row, /\barchive\b[^|]*\bsucceeds\b/, 'the Resume Archive and Linear row does not handle a resumed archive that succeeds');
 	assert.match(row, /\bpull request is (?:already )?open\b/, 'the Resume Archive and Linear row does not handle a pull request already open');
 	assert.ok(row.includes('update_pull_request'), 'the Resume Archive and Linear row does not update the pull request body with update_pull_request');
@@ -595,7 +596,7 @@ test('the deliver-pr Resume Archive and Linear row updates the open pull request
 
 test('the deliver-pr Resume Archive and Linear row states a recovered archive in the caller notification', () => {
 	assert.match(
-		resumeArchiveRow(),
+		resumeRow('Archive and Linear'),
 		/\brecovered archive\b[^|]*\bcaller's notification\b|\bcaller's notification\b[^|]*\brecovered archive\b/,
 		'the Resume Archive and Linear row does not state the recovered archive in the caller notification',
 	);
@@ -661,15 +662,7 @@ test('leader step 1 enters the resume mapping when progress files exist or, in a
 });
 
 test('the epic routine SUBSEQUENT TURNS trigger also covers a PR activity event of the deliver-pr Watch subscription', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
-	const start = epic.indexOf('\n## SUBSEQUENT TURNS');
-	const end = epic.indexOf('\n## WRAP-UP', start);
-	assert.ok(start !== -1 && end !== -1, 'the epic routine lost its SUBSEQUENT TURNS or WRAP-UP heading');
-	const trigger = epic
-		.slice(start, end)
-		.split('\n')
-		.find((line) => line.startsWith('When I tell you to read the comments and continue'));
-	assert.ok(trigger, 'SUBSEQUENT TURNS lost its trigger line');
+	const { trigger } = epicSubsequentTurns();
 	assert.match(trigger, /\bsubscription\b/, 'the SUBSEQUENT TURNS trigger does not cover a PR activity event from the subscription');
 	assert.match(trigger, /deliver-pr(?:\/SKILL\.md)?` › Watch/, 'the SUBSEQUENT TURNS trigger does not name the deliver-pr › Watch subscription');
 	assert.match(
@@ -679,11 +672,16 @@ test('the epic routine SUBSEQUENT TURNS trigger also covers a PR activity event 
 	);
 });
 
-test('the deliver-pr frontmatter description starts with Use when', () => {
-	const frontmatter = deliverPrSkill().match(/^---\n([\s\S]*?)\n---/);
-	assert.ok(frontmatter, 'the deliver-pr skill has no frontmatter');
+function skillDescription(skill, text) {
+	const frontmatter = text.match(/^---\n([\s\S]*?)\n---/);
+	assert.ok(frontmatter, `the ${skill} skill has no frontmatter`);
 	const description = frontmatter[1].split('\n').find((line) => line.startsWith('description: '));
-	assert.ok(description, 'the deliver-pr skill has no description');
+	assert.ok(description, `the ${skill} skill has no description`);
+	return description;
+}
+
+test('the deliver-pr frontmatter description starts with Use when', () => {
+	const description = skillDescription('deliver-pr', deliverPrSkill());
 	assert.match(description, /^description: "?Use when\b/, `the deliver-pr description does not start with "Use when": ${description.slice(0, 60)}`);
 });
 
@@ -743,7 +741,7 @@ test('deliver-pr Resume reads the known-failure branch before the round cap', ()
 });
 
 test('deliver-pr Resume Comments takes the known failures from the runs completed before the pull request created_at', () => {
-	const row = resumeCommentsRow();
+	const row = resumeRow('Comments');
 	assert.ok(
 		row.includes('The known failures are the union, over every completed Preflight run of the push target with a test outcome'),
 		'the Comments row does not take the known failures as a union over the completed Preflight runs',
@@ -756,7 +754,7 @@ test('deliver-pr Resume Comments takes the known failures from the runs complete
 });
 
 test('deliver-pr Resume Comments posts only the missing comments', () => {
-	const row = resumeCommentsRow();
+	const row = resumeRow('Comments');
 	assert.ok(row.includes('Only the missing comments are posted'), 'the Comments row does not post only the missing comments');
 	assert.ok(
 		markdownSection(deliverPrSkill(), 'Resume').includes('posts only the missing comments'),
@@ -912,7 +910,7 @@ test('deliver-pr skips the archive for change none', () => {
 		'Archive and Linear does not skip the archive for change none',
 	);
 	assert.ok(
-		resumeArchiveRow().includes('(skipped for change `none`)'),
+		resumeRow('Archive and Linear').includes('(skipped for change `none`)'),
 		'the Resume Archive and Linear row does not skip the archive for change none',
 	);
 });
@@ -1425,10 +1423,24 @@ test('the tests lens recognises a PR review by the PR DESCRIPTION block and chec
 	assert.match(step, /when your prompt carries a `--- CHANGE SPEC ---` block, against the acceptance criteria of the artifacts it names/);
 });
 
+function sourceLine(path, start, missing) {
+	const line = readFileSync(join(repoRoot, path), 'utf8')
+		.split('\n')
+		.find((candidate) => candidate.startsWith(start));
+	assert.ok(line, missing);
+	return line;
+}
+
+const correctnessConformanceStep = [
+	'harness/roles/reviewer-correctness.md',
+	'5. **Requirements conformance**',
+	'the correctness lens lost its step 5',
+];
+
+const instructionsCommitRule = ['harness/instructions.md', '- NUNCA commits', 'harness/instructions.md lost its NUNCA commits rule'];
+
 test('the correctness lens applies the conformance rule to every CHANGE SPEC block without a prompt instruction', () => {
-	const lens = readFileSync(join(repoRoot, 'harness/roles/reviewer-correctness.md'), 'utf8');
-	const step = lens.split('\n').find((line) => line.startsWith('5. **Requirements conformance**'));
-	assert.ok(step, 'the correctness lens lost its step 5');
+	const step = sourceLine(...correctnessConformanceStep);
 	assert.match(step, /whenever your prompt carries a `--- CHANGE SPEC ---` block, in a block review and in a PR review alike/);
 	assert.match(step, /When the block lists the artifacts by path, read those files from the working tree/);
 	assert.match(step, /When its body says that no change was located or that there is no OpenSpec change, run no conformance pass and say so/);
@@ -1459,15 +1471,18 @@ test('the leader passes the change spec to the correctness and tests lenses, the
 	assert.match(verifierRole, /read that artifact as the `--- CHANGE SPEC ---` block gives it and judge the claim against its text too/);
 });
 
-function leaderHardSignalFour() {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
-	return leader
+function leaderIndentedLine(start) {
+	return readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8')
 		.split('\n')
-		.find((line) => line.trimStart().startsWith('- its fix would contradict an explicit spec scenario under `openspec/specs/`'));
+		.find((line) => line.trimStart().startsWith(start));
 }
 
+const leaderHardSignalFourStart = '- its fix would contradict an explicit spec scenario under `openspec/specs/`';
+
+const leaderReviewSealStart = '**Review seal.**';
+
 test('step-9 hard signal 4 makes a Doubt only of a fix that would contradict a main spec and treats code contradicting the specification as fixable', () => {
-	const signal = leaderHardSignalFour();
+	const signal = leaderIndentedLine(leaderHardSignalFourStart);
 	assert.ok(signal, 'the leader lost hard signal 4 keyed on a fix that would contradict a main-spec scenario');
 	assert.match(
 		signal,
@@ -1484,7 +1499,7 @@ test('step-9 hard signal 4 makes a Doubt only of a fix that would contradict a m
 test('step-9 hard signal 4 keeps the stale-main-spec exception verbatim', () => {
 	const exception =
 		"One exception, for a standalone entry (step 7.4): a finding that the entry's diff changed a behaviour a main-spec requirement or scenario states, where the issue's description or subtasks ask for that change (a missing or wrong spec update: the main spec is stale), is **fixable**, and its fix is a spec-update fix batch under step 7.4's write rules — an implementer code batch through the Fix Template that edits the main spec in place in the main-spec format. The exception never covers a changed spec-described behaviour the issue does not ask for: that is a regression, a correctness finding fixable by the default rule and fixed in code so the behaviour matches the main spec again, never by rewriting the spec; its fix restores the behaviour the spec states, so this signal does not apply to it. Every other case keeps the Doubt outcome: a block from an OpenSpec change, and any finding on a standalone entry other than a stale main spec.";
-	const signal = leaderHardSignalFour();
+	const signal = leaderIndentedLine(leaderHardSignalFourStart);
 	assert.ok(signal, 'the leader lost hard signal 4');
 	assert.ok(signal.endsWith(exception), 'hard signal 4 no longer ends with the stale-main-spec exception, verbatim');
 });
@@ -1547,9 +1562,7 @@ test('the Review Panel Templates give a standalone entry the issue text and its 
 		),
 		'the nightly-repair CHANGE SPEC one line changed',
 	);
-	const lens = readFileSync(join(repoRoot, 'harness/roles/reviewer-correctness.md'), 'utf8');
-	const step = lens.split('\n').find((line) => line.startsWith('5. **Requirements conformance**'));
-	assert.ok(step, 'the correctness lens lost its step 5');
+	const step = sourceLine(...correctnessConformanceStep);
 	assert.match(
 		step,
 		/When it carries an issue's text instead, the issue's description and subtasks are the in-scope tasks and the scenarios of the main specs it names are the acceptance criteria\./,
@@ -1606,13 +1619,8 @@ test('the seal excluded-path list pasted into a routine or a skill is reported',
 	}
 });
 
-function leaderReviewSealParagraph() {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
-	return leader.split('\n').find((line) => line.trimStart().startsWith('**Review seal.**'));
-}
-
 test('leader step 11a seals the last non-excluded commit from the final index after the pre-commit mutations in hook order', () => {
-	const paragraph = leaderReviewSealParagraph();
+	const paragraph = leaderIndentedLine(leaderReviewSealStart);
 	assert.ok(paragraph, 'the leader lost its step 11a "Review seal" paragraph');
 	assert.match(
 		paragraph,
@@ -1650,7 +1658,7 @@ test('the pre-commit hook runs the mutations step 11a replays in the order step 
 });
 
 test('leader step 11a re-seals once without pushing on a second failure and leaves learnings and archive commits unsealed', () => {
-	const paragraph = leaderReviewSealParagraph();
+	const paragraph = leaderIndentedLine(leaderReviewSealStart);
 	assert.ok(paragraph, 'the leader lost its step 11a "Review seal" paragraph');
 	assert.match(paragraph, /After every sealed commit run `node scripts\/harness\/review-seal\.mjs verify --base origin\/<base> --head HEAD`/);
 	assert.match(paragraph, /re-seal the still-unpushed commit once: a message-only `git commit --amend`/);
@@ -1815,9 +1823,7 @@ test('the task skill Epic paragraph states the delivery instead of committing no
 });
 
 test('the instructions keep a NUNCA commits rule that names /task and --no-pr', () => {
-	const instructions = readFileSync(join(repoRoot, 'harness/instructions.md'), 'utf8');
-	const rule = instructions.split('\n').find((line) => line.startsWith('- NUNCA commits'));
-	assert.ok(rule, 'harness/instructions.md lost its NUNCA commits rule');
+	const rule = sourceLine(...instructionsCommitRule);
 	assert.ok(rule.includes('/task'), 'the NUNCA commits rule does not name /task');
 	assert.ok(rule.includes('--no-pr'), 'the NUNCA commits rule does not name --no-pr');
 });
@@ -1966,8 +1972,7 @@ test('the instructions Pipeline names /task --no-pr and the generated CLAUDE.md 
 	const delivering = pipeline.split('\n').find((line) => line.startsWith('`/task <FLUX-XXX>` —'));
 	assert.ok(delivering, 'the Pipeline section lost its /task line');
 	assert.ok(delivering.includes('nunca mergeada'), 'the /task Pipeline line does not say the PR is never merged');
-	const rule = instructions.split('\n').find((line) => line.startsWith('- NUNCA commits'));
-	assert.ok(rule, 'harness/instructions.md lost its NUNCA commits rule');
+	const rule = sourceLine(...instructionsCommitRule);
 	for (const generated of ['CLAUDE.md', 'AGENTS.md']) {
 		const lines = readFileSync(join(repoRoot, generated), 'utf8').split('\n');
 		assert.ok(lines.includes(rule), `${generated} does not carry the reworded NUNCA commits rule`);
@@ -2009,9 +2014,7 @@ test('leader step 12 gives the post-approval panel a one-line CHANGE SPEC body a
 		'step 12 does not give the post-approval panel its one-line CHANGE SPEC body',
 	);
 	assert.doesNotMatch(step, /Sections in scope for this block/);
-	const lens = readFileSync(join(repoRoot, 'harness/roles/reviewer-correctness.md'), 'utf8');
-	const conformance = lens.split('\n').find((line) => line.startsWith('5. **Requirements conformance**'));
-	assert.ok(conformance, 'the correctness lens lost its step 5');
+	const conformance = sourceLine(...correctnessConformanceStep);
 	assert.match(conformance, /there is no OpenSpec change, run no conformance pass and say so in the report/);
 });
 
@@ -2087,7 +2090,7 @@ test('code-review-fluxput step 7f passes the CHANGE SPEC block to the verifier o
 });
 
 test('leader step 11a writes the Review-Seal trailer only on an APPROVED block', () => {
-	const paragraph = leaderReviewSealParagraph();
+	const paragraph = leaderIndentedLine(leaderReviewSealStart);
 	assert.ok(paragraph, 'the leader lost its step 11a "Review seal" paragraph');
 	assert.match(paragraph, /The trailer is written only when the block's verdict is `APPROVED`/);
 	assert.match(paragraph, /a block that ended unapproved is committed without it/);
@@ -2363,11 +2366,7 @@ test('the README Lean PR CI paragraph sends interactive /task through the delive
 });
 
 test('the test-impact description names the deliver-pr delivery of interactive /task and of the epic routine, and deliver-pr Preflight reads test-impact', () => {
-	const testImpact = readFileSync(join(repoRoot, '.agents/skills/test-impact/SKILL.md'), 'utf8');
-	const frontmatter = testImpact.match(/^---\n([\s\S]*?)\n---/);
-	assert.ok(frontmatter, 'the test-impact skill has no frontmatter');
-	const description = frontmatter[1].split('\n').find((line) => line.startsWith('description: '));
-	assert.ok(description, 'the test-impact skill has no description');
+	const description = skillDescription('test-impact', readFileSync(join(repoRoot, '.agents/skills/test-impact/SKILL.md'), 'utf8'));
 	assert.ok(
 		description.includes('in the `deliver-pr` delivery of interactive `/task` and of the epic-task-implementer routine, and in the nightly repair'),
 		`the test-impact description does not name the deliver-pr delivery of /task and epic-task-implementer: ${description}`,
@@ -2514,4 +2513,143 @@ test('leader step 11e keeps the files of an audit in progress', () => {
 		step,
 		/(keep|leave|preserve|skip)[^.\n]*(Files table|audit'?s? files|audit skill)|(Files table|audit'?s? files)[^.\n]*(kept|left|preserved|stay)/i,
 	);
+});
+
+test('the test-writer role pins source text by a phrase found only in the clause under test and confirms each pin goes red once that clause is removed', () => {
+	const owner = 'harness/roles/test-writer.md';
+	const block = readFileSync(join(repoRoot, owner), 'utf8')
+		.split(/\n\s*\n/)
+		.find((candidate) => /\bonly in the clause under test\b/.test(candidate));
+	assert.ok(block, `${owner} does not make a pin of source text match a phrase that occurs only in the clause under test`);
+	const rule = block.replace(/\s+/g, ' ');
+	assert.match(
+		rule,
+		/\bpin of source text\b[^.]*\bphrase that occurs only in the clause under test\b/,
+		'the pin rule does not make a pin of source text match a phrase that occurs only in the clause under test',
+	);
+	assert.match(
+		rule,
+		/\bnever a pointer, (?:a )?heading or (?:a )?name elsewhere in the same sentence\b/,
+		'the pin rule does not forbid pinning a pointer, heading or name elsewhere in the same sentence',
+	);
+	assert.match(
+		rule,
+		/\bgoes red when (?:that|the) clause is removed\b/,
+		'the pin rule does not have the writer confirm the pin goes red when that clause is removed',
+	);
+	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /only in the clause under test/ }, ownershipFiles);
+	assert.deepEqual(restatements, [], `the pin rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
+const quotedLiteral = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;
+
+const markdownSectionLineLookup =
+	/markdownSection\((?<args>(?:[^()]|\([^()]*\))*)\)\.split\(LIT\)\.find\(\(?(?<param>\w+)\)?=>\k<param>\.startsWith\(LIT\)\)/g;
+
+const startsWithLinePredicate = /\.find\(\(?(?<param>\w+)\)?=>\k<param>\.startsWith\(LIT(?<literal>\d+)\)\)/g;
+
+function codeShape(code) {
+	const literals = [];
+	const shape = code.replace(quotedLiteral, (literal) => `LIT${literals.push(literal) - 1}`).replace(/\s+/g, '');
+	return { shape, blanked: shape.replace(/LIT\d+/g, 'LIT'), literals };
+}
+
+function codeBlocks(source, opener, closer) {
+	const lines = source.split('\n');
+	return lines.flatMap((line, index) => {
+		const open = line.match(opener);
+		if (!open) return [];
+		const close = lines.findIndex((candidate, after) => after > index && candidate === `${open.groups.indent}${closer}`);
+		assert.notEqual(close, -1, `the block opened at line ${index + 1} has no closing line`);
+		return [{ name: open.groups.name, line: index + 1, ...codeShape(lines.slice(index + 1, close).join('\n')) }];
+	});
+}
+
+function repeatedKeys(entries) {
+	const labelsByKey = new Map();
+	for (const { key, label } of entries) labelsByKey.set(key, [...new Set([...(labelsByKey.get(key) ?? []), label])]);
+	return [...labelsByKey].filter(([, labels]) => labels.length > 1);
+}
+
+const helperOpener = /^(?<indent>)function (?<name>\w+)\(/;
+
+const testOpener = /^(?<indent>\s*)test\(/;
+
+function findPastedPredicates(source) {
+	const helpers = codeBlocks(source, helperOpener, '}');
+	const tests = codeBlocks(source, testOpener, '});');
+	const sharedBodies = repeatedKeys(helpers.map((helper) => ({ key: helper.blanked, label: `${helper.name} (line ${helper.line})` })));
+	const inlineLookups = repeatedKeys(
+		tests.flatMap((block) => [...block.blanked.matchAll(markdownSectionLineLookup)].map((match) => ({ key: match.groups.args, label: block.line }))),
+	);
+	const inlinePredicates = repeatedKeys(
+		tests.flatMap((block) =>
+			[...block.shape.matchAll(startsWithLinePredicate)].map((match) => ({ key: block.literals[Number(match.groups.literal)], label: block.line })),
+		),
+	);
+	return [
+		...sharedBodies.map(([, names]) => `helpers ${names.join(', ')} share one body`),
+		...inlineLookups.map(
+			([args, lines]) => `lookup markdownSection(${args}).split(LIT).find(startsWith(LIT)) inline in the tests at lines ${lines.join(', ')}`,
+		),
+		...inlinePredicates.map(([literal, lines]) => `predicate .find(startsWith(${literal})) inline in the tests at lines ${lines.join(', ')}`),
+	];
+}
+
+test('pasted predicates: no two top-level helpers of this file share a body once whitespace is dropped and string literals are blanked, no markdownSection(…).split(…).find(startsWith) lookup is inlined in two tests with its literals blanked, and no .find(startsWith) predicate is inlined in two tests with the same literal', () => {
+	const source = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+	const helperNames = codeBlocks(source, helperOpener, '}').map((helper) => helper.name);
+	assert.ok(helperNames.includes('resumeRow') && helperNames.includes('findPastedPredicates'), 'the check no longer parses the helpers of this file');
+	assert.ok(
+		codeBlocks(source, testOpener, '});').some((block) => block.blanked.includes('resumeRow(LIT)')),
+		'the check no longer parses the tests of this file',
+	);
+	const pasted = findPastedPredicates(source);
+	assert.deepEqual(pasted, [], `pasted predicates in scripts/harness/rule-exceptions.test.mjs:\n${pasted.join('\n')}`);
+});
+
+test('the pasted-predicate check reports two helpers sharing a body, a markdownSection lookup inlined in two tests and a startsWith predicate inlined in two tests, and nothing repeated inside one test', () => {
+	const planted = [
+		'function archiveRow() {',
+		"\tconst row = markdownSection(skill(), 'Resume')",
+		"\t\t.split('\\n')",
+		"\t\t.find((line) => line.startsWith('| Archive |'));",
+		"\tassert.ok(row, 'Resume lost its Archive row');",
+		'\treturn row;',
+		'}',
+		'',
+		'function commentsRow() {',
+		"\tconst row = markdownSection(skill(), 'Resume').split('\\n').find((line) => line.startsWith('| Comments |'));",
+		'\tassert.ok(row, "Resume lost its Comments row");',
+		'\treturn row;',
+		'}',
+		'',
+		'function sectionOf(name) {',
+		'\treturn markdownSection(skill(), name);',
+		'}',
+		'',
+		"test('first', () => {",
+		"\tconst step = lens.split('\\n').find((line) => line.startsWith('5. **Conformance**'));",
+		"\tconst body = markdownSection(skill(), 'Pull request').split('\\n').find((line) => line.startsWith('- PR body'));",
+		'});',
+		'',
+		'for (const name of names) {',
+		"\ttest('second', () => {",
+		"\t\tconst step = lens.split('\\n').find((candidate) => candidate.startsWith('5. **Conformance**'));",
+		"\t\tconst row = markdownSection(skill(), 'Resume')",
+		"\t\t\t.split('\\n')",
+		"\t\t\t.find((line) => line.startsWith('| Comments |'));",
+		'\t});',
+		'}',
+		'',
+		"test('third', () => {",
+		"\tconst step = lens.split('\\n').find((line) => line.startsWith('6. **Other**'));",
+		"\tconst again = lens.split('\\n').find((line) => line.startsWith('6. **Other**'));",
+		'});',
+	].join('\n');
+	assert.deepEqual(findPastedPredicates(planted), [
+		'helpers archiveRow (line 1), commentsRow (line 9) share one body',
+		'lookup markdownSection(skill(),LIT).split(LIT).find(startsWith(LIT)) inline in the tests at lines 19, 25',
+		"predicate .find(startsWith('5. **Conformance**')) inline in the tests at lines 19, 25",
+	]);
 });
