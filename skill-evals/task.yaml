@@ -21,8 +21,8 @@ should_not_trigger:
     route_to: create-issue
     why: "Creating a new Linear issue is create-issue; task bootstraps the implementation of an existing one."
   - prompt: "Continue implementing the remaining tasks of the openspec change worksheet-signatures."
-    route_to: openspec-apply-change
-    why: "Working through the tasks of an OpenSpec change is openspec-apply-change; task only bootstraps from a Linear ID."
+    route_to: none
+    why: "Working through the tasks of an OpenSpec change is the leader's Orchestration Protocol, not a skill; task only bootstraps from a Linear ID."
   - prompt: "Add the Figma frames and the user flow to FLUX-2540 and update it in Linear."
     route_to: enrich-issue
     why: "Adding context to an existing Linear issue is enrich-issue, not the implementation pipeline."

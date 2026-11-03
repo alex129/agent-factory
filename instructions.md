@@ -30,7 +30,6 @@
 |---------|--------|
 | `/openspec-explore <tema>` | Explorar una idea |
 | `/openspec-propose <nombre>` | Crear change con artefactos |
-| `/openspec-apply-change [nombre]` | Implementar tareas |
 | `/openspec-archive-change [nombre]` | Archivar change completado |
 
 ## Documentación por entorno

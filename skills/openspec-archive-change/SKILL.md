@@ -52,7 +52,7 @@ Archive a completed change in the experimental workflow.
 
 4. **Assess delta spec sync state**
 
-   Check for delta specs at `openspec/changes/<name>/specs/`. If none exist, proceed without sync prompt.
+   Check for delta specs at `openspec/changes/<name>/specs/`. If none exist, or the change's `.openspec.yaml` sets `skip_specs: true`, proceed to step 5 without a sync prompt.
 
    **If delta specs exist:**
    - Compare each delta spec with its corresponding main spec at `openspec/specs/<capability>/spec.md`
@@ -61,26 +61,18 @@ Archive a completed change in the experimental workflow.
 
    **Prompt options:**
    - If changes needed: "Sync now (recommended)", "Archive without syncing"
-   - If already synced: "Archive now", "Sync anyway", "Cancel"
+   - If already synced: "Archive now", "Cancel"
 
-   If user chooses sync, use Task tool (subagent_type: "general-purpose", prompt: "Use Skill tool to invoke openspec-sync-specs for change '<name>'. Delta spec analysis: <include the analyzed delta spec summary>"). Proceed to archive regardless of choice.
+   No sub-agent and no separate skill runs the sync: the `openspec archive` command of step 5 applies the delta specs.
 
 5. **Perform the archive**
 
-   Create the archive directory if it doesn't exist:
-   ```bash
-   mkdir -p openspec/changes/archive
-   ```
+   Run exactly one command for the choice:
+   - "Sync now" → `openspec archive <name> -y` (applies the delta specs to `openspec/specs/` and moves the change to `openspec/changes/archive/YYYY-MM-DD-<name>/`)
+   - "Archive now" (deltas already synced), "Archive without syncing", no delta specs, or `.openspec.yaml` sets `skip_specs: true` → `openspec archive <name> -y --skip-specs` (moves the change and writes nothing under `openspec/specs/`)
+   - "Cancel" → no command; stop
 
-   Generate target name using current date: `YYYY-MM-DD-<change-name>`
-
-   **Check if target already exists:**
-   - If yes: Fail with error, suggest renaming existing archive or using different date
-   - If no: Move the change directory to archive
-
-   ```bash
-   mv openspec/changes/<name> openspec/changes/archive/YYYY-MM-DD-<name>
-   ```
+   If the command fails (for example a delta spec that does not validate, or an archive target that already exists), the change stays under `openspec/changes/<name>/`: report the CLI output and stop. Never move the change folder by other means (`mkdir`, `mv`) and never re-run the command.
 
 6. **Display summary**
 
@@ -108,7 +100,7 @@ All artifacts complete. All tasks complete.
 - Always prompt for change selection if not provided
 - Use artifact graph (openspec status --json) for completion checking
 - Don't block archive on warnings - just inform and confirm
-- Preserve .openspec.yaml when moving to archive (it moves with the directory)
+- `openspec archive` moves .openspec.yaml with the change directory
 - Show clear summary of what happened
-- If sync is requested, use openspec-sync-specs approach (agent-driven)
+- Sync delta specs only through `openspec archive`, never through a sub-agent, a separate sync skill or a manual move
 - If delta specs exist, always run the sync assessment and show the combined summary before prompting
