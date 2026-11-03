@@ -1,6 +1,6 @@
 ---
 name: test-impact
-description: "Use when deciding which integration/e2e test files a change can break, to pass them as `impacted` to the Preflight workflow (`workflow_dispatch` input of `.github/workflows/preflight.yml`) and to fill the PR section \"Áreas impactadas probadas\". Maps backend entities and web/mobile features to backend integration folders and web/mobile e2e areas, lists the chained Playwright pairs, the cross-cutting (WIDE) paths and the per-suite cap. Used by the leader (epic-task-implementer routine, nightly repair) after implementing and before opening the PR."
+description: "Use when deciding which integration/e2e test files a change can break, to pass them as `impacted` to the Preflight workflow (`workflow_dispatch` input of `.github/workflows/preflight.yml`) and to fill the PR section \"Áreas impactadas probadas\". Maps backend entities and web/mobile features to backend integration folders and web/mobile e2e areas, lists the chained Playwright pairs, the cross-cutting (WIDE) paths and the per-suite cap. Used by the leader after implementing and before opening the PR: in the `deliver-pr` delivery of interactive `/task` and of the epic-task-implementer routine, and in the nightly repair."
 ---
 
 # Test Impact
