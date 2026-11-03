@@ -26,6 +26,16 @@ roles:
     notes: ""
   reviewer:
     notes: ""
+  reviewer-correctness:
+    notes: ""
+  reviewer-conventions:
+    notes: ""
+  reviewer-security:
+    notes: ""
+  reviewer-tests:
+    notes: ""
+  finding-verifier:
+    notes: ""
   curator:
     notes: ""
   revert-planner:

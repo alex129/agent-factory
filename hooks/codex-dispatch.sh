@@ -31,6 +31,8 @@ run_hook() {
   fi
 }
 
+HARNESS_PROVIDER=codex run_hook danger-guard.sh
+
 case "$agent_type" in
   implementer)
     run_hook block-unscoped-verification.sh
@@ -47,6 +49,26 @@ case "$agent_type" in
     run_hook block-verification.sh
     ;;
   reviewer)
+    run_hook block-source-writes.sh
+    run_hook block-verification.sh
+    ;;
+  reviewer-correctness)
+    run_hook block-source-writes.sh
+    run_hook block-verification.sh
+    ;;
+  reviewer-conventions)
+    run_hook block-source-writes.sh
+    run_hook block-verification.sh
+    ;;
+  reviewer-security)
+    run_hook block-source-writes.sh
+    run_hook block-verification.sh
+    ;;
+  reviewer-tests)
+    run_hook block-source-writes.sh
+    run_hook block-verification.sh
+    ;;
+  finding-verifier)
     run_hook block-source-writes.sh
     run_hook block-verification.sh
     ;;

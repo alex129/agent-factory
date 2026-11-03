@@ -11,7 +11,9 @@ export function getRepoRoot() {
 
 const EXTERNAL_SKILLS = ['terraform-specialist', 'vercel-react-best-practices'];
 
-const AGENT_ROLES = ['leader', 'implementer', 'test-writer', 'reviewer', 'curator', 'revert-planner'];
+const REVIEW_PANEL_ROLES = ['reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests', 'finding-verifier'];
+
+const AGENT_ROLES = ['leader', 'implementer', 'test-writer', 'reviewer', ...REVIEW_PANEL_ROLES, 'curator', 'revert-planner'];
 
 const CLAUDE_SKILLS_DIR = '.claude/skills';
 const CODEX_SKILLS_DIR = '.codex/skills';
@@ -36,6 +38,45 @@ function renderRoleBody(body, tokens) {
 		rendered = rendered.split(token).join(value);
 	}
 	return rendered;
+}
+
+const INCLUDE_LINE = /^\{\{include:(.*)\}\}$/;
+const INCLUDE_NAME = /^[a-z0-9-]+$/;
+
+function includeNameOf(line) {
+	const match = line.trim().match(INCLUDE_LINE);
+	return match ? match[1] : null;
+}
+
+function hasIncludeLine(text) {
+	return text.split('\n').some((line) => includeNameOf(line) !== null);
+}
+
+export function resolveRoleIncludes(body, readInclude) {
+	return body
+		.split('\n')
+		.map((line) => {
+			const name = includeNameOf(line);
+			if (name === null) return line;
+			if (!INCLUDE_NAME.test(name)) throw new Error(`invalid role include name "${name}"`);
+			const included = readInclude(name);
+			if (hasIncludeLine(included)) throw new Error(`nested include: harness/roles/${name}.md contains an include line`);
+			return included.replace(/^\n+/, '').replace(/\s+$/, '');
+		})
+		.join('\n');
+}
+
+export function roleIncludeReader(rolesDir) {
+	return (name) => {
+		const file = path.join(rolesDir, `${name}.md`);
+		if (!fs.existsSync(file)) throw new Error(`unknown include "${name}": harness/roles/${name}.md does not exist`);
+		return fs.readFileSync(file, 'utf8');
+	};
+}
+
+function readRoleBody(harnessDir, role) {
+	const rolesDir = path.join(harnessDir, 'roles');
+	return resolveRoleIncludes(fs.readFileSync(path.join(rolesDir, `${role}.md`), 'utf8'), roleIncludeReader(rolesDir));
 }
 
 function skillTokens(provider) {
@@ -180,8 +221,41 @@ function appendProjectSkills(body, section) {
 	return `${body.replace(/\s+$/, '')}\n\n${section}`;
 }
 
-function buildSettings(neutralRoles, claude) {
-	const sessionHooks = neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [];
+function readGlobalHooks(neutral, repoRoot) {
+	const globalHooks = neutral.global_hooks ?? [];
+	if (!Array.isArray(globalHooks) || globalHooks.some((name) => typeof name !== 'string' || name.trim() === '')) {
+		throw new Error('harness/roles.yaml `global_hooks` must be a list of hook names');
+	}
+	for (const name of globalHooks) {
+		if (!fs.existsSync(path.join(repoRoot, 'harness', 'hooks', `${name}.sh`))) {
+			throw new Error(`harness/roles.yaml lists global hook "${name}" but harness/hooks/${name}.sh does not exist`);
+		}
+	}
+	return globalHooks;
+}
+
+const CODEX_DISPATCH_SOURCE = 'harness/hooks/codex-dispatch.sh';
+const CODEX_DISPATCH_CASE = /^\s*case\s/m;
+
+function codexDispatchRunsHook(dispatch, name) {
+	const caseStart = dispatch.search(CODEX_DISPATCH_CASE);
+	const beforeCase = caseStart < 0 ? dispatch : dispatch.slice(0, caseStart);
+	const hookLine = new RegExp(`^\\s*(?:[A-Za-z_]\\w*=\\S*\\s+)*run_hook\\s+${escapeRegExp(name)}\\.sh\\s*$`, 'm');
+	return hookLine.test(beforeCase);
+}
+
+function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
+	for (const name of globalHooks) {
+		if (!codexDispatchRunsHook(dispatch, name)) {
+			throw new Error(
+				`harness/roles.yaml lists global hook "${name}" but ${CODEX_DISPATCH_SOURCE} (codex-dispatch) does not run \`run_hook ${name}.sh\` before its \`case\``,
+			);
+		}
+	}
+}
+
+function buildSettings(neutralRoles, globalHooks, claude) {
+	const sessionHooks = [...globalHooks, ...(neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
 	const settings = {
 		plansDirectory: SETTINGS_PLANS_DIRECTORY,
 		agent: SETTINGS_MAIN_AGENT,
@@ -216,7 +290,7 @@ function applyGitignore(current) {
 	return `${base}\n${block}`;
 }
 
-const CODEX_AGENT_ROLES = ['implementer', 'test-writer', 'reviewer', 'curator', 'revert-planner', 'explore'];
+const CODEX_AGENT_ROLES = ['implementer', 'test-writer', 'reviewer', ...REVIEW_PANEL_ROLES, 'curator', 'revert-planner', 'explore'];
 const CODEX_MAIN_AGENT = 'leader';
 const CODEX_SANDBOX_MODE = 'workspace-write';
 const CODEX_READ_ONLY_SANDBOX_MODE = 'read-only';
@@ -229,10 +303,22 @@ const CODEX_EXECUTABLE_MODE = 0o755;
 const CODEX_ROLE_DESCRIPTIONS = {
 	leader:
 		'Orchestrator. Reads the Linear task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.',
-	implementer: "Implements exactly one batch of tasks from the leader's context digest and reports to openspec/progress/.",
+	implementer:
+		"Implements exactly one batch of tasks from the leader's context digest — a contract batch before the test-writer's red unit tests, or a green batch that makes them pass without ever editing them — and reports to openspec/progress/.",
 	'test-writer':
-		'Writes every test of one batch after the implementer, from the code diff: unit, integration, e2e and their support; runs what it writes and reports to openspec/progress/.',
-	reviewer: 'Reviews the block for correctness, accessibility, conventions and smells; never edits code, never runs verification.',
+		"Writes the red unit tests of an entry before the implementer's green batches and its integration, e2e and UI evidence tests after them, with their support; restores changed red files and writes fix-round Repro tests; runs what it writes and reports to openspec/progress/.",
+	reviewer:
+		'Reviews the artifacts of one OpenSpec change in PROPOSAL mode; code review of a block or pull request belongs to the review panel lenses; never edits artifacts or code, never runs verification.',
+	'reviewer-correctness':
+		"Correctness lens of the review panel: hunts bugs, edge cases and runtime-safety defects in one environment's diff, audits removed or changed behaviour and requirements conformance, and sketches a Repro test per bug; never edits code, never runs verification.",
+	'reviewer-conventions':
+		"Conventions lens of the review panel: checks one environment's diff against its conventions and skills, code smells, accessibility and domain design; never edits code, never runs verification.",
+	'reviewer-security':
+		"Security lens of the review panel: reviews every block that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification.",
+	'reviewer-tests':
+		'Tests lens of the review panel: maps criteria to tests across every touched environment and flags missing coverage, tests that cannot fail, test smells, unstable tests and missing UI evidence; never edits code, never runs verification.',
+	'finding-verifier':
+		'Read-only verifier of the review panel: takes one consolidated CRITICAL finding, assumes it is false, traces the code and replies CONFIRMED, REFUTED or UNPROVEN with file:line proof; never edits code, never runs anything.',
 	curator:
 		'Queues the generalizable learnings of an APPROVED block as openspec/learnings/pending/<issue>.md with their proposed destination (conventions or skill); the nightly learnings-curator routine applies them. Launched by the leader once per APPROVED round. NEVER edits docs or skills, NEVER writes code, NEVER asks questions, NEVER runs verification.',
 	'revert-planner':
@@ -241,19 +327,29 @@ const CODEX_ROLE_DESCRIPTIONS = {
 		'Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.',
 };
 
+function reviewPanelLensAppendix(role) {
+	return `## Platform notes (Codex)
+
+- You are spawned by the leader with \`agent_type = "${role}"\` as a lens of the review panel. You never edit code and never run verification: a PreToolUse hook blocks both \`apply_patch\` writes to source (\`apps/\`, \`packages/\`, \`src/\`, \`tests/\`) and verification commands. You may write only to \`openspec/progress/\`.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`;
+}
+
 const CODEX_ROLE_APPENDICES = {
 	leader: `## Platform notes (Codex)
 
-- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"curator"\`, \`"revert-planner"\`, \`"explore"\`} — never role-less. Use \`"test-writer"\` for the integration/e2e test batch that follows an entry's implementer batches (step 7). Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. Use \`"curator"\` once per \`APPROVED\` block (step 9.5), and \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened (step 9.6). A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"reviewer-correctness"\`, \`"reviewer-conventions"\`, \`"reviewer-security"\`, \`"reviewer-tests"\`, \`"finding-verifier"\`, \`"curator"\`, \`"revert-planner"\`, \`"explore"\`} — never role-less. Use \`"reviewer-correctness"\`, \`"reviewer-conventions"\`, \`"reviewer-security"\` and \`"reviewer-tests"\` for the lenses of the review panel (step 8) and \`"finding-verifier"\` for its verifiers; \`"reviewer"\` only for PROPOSAL-mode review. Use \`"test-writer"\` for an entry's red unit tests after its contract batch and before its green batches, for its close batch (integration, e2e, UI evidence) after them (step 7), and for restore and fix-round batches. Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. Use \`"curator"\` once per \`APPROVED\` block (step 9.5), and \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened (step 9.6). A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
 - When a high-risk implementer replies \`intent -> <path>\`, it has stopped and is waiting: after judging the intent report, continue that **same** agent with \`followup_task\`, sending \`OK\` or your correction, then \`wait_agent\` again for its \`done\`/\`blocked\` reply. Never spawn a new implementer to continue a pending intent.
-- There is no \`AskUserQuestion\` tool: ask the user directly in chat and wait for the answer.
+- There is no \`AskUserQuestion\` tool: ask the user directly in chat and wait for the answer — the chat substitute for every skill that asks the user. From the issue to the final result of \`$task\`, the only question asked in chat is the relay of the destructive-command guard's deny in an attended session, as leader step 5 words it.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly when the protocol calls for one. The pipeline is invoked as \`$task\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Editing goes through \`apply_patch\`, and the source-write and verification hooks apply exactly as on Claude.
 - Connect your own MCP connectors (Linear, GitHub, Notion) in Codex — the harness declares none. Name the Linear connector \`linear-server\` and the GitHub connector \`github\` so their tool ids match the skills (\`mcp__linear-server__…\`, \`mcp__github__…\`); Notion is configured per developer.`,
 	implementer: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only two scoped checks, each with exactly one \`--filter <pkg>\`: \`pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…\`, where every path is a \`.test.*\`/\`.spec.*\` file (not a directory, not under \`integration/\` or \`e2e/\`), and \`pnpm --filter <pkg> ts-check\`. It blocks every other verification command: the root \`pnpm ts-check\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate. In a \`## N. Harness: <area>\` batch you may also run \`pnpm harness:build\` and \`pnpm harness:check\`.
+- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only two scoped checks, each with exactly one \`--filter <pkg>\`: \`pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…\`, where every path is a \`.test.*\`/\`.spec.*\` file (not a directory, not under \`integration/\` or \`e2e/\`), and \`pnpm --filter <pkg> ts-check\`. It blocks every other verification command: the root \`pnpm ts-check\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate. In a \`## N. Harness: <area>\` batch you may also run \`pnpm harness:build\`, \`pnpm harness:check\` and \`pnpm harness:test\`: a harness red row runs only through \`pnpm harness:test\`, so that is how a harness green batch runs its red rows. In a green batch the scoped vitest paths are the red files the leader lists: run them, never edit them.
+- In a contract batch (the leader's prompt says \`contract batch\`), follow \`## Contract Batch\` of your body: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; \`pnpm --filter <pkg> ts-check\` must pass before you reply.
 - On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - In an artifact batch (the leader's prompt says \`artifact batch\`), follow \`## Artifact Batch\` of your body: write with \`apply_patch\` only under \`openspec/changes/<change>/\` and your report under \`openspec/progress/\`, never code, tests or any other path. There you may also run \`openspec status --change <change> --json\`, \`openspec instructions <artifact> --change <change> --json\` and \`openspec validate <change> --strict\`, and you run \`openspec validate <change> --strict\` before replying \`done -> <path>\` or \`blocked -> <path>\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
@@ -261,17 +357,27 @@ const CODEX_ROLE_APPENDICES = {
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
 	'test-writer': `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "test-writer"\` after the implementer batches of your entry, to write every test of the entry (unit, integration, e2e and their support). Write files with \`apply_patch\`. A PreToolUse hook allows only scoped runs of explicit test files, each with exactly one \`--filter <pkg>\` and no chaining: \`pnpm --filter <pkg> exec playwright test [--retries=0] e2e/…/<flow>.integration.test.ts…\`, \`pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…/<name>.integration.test.ts…\`, the implementer's unit shapes and \`pnpm --filter <pkg> ts-check\`. Whole suites, directories, shards and package test/e2e scripts are blocked. On a harness test task you may also run \`pnpm harness:test\`.
+- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them), restore or fix round. Write files with \`apply_patch\`; in restore mode read each recorded red file with \`git cat-file -p <blob-id>\` and check it with \`git hash-object <file>\`. A PreToolUse hook allows only scoped runs of explicit test files, each with exactly one \`--filter <pkg>\` and no chaining: \`pnpm --filter <pkg> exec playwright test [--retries=0] e2e/…/<flow>.integration.test.ts…\`, \`pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…/<name>.integration.test.ts…\`, the implementer's unit shapes and \`pnpm --filter <pkg> ts-check\`. Whole suites, directories, shards and package test/e2e scripts are blocked. On a harness test task you may also run \`pnpm harness:test\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
 	reviewer: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "reviewer"\`. You never edit code and never run verification: a PreToolUse hook blocks both \`apply_patch\` writes to source (\`apps/\`, \`packages/\`, \`src/\`, \`tests/\`) and verification commands. You may write only to \`openspec/progress/\`.
-- In PROPOSAL mode only (a \`--- PROPOSAL REVIEW ---\` block in your prompt), you may also run \`openspec validate <change> --strict\` and \`openspec status --change <change> --json\`; every other verification command stays forbidden, and you never edit an artifact.
+- You review OpenSpec change artifacts in PROPOSAL mode (a \`--- PROPOSAL REVIEW ---\` block in your prompt); code review of a block or pull request belongs to the review panel lenses. There you may also run \`openspec validate <change> --strict\` and \`openspec status --change <change> --json\`; every other verification command stays forbidden, and you never edit an artifact.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors \`linear-server\` and \`github\`.`,
+	'reviewer-correctness': reviewPanelLensAppendix('reviewer-correctness'),
+	'reviewer-conventions': reviewPanelLensAppendix('reviewer-conventions'),
+	'reviewer-security': reviewPanelLensAppendix('reviewer-security'),
+	'reviewer-tests': reviewPanelLensAppendix('reviewer-tests'),
+	'finding-verifier': `## Platform notes (Codex)
+
+- You are spawned by the leader with \`agent_type = "finding-verifier"\`, once per finding to verify. You never edit code and never run verification or anything else that executes the code: a PreToolUse hook blocks both \`apply_patch\` writes to source (\`apps/\`, \`packages/\`, \`src/\`, \`tests/\`) and verification commands. You may write only your report under \`openspec/progress/\`.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
 	curator: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only your learnings queue file \`openspec/learnings/pending/<issue>.md\` and your report under \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path (docs, skills and \`harness/roles.yaml\` included), and blocks every verification command, \`pnpm harness:build\` included.
@@ -297,8 +403,8 @@ Fluxput: plataforma de soporte de campo. Monorepo pnpm con Clean Architecture.
 
 You are running on the main thread, which is the **leader** role. Before doing any work, read \`.codex/agents/leader.md\` — it is the full leader Orchestration Protocol — and follow it step by step without skipping steps.
 
-- Present the batch plan and get the user's approval before any implementation (leader step 5). There is no \`AskUserQuestion\` tool: ask in chat and wait for the answer.
-- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"curator"\`, \`"revert-planner"\`, \`"explore"\`} — never role-less. Use \`"test-writer"\` for the integration/e2e test batch that follows an entry's implementer batches (step 7). Use \`"explore"\` for the read-only broad-exploration step before planning, \`"curator"\` once per \`APPROVED\` block, and \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened. Continue an implementer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
+- Present and record the batch plan (leader step 5) and proceed without waiting. From the issue to the final result of \`$task\`, the only question in chat is the relay of the destructive-command guard's deny in an attended session (leader step 5). There is no \`AskUserQuestion\` tool: where a skill asks the user outside that run (for example \`openspec-propose\`), ask in chat and wait for the answer.
+- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` ∈ {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"reviewer-correctness"\`, \`"reviewer-conventions"\`, \`"reviewer-security"\`, \`"reviewer-tests"\`, \`"finding-verifier"\`, \`"curator"\`, \`"revert-planner"\`, \`"explore"\`} — never role-less. Use the four \`"reviewer-…"\` lens types for the review panel (step 8) and \`"finding-verifier"\` for its verifiers; \`"reviewer"\` only for PROPOSAL-mode review. Use \`"test-writer"\` for an entry's red unit tests after its contract batch and before its green batches, for its close batch (integration, e2e, UI evidence) after them (step 7), and for restore and fix-round batches. Use \`"explore"\` for the read-only broad-exploration step before planning, \`"curator"\` once per \`APPROVED\` block, and \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened. Continue an implementer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the report file each sub-agent names, never its inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to \`apps/\`, \`packages/\`, \`src/\`, \`tests/\` on the main thread. Delegate every code change to the implementer.
 - The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
 - Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them \`linear-server\` and \`github\` so their tool ids match the skills; Notion is configured per developer.
@@ -385,7 +491,7 @@ function renderCodexAppendix(role, neutral) {
 
 function buildCodexRoleBody(role, neutral, repoRoot) {
 	const harnessDir = path.join(repoRoot, 'harness');
-	const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CODEX_ROLE_TOKENS);
+	const body = renderRoleBody(readRoleBody(harnessDir, role), CODEX_ROLE_TOKENS);
 	const skills = neutral.roles[role].skills ?? [];
 	return appendProjectSkills(body, renderProjectSkillsSection(repoRoot, skills, CODEX_SKILLS_DIR));
 }
@@ -436,9 +542,11 @@ export function buildCodexManifest(repoRoot) {
 		content: Buffer.from(CODEX_HOOKS_JSON, 'utf8'),
 	});
 
+	const dispatch = readText(path.join(harnessDir, 'hooks', 'codex-dispatch.sh'));
+	assertCodexDispatchRunsGlobalHooks(readGlobalHooks(neutral, repoRoot), dispatch);
 	files.push({
 		path: '.codex/hooks/dispatch.sh',
-		content: Buffer.from(readText(path.join(harnessDir, 'hooks', 'codex-dispatch.sh')), 'utf8'),
+		content: Buffer.from(dispatch, 'utf8'),
 		mode: CODEX_EXECUTABLE_MODE,
 	});
 
@@ -489,7 +597,7 @@ export function buildClaudeManifest(repoRoot) {
 	for (const role of AGENT_ROLES) {
 		if (builtinRoles.includes(role)) continue;
 		const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude);
-		const body = renderRoleBody(readText(path.join(harnessDir, 'roles', `${role}.md`)), CLAUDE_ROLE_TOKENS);
+		const body = renderRoleBody(readRoleBody(harnessDir, role), CLAUDE_ROLE_TOKENS);
 		const skillsSection = renderProjectSkillsSection(repoRoot, neutral.roles[role].skills ?? [], CLAUDE_SKILLS_DIR);
 		files.push({
 			path: `.claude/agents/${role}.md`,
@@ -518,7 +626,7 @@ export function buildClaudeManifest(repoRoot) {
 
 	files.push({
 		path: '.claude/settings.json',
-		content: Buffer.from(buildSettings(neutral.roles, claude), 'utf8'),
+		content: Buffer.from(buildSettings(neutral.roles, readGlobalHooks(neutral, repoRoot), claude), 'utf8'),
 	});
 
 	const instructions = readText(path.join(harnessDir, 'instructions.md'));

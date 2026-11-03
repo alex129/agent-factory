@@ -1,3 +1,4 @@
+global_hooks: [danger-guard]
 roles:
   leader:
     tier: orchestrator
@@ -17,7 +18,6 @@ roles:
     can-edit-source: true
     can-verify: false
     skills:
-      - openspec-apply-change
       - openspec-propose
       - openspec-explore
       - shared-domain-model
@@ -41,7 +41,7 @@ roles:
       - pick-ui-library
       - mobile-native-feel
   test-writer:
-    tier: support
+    tier: builder
     effort: balanced
     hooks: [block-unscoped-test-runs]
     session_hooks: []
@@ -86,11 +86,131 @@ roles:
       - mobile-api
       - mobile-testing
       - dependency-management
+      - security-review
+      - openspec-propose
+  reviewer-correctness:
+    tier: prime
+    effort: rigorous
+    hooks: [block-source-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - shared-domain-model
+      - backend-domain-model
+      - backend-use-cases
+      - backend-repository-criteria
+      - backend-infra-services
+      - backend-db-migrations
+      - backend-unit-tests
+      - backend-integration-tests
+      - web-ui-components
+      - web-api
+      - web-hooks
+      - web-tables
+      - web-forms
+      - web-unit-tests
+      - web-e2e-tests
+      - mobile-ui-components
+      - mobile-native
+      - mobile-hooks
+      - mobile-api
+      - mobile-testing
+      - dependency-management
+  reviewer-conventions:
+    tier: support
+    effort: rigorous
+    hooks: [block-source-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - shared-domain-model
+      - backend-domain-model
+      - backend-use-cases
+      - backend-repository-criteria
+      - backend-infra-services
+      - backend-db-migrations
+      - backend-unit-tests
+      - backend-integration-tests
+      - web-ui-components
+      - web-api
+      - web-hooks
+      - web-tables
+      - web-forms
+      - web-unit-tests
+      - web-e2e-tests
+      - mobile-ui-components
+      - mobile-native
+      - mobile-hooks
+      - mobile-api
+      - mobile-testing
+      - dependency-management
       - emil-design-eng
       - review-animations
       - animation-performance
       - mobile-native-feel
-      - openspec-propose
+  reviewer-security:
+    tier: prime
+    effort: rigorous
+    hooks: [block-source-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - security-review
+      - backend-domain-model
+      - backend-use-cases
+      - backend-repository-criteria
+      - backend-infra-services
+      - backend-db-migrations
+      - backend-integration-tests
+      - shared-domain-model
+      - web-api
+      - mobile-api
+  reviewer-tests:
+    tier: prime
+    effort: rigorous
+    hooks: [block-source-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - backend-unit-tests
+      - backend-integration-tests
+      - web-unit-tests
+      - web-e2e-tests
+      - mobile-testing
+  finding-verifier:
+    tier: prime
+    effort: rigorous
+    hooks: [block-source-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - shared-domain-model
+      - backend-domain-model
+      - backend-use-cases
+      - backend-repository-criteria
+      - backend-infra-services
+      - backend-db-migrations
+      - backend-unit-tests
+      - backend-integration-tests
+      - web-ui-components
+      - web-api
+      - web-hooks
+      - web-tables
+      - web-forms
+      - web-unit-tests
+      - web-e2e-tests
+      - mobile-ui-components
+      - mobile-native
+      - mobile-hooks
+      - mobile-api
+      - mobile-testing
+      - dependency-management
+      - security-review
   curator:
     tier: support
     effort: balanced
@@ -121,6 +241,7 @@ roles:
       - mobile-api
       - mobile-testing
       - dependency-management
+      - security-review
       - test-impact
   revert-planner:
     tier: support

@@ -41,7 +41,7 @@ Check if the Linear task has child issues:
 2. A change (resolved in Step 3) whose `tasks.md` sections are all `## N. Harness: <area>` is `harness`
 3. If no label, check description for keywords (e.g., "API endpoint" → backend, "component" → web/mobile, "domain model" → shared)
 4. If multi-environment (description mentions multiple areas): detect all affected environments
-5. If ambiguous, ask the user: "Which environment? [backend/web/mobile/shared/harness]"
+5. If items 1-4 still leave it ambiguous, take every environment the evidence names and record the choice as a Doubt in the bootstrap summary's `**Doubts**:` line. No question.
 
 ### Step 3: Detect OpenSpec Reference and Scope
 
@@ -68,10 +68,9 @@ Record what was found (change name, scope) for the bootstrap summary.
 2. **Build the branch name**:
    - If from Linear: `{type}/flux-{number}-{kebab-title}` (e.g., `fix/flux-295-corregir-login-error`)
    - If NOT from Linear: `{type}/{kebab-description}` (e.g., `refactor/simplify-auth-flow`)
-3. **Ask the user for approval** of the proposed branch name before creating it
-4. Create from current HEAD — **NEVER switch to main or any other branch first**:
+3. Create the branch with the derived name from current HEAD — **NEVER switch to main or any other branch first**:
 ```bash
-git checkout -b {approved-branch-name}
+git checkout -b {branch-name}
 ```
 
 ### Step 5: Present Bootstrap Summary
@@ -86,9 +85,12 @@ Present the gathered context and suggest next steps:
 **Status**: Updated to In Progress
 **Environment**: {ENV}
 **Branch**: {branch-name}
+**Doubts**: {every Doubt recorded during bootstrap (e.g. an ambiguous environment), or None}
 **OpenSpec**: {change-name or "None found"}
 **Scope**: {full | section N | N/A}
 ```
+
+Leader Protocol step 5 carries the `**Doubts**:` line into the plan's Doubts.
 
 If Type is **Epic**, append the child issues table:
 
@@ -109,6 +111,6 @@ Then, based on what was found:
 
 If Type is **Epic**, append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. Nothing is committed during the flow — when the user explicitly asks to commit, one commit per child is created at the end."
 
-- **No OpenSpec found**: "No OpenSpec reference found in the task description. Use `/openspec-explore` to investigate the codebase, then `/openspec-propose` to create change artifacts before implementing."
+- **No OpenSpec found**: "No OpenSpec reference found in the task description. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6, planning from the issue description. Step 3.6's "Never skipped: the design's facts against HEAD" bullet does not apply (no change to verify); its "Never skipped: reuse check" bullet still applies when a task taken from the issue description creates a new symbol; and step 7.4 checks the main specs after implementation."
 
 **Bootstrap complete. Continuing as leader.**

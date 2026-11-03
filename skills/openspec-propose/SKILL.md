@@ -18,7 +18,7 @@ I'll create a change whose artifacts an `implementer` artifact batch writes:
 
 When done, the artifacts go through the light proposal audit (skill `openspec-audit-proposal`, `propose` context). Only an APPROVED verdict, or your explicit override of a non-APPROVED one, launches the `openspec-to-linear` skill to create the Linear epic + subtasks.
 
-The flow ends once `openspec-to-linear` has created the Linear issues: implementation is a separate flow, run later, and this skill never starts or suggests it.
+For tier-1 and tier-2 work (step 1.5) the flow ends once `openspec-to-linear` has created the Linear issues: implementation is a separate flow, run later, and this skill never starts or suggests it. Tier-3 work creates no change and ends at step 1.5.
 
 This flow consumes the exploration produced by `/openspec-explore` (`exploration.md`) as the primary source for every artifact.
 
@@ -38,6 +38,18 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    The name never ends in `apps`, `packages`, `src` or `tests` (e.g. `fix-shared-packages` → `fix-shared-package-imports`): the leader's Bash write of `openspec/changes/<name>/review.md` would contain one of those path segments and be blocked (see Change-Name Fallback in skill `openspec-audit-proposal`). Pick a different name when the derived one would.
 
    **IMPORTANT**: Do NOT proceed without understanding what the user wants to build.
+
+1.5. **Classify the work**
+
+   Put the work in exactly one tier before anything else is created:
+
+   | Tier | What it is | Examples | What this skill does |
+   |---|---|---|---|
+   | 1. Product work | Changes user-visible behaviour, or behaviour a requirement under `openspec/specs/` specifies | a new feature, a new screen, a changed error message or validation rule | The full flow below, unchanged: exploration, proposal, design, spec deltas, tasks, the proposal audit and the Linear epic |
+   | 2. Large technical work | Changes no user-visible or spec-specified behaviour, and is too large for a single issue | a library or framework migration, a domain move, a large harness change | The flow below with `skip_specs`: step 5's artifact-batch prompt says `skip_specs`, so the change's `.openspec.yaml` sets `skip_specs: true` and it has proposal.md, design.md and tasks.md and no file under `specs/`. The proposal audit and the Linear epic still run |
+   | 3. Small technical work | Changes no user-visible or spec-specified behaviour, and fits in one issue | a dependency bump, a contained refactor | No OpenSpec change. Tell the user to create a Linear issue (skill `create-issue`) and implement it with `/task <FLUX-XXX>`, then stop: no later step runs |
+
+   When it is unclear whether the work changes user-visible or spec-specified behaviour, it is tier 1. State the tier and its reason to the user before step 2.
 
 <!-- BEGIN SYNC: locate-exploration -->
 2. **Locate the exploration (input from /openspec-explore)**
@@ -80,7 +92,8 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    This session never writes an artifact itself. Launch one `implementer` whose prompt says `artifact batch`, with:
    - a context digest whose `## Intent` comes from the exploration's Problem & Goal and the user's ask, never from a proposal, per the `leader-evidence-grounding` capability (without an `exploration.md`: the user's ask, with that gap stated in the section); `## Conventions` naming `openspec/config.yaml` only, never environment docs; `## Skills` listing `openspec-propose` and `openspec-explore`;
    - an inline `--- EXPLORATION ---` block carrying the exploration's size and environments (frontmatter), Problem & Goal, Decisions, Resolved Questions, Capabilities & Specs Affected, Edge Cases, Out of Scope, Affected Surfaces and Open Risks, copied from `exploration.md` (omitted when there is no exploration);
-   - the change name and the report path `openspec/progress/impl_{change}_propose.md`.
+   - the change name and the report path `openspec/progress/impl_{change}_propose.md`;
+   - for tier-2 work (step 1.5), the word `skip_specs`: the batch then writes `skip_specs: true` into `.openspec.yaml` and no spec delta (`harness/roles/implementer.md` › `## Artifact Batch`). Tier-1 work gets no such word.
 
    The batch reads nothing beyond `openspec instructions`, `openspec/config.yaml` and the inline block — no environment docs or skills; it reads `exploration.md` itself only when the prompt carries no inline block. It writes only under `openspec/changes/<name>/`, runs `openspec validate <name> --strict` and replies `done -> <path>` or `blocked -> <path>`. Use the **TodoWrite tool** to track progress through the artifacts.
 
@@ -127,7 +140,7 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    ```bash
    openspec status --change "<name>"
    ```
-   Follow skill `openspec-audit-proposal` in the `propose` context: `openspec validate <name> --strict` and `pnpm openspec:check <name>` always, one reviewer pass when the exploration's size is M or L (M when the size is missing), at most one artifact fix batch. It writes `openspec/changes/<name>/review.md`. If a CRITICAL finding remains after the fix batch, show the findings and let the user decide whether to edit the artifacts (and run a new audit) or to override (the override is step 7's).
+   Follow skill `openspec-audit-proposal` in the `propose` context: `openspec validate <name> --strict` and `pnpm openspec:check <name>` always, one reviewer pass when the exploration's size is M or L (M when the size is missing) and always, whatever the size, for a `skip_specs: true` change, at most one artifact fix batch. It writes `openspec/changes/<name>/review.md`. If a CRITICAL finding remains after the fix batch, show the findings and let the user decide whether to edit the artifacts (and run a new audit) or to override (the override is step 7's).
 
 7. **Create the Linear epic**
 
@@ -143,15 +156,15 @@ After completing all artifacts, the audit and the Linear epic, summarize:
 - Proposal audit: verdict, size, the path `openspec/changes/<name>/review.md`, and the unresolved findings or the user's override
 - `review.md` and the artifacts are left uncommitted, for the user to commit on an explicit order
 - Linear epic and subtasks created (IDs from the openspec-to-linear skill), only when step 7 ran
-- End of the spec flow: "Specs, scenarios, tasks and Linear issues are ready. Implementation is a separate flow." Never suggest `/openspec-apply-change` or offer to implement.
+- End of the spec flow: "Specs, scenarios, tasks and Linear issues are ready. Implementation is a separate flow." Never suggest a command that starts implementation and never offer to implement.
 
 **Tasks.md conventions (this project)**
 
 - Condensed batches, not atomic steps: each task is a coherent block of work completable in one session (e.g. "domain multi-cardinality: VO + entity + builder + schemas"), never a checklist of file-by-file micro-steps. A change of medium size should land around 6-10 tasks total.
 - Group by environment in dependency order: `## 1. Shared` → `## 2. Backend` → `## 3. Web` / `## 4. Mobile` (only the groups the change touches), or `## N. Harness: <area>` sections, one per coherent area, for a harness change.
-- Within a section, production tasks first, then that environment's test task(s) marked `(test-writer)` (Shared: unit; Backend: unit for use cases and domain, integration for routes/RBAC/contracts; Web / Mobile: unit plus one e2e task covering the full user flow; Harness: `scripts/harness/*.test.mjs`). Tests and their support (Object Mothers, mocks, seeds, e2e fixtures) never go inside a production task; the leader routes the `(test-writer)` tasks to the test-writer.
+- Within a section, production tasks first, then that environment's test task(s) marked `(test-writer)` (Shared: unit; Backend: unit for use cases and domain, integration for routes/RBAC/contracts; Web / Mobile: unit plus one e2e task covering the full user flow; Harness: `scripts/harness/*.test.mjs`). Tests and their support (Object Mothers, mocks, seeds, e2e fixtures) never go inside a production task; the leader routes the `(test-writer)` tasks to the test-writer and classifies each by the paths it names, with no extra marker or section: a task naming unit test files (backend `apps/backend/tests/{domain,application,infrastructure}/**`, web/mobile `*.test.ts(x)`, `packages/shared/tests/**`, `scripts/harness/*.test.mjs`) is red, written before the production batches; a task naming `*.integration.test.ts` files (backend `tests/integration/`, web/mobile `e2e/`) or `ui-evidence/` captures is close, written after them; a task naming both is split by the leader into its red and close parts.
 - Never add a "Verification" / "QA" / "final checks" group — verification belongs to each task and to the reviewer.
-- A "Verify with" line is optional. On a production task it names ONLY `pnpm --filter <pkg> ts-check` or `pnpm --filter <pkg> exec vitest run [--project=<unit project>] <path>` over a test file that already exists (backend `unit-fast` or `unit-isolated`, web `unit`); in a `Harness: <area>` section, `pnpm harness:build` then `pnpm harness:check`. A harness `(test-writer)` task may name `pnpm harness:test`. Integration and e2e runs belong to the leader gate and CI, never to "Verify with".
+- A "Verify with" line is optional. On a production task it names ONLY `pnpm --filter <pkg> ts-check` or `pnpm --filter <pkg> exec vitest run [--project=<unit project>] <path>` over a unit test file that already exists or that a red `(test-writer)` task of the same section creates (backend `unit-fast` or `unit-isolated`, web `unit`); in a `Harness: <area>` section, `pnpm harness:build` then `pnpm harness:check`. A harness `(test-writer)` task may name `pnpm harness:test`. Integration and e2e runs belong to the leader gate and CI, never to "Verify with".
 - Same shape as the `tasks` rules of `openspec/config.yaml`.
 
 **Artifact Creation Guidelines**

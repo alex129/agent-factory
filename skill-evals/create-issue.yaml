@@ -1,0 +1,28 @@
+skill: create-issue
+column: session
+
+should_trigger:
+  - prompt: "Create a Linear issue from this Figma frame for the new contacts filter."
+    why: "Creating a new Linear issue from Figma context is the description."
+  - prompt: "Here are three screenshots of the broken signature step. Write a well-structured Linear issue for it."
+    why: "The description names screenshots as context for a well-structured Linear issue."
+  - prompt: "Create a new issue in Linear from the description of the CSV export I wrote above."
+    why: "A user-provided description turned into a new Linear issue."
+  - prompt: "Turn this description into a new well-structured Linear issue."
+    why: "Creating a well-structured Linear issue from context provided by the user."
+  - prompt: "Create a Linear issue for the empty state of the worksheets list, using the screenshot I pasted."
+    why: "Screenshot context turned into a new Linear issue."
+
+should_not_trigger:
+  - prompt: "FLUX-2540 is thin. Read it, add the Figma link and the flow, then update it in Linear."
+    route_to: enrich-issue
+    why: "Enriching an existing Linear issue is enrich-issue; create-issue makes a new one."
+  - prompt: "Put this idea for offline mode on the Notion Backlog Dev board."
+    route_to: idea-to-notion
+    why: "A Notion Backlog Dev row is idea-to-notion; create-issue writes to Linear."
+  - prompt: "Create a Linear epic with subtasks from the openspec change contacts-export."
+    route_to: openspec-to-linear
+    why: "An epic with subtasks from an OpenSpec change is openspec-to-linear."
+  - prompt: "/qa-report the save button on worksheets does nothing on Safari"
+    route_to: qa-report
+    why: "A QA finding filed in Notion by the QA tester is qa-report; create-issue files Linear issues."

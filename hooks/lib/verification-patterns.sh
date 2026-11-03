@@ -1,8 +1,9 @@
 #!/bin/bash
 # harness/hooks/lib/verification-patterns.sh
 # Shared matching logic for the verification hooks. Sourced, never executed.
-# Used by block-verification.sh (reviewer, explore, curator, revert-planner) and
-# block-unscoped-verification.sh (implementer).
+# Used by block-verification.sh (reviewer, explore, curator, revert-planner),
+# block-unscoped-verification.sh (implementer) and block-unscoped-test-runs.sh
+# (test-writer).
 
 # Fail closed: without jq the hook cannot read the command, so it denies.
 require_jq() {
@@ -83,6 +84,52 @@ unit_project_selector_width() {
   else
     echo 0
   fi
+}
+
+SCOPED_UNIT_TEST_FILE='^[A-Za-z0-9_@/][]A-Za-z0-9_@/.+()[-]*\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
+NON_UNIT_SEGMENT='(^|/)(integration|e2e)(/|$)'
+
+is_scoped_unit_test_file() {
+  [[ "$1" =~ $SCOPED_UNIT_TEST_FILE ]] && [[ "$1" != *..* ]] && ! [[ "$1" =~ $NON_UNIT_SEGMENT ]]
+}
+
+SAFE_WORD_CHARS='A-Za-z0-9@/._=+-'
+PLAIN_WORD="^[${SAFE_WORD_CHARS}]+\$"
+PLAIN_WORDS="^[ ${SAFE_WORD_CHARS}]+\$"
+SCOPED_COMMAND_CHARSET="^[]()['\" ${SAFE_WORD_CHARS}]+\$"
+
+has_only_plain_words() {
+  [[ "$1" =~ $PLAIN_WORDS ]]
+}
+
+is_quoted_word() {
+  case "$1" in
+    \'*\' | \"*\") return 0 ;;
+  esac
+  return 1
+}
+
+unit_test_file_word() {
+  is_quoted_word "$1" || return 1
+  local word="${1:1:${#1}-2}"
+  is_scoped_unit_test_file "$word" || return 1
+  printf '%s' "$word"
+}
+
+split_scoped_words() {
+  SCOPED_WORDS=()
+  [[ "$1" =~ $SCOPED_COMMAND_CHARSET ]] || return 1
+  local -a raw
+  local word file
+  read -ra raw <<< "$1"
+  for word in "${raw[@]}"; do
+    if [[ "$word" =~ $PLAIN_WORD ]]; then
+      SCOPED_WORDS+=("$word")
+    else
+      file=$(unit_test_file_word "$word") || return 1
+      SCOPED_WORDS+=("$file")
+    fi
+  done
 }
 
 # A package-manager invocation followed by any global options (--filter X

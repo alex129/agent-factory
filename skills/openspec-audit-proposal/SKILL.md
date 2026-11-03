@@ -1,13 +1,13 @@
 ---
 name: openspec-audit-proposal
-description: "Use when an OpenSpec change must pass the light proposal audit of the spec flow — after `openspec-propose` writes its artifacts, before `openspec-to-linear` creates Linear issues (or when it finds `review.md` missing or stale and the user asks for the audit), and before a proposer routine opens its PR. Owns the audit: size lookup from the exploration, `openspec validate --strict` and `pnpm openspec:check` always, one reviewer pass in PROPOSAL mode for size M or L (or any size in `unattended`), at most one implementer artifact fix batch followed by validate and the check script again, the contexts `propose` and `unattended`, the freshness hash, and the verdict persisted in `openspec/changes/<change>/review.md`. No implementation flow runs it. Not the human Open-Items walkthrough of a proposal PR (skill `openspec-review-proposal`)."
+description: "Use when an OpenSpec change must pass the light proposal audit of the spec flow — after `openspec-propose` writes its artifacts, before `openspec-to-linear` creates Linear issues (or when it finds `review.md` missing or stale and the user asks for the audit), and before a proposer routine opens its PR. Owns the audit: size lookup from the exploration, `openspec validate --strict` and `pnpm openspec:check` always, one reviewer pass in PROPOSAL mode for size M or L (or any size in `unattended`, or for a `skip_specs: true` change whatever its size and context) with an overlap digest naming the other active changes that overlap the audited one, at most one implementer artifact fix batch followed by validate and the check script again, the contexts `propose` and `unattended`, the freshness hash, and the verdict persisted in `openspec/changes/<change>/review.md`. No implementation flow runs it. Not the human Open-Items walkthrough of a proposal PR (skill `openspec-review-proposal`)."
 ---
 
 # OpenSpec Audit Proposal
 
 The leader session runs this light audit over one change, `openspec/changes/<change>/`, at the end of the spec flow: deterministic checks always, one reviewer pass when the change's size calls for it, at most one artifact fix batch, and the verdict persisted in `openspec/changes/<change>/review.md` together with a hash of the artifacts it covers. The reviewer never edits an artifact, and the leader never writes artifact content: an implementer `artifact batch` does. In this audit the leader writes only `review.md`, with Bash (step 6); its full set of bounded writes under `openspec/changes/` is `harness/roles/leader.md` › What you NEVER do.
 
-The audit belongs to the spec flow only. Implementation (`/task`, `epic-task-implementer`) never runs it and never reads `review.md`: it re-verifies the artifacts against HEAD on its own.
+The audit belongs to the spec flow only. Implementation (`/task`, `epic-task-implementer`) never runs it and never reads `review.md`: leader step 3.6 re-verifies the design's facts against HEAD on its own.
 
 This skill is distinct from `openspec-review-proposal`, the human walkthrough of a proposer PR's Open Items, invoked only by a user as a slash command.
 
@@ -40,7 +40,7 @@ The normalization removes what `openspec-to-linear` and the implementers legitim
 
 ## Freshness Check
 
-Used only by `openspec-to-linear`'s precondition and by a proposer routine before it creates Linear issues:
+Used only by `openspec-to-linear`'s precondition, by a proposer routine before it creates Linear issues, and by `code-review-fluxput` on a proposal-only PR:
 
 1. `openspec/changes/<change>/review.md` missing → **missing**.
 2. Otherwise compute the Freshness Hash and compare it with the `- Artifact hash:` line of the `## Audit record` section of `review.md`. Different → **stale**. Equal → **fresh**, with the verdict on its `- Verdict:` line.
@@ -63,7 +63,7 @@ Both progress files belong to one audit and are removed in step 7, once `review.
 
 ### 1. Size
 
-Read the `size:` field of the frontmatter of `openspec/changes/<change>/exploration.md`: `S`, `M` or `L`. When the change has no `exploration.md` or the field is missing, the size is `M`. The size decides step 3 in the `propose` context; in the `unattended` context step 3 always runs, whatever the size.
+Read the `size:` field of the frontmatter of `openspec/changes/<change>/exploration.md`: `S`, `M` or `L`. When the change has no `exploration.md` or the field is missing, the size is `M`. The size decides step 3 in the `propose` context for a change whose `.openspec.yaml` does not set `skip_specs: true`. Step 3 always runs, whatever the size, in the `unattended` context and for a `skip_specs: true` change in either context: only the reviewer checks that a spec-less change declares no user-visible behaviour change and that no artifact describes one.
 
 ### 2. Step A: deterministic checks (always)
 
@@ -76,9 +76,9 @@ pnpm openspec:check <change>
 
 `pnpm openspec:check` (`scripts/harness/openspec-check.mjs`) checks the tasks.md shape of `openspec/config.yaml` (section headers and the dependency order of Shared, Backend, Web and Mobile; production tasks before `(test-writer)` tasks in a section; no Verification / QA / final-checks group; "Verify with" names only the allowed commands), Open Item markers in spec delta requirement text and requirements without a scenario. It prints one `artifact:line message` per finding and exits non-zero on any. Every finding of either command is a CRITICAL `Pipeline` finding (an Open Item marker one is `Spec`); none is fixed before step 3.
 
-### 3. Step B: one reviewer pass (size M or L, or `unattended`)
+### 3. Step B: one reviewer pass (size M or L, `unattended`, or `skip_specs`)
 
-Skip this step for size `S` in the `propose` context.
+Skip this step for size `S` in the `propose` context, unless the change's `.openspec.yaml` sets `skip_specs: true`: a `skip_specs` change always gets the reviewer pass, whatever its size and context.
 
 Build one context digest for the reviewer:
 
@@ -86,8 +86,9 @@ Build one context digest for the reviewer:
 - `## Conventions` — `openspec/config.yaml` only. The reviewer does not check environment conventions: the implementation flow applies them.
 - `## Skills` — `openspec-propose` only.
 - `## Location knowledge` — the graph queries and reads already done for this change, reduced to paths and edges, or `N/A`.
+- `## Overlapping changes` — every other active change under `openspec/changes/` (`archive/` excluded) that shares with this change a `### Requirement:` header of a delta of the same capability (`grep -n '^### Requirement:' openspec/changes/*/specs/<capability>/spec.md`, for each capability this change has a delta of), a delta of the same capability spec, or a source file both changes' `tasks.md` or `design.md` name as an edit target (a grep of this change's edited paths across the other changes' `tasks.md` and `design.md`). Each entry names the change, the shared requirement or file and the artifact lines. They give the affected file (that change's spec delta, `tasks.md` or `design.md` path) the audited change's `design.md` must cite (`harness/roles/reviewer.md` › Proposal checklist, check (d)). With no overlap the section says `None`. A MODIFIED block of a requirement another active change modifies is written on top of the version of the change that archives first, and the artifacts state that order.
 
-Launch the `reviewer` with the digest and this block, whose presence selects PROPOSAL mode over the FULL and DELTA code-review modes:
+Launch the `reviewer` with the digest and this block, whose presence selects PROPOSAL mode:
 
 ```
 --- PROPOSAL REVIEW ---
@@ -96,7 +97,7 @@ Context: <propose | unattended>
 Size: <S | M | L>
 Artifacts: <every file under openspec/changes/<change>/ except review.md>
 Environments affected: <from tasks.md>
-Main specs touched: <openspec/specs/<capability>/spec.md, one per modified capability, or "none">
+Main specs touched: <openspec/specs/<capability>/spec.md, one per modified capability; "none — skip_specs" when .openspec.yaml sets skip_specs: true; or "none">
 Validate (openspec validate <change> --strict):
   <full output>
 Check script (pnpm openspec:check <change>):

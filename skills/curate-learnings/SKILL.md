@@ -67,10 +67,13 @@ Never a destination: `apps/*/docs/patterns.md` (an index of pointers to the skil
 
 A new skill has frontmatter `name` equal to its folder name and a `description` that starts `Use when …`, states its topic and trigger phrases, and overlaps no existing skill's description. It is at most 150 lines. An unregistered skill is a failed curation; register it in the same change:
 
-1. `harness/roles.yaml`: add it to the `skills:` list of `reviewer` and `curator` (they list every project skill) and of the role that writes that kind of file — `implementer` for a production-code procedure, `test-writer` for a testing procedure. Touch nothing else in that file.
-2. `harness/roles/leader.md`, Environment Config table: add it to the Skills column of its environment, under its topic. For a testing skill, the Test-Writer Template line naming the testing skill per environment needs it too.
+1. `harness/roles.yaml`: add it to the `skills:` list of `curator` and `reviewer` (they list every project skill), of every review lens whose topic it covers — `reviewer-correctness`, `reviewer-conventions` and `finding-verifier` for a production-code or testing procedure, `reviewer-tests` for a testing procedure, `reviewer-security` for a security procedure or a backend production-code procedure — and of the role that writes that kind of file — `implementer` for a production-code procedure, `test-writer` for a testing procedure. Touch nothing else in that file.
+2. `harness/roles/leader.md`, Environment Config table: add it to the Skills column of its environment, under its topic. For a testing skill, the line naming the testing skills per environment in the Test-Writer Red and Close templates needs it too (the Red template names only the unit-testing skill).
+3. `harness/skill-evals/<name>.yaml`, in the same change: its `column` is the Environment Config row where the skill was registered; when that row is `shared` and another row also names the skill, the `column` is that other row, because the `shared` row is too small for a meaningful top 3. The file has at least 5 `should_trigger` and at least 4 `should_not_trigger` entries, each `route_to` a sibling of that column or `none`.
 
-Registration is the learnings-curator routine's job only: it edits both places itself, in the same docs PR that creates the skill. The curator role never registers a skill; it proposes `new skill <name>` as the `Destino propuesto` of a queue entry, with its two independent evidences.
+Curation never edits or deletes the cases file of an existing skill: those files are the routing regression net.
+
+Registration is the learnings-curator routine's job only: it edits every place above itself, in the same docs PR that creates the skill. The curator role never registers a skill; it proposes `new skill <name>` as the `Destino propuesto` of a queue entry, with its two independent evidences.
 
 ## Verify Against the Code
 
@@ -90,7 +93,7 @@ After the edits, run from the repository root, in order:
 
 1. `pnpm harness:build` — regenerates `.claude/` and `.codex/` from `harness/` and `.agents/skills/`.
 2. `pnpm harness:check` — must report no drift and no error.
-3. `pnpm harness:test` — must pass.
+3. `pnpm harness:test` — must pass. It also runs the routing check over `harness/skill-evals/`; a description edit that fails it is reverted like any gate failure.
 
 Then the static checks the build does not cover:
 
@@ -98,7 +101,7 @@ Then the static checks the build does not cover:
 - **Budgets.** `wc -l` of every `conventions.md` touched, before and after: at or under 250, or not grown when it was already over. Every new skill at or under 150 lines.
 - **Frontmatter.** Every new `SKILL.md` starts with `---`, `name:` equal to the folder, `description:` starting `Use when`.
 
-An edit whose gate step fails is reverted (`git checkout -- <file>`), not reported as applied; the entry is archived as `Descartado: rechazado por el gate (<paso>)`.
+An edit whose gate step fails is reverted (`git checkout -- <file>`), not reported as applied; the entry is archived as `Descartado: rechazado por el gate (<paso>)`. That rule restores a tracked file but cannot remove an untracked folder, so a rejected skill creation is reverted by running exactly `rm -rf .agents/skills/<name> harness/skill-evals/<name>.yaml` and reverting its registration edits in `harness/roles.yaml` and `harness/roles/leader.md` with `git checkout -- <file>`. Never `git clean -f`.
 
 ## Archive
 

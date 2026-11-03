@@ -1,0 +1,30 @@
+skill: curate-learnings
+column: session
+
+should_trigger:
+  - prompt: "Apply the queued learnings in openspec/learnings/pending/ to the docs and skills."
+    why: "Applying queued learnings from openspec/learnings/pending/ to the docs and skills is the first trigger of the description."
+  - prompt: "This learning about Nullable fields: is it an invariant for conventions.md or a procedure for a skill? Decide where the learning goes."
+    why: "Deciding where a learning goes (invariant vs procedure) is named in the description."
+  - prompt: "Create and register a new project skill for web charts out of the pending learnings."
+    why: "Creating or registering a project skill is a stated trigger."
+  - prompt: "Write a learnings queue entry about the flaky e2e seed we just found so the curator picks it up."
+    why: "Writing a queue entry is a stated trigger, consumed by the curator."
+  - prompt: "Run the learnings-curator routine pass over the pending learnings queue."
+    why: "The skill is used by the learnings-curator routine."
+  - prompt: "As the curator role, process the pending learnings and update the matching skills and docs."
+    why: "The skill is used by the curator role to apply learnings to docs and skills."
+
+should_not_trigger:
+  - prompt: "Let's think through how the integrations hub should handle webhooks before we write a change."
+    route_to: openspec-explore
+    why: "Thinking an idea through before a change is openspec-explore; curate-learnings applies learnings already queued."
+  - prompt: "Sync the delta specs from the harness-skill-evals change into the main specs without archiving it."
+    route_to: none
+    why: "Delta specs reach the main specs only through openspec archive; the docs and skills curation never touches main specs."
+  - prompt: "Turn this product idea about offline worksheets into a Notion task."
+    route_to: idea-to-notion
+    why: "A product idea for the Notion board is idea-to-notion; curate-learnings handles agent learnings, not product ideas."
+  - prompt: "Archive the completed change harness-danger-guard."
+    route_to: openspec-archive-change
+    why: "Archiving a finished change is openspec-archive-change; curation never archives changes."

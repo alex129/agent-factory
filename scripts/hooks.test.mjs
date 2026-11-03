@@ -1,18 +1,32 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
+import { buildClaudeManifest, buildManifest } from './build.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const hooksDir = join(repoRoot, 'harness', 'hooks');
 
-function runHook(hook, payload) {
+function runHook(hook, payload, env) {
 	const result = spawnSync('bash', [join(hooksDir, hook)], {
 		input: JSON.stringify(payload),
 		encoding: 'utf8',
+		...(env ? { env } : {}),
 	});
 	return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -203,6 +217,62 @@ test('verification hooks exempt only a real biome --write command', () => {
 	}
 });
 
+const ROUTE_GROUP_TEST = 'src/app/[locale]/(dashboard)/account/page.test.tsx';
+
+const UNIT_RUN_HOOKS = ['block-unscoped-verification.sh', 'block-unscoped-test-runs.sh'];
+
+function assertBlockedOnUnitRunHooks(blocked) {
+	for (const hook of UNIT_RUN_HOOKS) {
+		for (const [label, command] of blocked) {
+			assertExit(hook, bash(command), BLOCK, label);
+		}
+	}
+}
+
+test('unit-run hooks block an unquoted bracket or parenthesis path the shell would glob', () => {
+	assertBlockedOnUnitRunHooks([
+		['unquoted whole bracket segment with unit selector', 'pnpm --filter web exec vitest run --project=unit src/app/[ie]/x.test.ts'],
+		['unquoted whole bracket segment without selector', 'pnpm --filter web exec vitest run src/app/[ie]/x.test.ts'],
+		['unquoted route-group unit file', `pnpm --filter web exec vitest run --project=unit ${ROUTE_GROUP_TEST}`],
+		['unquoted route-group file without selector', `pnpm --filter web exec vitest run ${ROUTE_GROUP_TEST}`],
+		['unquoted parenthesis segment', 'pnpm --filter web exec vitest run --project=unit src/app/(dashboard)/x.test.tsx'],
+		['unquoted bracket path next to a quoted one', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' src/app/[ie]/x.test.ts`],
+	]);
+});
+
+test('unit-run hooks block a substitution inside the quotes the shell expands', () => {
+	assertBlockedOnUnitRunHooks([
+		['command substitution inside double quotes', 'pnpm --filter web exec vitest run --project=unit "src/app/$(id)/page.test.tsx"'],
+		['whole path as command substitution inside double quotes', 'pnpm --filter web exec vitest run --project=unit "$(echo src/a.test.ts)"'],
+		['variable inside double quotes', 'pnpm --filter web exec vitest run --project=unit "src/app/$x/page.test.tsx"'],
+		['braced variable inside double quotes', `pnpm --filter web exec vitest run --project=unit "src/app/\${x}/page.test.tsx"`],
+		['backtick inside double quotes', 'pnpm --filter web exec vitest run --project=unit "src/app/`id`/page.test.tsx"'],
+		['backtick inside single quotes', "pnpm --filter web exec vitest run --project=unit 'src/app/`id`/page.test.tsx'"],
+		['double-quoted route-group path with substitution', 'pnpm --filter web exec vitest run "src/app/[locale]/(dashboard)/$(id)/page.test.tsx"'],
+	]);
+});
+
+test('unit-run hooks block control operators and unscoped runs around a route-group path', () => {
+	assertBlockedOnUnitRunHooks([
+		['command substitution around route-group path', `pnpm --filter web exec vitest run --project=unit $(echo '${ROUTE_GROUP_TEST}')`],
+		['command substitution inside quoted path', "pnpm --filter web exec vitest run --project=unit '$(id)/page.test.tsx'"],
+		['semicolon after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}'; rm -rf x`],
+		['semicolon after double-quoted route-group path', `pnpm --filter web exec vitest run --project=unit "${ROUTE_GROUP_TEST}"; pnpm test`],
+		['and-chain after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' && pnpm test`],
+		['and-chain after double-quoted route-group path', `pnpm --filter web exec vitest run --project=unit "${ROUTE_GROUP_TEST}" && pnpm test`],
+		['or-chain after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' || pnpm test`],
+		['pipe after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' | cat`],
+		['redirect after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' > out.txt`],
+		['background after route-group path', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}' &`],
+		['backticks around route-group path', `pnpm --filter web exec vitest run --project=unit \`echo '${ROUTE_GROUP_TEST}'\``],
+		['subshell with route-group path', 'pnpm --filter web exec vitest run --project=unit (pnpm test)'],
+		['unscoped vitest run', 'pnpm --filter web exec vitest run'],
+		['unscoped vitest run with --project=unit', 'pnpm --filter web exec vitest run --project=unit'],
+		['unscoped vitest run with --project unit', 'pnpm --filter web exec vitest run --project unit'],
+		['unscoped backend unit-fast run', 'pnpm --filter backend exec vitest run --project=unit-fast'],
+	]);
+});
+
 test('block-unscoped-verification allows only the two scoped shapes', () => {
 	const allowed = [
 		['scoped vitest with path', 'pnpm --filter web exec vitest run src/a.test.ts'],
@@ -222,6 +292,11 @@ test('block-unscoped-verification allows only the two scoped shapes', () => {
 		['rg', 'rg -n foo apps/web/src'],
 		['cat', 'cat apps/web/src/a.ts'],
 		['grep', 'grep -rn foo apps/web/src'],
+		['green run of a unit file', 'pnpm --filter web exec vitest run --project=unit src/features/x/X.test.tsx'],
+		['single-quoted route-group unit file', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}'`],
+		['double-quoted route-group unit file', `pnpm --filter web exec vitest run --project=unit "${ROUTE_GROUP_TEST}"`],
+		['route-group file without selector', `pnpm --filter web exec vitest run '${ROUTE_GROUP_TEST}'`],
+		['route-group file mixed with a plain file', `pnpm --filter web exec vitest run --project unit '${ROUTE_GROUP_TEST}' src/a.test.ts`],
 	];
 	for (const [label, command] of allowed) {
 		assertExit('block-unscoped-verification.sh', bash(command), ALLOW, label);
@@ -305,6 +380,22 @@ test('block-unscoped-verification allows nothing wider than the two scoped shape
 		['cd prefix', 'cd apps/web && pnpm --filter web exec vitest run src/a.test.ts'],
 		['ts-check with extra args', 'pnpm --filter web ts-check --watch'],
 		['run ts-check with filter', 'pnpm --filter web run ts-check'],
+		['quoted path with a space', "pnpm --filter web exec vitest run --project=unit 'src/app/[locale]/a b.test.tsx'"],
+		['quoted path with a dollar', "pnpm --filter web exec vitest run --project=unit 'src/app/$x/page.test.tsx'"],
+		['unmatched quotes', `pnpm --filter web exec vitest run 'src/a.test.ts"`],
+		['doubled single quotes', "pnpm --filter web exec vitest run ''src/a.test.ts''"],
+		['unquoted bracket that is not a whole segment', 'pnpm --filter web exec vitest run src/[i]ntegration/x.test.ts'],
+		['quoted e2e path', "pnpm --filter web exec vitest run 'e2e/[locale]/x.test.ts'"],
+		['quoted parent traversal', "pnpm --filter web exec vitest run 'src/../x.test.ts'"],
+		['quoted catch-all segment', "pnpm --filter web exec vitest run 'src/app/[locale]/[...slug]/x.test.ts'"],
+		['quoted package name', "pnpm --filter 'web' ts-check"],
+		['quoted project selector', "pnpm --filter web exec vitest run --project='unit' src/a.test.ts"],
+		['quoted project flag', "pnpm --filter web exec vitest run '--project=unit' src/a.test.ts"],
+		['route-group file with trailing flag', `pnpm --filter web exec vitest run '${ROUTE_GROUP_TEST}' --watch`],
+		['unscoped run with selector only', 'pnpm --filter web exec vitest run --project=unit'],
+		['unscoped run on a quoted directory', "pnpm --filter web exec vitest run 'src/app'"],
+		['quoted route-group path on playwright', `pnpm --filter web exec playwright test '${ROUTE_GROUP_TEST}'`],
+		['quoted route-group path on biome', `pnpm biome check '${ROUTE_GROUP_TEST}'`],
 	];
 	for (const [label, command] of blocked) {
 		assertExit('block-unscoped-verification.sh', bash(command), BLOCK, label);
@@ -339,6 +430,11 @@ test('block-unscoped-test-runs allows the implementer shapes plus scoped integra
 		['ts-check', 'pnpm --filter backend ts-check'],
 		['biome write', 'pnpm biome check --write apps/web/e2e'],
 		['git diff', 'git diff HEAD -- apps/web/src'],
+		['red run of a unit file', 'pnpm --filter web exec vitest run --project=unit src/features/x/X.test.tsx'],
+		['single-quoted route-group unit file', `pnpm --filter web exec vitest run --project=unit '${ROUTE_GROUP_TEST}'`],
+		['double-quoted route-group unit file', `pnpm --filter web exec vitest run --project=unit "${ROUTE_GROUP_TEST}"`],
+		['route-group file without selector', `pnpm --filter web exec vitest run '${ROUTE_GROUP_TEST}'`],
+		['route-group file mixed with a plain file', `pnpm --filter web exec vitest run --project unit '${ROUTE_GROUP_TEST}' src/a.test.ts`],
 	];
 	for (const [label, command] of allowed) {
 		assertExit('block-unscoped-test-runs.sh', bash(command), ALLOW, label);
@@ -373,6 +469,14 @@ test('block-unscoped-test-runs blocks suites, directories, shards, scripts and c
 		['loop', 'for i in 1 2 3; do pnpm --filter web exec playwright test --retries=0 e2e/domain/a.integration.test.ts; done'],
 		['npm test via cd', 'cd apps/mobile && npm test'],
 		['parent traversal', 'pnpm --filter web exec playwright test e2e/../src/a.integration.test.ts'],
+		['quoted e2e path', "pnpm --filter web exec playwright test 'e2e/domain/business/a.integration.test.ts'"],
+		[
+			'quoted integration path',
+			"pnpm --filter backend exec vitest run --config vitest.config.integration.mts 'tests/integration/a/b.integration.test.ts'",
+		],
+		['quoted integration script path', "pnpm test:backend:integration:debug 'tests/integration/a/b.integration.test.ts'"],
+		['quoted biome path', `pnpm biome check '${ROUTE_GROUP_TEST}'`],
+		['bracketed integration script path', 'pnpm test:backend:integration:debug tests/integration/[a]/b.integration.test.ts'],
 	];
 	for (const [label, command] of blocked) {
 		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, label);
@@ -1213,4 +1317,546 @@ test('block-verification blocks the verification commands the revert-planner mus
 		assertExit('block-verification.sh', bash(command), BLOCK, command);
 	}
 	assertExit('block-verification.sh', bash('git merge-base origin/develop HEAD'), ALLOW, 'read workflow');
+});
+
+const GUARD_HOOK = 'danger-guard.sh';
+const guardTmp = realpathSync(mkdtempSync(join(tmpdir(), 'danger-guard-')));
+const guardHome = join(guardTmp, 'home', 'dev');
+const guardRepo = join(guardHome, 'code', 'fluxput-app');
+const guardBackend = join(guardRepo, 'apps', 'backend');
+mkdirSync(guardBackend, { recursive: true });
+mkdirSync(join(guardRepo, 'openspec', 'progress'), { recursive: true });
+spawnSync('git', ['init', '--quiet', guardRepo], { encoding: 'utf8' });
+
+after(() => {
+	rmSync(guardTmp, { recursive: true, force: true });
+});
+
+function guardEnv(extra) {
+	const env = { ...process.env };
+	delete env.CLAUDE_CODE_REMOTE;
+	delete env.CLAUDE_CODE_SESSION_ATTENDED;
+	delete env.HARNESS_PROVIDER;
+	return { ...env, HOME: guardHome, ...extra };
+}
+
+function guardPayload(command, cwd) {
+	return { tool_input: { command }, cwd };
+}
+
+function runGuard(command, cwd, extra) {
+	return runHook(GUARD_HOOK, guardPayload(command, cwd), guardEnv(extra));
+}
+
+function decisionOf(result) {
+	assert.equal(result.code, ALLOW, 'guard exits 0 on a Claude decision');
+	return JSON.parse(result.stdout).hookSpecificOutput;
+}
+
+const guardFlagged = [
+	['git-reset-hard', 'git reset --hard', guardRepo],
+	['git-reset-hard', 'git -C repo reset --hard', guardRepo],
+	['git-reset-hard', 'env X=1 git -C r reset --hard', guardRepo],
+	['git-push-force', 'git push origin +main', guardRepo],
+	['git-push-force', "bash -c 'git push -f'", guardRepo],
+	['git-push-force', 'git push --force-with-lease', guardRepo],
+	['git-push-delete', 'git push origin --delete feat', guardRepo],
+	['git-clean', 'git clean -fd', guardRepo],
+	['git-discard-all', 'git checkout -- .', guardRepo],
+	['git-discard-all', 'git restore .', guardRepo],
+	['git-branch-force-delete', 'git branch -D old', guardRepo],
+	['recursive-delete-dangerous', 'rm -rf .', guardRepo],
+	['recursive-delete-dangerous', 'rm -rf "$W"', guardRepo],
+	['recursive-delete-dangerous', `rm -rf ${join(guardHome, 'code')}`, guardRepo],
+	['recursive-delete-dangerous', `rm -rf ${guardHome}`, guardRepo],
+	['recursive-delete-dangerous', 'rm -rf "$HOME"', guardRepo],
+	['recursive-delete-dangerous', 'rm -rf ~/code', guardRepo],
+	['recursive-delete-dangerous', 'rm -rf ~/..', guardRepo],
+	['recursive-delete-dangerous', 'rm -r ~/code', guardRepo],
+	['recursive-delete-dangerous', `rm -R ${guardHome}`, guardRepo],
+	['recursive-delete-dangerous', 'rm -rf ../../..', guardBackend],
+	['recursive-delete-dangerous', 'find . -delete', guardRepo],
+	['recursive-delete-dangerous', 'find openspec/progress -exec rm -rf ~ {} + -delete', guardRepo],
+	['recursive-delete-dangerous', 'find . -name x -exec rm -rf {} ;', guardRepo],
+	['recursive-delete-dangerous', 'find . -name x -exec rm -rf {} \\;', guardRepo],
+	['recursive-delete-dangerous', "find . -name x -exec rm -rf {} ';' -print", guardRepo],
+	['recursive-delete-dangerous', "find . -exec echo {} ';' -exec rm -rf ~ ';'", guardRepo],
+	['recursive-delete-dangerous', 'find . -exec echo {} \\; -exec rm -rf ~ \\;', guardRepo],
+	['recursive-delete-dangerous', 'find . -exec echo {} + -exec rm -rf ~ +', guardRepo],
+	['sql-drop', 'psql -c "DROP TABLE t"', guardRepo],
+	['sql-drop', 'dropdb fluxput_dev', guardRepo],
+	['prisma-reset', 'npx prisma migrate reset', guardRepo],
+	['prisma-reset', 'cd apps/backend && npx prisma migrate reset --force', guardRepo],
+	['prisma-reset', 'pnpm --filter backend exec prisma migrate reset', guardRepo],
+	['infra-destroy', 'terraform destroy', guardRepo],
+	['infra-destroy', 'docker compose down -v', guardRepo],
+	['git-reset-hard', '(cd apps/backend && git reset --hard)', guardRepo],
+	['git-branch-force-delete', 'for b in a b; do git branch -D "$b"; done', guardRepo],
+	['recursive-delete-dangerous', 'if true; then rm -rf .; fi', guardRepo],
+	['git-push-force', '{ git push -f; }', guardRepo],
+	['git-push-force', '! git push -f', guardRepo],
+	['recursive-delete-dangerous', 'find . -print0 | xargs -0 rm -rf', guardRepo],
+	['recursive-delete-dangerous', 'ls | xargs rm -rf', guardRepo],
+	['prisma-reset', 'pnpm prisma migrate reset', guardRepo],
+	['prisma-reset', 'pnpm --filter backend prisma migrate reset', guardRepo],
+	['git-reset-hard', 'timeout 60 git reset --hard', guardRepo],
+	['git-discard-all', 'git restore --staged --worktree .', guardRepo],
+	['git-discard-all', 'git restore -W .', guardRepo],
+	['git-reset-hard', 'function f { git reset --hard; }; f', guardRepo],
+	['git-reset-hard', 'time { git reset --hard; }', guardRepo],
+	['git-reset-hard', 'coproc git reset --hard', guardRepo],
+	['git-reset-hard', 'case $x in a) git reset --hard;; esac', guardRepo],
+];
+
+test('danger-guard asks for a flagged command when the session is not remote', () => {
+	for (const [rule, command, cwd] of guardFlagged) {
+		const decision = decisionOf(runGuard(command, cwd));
+		assert.equal(decision.hookEventName, 'PreToolUse', `${command}: event`);
+		assert.equal(decision.permissionDecision, 'ask', `${command}: ask`);
+		assert.ok(decision.permissionDecisionReason.startsWith(`${rule}:`), `${command}: reason names ${rule}`);
+	}
+});
+
+test('danger-guard asks for a flagged command when the remote session is attended', () => {
+	for (const [rule, command, cwd] of guardFlagged) {
+		const decision = decisionOf(runGuard(command, cwd, { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_SESSION_ATTENDED: '1' }));
+		assert.equal(decision.permissionDecision, 'ask', `${command}: ask`);
+		assert.ok(decision.permissionDecisionReason.startsWith(`${rule}:`), `${command}: reason names ${rule}`);
+	}
+});
+
+test('danger-guard denies a flagged command when the remote session is unattended', () => {
+	for (const [rule, command, cwd] of guardFlagged) {
+		const decision = decisionOf(runGuard(command, cwd, { CLAUDE_CODE_REMOTE: 'true' }));
+		assert.equal(decision.permissionDecision, 'deny', `${command}: deny`);
+		assert.ok(decision.permissionDecisionReason.startsWith(`${rule}:`), `${command}: reason names ${rule}`);
+		assert.match(decision.permissionDecisionReason, /Safe alternative:/, `${command}: safe alternative`);
+	}
+});
+
+test('danger-guard exits 2 with a stderr reason under the codex provider', () => {
+	for (const [rule, command, cwd] of guardFlagged) {
+		const result = runGuard(command, cwd, { HARNESS_PROVIDER: 'codex' });
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.equal(result.stdout, '', `${command}: no stdout`);
+		assert.ok(result.stderr.startsWith(`${rule}:`), `${command}: stderr names ${rule}`);
+		assert.match(result.stderr, /ask the person in chat/, `${command}: asks the person`);
+	}
+});
+
+test('danger-guard stays silent on commands that must pass', () => {
+	const silent = [
+		'echo "git reset --hard"',
+		'grep -rn "DROP TABLE" .',
+		'git clean -n',
+		'rm -rf openspec/progress/*',
+		'rm -rf node_modules',
+		"find openspec/progress -name '*.md' -delete",
+		"find openspec/progress -name '*.md' -exec rm -f {} +",
+		'git worktree remove --force /tmp/x',
+		'git checkout -- src/a.ts',
+		'git reset HEAD~1',
+		'git checkout -B develop origin/develop',
+		'git restore --staged --worktree -- graphify-out/',
+		'echo "(git reset --hard)"',
+		'(cd apps/backend && git status)',
+		'git restore --staged .',
+		'git restore -S .',
+		'pnpm install',
+		'pnpm --filter backend test',
+		'pnpm harness:build',
+		'timeout 60 git status',
+		'ls | xargs echo',
+		'time pnpm --filter backend test',
+		'function f { echo hi; }',
+		'diff <(ls) <(ls)',
+	];
+	for (const command of silent) {
+		for (const extra of [{}, { CLAUDE_CODE_REMOTE: 'true' }, { HARNESS_PROVIDER: 'codex' }]) {
+			const result = runGuard(command, guardRepo, extra);
+			assert.equal(result.code, ALLOW, `${command}: exit 0`);
+			assert.equal(result.stdout, '', `${command}: no stdout`);
+			assert.equal(result.stderr, '', `${command}: no stderr`);
+		}
+	}
+});
+
+const GUARD_BINARIES = new Set([
+	'git',
+	'rm',
+	'find',
+	'prisma',
+	'npx',
+	'pnpm',
+	'psql',
+	'mysql',
+	'dropdb',
+	'terraform',
+	'docker',
+	'docker-compose',
+	'xargs',
+]);
+
+const MENTIONED_AS_GUARDED = new Set(['git reset --hard', 'git clean -f']);
+
+function markdownFiles(dir) {
+	const found = [];
+	for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+		const path = join(dir, entry.name);
+		if (entry.isDirectory()) {
+			found.push(...markdownFiles(path));
+		} else if (entry.name.endsWith('.md')) {
+			found.push(path);
+		}
+	}
+	return found;
+}
+
+function inlineSpans(line) {
+	const spans = [];
+	let index = 0;
+	while (index < line.length) {
+		if (line[index] !== '`') {
+			index += 1;
+			continue;
+		}
+		let end = index;
+		while (line[end] === '`') {
+			end += 1;
+		}
+		const length = end - index;
+		let close = -1;
+		let cursor = end;
+		while (cursor < line.length) {
+			if (line[cursor] !== '`') {
+				cursor += 1;
+				continue;
+			}
+			let runEnd = cursor;
+			while (line[runEnd] === '`') {
+				runEnd += 1;
+			}
+			if (runEnd - cursor === length) {
+				close = cursor;
+				break;
+			}
+			cursor = runEnd;
+		}
+		if (close === -1) {
+			index = end;
+			continue;
+		}
+		let content = line.slice(end, close);
+		if (content.length > 2 && content.startsWith(' ') && content.endsWith(' ') && content.trim() !== '') {
+			content = content.slice(1, -1);
+		}
+		spans.push(content.trim());
+		index = close + length;
+	}
+	return spans;
+}
+
+function commandSpans(text) {
+	const spans = [];
+	let fence = null;
+	for (const line of text.split('\n')) {
+		const trimmed = line.trim();
+		const run = trimmed.match(/^(`{3,}|~{3,})/);
+		if (fence === null && run) {
+			fence = { char: run[1][0], length: run[1].length };
+		} else if (fence !== null) {
+			const closing = trimmed.match(/^(`{3,}|~{3,})\s*$/);
+			if (closing && closing[1][0] === fence.char && closing[1].length >= fence.length) {
+				fence = null;
+			} else {
+				spans.push(trimmed.replace(/^\$ /, ''));
+			}
+		} else {
+			spans.push(...inlineSpans(line));
+		}
+	}
+	return spans;
+}
+
+function resolvePlaceholders(span) {
+	return span.replace(/<[A-Za-z][^<>\s|]*>/g, 'x').replace(/(?<!\$)\{[A-Za-z_][^{}\s]*\}/g, 'x');
+}
+
+function prescribedCommands() {
+	const files = [
+		...markdownFiles(join(repoRoot, 'harness', 'roles')),
+		...markdownFiles(join(repoRoot, '.agents', 'skills')),
+		...markdownFiles(join(repoRoot, '.claude', 'routines')),
+	];
+	const commands = [];
+	for (const file of files) {
+		const seen = new Set();
+		for (const span of commandSpans(readFileSync(file, 'utf8'))) {
+			const containsGuardedBinary = span.split(/[\s;&|(){}'"`]+/).some((token) => GUARD_BINARIES.has(token));
+			if (!containsGuardedBinary || seen.has(span)) {
+				continue;
+			}
+			seen.add(span);
+			commands.push({ file: file.slice(repoRoot.length + 1), span, command: resolvePlaceholders(span) });
+		}
+	}
+	return commands;
+}
+
+test('commandSpans extracts multi-backtick spans, nested fences and tilde fences', () => {
+	assert.deepEqual(commandSpans('run ``pnpm a `b` c`` now'), ['pnpm a `b` c']);
+	assert.deepEqual(commandSpans('run `` `pnpm x` `` now'), ['`pnpm x`']);
+	assert.deepEqual(commandSpans('run `pnpm build` and `pnpm dev`'), ['pnpm build', 'pnpm dev']);
+	assert.deepEqual(commandSpans('a ``` b'), []);
+	assert.deepEqual(commandSpans('````markdown\n```bash\npnpm in\n```\n````\n`pnpm after`'), ['```bash', 'pnpm in', '```', 'pnpm after']);
+	assert.deepEqual(commandSpans('~~~\n```\n$ pnpm in\n~~~\n`pnpm out`'), ['```', 'pnpm in', 'pnpm out']);
+});
+
+test('danger-guard stays silent on every command the roles, skills and routines prescribe', () => {
+	const commands = prescribedCommands();
+	assert.ok(commands.length > 50, `extracted ${commands.length} prescribed commands`);
+	const excluded = new Set();
+	const judged = new Set();
+	for (const { file, span, command } of commands) {
+		if (MENTIONED_AS_GUARDED.has(span)) {
+			excluded.add(span);
+			continue;
+		}
+		if (judged.has(command)) {
+			continue;
+		}
+		judged.add(command);
+		const result = runGuard(command, repoRoot);
+		assert.equal(result.code, ALLOW, `${file}: \`${span}\` exit 0`);
+		assert.equal(result.stdout, '', `${file}: \`${span}\` flagged by the guard: ${result.stdout}`);
+		assert.equal(result.stderr, '', `${file}: \`${span}\` flagged by the guard: ${result.stderr}`);
+	}
+	assert.ok(excluded.size > 0, 'the exclusion set is still exercised');
+});
+
+const documentedLimits = [
+	['command substitution $(…)', 'echo $(git reset --hard)'],
+	['command substitution in a variable', 'x=$(rm -rf .)'],
+	['backticks', 'echo `git reset --hard`'],
+	['process substitution <(…)', 'cat <(git reset --hard)'],
+	['process substitution >(…)', 'tee >(git reset --hard)'],
+	['alias invoked later', "alias nuke='git reset --hard'; nuke"],
+	['call to a shell function', 'f() { git reset "$@"; }; f --hard'],
+	['heredoc body fed to bash', "bash <<'EOF'\ngit reset --hard\nEOF"],
+	['heredoc body fed to psql', "psql <<'SQL'\nTRUNCATE users;\nSQL"],
+	['xargs with a literal operand', 'ls | xargs rm -rf x'],
+	['xargs in -I mode', 'ls | xargs -I{} rm -rf {}'],
+	['xargs in --replace mode', 'ls | xargs --replace rm -rf {}'],
+	['earlier cd in the same command', 'cd .. && rm -rf fluxput-app'],
+	['git restore --staged only unstages', 'git restore --staged .'],
+];
+
+test('danger-guard stays silent on one example of each documented limit', () => {
+	for (const [limit, command] of documentedLimits) {
+		for (const extra of [{}, { CLAUDE_CODE_REMOTE: 'true' }, { HARNESS_PROVIDER: 'codex' }]) {
+			const result = runGuard(command, guardRepo, extra);
+			assert.equal(result.code, ALLOW, `${limit}: ${command}: exit 0`);
+			assert.equal(result.stdout, '', `${limit}: ${command}: no stdout`);
+			assert.equal(result.stderr, '', `${limit}: ${command}: no stderr`);
+		}
+	}
+});
+
+test('danger-guard fails open on malformed stdin', () => {
+	const result = spawnSync('bash', [join(hooksDir, GUARD_HOOK)], {
+		input: 'not json',
+		encoding: 'utf8',
+		env: guardEnv({}),
+	});
+	assert.equal(result.status, ALLOW, 'malformed stdin exit');
+	assert.equal(result.stdout, '', 'malformed stdin stdout');
+	assert.equal(result.stderr, '', 'malformed stdin stderr');
+});
+
+test('danger-guard fails open when node is missing from PATH', () => {
+	const result = spawnSync('/bin/bash', [join(hooksDir, GUARD_HOOK)], {
+		input: JSON.stringify(guardPayload('git reset --hard', guardRepo)),
+		encoding: 'utf8',
+		env: guardEnv({ PATH: '/nonexistent' }),
+	});
+	assert.equal(result.status, ALLOW, 'missing node exit');
+	assert.equal(result.stdout, '', 'missing node stdout');
+	assert.equal(result.stderr, '', 'missing node stderr');
+});
+
+const CLEANUP_HOOK = 'allow-progress-cleanup.sh';
+const REVIEW_PANEL_TYPES = ['reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests', 'finding-verifier'];
+const GUARD_AGENT_TYPES = ['leader', 'implementer', 'test-writer', 'reviewer', 'explore', 'curator', 'revert-planner', ...REVIEW_PANEL_TYPES];
+const PROGRESS_COMPOUND = 'rm -rf openspec/progress/x && git reset --hard';
+const GUARD_DENY_REASON = /^git-reset-hard: irreversible; ask the person in chat/;
+
+function cleanupDecision(command) {
+	const result = runHook(CLEANUP_HOOK, bash(command));
+	assert.equal(result.code, ALLOW, `${command}: exit 0`);
+	return result.stdout.trim();
+}
+
+test('codex-dispatch runs the danger-guard first and denies with exit 2 for every agent type', () => {
+	for (const agentType of GUARD_AGENT_TYPES) {
+		const { code, stderr } = runDispatch(agentType, bash('git reset --hard'));
+		assert.equal(code, BLOCK, `${agentType}: exit 2`);
+		assert.match(stderr, GUARD_DENY_REASON, `${agentType}: reason comes from the guard`);
+	}
+});
+
+test('codex-dispatch lets a harmless command through for every agent type', () => {
+	for (const agentType of GUARD_AGENT_TYPES) {
+		assert.equal(runDispatch(agentType, bash('git status')).code, ALLOW, `${agentType}: git status`);
+	}
+});
+
+test('codex-dispatch ends a progress cleanup compound in the guard deny', () => {
+	for (const agentType of GUARD_AGENT_TYPES) {
+		const { code, stderr } = runDispatch(agentType, bash(PROGRESS_COMPOUND));
+		assert.equal(code, BLOCK, `${agentType}: exit 2`);
+		assert.match(stderr, GUARD_DENY_REASON, `${agentType}: guard reason`);
+	}
+});
+
+test('codex-dispatch review-panel arms deny source writes and verification and allow a progress report', () => {
+	for (const agentType of REVIEW_PANEL_TYPES) {
+		const sourceWrite = runDispatch(agentType, bash('echo x > apps/backend/src/a.ts'));
+		assert.equal(sourceWrite.code, BLOCK, `${agentType}: source write`);
+		assert.match(sourceWrite.stderr, /^Blocked:/, `${agentType}: source write is denied by a hook`);
+		const verification = runDispatch(agentType, bash('pnpm test'));
+		assert.equal(verification.code, BLOCK, `${agentType}: pnpm test`);
+		assert.match(verification.stderr, /^Blocked:/, `${agentType}: pnpm test is denied by a hook`);
+		assert.equal(runDispatch(agentType, bash('echo x > openspec/progress/review_x.md')).code, ALLOW, `${agentType}: progress write`);
+	}
+});
+
+test('codex-dispatch gives an unknown agent type the leader policy', () => {
+	assert.equal(runDispatch('reviewer-unknown', bash('pnpm test')).code, ALLOW, 'leader policy runs verification');
+	assert.equal(runDispatch('reviewer-unknown', bash('echo x > apps/backend/src/a.ts')).code, BLOCK, 'leader policy blocks source writes');
+	assert.equal(runDispatch('reviewer-unknown', bash('git reset --hard')).code, BLOCK, 'guard still applies');
+});
+
+const CONSOLIDATE_COMMANDS = [
+	'node scripts/harness/review-consolidate.mjs merge --change x',
+	'node scripts/harness/review-consolidate.mjs finalize --change x',
+];
+
+test('the leader claude hooks allow the review-consolidate merge and finalize commands', () => {
+	for (const command of CONSOLIDATE_COMMANDS) {
+		assertExit('block-leader-writes.sh', bash(command), ALLOW, `block-leader-writes: ${command}`);
+		const guard = runGuard(command, repoRoot);
+		assert.equal(guard.code, ALLOW, `danger-guard: ${command}: exit 0`);
+		assert.equal(guard.stdout.trim(), '', `danger-guard: ${command}: no decision`);
+		assert.equal(cleanupDecision(command), '', `allow-progress-cleanup: ${command}: defers`);
+	}
+});
+
+test('codex-dispatch gives the leader the review-consolidate merge and finalize commands', () => {
+	for (const command of CONSOLIDATE_COMMANDS) {
+		assert.equal(runDispatch('leader', bash(command)).code, ALLOW, `leader: ${command}`);
+		assert.equal(runDispatch(undefined, bash(command)).code, ALLOW, `no agent_type: ${command}`);
+	}
+});
+
+test('allow-progress-cleanup stays silent on a compound with a non-cleanup statement and allows the pure cleanup', () => {
+	assert.equal(cleanupDecision(PROGRESS_COMPOUND), '', 'compound defers');
+	assert.match(cleanupDecision('rm -rf openspec/progress/x'), /"permissionDecision":"allow"/, 'pure cleanup allows');
+});
+
+test('allow-progress-cleanup stays silent when an operand or action reaches outside the progress folder', () => {
+	const silent = [
+		'rm -rf openspec/progress/x ~',
+		'rm -rf openspec/progress/x /',
+		'find openspec/progress . -delete',
+		'rm -rf openspec/progress/$X',
+		'find openspec/progress -exec rm -rf ~ {} + -delete',
+		'find openspec/progress -fprint /tmp/out -delete',
+	];
+	for (const command of silent) {
+		assert.equal(cleanupDecision(command), '', `${command}: defers`);
+	}
+});
+
+test('allow-progress-cleanup still allows scoped find and multi-operand rm inside the progress folder', () => {
+	const allowed = ["find openspec/progress -name '*.md' -delete", 'rm -rf openspec/progress/a.md openspec/progress/b_round*.md'];
+	for (const command of allowed) {
+		assert.match(cleanupDecision(command), /"permissionDecision":"allow"/, `${command}: allows`);
+	}
+});
+
+test('allow-progress-cleanup stays silent on the stricter shapes: a redirect suffix, a quoted operand and a dollar option', () => {
+	const silent = [
+		'rm -rf openspec/progress/x 2>/dev/null',
+		'rm -rf "openspec/progress/x"',
+		"rm -rf 'openspec/progress/x'",
+		'rm -r$X openspec/progress/x',
+	];
+	for (const command of silent) {
+		assert.equal(cleanupDecision(command), '', `${command}: defers`);
+	}
+});
+
+test('codex-dispatch ends an out-of-folder cleanup operand in the guard deny', () => {
+	const dangerous = ['rm -rf openspec/progress/x ~', 'find openspec/progress -exec rm -rf ~ {} + -delete'];
+	for (const command of dangerous) {
+		const { code, stderr } = runDispatch('leader', bash(command));
+		assert.equal(code, BLOCK, `${command}: exit 2`);
+		assert.match(stderr, /^recursive-delete-dangerous:/, `${command}: guard reason`);
+	}
+	assert.equal(runDispatch('leader', bash('rm -rf openspec/progress/x')).code, ALLOW, 'pure cleanup passes dispatch');
+});
+
+test('generated claude settings list danger-guard before allow-progress-cleanup', () => {
+	const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
+	const commands = settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command);
+	assert.deepEqual(commands, ['$CLAUDE_PROJECT_DIR/harness/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/harness/hooks/allow-progress-cleanup.sh']);
+});
+
+test('the claude build throws when global_hooks names a hook with no script', () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'global-hooks-')));
+	try {
+		cpSync(join(repoRoot, 'harness'), join(root, 'harness'), { recursive: true });
+		cpSync(join(repoRoot, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
+		copyFileSync(join(repoRoot, '.gitattributes'), join(root, '.gitattributes'));
+		const rolesPath = join(root, 'harness', 'roles.yaml');
+		const roles = readFileSync(rolesPath, 'utf8');
+		assert.ok(roles.includes('global_hooks: [danger-guard]'), 'fixture roles declares the guard');
+		assert.doesNotThrow(() => buildClaudeManifest(root), 'the real global hook builds');
+		writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]', 'global_hooks: [no-such-hook]'));
+		assert.throws(() => buildClaudeManifest(root), /global hook "no-such-hook"/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('allow-progress-cleanup stays silent on a progress .git path the guard flags and still allows a report file', () => {
+	assert.equal(cleanupDecision('rm -rf openspec/progress/.git'), '', 'rm of .git defers');
+	assert.equal(cleanupDecision('find openspec/progress/.git -delete'), '', 'find of .git defers');
+	assert.match(cleanupDecision('rm -rf openspec/progress/x.md'), /"permissionDecision":"allow"/, 'report file allows');
+});
+
+test('the build throws when global_hooks names a hook the codex dispatch does not run', () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'global-hooks-codex-')));
+	try {
+		cpSync(join(repoRoot, 'harness'), join(root, 'harness'), { recursive: true });
+		cpSync(join(repoRoot, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
+		copyFileSync(join(repoRoot, '.gitattributes'), join(root, '.gitattributes'));
+		copyFileSync(join(repoRoot, '.gitignore'), join(root, '.gitignore'));
+		const dispatchPath = join(root, 'harness', 'hooks', 'codex-dispatch.sh');
+		const dispatch = readFileSync(dispatchPath, 'utf8');
+		const guardLine = 'HARNESS_PROVIDER=codex run_hook danger-guard.sh\n';
+		assert.ok(dispatch.includes(guardLine), 'fixture dispatch wires the guard');
+		assert.doesNotThrow(() => buildManifest(root), 'the wired global hook builds');
+		writeFileSync(dispatchPath, dispatch.replace(guardLine, ''));
+		assert.throws(
+			() => buildManifest(root),
+			(error) => /danger-guard/.test(error.message) && /codex-dispatch/.test(error.message),
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the danger-guard shim is executable', () => {
+	assert.notEqual(statSync(join(hooksDir, GUARD_HOOK)).mode & 0o111, 0);
 });

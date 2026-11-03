@@ -1,0 +1,1181 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { extractFencedBlocks } from './review-consolidate.mjs';
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'review-consolidate.mjs');
+const CHANGE = 'c';
+const CLOSABLE_REPORT = /^review_c_(correctness|security|tests|conventions|verify_F\d+)(_(shared|backend|web|mobile|harness))?\.md$/;
+
+const roots = [];
+let counter = 0;
+
+after(() => {
+	for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+function createEnv() {
+	const root = mkdtempSync(join(tmpdir(), 'review-consolidate-'));
+	roots.push(root);
+	mkdirSync(join(root, 'openspec', 'progress'), { recursive: true });
+	return root;
+}
+
+function progressFile(root, name) {
+	return join(root, 'openspec', 'progress', name);
+}
+
+function writeProgress(root, name, content) {
+	writeFileSync(progressFile(root, name), content);
+}
+
+function readProgress(root, name) {
+	return readFileSync(progressFile(root, name), 'utf8');
+}
+
+function finding(overrides = {}) {
+	counter += 1;
+	return {
+		severity: 'WARNING',
+		category: 'Style',
+		file: `src/unique${counter}.ts`,
+		line: 10,
+		endLine: 10,
+		claim: `subject${counter} misbehaves`,
+		evidence: `evidence ${counter}`,
+		repro: null,
+		deferred: false,
+		...overrides,
+	};
+}
+
+function lensReport(findings, resolutions) {
+	const parts = ['## Review', '', '```json findings', JSON.stringify(findings, null, 2), '```', ''];
+	if (resolutions !== undefined) parts.push('```json resolutions', JSON.stringify(resolutions, null, 2), '```', '');
+	return parts.join('\n');
+}
+
+function verifierReport(id, verdict, proof = 'reproduced by running the code') {
+	return ['## Verification', '', '```json verdict', JSON.stringify({ id, verdict, proof }, null, 2), '```', ''].join('\n');
+}
+
+function writeLens(root, label, findings, resolutions) {
+	writeProgress(root, `review_${CHANGE}_${label}.md`, lensReport(findings, resolutions));
+}
+
+function writeVerifier(root, id, verdict, proof) {
+	writeProgress(root, `review_${CHANGE}_verify_${id}.md`, verifierReport(id, verdict, proof));
+}
+
+function run(root, args) {
+	const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: root, encoding: 'utf8' });
+	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function mergeArgs(previous) {
+	return previous === undefined ? ['merge', '--change', CHANGE] : ['merge', '--change', CHANGE, '--previous', previous];
+}
+
+function finalizeArgs(previous, unverified = []) {
+	const base = ['finalize', '--change', CHANGE];
+	if (previous !== undefined) base.push('--previous', previous);
+	for (const id of unverified) base.push('--unverified', id);
+	return base;
+}
+
+function previousPath(round) {
+	return `openspec/progress/review_${CHANGE}_round${round}.md`;
+}
+
+function mergedFindings(root) {
+	return JSON.parse(extractFencedBlocks(readProgress(root, `review_${CHANGE}_merged.md`), 'json findings').blocks[0]);
+}
+
+function consolidatedFindings(root) {
+	return JSON.parse(extractFencedBlocks(readProgress(root, `review_${CHANGE}.md`), 'json findings').blocks[0]);
+}
+
+function findingById(findings, id) {
+	const match = findings.find((entry) => entry.id === id);
+	assert.notEqual(match, undefined, `finding ${id} not present`);
+	return match;
+}
+
+function refutedSection(root, name) {
+	const lines = readProgress(root, name).split('\n');
+	const start = lines.indexOf('### Refuted');
+	const rest = lines.slice(start + 1);
+	const end = rest.findIndex((line) => line.startsWith('#'));
+	return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
+}
+
+function succeed(result) {
+	assert.equal(result.status, 0, result.stderr);
+	return result;
+}
+
+function verdictOf(result) {
+	const match = /Verdict: (\w+)/.exec(result.stdout);
+	assert.notEqual(match, null, result.stdout);
+	return match[1];
+}
+
+function mergeThenFinalize(root, { previous, verdicts = {}, unverified = [] } = {}) {
+	const merge = succeed(run(root, mergeArgs(previous)));
+	for (const [id, verdict] of Object.entries(verdicts)) writeVerifier(root, id, verdict);
+	const finalize = succeed(run(root, finalizeArgs(previous, unverified)));
+	return { merge, finalize };
+}
+
+function closeRound(root, round) {
+	for (const name of readdirSync(join(root, 'openspec', 'progress'))) {
+		if (CLOSABLE_REPORT.test(name)) renameSync(progressFile(root, name), progressFile(root, name.replace(/\.md$/, `_round${round}.md`)));
+	}
+	copyFileSync(progressFile(root, `review_${CHANGE}.md`), progressFile(root, `review_${CHANGE}_round${round}.md`));
+}
+
+function playTwoCriticalRoundOne(root, verdicts = { F1: 'CONFIRMED', F2: 'CONFIRMED' }) {
+	writeLens(root, 'correctness', [
+		finding({
+			severity: 'CRITICAL',
+			category: 'Correctness',
+			file: 'src/a.ts',
+			line: 5,
+			endLine: 5,
+			claim: 'alpha breaks',
+			evidence: 'ev-a',
+			repro: 'apps/backend/tests/a.test.ts',
+		}),
+	]);
+	writeLens(root, 'security', [
+		finding({ severity: 'CRITICAL', category: 'Security', file: 'src/b.ts', line: 7, endLine: 7, claim: 'beta leaks', evidence: 'ev-b' }),
+	]);
+	const result = mergeThenFinalize(root, { verdicts });
+	closeRound(root, 1);
+	return result;
+}
+
+describe('merge rule', () => {
+	test('merges findings that share the same normalised evidence across lenses', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [
+			finding({
+				category: 'Correctness',
+				file: 'src/a.ts',
+				line: 5,
+				endLine: 5,
+				claim: 'throws on empty list',
+				evidence: '  items[0].id  reads\nundefined',
+			}),
+		]);
+		writeLens(root, 'security', [
+			finding({
+				category: 'Security',
+				file: 'src/b.ts',
+				line: 50,
+				endLine: 50,
+				claim: 'completely different words',
+				evidence: 'ITEMS[0].ID reads undefined',
+			}),
+		]);
+
+		const result = succeed(run(root, mergeArgs()));
+
+		const merged = mergedFindings(root);
+		assert.equal(merged.length, 1);
+		assert.equal(merged[0].id, 'F1');
+		assert.deepEqual(merged[0].sources, ['correctness', 'security']);
+		assert.equal(merged[0].lens, 'correctness');
+		assert.equal(result.stdout, 'openspec/progress/review_c_merged.md\nNeeds verification: none\n');
+	});
+
+	test('merges findings within 3 lines of the same file whose claims reach Jaccard 0.2', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ file: 'src/a.ts', line: 10, endLine: 10, claim: 'missing null check on user id', evidence: 'e1' })]);
+		writeLens(root, 'security', [finding({ file: 'src/a.ts', line: 13, endLine: 13, claim: 'null check missing for user id', evidence: 'e2' })]);
+
+		succeed(run(root, mergeArgs()));
+
+		const merged = mergedFindings(root);
+		assert.equal(merged.length, 1);
+		assert.deepEqual(merged[0].sources, ['correctness', 'security']);
+	});
+
+	test('keeps findings separate when they are more than 3 lines apart', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ file: 'src/a.ts', line: 10, endLine: 10, claim: 'missing null check on user id', evidence: 'e1' })]);
+		writeLens(root, 'security', [finding({ file: 'src/a.ts', line: 14, endLine: 14, claim: 'missing null check on user id', evidence: 'e2' })]);
+
+		succeed(run(root, mergeArgs()));
+
+		assert.equal(mergedFindings(root).length, 2);
+	});
+
+	test('keeps findings separate when their claims stay under Jaccard 0.2', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ file: 'src/a.ts', line: 10, endLine: 10, claim: 'a b c d e', evidence: 'e1' })]);
+		writeLens(root, 'security', [finding({ file: 'src/a.ts', line: 10, endLine: 10, claim: 'a f g h i', evidence: 'e2' })]);
+
+		succeed(run(root, mergeArgs()));
+
+		assert.equal(mergedFindings(root).length, 2);
+	});
+
+	test('merges claims whose Jaccard similarity is exactly 0.2', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ file: 'src/a.ts', line: 10, endLine: 10, claim: 'a b c', evidence: 'e1' })]);
+		writeLens(root, 'security', [finding({ file: 'src/a.ts', line: 13, endLine: 13, claim: 'a d e', evidence: 'e2' })]);
+
+		succeed(run(root, mergeArgs()));
+
+		assert.equal(mergedFindings(root).length, 1);
+	});
+
+	test('keeps claims apart when their Jaccard similarity is just under 0.2', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ file: 'src/a.ts', line: 10, endLine: 10, claim: 'a b c', evidence: 'e1' })]);
+		writeLens(root, 'security', [finding({ file: 'src/a.ts', line: 13, endLine: 13, claim: 'a d e f', evidence: 'e2' })]);
+
+		succeed(run(root, mergeArgs()));
+
+		assert.equal(mergedFindings(root).length, 2);
+	});
+
+	test('merges a transitive chain whose ends share neither evidence nor file', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [
+			finding({ file: 'src/a.ts', line: 50, endLine: 50, claim: 'first unrelated words', evidence: 'shared evidence' }),
+		]);
+		writeLens(root, 'security', [
+			finding({ file: 'src/b.ts', line: 10, endLine: 10, claim: 'missing null check on user id', evidence: 'shared evidence' }),
+		]);
+		writeLens(root, 'tests', [
+			finding({ file: 'src/b.ts', line: 12, endLine: 12, claim: 'null check missing for user id', evidence: 'other evidence' }),
+		]);
+
+		succeed(run(root, mergeArgs()));
+
+		const merged = mergedFindings(root);
+		assert.equal(merged.length, 1);
+		assert.deepEqual(merged[0].sources, ['correctness', 'security', 'tests']);
+	});
+
+	test('keeps a bug and a convention breach on the same line separate', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [
+			finding({
+				category: 'Correctness',
+				file: 'src/a.ts',
+				line: 12,
+				endLine: 12,
+				claim: 'unhandled rejection swallows the error',
+				evidence: 'await save()',
+			}),
+		]);
+		writeLens(root, 'conventions', [
+			finding({
+				category: 'Naming',
+				file: 'src/a.ts',
+				line: 12,
+				endLine: 12,
+				claim: 'rename helper to follow the convention',
+				evidence: 'const doStuff',
+			}),
+		]);
+
+		succeed(run(root, mergeArgs()));
+
+		const merged = mergedFindings(root);
+		assert.equal(merged.length, 2);
+		assert.deepEqual(
+			merged.map((entry) => entry.lens),
+			['correctness', 'conventions'],
+		);
+	});
+
+	test('does not merge findings with empty evidence', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ file: 'src/a.ts', line: 1, endLine: 1, claim: 'first thing', evidence: '' })]);
+		writeLens(root, 'security', [finding({ file: 'src/b.ts', line: 1, endLine: 1, claim: 'second thing', evidence: '   ' })]);
+
+		succeed(run(root, mergeArgs()));
+
+		assert.equal(mergedFindings(root).length, 2);
+	});
+});
+
+describe('owner tie-break', () => {
+	test('the highest severity owns the merged finding', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [
+			finding({ severity: 'WARNING', category: 'Naming', file: 'src/a.ts', line: 3, endLine: 3, claim: 'warn claim', evidence: 'same' }),
+		]);
+		writeLens(root, 'conventions', [
+			finding({ severity: 'CRITICAL', category: 'Naming', file: 'src/z.ts', line: 9, endLine: 9, claim: 'crit claim', evidence: 'same' }),
+		]);
+
+		succeed(run(root, mergeArgs()));
+
+		const [merged] = mergedFindings(root);
+		assert.equal(merged.severity, 'CRITICAL');
+		assert.equal(merged.lens, 'conventions');
+		assert.equal(merged.claim, 'crit claim');
+		assert.equal(merged.file, 'src/z.ts');
+		assert.deepEqual(merged.sources, ['correctness', 'conventions']);
+	});
+
+	test('on equal severity the lens rank correctness > security > tests > conventions decides', () => {
+		const root = createEnv();
+		writeLens(root, 'tests', [finding({ file: 'src/t.ts', claim: 'from tests', evidence: 'same' })]);
+		writeLens(root, 'conventions', [finding({ file: 'src/k.ts', claim: 'from conventions', evidence: 'same' })]);
+		writeLens(root, 'security', [finding({ file: 'src/s.ts', claim: 'from security', evidence: 'same' })]);
+
+		succeed(run(root, mergeArgs()));
+
+		const [merged] = mergedFindings(root);
+		assert.equal(merged.lens, 'security');
+		assert.equal(merged.claim, 'from security');
+		assert.deepEqual(merged.sources, ['security', 'tests', 'conventions']);
+	});
+
+	test('on equal lens the environment rank backend before web decides', () => {
+		const root = createEnv();
+		writeLens(root, 'tests_web', [finding({ file: 'apps/web/a.ts', claim: 'web view', evidence: 'same' })]);
+		writeLens(root, 'tests_backend', [finding({ file: 'apps/backend/a.ts', claim: 'backend view', evidence: 'same' })]);
+
+		succeed(run(root, mergeArgs()));
+
+		const [merged] = mergedFindings(root);
+		assert.equal(merged.env, 'backend');
+		assert.equal(merged.claim, 'backend view');
+		assert.deepEqual(merged.sources, ['tests_backend', 'tests_web']);
+	});
+
+	test('a block-level lens owns the finding over an environment lens of the same lens', () => {
+		const root = createEnv();
+		writeLens(root, 'tests_backend', [finding({ file: 'apps/backend/a.ts', claim: 'backend view', evidence: 'same' })]);
+		writeLens(root, 'tests', [finding({ file: 'src/block.ts', claim: 'block view', evidence: 'same' })]);
+
+		succeed(run(root, mergeArgs()));
+
+		const [merged] = mergedFindings(root);
+		assert.equal(merged.env, null);
+		assert.equal(merged.claim, 'block view');
+	});
+
+	test('a lens-written id, lens or env key has no effect on the merge', () => {
+		const root = createEnv();
+		writeLens(root, 'conventions', [
+			{ ...finding({ file: 'src/a.ts', claim: 'only one', evidence: 'x' }), id: 'F99', lens: 'correctness', env: 'web' },
+		]);
+
+		succeed(run(root, mergeArgs()));
+
+		const [merged] = mergedFindings(root);
+		assert.equal(merged.id, 'F1');
+		assert.equal(merged.lens, 'conventions');
+		assert.equal(merged.env, null);
+	});
+});
+
+describe('findings without a location', () => {
+	test('a CRITICAL without file and line keeps its severity and blocks approval', () => {
+		const root = createEnv();
+		writeLens(root, 'conventions', [
+			finding({
+				severity: 'CRITICAL',
+				category: 'Conventions',
+				file: null,
+				line: null,
+				endLine: null,
+				claim: 'spec contradicts the design',
+				evidence: 'design D2 vs spec',
+			}),
+		]);
+
+		const { finalize } = mergeThenFinalize(root);
+
+		const [entry] = consolidatedFindings(root);
+		assert.equal(entry.severity, 'CRITICAL');
+		assert.equal(entry.file, null);
+		assert.equal(entry.line, null);
+		assert.equal(verdictOf(finalize), 'CHANGES_REQUESTED');
+	});
+});
+
+describe('files the merge reads', () => {
+	test('ignores _round, _verify_, _merged, consolidated and other-change files', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ file: 'src/a.ts', claim: 'the only one', evidence: 'only' })]);
+		writeProgress(root, 'review_c_correctness_round1.md', 'garbage without blocks');
+		writeProgress(root, 'review_c_conventions_web_round1.md', 'garbage without blocks');
+		writeProgress(root, 'review_c_verify_F1.md', 'garbage without blocks');
+		writeProgress(root, 'review_c_verify_F1_round1.md', 'garbage without blocks');
+		writeProgress(root, 'review_c_merged.md', 'garbage without blocks');
+		writeProgress(root, 'review_c.md', 'garbage without blocks');
+		writeProgress(root, 'review_other_correctness.md', 'garbage without blocks');
+		writeProgress(root, 'review_c_round1.md', 'garbage without blocks');
+
+		succeed(run(root, mergeArgs()));
+
+		const text = readProgress(root, 'review_c_merged.md');
+		assert.match(text, /^- openspec\/progress\/review_c_correctness\.md$/m);
+		assert.doesNotMatch(text, /round1|verify|other/);
+		assert.equal(mergedFindings(root).length, 1);
+	});
+
+	test('reads a conventions report carrying a Reuse Audit prose section by its json findings block only', () => {
+		const root = createEnv();
+		const reuseMiss = finding({
+			category: 'Duplication',
+			file: 'src/new-helper.ts',
+			line: 3,
+			endLine: 3,
+			claim: 'new helper re-implements the existing one',
+			evidence: 'src/existing-helper.ts:12',
+		});
+		const report = [
+			'## Review Report: c — conventions (web)',
+			'',
+			'### Reuse Audit',
+			'- `src/new-helper.ts:3` — derived from the diff — graph and grep re-run — `src/existing-helper.ts:12`',
+			'- `src/other.ts:8` — declared in `impl_c_batch1.md` — search re-run — none',
+			'',
+			lensReport([reuseMiss]),
+		].join('\n');
+		writeProgress(root, 'review_c_conventions_web.md', report);
+
+		succeed(run(root, mergeArgs()));
+
+		const merged = mergedFindings(root);
+		assert.equal(merged.length, 1);
+		assert.equal(merged[0].category, 'Duplication');
+		assert.equal(merged[0].file, 'src/new-helper.ts');
+		assert.equal(merged[0].claim, 'new helper re-implements the existing one');
+		assert.deepEqual(merged[0].sources, ['conventions_web']);
+	});
+
+	test('fails naming the progress directory when no lens report exists', () => {
+		const root = createEnv();
+		writeProgress(root, 'review_c_correctness_round1.md', lensReport([]));
+
+		const result = run(root, mergeArgs());
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_<lens>/);
+	});
+});
+
+describe('finding verification', () => {
+	function threeCriticals(root) {
+		writeLens(root, 'correctness', [
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/a.ts', line: 1, endLine: 1, claim: 'alpha broken', evidence: 'ea' }),
+			finding({ severity: 'CRITICAL', category: 'Error Handling', file: 'src/b.ts', line: 1, endLine: 1, claim: 'beta swallowed', evidence: 'eb' }),
+			finding({ severity: 'CRITICAL', category: 'Async', file: 'src/c.ts', line: 1, endLine: 1, claim: 'gamma racing', evidence: 'ec' }),
+		]);
+	}
+
+	test('lists every CRITICAL in a verifiable category as needing verification', () => {
+		const root = createEnv();
+		threeCriticals(root);
+		writeLens(root, 'conventions', [
+			finding({ severity: 'CRITICAL', category: 'Naming', file: 'src/n.ts', claim: 'naming breach', evidence: 'en' }),
+			finding({ severity: 'WARNING', category: 'Security', file: 'src/w.ts', claim: 'warning only', evidence: 'ew' }),
+			finding({ severity: 'CRITICAL', category: 'Security', file: 'src/d.ts', claim: 'deferred critical', evidence: 'ed', deferred: true }),
+		]);
+
+		const merge = succeed(run(root, mergeArgs()));
+
+		assert.match(merge.stdout, /Needs verification: F1 F2 F3\n$/);
+		assert.match(readProgress(root, 'review_c_merged.md'), /### Needs Verification\n- F1\n- F2\n- F3\n/);
+	});
+
+	test('drops REFUTED, downgrades UNPROVEN to WARNING and keeps CONFIRMED', () => {
+		const root = createEnv();
+		threeCriticals(root);
+
+		const { finalize } = mergeThenFinalize(root, { verdicts: { F1: 'REFUTED', F2: 'UNPROVEN', F3: 'CONFIRMED' } });
+
+		const kept = consolidatedFindings(root);
+		assert.deepEqual(
+			kept.map((entry) => entry.id),
+			['F2', 'F3'],
+		);
+		assert.equal(findingById(kept, 'F2').severity, 'WARNING');
+		assert.equal(findingById(kept, 'F2').verification, 'UNPROVEN');
+		assert.equal(findingById(kept, 'F3').severity, 'CRITICAL');
+		assert.equal(findingById(kept, 'F3').verification, 'CONFIRMED');
+		assert.match(
+			refutedSection(root, 'review_c.md'),
+			/^- F1 — CRITICAL Correctness `src\/a\.ts:1` \(owner correctness\) — alpha broken — proof: reproduced by running the code$/,
+		);
+		assert.equal(verdictOf(finalize), 'CHANGES_REQUESTED');
+	});
+
+	test('an UNPROVEN critical does not block approval', () => {
+		const root = createEnv();
+		writeLens(root, 'security', [finding({ severity: 'CRITICAL', category: 'Security', claim: 'maybe leaks', evidence: 'x' })]);
+
+		const { finalize } = mergeThenFinalize(root, { verdicts: { F1: 'UNPROVEN' } });
+
+		assert.equal(verdictOf(finalize), 'APPROVED');
+		assert.equal(consolidatedFindings(root)[0].severity, 'WARNING');
+	});
+});
+
+describe('panel verdict', () => {
+	test('is APPROVED when every CRITICAL was refuted', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ severity: 'CRITICAL', category: 'Correctness', claim: 'wrong claim', evidence: 'x' })]);
+
+		const { finalize } = mergeThenFinalize(root, { verdicts: { F1: 'REFUTED' } });
+
+		assert.equal(verdictOf(finalize), 'APPROVED');
+		assert.deepEqual(consolidatedFindings(root), []);
+		assert.match(readProgress(root, 'review_c.md'), /### Verdict: APPROVED/);
+	});
+
+	test('is APPROVED with only warnings', () => {
+		const root = createEnv();
+		writeLens(root, 'conventions', [finding({ claim: 'tiny nit', evidence: 'x' })]);
+
+		const { finalize } = mergeThenFinalize(root);
+
+		assert.equal(verdictOf(finalize), 'APPROVED');
+	});
+
+	test('is APPROVED when the only CRITICAL is deferred, and lists it under Deferred Notes with an id', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [
+			finding({
+				severity: 'CRITICAL',
+				category: 'Correctness',
+				file: 'src/later.ts',
+				line: 4,
+				endLine: 4,
+				claim: 'handled in a later task',
+				evidence: 'x',
+				deferred: true,
+			}),
+		]);
+
+		const { merge, finalize } = mergeThenFinalize(root);
+
+		assert.match(merge.stdout, /Needs verification: none/);
+		assert.equal(verdictOf(finalize), 'APPROVED');
+		const [entry] = consolidatedFindings(root);
+		assert.equal(entry.id, 'F1');
+		assert.equal(entry.deferred, true);
+		assert.match(
+			readProgress(root, 'review_c.md'),
+			/### Deferred Notes[^\n]*\n- F1 — `src\/later\.ts:4` — handled in a later task \(owner correctness\)/,
+		);
+	});
+
+	test('is CHANGES_REQUESTED while a CONFIRMED CRITICAL remains', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ severity: 'CRITICAL', category: 'Correctness', claim: 'real bug', evidence: 'x' })]);
+
+		const { finalize } = mergeThenFinalize(root, { verdicts: { F1: 'CONFIRMED' } });
+
+		assert.equal(verdictOf(finalize), 'CHANGES_REQUESTED');
+		assert.match(readProgress(root, 'review_c.md'), /### Verdict: CHANGES_REQUESTED/);
+	});
+});
+
+describe('delta round resolution join', () => {
+	function playDeltaRound(root, { f1, f2 }) {
+		writeLens(root, 'correctness', [], [{ id: 'F1', state: f1.state, evidence: f1.evidence }]);
+		writeLens(root, 'security', [], [{ id: 'F2', state: f2.state, evidence: f2.evidence }]);
+		return mergeThenFinalize(root, { previous: previousPath(1) });
+	}
+
+	test('joins the owner resolutions and approves when every prior CRITICAL is resolved', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+
+		const { finalize } = playDeltaRound(root, {
+			f1: { state: 'Resolved', evidence: 'guard added at src/a.ts:5' },
+			f2: { state: 'Resolved', evidence: 'escaped at src/b.ts:7' },
+		});
+
+		const entries = consolidatedFindings(root);
+		assert.equal(findingById(entries, 'F1').state, 'Resolved');
+		assert.equal(findingById(entries, 'F1').resolutionEvidence, 'guard added at src/a.ts:5');
+		assert.equal(findingById(entries, 'F2').state, 'Resolved');
+		assert.equal(verdictOf(finalize), 'APPROVED');
+		assert.match(readProgress(root, 'review_c.md'), /### Prior Findings Resolution/);
+	});
+
+	test('counts a prior CRITICAL whose repro passes on current code as resolved', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+
+		const { finalize } = playDeltaRound(root, {
+			f1: { state: 'Resolved', evidence: 'repro test apps/backend/tests/a.test.ts passes on the current code' },
+			f2: { state: 'Resolved', evidence: 'escaped at src/b.ts:7' },
+		});
+
+		const entries = consolidatedFindings(root);
+		assert.equal(findingById(entries, 'F1').state, 'Resolved');
+		assert.equal(findingById(entries, 'F1').resolutionEvidence, 'repro test apps/backend/tests/a.test.ts passes on the current code');
+		assert.equal(verdictOf(finalize), 'APPROVED');
+	});
+
+	test('counts a prior CRITICAL recorded as No longer applicable as resolved', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+
+		const { finalize } = playDeltaRound(root, {
+			f1: { state: 'No longer applicable', evidence: 'the code path was removed' },
+			f2: { state: 'Resolved', evidence: 'escaped at src/b.ts:7' },
+		});
+
+		const entries = consolidatedFindings(root);
+		assert.equal(findingById(entries, 'F1').state, 'No longer applicable');
+		assert.equal(findingById(entries, 'F1').resolutionEvidence, 'the code path was removed');
+		assert.equal(verdictOf(finalize), 'APPROVED');
+	});
+
+	test('stays CHANGES_REQUESTED while a prior CRITICAL is not resolved', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+
+		const { finalize } = playDeltaRound(root, {
+			f1: { state: 'Resolved', evidence: 'guard added' },
+			f2: { state: 'Not resolved', evidence: 'still leaks at src/b.ts:7' },
+		});
+
+		assert.equal(findingById(consolidatedFindings(root), 'F2').state, 'Not resolved');
+		assert.equal(verdictOf(finalize), 'CHANGES_REQUESTED');
+	});
+
+	test('ignores a resolution row written by a lens that does not own the finding', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+		writeLens(
+			root,
+			'correctness',
+			[],
+			[
+				{ id: 'F1', state: 'Resolved', evidence: 'owner says fixed' },
+				{ id: 'F2', state: 'Resolved', evidence: 'wrong lens says fixed' },
+			],
+		);
+		writeLens(root, 'security', [], [{ id: 'F2', state: 'Not resolved', evidence: 'owner says open' }]);
+
+		const { finalize } = mergeThenFinalize(root, { previous: previousPath(1) });
+
+		assert.equal(findingById(consolidatedFindings(root), 'F2').state, 'Not resolved');
+		assert.equal(verdictOf(finalize), 'CHANGES_REQUESTED');
+	});
+
+	test('fails naming the finding and its owner lens when the owner resolution row is missing', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+		writeLens(root, 'correctness', [], [{ id: 'F1', state: 'Resolved', evidence: 'fixed' }]);
+		writeLens(root, 'security', [], []);
+		succeed(run(root, mergeArgs(previousPath(1))));
+
+		const result = run(root, finalizeArgs(previousPath(1)));
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /F2/);
+		assert.match(result.stderr, /security/);
+		assert.match(result.stderr, /resolution/);
+	});
+
+	test('fails when a resolution row names no prior finding', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+		writeLens(
+			root,
+			'correctness',
+			[],
+			[
+				{ id: 'F1', state: 'Resolved', evidence: 'fixed' },
+				{ id: 'F9', state: 'Resolved', evidence: 'invented' },
+			],
+		);
+		writeLens(root, 'security', [], [{ id: 'F2', state: 'Resolved', evidence: 'fixed' }]);
+		succeed(run(root, mergeArgs(previousPath(1))));
+
+		const result = run(root, finalizeArgs(previousPath(1)));
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /F9/);
+	});
+});
+
+describe('stale reports of earlier rounds', () => {
+	test('a stale lens report is not read in a delta round and its findings do not reappear as new', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/a.ts', line: 5, endLine: 5, claim: 'alpha breaks', evidence: 'ev-a' }),
+		]);
+		writeLens(root, 'conventions_web', [finding({ category: 'Naming', file: 'apps/web/n.ts', claim: 'later nit', evidence: 'en', deferred: true })]);
+		mergeThenFinalize(root, { verdicts: { F1: 'CONFIRMED' } });
+		closeRound(root, 1);
+		writeLens(root, 'correctness', [], [{ id: 'F1', state: 'Resolved', evidence: 'fixed' }]);
+
+		const { merge, finalize } = mergeThenFinalize(root, { previous: previousPath(1) });
+
+		assert.deepEqual(mergedFindings(root), []);
+		assert.doesNotMatch(readProgress(root, 'review_c_merged.md'), /conventions_web/);
+		assert.match(merge.stdout, /Needs verification: none/);
+		assert.deepEqual(
+			consolidatedFindings(root).map((entry) => entry.id),
+			['F1', 'F2'],
+		);
+		assert.equal(verdictOf(finalize), 'APPROVED');
+	});
+
+	test('a stale verifier report is not applied to any current finding', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/a.ts', line: 5, endLine: 5, claim: 'alpha breaks', evidence: 'ev-a' }),
+		]);
+		mergeThenFinalize(root, { verdicts: { F1: 'CONFIRMED' } });
+		closeRound(root, 1);
+		writeProgress(root, 'review_c_verify_F1_round1.md', verifierReport('F1', 'REFUTED'));
+		writeLens(
+			root,
+			'correctness',
+			[finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/b.ts', line: 9, endLine: 9, claim: 'beta breaks', evidence: 'ev-b' })],
+			[{ id: 'F1', state: 'Not resolved', evidence: 'still open' }],
+		);
+
+		const { merge } = mergeThenFinalize(root, { previous: previousPath(1), verdicts: { F2: 'CONFIRMED' } });
+
+		assert.match(merge.stdout, /Needs verification: F2/);
+		const entries = consolidatedFindings(root);
+		assert.equal(findingById(entries, 'F1').verification, 'CONFIRMED');
+		assert.equal(findingById(entries, 'F1').severity, 'CRITICAL');
+		assert.equal(refutedSection(root, 'review_c.md'), 'None.');
+	});
+
+	test('a stale verifier report never stands in for a missing current verifier report', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/a.ts', line: 5, endLine: 5, claim: 'alpha breaks', evidence: 'ev-a' }),
+		]);
+		mergeThenFinalize(root, { verdicts: { F1: 'CONFIRMED' } });
+		closeRound(root, 1);
+		writeProgress(root, 'review_c_verify_F2_round1.md', verifierReport('F2', 'CONFIRMED'));
+		writeLens(
+			root,
+			'correctness',
+			[finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/b.ts', line: 9, endLine: 9, claim: 'beta breaks', evidence: 'ev-b' })],
+			[{ id: 'F1', state: 'Not resolved', evidence: 'still open' }],
+		);
+		succeed(run(root, mergeArgs(previousPath(1))));
+
+		const result = run(root, finalizeArgs(previousPath(1)));
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_verify_F2\.md/);
+	});
+});
+
+describe('stable ids across rounds', () => {
+	test('prior findings keep their ids and a new finding gets an id above a refuted-only highest id', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root, { F1: 'CONFIRMED', F2: 'REFUTED' });
+		const roundOneRefuted = refutedSection(root, 'review_c_round1.md');
+		assert.match(roundOneRefuted, /^- F2 — CRITICAL Security `src\/b\.ts:7` \(owner security\) — beta leaks — proof: /);
+		writeLens(
+			root,
+			'correctness',
+			[finding({ file: 'src/c.ts', claim: 'fresh nit', evidence: 'ec' })],
+			[{ id: 'F1', state: 'Resolved', evidence: 'fixed' }],
+		);
+
+		const { finalize } = mergeThenFinalize(root, { previous: previousPath(1) });
+
+		assert.deepEqual(
+			mergedFindings(root).map((entry) => entry.id),
+			['F3'],
+		);
+		assert.deepEqual(
+			consolidatedFindings(root).map((entry) => entry.id),
+			['F1', 'F3'],
+		);
+		assert.equal(refutedSection(root, 'review_c.md'), roundOneRefuted);
+		assert.equal(verdictOf(finalize), 'APPROVED');
+	});
+
+	test('a resolved prior finding with the highest id stays in the block and round 3 starts at F3', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+		writeLens(root, 'correctness', [], [{ id: 'F1', state: 'Not resolved', evidence: 'still open' }]);
+		writeLens(root, 'security', [], [{ id: 'F2', state: 'Resolved', evidence: 'escaped' }]);
+		const roundTwo = mergeThenFinalize(root, { previous: previousPath(1) });
+		assert.equal(verdictOf(roundTwo.finalize), 'CHANGES_REQUESTED');
+		closeRound(root, 2);
+		writeLens(
+			root,
+			'correctness',
+			[finding({ file: 'src/c.ts', claim: 'fresh nit', evidence: 'ec' })],
+			[{ id: 'F1', state: 'Resolved', evidence: 'fixed now' }],
+		);
+
+		const roundThree = mergeThenFinalize(root, { previous: previousPath(2) });
+
+		assert.deepEqual(
+			mergedFindings(root).map((entry) => entry.id),
+			['F3'],
+		);
+		const entries = consolidatedFindings(root);
+		assert.deepEqual(
+			entries.map((entry) => entry.id),
+			['F1', 'F2', 'F3'],
+		);
+		assert.equal(findingById(entries, 'F2').state, 'Resolved');
+		assert.equal(findingById(entries, 'F2').resolutionEvidence, 'escaped');
+		assert.equal(findingById(entries, 'F1').state, 'Resolved');
+		assert.equal(verdictOf(roundThree.finalize), 'APPROVED');
+	});
+
+	test('finalize fails when merge ran without the --previous that finalize receives', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+		writeLens(root, 'correctness', [], [{ id: 'F1', state: 'Resolved', evidence: 'fixed' }]);
+		writeLens(root, 'security', [], [{ id: 'F2', state: 'Resolved', evidence: 'fixed' }]);
+		succeed(run(root, mergeArgs()));
+
+		const result = run(root, finalizeArgs(previousPath(1)));
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /--previous/);
+	});
+
+	test('rejects a --previous that names the current consolidated report', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+		writeLens(root, 'correctness', [], [{ id: 'F1', state: 'Resolved', evidence: 'fixed' }]);
+
+		const result = run(root, mergeArgs('openspec/progress/review_c.md'));
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c\.md/);
+	});
+});
+
+describe('determinism', () => {
+	test('re-running finalize --previous after review_c.md was written gives byte-identical output', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root);
+		writeLens(
+			root,
+			'correctness',
+			[finding({ file: 'src/c.ts', claim: 'fresh nit', evidence: 'ec' })],
+			[{ id: 'F1', state: 'Resolved', evidence: 'fixed' }],
+		);
+		writeLens(root, 'security', [], [{ id: 'F2', state: 'No longer applicable', evidence: 'repro passes' }]);
+		const first = mergeThenFinalize(root, { previous: previousPath(1) });
+		const firstReport = readProgress(root, 'review_c.md');
+
+		const second = succeed(run(root, finalizeArgs(previousPath(1))));
+
+		assert.equal(readProgress(root, 'review_c.md'), firstReport);
+		assert.equal(second.stdout, first.finalize.stdout);
+	});
+
+	test('two merge and two finalize runs over the same reports give byte-identical files', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [
+			finding({
+				severity: 'CRITICAL',
+				category: 'Correctness',
+				file: 'src/a.ts',
+				line: 1,
+				endLine: 1,
+				claim: 'alpha',
+				evidence: 'ea',
+				repro: 'x.test.ts',
+			}),
+			finding({ category: 'Correctness', file: 'src/b.ts', line: 1, endLine: 1, claim: 'beta', evidence: 'eb' }),
+		]);
+		writeLens(root, 'tests_web', [finding({ file: 'apps/web/w.ts', claim: 'gamma', evidence: 'ea' })]);
+		succeed(run(root, mergeArgs()));
+		const mergedOnce = readProgress(root, 'review_c_merged.md');
+		writeVerifier(root, 'F1', 'CONFIRMED');
+		const finalizeOnce = succeed(run(root, finalizeArgs()));
+		const consolidatedOnce = readProgress(root, 'review_c.md');
+
+		succeed(run(root, mergeArgs()));
+		const finalizeTwice = succeed(run(root, finalizeArgs()));
+
+		assert.equal(readProgress(root, 'review_c_merged.md'), mergedOnce);
+		assert.equal(readProgress(root, 'review_c.md'), consolidatedOnce);
+		assert.equal(finalizeTwice.stdout, finalizeOnce.stdout);
+		assert.ok(consolidatedOnce.endsWith('\n'));
+	});
+
+	test('the order of findings inside a lens report does not change the output', () => {
+		const alpha = finding({ category: 'Correctness', file: 'src/a.ts', line: 1, endLine: 1, claim: 'alpha broken', evidence: 'ea' });
+		const beta = finding({ category: 'Correctness', file: 'src/b.ts', line: 1, endLine: 1, claim: 'beta broken', evidence: 'eb' });
+		const gamma = finding({ category: 'Correctness', file: 'src/c.ts', line: 1, endLine: 1, claim: 'gamma broken', evidence: 'ec' });
+		const forward = createEnv();
+		const backward = createEnv();
+		writeLens(forward, 'correctness', [alpha, beta, gamma]);
+		writeLens(backward, 'correctness', [gamma, beta, alpha]);
+
+		succeed(run(forward, mergeArgs()));
+		succeed(run(backward, mergeArgs()));
+
+		assert.equal(readProgress(forward, 'review_c_merged.md'), readProgress(backward, 'review_c_merged.md'));
+	});
+});
+
+describe('--unverified', () => {
+	function criticalNeedingVerification(root) {
+		writeLens(root, 'correctness', [
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/a.ts', line: 3, endLine: 3, claim: 'alpha broken', evidence: 'ea' }),
+		]);
+		succeed(run(root, mergeArgs()));
+	}
+
+	test('accepts the missing verifier report, keeps the severity and marks the finding unverified', () => {
+		const root = createEnv();
+		criticalNeedingVerification(root);
+
+		const result = succeed(run(root, finalizeArgs(undefined, ['F1'])));
+
+		const [entry] = consolidatedFindings(root);
+		assert.equal(entry.severity, 'CRITICAL');
+		assert.equal(entry.verification, 'UNVERIFIED');
+		assert.equal(verdictOf(result), 'CHANGES_REQUESTED');
+	});
+
+	test('rejects an id that needs no verification', () => {
+		const root = createEnv();
+		criticalNeedingVerification(root);
+		writeVerifier(root, 'F1', 'CONFIRMED');
+
+		const result = run(root, finalizeArgs(undefined, ['F1', 'F2']));
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /F2/);
+	});
+
+	test('an existing verifier report wins over --unverified', () => {
+		const root = createEnv();
+		criticalNeedingVerification(root);
+		writeVerifier(root, 'F1', 'REFUTED');
+
+		const result = succeed(run(root, finalizeArgs(undefined, ['F1'])));
+
+		assert.deepEqual(consolidatedFindings(root), []);
+		assert.equal(verdictOf(result), 'APPROVED');
+	});
+
+	test('accepts the in-progress skeleton a dead verifier left, keeps the severity and marks the finding unverified', () => {
+		const root = createEnv();
+		criticalNeedingVerification(root);
+		writeProgress(root, 'review_c_verify_F1.md', ['Status: in progress', '', '## Verification', '', '## Proof', ''].join('\n'));
+
+		const result = succeed(run(root, finalizeArgs(undefined, ['F1'])));
+
+		const [entry] = consolidatedFindings(root);
+		assert.equal(entry.severity, 'CRITICAL');
+		assert.equal(entry.verification, 'UNVERIFIED');
+		assert.equal(verdictOf(result), 'CHANGES_REQUESTED');
+	});
+
+	test('accepts a finished verifier report without a verdict block, keeps the severity and marks the finding unverified', () => {
+		const root = createEnv();
+		criticalNeedingVerification(root);
+		writeProgress(root, 'review_c_verify_F1.md', ['Status: done', '', '## Verification', '', 'no verdict block here', ''].join('\n'));
+
+		const result = succeed(run(root, finalizeArgs(undefined, ['F1'])));
+
+		const [entry] = consolidatedFindings(root);
+		assert.equal(entry.severity, 'CRITICAL');
+		assert.equal(entry.verification, 'UNVERIFIED');
+		assert.equal(verdictOf(result), 'CHANGES_REQUESTED');
+	});
+
+	test('accepts a verifier report whose verdict id mismatches, keeps the severity and marks the finding unverified', () => {
+		const root = createEnv();
+		criticalNeedingVerification(root);
+		writeProgress(root, 'review_c_verify_F1.md', verifierReport('F9', 'REFUTED'));
+
+		const result = succeed(run(root, finalizeArgs(undefined, ['F1'])));
+
+		const [entry] = consolidatedFindings(root);
+		assert.equal(entry.severity, 'CRITICAL');
+		assert.equal(entry.verification, 'UNVERIFIED');
+		assert.equal(verdictOf(result), 'CHANGES_REQUESTED');
+	});
+
+	test('rejects an in-progress verifier skeleton without --unverified, naming the report and the id', () => {
+		const root = createEnv();
+		criticalNeedingVerification(root);
+		writeProgress(root, 'review_c_verify_F1.md', ['Status: in progress', '', '## Verification', '', '## Proof', ''].join('\n'));
+
+		const result = run(root, finalizeArgs());
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_verify_F1\.md/);
+		assert.match(result.stderr, /F1/);
+		assert.match(result.stderr, /--unverified/);
+	});
+});
+
+describe('delta round owner lens contract', () => {
+	function playCorrectnessHarnessRoundOne(root) {
+		writeLens(root, 'correctness_harness', [
+			finding({
+				severity: 'CRITICAL',
+				category: 'Correctness',
+				file: 'scripts/a.mjs',
+				line: 5,
+				endLine: 5,
+				claim: 'alpha breaks',
+				evidence: 'ev-a',
+			}),
+		]);
+		mergeThenFinalize(root, { verdicts: { F1: 'CONFIRMED' } });
+		closeRound(root, 1);
+	}
+
+	test('merge fails naming the owner lens report that omits its resolutions row', () => {
+		const root = createEnv();
+		playCorrectnessHarnessRoundOne(root);
+		writeLens(root, 'correctness_harness', []);
+
+		const result = run(root, mergeArgs(previousPath(1)));
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_correctness_harness\.md/);
+		assert.match(result.stderr, /F1/);
+		assert.match(result.stderr, /resolution/);
+	});
+
+	test('merge fails naming the expected owner lens report when it is missing in the delta round', () => {
+		const root = createEnv();
+		playCorrectnessHarnessRoundOne(root);
+		writeLens(root, 'conventions_harness', []);
+
+		const result = run(root, mergeArgs(previousPath(1)));
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_correctness_harness\.md/);
+	});
+});
+
+describe('deferred note merged with a non-deferred finding', () => {
+	test('a deferred CRITICAL note does not turn a merged WARNING into a blocking CRITICAL', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness_web', [
+			finding({
+				severity: 'WARNING',
+				category: 'Correctness',
+				file: 'src/a.ts',
+				line: 10,
+				endLine: 10,
+				claim: 'retry loop has no upper bound on attempts',
+				evidence: 'e1',
+			}),
+		]);
+		writeLens(root, 'conventions_web', [
+			finding({
+				severity: 'CRITICAL',
+				category: 'Naming',
+				file: 'src/a.ts',
+				line: 12,
+				endLine: 12,
+				claim: 'retry loop magic number bound',
+				evidence: 'e2',
+				deferred: true,
+			}),
+		]);
+
+		const { finalize } = mergeThenFinalize(root);
+
+		assert.equal(verdictOf(finalize), 'APPROVED');
+		const entries = consolidatedFindings(root);
+		assert.ok(entries.some((entry) => entry.deferred === true && entry.severity === 'CRITICAL'));
+		assert.ok(entries.some((entry) => entry.deferred === false && entry.severity === 'WARNING' && entry.claim.includes('upper bound')));
+	});
+});
+
+describe('failures', () => {
+	test('exits non-zero naming the lens report that misses its json findings block', () => {
+		const root = createEnv();
+		writeProgress(root, 'review_c_correctness.md', '## Review\n\nNo machine readable block here.\n');
+
+		const result = run(root, mergeArgs());
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_correctness\.md/);
+		assert.match(result.stderr, /json findings/);
+	});
+
+	test('exits non-zero naming the lens report whose findings block is not valid JSON', () => {
+		const root = createEnv();
+		writeProgress(root, 'review_c_security.md', '```json findings\n[{"severity":\n```\n');
+
+		const result = run(root, mergeArgs());
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_security\.md/);
+	});
+
+	test('exits non-zero naming the lens report whose finding misses a key', () => {
+		const root = createEnv();
+		const { repro, ...incomplete } = finding();
+		writeProgress(root, 'review_c_tests.md', lensReport([incomplete]));
+
+		const result = run(root, mergeArgs());
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_tests\.md/);
+		assert.match(result.stderr, /repro/);
+	});
+
+	test('exits non-zero naming the missing verifier report and its id', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ severity: 'CRITICAL', category: 'Security', claim: 'leak', evidence: 'x' })]);
+		succeed(run(root, mergeArgs()));
+
+		const result = run(root, finalizeArgs());
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /F1/);
+		assert.match(result.stderr, /review_c_verify_F1\.md/);
+	});
+
+	test('exits non-zero naming a verifier report whose id does not match its file', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding({ severity: 'CRITICAL', category: 'Security', claim: 'leak', evidence: 'x' })]);
+		succeed(run(root, mergeArgs()));
+		writeProgress(root, 'review_c_verify_F1.md', verifierReport('F7', 'CONFIRMED'));
+
+		const result = run(root, finalizeArgs());
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_verify_F1\.md/);
+	});
+
+	test('exits non-zero naming the merged report when finalize runs before merge', () => {
+		const root = createEnv();
+
+		const result = run(root, finalizeArgs());
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_merged\.md/);
+	});
+
+	test('exits non-zero on an unknown subcommand and on a missing --change', () => {
+		const root = createEnv();
+
+		assert.equal(run(root, ['nonsense', '--change', CHANGE]).status, 1);
+		assert.equal(run(root, ['merge']).status, 1);
+	});
+});

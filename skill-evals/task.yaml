@@ -1,0 +1,28 @@
+skill: task
+column: session
+
+should_trigger:
+  - prompt: "/task FLUX-2601"
+    why: "The description's trigger is the user saying '/task [FLUX-XXX]'."
+  - prompt: "Implement the Linear task FLUX-2477 for me."
+    why: "The other stated trigger is the user asking to implement a Linear task."
+  - prompt: "Bootstrap FLUX-2555: read the Linear task, detect its environment, resolve the OpenSpec reference and create the branch."
+    why: "The bootstrap pipeline reads the task, detects environment, resolves the OpenSpec reference and creates the git branch."
+  - prompt: "Pick up Linear task FLUX-2560 and start the pipeline so the leader session can orchestrate it."
+    why: "The skill returns context to the current leader session for orchestration of a Linear task."
+  - prompt: "Start working on the Linear task for the invoice export, FLUX-2519."
+    why: "Asking to work on (implement) a Linear task is the trigger of the bootstrap pipeline."
+
+should_not_trigger:
+  - prompt: "Create a git branch for FLUX-2533 with our branch-naming convention, nothing else."
+    route_to: create-branch
+    why: "Only the branch, without reading the task or resolving OpenSpec, is create-branch."
+  - prompt: "Write a new Linear issue for the empty-state bug from this screenshot."
+    route_to: create-issue
+    why: "Creating a new Linear issue is create-issue; task bootstraps the implementation of an existing one."
+  - prompt: "Continue implementing the remaining tasks of the openspec change worksheet-signatures."
+    route_to: none
+    why: "Working through the tasks of an OpenSpec change is the leader's Orchestration Protocol, not a skill; task only bootstraps from a Linear ID."
+  - prompt: "Add the Figma frames and the user flow to FLUX-2540 and update it in Linear."
+    route_to: enrich-issue
+    why: "Adding context to an existing Linear issue is enrich-issue, not the implementation pipeline."
