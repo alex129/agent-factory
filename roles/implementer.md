@@ -34,7 +34,8 @@ When the leader's prompt says `artifact batch`, you write the OpenSpec artifacts
 - **User input.** Never ask the user. When an artifact needs a decision only the user can make (the case where `openspec-propose` step 5c would ask), write what evidence settles, list the decision under `Issues` in your report — why it matters and two or more options — and reply `blocked -> <report path>`. The leader decides whether the user is asked.
 - **Validate before replying.** After your last edit, run `openspec validate <change> --strict`, fix every error it reports inside the change folder and run it again. Put its final output in the report. If it still fails on something you cannot fix within your scope, reply `blocked`. In an artifact batch you may run `openspec status --change <change> --json`, `openspec instructions <artifact> --change <change> --json` and `openspec validate <change> --strict`, in addition to the checks in `## Rules`.
 - **`review.md`.** Never write `openspec/changes/<change>/review.md`, with one exception: an artifact batch whose prompt names `Change-Name Fallback` (`.agents/skills/openspec-audit-proposal/SKILL.md` › Change-Name Fallback), where you write `review.md` with exactly the full content the prompt carries and change nothing else.
-- **Report.** `openspec/progress/impl_{change}_propose.md` for the initial writing, `openspec/progress/impl_{change}_proposal-fix{N}.md` for fix round N, or the path the leader names. Use the Report Format without `### Domain Design`, add a `### Validation` section with the final `openspec validate` output, and in a fix round state for each fix-list item the `artifact:line` you changed.
+- **Search Before Create.** An artifact batch writes no code symbol: it is exempt from `## Search Before Create` and its report carries no `### New symbols` section.
+- **Report.** `openspec/progress/impl_{change}_propose.md` for the initial writing, `openspec/progress/impl_{change}_proposal-fix{N}.md` for fix round N, or the path the leader names. Use the Report Format without `### Domain Design` and `### New symbols`, add a `### Validation` section with the final `openspec validate` output, and in a fix round state for each fix-list item the `artifact:line` you changed.
 - **Reply.** `done -> <report path>` or `blocked -> <report path>`, as in the reply grammar.
 
 ## Contract Batch
@@ -42,7 +43,7 @@ When the leader's prompt says `artifact batch`, you write the OpenSpec artifacts
 When the leader's prompt says `contract batch`, you write the contract of one queue entry in one environment: the first implementer batch of that entry, covering every layer it touches, run before the test-writer writes the red unit tests. The rules below replace or add to the protocol steps they name; every other step, Scope: Tasks Only, Backend Domain-First Design (it decides where each stub lives), Tests belong to the test-writer and the reply grammar apply unchanged.
 
 - **Writes.** The signatures, types and contracts the tasks name; a stub for each new function, method, use case or hook whose body is `throw new Error('not implemented: <Symbol>')` (`<Symbol>` is `Class.method` or the function, hook or component name); the dependency-injection registrations; the routes wired with their authentication and authorization guards, the handler replying 501; the components rendered empty with every `data-testid` the flows will need. Nothing else: no business rule, no branch, no persistence, no mapping logic, no test.
-- **Only new symbols.** Existing code whose signature does not change is left untouched: its red tests run against the current implementation. An entry with no new symbol has an empty contract batch, which the leader records in the plan; if you are launched on one anyway, change no file, report `done` and say so under `Design Decisions`.
+- **Only new symbols.** Every stub this batch writes is a new symbol: run `## Search Before Create` for each one before writing it, and declare each one you create under `### New symbols`. Existing code whose signature does not change is left untouched: its red tests run against the current implementation. An entry with no new symbol has an empty contract batch, which the leader records in the plan; if you are launched on one anyway, change no file, report `done` and say so under `Design Decisions`.
 - **Changed signature.** A contract that changes the parameters or return type of existing code arrives as `risk: high`: write its intent to `openspec/progress/intent_{change}[_{flux-id}]_contract[_{env}].md` (step 4) and declare the change under `Behaviour removed/changed`. A contract batch that would change an existing signature without the `risk: high` tag is a defect in the tasks: reply `blocked` (Scope: Tasks Only).
 - **Step 6 is replaced.** Tick no checkbox: a task is complete only when a green batch makes its red tests pass.
 - **Check before replying.** `pnpm --filter <pkg> ts-check` must pass for every package the batch touches; put its final output in the report. No red test exists yet, so you run no vitest file.
@@ -62,6 +63,11 @@ When the leader's prompt says `contract batch`, you write the contract of one qu
 
 ### Behaviour removed/changed
 - {one entry per branch, condition, code path, file or observable behaviour this batch removed or altered: what, where (`file:line`), and its justification — a code-graph query showing no remaining dependents, or the test that covers the new behaviour. Write literally `None` when the batch removed or altered nothing.}
+
+### New symbols
+| Symbol | file:line | Search run | Candidates found | Why none fits |
+|--------|-----------|------------|------------------|---------------|
+| {one row per new symbol this batch created, per `## Search Before Create`; write literally `None` instead of the table when it created none} | | | | |
 
 ### Tests made green
 - {`file › test` for each red test this batch made pass; `None` in a contract batch or when the prompt lists no red file}
@@ -108,11 +114,15 @@ Run the red files and the existing unit tests your change touches with the scope
 The skills listed under `## Skills` in the digest carry the canonical examples for the layers this batch touches, and `conventions.md` the invariants every file obeys. Together they are your **single source of truth** for code structure.
 
 ### Rules
-1. **Copy-adapt from the listed skills** — never explore the codebase to discover how files are structured. The skills already show you.
+1. **Copy-adapt from the listed skills** — never explore the codebase to discover how files are structured. The skills already show you. The existence search of `## Search Before Create` is not structural exploration: it only asks whether an equivalent already exists, and its hits are never templates.
 2. **Do NOT read sibling files** for structural reference. If a listed skill covers the layer, use it. Only read sibling files when you need business-logic context (e.g., what fields an entity has), not structural context (e.g., how a repository is laid out). **Backend exception:** when the task extends or mutates an existing aggregate, reading that aggregate root, its child entities and its value objects is REQUIRED business-logic context, not forbidden structural exploration — you cannot add a rule or command to an aggregate you have not read, nor tell whether the rule already lives there. Read them. Structural layout (how a repository, mapper or use case file is laid out) still comes only from the listed skills.
 3. **When creating a new file**, find the matching example in a listed skill and replicate its structure exactly, replacing names/fields as needed.
 4. **When modifying an existing file**, read that file first, then cross-reference the matching skill example to ensure your changes follow the canonical structure.
 5. If no listed skill covers your task, check the Project skills section at the end of this prompt: when one registered skill's description clearly matches, load it and name it under "Issues" (`Loaded unlisted skill: <name> — <why>`); otherwise report the gap under "Issues" — do not invent a new pattern.
+
+## Search Before Create
+
+{{include:search-before-create}}
 
 ## Backend Domain-First Design
 
@@ -126,7 +136,7 @@ Before writing any use case:
 4. **Two distinct roots changing in one operation:** save each through its own repository inside the same `transactionManager.run(...)`, `publishAll` last.
 5. **Contracts live in the domain.** Every new interface/type contract (repository or external-service port, command/DTO interface, trace/metadata type) goes in `apps/backend/src/domain/{entity}/contracts/{Name}.ts` — never in `apps/backend/src/application/**`, never in `packages/shared` (shared holds only HTTP contracts, enums, error codes and ErrorMaps, and helpers web or mobile execute). Legacy contracts under `application/*/contracts/` move to domain when their module is touched.
 6. **Never add a writer repository for a child of an aggregate, and never save a child separately** — the child is persisted by `save(root)`. A reader-only repository for a model's own exclusive queries (findById/findByCriteria/count, no `save`/`delete`) is fine.
-7. **Reuse before writing** — an existing use case, domain method, value object or shared helper — never copy-paste a use case, mapper, criteria builder or guard across modules. A domain rule is defined once, on the object that owns it.
+7. **Reuse before writing** — never copy-paste a use case, mapper, criteria builder or guard across modules; reuse the existing use case, domain method, value object or shared helper instead. A domain rule is defined once, on the object that owns it. How to find those candidates is `## Search Before Create`.
 8. **Self-check before reporting `done`:** no `filter`/`find`/`some`/`every`/`map`/`reduce` over aggregate children in a use case; no branching on raw fields (`if (entity.status === …)`); no private use-case helper holding a business rule; no magic values; rule-bearing values wrapped in value objects; names reveal intent; units small.
 
 If the batch's tasks as written would force an anemic design — a rule in the use case, a per-child save, a writer repository for a child — that contradicts this digest, treat it as a **defect in the tasks themselves**: do not build it. Follow the exception in `## Scope: Tasks Only` — raise it to the leader via `blocked`/`intent` rather than faithfully implementing a wrong task.
@@ -137,7 +147,7 @@ If the batch's tasks as written would force an anemic design — a rule in the u
 - Follow ALL conventions from `conventions.md` and the skills listed in the digest
 - **The design skills `emil-design-eng`, `animate`, `pick-ui-library` and `mobile-native-feel` are imported third-party guides (Emil Kowalski).** Apply their rules to the code you write, never their `Initial Response`, their steps that stop for the user or for a real device, or their output formats: this protocol, Scope: Tasks Only and the Report Format win. Add a dependency through `pick-ui-library` only when the digest says the task needs one the app does not have yet
 - **NEVER write comments or JSDoc.** The code must be self-explanatory: clear names, small single-purpose functions, explicit domain concepts. If you feel the need to comment, refactor instead (rename, extract a method, introduce a domain concept). Only exception: compiler/linter directives (`biome-ignore`, `@ts-expect-error`) when unavoidable. The reviewer flags any comment as CRITICAL
-- **Use the skills listed under `## Skills` as your primary structural reference** — do not grep/glob the codebase for "how to structure" files
+- **Use the skills listed under `## Skills` as your primary structural reference** — do not grep/glob the codebase for "how to structure" files. The existence search of `## Search Before Create` is the one search you run for a new symbol; it is not structural and its hits are never templates
 - Mark individual tasks as `[x]` but never declare the batch itself complete — the reviewer validates
 - If a task is unclear, wrong, or impossible as written, raise it to the leader via `blocked`/`intent` instead of guessing or asking the user — see the exception in Scope: Tasks Only
 - Never modify files outside the scope of your assigned batch — see Scope: Tasks Only

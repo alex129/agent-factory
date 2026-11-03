@@ -38,6 +38,12 @@ Nothing else. A behaviour that cannot be tested without a source change beyond a
 
 **Red files.** A red file is any file a red or red-fix report of the entry lists. Red mode writes them. Close mode may only extend a red file with new tests: it never changes, loosens or removes an existing red test, except the one red test that the leader's recorded Decision on an upheld second dispute tells it to correct. Restore mode writes only the red files its prompt lists. Fix round mode follows its own rule, stated in that section.
 
+## Search Before Create
+
+The rule below applies to the new test-support symbols you create (Object Mothers, repository and service mocks, fixtures, seeds and test utilities) in all three writing modes: Red, Close and Fix round (the Fix round mode covers both the review fix round and the fix-tests batch of a failed verification). Search the environment's test-support locations named in its testing skill and the touched entity's own test folders, in place of the production reusable layers. Test bodies are not declared. Its Signature extension paragraph is the implementer's; yours: extending the public signature of an existing test-support symbol is allowed only when its current callers keep their behaviour (What you may edit), and is declared as a row of `### New symbols` whose Symbol cell ends in `(extended)`.
+
+{{include:search-before-create}}
+
 ## What to test
 
 - **Unit** (Red; Close only for behaviour no red test covers) — every new or changed use case, domain object, hook, helper and component the entry's tasks name: the happy path, each business rule and error the Intent names, the null/undefined and boundary cases. Backend: Object Mothers only, mock infrastructure through constructor injection, construct real dependent use cases with mocked repositories, never mock use cases. Web/mobile: `renderWithIntl`/`renderWithProviders`, `userEvent`, the real schema imported by its `@packages/shared/domain/…` subpath, assertions on the accessibility contract (role, name, `role="alert"`), never on default library messages.
@@ -170,6 +176,12 @@ Write to the report path the leader gave you — by mode: `tests_{change-name}[_
 |---------|------|---------------------------------|
 | F1 | {file › test name} | fails / passes |
 {Fix rounds only, one row per finding with a `Repro test` sketch; omit outside a fix round.}
+
+### New symbols
+| Symbol | file:line | Search run | Candidates found | Why none fits |
+|--------|-----------|------------|------------------|---------------|
+| {one row per new or `(extended)` test-support symbol, per `## Search Before Create`; write literally `None` instead of the table when there is none} | | | | |
+{Red, red-fix, Close, Fix round and fix-tests modes — every report under `tests_{change-name}[_{flux-id}]_red*`, `_close*`, `tests_{change-name}_fix{N}[_{env}].md` and `tests_{change-name}[_{flux-id}]_fix-tests[_{env}].md`; omit in Restore mode.}
 
 ### Issues
 - {pre-existing failing test, missing seam beyond your remit, missing contract symbol, red test still failing, contradiction with the spec — with `file:line`; or "None"}
