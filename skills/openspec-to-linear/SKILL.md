@@ -41,7 +41,7 @@ The one exception is an explicit user override, given in the user's own message 
 - Read `openspec/changes/{change_name}/proposal.md`
 - If either file is missing, **stop and report the error**
 - Parse tasks.md sections: each `## N. Section Title` is a section with its task items below
-- From proposal.md, extract the **"Why"** section for the epic description
+- From proposal.md, extract only the **"Why"** section, for the epic description. No other proposal or design section is copied into Linear: the issues point to the change instead
 - Identify the **domain context** of the change (e.g., "Assistance", "Work Order", "Asset")
 
 ## Step 2: Get Linear Project and Team Information
@@ -97,37 +97,20 @@ Each subtask gets an additional scope label based on its section content:
 
 Create the main issue (epic) using `mcp__linear-server__save_issue`:
 - **Title**: Descriptive name derived from proposal.md, in English (e.g., "RAG Assistant for Field Technicians")
-- **Description**: Build a rich description in English from proposal.md and design.md (translating when the artifacts are in another language) using this structure:
+- **Description**: A pointer to the plan, not a copy of it, in English (translating when the proposal is in another language), with exactly these two sections:
 
   ```markdown
-  ## What
-  {One-paragraph summary of what this change delivers — extracted from proposal "What Changes"}
-
   ## Why
-  {Business rationale — extracted from proposal "Why" section}
-
-  ## Scope
-  {High-level list of capabilities being added/modified — from proposal "Capabilities" section}
-
-  ## Key Decisions
-  {Bullet list of the most important design decisions — from design.md "Decisions" section, summarized}
-
-  ## Impact
-  {Which layers/apps are affected — from proposal "Impact" section, summarized}
-
-  ## RBAC
-  {Access matrix if present in proposal — from proposal "RBAC Access Matrix"}
+  {2–4 sentences of business rationale, summarized from the proposal "Why" section}
 
   ## OpenSpec
   `openspec/changes/{change_name}/`
   ```
 
   **Rules for the epic description:**
-  - Use business language, keep it readable for non-developers too
-  - Summarize — do not copy entire sections verbatim. Be concise but complete.
-  - If a section is not present in the proposal/design, omit it from the description
+  - The Why is 2–4 sentences in business language, readable for non-developers too; summarize it, never copy the section verbatim
+  - Add no other section: what the change delivers, its capabilities, decisions, impact and access matrix live in the change folder the OpenSpec section names
   - The OpenSpec section is always last
-  - Always in English, even when the artifacts are in Spanish
 
 - **Project**: "$ARGUMENTS.project_name"
 - **State**: Backlog (no cycle, always)
@@ -140,11 +123,12 @@ For each `## N. Section Title` in tasks.md:
 
 1. Create a sub-issue using `mcp__linear-server__save_issue`:
    - **Title**: The section title without the number prefix, translated to English if needed (e.g., "Shared Package — Domain Models & Contracts")
-   - **Description**: The full list of task items from that section in English (translate the prose, keep checkbox markdown format, numbering, file paths and identifiers verbatim), plus an **OpenSpec** section at the end pointing to the specific section:
+   - **Description**: A 1–3 sentence English summary of what the section delivers, followed by an **OpenSpec** section pointing to the specific section:
      ```
      ## OpenSpec
      `openspec/changes/{change_name}/tasks.md` — Section N
      ```
+     Never copy the section's task items or checkboxes: the implementer and the `task` skill read them from `tasks.md` through the OpenSpec section.
    - **Parent**: Epic issue ID from Step 4
    - **Project**: "$ARGUMENTS.project_name" (same as the epic — subtasks do NOT inherit it automatically)
    - **State**: Backlog (no cycle, always)
