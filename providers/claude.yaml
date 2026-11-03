@@ -25,13 +25,13 @@ roles:
     disallowed_tools: "Write, Edit"
     notes: ""
   implementer:
-    description: '"Implements one batch of an OpenSpec change. Invoked by the leader with a context digest. May run scoped checks on the files it touches; the leader runs the full verification gate."'
+    description: '"Implements one batch of an OpenSpec change: a contract batch (signatures, stubs, DI, routes, empty components) before the test-writer writes the red unit tests, then green batches that make those red tests pass without ever editing them. Invoked by the leader with a context digest. May run scoped checks on the files it touches; the leader runs the full verification gate."'
     color: blue
     max_turns: 150
     permission_mode: acceptEdits
     notes: ""
   test-writer:
-    description: '"Writes every test of one batch after the implementer has written the code: unit, backend integration, web and mobile e2e, plus their support (Object Mothers, mocks, seeds). Launched by the leader with the code diff; runs what it writes (integration/e2e three times with retries off) and never changes application code beyond data-testid attributes."'
+    description: '"Writes the tests of one queue entry around the implementer: the red unit tests before its green batches (each failing for the right reason, with a Red evidence table) and the backend integration, web and mobile e2e and UI evidence tests plus remaining coverage after them, with their support (Object Mothers, mocks, seeds); also restores changed red files and writes fix-round Repro tests. Runs what it writes (integration/e2e three times with retries off) and never changes application code beyond data-testid attributes."'
     color: cyan
     max_turns: 150
     permission_mode: acceptEdits
