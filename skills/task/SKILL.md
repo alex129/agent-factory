@@ -14,7 +14,7 @@ You are the `/task` skill. You bootstrap the pipeline: gather context from Linea
 
 ## Input
 
-Receive a `LINEAR_TASK_ID` (e.g., `FLUX-450`) as argument.
+Receive `LINEAR_TASK_ID [--no-pr]` as arguments (e.g., `FLUX-450` or `FLUX-450 --no-pr`). Without `--no-pr` the run delivers automatically after its final result (leader Protocol step 13, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result, commits only on the user's explicit order, and makes no push, pull request, archive or Linear In Review move. The flag is the user's choice per call and is never persisted: a resumed run takes the mode from the call that resumes it.
 
 ## Workflow
 
@@ -60,6 +60,14 @@ This skill only reports the state. The leader acts on it in the "Never skipped" 
 - If the reference is **change-level** (no section suffix): scope is `full`.
 - If no reference found: scope is `N/A`.
 
+### Step 3.5: Record the Delivery Inputs
+
+1. **Delivery**: `automatic`, or `none (--no-pr)` when the call carries `--no-pr`.
+2. **Push target** — recorded now, before Step 4 creates the task branch: when `CLAUDE_CODE_REMOTE=true` and the current branch (`git rev-parse --abbrev-ref HEAD`) matches `claude/*`, that branch (the harness-wired branch the session started on); when `CLAUDE_CODE_REMOTE=true` otherwise, `supplied by the caller`; locally (`CLAUDE_CODE_REMOTE` unset), the task branch Step 4 creates.
+3. **Base**: fetch the issue's "blocked by" relations in Linear (a blocker is unfinished unless Done or Canceled). When exactly one blocker is unfinished and it has an open pull request on GitHub (`gh api` REST or the GitHub MCP tools), fetch that pull request's head branch (`git fetch --no-tags origin <head>`); when `git merge-base --is-ancestor origin/<head> HEAD` holds, the base is that head branch, reported as `<head> (stacked on FLUX-YYY PR #n)`. In every other case the base is `develop`. A missing relation or PR state counts as no stacking.
+
+A caller that bases its work only after this bootstrap (`epic-task-implementer`, whose Starting point checks out `develop` before it and which stacks on the blocker's branch after it) ignores the `**Base**:` and `**Push target**:` lines and passes its own base and push target to `deliver-pr` › Inputs. The interactive leader passes these lines.
+
 ### Step 4: Create Git Branch
 
 1. **Determine the branch type** based on the task nature (labels, title, description):
@@ -89,6 +97,9 @@ Present the gathered context and suggest next steps:
 **Status**: Updated to In Progress
 **Environment**: {ENV}
 **Branch**: {branch-name}
+**Delivery**: {automatic | none (--no-pr)}
+**Base**: {develop | <blocker head branch> (stacked on FLUX-YYY PR #n)}
+**Push target**: {<claude/* branch> | supplied by the caller | <task branch>}
 **Doubts**: {every Doubt recorded during bootstrap (e.g. an ambiguous environment), or None}
 **OpenSpec**: {change-name or "None found"}
 **Scope**: {full | section N | N/A}
@@ -116,7 +127,7 @@ Then, based on what was found:
 
 - **OpenSpec found, proposal review `missing`, `stale` or `fresh — CHANGES_REQUESTED`**: append to the line above: "The proposal review is {missing | stale | fresh but not APPROVED}: step 3.6 records the review state as a Doubt in the step-5 plan; no audit runs." For `fresh — CHANGES_REQUESTED` that Doubt carries the review's unresolved findings.
 
-If Type is **Epic**, append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. Nothing is committed during the flow — when the user explicitly asks to commit, one commit per child is created at the end."
+If Type is **Epic**, append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. One commit per child is created at the end: without `--no-pr` right after the final result, as part of the automatic delivery (Protocol steps 11 and 13), with no order awaited; with `--no-pr` only when the user explicitly asks to commit, and no push, pull request, archive or Linear In Review move follows."
 
 - **No OpenSpec found**: "No OpenSpec reference found in the task description. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6, planning from the issue description. Step 3.6's "Never skipped: the review freshness check, then the design's facts" bullet does not apply (no change); its "Never skipped: reuse check" bullet still applies when a task taken from the issue description creates a new symbol; and step 7.4 checks the main specs after implementation."
 

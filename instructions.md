@@ -4,13 +4,15 @@
 - NUNCA non-null assertions (`!`) — manejar null/undefined explícitamente
 - NUNCA barrel files (`index.ts`), sin excepción — tampoco en `packages/shared` ni `packages/ui`: se importan por el subpath del fichero que declara el símbolo (`@packages/shared/domain/<ruta>`, `@packages/ui/components/<fichero>`)
 - NUNCA comentarios ni JSDoc — el código debe ser autoexplicativo; refactorizar (renombrar/extraer) en vez de comentar. Única excepción: directivas de linter/compilador (`biome-ignore`, `@ts-expect-error`)
-- NUNCA commits sin que el usuario lo pida explícitamente
+- NUNCA commits sin orden explícita del usuario — `/task <FLUX-XXX>` sin `--no-pr` es esa orden (entrega automática: commits, push y PR)
 - SIEMPRE `Nullable<T>` en vez de `T | null`
 - SIEMPRE pnpm desde la raíz del monorepo (nunca npm excepto en apps/mobile)
 
 ## Pipeline
 
-`/task <FLUX-XXX>` — Pipeline completo (detecta entorno automáticamente)
+`/task <FLUX-XXX>` — Pipeline completo (detecta entorno automáticamente) con entrega automática: commits, push, Preflight y PR lista para revisión, nunca mergeada
+
+`/task <FLUX-XXX> --no-pr` — Igual, pero se detiene en el resultado final: commits solo con orden explícita, sin push, PR, archivo ni paso a In Review
 
 ### Test commands
 
