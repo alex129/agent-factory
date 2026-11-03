@@ -51,10 +51,6 @@ Check if the task description contains an `## OpenSpec` reference:
 
 Record what was found (change name, scope) for the bootstrap summary.
 
-**Proposal review state.** When a change was found, run `openspec-audit-proposal` › Freshness Check on `openspec/changes/{change_name}/review.md` and record for the bootstrap summary exactly the one state that check yields: `missing`, `stale` or `fresh — <verdict>` (`APPROVED` or `CHANGES_REQUESTED`).
-
-This skill only reports the state. The leader acts on it in the "Never skipped" bullet of Protocol step 3.6.
-
 **Determine scope:**
 - If the reference is **section-level** (`— Section N`): scope is `section` with the section number(s).
 - If the reference is **change-level** (no section suffix): scope is `full`.
@@ -92,7 +88,6 @@ Present the gathered context and suggest next steps:
 **Branch**: {branch-name}
 **OpenSpec**: {change-name or "None found"}
 **Scope**: {full | section N | N/A}
-**Proposal review**: {missing | stale | fresh — APPROVED | fresh — CHANGES_REQUESTED | N/A (no OpenSpec)}
 ```
 
 If Type is **Epic**, append the child issues table:
@@ -111,8 +106,6 @@ Then, based on what was found:
 - **OpenSpec found (section-level)**: "OpenSpec change `{change-name}` found, scoped to section {N}. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6 (Explore before planning), reading ONLY section {N} of `openspec/changes/{change-name}/tasks.md`."
 
 - **OpenSpec found (full scope)**: "OpenSpec change `{change-name}` found with full scope. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6 (Explore before planning), reading all sections of `openspec/changes/{change-name}/tasks.md`."
-
-- **OpenSpec found, proposal review `missing` or `stale`**: append to the line above: "The proposal review is {missing | stale}: the "Never skipped" bullet of Protocol step 3.6 runs the proposal audit (`planning-gate` context, subject to its Lowest-Open-Section Rule) before re-verifying the design facts." For `fresh — CHANGES_REQUESTED` append instead: "The proposal review is fresh but not APPROVED: step 3.6 handles it per `openspec-audit-proposal` › Freshness Check, and step 5 lists its unresolved findings under Doubts."
 
 If Type is **Epic**, append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. Nothing is committed during the flow — when the user explicitly asks to commit, one commit per child is created at the end."
 

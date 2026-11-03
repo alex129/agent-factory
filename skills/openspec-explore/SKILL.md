@@ -150,7 +150,7 @@ The conversational stance stays. But when the conversation converges on a concre
 
 The output of this phase is a persistent artifact: `exploration.md` (see below). Writing and updating it is mandatory and exempt from the "don't auto-capture" guardrail — it IS the capture.
 
-### Step 0: Classify the idea — which environments does it touch?
+### Step 0: Classify the idea — which environments does it touch, and what size is it?
 
 Determine affected environments with evidence, not guesses:
 
@@ -169,15 +169,63 @@ Confirm each candidate — **code graph first, grep second**:
 3. Read the related capability spec(s) under `openspec/specs/<capability>/spec.md` — their requirements reveal which surfaces exist.
 4. If a shared type/schema would change, every app importing it is affected — grep the type name across `apps/`.
 
-Output: the list of affected environments, each backed by at least one file path, PLUS the graph findings reduced to the file paths, dependents and absences that bear on the idea (with the exact commands they came from) — this reduction feeds Step 1.
+Then classify the change's size from the confirmed environments and the related specs:
 
-### Step 1: Fan out Explore subagents in PARALLEL
+| Size | Rule | Research in Step 1 |
+|---|---|---|
+| S | One environment and no new capability | No subagent: graph queries plus the related spec(s) |
+| M | Neither S nor L | ONE Explore subagent covering the affected environments plus OpenSpec prior art |
+| L | Three or more environments, or a new capability | One Explore subagent per affected environment plus one for OpenSpec history, in parallel |
 
-Launch, in a single message, one Explore (read-only) subagent per affected environment PLUS one for OpenSpec history. Do not run them sequentially.
+A harness change (sources under `harness/`, `.agents/skills/`, `scripts/harness/` or the hand-maintained routines) counts as one environment for sizing.
 
-Subagents do not run graph queries themselves — anything the graph answered in Step 0 reaches them only if you paste it into their prompts, reduced to what bears on their environment.
+Record the size as `size: S|M|L` in the `exploration.md` frontmatter.
 
-**Per-environment agent prompt** (one per affected environment):
+Output: the list of affected environments, each backed by at least one file path, the size, PLUS the graph findings reduced to the file paths, dependents and absences that bear on the idea (with the exact commands they came from) — this reduction feeds Step 1.
+
+### Step 1: Research by size
+
+Research is product-focused at every size: what the product does today in the affected area, where it lives (files, endpoints, screens) and what the change must not break. Nobody reads environment README, architecture or conventions docs or skills in full — conventions are applied later by the implementation flow's digest.
+
+- **S** — no subagent. Use the Step 0 graph and grep findings and the related spec(s) read in Step 0 to list the affected surfaces, and check active-change overlap with the `openspec list --json` output from the start of the session. Prior art is not searched.
+- **M** — launch exactly ONE Explore (read-only) subagent with the **combined agent prompt** below.
+- **L** — launch, in a single message, one Explore (read-only) subagent per affected environment (**per-environment agent prompt**) PLUS one for OpenSpec history (**OpenSpec history agent prompt**). Do not run them sequentially.
+
+Subagents do not run graph queries themselves — anything the graph answered in Step 0 reaches them only if you paste it into their prompts, reduced to what bears on their environment(s).
+
+**Combined agent prompt** (size M, one agent):
+
+```
+You are researching for an OpenSpec change exploration. READ-ONLY — do not modify anything.
+
+Change idea: <one-paragraph summary as converged in conversation>
+Environments: <each affected environment with its path: apps/backend | apps/web | apps/mobile | packages/shared | harness sources>
+Keywords: <feature keywords>
+Location knowledge (from the code graph, verified in Step 0 — trust it, do not re-derive):
+<paste the Step 0 graph findings: exact file paths, dependency edges, and proven absences, each with the graphify command it came from; or "N/A — graph unavailable, fallback stated">
+
+Do not read environment README, architecture or conventions docs or skills: this research is product-focused.
+
+1. Locate the surfaces the change touches in each environment: files, endpoints, screens.
+2. Describe in user terms what the product does today in that area.
+3. List integration points the change will touch or must not break.
+4. Enumerate edge cases visible in current behaviour: null/empty states, permissions, concurrency, i18n, offline (mobile).
+5. Related capability specs: list openspec/specs/, grep -ril "<keywords>" openspec/specs/, and read spec.md of every related capability.
+6. Prior art: grep -ril "<keywords>" openspec/changes/archive/ and scan directory names. Read proposal.md and design.md of the 1-3 most similar archived changes.
+7. Overlap: check active changes (openspec/changes/*/proposal.md, excluding archive) for conflicts or dependencies.
+
+Return EXACTLY these sections (markdown, cite file paths everywhere):
+## Affected Surfaces — list: <file | endpoint | screen> — environment — planned impact
+## Current Behaviour — 3-6 bullets, product level, not a code trace
+## Integration Points
+## Edge Cases Found
+## Affected Capabilities — table: capability | spec path | requirements that would change (quote requirement headers)
+## Prior Art — per archived change: path | what it did | decisions to reuse | pitfalls it hit
+## Active Change Overlap — conflicts/dependencies, or "none"
+## Risks & Open Questions
+```
+
+**Per-environment agent prompt** (size L, one per affected environment):
 
 ```
 You are researching for an OpenSpec change exploration. READ-ONLY — do not modify anything.
@@ -187,27 +235,22 @@ Environment: <backend|web|mobile|shared> at <apps/backend|apps/web|apps/mobile|p
 Location knowledge (from the code graph, verified in Step 0 — trust it, do not re-derive):
 <paste the Step 0 graph findings relevant to this environment: exact file paths, dependency edges, and proven absences, each with the graphify command it came from; or "N/A — graph unavailable, fallback stated">
 
-1. Read the docs for this environment in full, then the skills the idea touches:
-   - backend: apps/backend/docs/README.md, architecture.md, conventions.md; skills .claude/skills/backend-*/SKILL.md (+ shared-domain-model for the HTTP contracts, enums and error codes under packages/shared/src/domain)
-   - web: apps/web/docs/README.md, architecture.md, conventions.md; skills .claude/skills/web-*/SKILL.md
-   - mobile: apps/mobile/docs/README.md, architecture.md, conventions.md; skills .claude/skills/mobile-*/SKILL.md
-   - shared: packages/shared/docs/README.md, conventions.md, package-placement.md; skill .claude/skills/shared-domain-model/SKILL.md
-   Read each skill's frontmatter description first and its body only when the description matches the idea. Never read patterns.md (an index of pointers to the skills) or domain-models.md (a pointer to apps/backend/docs/conventions.md + backend-domain-model) as sources.
-2. Locate the code relevant to the idea: routes/use cases/repositories/entities (backend), components/hooks/api files (web/mobile), types/schemas/error maps (shared).
-3. Trace the involved business logic end to end: validations, RBAC, domain events, side effects.
-4. List integration points the change will touch or must not break.
-5. Enumerate edge cases visible in current code: null/empty states, permissions, concurrency, i18n, offline (mobile).
+Do not read this environment's README, architecture or conventions docs or skills: this research is product-focused.
+
+1. Locate the surfaces the change touches: endpoints and the files behind them (backend), screens and their components (web/mobile), contracts, enums and error codes (shared).
+2. Describe in user terms what the product does today in that area.
+3. List integration points the change will touch or must not break.
+4. Enumerate edge cases visible in current behaviour: null/empty states, permissions, concurrency, i18n, offline (mobile).
 
 Return EXACTLY these sections (markdown, cite file paths everywhere):
-## Conventions That Apply — bullets, each citing the doc file and section it comes from
-## Code Map — table: file | current role | why it matters for this change
-## Business Logic Trace — narrated flow with file references
+## Affected Surfaces — list: <file | endpoint | screen> — planned impact
+## Current Behaviour — 3-6 bullets, product level, not a code trace
 ## Integration Points
 ## Edge Cases Found
-## Risks & Open Questions — what docs/code do not answer
+## Risks & Open Questions — what the code and specs do not answer
 ```
 
-**OpenSpec history agent prompt** (always launched):
+**OpenSpec history agent prompt** (size L, always launched with the per-environment agents):
 
 ```
 You are researching OpenSpec prior art for a change exploration. READ-ONLY.
@@ -218,23 +261,21 @@ Keywords: <feature keywords>
 1. Related capability specs: list openspec/specs/, grep -ril "<keywords>" openspec/specs/, and read spec.md of every related capability.
 2. Prior art: grep -ril "<keywords>" openspec/changes/archive/ and scan directory names. Read proposal.md and design.md of the 2-4 most similar archived changes.
 3. Overlap: check active changes (openspec/changes/*/proposal.md, excluding archive) for conflicts or dependencies.
-4. Read openspec/config.yaml — note the context block and per-artifact rules that will constrain proposal/design/tasks.
 
 Return EXACTLY these sections:
 ## Affected Capabilities — table: capability | spec path | requirements that would change (quote requirement headers)
-## Prior Art — per archived change: path | what it did | decisions/patterns to reuse | pitfalls it hit
+## Prior Art — per archived change: path | what it did | decisions to reuse | pitfalls it hit
 ## Active Change Overlap — conflicts/dependencies, or "none"
-## Config Constraints — config.yaml rules relevant to this change
 ## Open Questions
 ```
 
 ### Step 2: Consolidate and resolve every doubt
 
-Merge subagent reports. Every open question becomes either:
+Merge the Step 0 findings and the Step 1 reports (none for size S). Every open question becomes either:
 - **Resolved by evidence** (code/spec/prior art answers it — record where), or
 - **Escalated to the user** via the `### Open Items` format from the Gate Before Propose (why it matters + concrete example + 2+ options), then STOP and wait.
 
-No question may remain implicit. Iterate (including re-launching a targeted subagent if an answer opens new ground) until none remain.
+No question may remain implicit. Iterate (a targeted subagent for size M or L, a targeted read for size S, when an answer opens new ground) until none remain.
 
 ### Step 3: Write `exploration.md`
 
@@ -242,13 +283,14 @@ Location:
 - No change exists yet: `openspec/explorations/<slug>.md` where `<slug>` is the future kebab-case change name (create the directory if missing).
 - A change already exists: `openspec/changes/<name>/exploration.md`.
 
-It is a living document: write it after the fan-out, update it as doubts get resolved, flip `status: ready` when the checklist is complete. Template:
+It is a living document: write it after Step 1, update it as doubts get resolved, flip `status: ready` when the checklist for its size is complete. Template:
 
 ```markdown
 ---
 change: <slug>
 status: exploring | ready
 date: YYYY-MM-DD
+size: S | M | L
 environments: [shared, backend, web, mobile]  # only the affected ones
 ---
 
@@ -262,27 +304,17 @@ environments: [shared, backend, web, mobile]  # only the affected ones
 | Environment | Why affected | Evidence (file path) |
 |---|---|---|
 
-## Conventions That Apply
-<!-- Grouped per environment; every bullet cites its conventions.md or skill path and section, never patterns.md -->
-### Backend
-- <convention> (apps/backend/docs/conventions.md — "<section>")
-### Shared
-- ...
-
 ## Capabilities & Specs Affected
 | Capability | Spec path | What changes (modified / new requirement) |
 |---|---|---|
 
 ## Prior Art
+<!-- Size S: "Not searched (size S)" -->
 | Archived change | Relevance | Reuse / avoid |
 |---|---|---|
 
-## Code Map
-| File | Current role | Planned impact |
-|---|---|---|
-
-## Business Logic
-<!-- Traced flow, ASCII diagrams welcome. RBAC, events, side effects. -->
+## Affected Surfaces
+- <file | endpoint | screen> — <planned impact>
 
 ## Decisions
 | # | Decision | Rationale | Alternatives rejected |
@@ -308,21 +340,19 @@ environments: [shared, backend, web, mobile]  # only the affected ones
 
 ### Research Checklist (gate condition)
 
-Every item must be checked — with evidence in `exploration.md` — before the Gate Before Propose can pass:
+Every item the change's size needs must be checked — with evidence in `exploration.md` — before the Gate Before Propose can pass. Size S needs the 8 items tagged `[all]`; sizes M and L need all 9.
 
-- [ ] Affected environments identified with evidence (Step 0 — code graph queried for the idea's central entities, or the fallback explicitly stated)
-- [ ] Environment docs read for EVERY affected environment (subagent reports)
-- [ ] Related capability specs in `openspec/specs/` identified and read
-- [ ] Prior art searched in `openspec/changes/archive/`; similar changes reviewed
-- [ ] Active changes checked for overlap/conflicts
-- [ ] `openspec/config.yaml` rules reviewed
-- [ ] Code map built: files and integration points located
-- [ ] Business logic traced through actual code
-- [ ] Edge cases enumerated, each with a resolution or an explicit user decision
-- [ ] Every doubt resolved with evidence or by the user, or explicitly accepted as risk
-- [ ] `exploration.md` written, complete, `status: ready`
+- [ ] `[all]` Affected environments identified with evidence (Step 0 — code graph queried for the idea's central entities, or the fallback explicitly stated)
+- [ ] `[all]` Size classified (S / M / L) and recorded in the `exploration.md` frontmatter
+- [ ] `[all]` Related capability specs in `openspec/specs/` identified and read
+- [ ] `[all]` Affected surfaces located: files, endpoints, screens
+- [ ] `[all]` Active changes checked for overlap/conflicts
+- [ ] `[M, L]` Prior art searched in `openspec/changes/archive/`; similar changes reviewed
+- [ ] `[all]` Edge cases enumerated, each with a resolution or an explicit user decision
+- [ ] `[all]` Every doubt resolved with evidence or by the user, or explicitly accepted as risk
+- [ ] `[all]` `exploration.md` written, complete, `status: ready`
 
-"It's a small change" is NOT an exception — small changes get a small (but complete) research pass.
+The size sets how much research runs; the checklist for that size is still complete before the gate.
 
 <!-- END SYNC: research-phase -->
 
@@ -478,7 +508,7 @@ Even then, NEVER launch propose without the user's explicit confirmation. First 
 **Capabilities affected**: <capability (modified) / capability (new)>
 **Prior art**: <most relevant archived change(s), or "none found">
 **Exploration**: `<path to exploration.md>` (status: ready)
-**Research Checklist**: 11/11 complete
+**Research Checklist**: <8/8 for size S | 9/9 for size M or L> complete (size: <S|M|L>)
 
 **Issues found during exploration**:
 | # | Issue | Status |
@@ -532,7 +562,7 @@ But this summary is optional. Sometimes the thinking IS the value.
 - **Don't force structure** - Let patterns emerge naturally
 - **Don't skip research** - Never show Propose Readiness or move toward propose without a complete Research Checklist and a written `exploration.md`
 - **Don't auto-capture** - Offer to save insights into change artifacts, don't just do it. Exception: `exploration.md` is the mandatory output of the Research Phase — write and update it without asking
-- **Do delegate research** - Fan out parallel Explore subagents in the Research Phase instead of serial reading
+- **Do size the research** - Follow the size Step 0 sets: no subagent for S, one Explore subagent for M, the parallel fan-out for L; never read environment docs or skills in full
 - **Do visualize** - A good diagram is worth many paragraphs
 - **Do explore the codebase** - Ground discussions in reality
 - **Do question assumptions** - Including the user's and your own

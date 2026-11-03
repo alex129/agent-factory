@@ -91,7 +91,6 @@ roles:
       - animation-performance
       - mobile-native-feel
       - openspec-propose
-      - openspec-explore
   curator:
     tier: support
     effort: balanced

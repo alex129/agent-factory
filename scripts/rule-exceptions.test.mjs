@@ -55,29 +55,23 @@ const ownedRules = [
 	},
 	{
 		name: 'R2 Freshness Check',
-		signature:
-			/Different → \*\*stale|Equal → \*\*fresh|hash differs from the current|hashes match|re-audits? a fresh|no re-audit|until a user runs a `propose`-context audit/,
+		signature: /Different → \*\*stale|Equal → \*\*fresh/,
 		owners: [skillOwner],
 	},
-	{ name: 'R3 Lowest-Open-Section', signature: /lowest-numbered `## N\.` section/, owners: [skillOwner] },
-	{ name: 'R4 Resume', signature: /-nt openspec\/changes|newer than `review\.md`|R above the run number/, owners: [skillOwner] },
+	{ name: 'R3 Light audit belongs to the spec flow', signature: /belongs to the spec flow only/, owners: [skillOwner] },
 	{
-		name: 'R5 Snapshot and run number',
-		signature: /test -d openspec\/progress\/proposal-snapshot|1 \+ the highest run number/,
+		name: 'R4 Single reviewer pass and single fix batch',
+		signature: /runs once per audit|second reviewer pass or a second fix batch/,
 		owners: [skillOwner],
 	},
+	{ name: 'R5 Two audit contexts', signature: /Ask the user before the fix batch; the answer joins the fix list/, owners: [skillOwner] },
+	{ name: 'R6 No implementation flow runs the audit', signature: /Never run this audit from an implementation flow/, owners: [skillOwner] },
+	{ name: 'R7 review.md and Audit record', signature: /`- (Artifact hash|Verdict):`|^## Audit record$/m, owners: [skillOwner] },
+	{ name: 'R8 Change-Name Fallback', signature: /final artifact batch|block-leader-writes\.sh:10-11/, owners: [skillOwner] },
+	{ name: 'R9 Frozen breakdown', signature: /never adds, removes, renumbers or retags/, owners: [skillOwner] },
 	{
-		name: 'R6 Cross-session base',
-		signature: /commit that last committed|git log -1 --format=%H -- openspec\/changes|git worktree add --detach/,
-		owners: [skillOwner],
-	},
-	{ name: 'R7 review.md and Audit record', signature: /`- (Artifact hash|Verdict):`|`- Run` line|^## Audit record$/m, owners: [skillOwner] },
-	{ name: 'R8 Round cap', signature: /at most 3 review rounds|capped at 3 rounds|no extra round for leftovers/, owners: [skillOwner] },
-	{ name: 'R9 Change-Name Fallback', signature: /final artifact batch|block-leader-writes\.sh:10-11/, owners: [skillOwner] },
-	{ name: 'R10 Frozen breakdown', signature: /never adds, removes, renumbers or retags/, owners: [skillOwner] },
-	{
-		name: 'R11 Contexts',
-		signature: /records it as an Open Item with the conservative option applied|left at the cap are not fixed|never asks and (sends|records)/,
+		name: 'R10 Contexts',
+		signature: /records it as an Open Item with the conservative option applied/,
 		owners: [skillOwner],
 	},
 	{
@@ -86,11 +80,13 @@ const ownedRules = [
 		owners: ['harness/roles/reviewer.md'],
 	},
 	{
-		name: 'B audit commit staging',
-		signature: /(staging|It stages) `review\.md` and the audited artifacts/,
-		owners: ['harness/roles/leader.md', '.claude/routines/epic-task-implementer.md'],
+		name: 'B leader writes review.md only in the spec flow',
+		signature: /`review\.md`, only in the spec flow \(`openspec-propose`[^)]*the proposer routines' `unattended` audit/,
+		owners: ['harness/roles/leader.md'],
 	},
 ];
+
+const removedAuditCommit = /docs\(openspec\): audit/;
 
 function findRestatements(root, rule, files) {
 	return files.filter((file) => !rule.owners.includes(file) && rule.signature.test(readFileSync(join(root, file), 'utf8')));
@@ -227,10 +223,15 @@ test('a rule signature pasted into a non-owner file is reported', () => {
 		for (const rule of ownedRules) assert.deepEqual(findRestatements(root, rule, files), [], `${rule.name} already restated in the copied tree`);
 
 		const pastes = [
-			['harness/roles/implementer.md', 'The audit re-reads the lowest-numbered `## N.` section first.\n', 'R3 Lowest-Open-Section'],
+			['harness/roles/implementer.md', 'The proposal audit belongs to the spec flow only.\n', 'R3 Light audit belongs to the spec flow'],
 			['docs/harness/README.md', '\n## Audit record\n', 'R7 review.md and Audit record'],
 			['.claude/routines/epic-task-implementer.md', 'Verdicts of APPROVED means no unresolved CRITICAL.\n', 'A prior-finding states and verdict'],
-			['harness/roles/reviewer.md', 'The leader is staging `review.md` and the audited artifacts.\n', 'B audit commit staging'],
+			[
+				'harness/roles/reviewer.md',
+				"The leader writes `review.md`, only in the spec flow (`openspec-propose`, the proposer routines' `unattended` audit).\n",
+				'B leader writes review.md only in the spec flow',
+			],
+			['.claude/routines/epic-task-implementer.md', 'Ask the user before the fix batch; the answer joins the fix list.\n', 'R5 Two audit contexts'],
 		];
 		for (const [file, line, ruleName] of pastes) {
 			const rule = ownedRules.find((candidate) => candidate.name === ruleName);
@@ -240,6 +241,20 @@ test('a rule signature pasted into a non-owner file is reported', () => {
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+test('no source file states the removed docs(openspec): audit commit', () => {
+	const offenders = ownershipFiles.filter((file) => removedAuditCommit.test(readFileSync(join(repoRoot, file), 'utf8')));
+	assert.deepEqual(offenders, [], `the audit commit is gone but is still named at:\n${offenders.join('\n')}`);
+});
+
+test('the audit skill states the light audit: one reviewer pass, one fix batch, two contexts', () => {
+	const skill = readFileSync(join(repoRoot, skillOwner), 'utf8');
+	assert.match(skill, /one reviewer pass in PROPOSAL mode for size M or L/);
+	assert.match(skill, /at most one implementer artifact fix batch/);
+	assert.match(skill, /names one of two contexts/);
+	assert.match(skill, /never reads `review\.md`/);
+	assert.doesNotMatch(skill, /planning-gate|proposal-snapshot|3 review rounds/);
 });
 
 test('a missing source directory fails loudly', () => {

@@ -28,12 +28,13 @@ ALL Linear content this skill writes — epic title, epic description, subtask t
 
 ## Step 0.5: Proposal Review Precondition
 
-Every change passes the mandatory proposal audit before Linear issues exist. Run the Freshness Check of skill `openspec-audit-proposal` on `openspec/changes/{change_name}/review.md`:
+Linear issues exist only for a change that passed the light proposal audit of the spec flow (skill `openspec-audit-proposal`). Run that skill's Freshness Check on `openspec/changes/{change_name}/review.md`:
 
 - **fresh and APPROVED** → continue with Step 1.
-- **missing, stale, or fresh but not APPROVED** → **refuse**: create nothing in Linear, report the state (and, for a non-APPROVED verdict, its unresolved findings), and offer to run the audit in the `propose` context. Continue with Step 1 once that audit ends APPROVED.
+- **missing or stale** → **refuse**: create nothing in Linear and report the state. When a user runs this skill, offer to run the light audit in the `propose` context; continue with Step 1 once that audit ends APPROVED.
+- **fresh but not APPROVED** → **refuse**: create nothing in Linear, report its unresolved findings, and offer the user either to edit the artifacts and run a new light audit in the `propose` context, or to override.
 
-The one exception is an explicit user override, given in the user's own message or passed on by `openspec-propose` step 7 after the user overrode a non-APPROVED verdict at the cap. Silence, or the user's approval of something else, is not an override. Name the override in the Step 7 summary.
+The one exception is an explicit user override, given in the user's own message or passed on by `openspec-propose` step 7 after the user overrode a non-APPROVED verdict. Silence, or the user's approval of something else, is not an override. Name the override in the Step 7 summary.
 
 ## Step 1: Read OpenSpec Change
 
