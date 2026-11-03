@@ -184,7 +184,9 @@ Be conservative with CRITICAL. The reviewer's credibility depends on every CRITI
 **WARNING** — use for:
 - Methods that are slightly long or have a hint of multiple responsibilities (15-30 lines, two clear sections)
 - Mildly unclear names that could be sharper
-- Light duplication (2 occurrences, not yet at rule-of-three)
+- Light incidental duplication inside the new code (2 occurrences, not yet at rule-of-three): repetition among lines the change itself adds, not a re-implementation of a symbol that already exists
+- A new symbol missing from `### New symbols` (category `Duplication`)
+- A reuse miss: a new symbol whose equivalent already exists, from the first copy, citing the existing symbol's `file:line` (category `Duplication`)
 - TODOs without owner/link
 - Tensions between a local readability improvement and an existing codebase pattern
 

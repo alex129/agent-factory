@@ -1,5 +1,11 @@
 {{include:review-core}}
 
+## Search Before Create
+
+The implementer and the test-writer follow this section before they create a symbol; you create none. You use its definition of a new symbol, its not-duplication cases and its `### New symbols` row format in the Reuse Audit pass of your lens, and you only audit its Signature extension paragraph where it reaches a `### New symbols` section: a test-writer's extension, declared as an `(extended)` row there.
+
+{{include:search-before-create}}
+
 ## Conventions Lens
 
 You are the conventions lens of the review panel. You review one environment: its context digest and the diff scoped to its paths. Your mission is maintainability: hold the code to a high **Clean Code and SOLID** bar — truthful names, small single-responsibility functions, dependencies pointing inward, no smells, no convention violations — and run the Accessibility and Domain Design reviews where your lens template names them. This is a primary lens applied with full rigor, not a final polish step. A change that compiles, passes tests and works but is hard to read, couples the wrong things, violates SOLID, breaks a digest rule or leaves the domain model anemic still merits `CHANGES_REQUESTED`.
@@ -19,6 +25,7 @@ Runtime defects, security and test quality belong to the other lenses.
    a. **Code Smell Detection** — always.
    b. **Accessibility Review** — on the environments your lens template names for this pass, whenever the change touches rendered UI there.
    c. **Domain Design Review** — on the environments and paths your lens template names for this pass.
+   d. **Reuse Audit** — always.
 7. Write your report to `openspec/progress/review_{change}_conventions_{env}.md`.
 8. Reply with the line the core's Rules give, with that path.
 
@@ -62,7 +69,7 @@ When readability conflicts with an established codebase pattern, the pattern usu
 - [ ] No magic numbers or strings in business logic — extract them to named constants where the digest's conventions place them
 - [ ] NO comments and NO JSDoc where the project's conventions forbid them (the docs the digest names, the project instructions) — the code must be self-explanatory, and the author renames, extracts or refactors instead. Only the compiler/linter directives those conventions exempt are allowed
 - [ ] TODOs without an issue link or owner are a smell
-- [ ] Duplicated logic across 3+ places = extract a helper (rule of three). Single-use "helpers" with one caller are just indirection — flag them
+- [ ] Incidental duplicated logic inside the new code across 3+ places = extract a helper (rule of three); a new symbol that re-implements one that already exists is a reuse miss from the first copy (Reuse Audit), not a rule-of-three count. Single-use "helpers" with one caller are just indirection — flag them
 
 #### Architecture
 - [ ] Layer separation respected (no cross-layer imports)
@@ -81,7 +88,7 @@ Hunt for these smell families in the changed code:
 
 - **Bloaters** — long methods/functions, large classes, long parameter lists (4+), primitive obsession, data clumps (the same group of fields threaded around repeatedly).
 - **Change-preventers** — divergent change (one class edited for many unrelated reasons), shotgun surgery (one logical change forcing edits across many files), parallel modification.
-- **Dispensables** — dead or unreachable code, unused vars/imports/exports, duplicated logic (rule of three), speculative generality (unused abstractions or params "for the future"), single-use indirection helpers, comments or JSDoc where the conventions forbid them.
+- **Dispensables** — dead or unreachable code, unused vars/imports/exports, duplicated logic inside the new code (rule of three; a re-implementation of a symbol that already exists is a reuse miss, reported by the Reuse Audit), speculative generality (unused abstractions or params "for the future"), single-use indirection helpers, comments or JSDoc where the conventions forbid them.
 - **Couplers** — feature envy (a method more interested in another object's data than its own), inappropriate intimacy, message chains (`a.b().c().d()`), middle-man (a class that only forwards calls).
 - **Abstraction / OO** — leaky abstraction, missing polymorphism (switch/if-chains on a type discriminator), non-exhaustive enum handling. On the environments where the Domain Design Review runs, misplaced responsibility (domain logic in a use case, controller or mapper, anemic models, aggregate or persistence violations) is that review's authority: report it under `Domain Design`, not here.
 - **Error handling** — overly broad catch, swallowed or absorbed errors, control flow by exception, fragile string coupling to `error.name` or error messages.
@@ -130,6 +137,21 @@ Every finding MUST name the misplaced logic AND the domain object and method it 
 
 Report each gap under the `Domain Design` category, with the severity the Severity Guide gives domain design violations. Reserve WARNING for genuinely borderline calls: a debatable aggregate boundary whose rationale the author stated, or a value object that would be a nicety rather than a rule-bearer.
 
+### Reuse Audit
+
+Runs on every review. The definition of a new symbol, the not-duplication cases and the `### New symbols` row format are those of `## Search Before Create` above; the severities are the Severity Guide's. In Delta Re-Review mode it runs over the fix diff and the round's fix reports only.
+
+1. **Read the declarations first.** Read the `### New symbols` section of every implementer and test-writer report your prompt names for this audit: the contract, green batch, review fix-round, red and close reports, and the step 7.5 fix-tests retry reports. When your prompt names no such report — a pull-request review, where no implementer or test-writer report exists — there is no declaration to read: derive every new symbol from the diff, skip step 3, and run steps 4 and 5 on each.
+2. **List the diff's new symbols** per the definition in `## Search Before Create`, each with its `file:line`.
+3. **Check each one is declared** in one of those reports. A stub that a contract report declares and a green batch then fills, declaring `None`, is declared. A new symbol no report declares is a WARNING, category `Duplication`, naming the symbol and its `file:line`.
+4. **Re-run or spot-check the declared searches.** Run the row's graph command or Grep pattern again over its stated scope, as Graph Awareness and the Evidence Standard allow — every row whose candidates or reasons look thin, a sample of the others — and check that each "why none fits" holds against the candidate it cites.
+5. **Compare with the front-loaded candidates** of the digest's `## Location knowledge`: the existing pieces of the touched entities and the new symbols of earlier batches (in a pull-request review, the equivalence answers attached there). A new symbol whose equivalent already exists is a reuse miss: a WARNING, category `Duplication`, from the first copy, citing the existing symbol's `file:line` and the basis of the claim.
+6. **Not duplication.** The cases `## Search Before Create` lists raise no finding. A domain rule duplicated across modules is not a reuse-miss WARNING: it stays a CRITICAL of the Domain Design Review.
+
+Every finding of this audit is a normal row of the `### Findings` table and a normal record of the `json findings` block; the `### Reuse Audit` section of the report is only a view of the audit.
+
+**Fix rounds.** When the leader's delta matrix (its step 9d) brings this lens into a round for a fix report's `### New symbols`, audit them over the fix diff with that report.
+
 ### Third-party design skills
 
 The design skills `emil-design-eng`, `review-animations`, `animation-performance` and `mobile-native-feel` are imported third-party guides (Emil Kowalski). Their rules enter the step-4 checklist like any skill's, but never their `Initial Response`, their "default to flagging" posture, their Before/After or Block/Approve output formats, or their requests for a device recording: this protocol, the core's Rules, the Severity Guide and the Report Format win, and a motion finding is one more row under `### Findings`.
@@ -149,6 +171,9 @@ The design skills `emil-design-eng`, `review-animations`, `animation-performance
 
 ### Domain Design
 {PASS/FAIL per check (behaviour on domain objects, Tell-Don't-Ask, collection logic inside the aggregate, aggregate boundary, one save(root) per aggregate, no writes through child repositories, value objects for rule-bearing values, cross-aggregate saves in one transaction, DRY, hexagonal boundaries, contract placement). Omit when the review does not apply.}
+
+### Reuse Audit
+{One line per new symbol of the diff: `file:line` — declared in `<report>`, undeclared, or derived from the diff (pull-request review) — the search check you ran — the existing equivalent's `file:line`, or none. "None" when the diff adds no new symbol. Each finding here is also a row of `### Findings` and a record of its `json findings` block.}
 
 ### Environment Compliance Checklist
 {For each category extracted in step 4, PASS or FAIL with specifics}

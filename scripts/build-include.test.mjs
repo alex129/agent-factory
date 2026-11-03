@@ -10,6 +10,7 @@ const CLAUDE_AGENTS_DIR = '.claude/agents';
 const CODEX_AGENTS_DIR = '.codex/agents';
 const CLAUDE_EXPLORE = 'Explore';
 const CODEX_EXPLORE = 'explore';
+const NEW_SYMBOL_MARKER = 'any new public method added to an existing class';
 
 const roots = [];
 
@@ -48,6 +49,13 @@ function descriptionOf(content) {
 	const match = content.match(/^description(?::| =) "(.*)"$/m);
 	assert.ok(match, 'generated role file has no description line');
 	return match[1];
+}
+
+function assertFragmentInsideSection(label, body, sectionStart) {
+	const marker = body.indexOf(NEW_SYMBOL_MARKER, sectionStart);
+	assert.ok(marker > sectionStart, `${label} lacks the search-before-create fragment text after ## Search Before Create`);
+	const nextSection = body.indexOf('\n## ', sectionStart + 1);
+	assert.ok(nextSection === -1 || marker < nextSection, `${label} places the fragment text outside ## Search Before Create`);
 }
 
 function renderCore(core, explore, agentsDir) {
@@ -192,6 +200,140 @@ describe('generated role bodies', () => {
 			} else {
 				assert.match(description, /red unit tests[^.;]*before (?:its|the implementer's) green batches/, `${label} lacks the red-before-green order`);
 			}
+		}
+	});
+
+	test('build a role body holding two top-level include lines', () => {
+		const root = createRepoCopy();
+		writeHarnessRole(root, 'first-core', 'First core text {{explore}}\n');
+		writeHarnessRole(root, 'second-core', 'Second core text {{agents-dir}}\n');
+		writeHarnessRole(root, 'reviewer', 'Intro\n{{include:first-core}}\nMiddle\n{{include:second-core}}\nOutro\n');
+
+		const claude = fileOf(buildClaudeManifest(root), '.claude/agents/reviewer.md');
+		assert.ok(claude.includes('Intro\nFirst core text Explore\nMiddle\nSecond core text .claude/agents\nOutro'));
+		assert.ok(!claude.includes('{{include:'));
+
+		const codex = fileOf(buildCodexManifest(root), '.codex/agents/reviewer.toml');
+		assert.ok(codex.includes('Intro\nFirst core text explore\nMiddle\nSecond core text .codex/agents\nOutro'));
+		assert.ok(!codex.includes('{{include:'));
+	});
+
+	test('carry the search-before-create fragment text in the implementer and test-writer on both providers', () => {
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const codex = buildCodexManifest(REPO_ROOT);
+		const bodies = [
+			['Claude implementer', fileOf(claude, `${CLAUDE_AGENTS_DIR}/implementer.md`)],
+			['Codex implementer', fileOf(codex, `${CODEX_AGENTS_DIR}/implementer.toml`)],
+			['Claude test-writer', fileOf(claude, `${CLAUDE_AGENTS_DIR}/test-writer.md`)],
+			['Codex test-writer', fileOf(codex, `${CODEX_AGENTS_DIR}/test-writer.toml`)],
+		];
+		for (const [label, body] of bodies) {
+			assert.ok(body.includes(NEW_SYMBOL_MARKER), `${label} lacks the search-before-create fragment text`);
+			assert.ok(!body.includes('{{include:'), `${label} keeps an include token`);
+		}
+	});
+
+	test('place the search-before-create section after Pattern Authority in the implementer on both providers', () => {
+		const bodies = [
+			['Claude implementer', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/implementer.md`)],
+			['Codex implementer', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/implementer.toml`)],
+		];
+		for (const [label, body] of bodies) {
+			const patternAuthority = body.indexOf('\n## Pattern Authority\n');
+			const searchBeforeCreate = body.indexOf('\n## Search Before Create\n');
+			assert.ok(patternAuthority >= 0, `${label} lacks ## Pattern Authority`);
+			assert.ok(searchBeforeCreate > patternAuthority, `${label} places ## Search Before Create before ## Pattern Authority`);
+			assertFragmentInsideSection(label, body, searchBeforeCreate);
+		}
+	});
+
+	test('list New symbols right after Behaviour removed/changed in the implementer Report Format on both providers', () => {
+		const bodies = [
+			['Claude implementer', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/implementer.md`)],
+			['Codex implementer', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/implementer.toml`)],
+		];
+		for (const [label, body] of bodies) {
+			const reportFormat = body.indexOf('\n## Report Format\n');
+			assert.ok(reportFormat >= 0, `${label} lacks ## Report Format`);
+			const behaviour = body.indexOf('\n### Behaviour removed/changed\n', reportFormat);
+			assert.ok(behaviour > reportFormat, `${label} Report Format lacks ### Behaviour removed/changed`);
+			const nextSubheading = body.indexOf('\n### ', behaviour + 1);
+			assert.ok(
+				body.startsWith('\n### New symbols\n', nextSubheading),
+				`${label} Report Format does not list ### New symbols right after ### Behaviour removed/changed`,
+			);
+		}
+	});
+
+	test('carry the search-before-create section and a New symbols report section in the test-writer on both providers', () => {
+		const bodies = [
+			['Claude test-writer', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/test-writer.md`)],
+			['Codex test-writer', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/test-writer.toml`)],
+		];
+		for (const [label, body] of bodies) {
+			const searchBeforeCreate = body.indexOf('\n## Search Before Create\n');
+			assert.ok(searchBeforeCreate >= 0, `${label} lacks ## Search Before Create`);
+			assertFragmentInsideSection(label, body, searchBeforeCreate);
+			const reportFormat = body.indexOf('\n## Report Format\n');
+			assert.ok(reportFormat >= 0, `${label} lacks ## Report Format`);
+			assert.ok(body.indexOf('\n### New symbols\n', reportFormat) > reportFormat, `${label} Report Format lacks ### New symbols`);
+		}
+	});
+
+	test('carry both the review core text and the search-before-create fragment text in the conventions lens on both providers', () => {
+		const core = readFileSync(join(REPO_ROOT, 'harness', 'roles', 'review-core.md'), 'utf8');
+		const bodies = [
+			[
+				'Claude reviewer-conventions',
+				fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/reviewer-conventions.md`),
+				CLAUDE_EXPLORE,
+				CLAUDE_AGENTS_DIR,
+			],
+			[
+				'Codex reviewer-conventions',
+				fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/reviewer-conventions.toml`),
+				CODEX_EXPLORE,
+				CODEX_AGENTS_DIR,
+			],
+		];
+		for (const [label, body, explore, agentsDir] of bodies) {
+			assert.ok(body.includes(renderCore(core, explore, agentsDir)), `${label} lacks the review core text`);
+			assert.ok(body.includes(NEW_SYMBOL_MARKER), `${label} lacks the search-before-create fragment text`);
+			assert.ok(!body.includes('{{include:'), `${label} keeps an include token`);
+		}
+	});
+
+	test('place the search-before-create fragment text inside its own section in the conventions lens on both providers', () => {
+		const bodies = [
+			['Claude reviewer-conventions', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/reviewer-conventions.md`)],
+			['Codex reviewer-conventions', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/reviewer-conventions.toml`)],
+		];
+		for (const [label, body] of bodies) {
+			const searchBeforeCreate = body.indexOf('\n## Search Before Create\n');
+			assert.ok(searchBeforeCreate >= 0, `${label} lacks ## Search Before Create`);
+			assertFragmentInsideSection(label, body, searchBeforeCreate);
+		}
+	});
+
+	test('keep the search-before-create fragment text out of the reviewer, the other lenses and the finding verifier on both providers', () => {
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const codex = buildCodexManifest(REPO_ROOT);
+		for (const role of ['reviewer', 'reviewer-correctness', 'reviewer-security', 'reviewer-tests', 'finding-verifier']) {
+			const claudeBody = fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`);
+			const codexBody = fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`);
+			assert.ok(!claudeBody.includes(NEW_SYMBOL_MARKER), `Claude ${role} carries the search-before-create fragment text`);
+			assert.ok(!codexBody.includes(NEW_SYMBOL_MARKER), `Codex ${role} carries the search-before-create fragment text`);
+		}
+	});
+
+	test('carry the search-before-create fragment text in the leader on both providers', () => {
+		const bodies = [
+			['Claude leader', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`)],
+			['Codex leader', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`)],
+		];
+		for (const [label, body] of bodies) {
+			assert.ok(body.includes(NEW_SYMBOL_MARKER), `${label} lacks the search-before-create fragment text`);
+			assert.ok(!body.includes('{{include:'), `${label} keeps an include token`);
 		}
 	});
 
