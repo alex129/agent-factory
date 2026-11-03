@@ -42,7 +42,7 @@ roles:
       - pick-ui-library
       - mobile-native-feel
   test-writer:
-    tier: support
+    tier: builder
     effort: balanced
     hooks: [block-unscoped-test-runs]
     session_hooks: []

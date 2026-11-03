@@ -29,36 +29,22 @@ if is_biome_write "$CMD"; then
 fi
 
 SCOPED_PACKAGE='^@?[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?$'
-SCOPED_TEST_FILE='^[A-Za-z0-9_@/][A-Za-z0-9_@/.+-]*\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
-NON_UNIT_SEGMENT='(^|/)(integration|e2e)(/|$)'
 
 is_scoped_package() {
   [[ "$1" =~ $SCOPED_PACKAGE ]] && [[ "$1" != *..* ]]
-}
-
-is_scoped_test_file() {
-  [[ "$1" =~ $SCOPED_TEST_FILE ]] && [[ "$1" != *..* ]] && ! [[ "$1" =~ $NON_UNIT_SEGMENT ]]
 }
 
 are_scoped_test_files() {
   [ "$#" -ge 1 ] || return 1
   local file
   for file in "$@"; do
-    is_scoped_test_file "$file" || return 1
+    is_scoped_unit_test_file "$file" || return 1
   done
 }
 
-# Only plain words: letters, digits, spaces and the path/flag characters a
-# scoped check needs. Quotes, globs, $, ~, braces and every shell operator fall
-# through to the block check.
-has_only_plain_words() {
-  [[ "$1" =~ ^[A-Za-z0-9\ @/._=+-]+$ ]]
-}
-
 is_scoped_check() {
-  has_only_plain_words "$1" || return 1
-  local -a words
-  read -ra words <<< "$1"
+  split_scoped_words "$1" || return 1
+  local -a words=("${SCOPED_WORDS[@]}")
   [ "${words[0]}" = "pnpm" ] || return 1
 
   local package next

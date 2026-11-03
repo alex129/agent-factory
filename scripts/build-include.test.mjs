@@ -44,6 +44,12 @@ function fileOf(manifest, path) {
 	return file.content.toString('utf8');
 }
 
+function descriptionOf(content) {
+	const match = content.match(/^description(?::| =) "(.*)"$/m);
+	assert.ok(match, 'generated role file has no description line');
+	return match[1];
+}
+
 function renderCore(core, explore, agentsDir) {
 	return core.split('{{explore}}').join(explore).split('{{agents-dir}}').join(agentsDir).replace(/^\n+/, '').replace(/\s+$/, '');
 }
@@ -160,6 +166,33 @@ describe('generated role bodies', () => {
 		}
 		assert.ok(!claude.includes('{{include:'));
 		assert.ok(!codex.includes('{{include:'));
+	});
+
+	test('state the test-first order in the implementer and test-writer descriptions on both providers', () => {
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const codex = buildCodexManifest(REPO_ROOT);
+		const descriptions = [
+			['Claude implementer', descriptionOf(fileOf(claude, `${CLAUDE_AGENTS_DIR}/implementer.md`)), 'implementer'],
+			['Codex implementer', descriptionOf(fileOf(codex, `${CODEX_AGENTS_DIR}/implementer.toml`)), 'implementer'],
+			['Claude test-writer', descriptionOf(fileOf(claude, `${CLAUDE_AGENTS_DIR}/test-writer.md`)), 'test-writer'],
+			['Codex test-writer', descriptionOf(fileOf(codex, `${CODEX_AGENTS_DIR}/test-writer.toml`)), 'test-writer'],
+		];
+		for (const [label, description, role] of descriptions) {
+			if (role === 'implementer') {
+				assert.match(
+					description,
+					/contract batch[^.]*before the test-writer(?:'s| writes the) red unit tests/,
+					`${label} lacks the contract-before-red order`,
+				);
+				assert.match(
+					description,
+					/green batch(?:es)? that makes? (?:them|those red tests) pass without ever editing them/,
+					`${label} lacks the never-edit-red rule`,
+				);
+			} else {
+				assert.match(description, /red unit tests[^.;]*before (?:its|the implementer's) green batches/, `${label} lacks the red-before-green order`);
+			}
+		}
 	});
 
 	test('generate no agent for the review core itself', () => {
