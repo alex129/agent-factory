@@ -10,6 +10,7 @@ roles:
     skills:
       - test-impact
       - openspec-audit-proposal
+      - deliver-pr
   implementer:
     tier: builder
     effort: balanced
