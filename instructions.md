@@ -7,6 +7,7 @@
 - NUNCA commits sin orden explícita del usuario — `/task <FLUX-XXX>` sin `--no-pr` es esa orden (entrega automática: commits, push y PR)
 - SIEMPRE `Nullable<T>` en vez de `T | null`
 - SIEMPRE pnpm desde la raíz del monorepo (nunca npm excepto en apps/mobile)
+- NUNCA `cd` y una redirección de salida (`>`, `>>`, `2>&1`, `2>/dev/null`) en el mismo comando — dispara una aprobación manual imposible de silenciar y `danger-guard` lo deniega; usa rutas absolutas, `git -C <dir>`, `pnpm --dir <dir>`/`--filter` o `npm --prefix <dir>`. `cd apps/mobile && npm test` (sin redirección) sí vale
 
 ## Pipeline
 

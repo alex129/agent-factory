@@ -100,6 +100,27 @@ describe('parseRunMetrics', () => {
 		assert.equal(v, 1);
 		assert.throws(() => parseRunMetrics(bodyWith(`<!-- run-metrics ${JSON.stringify(unversioned)} -->`)), RunMetricsError);
 	});
+
+	test('should return the last block when the body quotes an example run-metrics comment before the real one', () => {
+		const run = runOf({ phases: { plan: span(12) } });
+		const body = `El leader escribe \`<!-- run-metrics {"v":1,…} -->\` en el PR.\n${bodyWith(`<!-- run-metrics ${JSON.stringify(run)} -->`)}`;
+
+		assert.deepEqual(parseRunMetrics(body), run);
+	});
+
+	test('should return the last block when the body carries two valid run-metrics comments', () => {
+		const earlier = runOf({ size: 'S' });
+		const later = runOf({ size: 'L' });
+		const body = `<!-- run-metrics ${JSON.stringify(earlier)} -->\n${bodyWith(`<!-- run-metrics ${JSON.stringify(later)} -->`)}`;
+
+		assert.deepEqual(parseRunMetrics(body), later);
+	});
+
+	test('should throw a RunMetricsError when the last run-metrics comment does not parse after a valid one', () => {
+		const body = `<!-- run-metrics ${JSON.stringify(runOf())} -->\n${bodyWith('<!-- run-metrics {"v":1,"issue": -->')}`;
+
+		assert.throws(() => parseRunMetrics(body), RunMetricsError);
+	});
 });
 
 describe('aggregate', () => {

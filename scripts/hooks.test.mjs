@@ -1366,7 +1366,6 @@ const guardFlagged = [
 	['git-discard-all', 'git restore .', guardRepo],
 	['git-branch-force-delete', 'git branch -D old', guardRepo],
 	['recursive-delete-dangerous', 'rm -rf .', guardRepo],
-	['recursive-delete-dangerous', 'rm -rf "$W"', guardRepo],
 	['recursive-delete-dangerous', `rm -rf ${join(guardHome, 'code')}`, guardRepo],
 	['recursive-delete-dangerous', `rm -rf ${guardHome}`, guardRepo],
 	['recursive-delete-dangerous', 'rm -rf "$HOME"', guardRepo],
@@ -1395,8 +1394,6 @@ const guardFlagged = [
 	['recursive-delete-dangerous', 'if true; then rm -rf .; fi', guardRepo],
 	['git-push-force', '{ git push -f; }', guardRepo],
 	['git-push-force', '! git push -f', guardRepo],
-	['recursive-delete-dangerous', 'find . -print0 | xargs -0 rm -rf', guardRepo],
-	['recursive-delete-dangerous', 'ls | xargs rm -rf', guardRepo],
 	['prisma-reset', 'pnpm prisma migrate reset', guardRepo],
 	['prisma-reset', 'pnpm --filter backend prisma migrate reset', guardRepo],
 	['git-reset-hard', 'timeout 60 git reset --hard', guardRepo],
@@ -1406,6 +1403,8 @@ const guardFlagged = [
 	['git-reset-hard', 'time { git reset --hard; }', guardRepo],
 	['git-reset-hard', 'coproc git reset --hard', guardRepo],
 	['git-reset-hard', 'case $x in a) git reset --hard;; esac', guardRepo],
+	['recursive-delete-dangerous', 'rm -rf $S ~', guardRepo],
+	['recursive-delete-dangerous', 'rm -rf $S && rm -rf .', guardRepo],
 ];
 
 test('danger-guard asks for a flagged command when the session is not remote', () => {
@@ -1444,6 +1443,61 @@ test('danger-guard exits 2 with a stderr reason under the codex provider', () =>
 	}
 });
 
+const guardDeniedAlways = [
+	['recursive-delete-unprovable', 'rm -rf "$W"'],
+	['recursive-delete-unprovable', 'rm -rf $S'],
+	['recursive-delete-unprovable', 'rm -rf $S/*'],
+	['recursive-delete-unprovable', 'rm -rf `pwd`/x'],
+	['recursive-delete-unprovable', 'find "$W" -delete'],
+	['recursive-delete-unprovable', 'find . -print0 | xargs -0 rm -rf'],
+	['recursive-delete-unprovable', 'ls | xargs rm -rf'],
+	['recursive-delete-unprovable', 'S=/tmp/x; rm -rf $S && cd apps && cp a b 2>&1 | tail -3'],
+	['cd-with-redirection', 'cd apps/mobile && npm test > out.log'],
+	['cd-with-redirection', 'cd apps/mobile && npm test >> out.log'],
+	['cd-with-redirection', 'cd apps/mobile && npm test 2> err.log'],
+	['cd-with-redirection', 'cd apps/mobile && npm test &> out.log'],
+	['cd-with-redirection', 'cd apps/mobile && npm test 2>&1 | tail -3'],
+	['cd-with-redirection', 'cd apps/mobile && npm test >/dev/null'],
+	['cd-with-redirection', 'cd apps/mobile && npm test 2>/dev/null'],
+	['cd-with-redirection', 'ls > out.log; cd apps'],
+	['cd-with-redirection', '(cd apps && ls) > out.log'],
+];
+
+const DENY_ALWAYS_SESSIONS = [
+	['not remote', {}],
+	['attended remote', { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_SESSION_ATTENDED: '1' }],
+	['unattended remote', { CLAUDE_CODE_REMOTE: 'true' }],
+];
+
+const RETRY_REASON = /\. Do not ask the person; rewrite the command and run it again: .+\.$/;
+const ASKS_THE_PERSON = /the person confirms|ask the person in chat|Report this denial as an incident/;
+
+test('danger-guard denies a deny-always command with a retry reason in every Claude session', () => {
+	for (const [rule, command] of guardDeniedAlways) {
+		for (const [session, extra] of DENY_ALWAYS_SESSIONS) {
+			const decision = decisionOf(runGuard(command, guardRepo, extra));
+			assert.equal(decision.hookEventName, 'PreToolUse', `${session}: ${command}: event`);
+			assert.equal(decision.permissionDecision, 'deny', `${session}: ${command}: deny`);
+			assert.ok(decision.permissionDecisionReason.startsWith(`${rule}: this command `), `${session}: ${command}: reason names ${rule}`);
+			assert.match(decision.permissionDecisionReason, RETRY_REASON, `${session}: ${command}: rewrite and retry`);
+			assert.doesNotMatch(decision.permissionDecisionReason, ASKS_THE_PERSON, `${session}: ${command}: never asks the person`);
+		}
+	}
+});
+
+test('danger-guard exits 2 with the retry reason for a deny-always command under the codex provider', () => {
+	for (const [rule, command] of guardDeniedAlways) {
+		for (const [session, extra] of DENY_ALWAYS_SESSIONS) {
+			const result = runGuard(command, guardRepo, { ...extra, HARNESS_PROVIDER: 'codex' });
+			assert.equal(result.code, BLOCK, `${session}: ${command}: exit 2`);
+			assert.equal(result.stdout, '', `${session}: ${command}: no stdout`);
+			assert.ok(result.stderr.startsWith(`${rule}: this command `), `${session}: ${command}: stderr names ${rule}`);
+			assert.match(result.stderr.trim(), RETRY_REASON, `${session}: ${command}: rewrite and retry`);
+			assert.doesNotMatch(result.stderr, ASKS_THE_PERSON, `${session}: ${command}: never asks the person`);
+		}
+	}
+});
+
 test('danger-guard stays silent on commands that must pass', () => {
 	const silent = [
 		'echo "git reset --hard"',
@@ -1470,6 +1524,15 @@ test('danger-guard stays silent on commands that must pass', () => {
 		'time pnpm --filter backend test',
 		'function f { echo hi; }',
 		'diff <(ls) <(ls)',
+		'cd apps/mobile && npm test',
+		'cd apps && echo "a > b"',
+		"cd apps && echo 'a > b'",
+		'cd apps && echo a \\> b',
+		'cd x && diff <(ls) >(cat)',
+		'ls > out.log',
+		'pnpm --filter backend test 2>&1 | tail -3',
+		'rm -rf /tmp/claude-0/x/scratchpad/y',
+		'rm -rf openspec/progress/x',
 	];
 	for (const command of silent) {
 		for (const extra of [{}, { CLAUDE_CODE_REMOTE: 'true' }, { HARNESS_PROVIDER: 'codex' }]) {
@@ -1649,6 +1712,7 @@ const documentedLimits = [
 	['xargs in --replace mode', 'ls | xargs --replace rm -rf {}'],
 	['earlier cd in the same command', 'cd .. && rm -rf fluxput-app'],
 	['git restore --staged only unstages', 'git restore --staged .'],
+	['cd with a redirection quoted inside bash -c', "cd apps && bash -c 'ls > out.log'"],
 ];
 
 test('danger-guard stays silent on one example of each documented limit', () => {

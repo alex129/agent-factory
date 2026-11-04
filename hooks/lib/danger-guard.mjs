@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, resolve, sep } from 'node:path';
-import { baseName, expand, findStartPaths, isOption, positionals, skipOptions } from './shell-unwrap.mjs';
+import { baseName, expand, findStartPaths, isOption, positionals, skipOptions, withoutHeredocs } from './shell-unwrap.mjs';
 
 const GIT_GLOBAL_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix']);
 const GIT_PUSH_OPTIONS_WITH_VALUE = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
@@ -18,6 +18,11 @@ const GLOB = /[*?[]/;
 const LITERAL_DANGEROUS = new Set(['/', '.', '..', '*']);
 const GIT_ROOT_TIMEOUT_MS = 2000;
 const CODEX_EXIT_STATUS = 2;
+const TARGET_DANGEROUS = 'dangerous';
+const TARGET_UNPROVABLE = 'unprovable';
+const TARGET_SAFE = 'safe';
+const CD = 'cd';
+const ALWAYS_DENY = 'deny';
 
 const isShortCluster = (word) => /^-[A-Za-z]+$/.test(word);
 const hasShortFlag = (args, letter) => args.some((word) => isShortCluster(word) && word.includes(letter));
@@ -221,17 +226,46 @@ function isDangerousGlob(pattern, context) {
 	return !canonical(directory).some((path) => context.roots().some((root) => isStrictlyInside(path, root)));
 }
 
-function isDangerousTarget(operand, context) {
+function targetVerdict(operand, context) {
 	const word = withoutTrailingSlashes(operand);
-	if (LITERAL_DANGEROUS.has(word)) return true;
+	if (LITERAL_DANGEROUS.has(word)) return TARGET_DANGEROUS;
 	const expanded = expandHome(word, context.home);
-	if (UNPROVABLE.test(expanded)) return true;
-	if (GLOB.test(expanded)) return isDangerousGlob(expanded, context);
-	return isDangerousPath(resolve(context.cwd, expanded), context);
+	if (UNPROVABLE.test(expanded)) return TARGET_UNPROVABLE;
+	const dangerous = GLOB.test(expanded) ? isDangerousGlob(expanded, context) : isDangerousPath(resolve(context.cwd, expanded), context);
+	return dangerous ? TARGET_DANGEROUS : TARGET_SAFE;
 }
 
-const recursiveDeleteRule = (context) => (argv) =>
-	[...rmTargets(argv), ...findDeleteTargets(argv)].some((target) => isDangerousTarget(target, context));
+const recursiveDeleteRule = (verdict) => (context) => (argv) =>
+	[...rmTargets(argv), ...findDeleteTargets(argv)].some((target) => targetVerdict(target, context) === verdict);
+
+function hasUnquotedOutputRedirection(command) {
+	let quote = null;
+	for (let i = 0; i < command.length; i++) {
+		const c = command[i];
+		if (quote === "'") {
+			if (c === quote) quote = null;
+			continue;
+		}
+		if (c === '\\') {
+			i++;
+			continue;
+		}
+		if (quote === '"') {
+			if (c === quote) quote = null;
+			continue;
+		}
+		if (c === '"' || c === "'") {
+			quote = c;
+			continue;
+		}
+		if (c === '>' && command[i + 1] !== '(') return true;
+	}
+	return false;
+}
+
+const runsCd = (argvs) => argvs.some((argv) => baseName(argv[0]) === CD);
+
+const isCdWithRedirection = (command, argvs) => runsCd(argvs) && hasUnquotedOutputRedirection(withoutHeredocs(command));
 
 const RULES = [
 	{
@@ -272,9 +306,24 @@ const RULES = [
 	},
 	{
 		id: 'recursive-delete-dangerous',
-		why: 'recursively deletes the home directory, the repository or an ancestor of it, a .git directory, or a path that cannot be proven to stay inside the repository',
+		why: 'recursively deletes the home directory, the repository or an ancestor of it, a .git directory, or a glob that cannot be proven to stay inside the repository',
 		alternative: 'delete named literal paths inside the repository, such as `rm -rf openspec/progress/<file>`',
-		match: recursiveDeleteRule,
+		match: recursiveDeleteRule(TARGET_DANGEROUS),
+	},
+	{
+		id: 'recursive-delete-unprovable',
+		why: 'recursively deletes a target held in a variable or a command substitution, which cannot be proven safe before it runs',
+		alternative: 'write the literal path; a literal path outside the home, the repository, its ancestors and `.git` is allowed',
+		match: recursiveDeleteRule(TARGET_UNPROVABLE),
+		always: ALWAYS_DENY,
+	},
+	{
+		id: 'cd-with-redirection',
+		why: 'runs `cd` and redirects output in the same command, a shape that triggers a manual approval prompt no setting can silence',
+		alternative:
+			'drop the `cd` and use absolute paths, `git -C <dir>`, `pnpm --dir <dir>` or `pnpm --filter <pkg>`, or `npm --prefix <dir>`; a `cd` with no redirection is allowed',
+		matchCommand: isCdWithRedirection,
+		always: ALWAYS_DENY,
 	},
 	{
 		id: 'prisma-reset',
@@ -296,15 +345,25 @@ const RULES = [
 	},
 ];
 
-function matchingRule(command, cwd) {
-	const context = targetContext(cwd);
-	const matchers = RULES.map((rule) => ({ rule, test: rule.match(context) }));
-	for (const argv of expand(command)) {
-		if (argv.length === 0) continue;
+const deniesAlways = (rule) => rule.always === ALWAYS_DENY;
+
+function firstSegmentRule(rules, argvs, context) {
+	const matchers = rules.filter((rule) => rule.match !== undefined).map((rule) => ({ rule, test: rule.match(context) }));
+	for (const argv of argvs) {
 		const hit = matchers.find(({ test }) => test(argv));
 		if (hit) return hit.rule;
 	}
 	return null;
+}
+
+const firstCommandRule = (rules, command, argvs) => rules.find((rule) => rule.matchCommand?.(command, argvs) === true) ?? null;
+
+function matchingRule(command, cwd) {
+	const context = targetContext(cwd);
+	const argvs = expand(command).filter((argv) => argv.length > 0);
+	const confirmable = RULES.filter((rule) => !deniesAlways(rule));
+	const retryable = RULES.filter(deniesAlways);
+	return firstSegmentRule(confirmable, argvs, context) ?? firstSegmentRule(retryable, argvs, context) ?? firstCommandRule(retryable, command, argvs);
 }
 
 function isAttended(env) {
@@ -322,7 +381,15 @@ const askReason = (rule) => `${rule.id}: this command ${rule.why}. It cannot be 
 const denyReason = (rule) =>
 	`${rule.id}: this command ${rule.why}, and this session is unattended. Do not run it and do not reach the same result another way. Safe alternative: ${rule.alternative}. Report this denial as an incident in your report instead of retrying.`;
 
-const codexReason = (rule) => `${rule.id}: irreversible; ask the person in chat — they run it`;
+const retryReason = (rule) =>
+	`${rule.id}: this command ${rule.why}. Do not ask the person; rewrite the command and run it again: ${rule.alternative}.`;
+
+const codexReason = (rule) => (deniesAlways(rule) ? retryReason(rule) : `${rule.id}: irreversible; ask the person in chat — they run it`);
+
+function claudeRuleDecision(rule, env) {
+	if (deniesAlways(rule)) return claudeDecision('deny', retryReason(rule));
+	return isAttended(env) ? claudeDecision('ask', askReason(rule)) : claudeDecision('deny', denyReason(rule));
+}
 
 function render(rule, env) {
 	if (env.HARNESS_PROVIDER === 'codex') {
@@ -330,8 +397,7 @@ function render(rule, env) {
 		process.exitCode = CODEX_EXIT_STATUS;
 		return;
 	}
-	const decision = isAttended(env) ? claudeDecision('ask', askReason(rule)) : claudeDecision('deny', denyReason(rule));
-	process.stdout.write(decision);
+	process.stdout.write(claudeRuleDecision(rule, env));
 }
 
 function run() {

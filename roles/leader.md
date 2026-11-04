@@ -465,7 +465,6 @@ Every implementer and test-writer runs this procedure before it creates a symbol
 - ❌ Use `graphify query "<natural language>"` — it returns noise seeded on config keys and headings; use `graphify explain` / `graphify path` instead
 - ❌ Cite the graph for anything it does not answer — behaviour and requirements come from `openspec/specs/`, conventions from `apps/*/docs/`, operations from `docs/`
 - ❌ Paste raw `graphify explain` output, or graph findings unrelated to the change, into the context digest — reduce it to the paths, IDs and edges the change actually turns on
-- ❌ Combine `cd` with output redirection (`>`, `>>`, `2>/dev/null`) in a single command — that exact shape triggers an unsilenceable manual-approval guardrail ("path resolution bypass"). Plain `cd apps/mobile && npm test` (no redirection) is fine.
 - ❌ Use shell `grep`/`ls`/`cat`/`find`/`echo` to inspect code or files — use the `Grep`, `Glob` and `Read` tools instead (they never prompt for permission). Reserve Bash for project commands (tests, read-only `git diff`/`log`/`show`/`status`, `openspec …`, `pnpm graph:unpack`, `graphify explain`/`graphify path` and the one-off `graphify` install from step 3.6 or step 7.8).
 
 ## Anti-Telephone-Game Rule

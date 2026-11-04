@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 const SCHEMA_VERSION = 1;
 const PHASES = ['plan', 'implement', 'verify', 'review', 'curate', 'deliver', 'ci'];
 const UNKNOWN_SIZE = 'unknown';
-const RUN_METRICS_COMMENT = /<!-- run-metrics (.*) -->/;
+const RUN_METRICS_COMMENT = /<!-- run-metrics (.*) -->/g;
 const P90_NUMERATOR = 9;
 const P90_DENOMINATOR = 10;
 const MINUTE_MS = 60_000;
@@ -21,7 +21,7 @@ const GH_MAX_BUFFER = 256 * 1024 * 1024;
 export class RunMetricsError extends Error {}
 
 export function parseRunMetrics(body) {
-	const match = typeof body === 'string' ? body.match(RUN_METRICS_COMMENT) : null;
+	const match = typeof body === 'string' ? ([...body.matchAll(RUN_METRICS_COMMENT)].at(-1) ?? null) : null;
 	if (!match) return null;
 	const run = parseJson(match[1]);
 	if (run?.v !== SCHEMA_VERSION) {
