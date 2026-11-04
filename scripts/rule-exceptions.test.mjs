@@ -50,6 +50,78 @@ const skillOwner = '.agents/skills/openspec-audit-proposal/SKILL.md';
 
 const deliverPrSkillPath = '.agents/skills/deliver-pr/SKILL.md';
 
+const leaderRolePath = 'harness/roles/leader.md';
+
+const curatorRolePath = 'harness/roles/curator.md';
+
+const testWriterRolePath = 'harness/roles/test-writer.md';
+
+function leaderRole() {
+	return readFileSync(join(repoRoot, leaderRolePath), 'utf8');
+}
+
+function curatorRole() {
+	return readFileSync(join(repoRoot, curatorRolePath), 'utf8');
+}
+
+function testWriterRole() {
+	return readFileSync(join(repoRoot, testWriterRolePath), 'utf8');
+}
+
+const implementerRolePath = 'harness/roles/implementer.md';
+
+function implementerRole() {
+	return readFileSync(join(repoRoot, implementerRolePath), 'utf8');
+}
+
+const reviewCoreRolePath = 'harness/roles/review-core.md';
+
+function reviewCoreRole() {
+	return readFileSync(join(repoRoot, reviewCoreRolePath), 'utf8');
+}
+
+const harnessReadmePath = 'docs/harness/README.md';
+
+function harnessReadme() {
+	return readFileSync(join(repoRoot, harnessReadmePath), 'utf8');
+}
+
+const epicRoutinePath = '.claude/routines/epic-task-implementer.md';
+
+function epicRoutine() {
+	return readFileSync(join(repoRoot, epicRoutinePath), 'utf8');
+}
+
+const nightlyRoutinePath = '.claude/routines/nightly-repair.md';
+
+function nightlyRoutine() {
+	return readFileSync(join(repoRoot, nightlyRoutinePath), 'utf8');
+}
+
+const taskSkillPath = '.agents/skills/task/SKILL.md';
+
+function taskSkill() {
+	return readFileSync(join(repoRoot, taskSkillPath), 'utf8');
+}
+
+const proposerProcedureSkillPath = '.agents/skills/proposer-routine-procedure/SKILL.md';
+
+function proposerProcedureSkill() {
+	return readFileSync(join(repoRoot, proposerProcedureSkillPath), 'utf8');
+}
+
+const exploreSkillPath = '.agents/skills/openspec-explore/SKILL.md';
+
+function exploreSkill() {
+	return readFileSync(join(repoRoot, exploreSkillPath), 'utf8');
+}
+
+const codeReviewSkillPath = '.agents/skills/code-review-fluxput/SKILL.md';
+
+function codeReviewSkill() {
+	return readFileSync(join(repoRoot, codeReviewSkillPath), 'utf8');
+}
+
 const ownedRules = [
 	{
 		name: 'R1 Freshness Hash',
@@ -111,7 +183,7 @@ const ownedRules = [
 	{
 		name: 'D12 Step-9 hard signal',
 		signature:
-			/spread(s|ing) over roughly 10\+ files|persisted data \(schema[,/] ?migration\) or a public API contract|persisted-data or public-API change/,
+			/sized by effort, never by file count|A [Ff]ollow-up is exactly one of|persisted data \(schema[,/] ?migration\) or a public API contract|persisted-data or public-API change/,
 		owners: ['harness/roles/leader.md'],
 	},
 	{
@@ -241,7 +313,7 @@ test('the review core stripped of its PROPOSAL-mode exemption from TEST RESULTS 
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 	try {
 		for (const { dir } of sourceGlobs) mkdirSync(join(root, dir, 'nested'), { recursive: true });
-		const core = readFileSync(join(repoRoot, 'harness/roles/review-core.md'), 'utf8');
+		const core = reviewCoreRole();
 		const reviewer = readFileSync(join(repoRoot, 'harness/roles/reviewer.md'), 'utf8');
 		const [, , missingResultsRule] = governedRules;
 		const withoutAbsenceClause = core.replaceAll('never report their absence as a process failure', 'report their absence');
@@ -330,7 +402,7 @@ function sliceBetween(content, startPattern, endPattern, label) {
 }
 
 function leaderStepThreeSix() {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	return sliceBetween(leader, /^3\.6\. /m, /^\d+(?:\.\d+)?\. /m, 'leader step 3.6');
 }
 
@@ -344,7 +416,7 @@ test('the audit skill runs the reviewer pass for a skip_specs change whatever it
 });
 
 test('every step-3.6 bullet the task skill quotes exists in leader step 3.6 and the task skill names no review freshness check', () => {
-	const task = readFileSync(join(repoRoot, '.agents/skills/task/SKILL.md'), 'utf8');
+	const task = taskSkill();
 	const quoted = [...task.matchAll(/"Never skipped: ([^"]+)"/g)].map((match) => match[1]);
 	assert.ok(quoted.length > 0, 'the task skill quotes no "Never skipped" bullet of step 3.6');
 	const bullets = [...leaderStepThreeSix().matchAll(/\*\*Never skipped: ([^*]+?)\.?\*\*/g)].map((match) => match[1]);
@@ -354,7 +426,7 @@ test('every step-3.6 bullet the task skill quotes exists in leader step 3.6 and 
 });
 
 test('the task skill bootstrap reads no review.md and reports no proposal review state', () => {
-	const task = readFileSync(join(repoRoot, '.agents/skills/task/SKILL.md'), 'utf8');
+	const task = taskSkill();
 	assert.doesNotMatch(task, /review\.md/);
 	assert.doesNotMatch(task, /Proposal review state/i);
 });
@@ -368,7 +440,7 @@ test('leader step 3.6 design-facts bullet states the run never runs the audit an
 });
 
 test('the epic routine Phase 3 point 3 never runs the audit and never reads review.md', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	const phase = sliceBetween(epic, /^## PHASE 3 /m, /^## /m, 'epic routine Phase 3');
 	const point = sliceBetween(phase, /^3\. /m, /^\d+\. /m, 'epic routine Phase 3 point 3');
 	assert.match(point, /this routine never runs it and never reads `openspec\/changes\/<change>\/review\.md`/);
@@ -422,8 +494,8 @@ test('the deliver-pr skill exists, is never invoked by the model on its own and 
 	const leaderStart = roles.indexOf('\n  leader:');
 	assert.notEqual(leaderStart, -1, 'roles.yaml lost its leader role');
 	const leaderEnd = roles.indexOf('\n  implementer:', leaderStart);
-	const leaderRole = roles.slice(leaderStart, leaderEnd === -1 ? undefined : leaderEnd);
-	assert.match(leaderRole, /^\s+- deliver-pr$/m, 'the leader skills do not list deliver-pr');
+	const leaderRoleEntry = roles.slice(leaderStart, leaderEnd === -1 ? undefined : leaderEnd);
+	assert.match(leaderRoleEntry, /^\s+- deliver-pr$/m, 'the leader skills do not list deliver-pr');
 });
 
 test('the deliver-pr skill puts its Resume section after Inputs and before Commits and names the base-sync and archive done-tests', () => {
@@ -463,19 +535,19 @@ test('a Delivery procedure restatement pasted into the epic routine or the leade
 
 test('the Delivery procedure signature leaves the Preflight dispatch call of the nightly routine alone', () => {
 	const rule = ownedRules.find((candidate) => candidate.name === 'Delivery procedure');
-	const nightly = readFileSync(join(repoRoot, '.claude/routines/nightly-repair.md'), 'utf8');
+	const nightly = nightlyRoutine();
 	assert.ok(nightly.includes('actions/workflows/preflight.yml/dispatches'), 'the nightly routine lost its Preflight dispatch call');
 	assert.doesNotMatch(nightly, rule.signature);
 	assert.equal(rule.signature.test('actions/workflows/preflight.yml/dispatches'), false);
 });
 
 test('the epic routine takes its delivery from the deliver-pr skill by path', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	assert.ok(epic.includes('`.claude/skills/deliver-pr/SKILL.md`'), 'the epic routine does not name `.claude/skills/deliver-pr/SKILL.md` by path');
 });
 
 test('the epic routine keeps its Slack DM point, its WRAP-UP section and its never-merge prohibition', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	assert.match(epic, /^\d+\. Send me a Slack DM\b/m, 'the epic routine lost its Slack DM point');
 	assert.match(epic, /^## WRAP-UP\b/m, 'the epic routine lost its WRAP-UP section');
 	assert.ok(
@@ -487,8 +559,8 @@ test('the epic routine keeps its Slack DM point, its WRAP-UP section and its nev
 test('the epic routine no longer states the Delivery procedure or the Preflight dispatch call that the skill and the nightly routine keep', () => {
 	const rule = ownedRules.find((candidate) => candidate.name === 'Delivery procedure');
 	const dispatch = 'actions/workflows/preflight.yml/dispatches';
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
-	const nightly = readFileSync(join(repoRoot, '.claude/routines/nightly-repair.md'), 'utf8');
+	const epic = epicRoutine();
+	const nightly = nightlyRoutine();
 	assert.doesNotMatch(epic, rule.signature, 'the epic routine still states the Delivery procedure round cap');
 	assert.ok(!epic.includes(dispatch), 'the epic routine still carries the Preflight dispatch call');
 	assert.ok(deliverPrSkill().includes(dispatch), 'the deliver-pr skill does not carry the Preflight dispatch call');
@@ -497,7 +569,7 @@ test('the epic routine no longer states the Delivery procedure or the Preflight 
 });
 
 test('the epic routine Phase 4 point 4 passes deliver-pr the unattended context, the Phase 3 base and the harness-wired push target and ignores the bootstrap lines', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	const delivery = epic.split('\n').find((line) => line.startsWith('4. Delivery: from here the run follows `.claude/skills/deliver-pr/SKILL.md`'));
 	assert.ok(delivery, 'the epic routine lost its Phase 4 point 4 Delivery line');
 	for (const fragment of [
@@ -514,7 +586,7 @@ test('the epic routine Phase 4 point 4 passes deliver-pr the unattended context,
 });
 
 test('the epic routine Phase 5 and Phase 6 run the deliver-pr stages in the skill order and Phase 6 point 5 ends with Watch', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	const phaseFive = epic.indexOf('\n## PHASE 5');
 	const slackDm = epic.indexOf('\n6. Send me a Slack DM', phaseFive);
 	assert.ok(phaseFive !== -1 && slackDm !== -1, 'the epic routine lost its Phase 5 heading or its Phase 6 Slack DM point');
@@ -551,7 +623,7 @@ test('the epic routine Phase 5 and Phase 6 run the deliver-pr stages in the skil
 });
 
 test('every deliver-pr section the epic routine points to is a section of the deliver-pr skill and Cloud limits points to Remote-session limits', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	const references = [...epic.matchAll(/deliver-pr(?:\/SKILL\.md)?` › ([^\n]*)/g)].map((match) => match[1]);
 	assertPointsOnlyToDeliverPrSections('the epic routine', references);
 	const cloudLimits = epic.split('\n').find((line) => line.startsWith('- **Cloud limits.**'));
@@ -563,7 +635,7 @@ test('every deliver-pr section the epic routine points to is a section of the de
 });
 
 function epicSubsequentTurns() {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	const start = epic.indexOf('\n## SUBSEQUENT TURNS');
 	const end = epic.indexOf('\n## WRAP-UP', start);
 	assert.ok(start !== -1 && end !== -1, 'the epic routine lost its SUBSEQUENT TURNS or WRAP-UP heading');
@@ -1121,7 +1193,7 @@ test('the deliver-pr skill creates and updates the PR with an inline body, never
 
 test('the deliver-pr skill has no skill eval and no Environment Config row of the leader names it', () => {
 	assert.equal(existsSync(join(repoRoot, 'harness/skill-evals/deliver-pr.yaml')), false, 'harness/skill-evals/deliver-pr.yaml exists');
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const configStart = leader.indexOf('\n## Environment Config\n');
 	assert.notEqual(configStart, -1, 'the leader protocol lost its Environment Config section');
 	const configEnd = leader.indexOf('\n## ', configStart + 1);
@@ -1165,16 +1237,18 @@ test('the step-9 hard signal restated in the epic routine in either form is repo
 	const [owner] = rule.owners;
 	const epic = '.claude/routines/epic-task-implementer.md';
 	const forms = [
-		'it spreads over roughly 10+ files or 2+ features/domains the issue does not touch;\n',
-		'a change spreading over roughly 10+ files or 2+ features the issue does not touch;\n',
+		'a fix is sized by effort, never by file count;\n',
+		'A Follow-up is exactly one of: a change to what a spec requires, a new capability, or a risk a person has to accept.\n',
+		'A follow-up is exactly one of: a change to what a spec requires, a new capability, or a risk a person has to accept.\n',
 		'it changes persisted data (schema, migration) or a public API contract the tasks did not ask for;\n',
 		'it changes persisted data (schema/migration) or a public API contract the issue did not ask for;\n',
 		'out of hand by a hard signal (unrequested persisted-data or public-API change, size L or more);\n',
 	];
+	assert.doesNotMatch('it spreads over roughly 10+ files or 2+ features/domains the issue does not touch;\n', rule.signature);
 	for (const form of forms) {
 		const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 		try {
-			const files = plantOwnedRuleTree(root, owner, '- it spreads over roughly 10+ files, or over 2+ features;\n', [epic]);
+			const files = plantOwnedRuleTree(root, owner, '- a fix is sized by effort, never by file count;\n', [epic]);
 			assert.ok(files.includes(owner), `${owner} is not a scanned source`);
 			assert.deepEqual(findRestatements(root, rule, files), []);
 
@@ -1188,15 +1262,635 @@ test('the step-9 hard signal restated in the epic routine in either form is repo
 
 test('the step-9 hard signal signature matches the leader alone and not the genuine-doubt line of the epic routine', () => {
 	const rule = ownedRules.find((candidate) => candidate.name === 'D12 Step-9 hard signal');
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
-	assert.match(leader, /persisted data \(schema, migration\) or a public API contract/);
-	assert.match(leader, /persisted-data or public-API change/);
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const leader = leaderRole();
+	assert.ok(leader.includes('sized by effort, never by file count'), 'leader.md does not state the effort sizing of the step-9 hard signal');
+	assert.ok(leader.includes('A Follow-up is exactly one of'), 'leader.md does not state what a Follow-up is exactly one of');
+	assert.match(leader, rule.signature);
+	const epic = epicRoutine();
 	const doubt = epic.split('\n').find((line) => line.includes('**A genuine doubt**'));
 	assert.ok(doubt, 'the epic routine lost its genuine-doubt point');
 	assert.match(doubt, /a public API, persisted data/);
 	assert.doesNotMatch(doubt, rule.signature);
 	assert.deepEqual(findRestatements(repoRoot, rule, ownershipFiles), []);
+});
+
+const leaderFollowUpsBullet = ['harness/roles/leader.md', '    - **Follow-ups**', 'step 10 lost its Follow-ups bullet'];
+
+const readmeFollowUpsAfterMerge = [
+	'docs/harness/README.md',
+	'**Follow-ups after the merge.**',
+	'the harness README has no "Follow-ups after the merge." paragraph',
+];
+
+const followUpTrackerPath = '.claude/routines/follow-up-tracker.md';
+
+function followUpTracker() {
+	assert.ok(existsSync(join(repoRoot, followUpTrackerPath)), `${followUpTrackerPath} does not exist`);
+	return readFileSync(join(repoRoot, followUpTrackerPath), 'utf8');
+}
+
+function followUpTrackerAnswers() {
+	return sliceBetween(followUpTracker(), /^═══ PHASE 3\b/m, /^═══ PHASE 4\b/m, 'the follow-up-tracker PHASE 3');
+}
+
+function followUpTrackerClass(text, name) {
+	const lines = text.split('\n');
+	const start = lines.findIndex((line) => line.trimStart().startsWith(`- **${name}**`));
+	assert.notEqual(start, -1, `the follow-up-tracker has no ${name} class`);
+	const indent = lines[start].search(/\S/);
+	const end = lines.findIndex((line, index) => index > start && (line.trim() === '' || line.search(/\S/) <= indent));
+	return lines.slice(start, end === -1 ? undefined : end).join('\n');
+}
+
+function curatorReportFormat() {
+	return sliceBetween(curatorRole(), /^## Report Format$/m, /^## Hard Boundaries$/m, 'the curator Report Format');
+}
+
+function prDeliveryFollowUpRequirement() {
+	return sliceBetween(
+		readFileSync(join(repoRoot, 'openspec/specs/pr-delivery/spec.md'), 'utf8'),
+		/^### Requirement: Unanswered follow-ups become Linear issues after the merge$/m,
+		/^#### Scenario: /m,
+		'the pr-delivery follow-up-tracker requirement',
+	);
+}
+
+test('leader step 9 sizes a fix by effort, never by file count, and a mechanical many-file change is size M', () => {
+	const step = leaderNumberedStep(9);
+	assert.ok(step.includes('sized by effort, never by file count'), 'step 9 does not size a fix by effort');
+	assert.ok(step.includes('is size M whatever the number of files'), 'step 9 does not make a mechanical many-file change size M');
+	const leader = leaderRole();
+	assert.ok(!leader.includes('roughly 10+ files'), 'leader.md still sizes a fix by its 10+ files');
+});
+
+test('leader step 9 makes a guardrail that only adds itself fixable and one touching other features out of hand', () => {
+	const step = leaderNumberedStep(9);
+	const start = step.indexOf('**Guardrails are fixable.**');
+	assert.notEqual(start, -1, 'step 9 has no "Guardrails are fixable." paragraph');
+	const paragraph = step.slice(start).split('\n\n')[0];
+	assert.ok(paragraph.includes('only adds the guardrail'), 'the guardrails paragraph does not limit it to adding the guardrail');
+	assert.ok(
+		paragraph.includes("other features' code"),
+		"the guardrails paragraph does not keep a guardrail changing other features' code out of hand",
+	);
+	assert.ok(
+		paragraph.includes('size L'),
+		"the guardrails paragraph does not make a guardrail changing other features' code size L, out of hand by that hard signal",
+	);
+});
+
+test('leader step 9 makes a bug in an existing contract the block touches fixable', () => {
+	assert.ok(leaderNumberedStep(9).includes('bug in an existing contract'), 'step 9 does not make a bug in an existing contract fixable');
+});
+
+test('leader step 9 states the four kinds a Follow-up is exactly one of and step 10 names them', () => {
+	const sentence = sentencesOf(leaderNumberedStep(9)).find((candidate) => candidate.includes('A Follow-up is exactly one of:'));
+	assert.ok(sentence, 'step 9 does not state what a Follow-up is exactly one of');
+	const kinds = sentence.slice(sentence.indexOf('A Follow-up is exactly one of:'));
+	for (const kind of ['what a spec requires', 'persisted data', 'new capability', 'risk']) {
+		assert.ok(kinds.includes(kind), `the Follow-up kinds sentence does not name "${kind}"`);
+	}
+	const bullet = sourceLine(...leaderFollowUpsBullet);
+	for (const kind of [/what a spec requires/, /persisted data/i, /new capability/i, /\brisk\b/i]) {
+		assert.match(bullet, kind, `the step 10 Follow-ups bullet does not name ${kind}`);
+	}
+});
+
+test('leader step 9.5 implements the curator guardrails of size S or M in the run under a post-approval round', () => {
+	const step = leaderNumberedStep('9\\.5');
+	assert.ok(step.includes('`### Guardrails`'), 'step 9.5 does not read the curation report `### Guardrails`');
+	assert.ok(step.includes('step 12'), 'step 9.5 does not review the guardrails in a step 12 post-approval round');
+});
+
+test('the Follow-up Decide line is identical in leader step 10 and deliver-pr Comments and names no hacer nada and the follow-up-tracker', () => {
+	const decideLine = (text) => {
+		const line = text.split('\n').find((candidate) => candidate.trim().startsWith('Decide:'));
+		assert.ok(line, 'the Follow-up shape lost its Decide line');
+		return line.trim();
+	};
+	const leaderDecide = decideLine(leaderNumberedStep(10));
+	const skillDecide = decideLine(markdownSection(deliverPrSkill(), 'Comments'));
+	assert.equal(leaderDecide, skillDecide, 'the Decide line differs between leader step 10 and deliver-pr Comments');
+	for (const decide of [leaderDecide, skillDecide]) {
+		assert.ok(decide.includes('«no hacer nada»'), 'the Decide line does not offer «no hacer nada»');
+		assert.ok(decide.includes('follow-up-tracker'), 'the Decide line does not name the follow-up-tracker routine');
+		assert.ok(!decide.includes(', o crea la issue.'), 'the Decide line still asks the reviewer to create the issue');
+	}
+});
+
+test('the curator takes the valid destination of a learning the block modified from curate-learnings and never restates it', () => {
+	const curator = curatorRole();
+	assert.ok(!curator.includes('is still a valid destination'), 'curator.md restates the valid-destination rule curate-learnings owns');
+	const pointer = sentencesOf(curator).find((sentence) => sentence.includes('modified') && sentence.includes('`curate-learnings`'));
+	assert.ok(pointer, 'curator.md does not point to curate-learnings for a destination the block modified');
+	assert.ok(
+		!curator.includes("never propose a destination file that appears in the block's changed-file list"),
+		'curator.md still skips a destination the block modified',
+	);
+	assert.ok(!curator.includes('Propose a destination file the block itself modified'), 'curator.md still forbids a destination the block modified');
+	const skill = readFileSync(join(repoRoot, '.agents/skills/curate-learnings/SKILL.md'), 'utf8');
+	assert.ok(
+		skill.includes('the queuing pull request itself modified'),
+		'curate-learnings does not accept a destination the queuing pull request modified',
+	);
+	const leader = leaderRole();
+	assert.ok(!leader.includes('never proposes a destination file'), 'the leader Curator Template still forbids a destination the block modified');
+});
+
+test('the curator lists mechanizable and harness learnings under Guardrails, never as Follow-ups', () => {
+	const curator = curatorRole();
+	assert.ok(
+		markdownSection(curator, 'Protocol').includes('### Guardrails'),
+		'the curator protocol does not list mechanizable rules under ### Guardrails',
+	);
+	assert.ok(curatorReportFormat().includes('### Guardrails'), 'the curation report format has no ### Guardrails section');
+	assert.doesNotMatch(curator, /^### Follow-ups$/m, 'the curation report format still has a ### Follow-ups section');
+	assert.ok(!curator.includes('a learning about the harness itself is a Follow-up only'), 'curator.md still makes a harness learning a Follow-up');
+	const skill = readFileSync(join(repoRoot, '.agents/skills/curate-learnings/SKILL.md'), 'utf8');
+	const entry = markdownSection(skill, 'Writing a Queue Entry');
+	assert.ok(entry.includes('under `### Guardrails`'), 'Writing a Queue Entry does not send a harness rule under ### Guardrails');
+	assert.ok(
+		!entry.includes('Never queue a rule about the harness itself; that is a follow-up.'),
+		'Writing a Queue Entry still makes a harness rule a follow-up',
+	);
+	assert.ok(skill.includes('`Descartado: harness — follow-up manual`'), 'the nightly consolidation lost its harness discard line');
+});
+
+test('the follow-up-tracker routine turns every unanswered follow-up of a merged PR into one Linear issue', () => {
+	const routine = followUpTracker();
+	const frontmatter = routine.match(/^---\n([\s\S]*?)\n---\n/);
+	assert.ok(frontmatter, 'the follow-up-tracker routine has no frontmatter');
+	for (const key of [/^title: /m, /^model: /m, /^environment: /m]) assert.match(frontmatter[1], key);
+	assert.match(frontmatter[1], /^repo: fluxput\/fluxput-app$/m);
+	assert.match(frontmatter[1], /^triggers:\n\s+- schedule: /m);
+	assert.match(frontmatter[1], /^connectors: \[[^\]]*\bLinear\b[^\]]*\]$/m);
+	const body = routine.slice(frontmatter[0].length);
+	for (const phrase of ['## Follow-ups pendientes de tu revisión', '«no hacer nada»', '<!-- follow-up-tracker -->']) {
+		assert.ok(body.includes(phrase), `the follow-up-tracker routine does not state "${phrase}"`);
+	}
+	const handMaintained = sourceLine('docs/harness/README.md', 'Hand-maintained, not generated:', 'the harness README lost its hand-maintained list');
+	assert.ok(handMaintained.includes('`follow-up-tracker.md`'), 'the harness README does not list follow-up-tracker.md as hand-maintained');
+});
+
+test('the follow-up-tracker routine creates exactly one Linear issue per unanswered entry, linked to the pull request with a link attachment', () => {
+	const routine = followUpTracker();
+	const toTrack = followUpTrackerClass(routine, 'To track');
+	assert.ok(toTrack.includes('unanswered'), 'the To track class does not cover an unanswered entry');
+	assert.ok(toTrack.includes('One issue.'), 'the To track class does not give an unanswered entry one issue');
+	const create = sliceBetween(routine, /^═══ PHASE 4\b/m, /^═══ PHASE 5\b/m, 'the follow-up-tracker PHASE 4');
+	const step = sentencesOf(create).find((sentence) => sentence.includes('create exactly one Linear issue for the entry'));
+	assert.ok(step, 'PHASE 4 does not create exactly one Linear issue per entry');
+	assert.ok(step.includes('`save_issue`'), 'PHASE 4 does not create the issue with save_issue');
+	const attachment = sentencesOf(create).find((sentence) => sentence.includes('`create_attachment`'));
+	assert.ok(attachment, 'PHASE 4 does not attach the pull request to the issue');
+	assert.ok(attachment.includes('link attachment'), 'PHASE 4 does not link the pull request as a link attachment');
+	assert.ok(attachment.includes('the pull request URL'), 'PHASE 4 does not attach the pull request URL');
+});
+
+test('leader step 9 sizes as L a fix or a guardrail rule that changes features the block does not touch and makes work of size L a Follow-up', () => {
+	const step = leaderNumberedStep(9);
+	const sentence = sentencesOf(step).find((candidate) => candidate.includes('size L means'));
+	assert.ok(sentence, 'step 9 does not say what size L means');
+	const meaning = sentence.slice(sentence.indexOf('size L means'));
+	assert.ok(meaning.includes("a guardrail's rule"), "step 9 size L does not cover a guardrail's rule");
+	assert.ok(meaning.includes('features or domains the block does not touch'), 'step 9 does not tie size L to untouched features or domains');
+	assert.ok(meaning.includes('behaviour-preserving mechanical pattern'), 'step 9 size L does not exclude a behaviour-preserving mechanical pattern');
+	assert.ok(!step.includes('so it is a change to what a spec requires'), 'step 9 still maps size L to a change to what a spec requires');
+	assert.ok(!step.includes('2+ features'), 'step 9 still sizes L by 2+ features');
+	const kinds = sentencesOf(step).find((candidate) => candidate.includes('A Follow-up is exactly one of:'));
+	assert.ok(kinds, 'step 9 does not state what a Follow-up is exactly one of');
+	assert.ok(kinds.includes('work of size L'), 'the Follow-up kinds sentence does not name work of size L');
+	assert.ok(
+		!sourceLine(...leaderFollowUpsBullet).includes("larger than M or touching other features' code"),
+		"the step 10 Follow-ups bullet still names a curator guardrail larger than M or touching other features' code as its own class",
+	);
+});
+
+test('leader step 9.5 implements the size S or M curator guardrails in a {change}_guardrails round, makes a size-L one a Follow-up and does not relaunch the curator', () => {
+	const step = leaderNumberedStep('9\\.5');
+	const start = step.indexOf('**Curator guardrails.**');
+	assert.notEqual(start, -1, 'step 9.5 has no "Curator guardrails." paragraph');
+	const paragraph = step.slice(start).split('\n\n')[0];
+	const sentences = sentencesOf(paragraph);
+	const inRun = sentences.find((sentence) => sentence.includes('is implemented in this run'));
+	assert.ok(inRun, 'step 9.5 does not implement the small curator guardrails in the run');
+	assert.ok(inRun.includes('size S or M'), 'the in-run curator guardrails are not limited to size S or M');
+	assert.ok(paragraph.includes('`{change}_guardrails`'), 'step 9.5 does not name the guardrail round `{change}_guardrails`');
+	const followUp = sentences.find((sentence) => sentence.includes('is a Follow-up'));
+	assert.ok(followUp, 'step 9.5 does not make a size-L curator guardrail a Follow-up');
+	assert.ok(followUp.includes('size L'), 'step 9.5 does not make a curator guardrail of size L a Follow-up');
+	assert.ok(!paragraph.includes('larger than M'), 'step 9.5 still makes a curator guardrail larger than M a class of its own');
+	assert.ok(paragraph.includes('The curator is not relaunched for that round'), 'step 9.5 relaunches the curator for the guardrail round');
+});
+
+test('leader step 1 resumes the curator guardrail round under {change}_guardrails ahead of the curation line and outside the post-approval round line', () => {
+	const lines = leaderNumberedStep(1).split('\n');
+	const launch = lines.find((line) => line.includes('### Guardrails') && line.includes('`impl_{change}_guardrails.md`'));
+	assert.ok(launch, 'step 1 has no resume line launching the guardrail batches from the curation report `### Guardrails`');
+	assert.ok(launch.includes('`curation_{change}.md`'), 'the guardrail resume line does not read the curation report');
+	assert.ok(
+		lines.some((line) => line.includes('`review_{change}_guardrails.md`') && line.includes('step 10')),
+		'step 1 does not send an APPROVED guardrail round to step 10',
+	);
+	const postApproval = lines.find((line) => line.startsWith('   - **A post-approval round (step 12)**'));
+	assert.ok(postApproval, 'step 1 lost its post-approval round resume line');
+	assert.ok(postApproval.includes('_guardrails'), 'the post-approval round resume line does not exclude the `_guardrails` files');
+});
+
+test('the step 9.5 guardrail round covers only the block curation and the S or M guardrails of a post-approval curation become the next post-approval round after its sealed commit', () => {
+	const step = leaderNumberedStep('9\\.5');
+	const paragraph = step.slice(step.indexOf('**Curator guardrails.**')).split('\n\n')[0];
+	const scope = sentencesOf(paragraph).find((sentence) => sentence.includes('`curation_{change}.md`'));
+	assert.ok(scope, 'the step 9.5 guardrail round does not name the block curation report `curation_{change}.md`');
+	assert.ok(scope.includes('only'), 'the step 9.5 guardrail round does not apply only to the block curation report');
+	const approved = sourceLine('harness/roles/leader.md', '   e. **On `APPROVED`.**', 'leader step 12 lost its 12e On APPROVED');
+	const sentences = sentencesOf(approved);
+	const launch = sentences.findIndex((sentence) => sentence.includes('Launch the curator'));
+	const seal = sentences.findIndex((sentence) => sentence.includes('commit with a new seal'));
+	assert.ok(launch !== -1 && seal !== -1 && launch <= seal, '12e does not launch the curator and then commit the round with a new seal');
+	const next = sentences.find((sentence) => sentence.includes('`curation_{change}_pa{N}.md`'));
+	assert.ok(next, '12e does not read the round curation report `curation_{change}_pa{N}.md`');
+	assert.ok(
+		approved.includes('`{change}_pa{N+1}`'),
+		'12e does not make the round curator guardrails the next post-approval round `{change}_pa{N+1}`',
+	);
+	assert.ok(approved.includes('S or M') || approved.includes('S/M'), '12e does not limit the next post-approval round to the S or M guardrails');
+	assert.ok(approved.includes('12a–12e'), 'the guardrail post-approval round does not run steps 12a–12e');
+	assert.ok(approved.includes('not relaunched'), '12e relaunches the curator for a round whose change is only those guardrails');
+	assert.ok(
+		!sentences.some((sentence) => sentence.includes('`{change}_pa{N+1}`') && sentence.includes('step 10')),
+		'12e sends the post-approval guardrail round to step 10',
+	);
+	const resume = leaderNumberedStep(1)
+		.split('\n')
+		.find((line) => line.includes('`curation_{change}_pa{N}.md`') && line.includes('`{change}_pa{N+1}`'));
+	assert.ok(resume, 'step 1 has no resume line starting round N+1 from the guardrails of `curation_{change}_pa{N}.md`');
+	assert.ok(resume.includes('guardrail'), 'the step 1 round N+1 resume line does not launch the guardrail batches');
+});
+
+test('the step 1 resume line of an approved guardrail round goes to step 10 through the step 9.6 rule when it applies', () => {
+	const line = leaderNumberedStep(1)
+		.split('\n')
+		.find((candidate) => candidate.includes('`review_{change}_guardrails.md` `APPROVED`'));
+	assert.ok(line, 'step 1 lost its resume line for an APPROVED guardrail round');
+	assert.ok(line.includes('step 10'), 'the APPROVED guardrail round resume line does not go to step 10');
+	assert.ok(
+		line.includes('after the step 9.6 rule below when it applies'),
+		'the APPROVED guardrail round resume line does not carry the step 9.6 clause of the curation line',
+	);
+});
+
+test('the curator receives no changed-file list from its Inputs or the leader Curator Template', () => {
+	const curator = curatorRole();
+	assert.ok(!markdownSection(curator, 'Inputs').includes('changed-file list'), 'curator.md Inputs still lists the changed-file list');
+	const leader = leaderRole();
+	const template = sliceBetween(leader, /^### Curator Template/m, /^### Revert-Planner Template/m, 'the leader Curator Template');
+	assert.ok(!template.includes('changed-file list'), 'the leader Curator Template still passes the changed-file list');
+});
+
+test('the agent-pipeline-protocol spec sizes as L a change to features the block does not touch and makes a size-L curator guardrail a Follow-up', () => {
+	const spec = readFileSync(join(repoRoot, 'openspec/specs/agent-pipeline-protocol/spec.md'), 'utf8');
+	assert.ok(!spec.includes('two or more features'), 'the spec still sizes L by two or more features');
+	assert.ok(!spec.includes('A curator guardrail larger than M'), 'the spec still makes a curator guardrail larger than M a class of its own');
+	assert.ok(spec.includes('work of size L'), 'the spec Follow-up kinds do not name work of size L');
+	const scenario = sliceBetween(spec, /^#### Scenario: Out-of-hand finding$/m, /^#### /m, 'the Out-of-hand finding scenario');
+	assert.ok(scenario.includes('the block does not touch'), 'the Out-of-hand finding scenario does not name features the block does not touch');
+});
+
+test('deliver-pr marks every comment the delivery posts with <!-- claude-delivery -->', () => {
+	const comments = markdownSection(deliverPrSkill(), 'Comments');
+	const marker = sentencesOf(comments).find((sentence) => sentence.includes('`<!-- claude-delivery -->`'));
+	assert.ok(marker, 'deliver-pr Comments does not mark the delivery comments with <!-- claude-delivery -->');
+	assert.ok(marker.includes('own line'), 'the <!-- claude-delivery --> marker does not go on its own line');
+});
+
+test('deliver-pr replies to an implemented follow-up stating that follow-up N is implemented, naming the commit and carrying <!-- claude-delivery -->', () => {
+	const skill = deliverPrSkill();
+	const reply = sentencesOf(markdownSection(skill, 'Review comments in later turns')).find((sentence) =>
+		sentence.includes('stating that follow-up N is implemented'),
+	);
+	assert.ok(reply, 'Review comments in later turns does not reply to an implemented follow-up stating that follow-up N is implemented');
+	assert.ok(reply.includes("in that follow-up's comment"), "the implemented follow-up reply does not go in that follow-up's comment");
+	assert.ok(reply.includes('naming the commit'), 'the implemented follow-up reply does not name the commit');
+	const marker = sentencesOf(markdownSection(skill, 'Comments')).find((sentence) => sentence.includes('`<!-- claude-delivery -->`'));
+	assert.ok(marker, 'deliver-pr Comments does not mark the delivery comments with <!-- claude-delivery -->');
+	assert.ok(
+		marker.includes('every reply under Review comments in later turns'),
+		'the <!-- claude-delivery --> marker does not cover the replies under Review comments in later turns',
+	);
+});
+
+test('the follow-up-tracker never counts a delivery, routine or Claude-attributed comment or an inline review comment as an answer', () => {
+	const answers = followUpTrackerAnswers();
+	for (const exclusion of [
+		'<!-- claude-delivery -->',
+		'<!-- claude-routine -->',
+		'<!-- follow-up-tracker -->',
+		'Generated by [Claude Code]',
+		'Generated with [Claude Code]',
+		'Bot',
+	]) {
+		assert.ok(answers.includes(exclusion), `PHASE 3 does not exclude a comment carrying "${exclusion}" from the answers`);
+	}
+	const inline = sentencesOf(answers).find((sentence) => sentence.includes('inline review comment'));
+	assert.ok(inline, 'PHASE 3 does not rule out inline review comments as answers');
+	assert.match(inline, /\b(never|not)\b/, 'PHASE 3 does not rule out inline review comments as answers');
+});
+
+test('the follow-up-tracker declines an entry only by name or «no hacer nada», counts «implementa» only when the delivery implemented it and lets the latest answer win', () => {
+	const answers = followUpTrackerAnswers();
+	const declined = followUpTrackerClass(answers, 'Declined');
+	assert.ok(declined.includes('«no hacer nada»'), 'the Declined class does not accept «no hacer nada»');
+	assert.ok(!declined.includes('«no hace falta»'), 'the Declined class still lists «no hace falta» as a decline');
+	const done = followUpTrackerClass(answers, 'Done in the PR');
+	assert.ok(done.includes('<!-- claude-delivery -->'), 'Done in the PR does not require a delivery reply stating it was implemented');
+	assert.ok(done.includes('commit'), 'Done in the PR does not accept a commit stating it was implemented');
+	assert.match(answers, /\blatest\b[^.]*answer[^.]*wins/, 'PHASE 3 does not let the latest answer on an entry win');
+});
+
+test('the follow-up-tracker, the README and the pr-delivery spec share one answer grammar with «crea la issue» as a Decide phrase and «hazlos todos» naming every entry', () => {
+	const decidePhrases = ['«implementa el follow-up N»', '«no hacer nada»', '«crea la issue»'];
+	const everyEntry = ['«implementa todos los follow-ups»', '«hazlos todos»'];
+	const answers = followUpTrackerAnswers();
+	const sentences = sentencesOf(answers);
+	const decide = sentences.find((sentence) => sentence.includes('`Decide:` phrases'));
+	assert.ok(decide, 'PHASE 3 does not name the Decide phrases as answers');
+	for (const phrase of decidePhrases) {
+		assert.ok(decide.includes(phrase), `PHASE 3 does not count ${phrase} as a Decide phrase`);
+	}
+	assert.ok(!answers.includes('(«implementa el follow-up N», «no hacer nada»)'), 'PHASE 3 still limits the entry-less answers to two Decide phrases');
+	const all = sentences.find((sentence) => everyEntry.every((phrase) => sentence.includes(phrase)));
+	assert.ok(all, 'PHASE 3 does not let «implementa todos los follow-ups» and «hazlos todos» name every entry');
+	assert.ok(all.includes('every entry'), 'PHASE 3 does not let «implementa todos los follow-ups» and «hazlos todos» name every entry');
+	const override = sentences.find((sentence) => sentence.includes('bare «crea la issue»'));
+	assert.ok(override, 'PHASE 3 does not let a bare «crea la issue» after «no hacer nada» win on a single-entry pull request');
+	const overrideClause = override.split(/[:;]|, and /).find((clause) => clause.includes('bare «crea la issue»'));
+	assert.ok(overrideClause, 'PHASE 3 has no clause naming a bare «crea la issue»');
+	assert.ok(overrideClause.includes('«no hacer nada»'), 'the bare «crea la issue» clause does not follow a «no hacer nada»');
+	assert.ok(overrideClause.includes('**To track**'), 'a bare «crea la issue» after «no hacer nada» is not To track');
+	assert.ok(!overrideClause.includes('**Declined**'), 'a bare «crea la issue» after «no hacer nada» is still Declined');
+	const readme = sourceLine(...readmeFollowUpsAfterMerge);
+	const spec = prDeliveryFollowUpRequirement();
+	for (const [source, text] of [
+		['the harness README', readme],
+		['the pr-delivery spec', spec],
+	]) {
+		for (const phrase of [...decidePhrases, '«hazlos todos»']) {
+			assert.ok(text.includes(phrase), `${source} does not name ${phrase} in the follow-up answer grammar`);
+		}
+		assert.ok(text.includes('single entry'), `${source} does not apply an answer naming no entry only to a single-entry comment`);
+	}
+});
+
+test('the follow-up-tracker counts an answer only after the Follow-ups comment holding the entry and judges an entry-less Decide phrase against the most recent single-entry Follow-ups comment before it', () => {
+	const answers = followUpTrackerAnswers();
+	const sentences = sentencesOf(answers);
+	const answer = sentences.find((sentence) => sentence.startsWith('A human answer is'));
+	assert.ok(answer, 'PHASE 3 point 3 does not define a human answer');
+	assert.ok(
+		answer.includes('after the Follow-ups comment that holds the entry'),
+		'PHASE 3 counts an answer posted before the Follow-ups comment that holds the entry',
+	);
+	const entryLess = sentences.find((sentence) => sentence.includes('most recent'));
+	assert.ok(entryLess, 'PHASE 3 does not judge an entry-less Decide phrase against the most recent Follow-ups comment');
+	assert.match(
+		entryLess,
+		/names no entry|naming no entry|without an entry/,
+		'the most recent Follow-ups comment rule is not about a Decide phrase naming no entry',
+	);
+	assert.ok(entryLess.includes('single entry'), 'PHASE 3 applies an entry-less Decide phrase to a Follow-ups comment with several entries');
+	assert.match(entryLess, /\bbefore\b/, 'PHASE 3 does not judge an entry-less Decide phrase against the Follow-ups comments posted before it');
+	assert.ok(
+		!answers.replace(/\s+/g, ' ').includes('the pull request has no other Follow-ups comment'),
+		'PHASE 3 still drops an entry-less answer once another Follow-ups comment is posted',
+	);
+});
+
+test('the harness README judges an entry-less Decide phrase against the most recent single-entry Follow-ups comment posted before it', () => {
+	const readme = sourceLine(...readmeFollowUpsAfterMerge);
+	assert.ok(
+		!readme.includes('a phrase naming no entry answers only a Follow-ups comment with a single entry'),
+		'the README still states the looser entry-less rule',
+	);
+	const clause = sentencesOf(readme).find((sentence) => sentence.includes('most recent'));
+	assert.ok(clause, 'the README does not judge an entry-less Decide phrase against the most recent Follow-ups comment');
+	assert.ok(clause.includes('single entry'), 'the README applies an entry-less Decide phrase to a Follow-ups comment with several entries');
+	assert.match(clause, /\bbefore\b/, 'the README does not judge an entry-less Decide phrase against the Follow-ups comments posted before it');
+});
+
+test('the pr-delivery spec lets the latest explicit answer on a follow-up win', () => {
+	assert.ok(
+		prDeliveryFollowUpRequirement().includes('the latest explicit answer wins'),
+		'the pr-delivery spec does not let the latest explicit answer win',
+	);
+});
+
+test('the pr-delivery spec judges an entry-less Decide phrase when it was posted, against the most recent single-entry Follow-ups comment before it, and a later Follow-ups comment never changes an earlier answer', () => {
+	const requirement = prDeliveryFollowUpRequirement();
+	const clauses = sentencesOf(requirement).flatMap((sentence) => sentence.split(/;\s*/));
+	const entryLess = clauses.find((clause) => clause.includes('most recent'));
+	assert.ok(entryLess, 'the pr-delivery spec does not judge an entry-less Decide phrase against the most recent Follow-ups comment');
+	assert.ok(entryLess.includes('naming no entry'), 'the most recent Follow-ups comment clause is not about a Decide phrase naming no entry');
+	assert.ok(entryLess.includes('judged when it was posted'), 'the pr-delivery spec does not judge an entry-less Decide phrase when it was posted');
+	assert.ok(entryLess.includes('posted before it'), 'the pr-delivery spec does not judge it against the Follow-ups comment posted before it');
+	assert.ok(
+		entryLess.includes('single entry'),
+		'the pr-delivery spec applies an entry-less Decide phrase to a Follow-ups comment with several entries',
+	);
+	const later = clauses.find((clause) => clause.includes('a later Follow-ups comment'));
+	assert.ok(later, 'the pr-delivery spec does not say what a later Follow-ups comment does to an earlier answer');
+	assert.ok(
+		later.includes('SHALL NOT change what an earlier answer answered'),
+		'the pr-delivery spec lets a later Follow-ups comment change what an earlier answer answered',
+	);
+	assert.ok(
+		!requirement.replace(/\s+/g, ' ').includes('Follow-ups comments hold a single entry'),
+		'the pr-delivery spec still applies an entry-less answer only while the pull request Follow-ups comments hold a single entry',
+	);
+});
+
+test('nightly-repair adapts the step 9.5 guardrail round and reports a size-L guardrail in its own summary', () => {
+	const nightly = nightlyRoutine();
+	const guardrail = sentencesOf(nightly).find((sentence) => /guardrail/i.test(sentence) && sentence.includes('size L'));
+	assert.ok(guardrail, 'nightly-repair does not adapt the step 9.5 guardrail round for a size-L guardrail');
+	assert.match(guardrail, /report|Slack/, 'nightly-repair does not send a size-L guardrail to its report or Slack summary');
+});
+
+test('leader Role Boundaries and Error Handling size a leftover by effort and refuse to defer a mechanical change or a small guardrail', () => {
+	const leader = leaderRole();
+	assert.ok(!leader.includes('larger than M (L)'), 'leader.md still sizes a leftover as "larger than M (L)"');
+	const boundary = markdownSection(leader, 'Role Boundaries')
+		.split('\n')
+		.find((line) => line.startsWith('- ❌ Defer a fixable finding to Follow-ups'));
+	assert.ok(boundary, 'Role Boundaries lost its line against deferring a fixable finding');
+	assert.ok(boundary.includes('it spreads mechanically over many files'), 'Role Boundaries does not refuse to defer a mechanical many-file change');
+	assert.ok(boundary.includes('it motivates a guardrail of size S or M'), 'Role Boundaries does not refuse to defer a small guardrail');
+	assert.ok(
+		boundary.includes('the curator guardrails step 9.5 leaves out'),
+		'Role Boundaries does not admit the curator guardrails step 9.5 leaves out',
+	);
+	const handling = markdownSection(leader, 'Error Handling')
+		.split('\n')
+		.find((line) => line.startsWith('- If the panel returns `APPROVED` with fixable findings left'));
+	assert.ok(handling, 'Error Handling lost its APPROVED-with-leftovers line');
+	assert.ok(handling.includes('whose effort is larger than M'), 'Error Handling does not size a leftover by effort');
+});
+
+test('the curation report Guardrails entry carries the check, its size and its evidence', () => {
+	const curator = curatorRole();
+	const lines = curatorReportFormat().split('\n');
+	const heading = lines.indexOf('### Guardrails');
+	assert.notEqual(heading, -1, 'the curation report format has no ### Guardrails heading');
+	const entry = lines[heading + 1];
+	assert.ok(entry?.startsWith('- '), 'the ### Guardrails heading has no entry line');
+	for (const field of ['proposed check', 'size S/M/L', 'evidence']) {
+		assert.ok(entry.includes(field), `the ### Guardrails entry does not carry "${field}"`);
+	}
+	const boundary = markdownSection(curator, 'Hard Boundaries')
+		.split('\n')
+		.find((line) => line.includes('a learning about the harness itself'));
+	assert.ok(boundary, 'the curator Hard Boundaries lost the harness learning line');
+	assert.ok(boundary.includes('goes under `### Guardrails` of your report'), 'a harness learning does not go under ### Guardrails');
+	assert.ok(boundary.includes('leader step 9.5'), 'the harness learning boundary does not name leader step 9.5 as the implementer');
+});
+
+test('deliver-pr closes a follow-up answered no hacer nada with a reply and no change', () => {
+	const section = markdownSection(deliverPrSkill(), 'Review comments in later turns');
+	const sentence = sentencesOf(section).find((candidate) => candidate.includes('«no hacer nada»'));
+	assert.ok(sentence, 'Review comments in later turns does not handle a follow-up answered «no hacer nada»');
+	assert.ok(sentence.includes('is closed with a reply'), 'a follow-up answered «no hacer nada» is not closed with a reply');
+	assert.ok(sentence.includes('and no change'), 'a follow-up answered «no hacer nada» still gets a change');
+});
+
+test('the follow-up-tracker routine is idempotent, read-only and creates no issue for a decided follow-up', () => {
+	const routine = followUpTracker();
+	const sentences = sentencesOf(routine);
+	const skip = sentences.find((sentence) => sentence.includes('every entry it already lists'));
+	assert.ok(skip, 'the routine does not skip the entries its tracking comment lists');
+	assert.ok(skip.includes('skipped in this run'), 'the entries the tracking comment lists are not skipped');
+	const lookup = sentences.find((sentence) => sentence.includes('Before creating an issue'));
+	assert.ok(lookup, 'the routine does not look for an existing issue before creating one');
+	assert.ok(lookup.includes('search Linear'), 'the existing-issue lookup does not search Linear');
+	assert.ok(
+		sentences.some((sentence) => sentence.startsWith('When one exists, do not create another')),
+		'the routine creates another issue when one already exists',
+	);
+	const forbidden = sliceBetween(routine, /^═══ FORBIDDEN ═══$/m, /^═══ DONE ═══$/m, 'the follow-up-tracker FORBIDDEN section');
+	const forbiddenSentences = sentencesOf(forbidden);
+	const writes = forbiddenSentences.find((sentence) => sentence.includes('Pushing'));
+	assert.ok(writes, 'the routine does not forbid pushing');
+	for (const action of ['committing', 'merging', 'closing']) {
+		assert.ok(writes.includes(action), `the routine does not forbid ${action}`);
+	}
+	const decided = forbiddenSentences.find((sentence) => sentence.includes('Creating an issue for an entry answered'));
+	assert.ok(decided, 'the routine does not forbid an issue for a decided follow-up');
+	assert.ok(decided.includes('«implementa el follow-up N»'), 'the routine may create an issue for a follow-up done in the PR');
+	assert.ok(decided.includes('«no hacer nada»'), 'the routine may create an issue for a follow-up answered «no hacer nada»');
+	assert.ok(
+		forbiddenSentences.some((sentence) =>
+			sentence.includes('Creating a second issue for an entry the tracking comment lists or Linear already holds'),
+		),
+		'the routine does not forbid a second issue for a tracked entry',
+	);
+});
+
+test('the harness README states that an unanswered follow-up becomes a Linear issue through the follow-up-tracker after the merge', () => {
+	const paragraph = sourceLine(...readmeFollowUpsAfterMerge);
+	assert.ok(paragraph.includes('unanswered when its pull request merges'), 'the README paragraph does not cover an unanswered follow-up');
+	assert.ok(
+		paragraph.includes('becomes one Linear issue linked to that pull request'),
+		'the README paragraph does not make it one linked Linear issue',
+	);
+	assert.ok(paragraph.includes('`follow-up-tracker`'), 'the README paragraph does not name the follow-up-tracker routine');
+	const none = sentencesOf(paragraph).find((sentence) => sentence.includes('creates none'));
+	assert.ok(none, 'the README paragraph does not say which follow-ups create no issue');
+	assert.ok(
+		none.includes('«implementa el follow-up N»') && none.includes('«no hacer nada»'),
+		'the README paragraph does not exempt the decided follow-ups',
+	);
+});
+
+test('the harness README exempts a follow-up answered «implementa el follow-up N» only when a delivery reply or a commit states it was implemented before the merge', () => {
+	const paragraph = sourceLine(...readmeFollowUpsAfterMerge);
+	assert.ok(
+		!paragraph.includes('one answered «implementa el follow-up N» or «no hacer nada» creates none'),
+		'the README paragraph still exempts «implementa el follow-up N» unconditionally',
+	);
+	const condition = sentencesOf(paragraph).find(
+		(sentence) => sentence.includes('«implementa el follow-up N»') && sentence.includes('<!-- claude-delivery -->'),
+	);
+	assert.ok(condition, 'the README paragraph does not tie «implementa el follow-up N» to a `<!-- claude-delivery -->` reply');
+	assert.ok(condition.includes('commit'), 'the README paragraph does not accept a commit stating the follow-up was implemented');
+	assert.ok(condition.includes('before the merge'), 'the README paragraph does not require the implementation before the merge');
+});
+
+test('deliver-pr posts a Follow-up arising after the Comments stage in a new Follow-ups comment numbered after the last entry, with the delivery marker', () => {
+	const comments = markdownSection(deliverPrSkill(), 'Comments');
+	assert.ok(comments.includes('PR comments: only these two kinds.'), 'deliver-pr Comments no longer has only two kinds of comment');
+	const paragraph = comments.split('\n\n').find((block) => /\bnew comment\b/i.test(block) && /\bafter\b/i.test(block));
+	assert.ok(paragraph, 'deliver-pr Comments does not post a later Follow-up in a new comment');
+	const later = sentencesOf(paragraph).find((sentence) => /\bnew comment\b/i.test(sentence));
+	assert.ok(
+		later.includes('`## Follow-ups pendientes de tu revisión`'),
+		'the later Follow-ups comment does not start with `## Follow-ups pendientes de tu revisión`',
+	);
+	assert.match(paragraph, /numbered after the last entry/, 'the later Follow-ups comment is not numbered after the last entry already posted');
+	assert.match(
+		paragraph,
+		/size-L guardrail|guardrail of size L/,
+		'the later Follow-ups comment does not cover a size-L guardrail of a post-approval round',
+	);
+	const marker = sentencesOf(comments).find((sentence) => sentence.startsWith('Every comment the delivery posts on the PR'));
+	assert.ok(
+		paragraph.includes('<!-- claude-delivery -->') || (marker !== undefined && /Follow-ups comments|every Follow-ups comment/.test(marker)),
+		'the later Follow-ups comment does not carry `<!-- claude-delivery -->`',
+	);
+});
+
+test('leader step 12e posts a size-L guardrail Follow-up through deliver-pr Comments as a later Follow-ups comment', () => {
+	const line = sourceLine('harness/roles/leader.md', '   e. **On `APPROVED`.**', 'step 12 lost its 12e On APPROVED line');
+	const sentence = sentencesOf(line).find((candidate) => candidate.includes('size L') && candidate.includes('Follow-up'));
+	assert.ok(sentence, 'step 12e no longer makes a size-L guardrail a Follow-up');
+	assert.match(sentence, /Comments|new comment/, 'step 12e does not post the size-L guardrail Follow-up as a later Follow-ups comment');
+});
+
+test('the follow-up-tracker reads every comment that starts with the Follow-ups heading, not only the first', () => {
+	const routine = followUpTracker();
+	const every = sentencesOf(routine).find(
+		(sentence) =>
+			sentence.includes('`## Follow-ups pendientes de tu revisión`') && /\b(every|each|all)\b/.test(sentence) && !sentence.includes('at least one'),
+	);
+	assert.ok(every, 'the follow-up-tracker does not read every comment that starts with `## Follow-ups pendientes de tu revisión`');
+	const parse = sliceBetween(routine, /^═══ PHASE 2\b/m, /^═══ PHASE 3\b/m, 'the follow-up-tracker PHASE 2');
+	assert.ok(parse.includes('every Follow-ups comment'), 'PHASE 2 does not parse the entries of every Follow-ups comment');
+});
+
+test('the step 1 delivery-in-progress line names the post-approval round lines it resumes first', () => {
+	const line = sourceLine('harness/roles/leader.md', '   - **A delivery in progress (step 13)**', 'step 1 lost its delivery-in-progress resume line');
+	assert.ok(!line.includes('(the line above)'), 'the delivery-in-progress line still points to "the line above"');
+	const first = sentencesOf(line).find((sentence) => sentence.includes('resumed first'));
+	assert.ok(first, 'the delivery-in-progress line does not resume a post-approval round first');
+	assert.match(
+		first,
+		/A post-approval round \(step 12\)|\{change\}_pa\{N\}|\bpost-approval round line\b/,
+		'the delivery-in-progress line does not name the `pa{N}` post-approval round line',
+	);
+	assert.ok(first.includes('post-approval guardrail round'), 'the delivery-in-progress line does not name the post-approval guardrail round line');
+});
+
+test('the epic routine sends follow-ups and curator guardrails to leader steps 9, 10 and 9.5', () => {
+	const epic = '.claude/routines/epic-task-implementer.md';
+	const followUp = sourceLine(epic, '   c. **Follow-up**:', 'the epic routine lost its point 3(c) Follow-up');
+	assert.ok(followUp.includes('the curator guardrails step 9.5 leaves out'), 'point 3(c) does not take the curator guardrails from step 9.5');
+	assert.ok(
+		followUp.includes('Steps 9 and 10 alone say what a follow-up is'),
+		'point 3(c) does not defer the definition of a follow-up to steps 9 and 10',
+	);
+	const curator = sourceLine(epic, '7. Curator:', 'the epic routine lost its point 7 Curator');
+	assert.ok(
+		curator.includes('Its `### Guardrails` go per Orchestration Protocol step 9.5'),
+		'point 7 does not send the curator guardrails to step 9.5',
+	);
 });
 
 test('the search-before-create fragment names no project path or symbol', () => {
@@ -1241,7 +1935,7 @@ test('build.mjs keeps a chat substitute for AskUserQuestion', () => {
 });
 
 test('the harness README lists pnpm harness:test as running this file', () => {
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	assert.match(readme, /`pnpm harness:test`[^\n]*scripts\/harness\/rule-exceptions\.test\.mjs/);
 });
 
@@ -1277,7 +1971,7 @@ test('a missing source directory fails loudly', () => {
 });
 
 test('the task skill hands an issue without OpenSpec to the Orchestration Protocol instead of explore and propose', () => {
-	const task = readFileSync(join(repoRoot, '.agents/skills/task/SKILL.md'), 'utf8');
+	const task = taskSkill();
 	const line = task.split('\n').find((candidate) => candidate.includes('**No OpenSpec found**'));
 	assert.ok(line, 'the task skill lost its "No OpenSpec found" outcome');
 	assert.match(line, /Orchestration Protocol/);
@@ -1286,12 +1980,12 @@ test('the task skill hands an issue without OpenSpec to the Orchestration Protoc
 });
 
 test('the leader checks the main specs of a standalone issue in step 7.4', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	assert.match(leader, /^7\.4\. \*\*Main-spec check for a standalone issue\*\*/m);
 });
 
 test('leader steps 4 and 5 record a Doubt for a standalone entry over more than one environment, an uncovered capability or a migration and keep planning with no stop', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const sentences = sentencesOf(sliceBetween(leader, /^4\. \*\*Assess complexity/m, /^6\. /m, 'leader steps 4 and 5'));
 	const first = sentences.findIndex((sentence) => /standalone/i.test(sentence) && /Doubt/.test(sentence));
 	assert.notEqual(first, -1, 'steps 4 and 5 record no Doubt for a standalone entry');
@@ -1304,7 +1998,7 @@ test('leader steps 4 and 5 record a Doubt for a standalone entry over more than 
 });
 
 test('leader steps 4 and 5 record a Doubt for a product standalone issue with no Gherkin acceptance criteria and implement it from its description', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const sentences = sentencesOf(sliceBetween(leader, /^4\. \*\*Assess complexity/m, /^6\. /m, 'leader steps 4 and 5'));
 	const gherkin = sentences.filter((sentence) => /Gherkin/.test(sentence)).join(' ');
 	assert.match(gherkin, /Doubt/, 'steps 4 and 5 record no Doubt for a missing Gherkin');
@@ -1313,7 +2007,7 @@ test('leader steps 4 and 5 record a Doubt for a product standalone issue with no
 });
 
 test('leader step 5 lists the standalone plan-time Doubts of step 4 under Doubts', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const sentences = sentencesOf(sliceBetween(leader, /^5\. \*\*Present and record the plan/m, /^6\. /m, 'leader step 5'));
 	const list = sentences.find((sentence) => sentence.startsWith('List under Doubts'));
 	assert.ok(list, 'step 5 lost its "List under Doubts" sentence');
@@ -1321,7 +2015,7 @@ test('leader step 5 lists the standalone plan-time Doubts of step 4 under Doubts
 });
 
 test('leader step 7.4 Detect names the user-visible behaviours the issue adds and searches openspec/specs for the capability and requirement that cover each one', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
 	const detect = step.split('\n').find((line) => line.startsWith('   - **Detect.**'));
 	assert.ok(detect, 'step 7.4 lost its Detect bullet');
@@ -1334,7 +2028,7 @@ test('leader step 7.4 Detect names the user-visible behaviours the issue adds an
 });
 
 test('leader step 7.4 adds a scenario or a requirement with at least one scenario to an existing capability in the same spec-update batch', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
 	const add = sentencesOf(step)
 		.filter((sentence) => /\badds?\b/.test(sentence) && /Scenario|Requirement/.test(sentence))
@@ -1347,13 +2041,13 @@ test('leader step 7.4 adds a scenario or a requirement with at least one scenari
 });
 
 test('leader step 7.4 never creates a capability folder under openspec/specs', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4').replace(/\s+/g, ' ');
 	assert.match(step, /(?:never|no batch) creat\w*[^.]*(?:`openspec\/specs\/<new>\/`|capability folder)/);
 });
 
 test('leader step 7.4 records a step-10 Follow-up to open a spec when no capability covers an added behaviour', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
 	const followUp = sentencesOf(step)
 		.filter((sentence) => /Follow-up/.test(sentence))
@@ -1364,7 +2058,7 @@ test('leader step 7.4 records a step-10 Follow-up to open a spec when no capabil
 });
 
 test('leader step 7.4 No affected spec applies only when nothing changed and nothing was added', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
 	const none = step.split('\n').find((line) => line.startsWith('   - **No affected spec.**'));
 	assert.ok(none, 'step 7.4 lost its No affected spec bullet');
@@ -1373,7 +2067,7 @@ test('leader step 7.4 No affected spec applies only when nothing changed and not
 });
 
 test('leader step 7.4 keeps its Regression branch unchanged', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
 	const regression = step.split('\n').find((line) => line.startsWith('   - **Regression (never a spec rewrite).**'));
 	assert.equal(
@@ -1383,7 +2077,7 @@ test('leader step 7.4 keeps its Regression branch unchanged', () => {
 });
 
 test('leader step 4 records the standalone Doubt that the issue exceeds the small-product lane, judged from the description and the step 3.6 graph findings, and implements the entry as planned', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const sentences = sentencesOf(sliceBetween(leader, /^4\. \*\*Assess complexity/m, /^5\. /m, 'leader step 4'));
 	const doubt = sentences.find((sentence) => /standalone/i.test(sentence) && /Doubt/.test(sentence));
 	assert.ok(doubt, 'step 4 records no Doubt for a standalone entry');
@@ -1396,7 +2090,7 @@ test('leader step 4 records the standalone Doubt that the issue exceeds the smal
 });
 
 test('leader step 7.4 Write runs the same spec-update batch and report for an entry with added behaviours and no stale text', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
 	const write = step.split('\n').find((line) => line.startsWith('   - **Write (stale main spec).**'));
 	assert.ok(write, 'step 7.4 lost its Write bullet');
@@ -1406,7 +2100,7 @@ test('leader step 7.4 Write runs the same spec-update batch and report for an en
 });
 
 test('leader step 7.4 Follow-up branch launches no batch and records the step-9 own-OpenSpec-change hard signal in the step-10 Follow-up shape', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
 	const followUp = step.split('\n').find((line) => line.startsWith('   - **Follow-up (no covering capability).**'));
 	assert.ok(followUp, 'step 7.4 lost its Follow-up bullet');
@@ -1418,7 +2112,7 @@ test('leader step 7.4 Follow-up branch launches no batch and records the step-9 
 });
 
 test('the implementer artifact batch amendment bullet writes only design.md and tasks.md, never review.md, specs, proposal or exploration', () => {
-	const section = markdownSection(readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8'), 'Artifact Batch');
+	const section = markdownSection(implementerRole(), 'Artifact Batch');
 	const bullet = section.split('\n').find((line) => /^- /.test(line) && line.includes('`amendment`'));
 	assert.ok(bullet, 'the Artifact Batch has no bullet for a prompt with `artifact batch` and `amendment`');
 	assert.match(bullet, /\bonly `design\.md` and `tasks\.md`/, 'the amendment bullet does not limit the writes to design.md and tasks.md');
@@ -1563,7 +2257,7 @@ test('deliver-pr Pull request adds the Design enmendado section after Decisions 
 });
 
 test('the epic routine Phase 4 posts an informative Linear comment after an amendment, leaves the issue state unchanged and does not restate the re-plan rule', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	const phase = sliceBetween(epic, /^## PHASE 4 /m, /^## /m, 'epic routine Phase 4');
 	const line = phase.split('\n').find((candidate) => /\bamendment\b/.test(candidate));
 	assert.ok(line, 'the epic routine Phase 4 has no adaptation line for an amendment');
@@ -1582,7 +2276,7 @@ test('the epic routine Phase 4 posts an informative Linear comment after an amen
 });
 
 test('the epic routine keeps its underspecified rule for three or more genuine doubts', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	assert.ok(
 		epic.includes(
 			'Three or more genuine doubts means the issue is underspecified: say that in ONE PR comment and in the DM (listing the doubts briefly there) instead of one comment per doubt.',
@@ -1784,7 +2478,7 @@ test('leader step 7e names the restore batch report impl_replan-restore.md and s
 });
 
 test('the amendment batch prompt carries the two pre-amendment blob ids exactly when the implementer amendment report must echo them under Pre-amendment blobs', () => {
-	const implementer = readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8');
+	const implementer = implementerRole();
 	const amendment = implementer.split('\n').find((candidate) => candidate.startsWith('- **Amendment.**'));
 	assert.ok(amendment, 'implementer.md › Artifact Batch lost its Amendment bullet');
 	const echoes = /\bpre-amendment blob ids?\b[^.]*`### Pre-amendment blobs`/.test(amendment);
@@ -1808,7 +2502,7 @@ test('leader step 3.6 counts a moved or renamed fact that leaves the design appr
 });
 
 test('the implementer amendment restores from the given blob ids with git cat-file and the file tools, changes nothing else and validates before replying', () => {
-	const section = markdownSection(readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8'), 'Artifact Batch');
+	const section = markdownSection(implementerRole(), 'Artifact Batch');
 	const sentences = sentencesOf(section);
 	assert.ok(
 		sentences.includes('An amendment has its own scope, stated in the next bullet.'),
@@ -1990,7 +2684,7 @@ test('the harness README documents pnpm harness:metrics with the package.json co
 		'node scripts/harness/run-metrics.mjs',
 		'package.json harness:metrics does not run scripts/harness/run-metrics.mjs',
 	);
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	const entry = readme.match(/^- `pnpm harness:metrics` \(`([^`]+)`\)(.*)$/m);
 	assert.ok(entry, 'the README lost its `pnpm harness:metrics` (`<command>`) line');
 	assert.equal(entry[1], `${manifest.scripts['harness:metrics']} [--json]`, 'the README harness:metrics command differs from package.json');
@@ -2012,7 +2706,7 @@ test('the harness README documents pnpm harness:metrics with the package.json co
 });
 
 test('the epic routine amendment comment says the design was amended and why', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	const phase = sliceBetween(epic, /^## PHASE 4 /m, /^## /m, 'epic routine Phase 4');
 	assert.match(
 		phase,
@@ -2043,14 +2737,14 @@ test('both proposer routines read the shared procedure skill by path and the ski
 		const content = readFileSync(join(repoRoot, routine), 'utf8');
 		assert.ok(content.includes('`.claude/skills/proposer-routine-procedure/SKILL.md`'), `${routine} no longer names the shared procedure path`);
 	}
-	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const skill = proposerProcedureSkill();
 	const frontmatter = skill.match(/^---\n([\s\S]*?)\n---\n/);
 	assert.ok(frontmatter, 'proposer-routine-procedure lost its frontmatter');
 	assert.match(frontmatter[1], /^disable-model-invocation: true$/m);
 });
 
 test('the epic routine references leader protocol steps 9.5 and 11 and step 7.4 for a standalone issue', () => {
-	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const epic = epicRoutine();
 	assert.match(epic, /Orchestration Protocol step 11\b/);
 	assert.match(epic, /Orchestration Protocol step 9\.5\b/);
 	const standalone = epic.split('\n').find((line) => line.includes('standalone issue with no OpenSpec change'));
@@ -2059,7 +2753,7 @@ test('the epic routine references leader protocol steps 9.5 and 11 and step 7.4 
 });
 
 test('the harness README no longer asks to mirror the leader protocol by hand', () => {
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	assert.ok(!readme.includes('mirror the leader protocol by hand'), 'the README still asks to mirror the leader protocol by hand');
 });
 
@@ -2110,7 +2804,7 @@ test('the reviewer PROPOSAL checks replace spec deltas of a skip_specs change wi
 });
 
 test('the proposer routine Tier rule gives a technical source the tier-2 skip_specs shape, sends a qualifying product source to the small-product lane with no PR, and keeps the proposal PR for an Open Item', () => {
-	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const skill = proposerProcedureSkill();
 	const start = skill.indexOf('\n## Tier rule\n');
 	assert.notEqual(start, -1, 'proposer-routine-procedure lost its Tier rule section');
 	const section = skill.slice(start, skill.indexOf('\n## ', start + 1));
@@ -2147,7 +2841,7 @@ test('create-issue writes a Gherkin Acceptance Criteria section for a behaviour 
 });
 
 test('the openspec-explore gate names the small-product lane and its Gherkin issue and /task path in the readiness summary', () => {
-	const explore = readFileSync(join(repoRoot, '.agents/skills/openspec-explore/SKILL.md'), 'utf8');
+	const explore = exploreSkill();
 	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
 	assert.match(gate, /NEVER launch propose without the user's explicit confirmation/);
 	const lane = gate
@@ -2160,7 +2854,7 @@ test('the openspec-explore gate names the small-product lane and its Gherkin iss
 });
 
 test('the openspec-explore gate offers a size-L change a vertical split before the readiness summary, writes one exploration and runs the gate per slice on yes, and continues unchanged on no', () => {
-	const explore = readFileSync(join(repoRoot, '.agents/skills/openspec-explore/SKILL.md'), 'utf8');
+	const explore = exploreSkill();
 	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
 	const offer = gate
 		.split(/\n\s*\n/)
@@ -2179,7 +2873,7 @@ test('the openspec-explore gate offers a size-L change a vertical split before t
 });
 
 test('the openspec-explore size-L split offer sits between the Open Items and the readiness summary, names its slice exploration files and waits for an explicit answer without launching anything', () => {
-	const explore = readFileSync(join(repoRoot, '.agents/skills/openspec-explore/SKILL.md'), 'utf8');
+	const explore = exploreSkill();
 	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
 	const paragraphs = gate.split(/\n\s*\n/);
 	const offer = paragraphs.find((paragraph) => paragraph.startsWith('**Size L: offer a vertical split.**'));
@@ -2222,7 +2916,7 @@ test('the vertical split offer lives only in the openspec-explore gate sync bloc
 });
 
 test('proposer-routine-procedure never splits a change and its Unattended Research runs openspec-explore Steps 0–3 without the gate', () => {
-	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const skill = proposerProcedureSkill();
 	assert.doesNotMatch(skill, /\bvertical (?:slices?|split|changes?)\b/i, 'proposer-routine-procedure mentions a vertical split');
 	assert.doesNotMatch(
 		skill,
@@ -2236,7 +2930,7 @@ test('proposer-routine-procedure never splits a change and its Unattended Resear
 });
 
 test('openspec-explore Step 0 records the small-product lane Decision of a size-S product exploration and sends a doubtful condition to the full-product lane', () => {
-	const explore = readFileSync(join(repoRoot, '.agents/skills/openspec-explore/SKILL.md'), 'utf8');
+	const explore = exploreSkill();
 	const stepZero = sliceBetween(explore, /^### Step 0: /m, /^### Step 1: /m, 'openspec-explore Step 0');
 	const check = stepZero
 		.split('\n')
@@ -2252,7 +2946,7 @@ test('openspec-explore Step 0 records the small-product lane Decision of a size-
 });
 
 test('the proposer routine Small-product lane creates one English Backlog issue with Gherkin and no change, PR or commit, and skips Phase 7 and Phase 9', () => {
-	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const skill = proposerProcedureSkill();
 	assert.ok(
 		markdownSection(skill, 'Tier rule').includes('\n### Small-product lane\n'),
 		'the Small-product lane subsection is not under the Tier rule',
@@ -2271,7 +2965,7 @@ test('the proposer routine Small-product lane creates one English Backlog issue 
 });
 
 test('the proposer routine Small-product lane looks up an existing Linear issue of the source before save_issue and resumes Phase 8 on it, and both routines reach that guard from their Phase 2 retry', () => {
-	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const skill = proposerProcedureSkill();
 	const lane = sliceBetween(skill, /^### Small-product lane$/m, /\n##+ /, 'proposer-routine-procedure Small-product lane');
 	const lookup = lane.indexOf('`mcp__linear-server__list_issues`');
 	assert.notEqual(lookup, -1, 'the Small-product lane does not look up an existing Linear issue with list_issues');
@@ -2296,7 +2990,7 @@ test('the proposer routine Small-product lane looks up an existing Linear issue 
 });
 
 test('the proposer routine Tier rule runs the Small-product lane step 2 lookup on a Phase 2 retry before any lane choice and sends a found issue to Phase 8 whatever lane it now takes', () => {
-	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const skill = proposerProcedureSkill();
 	const tier = markdownSection(skill, 'Tier rule').replace(/\s+/g, ' ');
 	const retry = sentencesOf(tier).find((sentence) => /\bPhase 2\b/.test(sentence) && /\bretr\w*/.test(sentence));
 	assert.ok(retry, 'the Tier rule has no rule for a `<source>` the routine retries in its Phase 2');
@@ -2452,13 +3146,13 @@ test('openspec-archive-change archives only through the openspec archive command
 });
 
 test('the implementer reads the artifacts the leader names instead of running openspec instructions apply', () => {
-	const implementer = readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8');
+	const implementer = implementerRole();
 	assert.doesNotMatch(implementer, /openspec instructions apply/);
 	assert.match(implementer, /^2\. \*\*Read the change artifacts the leader's prompt names\*\*/m);
 });
 
 test('the leader Implementer Template names the artifact paths or the standalone-issue form', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const start = leader.indexOf('### Implementer Template');
 	assert.notEqual(start, -1, 'the leader lost its Implementer Template');
 	const end = leader.indexOf('\n### ', start + 1);
@@ -2492,7 +3186,7 @@ test('openspec-to-linear writes an epic of Why and OpenSpec and subtasks that po
 });
 
 test('code-review-fluxput step 4b.1a runs the Freshness Check and stops on a fresh APPROVED review', () => {
-	const skill = readFileSync(join(repoRoot, '.agents/skills/code-review-fluxput/SKILL.md'), 'utf8');
+	const skill = codeReviewSkill();
 	const start = skill.search(/^1a\. \*\*Skip a fresh APPROVED audit\.\*\*/m);
 	assert.notEqual(start, -1, 'code-review-fluxput lost its step 4b.1a');
 	const proposalStart = skill.indexOf('### 4b. Proposal-only PR');
@@ -2508,7 +3202,7 @@ test('code-review-fluxput step 4b.1a runs the Freshness Check and stops on a fre
 });
 
 test('the review core states the Leader Claims rule in its own section for both modes', () => {
-	const core = readFileSync(join(repoRoot, 'harness/roles/review-core.md'), 'utf8');
+	const core = reviewCoreRole();
 	const start = core.indexOf('\n## Leader Claims\n');
 	assert.notEqual(start, -1, 'the review core lost its ## Leader Claims section');
 	const end = core.indexOf('\n## ', start + 1);
@@ -2520,7 +3214,7 @@ test('the review core states the Leader Claims rule in its own section for both 
 });
 
 test('the review core recognises a PR review only by the PR DESCRIPTION block in its Intent gate and its PR-CI carve-out', () => {
-	const core = readFileSync(join(repoRoot, 'harness/roles/review-core.md'), 'utf8');
+	const core = reviewCoreRole();
 	const lines = core.split('\n');
 	const intentGate = lines.find((line) => line.includes('**A leader digest without `## Intent` is incomplete.**'));
 	const carveOut = lines.find((line) => line.includes('**PR-CI carve-out.**'));
@@ -2544,7 +3238,7 @@ test('no harness source keys the PR-review recognition on the CHANGE SPEC block'
 });
 
 test('code-review-fluxput step 5b keeps the CHANGE SPEC block and names PR DESCRIPTION alone as the PR-review key', () => {
-	const skill = readFileSync(join(repoRoot, '.agents/skills/code-review-fluxput/SKILL.md'), 'utf8');
+	const skill = codeReviewSkill();
 	const line = skill.split('\n').find((candidate) => candidate.startsWith('If none resolves, skip the reading'));
 	assert.ok(line, 'code-review-fluxput lost its step 5b "If none resolves" paragraph');
 	assert.match(line, /The block is never omitted/);
@@ -2585,7 +3279,7 @@ test('the correctness lens applies the conformance rule to every CHANGE SPEC blo
 });
 
 test('the leader passes the change spec to the correctness and tests lenses, the claims to every lens and the change spec to a Correctness verifier', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const panelStart = leader.indexOf('### Review Panel Templates');
 	assert.notEqual(panelStart, -1, 'the leader lost its Review Panel Templates');
 	const panel = leader.slice(panelStart, leader.indexOf('\n### ', panelStart + 1));
@@ -2609,7 +3303,7 @@ test('the leader passes the change spec to the correctness and tests lenses, the
 });
 
 function leaderIndentedLine(start) {
-	return readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8')
+	return leaderRole()
 		.split('\n')
 		.find((line) => line.trimStart().startsWith(start));
 }
@@ -2629,7 +3323,7 @@ test('step-9 hard signal 4 makes a Doubt only of a fix that would contradict a m
 		signal,
 		/A finding that the block's code contradicts a spec scenario, a spec delta or a design decision is fixable: the fix changes the code so it matches the specification\./,
 	);
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	assert.doesNotMatch(leader, /^\s*- it contradicts an explicit spec scenario under `openspec\/specs\/`/m);
 });
 
@@ -2642,7 +3336,7 @@ test('step-9 hard signal 4 keeps the stale-main-spec exception verbatim', () => 
 });
 
 test('the leader routes step 7.5 through the step-7.8 blast radius to the panel and reuses it in every later round', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const lines = leader.split('\n');
 	assert.ok(
 		lines.includes('   **On PASS**: continue to step 7.8 with the captured test results block.'),
@@ -2670,7 +3364,7 @@ test('the leader routes step 7.5 through the step-7.8 blast radius to the panel 
 });
 
 test('leader step 7.8 says the graph was unavailable in the digest and answers by exploration labelled as such when graphify cannot be installed', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const setUp = leader.split('\n').find((line) => line.trimStart().startsWith('- **Graph set-up.**'));
 	assert.ok(setUp, 'step 7.8 lost its "Graph set-up" bullet');
 	assert.match(setUp, /Set up the graph as step 3\.6's availability check sets it up: `pnpm graph:unpack`, then the pinned `graphify` install/);
@@ -2683,7 +3377,7 @@ test('leader step 7.8 says the graph was unavailable in the digest and answers b
 });
 
 test('the Review Panel Templates give a standalone entry the issue text and its main-spec paths and nightly-repair one line as the CHANGE SPEC body', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const panelStart = leader.indexOf('### Review Panel Templates');
 	assert.notEqual(panelStart, -1, 'the leader lost its Review Panel Templates');
 	const panel = leader.slice(panelStart, leader.indexOf('\n### ', panelStart + 1));
@@ -2707,7 +3401,7 @@ test('the Review Panel Templates give a standalone entry the issue text and its 
 });
 
 test('code-review-fluxput step 5 keeps its own PR-side blast radius', () => {
-	const skill = readFileSync(join(repoRoot, '.agents/skills/code-review-fluxput/SKILL.md'), 'utf8');
+	const skill = codeReviewSkill();
 	const start = skill.indexOf('\n### 5. Build the context digest');
 	assert.notEqual(start, -1, 'code-review-fluxput lost its step 5');
 	const step = skill.slice(start, skill.indexOf('\n### 5b.', start));
@@ -2727,7 +3421,7 @@ test('the seal excluded-path list is stated only in the seal script and every so
 	assert.match(readFileSync(join(repoRoot, owner), 'utf8'), sealExclusionRule.signature, `${owner} no longer states the excluded paths`);
 	const restatements = findRestatements(repoRoot, sealExclusionRule, ownershipFiles);
 	assert.deepEqual(restatements, [], `the seal excluded-path list restated outside ${owner} at:\n${restatements.join('\n')}`);
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	assert.ok(leader.includes('`node scripts/harness/review-seal.mjs excluded`'), 'the leader no longer names the excluded subcommand');
 });
 
@@ -2807,7 +3501,7 @@ test('leader step 11a re-seals once without pushing on a second failure and leav
 });
 
 function leaderStepTwelve() {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const start = leader.search(/^12\. \*\*Post-approval round/m);
 	assert.notEqual(start, -1, 'the leader lost step 12 "Post-approval round"');
 	const end = leader.slice(start).search(/\n(?:13\. |## )/);
@@ -2851,7 +3545,7 @@ test('leader step 12 is not a re-review round, never counts toward 9f and has it
 	assert.match(step, /`Not fixed \(round cap\): file:line — one line`/);
 	assert.match(step, /A round that ends without `APPROVED` gets no new seal\./);
 	assert.match(step, /\*\*On `APPROVED`\.\*\*[^\n]*commit with a new seal per step 11a/);
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const cap = leader.split('\n').find((line) => line.trimStart().startsWith('f. **Round cap**'));
 	assert.ok(cap, 'the leader lost step 9f');
 	assert.match(cap, /A post-approval round \(step 12\) never counts toward this cap: it has its own\./);
@@ -2870,7 +3564,7 @@ test('leader step 12 concludes a clean base merge with a seal and no panel and a
 });
 
 function leaderNumberedStep(number) {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const start = leader.search(new RegExp(`^${number}\\. \\*\\*`, 'm'));
 	assert.notEqual(start, -1, `the leader protocol has no step ${number}`);
 	const rest = leader.slice(start + 1);
@@ -2879,7 +3573,7 @@ function leaderNumberedStep(number) {
 }
 
 test('leader step 13 Delivery follows the deliver-pr skill with context interactive', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	assert.match(leader, /^13\. \*\*Delivery/m, 'the leader protocol has no step 13 "Delivery"');
 	const step = leaderNumberedStep(13);
 	assert.ok(step.includes('deliver-pr/SKILL.md'), 'leader step 13 does not name deliver-pr/SKILL.md');
@@ -2903,7 +3597,7 @@ test('leader steps 10 and 11 hold the wait for the commit order only under --no-
 });
 
 test('the three Role Boundaries commit-order lines of the leader are conditioned on --no-pr', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const boundaries = markdownSection(leader, 'Role Boundaries').split('\n');
 	for (const [anchor, delivering] of [
 		['Create commits ONLY in step 11, after the user explicitly asks', 'otherwise right after step 10 with no order awaited (step 13)'],
@@ -2933,7 +3627,7 @@ test('the leader step 1 mapping sends a delivering run with the block commits on
 });
 
 test('the task skill parses --no-pr and its bootstrap summary has a Delivery line', () => {
-	const task = readFileSync(join(repoRoot, '.agents/skills/task/SKILL.md'), 'utf8');
+	const task = taskSkill();
 	assert.ok(markdownSection(task, 'Input').includes('--no-pr'), 'the task skill Input does not accept --no-pr');
 	const summaryStart = task.indexOf('\n### Step 5');
 	assert.notEqual(summaryStart, -1, 'the task skill lost its Step 5 bootstrap summary');
@@ -2952,7 +3646,7 @@ test('the task skill parses --no-pr and its bootstrap summary has a Delivery lin
 });
 
 test('the task skill Epic paragraph states the delivery instead of committing nothing during the flow', () => {
-	const task = readFileSync(join(repoRoot, '.agents/skills/task/SKILL.md'), 'utf8');
+	const task = taskSkill();
 	const epic = task.split('\n').find((line) => line.startsWith('If Type is **Epic**, append: "Epic mode'));
 	assert.ok(epic, 'the task skill lost its Epic mode paragraph');
 	assert.ok(!epic.includes('Nothing is committed during the flow'), 'the Epic paragraph still says "Nothing is committed during the flow"');
@@ -2976,7 +3670,9 @@ test('the leader step 1 delivery line takes precedence over the review and curat
 		'the delivery line does not state its precedence over the review and curation lines',
 	);
 	assert.ok(
-		delivery.includes('A post-approval round in progress (the line above) is resumed first, then step 13.'),
+		sentencesOf(delivery).some(
+			(sentence) => sentence.startsWith('A post-approval round in progress (') && sentence.endsWith(') is resumed first, then step 13.'),
+		),
 		'the delivery line does not resume a post-approval round first',
 	);
 	assert.ok(delivery.includes('Under `--no-pr` this line does not apply.'), 'the delivery line is not disabled under --no-pr');
@@ -3030,7 +3726,7 @@ test('leader step 12 waits for the commit order only in an interactive run under
 });
 
 test('leader step 13 follows step 12, passes the bootstrap Base and Push target and prints a delivery summary in chat with no Slack DM', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const stepTwelve = leader.search(/^12\. \*\*Post-approval round/m);
 	const stepThirteen = leader.search(/^13\. \*\*Delivery \(unless --no-pr\)\*\*/m);
 	const escalation = leader.indexOf('\n## Escalation Table');
@@ -3061,7 +3757,7 @@ test('leader step 13 follows step 12, passes the bootstrap Base and Push target 
 });
 
 test('the leader Role Boundaries forbid merging a PR, opening a draft and pushing to main or develop', () => {
-	const boundaries = markdownSection(readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8'), 'Role Boundaries');
+	const boundaries = markdownSection(leaderRole(), 'Role Boundaries');
 	const line = boundaries.split('\n').find((candidate) => candidate.startsWith('- ❌ Never merge a PR'));
 	assert.ok(line, 'Role Boundaries lost the never-merge line');
 	assert.ok(line.startsWith('- ❌ Never merge a PR, never open one as a draft, never push to `main`/`develop`'));
@@ -3069,7 +3765,7 @@ test('the leader Role Boundaries forbid merging a PR, opening a draft and pushin
 });
 
 test('the task skill records the delivery inputs before Step 4 creates the branch and reports them in its summary', () => {
-	const task = readFileSync(join(repoRoot, '.agents/skills/task/SKILL.md'), 'utf8');
+	const task = taskSkill();
 	const recordStart = task.indexOf('\n### Step 3.5: Record the Delivery Inputs\n');
 	const branchStart = task.indexOf('\n### Step 4: Create Git Branch\n');
 	assert.notEqual(recordStart, -1, 'the task skill has no Step 3.5 "Record the Delivery Inputs"');
@@ -3161,17 +3857,13 @@ test('leader step 12 gives the post-approval panel a one-line CHANGE SPEC body a
 });
 
 test('leader step 1 resumes the highest post-approval round ahead of the block report lines', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const line = leader.split('\n').find((candidate) => candidate.includes('**A post-approval round (step 12)**'));
 	assert.ok(line, 'step 1 lost its post-approval resume line');
 	assert.match(line, /resume step 12 for the highest such N/);
 	assert.match(line, /ahead of every line above that reads `review_\{change\}\.md` or `curation_\{change\}\.md`/);
 	assert.match(line, /`node scripts\/harness\/review-seal\.mjs verify --base origin\/<base> --head HEAD` exits 0/);
 });
-
-function codeReviewSkill() {
-	return readFileSync(join(repoRoot, '.agents/skills/code-review-fluxput/SKILL.md'), 'utf8');
-}
 
 function codeReviewSealStep() {
 	const skill = codeReviewSkill();
@@ -3296,7 +3988,7 @@ test('the deliver-pr skill CI loop counts Review Seal among the jobs CI needs an
 });
 
 test('the nightly routine seals per step 11a, allows only the unpushed re-seal amend and routes every later fix through step 12', () => {
-	const nightly = readFileSync(join(repoRoot, '.claude/routines/nightly-repair.md'), 'utf8').replace(/\s+/g, ' ');
+	const nightly = nightlyRoutine().replace(/\s+/g, ' ');
 	assert.ok(
 		nightly.includes('Seal per Orchestration Protocol step 11a against `origin/develop`'),
 		'the nightly routine no longer seals per step 11a',
@@ -3393,7 +4085,7 @@ test('every sentence or clause of the deliver-pr skill and the nightly routine t
 test('the harness README lists exactly the files package.json harness:test runs, and every harness test file is among them', () => {
 	const manifest = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
 	const script = manifest.scripts['harness:test'];
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	const listed = readme.match(/^- `pnpm harness:test` \(`([^`]+)`\)/m);
 	assert.ok(listed, 'the README lost its `pnpm harness:test` (`<command>`) line');
 	assert.equal(listed[1], script, 'the README harness:test command differs from package.json');
@@ -3405,10 +4097,10 @@ test('the harness README lists exactly the files package.json harness:test runs,
 });
 
 test('the README harness red phase and the leader step-5 harness exemption row both name the seal-checker rows', () => {
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	const redPhase = readme.split('\n').find((line) => line.startsWith('**The `harness` environment.**'));
 	assert.ok(redPhase, 'the README lost its harness environment paragraph');
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const row = leader.split('\n').find((line) => line.trimStart().startsWith('| harness (a `## N. Harness: <area>` entry) |'));
 	assert.ok(row, 'the leader lost its step-5 harness exemption row');
 	for (const [label, text] of [
@@ -3429,7 +4121,7 @@ test('the README harness red phase and the leader step-5 harness exemption row b
 });
 
 test('the README Gotchas say the sealed-head skip applies once merged to main because the PR review routine checks out origin/main', () => {
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	const gotcha = readme.split('\n').find((line) => line.startsWith('- **The sealed-head skip of PR reviews applies once merged to main**'));
 	assert.ok(gotcha, 'the README lost its sealed-head skip gotcha');
 	assert.match(gotcha, /`\.claude\/routines\/pr-review\.md` checks out `origin\/main`/);
@@ -3445,7 +4137,7 @@ test('the owned-rule scan covers both seal routines and the harness README', () 
 });
 
 test('the README Skills registry paragraph lists deliver-pr among the leader skills', () => {
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	const registry = readme.split('\n').find((line) => line.startsWith('**Skills registry and on-demand loading.**'));
 	assert.ok(registry, 'the README lost its Skills registry paragraph');
 	const leaderStart = registry.indexOf('(leader: ');
@@ -3458,7 +4150,7 @@ test('the README Skills registry paragraph lists deliver-pr among the leader ski
 });
 
 test('the README hand-maintained routines paragraph says epic-task-implementer takes its delivery from deliver-pr', () => {
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	const routines = readme.split('\n').find((line) => line.startsWith('Hand-maintained, not generated: `.claude/routines/*.md`'));
 	assert.ok(routines, 'the README lost its hand-maintained routines paragraph');
 	const sentence = routines.split(/(?<=\.)\s+/).find((part) => part.includes('epic-task-implementer') && part.includes('`deliver-pr`'));
@@ -3467,7 +4159,7 @@ test('the README hand-maintained routines paragraph says epic-task-implementer t
 });
 
 test('the README A skill rule names deliver-pr as the leader-registered exception with no Environment Config row and no cases file', () => {
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	const rule = readme.split('\n').find((line) => line.startsWith('**A skill** —'));
 	assert.ok(rule, 'the README How to change X lost its A skill rule');
 	const sentence = rule.split(/(?<=\.)\s+/).find((part) => part.startsWith('A skill a role loads by path but the model never invokes'));
@@ -3481,13 +4173,13 @@ test('the README A skill rule names deliver-pr as the leader-registered exceptio
 });
 
 test('every deliver-pr section the harness README points to is a section of the deliver-pr skill', () => {
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	const references = [...readme.matchAll(/`deliver-pr` › ([^\n]*)/g)].map((match) => match[1]);
 	assertPointsOnlyToDeliverPrSections('the README', references);
 });
 
 test('the README Lean PR CI paragraph sends interactive /task through the deliver-pr Preflight unless --no-pr', () => {
-	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const readme = harnessReadme();
 	const lean = readme.split('\n').find((line) => line.startsWith('**Lean PR CI and the nightly repair.**'));
 	assert.ok(lean, 'the README lost its Lean PR CI paragraph');
 	assert.ok(
@@ -3499,7 +4191,7 @@ test('the README Lean PR CI paragraph sends interactive /task through the delive
 		'the Lean PR CI paragraph does not say interactive /task delivers through the same Preflight unless --no-pr',
 	);
 	assert.match(lean, /`--no-pr`, which makes no push, Preflight or PR/);
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	assert.match(
 		leader,
 		/^13\. \*\*Delivery \(unless --no-pr\)\*\*: Skipped when the `\/task` call carries `--no-pr`\./m,
@@ -3563,7 +4255,7 @@ test('the exact-output pinning rule of behaviour claims pasted into the leader o
 });
 
 test('the implementer and test-writer report formats carry the behaviour-claims and claims-pinned sections and the test-writer Fix round mode pins every claim', () => {
-	const implementer = readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8');
+	const implementer = implementerRole();
 	const implementerFormatStart = implementer.indexOf('\n## Report Format');
 	assert.notEqual(implementerFormatStart, -1, 'the implementer lost its Report Format');
 	const implementerFormat = implementer.slice(implementerFormatStart, implementer.indexOf('\n## Scope: Tasks Only', implementerFormatStart + 1));
@@ -3572,7 +4264,7 @@ test('the implementer and test-writer report formats carry the behaviour-claims 
 	assert.match(implementerFormat, /fix rounds and fix-tests batches only/);
 	assert.match(implementerFormat, /The test-writer pins each row with a test \(its Fix round mode\)/);
 
-	const testWriter = readFileSync(join(repoRoot, 'harness/roles/test-writer.md'), 'utf8');
+	const testWriter = testWriterRole();
 	const fixRoundStart = testWriter.indexOf('\n## Fix round mode');
 	assert.notEqual(fixRoundStart, -1, 'the test-writer lost its Fix round mode');
 	const fixRound = testWriter.slice(fixRoundStart, testWriter.indexOf('\n## ', fixRoundStart + 1));
@@ -3598,7 +4290,7 @@ test('the implementer and test-writer report formats carry the behaviour-claims 
 });
 
 test('the leader Fix and Fix-Tests Templates launch a test-writer claims batch after the implementer whose report lists behaviour claims', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const fixStart = leader.indexOf('### Fix Template');
 	assert.notEqual(fixStart, -1, 'the leader lost its Fix Template');
 	const fix = leader.slice(fixStart, leader.indexOf('\n### ', fixStart + 1));
@@ -3644,7 +4336,7 @@ test('the leader Fix and Fix-Tests Templates launch a test-writer claims batch a
 });
 
 test('leader step 11e keeps the files of an audit in progress', () => {
-	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const leader = leaderRole();
 	const start = leader.indexOf('   e. Then, after all commits:');
 	assert.notEqual(start, -1);
 	const rest = leader.slice(start + 1);
@@ -3656,8 +4348,8 @@ test('leader step 11e keeps the files of an audit in progress', () => {
 });
 
 test('the test-writer role pins source text by a phrase found only in the clause under test and confirms each pin goes red once that clause is removed', () => {
-	const owner = 'harness/roles/test-writer.md';
-	const block = readFileSync(join(repoRoot, owner), 'utf8')
+	const owner = testWriterRolePath;
+	const block = testWriterRole()
 		.split(/\n\s*\n/)
 		.find((candidate) => /\bonly in the clause under test\b/.test(candidate));
 	assert.ok(block, `${owner} does not make a pin of source text match a phrase that occurs only in the clause under test`);
@@ -3683,7 +4375,7 @@ test('the test-writer role pins source text by a phrase found only in the clause
 
 test('the harness README notes once that resume state of a multi-step leader flow lives in an openspec/progress file with its own leader step 1 resume line, never only in the chat note', () => {
 	const owner = 'docs/harness/README.md';
-	const readme = readFileSync(join(repoRoot, owner), 'utf8');
+	const readme = harnessReadme();
 	const notes = blocksOf(`${markdownSection(readme, 'How to change X')}\n\n${markdownSection(readme, 'Gotchas')}`).filter((block) =>
 		/\bchat note\b/.test(block),
 	);
@@ -3699,8 +4391,8 @@ test('the harness README notes once that resume state of a multi-step leader flo
 });
 
 test('the test-writer Red mode makes a red test fail on a value assertion, not only on a stub not implemented: error, with a second assertion or case when the stub throws first', () => {
-	const owner = 'harness/roles/test-writer.md';
-	const testWriter = readFileSync(join(repoRoot, owner), 'utf8');
+	const owner = testWriterRolePath;
+	const testWriter = testWriterRole();
 	const rules = blocksOf(markdownSection(testWriter, 'Red mode')).filter((block) => /\bvalue assertion\b/.test(block));
 	assert.equal(rules.length, 1, `${owner} › Red mode does not state the value-assertion rule exactly once`);
 	const [rule] = rules;
@@ -3726,8 +4418,8 @@ test('the test-writer Red mode makes a red test fail on a value assertion, not o
 });
 
 test('the test-writer Fix round mode pins both the producer and the consumer of each fix so deleting either turns a test red', () => {
-	const owner = 'harness/roles/test-writer.md';
-	const testWriter = readFileSync(join(repoRoot, owner), 'utf8');
+	const owner = testWriterRolePath;
+	const testWriter = testWriterRole();
 	const rules = blocksOf(markdownSection(testWriter, 'Fix round mode')).filter((block) => /\bproducer\b/.test(block));
 	assert.equal(rules.length, 1, `${owner} › Fix round mode does not state the producer-and-consumer rule exactly once`);
 	const [rule] = rules;
@@ -3743,6 +4435,84 @@ test('the test-writer Fix round mode pins both the producer and the consumer of 
 	);
 	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /both the producer[^.\n]*and the consumer/ }, ownershipFiles);
 	assert.deepEqual(restatements, [], `the producer-and-consumer rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
+test('the test-writer Fix round mode pins every added or reworded clause of a governed rule text with a rule-exceptions row that fails once the clause is reverted and names the clause each row pins', () => {
+	const owner = testWriterRolePath;
+	const testWriter = testWriterRole();
+	const rules = blocksOf(markdownSection(testWriter, 'Fix round mode')).filter((block) => /\brule-exceptions\b/.test(block));
+	assert.equal(rules.length, 1, `${owner} › Fix round mode does not state the governed-rule-clause rule exactly once`);
+	const rule = rules[0].replace(/\s+/g, ' ');
+	assert.match(
+		rule,
+		/\badds or rewords a clause of a governed rule text\b/,
+		'the rule does not apply to a round that adds or rewords a governed clause',
+	);
+	assert.match(
+		rule,
+		/`scripts\/harness\/rule-exceptions\.test\.mjs`/,
+		'the rule does not pin the clause in scripts/harness/rule-exceptions.test.mjs',
+	);
+	assert.match(rule, /\bfails when the clause is reverted\b/, 'the rule does not make the row fail when the clause is reverted');
+	assert.match(rule, /\bname\b[^.]*\bthe clause each row pins\b/, 'the rule does not have the report name the clause each row pins');
+	assert.match(rule, /\bthe round, a polish or leftover round included, adds or rewords\b/, 'the rule no longer covers a polish or leftover round');
+	assert.match(
+		rule,
+		/\(a role, skill, routine or main spec under `harness\/`, `\.agents\/skills\/`, `\.claude\/routines\/` or `openspec\/specs\/`\)/,
+		'the rule no longer counts a main spec under openspec/specs/ as a governed rule text',
+	);
+	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /fails when the clause is reverted/ }, ownershipFiles);
+	assert.deepEqual(restatements, [], `the governed-rule-clause rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
+test('the test-writer Fix round mode gives the governed-rule-clause pins only to the claims batch, from the wording its claim rows quote, and names each pinned clause under Claims pinned', () => {
+	const owner = testWriterRolePath;
+	const rules = blocksOf(markdownSection(testWriterRole(), 'Fix round mode')).filter((block) => /\brule-exceptions\b/.test(block));
+	assert.equal(rules.length, 1, `${owner} › Fix round mode does not state the governed-rule-clause rule exactly once`);
+	const [rule] = rules;
+	assert.match(
+		rule,
+		/\*\*Governed rule clauses\.\*\* The claims batch \(Behaviour claims above\) pins each claim row stating that the round\b/,
+		'the governed-rule-clause rule no longer gives the pins to the claims batch',
+	);
+	assert.match(
+		rule,
+		/\bin place of a test that runs the row's command, it writes a row in `scripts\/harness\/rule-exceptions\.test\.mjs`/,
+		'the claims batch no longer writes a rule-exceptions row in place of a test running the claim command',
+	);
+	assert.match(
+		rule,
+		/\bits report must name under `### Claims pinned` the clause each row pins\b/,
+		'the claims batch report no longer names each pinned clause under ### Claims pinned',
+	);
+	assert.match(
+		rule,
+		/\bOnly the claims batch pins these clauses, from the wording its claim rows quote\./,
+		'the rule no longer keeps the governed-clause pins to the claims batch',
+	);
+	assert.doesNotMatch(rule, /### Coverage/, 'the rule still names the pinned clauses under ### Coverage');
+});
+
+test('the implementer Behaviour claims row lists each governed rule clause a fix round adds or rewords, quoting its new wording, with pnpm harness:test failing once the clause goes back', () => {
+	const owner = implementerRolePath;
+	const section = sliceBetween(implementerRole(), /^### Behaviour claims$/m, /^### Domain Design$/m, `${owner} › ### Behaviour claims`);
+	const rule = section.replace(/\s+/g, ' ');
+	assert.match(
+		rule,
+		/\bA fix round, a polish or leftover round included, that adds or rewords a clause of a governed rule text \(a role, skill, routine or main spec under `harness\/`, `\.agents\/skills\/`, `\.claude\/routines\/` or `openspec\/specs\/`\) also lists each such clause as a row\b/,
+		'the Behaviour claims row no longer lists each governed clause a fix, polish or leftover round adds or rewords',
+	);
+	assert.match(
+		rule,
+		/\bthe claim names the file › section and quotes the new wording, the command is `pnpm harness:test`, and the expected result is that it must exit non-zero once the clause goes back to its previous wording\./,
+		'the governed-clause claim row no longer quotes the new wording with pnpm harness:test exiting non-zero on a revert',
+	);
+	const restatements = findRestatements(
+		repoRoot,
+		{ owners: [owner], signature: /exit non-zero once the clause goes back to its previous wording/ },
+		ownershipFiles,
+	);
+	assert.deepEqual(restatements, [], `the governed-clause claim row is restated outside ${owner} at:\n${restatements.join('\n')}`);
 });
 
 const quotedLiteral = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;
