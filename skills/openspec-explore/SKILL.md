@@ -275,7 +275,7 @@ Return EXACTLY these sections:
 
 Merge the Step 0 findings and the Step 1 reports (none for size S). Every open question becomes either:
 - **Resolved by evidence** (code/spec/prior art answers it — record where), or
-- **Escalated to the user** via the `### Open Items` format from the Gate Before Propose (why it matters + concrete example + 2+ options), then STOP and wait.
+- **Escalated to the user** with the `### Task Summary` shown first, then the `### Open Items` format from the Gate Before Propose (why it matters + concrete example + 2+ options), then STOP and wait.
 
 No question may remain implicit. Iterate (a targeted subagent for size M or L, a targeted read for size S, when an answer opens new ground) until none remain.
 
@@ -475,12 +475,19 @@ If any Research Checklist item is unchecked, the gate CANNOT pass. Finish the Re
 
 **1. If there are open issues, doubts, or things to validate**
 
-Enumerate them one by one. For each item give:
+First show a short `### Task Summary` of what the change will do, so the user answers with the whole task in view. Then enumerate the items one by one. For each item give:
 - A brief explanation of why it matters
 - A concrete example when possible
 - Two or more possible solutions
 
 ```
+### Task Summary
+
+**Problem**: <what happens today, in the user's terms>
+**What the change will do**: <1–2 lines>
+**Environments & specs**: <environments · capability (modified/new)>
+**Already decided**: <decisions already closed, so they are not asked again>
+
 ### Open Items
 
 1. **<short title>**
@@ -508,6 +515,11 @@ Even then, NEVER launch propose without the user's explicit confirmation. For a 
 **Why**: <problem / motivation>
 **What for**: <goal / expected outcome>
 **What will be done**: <scope summary of the change>
+**How it will be done (design summary)**:
+- Architecture: <layers and pieces the change adds or changes>
+- Per environment: <one line per affected environment>
+- Data: <new or changed tables/fields and the migration, or "no migration">
+- Key decisions: <decision # — choice, why, alternative rejected>
 **Environments**: <e.g. Shared, Backend, Web>
 **Capabilities affected**: <capability (modified) / capability (new)>
 **Prior art**: <most relevant archived change(s), or "none found">
@@ -523,6 +535,8 @@ Even then, NEVER launch propose without the user's explicit confirmation. For a 
 
 Launch /openspec-propose? (needs your explicit confirmation)
 ```
+
+The design summary is built only from `exploration.md` › Decisions and › Affected Surfaces, and claims nothing they do not support. A decision about how the change is built that `exploration.md` does not hold yet is raised as an Open Item instead of guessed. The design summary is the user's chance to correct the approach before any artifact is written: a correction from the user updates `exploration.md` › Decisions, and, when the correction moves the work to other surfaces or environments, also › Affected Surfaces, › Affected Environments and the frontmatter `environments:`, before the readiness summary is shown again, so that every section the summary is built from reflects the correction.
 
 When the summary names the small-product lane, ask whether to take that path (a Linear issue with Gherkin acceptance criteria, created with `create-issue`, implemented with `/task`) instead of launching propose. The same explicit confirmation applies.
 
