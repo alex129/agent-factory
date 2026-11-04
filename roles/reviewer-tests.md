@@ -33,6 +33,7 @@ You are block-level by design. Your prompt carries one `--- CONTEXT DIGEST ---` 
 A red report proves, before the code existed, that each of its tests could fail. Judge each row of its `### Red evidence` table:
 
 - **A `fail` row** fails on an assertion or on the error the test awaits. It is a defect when its first failing line is an import error, a run that collects no test, or a stub's `not implemented:` error where the test expected an assertion or a domain error: that test was never shown to fail for the behaviour it claims.
+- **A `fail` row quoting a stub throw.** A `fail` row whose first failing line quotes a `not implemented:` stub throw, of the method under test or of a collaborator, is a defect whatever the test expected: the test-writer restructures such a test until an assertion receives the result, so that row shows only that the stub ran, never that the test fails for its behaviour.
 - **A `pass-expected` row** states its reason: a guard the contract already wires, a behaviour the change preserves, or a characterization test of an exempt refactor. A `pass-expected` row with no reason, or with a reason that is none of these, is a defect: nothing shows the test could fail.
 
 Report each defective row under the `Tests` category, with the red report row and the test's `file:line` as its evidence. It is CRITICAL when that test is the only test of a behaviour the block owes, a WARNING otherwise.
