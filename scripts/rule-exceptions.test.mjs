@@ -2915,6 +2915,129 @@ test('the vertical split offer lives only in the openspec-explore gate sync bloc
 	}
 });
 
+test('the openspec-explore gate item 1 shows a Task Summary with its four fields before the Open Items list inside the same fenced template', () => {
+	const explore = exploreSkill();
+	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
+	const itemOne = sliceBetween(
+		gate,
+		/\*\*1\. If there are open issues, doubts, or things to validate\*\*/,
+		/^\*\*Size L: offer a vertical split\.\*\*|^\*\*2\. If the exploration is ready for propose\*\*/m,
+		'openspec-explore gate item 1',
+	);
+	const fence = itemOne.match(/```[^\n]*\n([\s\S]*?)```/);
+	assert.ok(fence, 'the gate item 1 has no fenced template');
+	const template = fence[1];
+	const summaryIndex = template.indexOf('### Task Summary');
+	const openItemsIndex = template.indexOf('### Open Items');
+	assert.notEqual(summaryIndex, -1, 'the gate item 1 template has no ### Task Summary block');
+	assert.notEqual(openItemsIndex, -1, 'the gate item 1 template lost its ### Open Items list');
+	assert.ok(summaryIndex < openItemsIndex, 'the ### Task Summary block does not come before the ### Open Items list');
+	const summary = template.slice(summaryIndex, openItemsIndex);
+	let previous = -1;
+	for (const field of ['**Problem**:', '**What the change will do**:', '**Environments & specs**:', '**Already decided**:']) {
+		const index = summary.indexOf(field);
+		assert.notEqual(index, -1, `the ### Task Summary block has no ${field} field`);
+		assert.ok(index > previous, `the ### Task Summary field ${field} is out of order`);
+		previous = index;
+	}
+	assert.match(itemOne.replace(/```[\s\S]*?```/g, ''), /`?### Task Summary`?/, 'the gate item 1 prose does not require the ### Task Summary');
+});
+
+test('the openspec-explore Research Phase Step 2 escalation names the Task Summary shown before the Open Items', () => {
+	const explore = exploreSkill();
+	const research = sliceBetween(
+		explore,
+		/<!-- BEGIN SYNC: research-phase -->/,
+		/<!-- END SYNC: research-phase -->/,
+		'openspec-explore research-phase sync block',
+	);
+	const escalation = research.split('\n').find((line) => line.startsWith('- **Escalated to the user**'));
+	assert.ok(escalation, 'the Research Phase Step 2 has no "Escalated to the user" line');
+	assert.match(escalation, /`### Open Items`/, 'the escalation line lost the ### Open Items format');
+	assert.match(escalation, /`### Task Summary`/, 'the escalation line does not name the ### Task Summary');
+	assert.ok(
+		escalation.indexOf('`### Task Summary`') < escalation.indexOf('`### Open Items`'),
+		'the escalation line does not show the ### Task Summary before the ### Open Items',
+	);
+});
+
+test('the openspec-explore Propose Readiness template carries a design summary with its four bullets between What will be done and the launch question', () => {
+	const explore = exploreSkill();
+	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
+	const readiness = sliceBetween(gate, /^## Propose Readiness$/m, /^```$/m, 'openspec-explore Propose Readiness template');
+	const whatIndex = readiness.indexOf('**What will be done**:');
+	const designIndex = readiness.indexOf('**How it will be done (design summary)**:');
+	const launchIndex = readiness.indexOf('Launch /openspec-propose?');
+	assert.notEqual(whatIndex, -1, 'the readiness template lost **What will be done**:');
+	assert.notEqual(launchIndex, -1, 'the readiness template lost Launch /openspec-propose?');
+	assert.notEqual(designIndex, -1, 'the readiness template has no **How it will be done (design summary)**: line');
+	assert.ok(
+		whatIndex < designIndex && designIndex < launchIndex,
+		'the design summary does not sit after What will be done and before the launch question',
+	);
+	const design = readiness.slice(designIndex, launchIndex);
+	let previous = -1;
+	for (const bullet of ['Architecture:', 'Per environment:', 'Data:', 'Key decisions:']) {
+		const match = design.match(new RegExp(`^\\s*- ${bullet}`, 'm'));
+		assert.ok(match, `the design summary has no "- ${bullet}" bullet`);
+		const index = match.index ?? -1;
+		assert.ok(index > previous, `the design summary bullet "- ${bullet}" is out of order`);
+		previous = index;
+	}
+});
+
+test('the openspec-explore gate builds the design summary only from exploration.md Decisions and Affected Surfaces, raises a missing how decision as an Open Item and records a correction in Decisions before showing the summary again', () => {
+	const explore = exploreSkill();
+	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
+	const rule = gate
+		.replace(/```[\s\S]*?```/g, '')
+		.split(/\n\s*\n/)
+		.filter((paragraph) => /design summary/i.test(paragraph))
+		.join(' ')
+		.replace(/\s+/g, ' ');
+	assert.match(rule, /design summary/i, 'the gate prose has no rule for the design summary');
+	assert.match(
+		rule,
+		/\bonly from `exploration\.md` › Decisions and › Affected Surfaces\b/,
+		'the design summary is not built only from exploration.md › Decisions and › Affected Surfaces',
+	);
+	assert.match(rule, /\bas an Open Item\b/, 'a missing decision about how is not raised as an Open Item');
+	assert.match(rule, /\binstead of (?:being )?guess(?:ed|ing)\b/i, 'a missing decision about how may still be guessed');
+	assert.match(
+		rule,
+		/\bcorrection\b[^.]*\bupdates? `exploration\.md` › Decisions, and, when the correction moves the work to other surfaces or environments, also › Affected Surfaces, › Affected Environments and the frontmatter `environments:`, before the readiness summary is shown again\b/i,
+		'a correction from the user does not update exploration.md › Decisions, and › Affected Surfaces, › Affected Environments and the frontmatter environments: when the work moves, before the readiness summary is shown again',
+	);
+});
+
+test('the openspec-explore design summary rule sits in gate item 2 after the readiness template, claims nothing unsupported and comes before any artifact is written', () => {
+	const explore = exploreSkill();
+	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
+	const itemTwoStart = gate.search(/^\*\*2\. If the exploration is ready for propose\*\*/m);
+	assert.notEqual(itemTwoStart, -1, 'the gate lost its item 2');
+	const beforeItemTwo = gate.slice(0, itemTwoStart).replace(/```[\s\S]*?```/g, '');
+	assert.doesNotMatch(beforeItemTwo, /design summary/i, 'the design summary rule leaks before gate item 2');
+	const itemTwo = gate.slice(itemTwoStart);
+	const templateEnd = itemTwo.indexOf('Launch /openspec-propose?');
+	assert.notEqual(templateEnd, -1, 'the gate item 2 lost its readiness template');
+	const prose = itemTwo.slice(templateEnd).replace(/```[\s\S]*?```/g, '');
+	const ruleIndex = prose.search(/^The design summary is built only from/m);
+	const laneIndex = prose.search(/^When the summary names the small-product lane/m);
+	assert.notEqual(ruleIndex, -1, 'the design summary rule paragraph is not after the readiness template in gate item 2');
+	assert.notEqual(laneIndex, -1, 'the gate item 2 lost its small-product lane paragraph');
+	assert.ok(ruleIndex < laneIndex, 'the design summary rule paragraph does not come before the small-product lane paragraph');
+	const rule = prose
+		.slice(ruleIndex)
+		.split(/\n\s*\n/)[0]
+		.replace(/\s+/g, ' ');
+	assert.match(rule, /\bclaims nothing they do not support\b/, 'the design summary may claim what exploration.md does not support');
+	assert.match(
+		rule,
+		/\bchance to correct the approach before any artifact is written\b/,
+		'the design summary is not shown before any artifact is written',
+	);
+});
+
 test('proposer-routine-procedure never splits a change and its Unattended Research runs openspec-explore Steps 0–3 without the gate', () => {
 	const skill = proposerProcedureSkill();
 	assert.doesNotMatch(skill, /\bvertical (?:slices?|split|changes?)\b/i, 'proposer-routine-procedure mentions a vertical split');
