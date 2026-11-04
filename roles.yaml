@@ -1,4 +1,5 @@
 global_hooks: [danger-guard]
+global_post_hooks: [record-approval-wait]
 roles:
   leader:
     tier: orchestrator

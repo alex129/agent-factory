@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
+	chmodSync,
 	copyFileSync,
 	cpSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -14,15 +17,49 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
+import { approvalLogPath, projectRoot, recordAsk, recordDone, repositoryRoot } from '../../harness/hooks/lib/approval-log.mjs';
 import { buildClaudeManifest, buildManifest } from './build.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const hooksDir = join(repoRoot, 'harness', 'hooks');
+const realRepoRoot = realpathSync(repoRoot);
+
+const hookSandbox = realpathSync(mkdtempSync(join(tmpdir(), 'hook-sandbox-')));
+mkdirSync(join(hookSandbox, 'openspec', 'progress'), { recursive: true });
+process.env.CLAUDE_PROJECT_DIR = hookSandbox;
+
+after(() => {
+	rmSync(hookSandbox, { recursive: true, force: true });
+});
+
+function isInsideRepository(path) {
+	const absolute = resolve(path);
+	const real = existsSync(absolute) ? realpathSync(absolute) : absolute;
+	return real === realRepoRoot || real.startsWith(`${realRepoRoot}${sep}`);
+}
+
+function assertDisposableProjectRoot(payload, env) {
+	const projectDir = env.CLAUDE_PROJECT_DIR;
+	if (typeof projectDir === 'string' && projectDir !== '') {
+		if (isInsideRepository(projectDir)) {
+			throw new Error(`runHook: CLAUDE_PROJECT_DIR must be a disposable directory outside the repository, got ${projectDir}`);
+		}
+		return;
+	}
+	const cwd = payload?.cwd;
+	const isDisposableDirectory = typeof cwd === 'string' && cwd !== '' && existsSync(cwd) && statSync(cwd).isDirectory() && !isInsideRepository(cwd);
+	if (!isDisposableDirectory) {
+		throw new Error(
+			`runHook: without CLAUDE_PROJECT_DIR the hook records under the git top-level of the payload cwd, so the payload needs a directory outside the repository as cwd, got ${JSON.stringify(cwd)}`,
+		);
+	}
+}
 
 function runHook(hook, payload, env) {
+	assertDisposableProjectRoot(payload, env ?? process.env);
 	const result = spawnSync('bash', [join(hooksDir, hook)], {
 		input: JSON.stringify(payload),
 		encoding: 'utf8',
@@ -1283,6 +1320,7 @@ function runDispatch(agentType, payload) {
 		input: JSON.stringify({ agent_type: agentType, ...payload }),
 		encoding: 'utf8',
 		cwd: repoRoot,
+		env: { ...process.env, CLAUDE_PROJECT_DIR: hookSandbox },
 	});
 	return { code: result.status, stderr: result.stderr };
 }
@@ -1332,12 +1370,17 @@ after(() => {
 	rmSync(guardTmp, { recursive: true, force: true });
 });
 
-function guardEnv(extra) {
+function guardEnvWithoutProjectDir(extra) {
 	const env = { ...process.env };
 	delete env.CLAUDE_CODE_REMOTE;
 	delete env.CLAUDE_CODE_SESSION_ATTENDED;
 	delete env.HARNESS_PROVIDER;
+	delete env.CLAUDE_PROJECT_DIR;
 	return { ...env, HOME: guardHome, ...extra };
+}
+
+function guardEnv(extra) {
+	return guardEnvWithoutProjectDir({ CLAUDE_PROJECT_DIR: hookSandbox, ...extra });
 }
 
 function guardPayload(command, cwd) {
@@ -1923,4 +1966,775 @@ test('the build throws when global_hooks names a hook the codex dispatch does no
 
 test('the danger-guard shim is executable', () => {
 	assert.notEqual(statSync(join(hooksDir, GUARD_HOOK)).mode & 0o111, 0);
+});
+
+const APPROVAL_HOOK = 'record-approval-wait.sh';
+const ASK_KEYS = ['event', 'id', 'session', 'command', 'rule', 'at'];
+const DONE_KEYS = ['event', 'id', 'session', 'command', 'at'];
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const ASKED_AT = new Date('2026-11-01T10:00:00.000Z');
+const DONE_AT = new Date('2026-11-01T10:10:00.000Z');
+const approvalTmp = realpathSync(mkdtempSync(join(tmpdir(), 'approval-log-')));
+
+after(() => {
+	rmSync(approvalTmp, { recursive: true, force: true });
+});
+
+function approvalProject({ progress = true, git = false } = {}) {
+	const root = mkdtempSync(join(approvalTmp, 'project-'));
+	if (progress) mkdirSync(join(root, 'openspec', 'progress'), { recursive: true });
+	if (git) spawnSync('git', ['init', '--quiet', root], { encoding: 'utf8', env: gitFreeEnv() });
+	return root;
+}
+
+function gitFreeEnv() {
+	return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+}
+
+function approvalFile(root) {
+	return join(root, 'openspec', 'progress', 'approvals.md');
+}
+
+function approvalRecords(root) {
+	const file = approvalFile(root);
+	if (!existsSync(file)) return [];
+	return readFileSync(file, 'utf8')
+		.split('\n')
+		.filter((line) => line !== '')
+		.map((line) => JSON.parse(line));
+}
+
+function askLine({ id = 'toolu_1', session = 'session-1', command = 'git reset --hard', rule = 'git-reset-hard', at = ASKED_AT } = {}) {
+	return `${JSON.stringify({ event: 'ask', id, session, command, rule, at: at.toISOString() })}\n`;
+}
+
+function doneLine({ id = 'toolu_1', session = 'session-1', command = 'git reset --hard', at = DONE_AT } = {}) {
+	return `${JSON.stringify({ event: 'done', id, session, command, at: at.toISOString() })}\n`;
+}
+
+function toolPayload(command, { id = 'toolu_1', session = 'session-1', cwd = guardRepo } = {}) {
+	return {
+		...(id === null ? {} : { tool_use_id: id }),
+		...(session === null ? {} : { session_id: session }),
+		tool_input: { command },
+		cwd,
+	};
+}
+
+function runRecordedGuard(command, root, extra = {}, payloadOptions = {}) {
+	return runHook(GUARD_HOOK, toolPayload(command, payloadOptions), guardEnv({ CLAUDE_PROJECT_DIR: root, ...extra }));
+}
+
+function assertAskRecord(record, { id, session, command, rule }, before, label) {
+	assert.deepEqual(Object.keys(record), ASK_KEYS, `${label}: ask record keys`);
+	assert.deepEqual(
+		{ event: record.event, id: record.id, session: record.session, command: record.command, rule: record.rule },
+		{ event: 'ask', id, session, command, rule },
+		`${label}: ask record`,
+	);
+	assert.match(record.at, ISO_UTC, `${label}: ask time is ISO-8601 UTC`);
+	assert.ok(Date.parse(record.at) >= before - 1000 && Date.parse(record.at) <= Date.now() + 1000, `${label}: ask time is now`);
+}
+
+const ATTENDED_CLAUDE_SESSIONS = [
+	['not remote', {}],
+	['attended remote', { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_SESSION_ATTENDED: '1' }],
+];
+
+test('danger-guard appends one ask record to the approvals log when an attended Claude session is asked', () => {
+	for (const [session, extra] of ATTENDED_CLAUDE_SESSIONS) {
+		const root = approvalProject();
+		const before = Date.now();
+
+		const decision = decisionOf(runRecordedGuard('git reset --hard', root, extra, { id: 'toolu_guard', session: 'session-guard' }));
+
+		assert.equal(decision.permissionDecision, 'ask', `${session}: decision`);
+		const records = approvalRecords(root);
+		assert.equal(records.length, 1, `${session}: one ask record`);
+		assertAskRecord(
+			records[0],
+			{ id: 'toolu_guard', session: 'session-guard', command: 'git reset --hard', rule: 'git-reset-hard' },
+			before,
+			session,
+		);
+	}
+});
+
+test('danger-guard appends a second ask record after the first one', () => {
+	const root = approvalProject();
+
+	decisionOf(runRecordedGuard('git reset --hard', root, {}, { id: 'toolu_a' }));
+	decisionOf(runRecordedGuard('git clean -fd', root, {}, { id: 'toolu_b' }));
+
+	assert.deepEqual(
+		approvalRecords(root).map((record) => [record.event, record.id, record.rule]),
+		[
+			['ask', 'toolu_a', 'git-reset-hard'],
+			['ask', 'toolu_b', 'git-clean'],
+		],
+	);
+});
+
+test('danger-guard records the ask with a null id and session when the payload carries neither', () => {
+	const root = approvalProject();
+	const before = Date.now();
+
+	decisionOf(runRecordedGuard('git push -f', root, {}, { id: null, session: null }));
+
+	const records = approvalRecords(root);
+	assert.equal(records.length, 1);
+	assertAskRecord(records[0], { id: null, session: null, command: 'git push -f', rule: 'git-push-force' }, before, 'no id');
+});
+
+test('danger-guard appends an ask record and still exits 2 when the codex provider asks the person', () => {
+	const root = approvalProject();
+	const before = Date.now();
+
+	const result = runRecordedGuard('git branch -D old', root, { HARNESS_PROVIDER: 'codex' }, { id: 'toolu_codex' });
+
+	assert.equal(result.code, BLOCK);
+	assert.match(result.stderr, /^git-branch-force-delete: irreversible; ask the person in chat/);
+	const records = approvalRecords(root);
+	assert.equal(records.length, 1);
+	assertAskRecord(
+		records[0],
+		{ id: 'toolu_codex', session: 'session-1', command: 'git branch -D old', rule: 'git-branch-force-delete' },
+		before,
+		'codex',
+	);
+});
+
+test('danger-guard records nothing when an unattended session is denied', () => {
+	const root = approvalProject();
+
+	const decision = decisionOf(runRecordedGuard('git reset --hard', root, { CLAUDE_CODE_REMOTE: 'true' }));
+
+	assert.equal(decision.permissionDecision, 'deny');
+	assert.equal(existsSync(approvalFile(root)), false);
+});
+
+test('danger-guard records nothing for a deny-always rule on either provider', () => {
+	for (const [label, extra] of [
+		['claude attended', {}],
+		['codex', { HARNESS_PROVIDER: 'codex' }],
+	]) {
+		for (const command of ['rm -rf "$W"', 'cd apps/mobile && npm test > out.log']) {
+			const root = approvalProject();
+
+			const result = runRecordedGuard(command, root, extra);
+
+			if (label === 'codex') assert.equal(result.code, BLOCK, `${label}: ${command}: exit 2`);
+			else assert.equal(decisionOf(result).permissionDecision, 'deny', `${label}: ${command}: deny`);
+			assert.equal(existsSync(approvalFile(root)), false, `${label}: ${command}: no record`);
+		}
+	}
+});
+
+test('danger-guard records nothing for a command it lets through', () => {
+	const root = approvalProject();
+
+	const result = runRecordedGuard('git status', root);
+
+	assert.equal(result.code, ALLOW);
+	assert.equal(result.stdout, '');
+	assert.equal(existsSync(approvalFile(root)), false);
+});
+
+test('danger-guard writes nothing, creates no directory and keeps its decision when the project has no openspec/progress', () => {
+	const root = approvalProject({ progress: false });
+
+	const decision = decisionOf(runRecordedGuard('git reset --hard', root));
+	const codex = runRecordedGuard('git reset --hard', root, { HARNESS_PROVIDER: 'codex' });
+
+	assert.equal(decision.permissionDecision, 'ask');
+	assert.equal(codex.code, BLOCK);
+	assert.match(codex.stderr, /^git-reset-hard: irreversible; ask the person in chat/);
+	assert.deepEqual(readdirSync(root), []);
+});
+
+test('danger-guard keeps its decision and exit code when the approvals log cannot be written', () => {
+	const root = approvalProject();
+	mkdirSync(approvalFile(root));
+
+	const decision = decisionOf(runRecordedGuard('git reset --hard', root));
+	const codex = runRecordedGuard('git reset --hard', root, { HARNESS_PROVIDER: 'codex' });
+
+	assert.equal(decision.permissionDecision, 'ask');
+	assert.ok(decision.permissionDecisionReason.startsWith('git-reset-hard:'));
+	assert.equal(codex.code, BLOCK);
+	assert.match(codex.stderr, /^git-reset-hard: irreversible; ask the person in chat/);
+});
+
+test('danger-guard records the ask in the repository of the payload cwd when CLAUDE_PROJECT_DIR is unset', () => {
+	const root = approvalProject({ git: true });
+	const subdirectory = join(root, 'apps', 'web');
+	mkdirSync(subdirectory, { recursive: true });
+
+	const decision = decisionOf(runHook(GUARD_HOOK, toolPayload('git clean -fd', { cwd: subdirectory }), guardEnvWithoutProjectDir({})));
+
+	assert.equal(decision.permissionDecision, 'ask');
+	assert.deepEqual(
+		approvalRecords(root).map((record) => [record.event, record.rule, record.command]),
+		[['ask', 'git-clean', 'git clean -fd']],
+	);
+});
+
+function runApprovalHook(payload, root, extra = {}) {
+	const env = root === null ? guardEnvWithoutProjectDir(extra) : guardEnv({ CLAUDE_PROJECT_DIR: root, ...extra });
+	return runHook(APPROVAL_HOOK, payload, env);
+}
+
+function assertSilentExit(result, label) {
+	assert.equal(result.code, ALLOW, `${label}: exit 0`);
+	assert.equal(result.stdout, '', `${label}: no stdout`);
+	assert.equal(result.stderr, '', `${label}: no stderr`);
+}
+
+test('record-approval-wait appends a done paired with its ask by tool_use_id', () => {
+	const root = approvalProject();
+	writeFileSync(approvalFile(root), askLine({ id: 'toolu_9', session: 'session-9', command: 'git clean -fd', rule: 'git-clean' }));
+	const before = Date.now();
+
+	const result = runApprovalHook(toolPayload('git clean -fd', { id: 'toolu_9', session: 'session-9' }), root);
+
+	assertSilentExit(result, 'paired by id');
+	const records = approvalRecords(root);
+	assert.equal(records.length, 2);
+	assert.deepEqual(Object.keys(records[1]), DONE_KEYS);
+	assert.deepEqual(
+		{ event: records[1].event, id: records[1].id, session: records[1].session, command: records[1].command },
+		{ event: 'done', id: 'toolu_9', session: 'session-9', command: 'git clean -fd' },
+	);
+	assert.match(records[1].at, ISO_UTC);
+	assert.ok(Date.parse(records[1].at) >= before - 1000);
+});
+
+test('record-approval-wait pairs a done with its ask by session and command when the payload has no tool_use_id', () => {
+	const root = approvalProject();
+	writeFileSync(approvalFile(root), askLine({ id: null, session: 'session-7', command: 'git push -f', rule: 'git-push-force' }));
+
+	const result = runApprovalHook(toolPayload('git push -f', { id: null, session: 'session-7' }), root);
+
+	assertSilentExit(result, 'paired by session');
+	assert.deepEqual(
+		approvalRecords(root).map((record) => [record.event, record.id, record.session, record.command]),
+		[
+			['ask', null, 'session-7', 'git push -f'],
+			['done', null, 'session-7', 'git push -f'],
+		],
+	);
+});
+
+test('record-approval-wait writes nothing when no ask matches or the ask already has its done', () => {
+	const unmatched = askLine({ id: 'toolu_other' });
+	const paired = `${askLine({ id: 'toolu_1' })}${doneLine({ id: 'toolu_1' })}`;
+	for (const [label, content, payload] of [
+		['other id', unmatched, toolPayload('git reset --hard', { id: 'toolu_1' })],
+		['other session', askLine({ id: null, session: 'session-a' }), toolPayload('git reset --hard', { id: null, session: 'session-b' })],
+		['other command', askLine({ id: null }), toolPayload('git reset --hard origin/develop', { id: null })],
+		['already paired', paired, toolPayload('git reset --hard', { id: 'toolu_1' })],
+	]) {
+		const root = approvalProject();
+		writeFileSync(approvalFile(root), content);
+
+		const result = runApprovalHook(payload, root);
+
+		assertSilentExit(result, label);
+		assert.equal(readFileSync(approvalFile(root), 'utf8'), content, `${label}: log unchanged`);
+	}
+});
+
+test('record-approval-wait creates no file when the project has no approvals log', () => {
+	for (const progress of [true, false]) {
+		const root = approvalProject({ progress });
+
+		assertSilentExit(runApprovalHook(toolPayload('git reset --hard'), root), `progress ${progress}`);
+		assert.equal(existsSync(approvalFile(root)), false, `progress ${progress}: no log`);
+	}
+});
+
+test('record-approval-wait finds the log in the repository of the payload cwd when CLAUDE_PROJECT_DIR is unset', () => {
+	const root = approvalProject({ git: true });
+	const subdirectory = join(root, 'apps', 'backend');
+	mkdirSync(subdirectory, { recursive: true });
+	writeFileSync(approvalFile(root), askLine({ id: 'toolu_cwd' }));
+
+	assertSilentExit(runApprovalHook(toolPayload('git reset --hard', { id: 'toolu_cwd', cwd: subdirectory }), null), 'cwd fallback');
+	assert.deepEqual(
+		approvalRecords(root).map((record) => [record.event, record.id]),
+		[
+			['ask', 'toolu_cwd'],
+			['done', 'toolu_cwd'],
+		],
+	);
+});
+
+test('record-approval-wait exits 0 silently on garbage stdin and when node is missing', () => {
+	const root = approvalProject();
+	writeFileSync(approvalFile(root), askLine());
+	const garbage = spawnSync('bash', [join(hooksDir, APPROVAL_HOOK)], {
+		input: 'not json',
+		encoding: 'utf8',
+		env: guardEnv({ CLAUDE_PROJECT_DIR: root }),
+	});
+	const noNode = spawnSync('/bin/bash', [join(hooksDir, APPROVAL_HOOK)], {
+		input: JSON.stringify(toolPayload('git reset --hard')),
+		encoding: 'utf8',
+		env: guardEnv({ CLAUDE_PROJECT_DIR: root, PATH: '/nonexistent' }),
+	});
+
+	for (const [label, result] of [
+		['garbage stdin', garbage],
+		['missing node', noNode],
+	]) {
+		assert.equal(result.status, ALLOW, `${label}: exit 0`);
+		assert.equal(result.stdout, '', `${label}: no stdout`);
+		assert.equal(result.stderr, '', `${label}: no stderr`);
+	}
+});
+
+function runApprovalShimWithNodeStub(env) {
+	const directory = pathWithout([]);
+	const marker = join(directory, 'node-started');
+	writeFileSync(join(directory, 'node'), `#!/bin/sh\nprintf started > '${marker}'\nexit 0\n`);
+	chmodSync(join(directory, 'node'), 0o755);
+	try {
+		const result = spawnSync(join(directory, 'bash'), [join(hooksDir, APPROVAL_HOOK)], {
+			input: JSON.stringify(toolPayload('git reset --hard', { cwd: hookSandbox })),
+			encoding: 'utf8',
+			cwd: hookSandbox,
+			env: { PATH: directory, HOME: guardHome, ...env },
+		});
+		return { code: result.status, stdout: result.stdout, stderr: result.stderr, nodeStarted: existsSync(marker) };
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+
+test('record-approval-wait exits before starting node when CLAUDE_PROJECT_DIR has no approvals log', () => {
+	for (const progress of [true, false]) {
+		const root = approvalProject({ progress });
+
+		const result = runApprovalShimWithNodeStub({ CLAUDE_PROJECT_DIR: root });
+
+		assertSilentExit(result, `progress ${progress}`);
+		assert.equal(result.nodeStarted, false, `progress ${progress}: node is not started`);
+	}
+});
+
+test('record-approval-wait starts node when CLAUDE_PROJECT_DIR has an approvals log or is unset', () => {
+	const root = approvalProject();
+	writeFileSync(approvalFile(root), askLine());
+
+	const withLog = runApprovalShimWithNodeStub({ CLAUDE_PROJECT_DIR: root });
+	const unset = runApprovalShimWithNodeStub({});
+
+	assertSilentExit(withLog, 'log present');
+	assert.equal(withLog.nodeStarted, true, 'log present: node is started');
+	assertSilentExit(unset, 'CLAUDE_PROJECT_DIR unset');
+	assert.equal(unset.nodeStarted, true, 'CLAUDE_PROJECT_DIR unset: node is started');
+});
+
+test('codex-dispatch records its ask in the disposable project and never in the real repository approvals log', () => {
+	const command = `git branch -D hooks-test-${randomUUID().slice(0, 8)}`;
+	const realLog = approvalFile(repoRoot);
+
+	const { code, stderr } = runDispatch('leader', bash(command));
+
+	assert.equal(code, BLOCK, 'the guard asks the person');
+	assert.match(stderr, /^git-branch-force-delete: irreversible; ask the person in chat/);
+	assert.deepEqual(
+		approvalRecords(hookSandbox)
+			.filter((record) => record.command === command)
+			.map((record) => [record.event, record.rule]),
+		[['ask', 'git-branch-force-delete']],
+		'the ask lands in the disposable project',
+	);
+	let realLogAfter = '';
+	try {
+		realLogAfter = readFileSync(realLog, 'utf8');
+	} catch (error) {
+		if (error.code !== 'ENOENT') throw error;
+	}
+	assert.equal(realLogAfter.includes(command), false, 'the real approvals log has no record of the dispatch ask');
+});
+
+function realApprovalLogText() {
+	try {
+		return readFileSync(approvalFile(repoRoot), 'utf8');
+	} catch (error) {
+		if (error.code !== 'ENOENT') throw error;
+		return '';
+	}
+}
+
+function uniqueAskCommand() {
+	return `git branch -D hooks-test-${randomUUID().slice(0, 8)}`;
+}
+
+function sandboxAsks(command) {
+	return approvalRecords(hookSandbox)
+		.filter((record) => record.command === command)
+		.map((record) => [record.event, record.rule]);
+}
+
+const SESSION_MODE_KEYS = ['CLAUDE_CODE_REMOTE', 'CLAUDE_CODE_SESSION_ATTENDED', 'HARNESS_PROVIDER'];
+
+function inAttendedClaudeSession(run) {
+	const saved = SESSION_MODE_KEYS.map((key) => [key, process.env[key]]);
+	for (const key of SESSION_MODE_KEYS) delete process.env[key];
+	try {
+		return run();
+	} finally {
+		for (const [key, value] of saved) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+}
+
+function assertAskedInSandboxOnly(command, label) {
+	assert.deepEqual(sandboxAsks(command), [['ask', 'git-branch-force-delete']], `${label}: the ask lands in the disposable project`);
+	assert.equal(realApprovalLogText().includes(command), false, `${label}: the real approvals log has no record of the ask`);
+}
+
+test('assertExit and a bare runHook of the danger-guard record their ask in the disposable project and never in the real repository approvals log', () => {
+	inAttendedClaudeSession(() => {
+		const viaAssertExit = uniqueAskCommand();
+		const viaRunHook = uniqueAskCommand();
+
+		assertExit(GUARD_HOOK, bash(viaAssertExit), ALLOW, 'an asking command without a payload cwd');
+		const decision = decisionOf(runHook(GUARD_HOOK, bash(viaRunHook)));
+
+		assert.equal(decision.permissionDecision, 'ask', 'the bare runHook is asked');
+		assertAskedInSandboxOnly(viaAssertExit, 'assertExit');
+		assertAskedInSandboxOnly(viaRunHook, 'bare runHook');
+	});
+});
+
+test('a danger-guard spawned outside runHook, through its library, a renamed identifier or a sandbox cwd with a repository payload cwd, records in the disposable project', () => {
+	inAttendedClaudeSession(() => {
+		const viaLibrary = uniqueAskCommand();
+		const viaRenamedHook = uniqueAskCommand();
+		const viaRepositoryPayloadCwd = uniqueAskCommand();
+		const guardLibrary = join(hooksDir, 'lib', 'danger-guard.mjs');
+		const renamedGuard = ['danger', 'guard.sh'].join('-');
+
+		spawnSync('node', [guardLibrary], { input: JSON.stringify(bash(viaLibrary)), encoding: 'utf8' });
+		spawnSync('bash', [join(hooksDir, renamedGuard)], { input: JSON.stringify(bash(viaRenamedHook)), encoding: 'utf8' });
+		spawnSync('bash', [join(hooksDir, GUARD_HOOK)], {
+			input: JSON.stringify(guardPayload(viaRepositoryPayloadCwd, repoRoot)),
+			encoding: 'utf8',
+			cwd: hookSandbox,
+		});
+
+		assertAskedInSandboxOnly(viaLibrary, 'direct library spawn');
+		assertAskedInSandboxOnly(viaRenamedHook, 'renamed hook identifier');
+		assertAskedInSandboxOnly(viaRepositoryPayloadCwd, 'sandbox cwd with a repository payload cwd');
+	});
+});
+
+test('runHook throws before spawning when the project root of the hook would be the real repository', () => {
+	inAttendedClaudeSession(() => {
+		const attempts = [
+			['guardEnvWithoutProjectDir with no payload cwd', (command) => runHook(GUARD_HOOK, bash(command), guardEnvWithoutProjectDir({}))],
+			[
+				'guardEnvWithoutProjectDir with the repository as payload cwd',
+				(command) => runHook(GUARD_HOOK, toolPayload(command, { cwd: repoRoot }), guardEnvWithoutProjectDir({})),
+			],
+			[
+				'guardEnvWithoutProjectDir with a payload cwd inside the repository',
+				(command) => runHook(GUARD_HOOK, toolPayload(command, { cwd: join(repoRoot, 'apps') }), guardEnvWithoutProjectDir({})),
+			],
+			[
+				'guardEnvWithoutProjectDir with a relative payload cwd',
+				(command) => runHook(GUARD_HOOK, toolPayload(command, { cwd: 'apps' }), guardEnvWithoutProjectDir({})),
+			],
+			['a wrapper passing the repository as its root', (command) => runRecordedGuard(command, repoRoot)],
+			['the approval wrapper with no root and a repository payload cwd', (command) => runApprovalHook(toolPayload(command, { cwd: repoRoot }), null)],
+		];
+
+		for (const [label, attempt] of attempts) {
+			const command = uniqueAskCommand();
+
+			assert.throws(() => attempt(command), /outside the repository/, `${label}: throws before spawning`);
+			assert.equal(realApprovalLogText().includes(command), false, `${label}: the real approvals log has no record`);
+			assert.deepEqual(sandboxAsks(command), [], `${label}: the hook never ran`);
+		}
+	});
+});
+
+test('a Biome-wrapped guard call with a trailing comma and nested arguments runs with its disposable payload cwd', () => {
+	const root = approvalProject({ git: true });
+	const biomeWrappedSubdirectory = join(root, 'apps', 'mobile');
+	mkdirSync(biomeWrappedSubdirectory, { recursive: true });
+
+	const biomeWrappedResult = runHook(
+		GUARD_HOOK,
+		toolPayload('git clean -fd', { cwd: biomeWrappedSubdirectory }),
+		guardEnvWithoutProjectDir({ HOME: guardHome }),
+	);
+
+	assert.equal(decisionOf(biomeWrappedResult).permissionDecision, 'ask');
+	assert.deepEqual(
+		approvalRecords(root).map((record) => [record.event, record.rule, record.command]),
+		[['ask', 'git-clean', 'git clean -fd']],
+	);
+});
+
+test('the record-approval-wait shim is executable', () => {
+	assert.notEqual(statSync(join(hooksDir, APPROVAL_HOOK)).mode & 0o111, 0);
+});
+
+test('approvalLogPath names approvals.md under openspec/progress of the root', () => {
+	const root = approvalProject();
+
+	assert.equal(approvalLogPath(root), join(root, 'openspec', 'progress', 'approvals.md'));
+});
+
+test('projectRoot takes CLAUDE_PROJECT_DIR first and else the git top-level of the payload cwd', () => {
+	const root = approvalProject({ git: true });
+	const subdirectory = join(root, 'apps', 'mobile');
+	mkdirSync(subdirectory, { recursive: true });
+
+	assert.equal(projectRoot({ cwd: subdirectory }, { CLAUDE_PROJECT_DIR: '/srv/project' }), '/srv/project');
+	assert.equal(projectRoot({ cwd: subdirectory }, {}), root);
+});
+
+test('repositoryRoot returns the git top-level of a cwd inside a repository, the cwd itself outside one, and resolves an empty cwd from the process cwd', () => {
+	const root = approvalProject({ progress: false, git: true });
+	const subdirectory = join(root, 'apps', 'mobile');
+	mkdirSync(subdirectory, { recursive: true });
+	const outside = approvalProject({ progress: false });
+
+	assert.equal(repositoryRoot(subdirectory), root);
+	assert.equal(repositoryRoot(root), root);
+	assert.equal(repositoryRoot(outside), outside);
+	assert.equal(repositoryRoot(''), repositoryRoot(process.cwd()));
+	assert.equal(repositoryRoot(undefined), repositoryRoot(process.cwd()));
+});
+
+test('danger-guard takes the repository of a target check from the payload cwd, so CLAUDE_PROJECT_DIR never changes which paths count as dangerous', () => {
+	const repository = approvalProject({ progress: false, git: true });
+	const cwd = join(repository, 'apps', 'backend');
+	mkdirSync(cwd, { recursive: true });
+	const elsewhere = approvalProject({ progress: false });
+	const environments = [
+		['CLAUDE_PROJECT_DIR elsewhere', guardEnv({ CLAUDE_PROJECT_DIR: elsewhere })],
+		['CLAUDE_PROJECT_DIR unset', guardEnvWithoutProjectDir({})],
+	];
+
+	for (const [label, env] of environments) {
+		const rootDelete = decisionOf(runHook(GUARD_HOOK, guardPayload(`rm -rf ${repository}`, cwd), env));
+		assert.equal(rootDelete.permissionDecision, 'ask', `${label}: deleting the repository root is asked`);
+		assert.ok(rootDelete.permissionDecisionReason.startsWith('recursive-delete-dangerous:'), `${label}: the repository root delete names its rule`);
+		assertSilentExit(
+			runHook(GUARD_HOOK, guardPayload(`rm -rf ${elsewhere}`, cwd), env),
+			`${label}: deleting the CLAUDE_PROJECT_DIR directory outside the repository`,
+		);
+		assertSilentExit(runHook(GUARD_HOOK, guardPayload('rm -rf ../web/*', cwd), env), `${label}: a glob strictly inside the repository`);
+	}
+});
+
+test('danger-guard resolves its target-check root through the exported repositoryRoot and never through a fabricated projectRoot payload', () => {
+	const resolvesThroughRepositoryRoot = (source) =>
+		/import \{[^}]*\brepositoryRoot\b[^}]*\} from '\.\/approval-log\.mjs';/.test(source) &&
+		source.includes('root = root ?? canonical(repositoryRoot(cwd));') &&
+		!source.includes('WITHOUT_PROJECT_DIR') &&
+		!/projectRoot\(\{ cwd \}/.test(source);
+	const guard = readFileSync(join(hooksDir, 'lib', 'danger-guard.mjs'), 'utf8');
+	const previous = guard.replace('canonical(repositoryRoot(cwd))', 'canonical(projectRoot({ cwd }, WITHOUT_PROJECT_DIR))');
+
+	assert.equal(resolvesThroughRepositoryRoot(guard), true, 'danger-guard does not resolve its target-check root through repositoryRoot(cwd)');
+	assert.notEqual(previous, guard, 'the target-check root line moved, so the reverted shape below is not exercised');
+	assert.equal(resolvesThroughRepositoryRoot(previous), false, 'the pin still passes once the fabricated projectRoot payload returns');
+});
+
+test('recordAsk appends one ask line with the id, session, command, rule and an ISO time', () => {
+	const root = approvalProject();
+	const payload = toolPayload('git clean -fd', { id: 'toolu_lib', session: 'session-lib' });
+
+	recordAsk(payload, { root, now: ASKED_AT, rule: 'git-clean' });
+	recordAsk(toolPayload('git push -f', { id: null, session: null }), { root, now: DONE_AT, rule: 'git-push-force' });
+
+	assert.equal(
+		readFileSync(approvalFile(root), 'utf8'),
+		`${askLine({ id: 'toolu_lib', session: 'session-lib', command: 'git clean -fd', rule: 'git-clean' })}${askLine({ id: null, session: null, command: 'git push -f', rule: 'git-push-force', at: DONE_AT })}`,
+	);
+});
+
+test('recordAsk writes nothing and creates no directory when the root has no openspec/progress', () => {
+	const root = approvalProject({ progress: false });
+
+	assert.doesNotThrow(() => recordAsk(toolPayload('git reset --hard'), { root, now: ASKED_AT, rule: 'git-reset-hard' }));
+	assert.deepEqual(readdirSync(root), []);
+});
+
+test('recordDone appends a done line when an open ask matches by id', () => {
+	const root = approvalProject();
+	writeFileSync(approvalFile(root), askLine({ id: 'toolu_1' }));
+
+	recordDone(toolPayload('git reset --hard', { id: 'toolu_1' }), { root, now: DONE_AT });
+
+	assert.equal(readFileSync(approvalFile(root), 'utf8'), `${askLine({ id: 'toolu_1' })}${doneLine({ id: 'toolu_1' })}`);
+});
+
+test('recordDone matches by session and command when the payload has no tool_use_id', () => {
+	const root = approvalProject();
+	const asks = `${askLine({ id: null, session: 'session-a', command: 'git clean -fd', rule: 'git-clean' })}${askLine({ id: null, session: 'session-b', command: 'git clean -fd', rule: 'git-clean' })}`;
+	writeFileSync(approvalFile(root), asks);
+
+	recordDone(toolPayload('git clean -fd', { id: null, session: 'session-b' }), { root, now: DONE_AT });
+
+	assert.equal(readFileSync(approvalFile(root), 'utf8'), `${asks}${doneLine({ id: null, session: 'session-b', command: 'git clean -fd' })}`);
+});
+
+test('recordDone writes nothing when no open ask matches', () => {
+	for (const [label, content, payload] of [
+		['other id', askLine({ id: 'toolu_other' }), toolPayload('git reset --hard', { id: 'toolu_1' })],
+		['already paired', `${askLine({ id: 'toolu_1' })}${doneLine({ id: 'toolu_1' })}`, toolPayload('git reset --hard', { id: 'toolu_1' })],
+		['other command', askLine({ id: null }), toolPayload('git status', { id: null })],
+		['empty log', '', toolPayload('git reset --hard', { id: 'toolu_1' })],
+	]) {
+		const root = approvalProject();
+		writeFileSync(approvalFile(root), content);
+
+		assert.doesNotThrow(() => recordDone(payload, { root, now: DONE_AT }), `${label}: throws`);
+		assert.equal(readFileSync(approvalFile(root), 'utf8'), content, `${label}: log unchanged`);
+	}
+});
+
+test('recordDone creates no file when the approvals log does not exist', () => {
+	for (const progress of [true, false]) {
+		const root = approvalProject({ progress });
+
+		assert.doesNotThrow(() => recordDone(toolPayload('git reset --hard'), { root, now: DONE_AT }), `progress ${progress}: throws`);
+		assert.equal(existsSync(approvalFile(root)), false, `progress ${progress}: no log`);
+	}
+});
+
+const POST_HOOKS_LINE = /^global_post_hooks:.*\n/m;
+
+function harnessFixture(prefix) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+	cpSync(join(repoRoot, 'harness'), join(root, 'harness'), { recursive: true });
+	cpSync(join(repoRoot, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
+	copyFileSync(join(repoRoot, '.gitattributes'), join(root, '.gitattributes'));
+	copyFileSync(join(repoRoot, '.gitignore'), join(root, '.gitignore'));
+	return root;
+}
+
+function withPostHooks(root, line) {
+	const rolesPath = join(root, 'harness', 'roles.yaml');
+	const roles = readFileSync(rolesPath, 'utf8').replace(POST_HOOKS_LINE, '');
+	assert.ok(roles.includes('global_hooks: [danger-guard]\n'), 'fixture roles declares the guard');
+	writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]\n', `global_hooks: [danger-guard]\n${line === null ? '' : `${line}\n`}`));
+}
+
+function builtSettings(root) {
+	const file = buildClaudeManifest(root).files.find((entry) => entry.path === '.claude/settings.json');
+	return JSON.parse(file.content.toString('utf8'));
+}
+
+test('the claude build renders global_post_hooks as one PostToolUse entry and keeps the PreToolUse list', () => {
+	const root = harnessFixture('global-post-hooks-');
+	try {
+		withPostHooks(root, 'global_post_hooks: [record-approval-wait]');
+
+		const settings = builtSettings(root);
+
+		assert.deepEqual(settings.hooks.PostToolUse, [
+			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
+		]);
+		assert.deepEqual(
+			settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command),
+			['$CLAUDE_PROJECT_DIR/harness/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/harness/hooks/allow-progress-cleanup.sh'],
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build renders no PostToolUse key when global_post_hooks is empty or missing', () => {
+	const root = harnessFixture('global-post-hooks-empty-');
+	try {
+		for (const line of ['global_post_hooks: []', null]) {
+			withPostHooks(root, line);
+
+			assert.equal('PostToolUse' in builtSettings(root).hooks, false, `${line}: PostToolUse rendered`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build throws when global_post_hooks names a hook with no script or is not a list of names', () => {
+	const root = harnessFixture('global-post-hooks-missing-');
+	try {
+		withPostHooks(root, 'global_post_hooks: [no-such-hook]');
+		assert.throws(
+			() => buildClaudeManifest(root),
+			(error) => /no-such-hook/.test(error.message) && /harness\/hooks\/no-such-hook\.sh/.test(error.message),
+		);
+
+		withPostHooks(root, 'global_post_hooks: record-approval-wait');
+		assert.throws(() => buildClaudeManifest(root), /global_post_hooks/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build throws naming global_post_hooks when an entry is blank or not a string', () => {
+	const root = harnessFixture('global-post-hooks-entries-');
+	try {
+		for (const line of [
+			"global_post_hooks: ['']",
+			"global_post_hooks: ['  ']",
+			'global_post_hooks: [1]',
+			'global_post_hooks: [[record-approval-wait]]',
+		]) {
+			withPostHooks(root, line);
+
+			assert.throws(() => buildClaudeManifest(root), /`global_post_hooks` must be a list of hook names/, `${line}: accepted`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build names a missing global post hook as a global post hook and a missing global hook as a global hook', () => {
+	const root = harnessFixture('global-post-hooks-label-');
+	try {
+		withPostHooks(root, 'global_post_hooks: [no-such-hook]');
+		assert.throws(() => buildClaudeManifest(root), /lists global post hook "no-such-hook"/);
+
+		const rolesPath = join(root, 'harness', 'roles.yaml');
+		withPostHooks(root, null);
+		writeFileSync(
+			rolesPath,
+			readFileSync(rolesPath, 'utf8').replace('global_hooks: [danger-guard]\n', 'global_hooks: [danger-guard, no-such-guard]\n'),
+		);
+		assert.throws(() => buildClaudeManifest(root), /lists global hook "no-such-guard"/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the build does not require the codex dispatch to run a global post hook', () => {
+	const root = harnessFixture('global-post-hooks-codex-');
+	try {
+		withPostHooks(root, 'global_post_hooks: [record-approval-wait]');
+
+		assert.doesNotThrow(() => buildManifest(root));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('generated claude settings run record-approval-wait after every Bash call', () => {
+	const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
+
+	assert.deepEqual(settings.hooks.PostToolUse, [
+		{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
+	]);
 });

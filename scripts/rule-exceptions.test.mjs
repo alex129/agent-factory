@@ -2705,6 +2705,135 @@ test('the harness README documents pnpm harness:metrics with the package.json co
 	assert.match(prose, /\bno CI job and no dashboard\b/, 'the README harness:metrics line lets a CI job or a dashboard read it');
 });
 
+test('deliver-pr Pull request writes the v2 run-metrics JSON with rounds, approvals and quality, postMerge always null, and still reads the v1 comments of older pull requests', () => {
+	const bullet = markdownSection(deliverPrSkill(), 'Pull request')
+		.split('\n')
+		.find((line) => /^- "Métricas"/.test(line));
+	assert.ok(bullet, 'deliver-pr › Pull request has no "Métricas" bullet');
+	assert.ok(bullet.includes('`<!-- run-metrics {"v":2,…} -->`'), 'the `## Métricas` section does not write the v2 run-metrics comment');
+	assert.match(bullet, /`v` \(the schema version, `2`;/, 'the run-metrics JSON does not carry the schema version 2');
+	assert.match(
+		bullet,
+		/still reads the `<!-- run-metrics \{"v":1,…\} -->` comments of older pull requests/,
+		'deliver-pr no longer says run-metrics.mjs reads the v1 comments of older pull requests',
+	);
+	assert.match(
+		bullet,
+		/`rounds` \(one object `\{"n","kind","start","end","resumed","critical","warning","confirmedCritical"\}` per round of the metrics file/,
+		'the run-metrics JSON lost its `rounds` field or one of its round keys',
+	);
+	assert.match(bullet, /`confirmedCritical` the round's `confirmed` count/, 'the round `confirmedCritical` is not the round confirmed count');
+	assert.match(bullet, /`\[\]` for a run with no review/, 'a run with no review does not write an empty `rounds` list');
+	assert.match(
+		bullet,
+		/`approvals` \(`\{"count","waitMinutes"\}`, the JSON that `node scripts\/harness\/run-metrics\.mjs approvals openspec\/progress\/approvals\.md` prints\)/,
+		'the run-metrics JSON lost its `approvals` field or its source',
+	);
+	assert.match(
+		bullet,
+		/`quality` \(`\{"ciFixRounds","preflightRounds","postMerge"\}`/,
+		'the run-metrics JSON lost its `quality` field or one of its signals',
+	);
+	assert.match(bullet, /`postMerge` always null/, 'the run-metrics `postMerge` slot is no longer always null');
+});
+
+test('leader step 1 records each review panel round with its kind, its start and end lines, its findings line and a resumed mark, and no round line for a run with no review', () => {
+	const sentences = sentencesOf(leaderNumberedStep(1));
+	const record = sentences.find((sentence) => sentence.startsWith('Record every review panel round of the run'));
+	assert.ok(record, 'leader step 1 does not record every review panel round');
+	assert.ok(record.includes('`round <N> <kind> start <ISO-8601 UTC>` when its lenses are launched'), 'leader step 1 lost the round start line');
+	assert.ok(
+		record.includes('`round <N> <kind> end <ISO-8601 UTC>` when its `finalize` has written the verdict'),
+		'leader step 1 lost the round end line',
+	);
+	assert.ok(record.includes('`round <N> findings critical=<c> warning=<w> confirmed=<k>`'), 'leader step 1 lost the round findings line');
+	assert.match(
+		record,
+		/`<k>` the number of that round's verifier reports that replied `CONFIRMED`/,
+		'the round confirmed count is not the verifier CONFIRMED replies',
+	);
+	const kinds = sentences.find((sentence) => sentence.startsWith('`<kind>` is `first`'));
+	assert.ok(kinds, 'leader step 1 does not define the round kinds');
+	for (const kind of ['first', 'fix', 'polish', 'leftover', 'guardrails', 'post-approval']) {
+		assert.ok(kinds.includes(`\`${kind}\``), `leader step 1 lost the round kind \`${kind}\``);
+	}
+	assert.ok(sentences.includes('A run with no review records no round line.'), 'leader step 1 records a round line for a run with no review');
+	assert.match(
+		leaderNumberedStep(1),
+		/appends `round <N> resumed` for a round that has a start line and no end line/,
+		'leader step 1 does not mark a resumed round',
+	);
+});
+
+test('leader step 1 sends ciFixRounds and preflightRounds to the run-metrics quality object and never to counts', () => {
+	assert.match(
+		leaderNumberedStep(1),
+		/two counters whose values go to the JSON's `quality` object and never to `counts`: `ciFixRounds` \(each fix-and-push round of the `deliver-pr` CI loop\) and `preflightRounds` \(each `deliver-pr` Preflight dispatch\)/,
+		'leader step 1 does not keep ciFixRounds and preflightRounds for the quality object',
+	);
+});
+
+test('leader step 1 takes a standalone issue size from step 4, which maps the Escalation Table row to S, M or L', () => {
+	assert.match(
+		leaderNumberedStep(1),
+		/for a standalone issue, the size step 4 records for its entry \(the largest when the block has several\)/,
+		'leader step 1 does not take a standalone issue size from step 4',
+	);
+	assert.ok(
+		leaderNumberedStep(4).includes(
+			"A standalone entry's size is S, M or L from its Escalation Table row (Trivial → S, Medium → M, Complex or Very Complex → L), recorded in the plan.",
+		),
+		'leader step 4 does not map a standalone entry size from its Escalation Table row',
+	);
+});
+
+test('leader step 10 Métricas shows the rounds table, the approvals from run-metrics approvals and the quality signals', () => {
+	const step = leaderNumberedStep(10);
+	const metrics = step.indexOf('\n    - **Métricas** —');
+	assert.notEqual(metrics, -1, 'step 10 has no Métricas section');
+	const section = step.slice(metrics).split('\n')[1];
+	assert.match(
+		section,
+		/a rounds table with one row per round line of step 1 \(kind, start, end, duration and the findings as critical \/ warning \/ confirmed, a `resumed` round marked so\), absent when the run had no review/,
+		'the step 10 Métricas section lost its rounds table',
+	);
+	assert.ok(
+		section.includes('the wait minutes that `node scripts/harness/run-metrics.mjs approvals openspec/progress/approvals.md` prints'),
+		'the step 10 Métricas section does not take the approvals from run-metrics approvals',
+	);
+	assert.match(section, /the quality signals `ciFixRounds` and `preflightRounds`/, 'the step 10 Métricas section lost its quality signals');
+});
+
+test('leader step 1 Run metrics deletes a stale approvals log on a new run and keeps it on a resumed run', () => {
+	const staleLogClause =
+		', deleting a stale `openspec/progress/approvals.md` first so the run counts only its own approvals (a resumed run keeps it)';
+	const pin = /deleting a stale `openspec\/progress\/approvals\.md` first so the run counts only its own approvals \(a resumed run keeps it\)/;
+	const runMetricsBullet = (step) => step.split('\n').find((line) => line.startsWith('   - **Run metrics** —')) ?? '';
+	const bullet = runMetricsBullet(leaderNumberedStep(1));
+	assert.notEqual(bullet, '', 'leader step 1 has no Run metrics bullet');
+	assert.match(bullet, pin, 'leader step 1 › Run metrics does not delete a stale approvals log on a new run');
+	assert.ok(bullet.includes(staleLogClause), 'leader step 1 › Run metrics lost the exact stale approvals log clause');
+	assert.doesNotMatch(bullet.replace(staleLogClause, ''), pin, 'the pin still matches the Run metrics bullet once its clause is removed');
+});
+
+test('deliver-pr counts each accepted Preflight dispatch in preflightRounds and each CI loop fix-and-push round in ciFixRounds', () => {
+	assert.match(
+		markdownSection(deliverPrSkill(), 'Preflight'),
+		/Each dispatch the API accepts, this one and the one after every fix round below, adds 1 to the `preflightRounds` counter of `openspec\/progress\/metrics_\{change\}\.md`/,
+		'deliver-pr › Preflight does not count its dispatches in preflightRounds',
+	);
+	assert.match(
+		markdownSection(deliverPrSkill(), 'CI loop'),
+		/Each fix-and-push round of this loop, a UI-evidence fix included \(it counts toward the same cap\), adds 1 to the `ciFixRounds` counter of `openspec\/progress\/metrics_\{change\}\.md`/,
+		'deliver-pr › CI loop does not count its fix-and-push rounds in ciFixRounds',
+	);
+	assert.match(
+		markdownSection(deliverPrSkill(), 'CI loop'),
+		/refresh its `approvals` \(the `approvals` summary run again\) and its `quality` \(the current `ciFixRounds` and `preflightRounds`\)/,
+		'deliver-pr › CI loop does not refresh approvals and quality in the run-metrics comment',
+	);
+});
+
 test('the epic routine amendment comment says the design was amended and why', () => {
 	const epic = epicRoutine();
 	const phase = sliceBetween(epic, /^## PHASE 4 /m, /^## /m, 'epic routine Phase 4');
