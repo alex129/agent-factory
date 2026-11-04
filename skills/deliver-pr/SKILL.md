@@ -15,7 +15,7 @@ The caller passes:
 - **Context**: `interactive` (leader step 13) or `unattended` (`epic-task-implementer`). Wherever this skill says "the caller's notification", it means the caller's notification (the Slack DM when `unattended`, the delivery summary when `interactive`).
 - **Change**: the OpenSpec change of the block, or `none` for a standalone issue that references no OpenSpec change.
 - **Base**: the pull request's base, `develop`, or the blocker's open-PR head branch for a stacked issue. It is re-checked in Pull request.
-- **Push target**: the branch the delivery pushes to. Locally it is the task branch; in a Claude Code remote session (`CLAUDE_CODE_REMOTE=true`) it is the harness-wired `claude/<slug>` branch the session started on, which the caller cannot repoint.
+- **Push target**: the branch the delivery pushes to. It is the task branch locally and in a Claude Code remote session (`CLAUDE_CODE_REMOTE=true`) that did not start on a `claude/*` branch, such as one started on `develop`; in a remote session that started on the harness-wired `claude/<slug>` branch it is that branch, which the caller cannot repoint.
 - **Block verdict**: `APPROVED`, or an unapproved end with its reason (the second step 7.5 verification failure, the step 9 round cap, a `CHANGES_REQUESTED` with an empty fix list, a step 9c fix implementer that changed no files, or a repeated process finding of step 9). An unapproved end is delivered too: the commits carry no seal and the pull request is opened ready for review, with the unapproved state first in its body (Pull request).
 
 Protected branches: when HEAD (`git rev-parse --abbrev-ref HEAD`) is `develop` or `main`, or the push target received here is `develop`, `main` or still `supplied by the caller`, the delivery stops before the Push stage: it pushes nothing, opens no pull request and records a Doubt with the branch it found.
@@ -81,7 +81,7 @@ This stage is as important as the implementation itself: a run that implements b
 
 ## Push
 
-- Push HEAD to the push target of Inputs: locally `git push -u origin <task branch>`; in a Claude Code remote session `git push origin HEAD:<claude/slug>` — the harness-wired branch, never a second branch, never a renamed one. Do NOT open the PR yet.
+- Push HEAD to the push target of Inputs: when it is the task branch (locally, or in a Claude Code remote session that did not start on a `claude/*` branch) `git push -u origin <task branch>`; when it is the harness-wired branch of a remote session started on `claude/<slug>`, `git push origin HEAD:<claude/slug>` — never a second branch, never a renamed one. Do NOT open the PR yet.
 - Never `--force`, never push to `main` or `develop`. A HEAD or push target on `develop`, `main` or still `supplied by the caller` stops the delivery here (Inputs › Protected branches).
 - The `review-seal` CI job runs only on `claude/` head branches, so a local delivery from another branch gets no CI seal check: step 11a's own `verify` is what gates the push.
 

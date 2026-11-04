@@ -59,7 +59,7 @@ Record what was found (change name, scope) for the bootstrap summary.
 ### Step 3.5: Record the Delivery Inputs
 
 1. **Delivery**: `automatic`, or `none (--no-pr)` when the call carries `--no-pr`.
-2. **Push target** — recorded now, before Step 4 creates the task branch: when `CLAUDE_CODE_REMOTE=true` and the current branch (`git rev-parse --abbrev-ref HEAD`) matches `claude/*`, that branch (the harness-wired branch the session started on); when `CLAUDE_CODE_REMOTE=true` otherwise, `supplied by the caller`; locally (`CLAUDE_CODE_REMOTE` unset), the task branch Step 4 creates.
+2. **Push target** — recorded now, before Step 4 creates the task branch: when `CLAUDE_CODE_REMOTE=true` and the current branch (`git rev-parse --abbrev-ref HEAD`) matches `claude/*`, that branch (the harness-wired branch the session started on); in every other case — a remote session that started on any other branch, such as `develop`, or a local run (`CLAUDE_CODE_REMOTE` unset) — the task branch Step 4 creates.
 3. **Base**: fetch the issue's "blocked by" relations in Linear (a blocker is unfinished unless Done or Canceled). When exactly one blocker is unfinished and it has an open pull request on GitHub (`gh api` REST or the GitHub MCP tools), fetch that pull request's head branch (`git fetch --no-tags origin <head>`); when `git merge-base --is-ancestor origin/<head> HEAD` holds, the base is that head branch, reported as `<head> (stacked on FLUX-YYY PR #n)`. In every other case the base is `develop`. A missing relation or PR state counts as no stacking.
 
 A caller that bases its work only after this bootstrap (`epic-task-implementer`, whose Starting point checks out `develop` before it and which stacks on the blocker's branch after it) ignores the `**Base**:` and `**Push target**:` lines and passes its own base and push target to `deliver-pr` › Inputs. The interactive leader passes these lines.
@@ -95,7 +95,7 @@ Present the gathered context and suggest next steps:
 **Branch**: {branch-name}
 **Delivery**: {automatic | none (--no-pr)}
 **Base**: {develop | <blocker head branch> (stacked on FLUX-YYY PR #n)}
-**Push target**: {<claude/* branch> | supplied by the caller | <task branch>}
+**Push target**: {<claude/* branch> | <task branch>}
 **Doubts**: {every Doubt recorded during bootstrap (e.g. an ambiguous environment), or None}
 **OpenSpec**: {change-name or "None found"}
 **Scope**: {full | section N | N/A}
