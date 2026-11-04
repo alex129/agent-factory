@@ -92,6 +92,7 @@ pnpm harness:build
 - **The fresh-APPROVED skip of proposal-only PR reviews applies once merged to main**: `.claude/routines/pr-review.md` checks out `origin/main` for the `code-review-fluxput` procedure, so until `harness-streamline-sdd-flow` is merged to main a proposal-only PR whose `review.md` is fresh and APPROVED still gets the full PROPOSAL-mode review.
 - **The review panel reaches PR reviews once merged to main**: `.claude/routines/pr-review.md` checks out `origin/main` for the `code-review-fluxput` procedure, so a code PR keeps getting the single-`reviewer` review until `harness-review-panel` is merged to main.
 - **The sealed-head skip of PR reviews applies once merged to main**: `.claude/routines/pr-review.md` checks out `origin/main` for the `code-review-fluxput` procedure, so until `harness-review-parity-seal` is merged to main a sealed code PR still gets the full panel.
+- **Leader resume lines**: the state a multi-step leader flow needs to resume lives in an `openspec/progress/*` file the leader writes, never only in its chat note, and each such file has its own leader step 1 resume line.
 - **Codex model slugs live only in `harness/providers/codex.yaml`** — there is no bare `gpt-5.6`; always use the concrete slug from that file.
 - **Codex trusts hooks by hash** — if `.codex/hooks.json` ever changes (a legitimate regeneration or otherwise), re-trust it in the Codex desktop app or hooks silently stop firing.
 

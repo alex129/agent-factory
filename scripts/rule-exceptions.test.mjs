@@ -3681,6 +3681,70 @@ test('the test-writer role pins source text by a phrase found only in the clause
 	assert.deepEqual(restatements, [], `the pin rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
 });
 
+test('the harness README notes once that resume state of a multi-step leader flow lives in an openspec/progress file with its own leader step 1 resume line, never only in the chat note', () => {
+	const owner = 'docs/harness/README.md';
+	const readme = readFileSync(join(repoRoot, owner), 'utf8');
+	const notes = blocksOf(`${markdownSection(readme, 'How to change X')}\n\n${markdownSection(readme, 'Gotchas')}`).filter((block) =>
+		/\bchat note\b/.test(block),
+	);
+	assert.equal(notes.length, 1, `${owner} › How to change X or Gotchas does not state the resume-line note exactly once`);
+	const [note] = notes;
+	assert.match(note, /\bresume lines?\b/, 'the note does not say how to write leader resume lines');
+	assert.match(note, /`openspec\/progress\/[^`]*`/, 'the note does not keep the resume state in an openspec/progress file');
+	assert.match(note, /\bnever only in\b[^.]*\bchat note\b/, 'the note does not forbid keeping the resume state only in the chat note');
+	assert.match(note, /\bown\b[^.]*\bleader step 1\b[^.]*\bresume line\b/, 'the note does not give each such file its own leader step 1 resume line');
+	assert.equal(blocksOf(readme).filter((block) => /\bchat note\b/.test(block)).length, 1, `${owner} states the resume-line note more than once`);
+	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /never only in[^.\n]*chat note/ }, ownershipFiles);
+	assert.deepEqual(restatements, [], `the resume-line note is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
+test('the test-writer Red mode makes a red test fail on a value assertion, not only on a stub not implemented: error, with a second assertion or case when the stub throws first', () => {
+	const owner = 'harness/roles/test-writer.md';
+	const testWriter = readFileSync(join(repoRoot, owner), 'utf8');
+	const rules = blocksOf(markdownSection(testWriter, 'Red mode')).filter((block) => /\bvalue assertion\b/.test(block));
+	assert.equal(rules.length, 1, `${owner} › Red mode does not state the value-assertion rule exactly once`);
+	const [rule] = rules;
+	assert.match(
+		rule,
+		/\bvalue assertion\b[^.]*\bnot only on\b[^.]*`not implemented:`/,
+		'the rule does not refuse a red row that fails only on the stub not implemented: error',
+	);
+	assert.match(rule, /\bstub would throw first\b/, 'the rule does not cover a stub that throws before the value assertion');
+	assert.match(rule, /\bsecond assertion or case\b/, 'the rule does not require a second assertion or case');
+	assert.match(
+		rule,
+		/\bfails on a value once the stub is replaced\b/,
+		'the second assertion or case does not fail on a value once the stub is replaced',
+	);
+	assert.equal(
+		blocksOf(testWriter).filter((block) => /\bvalue assertion\b/.test(block)).length,
+		1,
+		`${owner} states the value-assertion rule more than once`,
+	);
+	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /once the stub is replaced/ }, ownershipFiles);
+	assert.deepEqual(restatements, [], `the value-assertion rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
+test('the test-writer Fix round mode pins both the producer and the consumer of each fix so deleting either turns a test red', () => {
+	const owner = 'harness/roles/test-writer.md';
+	const testWriter = readFileSync(join(repoRoot, owner), 'utf8');
+	const rules = blocksOf(markdownSection(testWriter, 'Fix round mode')).filter((block) => /\bproducer\b/.test(block));
+	assert.equal(rules.length, 1, `${owner} › Fix round mode does not state the producer-and-consumer rule exactly once`);
+	const [rule] = rules;
+	assert.match(rule, /\b[Ff]or each fix\b/, 'the rule does not apply to each fix');
+	assert.match(rule, /\bboth the producer\b[^.]*\band the consumer\b/, 'the rule does not pin both the producer and the consumer');
+	assert.match(rule, /\bproducer\b[^.]*\bwrites\b/, 'the rule does not define the producer as what writes the record, file or field');
+	assert.match(rule, /\bconsumer\b[^.]*\breads\b/, 'the rule does not define the consumer as what reads it');
+	assert.match(rule, /\bdeleting either\b[^.]*\bred\b/, 'the rule does not make deleting either side turn a test red');
+	assert.equal(
+		blocksOf(testWriter).filter((block) => /\bproducer\b/.test(block)).length,
+		1,
+		`${owner} states the producer-and-consumer rule more than once`,
+	);
+	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /both the producer[^.\n]*and the consumer/ }, ownershipFiles);
+	assert.deepEqual(restatements, [], `the producer-and-consumer rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
 const quotedLiteral = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;
 
 const markdownSectionLineLookup =
