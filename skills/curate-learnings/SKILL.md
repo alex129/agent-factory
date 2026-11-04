@@ -26,7 +26,7 @@ Tamaño: S | M
 Texto: <la regla redactada, lista para pegar>
 ```
 
-- `Tipo` is the writer's classification; `Destino propuesto` is a proposal. The curation decides the real destination with the routing table below and may overrule both.
+- `Tipo` is the writer's classification; `Destino propuesto` is a proposal. The curation decides the real destination with the routing table below and may overrule both. A destination the queuing pull request itself modified is valid: the curation applies the entry to the merged file, and the learning is queued, never turned into a follow-up for that reason.
 - `Evidencia` lists every piece, separated by `;`. `Tamaño` is `S` (one sentence or bullet) or `M` (a short paragraph or a recipe of a few steps).
 - `Texto` is the rule as it will be pasted: a rule ("use X when Y, never Z"), never a description of code.
 - A file that does not parse (missing frontmatter key, an entry without `Texto` or `Evidencia`) is not guessed at: each unparseable entry is discarded with `Descartado: entrada mal formada (<campo>)`.
@@ -85,7 +85,7 @@ Before writing any `Texto`, check it against `develop`:
 
 ## Writing a Queue Entry
 
-When a run records a learning, it appends an entry to `openspec/learnings/pending/<issue>.md` (creating the file with the frontmatter when absent), following the Queue File Contract: one rule per entry, the evidence already admissible, the `Texto` final. Never queue a rule about the harness itself; that is a follow-up.
+When a run records a learning, it appends an entry to `openspec/learnings/pending/<issue>.md` (creating the file with the frontmatter when absent), following the Queue File Contract: one rule per entry, the evidence already admissible, the `Texto` final. Never queue a rule about the harness itself; the curator lists it under `### Guardrails` (curator role).
 
 ## Gate
 

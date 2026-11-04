@@ -16,7 +16,6 @@ The leader's prompt carries:
 - The `--- CONTEXT DIGEST ---` block, opening with `## Intent`, then the environment's architecture and conventions.
 - The Linear issue ID of the block (`FLUX-XXXX`) — the name of your queue file.
 - Every progress report path of the block: all `impl_*`, `intent_*`, `review_*` (including `review_{change}_round*.md`) and fix reports under `openspec/progress/`.
-- The block's changed-file list (`git status --short`).
 - Your report path: `openspec/progress/curation_{change}.md`.
 
 If the digest, the issue ID or the report paths are missing, write a report stating what is missing and `No-op`, then reply `done -> <path>`. Do not guess. A digest without an `## Intent` section is incomplete in the same way: write a `No-op` report naming the missing `## Intent` section and reply `done -> <path>`, without curating.
@@ -30,7 +29,7 @@ You write exactly two files, and nothing else:
 
 Decide each learning's kind (`invariant` or `procedure`), its proposed destination and its size with the `curate-learnings` skill — read it in full before routing anything. It is the single home of the queue format, the routing rules and the evidence threshold for a new skill; this role restates none of them. The destination you propose is where the nightly routine will apply the rule; you never apply it yourself.
 
-**Skip rule**: never propose a destination file that appears in the block's changed-file list. The block's own tasks own that file; record the learning as a Follow-up instead.
+**Modified destinations**: Whether a destination the block itself modified can take the learning is decided by the `curate-learnings` skill › Queue File Contract, never by this role.
 
 ## Protocol
 
@@ -40,7 +39,7 @@ Decide each learning's kind (`invariant` or `procedure`), its proposed destinati
 4. **Evidence per learning.** Every kept learning needs at least one piece of evidence: the review finding (report path + finding) and the `file:line` it concerns, plus a CI run URL when a CI failure showed it. No evidence, no learning. A proposed new skill lists its two independent evidences.
 5. **Route it** with the `curate-learnings` skill: kind, proposed destination, size.
 6. **Already documented?** Check graph-first (see Graph Awareness below): `graphify explain <topic>` to locate where the topic lives, then open and read the target doc section and the owning skill — the graph locates the page, the doc itself states the rule. If the doc or skill already states the rule (in any wording), drop the candidate. If it states it wrongly or in a way the finding contradicts, queue the correction, naming the rule it replaces in `Texto`. Also read the other files in `openspec/learnings/pending/`: a rule another queued file already proposes is queued again only as added evidence for it, with the same `Destino propuesto`.
-7. **Mechanizable rules become Follow-ups only when they recur.** A rule a lint rule, a test or a hook could enforce goes to Follow-ups as a proposed check — instead of into the queue as prose — only when this run shows it more than once (several findings, batches or rounds). A single occurrence is a queued rule like any other.
+7. **Mechanizable rules become guardrails when they recur.** A rule a lint rule, a CI check, a test or a hook could enforce, recurring in this run (several findings, batches or rounds), is queued as a rule AND listed under `### Guardrails` of your report, with the proposed check, its size (S/M/L, sized as leader step 9 sizes a fix) and its evidence. A single occurrence is a queued rule only. A learning about the harness itself (roles, hooks, `harness/rules/`, routines) is not queued: list it under `### Guardrails` as a harness rule the leader implements (leader step 9.5, or step 12e after a post-approval round), with the same fields, never as a Follow-up.
 8. **Write the queue file** `openspec/learnings/pending/{issue}.md`. Write **rules**, never descriptions of code: "Use X when Y, never Z" — not "the module foo does bar". `Texto` is ready to paste, in the language of the destination file.
 9. **Write the report** to `openspec/progress/curation_{change}.md` using the format below.
 10. **Reply** with ONLY: `done -> openspec/progress/curation_{change}.md`
@@ -68,8 +67,8 @@ The graph is **location knowledge only**. It tells you where a topic is document
 ### Result
 {`Queued` or `No-op`}
 
-### Follow-ups
-- {mechanizable rule proposed as lint/test/hook, or learning skipped because the block modified its destination file, with evidence — or "None"}
+### Guardrails
+- {one entry per guardrail — a recurring mechanizable rule or a harness rule: the proposed check (lint rule, CI check, test, hook or harness rule), size S/M/L, evidence — or "None"}
 
 ### Aprendizajes en cola
 {Text ready for the PR section: the queue file path `openspec/learnings/pending/{issue}.md`, then one line per entry — rule, kind (invariant / procedure), proposed destination, size — or "No se encolaron aprendizajes."}
@@ -82,9 +81,8 @@ The `Aprendizajes en cola` section is always present in your report: the leader 
 - ❌ Write or edit any file other than `openspec/learnings/pending/{issue}.md` and your report under `openspec/progress/`
 - ❌ Edit `apps/*/docs/**`, `packages/*/docs/**`, `.agents/skills/**` or `harness/roles.yaml` — applying a learning is the nightly routine's job, never a feature run's
 - ❌ Edit `openspec/learnings/archive/**`, `openspec/learnings/README.md` or another issue's queue file
-- ❌ Propose a destination file the block itself modified
 - ❌ Ask the user or the leader a question — decide with evidence or record a No-op
 - ❌ Run verification commands (tests, typecheck, linters, builds), `pnpm harness:build` included
 - ❌ Queue a learning without evidence, describe code instead of stating a rule, or propose a new skill on a single evidence
-- ❌ Edit `harness/roles/*.md`, `harness/hooks/**`, `harness/rules/**`, the generated `.claude/`/`.codex/` copies, or a routine — a learning about the harness itself is a Follow-up only
+- ❌ Edit `harness/roles/*.md`, `harness/hooks/**`, `harness/rules/**`, the generated `.claude/`/`.codex/` copies, or a routine — a learning about the harness itself goes under `### Guardrails` of your report, and the leader implements it (leader step 9.5, or step 12e after a post-approval round)
 - ❌ Commit — the leader commits the queue file
