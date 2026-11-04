@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { aggregate } from './run-metrics.mjs';
 
 const repoRoot = process.env.RULE_EXCEPTIONS_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -137,6 +138,11 @@ const ownedRules = [
 		name: 'Delivery procedure',
 		signature: /at most 3 fix-and-push rounds/,
 		owners: [deliverPrSkillPath],
+	},
+	{
+		name: 'Autonomous re-plan bounds',
+		signature: /\bone amendment per run\b|\bat most one amendment\b/,
+		owners: ['harness/roles/leader.md'],
 	},
 ];
 
@@ -1284,6 +1290,754 @@ test('the leader checks the main specs of a standalone issue in step 7.4', () =>
 	assert.match(leader, /^7\.4\. \*\*Main-spec check for a standalone issue\*\*/m);
 });
 
+test('leader steps 4 and 5 record a Doubt for a standalone entry over more than one environment, an uncovered capability or a migration and keep planning with no stop', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const sentences = sentencesOf(sliceBetween(leader, /^4\. \*\*Assess complexity/m, /^6\. /m, 'leader steps 4 and 5'));
+	const first = sentences.findIndex((sentence) => /standalone/i.test(sentence) && /Doubt/.test(sentence));
+	assert.notEqual(first, -1, 'steps 4 and 5 record no Doubt for a standalone entry');
+	const doubts = sentences.filter((sentence) => /standalone/i.test(sentence) && /Doubt/.test(sentence)).join(' ');
+	assert.match(doubts, /more than one environment/);
+	assert.match(doubts, /capability (?:that )?no spec(?: under `openspec\/specs\/`)? covers/);
+	assert.match(doubts, /migration/);
+	const following = sentences.slice(first, first + 3).join(' ');
+	assert.match(following, /\bno stop\b|planning continues/i, 'the standalone Doubt does not say that planning continues with no stop');
+});
+
+test('leader steps 4 and 5 record a Doubt for a product standalone issue with no Gherkin acceptance criteria and implement it from its description', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const sentences = sentencesOf(sliceBetween(leader, /^4\. \*\*Assess complexity/m, /^6\. /m, 'leader steps 4 and 5'));
+	const gherkin = sentences.filter((sentence) => /Gherkin/.test(sentence)).join(' ');
+	assert.match(gherkin, /Doubt/, 'steps 4 and 5 record no Doubt for a missing Gherkin');
+	assert.match(gherkin, /acceptance criteria/i);
+	assert.match(gherkin, /product issue|user-visible/i);
+});
+
+test('leader step 5 lists the standalone plan-time Doubts of step 4 under Doubts', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const sentences = sentencesOf(sliceBetween(leader, /^5\. \*\*Present and record the plan/m, /^6\. /m, 'leader step 5'));
+	const list = sentences.find((sentence) => sentence.startsWith('List under Doubts'));
+	assert.ok(list, 'step 5 lost its "List under Doubts" sentence');
+	assert.match(list, /standalone|step 4/, 'the step 5 Doubts list does not name the standalone plan-time Doubts');
+});
+
+test('leader step 7.4 Detect names the user-visible behaviours the issue adds and searches openspec/specs for the capability and requirement that cover each one', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
+	const detect = step.split('\n').find((line) => line.startsWith('   - **Detect.**'));
+	assert.ok(detect, 'step 7.4 lost its Detect bullet');
+	assert.match(detect, /user-visible behaviours?[^.]*\badds\b/);
+	assert.match(
+		detect,
+		/search `openspec\/specs\/` for the requirements and scenarios that describe the changed behaviours, and for the capability and requirement that cover each added behaviour/,
+		'the Detect search does not look for the capability and requirement covering each added behaviour',
+	);
+});
+
+test('leader step 7.4 adds a scenario or a requirement with at least one scenario to an existing capability in the same spec-update batch', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
+	const add = sentencesOf(step)
+		.filter((sentence) => /\badds?\b/.test(sentence) && /Scenario|Requirement/.test(sentence))
+		.join(' ');
+	assert.match(add, /`#### Scenario:`/, 'step 7.4 has no add form for a `#### Scenario:`');
+	assert.match(add, /`### Requirement:`/, 'step 7.4 has no add form for a `### Requirement:`');
+	assert.match(add, /at least one (?:`#### )?[Ss]cenario/);
+	assert.match(add, /existing capability/);
+	assert.match(add, /spec-update/);
+});
+
+test('leader step 7.4 never creates a capability folder under openspec/specs', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4').replace(/\s+/g, ' ');
+	assert.match(step, /(?:never|no batch) creat\w*[^.]*(?:`openspec\/specs\/<new>\/`|capability folder)/);
+});
+
+test('leader step 7.4 records a step-10 Follow-up to open a spec when no capability covers an added behaviour', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
+	const followUp = sentencesOf(step)
+		.filter((sentence) => /Follow-up/.test(sentence))
+		.join(' ');
+	assert.match(followUp, /open a spec/i, 'step 7.4 records no Follow-up to open a spec');
+	assert.match(followUp, /no (?:existing )?capability(?: under `openspec\/specs\/`)? covers/);
+	assert.match(followUp, /step[- ]10/);
+});
+
+test('leader step 7.4 No affected spec applies only when nothing changed and nothing was added', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
+	const none = step.split('\n').find((line) => line.startsWith('   - **No affected spec.**'));
+	assert.ok(none, 'step 7.4 lost its No affected spec bullet');
+	assert.match(none, /nothing[^.]*\badded\b|asks for no new user-visible behaviour|adds no (?:new )?user-visible behaviour/i);
+	assert.ok(none.includes('"No behaviour described by a spec under `openspec/specs/` changed"'), 'the No affected spec Decision text changed');
+});
+
+test('leader step 7.4 keeps its Regression branch unchanged', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
+	const regression = step.split('\n').find((line) => line.startsWith('   - **Regression (never a spec rewrite).**'));
+	assert.equal(
+		regression,
+		"   - **Regression (never a spec rewrite).** When a requirement or scenario under `openspec/specs/` describes a behaviour the entry changed and neither the issue's description nor its subtasks ask for that change, it is a regression, not a stale spec: launch no spec-update batch and never rewrite the main spec for it. Record it as a suspected regression with the spec path and requirement header and name it in every step-8 lens prompt; it is fixed in code as a correctness finding (step 9).",
+	);
+});
+
+test('leader step 4 records the standalone Doubt that the issue exceeds the small-product lane, judged from the description and the step 3.6 graph findings, and implements the entry as planned', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const sentences = sentencesOf(sliceBetween(leader, /^4\. \*\*Assess complexity/m, /^5\. /m, 'leader step 4'));
+	const doubt = sentences.find((sentence) => /standalone/i.test(sentence) && /Doubt/.test(sentence));
+	assert.ok(doubt, 'step 4 records no Doubt for a standalone entry');
+	assert.match(doubt, /\bexceeds the small-product lane\b/, 'the step 4 standalone Doubt does not say the issue exceeds the small-product lane');
+	assert.match(doubt, /judged from the issue description and the step 3\.6 graph findings/);
+	const index = sentences.indexOf(doubt);
+	const next = sentences[index + 1] ?? '';
+	assert.match(next, /no new end state/);
+	assert.match(next, /implemented as planned/);
+});
+
+test('leader step 7.4 Write runs the same spec-update batch and report for an entry with added behaviours and no stale text', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
+	const write = step.split('\n').find((line) => line.startsWith('   - **Write (stale main spec).**'));
+	assert.ok(write, 'step 7.4 lost its Write bullet');
+	assert.ok(write.includes('`openspec/progress/impl_{change}[_{flux-id}]_spec-update.md`'), 'the Write bullet lost the spec-update report path');
+	assert.match(write, /The same `spec-update` batch also carries the add form/);
+	assert.match(write, /An entry with added behaviours and no stale text gets this same batch for the additions alone\./);
+});
+
+test('leader step 7.4 Follow-up branch launches no batch and records the step-9 own-OpenSpec-change hard signal in the step-10 Follow-up shape', () => {
+	const leader = readFileSync(join(repoRoot, 'harness/roles/leader.md'), 'utf8');
+	const step = sliceBetween(leader, /^7\.4\. /m, /^7\.5\. /m, 'leader step 7.4');
+	const followUp = step.split('\n').find((line) => line.startsWith('   - **Follow-up (no covering capability).**'));
+	assert.ok(followUp, 'step 7.4 lost its Follow-up bullet');
+	assert.match(followUp, /launch no batch for it/);
+	assert.match(followUp, /step 9's hard signal "it needs its own OpenSpec change"/);
+	assert.match(followUp, /in the step-10 Follow-up shape/);
+	assert.match(leaderNumberedStep(9), /it needs its own OpenSpec change/, 'step 9 lost the hard signal the step 7.4 Follow-up names');
+	assert.match(leaderNumberedStep(10), /\*\*Follow-ups\*\*/, 'step 10 lost the Follow-ups section the step 7.4 Follow-up names');
+});
+
+test('the implementer artifact batch amendment bullet writes only design.md and tasks.md, never review.md, specs, proposal or exploration', () => {
+	const section = markdownSection(readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8'), 'Artifact Batch');
+	const bullet = section.split('\n').find((line) => /^- /.test(line) && line.includes('`amendment`'));
+	assert.ok(bullet, 'the Artifact Batch has no bullet for a prompt with `artifact batch` and `amendment`');
+	assert.match(bullet, /\bonly `design\.md` and `tasks\.md`/, 'the amendment bullet does not limit the writes to design.md and tasks.md');
+	assert.match(bullet, /`## Amendment`/, 'the amendment bullet adds no `## Amendment` section to design.md');
+	assert.match(
+		bullet,
+		/\bbefore\b[^.]*\bwhy it fails\b[^.]*\bevidence\b[^.]*\bafter\b/,
+		'the amendment section does not state before, why it fails with evidence, and after',
+	);
+	assert.match(bullet, /\bcheckbox state\b/, 'the amendment bullet does not keep the checkbox state');
+	assert.match(bullet, /\[FLUX-<n>\]/, 'the amendment bullet does not keep the [FLUX-<n>] header tags');
+	for (const path of ['`specs/`', '`proposal.md`', '`exploration.md`', '`review.md`']) {
+		assert.ok(bullet.includes(path), `the amendment bullet does not name ${path} among the files it never touches`);
+	}
+	assert.match(bullet, /\bnever (?:touch|write|change)\w*[^.]*`review\.md`/, 'the amendment bullet does not forbid touching review.md');
+	assert.match(bullet, /\brestor\w*[^.]*\bblob ids?\b/, 'the amendment bullet does not restore the two files from the blob ids the prompt gives');
+	assert.match(bullet, /`openspec validate <change> --strict`/, 'the amendment bullet does not run openspec validate --strict');
+});
+
+function leaderReplanStep() {
+	return sliceBetween(
+		leaderNumberedStep(7),
+		/^(?: {3}[a-z]\d?|7r)\. \*\*(?:Autonomous )?[Rr]e-plan\b/m,
+		/^(?: {3}[a-z]\d?|\d+(?:\.\d+)?)\. \*\*/m,
+		'leader step 7 re-plan sub-step',
+	);
+}
+
+test('leader step 7 re-plan saves the pre-amendment blobs and launches one amendment artifact batch with its replan report', () => {
+	const step = leaderReplanStep();
+	assert.match(step, /`git hash-object -w\b/, 'the re-plan does not save the pre-amendment blobs with git hash-object -w');
+	assert.match(step, /\bpre-amendment\b|\bbefore the amendment\b/, 'the re-plan does not say the saved blobs are the pre-amendment content');
+	assert.match(step, /`artifact batch`/, 'the re-plan does not launch an artifact batch');
+	assert.match(step, /`amendment`/, 'the re-plan does not launch the artifact batch in amendment mode');
+	assert.ok(step.includes('`openspec/progress/impl_{change}[_{flux-id}]_replan.md`'), 'the re-plan lost the amendment batch report path');
+});
+
+test('leader step 7 re-plan runs the light audit: openspec:check and one PROPOSAL-mode reviewer with its replan report, never review.md', () => {
+	const step = leaderReplanStep();
+	assert.ok(step.includes('`pnpm openspec:check <change>`'), 'the re-plan does not run pnpm openspec:check <change>');
+	assert.match(step, /\bone `reviewer`[^.]*\bPROPOSAL mode\b/, 'the re-plan does not launch one reviewer in PROPOSAL mode');
+	assert.match(step, /\bexploration\b/, "the re-plan reviewer's Intent does not come from the exploration");
+	assert.ok(step.includes('`openspec/progress/review_{change}[_{flux-id}]_replan.md`'), 'the re-plan lost the reviewer report path');
+	assert.match(step, /\bnever\b[^.]*`(?:openspec\/changes\/<change>\/)?review\.md`/, 'the re-plan does not forbid writing review.md');
+});
+
+test('leader step 7 re-plan re-runs steps 4 to 6 for the pending work on APPROVED and otherwise restores through the amendment batch with a Doubt', () => {
+	const step = leaderReplanStep();
+	const sentences = sentencesOf(step);
+	const approved = sentences.find((sentence) => sentence.includes('`APPROVED`') && /\bsteps 4[–-]6\b/.test(sentence));
+	assert.ok(approved, 'the re-plan does not re-run steps 4–6 on APPROVED');
+	assert.match(approved, /\bpending work\b/, 'the APPROVED re-plan is not limited to the pending work');
+	assert.match(
+		step,
+		/\bcontradict\w*[^.]*\bamended design\b[^.]*\btasks? of the new plan\b/,
+		'done work that contradicts the amended design does not become tasks of the new plan',
+	);
+	assert.match(step, /`design\.md`[^.]*`tasks\.md`[^.]*\b(?:file list|step 7c)\b/, 'design.md and tasks.md do not join the running entry file list');
+	const restore = sentences.find((sentence) => /\brestor\w*/.test(sentence) && /\bnarrowest safe option\b/.test(sentence));
+	assert.ok(restore, 'the re-plan does not restore and take the narrowest safe option on a verdict other than APPROVED');
+	assert.match(restore, /\bamendment\b/, 'the re-plan restore does not go through the amendment batch');
+	assert.match(restore, /\bDoubt\b/, 'the re-plan restore records no Doubt');
+});
+
+test('leader step 7 re-plan is bounded to one amendment per run, none after the green phase, and never amends the what', () => {
+	const step = leaderReplanStep();
+	assert.match(step, /\bone amendment per run\b/, 'the re-plan is not bounded to one amendment per run');
+	assert.match(
+		step,
+		/\b(?:none|no amendment)\b[^.]*\bafter the (?:green phase|entry's last green `done`)/,
+		'the re-plan does not forbid an amendment after the green phase',
+	);
+	const what = sentencesOf(step).find((sentence) => sentence.includes('`what-change`'));
+	assert.ok(what, 'the re-plan records no Doubt flagged `what-change`');
+	assert.match(what, /\bclosest\b/, 'the what-change rule does not implement the closest option');
+	assert.match(what, /\bDoubt\b/, 'the what-change rule records no Doubt');
+	assert.match(
+		step,
+		/\b(?:never|not|no)\b[^.]*\bamend\w*[^.]*(?:"what"|“what”|spec[- ]delta|proposal)|(?:"what"|“what”|spec[- ]delta|proposal)[^.]*\b(?:never|not|no)\b[^.]*\bamend/,
+		'the re-plan does not forbid amending the what',
+	);
+});
+
+test('leader step 3.6 sends a design approach that cannot be built to the re-plan and records no stale-fact Decision for it', () => {
+	const sentence = sentencesOf(leaderStepThreeSix()).find((candidate) => /\bcannot be (?:built|implemented)\b/.test(candidate));
+	assert.ok(sentence, 'leader step 3.6 does not separate an approach that cannot be built from a stale fact');
+	assert.match(sentence, /\bapproach\b/, 'the step 3.6 split does not name the design approach');
+	assert.match(sentence, /\bre-plan\b/i, 'the step 3.6 split does not send an approach that cannot be built to the re-plan');
+	assert.match(
+		sentence,
+		/\b(?:not|never|no)\b[^.]*\b(?:stale fact|Decision)\b/,
+		'the step 3.6 split still records an approach that cannot be built as a stale fact',
+	);
+});
+
+test('leader step 3.6 still records a stale design fact as a Decision when the code settles it and a Doubt when it does not', () => {
+	assert.match(leaderStepThreeSix(), /stale fact[^.]*: a \*\*Decision\*\* when the code settles it, a \*\*Doubt\*\* when it does not/);
+});
+
+test('leader step 7b sends a blocked report showing the design approach cannot be built to the re-plan before the entry last green done', () => {
+	const blocked = leaderIndentedLine('- **`blocked -> <path>`**');
+	assert.ok(blocked, 'leader step 7b lost its blocked bullet');
+	assert.match(blocked, /\bre-plan\b/i, 'the step 7b blocked handling does not point to the re-plan');
+	assert.match(blocked, /\bcannot be (?:built|implemented)\b/, 'the step 7b blocked handling does not name an approach that cannot be built');
+	assert.match(blocked, /\blast green\b|\bgreen phase\b/, 'the step 7b blocked handling does not bound the re-plan to the green phase');
+});
+
+test('leader step 10 carries the Design enmendado section when the run re-planned and leads with the what-change Doubt', () => {
+	const step = leaderNumberedStep(10);
+	const section = step.split('\n').find((line) => line.includes('**Design enmendado**'));
+	assert.ok(section, 'step 10 has no **Design enmendado** section');
+	assert.match(section, /\bre-plan/i, 'the Design enmendado section is not tied to a re-planned run');
+	assert.match(section, /\bverdict\b/, "the Design enmendado section does not carry the reviewer's verdict");
+	const doubt = sentencesOf(step).find((sentence) => sentence.includes('`what-change`'));
+	assert.ok(doubt, 'step 10 does not place the what-change Doubt');
+	assert.match(doubt, /\bfirst\b|\bright after the Resumen\b/, 'step 10 does not lead with the what-change Doubt');
+});
+
+test('deliver-pr Pull request adds the Design enmendado section after Decisions only when the run re-planned and puts the what-change Doubt right after the Resumen', () => {
+	const section = markdownSection(deliverPrSkill(), 'Pull request');
+	const sentences = sentencesOf(section);
+	const sentence = sentences.find((candidate) => candidate.includes('Design enmendado'));
+	assert.ok(sentence, 'deliver-pr › Pull request has no Design enmendado section');
+	const clause = sentence.slice(sentence.indexOf('Design enmendado'));
+	assert.ok(
+		sentence.indexOf('Decisions') !== -1 &&
+			(sentence.indexOf('Decisions') < sentence.indexOf('Design enmendado') || /\bafter "?Decisions\b/.test(clause)),
+		'the Design enmendado section is not placed after Decisions',
+	);
+	assert.match(clause, /\bre-plan/i, 'the Design enmendado section is not limited to a run that re-planned');
+	assert.match(
+		clause,
+		/\bbefore\b[^.]*\bwhy it fail\w*[^.]*\bafter\b/,
+		'the Design enmendado section does not state the approach before, why it fails and after',
+	);
+	assert.match(clause, /\bverdict\b/, "the Design enmendado section does not carry the reviewer's verdict");
+	assert.match(clause, /\brestor\w*/, 'the Design enmendado section does not state the restore of a rejected amendment');
+	const doubt = sentences.find((candidate) => candidate.includes('`what-change`'));
+	assert.ok(doubt, 'deliver-pr › Pull request does not place the what-change Doubt');
+	assert.match(doubt, /\bResumen\b/, 'the what-change Doubt is not placed right after the Resumen');
+	assert.match(doubt, /Run ended unapproved/, 'the what-change Doubt is not placed after the Run ended unapproved block on an unapproved end');
+});
+
+test('the epic routine Phase 4 posts an informative Linear comment after an amendment, leaves the issue state unchanged and does not restate the re-plan rule', () => {
+	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const phase = sliceBetween(epic, /^## PHASE 4 /m, /^## /m, 'epic routine Phase 4');
+	const line = phase.split('\n').find((candidate) => /\bamendment\b/.test(candidate));
+	assert.ok(line, 'the epic routine Phase 4 has no adaptation line for an amendment');
+	assert.match(line, /\bcomment\b/, 'the amendment line posts no comment');
+	assert.match(line, /\bLinear issue\b/, 'the amendment line does not comment on the claimed Linear issue');
+	assert.match(
+		line,
+		/\b(?:leave|leaves|keep|keeps|unchanged|never change|does not change)\b[^.]*\bstate\b|\bstate\b[^.]*\bunchanged\b/,
+		'the amendment line does not leave the issue state unchanged',
+	);
+	assert.doesNotMatch(
+		line,
+		/openspec:check|PROPOSAL mode|hash-object|one amendment|`what-change`|_replan\.md/,
+		'the amendment line restates the leader re-plan rule',
+	);
+});
+
+test('the epic routine keeps its underspecified rule for three or more genuine doubts', () => {
+	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	assert.ok(
+		epic.includes(
+			'Three or more genuine doubts means the issue is underspecified: say that in ONE PR comment and in the DM (listing the doubts briefly there) instead of one comment per doubt.',
+		),
+		'the epic routine lost its underspecified rule',
+	);
+});
+
+function leaderReplanBullet(title) {
+	return sliceBetween(leaderReplanStep(), new RegExp(`^ {6}- \\*\\*${title}\\.\\*\\*`, 'm'), /^ {6}- \*\*|^$/m, `leader step 7e bullet ${title}`);
+}
+
+test('leader step 7e is the re-plan sub-step that steps 3.6 and 7b point to, entered on admissible evidence before the entry last green done, with no human stop', () => {
+	const step = leaderReplanStep();
+	assert.match(step, /^ {3}e\. \*\*Re-plan\b/, 'the re-plan is not lettered e in leader step 7');
+	assert.ok(leaderStepThreeSix().includes('it goes to the re-plan (step 7e)'), 'step 3.6 does not point to the re-plan at step 7e');
+	assert.ok(
+		leaderNumberedStep(7).includes('has not replied `done` yet, go to the re-plan (step 7e) instead.'),
+		'step 7b does not point a blocked report to the re-plan at step 7e',
+	);
+	const entry = sentencesOf(step).find((sentence) => sentence.includes('send you here'));
+	assert.ok(entry, 'the re-plan does not state how it is entered');
+	assert.match(
+		entry,
+		/\bStep 3\.6 and the `blocked` handling of step 7b send you here\b/,
+		'the re-plan does not name steps 3.6 and 7b as its only entries',
+	);
+	assert.match(entry, /\badmissible evidence \(a graph command, or a `file:line` Read\)/, 'the re-plan is not triggered by admissible evidence');
+	assert.match(entry, /\bbefore the entry's last green batch replies `done`/, 'the re-plan entry is not bounded to the green phase');
+	assert.ok(sentencesOf(step).includes('It runs with no human stop.'), 'the re-plan does not run with no human stop');
+});
+
+test('leader step 7e saves both pre-amendment blobs with the step 7b2 mechanism and writes no artifact itself', () => {
+	const save = leaderReplanBullet('Save the pre-amendment blobs');
+	assert.match(
+		save,
+		/`git hash-object -w` over `openspec\/changes\/<change>\/design\.md` and `openspec\/changes\/<change>\/tasks\.md`/,
+		'the re-plan does not save design.md and tasks.md with git hash-object -w',
+	);
+	assert.match(save, /\bthe same mechanism step 7b2 uses for red files\b/, 'the blob save does not reuse the step 7b2 mechanism');
+	assert.match(save, /\bkeep the two blob ids\b/, 'the re-plan does not keep the two blob ids');
+	assert.ok(
+		sentencesOf(leaderReplanBullet('Amendment batch')).includes('You write no artifact yourself.'),
+		'the re-plan lets the leader write an artifact',
+	);
+});
+
+test('leader step 7e builds the amendment batch digest and the light-audit reviewer digest Intent from the exploration and never runs the proposal audit', () => {
+	const batch = leaderReplanBullet('Amendment batch');
+	assert.match(batch, /\bthe Implementer Template\b/, 'the amendment batch does not use the Implementer Template');
+	assert.match(
+		batch,
+		/\bits digest follows the artifact-batch rules \(`## Intent` from the exploration, `## Skills` naming `openspec-propose` and `openspec-explore`\)/,
+		'the amendment batch digest does not take its Intent from the exploration and its skills from the artifact-batch rules',
+	);
+	const audit = leaderReplanBullet('Light audit');
+	const reviewer = sentencesOf(audit).find((sentence) => sentence.includes('`reviewer`'));
+	assert.ok(reviewer, 'the light audit launches no reviewer');
+	assert.match(
+		reviewer,
+		/\bdigest `## Intent` is built from the change's exploration\b/,
+		"the light-audit reviewer's Intent is not built from the exploration",
+	);
+	assert.ok(
+		audit.indexOf('`pnpm openspec:check <change>`') < audit.indexOf('`reviewer`'),
+		'the light audit does not run openspec:check before the reviewer',
+	);
+	assert.match(audit, /\bnever runs `openspec-audit-proposal`/, 'the light audit does not exclude the openspec-audit-proposal skill');
+});
+
+test('leader step 7e records an approved re-plan as a Decision, keeps the done batches and lands design.md and tasks.md in the running entry commit', () => {
+	const sentences = sentencesOf(leaderReplanBullet('On `APPROVED`'));
+	assert.ok(
+		sentences.some((sentence) => sentence.endsWith('Record the re-plan as a **Decision**.')),
+		'an approved re-plan is not recorded as a Decision',
+	);
+	assert.ok(
+		sentences.some((sentence) => /\bpending work only\b/.test(sentence) && /\bkeep every batch already `done`/.test(sentence)),
+		'the approved re-plan does not keep every batch already done',
+	);
+	assert.ok(
+		sentences.includes('Done work whose code contradicts the amended design becomes tasks of the new plan.'),
+		'done work contradicting the amended design does not become tasks of the new plan',
+	);
+	assert.ok(
+		sentences.includes("`design.md` and `tasks.md` join the running entry's file list (step 7c), so they land in its commit."),
+		'the amended design.md and tasks.md do not land in the running entry commit',
+	);
+});
+
+test('leader step 7e restores through a second amendment batch given the two blob ids and counts that restore as the run one amendment', () => {
+	const sentences = sentencesOf(leaderReplanBullet('On any other verdict'));
+	const restore = sentences.find((sentence) => /\bRestore both files\b/.test(sentence));
+	assert.ok(restore, 'a verdict other than APPROVED does not restore both files');
+	assert.match(restore, /\bthrough a second amendment batch\b/, 'the restore does not go through a second amendment batch');
+	assert.match(restore, /\btold to restore and given the two blob ids\b/, 'the restore batch is not given the two saved blob ids');
+	assert.match(restore, /\bnarrowest safe option on the unamended design\b/, 'the restore does not fall back to the unamended design');
+	assert.ok(sentences.includes("That restore counts as the run's amendment."), 'the restore does not count as the run amendment');
+	const bounds = sentencesOf(leaderReplanBullet('Bounds'));
+	const bound = bounds.find((sentence) => /\bone amendment per run\b/.test(sentence));
+	assert.ok(bound, 'the Bounds bullet lost the one-amendment bound');
+	assert.match(
+		bound,
+		/\bafter it, a second approach that cannot be built takes the narrowest safe option and a \*\*Doubt\*\*/,
+		'a second approach that cannot be built does not take the narrowest safe option and a Doubt',
+	);
+	assert.ok(
+		bounds.some((sentence) => /\ba later finding goes through step 7b or step 9 as usual\b/.test(sentence)),
+		'a finding after the last green done does not go through step 7b or step 9',
+	);
+});
+
+test('leader step 1 resumes a re-plan in progress from its replan reports at the step 7e light audit or restore before any further green batch', () => {
+	const line = leaderNumberedStep(1)
+		.split('\n')
+		.find((candidate) => candidate.includes('`impl_{change}[_{flux-id}]_replan.md`'));
+	assert.ok(line, 'leader step 1 has no resume line for `impl_{change}[_{flux-id}]_replan.md`');
+	assert.ok(
+		line.includes('`review_{change}[_{flux-id}]_replan.md`'),
+		'the re-plan resume line does not read `review_{change}[_{flux-id}]_replan.md`',
+	);
+	assert.match(line, /\bstep 7e\b/, 'the re-plan resume line does not resume step 7e');
+	assert.match(line, /\blight audit\b/, 'the re-plan resume line does not resume the light audit');
+	assert.match(line, /\brestor\w*/, 'the re-plan resume line does not resume the restore');
+	assert.match(line, /\bbefore\b[^.]*\bgreen batch\b/, 'the re-plan resume line does not run before any further green batch');
+});
+
+test('leader step 1 resumes a re-plan restore from the pre-amendment blob ids a progress report recorded, never from HEAD, and never re-fires a restore that already completed', () => {
+	const line = leaderNumberedStep(1)
+		.split('\n')
+		.find((candidate) => candidate.includes('`impl_{change}[_{flux-id}]_replan.md`') && /\bstep 7e\b/.test(candidate));
+	assert.ok(line, 'leader step 1 has no re-plan resume line for step 7e');
+	assert.doesNotMatch(
+		line,
+		/`git rev-parse HEAD:/,
+		'the re-plan resume line takes the restore source from HEAD, which loses the ticks green batches made in tasks.md',
+	);
+	assert.doesNotMatch(
+		line,
+		/\bdiffers? from HEAD\b/,
+		'the re-plan resume line gates the restore on a difference from HEAD, which re-fires after a completed restore',
+	);
+	const clauses = line.split(/;\s*/);
+	const source = clauses.find((clause) => /\bpre-amendment\b/.test(clause) && /\bblob ids?\b/.test(clause));
+	assert.ok(source, 'the re-plan resume line does not say where the pre-amendment blob ids come from');
+	assert.match(
+		source,
+		/\b(?:recorded|saved|written|listed|kept)\b[^;]*`(?:openspec\/progress\/)?[a-z]+_\{change\}\[_\{flux-id\}\]_replan[\w-]*\.md`|`(?:openspec\/progress\/)?[a-z]+_\{change\}\[_\{flux-id\}\]_replan[\w-]*\.md`[^;]*\b(?:records?|recorded|saved|lists?|listed|keeps?)\b/,
+		'the re-plan resume line does not recover the pre-amendment blob ids from a replan progress report that survives the session',
+	);
+	assert.match(
+		line,
+		/\brestor\w*[^;]*\balready\b|\balready\b[^;]*\brestor\w*|`git hash-object <(?:path|file)>`[^;]*\b(?:blob ids?|match\w*)\b/,
+		'the re-plan resume line does not skip a restore that already completed',
+	);
+});
+
+test('leader step 7e writes the pre-amendment blob ids to a leader-owned progress file before the amendment batch, and step 1 resumes the re-plan from that record even while the amendment report is a Status: in progress skeleton', () => {
+	const save = leaderReplanBullet('Save the pre-amendment blobs');
+	const record = sentencesOf(save)
+		.filter((sentence) => /\bblob ids?\b/.test(sentence) && /\b(?:write|writes|record|records|save|saves|append|appends)\b/.test(sentence))
+		.flatMap((sentence) => [...sentence.matchAll(/`(openspec\/progress\/[^`]+\.md)`/g)].map((match) => match[1]))
+		.find((path) => !/^openspec\/progress\/(?:impl|tests|review)_/.test(path));
+	assert.ok(
+		record,
+		'leader step 7e keeps the pre-amendment blob ids only in its chat progress note or in a batch report, not in a progress file the leader writes before launching the amendment batch',
+	);
+	const name = record.slice('openspec/progress/'.length);
+	const line = leaderNumberedStep(1)
+		.split('\n')
+		.find((candidate) => candidate.includes(name) && /\bstep 7e\b/.test(candidate));
+	assert.ok(line, `leader step 1 has no step 7e resume line that reads ${name}`);
+	assert.ok(line.includes('→'), 'the step 1 re-plan resume line has no trigger');
+	assert.ok(
+		line.slice(0, line.indexOf('→')).includes(name),
+		`the step 1 re-plan resume line does not fire on ${name}, so a session that dies while the amendment batch runs relaunches the green phase`,
+	);
+	const source = line.split(/;\s*/).find((clause) => /\bpre-amendment\b/.test(clause) && /\bblob ids?\b/.test(clause));
+	assert.ok(source, 'the step 1 re-plan resume line does not say where the pre-amendment blob ids come from');
+	assert.ok(source.includes(name), `the step 1 restore does not take the pre-amendment blob ids from ${name}`);
+});
+
+test('leader step 7e names the restore batch report impl_replan-restore.md and step 1 reads it to skip a restore that already ran', () => {
+	assert.ok(
+		leaderReplanBullet('On any other verdict').includes('`openspec/progress/impl_{change}[_{flux-id}]_replan-restore.md`'),
+		'the step 7e restore batch lost its report path `openspec/progress/impl_{change}[_{flux-id}]_replan-restore.md`',
+	);
+	const line = leaderNumberedStep(1)
+		.split('\n')
+		.find((candidate) => candidate.includes('`impl_{change}[_{flux-id}]_replan-restore.md`') && /\bstep 7e\b/.test(candidate));
+	assert.ok(line, 'leader step 1 does not read `impl_{change}[_{flux-id}]_replan-restore.md` when it resumes step 7e');
+	const clause = line.split(/;\s*|, at /).find((candidate) => candidate.includes('`impl_{change}[_{flux-id}]_replan-restore.md`'));
+	assert.match(clause, /\balready ran\b|\balready completed\b/, 'leader step 1 does not use the restore report to skip a restore that already ran');
+	assert.match(
+		line,
+		/\bnarrowest safe option\b[^,;]*\brestore report\b|\brestore report\b[^,;]*\bnarrowest safe option\b/,
+		'leader step 1 does not resume at the narrowest safe option once the restore report is present',
+	);
+});
+
+test('the amendment batch prompt carries the two pre-amendment blob ids exactly when the implementer amendment report must echo them under Pre-amendment blobs', () => {
+	const implementer = readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8');
+	const amendment = implementer.split('\n').find((candidate) => candidate.startsWith('- **Amendment.**'));
+	assert.ok(amendment, 'implementer.md › Artifact Batch lost its Amendment bullet');
+	const echoes = /\bpre-amendment blob ids?\b[^.]*`### Pre-amendment blobs`/.test(amendment);
+	const carries = /\bthe two pre-amendment blob ids, each with its file\b/.test(leaderReplanBullet('Amendment batch'));
+	assert.equal(
+		carries,
+		echoes,
+		echoes
+			? 'the implementer amendment report lists the pre-amendment blob ids the prompt gives, but the leader amendment batch prompt no longer carries them'
+			: 'the leader amendment batch prompt carries the pre-amendment blob ids, but the implementer amendment report no longer records them under `### Pre-amendment blobs`',
+	);
+});
+
+test('leader step 3.6 counts a moved or renamed fact that leaves the design approach intact as a stale fact', () => {
+	assert.ok(
+		sentencesOf(leaderStepThreeSix()).includes(
+			"A moved or renamed fact whose corrected value leaves the design's approach intact is such a stale fact.",
+		),
+		'step 3.6 does not keep a moved or renamed fact with the approach intact as a stale fact',
+	);
+});
+
+test('the implementer amendment restores from the given blob ids with git cat-file and the file tools, changes nothing else and validates before replying', () => {
+	const section = markdownSection(readFileSync(join(repoRoot, 'harness/roles/implementer.md'), 'utf8'), 'Artifact Batch');
+	const sentences = sentencesOf(section);
+	assert.ok(
+		sentences.includes('An amendment has its own scope, stated in the next bullet.'),
+		'Batch scope does not hand the amendment its own scope',
+	);
+	assert.ok(
+		sentences.some((sentence) => sentence.includes("(the leader's re-plan inside an implementation run)")),
+		'the amendment bullet is not tied to the leader re-plan',
+	);
+	const restore = sentences.find((sentence) => /\bWhen the prompt says to restore\b/.test(sentence));
+	assert.ok(restore, 'the amendment bullet has no restore branch');
+	assert.match(restore, /\bthe blob ids the prompt gives\b/, 'the restore does not use the blob ids the prompt gives');
+	assert.match(
+		restore,
+		/\(read with `git cat-file -p <blob id>`, written with the file tools\)/,
+		'the restore does not read with git cat-file and write with the file tools',
+	);
+	assert.match(restore, /\band change nothing else\b/, 'the restore may change more than the two files');
+	const validate = sentences.find((sentence) => sentence.includes('`openspec validate <change> --strict` before replying'));
+	assert.ok(validate, 'the amendment does not run openspec validate --strict before replying');
+	assert.match(validate, /\bas the validate bullet below states\b/, 'the amendment does not defer to the validate bullet');
+	assert.ok(
+		section.indexOf('- **Amendment.**') < section.indexOf('- **Validate before replying.**'),
+		'the validate bullet the amendment points to is not below it',
+	);
+});
+
+test('deliver-pr Pull request omits Design enmendado without a re-plan, names the restored pre-amendment files and still posts the what-change Doubt as its comment', () => {
+	const section = markdownSection(deliverPrSkill(), 'Pull request');
+	const sentences = sentencesOf(section);
+	const design = sentences.find((sentence) => sentence.includes('"Design enmendado"'));
+	assert.ok(design, 'deliver-pr › Pull request has no "Design enmendado" bullet');
+	assert.match(design, /\bunder the heading `## Design enmendado`/, 'the Design enmendado section has no heading');
+	assert.match(
+		design,
+		/\bthe restore of the pre-amendment `design\.md` and `tasks\.md`/,
+		'the Design enmendado section does not name the restored files',
+	);
+	assert.match(design, /\bomit it — not `None` — when the run did not re-plan\b/, 'the Design enmendado section is not omitted without a re-plan');
+	const doubt = sentences.find((sentence) => sentence.includes('`what-change`'));
+	assert.ok(doubt, 'deliver-pr › Pull request does not place the what-change Doubt');
+	assert.match(doubt, /\bahead of "Plan"/, 'the what-change Doubt is not placed ahead of Plan');
+	assert.ok(
+		sentences.includes('It is still posted as its own Doubt comment (Comments).'),
+		'the what-change Doubt is no longer posted as its Doubt comment',
+	);
+	assert.ok(
+		sentences.includes('Follow-ups and doubts are PR comments (Comments), never body sections.'),
+		'the Follow-ups and doubts comment rule changed',
+	);
+});
+
+test('leader step 10 places Design enmendado between Decisions and Doubts, carries it into the PR body and omits it without a re-plan', () => {
+	const step = leaderNumberedStep(10);
+	const decisions = step.indexOf('\n    - **Decisions** —');
+	const design = step.indexOf('\n    - **Design enmendado** —');
+	const doubts = step.indexOf('\n    - **Doubts** —');
+	assert.ok(decisions !== -1 && design !== -1 && doubts !== -1, 'step 10 lost its Decisions, Design enmendado or Doubts section');
+	assert.ok(decisions < design && design < doubts, 'step 10 does not place Design enmendado between Decisions and Doubts');
+	const section = step.slice(design, doubts);
+	assert.match(section, /\bcarried into the PR body as `## Design enmendado`/, 'Design enmendado is not carried into the PR body');
+	assert.match(section, /\bOmit it — not `None` — when the run did not re-plan\b/, 'Design enmendado is not omitted without a re-plan');
+	assert.match(
+		step.slice(doubts),
+		/\bafter the early-end notice when the run ended unapproved\b/,
+		'the what-change Doubt is not placed after the early-end notice on an unapproved end',
+	);
+});
+
+const runMetricsPhases = Object.keys(aggregate([]).total.phases);
+
+test('leader step 1 creates the metrics file, records the seven phase milestones and the counters, and marks a resumed run without back-filling', () => {
+	const metrics = leaderNumberedStep(1)
+		.split('\n')
+		.filter((line) => line.includes('`openspec/progress/metrics_{change}.md`'))
+		.join('\n');
+	assert.notEqual(metrics, '', 'leader step 1 does not name `openspec/progress/metrics_{change}.md`');
+	assert.match(metrics, /\bcreates?\b[^.]*`openspec\/progress\/metrics_\{change\}\.md`/, 'leader step 1 does not create the metrics file');
+	assert.ok(runMetricsPhases.length > 0, 'scripts/harness/run-metrics.mjs aggregates no phase');
+	for (const phase of runMetricsPhases) {
+		assert.ok(metrics.includes(`\`${phase}\``), `the step 1 metrics record lost the phase \`${phase}\``);
+	}
+	assert.match(metrics, /\bmilestones?\b/, 'the step 1 metrics record does not record phase milestones');
+	assert.match(metrics, /\bcounters?\b/, 'the step 1 metrics record keeps no counters');
+	assert.ok(metrics.includes('`resumed`'), 'the step 1 metrics record does not mark a resumed run `resumed`');
+	assert.match(metrics, /\b(?:never|without) back-fill/, 'the step 1 metrics record may back-fill a gap a resumed run did not observe');
+});
+
+test('leader step 10 places Métricas after Rollback, builds it from the metrics file, carries it into the PR body and shows it in the final result under --no-pr', () => {
+	const step = leaderNumberedStep(10);
+	const rollback = step.indexOf('\n    - **Rollback** —');
+	const metrics = step.indexOf('\n    - **Métricas** —');
+	assert.ok(rollback !== -1 && metrics !== -1, 'step 10 lost its Rollback section or has no Métricas section');
+	assert.ok(rollback < metrics, 'step 10 does not place Métricas after Rollback');
+	const section = step.slice(metrics).split('\n')[1];
+	assert.ok(section.includes('`openspec/progress/metrics_{change}.md`'), 'the step 10 Métricas section is not built from the metrics file');
+	assert.match(section, /\bcarried into the PR body as `## Métricas`/, 'the step 10 Métricas section is not carried into the PR body');
+	assert.match(
+		section,
+		/`--no-pr`[^.]*\bfinal result\b|\bfinal result\b[^.]*`--no-pr`/,
+		'the step 10 Métricas section is not shown in the final result under --no-pr',
+	);
+	assert.doesNotMatch(section, /\bOmit it\b/, 'the step 10 Métricas section can be omitted');
+});
+
+test('deliver-pr Pull request writes ## Métricas after Rollback with a table and the one-line hidden run-metrics JSON, on an unapproved end too', () => {
+	const bullet = markdownSection(deliverPrSkill(), 'Pull request')
+		.split('\n')
+		.find((line) => /^- "Métricas"/.test(line));
+	assert.ok(bullet, 'deliver-pr › Pull request has no "Métricas" bullet');
+	assert.ok(bullet.includes('`## Métricas`'), 'the "Métricas" bullet does not write the heading `## Métricas`');
+	assert.match(
+		bullet,
+		/`## Métricas`[^.]*\bafter\b[^.]*\bRollback\b|\bafter\b[^.]*\bRollback\b[^.]*`## Métricas`/,
+		'the `## Métricas` section is not placed after Rollback',
+	);
+	assert.match(bullet, /\btable\b/, 'the `## Métricas` section has no table');
+	assert.ok(bullet.includes('`<!-- run-metrics {"v":1,'), 'the `## Métricas` section lost its hidden `<!-- run-metrics {"v":1,…} -->` comment');
+	assert.ok(bullet.includes('} -->`'), 'the hidden run-metrics comment is not closed on the same line');
+	assert.match(bullet, /\bone line\b/, 'the hidden run-metrics comment is not kept on one line');
+	for (const field of ['v', 'issue', 'change', 'lane', 'size', 'environments', 'context', 'resumed', 'verdict', 'phases', 'counts']) {
+		assert.ok(bullet.includes(`\`${field}\``), `the run-metrics JSON lost its field \`${field}\``);
+	}
+	assert.match(bullet, /\bunapproved end\b/, 'the `## Métricas` section is not written on an unapproved end');
+	assert.doesNotMatch(bullet, /\bomit it\b/i, 'the `## Métricas` section can be omitted');
+});
+
+test('deliver-pr CI loop updates the Métricas section and its run-metrics comment with the deliver and ci end times in the same body update', () => {
+	const update = sentencesOf(markdownSection(deliverPrSkill(), 'CI loop')).find((sentence) => sentence.includes('`run-metrics`'));
+	assert.ok(update, 'deliver-pr › CI loop does not update the run-metrics comment');
+	assert.match(update, /\bMétricas\b/, 'the CI loop update does not cover the Métricas section');
+	assert.match(
+		update,
+		/`deliver`[^.]*`ci`[^.]*\bend times?\b|\bend times?\b[^.]*`deliver`[^.]*`ci`/,
+		'the CI loop update does not record the deliver and ci end times',
+	);
+	assert.match(update, /\bsame body update\b/, 'the CI loop update is not made in the same body update');
+});
+
+test('deliver-pr CI loop publishes the ci start with the deliver and ci end times in the run-metrics comment, since the pull request carries no ci time when it is opened', () => {
+	const update = sentencesOf(markdownSection(deliverPrSkill(), 'CI loop')).find((sentence) => sentence.includes('`run-metrics`'));
+	assert.ok(update, 'deliver-pr › CI loop does not update the run-metrics comment');
+	const published = update.slice(update.indexOf('`run-metrics`'));
+	assert.match(
+		published,
+		/`ci`[^.]*\bstart\b|\bstart\b[^.]*`ci`/,
+		'the CI loop body update does not publish the ci start, so ci.start never reaches the run-metrics JSON',
+	);
+	assert.match(published, /`deliver`[^.]*\bend\b/, 'the CI loop body update does not publish the deliver end');
+	assert.match(published, /`ci`[^.]*\bend\b/, 'the CI loop body update does not publish the ci end');
+});
+
+test('leader step 1 keeps the metrics file a progress report that step 11c never stages and deliver-pr Progress cleanup deletes', () => {
+	const record = sentencesOf(leaderNumberedStep(1)).find((sentence) => /\bstep 11c\b/.test(sentence));
+	assert.ok(record, 'leader step 1 does not say step 11c never stages the metrics file');
+	assert.match(record, /^The file is a progress report\b/, 'leader step 1 does not call the metrics file a progress report');
+	assert.match(record, /\bstep 11c never stages it\b/, 'leader step 1 lets step 11c stage the metrics file');
+	assert.match(
+		record,
+		/`deliver-pr` › Progress cleanup deletes it\b/,
+		'leader step 1 does not leave the metrics file to deliver-pr › Progress cleanup',
+	);
+	assert.match(
+		leaderNumberedStep(11),
+		/^\s+c\. Never stage `openspec\/progress\/\*` files\./m,
+		'leader step 11c no longer refuses to stage openspec/progress/*',
+	);
+	assert.match(
+		markdownSection(deliverPrSkill(), 'Progress cleanup'),
+		/\bdelete `openspec\/progress\/\*\.md`/,
+		'deliver-pr › Progress cleanup no longer deletes openspec/progress/*.md',
+	);
+});
+
+test('the harness README documents pnpm harness:metrics with the package.json command, its silent and reported skips, its exit 0 and its on-demand use', () => {
+	const manifest = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
+	assert.equal(
+		manifest.scripts['harness:metrics'],
+		'node scripts/harness/run-metrics.mjs',
+		'package.json harness:metrics does not run scripts/harness/run-metrics.mjs',
+	);
+	const readme = readFileSync(join(repoRoot, 'docs/harness/README.md'), 'utf8');
+	const entry = readme.match(/^- `pnpm harness:metrics` \(`([^`]+)`\)(.*)$/m);
+	assert.ok(entry, 'the README lost its `pnpm harness:metrics` (`<command>`) line');
+	assert.equal(entry[1], `${manifest.scripts['harness:metrics']} [--json]`, 'the README harness:metrics command differs from package.json');
+	const prose = entry[2];
+	assert.ok(
+		prose.includes('`<!-- run-metrics {"v":1,…} -->`'),
+		'the README harness:metrics line does not name the hidden run-metrics comment it reads',
+	);
+	assert.match(prose, /\bcount, median and p90\b/, 'the README harness:metrics line does not name the count, median and p90 it prints');
+	assert.match(prose, /\bper lane and per size\b/, 'the README harness:metrics line does not split the stats per lane and per size');
+	assert.match(prose, /\bwith no metrics silently\b/, 'the README harness:metrics line does not skip a PR with no metrics silently');
+	assert.match(
+		prose,
+		/\breports on stderr and skips one whose JSON does not parse\b/,
+		'the README harness:metrics line does not report a PR whose JSON does not parse',
+	);
+	assert.match(prose, /\bexits 0\b/, 'the README harness:metrics line does not exit 0 on skipped PRs');
+	assert.match(prose, /\bno CI job and no dashboard\b/, 'the README harness:metrics line lets a CI job or a dashboard read it');
+});
+
+test('the epic routine amendment comment says the design was amended and why', () => {
+	const epic = readFileSync(join(repoRoot, '.claude/routines/epic-task-implementer.md'), 'utf8');
+	const phase = sliceBetween(epic, /^## PHASE 4 /m, /^## /m, 'epic routine Phase 4');
+	assert.match(
+		phase,
+		/\bpost one informative comment on the claimed Linear issue saying the design was amended and why\b/,
+		'the epic routine amendment comment does not say the design was amended and why',
+	);
+});
+
+test('the re-plan bound pasted into a routine or a skill is reported as a restatement outside the leader', () => {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		for (const { dir } of ownershipGlobs) cpSync(join(repoRoot, dir), join(root, dir), { recursive: true });
+		const files = collectSourceFiles(root, ownershipGlobs);
+		const rule = ownedRules.find((candidate) => candidate.name === 'Autonomous re-plan bounds');
+		assert.ok(rule, 'the owned rules lost Autonomous re-plan bounds');
+		assert.deepEqual(findRestatements(root, rule, files), [], 'the re-plan bound is already restated in the copied tree');
+		appendFileSync(join(root, '.claude/routines/epic-task-implementer.md'), 'The leader makes one amendment per run.\n');
+		assert.deepEqual(findRestatements(root, rule, files), ['.claude/routines/epic-task-implementer.md']);
+		appendFileSync(join(root, deliverPrSkillPath), 'A run makes at most one amendment.\n');
+		assert.deepEqual(findRestatements(root, rule, files), [deliverPrSkillPath, '.claude/routines/epic-task-implementer.md']);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test('both proposer routines read the shared procedure skill by path and the skill is never model-invoked', () => {
 	for (const routine of ['.claude/routines/backlog-dev-proposer.md', '.claude/routines/qa-bug-proposer.md']) {
 		const content = readFileSync(join(repoRoot, routine), 'utf8');
@@ -1309,13 +2063,31 @@ test('the harness README no longer asks to mirror the leader protocol by hand', 
 	assert.ok(!readme.includes('mirror the leader protocol by hand'), 'the README still asks to mirror the leader protocol by hand');
 });
 
-test('openspec-propose classifies the work into tiers with a spec-less tier and a no-change tier', () => {
+test('openspec-propose classifies the work into tiers with a spec-less tier, a no-change tier and a small-product lane sent to a Gherkin issue', () => {
 	const propose = readFileSync(join(repoRoot, '.agents/skills/openspec-propose/SKILL.md'), 'utf8');
 	const start = propose.indexOf('**Classify the work**');
 	assert.notEqual(start, -1, 'openspec-propose lost its classification step');
 	const step = propose.slice(start, propose.indexOf('\n2. ', start));
 	assert.match(step, /`skip_specs`/);
 	assert.match(step, /`create-issue`/);
+	assert.match(step, /When it is unclear whether the work changes user-visible or spec-specified behaviour, it is tier 1\./);
+	assert.ok(
+		step.includes('When it is unclear whether tier-1 work meets every small-product condition, it takes the full-product lane.'),
+		'openspec-propose step 1.5 no longer sends tier-1 work with a doubtful small-product condition to the full-product lane',
+	);
+	assert.match(step, /small-product lane/i);
+	assert.match(step, /full-product lane/i);
+	const lane = step
+		.split('\n')
+		.filter((line) => /small-product/i.test(line))
+		.join('\n');
+	assert.match(lane, /one environment/i);
+	assert.match(lane, /`openspec\/specs\/`/);
+	assert.match(lane, /migration/i);
+	assert.match(lane, /new endpoint/i);
+	assert.match(lane, /`create-issue`/);
+	assert.match(lane, /Gherkin/);
+	assert.match(lane, /\/task\b/);
 });
 
 test('the reviewer PROPOSAL checks replace spec deltas of a skip_specs change with two spec-less checks and a CRITICAL rule', () => {
@@ -1337,17 +2109,274 @@ test('the reviewer PROPOSAL checks replace spec deltas of a skip_specs change wi
 	);
 });
 
-test('the proposer routine procedure never takes tier 3 and gives a technical source the tier-2 skip_specs shape', () => {
+test('the proposer routine Tier rule gives a technical source the tier-2 skip_specs shape, sends a qualifying product source to the small-product lane with no PR, and keeps the proposal PR for an Open Item', () => {
 	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
 	const start = skill.indexOf('\n## Tier rule\n');
 	assert.notEqual(start, -1, 'proposer-routine-procedure lost its Tier rule section');
 	const section = skill.slice(start, skill.indexOf('\n## ', start + 1));
-	assert.match(
-		section,
-		/a proposer routine always creates a change, because its output is a proposal PR, so it never takes tier 3 \(small technical work, no change\)/,
-	);
+	assert.match(section, /never takes tier 3/);
 	assert.match(section, /gets the tier-2 shape: the artifact batch's prompt says `skip_specs`/);
 	assert.match(section, /When it is unclear, it is tier 1\./);
+	assert.ok(
+		section.includes('When it is unclear whether a small-product condition holds, it takes the full flow.'),
+		'the proposer Tier rule no longer sends a source with a doubtful small-product condition to the full flow',
+	);
+	assert.doesNotMatch(section, /always creates a change/, 'the Tier rule still says a proposer routine always creates a change');
+	const sentences = sentencesOf(section);
+	const lane = sentences.filter((sentence) => /small-product lane/i.test(sentence)).join(' ');
+	assert.match(lane, /small-product lane/i);
+	assert.match(lane, /Linear issue/);
+	assert.match(section, /Gherkin/);
+	assert.match(section, /\bno (?:proposal )?PR\b|opens no (?:proposal )?PR/i);
+	assert.match(section, /issue(?:'s)? (?:URL|link)[^.]*proposal PR(?:'s)? (?:URL|link)/i);
+	const openItem = sentences.filter((sentence) => /Open Item/.test(sentence)).join(' ');
+	assert.match(openItem, /needs a person/);
+	assert.match(openItem, /proposal PR|full flow/);
+});
+
+test('create-issue writes a Gherkin Acceptance Criteria section for a behaviour change and checks it before creating the issue', () => {
+	const createIssue = readFileSync(join(repoRoot, '.agents/skills/create-issue/SKILL.md'), 'utf8');
+	const write = sliceBetween(createIssue, /^## Step 2: Write the Issue$/m, /^## Step 3: /m, 'create-issue Step 2');
+	assert.match(write, /^## Acceptance Criteria$/m);
+	assert.match(write, /Gherkin/);
+	assert.match(write, /Scenario[\s\S]*Given[\s\S]*When[\s\S]*Then/);
+	assert.match(write, /user-visible or spec-specified behaviour/);
+	assert.match(write, /mandatory|required|must/i);
+	const confirm = sliceBetween(createIssue, /^## Step 4: Present & Confirm$/m, /^## Step 5: /m, 'create-issue Step 4');
+	assert.match(confirm, /Acceptance Criteria/);
+});
+
+test('the openspec-explore gate names the small-product lane and its Gherkin issue and /task path in the readiness summary', () => {
+	const explore = readFileSync(join(repoRoot, '.agents/skills/openspec-explore/SKILL.md'), 'utf8');
+	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
+	assert.match(gate, /NEVER launch propose without the user's explicit confirmation/);
+	const lane = gate
+		.split('\n')
+		.filter((line) => /small-product lane/i.test(line))
+		.join('\n');
+	assert.match(lane, /small-product lane/i, 'the gate sync block has no line naming the small-product lane');
+	assert.match(lane, /Gherkin/);
+	assert.match(lane, /\/task\b/);
+});
+
+test('the openspec-explore gate offers a size-L change a vertical split before the readiness summary, writes one exploration and runs the gate per slice on yes, and continues unchanged on no', () => {
+	const explore = readFileSync(join(repoRoot, '.agents/skills/openspec-explore/SKILL.md'), 'utf8');
+	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
+	const offer = gate
+		.split(/\n\s*\n/)
+		.filter((paragraph) => /vertical slices?|whether to split|per slice/i.test(paragraph))
+		.join(' ')
+		.replace(/\s+/g, ' ');
+	assert.match(offer, /\bsize[- ]L\b/, 'the gate sync block has no vertical split offer for a size-L change');
+	assert.match(offer, /\bvertical slices\b/i);
+	assert.match(offer, /\bbefore the readiness summary\b/i, 'the split offer does not run before the readiness summary');
+	assert.match(offer, /\bdeployed (?:alone|on its own)\b/, 'the split offer does not say why each slice can be deployed alone');
+	assert.match(offer, /\basks? whether to split\b/i, 'the split offer does not ask whether to split');
+	assert.match(offer, /\bone exploration per slice\b/, 'a yes to the split does not write one exploration per slice');
+	assert.match(offer, /\bthe gate per slice\b/, 'a yes to the split does not run the gate per slice');
+	assert.match(offer, /\bOn no, (?:it )?continues? unchanged\b/i, 'a no to the split does not continue unchanged');
+	assert.match(gate, /NEVER launch propose without the user's explicit confirmation/);
+});
+
+test('the openspec-explore size-L split offer sits between the Open Items and the readiness summary, names its slice exploration files and waits for an explicit answer without launching anything', () => {
+	const explore = readFileSync(join(repoRoot, '.agents/skills/openspec-explore/SKILL.md'), 'utf8');
+	const gate = sliceBetween(explore, /<!-- BEGIN SYNC: gate -->/, /<!-- END SYNC: gate -->/, 'openspec-explore gate sync block');
+	const paragraphs = gate.split(/\n\s*\n/);
+	const offer = paragraphs.find((paragraph) => paragraph.startsWith('**Size L: offer a vertical split.**'));
+	assert.ok(offer, 'the gate sync block has no "Size L: offer a vertical split" paragraph');
+	const offerIndex = gate.indexOf(offer);
+	const openItemsIndex = gate.indexOf('**1. If there are open issues, doubts, or things to validate**');
+	const readinessIndex = gate.indexOf('**2. If the exploration is ready for propose**');
+	assert.notEqual(openItemsIndex, -1, 'the gate lost its Open Items item');
+	assert.notEqual(readinessIndex, -1, 'the gate lost its readiness item');
+	assert.ok(
+		openItemsIndex < offerIndex && offerIndex < readinessIndex,
+		'the split offer does not sit between the Open Items and the readiness summary',
+	);
+	const text = offer.replace(/\s+/g, ' ');
+	assert.match(text, /`openspec\/explorations\/<slug>-<n>\.md`/, 'the split offer does not name the slice exploration files');
+	assert.match(text, /\bor a slug of its own per slice\b/);
+	assert.match(text, /\bThe split needs the user's explicit answer\b/, 'the split offer does not wait for an explicit answer');
+	assert.match(text, /\bthe gate launches nothing on its own\b/, 'the split offer does not say the gate launches nothing on its own');
+	assert.doesNotMatch(text, /\/openspec-propose|\blaunch(?:es)? propose\b/, 'the split offer launches propose');
+	assert.match(gate, /Only after the user explicitly confirms[^\n]*may the propose flow start/);
+});
+
+test('the vertical split offer lives only in the openspec-explore gate sync block and in no routine or role', () => {
+	const splitOffer = /\bvertical (?:slices?|split)\b|\bwhether to split\b|\bone exploration per slice\b|\bthe gate per slice\b/i;
+	const offenders = collectSourceFiles(repoRoot).filter((file) => {
+		const content = readFileSync(join(repoRoot, file), 'utf8');
+		if (file !== '.agents/skills/openspec-explore/SKILL.md') return splitOffer.test(content);
+		const gateStart = content.indexOf('<!-- BEGIN SYNC: gate -->');
+		const gateEnd = content.indexOf('<!-- END SYNC: gate -->');
+		assert.ok(gateStart !== -1 && gateEnd > gateStart, 'openspec-explore gate sync block is missing');
+		return splitOffer.test(content.slice(0, gateStart)) || splitOffer.test(content.slice(gateEnd));
+	});
+	assert.deepEqual(offenders, [], 'the vertical split offer appears outside the openspec-explore gate sync block');
+	const routines = readdirSync(join(repoRoot, '.claude/routines')).filter((name) => name.endsWith('.md'));
+	assert.ok(routines.length > 0, '.claude/routines has no routine');
+	for (const name of routines) {
+		const routine = readFileSync(join(repoRoot, '.claude/routines', name), 'utf8');
+		assert.doesNotMatch(routine, /\bsplit(?:s|ting)? (?:the |a |an |this |each )?(?:size-L )?(?:change|exploration)s?\b/i, `${name} splits a change`);
+	}
+});
+
+test('proposer-routine-procedure never splits a change and its Unattended Research runs openspec-explore Steps 0–3 without the gate', () => {
+	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	assert.doesNotMatch(skill, /\bvertical (?:slices?|split|changes?)\b/i, 'proposer-routine-procedure mentions a vertical split');
+	assert.doesNotMatch(
+		skill,
+		/\bsplit(?:s|ting)? (?:the |a |an |this |each )?(?:size-L )?(?:change|exploration)s?\b/i,
+		'proposer-routine-procedure mentions splitting a change',
+	);
+	assert.doesNotMatch(skill, /\b(?:into|per) slices?\b/i, 'proposer-routine-procedure mentions slicing a change');
+	const research = markdownSection(skill, 'Unattended Research');
+	assert.match(research, /`openspec-explore` Steps 0–3/);
+	assert.doesNotMatch(research, /Gate Before Propose/);
+});
+
+test('openspec-explore Step 0 records the small-product lane Decision of a size-S product exploration and sends a doubtful condition to the full-product lane', () => {
+	const explore = readFileSync(join(repoRoot, '.agents/skills/openspec-explore/SKILL.md'), 'utf8');
+	const stepZero = sliceBetween(explore, /^### Step 0: /m, /^### Step 1: /m, 'openspec-explore Step 0');
+	const check = stepZero
+		.split('\n')
+		.filter((line) => /small-product lane/i.test(line) && !line.startsWith('Output:'))
+		.join(' ');
+	assert.match(check, /size-S exploration of product work/, 'Step 0 has no small-product lane check for a size-S product exploration');
+	assert.match(check, /every condition of the small-product lane \(`openspec-propose` step 1\.5\)/);
+	assert.match(check, /a row of `exploration\.md` › Decisions, with the evidence for each condition/);
+	assert.match(check, /When any condition is in doubt, the work takes the full-product lane\./);
+	const output = stepZero.split('\n').find((line) => line.startsWith('Output:'));
+	assert.ok(output, 'openspec-explore Step 0 lost its Output line');
+	assert.match(output, /for size-S product work the small-product lane result/);
+});
+
+test('the proposer routine Small-product lane creates one English Backlog issue with Gherkin and no change, PR or commit, and skips Phase 7 and Phase 9', () => {
+	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	assert.ok(
+		markdownSection(skill, 'Tier rule').includes('\n### Small-product lane\n'),
+		'the Small-product lane subsection is not under the Tier rule',
+	);
+	const lane = sliceBetween(skill, /^### Small-product lane$/m, /\n##+ /, 'proposer-routine-procedure Small-product lane').replace(/\s+/g, ' ');
+	assert.match(lane, /Create no change, launch no artifact batch, run no proposal audit, open no PR and commit nothing\./);
+	assert.match(lane, /`openspec\/explorations\/<slug>\.md` stays uncommitted/);
+	assert.match(lane, /Create one Linear issue with `mcp__linear-server__save_issue`, in English/);
+	assert.match(lane, /`## Acceptance Criteria` section in Gherkin/);
+	assert.match(lane, /`<source reference block>` without its `PR —` line/);
+	assert.match(lane, /`\+\+\+ Agent notes`/);
+	assert.match(lane, /The issue goes to Backlog, with no cycle, unassigned/);
+	assert.match(lane, /in the project that › Linear epic step 3 resolves/);
+	assert.match(lane, /Phase 7 and Phase 9 do not run\./);
+	assert.match(lane, /Phase 8 writes the Linear issue URL where it writes the proposal PR URL \(`PR propuesta`\)/);
+});
+
+test('the proposer routine Small-product lane looks up an existing Linear issue of the source before save_issue and resumes Phase 8 on it, and both routines reach that guard from their Phase 2 retry', () => {
+	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const lane = sliceBetween(skill, /^### Small-product lane$/m, /\n##+ /, 'proposer-routine-procedure Small-product lane');
+	const lookup = lane.indexOf('`mcp__linear-server__list_issues`');
+	assert.notEqual(lookup, -1, 'the Small-product lane does not look up an existing Linear issue with list_issues');
+	assert.ok(lookup < lane.indexOf('`mcp__linear-server__save_issue`'), 'the Small-product lane looks up the existing issue only after save_issue');
+	const guard = sentencesOf(lane).find((sentence) => sentence.includes('`mcp__linear-server__list_issues`'));
+	assert.match(
+		guard,
+		/`<ID>`|`<source reference block>`|`<marker>`|\bsource reference\b/,
+		'the Small-product lane lookup does not find the issue by its source reference',
+	);
+	const resume = sentencesOf(lane).find((sentence) => /\bPhase 8\b/.test(sentence) && /\bexist\w*|\bfound\b|\bfinds\b/.test(sentence));
+	assert.ok(resume, 'the Small-product lane does not resume Phase 8 on an issue that already exists');
+	assert.match(
+		lane,
+		/\b(?:no|never|not)\b[^.]*\bsecond (?:Linear )?issue\b/,
+		'the Small-product lane does not forbid creating a second issue for the same source',
+	);
+	for (const routine of ['.claude/routines/backlog-dev-proposer.md', '.claude/routines/qa-bug-proposer.md']) {
+		const phaseTwo = sliceBetween(readFileSync(join(repoRoot, routine), 'utf8'), /^## PHASE 2 /m, /^## PHASE 3 /m, `${routine} PHASE 2`);
+		assert.match(phaseTwo, /› Small-product lane/, `${routine} PHASE 2 does not reach the Small-product lane guard by path`);
+	}
+});
+
+test('the proposer routine Tier rule runs the Small-product lane step 2 lookup on a Phase 2 retry before any lane choice and sends a found issue to Phase 8 whatever lane it now takes', () => {
+	const skill = readFileSync(join(repoRoot, '.agents/skills/proposer-routine-procedure/SKILL.md'), 'utf8');
+	const tier = markdownSection(skill, 'Tier rule').replace(/\s+/g, ' ');
+	const retry = sentencesOf(tier).find((sentence) => /\bPhase 2\b/.test(sentence) && /\bretr\w*/.test(sentence));
+	assert.ok(retry, 'the Tier rule has no rule for a `<source>` the routine retries in its Phase 2');
+	assert.ok(retry.includes('› Small-product lane step 2'), 'the Phase 2 retry rule does not run the lookup of › Small-product lane step 2');
+	assert.match(retry, /\bbefore any lane choice\b/, 'the Phase 2 retry lookup does not run before any lane choice');
+	assert.match(retry, /\bgoes to Phase 8 with that issue\b/, 'a Phase 2 retry whose lookup finds the issue does not go to Phase 8 with it');
+	assert.match(retry, /\bwhatever lane\b/, 'a Phase 2 retry whose lookup finds the issue still depends on the lane its research now gives');
+	const laneChoice = tier.indexOf('It takes the small-product lane');
+	assert.notEqual(laneChoice, -1, 'the Tier rule lost its small-product lane choice');
+	assert.ok(tier.indexOf(retry) < laneChoice, 'the Phase 2 retry lookup is stated only after the lane choice');
+	const stepTwo = sliceBetween(skill, /^### Small-product lane$/m, /\n##+ /, 'proposer-routine-procedure Small-product lane')
+		.split('\n')
+		.find((candidate) => candidate.startsWith('2. '));
+	assert.ok(stepTwo, 'the Small-product lane has no step 2');
+	assert.ok(stepTwo.includes('`mcp__linear-server__list_issues`'), 'the Small-product lane step 2 is not the existing-issue lookup');
+	assert.match(
+		stepTwo,
+		/\bgo to Phase 8 with the issue that exists\b/,
+		'the Small-product lane step 2 does not go to Phase 8 with the issue that exists',
+	);
+});
+
+test('both proposer routines run the Small-product lane step 2 lookup from their Phase 2 retry before the lane choice, pointing to the Tier rule', () => {
+	for (const routine of ['.claude/routines/backlog-dev-proposer.md', '.claude/routines/qa-bug-proposer.md']) {
+		const phaseTwo = sliceBetween(readFileSync(join(repoRoot, routine), 'utf8'), /^## PHASE 2 /m, /^## PHASE 3 /m, `${routine} PHASE 2`);
+		const sentence = sentencesOf(phaseTwo).find((candidate) => candidate.includes('› Small-product lane step 2'));
+		assert.ok(sentence, `${routine} PHASE 2 does not point its retry to › Small-product lane step 2`);
+		assert.match(sentence, /\bretry\b/, `${routine} PHASE 2 does not tie the lookup to its retry`);
+		assert.match(
+			sentence,
+			/\bexisting-issue lookup of `proposer-routine-procedure` › Small-product lane step 2\b/,
+			`${routine} PHASE 2 does not run the existing-issue lookup`,
+		);
+		assert.match(sentence, /\bbefore its lane choice\b/, `${routine} PHASE 2 does not run the lookup before its lane choice`);
+		assert.match(sentence, /› Tier rule/, `${routine} PHASE 2 does not point to the Tier rule for that order`);
+	}
+});
+
+test('both proposer routines point to the Tier rule and the Small-product lane without restating the small-product conditions', () => {
+	for (const routine of ['.claude/routines/backlog-dev-proposer.md', '.claude/routines/qa-bug-proposer.md']) {
+		const content = readFileSync(join(repoRoot, routine), 'utf8');
+		const phaseSix = sliceBetween(content, /^## PHASE 6 /m, /^## PHASE 7 /m, `${routine} PHASE 6`);
+		assert.match(phaseSix, /Follow `proposer-routine-procedure` › Tier rule\./, `${routine} PHASE 6 does not point to the Tier rule`);
+		assert.match(
+			phaseSix,
+			/On the small-product lane, follow its › Small-product lane steps/,
+			`${routine} PHASE 6 does not point to the Small-product lane`,
+		);
+		assert.match(phaseSix, /and go to Phase 8\./);
+		assert.match(phaseSix, /Otherwise follow › Proposal and audit\./);
+		for (const condition of [/one environment/i, /existing capability/i, /no migration/i, /new endpoint/i]) {
+			assert.doesNotMatch(content, condition, `${routine} restates the small-product condition ${condition}`);
+		}
+	}
+});
+
+test('both proposer routines skip Phase 7 and Phase 9 on the small-product lane and write the Linear issue URL into PR propuesta', () => {
+	for (const routine of ['.claude/routines/backlog-dev-proposer.md', '.claude/routines/qa-bug-proposer.md']) {
+		const content = readFileSync(join(repoRoot, routine), 'utf8');
+		const phaseSeven = sliceBetween(content, /^## PHASE 7 /m, /^## PHASE 8 /m, `${routine} PHASE 7`);
+		assert.match(phaseSeven, /^Skipped on the small-product lane \(Phase 6\)\.$/m, `${routine} PHASE 7 is not skipped on the small-product lane`);
+		const phaseEight = sliceBetween(content, /^## PHASE 8 /m, /^## PHASE 9 /m, `${routine} PHASE 8`);
+		assert.match(phaseEight, /set `PR propuesta` = the PR URL, or the Linear issue URL on the small-product lane\./);
+		const phaseNine = sliceBetween(content, /^## PHASE 9 /m, /^## /m, `${routine} PHASE 9`);
+		assert.match(phaseNine, /^Skipped on the small-product lane \(Phase 6\)\.$/m, `${routine} PHASE 9 is not skipped on the small-product lane`);
+		assert.match(
+			content,
+			/on the small-product lane, the Linear issue \(FLUX-XXX \+ URL\)/,
+			`${routine} REPORT does not name the small-product lane issue`,
+		);
+	}
+});
+
+test('backlog-dev-proposer gives the small-product lane issue the ( <ID>) title suffix Phase 9 requires of the epic title', () => {
+	const content = readFileSync(join(repoRoot, '.claude/routines/backlog-dev-proposer.md'), 'utf8');
+	const phaseSix = sliceBetween(content, /^## PHASE 6 /m, /^## PHASE 7 /m, 'backlog-dev-proposer PHASE 6');
+	const lane = sentencesOf(phaseSix).find((sentence) => sentence.includes('› Small-product lane steps'));
+	assert.ok(lane, 'backlog-dev-proposer PHASE 6 has no Small-product lane sentence');
+	assert.match(lane, /its title ends with ` \(<ID>\)`, as Phase 9 requires of the epic title/);
+	assert.match(lane, /this routine's Phase 9 type label/);
 });
 
 const deletedSkills = ['openspec-apply-change', 'openspec-bulk-archive-change', 'openspec-sync-specs'];
@@ -2650,6 +3679,70 @@ test('the test-writer role pins source text by a phrase found only in the clause
 	);
 	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /only in the clause under test/ }, ownershipFiles);
 	assert.deepEqual(restatements, [], `the pin rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
+test('the harness README notes once that resume state of a multi-step leader flow lives in an openspec/progress file with its own leader step 1 resume line, never only in the chat note', () => {
+	const owner = 'docs/harness/README.md';
+	const readme = readFileSync(join(repoRoot, owner), 'utf8');
+	const notes = blocksOf(`${markdownSection(readme, 'How to change X')}\n\n${markdownSection(readme, 'Gotchas')}`).filter((block) =>
+		/\bchat note\b/.test(block),
+	);
+	assert.equal(notes.length, 1, `${owner} › How to change X or Gotchas does not state the resume-line note exactly once`);
+	const [note] = notes;
+	assert.match(note, /\bresume lines?\b/, 'the note does not say how to write leader resume lines');
+	assert.match(note, /`openspec\/progress\/[^`]*`/, 'the note does not keep the resume state in an openspec/progress file');
+	assert.match(note, /\bnever only in\b[^.]*\bchat note\b/, 'the note does not forbid keeping the resume state only in the chat note');
+	assert.match(note, /\bown\b[^.]*\bleader step 1\b[^.]*\bresume line\b/, 'the note does not give each such file its own leader step 1 resume line');
+	assert.equal(blocksOf(readme).filter((block) => /\bchat note\b/.test(block)).length, 1, `${owner} states the resume-line note more than once`);
+	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /never only in[^.\n]*chat note/ }, ownershipFiles);
+	assert.deepEqual(restatements, [], `the resume-line note is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
+test('the test-writer Red mode makes a red test fail on a value assertion, not only on a stub not implemented: error, with a second assertion or case when the stub throws first', () => {
+	const owner = 'harness/roles/test-writer.md';
+	const testWriter = readFileSync(join(repoRoot, owner), 'utf8');
+	const rules = blocksOf(markdownSection(testWriter, 'Red mode')).filter((block) => /\bvalue assertion\b/.test(block));
+	assert.equal(rules.length, 1, `${owner} › Red mode does not state the value-assertion rule exactly once`);
+	const [rule] = rules;
+	assert.match(
+		rule,
+		/\bvalue assertion\b[^.]*\bnot only on\b[^.]*`not implemented:`/,
+		'the rule does not refuse a red row that fails only on the stub not implemented: error',
+	);
+	assert.match(rule, /\bstub would throw first\b/, 'the rule does not cover a stub that throws before the value assertion');
+	assert.match(rule, /\bsecond assertion or case\b/, 'the rule does not require a second assertion or case');
+	assert.match(
+		rule,
+		/\bfails on a value once the stub is replaced\b/,
+		'the second assertion or case does not fail on a value once the stub is replaced',
+	);
+	assert.equal(
+		blocksOf(testWriter).filter((block) => /\bvalue assertion\b/.test(block)).length,
+		1,
+		`${owner} states the value-assertion rule more than once`,
+	);
+	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /once the stub is replaced/ }, ownershipFiles);
+	assert.deepEqual(restatements, [], `the value-assertion rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
+test('the test-writer Fix round mode pins both the producer and the consumer of each fix so deleting either turns a test red', () => {
+	const owner = 'harness/roles/test-writer.md';
+	const testWriter = readFileSync(join(repoRoot, owner), 'utf8');
+	const rules = blocksOf(markdownSection(testWriter, 'Fix round mode')).filter((block) => /\bproducer\b/.test(block));
+	assert.equal(rules.length, 1, `${owner} › Fix round mode does not state the producer-and-consumer rule exactly once`);
+	const [rule] = rules;
+	assert.match(rule, /\b[Ff]or each fix\b/, 'the rule does not apply to each fix');
+	assert.match(rule, /\bboth the producer\b[^.]*\band the consumer\b/, 'the rule does not pin both the producer and the consumer');
+	assert.match(rule, /\bproducer\b[^.]*\bwrites\b/, 'the rule does not define the producer as what writes the record, file or field');
+	assert.match(rule, /\bconsumer\b[^.]*\breads\b/, 'the rule does not define the consumer as what reads it');
+	assert.match(rule, /\bdeleting either\b[^.]*\bred\b/, 'the rule does not make deleting either side turn a test red');
+	assert.equal(
+		blocksOf(testWriter).filter((block) => /\bproducer\b/.test(block)).length,
+		1,
+		`${owner} states the producer-and-consumer rule more than once`,
+	);
+	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /both the producer[^.\n]*and the consumer/ }, ownershipFiles);
+	assert.deepEqual(restatements, [], `the producer-and-consumer rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
 });
 
 const quotedLiteral = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;

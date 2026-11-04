@@ -181,7 +181,9 @@ A harness change (sources under `harness/`, `.agents/skills/`, `scripts/harness/
 
 Record the size as `size: S|M|L` in the `exploration.md` frontmatter.
 
-Output: the list of affected environments, each backed by at least one file path, the size, PLUS the graph findings reduced to the file paths, dependents and absences that bear on the idea (with the exact commands they came from) — this reduction feeds Step 1.
+For a size-S exploration of product work (it changes user-visible behaviour, or behaviour a requirement under `openspec/specs/` specifies), check every condition of the small-product lane (`openspec-propose` step 1.5). Record the result as a row of `exploration.md` › Decisions, with the evidence for each condition. When any condition is in doubt, the work takes the full-product lane.
+
+Output: the list of affected environments, each backed by at least one file path, the size, for size-S product work the small-product lane result, PLUS the graph findings reduced to the file paths, dependents and absences that bear on the idea (with the exact commands they came from) — this reduction feeds Step 1.
 
 ### Step 1: Research by size
 
@@ -494,9 +496,11 @@ Enumerate them one by one. For each item give:
 
 Then stop and wait for the user's answers. Do not move toward propose until every item is either resolved or explicitly accepted by the user as a risk.
 
+**Size L: offer a vertical split.** Every path through the gate meets this offer, branch 2 included. For a size-L exploration, before the readiness summary, list the proposed vertical slices: what each slice delivers and why it can be deployed alone. Then ask whether to split. On yes, write one exploration per slice (`openspec/explorations/<slug>-<n>.md`, or a slug of its own per slice) and run the gate per slice. On no, continue unchanged. The split needs the user's explicit answer, and the gate launches nothing on its own.
+
 **2. If the exploration is ready for propose**
 
-Even then, NEVER launch propose without the user's explicit confirmation. First show a readiness summary:
+Even then, NEVER launch propose without the user's explicit confirmation. For a size-L exploration, make the size-L offer above first. Then show a readiness summary:
 
 ```
 ## Propose Readiness
@@ -509,6 +513,7 @@ Even then, NEVER launch propose without the user's explicit confirmation. First 
 **Prior art**: <most relevant archived change(s), or "none found">
 **Exploration**: `<path to exploration.md>` (status: ready)
 **Research Checklist**: <8/8 for size S | 9/9 for size M or L> complete (size: <S|M|L>)
+**Small-product lane**: <only for size-S product work whose Step 0 Decision meets every condition: "fits the small-product lane — path: a Linear issue with Gherkin acceptance criteria (skill `create-issue`) implemented with `/task`, in place of a proposal"; omit the line otherwise>
 
 **Issues found during exploration**:
 | # | Issue | Status |
@@ -518,6 +523,8 @@ Even then, NEVER launch propose without the user's explicit confirmation. First 
 
 Launch /openspec-propose? (needs your explicit confirmation)
 ```
+
+When the summary names the small-product lane, ask whether to take that path (a Linear issue with Gherkin acceptance criteria, created with `create-issue`, implemented with `/task`) instead of launching propose. The same explicit confirmation applies.
 
 Only after the user explicitly confirms (e.g. "yes", "adelante", "haz el propose") may the propose flow start. Silence, ambiguity, or enthusiasm about the idea is NOT confirmation.
 <!-- END SYNC: gate -->
