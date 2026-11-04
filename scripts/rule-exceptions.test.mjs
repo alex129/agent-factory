@@ -1064,6 +1064,40 @@ test('the deliver-pr skill stops before the push with a Doubt on a develop, main
 	assert.match(push, /`develop`, `main` or still `supplied by the caller` stops the delivery here \(Inputs › Protected branches\)/);
 });
 
+test('the deliver-pr skill pushes the task branch locally and in a remote session not started on claude/*, the harness-wired branch only on claude/<slug>', () => {
+	const skill = deliverPrSkill();
+	const pushTarget = markdownSection(skill, 'Inputs')
+		.split('\n')
+		.find((line) => line.startsWith('- **Push target**:'));
+	assert.ok(pushTarget, 'the Inputs section lost its Push target input');
+	assert.ok(
+		pushTarget.includes(
+			'It is the task branch locally and in a Claude Code remote session (`CLAUDE_CODE_REMOTE=true`) that did not start on a `claude/*` branch, such as one started on `develop`',
+		),
+		'the push target is not the task branch for a local run or a remote session started off claude/*',
+	);
+	assert.ok(
+		pushTarget.includes(
+			'in a remote session that started on the harness-wired `claude/<slug>` branch it is that branch, which the caller cannot repoint',
+		),
+		'the push target does not keep the harness-wired branch of a session started on claude/<slug>',
+	);
+	const pushLine = markdownSection(skill, 'Push')
+		.split('\n')
+		.find((line) => line.startsWith('- Push HEAD to the push target of Inputs'));
+	assert.ok(pushLine, 'the Push stage lost its push command line');
+	assert.ok(
+		pushLine.includes(
+			'when it is the task branch (locally, or in a Claude Code remote session that did not start on a `claude/*` branch) `git push -u origin <task branch>`',
+		),
+		'the Push stage does not push the task branch for a local run or a remote session started off claude/*',
+	);
+	assert.ok(
+		pushLine.includes('when it is the harness-wired branch of a remote session started on `claude/<slug>`, `git push origin HEAD:<claude/slug>`'),
+		'the Push stage does not push the harness-wired branch only for a session started on claude/<slug>',
+	);
+});
+
 test('the deliver-pr skill watches the PR through subscribe_pr_activity or states that no subscription exists', () => {
 	const watch = markdownSection(deliverPrSkill(), 'Watch');
 	assert.match(watch, /`subscribe_pr_activity`/);
@@ -2018,8 +2052,13 @@ test('the task skill records the delivery inputs before Step 4 creates the branc
 	assert.ok(pushTarget.includes('before Step 4 creates the task branch'), 'the push target is not recorded before Step 4');
 	assert.ok(pushTarget.includes('when `CLAUDE_CODE_REMOTE=true` and the current branch'), 'the push target does not read the remote session branch');
 	assert.ok(pushTarget.includes('matches `claude/*`, that branch'), 'the push target does not keep the claude/* branch');
-	assert.ok(pushTarget.includes('when `CLAUDE_CODE_REMOTE=true` otherwise, `supplied by the caller`'));
-	assert.ok(pushTarget.includes('locally (`CLAUDE_CODE_REMOTE` unset), the task branch Step 4 creates'));
+	assert.ok(
+		pushTarget.includes(
+			'in every other case — a remote session that started on any other branch, such as `develop`, or a local run (`CLAUDE_CODE_REMOTE` unset) — the task branch Step 4 creates',
+		),
+		'the push target does not record the task branch for a remote session started off claude/* or a local run',
+	);
+	assert.ok(!pushTarget.includes('supplied by the caller'), 'the push target still records `supplied by the caller`');
 	const base = record.find((line) => line.startsWith('3. **Base**'));
 	assert.ok(base, 'Step 3.5 does not record the base');
 	assert.ok(base.includes('`git merge-base --is-ancestor origin/<head> HEAD`'), 'the base does not check the stack ancestry');
@@ -2032,7 +2071,7 @@ test('the task skill records the delivery inputs before Step 4 creates the branc
 	assert.ok(template, 'the task skill Step 5 has no summary template');
 	const summary = template[1].split('\n');
 	assert.ok(summary.includes('**Base**: {develop | <blocker head branch> (stacked on FLUX-YYY PR #n)}'), 'the summary has no Base line');
-	assert.ok(summary.includes('**Push target**: {<claude/* branch> | supplied by the caller | <task branch>}'), 'the summary has no Push target line');
+	assert.ok(summary.includes('**Push target**: {<claude/* branch> | <task branch>}'), 'the summary has no Push target line');
 });
 
 test('the instructions Pipeline names /task --no-pr and the generated CLAUDE.md and AGENTS.md carry the reworded rule', () => {
