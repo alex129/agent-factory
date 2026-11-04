@@ -402,44 +402,96 @@ describe('main', () => {
 		assert.match(stderr, /^run-metrics: could not read the pull requests: gh: command not found$/m);
 	});
 
-	test('should read every pull request of the repository through gh api and parse its jq output one JSON object per line when no reader is injected', () => {
+	function runWithFakeGh(pages) {
 		const directory = mkdtempSync(join(tmpdir(), 'run-metrics-gh-'));
 		try {
-			const argsFile = join(directory, 'args.json');
+			const callsFile = join(directory, 'calls.jsonl');
+			writeFileSync(callsFile, '');
 			writeFileSync(
 				join(directory, 'gh'),
 				[
 					`#!${process.execPath}`,
-					"require('node:fs').writeFileSync(process.env.FAKE_GH_ARGS, JSON.stringify(process.argv.slice(2)));",
-					'process.stdout.write(process.env.FAKE_GH_STDOUT);',
+					'const args = process.argv.slice(2);',
+					"require('node:fs').appendFileSync(process.env.FAKE_GH_CALLS, JSON.stringify(args) + '\\n');",
+					"const endpoint = args.find((arg) => arg.startsWith('repos/')) ?? '';",
+					"const page = Number(new URLSearchParams(endpoint.split('?')[1] ?? '').get('page'));",
+					"process.stdout.write(JSON.parse(process.env.FAKE_GH_PAGES)[page - 1] ?? '');",
 					'',
 				].join('\n'),
 				{ mode: 0o755 },
 			);
-			const otherRun = runOf({ lane: 'small-product', size: null, resumed: true, phases: { plan: span(20), ci: span(5) } });
-			const output = [
-				JSON.stringify({ number: 1, body: metricsBody(validRun) }),
-				'',
-				JSON.stringify({ number: 2, body: null }),
-				JSON.stringify({ number: 3, body: metricsBody(otherRun) }),
-				'',
-			].join('\n');
 
 			const result = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.mjs'), '--json'], {
 				encoding: 'utf8',
-				env: { ...process.env, PATH: `${directory}${delimiter}${process.env.PATH}`, FAKE_GH_ARGS: argsFile, FAKE_GH_STDOUT: output },
+				env: {
+					...process.env,
+					PATH: `${directory}${delimiter}${process.env.PATH}`,
+					FAKE_GH_CALLS: callsFile,
+					FAKE_GH_PAGES: JSON.stringify(pages),
+				},
 			});
-
-			assert.equal(result.status, 0, result.stderr);
-			assert.equal(result.stderr, '');
-			assert.deepEqual(JSON.parse(result.stdout), aggregate([validRun, otherRun]));
-			const [command, paginate, endpoint, jqFlag] = JSON.parse(readFileSync(argsFile, 'utf8'));
-			assert.deepEqual([command, paginate, jqFlag], ['api', '--paginate', '--jq']);
-			assert.match(endpoint, /^repos\/\{owner\}\/\{repo\}\/pulls\?/, 'the reader does not list the repository pull requests');
-			assert.match(endpoint, /[?&]state=all(?:&|$)/, 'the reader does not list closed and merged pull requests too');
+			const calls = readFileSync(callsFile, 'utf8')
+				.split('\n')
+				.filter((line) => line !== '')
+				.map((line) => JSON.parse(line));
+			return { result, calls };
 		} finally {
 			rmSync(directory, { recursive: true, force: true });
 		}
+	}
+
+	const pageOf = (rows) => `${rows.map((row) => JSON.stringify(row)).join('\n\n')}\n`;
+
+	const pageQuery = (endpoint) => new URLSearchParams(endpoint.split('?')[1] ?? '');
+
+	test('should read the repository pull requests through gh api page by page with a jq filter and no --paginate when no reader is injected', () => {
+		const otherRun = runOf({ lane: 'small-product', size: null, resumed: true, phases: { plan: span(20), ci: span(5) } });
+		const fullPage = [{ number: 1, body: metricsBody(validRun) }, ...Array.from({ length: 99 }, (_, index) => ({ number: index + 2, body: null }))];
+		const shortPage = [{ number: 101, body: metricsBody(otherRun) }];
+
+		const { result, calls } = runWithFakeGh([pageOf(fullPage), pageOf(shortPage), pageOf([{ number: 999, body: metricsBody(validRun) }])]);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stderr, '');
+		assert.deepEqual(JSON.parse(result.stdout), aggregate([validRun, otherRun]));
+		assert.equal(calls.length, 2, 'the reader does not stop on the first page with fewer than 100 rows');
+		for (const [index, args] of calls.entries()) {
+			const [command, endpoint, jqFlag, jqFilter] = args;
+			assert.equal(args.length, 4, `call ${index + 1}: ${JSON.stringify(args)}`);
+			assert.ok(!args.includes('--paginate'), `call ${index + 1} still uses --paginate`);
+			assert.deepEqual([command, jqFlag], ['api', '--jq']);
+			assert.equal(jqFilter, '.[] | {number, body}');
+			assert.match(endpoint, /^repos\/\{owner\}\/\{repo\}\/pulls\?/, 'the reader does not list the repository pull requests');
+			const query = pageQuery(endpoint);
+			assert.equal(query.get('state'), 'all', 'the reader does not list closed and merged pull requests too');
+			assert.equal(query.get('per_page'), '100');
+			assert.equal(query.get('page'), String(index + 1), `call ${index + 1} requests the wrong page`);
+		}
+	});
+
+	test('should request a single page when the first page returns fewer than 100 rows', () => {
+		const { result, calls } = runWithFakeGh([
+			pageOf([{ number: 1, body: metricsBody(validRun) }]),
+			pageOf([{ number: 2, body: metricsBody(validRun) }]),
+		]);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(JSON.parse(result.stdout), aggregate([validRun]));
+		assert.equal(calls.length, 1);
+		assert.equal(pageQuery(calls[0][1]).get('page'), '1');
+	});
+
+	test('should request the next page when a page returns exactly 100 rows and stop on an empty page', () => {
+		const fullPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, body: index === 0 ? metricsBody(validRun) : null }));
+
+		const { result, calls } = runWithFakeGh([pageOf(fullPage), '']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(JSON.parse(result.stdout), aggregate([validRun]));
+		assert.deepEqual(
+			calls.map((args) => pageQuery(args[1]).get('page')),
+			['1', '2'],
+		);
 	});
 
 	test('should report the gh stderr when the failed read carries one', () => {

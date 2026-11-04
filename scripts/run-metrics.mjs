@@ -14,7 +14,9 @@ const EXIT_OK = 0;
 const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;
 const USAGE = 'usage: node scripts/harness/run-metrics.mjs [--json]';
-const PULLS_ENDPOINT = 'repos/{owner}/{repo}/pulls?state=all&per_page=100';
+const PULLS_PER_PAGE = 100;
+const FIRST_PAGE = 1;
+const PULLS_ENDPOINT = `repos/{owner}/{repo}/pulls?state=all&per_page=${PULLS_PER_PAGE}`;
 const PULL_FIELDS = '.[] | {number, body}';
 const GH_MAX_BUFFER = 256 * 1024 * 1024;
 
@@ -88,8 +90,8 @@ function nearestRankP90(sorted) {
 	return sorted[Math.ceil((P90_NUMERATOR * sorted.length) / P90_DENOMINATOR) - 1];
 }
 
-function fetchPullRequestsFromGitHub() {
-	const output = execFileSync('gh', ['api', '--paginate', PULLS_ENDPOINT, '--jq', PULL_FIELDS], {
+function fetchPullRequestPage(page) {
+	const output = execFileSync('gh', ['api', `${PULLS_ENDPOINT}&page=${page}`, '--jq', PULL_FIELDS], {
 		encoding: 'utf8',
 		maxBuffer: GH_MAX_BUFFER,
 		stdio: ['ignore', 'pipe', 'pipe'],
@@ -98,6 +100,15 @@ function fetchPullRequestsFromGitHub() {
 		.split('\n')
 		.filter((line) => line.trim() !== '')
 		.map((line) => JSON.parse(line));
+}
+
+function fetchPullRequestsFromGitHub() {
+	const pullRequests = [];
+	for (let page = FIRST_PAGE; ; page++) {
+		const rows = fetchPullRequestPage(page);
+		pullRequests.push(...rows);
+		if (rows.length < PULLS_PER_PAGE) return pullRequests;
+	}
 }
 
 function collectRuns(pullRequests, stderr) {
