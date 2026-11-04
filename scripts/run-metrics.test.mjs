@@ -1,0 +1,435 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { aggregate, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';
+
+const phaseNames = ['plan', 'implement', 'verify', 'review', 'curate', 'deliver', 'ci'];
+
+const minute = 60_000;
+
+const startOfRuns = Date.parse('2026-11-01T10:00:00.000Z');
+
+function span(minutes) {
+	return { start: new Date(startOfRuns).toISOString(), end: new Date(startOfRuns + minutes * minute).toISOString() };
+}
+
+function runOf({ lane = 'change', size = 'M', resumed = false, phases = {} } = {}) {
+	return {
+		v: 1,
+		issue: 'FLUX-1234',
+		change: lane === 'change' ? 'some-change' : 'none',
+		lane,
+		size,
+		environments: ['backend'],
+		context: 'interactive',
+		resumed,
+		verdict: 'APPROVED',
+		phases: Object.fromEntries(phaseNames.map((name) => [name, name in phases ? phases[name] : null])),
+		counts: {
+			implementerBatches: 2,
+			testWriterBatches: 2,
+			reviewRounds: 1,
+			fixRounds: 0,
+			verificationFailures: 0,
+			decisions: 1,
+			doubts: 0,
+			followUps: 0,
+			replan: false,
+		},
+	};
+}
+
+function planRuns(minutesList, options = {}) {
+	return minutesList.map((minutes) => runOf({ ...options, phases: { plan: span(minutes) } }));
+}
+
+function emptyPhases() {
+	return Object.fromEntries(phaseNames.map((name) => [name, { count: 0, median: null, p90: null }]));
+}
+
+function bodyWith(comment) {
+	return [
+		'**Sesión de Claude:** https://claude.ai/code/session_x',
+		'',
+		'## Resumen',
+		'Texto.',
+		'',
+		'## Métricas',
+		'| Fase | Duración |',
+		'|------|----------|',
+		'| plan | 12 min |',
+		comment,
+		'',
+	].join('\n');
+}
+
+describe('parseRunMetrics', () => {
+	test('should return the metrics object when the body carries a run-metrics comment', () => {
+		const run = runOf({ resumed: true, phases: { plan: span(12), ci: { start: span(0).start, end: null } } });
+
+		assert.deepEqual(parseRunMetrics(bodyWith(`<!-- run-metrics ${JSON.stringify(run)} -->`)), run);
+	});
+
+	test('should return null when the body carries no run-metrics comment', () => {
+		assert.equal(parseRunMetrics(bodyWith('<!-- some other comment -->')), null);
+	});
+
+	test('should return null when the body is empty or null', () => {
+		assert.equal(parseRunMetrics(''), null);
+		assert.equal(parseRunMetrics(null), null);
+	});
+
+	test('should throw a RunMetricsError when the run-metrics JSON does not parse', () => {
+		assert.throws(() => parseRunMetrics(bodyWith('<!-- run-metrics {"v":1,"issue": -->')), RunMetricsError);
+	});
+
+	test('should throw a RunMetricsError when the schema version is not 1', () => {
+		for (const v of [2, 0]) {
+			const run = { ...runOf(), v };
+			assert.throws(() => parseRunMetrics(bodyWith(`<!-- run-metrics ${JSON.stringify(run)} -->`)), RunMetricsError, `v ${v} is accepted`);
+		}
+	});
+
+	test('should throw a RunMetricsError when the schema version is missing', () => {
+		const { v, ...unversioned } = runOf();
+
+		assert.equal(v, 1);
+		assert.throws(() => parseRunMetrics(bodyWith(`<!-- run-metrics ${JSON.stringify(unversioned)} -->`)), RunMetricsError);
+	});
+});
+
+describe('aggregate', () => {
+	test('should return zero runs and every phase empty when there are no runs', () => {
+		assert.deepEqual(aggregate([]), { total: { runs: 0, resumed: 0, phases: emptyPhases() }, byLane: {}, bySize: {} });
+	});
+
+	test('should give count, median and p90 in milliseconds per phase, split by lane and by size', () => {
+		const runs = [
+			runOf({ lane: 'change', size: 'M', phases: { plan: span(10), implement: span(30) } }),
+			runOf({ lane: 'small-product', size: null, phases: { plan: span(20) } }),
+		];
+		const plan = (minutes) => ({ count: 1, median: minutes * minute, p90: minutes * minute });
+		const changeGroup = { runs: 1, resumed: 0, phases: { ...emptyPhases(), plan: plan(10), implement: plan(30) } };
+		const smallProductGroup = { runs: 1, resumed: 0, phases: { ...emptyPhases(), plan: plan(20) } };
+
+		assert.deepEqual(aggregate(runs), {
+			total: {
+				runs: 2,
+				resumed: 0,
+				phases: { ...emptyPhases(), plan: { count: 2, median: 15 * minute, p90: 20 * minute }, implement: plan(30) },
+			},
+			byLane: { change: changeGroup, 'small-product': smallProductGroup },
+			bySize: { M: changeGroup, unknown: smallProductGroup },
+		});
+	});
+
+	test('should take the middle value as the median when the count is odd and the mean of the two middle values when it is even', () => {
+		assert.equal(aggregate(planRuns([50, 10, 30])).total.phases.plan.median, 30 * minute);
+		assert.equal(aggregate(planRuns([40, 10, 30, 20])).total.phases.plan.median, 25 * minute);
+	});
+
+	test('should take the p90 by nearest rank when there are 10 runs', () => {
+		const stats = aggregate(planRuns([10, 9, 8, 7, 6, 5, 4, 3, 2, 1])).total.phases.plan;
+
+		assert.deepEqual(stats, { count: 10, median: 5.5 * minute, p90: 9 * minute });
+	});
+
+	test('should take the p90 by nearest rank when there are 11 runs', () => {
+		const stats = aggregate(planRuns([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])).total.phases.plan;
+
+		assert.deepEqual(stats, { count: 11, median: 6 * minute, p90: 10 * minute });
+	});
+
+	test('should split the stats of each lane and each size into their own groups', () => {
+		const result = aggregate([
+			...planRuns([10, 20], { lane: 'change', size: 'S' }),
+			...planRuns([30, 50, 70], { lane: 'change', size: 'L' }),
+			...planRuns([5], { lane: 'small-product', size: null }),
+		]);
+
+		assert.deepEqual(Object.keys(result.byLane).sort(), ['change', 'small-product']);
+		assert.deepEqual(Object.keys(result.bySize).sort(), ['L', 'S', 'unknown']);
+		assert.deepEqual(result.byLane.change.phases.plan, { count: 5, median: 30 * minute, p90: 70 * minute });
+		assert.deepEqual(result.byLane['small-product'].phases.plan, { count: 1, median: 5 * minute, p90: 5 * minute });
+		assert.deepEqual(result.bySize.S.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute });
+		assert.deepEqual(result.bySize.L.phases.plan, { count: 3, median: 50 * minute, p90: 70 * minute });
+		assert.equal(result.bySize.unknown.runs, 1);
+		assert.deepEqual(result.bySize.unknown.phases.plan, { count: 1, median: 5 * minute, p90: 5 * minute });
+		assert.equal(result.total.runs, 6);
+		assert.deepEqual(result.total.phases.plan, { count: 6, median: 25 * minute, p90: 70 * minute });
+	});
+
+	test('should ignore a phase whose time is null or whose start or end is null', () => {
+		const { start, end } = span(40);
+		const result = aggregate([
+			runOf({ phases: { review: span(20) } }),
+			runOf({ phases: { review: null } }),
+			runOf({ phases: { review: { start, end: null } } }),
+			runOf({ phases: { review: { start: null, end } } }),
+		]);
+
+		assert.equal(result.total.runs, 4);
+		assert.deepEqual(result.total.phases.review, { count: 1, median: 20 * minute, p90: 20 * minute });
+		assert.deepEqual(result.total.phases.ci, { count: 0, median: null, p90: null });
+	});
+
+	test('should ignore a half-open span in every lane and size group, whether the group keeps a complete span or none', () => {
+		const { start, end } = span(40);
+		const result = aggregate([
+			runOf({ lane: 'change', size: 'M', phases: { review: span(20) } }),
+			runOf({ lane: 'change', size: 'M', phases: { review: { start, end: null } } }),
+			runOf({ lane: 'small-product', size: 'S', phases: { review: { start: null, end } } }),
+			runOf({ lane: 'small-product', size: 'S', phases: { review: { start, end: null } } }),
+		]);
+		const complete = { count: 1, median: 20 * minute, p90: 20 * minute };
+		const none = { count: 0, median: null, p90: null };
+
+		assert.deepEqual(
+			{
+				total: result.total.phases.review,
+				change: result.byLane.change.phases.review,
+				smallProduct: result.byLane['small-product'].phases.review,
+				M: result.bySize.M.phases.review,
+				S: result.bySize.S.phases.review,
+			},
+			{ total: complete, change: complete, smallProduct: none, M: complete, S: none },
+		);
+	});
+
+	test('should skip a span whose end does not parse or comes before its start when it computes the stats', () => {
+		const runs = [
+			runOf({ phases: { plan: span(10) } }),
+			runOf({ phases: { plan: span(20) } }),
+			runOf({ phases: { plan: { start: span(0).start, end: '—' } } }),
+			runOf({ phases: { plan: { start: '2026-11-01T10:30:00.000Z', end: '2026-11-01T10:00:00.000Z' } } }),
+		];
+
+		assert.deepEqual(aggregate(runs).total.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute });
+	});
+
+	test('should skip a span whose start does not parse when it computes the stats', () => {
+		const runs = [
+			runOf({ phases: { plan: span(10) } }),
+			runOf({ phases: { plan: span(20) } }),
+			runOf({ phases: { plan: { start: 'not-a-date', end: span(30).end } } }),
+		];
+
+		assert.deepEqual(aggregate(runs).total.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute });
+	});
+
+	test('should keep a resumed run in the stats and count it as resumed in every group it belongs to', () => {
+		const result = aggregate([
+			runOf({ lane: 'change', size: 'M', resumed: true, phases: { verify: span(8) } }),
+			runOf({ lane: 'change', size: 'S', resumed: false, phases: { verify: span(4) } }),
+		]);
+
+		assert.deepEqual(result.total.phases.verify, { count: 2, median: 6 * minute, p90: 8 * minute });
+		assert.equal(result.total.resumed, 1);
+		assert.equal(result.byLane.change.resumed, 1);
+		assert.deepEqual({ M: result.bySize.M.resumed, S: result.bySize.S.resumed }, { M: 1, S: 0 });
+		assert.deepEqual(result.bySize.M.phases.verify, { count: 1, median: 8 * minute, p90: 8 * minute });
+	});
+
+	test('should count the resumed runs of each lane and each size apart from the total when the counts differ per group', () => {
+		const result = aggregate([
+			runOf({ lane: 'change', size: 'M', resumed: true }),
+			runOf({ lane: 'change', size: 'S', resumed: true }),
+			runOf({ lane: 'change', size: 'S', resumed: false }),
+			runOf({ lane: 'small-product', size: 'S', resumed: true }),
+			runOf({ lane: 'small-product', size: 'L', resumed: false }),
+		]);
+		const counts = (group) => ({ runs: group.runs, resumed: group.resumed });
+
+		assert.deepEqual(
+			{
+				total: counts(result.total),
+				change: counts(result.byLane.change),
+				smallProduct: counts(result.byLane['small-product']),
+				M: counts(result.bySize.M),
+				S: counts(result.bySize.S),
+				L: counts(result.bySize.L),
+			},
+			{
+				total: { runs: 5, resumed: 3 },
+				change: { runs: 3, resumed: 2 },
+				smallProduct: { runs: 2, resumed: 1 },
+				M: { runs: 1, resumed: 1 },
+				S: { runs: 3, resumed: 2 },
+				L: { runs: 1, resumed: 0 },
+			},
+		);
+	});
+});
+
+function metricsBody(run) {
+	return bodyWith(`<!-- run-metrics ${JSON.stringify(run)} -->`);
+}
+
+function runMain(argv, fetchPullRequests) {
+	const stdout = [];
+	const stderr = [];
+	const code = main(argv, {
+		fetchPullRequests,
+		stdout: { write: (chunk) => stdout.push(String(chunk)) },
+		stderr: { write: (chunk) => stderr.push(String(chunk)) },
+	});
+	return { code, stdout: stdout.join(''), stderr: stderr.join('') };
+}
+
+function unreachableFetch() {
+	throw new Error('fetchPullRequests must not be called');
+}
+
+describe('main', () => {
+	const validRun = runOf({ lane: 'change', size: 'M', phases: { plan: span(12) } });
+
+	test('should aggregate the valid PR, skip the PR with no metrics silently, report the PR whose JSON does not parse and exit 0', () => {
+		const pullRequests = [
+			{ number: 101, body: metricsBody(validRun) },
+			{ number: 102, body: bodyWith('<!-- some other comment -->') },
+			{ number: 103, body: bodyWith('<!-- run-metrics {"v":1,"issue": -->') },
+		];
+
+		const { code, stdout, stderr } = runMain(['--json'], () => pullRequests);
+
+		assert.equal(code, 0);
+		assert.deepEqual(JSON.parse(stdout), aggregate([validRun]));
+		assert.match(stderr, /^run-metrics: skipped PR #103: /m);
+		assert.doesNotMatch(stderr, /#101|#102/);
+		assert.equal(stderr.split('\n').filter((line) => line !== '').length, 1);
+	});
+
+	test('should skip a PR whose body is null silently', () => {
+		const { code, stdout, stderr } = runMain(['--json'], () => [{ number: 7, body: null }]);
+
+		assert.equal(code, 0);
+		assert.deepEqual(JSON.parse(stdout), aggregate([]));
+		assert.equal(stderr, '');
+	});
+
+	test('should report and skip a PR whose schema version is unknown and exit 0', () => {
+		const pullRequests = [
+			{ number: 201, body: metricsBody({ ...validRun, v: 2 }) },
+			{ number: 202, body: metricsBody(validRun) },
+		];
+
+		const { code, stdout, stderr } = runMain(['--json'], () => pullRequests);
+
+		assert.equal(code, 0);
+		assert.deepEqual(JSON.parse(stdout), aggregate([validRun]));
+		assert.match(stderr, /^run-metrics: skipped PR #201: .*schema version 2/m);
+		assert.doesNotMatch(stderr, /#202/);
+	});
+
+	test('should print the aggregate object as JSON when --json is passed', () => {
+		const runs = [validRun, runOf({ lane: 'small-product', size: null, resumed: true, phases: { plan: span(20), ci: span(5) } })];
+
+		const { code, stdout } = runMain(['--json'], () => runs.map((run, index) => ({ number: index + 1, body: metricsBody(run) })));
+
+		assert.equal(code, 0);
+		assert.deepEqual(JSON.parse(stdout), aggregate(runs));
+	});
+
+	test('should print one markdown table for the total, each lane and each size, with durations in minutes and an empty cell for a phase with no sample', () => {
+		const { code, stdout, stderr } = runMain([], () => [{ number: 1, body: metricsBody(validRun) }]);
+
+		assert.equal(code, 0);
+		assert.equal(stderr, '');
+		const headings = stdout.split('\n').filter((line) => line.startsWith('## '));
+		assert.deepEqual(headings, ['## total — 1 runs, 0 resumed', '## lane change — 1 runs, 0 resumed', '## size M — 1 runs, 0 resumed']);
+		for (const section of stdout.split('\n\n')) {
+			assert.ok(section.includes('| phase | count | median | p90 |'), `a table lost its header row:\n${section}`);
+			assert.ok(section.includes('| plan | 1 | 12.0 min | 12.0 min |'), `a table lost the plan row:\n${section}`);
+			for (const phase of phaseNames.filter((name) => name !== 'plan')) {
+				assert.ok(section.includes(`| ${phase} | 0 | — | — |`), `the ${phase} row is not empty:\n${section}`);
+			}
+		}
+	});
+
+	test('should print the total table alone when no PR carries metrics', () => {
+		const { code, stdout } = runMain([], () => []);
+
+		assert.equal(code, 0);
+		assert.deepEqual(
+			stdout.split('\n').filter((line) => line.startsWith('## ')),
+			['## total — 0 runs, 0 resumed'],
+		);
+	});
+
+	test('should return 2 with the usage on stderr and never read the PRs when an argument is unknown', () => {
+		for (const argv of [['--csv'], ['--json', 'extra']]) {
+			const { code, stdout, stderr } = runMain(argv, unreachableFetch);
+
+			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
+			assert.equal(stdout, '');
+			assert.match(stderr, /^run-metrics: unknown argument /);
+			assert.match(stderr, /usage: node scripts\/harness\/run-metrics\.mjs \[--json\]/);
+		}
+	});
+
+	test('should return 1 with the reason on stderr and print nothing when the PRs cannot be read', () => {
+		const { code, stdout, stderr } = runMain(['--json'], () => {
+			throw new Error('gh: command not found');
+		});
+
+		assert.equal(code, 1);
+		assert.equal(stdout, '');
+		assert.match(stderr, /^run-metrics: could not read the pull requests: gh: command not found$/m);
+	});
+
+	test('should read every pull request of the repository through gh api and parse its jq output one JSON object per line when no reader is injected', () => {
+		const directory = mkdtempSync(join(tmpdir(), 'run-metrics-gh-'));
+		try {
+			const argsFile = join(directory, 'args.json');
+			writeFileSync(
+				join(directory, 'gh'),
+				[
+					`#!${process.execPath}`,
+					"require('node:fs').writeFileSync(process.env.FAKE_GH_ARGS, JSON.stringify(process.argv.slice(2)));",
+					'process.stdout.write(process.env.FAKE_GH_STDOUT);',
+					'',
+				].join('\n'),
+				{ mode: 0o755 },
+			);
+			const otherRun = runOf({ lane: 'small-product', size: null, resumed: true, phases: { plan: span(20), ci: span(5) } });
+			const output = [
+				JSON.stringify({ number: 1, body: metricsBody(validRun) }),
+				'',
+				JSON.stringify({ number: 2, body: null }),
+				JSON.stringify({ number: 3, body: metricsBody(otherRun) }),
+				'',
+			].join('\n');
+
+			const result = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.mjs'), '--json'], {
+				encoding: 'utf8',
+				env: { ...process.env, PATH: `${directory}${delimiter}${process.env.PATH}`, FAKE_GH_ARGS: argsFile, FAKE_GH_STDOUT: output },
+			});
+
+			assert.equal(result.status, 0, result.stderr);
+			assert.equal(result.stderr, '');
+			assert.deepEqual(JSON.parse(result.stdout), aggregate([validRun, otherRun]));
+			const [command, paginate, endpoint, jqFlag] = JSON.parse(readFileSync(argsFile, 'utf8'));
+			assert.deepEqual([command, paginate, jqFlag], ['api', '--paginate', '--jq']);
+			assert.match(endpoint, /^repos\/\{owner\}\/\{repo\}\/pulls\?/, 'the reader does not list the repository pull requests');
+			assert.match(endpoint, /[?&]state=all(?:&|$)/, 'the reader does not list closed and merged pull requests too');
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	});
+
+	test('should report the gh stderr when the failed read carries one', () => {
+		const { code, stderr } = runMain([], () => {
+			throw Object.assign(new Error('Command failed: gh api'), {
+				stderr: Buffer.from('gh: To get started with GitHub CLI, please run: gh auth login\n'),
+			});
+		});
+
+		assert.equal(code, 1);
+		assert.match(stderr, /could not read the pull requests: gh: To get started with GitHub CLI, please run: gh auth login$/m);
+		assert.doesNotMatch(stderr, /Command failed/);
+	});
+});
