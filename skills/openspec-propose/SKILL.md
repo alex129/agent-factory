@@ -18,7 +18,7 @@ I'll create a change whose artifacts an `implementer` artifact batch writes:
 
 When done, the artifacts go through the light proposal audit (skill `openspec-audit-proposal`, `propose` context). Only an APPROVED verdict, or your explicit override of a non-APPROVED one, launches the `openspec-to-linear` skill to create the Linear epic + subtasks.
 
-For tier-1 and tier-2 work (step 1.5) the flow ends once `openspec-to-linear` has created the Linear issues: implementation is a separate flow, run later, and this skill never starts or suggests it. Tier-3 work creates no change and ends at step 1.5.
+For tier-1 and tier-2 work (step 1.5) the flow ends once `openspec-to-linear` has created the Linear issues: implementation is a separate flow, run later, and this skill never starts or suggests it. Tier-3 work, and tier-1 work in the small-product lane, create no change and end at step 1.5.
 
 This flow consumes the exploration produced by `/openspec-explore` (`exploration.md`) as the primary source for every artifact.
 
@@ -45,11 +45,12 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
 
    | Tier | What it is | Examples | What this skill does |
    |---|---|---|---|
-   | 1. Product work | Changes user-visible behaviour, or behaviour a requirement under `openspec/specs/` specifies | a new feature, a new screen, a changed error message or validation rule | The full flow below, unchanged: exploration, proposal, design, spec deltas, tasks, the proposal audit and the Linear epic |
+   | 1. Product work, small-product lane | Changes user-visible behaviour, or behaviour a requirement under `openspec/specs/` specifies, and meets every small-product condition: one environment (counted as in `openspec-explore` Step 0), inside an existing capability with a spec under `openspec/specs/`, no migration, no new endpoint, and acceptance criteria that can be written in Gherkin | a web-only notice inside an existing capability, a changed error message in one app | No OpenSpec change. Tell the user to create a Linear issue with skill `create-issue`, carrying Gherkin acceptance criteria, and implement it with `/task <FLUX-XXX>`, then stop: no later step runs |
+   | 1. Product work, full-product lane | Changes user-visible or spec-specified behaviour, and misses at least one small-product condition | a new feature, a new screen, a new endpoint, a change across two environments | The full flow below, unchanged: exploration, proposal, design, spec deltas, tasks, the proposal audit and the Linear epic |
    | 2. Large technical work | Changes no user-visible or spec-specified behaviour, and is too large for a single issue | a library or framework migration, a domain move, a large harness change | The flow below with `skip_specs`: step 5's artifact-batch prompt says `skip_specs`, so the change's `.openspec.yaml` sets `skip_specs: true` and it has proposal.md, design.md and tasks.md and no file under `specs/`. The proposal audit and the Linear epic still run |
    | 3. Small technical work | Changes no user-visible or spec-specified behaviour, and fits in one issue | a dependency bump, a contained refactor | No OpenSpec change. Tell the user to create a Linear issue (skill `create-issue`) and implement it with `/task <FLUX-XXX>`, then stop: no later step runs |
 
-   When it is unclear whether the work changes user-visible or spec-specified behaviour, it is tier 1. State the tier and its reason to the user before step 2.
+   When it is unclear whether the work changes user-visible or spec-specified behaviour, it is tier 1. When it is unclear whether tier-1 work meets every small-product condition, it takes the full-product lane. State the tier, the lane for tier 1, and the reason to the user before step 2.
 
 <!-- BEGIN SYNC: locate-exploration -->
 2. **Locate the exploration (input from /openspec-explore)**

@@ -46,6 +46,13 @@ Bullet list of user interactions and system responses:
 - Component Z appears with these options
 - On success, user sees confirmation
 
+## Acceptance Criteria
+[Gherkin. Mandatory when the issue changes user-visible or spec-specified behaviour; optional otherwise.]
+Scenario: <short name of the behaviour>
+  Given <starting state>
+  When <user action or event>
+  Then <observable result>
+
 ## Visual Reference
 [Figma link if provided, or description of the UI from screenshots]
 
@@ -74,6 +81,7 @@ otherwise.]
 - Write in **business language**, NOT technical (no file names, no hook names, no component names)
   - Exception: the `## Technical Notes` section is the ONE place for technical detail — file paths, line numbers, hooks, components, commits. Keep all of it there and out of the other sections.
 - `## Technical Notes` must come from real prior investigation — never speculate to fill it. No investigation → no section, so the implementer knows to investigate from scratch.
+- `## Acceptance Criteria` is mandatory for an issue that changes user-visible or spec-specified behaviour: one Gherkin `Scenario` per behaviour, each with `Given` / `When` / `Then`, in business language. For any other issue (a dependency bump, a refactor) it is optional.
 - Focus on **WHAT and WHY**, not HOW
 - Keep it concise but complete
 - Include ALL context the user provided
@@ -101,6 +109,8 @@ Based on the scope argument and issue content, determine labels:
 **Context label**: Derive from the issue domain (e.g., "Contact", "Work Order", "Asset", "Protocol").
 
 ## Step 4: Present & Confirm
+
+Before presenting, check that an issue changing user-visible or spec-specified behaviour carries its `## Acceptance Criteria` section with at least one Gherkin scenario. When it is missing, write it from the context first, or flag what is missing.
 
 Present the complete issue to the user:
 
