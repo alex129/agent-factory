@@ -221,18 +221,22 @@ function appendProjectSkills(body, section) {
 	return `${body.replace(/\s+$/, '')}\n\n${section}`;
 }
 
-function readGlobalHooks(neutral, repoRoot) {
-	const globalHooks = neutral.global_hooks ?? [];
-	if (!Array.isArray(globalHooks) || globalHooks.some((name) => typeof name !== 'string' || name.trim() === '')) {
-		throw new Error('harness/roles.yaml `global_hooks` must be a list of hook names');
+function readHookList(neutral, repoRoot, key, label) {
+	const hooks = neutral[key] ?? [];
+	if (!Array.isArray(hooks) || hooks.some((name) => typeof name !== 'string' || name.trim() === '')) {
+		throw new Error(`harness/roles.yaml \`${key}\` must be a list of hook names`);
 	}
-	for (const name of globalHooks) {
+	for (const name of hooks) {
 		if (!fs.existsSync(path.join(repoRoot, 'harness', 'hooks', `${name}.sh`))) {
-			throw new Error(`harness/roles.yaml lists global hook "${name}" but harness/hooks/${name}.sh does not exist`);
+			throw new Error(`harness/roles.yaml lists ${label} "${name}" but harness/hooks/${name}.sh does not exist`);
 		}
 	}
-	return globalHooks;
+	return hooks;
 }
+
+const readGlobalHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_hooks', 'global hook');
+
+const readGlobalPostHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_post_hooks', 'global post hook');
 
 const CODEX_DISPATCH_SOURCE = 'harness/hooks/codex-dispatch.sh';
 const CODEX_DISPATCH_CASE = /^\s*case\s/m;
@@ -254,21 +258,24 @@ function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
 	}
 }
 
-function buildSettings(neutralRoles, globalHooks, claude) {
+function settingsHookEntry(hookNames, claude) {
+	return {
+		matcher: claude.hook_matchers[0],
+		hooks: hookNames.map((hook) => ({
+			type: 'command',
+			command: `${claude.hook_path}/${hook}.sh`,
+		})),
+	};
+}
+
+function buildSettings(neutralRoles, globalHooks, postHooks, claude) {
 	const sessionHooks = [...globalHooks, ...(neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
 	const settings = {
 		plansDirectory: SETTINGS_PLANS_DIRECTORY,
 		agent: SETTINGS_MAIN_AGENT,
 		hooks: {
-			PreToolUse: [
-				{
-					matcher: claude.hook_matchers[0],
-					hooks: sessionHooks.map((hook) => ({
-						type: 'command',
-						command: `${claude.hook_path}/${hook}.sh`,
-					})),
-				},
-			],
+			PreToolUse: [settingsHookEntry(sessionHooks, claude)],
+			...(postHooks.length > 0 ? { PostToolUse: [settingsHookEntry(postHooks, claude)] } : {}),
 		},
 	};
 	return `${JSON.stringify(settings, null, '\t')}\n`;
@@ -626,7 +633,7 @@ export function buildClaudeManifest(repoRoot) {
 
 	files.push({
 		path: '.claude/settings.json',
-		content: Buffer.from(buildSettings(neutral.roles, readGlobalHooks(neutral, repoRoot), claude), 'utf8'),
+		content: Buffer.from(buildSettings(neutral.roles, readGlobalHooks(neutral, repoRoot), readGlobalPostHooks(neutral, repoRoot), claude), 'utf8'),
 	});
 
 	const instructions = readText(path.join(harnessDir, 'instructions.md'));

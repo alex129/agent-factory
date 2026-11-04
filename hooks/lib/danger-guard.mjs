@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, resolve, sep } from 'node:path';
+import { projectRoot, recordAsk, repositoryRoot } from './approval-log.mjs';
 import { baseName, expand, findStartPaths, isOption, positionals, skipOptions, withoutHeredocs } from './shell-unwrap.mjs';
 
 const GIT_GLOBAL_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix']);
@@ -16,7 +16,6 @@ const HOME_PREFIX = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/;
 const UNPROVABLE = /[$`]|^~/;
 const GLOB = /[*?[]/;
 const LITERAL_DANGEROUS = new Set(['/', '.', '..', '*']);
-const GIT_ROOT_TIMEOUT_MS = 2000;
 const CODEX_EXIT_STATUS = 2;
 const TARGET_DANGEROUS = 'dangerous';
 const TARGET_UNPROVABLE = 'unprovable';
@@ -173,22 +172,6 @@ function canonical(path) {
 const isAncestorOrSelf = (candidate, path) => candidate === path || candidate === sep || path.startsWith(`${candidate}${sep}`);
 
 const isStrictlyInside = (path, container) => path.startsWith(`${container}${sep}`);
-
-function repositoryRoot(cwd) {
-	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-	try {
-		const root = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-			cwd,
-			env,
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'ignore'],
-			timeout: GIT_ROOT_TIMEOUT_MS,
-		}).trim();
-		return root || cwd;
-	} catch {
-		return cwd;
-	}
-}
 
 function targetContext(cwd) {
 	let root = null;
@@ -391,8 +374,20 @@ function claudeRuleDecision(rule, env) {
 	return isAttended(env) ? claudeDecision('ask', askReason(rule)) : claudeDecision('deny', denyReason(rule));
 }
 
+const isCodex = (env) => env.HARNESS_PROVIDER === 'codex';
+
+const asksPerson = (rule, env) => !deniesAlways(rule) && (isCodex(env) || isAttended(env));
+
+function recordAskedPerson(rule, payload, env) {
+	try {
+		recordAsk(payload, { root: projectRoot(payload, env), now: new Date(), rule: rule.id });
+	} catch {
+		return;
+	}
+}
+
 function render(rule, env) {
-	if (env.HARNESS_PROVIDER === 'codex') {
+	if (isCodex(env)) {
 		process.stderr.write(`${codexReason(rule)}\n`);
 		process.exitCode = CODEX_EXIT_STATUS;
 		return;
@@ -406,7 +401,9 @@ function run() {
 	if (typeof command !== 'string' || command.trim() === '') return;
 	const cwd = resolve(typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : process.cwd());
 	const rule = matchingRule(command, cwd);
-	if (rule !== null) render(rule, process.env);
+	if (rule === null) return;
+	render(rule, process.env);
+	if (asksPerson(rule, process.env)) recordAskedPerson(rule, payload, process.env);
 }
 
 try {
