@@ -9,18 +9,18 @@ How a learning travels from a feature run to the docs: a run queues it in `opens
 
 ## Queue File Contract
 
-One file per issue, `openspec/learnings/pending/<issue>.md`, on `develop`. `<issue>` is a Linear id (`FLUX-XXXX.md`) for a feature run, or `nightly-YYYY-MM-DD` (`nightly-YYYY-MM-DD.md`, with `issue: nightly-YYYY-MM-DD` in the frontmatter) for a run of the `nightly-repair` routine, which has no Linear issue. Both names are valid queue files and are curated, merged, cited and archived the same way. The frontmatter names the run; each entry is a `## N.` section with exactly these fields:
+One file per issue, `openspec/learnings/pending/<issue>.md`, on `{{project:ci.base_branch}}`. `<issue>` is a {{project:tracker.name}} id (`{{project:tracker.issue_prefix}}XXXX.md`) for a feature run, or `nightly-YYYY-MM-DD` (`nightly-YYYY-MM-DD.md`, with `issue: nightly-YYYY-MM-DD` in the frontmatter) for a run of the `nightly-repair` routine, which has no {{project:tracker.name}} issue. Both names are valid queue files and are curated, merged, cited and archived the same way. The frontmatter names the run; each entry is a `## N.` section with exactly these fields:
 
 ```md
 ---
-issue: FLUX-2301
+issue: {{project:tracker.issue_prefix}}2301
 change: <openspec change>
 env: [backend, mobile]
 date: 2026-10-15
 ---
 ## 1. <regla en una línea>
 Tipo: invariant | procedure
-Destino propuesto: apps/backend/docs/conventions.md › Testing  |  skill backend-unit-tests › Vitest Projects  |  new skill backend-<tema>
+Destino propuesto: <conventions file> › Testing  |  skill <name> › <Section>  |  new skill <env>-<tema>
 Evidencia: <report › finding>; <file:line>; <CI run url>
 Tamaño: S | M
 Texto: <la regla redactada, lista para pegar>
@@ -36,7 +36,7 @@ Texto: <la regla redactada, lista para pegar>
 An entry is admissible only when its `Evidencia` contains:
 
 1. A **source**: a review finding (`<report> › <finding>`), a reviewer CRITICAL, or a CI run URL; and
-2. A **`file:line`** the rule concerns, whose file exists on `develop` (open it; a path that no longer exists is not evidence).
+2. A **`file:line`** the rule concerns, whose file exists on `{{project:ci.base_branch}}` (open it; a path that no longer exists is not evidence).
 
 No source or no `file:line` → `Descartado: sin evidencia admisible (<qué falta>)`. Progress reports are deleted after a run, so a `<report> › <finding>` is accepted as a source on its own word; the `file:line` is what you verify.
 
@@ -56,20 +56,20 @@ Read every pending file before deciding anything.
 
 | Kind of learning | Destination | How |
 |---|---|---|
-| **Invariant of the environment** — applies to every file of that kind, in no particular situation: layering, naming, null handling, an API banned everywhere | `apps/<env>/docs/conventions.md`, or `packages/shared/docs/conventions.md` | Replace the weakest existing rule on the same topic when one covers it; never add a second rule on a topic. **Budget: 250 lines per conventions file.** An edit that would leave the file above 250 lines folds rules together or moves a situational rule out to its owning skill in the same edit. A file already above 250 lines never grows: every edit removes at least as many lines as it adds |
+| **Invariant of the environment** — applies to every file of that kind, in no particular situation: layering, naming, null handling, an API banned everywhere | The environment's conventions file (`docs.path` + `docs.conventions` of its entry in `harness/project.yaml`) | Replace the weakest existing rule on the same topic when one covers it; never add a second rule on a topic. **Budget: 250 lines per conventions file.** An edit that would leave the file above 250 lines folds rules together or moves a situational rule out to its owning skill in the same edit. A file already above 250 lines never grows: every edit removes at least as many lines as it adds |
 | **Situational procedure** — "when you do X, do Y", a testing recipe, a seeding or teardown rule, a framework pitfall | The owning skill: `.agents/skills/<name>/SKILL.md` | Under the section a reader of that topic looks in; merge into an existing rule on the same topic instead of appending a near-duplicate |
 | **New topic, no owning skill, ≥ 2 independent evidences** | A new skill `.agents/skills/<env>-<topic>/SKILL.md` | Create it and register it (Creating and Registering a Skill) |
 | **New topic, no owning skill, 1 evidence** | One line in `## Pitfalls` of the closest owned skill (add the section at the end when missing) | Never create a skill on one evidence |
 
-Never a destination: `apps/*/docs/patterns.md` (an index of pointers to the skills), `packages/shared/docs/domain-models.md` (a pointer), the generated `.claude/`/`.codex/` copies, workflow skills (`openspec-*`, `task`, `create-*`, `enrich-issue`, `code-review-fluxput`, `idea-to-notion`, `qa-report`, `release-message`, `product-video`, `curate-learnings`) and imported third-party guides (`vercel-react-best-practices`, `terraform-specialist`, and Emil Kowalski's design skills: `emil-design-eng`, `animate`, `review-animations`, `animation-performance`, `pick-ui-library`, `prototype`, `break-ui`, `find-animation-opportunities`, `improve-animations`, `animation-vocabulary`, `apple-design`, `ask-sonner`, `mobile-native-feel`). The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
+Never a destination: an environment doc that only points at skills (an index of pointers), the generated `.claude/`/`.codex/` copies, `curate-learnings`, and every skill outside the `skills:` list of the `curator` role in `harness/roles.yaml` — the workflow skills and the imported third-party guides (`docs/harness/README.md` › Third-party skills) among them. The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
 
 ## Creating and Registering a Skill
 
 A new skill has frontmatter `name` equal to its folder name and a `description` that starts `Use when …`, states its topic and trigger phrases, and overlaps no existing skill's description. It is at most 150 lines. An unregistered skill is a failed curation; register it in the same change:
 
 1. `harness/roles.yaml`: add it to the `skills:` list of `curator` and `reviewer` (they list every project skill), of every review lens whose topic it covers — `reviewer-correctness`, `reviewer-conventions` and `finding-verifier` for a production-code or testing procedure, `reviewer-tests` for a testing procedure, `reviewer-security` for a security procedure or a backend production-code procedure — and of the role that writes that kind of file — `implementer` for a production-code procedure, `test-writer` for a testing procedure. Touch nothing else in that file.
-2. `harness/roles/leader.md`, Environment Config table: add it to the Skills column of its environment, under its topic. For a testing skill, the line naming the testing skills per environment in the Test-Writer Red and Close templates needs it too (the Red template names only the unit-testing skill).
-3. `harness/skill-evals/<name>.yaml`, in the same change: its `column` is the Environment Config row where the skill was registered; when that row is `shared` and another row also names the skill, the `column` is that other row, because the `shared` row is too small for a meaningful top 3. The file has at least 5 `should_trigger` and at least 4 `should_not_trigger` entries, each `route_to` a sibling of that column or `none`.
+2. `harness/project.yaml`, the `skills` list (`{topic, names}`) of its environment's entry in `environments`: add it to the `names` of its topic, or add a `{topic, names}` entry for a new topic. The build renders that list into the Skills column of the leader's Environment Config table, and a testing skill goes under the environment's tests topic, which the Test-Writer Red and Close templates read. Never edit `harness/roles/leader.md` for a registration (`docs/harness/README.md` › How to change X › A skill).
+3. `harness/skill-evals/<name>.yaml`, in the same change: its `column` is the environment of `harness/project.yaml` where the skill was registered; when that environment is `shared` and another environment also names the skill, the `column` is that other environment, because the `shared` column is too small for a meaningful top 3. The file has at least 5 `should_trigger` and at least 4 `should_not_trigger` entries, each `route_to` a sibling of that column or `none`.
 
 Curation never edits or deletes the cases file of an existing skill: those files are the routing regression net.
 
@@ -77,7 +77,7 @@ Registration is the learnings-curator routine's job only: it edits every place a
 
 ## Verify Against the Code
 
-Before writing any `Texto`, check it against `develop`:
+Before writing any `Texto`, check it against `{{project:ci.base_branch}}`:
 
 - Open every path, symbol and command it names (Grep for symbols, Read the `file:line` of the evidence). A path that does not exist, a symbol renamed, a script missing from `package.json` → fix the reference only when the evidence makes the correct one unambiguous; otherwise discard with `Descartado: el código lo contradice (<qué>)`.
 - A rule the code contradicts (the codebase does the opposite in the place the evidence points to, and that place is not the defect being fixed) is never promoted.
@@ -85,7 +85,9 @@ Before writing any `Texto`, check it against `develop`:
 
 ## Writing a Queue Entry
 
-When a run records a learning, it appends an entry to `openspec/learnings/pending/<issue>.md` (creating the file with the frontmatter when absent), following the Queue File Contract: one rule per entry, the evidence already admissible, the `Texto` final. Never queue a rule about the harness itself; the curator lists it under `### Guardrails` (curator role).
+When a run records a learning, it appends an entry to `openspec/learnings/pending/<issue>.md` (creating the file with the frontmatter when absent), following the Queue File Contract: one rule per entry, the evidence already admissible, the `Texto` final. Never queue a rule about the harness itself; the curator lists it under `### Guardrails` (curator role) with target `harness`.
+
+Every `### Guardrails` entry of a curation report carries the field `Target: harness | project`: `harness` when the proposed check lives in a harness source (a path of the `harness` row's Paths in the leader's Environment Config, the harness sources the review panel reviews with the harness digest), `project` otherwise, project tooling outside the harness sources (lint configuration, CI scripts) included. The target only describes where the check lives: the leader decides whether the guardrail is implemented in the run or becomes a {{project:tracker.name}} issue (leader step 9), and a curation never creates one.
 
 ## Gate
 
@@ -101,22 +103,22 @@ Then the static checks the build does not cover:
 - **Budgets.** `wc -l` of every `conventions.md` touched, before and after: at or under 250, or not grown when it was already over. Every new skill at or under 150 lines.
 - **Frontmatter.** Every new `SKILL.md` starts with `---`, `name:` equal to the folder, `description:` starting `Use when`.
 
-An edit whose gate step fails is reverted (`git checkout -- <file>`), not reported as applied; the entry is archived as `Descartado: rechazado por el gate (<paso>)`. That rule restores a tracked file but cannot remove an untracked folder, so a rejected skill creation is reverted by running exactly `rm -rf .agents/skills/<name> harness/skill-evals/<name>.yaml` and reverting its registration edits in `harness/roles.yaml` and `harness/roles/leader.md` with `git checkout -- <file>`. Never `git clean -f`.
+An edit whose gate step fails is reverted (`git checkout -- <file>`), not reported as applied; the entry is archived as `Descartado: rechazado por el gate (<paso>)`. That rule restores a tracked file but cannot remove an untracked folder, so a rejected skill creation is reverted by running exactly `rm -rf .agents/skills/<name> harness/skill-evals/<name>.yaml` and reverting its registration edits in `harness/roles.yaml` and `harness/project.yaml` with `git checkout -- <file>`. Never `git clean -f`.
 
 ## Archive
 
 Each processed queue file moves (`git mv`) to `openspec/learnings/archive/YYYY-MM-DD/<issue>.md`, YYYY-MM-DD being the curation date. Under each entry append exactly one result line:
 
 - `Aplicado en: <file> › <section>`
-- `Fusionado con FLUX-YYYY` (or `Fusionado con nightly-YYYY-MM-DD`)
+- `Fusionado con {{project:tracker.issue_prefix}}YYYY` (or `Fusionado con nightly-YYYY-MM-DD`)
 - `Descartado: <motivo>`
 
 Every entry of every file gets one of the three; a file is archived only when all its entries have one. Nothing stays in `pending/` that the curation read.
 
 ## Pitfalls
 
-- Pending files moved by a curation PR that is still open stay on `develop` until it merges: exclude them, or the next curation applies them twice.
+- Pending files moved by a curation PR that is still open stay on `{{project:ci.base_branch}}` until it merges: exclude them, or the next curation applies them twice.
 - A conventions file over budget cannot take a new rule by appending: fold or move a situational rule out to its skill in the same edit.
 - Editing the generated `.claude/skills/**` copy instead of `.agents/skills/**`: the next `pnpm harness:build` erases it and `harness:check` reports drift.
-- A skill created without its `roles.yaml` and leader Skills-column registration is invisible to every agent.
+- A skill created without its `roles.yaml` and `harness/project.yaml` (environment `skills`) registration is invisible to every agent.
 - A pointer to a heading that was renamed in the same change: resolve pointers after all edits, not per entry.
