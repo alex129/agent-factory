@@ -94,7 +94,7 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    - a context digest whose `## Intent` comes from the exploration's Problem & Goal and the user's ask, never from a proposal, per the `leader-evidence-grounding` capability (without an `exploration.md`: the user's ask, with that gap stated in the section); `## Conventions` naming `openspec/config.yaml` only, never environment docs; `## Skills` listing `openspec-propose` and `openspec-explore`;
    - an inline `--- EXPLORATION ---` block carrying the exploration's size and environments (frontmatter), Problem & Goal, Decisions, Resolved Questions, Capabilities & Specs Affected, Edge Cases, Out of Scope, Affected Surfaces and Open Risks, copied from `exploration.md` (omitted when there is no exploration);
    - the change name and the report path `openspec/progress/impl_{change}_propose.md`;
-   - for tier-2 work (step 1.5), the word `skip_specs`: the batch then writes `skip_specs: true` into `.openspec.yaml` and no spec delta (`harness/roles/implementer.md` › `## Artifact Batch`). Tier-1 work gets no such word.
+   - for tier-2 work (step 1.5), the word `skip_specs`: the batch then writes `skip_specs: true` into `.openspec.yaml` and no spec delta (`harness/roles/modes/implementer/artifact.md`). Tier-1 work gets no such word.
 
    The batch reads nothing beyond `openspec instructions`, `openspec/config.yaml` and the inline block — no environment docs or skills; it reads `exploration.md` itself only when the prompt carries no inline block. It writes only under `openspec/changes/<name>/`, runs `openspec validate <name> --strict` and replies `done -> <path>` or `blocked -> <path>`. Use the **TodoWrite tool** to track progress through the artifacts.
 

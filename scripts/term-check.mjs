@@ -9,6 +9,7 @@ export const ROLE_SOURCES_DIR = 'harness/roles';
 export const PROCESS_SKILL_SOURCES_DIR = '.agents/skills';
 
 const ROLE_SOURCE_EXTENSION = '.md';
+const ROLE_MODE_SOURCES_DIR = 'modes';
 const BINDING_TOKEN = /\{\{project(?:-block)?:[^{}]*\}\}/g;
 const PATH_CUT = /[*{<[…]/;
 const COMMAND_CUT = /[<{…]/;
@@ -211,11 +212,13 @@ function filesUnder(repoRoot, relativeDir) {
 function roleSources(repoRoot) {
 	const absolute = path.join(repoRoot, ROLE_SOURCES_DIR);
 	if (!fs.existsSync(absolute)) return [];
-	return fs
+	const roles = fs
 		.readdirSync(absolute, { withFileTypes: true })
 		.filter((entry) => entry.isFile() && entry.name.endsWith(ROLE_SOURCE_EXTENSION))
 		.map((entry) => `${ROLE_SOURCES_DIR}/${entry.name}`)
 		.sort();
+	const modes = filesUnder(repoRoot, `${ROLE_SOURCES_DIR}/${ROLE_MODE_SOURCES_DIR}`).filter((file) => file.endsWith(ROLE_SOURCE_EXTENSION));
+	return [...roles, ...modes];
 }
 
 export function listScannedSources(repoRoot) {

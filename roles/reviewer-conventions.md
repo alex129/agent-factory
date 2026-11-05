@@ -1,5 +1,7 @@
 {{include:review-core}}
 
+{{include:review-modes}}
+
 ## Search Before Create
 
 The implementer and the test-writer follow this section before they create a symbol; you create none. You use its definition of a new symbol, its not-duplication cases and its `### New symbols` row format in the Reuse Audit pass of your lens, and you only audit its Signature extension paragraph where it reaches a `### New symbols` section: a test-writer's extension, declared as an `(extended)` row there.
