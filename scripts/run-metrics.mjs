@@ -1,11 +1,25 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { ASK_EVENT, DONE_EVENT, parseApprovalRecords, sameToolCall } from '../../harness/hooks/lib/approval-log.mjs';
+import { ASK_EVENT, DONE_EVENT, sameToolCall } from '../../harness/hooks/lib/approval-log.mjs';
+import { parseJsonLines } from '../../harness/hooks/lib/json-lines.mjs';
+import { USAGE_LOG_NAME } from '../../harness/hooks/lib/usage-log.mjs';
+import { branchDiffSize, COMMAND_MAX_BUFFER, worktreeDiffSize } from './diff-size.mjs';
+import {
+	bucketTotal,
+	EMPTY_CELL,
+	formatCachePercent,
+	isTokenBucket,
+	numberOrZero,
+	PHASES,
+	renderTokensTable,
+	summarizeTokens,
+} from './run-metrics-tokens.mjs';
 
-const SCHEMA_VERSIONS = [1, 2];
-const V2_SCHEMA_VERSION = 2;
-const PHASES = ['plan', 'implement', 'verify', 'review', 'curate', 'deliver', 'ci'];
+const SCHEMA_VERSIONS = [1, 2, 3];
+const ROUND_SCHEMA_VERSIONS = [2, 3];
+const TOKENS_SCHEMA_VERSION = 3;
 const ROUND_KINDS = ['first', 'fix', 'polish', 'leftover', 'guardrails', 'post-approval'];
 const QUALITY_SIGNALS = {
 	critical: (run) => sumOverRounds(run, 'critical'),
@@ -24,17 +38,29 @@ const RUN_METRICS_COMMENT = /<!-- run-metrics (.*) -->/g;
 const P90_NUMERATOR = 9;
 const P90_DENOMINATOR = 10;
 const MINUTE_MS = 60_000;
-const EMPTY_CELL = '—';
 const JSON_FLAG = '--json';
 const EXIT_OK = 0;
 const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;
-const USAGE = ['usage: node scripts/harness/run-metrics.mjs [--json]', '       node scripts/harness/run-metrics.mjs approvals <file>'].join('\n');
+const TOKENS_COMMAND = 'tokens';
+const DIFF_COMMAND = 'diff';
+const CODEX_FLAG = '--codex';
+const TABLE_FLAG = '--table';
+const BASE_FLAG = '--base';
+const WORKTREE_FLAG = '--worktree';
+const TOKENS_FLAGS = [CODEX_FLAG, TABLE_FLAG];
+const FLAG_PREFIX = '--';
+const TOKENS_OPERANDS = 2;
+const USAGE = [
+	'usage: node scripts/harness/run-metrics.mjs [--json]',
+	'       node scripts/harness/run-metrics.mjs approvals <file>',
+	'       node scripts/harness/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
+	'       node scripts/harness/run-metrics.mjs diff --base <ref> | --worktree',
+].join('\n');
 const PULLS_PER_PAGE = 100;
 const FIRST_PAGE = 1;
 const PULLS_ENDPOINT = `repos/{owner}/{repo}/pulls?state=all&per_page=${PULLS_PER_PAGE}`;
 const PULL_FIELDS = '.[] | {number, body}';
-const GH_MAX_BUFFER = 256 * 1024 * 1024;
 
 export class RunMetricsError extends Error {}
 
@@ -74,15 +100,38 @@ function summarizeBy(runs, keyOf) {
 }
 
 function summarize(runs) {
-	const v2Runs = runs.filter((run) => run.v === V2_SCHEMA_VERSION);
+	const roundRuns = runs.filter((run) => ROUND_SCHEMA_VERSIONS.includes(run.v));
 	return {
 		runs: runs.length,
 		resumed: runs.filter((run) => run.resumed === true).length,
 		phases: Object.fromEntries(PHASES.map((phase) => [phase, durationStats(observedDurations(runs, phase))])),
-		v2Runs: v2Runs.length,
-		rounds: roundStats(v2Runs),
-		quality: qualityStats(v2Runs),
+		v2Runs: roundRuns.length,
+		rounds: roundStats(roundRuns),
+		quality: qualityStats(roundRuns),
+		tokens: tokenStats(runs.filter((run) => run.v === TOKENS_SCHEMA_VERSION)),
 	};
+}
+
+function changedLines(run) {
+	return numberOrZero(run.diff?.added) + numberOrZero(run.diff?.removed);
+}
+
+function tokenStats(tokenRuns) {
+	const measured = tokenRuns.filter((run) => isTokenBucket(run.tokens?.total));
+	const { median: middle, p90 } = durationStats(measured.map((run) => bucketTotal(run.tokens.total)));
+	return {
+		measured: measured.length,
+		unmeasured: tokenRuns.length - measured.length,
+		total: { median: middle, p90 },
+		cacheRatio: { median: medianOrNull(measured.map((run) => run.tokens.total.cacheRatio).filter(Number.isFinite)) },
+		perChangedLine: {
+			median: medianOrNull(measured.filter((run) => changedLines(run) > 0).map((run) => bucketTotal(run.tokens.total) / changedLines(run))),
+		},
+	};
+}
+
+function medianOrNull(values) {
+	return values.length === 0 ? null : median(sortedAscending(values));
 }
 
 function observedDurations(runs, phase) {
@@ -118,37 +167,42 @@ function roundsOf(run) {
 	return Array.isArray(run.rounds) ? run.rounds.filter((round) => round !== null && typeof round === 'object') : [];
 }
 
-function roundStats(v2Runs) {
-	const rounds = v2Runs.flatMap(roundsOf);
+function roundStats(roundRuns) {
+	const rounds = roundRuns.flatMap(roundsOf);
 	return Object.fromEntries(
 		ROUND_KINDS.map((kind) => {
 			const ofKind = rounds.filter((round) => round.kind === kind);
 			const { median: middle, p90 } = durationStats(ofKind.map(spanDuration).filter((duration) => duration !== null));
-			return [kind, { count: ofKind.length, resumed: ofKind.filter((round) => round.resumed === true).length, median: middle, p90 }];
+			return [
+				kind,
+				{
+					count: ofKind.length,
+					resumed: ofKind.filter((round) => round.resumed === true).length,
+					median: middle,
+					p90,
+					refuted: ofKind.reduce((sum, round) => sum + numberOrZero(round.refuted), 0),
+				},
+			];
 		}),
 	);
-}
-
-function numberOrZero(value) {
-	return Number.isFinite(value) ? value : 0;
 }
 
 function sumOverRounds(run, field) {
 	return roundsOf(run).reduce((sum, round) => sum + numberOrZero(round[field]), 0);
 }
 
-function qualityStats(v2Runs) {
+function qualityStats(roundRuns) {
 	return Object.fromEntries(
 		Object.entries(QUALITY_SIGNALS).map(([signal, signalOfRun]) => {
-			const values = v2Runs.map(signalOfRun);
+			const values = roundRuns.map(signalOfRun);
 			const total = values.reduce((sum, value) => sum + value, 0);
-			return [signal, { total, median: values.length === 0 ? null : median(sortedAscending(values)) }];
+			return [signal, { total, median: medianOrNull(values) }];
 		}),
 	);
 }
 
 export function summarizeApprovals(text) {
-	const records = parseApprovalRecords(text);
+	const records = parseJsonLines(text);
 	const openAsks = [];
 	let count = 0;
 	let waitMs = 0;
@@ -173,7 +227,7 @@ function roundToOneDecimal(value) {
 function fetchPullRequestPage(page) {
 	const output = execFileSync('gh', ['api', `${PULLS_ENDPOINT}&page=${page}`, '--jq', PULL_FIELDS], {
 		encoding: 'utf8',
-		maxBuffer: GH_MAX_BUFFER,
+		maxBuffer: COMMAND_MAX_BUFFER,
 		stdio: ['ignore', 'pipe', 'pipe'],
 	});
 	return output
@@ -237,10 +291,30 @@ function qualityTable(group) {
 	return ['| signal | total | median per run |', '|---|---|---|', ...rows].join('\n');
 }
 
+function tokenAggregateTable(group) {
+	const { measured, unmeasured, total, cacheRatio: ratio, perChangedLine } = group.tokens;
+	const cells = [
+		measured,
+		unmeasured,
+		formatNumber(total.median),
+		formatNumber(total.p90),
+		formatCachePercent(ratio.median),
+		formatNumber(perChangedLine.median),
+	];
+	return [
+		'| tokens measured | unmeasured | median tokens | p90 tokens | median % caché | median tokens per changed line |',
+		'|---|---|---|---|---|---|',
+		`| ${cells.join(' | ')} |`,
+	].join('\n');
+}
+
 function groupTable(title, group) {
-	return [`## ${title} — ${group.runs} runs, ${group.resumed} resumed\n${phaseTable(group)}`, roundKindTable(group), qualityTable(group)].join(
-		'\n\n',
-	);
+	return [
+		`## ${title} — ${group.runs} runs, ${group.resumed} resumed\n${phaseTable(group)}`,
+		roundKindTable(group),
+		qualityTable(group),
+		tokenAggregateTable(group),
+	].join('\n\n');
 }
 
 function formatTables(summary) {
@@ -277,8 +351,62 @@ function runApprovals(operands, { stdout, stderr }) {
 	return EXIT_OK;
 }
 
+function readOptionalText(file) {
+	try {
+		return readFileSync(file, 'utf8');
+	} catch {
+		return null;
+	}
+}
+
+function readEventsLog(file) {
+	const text = readOptionalText(file);
+	return text === null ? null : parseJsonLines(text);
+}
+
+function runTokens(args, { stdout, stderr }) {
+	const operands = args.filter((argument) => !TOKENS_FLAGS.includes(argument));
+	if (operands.length !== TOKENS_OPERANDS) {
+		stderr.write(`run-metrics: ${TOKENS_COMMAND} takes an events log and a metrics file\n${USAGE}\n`);
+		return EXIT_USAGE;
+	}
+	const [log, metricsFile] = operands;
+	const tokens = summarizeTokens({
+		events: args.includes(CODEX_FLAG) ? null : readEventsLog(log),
+		sessionLog: readOptionalText(join(dirname(metricsFile), USAGE_LOG_NAME)),
+		metricsText: readOptionalText(metricsFile) ?? '',
+		codex: args.includes(CODEX_FLAG),
+	});
+	stdout.write(args.includes(TABLE_FLAG) ? renderTokensTable(tokens) : `${JSON.stringify(tokens)}\n`);
+	return EXIT_OK;
+}
+
+function diffMeasurement(args) {
+	if (args.length === 1 && args[0] === WORKTREE_FLAG) return (cwd) => worktreeDiffSize({ cwd });
+	if (args.length === 2 && args[0] === BASE_FLAG && !args[1].startsWith(FLAG_PREFIX)) return (cwd) => branchDiffSize({ cwd, base: args[1] });
+	return null;
+}
+
+function runDiff(args, { stdout, stderr }) {
+	const measure = diffMeasurement(args);
+	if (measure === null) {
+		stderr.write(`run-metrics: ${DIFF_COMMAND} takes ${BASE_FLAG} <ref> or ${WORKTREE_FLAG}\n${USAGE}\n`);
+		return EXIT_USAGE;
+	}
+	try {
+		stdout.write(`${JSON.stringify(measure(process.cwd()))}\n`);
+		return EXIT_OK;
+	} catch (error) {
+		const detail = error?.stderr ? String(error.stderr).trim() : String(error?.message ?? error);
+		stderr.write(`run-metrics: could not measure the diff: ${detail}\n`);
+		return EXIT_FAILURE;
+	}
+}
+
 export function main(argv, { fetchPullRequests = fetchPullRequestsFromGitHub, stdout = process.stdout, stderr = process.stderr } = {}) {
 	if (argv[0] === APPROVALS_COMMAND) return runApprovals(argv.slice(1), { stdout, stderr });
+	if (argv[0] === TOKENS_COMMAND) return runTokens(argv.slice(1), { stdout, stderr });
+	if (argv[0] === DIFF_COMMAND) return runDiff(argv.slice(1), { stdout, stderr });
 	const unknown = argv.filter((argument) => argument !== JSON_FLAG);
 	if (unknown.length > 0) {
 		stderr.write(`run-metrics: unknown argument ${unknown[0]}\n${USAGE}\n`);

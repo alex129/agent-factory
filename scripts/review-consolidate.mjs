@@ -54,6 +54,7 @@ const REGEX_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 const EMPTY_CELL = '—';
 const NO_ID = 0;
 const JSON_INDENT = 2;
+const METRICS_PREFIX = 'Metrics: ';
 const USAGE = 'usage: review-consolidate.mjs merge --change <c> [--previous <path>] | finalize --change <c> [--previous <path>] [--unverified <id>]…';
 
 export class ConsolidationError extends Error {}
@@ -935,7 +936,32 @@ export function runFinalize({ cwd, change, previous, unverified }) {
 		refutedEntries,
 		verdict,
 	});
-	return { outputPath: writeProgressFile(cwd, consolidatedReportName(change), content), verdict };
+	return {
+		outputPath: writeProgressFile(cwd, consolidatedReportName(change), content),
+		verdict,
+		metrics: formatMetricsLine(
+			kept.filter((finding) => !finding.deferred),
+			refuted.length,
+		),
+	};
+}
+
+function severityCountsByLens(findings) {
+	const counts = new Map();
+	for (const finding of findings) {
+		const label = lensLabel(finding);
+		const current = counts.get(label) ?? { critical: 0, warning: 0 };
+		counts.set(label, {
+			critical: current.critical + (finding.severity === CRITICAL ? 1 : 0),
+			warning: current.warning + (finding.severity === WARNING ? 1 : 0),
+		});
+	}
+	return [...counts].sort(([left], [right]) => compareText(left, right));
+}
+
+function formatMetricsLine(findings, refutedCount) {
+	const lensTokens = severityCountsByLens(findings).map(([label, { critical, warning }]) => `${label}=critical:${critical},warning:${warning}`);
+	return [`${METRICS_PREFIX}refuted=${refutedCount}`, ...lensTokens].join(' ');
 }
 
 function readMergedReport(cwd, change) {
@@ -980,8 +1006,8 @@ export function main(argv, cwd) {
 		const needed = needsVerification.length === 0 ? 'none' : needsVerification.join(' ');
 		return `${outputPath}\nNeeds verification: ${needed}\n`;
 	}
-	const { outputPath, verdict } = runFinalize({ cwd, ...options });
-	return `${outputPath}\nVerdict: ${verdict}\n`;
+	const { outputPath, verdict, metrics } = runFinalize({ cwd, ...options });
+	return `${outputPath}\nVerdict: ${verdict}\n${metrics}\n`;
 }
 
 function isEntryPoint() {
