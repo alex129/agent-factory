@@ -358,6 +358,17 @@ describe('checkTasks', () => {
 		assert.deepEqual(checkTasks(text), []);
 	});
 
+	test('should accept a Harness section with production tasks only when its change is prose with no (test-writer) task', () => {
+		const text = [
+			'## 1. Harness: reviewer wording [FLUX-6]',
+			'',
+			'- [ ] 1.1 Reword the reviewer role. Verify with: `pnpm harness:build` then `pnpm harness:check`',
+			'- [ ] 1.2 Reword the leader step. Verify with: `pnpm harness:build`',
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(text), []);
+	});
+
 	test('should report harness:test on a harness production task', () => {
 		const findings = checkTasks('## 1. Harness: area\n- [ ] 1.1 Rewrite. Verify with: `pnpm harness:test`\n');
 		assert.deepEqual(lines(findings), [2]);

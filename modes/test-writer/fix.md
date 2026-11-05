@@ -13,8 +13,6 @@ Then fix every test finding of the list, WARNINGs included, and only these findi
 
 **Producer and consumer.** For each fix, pin both the producer (what writes a record, file or field) and the consumer (what reads it), so deleting either turns a test red.
 
-**Governed rule clauses.** When you pin the claims (Behaviour claims above), pin each claim row stating that the round, a polish round included, adds or rewords a clause of a governed rule text (a role, skill, routine or main spec under `harness/`, `.agents/skills/`, `.claude/routines/` or `openspec/specs/`): in place of a test that runs the row's command, write a row in `scripts/harness/rule-exceptions.test.mjs` that fails when the clause is reverted to its previous wording, and your report must name under `### Claims pinned` the clause each row pins. These clauses are pinned only there, from the wording the claim rows quote.
-
 **Red files in a fix round.** A fix-round batch may add tests, Repro tests included, to any red file. It may change or remove an existing red test only when a finding of its fix list targets that test, and leaves every other existing red test as it is. A fix-tests batch may change a red test that the `--- TEST FAILURE ---` output names.
 
 Report: `openspec/progress/tests_{change}_fix{N}[_{env}].md` for a fix round, `openspec/progress/tests_{change}[_{issue-id}]_fix-tests[_{env}].md` for a fix-tests batch.

@@ -212,7 +212,7 @@ export const HARNESS_ENVIRONMENT = {
 	batch: {
 		green_batches: 'one per coherent area',
 		strategy:
-			"Red rows (harness exemption, when a hook's decision, a governed rule or the seal checker changes) → one batch per `## N. Harness: <area>` area → close",
+			"Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `scripts/harness/*.test.mjs` → one batch per `## N. Harness: <area>` area → close",
 		parallel: 'No (sequential)',
 	},
 	paths: HARNESS_ENVIRONMENT_PATHS,
