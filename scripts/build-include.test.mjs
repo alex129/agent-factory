@@ -3,9 +3,12 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { buildClaudeManifest, buildCodexManifest, getRepoRoot, resolveRoleIncludes, roleIncludeReader } from './build.mjs';
+import { buildClaudeManifest, buildCodexManifest, getRepoRoot, PROJECT_BLOCK_RENDERERS, resolveRoleIncludes, roleIncludeReader } from './build.mjs';
+import { loadProjectBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 const REPO_ROOT = getRepoRoot();
+const REVIEW_CORE_SOURCE = 'harness/roles/review-core.md';
+const REVIEW_ROLES = ['reviewer', 'reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests'];
 const CLAUDE_AGENTS_DIR = '.claude/agents';
 const CODEX_AGENTS_DIR = '.codex/agents';
 const CLAUDE_EXPLORE = 'Explore';
@@ -56,6 +59,12 @@ function assertFragmentInsideSection(label, body, sectionStart) {
 	assert.ok(marker > sectionStart, `${label} lacks the search-before-create fragment text after ## Search Before Create`);
 	const nextSection = body.indexOf('\n## ', sectionStart + 1);
 	assert.ok(nextSection === -1 || marker < nextSection, `${label} places the fragment text outside ## Search Before Create`);
+}
+
+function readReviewCore(root) {
+	const binding = loadProjectBinding(root);
+	const core = readFileSync(join(root, REVIEW_CORE_SOURCE), 'utf8');
+	return renderProjectTokens(renderProjectBlocks(core, binding, PROJECT_BLOCK_RENDERERS, REVIEW_CORE_SOURCE), binding, REVIEW_CORE_SOURCE);
 }
 
 function renderCore(core, explore, agentsDir) {
@@ -159,7 +168,7 @@ describe('generated role bodies', () => {
 	});
 
 	test('carry the same review core text in the Claude and Codex reviewer', () => {
-		const core = readFileSync(join(REPO_ROOT, 'harness', 'roles', 'review-core.md'), 'utf8');
+		const core = readReviewCore(REPO_ROOT);
 		const claude = fileOf(buildClaudeManifest(REPO_ROOT), '.claude/agents/reviewer.md');
 		const codex = fileOf(buildCodexManifest(REPO_ROOT), '.codex/agents/reviewer.toml');
 
@@ -174,6 +183,35 @@ describe('generated role bodies', () => {
 		}
 		assert.ok(!claude.includes('{{include:'));
 		assert.ok(!codex.includes('{{include:'));
+	});
+
+	test('render the project tokens of the included review core in the reviewer and every lens on both providers', () => {
+		const root = createRepoCopy();
+		const source = readFileSync(join(root, REVIEW_CORE_SOURCE), 'utf8');
+		writeHarnessRole(
+			root,
+			'review-core',
+			`${source.replace(/\s+$/, '')}\n\nCore issues look like {{project:tracker.issue_prefix}}123; backend docs live in {{project:environments.backend.docs.path}}.\n`,
+		);
+		const binding = loadProjectBinding(root);
+		const backend = binding.environments.find((environment) => environment.id === 'backend');
+		const rendered = `Core issues look like ${binding.tracker.issue_prefix}123; backend docs live in ${backend?.docs.path}.`;
+		const core = readReviewCore(root);
+		const claude = buildClaudeManifest(root);
+		const codex = buildCodexManifest(root);
+		const problems = [];
+		for (const role of REVIEW_ROLES) {
+			const bodies = [
+				[`Claude ${role}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`), CLAUDE_EXPLORE, CLAUDE_AGENTS_DIR],
+				[`Codex ${role}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`), CODEX_EXPLORE, CODEX_AGENTS_DIR],
+			];
+			for (const [label, body, explore, agentsDir] of bodies) {
+				if (!body.includes(rendered)) problems.push(`${label} lacks the rendered project tokens`);
+				if (!body.includes(renderCore(core, explore, agentsDir))) problems.push(`${label} lacks the rendered review core text`);
+				if (body.includes('{{project:')) problems.push(`${label} keeps a project token`);
+			}
+		}
+		assert.deepEqual(problems, []);
 	});
 
 	test('state the test-first order in the implementer and test-writer descriptions on both providers', () => {
@@ -281,7 +319,7 @@ describe('generated role bodies', () => {
 	});
 
 	test('carry both the review core text and the search-before-create fragment text in the conventions lens on both providers', () => {
-		const core = readFileSync(join(REPO_ROOT, 'harness', 'roles', 'review-core.md'), 'utf8');
+		const core = readReviewCore(REPO_ROOT);
 		const bodies = [
 			[
 				'Claude reviewer-conventions',
@@ -304,7 +342,7 @@ describe('generated role bodies', () => {
 	});
 
 	test('carry the review core text with its Leader Claims section in every lens on both providers', () => {
-		const core = readFileSync(join(REPO_ROOT, 'harness', 'roles', 'review-core.md'), 'utf8');
+		const core = readReviewCore(REPO_ROOT);
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
 		for (const role of ['reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests']) {
