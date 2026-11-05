@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseJsonLines } from './json-lines.mjs';
 
 const DONE_MODE = 'done';
 export const ASK_EVENT = 'ask';
@@ -30,7 +31,7 @@ function gitTopLevel(cwd) {
 	}
 }
 
-const isNonEmptyString = (value) => typeof value === 'string' && value !== '';
+export const isNonEmptyString = (value) => typeof value === 'string' && value !== '';
 
 export function repositoryRoot(cwd) {
 	return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
@@ -55,17 +56,6 @@ export function recordAsk(payload, { root, now, rule }) {
 	appendRecord(root, { event: ASK_EVENT, id, session, command, rule, at: now.toISOString() });
 }
 
-export function parseApprovalRecords(text) {
-	return text.split('\n').flatMap((line) => {
-		try {
-			const record = JSON.parse(line);
-			return record !== null && typeof record === 'object' ? [record] : [];
-		} catch {
-			return [];
-		}
-	});
-}
-
 export function sameToolCall(call, record) {
 	return (call.id ?? null) !== null ? record.id === call.id : record.session === call.session && record.command === call.command;
 }
@@ -82,7 +72,7 @@ export function recordDone(payload, { root, now }) {
 	if (!existsSync(log)) return;
 	const call = toolCallOf(payload);
 	if (typeof call.command !== 'string') return;
-	if (!hasOpenAsk(parseApprovalRecords(readFileSync(log, 'utf8')), call)) return;
+	if (!hasOpenAsk(parseJsonLines(readFileSync(log, 'utf8')), call)) return;
 	appendRecord(root, { event: DONE_EVENT, id: call.id, session: call.session, command: call.command, at: now.toISOString() });
 }
 
