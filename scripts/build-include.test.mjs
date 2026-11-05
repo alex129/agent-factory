@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { buildClaudeManifest, buildCodexManifest, getRepoRoot, PROJECT_BLOCK_RENDERERS, resolveRoleIncludes, roleIncludeReader } from './build.mjs';
+import {
+	buildClaudeManifest,
+	buildCodexManifest,
+	buildManifest,
+	checkManifest,
+	getRepoRoot,
+	PROJECT_BLOCK_RENDERERS,
+	resolveRoleIncludes,
+	roleIncludeReader,
+	writeManifest,
+} from './build.mjs';
 import { loadProjectBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 const REPO_ROOT = getRepoRoot();
@@ -14,6 +24,18 @@ const CODEX_AGENTS_DIR = '.codex/agents';
 const CLAUDE_EXPLORE = 'Explore';
 const CODEX_EXPLORE = 'explore';
 const NEW_SYMBOL_MARKER = 'any new public method added to an existing class';
+const CLAUDE_MODES_DIR = '.claude/agent-modes';
+const CODEX_MODES_DIR = '.codex/agent-modes';
+const MODE_FILES = {
+	implementer: ['artifact', 'contract'],
+	'test-writer': ['red', 'restore', 'close', 'fix'],
+	'review-core': ['delta'],
+};
+const MODE_INDEX_BODIES = {
+	implementer: ['implementer'],
+	'test-writer': ['test-writer'],
+	'review-core': REVIEW_ROLES,
+};
 
 const roots = [];
 
@@ -39,7 +61,20 @@ function createRepoCopy() {
 }
 
 function writeHarnessRole(root, name, content) {
-	writeFileSync(join(root, 'harness', 'roles', `${name}.md`), content);
+	const file = join(root, 'harness', 'roles', `${name}.md`);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, content);
+}
+
+function modeEntries() {
+	return Object.entries(MODE_FILES).flatMap(([role, modes]) => modes.map((mode) => ({ role, mode })));
+}
+
+function modesIndexOf(body) {
+	const start = body.indexOf('\n## Modes\n');
+	if (start === -1) return '';
+	const end = body.indexOf('\n## ', start + 1);
+	return end === -1 ? body.slice(start) : body.slice(start, end);
 }
 
 function fileOf(manifest, path) {
@@ -396,8 +431,227 @@ describe('generated role bodies', () => {
 	test('generate no agent for the review core itself', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
-		assert.ok(!claude.files.some((file) => file.path.includes('review-core')));
+		assert.ok(!claude.files.some((file) => file.path.startsWith('.claude/agents/review-core')));
 		assert.ok(!codex.files.some((file) => file.path.startsWith('.codex/agents/review-core')));
+	});
+});
+
+describe('generated mode files', () => {
+	test('should generate every mode file under each provider modes directory and none under the agents directory when the harness builds', () => {
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const codex = buildCodexManifest(REPO_ROOT);
+		const problems = [];
+		for (const { role, mode } of modeEntries()) {
+			for (const [label, manifest, modesDir] of [
+				['Claude', claude, CLAUDE_MODES_DIR],
+				['Codex', codex, CODEX_MODES_DIR],
+			]) {
+				const path = `${modesDir}/${role}/${mode}.md`;
+				const file = manifest.files.find((entry) => entry.path === path);
+				if (file === undefined) problems.push(`${label} manifest lacks ${path}`);
+				else if (file.content.toString('utf8').trim() === '') problems.push(`${label} ${path} is empty`);
+				else if (file.content.toString('utf8').includes('{{')) problems.push(`${label} ${path} keeps a token`);
+			}
+		}
+		for (const [label, manifest, agentsDir] of [
+			['Claude', claude, CLAUDE_AGENTS_DIR],
+			['Codex', codex, CODEX_AGENTS_DIR],
+		]) {
+			const nested = manifest.files.filter((entry) => entry.path.startsWith(`${agentsDir}/`) && entry.path.slice(agentsDir.length + 1).includes('/'));
+			for (const entry of nested) problems.push(`${label} writes ${entry.path} inside the agents directory`);
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('should leave the text of each mode file out of the role bodies that index it when the harness builds', () => {
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const problems = [];
+		for (const { role, mode } of modeEntries()) {
+			const path = `${CLAUDE_MODES_DIR}/${role}/${mode}.md`;
+			const file = claude.files.find((entry) => entry.path === path);
+			if (file === undefined) {
+				problems.push(`Claude manifest lacks ${path}`);
+				continue;
+			}
+			const modeText = file.content.toString('utf8').trim();
+			for (const bodyRole of MODE_INDEX_BODIES[role]) {
+				if (fileOf(claude, `${CLAUDE_AGENTS_DIR}/${bodyRole}.md`).includes(modeText))
+					problems.push(`Claude ${bodyRole} still carries the text of ${path}`);
+			}
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('should write byte-identical mode files for every provider when a mode source holds no provider token', () => {
+		const root = createRepoCopy();
+		for (const { role, mode } of modeEntries()) {
+			writeHarnessRole(root, `modes/${role}/${mode}`, `${role} ${mode} rules for {{project:tracker.issue_prefix}}123.\n`);
+		}
+		const prefix = loadProjectBinding(root).tracker.issue_prefix;
+		const claude = buildClaudeManifest(root);
+		const codex = buildCodexManifest(root);
+		const problems = [];
+		for (const { role, mode } of modeEntries()) {
+			const claudeFile = claude.files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/${role}/${mode}.md`);
+			const codexFile = codex.files.find((entry) => entry.path === `${CODEX_MODES_DIR}/${role}/${mode}.md`);
+			if (claudeFile === undefined || codexFile === undefined) {
+				problems.push(`${role}/${mode}.md is not generated for every provider`);
+				continue;
+			}
+			if (!claudeFile.content.equals(codexFile.content)) problems.push(`${role}/${mode}.md differs between providers`);
+			if (!claudeFile.content.toString('utf8').includes(`${role} ${mode} rules for ${prefix}123.`))
+				problems.push(`${role}/${mode}.md lacks its rendered text`);
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('should render the provider tokens of a mode source for each provider when the harness builds', () => {
+		const root = createRepoCopy();
+		writeHarnessRole(
+			root,
+			'modes/test-writer/close',
+			'Close reads {{modes-dir}}/test-writer/red.md and {{agents-dir}}/leader.md with {{explore}}.\n',
+		);
+		const claude = buildClaudeManifest(root).files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/test-writer/close.md`);
+		const codex = buildCodexManifest(root).files.find((entry) => entry.path === `${CODEX_MODES_DIR}/test-writer/close.md`);
+		assert.equal(claude?.content.toString('utf8'), 'Close reads .claude/agent-modes/test-writer/red.md and .claude/agents/leader.md with Explore.\n');
+		assert.equal(codex?.content.toString('utf8'), 'Close reads .codex/agent-modes/test-writer/red.md and .codex/agents/leader.md with explore.\n');
+	});
+
+	test('should fail the build naming the mode source when it holds an unresolved token', () => {
+		const root = createRepoCopy();
+		writeHarnessRole(root, 'modes/test-writer/red', 'Red rules {{no-such-token}}\n');
+		assert.throws(() => buildClaudeManifest(root), /harness\/roles\/modes\/test-writer\/red\.md/);
+		assert.throws(() => buildCodexManifest(root), /harness\/roles\/modes\/test-writer\/red\.md/);
+	});
+
+	test('should report a hand-edited or stale mode file when the drift check runs', () => {
+		const root = createRepoCopy();
+		writeManifest(root, buildManifest(root));
+		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
+		const edited = [`${CLAUDE_MODES_DIR}/test-writer/red.md`, `${CODEX_MODES_DIR}/test-writer/red.md`];
+		const stale = `${CODEX_MODES_DIR}/test-writer/retired.md`;
+		for (const path of [...edited, stale]) {
+			mkdirSync(dirname(join(root, path)), { recursive: true });
+			appendFileSync(join(root, path), 'Hand-edited line.\n');
+		}
+		const problems = checkManifest(root, buildManifest(root));
+		assert.deepEqual([...problems].sort(), [...edited.map((path) => `differs: ${path}`), `stale: ${stale}`].sort());
+	});
+
+	test('should name every mode file of the role in the ## Modes index of each role body on both providers', () => {
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const codex = buildCodexManifest(REPO_ROOT);
+		const problems = [];
+		for (const [role, modes] of Object.entries(MODE_FILES)) {
+			for (const bodyRole of MODE_INDEX_BODIES[role]) {
+				for (const [label, body, modesDir] of [
+					[`Claude ${bodyRole}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${bodyRole}.md`), CLAUDE_MODES_DIR],
+					[`Codex ${bodyRole}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${bodyRole}.toml`), CODEX_MODES_DIR],
+				]) {
+					const index = modesIndexOf(body);
+					if (index === '') problems.push(`${label} lacks a ## Modes index`);
+					for (const mode of modes) {
+						if (!index.includes(`${modesDir}/${role}/${mode}.md`)) problems.push(`${label} ## Modes does not name ${modesDir}/${role}/${mode}.md`);
+					}
+				}
+			}
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('should state in the ## Modes index of each role body that the agent reads a mode file in full only when its prompt names that mode and reads no other mode file on both providers', () => {
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const codex = buildCodexManifest(REPO_ROOT);
+		const problems = [];
+		for (const bodyRoles of Object.values(MODE_INDEX_BODIES)) {
+			for (const bodyRole of bodyRoles) {
+				for (const [label, body] of [
+					[`Claude ${bodyRole}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${bodyRole}.md`)],
+					[`Codex ${bodyRole}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${bodyRole}.toml`)],
+				]) {
+					const onDemand = modesIndexOf(body)
+						.split('\n')
+						.find(
+							(line) =>
+								/\bprompt\b/.test(line) &&
+								line.split(/(?<=[.:])\s+/).some((clause) => /\bin full\b/.test(clause) && /\bread no other mode file\b/.test(clause)),
+						);
+					if (onDemand === undefined)
+						problems.push(`${label} ## Modes does not read a mode file in full only when its prompt names that mode, and no other mode file`);
+				}
+			}
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('should leave the review core mode index out of the finding verifier on both providers when the harness builds', () => {
+		const bodies = [
+			['Claude finding-verifier', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/finding-verifier.md`), CLAUDE_MODES_DIR],
+			['Codex finding-verifier', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/finding-verifier.toml`), CODEX_MODES_DIR],
+		];
+		const problems = [];
+		for (const [label, body, modesDir] of bodies) {
+			if (modesIndexOf(body) !== '') problems.push(`${label} carries a ## Modes index`);
+			if (body.includes(`${modesDir}/review-core/delta.md`)) problems.push(`${label} names ${modesDir}/review-core/delta.md`);
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('should carry the review core mode index exactly once, right after the review core, in the reviewer and every lens on both providers', () => {
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const codex = buildCodexManifest(REPO_ROOT);
+		const problems = [];
+		for (const role of REVIEW_ROLES) {
+			for (const [label, body] of [
+				[`Claude ${role}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`)],
+				[`Codex ${role}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`)],
+			]) {
+				const count = body.split('\n## Modes\n').length - 1;
+				if (count !== 1) problems.push(`${label} carries ${count} ## Modes indexes`);
+				const modes = body.indexOf('\n## Modes\n');
+				const coreRules = body.lastIndexOf('\n## Rules\n', modes);
+				if (coreRules === -1) problems.push(`${label} places ## Modes before the review core`);
+				else if (body.slice(coreRules + 1, modes).includes('\n## ')) problems.push(`${label} places a section between the review core and ## Modes`);
+			}
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('should point the Codex implementer platform notes at the contract and artifact mode files rather than at sections of its body', () => {
+		const body = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/implementer.toml`);
+		const start = body.indexOf('\n## Platform notes (Codex)\n');
+		assert.ok(start >= 0, 'Codex implementer lacks ## Platform notes (Codex)');
+		const end = body.indexOf('\n## ', start + 1);
+		const notes = end === -1 ? body.slice(start) : body.slice(start, end);
+		assert.ok(
+			notes.includes(
+				`In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\``,
+			),
+			'the platform notes do not send a contract batch to the contract mode file',
+		);
+		assert.ok(
+			notes.includes(
+				`In an artifact batch (the leader's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/implementer/artifact.md\``,
+			),
+			'the platform notes do not send an artifact batch to the artifact mode file',
+		);
+		assert.ok(!notes.includes('of your body'), 'the platform notes still point at a section of the implementer body');
+	});
+
+	test('should select the implementer contract mode file in the leader contract template on both providers', () => {
+		const bodies = [
+			['Claude leader', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`), CLAUDE_MODES_DIR],
+			['Codex leader', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`), CODEX_MODES_DIR],
+		];
+		const problems = [];
+		for (const [label, body, modesDir] of bodies) {
+			if (!body.includes(`The words \`contract batch\`, which select the implementer's contract mode (\`${modesDir}/implementer/contract.md\`)`))
+				problems.push(`${label} contract template does not name ${modesDir}/implementer/contract.md`);
+			if (body.includes("implementer's `## Contract Batch` section"))
+				problems.push(`${label} still selects the implementer's ## Contract Batch section`);
+		}
+		assert.deepEqual(problems, []);
 	});
 });
 
@@ -423,5 +677,40 @@ describe('generated skills', () => {
 		const codex = fileOf(buildCodexManifest(root), '.codex/skills/fake-include-skill/SKILL.md');
 		assert.equal(claude, skill);
 		assert.equal(codex, skill);
+	});
+});
+
+describe('continue-agent token', () => {
+	const claudeContinuation = "`SendMessage` addressed to that agent's id (the id returned when you launched it)";
+	const codexContinuation = '`followup_task` addressed to that same agent';
+	const roleNames = /\b(?:leader|implementer|test-writer|reviewer|lens|verifier|curator|revert-planner)\b/;
+
+	test('render a continuation that names no role, with each provider keeping its own mechanism', () => {
+		const root = createRepoCopy();
+		writeHarnessRole(root, 'reviewer', 'Continue it with [{{continue-agent}}] now.\n');
+		const rendered = [
+			['Claude', fileOf(buildClaudeManifest(root), `${CLAUDE_AGENTS_DIR}/reviewer.md`), claudeContinuation],
+			['Codex', fileOf(buildCodexManifest(root), `${CODEX_AGENTS_DIR}/reviewer.toml`), codexContinuation],
+		];
+		for (const [label, body, expected] of rendered) {
+			const match = body.match(/Continue it with \[(.*)\] now\./);
+			assert.ok(match, `${label} lacks the rendered continuation`);
+			assert.equal(match[1], expected, `${label} renders another continuation mechanism`);
+			assert.doesNotMatch(match[1], roleNames, `${label} continuation names a role`);
+		}
+	});
+
+	test('continue the red test-writer of the close phase with the provider mechanism in the generated leader on both providers', () => {
+		const leaders = [
+			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`), claudeContinuation],
+			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`), codexContinuation],
+		];
+		for (const [label, body, expected] of leaders) {
+			assert.ok(!body.includes('{{continue-agent}}'), `${label} leader keeps the continue-agent token`);
+			assert.ok(
+				body.includes(`continue the red test-writer of the same entry in each environment the entry touches with ${expected},`),
+				`${label} leader does not continue the red test-writer with its provider mechanism`,
+			);
+		}
 	});
 });
