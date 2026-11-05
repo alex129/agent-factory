@@ -2620,7 +2620,7 @@ test('deliver-pr Pull request writes ## Métricas after Rollback with a table an
 		'the `## Métricas` section is not placed after Rollback',
 	);
 	assert.match(bullet, /\btable\b/, 'the `## Métricas` section has no table');
-	assert.ok(bullet.includes('`<!-- run-metrics {"v":1,'), 'the `## Métricas` section lost its hidden `<!-- run-metrics {"v":1,…} -->` comment');
+	assert.ok(bullet.includes('`<!-- run-metrics {"v":3,'), 'the `## Métricas` section lost its hidden `<!-- run-metrics {"v":3,…} -->` comment');
 	assert.ok(bullet.includes('} -->`'), 'the hidden run-metrics comment is not closed on the same line');
 	assert.match(bullet, /\bone line\b/, 'the hidden run-metrics comment is not kept on one line');
 	for (const field of ['v', 'issue', 'change', 'lane', 'size', 'environments', 'context', 'resumed', 'verdict', 'phases', 'counts']) {
@@ -2705,23 +2705,23 @@ test('the harness README documents pnpm harness:metrics with the package.json co
 	assert.match(prose, /\bno CI job and no dashboard\b/, 'the README harness:metrics line lets a CI job or a dashboard read it');
 });
 
-test('deliver-pr Pull request writes the v2 run-metrics JSON with rounds, approvals and quality, postMerge always null, and still reads the v1 comments of older pull requests', () => {
+test('deliver-pr Pull request writes the v3 run-metrics JSON with rounds, approvals and quality, postMerge always null, and still reads the v1 and v2 comments of older pull requests', () => {
 	const bullet = markdownSection(deliverPrSkill(), 'Pull request')
 		.split('\n')
 		.find((line) => /^- "Métricas"/.test(line));
 	assert.ok(bullet, 'deliver-pr › Pull request has no "Métricas" bullet');
-	assert.ok(bullet.includes('`<!-- run-metrics {"v":2,…} -->`'), 'the `## Métricas` section does not write the v2 run-metrics comment');
-	assert.match(bullet, /`v` \(the schema version, `2`;/, 'the run-metrics JSON does not carry the schema version 2');
+	assert.ok(bullet.includes('`<!-- run-metrics {"v":3,…} -->`'), 'the `## Métricas` section does not write the v3 run-metrics comment');
+	assert.match(bullet, /`v` \(the schema version, `3`;/, 'the run-metrics JSON does not carry the schema version 3');
 	assert.match(
 		bullet,
-		/still reads the `<!-- run-metrics \{"v":1,…\} -->` comments of older pull requests/,
-		'deliver-pr no longer says run-metrics.mjs reads the v1 comments of older pull requests',
+		/still reads the `<!-- run-metrics \{"v":1,…\} -->` and `<!-- run-metrics \{"v":2,…\} -->` comments of older pull requests/,
+		'deliver-pr no longer says run-metrics.mjs reads the v1 and v2 comments of older pull requests',
 	);
-	assert.match(
-		bullet,
-		/`rounds` \(one object `\{"n","kind","start","end","resumed","critical","warning","confirmedCritical"\}` per round of the metrics file/,
-		'the run-metrics JSON lost its `rounds` field or one of its round keys',
-	);
+	const roundKeys = bullet.match(/`rounds` \(one object `\{([^}`]*)\}` per round of the metrics file/);
+	assert.ok(roundKeys, 'the run-metrics JSON lost its `rounds` field');
+	for (const key of ['n', 'kind', 'start', 'end', 'resumed', 'critical', 'warning', 'confirmedCritical']) {
+		assert.ok(roundKeys[1].split(',').includes(`"${key}"`), `the run-metrics JSON rounds lost the key "${key}"`);
+	}
 	assert.match(bullet, /`confirmedCritical` the round's `confirmed` count/, 'the round `confirmedCritical` is not the round confirmed count');
 	assert.match(bullet, /`\[\]` for a run with no review/, 'a run with no review does not write an empty `rounds` list');
 	assert.match(
@@ -2746,7 +2746,7 @@ test('leader step 1 records each review panel round with its kind, its start and
 		record.includes('`round <N> <kind> end <ISO-8601 UTC>` when its `finalize` has written the verdict'),
 		'leader step 1 lost the round end line',
 	);
-	assert.ok(record.includes('`round <N> findings critical=<c> warning=<w> confirmed=<k>`'), 'leader step 1 lost the round findings line');
+	assert.match(record, /`round <N> findings critical=<c> warning=<w> confirmed=<k>[^`]*`/, 'leader step 1 lost the round findings line');
 	assert.match(
 		record,
 		/`<k>` the number of that round's verifier reports that replied `CONFIRMED`/,
@@ -2794,7 +2794,7 @@ test('leader step 10 Métricas shows the rounds table, the approvals from run-me
 	const section = step.slice(metrics).split('\n')[1];
 	assert.match(
 		section,
-		/a rounds table with one row per round line of step 1 \(kind, start, end, duration and the findings as critical \/ warning \/ confirmed, a `resumed` round marked so\), absent when the run had no review/,
+		/a rounds table with one row per round line of step 1 \(kind, start, end, duration and the findings as critical \/ warning \/ confirmed\b[^;]*, a `resumed` round marked so\), absent when the run had no review/,
 		'the step 10 Métricas section lost its rounds table',
 	);
 	assert.ok(
@@ -2832,6 +2832,280 @@ test('deliver-pr counts each accepted Preflight dispatch in preflightRounds and 
 		/refresh its `approvals` \(the `approvals` summary run again\) and its `quality` \(the current `ciFixRounds` and `preflightRounds`\)/,
 		'deliver-pr › CI loop does not refresh approvals and quality in the run-metrics comment',
 	);
+});
+
+const staleApprovalsLogClause =
+	', deleting a stale `openspec/progress/approvals.md` first so the run counts only its own approvals (a resumed run keeps it)';
+
+function leaderRunMetricsBullet() {
+	return (
+		leaderNumberedStep(1)
+			.split('\n')
+			.find((line) => line.startsWith('   - **Run metrics** —')) ?? ''
+	);
+}
+
+function leaderStepTenMetricsSection() {
+	const step = leaderNumberedStep(10);
+	const start = step.indexOf('\n    - **Métricas** —');
+	assert.notEqual(start, -1, 'step 10 has no Métricas section');
+	return step.slice(start).split('\n')[1];
+}
+
+function deliverPrMetricsBullet() {
+	const bullet = markdownSection(deliverPrSkill(), 'Pull request')
+		.split('\n')
+		.find((line) => /^- "Métricas"/.test(line));
+	assert.ok(bullet, 'deliver-pr › Pull request has no "Métricas" bullet');
+	return bullet;
+}
+
+test('leader step 1 Run metrics deletes a stale tokens.md and creates an empty one on a fresh run, and keeps it on a resumed run', () => {
+	const bullet = leaderRunMetricsBullet();
+	assert.notEqual(bullet, '', 'leader step 1 has no Run metrics bullet');
+	const tokens = sentencesOf(bullet.replace(staleApprovalsLogClause, ''))
+		.filter((sentence) => sentence.includes('`openspec/progress/tokens.md`'))
+		.join(' ');
+	assert.notEqual(tokens, '', 'leader step 1 › Run metrics does not name `openspec/progress/tokens.md`');
+	assert.match(
+		tokens,
+		/\bdelet\w* a stale `openspec\/progress\/tokens\.md`/,
+		'leader step 1 › Run metrics does not delete a stale tokens.md on a fresh run',
+	);
+	assert.match(
+		tokens,
+		/\b(?:creat\w*|writ\w*) an empty `openspec\/progress\/tokens\.md`/,
+		'leader step 1 › Run metrics does not create an empty tokens.md',
+	);
+	assert.match(tokens, /\ba resumed run keeps\b/, 'leader step 1 › Run metrics does not keep tokens.md on a resumed run');
+});
+
+test('leader step 1 starts the OTel receiver in the background only when its health probe does not answer', () => {
+	const receiver = sentencesOf(leaderNumberedStep(1)).find((sentence) => sentence.includes('`scripts/harness/otel-receiver.mjs`'));
+	assert.ok(receiver, 'leader step 1 does not name `scripts/harness/otel-receiver.mjs`');
+	assert.match(
+		receiver,
+		/\bstarts?\b[^;]*\bin the background\b|\bin the background\b[^;]*\bstarts?\b/,
+		'leader step 1 does not start the receiver in the background',
+	);
+	assert.match(
+		receiver,
+		/\bonly when\b[^;]*\bprobe\b[^;]*\bdoes not answer\b/,
+		'leader step 1 does not start the receiver only when its health probe does not answer',
+	);
+});
+
+test('leader step 1 never starts the receiver nor creates tokens.md on a Codex run', () => {
+	const codex = sentencesOf(leaderNumberedStep(1)).find(
+		(sentence) => /\bCodex\b/.test(sentence) && sentence.includes('tokens.md') && /\breceiver\b/.test(sentence),
+	);
+	assert.ok(codex, 'leader step 1 does not say what a Codex run does with the receiver and tokens.md');
+	assert.match(
+		codex,
+		/\bCodex run\b[^.]*\b(?:neither|never|does neither)\b/,
+		'leader step 1 lets a Codex run start the receiver or create tokens.md',
+	);
+});
+
+test('leader step 1 adds refuted to the round findings line and one lens line per lens, copied from the finalize Metrics line and never counted by hand', () => {
+	const step = leaderNumberedStep(1);
+	assert.match(step, /`round <N> findings [^`]*\brefuted=<r>[^`]*`/, 'the round findings line has no refuted=<r>');
+	assert.ok(step.includes('`round <N> lens <lens>[_<env>] critical=<c> warning=<w>`'), 'leader step 1 has no per-lens round line');
+	const lens = sentencesOf(step).find((sentence) => sentence.includes('`round <N> lens <lens>[_<env>] critical=<c> warning=<w>`'));
+	assert.match(lens, /\bper lens\b/, 'the lens round line is not written once per lens');
+	const source = sentencesOf(step)
+		.filter((sentence) => sentence.includes('refuted=<r>') || sentence.includes('`round <N> lens'))
+		.join(' ');
+	assert.match(source, /`Metrics:`/, 'the refuted and per-lens counts are not copied from the `Metrics:` line');
+	assert.match(source, /`finalize`/, 'the refuted and per-lens counts are not taken from what `finalize` prints');
+	assert.match(source, /\bnever count\w* by hand\b/, 'the refuted and per-lens counts may be counted by hand');
+});
+
+test('leader step 10 Métricas adds the diff size and the refuted and per-lens findings, and a Tokens table printed by run-metrics tokens --table, never by hand', () => {
+	const section = leaderStepTenMetricsSection();
+	assert.match(section, /\bdiff size\b/, 'the step 10 Métricas table has no diff size');
+	assert.ok(section.includes('run-metrics.mjs diff'), 'the step 10 diff size does not come from run-metrics.mjs diff');
+	assert.match(section, /a rounds table\b[^;]*\brefuted\b/, 'the step 10 rounds table has no refuted findings');
+	assert.match(section, /a rounds table\b[^;]*\bper lens\b/, 'the step 10 rounds table has no per-lens findings');
+	assert.match(section, /\ba `Tokens` table\b/, 'the step 10 Métricas section has no `Tokens` table');
+	assert.match(
+		section,
+		/`node scripts\/harness\/run-metrics\.mjs tokens [^`]*--table`/,
+		'the step 10 `Tokens` table is not printed by run-metrics.mjs tokens --table',
+	);
+	assert.match(section, /\bnever (?:built |written )?by hand\b/, 'the step 10 `Tokens` table may be built by hand');
+	assert.ok(section.includes('«no medido (<reason>)»'), 'a null token figure does not read «no medido (<reason>)»');
+});
+
+test('leader step 10 Métricas puts both tables in the final result under --no-pr, with the diff from run-metrics diff --worktree', () => {
+	const noPr = sentencesOf(leaderStepTenMetricsSection())
+		.filter((sentence) => sentence.includes('`--no-pr`'))
+		.join(' ');
+	assert.notEqual(noPr, '', 'the step 10 Métricas section says nothing about --no-pr');
+	assert.match(noPr, /\bboth tables\b/, 'under --no-pr the final result does not carry both tables');
+	assert.ok(noPr.includes('diff --worktree'), 'under --no-pr the diff size does not come from run-metrics diff --worktree');
+});
+
+test('deliver-pr Pull request writes the v3 tokens, diff, refuted and byLens fields and the Tokens table right after the Métricas table', () => {
+	const bullet = deliverPrMetricsBullet();
+	assert.match(bullet, /`tokens` \(/, 'the run-metrics JSON has no `tokens` field');
+	assert.match(bullet, /`tokens` \([^;]*?run-metrics\.mjs tokens\b/, 'the run-metrics `tokens` field is not the JSON run-metrics.mjs tokens prints');
+	assert.match(bullet, /`diff` \(/, 'the run-metrics JSON has no `diff` field');
+	assert.match(
+		bullet,
+		/`diff` \([^;]*?`(?:node )?scripts\/harness\/run-metrics\.mjs diff --base origin\/<base>`/,
+		'the run-metrics `diff` field does not come from run-metrics.mjs diff --base origin/<base>',
+	);
+	const roundKeys = bullet.match(/`rounds` \(one object `\{([^}`]*)\}`/);
+	assert.ok(roundKeys, 'the run-metrics JSON lost its `rounds` field');
+	for (const key of ['refuted', 'byLens']) {
+		assert.ok(roundKeys[1].split(',').includes(`"${key}"`), `the run-metrics JSON rounds have no key "${key}"`);
+	}
+	assert.match(
+		bullet,
+		/\bthe `Tokens` table\b[^;]{0,200}?\bright after the (?:Métricas )?table\b/,
+		'deliver-pr does not put the `Tokens` table right after the Métricas table',
+	);
+});
+
+test('leader step 10 Métricas prints the Tokens table with --codex on a Codex run', () => {
+	assert.match(
+		leaderStepTenMetricsSection(),
+		/`node scripts\/harness\/run-metrics\.mjs tokens [^`]*--table`[^.;(]{0,40}\(with `--codex` on a Codex run\)/,
+		'the step 10 `Tokens` table call does not pass --codex on a Codex run',
+	);
+});
+
+test('deliver-pr Pull request writes the run-metrics tokens field with --codex on a Codex run', () => {
+	assert.match(
+		deliverPrMetricsBullet(),
+		/`tokens` \([^;]*?run-metrics\.mjs tokens\b[^;]*?\bwith `--codex` on a Codex run\b/,
+		'the run-metrics `tokens` field is not printed with --codex on a Codex run',
+	);
+});
+
+test('deliver-pr CI loop refreshes the tokens in the same closing body update, since the exporter sends in intervals', () => {
+	const update = sentencesOf(markdownSection(deliverPrSkill(), 'CI loop')).find((sentence) => sentence.includes('`run-metrics`'));
+	assert.ok(update, 'deliver-pr › CI loop does not update the run-metrics comment');
+	assert.match(update, /\bits `tokens`/, 'the CI loop body update does not refresh the run-metrics `tokens`');
+	assert.ok(update.includes('run-metrics.mjs tokens'), 'the CI loop does not re-run run-metrics.mjs tokens');
+	assert.match(update, /\bintervals?\b/, 'the CI loop does not say the exporter sends in intervals');
+	assert.match(update, /\bsame body update\b/, 'the tokens refresh is not made in the same body update');
+});
+
+test('deliver-pr says the metrics never block the delivery', () => {
+	const sentence = sentencesOf(deliverPrSkill()).find(
+		(candidate) => /\b(?:metrics|Métricas|tokens)\b/.test(candidate) && /\bnever blocks? the delivery\b/.test(candidate),
+	);
+	assert.ok(sentence, 'deliver-pr does not say the metrics never block the delivery');
+});
+
+test('the harness README documents the telemetry env block that .claude/settings.json carries', () => {
+	const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
+	const keys = Object.keys(settings.env ?? {});
+	assert.ok(keys.includes('CLAUDE_CODE_ENABLE_TELEMETRY'), '.claude/settings.json carries no telemetry env block');
+	const readme = harnessReadme();
+	const telemetry = readme.split('\n').find((line) => line.includes('`CLAUDE_CODE_ENABLE_TELEMETRY'));
+	assert.ok(telemetry, 'the README does not document the telemetry env block');
+	for (const key of keys) {
+		assert.ok(telemetry.includes(key), `the README telemetry paragraph does not name ${key}`);
+	}
+	assert.match(telemetry, /`env`/, 'the README telemetry paragraph does not name the `env` block');
+});
+
+test('the harness README documents the receiver port, its per-machine log, its health probe and that the log can be deleted between runs', () => {
+	const receiver = harnessReadme()
+		.split('\n')
+		.find((line) => line.includes('otel-events.jsonl'));
+	assert.ok(receiver, 'the README does not name the receiver log `~/.cache/fluxput/otel-events.jsonl`');
+	assert.ok(receiver.includes('~/.cache/fluxput/otel-events.jsonl'), 'the README receiver log path differs from the receiver default');
+	assert.ok(receiver.includes('`scripts/harness/otel-receiver.mjs`'), 'the README receiver paragraph does not name the receiver script');
+	assert.match(receiver, /\b4318\b/, 'the README does not name the receiver port 4318');
+	assert.match(receiver, /\bGET \/health\b/, 'the README does not document the receiver health probe');
+	assert.match(receiver, /\bper machine\b|\bper-machine\b/, 'the README does not say the log is per machine');
+	assert.match(
+		receiver,
+		/\bdelet\w*\b[^|]{0,120}?\bbetween runs\b|\bbetween runs\b[^|]{0,120}?\bdelet/,
+		'the README does not say the receiver log can be deleted between runs',
+	);
+});
+
+test('the harness README documents that record-agent-session writes tokens.md only when it exists', () => {
+	const hook = harnessReadme()
+		.split('\n')
+		.find((line) => line.includes('`record-agent-session'));
+	assert.ok(hook, 'the README does not document the record-agent-session session hook');
+	assert.ok(hook.includes('`openspec/progress/tokens.md`'), 'the README session hook paragraph does not name `openspec/progress/tokens.md`');
+	assert.match(
+		hook,
+		/`openspec\/progress\/tokens\.md`[^;]{0,60}\b(?:exists|does not exist)\b/,
+		'the README does not say the session hook writes tokens.md only when it exists',
+	);
+});
+
+test('the harness README documents the tokens and diff subcommands, the v3 comment and every «no medido» reason', () => {
+	const readme = harnessReadme();
+	assert.match(readme, /`node scripts\/harness\/run-metrics\.mjs tokens [^`]+`/, 'the README does not document run-metrics.mjs tokens');
+	assert.match(
+		readme,
+		/`node scripts\/harness\/run-metrics\.mjs diff [^`]*--base [^`]+`/,
+		'the README does not document run-metrics.mjs diff --base',
+	);
+	assert.match(readme, /`[^`]*--worktree[^`]*`/, 'the README does not document run-metrics.mjs diff --worktree');
+	const perRun = readme.split('\n').find((line) => line.startsWith('**Per-run metrics.**'));
+	assert.ok(perRun, 'the README lost its Per-run metrics paragraph');
+	assert.ok(perRun.includes('`<!-- run-metrics {"v":3,…} -->`'), 'the README Per-run metrics paragraph does not name the v3 comment');
+	const unmeasured = readme.split('\n').find((line) => line.includes('no medido'));
+	assert.ok(unmeasured, 'the README does not document «no medido»');
+	for (const reason of ['Codex', 'receptor no disponible', 'sin sesiones', 'sin eventos']) {
+		assert.ok(unmeasured.includes(`\`${reason}\``), `the README «no medido» paragraph does not name the reason \`${reason}\``);
+	}
+});
+
+test('the harness README takes each round refuted and per-lens counts from the Metrics line finalize prints and never counts them by hand', () => {
+	assert.ok(
+		readFileSync(join(repoRoot, 'scripts', 'harness', 'review-consolidate.mjs'), 'utf8').includes("'Metrics: '"),
+		'review-consolidate.mjs finalize no longer prints a `Metrics:` line',
+	);
+	const metrics = sentencesOf(harnessReadme()).find((sentence) => sentence.includes('`Metrics: refuted=<r>'));
+	assert.ok(metrics, 'the README does not document the `Metrics: refuted=<r> …` line of finalize');
+	assert.ok(
+		metrics.includes('`node scripts/harness/review-consolidate.mjs finalize`'),
+		'the README `Metrics:` line is not the one review-consolidate.mjs finalize prints',
+	);
+	assert.match(metrics, /\bper-lens findings\b/, 'the README `Metrics:` line does not carry the per-lens findings');
+	assert.match(metrics, /\bnever counts? (?:them )?by hand\b/, 'the README lets the leader count the refuted and per-lens findings by hand');
+});
+
+test('leader step 1 never stops the run when the OTel receiver cannot start', () => {
+	const failure = sentencesOf(leaderNumberedStep(1)).find((sentence) => /\ba receiver that cannot start\b/.test(sentence));
+	assert.ok(failure, 'leader step 1 does not say what happens when the receiver cannot start');
+	assert.match(
+		failure,
+		/\ba receiver that cannot start\b[^.]*\bnever stops the run\b/,
+		'leader step 1 lets a receiver that cannot start stop the run',
+	);
+});
+
+test('the harness README lets the receiver log be deleted between runs but never while a run is in progress, and its CLI exits 1 on a taken port', () => {
+	const sentences = sentencesOf(harnessReadme());
+	const deletion = sentences.find((sentence) => sentence.includes('otel-events.jsonl') && /\bbetween runs\b/.test(sentence));
+	assert.ok(deletion, 'the README does not say when the receiver log can be deleted');
+	assert.match(deletion, /\bnever while a run is in progress\b/, 'the README lets the receiver log be deleted while a run is in progress');
+	const port = sentences.find((sentence) => sentence.includes('`EADDRINUSE`'));
+	assert.ok(port, 'the README does not say what the receiver does when its port is taken');
+	assert.match(port, /\bexits 1 when the port is already taken\b/, 'the README receiver does not exit 1 on a taken port');
+});
+
+test('the harness README harness:metrics line reads the v3 comments and builds its tokens table over the v3 runs only', () => {
+	const entry = harnessReadme().match(/^- `pnpm harness:metrics` \(`[^`]+`\)(.*)$/m);
+	assert.ok(entry, 'the README lost its `pnpm harness:metrics` line');
+	const prose = entry[1];
+	for (const version of [3, 2, 1]) {
+		assert.ok(prose.includes(`\`<!-- run-metrics {"v":${version},…} -->\``), `the README harness:metrics line does not read the v${version} comment`);
+	}
+	assert.match(prose, /\ba tokens table\b[^;]*\bover the v3 runs only\b/, 'the README harness:metrics tokens table does not count only the v3 runs');
+	assert.match(prose, /\ba v1 or v2 run never toward the tokens\b/, 'the README harness:metrics line counts a v1 or v2 run toward the tokens');
 });
 
 test('the epic routine amendment comment says the design was amended and why', () => {
