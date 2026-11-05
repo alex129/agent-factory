@@ -120,3 +120,7 @@ One JSON object with three arrays of **full repo-relative paths** of existing `*
 ## PR section "Áreas impactadas probadas"
 
 Record in the PR body: the areas you chose and why (entity or feature → area, or WIDE), the files per suite, and the result from the Preflight summary (`impacted 1/1 on M files`, with the run link), or `not executed — <reason>`.
+
+## Pitfalls
+
+- When a change to `.github/workflows/tests.yml` moves a path out of a filter (or adds a scope output), Grep the whole workflow for every `needs.<job>.outputs.<name>` and `steps.<id>.outputs.<name>` that reads the filters and `run_all`: the job `if:` gates and the setup job's install, build and cache steps (`apps`) are consumers, not only the jobs named in the task. Lean jobs gate on those outputs, so a filter that no longer sets `run_all` or `apps` silently skips them. Never delete a test of an output because "no job reads it" without that Grep; pin each output the lean level depends on with an executed-step test of the scope step (`scripts/ci/tests-workflow-scope.test.mjs`).
