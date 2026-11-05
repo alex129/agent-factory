@@ -481,6 +481,40 @@ describe('files of a process skill folder', () => {
 	});
 });
 
+describe('role mode sources', () => {
+	test('should list every role mode source when the sources are listed', () => {
+		const sources = listScannedSources(REPO_ROOT);
+		const modes = [
+			'implementer/artifact',
+			'implementer/contract',
+			'test-writer/red',
+			'test-writer/restore',
+			'test-writer/close',
+			'test-writer/fix',
+			'review-core/delta',
+		].map((mode) => `${ROLE_SOURCES_DIR}/modes/${mode}.md`);
+		assert.deepEqual(
+			modes.filter((path) => !sources.includes(path)),
+			[],
+		);
+	});
+
+	test('should report a leaked term with its file and line when a role mode source names it', () => {
+		const root = createRepoCopy();
+		const file = `${ROLE_SOURCES_DIR}/modes/test-writer/zz-fixture.md`;
+		writeSource(root, file, ['## Fixture mode', '', 'Neutral process text.', LEAKS[3].line]);
+		assert.ok(listScannedSources(root).includes(file), `${file} is not scanned`);
+		assert.deepEqual([...new Set(linesReported(root, file))], [4]);
+	});
+
+	test('should not list a role mode folder file that is not markdown', () => {
+		const root = createRepoCopy();
+		const file = `${ROLE_SOURCES_DIR}/modes/test-writer/notes.txt`;
+		writeSource(root, file, [LEAKS[2].line]);
+		assert.ok(!listScannedSources(root).includes(file), `${file} is scanned`);
+	});
+});
+
 describe('term-check config', () => {
 	for (const { key, text } of [
 		{ key: 'terms', text: 'terms: Next.js\n' },

@@ -9,6 +9,7 @@ const DOUBLE_QUOTED = /^"(?:[^"\\]|\\.)*"$/;
 const ITEM_LINE = /^(\s*)-(?:\s+(.*))?$/;
 const KEY_LINE = /^(\s*)([A-Za-z_][\w-]*):(?:\s+(.*))?$/;
 const ITEM_DASH = /^(\s*)-/;
+const FLOW_SEQUENCE = /^\[(.*)\]$/;
 
 export class BindingShapeError extends Error {}
 
@@ -123,6 +124,29 @@ export function sequenceItemScalars(text, key, fields) {
 	const section = topLevelSectionLines(bindingLines(text), key);
 	if (section === null) throw new BindingShapeError(`no ${key} section`);
 	return sequenceItems(section).map((item) => scalarFieldsAt(item, fields, item[0].number));
+}
+
+function scalarListAt(lines, field, ownerLine) {
+	const keyLines = lines.filter((line) => !isSkippedLine(line.text));
+	if (keyLines.length === 0) throw new BindingShapeError(`line ${ownerLine}`);
+	const keyIndentation = indentationOf(keyLines[0].text);
+	const keyIndex = lines.findIndex((line) => {
+		const key = line.text.match(KEY_LINE);
+		return key !== null && key[1].length === keyIndentation && key[2] === field;
+	});
+	if (keyIndex === -1) throw new BindingShapeError(`${field} missing, line ${ownerLine}`);
+	const keyLine = lines[keyIndex];
+	const value = withoutTrailingComment(keyLine.text.match(KEY_LINE)[3] ?? '');
+	if (value === '') return blockSequenceAfter(lines, keyIndex, keyIndentation);
+	const flow = value.match(FLOW_SEQUENCE);
+	if (flow === null) throw new BindingShapeError(`${field}, line ${keyLine.number}`);
+	return parseFlowSequence(flow[1], keyLine.number);
+}
+
+export function sequenceItemScalarLists(text, key, field) {
+	const section = topLevelSectionLines(bindingLines(text), key);
+	if (section === null) throw new BindingShapeError(`no ${key} section`);
+	return sequenceItems(section).map((item) => scalarListAt(item, field, item[0].number));
 }
 
 export function mappingScalars(text, key, fields) {

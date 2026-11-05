@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentsByTasksRank, HARNESS_ENVIRONMENT_ID, loadRepositoryEnvironmentBinding } from './project-binding.mjs';
+import {
+	environmentsByTasksRank,
+	HARNESS_ENVIRONMENT_ID,
+	loadRepositoryEnvironmentBinding,
+	loadRepositoryEnvironmentPaths,
+} from './project-binding.mjs';
 
 export const PROGRESS_DIR = path.join('openspec', 'progress');
 export const LENS_ORDER = ['correctness', 'security', 'tests', 'conventions'];
@@ -31,6 +36,8 @@ export const MERGE_COMMAND = 'merge';
 export const FINALIZE_COMMAND = 'finalize';
 export const REFUTED_HEADING = '### Refuted';
 export const PREVIOUS_HEADING = '### Previous Report';
+export const POLISH_HEADING = '### Polish Review';
+export const POLISH_JUDGE_LENS = 'correctness';
 export const IN_PROGRESS_STATUS = 'Status: in progress';
 export const NO_PREVIOUS = 'None.';
 export const LENS_FINDING_KEYS = ['severity', 'category', 'file', 'line', 'endLine', 'claim', 'evidence', 'repro', 'deferred'];
@@ -47,6 +54,8 @@ const COMMANDS = [MERGE_COMMAND, FINALIZE_COMMAND];
 const CHANGE_FLAG = '--change';
 const PREVIOUS_FLAG = '--previous';
 const UNVERIFIED_FLAG = '--unverified';
+const POLISH_FLAG = '--polish';
+const POLISH_MARK = '- yes';
 const FLAG_PREFIX = '--';
 const FENCE = '```';
 const LIST_ITEM = '- ';
@@ -63,7 +72,8 @@ const EMPTY_CELL = '—';
 const NO_ID = 0;
 const JSON_INDENT = 2;
 const METRICS_PREFIX = 'Metrics: ';
-const USAGE = 'usage: review-consolidate.mjs merge --change <c> [--previous <path>] | finalize --change <c> [--previous <path>] [--unverified <id>]…';
+const USAGE =
+	'usage: review-consolidate.mjs merge --change <c> [--previous <path> [--polish]] | finalize --change <c> [--previous <path> [--polish]] [--unverified <id>]…';
 
 export class ConsolidationError extends Error {}
 
@@ -577,13 +587,14 @@ function ensureResolutionsNamePriorFindings(priorFindings, resolutions) {
 	}
 }
 
-function ownerResolution(finding, resolutions, { change, previousSource }) {
-	const rows = resolutions.filter((resolution) => resolution.id === finding.id && isOwnedBy(resolution, finding));
+function judgeResolution(finding, resolutions, { change, previousSource, judgeOf = ownerJudgeOf }) {
+	const judge = judgeOf(finding);
+	const rows = resolutions.filter((resolution) => resolution.id === finding.id && isSameLens(resolution, judge));
 	if (rows.length === 0) {
-		const lensReport = path.join(PROGRESS_DIR, lensReportName(change, finding));
-		fail(`${finding.id}: no resolution row from its owner lens ${lensLabel(finding)} in ${lensReport} (prior report ${previousSource})`);
+		const lensReport = path.join(PROGRESS_DIR, lensReportName(change, judge));
+		fail(`${finding.id}: no resolution row from its ${judge.role} ${lensLabel(judge)} in ${lensReport} (prior report ${previousSource})`);
 	}
-	if (rows.length > 1) fail(`${finding.id}: more than one resolution row from its owner lens ${lensLabel(finding)}`);
+	if (rows.length > 1) fail(`${finding.id}: more than one resolution row from its ${judge.role} ${lensLabel(judge)}`);
 	return rows[0];
 }
 
@@ -591,7 +602,7 @@ export function joinResolutions(priorFindings, resolutions, context) {
 	ensureResolutionsNamePriorFindings(priorFindings, resolutions);
 	return priorFindings.map((finding) => {
 		if (finding.deferred || isResolved(finding)) return finding;
-		const resolution = ownerResolution(finding, resolutions, context);
+		const resolution = judgeResolution(finding, resolutions, context);
 		return toFindingRecord({ ...finding, state: resolution.state, resolutionEvidence: resolution.evidence });
 	});
 }
@@ -640,6 +651,13 @@ export function parsePreviousReference(text, source) {
 	return value.slice(LIST_ITEM.length);
 }
 
+function ensureSamePolish(mergedPolish, polish, mergedSource) {
+	if (mergedPolish === polish) return;
+	fail(
+		`${mergedSource}: merge ran ${mergedPolish ? 'with' : 'without'} ${POLISH_FLAG} but finalize ${polish ? 'got' : 'did not get'} ${POLISH_FLAG}; pass ${POLISH_FLAG} to both or to neither`,
+	);
+}
+
 function ensureSamePrevious(mergedPrevious, previous, mergedSource) {
 	if (mergedPrevious === previous) return;
 	fail(
@@ -647,7 +665,7 @@ function ensureSamePrevious(mergedPrevious, previous, mergedSource) {
 	);
 }
 
-export function renderMergedReport({ change, previous, reportPaths, findings, resolutions }) {
+export function renderMergedReport({ change, previous, reportPaths, findings, resolutions, polish = false }) {
 	const rows = findings.map((finding) => [
 		finding.id,
 		finding.severity,
@@ -666,6 +684,7 @@ export function renderMergedReport({ change, previous, reportPaths, findings, re
 		PREVIOUS_HEADING,
 		previous === null ? NO_PREVIOUS : `${LIST_ITEM}${previous}`,
 		'',
+		...(polish ? [POLISH_HEADING, POLISH_MARK, ''] : []),
 		'### Lens Reports',
 		...reportPaths.map((reportPath) => `- ${reportPath}`),
 		'',
@@ -814,24 +833,61 @@ export function readLensReports(cwd, change) {
 	});
 }
 
-function isOwnedBy(source, finding) {
-	return source.lens === finding.lens && source.env === finding.env;
+function isSameLens(source, lens) {
+	return source.lens === lens.lens && source.env === lens.env;
 }
 
-export function ensureOwnerLensReportsJudgePriorFindings(change, priorFindings, reports) {
-	for (const finding of priorFindings) {
-		if (finding.deferred || isResolved(finding)) continue;
-		const report = reports.find((candidate) => isOwnedBy(candidate, finding));
+function ownerJudgeOf(finding) {
+	return { lens: finding.lens, env: finding.env, role: 'owner lens', relation: 'owns' };
+}
+
+function environmentHoldingFile(file) {
+	if (file === null) return null;
+	const environment = loadRepositoryEnvironmentPaths().find(({ paths }) => paths.some((prefix) => file.startsWith(prefix)));
+	return environment === undefined ? null : environment.id;
+}
+
+function polishJudgeOf(finding) {
+	const env = finding.env ?? environmentHoldingFile(finding.file);
+	if (env === null) {
+		fail(
+			`${finding.id}: no environment holds ${finding.file ?? 'a finding with no file'}; run this round's merge and finalize without ${POLISH_FLAG} (full delta panel)`,
+		);
+	}
+	return { lens: POLISH_JUDGE_LENS, env, role: 'polish judge', relation: 'judges' };
+}
+
+export function priorFindingJudge(polish) {
+	return polish ? polishJudgeOf : ownerJudgeOf;
+}
+
+function isOpenPriorFinding(finding) {
+	return !finding.deferred && !isResolved(finding);
+}
+
+export function judgeReportsOfOpenPriorFindings(change, priorFindings, reports, judgeOf = ownerJudgeOf) {
+	return priorFindings.filter(isOpenPriorFinding).map((finding) => {
+		const judge = judgeOf(finding);
+		const report = reports.find((candidate) => isSameLens(candidate, judge));
 		if (report === undefined) {
-			const expected = path.join(PROGRESS_DIR, lensReportName(change, finding));
+			const expected = path.join(PROGRESS_DIR, lensReportName(change, judge));
 			fail(
-				`${expected}: not found; it is the owner lens report of prior finding ${finding.id} and must judge it in a \`${RESOLUTIONS_INFO_STRING}\` row`,
+				`${expected}: not found; it is the ${judge.role} report of prior finding ${finding.id} and must judge it in a \`${RESOLUTIONS_INFO_STRING}\` row`,
 			);
 		}
 		if (!report.hasResolutions) {
 			fail(
-				`${report.display}: no \`${RESOLUTIONS_INFO_STRING}\` block; this lens owns prior finding ${finding.id} and must judge it in a resolution row`,
+				`${report.display}: no \`${RESOLUTIONS_INFO_STRING}\` block; this lens ${judge.relation} prior finding ${finding.id} and must judge it in a resolution row`,
 			);
+		}
+		return { finding, report };
+	});
+}
+
+function ensurePolishJudgeRows(judgedPriorFindings) {
+	for (const { finding, report } of judgedPriorFindings) {
+		if (!report.resolutions.some((resolution) => resolution.id === finding.id)) {
+			fail(`${report.display}: no resolution row for prior finding ${finding.id}; under ${POLISH_FLAG} this lens judges it`);
 		}
 	}
 }
@@ -849,10 +905,13 @@ function writeProgressFile(cwd, name, content) {
 	return display;
 }
 
-export function runMerge({ cwd, change, previous }) {
+export function runMerge({ cwd, change, previous, polish = false }) {
 	const reports = readLensReports(cwd, change);
 	const prior = previous === null ? null : readPreviousReport(cwd, change, previous);
-	if (prior !== null) ensureOwnerLensReportsJudgePriorFindings(change, prior.findings, reports);
+	if (prior !== null) {
+		const judgedPriorFindings = judgeReportsOfOpenPriorFindings(change, prior.findings, reports, priorFindingJudge(polish));
+		if (polish) ensurePolishJudgeRows(judgedPriorFindings);
+	}
 	const idBase = prior === null ? NO_ID : highestId(prior);
 	const findings = mergeFindings(
 		reports.flatMap((report) => report.findings),
@@ -864,6 +923,7 @@ export function runMerge({ cwd, change, previous }) {
 		reportPaths: reports.map((report) => report.display),
 		findings,
 		resolutions: collectResolutions(reports),
+		polish,
 	});
 	const outputPath = writeProgressFile(cwd, mergedReportName(change), content);
 	return { outputPath, needsVerification: idsNeedingVerification(findings) };
@@ -922,15 +982,19 @@ export function readVerdicts(cwd, change, neededIds, unverified) {
 	return new Map(neededIds.map((id) => [id, readVerdict(cwd, change, id, unverified.includes(id))]));
 }
 
-export function runFinalize({ cwd, change, previous, unverified }) {
+export function runFinalize({ cwd, change, previous, unverified, polish = false }) {
 	const merged = readMergedReport(cwd, change);
 	ensureSamePrevious(merged.previous, previous, merged.source);
+	ensureSamePolish(merged.polish, polish, merged.source);
 	const prior = previous === null ? null : readPreviousReport(cwd, change, previous);
 	if (prior !== null) ensureNewIdsAbovePrevious(merged.findings, prior, previous);
 	const neededIds = idsNeedingVerification(merged.findings);
 	ensureUnverifiedIdsNeedVerification(unverified, neededIds);
 	const { kept, refuted } = applyVerdicts(merged.findings, readVerdicts(cwd, change, neededIds, unverified));
-	const priorFindings = prior === null ? [] : joinResolutions(prior.findings, merged.resolutions, { change, previousSource: previous });
+	const priorFindings =
+		prior === null
+			? []
+			: joinResolutions(prior.findings, merged.resolutions, { change, previousSource: previous, judgeOf: priorFindingJudge(polish) });
 	const refutedEntries = [
 		...(prior === null ? [] : prior.refuted),
 		...refuted.map((entry) => ({ id: entry.finding.id, line: renderRefutedLine(entry) })),
@@ -975,7 +1039,12 @@ function formatMetricsLine(findings, refutedCount) {
 function readMergedReport(cwd, change) {
 	const { absolute, display } = progressPaths(cwd, mergedReportName(change));
 	const text = readTextFile(absolute, display);
-	return { ...parseMergedReport(text, display), previous: parsePreviousReference(text, display), source: display };
+	return {
+		...parseMergedReport(text, display),
+		previous: parsePreviousReference(text, display),
+		polish: text.split(LINE_BREAK).some((line) => line.trim() === POLISH_HEADING),
+		source: display,
+	};
 }
 
 function takeValue(args, index, flag) {
@@ -994,17 +1063,28 @@ export function parseArguments(argv) {
 	if (!COMMANDS.includes(command)) fail(USAGE);
 	let change = null;
 	let previous = null;
+	let polish = false;
 	const unverified = [];
-	for (let index = 0; index < args.length; index += 2) {
+	let index = 0;
+	while (index < args.length) {
 		const flag = args[index];
+		if (flag === POLISH_FLAG) {
+			if (polish) fail(`${POLISH_FLAG} given more than once`);
+			polish = true;
+			index += 1;
+			continue;
+		}
 		const value = takeValue(args, index, flag);
 		if (flag === CHANGE_FLAG) change = assignOnce(change, flag, value);
 		else if (flag === PREVIOUS_FLAG) previous = assignOnce(previous, flag, value);
 		else if (flag === UNVERIFIED_FLAG && command === FINALIZE_COMMAND) unverified.push(requireId(value, flag));
 		else fail(`unknown argument ${flag}; ${USAGE}`);
+		index += 2;
 	}
 	if (change === null || !CHANGE_NAME.test(change)) fail(`${CHANGE_FLAG} <change> is required and must match ${CHANGE_NAME}`);
-	return { command, change, previous, unverified: [...new Set(unverified)].sort(compareIds) };
+	if (polish && previous === null)
+		fail(`${POLISH_FLAG} requires ${PREVIOUS_FLAG} <snapshot>: a polish review judges the prior findings of the polish list`);
+	return { command, change, previous, polish, unverified: [...new Set(unverified)].sort(compareIds) };
 }
 
 export function main(argv, cwd) {

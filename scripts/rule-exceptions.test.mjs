@@ -10,7 +10,8 @@ import { aggregate } from './run-metrics.mjs';
 
 const repoRoot = process.env.RULE_EXCEPTIONS_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-const projectPassSource = /(?:^|\/)(harness\/(?:roles\/[^/]+|instructions|rules\/[^/]+)\.md|\.agents\/skills\/([^/]+)\/SKILL\.md)$/;
+const projectPassSource =
+	/(?:^|\/)(harness\/(?:roles\/(?:modes\/[^/]+\/)?[^/]+|instructions|rules\/[^/]+)\.md|\.agents\/skills\/([^/]+)\/SKILL\.md)$/;
 
 const projectTokenSpan = /\{\{project(?:-block)?:[^}]*\}\}/g;
 
@@ -47,6 +48,7 @@ function repoText(path) {
 
 const sourceGlobs = [
 	{ dir: 'harness/roles', match: (name) => name.endsWith('.md') },
+	{ dir: 'harness/roles/modes', match: (name) => name.endsWith('.md'), recursive: true },
 	{ dir: '.claude/routines', match: (name) => name.endsWith('.md') },
 	{ dir: '.agents/skills', match: (name) => name === 'SKILL.md', recursive: true },
 ];
@@ -114,6 +116,30 @@ const implementerRolePath = 'harness/roles/implementer.md';
 function implementerRole() {
 	return readSourceText(join(repoRoot, implementerRolePath), 'utf8');
 }
+
+function modeSourceText(path) {
+	return `\n${readSourceText(join(repoRoot, path), 'utf8')}`;
+}
+
+const implementerArtifactModePath = 'harness/roles/modes/implementer/artifact.md';
+
+function implementerArtifactMode() {
+	return modeSourceText(implementerArtifactModePath);
+}
+
+const testWriterRedModePath = 'harness/roles/modes/test-writer/red.md';
+
+function testWriterRedMode() {
+	return modeSourceText(testWriterRedModePath);
+}
+
+const testWriterFixModePath = 'harness/roles/modes/test-writer/fix.md';
+
+function testWriterFixMode() {
+	return modeSourceText(testWriterFixModePath);
+}
+
+const reviewCoreDeltaModePath = 'harness/roles/modes/review-core/delta.md';
 
 const reviewCoreRolePath = 'harness/roles/review-core.md';
 
@@ -193,7 +219,7 @@ const ownedRules = [
 	{
 		name: 'A prior-finding states and verdict',
 		signature: /`No longer applicable`|APPROVED means no unresolved CRITICAL/,
-		owners: ['harness/roles/review-core.md'],
+		owners: [reviewCoreDeltaModePath],
 	},
 	{
 		name: 'B leader writes review.md only in the spec flow',
@@ -245,7 +271,7 @@ const ownedRules = [
 	{
 		name: 'Behaviour claims pinned with an exact-output test',
 		signature: /never a looser match|`Claim not testable: /,
-		owners: ['harness/roles/test-writer.md'],
+		owners: [testWriterFixModePath],
 	},
 	{
 		name: 'Delivery procedure',
@@ -339,6 +365,7 @@ test('the guard reports file:line for a governed statement lacking its exception
 		writeFileSync(join(root, '.claude/routines/bad.md'), 'Failing tests = automatic `CHANGES_REQUESTED`.\n');
 		writeFileSync(join(root, '.claude/routines/ok.md'), 'Failing tests = automatic `CHANGES_REQUESTED`. PR-CI carve-out applies.\n');
 		writeFileSync(join(root, '.agents/skills/nested/SKILL.md'), 'plain\n');
+		writeFileSync(join(root, 'harness/roles/modes/nested/plain.md'), 'plain\n');
 
 		const files = collectSourceFiles(root);
 		const [patchRule, verdictRule] = governedRules;
@@ -514,6 +541,7 @@ function plantOwnedRuleTree(root, owner, ownerText, routines) {
 	mkdirSync(join(root, '.agents/skills/plain'), { recursive: true });
 	writeFileSync(join(root, '.agents/skills/plain/SKILL.md'), 'plain\n');
 	writeFileSync(join(root, 'harness/roles/plain.md'), 'plain\n');
+	writeFileSync(join(root, 'harness/roles/modes/plain.md'), 'plain\n');
 	writeFileSync(join(root, 'docs/harness/README.md'), 'plain\n');
 	for (const routine of routines) writeFileSync(join(root, routine), 'plain\n');
 	mkdirSync(join(root, dirname(owner)), { recursive: true });
@@ -1402,10 +1430,15 @@ test('leader step 9 states the four kinds a Follow-up is exactly one of and step
 	}
 });
 
-test('leader step 9.5 implements the curator guardrails of size S or M in the run under a post-approval round', () => {
+test('should implement no curator guardrail in the run when leader step 9.5 reads the curation report Guardrails', () => {
 	const step = leaderNumberedStep('9\\.5');
 	assert.ok(step.includes('`### Guardrails`'), 'step 9.5 does not read the curation report `### Guardrails`');
-	assert.ok(step.includes('step 12'), 'step 9.5 does not review the guardrails in a step 12 post-approval round');
+	assert.ok(!step.includes('is implemented in this run'), 'step 9.5 still implements the size S or M curator guardrails in the run');
+	assert.ok(!leaderRole().includes('{change}_guardrails'), 'the leader still runs a `{change}_guardrails` curator guardrail round');
+	const queued = sentenceWithAll(step, [/`guardrail`/, /\bqueue/i, /\bS or M\b/]);
+	assert.ok(queued, 'step 9.5 does not leave the size S or M curator guardrails to the queue file as `guardrail` entries');
+	const followUp = sentenceWithAll(step, [/\bguardrail/, /size L/, /Follow-up/]);
+	assert.ok(followUp, 'step 9.5 no longer makes a size-L curator guardrail a Follow-up');
 });
 
 test('the Follow-up Decide line is identical in leader step 10 and deliver-pr Comments and names no hacer nada and the follow-up-tracker', () => {
@@ -1454,12 +1487,8 @@ test('the curator lists mechanizable and harness learnings under Guardrails, nev
 	assert.ok(!curator.includes('a learning about the harness itself is a Follow-up only'), 'curator.md still makes a harness learning a Follow-up');
 	const skill = readSourceText(join(repoRoot, '.agents/skills/curate-learnings/SKILL.md'), 'utf8');
 	const entry = markdownSection(skill, 'Writing a Queue Entry');
-	assert.ok(entry.includes('under `### Guardrails`'), 'Writing a Queue Entry does not send a harness rule under ### Guardrails');
-	assert.ok(
-		!entry.includes('Never queue a rule about the harness itself; that is a follow-up.'),
-		'Writing a Queue Entry still makes a harness rule a follow-up',
-	);
-	assert.ok(skill.includes('`Descartado: harness — follow-up manual`'), 'the nightly consolidation lost its harness discard line');
+	assert.ok(entry.includes('`### Guardrails`'), 'Writing a Queue Entry does not name the curation report ### Guardrails');
+	assert.ok(!entry.includes('Never queue a rule about the harness itself'), 'Writing a Queue Entry still forbids queuing a rule about the harness');
 });
 
 test('the follow-up-tracker routine turns every unanswered follow-up of a merged PR into one Linear issue', () => {
@@ -1512,77 +1541,28 @@ test('leader step 9 sizes as L a fix or a guardrail rule that changes features t
 	);
 });
 
-test('leader step 9.5 implements the size S or M curator guardrails in a {change}_guardrails round, makes a size-L one a Follow-up and does not relaunch the curator', () => {
-	const step = leaderNumberedStep('9\\.5');
-	const start = step.indexOf('**Curator guardrails.**');
-	assert.notEqual(start, -1, 'step 9.5 has no "Curator guardrails." paragraph');
-	const paragraph = step.slice(start).split('\n\n')[0];
-	const sentences = sentencesOf(paragraph);
-	const inRun = sentences.find((sentence) => sentence.includes('is implemented in this run'));
-	assert.ok(inRun, 'step 9.5 does not implement the small curator guardrails in the run');
-	assert.ok(inRun.includes('size S or M'), 'the in-run curator guardrails are not limited to size S or M');
-	assert.ok(paragraph.includes('`{change}_guardrails`'), 'step 9.5 does not name the guardrail round `{change}_guardrails`');
-	const followUp = sentences.find((sentence) => sentence.includes('is a Follow-up'));
-	assert.ok(followUp, 'step 9.5 does not make a size-L curator guardrail a Follow-up');
-	assert.ok(followUp.includes('size L'), 'step 9.5 does not make a curator guardrail of size L a Follow-up');
-	assert.ok(!paragraph.includes('larger than M'), 'step 9.5 still makes a curator guardrail larger than M a class of its own');
-	assert.ok(paragraph.includes('The curator is not relaunched for that round'), 'step 9.5 relaunches the curator for the guardrail round');
+test('should resume no curator guardrail round when leader step 1 maps the reports on disk', () => {
+	const step = leaderNumberedStep(1);
+	assert.ok(!step.includes('_guardrails'), 'step 1 still resumes a `{change}_guardrails` curator guardrail round');
+	assert.ok(!step.includes('post-approval guardrail round'), 'step 1 still resumes a post-approval guardrail round (step 12e)');
+	const postApproval = sourceLine(leaderRolePath, '   - **A post-approval round (step 12)**', 'step 1 lost its post-approval round resume line');
+	assert.ok(!/guardrail/i.test(postApproval), 'the post-approval round resume line still names a guardrail round');
 });
 
-test('leader step 1 resumes the curator guardrail round under {change}_guardrails ahead of the curation line and outside the post-approval round line', () => {
-	const lines = leaderNumberedStep(1).split('\n');
-	const launch = lines.find((line) => line.includes('### Guardrails') && line.includes('`impl_{change}_guardrails.md`'));
-	assert.ok(launch, 'step 1 has no resume line launching the guardrail batches from the curation report `### Guardrails`');
-	assert.ok(launch.includes('`curation_{change}.md`'), 'the guardrail resume line does not read the curation report');
-	assert.ok(
-		lines.some((line) => line.includes('`review_{change}_guardrails.md`') && line.includes('step 10')),
-		'step 1 does not send an APPROVED guardrail round to step 10',
-	);
-	const postApproval = lines.find((line) => line.startsWith('   - **A post-approval round (step 12)**'));
-	assert.ok(postApproval, 'step 1 lost its post-approval round resume line');
-	assert.ok(postApproval.includes('_guardrails'), 'the post-approval round resume line does not exclude the `_guardrails` files');
-});
-
-test('the step 9.5 guardrail round covers only the block curation and the S or M guardrails of a post-approval curation become the next post-approval round after its sealed commit', () => {
-	const step = leaderNumberedStep('9\\.5');
-	const paragraph = step.slice(step.indexOf('**Curator guardrails.**')).split('\n\n')[0];
-	const scope = sentencesOf(paragraph).find((sentence) => sentence.includes('`curation_{change}.md`'));
-	assert.ok(scope, 'the step 9.5 guardrail round does not name the block curation report `curation_{change}.md`');
-	assert.ok(scope.includes('only'), 'the step 9.5 guardrail round does not apply only to the block curation report');
-	const approved = sourceLine('harness/roles/leader.md', '   e. **On `APPROVED`.**', 'leader step 12 lost its 12e On APPROVED');
-	const sentences = sentencesOf(approved);
+test('should commit a post-approval round with a new seal and start no further round for its curator guardrails when step 12 ends it APPROVED', () => {
+	const step = leaderStepTwelve();
+	const sentences = sentencesOf(step);
 	const launch = sentences.findIndex((sentence) => sentence.includes('Launch the curator'));
 	const seal = sentences.findIndex((sentence) => sentence.includes('commit with a new seal'));
-	assert.ok(launch !== -1 && seal !== -1 && launch <= seal, '12e does not launch the curator and then commit the round with a new seal');
-	const next = sentences.find((sentence) => sentence.includes('`curation_{change}_pa{N}.md`'));
-	assert.ok(next, '12e does not read the round curation report `curation_{change}_pa{N}.md`');
+	assert.ok(launch !== -1 && seal !== -1 && launch <= seal, 'step 12 does not launch the curator and then commit the round with a new seal');
 	assert.ok(
-		approved.includes('`{change}_pa{N+1}`'),
-		'12e does not make the round curator guardrails the next post-approval round `{change}_pa{N+1}`',
+		!step.includes('`{change}_pa{N+1}`'),
+		'step 12 still makes the curator guardrails of a post-approval round the next round `{change}_pa{N+1}`',
 	);
-	assert.ok(approved.includes('S or M') || approved.includes('S/M'), '12e does not limit the next post-approval round to the S or M guardrails');
-	assert.ok(approved.includes('12a–12e'), 'the guardrail post-approval round does not run steps 12a–12e');
-	assert.ok(approved.includes('not relaunched'), '12e relaunches the curator for a round whose change is only those guardrails');
+	assert.ok(!step.includes('_guardrails.md'), 'step 12 still launches guardrail batches with `_guardrails` reports');
 	assert.ok(
-		!sentences.some((sentence) => sentence.includes('`{change}_pa{N+1}`') && sentence.includes('step 10')),
-		'12e sends the post-approval guardrail round to step 10',
-	);
-	const resume = leaderNumberedStep(1)
-		.split('\n')
-		.find((line) => line.includes('`curation_{change}_pa{N}.md`') && line.includes('`{change}_pa{N+1}`'));
-	assert.ok(resume, 'step 1 has no resume line starting round N+1 from the guardrails of `curation_{change}_pa{N}.md`');
-	assert.ok(resume.includes('guardrail'), 'the step 1 round N+1 resume line does not launch the guardrail batches');
-});
-
-test('the step 1 resume line of an approved guardrail round goes to step 10 through the step 9.6 rule when it applies', () => {
-	const line = leaderNumberedStep(1)
-		.split('\n')
-		.find((candidate) => candidate.includes('`review_{change}_guardrails.md` `APPROVED`'));
-	assert.ok(line, 'step 1 lost its resume line for an APPROVED guardrail round');
-	assert.ok(line.includes('step 10'), 'the APPROVED guardrail round resume line does not go to step 10');
-	assert.ok(
-		line.includes('after the step 9.6 rule below when it applies'),
-		'the APPROVED guardrail round resume line does not carry the step 9.6 clause of the curation line',
+		!sentences.some((sentence) => /\bguardrail/.test(sentence) && /becomes a harness issue/.test(sentence)),
+		'step 12 still turns a curator guardrail of a post-approval curation into a harness issue',
 	);
 });
 
@@ -1762,7 +1742,7 @@ test('nightly-repair adapts the step 9.5 guardrail round and reports a size-L gu
 	assert.match(guardrail, /report|Slack/, 'nightly-repair does not send a size-L guardrail to its report or Slack summary');
 });
 
-test('leader Role Boundaries and Error Handling size a leftover by effort and refuse to defer a mechanical change or a small guardrail', () => {
+test('leader Role Boundaries refuse to defer a mechanical change or a small guardrail and Error Handling lists what the polish round leaves as Not fixed (round cap) with no leftover round', () => {
 	const leader = leaderRole();
 	assert.ok(!leader.includes('larger than M (L)'), 'leader.md still sizes a leftover as "larger than M (L)"');
 	const boundary = markdownSection(leader, 'Role Boundaries')
@@ -1778,8 +1758,9 @@ test('leader Role Boundaries and Error Handling size a leftover by effort and re
 	const handling = markdownSection(leader, 'Error Handling')
 		.split('\n')
 		.find((line) => line.startsWith('- If the panel returns `APPROVED` with fixable findings left'));
-	assert.ok(handling, 'Error Handling lost its APPROVED-with-leftovers line');
-	assert.ok(handling.includes('whose effort is larger than M'), 'Error Handling does not size a leftover by effort');
+	assert.ok(handling, 'Error Handling lost its APPROVED-with-fixable-findings line');
+	assert.ok(handling.includes('`Not fixed (round cap)`'), 'Error Handling does not list what the polish round leaves as Not fixed (round cap)');
+	assert.doesNotMatch(handling, /\bleftover round\b/, 'Error Handling still runs a leftover round after the polish round');
 });
 
 test('the curation report Guardrails entry carries the check, its size and its evidence', () => {
@@ -1797,7 +1778,8 @@ test('the curation report Guardrails entry carries the check, its size and its e
 		.find((line) => line.includes('a learning about the harness itself'));
 	assert.ok(boundary, 'the curator Hard Boundaries lost the harness learning line');
 	assert.ok(boundary.includes('goes under `### Guardrails` of your report'), 'a harness learning does not go under ### Guardrails');
-	assert.ok(boundary.includes('leader step 9.5'), 'the harness learning boundary does not name leader step 9.5 as the implementer');
+	assert.match(boundary, /`guardrail` entr/, 'the harness learning boundary does not queue it as a `guardrail` entry');
+	assert.ok(!/leader step 9\.5|step 12e|leader step 9\b/.test(boundary), 'the harness learning boundary still routes it to the leader');
 });
 
 test('deliver-pr closes a follow-up answered no hacer nada with a reply and no change', () => {
@@ -1893,11 +1875,10 @@ test('deliver-pr posts a Follow-up arising after the Comments stage in a new Fol
 	);
 });
 
-test('leader step 12e posts a size-L guardrail Follow-up through deliver-pr Comments as a later Follow-ups comment', () => {
-	const line = sourceLine('harness/roles/leader.md', '   e. **On `APPROVED`.**', 'step 12 lost its 12e On APPROVED line');
-	const sentence = sentencesOf(line).find((candidate) => candidate.includes('size L') && candidate.includes('Follow-up'));
-	assert.ok(sentence, 'step 12e no longer makes a size-L guardrail a Follow-up');
-	assert.match(sentence, /Comments|new comment/, 'step 12e does not post the size-L guardrail Follow-up as a later Follow-ups comment');
+test('should post a size-L curator guardrail of a post-approval round as a later Follow-ups comment through deliver-pr Comments', () => {
+	const sentence = sentenceWithAll(leaderStepTwelve(), [/size L/, /Follow-up/]);
+	assert.ok(sentence, 'step 12 no longer makes a size-L guardrail of a post-approval curation a Follow-up');
+	assert.match(sentence, /Comments|new comment/, 'step 12 does not post the size-L guardrail Follow-up as a later Follow-ups comment');
 });
 
 test('the follow-up-tracker reads every comment that starts with the Follow-ups heading, not only the first', () => {
@@ -1921,7 +1902,10 @@ test('the step 1 delivery-in-progress line names the post-approval round lines i
 		/A post-approval round \(step 12\)|\{change\}_pa\{N\}|\bpost-approval round line\b/,
 		'the delivery-in-progress line does not name the `pa{N}` post-approval round line',
 	);
-	assert.ok(first.includes('post-approval guardrail round'), 'the delivery-in-progress line does not name the post-approval guardrail round line');
+	assert.ok(
+		!line.includes('post-approval guardrail round'),
+		'the delivery-in-progress line still names the removed post-approval guardrail round line',
+	);
 });
 
 test('the epic routine sends follow-ups and curator guardrails to leader steps 9, 10 and 9.5', () => {
@@ -1949,7 +1933,7 @@ test('the curation report Guardrails entry carries a Target field of harness or 
 	assert.match(target, /\bproject\b/, 'curator step 7 does not set the guardrail target to project for any other check');
 });
 
-test('the curator never creates a tracker issue and leaves the tracker to the leader', () => {
+test('should create no tracker issue and leave its guardrails to the learnings-curator routine when the curator lists a guardrail', () => {
 	const trackerName = resolveProjectKey(bindingFor(repoRoot), 'tracker.name');
 	const trackerIssue = new RegExp(`\\bissues?\\b.*\\b(?:tracker|${trackerName})\\b|\\b(?:tracker|${trackerName})\\b.*\\bissues?\\b`);
 	const boundary = markdownSection(curatorRole(), 'Hard Boundaries')
@@ -1957,7 +1941,8 @@ test('the curator never creates a tracker issue and leaves the tracker to the le
 		.find((line) => trackerIssue.test(line));
 	assert.ok(boundary, 'the curator Hard Boundaries do not forbid creating a tracker issue');
 	assert.ok(boundary.startsWith('- ❌'), 'the tracker issue line of the curator Hard Boundaries is not a prohibition');
-	assert.ok(boundary.includes('leader'), 'the curator Hard Boundaries do not leave the tracker issue to the leader');
+	assert.ok(!boundary.includes('becomes a harness issue'), 'the curator Hard Boundaries still turn a harness guardrail into a harness issue');
+	assert.ok(boundary.includes('`learnings-curator`'), 'the curator Hard Boundaries do not leave the guardrails to the `learnings-curator` routine');
 });
 
 test('leader step 9 turns a harness-source fix or guardrail of a non-harness block into one labelled tracker issue found by its exact title and linked to the pull request', () => {
@@ -2004,15 +1989,13 @@ test('the leader anti-pattern against deferring a fixable finding no longer exem
 	assert.ok(bullet.includes('harness block'), 'the anti-pattern does not limit the harness-source change to a harness block');
 });
 
-test('leader step 9.5 turns a curator guardrail targeting a harness source in a non-harness block into a step 9 harness issue whatever its size', () => {
-	const step = leaderNumberedStep('9\\.5');
-	const paragraph = step.slice(step.indexOf('**Curator guardrails.**')).split('\n\n')[0];
-	const sentence = sentencesOf(paragraph).find((candidate) => candidate.includes('harness issue'));
-	assert.ok(sentence, 'step 9.5 does not turn a harness-target curator guardrail into a harness issue');
-	assert.match(sentence, /\btarget\b/i, 'the step 9.5 harness issue sentence does not read the guardrail target');
-	assert.ok(sentence.includes('harness block'), 'the step 9.5 harness issue sentence does not limit it to a block that is not a harness block');
-	assert.match(sentence, /\bstep 9(?!\.\d|\d)/, 'the step 9.5 harness issue sentence does not route it through step 9');
-	assert.match(sentence, /whatever its size|of any size/, 'the step 9.5 harness issue sentence does not apply whatever the guardrail size');
+test('should turn no curator guardrail into a harness issue when its target is a harness source in a block that is not a harness block', () => {
+	const routed = sentencesOf(leaderRole()).filter((sentence) => /`Target` is `harness`/.test(sentence) && /becomes a harness issue/.test(sentence));
+	assert.deepEqual(routed, [], 'the leader still turns a curator guardrail with `Target` `harness` into a harness issue');
+	assert.ok(
+		sentenceWithAll(leaderNumberedStep('9\\.5'), [/\bguardrail/, /whatever its target|\bharness\b/, /`guardrail`/]),
+		'step 9.5 does not leave a harness-target curator guardrail to the queue file as a `guardrail` entry',
+	);
 });
 
 test('leader step 10 lists the harness issues in their own section, with their link, and with no link under --no-pr', () => {
@@ -2027,14 +2010,6 @@ test('leader step 10 lists the harness issues in their own section, with their l
 		/\bno (?:pull request |PR )?link\b|without (?:a |its |any )?(?:pull request |PR )?link\b|not linked\b/,
 		`the step 10 ${section} section links the issues under --no-pr`,
 	);
-});
-
-test('leader step 12e turns a harness-target guardrail of a post-approval curation in a non-harness block into a step 9 harness issue', () => {
-	const line = sourceLine(leaderRolePath, '   e. **On `APPROVED`.**', 'step 12 lost its 12e On APPROVED line');
-	const sentence = sentencesOf(line).find((candidate) => candidate.includes('harness issue'));
-	assert.ok(sentence, 'step 12e does not turn a harness-target guardrail into a harness issue');
-	assert.ok(sentence.includes('harness block'), 'the step 12e harness issue sentence does not limit it to a block that is not a harness block');
-	assert.match(sentence, /\bstep 9(?!\.\d|\d)/, 'the step 12e harness issue sentence does not route it through step 9');
 });
 
 test('deliver-pr renders the harness issues section in the PR body with each issue and its link, only when the run has one', () => {
@@ -2165,22 +2140,6 @@ test('leader step 13 prints the harness issues section in the delivery summary w
 	assert.ok(summary.includes(`the ${section} when the run has any`), `the step 13 delivery summary does not list the ${section} of the run`);
 });
 
-test('leader step 12e links a harness issue created after the pull request is open and adds it to the PR body section right away', () => {
-	const section = resolveProjectKey(bindingFor(repoRoot), 'reports.sections.harness_issues');
-	const line = sourceLine(leaderRolePath, '   e. **On `APPROVED`.**', 'step 12 lost its 12e On APPROVED line');
-	const sentence = sentencesOf(line).find((candidate) => candidate.includes('harness issue'));
-	assert.ok(sentence, 'step 12e does not turn a harness-target guardrail into a harness issue');
-	assert.match(
-		sentence,
-		/when the pull request is already open, link the issue to it/,
-		'step 12e does not link a late harness issue to the open pull request',
-	);
-	assert.ok(
-		sentence.includes(`\`## ${section}\` section right away`),
-		`step 12e does not add a late harness issue to the ## ${section} body section`,
-	);
-});
-
 test('deliver-pr resumes at the harness issue link stage between the pull request and the CI loop, done when every harness issue carries the pull request link', () => {
 	const rows = deliverPrSkill()
 		.split('\n')
@@ -2263,17 +2222,290 @@ test('no path that delivers no pull request of its own links a harness issue or 
 	);
 });
 
-test('curate-learnings gives every curation Guardrails entry a Target and leaves the tracker issue to the leader', () => {
+test('should give every curation Guardrails entry a Target and queue its S or M guardrails as guardrail entries instead of leaving a tracker issue to the leader', () => {
 	const trackerName = resolveProjectKey(bindingFor(repoRoot), 'tracker.name');
 	const section = markdownSection(readSourceText(join(repoRoot, curateLearningsPath), 'utf8'), 'Writing a Queue Entry');
 	const sentences = sentencesOf(section);
 	const target = sentences.find((sentence) => sentence.includes('Target: harness | project'));
 	assert.ok(target, 'curate-learnings does not give a ### Guardrails entry the field Target: harness | project');
 	assert.match(target, /project tooling outside the harness sources/, 'curate-learnings does not set project tooling to the project target');
-	const leader = sentences.find((sentence) => sentence.includes(`becomes a ${trackerName} issue`));
-	assert.ok(leader, `curate-learnings does not say who decides whether a guardrail becomes a ${trackerName} issue`);
-	assert.ok(leader.includes('the leader decides'), 'curate-learnings does not leave the tracker issue decision to the leader');
-	assert.ok(leader.includes('a curation never creates one'), 'curate-learnings lets a curation create a tracker issue');
+	assert.ok(
+		!section.includes('the leader decides'),
+		`curate-learnings still leaves to the leader whether a guardrail becomes a ${trackerName} issue`,
+	);
+	const queued = sentenceWithAll(section, [/`(?:Tipo: )?guardrail`/, /\bS or M\b/]);
+	assert.ok(queued, 'Writing a Queue Entry does not queue every S or M guardrail as a `guardrail` entry');
+});
+
+test('should accept a guardrail entry with its Objetivo when a queue file follows the Queue File Contract', () => {
+	const contract = markdownSection(readSourceText(join(repoRoot, curateLearningsPath), 'utf8'), 'Queue File Contract');
+	assert.match(contract, /^Tipo: .*\bguardrail\b/m, 'the Queue File Contract `Tipo` field does not accept `guardrail`');
+	assert.match(contract, /Objetivo: harness \| project/, 'the Queue File Contract does not carry the guardrail field `Objetivo: harness | project`');
+});
+
+test('should queue every S or M guardrail as a guardrail entry and make a size-L one a Follow-up when the curator lists Guardrails', () => {
+	const step = sourceLine(curatorRolePath, '7. ', 'the curator protocol lost its step 7');
+	assert.ok(
+		sentenceWithAll(step, [/`(?:Tipo: )?guardrail`/, /\bS or M\b/]),
+		'curator step 7 does not queue every S or M guardrail as a `guardrail` entry',
+	);
+	assert.ok(sentenceWithAll(step, [/size L/, /Follow-up/]), 'curator step 7 does not make a size-L guardrail a Follow-up');
+	assert.ok(!step.includes('is not queued'), 'curator step 7 still leaves a learning about the harness itself unqueued');
+	assert.ok(!/leader step 9\.5|step 12e/.test(step), 'curator step 7 still routes a guardrail to a leader guardrail round');
+});
+
+test('should implement a guardrail group only once at least two distinct runs queued the same check when the curation groups guardrail entries', () => {
+	const skill = readSourceText(join(repoRoot, curateLearningsPath), 'utf8');
+	const grouping = sentenceWithAll(skill, [/`guardrail`/, /same check/, /distinct runs?/]);
+	assert.ok(grouping, 'curate-learnings does not group `guardrail` entries stating the same check and count the distinct runs behind each');
+	assert.ok(
+		sentenceWithAll(skill, [/`guardrail`/, /at least two distinct runs|two or more distinct runs/]),
+		'curate-learnings does not set the two-distinct-runs threshold for implementing a guardrail group',
+	);
+});
+
+test('should keep a single-run guardrail entry in pending when the curation archives its queue file', () => {
+	const archive = markdownSection(readSourceText(join(repoRoot, curateLearningsPath), 'utf8'), 'Archive');
+	const kept = sentenceWithAll(archive, [/`guardrail`/, /`pending\/`/]);
+	assert.ok(kept, 'the Archive section does not keep a single-run `guardrail` entry in `pending/`');
+	assert.match(
+		kept,
+		/\bone run\b|\bsingle[- ]run\b|\bsingle[- ]evidence\b|\bonly one\b/,
+		'the Archive pending rule is not limited to a guardrail entry of one run',
+	);
+	assert.ok(
+		!archive.includes('Nothing stays in `pending/` that the curation read.'),
+		'the Archive section still empties `pending/` of every entry the curation read',
+	);
+});
+
+test('should implement the guardrail groups of two distinct runs through the leader protocol in their own pull request when the learnings-curator routine has opened its docs PR', () => {
+	const routine = readSourceText(join(repoRoot, '.claude/routines/learnings-curator.md'), 'utf8');
+	const block = routine.indexOf('`nightly-guardrails-YYYY-MM-DD`');
+	assert.notEqual(block, -1, 'the learnings-curator routine does not name the `nightly-guardrails-YYYY-MM-DD` block');
+	assert.ok(block > routine.indexOf('═══ PHASE 4'), 'the learnings-curator guardrail phase does not come after the docs PR');
+	assert.ok(
+		sentenceWithAll(routine, [/guardrail/i, /at least two distinct runs|two or more distinct runs/]),
+		'the learnings-curator routine does not implement only the guardrail groups queued by at least two distinct runs',
+	);
+	assert.ok(
+		sentenceWithAll(routine, [/guardrail/i, /Orchestration Protocol|leader protocol|leader's protocol/, /unattended/]),
+		'the learnings-curator routine does not implement the guardrails through the leader protocol unattended',
+	);
+	assert.ok(routine.includes('nightly-repair'), 'the learnings-curator guardrail phase does not follow the leader protocol as nightly-repair does');
+	assert.ok(
+		sentenceWithAll(routine, [/guardrail/i, /\b(?:pull request|PR)\b/, /\bown\b|\bseparate\b/]),
+		'the learnings-curator routine does not open the guardrail implementation in its own pull request',
+	);
+	assert.ok(
+		sentenceWithAll(routine, [/guardrail/i, /\barchiv/, /\bimplemented\b/]),
+		'the learnings-curator routine does not archive only the implemented guardrail entries',
+	);
+});
+
+test('should cover only review findings when leader step 9 › Harness issues routes a harness-source target to a tracker issue', () => {
+	const paragraph = leaderNumberedStep(9)
+		.split('\n\n')
+		.find((block) => block.includes('**Harness issues.**'));
+	assert.ok(paragraph, 'step 9 lost its Harness issues paragraph');
+	assert.match(paragraph, /\breview finding/, 'step 9 › Harness issues does not limit the harness issue to a review finding');
+	assert.ok(!paragraph.includes('guardrail round'), 'step 9 › Harness issues still names a curator guardrail round');
+	assert.doesNotMatch(paragraph, /\bcuration reports?\b/, 'step 9 › Harness issues still rebuilds harness issues from the curation reports');
+});
+
+test('should list the queued guardrail entries in the queued-learnings section when leader step 10 presents the final result', () => {
+	const section = resolveProjectKey(bindingFor(repoRoot), 'reports.sections.learnings');
+	const bullet = sourceLine(leaderRolePath, `    - **${section}**`, `step 10 has no **${section}** section`);
+	assert.match(bullet, /\bguardrail\b/, `the step 10 ${section} section does not list the queued guardrail entries`);
+});
+
+test('should describe guardrail entries and their nightly implementation when the harness README says where learnings go', () => {
+	const paragraph = sourceLine(harnessReadmePath, '**Where learnings go.**', 'the harness README lost its Where learnings go paragraph');
+	assert.match(paragraph, /`guardrail`/, 'the README Where learnings go does not name the `guardrail` entry kind');
+	assert.match(
+		paragraph,
+		/at least two distinct runs|two or more distinct runs/,
+		'the README Where learnings go does not state the two-distinct-runs threshold',
+	);
+});
+
+test('should resume no guardrail round and record the unqueued S or M guardrails as Follow-ups when leader step 1 resumes a curation written before guardrails were queued', () => {
+	const lines = leaderNumberedStep(1).split('\n');
+	const migration = lines.findIndex((line) => line.startsWith('   - **A curation written before guardrails were queued**'));
+	assert.notEqual(migration, -1, 'step 1 has no resume line for a curation written before guardrails were queued');
+	const line = lines[migration];
+	assert.ok(
+		line.includes('`curation_{change}.md` or `curation_{change}_pa{N}.md`'),
+		'the migration line does not read the block and post-approval curation reports',
+	);
+	assert.match(line, /size S or M under `### Guardrails`/, 'the migration line is not limited to the S or M guardrails of the curation report');
+	assert.ok(line.includes('does not hold as `guardrail` entries'), 'the migration line does not test the queue file for the `guardrail` entries');
+	assert.ok(line.includes('resume no guardrail round and implement none of them'), 'the migration line resumes or implements a guardrail round');
+	assert.ok(
+		line.includes('record each of them as a Follow-up (step 10)'),
+		'the migration line does not record the unqueued guardrails as Follow-ups',
+	);
+	const toStepTen = lines.findIndex((candidate) => candidate.startsWith('   - Presence of `curation_{change}.md` → step 10'));
+	assert.notEqual(toStepTen, -1, 'step 1 lost its curation-present resume line');
+	assert.ok(migration < toStepTen, 'the migration line comes after the line that sends a curated block to step 10');
+});
+
+test('should stack the guardrail pull request on the docs PR when the learnings-curator routine opened one and branch from develop otherwise', () => {
+	const phase = sliceBetween(
+		readSourceText(join(repoRoot, '.claude/routines/learnings-curator.md'), 'utf8'),
+		/^═══ PHASE 5\b/m,
+		/^═══ REPORT\b/m,
+		'the learnings-curator Phase 5',
+	);
+	const branch = sentenceWithAll(phase, [/When Phase 4 opened a docs PR/, /from the head of that docs branch/, /stacked on the docs PR/]);
+	assert.ok(branch, 'Phase 5 does not branch from the docs branch and stack the guardrail pull request on the docs PR');
+	assert.match(
+		branch,
+		/otherwise branch from the develop you checked out and open it against `develop`/,
+		'Phase 5 does not branch from develop against develop when there is no docs PR',
+	);
+	assert.match(branch, /never rewrite the same `pending\/<issue>\.md`/, 'Phase 5 does not justify the stack by the shared pending files');
+});
+
+test('should retarget the guardrail pull request when the docs PR merges first and rebuild it from develop without a force-push when the docs PR closes unmerged', () => {
+	const phase = sliceBetween(
+		readSourceText(join(repoRoot, '.claude/routines/learnings-curator.md'), 'utf8'),
+		/^═══ PHASE 5\b/m,
+		/^═══ REPORT\b/m,
+		'the learnings-curator Phase 5',
+	);
+	const merged = sentenceWithAll(phase, [/When the docs PR merges before this pull request/]);
+	assert.ok(merged, 'Phase 5 does not handle a docs PR that merges before the guardrail pull request');
+	assert.match(
+		merged,
+		/retarget this pull request to `develop` over REST/,
+		'Phase 5 does not retarget the guardrail pull request to develop over REST',
+	);
+	assert.match(merged, /sync it per protocol step 12 › Base merge/, 'Phase 5 does not sync the retargeted pull request per step 12 › Base merge');
+	const closed = sentenceWithAll(phase, [/the docs PR is closed unmerged/]);
+	assert.ok(closed, 'Phase 5 does not handle a docs PR closed unmerged');
+	assert.match(closed, /rebuild the branch from `develop`/, 'Phase 5 does not rebuild the guardrail branch from develop');
+	assert.match(
+		closed,
+		/the stacked one closed with a comment naming the new one/,
+		'Phase 5 does not close the stacked pull request naming the new one',
+	);
+	assert.match(closed, /never a force-push/, 'Phase 5 allows a force-push to rebuild the guardrail branch');
+});
+
+test('should launch no curator for the guardrail block and archive only the entries of the groups it implemented when the learnings-curator routine runs Phase 5', () => {
+	const routine = readSourceText(join(repoRoot, '.claude/routines/learnings-curator.md'), 'utf8');
+	const phase = sliceBetween(routine, /^═══ PHASE 5\b/m, /^═══ REPORT\b/m, 'the learnings-curator Phase 5');
+	assert.ok(
+		sentencesOf(phase).includes('The curator is not launched for this block: its work came from the queue.'),
+		'Phase 5 launches the curator for the guardrail block',
+	);
+	assert.ok(
+		sentenceWithAll(phase, [/A group that only one run queued stays in `pending\/` untouched/]),
+		'Phase 5 does not leave a single-run guardrail group untouched in pending/',
+	);
+	const archive = sentenceWithAll(phase, [/move every `guardrail` entry of a group the `APPROVED` block implemented/]);
+	assert.ok(archive, 'Phase 5 does not archive only the guardrail entries of the groups the APPROVED block implemented');
+	assert.match(archive, /`Aplicado en: <file>`/, 'Phase 5 does not archive an implemented guardrail entry with its Aplicado en line');
+	const kept = sentenceWithAll(phase, [/A guardrail entry of a group the block did not implement/]);
+	assert.ok(kept, 'Phase 5 does not say what happens to a guardrail entry the block did not implement');
+	assert.match(kept, /stays in `pending\/`/, 'Phase 5 archives a guardrail entry the block did not implement');
+	const forbidden = sliceBetween(routine, /^═══ PHASE 5\b/m, /^═══ DONE\b/m, 'the learnings-curator Phase 5 to DONE');
+	assert.ok(
+		forbidden.split('\n').includes('- Implementing a `guardrail` group that only one run queued.'),
+		'the learnings-curator routine does not forbid implementing a single-run guardrail group',
+	);
+});
+
+test('should scope the forbidden harness, routine and code edits to outside Phase 5 and the staging limit to the docs PR when the learnings-curator routine states its hard boundaries', () => {
+	const routine = readSourceText(join(repoRoot, '.claude/routines/learnings-curator.md'), 'utf8');
+	const forbidden = blocksOf(sliceBetween(routine, /^═══ FORBIDDEN\b/m, /^═══ DONE\b/m, 'the learnings-curator FORBIDDEN list'));
+	const editing = forbidden.find((block) => block.startsWith("- Outside Phase 5's leader block: editing `harness/roles/*.md`"));
+	assert.ok(editing, 'the learnings-curator FORBIDDEN list no longer scopes the harness, routine and code edits to outside Phase 5');
+	assert.match(
+		editing,
+		/`harness\/hooks\/\*\*`, `harness\/rules\/\*\*`, any routine, any `patterns\.md` or `domain-models\.md`, application code or tests\./,
+		'the Phase 5 scoped edit bullet no longer lists hooks, rules, routines, patterns, application code and tests',
+	);
+	assert.match(
+		editing,
+		/The generated `\.claude\/` or `\.codex\/` copies are never edited by hand\./,
+		'the learnings-curator routine no longer forbids hand edits of the generated copies in every phase',
+	);
+	assert.ok(
+		forbidden.includes('- Staging any path outside the Phase 4 list in the docs PR.'),
+		'the learnings-curator FORBIDDEN list no longer limits the Phase 4 staging list to the docs PR',
+	);
+});
+
+test('should open no docs PR and go straight to Phase 5 when every entry the learnings-curator routine read is a guardrail entry left in pending', () => {
+	const phaseOne = sliceBetween(
+		readSourceText(join(repoRoot, '.claude/routines/learnings-curator.md'), 'utf8'),
+		/^═══ PHASE 1\b/m,
+		/^═══ PHASE 2\b/m,
+		'the learnings-curator Phase 1',
+	);
+	const skip = sentenceWithAll(phaseOne, [/every entry read is a `guardrail` entry that stays in `pending\/`/]);
+	assert.ok(skip, 'Phase 1 does not handle a queue holding only guardrail entries that stay in pending/');
+	assert.match(
+		skip,
+		/skip Phases 2 to 4, open no docs PR, and go to Phase 5/,
+		'Phase 1 opens a docs PR for a queue of pending guardrail entries only',
+	);
+});
+
+test('should never merge guardrail entries away nor apply one to a doc or skill and count one run per queue file when the curation groups guardrail entries', () => {
+	const skill = readSourceText(join(repoRoot, curateLearningsPath), 'utf8');
+	const section = markdownSection(skill, 'Guardrail Entries');
+	const boundary = sentenceWithAll(section, [/never applied to a doc or a skill/]);
+	assert.ok(boundary, 'Guardrail Entries applies a guardrail entry to a doc or a skill');
+	assert.match(
+		boundary,
+		/the merge rule of Consolidation never absorbs one into another/,
+		'Guardrail Entries lets the merge rule absorb a guardrail entry',
+	);
+	assert.ok(
+		sentenceWithAll(section, [/counts the distinct runs behind each group, one per queue file/]),
+		'Guardrail Entries does not count the distinct runs one per queue file',
+	);
+	assert.ok(
+		sentenceWithAll(section, [/A group that only one run queued waits in `pending\/`/, /never discarded for lack of a second evidence/]),
+		'Guardrail Entries discards a single-run guardrail group for lack of a second evidence',
+	);
+	const consolidation = markdownSection(skill, 'Consolidation: Merge and Discard');
+	assert.ok(
+		consolidation.includes('A `guardrail` entry is never discarded for being about the harness'),
+		'Consolidation discards a guardrail entry for being about the harness',
+	);
+	assert.match(
+		consolidation,
+		/\*\*An `invariant` or `procedure` entry about the harness itself\*\*/,
+		'the harness discard of Consolidation is not limited to invariant and procedure entries',
+	);
+});
+
+test('should name no curator guardrail round of step 12e or `{change}_guardrails` when deliver-pr, nightly-repair and the epic routine point to the curator guardrails', () => {
+	const deliverPr = deliverPrSkill();
+	assert.ok(!deliverPr.includes('step 12e'), 'deliver-pr still points to leader step 12e');
+	assert.ok(deliverPr.includes('kind invariant / procedure / guardrail'), 'deliver-pr › Pull request does not list the guardrail learnings kind');
+	assert.ok(
+		sentenceWithAll(deliverPr, [/A harness issue that a review finding of a later round creates \(leader step 12\)/]),
+		'deliver-pr does not limit a later harness issue link to a review finding of a later round',
+	);
+	const nightly = sentenceWithAll(nightlyRoutine(), [/`### Guardrails`/, /none is implemented in the run/]);
+	assert.ok(nightly, 'nightly-repair Phase 4 point 6 still implements curator guardrails in the run');
+	assert.match(
+		nightly,
+		/S or M[^.]*`guardrail` entries for the `learnings-curator` routine/,
+		'nightly-repair does not queue its S or M guardrails as guardrail entries',
+	);
+	const epic = sourceLine(epicRoutinePath, '7. Curator:', 'the epic routine lost its point 7 Curator');
+	assert.ok(epic.includes('none is implemented in the run'), 'the epic routine point 7 still implements curator guardrails in the run');
+	assert.match(epic, /S or M as `guardrail` entries/, 'the epic routine point 7 does not queue the S or M guardrails as guardrail entries');
+	const namers = collectSourceFiles(repoRoot, ownershipGlobs).filter((path) =>
+		/\{change\}_guardrails|_guardrails\.md/.test(readFileSync(join(repoRoot, path), 'utf8')),
+	);
+	assert.deepEqual(namers, [], 'a harness source still names the removed `{change}_guardrails` round');
 });
 
 test('nightly-repair posts its harness Follow-ups in one new Follow-ups comment right after opening or updating the repair PR, and no comment when it has none', () => {
@@ -2521,7 +2753,7 @@ test('leader step 7.4 Follow-up branch launches no batch and records the step-9 
 });
 
 test('the implementer artifact batch amendment bullet writes only design.md and tasks.md, never review.md, specs, proposal or exploration', () => {
-	const section = markdownSection(implementerRole(), 'Artifact Batch');
+	const section = markdownSection(implementerArtifactMode(), 'Artifact Batch');
 	const bullet = section.split('\n').find((line) => /^- /.test(line) && line.includes('`amendment`'));
 	assert.ok(bullet, 'the Artifact Batch has no bullet for a prompt with `artifact batch` and `amendment`');
 	assert.match(bullet, /\bonly `design\.md` and `tasks\.md`/, 'the amendment bullet does not limit the writes to design.md and tasks.md');
@@ -2887,7 +3119,7 @@ test('leader step 7e names the restore batch report impl_replan-restore.md and s
 });
 
 test('the amendment batch prompt carries the two pre-amendment blob ids exactly when the implementer amendment report must echo them under Pre-amendment blobs', () => {
-	const implementer = implementerRole();
+	const implementer = implementerArtifactMode();
 	const amendment = implementer.split('\n').find((candidate) => candidate.startsWith('- **Amendment.**'));
 	assert.ok(amendment, 'implementer.md › Artifact Batch lost its Amendment bullet');
 	const echoes = /\bpre-amendment blob ids?\b[^.]*`### Pre-amendment blobs`/.test(amendment);
@@ -2911,7 +3143,7 @@ test('leader step 3.6 counts a moved or renamed fact that leaves the design appr
 });
 
 test('the implementer amendment restores from the given blob ids with git cat-file and the file tools, changes nothing else and validates before replying', () => {
-	const section = markdownSection(implementerRole(), 'Artifact Batch');
+	const section = markdownSection(implementerArtifactMode(), 'Artifact Batch');
 	const sentences = sentencesOf(section);
 	assert.ok(
 		sentences.includes('An amendment has its own scope, stated in the next bullet.'),
@@ -3163,9 +3395,11 @@ test('leader step 1 records each review panel round with its kind, its start and
 	);
 	const kinds = sentences.find((sentence) => sentence.startsWith('`<kind>` is `first`'));
 	assert.ok(kinds, 'leader step 1 does not define the round kinds');
-	for (const kind of ['first', 'fix', 'polish', 'leftover', 'guardrails', 'post-approval']) {
+	for (const kind of ['first', 'fix', 'polish', 'post-approval']) {
 		assert.ok(kinds.includes(`\`${kind}\``), `leader step 1 lost the round kind \`${kind}\``);
 	}
+	assert.ok(!kinds.includes('`leftover`'), 'leader step 1 still records the round kind `leftover`');
+	assert.ok(!kinds.includes('`guardrails`'), 'leader step 1 still records the round kind `guardrails` of the removed curator guardrail round');
 	assert.ok(sentences.includes('A run with no review records no round line.'), 'leader step 1 records a round line for a run with no review');
 	assert.match(
 		leaderNumberedStep(1),
@@ -4038,6 +4272,7 @@ test('a planted deleted-skill folder or mention is reported', () => {
 	try {
 		for (const { dir } of ownershipGlobs) mkdirSync(join(root, dir), { recursive: true });
 		writeFileSync(join(root, 'harness/roles/clean.md'), 'plain\n');
+		writeFileSync(join(root, 'harness/roles/modes/clean.md'), 'plain\n');
 		writeFileSync(join(root, '.claude/routines/clean.md'), 'plain\n');
 		mkdirSync(join(root, '.agents/skills/openspec-archive-change'), { recursive: true });
 		writeFileSync(join(root, '.agents/skills/openspec-archive-change/SKILL.md'), 'Run openspec archive.\n');
@@ -4288,7 +4523,8 @@ test('the leader routes step 7.5 through the step-7.8 blast radius to the panel 
 	assert.match(step, /never `graphify query`/);
 	assert.match(step, /Blast radius \(step 7\.8\): the graph describes the code before this uncommitted block/);
 	assert.match(step, /`N\/A — the block changes no code`/);
-	assert.match(step, /every delta round \(step 9d\), the polish round and the leftover round reuse the same answers and never re-run it/);
+	assert.match(step, /every delta round \(step 9d\)[^.]*\bthe polish round\b[^.]*\breuse the same answers and never re-run it/);
+	assert.doesNotMatch(step, /\bleftover round\b/, 'step 7.8 still has a leftover round reuse the blast radius');
 	assert.match(
 		leader,
 		/^8\. \*\*MANDATORY — Launch the review panel \(once per block\)\*\*: After step 7\.5 reports PASS and step 7\.8 has attached the blast radius/m,
@@ -4725,7 +4961,9 @@ test('leader step 12 is not a re-review round, never counts toward 9f and has it
 	assert.match(step, /A post-approval round is \*\*not\*\* a re-review round of the block/);
 	assert.match(step, /never takes `--previous` from the block and never counts toward 9f/);
 	assert.match(step, /\*\*Its own cap\.\*\*/);
-	assert.match(step, /one bounded leftover round/);
+	assert.match(step, /\bone fix round\b/);
+	assert.match(step, /\bthen stop, whatever it reports\b/);
+	assert.doesNotMatch(step, /\bleftover round\b/, 'step 12 still runs a bounded leftover round after its one fix round');
 	assert.match(step, /`Not fixed \(round cap\): file:line — one line`/);
 	assert.match(step, /A round that ends without `APPROVED` gets no new seal\./);
 	assert.match(step, /\*\*On `APPROVED`\.\*\*[^\n]*commit with a new seal per step 11a/);
@@ -5449,15 +5687,12 @@ test('the implementer and test-writer report formats carry the behaviour-claims 
 	assert.match(implementerFormat, /The test-writer pins each row with a test \(its Fix round mode\)/);
 
 	const testWriter = testWriterRole();
-	const fixRoundStart = testWriter.indexOf('\n## Fix round mode');
-	assert.notEqual(fixRoundStart, -1, 'the test-writer lost its Fix round mode');
-	const fixRound = testWriter.slice(fixRoundStart, testWriter.indexOf('\n## ', fixRoundStart + 1));
+	const fixRound = markdownSection(testWriterFixMode(), 'Fix round mode');
 	const claimsParagraph = fixRound.split('\n').find((line) => line.startsWith('**Behaviour claims.**'));
 	assert.ok(claimsParagraph, 'the test-writer Fix round mode lost its Behaviour claims paragraph');
 	assert.match(claimsParagraph, /asserts that exact output or exit code — never a looser match/);
 	assert.match(claimsParagraph, /Report each row under `### Claims pinned`/);
 	assert.match(claimsParagraph, /never leave a claim unpinned/);
-	assert.match(claimsParagraph, /your batch runs after that implementer, on the fixed code/);
 	assert.match(claimsParagraph, /a claim test must pass like every Fix round test/);
 	assert.match(claimsParagraph, /one that fails keeps its exact assertion and goes under `Issues` as `Claim not met: <claim> — <actual output>`/);
 	assert.match(claimsParagraph, /a claim no test can assert goes under `Issues` as `Claim not testable: <claim> — <reason>`/);
@@ -5473,50 +5708,439 @@ test('the implementer and test-writer report formats carry the behaviour-claims 
 	assert.match(testWriterFormat, /Fix round and fix-tests modes, one row per `### Behaviour claims` row/);
 });
 
-test('the leader Fix and Fix-Tests Templates launch a test-writer claims batch after the implementer whose report lists behaviour claims', () => {
-	const leader = leaderRole();
-	const fixStart = leader.indexOf('### Fix Template');
-	assert.notEqual(fixStart, -1, 'the leader lost its Fix Template');
-	const fix = leader.slice(fixStart, leader.indexOf('\n### ', fixStart + 1));
-	const fixClaims = fix.split('\n').find((line) => line.startsWith('- Behaviour claims of the fix:'));
-	assert.ok(fixClaims, 'the Fix Template lost its Behaviour claims bullet');
-	assert.match(fixClaims, /you pass every `### Behaviour claims` row of the round's implementer report/);
-	assert.match(fixClaims, /to the round's test-writer in one claims batch launched after that implementer, before step 9d re-runs verification/);
-	assert.match(
-		fixClaims,
-		/this template with `subagent_type: 'test-writer'`, the line `Mode: fix round`, those rows verbatim in place of the fix list/,
-	);
-	assert.match(fixClaims, /report path `openspec\/progress\/tests_\{change-name\}_fix\{N\}_claims\.md`/);
-	assert.match(fixClaims, /`tests_\{change-name\}_fix\{N\}_claims_\{env\}\.md`/);
-	assert.doesNotMatch(fixClaims, /repro-first/i);
-	assert.doesNotMatch(fixClaims, /decided fix's claims/);
-	assert.match(fixClaims, /`### Claims pinned`/);
-	assert.match(fixClaims, /a claim with no row there is a fix-round gap you send back to the test-writer/);
+function fixTemplateClaimsBullet() {
+	const claims = sliceBetween(leaderRole(), /^### Fix Template/m, /^### /m, 'the leader Fix Template')
+		.split('\n')
+		.find((line) => line.startsWith('- Behaviour claims of the fix:'));
+	assert.ok(claims, 'the Fix Template lost its Behaviour claims bullet');
+	return claims;
+}
 
-	const fixTestsStart = leader.indexOf('### Fix-Tests Template');
-	assert.notEqual(fixTestsStart, -1, 'the leader lost its Fix-Tests Template');
-	const fixTests = leader.slice(fixTestsStart, leader.indexOf('\n### ', fixTestsStart + 1));
-	const fixTestsClaims = fixTests.split('\n').find((line) => line.startsWith('- Behaviour claims:'));
-	assert.ok(fixTestsClaims, 'the Fix-Tests Template lost its Behaviour claims bullet');
-	assert.match(fixTestsClaims, /you pass every `### Behaviour claims` row of the implementer's fix-tests report to a test-writer fix-tests batch/);
-	assert.match(fixTestsClaims, /pins each one as the Fix Template states/);
-	assert.match(fixTestsClaims, /launched after it and before you return to step 7\.5/);
-	assert.match(fixTestsClaims, /`Mode: fix round`, those rows verbatim in place of the `--- TEST FAILURE ---` block/);
-	assert.match(fixTestsClaims, /report path `openspec\/progress\/tests_\{change-name\}_fix-tests_claims\.md`/);
-
-	const stepNineB = leader.split('\n').find((line) => line.startsWith("     b. Split the round's fix list by owner."));
-	assert.ok(stepNineB, 'the leader lost step 9b');
-	assert.match(
-		stepNineB,
-		/\*\*Claims batch:\*\* when the round's implementer fix report lists `### Behaviour claims` rows, one test-writer claims batch runs after it and before step 9d/,
+test('should continue the round test-writer after the implementer replies to pin its behaviour claims under Claims pinned of its own fix report when the Fix Template passes the claims', () => {
+	const claims = fixTemplateClaimsBullet();
+	assert.match(claims, /`### Behaviour claims`/, 'the Fix Template bullet no longer passes the implementer behaviour claims');
+	assert.ok(
+		sentenceWithAll(claims, [/\bcontinu\w*/, /\btest-writer\b/, /\bimplementer\b/]),
+		'the Fix Template does not continue the round test-writer after the implementer replies',
 	);
-
-	const stepSevenFiveRetry = leader.split('\n').find((line) => line.includes('batch name `fix-tests`'));
-	assert.ok(stepSevenFiveRetry, 'the leader lost the step 7.5 fix-tests retry');
+	assert.match(claims, /`### Claims pinned`/, 'the Fix Template no longer has the claims reported under ### Claims pinned');
 	assert.match(
-		stepSevenFiveRetry,
-		/When the implementer's fix-tests report lists `### Behaviour claims` rows, one test-writer claims batch runs after it/,
+		claims,
+		/\bbefore step 9c captures the fix diff and before step 9d re-runs verification\b/,
+		'the Fix Template no longer has the claims pinned before step 9c captures the fix diff and before step 9d re-runs verification',
 	);
+	assert.match(
+		claims,
+		/\ba claim with no row there is a fix-round gap you send back to the test-writer\b/,
+		'the Fix Template no longer sends a claim with no row back to the test-writer as a fix-round gap',
+	);
+	assert.doesNotMatch(claims, /_claims/, 'the Fix Template still names a separate claims report');
+	assert.doesNotMatch(claims, /\bin one claims batch\b/, 'the Fix Template still launches a separate claims batch');
+});
+
+test('should have the fix-tests test-writer pin the implementer behaviour claims under Claims pinned with no separate claims report when the Fix-Tests Template passes the claims', () => {
+	const fixTests = sliceBetween(leaderRole(), /^### Fix-Tests Template/m, /^### /m, 'the leader Fix-Tests Template');
+	const claims = fixTests.split('\n').find((line) => line.startsWith('- Behaviour claims:'));
+	assert.ok(claims, 'the Fix-Tests Template lost its Behaviour claims bullet');
+	assert.match(claims, /`### Behaviour claims`/, 'the Fix-Tests Template bullet no longer passes the implementer behaviour claims');
+	assert.match(claims, /\btest-writer\b/, 'the Fix-Tests Template no longer has a test-writer pin the claims');
+	assert.match(claims, /`### Claims pinned`/, 'the Fix-Tests Template does not have the claims reported under ### Claims pinned');
+	assert.match(
+		claims,
+		/\bpins every `### Behaviour claims` row of the implementer's fix-tests report before you return to step 7\.5\b/,
+		'the Fix-Tests Template no longer has the claims pinned before the return to step 7.5',
+	);
+	assert.match(
+		claims,
+		/\bpins each one as the Fix Template states\b/,
+		'the Fix-Tests Template no longer pins the claims as the Fix Template states, fix-round gap included',
+	);
+	assert.doesNotMatch(claims, /fix-tests_claims/, 'the Fix-Tests Template still names a separate fix-tests claims report');
+});
+
+test('should continue the round test-writer after the implementer replies to pin its behaviour claims with no separate claims batch when step 9b splits a fix round', () => {
+	const step = leaderLetteredSubstep(9, 'b');
+	const sentence = sentenceWithAll(step, [/`### Behaviour claims`/, /\bcontinu\w*/, /\btest-writer\b/]);
+	assert.ok(sentence, 'step 9b does not continue the round test-writer to pin the implementer behaviour claims');
+	assert.match(sentence, /\bimplementer\b/, 'the step 9b claims continuation is not bound to the implementer reply');
+	assert.doesNotMatch(step, /\*\*Claims batch:\*\*/, 'step 9b still states a separate Claims batch');
+	assert.doesNotMatch(step, /\bone test-writer claims batch\b/, 'step 9b still launches one test-writer claims batch');
+});
+
+test('should never wait on a claims batch or read a claims report when step 9c captures the fix diff', () => {
+	const step = leaderLetteredSubstep(9, 'c');
+	assert.doesNotMatch(step, /\bclaims batch\b/, 'step 9c still waits on the round claims batch');
+	assert.doesNotMatch(step, /\bclaims report\b/, 'step 9c still reads the files of a claims report');
+});
+
+test('should trigger the delta conventions lens from the implementer and test-writer fix reports with no claims report when step 9d picks its lenses', () => {
+	const conventions = leaderLetteredSubstep(9, 'd')
+		.split('\n')
+		.find((line) => line.trimStart().startsWith('- the conventions lens of each environment'));
+	assert.ok(conventions, 'step 9d lost its conventions lens trigger');
+	assert.match(conventions, /`tests_\{change\}_fix\{N\}\[_\{env\}\]\.md`/, 'the conventions lens trigger no longer reads the test-writer fix report');
+	assert.doesNotMatch(conventions, /_claims/, 'the conventions lens trigger still reads a separate claims report');
+});
+
+test('should have the fix-tests test-writer pin the implementer behaviour claims with no separate claims batch when step 7.5 retries a failed verification', () => {
+	const retry = leaderNumberedStep('7\\.5')
+		.split('\n')
+		.find((line) => line.includes('batch name `fix-tests`'));
+	assert.ok(retry, 'the leader lost the step 7.5 fix-tests retry');
+	assert.ok(
+		sentenceWithAll(retry, [/`### Behaviour claims`/, /\btest-writer\b/]),
+		'the step 7.5 retry no longer has a test-writer pin the implementer behaviour claims',
+	);
+	assert.doesNotMatch(retry, /\bclaims batch\b/, 'the step 7.5 retry still launches a separate claims batch');
+});
+
+test('should relaunch a claims-only test-writer when a resumed fix round has an implementer report listing behaviour claims and a test-writer report without Claims pinned', () => {
+	const step = leaderNumberedStep(1);
+	assert.doesNotMatch(step, /fix\{N\}_claims|fix-tests_claims/, 'step 1 still resumes a separate claims report');
+	const line = step.split('\n').find((candidate) => candidate.includes('`### Claims pinned`'));
+	assert.ok(line, 'step 1 has no resume line for a test-writer fix report without ### Claims pinned');
+	assert.match(line, /`### Behaviour claims`/, 'the step 1 claims resume line does not read the implementer behaviour claims');
+	assert.match(line, /\btest-writer\b/, 'the step 1 claims resume line does not relaunch a test-writer');
+	assert.match(
+		line,
+		/\bclaims[ -]only\b|\bthe claims only\b/,
+		'the step 1 claims resume line does not relaunch the test-writer with the claims only',
+	);
+});
+
+test('should keep the existing sections of the round test-writer report and carry its own fix list when it is missing when step 1 relaunches a claims test-writer on a resumed fix round', () => {
+	const claimsLines = leaderNumberedStep(1)
+		.split('\n')
+		.filter((line) => line.includes('`### Claims pinned`') && line.includes('`### Behaviour claims`'))
+		.join('\n');
+	assert.notEqual(claimsLines, '', 'step 1 has no resume line for a test-writer fix report without ### Claims pinned');
+	const fixTemplateClaims = fixTemplateClaimsBullet();
+	const fixModeClaims =
+		blocksOf(markdownSection(testWriterFixMode(), 'Fix round mode')).find((block) => /^\s*\*\*Behaviour claims\.\*\*/.test(block)) ?? '';
+	const keepsSections = [claimsLines, fixTemplateClaims, fixModeClaims].some((text) =>
+		sentenceWithAll(text, [/`### Claims pinned`/, /\b(?:keep\w*|preserv\w*|leav\w* [^.]*\bas (?:it is|they are))\b/, /\bsections?\b/]),
+	);
+	assert.ok(
+		keepsSections,
+		'a claims test-writer relaunched into an existing round report may rewrite it: nothing keeps its existing sections while it adds ### Claims pinned',
+	);
+	const missingReport = sentenceWithAll(claimsLines, [/\bmissing\b/, /\b(?:fix list|test findings)\b/]) ?? '';
+	assert.match(
+		missingReport,
+		/\b(?:also|together with|plus|as well as|carr\w*|with)\b/,
+		'step 1 relaunches a claims-only test-writer when the round test-writer report is missing, dropping its own fix list',
+	);
+	assert.doesNotMatch(
+		missingReport,
+		/\bin place of the fix list\b/,
+		'step 1 still replaces the fix list of a missing round test-writer report with the claims',
+	);
+});
+
+test('should state the claims procedure as the fix-round test-writer continued after the implementer replies when the Fix round mode pins behaviour claims', () => {
+	const claims = blocksOf(markdownSection(testWriterFixMode(), 'Fix round mode')).find((block) => /^\s*\*\*Behaviour claims\.\*\*/.test(block));
+	assert.ok(claims, `${testWriterFixModePath} › Fix round mode lost its Behaviour claims paragraph`);
+	assert.ok(
+		sentenceWithAll(claims, [/\bcontinu\w*/, /\bimplementer\b/]),
+		'the Fix round mode does not pin the claims as the same test-writer continued after the implementer replies',
+	);
+	assert.doesNotMatch(claims, /\bclaims batch\b/, 'the Fix round mode still pins the claims in a separate claims batch');
+});
+
+test('should review a polish round whose fix list holds no CRITICAL by the correctness lens alone of each environment the polish diff touches after step 7.5 when step 9 runs the polish round', () => {
+	const rule = blocksOf(leaderNumberedStep(9)).find((block) => /\bpolish\b/.test(block) && /\bno CRITICAL\b/.test(block));
+	assert.ok(rule, 'step 9 does not give a polish round whose fix list holds no CRITICAL its own review');
+	assert.match(rule, /\bstep 7\.5\b/, 'the polish review is not verified by step 7.5 over its environments');
+	assert.match(rule, /\bonly the correctness lens\b|\bcorrectness lens alone\b/, 'the polish review is not the correctness lens alone');
+	assert.match(
+		rule,
+		/\beach environment the polish diff touches\b/,
+		'the polish review does not launch one correctness lens per environment the polish diff touches',
+	);
+	assert.match(rule, /\bdelta variant\b/, 'the polish review correctness lens does not run its delta variant');
+	assert.match(rule, /\bpolish diff only\b|\bonly the polish diff\b|\bover the polish diff\b/, 'the polish review is not scoped to the polish diff');
+	assert.match(
+		rule,
+		/\bevery prior finding\b[^.]*\bpolish list\b/,
+		'the polish review correctness lens does not judge every prior finding of the polish list',
+	);
+});
+
+test('should keep the full delta panel when the polish round resolves a CRITICAL', () => {
+	assert.ok(
+		sentenceWithAll(leaderNumberedStep(9), [/\bpolish\b/, /\bresolves a CRITICAL\b/, /\bdelta panel\b/]),
+		'step 9 does not keep the full delta panel for a polish round that resolves a CRITICAL',
+	);
+});
+
+test('should run the merge and finalize of a polish review with --polish over the previous round snapshot when step 9d reviews a polish round with no CRITICAL', () => {
+	assert.ok(
+		sentenceWithAll(leaderNumberedStep(9), [/`merge` and `finalize` run with `--previous [^`]*_round\{N-1\}\.md --polish`/]),
+		'step 9d no longer runs the polish review merge and finalize with --previous <snapshot> --polish',
+	);
+});
+
+test('should fall back to the full delta panel without --polish and keep the run going when merge --polish fails because no environment holds a prior finding', () => {
+	const sentence = sentenceWithAll(leaderNumberedStep(9), [/`merge --polish` fails because no environment holds a prior finding/]);
+	assert.ok(sentence, 'step 9d lost the fall-back for a merge --polish that no environment can judge');
+	assert.match(sentence, /\bit has no file, or its file lies under no environment's Paths\b/, 'the fall-back does not name both causes');
+	assert.match(
+		sentence,
+		/\bfull delta panel\b[^;]*\bwith no `--polish`/,
+		'the fall-back does not review the polish round with the full delta panel without --polish',
+	);
+	assert.match(sentence, /\bthat failure never ends the run\b/, 'the fall-back lets the merge --polish failure end the run');
+});
+
+test('should run finalize with --polish exactly when the merged report carries a Polish Review section when step 1 resumes a review round at its merged report', () => {
+	assert.ok(
+		leaderNumberedStep(1).includes(
+			'and with `--polish` exactly when `_merged` carries a `### Polish Review` section (its `merge` ran with `--polish`, step 9d › Polish review)',
+		),
+		'the step 1 _merged resume line no longer runs finalize with --polish when _merged carries a ### Polish Review section',
+	);
+});
+
+test('should resume an approved polish round with no CRITICAL as a polish review merged with --polish and falling back to the full delta panel when step 1 resumes a review round at its lens reports', () => {
+	const step = leaderNumberedStep(1);
+	assert.ok(
+		step.includes(
+			'A round that reviews a polish round whose fix list held no CRITICAL — the snapshot `review_{change}_round{N-1}.md` is `APPROVED` and no finding of its polish list is CRITICAL — is a polish review',
+		),
+		'the step 1 lens-reports resume line no longer recognises a polish review from an APPROVED snapshot with no CRITICAL in its polish list',
+	);
+	assert.ok(
+		step.includes(
+			'relaunch the missing correctness lenses that step 9d › Polish review selects and run `merge` with `--previous openspec/progress/review_{change}_round{N-1}.md --polish`; when that `merge --polish` fails, the fall-back of step 9d › Polish review applies (the full delta panel, with no `--polish`)',
+		),
+		'the step 1 lens-reports resume line no longer merges a resumed polish review with --polish and its fall-back',
+	);
+});
+
+test('should admit the unqueued S or M guardrails of a curation written before guardrails were queued as Follow-ups when step 10 and the role boundaries list what a Follow-up is', () => {
+	assert.ok(
+		leaderNumberedStep(10).includes('and, for a curation written before guardrails were queued, its unqueued guardrails of size S or M (step 1)'),
+		'the step 10 Follow-ups bullet no longer admits the unqueued S or M guardrails of a pre-change curation',
+	);
+	assert.ok(
+		leaderRole().includes('(with the unqueued S or M ones of a curation written before guardrails were queued, step 1), nothing else'),
+		'the role boundaries no longer admit the unqueued S or M guardrails of a pre-change curation as Follow-ups',
+	);
+});
+
+test('should point to step 9.5 Curator guardrails with no restated queue rule when step 12e launches the curator on APPROVED', () => {
+	const step = leaderLetteredSubstep(12, 'e');
+	assert.ok(
+		step.includes('its guardrails follow step 9.5 › Curator guardrails.'),
+		'step 12e no longer points its guardrails to step 9.5 › Curator guardrails',
+	);
+	assert.doesNotMatch(step, /\bsize S or M\b|\bS or M\b|\bnever a harness issue\b/, 'step 12e still restates the S/M queue rule of step 9.5');
+});
+
+test('should route a harness learning like every other guardrail, queued at S or M and a Follow-up only at L, when curator item 7 lists it', () => {
+	const curator = curatorRole();
+	assert.ok(
+		curator.includes('is routed like every other guardrail below (queued at size S or M, a Follow-up only at size L)'),
+		'curator item 7 no longer routes a harness learning like every other guardrail',
+	);
+	assert.doesNotMatch(curator, /never as a Follow-up/, 'curator item 7 still says a harness learning is never a Follow-up');
+});
+
+test('should leave out the pending files an open docs PR moves or rewrites and the guardrail entries an open guardrail PR implements or archives when the learnings-curator Phase 0 guard runs', () => {
+	const guard = sliceBetween(
+		readSourceText(join(repoRoot, '.claude/routines/learnings-curator.md'), 'utf8'),
+		/^4\. GUARD — queue already in flight\./m,
+		/^\d+\. /m,
+		'the learnings-curator Phase 0 in-flight guard',
+	).replace(/\s+/g, ' ');
+	assert.match(
+		guard,
+		/\bEvery pending file such a PR moves or rewrites \(/,
+		'the Phase 0 guard no longer leaves out pending files an open docs PR rewrites',
+	);
+	assert.match(
+		guard,
+		/\bevery `guardrail` entry such a PR implements or archives \(its body or its files list name it\) is OUT of this run too: Phase 3 leaves it in its pending file as it is, Phase 5 never implements its group again\b/,
+		'the Phase 0 guard no longer leaves out the guardrail entries an open guardrail PR implements or archives',
+	);
+});
+
+test('should exclude the pending files an open curation PR moves or rewrites and the guardrail entries an open guardrail PR implements or archives when the curate-learnings Pitfalls list the in-flight work', () => {
+	assert.ok(
+		readSourceText(join(repoRoot, curateLearningsPath), 'utf8').includes(
+			'- Pending files moved or rewritten by a curation PR that is still open, and the `guardrail` entries a guardrail PR that is still open implements or archives, stay on',
+		),
+		'the curate-learnings Pitfalls no longer exclude rewritten pending files and in-flight guardrail entries',
+	);
+});
+
+test('should name the mode source for the rules of one of its modes when the harness README says how to change a role prompt or behaviour', () => {
+	assert.ok(
+		harnessReadme().includes(
+			'edit the neutral body in `harness/roles/<role>.md`, or, for the rules of one of its modes, the mode source `harness/roles/modes/<role>/<mode>.md` (see "Role modes")',
+		),
+		'How to change X › A role prompt or behaviour no longer names the mode source',
+	);
+});
+
+test("should point the Fix round mode at the role body's Run what you wrote and leave no code-batch selection sentence in the artifact mode when the mode files are read", () => {
+	assert.ok(
+		testWriterFixMode().includes("with the commands of your role body's `## Run what you wrote`"),
+		"the Fix round mode no longer points at the role body's ## Run what you wrote",
+	);
+	assert.doesNotMatch(
+		implementerArtifactMode(),
+		/## Contract Batch|\bprotocol above\b/,
+		'the artifact mode still carries the code-batch selection sentence that refers to the protocol above and ## Contract Batch',
+	);
+});
+
+test('should launch the judge of every polish-list finding or define a fall-back for a missing judge report when the polish review picks its correctness lenses for a finding whose environment the polish diff does not touch', () => {
+	const rule = blocksOf(leaderNumberedStep(9)).find((block) => block.includes('**Polish review.**'));
+	assert.ok(rule, 'step 9 lost its Polish review rule');
+	const launchesEveryJudge = sentencesOf(rule).some((sentence) =>
+		/\bcorrectness lens of each environment the polish diff touches,? (?:and|or|plus)\b[^.:]*\benvironment\b[^.:]*\b(?:finding|polish list|judge)\b/.test(
+			sentence,
+		),
+	);
+	const fallsBackOnMissingJudge = sentencesOf(rule).some(
+		(sentence) =>
+			/`merge --polish`/.test(sentence) &&
+			/\bfails?\b/.test(sentence) &&
+			/\b(?:not found|missing|not launched|judge report|for any reason|whatever the reason|any failure)\b/.test(sentence),
+	);
+	assert.ok(
+		launchesEveryJudge || fallsBackOnMissingJudge,
+		'a polish-list finding whose environment the polish diff does not touch has no judge lens and no fall-back when merge --polish fails naming its missing judge report',
+	);
+});
+
+test('should launch and assign the judge of every open prior finding of the snapshot or fall back on any merge --polish failure when the snapshot holds an open prior finding outside the polish list', () => {
+	const rule = blocksOf(leaderNumberedStep(9)).find((block) => block.includes('**Polish review.**'));
+	assert.ok(rule, 'step 9 lost its Polish review rule');
+	const sentences = sentencesOf(rule);
+	const judgesEveryOpenPriorFinding = sentences.some(
+		(sentence) =>
+			/\b(?:every|each|all)(?: of the)? (?:open )?prior findings?\b(?![^.;]*?\bof the polish list\b)[^.]*?(?:\bsnapshot\b|_round\{N-1\}|\boutside the polish list\b|\bnot on the polish list\b|\bpolish list or not\b|\bout of hand\b)/.test(
+				sentence,
+			) && /\b(?:judges?|judged|assigns?|launch(?:es|ed)?)\b/.test(sentence),
+	);
+	const fallsBackOnAnyFailure = sentences.some(
+		(sentence) =>
+			/`merge --polish`[^.]*\bfails?\b/.test(sentence) &&
+			/\bfull delta panel\b/.test(sentence) &&
+			(/`merge --polish` fails?\b(?!\s+because\b)/.test(sentence) ||
+				/\b(?:any|every|whatever)(?: other)? (?:failure|reason|cause)\b|\bfails? for any\b|\bfor another (?:reason|cause)\b|\bwhatever the (?:reason|cause)\b/.test(
+					sentence,
+				) ||
+				(/\bnot found\b|\bmissing judge report\b/.test(sentence) && /\bno resolution row\b/.test(sentence))),
+	);
+	assert.ok(
+		judgesEveryOpenPriorFinding || fallsBackOnAnyFailure,
+		'an open prior finding of the snapshot outside the polish list (one step 9 ruled out of hand) gets no launched judge and no fall-back, so merge --polish fails naming its missing judge report or resolution row with no defined path',
+	);
+});
+
+test('should launch the correctness lens of each environment that judges an open prior finding of the snapshot and have it judge every such finding on or off the polish list when step 9d picks the polish review lenses', () => {
+	const rule = blocksOf(leaderNumberedStep(9)).find((block) => block.includes('**Polish review.**'));
+	assert.ok(rule, 'step 9 lost its Polish review rule');
+	assert.ok(
+		rule.includes(
+			'by only the correctness lens of each environment the polish diff touches and of each environment that judges an open prior finding of the snapshot (',
+		),
+		'the Polish review no longer launches the correctness lens of each environment that judges an open prior finding of the snapshot',
+	);
+	assert.ok(
+		rule.includes(
+			'judges every prior finding of the snapshot in its environment that is neither deferred nor resolved, on the polish list or ruled out of hand by step 9 (a Follow-up, a harness issue), whichever lens owns it',
+		),
+		'the Polish review lens no longer judges every open prior finding of the snapshot, on the polish list or ruled out of hand by step 9',
+	);
+	assert.doesNotMatch(
+		rule,
+		/\beach environment that judges a finding of the polish list\b|\bjudges every prior finding of the polish list in its environment\b/,
+		'the Polish review still limits its judges to the findings of the polish list',
+	);
+});
+
+function fixTestsTemplateClaimsBullet() {
+	const claims = sliceBetween(leaderRole(), /^### Fix-Tests Template/m, /^### /m, 'the leader Fix-Tests Template')
+		.split('\n')
+		.filter((line) => line.startsWith('- Behaviour claims'))
+		.find((line) => line.includes('fix-tests'));
+	assert.ok(claims, 'the Fix-Tests Template lost its Behaviour claims bullet');
+	return claims;
+}
+
+test('should state the claims relaunch rule once in the step 1 claims resume line and point the Fix Template, the Fix-Tests Template and the Fix round mode at it when a resumed round relaunches a claims test-writer', () => {
+	const claimsLine = leaderNumberedStep(1)
+		.split('\n')
+		.find((line) => line.includes('`### Claims pinned`') && line.includes('`### Behaviour claims`'));
+	assert.ok(claimsLine, 'step 1 has no resume line for a test-writer fix report without ### Claims pinned');
+	assert.ok(
+		claimsLine.includes(
+			'This line is the one home of that relaunch rule. When that report exists, the relaunch carries the claims only, and its prompt tells the test-writer to keep every existing section of the report as it is and add `### Claims pinned` to it.',
+		),
+		'the step 1 claims resume line no longer declares itself the one home of the relaunch rule whose prompt tells the test-writer to keep the report sections',
+	);
+	const fixTemplateClaims = fixTemplateClaimsBullet();
+	assert.ok(
+		fixTemplateClaims.includes(
+			"A round with no test-writer in that environment launches one with this template, `subagent_type: 'test-writer'`, the line `Mode: fix round` and those rows verbatim (the claims only); a resumed round whose test-writer did not survive relaunches it as step 1's claims resume line states.",
+		),
+		"the Fix Template claims bullet no longer points a resumed round's relaunch at step 1's claims resume line",
+	);
+	assert.doesNotMatch(
+		fixTemplateClaims,
+		/\bsection by section\b|\bwhen that report is missing\b/,
+		'the Fix Template claims bullet restates the relaunch rule of step 1',
+	);
+	const fixTestsClaims = fixTestsTemplateClaimsBullet();
+	assert.ok(
+		fixTestsClaims.includes(
+			"in place of the `--- TEST FAILURE ---` block (the claims only); a resumed batch whose test-writer did not survive relaunches it as step 1's claims resume line states.",
+		),
+		"the Fix-Tests Template claims bullet no longer points a resumed batch's relaunch at step 1's claims resume line",
+	);
+	assert.doesNotMatch(
+		fixTestsClaims,
+		/\bkeeps its sections as they are\b|\bthat block together with those rows\b/,
+		'the Fix-Tests Template claims bullet restates the relaunch rule of step 1',
+	);
+	const fixModeClaims =
+		blocksOf(markdownSection(testWriterFixMode(), 'Fix round mode')).find((block) => /^\s*\*\*Behaviour claims\.\*\*/.test(block)) ?? '';
+	assert.ok(
+		fixModeClaims.includes(
+			'pins them the same way, and a relaunch prompt says whether you write the whole report or add to the one that exists (leader step 1).',
+		),
+		'the Fix round mode no longer defers the relaunch report rule to the relaunch prompt of leader step 1',
+	);
+	assert.doesNotMatch(
+		fixModeClaims,
+		/\bRelaunched into a round report that already exists\b/,
+		'the Fix round mode restates the relaunch rule of leader step 1',
+	);
+});
+
+test('should start no further round and list each fixable finding left as Not fixed (round cap) when a cap or the polish round is spent', () => {
+	const rule = blocksOf(leaderNumberedStep(9)).find((block) => block.includes('**Round caps never create'));
+	assert.ok(rule, 'step 9 lost its round-caps rule');
+	assert.doesNotMatch(rule, /\bleftover round\b/, 'the round-caps rule still runs a bounded leftover round');
+	assert.ok(
+		sentenceWithAll(rule, [/\bno further round\b/, /`Not fixed \(round cap\)/]),
+		'the round-caps rule does not list each fixable finding left as Not fixed (round cap) with no further round',
+	);
+});
+
+test('should end the review loop with no leftover round and list each fixable finding left as Not fixed (round cap) when step 9f reaches the round cap', () => {
+	const step = leaderLetteredSubstep(9, 'f');
+	assert.doesNotMatch(step, /\bleftover round\b/, 'step 9f still runs a bounded leftover round at the cap');
+	assert.match(step, /`Not fixed \(round cap\)/, 'step 9f does not list each fixable finding left at the cap as Not fixed (round cap)');
+});
+
+test('should name no leftover round in any harness role, mode, skill, routine or harness doc when a cap or the polish round leaves fixable findings', () => {
+	const offenders = findRestatements(repoRoot, { owners: [], signature: /\bleftover round\b/i }, ownershipFiles);
+	assert.deepEqual(offenders, [], `a leftover round is still named at:\n${offenders.join('\n')}`);
 });
 
 test('leader step 11e keeps the files of an audit in progress', () => {
@@ -5575,8 +6199,8 @@ test('the harness README notes once that resume state of a multi-step leader flo
 });
 
 test('the test-writer Red mode makes a red test fail on a value assertion, not only on a stub not implemented: error, with a second assertion or case when the stub throws first', () => {
-	const owner = testWriterRolePath;
-	const testWriter = testWriterRole();
+	const owner = testWriterRedModePath;
+	const testWriter = testWriterRedMode();
 	const rules = blocksOf(markdownSection(testWriter, 'Red mode')).filter((block) => /\bvalue assertion\b/.test(block));
 	assert.equal(rules.length, 1, `${owner} › Red mode does not state the value-assertion rule exactly once`);
 	const [rule] = rules;
@@ -5593,17 +6217,17 @@ test('the test-writer Red mode makes a red test fail on a value assertion, not o
 		'the second assertion or case does not fail on a value once the stub is replaced',
 	);
 	assert.equal(
-		blocksOf(testWriter).filter((block) => /\bvalue assertion\b/.test(block)).length,
+		blocksOf(`${testWriterRole()}\n\n${testWriter}`).filter((block) => /\bvalue assertion\b/.test(block)).length,
 		1,
-		`${owner} states the value-assertion rule more than once`,
+		`${testWriterRolePath} and ${owner} state the value-assertion rule more than once`,
 	);
 	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /once the stub is replaced/ }, ownershipFiles);
 	assert.deepEqual(restatements, [], `the value-assertion rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
 });
 
 function testWriterRedEvidenceRule() {
-	const rules = blocksOf(markdownSection(testWriterRole(), 'Red mode')).filter((block) => block.startsWith('- **Red evidence.**'));
-	assert.equal(rules.length, 1, `${testWriterRolePath} › Red mode does not state the Red evidence rule exactly once`);
+	const rules = blocksOf(markdownSection(testWriterRedMode(), 'Red mode')).filter((block) => block.startsWith('- **Red evidence.**'));
+	assert.equal(rules.length, 1, `${testWriterRedModePath} › Red mode does not state the Red evidence rule exactly once`);
 	return rules[0];
 }
 
@@ -5662,8 +6286,8 @@ test('the tests lens Red evidence flags a fail row quoting a not implemented: st
 });
 
 test('the test-writer Fix round mode pins both the producer and the consumer of each fix so deleting either turns a test red', () => {
-	const owner = testWriterRolePath;
-	const testWriter = testWriterRole();
+	const owner = testWriterFixModePath;
+	const testWriter = testWriterFixMode();
 	const rules = blocksOf(markdownSection(testWriter, 'Fix round mode')).filter((block) => /\bproducer\b/.test(block));
 	assert.equal(rules.length, 1, `${owner} › Fix round mode does not state the producer-and-consumer rule exactly once`);
 	const [rule] = rules;
@@ -5673,17 +6297,17 @@ test('the test-writer Fix round mode pins both the producer and the consumer of 
 	assert.match(rule, /\bconsumer\b[^.]*\breads\b/, 'the rule does not define the consumer as what reads it');
 	assert.match(rule, /\bdeleting either\b[^.]*\bred\b/, 'the rule does not make deleting either side turn a test red');
 	assert.equal(
-		blocksOf(testWriter).filter((block) => /\bproducer\b/.test(block)).length,
+		blocksOf(`${testWriterRole()}\n\n${testWriter}`).filter((block) => /\bproducer\b/.test(block)).length,
 		1,
-		`${owner} states the producer-and-consumer rule more than once`,
+		`${testWriterRolePath} and ${owner} state the producer-and-consumer rule more than once`,
 	);
 	const restatements = findRestatements(repoRoot, { owners: [owner], signature: /both the producer[^.\n]*and the consumer/ }, ownershipFiles);
 	assert.deepEqual(restatements, [], `the producer-and-consumer rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
 });
 
 test('the test-writer Fix round mode pins every added or reworded clause of a governed rule text with a rule-exceptions row that fails once the clause is reverted and names the clause each row pins', () => {
-	const owner = testWriterRolePath;
-	const testWriter = testWriterRole();
+	const owner = testWriterFixModePath;
+	const testWriter = testWriterFixMode();
 	const rules = blocksOf(markdownSection(testWriter, 'Fix round mode')).filter((block) => /\brule-exceptions\b/.test(block));
 	assert.equal(rules.length, 1, `${owner} › Fix round mode does not state the governed-rule-clause rule exactly once`);
 	const rule = rules[0].replace(/\s+/g, ' ');
@@ -5699,7 +6323,11 @@ test('the test-writer Fix round mode pins every added or reworded clause of a go
 	);
 	assert.match(rule, /\bfails when the clause is reverted\b/, 'the rule does not make the row fail when the clause is reverted');
 	assert.match(rule, /\bname\b[^.]*\bthe clause each row pins\b/, 'the rule does not have the report name the clause each row pins');
-	assert.match(rule, /\bthe round, a polish or leftover round included, adds or rewords\b/, 'the rule no longer covers a polish or leftover round');
+	assert.match(
+		rule,
+		/\bthe round, a polish round included, adds or rewords\b/,
+		'the rule does not cover a polish round, or still names a leftover round',
+	);
 	assert.match(
 		rule,
 		/\(a role, skill, routine or main spec under `harness\/`, `\.agents\/skills\/`, `\.claude\/routines\/` or `openspec\/specs\/`\)/,
@@ -5709,30 +6337,27 @@ test('the test-writer Fix round mode pins every added or reworded clause of a go
 	assert.deepEqual(restatements, [], `the governed-rule-clause rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
 });
 
-test('the test-writer Fix round mode gives the governed-rule-clause pins only to the claims batch, from the wording its claim rows quote, and names each pinned clause under Claims pinned', () => {
-	const owner = testWriterRolePath;
-	const rules = blocksOf(markdownSection(testWriterRole(), 'Fix round mode')).filter((block) => /\brule-exceptions\b/.test(block));
+test('the test-writer Fix round mode gives the governed-rule-clause pins to the claim pins of the round test-writer, from the wording its claim rows quote, and names each pinned clause under Claims pinned', () => {
+	const owner = testWriterFixModePath;
+	const rules = blocksOf(markdownSection(testWriterFixMode(), 'Fix round mode')).filter((block) => /\brule-exceptions\b/.test(block));
 	assert.equal(rules.length, 1, `${owner} › Fix round mode does not state the governed-rule-clause rule exactly once`);
 	const [rule] = rules;
+	assert.match(rule, /^\s*\*\*Governed rule clauses\.\*\*/, 'the Fix round mode lost its Governed rule clauses paragraph');
+	assert.doesNotMatch(rule, /\bclaims batch\b/, 'the governed-rule-clause rule still gives the pins to a separate claims batch');
 	assert.match(
 		rule,
-		/\*\*Governed rule clauses\.\*\* The claims batch \(Behaviour claims above\) pins each claim row stating that the round\b/,
-		'the governed-rule-clause rule no longer gives the pins to the claims batch',
+		/\bin place of a test that runs the row's command\b[^.]*\ba row in `scripts\/harness\/rule-exceptions\.test\.mjs`/,
+		'the claim pins no longer write a rule-exceptions row in place of a test running the claim command',
 	);
 	assert.match(
 		rule,
-		/\bin place of a test that runs the row's command, it writes a row in `scripts\/harness\/rule-exceptions\.test\.mjs`/,
-		'the claims batch no longer writes a rule-exceptions row in place of a test running the claim command',
+		/\bunder `### Claims pinned` the clause each row pins\b/,
+		'the report no longer names each pinned clause under ### Claims pinned',
 	);
 	assert.match(
 		rule,
-		/\bits report must name under `### Claims pinned` the clause each row pins\b/,
-		'the claims batch report no longer names each pinned clause under ### Claims pinned',
-	);
-	assert.match(
-		rule,
-		/\bOnly the claims batch pins these clauses, from the wording its claim rows quote\./,
-		'the rule no longer keeps the governed-clause pins to the claims batch',
+		/\bfrom the wording (?:its|the) claim rows quote\b/,
+		'the governed-clause pins no longer come from the wording the claim rows quote',
 	);
 	assert.doesNotMatch(rule, /### Coverage/, 'the rule still names the pinned clauses under ### Coverage');
 });
@@ -5743,8 +6368,8 @@ test('the implementer Behaviour claims row lists each governed rule clause a fix
 	const rule = section.replace(/\s+/g, ' ');
 	assert.match(
 		rule,
-		/\bA fix round, a polish or leftover round included, that adds or rewords a clause of a governed rule text \(a role, skill, routine or main spec under `harness\/`, `\.agents\/skills\/`, `\.claude\/routines\/` or `openspec\/specs\/`\) also lists each such clause as a row\b/,
-		'the Behaviour claims row no longer lists each governed clause a fix, polish or leftover round adds or rewords',
+		/\bA fix round, a polish round included, that adds or rewords a clause of a governed rule text \(a role, skill, routine or main spec under `harness\/`, `\.agents\/skills\/`, `\.claude\/routines\/` or `openspec\/specs\/`\) also lists each such clause as a row\b/,
+		'the Behaviour claims row does not list each governed clause a fix or polish round adds or rewords, or still names a leftover round',
 	);
 	assert.match(
 		rule,
@@ -5757,6 +6382,119 @@ test('the implementer Behaviour claims row lists each governed rule clause a fix
 		ownershipFiles,
 	);
 	assert.deepEqual(restatements, [], `the governed-clause claim row is restated outside ${owner} at:\n${restatements.join('\n')}`);
+});
+
+const namedSectionsReading = /\bsections?\b[^.]*\brefers? to\b/;
+
+function leaderDigestTemplateSection(heading) {
+	const step = leaderNumberedStep(6);
+	const start = step.indexOf(`\n   ## ${heading}\n`);
+	assert.notEqual(start, -1, `the step 6 digest template has no ## ${heading} section`);
+	const end = step.indexOf('\n   ## ', start + 1);
+	return end === -1 ? step.slice(start) : step.slice(start, end);
+}
+
+test('should name the ## sections to read in the Architecture, Conventions and Domain models lines of the step 6 digest template when an implementer or test-writer batch gets its digest', () => {
+	for (const heading of ['Architecture', 'Conventions', 'Domain models']) {
+		assert.match(
+			leaderDigestTemplateSection(heading),
+			/read: § /,
+			`the digest template's ## ${heading} lost its section pointer "read: § <Section>"`,
+		);
+	}
+});
+
+test('should name architecture.md in full only for the contract batch and the first implementer batch of an entry without one when the step 6 digest template is filled', () => {
+	const architecture = leaderDigestTemplateSection('Architecture');
+	assert.match(architecture, /read: § /, 'the digest template ## Architecture lost its section pointer');
+	assert.match(architecture, /contract batch/, 'the digest template ## Architecture no longer names the contract batch for the full read');
+	assert.match(
+		architecture,
+		/first implementer batch/,
+		"the digest template ## Architecture no longer names an entry's first implementer batch for the full read",
+	);
+	assert.match(
+		architecture,
+		/\bread it in full only in the digest of an entry's contract batch, of the first implementer batch of an entry without one, and of every review lens and the curator\b/,
+		'the digest template ## Architecture no longer restricts the full read to the contract batch, the first implementer batch of an entry without one, the review lenses and the curator',
+	);
+});
+
+test('should read only the named sections plus the sections they refer to and architecture.md in full only for the contract batch or the first batch of an entry without one when step 6 states the Doc sections rule', () => {
+	const rule = generatedIndentedLine(leaderNumberedStep(6), '**Doc sections rule**');
+	assert.ok(rule, 'the leader lost its Doc sections rule');
+	assert.match(
+		rule,
+		/\ban implementer or test-writer digest names, on each doc line, the `##` sections of that doc that bear on the files and layers its batch touches, as `read: § <Section>, § <Section>`/,
+		'the Doc sections rule no longer names the sections of each doc line of an implementer or test-writer digest',
+	);
+	assert.match(
+		rule,
+		/\bthe agent reads those sections plus any section they refer to, and no other part of the doc\./,
+		'the Doc sections rule no longer limits the agent to the named sections plus the sections they refer to',
+	);
+	assert.match(
+		rule,
+		/`architecture\.md` is named `read it in full` only in the digest of a queue entry's contract batch and of the first implementer batch of an entry that has no contract batch; the entry's later batches get named sections\./,
+		'the Doc sections rule no longer restricts the full architecture.md read to the contract batch or the first batch of an entry without one',
+	);
+});
+
+test('should cap the skills of an implementer or test-writer batch at 3 and split a batch needing more at the plan when step 6 lists its skills', () => {
+	const step = leaderNumberedStep(6);
+	const rule = generatedIndentedLine(step, leaderSkillsRuleStart);
+	assert.ok(rule, 'the leader lost its Skills rule');
+	assert.match(
+		rule,
+		/implementer or test-writer batch[^;]*at most 3/,
+		'the Skills rule no longer caps an implementer or test-writer batch at 3 skills',
+	);
+	assert.match(rule, /split[^;]*step 5|step 5[^;]*split/, 'the Skills rule no longer splits a batch needing more than 3 skills at the plan (step 5)');
+	assert.match(
+		leaderDigestTemplateSection('Skills'),
+		/at most 3/,
+		'the digest template ## Skills no longer caps an implementer or test-writer batch at 3 lines',
+	);
+	assert.doesNotMatch(step, /2–5/, 'step 6 still states the 2–5 skill cap');
+});
+
+test('should keep every environment doc in full and an uncapped skill list in the digests of the review lenses and the curator when step 6 builds them', () => {
+	const step = leaderNumberedStep(6);
+	const rule = generatedIndentedLine(step, leaderSkillsRuleStart);
+	assert.ok(rule, 'the leader lost its Skills rule');
+	assert.match(rule, /each review lens gets[^;]*with no cap/, 'the Skills rule no longer keeps the review lens skills uncapped');
+	assert.match(rule, /the curator gets[^;]*with no cap/, 'the Skills rule no longer keeps the curator skills uncapped');
+	assert.match(
+		step,
+		/(?:review lens|lenses)[^.]*curator[^.]*\bin full\b|curator[^.]*(?:review lens|lenses)[^.]*\bin full\b/,
+		'step 6 no longer states that the review lens and curator digests read every environment doc in full',
+	);
+});
+
+test('should read only the sections the digest names plus any section they refer to when the implementer reads its docs', () => {
+	const step = markdownSection(implementerRole(), 'Protocol')
+		.split('\n')
+		.find((line) => line.startsWith('1. '));
+	assert.ok(step, 'the implementer Protocol lost its step 1');
+	assert.match(step, namedSectionsReading, 'implementer Protocol step 1 no longer reads only the named sections plus the sections they refer to');
+	assert.match(
+		step,
+		/\bread the sections each one names \(`read: § <Section>, …`\) plus any section they refer to, and no other part of that doc; a doc the digest names `in full` you read in full\./,
+		'implementer Protocol step 1 no longer forbids reading any other part of a doc whose sections the digest names',
+	);
+});
+
+test('should read only the sections the digest names plus any section they refer to when the test-writer reads its docs', () => {
+	assert.match(
+		markdownSection(testWriterRole(), 'Inputs'),
+		namedSectionsReading,
+		'test-writer Inputs no longer reads only the named sections plus the sections they refer to',
+	);
+	assert.match(
+		markdownSection(testWriterRole(), 'Inputs'),
+		/\bOf each doc the digest names with `read: § <Section>, …`, read only those sections plus any section they refer to; a doc it names `in full` you read in full\./,
+		'test-writer Inputs no longer reads only the sections a doc line names',
+	);
 });
 
 const quotedLiteral = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;
@@ -5870,4 +6608,141 @@ test('the pasted-predicate check reports two helpers sharing a body, a markdownS
 		'lookup markdownSection(skill(),LIT).split(LIT).find(startsWith(LIT)) inline in the tests at lines 19, 25',
 		"predicate .find(startsWith('5. **Conformance**')) inline in the tests at lines 19, 25",
 	]);
+});
+
+function leaderLetteredSubstep(stepNumber, label) {
+	return sliceBetween(
+		leaderNumberedStep(stepNumber),
+		new RegExp(`^ +${label}\\. `, 'm'),
+		/\n(?: +[a-z]\d?\. |\d+(?:\.\d+)?\. \*\*)/,
+		`leader step ${stepNumber}${label}`,
+	);
+}
+
+function sentenceWithAll(text, patterns) {
+	return sentencesOf(text).find((sentence) => patterns.every((pattern) => pattern.test(sentence)));
+}
+
+test('should continue the contract implementer with the green batch prompt when a green batch of the same entry and environment follows its contract batch', () => {
+	const sentence = sentenceWithAll(leaderLetteredSubstep(7, 'b'), [/\bcontinu\w*/, /\bcontract\b/, /\bimplementer\b/, /\bgreen batch/]);
+	assert.ok(sentence, 'leader step 7b does not continue the contract implementer for the green batches');
+	assert.match(sentence, /\bentry\b/, 'the step 7b continuation is not bound to the same entry');
+	assert.match(sentence, /\benvironment\b/, 'the step 7b continuation is not bound to the same environment');
+});
+
+test('should continue the red test-writer with the close prompt when the close phase of the same entry and environment follows its red phase', () => {
+	const sentence = sentenceWithAll(leaderLetteredSubstep(7, 'b3'), [/\bcontinu\w*/, /\bred\b/, /\btest-writer\b/]);
+	assert.ok(sentence, 'leader step 7b3 does not continue the red test-writer for the close phase');
+	assert.match(sentence, /\bentry\b/, 'the step 7b3 continuation is not bound to the same entry');
+	assert.match(sentence, /\benvironment\b/, 'the step 7b3 continuation is not bound to the same environment');
+});
+
+test('should send the next template non-digest parts plus the changed digest sections when the leader continues an agent of the entry', () => {
+	assert.ok(
+		sentenceWithAll(leaderNumberedStep(7), [/\bcontinu\w*/, /\bnon-digest\b/, /\btemplate\b/, /\bdigest sections?\b/, /\bchang\w*/]),
+		'leader step 7 does not send the next template non-digest parts plus the changed digest sections on a continuation',
+	);
+});
+
+test('should continue the entry agents for the fix batches only when the block has one queue entry in that environment', () => {
+	const sentence = sentenceWithAll(leaderLetteredSubstep(9, 'b'), [/\bcontinu\w*/, /\bonly when\b/, /\b(?:one|exactly one|a single) queue entry\b/]);
+	assert.ok(sentence, 'leader step 9b does not limit fix-round reuse to a block with one queue entry in the environment');
+	assert.match(sentence, /\benvironment\b/, 'the step 9b reuse condition does not name the environment');
+	assert.match(sentence, /\bimplementer\b|\btest-writer\b|\bagents?\b/, 'the step 9b reuse condition does not name the agents it continues');
+});
+
+test('should launch a new agent with the same template when a new entry, another environment, a parallel batch, a resumed session or a failed continuation comes', () => {
+	const sentence = sentenceWithAll(leaderRole(), [/\bnew agent\b/, /\bsame template\b/, /\bresumed session\b/]);
+	assert.ok(sentence, 'the leader does not launch a new agent with the same template when the continued agent is not available');
+	for (const [pattern, label] of [
+		[/\bnew (?:queue )?entry\b/, 'a new entry'],
+		[/\b(?:another|a different|other) environment\b/, 'another environment'],
+		[/\bparallel batch/, 'a parallel batch'],
+		[/\bfailed continuation\b/, 'a failed continuation'],
+	]) {
+		assert.match(sentence, pattern, `the new-agent rule does not name ${label}`);
+	}
+});
+
+test('should never continue a lens, a finding verifier, the curator or the revert-planner when a later round or step launches them', () => {
+	const sentence = sentenceWithAll(leaderRole(), [/\b(?:never|not)\b (?:be )?continu\w*/, /\blens/]);
+	assert.ok(sentence, 'the leader does not state that review lenses are never continued');
+	assert.match(sentence, /\bverifiers?\b/, 'the never-continued rule does not name the finding verifiers');
+	assert.match(sentence, /\bcurator\b/, 'the never-continued rule does not name the curator');
+	assert.match(sentence, /\brevert-planner\b/, 'the never-continued rule does not name the revert-planner');
+});
+
+test('should launch the phase agent anew when step 1 resumes an entry at its red or close phase', () => {
+	for (const start of ['- `impl_{change}[_{issue-id}]_contract[_{env}].md` present and no red report', '- every green batch present and no']) {
+		const line = leaderIndentedLine(start);
+		assert.ok(line, `leader step 1 lost its resume line "${start}"`);
+		assert.match(line, /→ (?:re)?launch\b/, `the resume line "${start}" no longer launches the phase agent`);
+		assert.doesNotMatch(line, /\bcontinu\w*/, `the resume line "${start}" continues an agent the resumed session no longer holds`);
+	}
+});
+
+for (const [role, text] of [
+	['implementer', implementerRole],
+	['test-writer', testWriterRole],
+]) {
+	test(`should switch to the mode file of the next phase when a continuation message reaches the ${role}`, () => {
+		const sentence = sentenceWithAll(text(), [/\bcontinuation\b/, /\bnext\b/, /\bprompt\b/, /\bmode\b/]);
+		assert.ok(sentence, `the ${role} role does not state that a continuation message carries the next phase prompt`);
+		assert.match(sentence, /\bfile\b/, `the ${role} continuation statement does not switch to that mode file`);
+	});
+}
+
+test('should launch the green batches with the Implementer Template when the entry has no contract batch to continue', () => {
+	assert.ok(
+		sentenceWithAll(leaderLetteredSubstep(7, 'b'), [/\bno contract batch\b/, /\blaunches its green batches with the Implementer Template\b/]),
+		'leader step 7b does not launch the green batches of an entry without a contract batch with the Implementer Template',
+	);
+});
+
+test('should send each environment the Close Template prompt in parallel in a single message when the leader continues the red test-writers', () => {
+	const sentence = sentenceWithAll(leaderLetteredSubstep(7, 'b3'), [/\bcontinu\w*/, /\btest-writer\b/, /\bin parallel in a single message\b/]);
+	assert.ok(sentence, 'leader step 7b3 does not continue the red test-writers of every environment in parallel in a single message');
+	assert.match(sentence, /\bClose Template's prompt\b/, 'the step 7b3 continuation does not send the Close Template prompt');
+	assert.match(sentence, /`Mode: close`/, 'the step 7b3 continuation does not name the close mode line');
+});
+
+test('should launch a new agent with the Fix Template for each fix batch when the block has several queue entries in that environment', () => {
+	assert.ok(
+		sentenceWithAll(leaderLetteredSubstep(9, 'b'), [
+			/\botherwise each fix batch launches a new agent with the Fix Template\b/,
+			/\bbecause a fix list can span entries\b/,
+		]),
+		'leader step 9b does not launch new fix agents when the block holds several queue entries in the environment',
+	);
+});
+
+for (const [role, text] of [
+	['implementer', implementerRole],
+	['test-writer', testWriterRole],
+]) {
+	test(`should apply the changed digest sections over the digest it already holds when a continuation message reaches the ${role}`, () => {
+		assert.ok(
+			sentenceWithAll(text(), [/\bonly the digest sections that changed\b/, /\bapply them over the digest you already hold\b/]),
+			`the ${role} role does not apply the changed digest sections of a continuation over the digest it holds`,
+		);
+	});
+}
+
+test('should validate the merged digest in step 0 when a continuation message reaches the implementer', () => {
+	assert.ok(
+		sentenceWithAll(implementerRole(), [/\bapply them over the digest you already hold, which is what step 0 validates\b/]),
+		'the implementer role does not validate the merged digest of a continuation in step 0',
+	);
+});
+
+test('should write the tests from the Intent and the specs whether launched new or continued when the test-writer opening describes its role', () => {
+	const opening = testWriterRole().split('\n\n')[1];
+	assert.doesNotMatch(opening, /\barrive fresh\b/, 'the test-writer opening still claims the agent always arrives fresh');
+	const sentence = sentenceWithAll(opening, [/\bwhether launched new or continued\b/, /\bnever from the implementer's reasoning\b/]);
+	assert.ok(sentence, 'the test-writer opening does not keep its tests independent of the implementer reasoning for a continued agent');
+	assert.match(
+		sentence,
+		/\byou write the tests from the Intent and the specs\b/,
+		'the test-writer opening does not name the Intent and the specs as the source of its tests',
+	);
 });

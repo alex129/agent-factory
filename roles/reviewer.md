@@ -14,6 +14,8 @@ In PROPOSAL mode the `<report path>` of the reply line in Rules is the report pa
 
 {{include:review-core}}
 
+{{include:review-modes}}
+
 ## Proposal Review
 
 This section applies ONLY in PROPOSAL mode (a `--- PROPOSAL REVIEW ---` block is present in your prompt). In Full Review and Delta Re-Review mode, ignore it entirely. Here you review the artifacts of one OpenSpec change — `exploration.md`, `proposal.md`, `design.md`, the spec deltas under `specs/` and `tasks.md` — before any {{project:tracker.name}} issue or code depends on them. You never edit an artifact: your findings go back to the leader, which routes the fixable ones to the single implementer artifact fix batch of the light audit.

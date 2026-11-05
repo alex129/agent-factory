@@ -7,6 +7,7 @@ import {
 	environmentSectionOrder,
 	environmentsByTasksRank,
 	HARNESS_ENVIRONMENT_ID,
+	HARNESS_ENVIRONMENT_PATHS,
 	indentBlock,
 	loadProjectBinding,
 	PROJECT_BINDING_FILE,
@@ -29,19 +30,24 @@ const AGENT_ROLES = ['leader', 'implementer', 'test-writer', 'reviewer', ...REVI
 
 const CLAUDE_SKILLS_DIR = '.claude/skills';
 const CODEX_SKILLS_DIR = '.codex/skills';
+const CLAUDE_MODES_DIR = '.claude/agent-modes';
+const CODEX_MODES_DIR = '.codex/agent-modes';
+const MODE_SOURCES_DIR = 'modes';
 
 const CLAUDE_ROLE_TOKENS = {
 	'{{explore}}': 'Explore',
 	'{{agents-dir}}': '.claude/agents',
 	'{{skills-dir}}': CLAUDE_SKILLS_DIR,
-	'{{continue-agent}}': "`SendMessage` addressed to that implementer's agent id (the id returned when you launched it)",
+	'{{modes-dir}}': CLAUDE_MODES_DIR,
+	'{{continue-agent}}': "`SendMessage` addressed to that agent's id (the id returned when you launched it)",
 };
 
 const CODEX_ROLE_TOKENS = {
 	'{{explore}}': 'explore',
 	'{{agents-dir}}': '.codex/agents',
 	'{{skills-dir}}': CODEX_SKILLS_DIR,
-	'{{continue-agent}}': '`followup_task` addressed to that same implementer agent',
+	'{{modes-dir}}': CODEX_MODES_DIR,
+	'{{continue-agent}}': '`followup_task` addressed to that same agent',
 };
 
 function renderRoleBody(body, tokens) {
@@ -102,6 +108,17 @@ function renderRole(harnessDir, role, binding, providerTokens) {
 	const rendered = renderRoleBody(renderProjectText(readRoleBody(harnessDir, role), binding, file), providerTokens);
 	assertTokensResolved(rendered.replace(INLINE_INCLUDE_TOKEN, ''), file);
 	return rendered;
+}
+
+function buildModeFiles(harnessDir, binding, providerTokens, modesDir) {
+	const sourcesDir = path.join(harnessDir, 'roles', MODE_SOURCES_DIR);
+	if (!fs.existsSync(sourcesDir)) return [];
+	return readDirFiles(sourcesDir, MODE_SOURCES_DIR)
+		.filter((entry) => entry.path.endsWith('.md'))
+		.map((entry) => ({
+			path: `${modesDir}${entry.path.slice(MODE_SOURCES_DIR.length)}`,
+			content: Buffer.from(renderRole(harnessDir, entry.path.slice(0, -'.md'.length), binding, providerTokens), 'utf8'),
+		}));
 }
 
 function skillTokens(provider, roleTokens) {
@@ -198,7 +215,7 @@ export const HARNESS_ENVIRONMENT = {
 			"Red rows (harness exemption, when a hook's decision, a governed rule or the seal checker changes) → one batch per `## N. Harness: <area>` area → close",
 		parallel: 'No (sequential)',
 	},
-	paths: ['harness/', 'scripts/harness/', '.agents/skills/', '.claude/routines/', 'docs/harness/', 'harness/skill-evals/'],
+	paths: HARNESS_ENVIRONMENT_PATHS,
 	security_review: false,
 	domain_design_paths: [],
 	domain_design_skills: [],
@@ -344,11 +361,13 @@ const GITATTRIBUTES_END = '# END harness-generated';
 function gitattributesEntries(ruleApps) {
 	return [
 		'.claude/agents/** linguist-generated=true',
+		`${CLAUDE_MODES_DIR}/** linguist-generated=true`,
 		'.claude/skills/** linguist-generated=true',
 		'.claude/rules/** linguist-generated=true',
 		'.claude/settings.json linguist-generated=true',
 		'CLAUDE.md linguist-generated=true',
 		'.codex/agents/** linguist-generated=true',
+		`${CODEX_MODES_DIR}/** linguist-generated=true`,
 		'.codex/hooks/** linguist-generated=true',
 		'.codex/skills/** linguist-generated=true',
 		'.codex/config.toml linguist-generated=true',
@@ -632,9 +651,9 @@ export function renderCodexRoleAppendices(binding) {
 		implementer: `## Platform notes (Codex)
 
 - You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only two scoped checks, each with exactly one \`--filter <pkg>\`: \`pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…\`, where every path is a \`.test.*\`/\`.spec.*\` file (not a directory, not under \`integration/\` or \`e2e/\`), and \`pnpm --filter <pkg> ts-check\`. It blocks every other verification command: the root \`pnpm ts-check\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate. In a \`## N. Harness: <area>\` batch you may also run \`pnpm harness:build\`, \`pnpm harness:check\` and \`pnpm harness:test\`: a harness red row runs only through \`pnpm harness:test\`, so that is how a harness green batch runs its red rows. In a green batch the scoped vitest paths are the red files the leader lists: run them, never edit them.
-- In a contract batch (the leader's prompt says \`contract batch\`), follow \`## Contract Batch\` of your body: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; \`pnpm --filter <pkg> ts-check\` must pass before you reply.
+- In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\`: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; \`pnpm --filter <pkg> ts-check\` must pass before you reply.
 - On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
-- In an artifact batch (the leader's prompt says \`artifact batch\`), follow \`## Artifact Batch\` of your body: write with \`apply_patch\` only under \`openspec/changes/<change>/\` and your report under \`openspec/progress/\`, never code, tests or any other path. There you may also run \`openspec status --change <change> --json\`, \`openspec instructions <artifact> --change <change> --json\` and \`openspec validate <change> --strict\`, and you run \`openspec validate <change> --strict\` before replying \`done -> <path>\` or \`blocked -> <path>\`.
+- In an artifact batch (the leader's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/implementer/artifact.md\`: write with \`apply_patch\` only under \`openspec/changes/<change>/\` and your report under \`openspec/progress/\`, never code, tests or any other path. There you may also run \`openspec status --change <change> --json\`, \`openspec instructions <artifact> --change <change> --json\` and \`openspec validate <change> --strict\`, and you run \`openspec validate <change> --strict\` before replying \`done -> <path>\` or \`blocked -> <path>\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
@@ -824,6 +843,8 @@ export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRo
 		content: Buffer.from(composeRoleInstructions(leaderBody, appendices.leader), 'utf8'),
 	});
 
+	files.push(...buildModeFiles(harnessDir, binding, CODEX_ROLE_TOKENS, CODEX_MODES_DIR));
+
 	files.push({
 		path: '.codex/hooks.json',
 		content: Buffer.from(CODEX_HOOKS_JSON, 'utf8'),
@@ -863,7 +884,7 @@ export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRo
 	return {
 		files,
 		deletions: [],
-		managedDirs: ['.codex/agents', '.codex/hooks', '.codex/skills'],
+		managedDirs: ['.codex/agents', CODEX_MODES_DIR, '.codex/hooks', '.codex/skills'],
 	};
 }
 
@@ -885,6 +906,8 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 			content: Buffer.from(frontmatter + appendProjectSkills(body, skillsSection), 'utf8'),
 		});
 	}
+
+	files.push(...buildModeFiles(harnessDir, binding, CLAUDE_ROLE_TOKENS, CLAUDE_MODES_DIR));
 
 	const skillsRoot = path.join(repoRoot, '.agents', 'skills');
 	const claudeSkillTokens = skillTokens(claude, CLAUDE_ROLE_TOKENS);
@@ -928,7 +951,7 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 	return {
 		files,
 		deletions: ['.claude/commands', '.claude/hooks'],
-		managedDirs: ['.claude/agents', '.claude/skills', '.claude/rules'],
+		managedDirs: ['.claude/agents', CLAUDE_MODES_DIR, '.claude/skills', '.claude/rules'],
 	};
 }
 

@@ -9,7 +9,14 @@ How a learning travels from a feature run to the docs: a run queues it in `opens
 
 ## Queue File Contract
 
-One file per issue, `openspec/learnings/pending/<issue>.md`, on `{{project:ci.base_branch}}`. `<issue>` is a {{project:tracker.name}} id (`{{project:tracker.issue_prefix}}XXXX.md`) for a feature run, or `nightly-YYYY-MM-DD` (`nightly-YYYY-MM-DD.md`, with `issue: nightly-YYYY-MM-DD` in the frontmatter) for a run of the `nightly-repair` routine, which has no {{project:tracker.name}} issue. Both names are valid queue files and are curated, merged, cited and archived the same way. The frontmatter names the run; each entry is a `## N.` section with exactly these fields:
+One file per issue, `openspec/learnings/pending/<issue>.md`, on `{{project:ci.base_branch}}`. `<issue>` is a {{project:tracker.name}} id (`{{project:tracker.issue_prefix}}XXXX.md`) for a feature run, or `nightly-YYYY-MM-DD` (`nightly-YYYY-MM-DD.md`, with `issue: nightly-YYYY-MM-DD` in the frontmatter) for a run of the `nightly-repair` routine, which has no {{project:tracker.name}} issue. Both names are valid queue files and are curated, merged, cited and archived the same way. The frontmatter names the run; each entry is a `## N.` section with exactly the fields of the sample below. A `guardrail` entry adds one field, right after `Tipo`:
+
+```md
+Tipo: guardrail
+Objetivo: harness | project
+```
+
+The sample:
 
 ```md
 ---
@@ -19,7 +26,7 @@ env: [backend, mobile]
 date: 2026-10-15
 ---
 ## 1. <regla en una línea>
-Tipo: invariant | procedure
+Tipo: invariant | procedure | guardrail
 Destino propuesto: <conventions file> › Testing  |  skill <name> › <Section>  |  new skill <env>-<tema>
 Evidencia: <report › finding>; <file:line>; <CI run url>
 Tamaño: S | M
@@ -27,6 +34,7 @@ Texto: <la regla redactada, lista para pegar>
 ```
 
 - `Tipo` is the writer's classification; `Destino propuesto` is a proposal. The curation decides the real destination with the routing table below and may overrule both. A destination the queuing pull request itself modified is valid: the curation applies the entry to the merged file, and the learning is queued, never turned into a follow-up for that reason.
+- A `guardrail` entry is a check of a curation report's `### Guardrails` (Writing a Queue Entry). Its `Objetivo` is the report's `Target`. Its `Destino propuesto` is the file the check lives in and its `Texto` is the check stated as a rule. A `guardrail` entry without `Objetivo` is malformed.
 - `Evidencia` lists every piece, separated by `;`. `Tamaño` is `S` (one sentence or bullet) or `M` (a short paragraph or a recipe of a few steps).
 - `Texto` is the rule as it will be pasted: a rule ("use X when Y, never Z"), never a description of code.
 - A file that does not parse (missing frontmatter key, an entry without `Texto` or `Evidencia`) is not guessed at: each unparseable entry is discarded with `Descartado: entrada mal formada (<campo>)`.
@@ -49,7 +57,7 @@ Read every pending file before deciding anything.
 - **Same rule, several entries** (same prescription in any wording, same scope): keep one entry — the `Texto` that is most precise and that the code supports — and attach every evidence of the others. Each absorbed entry is archived as `Fusionado con <issue of the kept entry>`.
 - **Contradictory entries on the same topic**: keep the one the code supports (see Verify Against the Code); discard the other with the reason. If the code decides neither, discard both.
 - **Already documented**: read the destination section and the frontmatter `description` of every owned skill. A rule already stated (in any wording) → `Descartado: ya documentado en <file › section>`. Stated wrongly → the entry corrects that rule instead of adding a second one.
-- **About the harness itself** (roles, hooks, `harness/rules/`, routines) → `Descartado: harness — follow-up manual`. It is never applied by a curation.
+- **An `invariant` or `procedure` entry about the harness itself** (roles, hooks, `harness/rules/`, routines) → `Descartado: harness — follow-up manual`. It is never applied by a curation. A `guardrail` entry is never discarded for being about the harness (Guardrail Entries).
 - **One-off defect** (specific to one feature, would not apply to a future task in the same environment) → `Descartado: no generalizable`.
 
 ## Where a Learning Goes
@@ -62,6 +70,14 @@ Read every pending file before deciding anything.
 | **New topic, no owning skill, 1 evidence** | One line in `## Pitfalls` of the closest owned skill (add the section at the end when missing) | Never create a skill on one evidence |
 
 Never a destination: an environment doc that only points at skills (an index of pointers), the generated `.claude/`/`.codex/` copies, `curate-learnings`, and every skill outside the `skills:` list of the `curator` role in `harness/roles.yaml` — the workflow skills and the imported third-party guides (`docs/harness/README.md` › Third-party skills) among them. The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
+
+## Guardrail Entries
+
+A `guardrail` entry is never applied to a doc or a skill, and the merge rule of Consolidation never absorbs one into another: the learnings-curator routine implements it in code, in a pull request of its own.
+
+- **Group and count.** The curation groups the `guardrail` entries that state the same check (the merge rule's test: same prescription in any wording, same scope) and counts the distinct runs behind each group, one per queue file, a `<issue>.md` of a feature run or a `nightly-YYYY-MM-DD.md` night.
+- **Threshold.** A `guardrail` group that at least two distinct runs queued is implemented once, as one queue entry of the routine's daily `nightly-guardrails-YYYY-MM-DD` block. A group that only one run queued waits in `pending/` for a second run and is never discarded for lack of a second evidence.
+- **Admissibility.** The Evidence Standard and Verify Against the Code still apply to each entry: an inadmissible one is discarded like any other entry, and a check the code already enforces is discarded with `Descartado: ya implementado (<file:line>)`.
 
 ## Creating and Registering a Skill
 
@@ -85,9 +101,9 @@ Before writing any `Texto`, check it against `{{project:ci.base_branch}}`:
 
 ## Writing a Queue Entry
 
-When a run records a learning, it appends an entry to `openspec/learnings/pending/<issue>.md` (creating the file with the frontmatter when absent), following the Queue File Contract: one rule per entry, the evidence already admissible, the `Texto` final. Never queue a rule about the harness itself; the curator lists it under `### Guardrails` (curator role) with target `harness`.
+When a run records a learning, it appends an entry to `openspec/learnings/pending/<issue>.md` (creating the file with the frontmatter when absent), following the Queue File Contract: one rule per entry, the evidence already admissible, the `Texto` final. A rule about the harness itself is queued only as a `guardrail` entry: the curator lists it under `### Guardrails` (curator role) with target `harness`.
 
-Every `### Guardrails` entry of a curation report carries the field `Target: harness | project`: `harness` when the proposed check lives in a harness source (a path of the `harness` row's Paths in the leader's Environment Config, the harness sources the review panel reviews with the harness digest), `project` otherwise, project tooling outside the harness sources (lint configuration, CI scripts) included. The target only describes where the check lives: the leader decides whether the guardrail is implemented in the run or becomes a {{project:tracker.name}} issue (leader step 9), and a curation never creates one.
+Every `### Guardrails` entry of a curation report carries the field `Target: harness | project`: `harness` when the proposed check lives in a harness source (a path of the `harness` row's Paths in the leader's Environment Config, the harness sources the review panel reviews with the harness digest), `project` otherwise, project tooling outside the harness sources (lint configuration, CI scripts) included. Every one of size S or M, whatever its target, is also queued as a `Tipo: guardrail` entry whose `Objetivo` is its target and whose `Destino propuesto` is the file the check lives in; one of size L is not queued and is a Follow-up of the run. No run implements a guardrail it lists, and no curation creates a tracker issue for one: the learnings-curator routine implements it (Guardrail Entries).
 
 ## Gate
 
@@ -113,11 +129,11 @@ Each processed queue file moves (`git mv`) to `openspec/learnings/archive/YYYY-M
 - `Fusionado con {{project:tracker.issue_prefix}}YYYY` (or `Fusionado con nightly-YYYY-MM-DD`)
 - `Descartado: <motivo>`
 
-Every entry of every file gets one of the three; a file is archived only when all its entries have one. Nothing stays in `pending/` that the curation read.
+Every entry other than a `guardrail` entry gets one of the three. A `guardrail` entry that is not discarded gets no result line from the docs curation and stays in `pending/`, the file rewritten with only its `guardrail` entries left when it holds others: one whose group only one run queued waits there for a second run, and one whose group at least two distinct runs queued is archived by the routine's guardrail pull request once implemented, with `Aplicado en: <file>`. A file is archived whole only when every entry has a result line.
 
 ## Pitfalls
 
-- Pending files moved by a curation PR that is still open stay on `{{project:ci.base_branch}}` until it merges: exclude them, or the next curation applies them twice.
+- Pending files moved or rewritten by a curation PR that is still open, and the `guardrail` entries a guardrail PR that is still open implements or archives, stay on `{{project:ci.base_branch}}` until it merges: exclude them, or the next curation applies or implements them twice.
 - A conventions file over budget cannot take a new rule by appending: fold or move a situational rule out to its skill in the same edit.
 - Editing the generated `.claude/skills/**` copy instead of `.agents/skills/**`: the next `pnpm harness:build` erases it and `harness:check` reports drift.
 - A skill created without its `roles.yaml` and `harness/project.yaml` (environment `skills`) registration is invisible to every agent.
