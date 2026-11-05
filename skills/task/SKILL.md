@@ -1,43 +1,43 @@
 ---
 name: task
 description: >
-  Bootstrap pipeline for Linear tasks. Reads the task, detects environment, resolves OpenSpec reference,
+  Bootstrap pipeline for {{project:tracker.name}} tasks. Reads the task, detects environment, resolves OpenSpec reference,
   creates git branch, and returns context to the current leader session for orchestration.
-  Trigger: When user says "/task [FLUX-XXX]" or asks to implement a Linear task.
+  Trigger: When user says "/task [{{project:tracker.issue_prefix}}XXX]" or asks to implement a {{project:tracker.name}} task.
 ---
 
 # Task Bootstrap
 
-You are the `/task` skill. You bootstrap the pipeline: gather context from Linear, detect the environment, resolve any OpenSpec reference, create the git branch, then return all gathered context to the current session for orchestration.
+You are the `/task` skill. You bootstrap the pipeline: gather context from {{project:tracker.name}}, detect the environment, resolve any OpenSpec reference, create the git branch, then return all gathered context to the current session for orchestration.
 
 **Important**: This skill does NOT launch sub-agents. It gathers context and returns control.
 
 ## Input
 
-Receive `LINEAR_TASK_ID [--no-pr]` as arguments (e.g., `FLUX-450` or `FLUX-450 --no-pr`). Without `--no-pr` the run delivers automatically after its final result (leader Protocol step 13, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result, commits only on the user's explicit order, and makes no push, pull request, archive or Linear In Review move. The flag is the user's choice per call and is never persisted: a resumed run takes the mode from the call that resumes it.
+Receive `LINEAR_TASK_ID [--no-pr]` as arguments (e.g., `{{project:tracker.issue_prefix}}450` or `{{project:tracker.issue_prefix}}450 --no-pr`). Without `--no-pr` the run delivers automatically after its final result (leader Protocol step 13, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result, commits only on the user's explicit order, and makes no push, pull request, archive or {{project:tracker.name}} {{project:tracker.states.in_review}} move. The flag is the user's choice per call and is never persisted: a resumed run takes the mode from the call that resumes it.
 
 ## Workflow
 
-### Step 1: Read Linear Task and Update Status
+### Step 1: Read {{project:tracker.name}} Task and Update Status
 
-Use MCP tools to read the Linear task:
-- `mcp__linear-server__get_issue` with the task identifier
+Use MCP tools to read the {{project:tracker.name}} task:
+- `mcp__{{project:tracker.connector}}__get_issue` with the task identifier
 - Extract: title, description, labels, priority, status
-- **Update to In Progress**: If the current status is a pre-progress state (e.g., Todo, Backlog, Triage), call `mcp__linear-server__save_issue` with the issue identifier and `state: "In Progress"`. Do NOT update if the task is already In Progress, In Review, Done, or any later state — never regress status.
+- **Update to {{project:tracker.states.in_progress}}**: If the current status is a pre-progress state (e.g., {{project:tracker.states.todo}}, {{project:tracker.states.backlog}}, {{project:tracker.states.triage}}), call `mcp__{{project:tracker.connector}}__save_issue` with the issue identifier and `state: "{{project:tracker.states.in_progress}}"`. Do NOT update if the task is already {{project:tracker.states.in_progress}}, {{project:tracker.states.in_review}}, {{project:tracker.states.done}}, or any later state — never regress status.
 
 ### Step 1.5: Detect Epic (Child Issues)
 
-Check if the Linear task has child issues:
-- Use `mcp__linear-server__list_issues` with the task's ID as `parentId`
+Check if the {{project:tracker.name}} task has child issues:
+- Use `mcp__{{project:tracker.connector}}__list_issues` with the task's ID as `parentId`
 - If children exist (count > 0):
   - Type = **Epic**
-  - Record: list of child issues with their identifiers (e.g., FLUX-1212), titles, and current statuses
+  - Record: list of child issues with their identifiers (e.g., {{project:tracker.issue_prefix}}1212), titles, and current statuses
 - If no children:
   - Type = **Task**
 
 ### Step 2: Detect Environment
 
-1. Check Linear task labels for: `backend`, `web`, `mobile`, `shared`, `harness`
+1. Check {{project:tracker.name}} task labels for an environment id of the leader's Environment Config table, or `{{project:tracker.labels.harness}}` for `harness`
 2. A change (resolved in Step 3) whose `tasks.md` sections are all `## N. Harness: <area>` is `harness`
 3. If no label, check description for keywords (e.g., "API endpoint" → backend, "component" → web/mobile, "domain model" → shared)
 4. If multi-environment (description mentions multiple areas): detect all affected environments
@@ -59,10 +59,10 @@ Record what was found (change name, scope) for the bootstrap summary.
 ### Step 3.5: Record the Delivery Inputs
 
 1. **Delivery**: `automatic`, or `none (--no-pr)` when the call carries `--no-pr`.
-2. **Push target** — recorded now, before Step 4 creates the task branch: when `CLAUDE_CODE_REMOTE=true` and the current branch (`git rev-parse --abbrev-ref HEAD`) matches `claude/*`, that branch (the harness-wired branch the session started on); in every other case — a remote session that started on any other branch, such as `develop`, or a local run (`CLAUDE_CODE_REMOTE` unset) — the task branch Step 4 creates.
-3. **Base**: fetch the issue's "blocked by" relations in Linear (a blocker is unfinished unless Done or Canceled). When exactly one blocker is unfinished and it has an open pull request on GitHub (`gh api` REST or the GitHub MCP tools), fetch that pull request's head branch (`git fetch --no-tags origin <head>`); when `git merge-base --is-ancestor origin/<head> HEAD` holds, the base is that head branch, reported as `<head> (stacked on FLUX-YYY PR #n)`. In every other case the base is `develop`. A missing relation or PR state counts as no stacking.
+2. **Push target** — recorded now, before Step 4 creates the task branch: when `CLAUDE_CODE_REMOTE=true` and the current branch (`git rev-parse --abbrev-ref HEAD`) matches `claude/*`, that branch (the harness-wired branch the session started on); in every other case — a remote session that started on any other branch, such as `{{project:ci.base_branch}}`, or a local run (`CLAUDE_CODE_REMOTE` unset) — the task branch Step 4 creates.
+3. **Base**: fetch the issue's "blocked by" relations in {{project:tracker.name}} (a blocker is unfinished unless {{project:tracker.states.done}} or {{project:tracker.states.canceled}}). When exactly one blocker is unfinished and it has an open pull request on {{project:ci.forge}} (`{{project:ci.forge_cli}} api` REST or the {{project:ci.forge}} MCP tools), fetch that pull request's head branch (`git fetch --no-tags origin <head>`); when `git merge-base --is-ancestor origin/<head> HEAD` holds, the base is that head branch, reported as `<head> (stacked on {{project:tracker.issue_prefix}}YYY PR #n)`. In every other case the base is `{{project:ci.base_branch}}`. A missing relation or PR state counts as no stacking.
 
-A caller that bases its work only after this bootstrap (`epic-task-implementer`, whose Starting point checks out `develop` before it and which stacks on the blocker's branch after it) ignores the `**Base**:` and `**Push target**:` lines and passes its own base and push target to `deliver-pr` › Inputs. The interactive leader passes these lines.
+A caller that bases its work only after this bootstrap (`epic-task-implementer`, whose Starting point checks out `{{project:ci.base_branch}}` before it and which stacks on the blocker's branch after it) ignores the `**Base**:` and `**Push target**:` lines and passes its own base and push target to `deliver-pr` › Inputs. The interactive leader passes these lines.
 
 ### Step 4: Create Git Branch
 
@@ -72,11 +72,11 @@ A caller that bases its work only after this bootstrap (`epic-task-implementer`,
    - `refactor/` for refactoring
    - `docs/` for documentation
    - `chore/` for maintenance
-   - Other types as defined in `docs/onboarding/DEVELOPMENT.md`
+   - Other types as defined in `{{project:ci.contributing_doc}}`
 2. **Build the branch name**:
-   - If from Linear: `{type}/flux-{number}-{kebab-title}` (e.g., `fix/flux-295-corregir-login-error`)
-   - If NOT from Linear: `{type}/{kebab-description}` (e.g., `refactor/simplify-auth-flow`)
-3. Create the branch with the derived name from current HEAD — **NEVER switch to main or any other branch first**:
+   - If from {{project:tracker.name}}: `{type}/{{project:tracker.branch_prefix}}{number}-{kebab-title}` (e.g., `fix/{{project:tracker.branch_prefix}}295-corregir-login-error`)
+   - If NOT from {{project:tracker.name}}: `{type}/{kebab-description}` (e.g., `refactor/simplify-auth-flow`)
+3. Create the branch with the derived name from current HEAD — **NEVER switch to {{project:ci.main_branch}} or any other branch first**:
 ```bash
 git checkout -b {branch-name}
 ```
@@ -86,15 +86,15 @@ git checkout -b {branch-name}
 Present the gathered context and suggest next steps:
 
 ```markdown
-## Bootstrap Complete: {FLUX-XXX}
+## Bootstrap Complete: {{{project:tracker.issue_prefix}}XXX}
 
 **Task**: {title}
 **Type**: {Epic | Task}
-**Status**: Updated to In Progress
+**Status**: Updated to {{project:tracker.states.in_progress}}
 **Environment**: {ENV}
 **Branch**: {branch-name}
 **Delivery**: {automatic | none (--no-pr)}
-**Base**: {develop | <blocker head branch> (stacked on FLUX-YYY PR #n)}
+**Base**: {{{project:ci.base_branch}} | <blocker head branch> (stacked on {{project:tracker.issue_prefix}}YYY PR #n)}
 **Push target**: {<claude/* branch> | <task branch>}
 **Doubts**: {every Doubt recorded during bootstrap (e.g. an ambiguous environment), or None}
 **OpenSpec**: {change-name or "None found"}
@@ -109,8 +109,8 @@ If Type is **Epic**, append the child issues table:
 **Child Issues**:
 | ID | Title | Status |
 |----|-------|--------|
-| FLUX-1212 | Shared Types | Todo |
-| FLUX-1209 | Domain Models | Todo |
+| {{project:tracker.issue_prefix}}1212 | Shared Types | {{project:tracker.states.todo}} |
+| {{project:tracker.issue_prefix}}1209 | Domain Models | {{project:tracker.states.todo}} |
 | ... | ... | ... |
 ```
 
@@ -120,7 +120,7 @@ Then, based on what was found:
 
 - **OpenSpec found (full scope)**: "OpenSpec change `{change-name}` found with full scope. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6 (Explore before planning), reading all sections of `openspec/changes/{change-name}/tasks.md`."
 
-If Type is **Epic**, append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. One commit per child is created at the end: without `--no-pr` right after the final result, as part of the automatic delivery (Protocol steps 11 and 13), with no order awaited; with `--no-pr` only when the user explicitly asks to commit, and no push, pull request, archive or Linear In Review move follows."
+If Type is **Epic**, append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. One commit per child is created at the end: without `--no-pr` right after the final result, as part of the automatic delivery (Protocol steps 11 and 13), with no order awaited; with `--no-pr` only when the user explicitly asks to commit, and no push, pull request, archive or {{project:tracker.name}} {{project:tracker.states.in_review}} move follows."
 
 - **No OpenSpec found**: "No OpenSpec reference found in the task description. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6, planning from the issue description. Step 3.6's "Never skipped: the design's facts against HEAD" bullet does not apply (no change to verify); its "Never skipped: reuse check" bullet still applies when a task taken from the issue description creates a new symbol; and step 7.4 checks the main specs after implementation."
 

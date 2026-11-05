@@ -20,8 +20,8 @@ should_not_trigger:
     route_to: create-pr
     why: "test-impact only decides the impacted tests before the PR; opening the PR of already pushed code is create-pr."
   - prompt: "Review PR #842 with the reviewer sub-agent and post the verdict as inline comments."
-    route_to: code-review-fluxput
-    why: "Reviewing a PR and posting a GitHub review is code-review-fluxput; test-impact never reviews code."
+    route_to: code-review-pr
+    why: "Reviewing a PR and posting a GitHub review is code-review-pr; test-impact never reviews code."
   - prompt: "Implement FLUX-2490 from Linear: read the task, detect the environment and set up the branch."
     route_to: task
     why: "Bootstrapping a Linear task is the task skill; test-impact is used only after implementing."

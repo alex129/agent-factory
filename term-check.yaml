@@ -1,0 +1,23 @@
+terms:
+  - Next.js
+  - Capacitor
+  - Fastify
+  - TanStack
+  - Tailwind
+  - next-intl
+  - Better Auth
+  - PostgreSQL
+  - Playwright
+  - shadcn
+allow:
+  - openspec/progress
+  - openspec/changes
+  - openspec/specs
+  - openspec/learnings
+  - 'pnpm harness:'
+  - pnpm openspec:check
+  - scripts/harness/
+  - Follow-ups
+  - Rollback
+  - architecture.md
+  - conventions.md

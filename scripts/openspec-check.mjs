@@ -1,14 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryEnvironmentBinding } from './project-binding.mjs';
 
-const ENVIRONMENT_RANKS = new Map([
-	['Shared', 0],
-	['Backend', 1],
-	['Web', 2],
-	['Mobile', 2],
-]);
-const ORDER_HINT = 'sections go Shared → Backend → Web / Mobile';
+const ORDER_HINT_PREFIX = 'sections go ';
 const SECTION_HEADER = /^## (\d+)\. (.+?)(?: \[FLUX-\d+\])?\s*$/;
 const ANY_SECTION_HEADER = /^## /;
 const DESCRIPTION_SEPARATOR = ' — ';
@@ -33,6 +28,14 @@ const REQUIREMENT_HEADER = /^### Requirement:/;
 const SCENARIO_HEADER = /^#### Scenario:/;
 const OPEN_ITEM_MARKER = /^\s*>\s*(?:\*\*)?Open Item\s+\d+/i;
 const DELTAS_REQUIRING_SCENARIOS = new Set(['ADDED', 'MODIFIED']);
+
+export function environmentRanksFromBinding(binding) {
+	return new Map(environmentsByTasksRank(binding).map((environment) => [environment.label, environment.tasks_rank]));
+}
+
+export function orderHintFromBinding(binding) {
+	return `${ORDER_HINT_PREFIX}${environmentSectionOrder(binding)}`;
+}
 
 export function formatFinding({ artifact, line, message }) {
 	return `${artifact}:${line} ${message}`;
@@ -151,12 +154,14 @@ export function checkSectionHeader(text) {
 	return { environment, harness, finding: sectionHeaderFinding({ environment, name, harness }) };
 }
 
-function sectionOrderCheck() {
+function sectionOrderCheck(binding) {
+	const ranks = environmentRanksFromBinding(binding);
+	const orderHint = orderHintFromBinding(binding);
 	let highest = { rank: -1, environment: '' };
 	return (environment) => {
-		const rank = ENVIRONMENT_RANKS.get(environment);
+		const rank = ranks.get(environment);
 		if (rank === undefined) return null;
-		if (rank < highest.rank) return `${environment} section after ${highest.environment}: ${ORDER_HINT}`;
+		if (rank < highest.rank) return `${environment} section after ${highest.environment}: ${orderHint}`;
 		highest = { rank, environment };
 		return null;
 	};
@@ -188,10 +193,10 @@ function verifyFindings(text, { harness, currentTaskIsTestWriter }) {
 	});
 }
 
-export function checkTasks(content, artifact = 'tasks.md') {
+export function checkTasks(content, artifact = 'tasks.md', binding = loadRepositoryEnvironmentBinding()) {
 	const findings = [];
 	const report = (line, message) => findings.push({ artifact, line, message });
-	const orderFinding = sectionOrderCheck();
+	const orderFinding = sectionOrderCheck(binding);
 	let section = openSection(false);
 
 	for (const { text, number, fenced } of unfencedLines(content)) {
@@ -259,10 +264,10 @@ function artifactPath(changeDir, file) {
 	return relative(changeDir, file).split(sep).join('/');
 }
 
-export function checkChange(changeDir) {
+export function checkChange(changeDir, binding = loadRepositoryEnvironmentBinding()) {
 	const tasksPath = join(changeDir, 'tasks.md');
 	const findings = existsSync(tasksPath)
-		? checkTasks(readFileSync(tasksPath, 'utf8'))
+		? checkTasks(readFileSync(tasksPath, 'utf8'), 'tasks.md', binding)
 		: [{ artifact: 'tasks.md', line: 1, message: 'tasks.md is missing' }];
 	for (const file of specDeltaFiles(join(changeDir, 'specs'))) {
 		findings.push(...checkSpecDelta(readFileSync(file, 'utf8'), artifactPath(changeDir, file)));

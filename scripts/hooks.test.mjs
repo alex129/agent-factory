@@ -22,7 +22,8 @@ import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 import { approvalLogPath, projectRoot, recordAsk, recordDone, repositoryRoot } from '../../harness/hooks/lib/approval-log.mjs';
 import { parseJsonLines } from '../../harness/hooks/lib/json-lines.mjs';
-import { buildClaudeManifest, buildCodexManifest, buildManifest } from './build.mjs';
+import { buildClaudeManifest, buildCodexManifest, buildManifest, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS } from './build.mjs';
+import { loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const hooksDir = join(repoRoot, 'harness', 'hooks');
@@ -1689,6 +1690,18 @@ function resolvePlaceholders(span) {
 	return span.replace(/<[A-Za-z][^<>\s|]*>/g, 'x').replace(/(?<!\$)\{[A-Za-z_][^{}\s]*\}/g, 'x');
 }
 
+function rendersProjectTokens(relativePath) {
+	if (/^harness\/roles\/[^/]+\.md$/.test(relativePath)) return true;
+	const skill = relativePath.match(/^\.agents\/skills\/([^/]+)\/SKILL\.md$/);
+	return skill !== null && PROCESS_SKILLS.includes(skill[1]);
+}
+
+function prescribedText(relativePath, text) {
+	if (!rendersProjectTokens(relativePath)) return text;
+	const binding = loadRepositoryBinding();
+	return renderProjectTokens(renderProjectBlocks(text, binding, PROJECT_BLOCK_RENDERERS, relativePath), binding, relativePath);
+}
+
 function prescribedCommands() {
 	const files = [
 		...markdownFiles(join(repoRoot, 'harness', 'roles')),
@@ -1698,7 +1711,8 @@ function prescribedCommands() {
 	const commands = [];
 	for (const file of files) {
 		const seen = new Set();
-		for (const span of commandSpans(readFileSync(file, 'utf8'))) {
+		const relativePath = file.slice(repoRoot.length + 1);
+		for (const span of commandSpans(prescribedText(relativePath, readFileSync(file, 'utf8')))) {
 			const containsGuardedBinary = span.split(/[\s;&|(){}'"`]+/).some((token) => GUARD_BINARIES.has(token));
 			if (!containsGuardedBinary || seen.has(span)) {
 				continue;
@@ -1717,6 +1731,15 @@ test('commandSpans extracts multi-backtick spans, nested fences and tilde fences
 	assert.deepEqual(commandSpans('a ``` b'), []);
 	assert.deepEqual(commandSpans('````markdown\n```bash\npnpm in\n```\n````\n`pnpm after`'), ['```bash', 'pnpm in', '```', 'pnpm after']);
 	assert.deepEqual(commandSpans('~~~\n```\n$ pnpm in\n~~~\n`pnpm out`'), ['```', 'pnpm in', 'pnpm out']);
+});
+
+test('prescribed commands of roles and process skills are scanned with their project tokens rendered', () => {
+	const prefix = loadRepositoryBinding().tracker.issue_prefix;
+	const text = 'Run `git log --grep {{project:tracker.issue_prefix}}1`.\n';
+	assert.deepEqual(commandSpans(prescribedText('harness/roles/leader.md', text)), [`git log --grep ${prefix}1`]);
+	assert.deepEqual(commandSpans(prescribedText('.agents/skills/deliver-pr/SKILL.md', text)), [`git log --grep ${prefix}1`]);
+	assert.deepEqual(commandSpans(prescribedText('.agents/skills/web-e2e-tests/SKILL.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
+	assert.deepEqual(commandSpans(prescribedText('.claude/routines/nightly-repair.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
 });
 
 test('danger-guard stays silent on every command the roles, skills and routines prescribe', () => {

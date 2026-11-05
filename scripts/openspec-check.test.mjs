@@ -1,19 +1,216 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
 	checkChange,
 	checkSectionHeader,
 	checkSpecDelta,
 	checkTasks,
+	environmentRanksFromBinding,
 	formatFinding,
 	isAllowedVerifyCommand,
 	isTestWriterTask,
 	main,
+	orderHintFromBinding,
 	verifyCommandRejection,
 } from './openspec-check.mjs';
+import { loadProjectBinding } from './project-binding.mjs';
+
+const REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+function outcome(run) {
+	try {
+		return { value: run() };
+	} catch (error) {
+		return { error: String(error?.message ?? error) };
+	}
+}
+
+function rankGroups(ranks) {
+	const byRank = new Map();
+	for (const [label, rank] of ranks) byRank.set(rank, [...(byRank.get(rank) ?? []), label].sort());
+	return [...byRank.entries()].sort(([left], [right]) => left - right).map(([, labels]) => labels);
+}
+
+function bindingWithIntegrations(binding) {
+	const next = structuredClone(binding);
+	const web = next.environments.find((environment) => environment.id === 'web');
+	assert.ok(web, 'the binding has no web environment');
+	const ranks = next.environments.map((environment) => environment.tasks_rank).filter((rank) => Number.isFinite(rank));
+	next.environments.push({ ...structuredClone(web), id: 'integrations', label: 'Integrations', tasks_rank: Math.max(...ranks) + 1 });
+	return next;
+}
+
+describe('environment order from the project binding', () => {
+	test('should rank Shared, then Backend, then Web and Mobile together from the repository binding', () => {
+		assert.deepEqual(
+			outcome(() => rankGroups(environmentRanksFromBinding(loadProjectBinding(REPOSITORY_ROOT)))),
+			{ value: [['Shared'], ['Backend'], ['Mobile', 'Web']] },
+		);
+	});
+
+	test('should state the current order hint from the repository binding', () => {
+		assert.deepEqual(
+			outcome(() => orderHintFromBinding(loadProjectBinding(REPOSITORY_ROOT))),
+			{ value: 'sections go Shared → Backend → Web / Mobile' },
+		);
+	});
+
+	test('should rank a new binding environment after Web and Mobile when its tasks rank is the highest', () => {
+		assert.deepEqual(
+			outcome(() => rankGroups(environmentRanksFromBinding(bindingWithIntegrations(loadProjectBinding(REPOSITORY_ROOT))))),
+			{ value: [['Shared'], ['Backend'], ['Mobile', 'Web'], ['Integrations']] },
+		);
+	});
+
+	test('should name a new binding environment in the order hint', () => {
+		assert.deepEqual(
+			outcome(() => orderHintFromBinding(bindingWithIntegrations(loadProjectBinding(REPOSITORY_ROOT)))),
+			{ value: 'sections go Shared → Backend → Web / Mobile → Integrations' },
+		);
+	});
+
+	test('should order the sections by the binding of its own repository when the command runs from a directory with no binding', () => {
+		const root = mkdtempSync(join(tmpdir(), 'openspec-check-cli-'));
+		try {
+			const changeDir = join(root, 'openspec', 'changes', 'order');
+			mkdirSync(changeDir, { recursive: true });
+			writeFileSync(join(changeDir, 'tasks.md'), '## 1. Mobile\n\n- [ ] 1.1 Screen\n\n## 2. Shared\n\n- [ ] 2.1 Schema\n');
+			const result = spawnSync(process.execPath, [join(REPOSITORY_ROOT, 'scripts', 'harness', 'openspec-check.mjs'), 'order'], {
+				cwd: root,
+				encoding: 'utf8',
+			});
+			assert.deepEqual(
+				{ status: result.status, binding: existsSync(join(root, 'harness', 'project.yaml')), stdout: result.stdout, stderr: result.stderr },
+				{
+					status: 1,
+					binding: false,
+					stdout: 'tasks.md:5 Shared section after Mobile: sections go Shared → Backend → Web / Mobile\n',
+					stderr: '',
+				},
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+const BINDING_FILE = join('harness', 'project.yaml');
+const REVERSED_RANKS = { mobile: 0, web: 1, backend: 2, shared: 3 };
+const MOBILE_THEN_SHARED = '## 1. Mobile\n\n- [ ] 1.1 Screen\n\n## 2. Shared\n\n- [ ] 2.1 Schema\n';
+const SHARED_THEN_MOBILE = '## 1. Shared\n\n- [ ] 1.1 Schema\n\n## 2. Mobile\n\n- [ ] 2.1 Screen\n';
+
+function reverseRanks(binding) {
+	for (const environment of binding.environments) {
+		assert.ok(Object.hasOwn(REVERSED_RANKS, environment.id), `the binding has an environment ${environment.id} this fixture does not rank`);
+		environment.tasks_rank = REVERSED_RANKS[environment.id];
+	}
+	return binding;
+}
+
+function repositoryBinding() {
+	return parseYaml(readFileSync(join(REPOSITORY_ROOT, BINDING_FILE), 'utf8'));
+}
+
+function harnessScriptsCopy({ installed, binding = repositoryBinding() }) {
+	const root = mkdtempSync(join(tmpdir(), 'openspec-check-copy-'));
+	cpSync(join(REPOSITORY_ROOT, 'scripts', 'harness'), join(root, 'scripts', 'harness'), { recursive: true });
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	writeFileSync(join(root, BINDING_FILE), stringifyYaml(binding, { lineWidth: 0 }));
+	if (installed) symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+	return root;
+}
+
+function withoutGlobalModules() {
+	const env = { ...process.env };
+	delete env.NODE_PATH;
+	return env;
+}
+
+function runCheckCopy(root, change, tasks) {
+	const changeDir = join(root, 'openspec', 'changes', change);
+	mkdirSync(changeDir, { recursive: true });
+	writeFileSync(join(changeDir, 'tasks.md'), tasks);
+	const result = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'openspec-check.mjs'), change], {
+		cwd: root,
+		env: withoutGlobalModules(),
+		encoding: 'utf8',
+	});
+	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+describe('the proposal check outside an installed repository', () => {
+	test('should check a change when it runs from a copy of the harness scripts with no installed dependencies', () => {
+		const root = harnessScriptsCopy({ installed: false });
+		try {
+			assert.deepEqual(runCheckCopy(root, 'portable', SHARED_THEN_MOBILE), {
+				status: 0,
+				stdout: '',
+				stderr: '',
+			});
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('the proposal check on a binding it cannot read', () => {
+	test('should fail naming the file, the key and the line when an environment item has no tasks_rank', () => {
+		const binding = repositoryBinding();
+		const web = binding.environments.find((environment) => environment.id === 'web');
+		assert.ok(web, 'the binding has no web environment');
+		delete web.tasks_rank;
+		const root = harnessScriptsCopy({ installed: false, binding });
+		try {
+			const itemLine = readFileSync(join(root, BINDING_FILE), 'utf8')
+				.split('\n')
+				.findIndex((line) => /^\s*- id: web$/.test(line));
+			assert.notEqual(itemLine, -1, 'the written binding has no web item line');
+			const result = runCheckCopy(root, 'unreadable', SHARED_THEN_MOBILE);
+			assert.notEqual(result.status, 0, 'the check passed on a binding it cannot read');
+			assert.ok(
+				result.stderr.includes(
+					`harness/project.yaml: environments is not a list of entries with id, label, tasks_rank (tasks_rank missing, line ${itemLine + 1})`,
+				),
+				result.stderr,
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
+
+describe('section order from a binding whose order differs from the repository one', () => {
+	test('should accept Mobile before Shared when the binding ranks Mobile first', () => {
+		assert.deepEqual(checkTasks(MOBILE_THEN_SHARED, 'tasks.md', reverseRanks(repositoryBinding())), []);
+	});
+
+	test('should report Mobile after Shared with the binding order hint when the binding ranks Mobile first', () => {
+		assert.deepEqual(checkTasks(SHARED_THEN_MOBILE, 'tasks.md', reverseRanks(repositoryBinding())), [
+			{ artifact: 'tasks.md', line: 5, message: 'Mobile section after Shared: sections go Mobile → Web → Backend → Shared' },
+		]);
+	});
+
+	test('should order the sections by the binding next to the script when the command runs from a copy whose binding ranks Mobile first', () => {
+		const root = harnessScriptsCopy({ installed: true, binding: reverseRanks(repositoryBinding()) });
+		try {
+			assert.deepEqual(
+				[runCheckCopy(root, 'accepted', MOBILE_THEN_SHARED), runCheckCopy(root, 'rejected', SHARED_THEN_MOBILE)],
+				[
+					{ status: 0, stdout: '', stderr: '' },
+					{ status: 1, stdout: 'tasks.md:5 Mobile section after Shared: sections go Mobile → Web → Backend → Shared\n', stderr: '' },
+				],
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+});
 
 const wellFormedTasks = [
 	'# Tasks',

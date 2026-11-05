@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 const RECEIVER_ID = 'fluxput-otel-receiver';
 
@@ -429,6 +430,76 @@ test('the receiver CLI exits 1 with a message on stderr when its port is taken',
 		assert.match(result.stderr, new RegExp(`^${RECEIVER_ID}: .*EADDRINUSE`));
 	} finally {
 		if (held) await new Promise((resolve) => holder.close(resolve));
+	}
+});
+
+const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const COPY_RECEIVER_ID = 'zz-otel-receiver';
+const COPY_EVENTS_LOG = ['.cache', 'zz-telemetry', 'zz-events.jsonl'];
+
+function harnessCopy(editBinding) {
+	const root = tempDir();
+	cpSync(join(REPOSITORY_ROOT, 'scripts', 'harness'), join(root, 'scripts', 'harness'), { recursive: true });
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	const binding = parseYaml(readFileSync(join(REPOSITORY_ROOT, 'harness', 'project.yaml'), 'utf8'));
+	editBinding(binding);
+	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+	symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+	return root;
+}
+
+function harnessCopyWithTelemetry() {
+	return harnessCopy((binding) => {
+		binding.telemetry = { receiver_id: COPY_RECEIVER_ID, events_log: `~/${COPY_EVENTS_LOG.join('/')}` };
+	});
+}
+
+test('the receiver CLI exits 1 naming telemetry on stderr when the project binding has no telemetry section', () => {
+	const root = harnessCopy((binding) => {
+		delete binding.telemetry;
+	});
+	try {
+		const result = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'otel-receiver.mjs')], {
+			encoding: 'utf8',
+			timeout: 10000,
+		});
+		assert.equal(result.status, 1, `status ${result.status}, signal ${result.signal}, stderr ${result.stderr}`);
+		assert.ok(result.stderr.startsWith('otel-receiver: harness/project.yaml: telemetry needs receiver_id and events_log as scalars'), result.stderr);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+async function probeCopy(root, options) {
+	const receiver = await import(pathToFileURL(join(root, 'scripts', 'harness', 'otel-receiver.mjs')).href);
+	const server = receiver.createReceiver(options);
+	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	try {
+		const response = await fetch(`http://127.0.0.1:${server.address().port}/health`);
+		return await response.json();
+	} finally {
+		server.closeAllConnections();
+		await new Promise((resolve) => server.close(resolve));
+	}
+}
+
+test('the health probe answers with the receiver id of the project binding', async () => {
+	const root = harnessCopyWithTelemetry();
+	try {
+		const logPath = join(root, 'otel-events.jsonl');
+		assert.deepEqual(await probeCopy(root, { logPath }), { receiver: COPY_RECEIVER_ID, logPath });
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the receiver writes by default to the events log of the project binding under the home directory', async () => {
+	const root = harnessCopyWithTelemetry();
+	try {
+		const body = await probeCopy(root, {});
+		assert.equal(body.logPath, join(homedir(), ...COPY_EVENTS_LOG));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
 	}
 });
 

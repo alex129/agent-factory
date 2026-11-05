@@ -1,6 +1,6 @@
 ---
 name: openspec-audit-proposal
-description: "Use when an OpenSpec change must pass the light proposal audit of the spec flow — after `openspec-propose` writes its artifacts, before `openspec-to-linear` creates Linear issues (or when it finds `review.md` missing or stale and the user asks for the audit), and before a proposer routine opens its PR. Owns the audit: size lookup from the exploration, `openspec validate --strict` and `pnpm openspec:check` always, one reviewer pass in PROPOSAL mode for size M or L (or any size in `unattended`, or for a `skip_specs: true` change whatever its size and context) with an overlap digest naming the other active changes that overlap the audited one, at most one implementer artifact fix batch followed by validate and the check script again, the contexts `propose` and `unattended`, the freshness hash, and the verdict persisted in `openspec/changes/<change>/review.md`. No implementation flow runs it. Not the human Open-Items walkthrough of a proposal PR (skill `openspec-review-proposal`)."
+description: "Use when an OpenSpec change must pass the light proposal audit of the spec flow — after `openspec-propose` writes its artifacts, before `openspec-to-linear` creates {{project:tracker.name}} issues (or when it finds `review.md` missing or stale and the user asks for the audit), and before a proposer routine opens its PR. Owns the audit: size lookup from the exploration, `openspec validate --strict` and `pnpm openspec:check` always, one reviewer pass in PROPOSAL mode for size M or L (or any size in `unattended`, or for a `skip_specs: true` change whatever its size and context) with an overlap digest naming the other active changes that overlap the audited one, at most one implementer artifact fix batch followed by validate and the check script again, the contexts `propose` and `unattended`, the freshness hash, and the verdict persisted in `openspec/changes/<change>/review.md`. No implementation flow runs it. Not the human Open-Items walkthrough of a proposal PR (skill `openspec-review-proposal`)."
 ---
 
 # OpenSpec Audit Proposal
@@ -32,22 +32,22 @@ One command, used by the Freshness Check and by the persistence step. It hashes 
 C=openspec/changes/<change>
 { for f in "$C/proposal.md" "$C/design.md" $(find "$C/specs" -name spec.md | LC_ALL=C sort); do printf '== %s\n' "$f"; cat "$f"; done
   printf '== %s\n' "$C/tasks.md"
-  sed -E -e 's/ \[FLUX-[0-9]+\][[:space:]]*$//' -e 's/^([[:space:]]*- )\[[ xX]\]/\1[ ]/' -e '/^[[:space:]]*$/d' "$C/tasks.md" \
+  sed -E -e 's/ \[{{project:tracker.issue_prefix}}[0-9]+\][[:space:]]*$//' -e 's/^([[:space:]]*- )\[[ xX]\]/\1[ ]/' -e '/^[[:space:]]*$/d' "$C/tasks.md" \
     | awk '/^## /{body=1} body || !/^[[:space:]]*>/'; } | git hash-object --stdin
 ```
 
-The normalization removes what `openspec-to-linear` and the implementers legitimately add after APPROVED: the ` [FLUX-<n>]` suffix of every `## N.` header, the checkbox state of every task, every blank line, and every `>` line of the leading block above the first `## ` header (the blocker blockquotes, wrapped continuation lines included). Those edits never make `review.md` stale; any other edit of a hashed artifact does.
+The normalization removes what `openspec-to-linear` and the implementers legitimately add after APPROVED: the ` [{{project:tracker.issue_prefix}}<n>]` suffix of every `## N.` header, the checkbox state of every task, every blank line, and every `>` line of the leading block above the first `## ` header (the blocker blockquotes, wrapped continuation lines included). Those edits never make `review.md` stale; any other edit of a hashed artifact does.
 
 ## Freshness Check
 
-Used only by `openspec-to-linear`'s precondition, by a proposer routine before it creates Linear issues, and by `code-review-fluxput` on a proposal-only PR:
+Used only by `openspec-to-linear`'s precondition, by a proposer routine before it creates {{project:tracker.name}} issues, and by `code-review-pr` on a proposal-only PR:
 
 1. `openspec/changes/<change>/review.md` missing → **missing**.
 2. Otherwise compute the Freshness Hash and compare it with the `- Artifact hash:` line of the `## Audit record` section of `review.md`. Different → **stale**. Equal → **fresh**, with the verdict on its `- Verdict:` line.
 
 Only the last `## Audit record` of `review.md` counts: when the file holds more than one, ignore every earlier record. A record written before this audit was lightened may carry `- Run` or `- Rounds:` lines; ignore them, only `- Verdict:` and `- Artifact hash:` are read.
 
-Only a fresh APPROVED `review.md`, or the user's explicit override in the `propose` context, lets Linear issues be created. A missing or stale one is cleared by running this audit again.
+Only a fresh APPROVED `review.md`, or the user's explicit override in the `propose` context, lets {{project:tracker.name}} issues be created. A missing or stale one is cleared by running this audit again.
 
 ## Files
 
@@ -74,7 +74,7 @@ openspec validate <change> --strict
 pnpm openspec:check <change>
 ```
 
-`pnpm openspec:check` (`scripts/harness/openspec-check.mjs`) checks the tasks.md shape of `openspec/config.yaml` (section headers and the dependency order of Shared, Backend, Web and Mobile; production tasks before `(test-writer)` tasks in a section; no Verification / QA / final-checks group; "Verify with" names only the allowed commands), Open Item markers in spec delta requirement text and requirements without a scenario. It prints one `artifact:line message` per finding and exits non-zero on any. Every finding of either command is a CRITICAL `Pipeline` finding (an Open Item marker one is `Spec`); none is fixed before step 3.
+`pnpm openspec:check` (`scripts/harness/openspec-check.mjs`) checks the tasks.md shape of `openspec/config.yaml` (section headers and the dependency order of the environment sections that the `tasks` rules of `openspec/config.yaml` state; production tasks before `(test-writer)` tasks in a section; no Verification / QA / final-checks group; "Verify with" names only the allowed commands), Open Item markers in spec delta requirement text and requirements without a scenario. It prints one `artifact:line message` per finding and exits non-zero on any. Every finding of either command is a CRITICAL `Pipeline` finding (an Open Item marker one is `Spec`); none is fixed before step 3.
 
 ### 3. Step B: one reviewer pass (size M or L, `unattended`, or `skip_specs`)
 
@@ -82,7 +82,7 @@ Skip this step for size `S` in the `propose` context, unless the change's `.open
 
 Build one context digest for the reviewer:
 
-- `## Intent` — per the `leader-evidence-grounding` capability for proposal audits and artifact batches: from the exploration's Problem & Goal (`openspec/changes/<change>/exploration.md`) and the source request (the user's ask, the Notion row, the Linear issue or, in a proposal-only PR review, the PR description), never from the proposal under review. When the change has no `exploration.md`, derive it from the source request and the proposal's Why and state in the section that no exploration exists. No line left empty: write `None` when a source has nothing for it.
+- `## Intent` — per the `leader-evidence-grounding` capability for proposal audits and artifact batches: from the exploration's Problem & Goal (`openspec/changes/<change>/exploration.md`) and the source request (the user's ask, the backlog row, the {{project:tracker.name}} issue or, in a proposal-only PR review, the PR description), never from the proposal under review. When the change has no `exploration.md`, derive it from the source request and the proposal's Why and state in the section that no exploration exists. No line left empty: write `None` when a source has nothing for it.
 - `## Conventions` — `openspec/config.yaml` only. The reviewer does not check environment conventions: the implementation flow applies them.
 - `## Skills` — `openspec-propose` only.
 - `## Location knowledge` — the graph queries and reads already done for this change, reduced to paths and edges, or `N/A`.
@@ -117,7 +117,7 @@ Sort every finding of step 2 and step 3, WARNINGs included:
 
 Two rules bound the fix list:
 
-- **Frozen breakdown.** Once the `## N.` headers of `tasks.md` carry `[FLUX-<n>]` tags, a fix never adds, removes, renumbers or retags a `## N.` section. A finding that needs that is a product decision.
+- **Frozen breakdown.** Once the `## N.` headers of `tasks.md` carry `[{{project:tracker.issue_prefix}}<n>]` tags, a fix never adds, removes, renumbers or retags a `## N.` section. A finding that needs that is a product decision.
 - **Open Item markers** go only in `exploration.md`, `proposal.md`, `design.md` or `tasks.md`, never in a spec delta's requirement text: there the conservative option is written as plain requirement text and the Open Item is tracked in the PR.
 
 When the fix list is empty, skip to step 5.
@@ -157,11 +157,11 @@ After the verdict, the leader writes `review.md` with Bash, without an implement
 - HEAD: <sha from 6.2>
 ```
 
-Keep the written text free of `apps/`, `packages/`, `src/` and `tests/`: refer to a finding by its artifact and line, not by the code path it cites, or `harness/hooks/block-leader-writes.sh` blocks the write. The check script's messages never print a path for that reason.
+Keep the written text free of the code roots (`{{project:code_roots}}`): refer to a finding by its artifact and line, not by the code path it cites, or `harness/hooks/block-leader-writes.sh` blocks the write. The check script's messages never print a path for that reason.
 
 The `- Artifact hash:` and `- Verdict:` lines are what every later Freshness Check reads; a new audit replaces the whole file through step 6.3.
 
-**Change-Name Fallback.** `harness/hooks/block-leader-writes.sh:10-11` blocks a leader `cp`, `>` or `>>` whose text contains `apps/`, `packages/`, `src/` or `tests/`, and `openspec/changes/<change>/` contains one of them when the change name ends in `apps`, `packages`, `src` or `tests`. `openspec-propose` and the proposer routines' slug rules forbid such names, so only a change created before this rule reaches the fallback. Only steps 6.3-6.4 move: the leader computes 6.1 and 6.2, then launches a final artifact batch after the verdict that writes `openspec/changes/<change>/review.md` with the same content (the report, verdict, context, size, findings, the hash the leader recomputed and HEAD). The batch prompt says `artifact batch`, names `Change-Name Fallback` and carries the full `review.md` content to write. This is the single exception to the leader writing `review.md` with Bash.
+**Change-Name Fallback.** `harness/hooks/block-leader-writes.sh:10-11` blocks a leader `cp`, `>` or `>>` whose text contains one of the code roots (`{{project:code_roots}}`), and `openspec/changes/<change>/` contains one of them when the change name ends in one of those root names. `openspec-propose` and the proposer routines' slug rules forbid such names, so only a change created before this rule reaches the fallback. Only steps 6.3-6.4 move: the leader computes 6.1 and 6.2, then launches a final artifact batch after the verdict that writes `openspec/changes/<change>/review.md` with the same content (the report, verdict, context, size, findings, the hash the leader recomputed and HEAD). The batch prompt says `artifact batch`, names `Change-Name Fallback` and carries the full `review.md` content to write. This is the single exception to the leader writing `review.md` with Bash.
 
 ### 7. Clean up and hand back to the caller
 
