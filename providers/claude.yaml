@@ -16,12 +16,6 @@ tools:
   shell: Bash
   file_write: Write
   file_edit: Edit
-env:
-  CLAUDE_CODE_ENABLE_TELEMETRY: "1"
-  OTEL_LOGS_EXPORTER: otlp
-  OTEL_METRICS_EXPORTER: none
-  OTEL_EXPORTER_OTLP_PROTOCOL: http/json
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:4318"
 builtin_roles: [explore]
 roles:
   leader:

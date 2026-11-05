@@ -11,7 +11,7 @@ const AUXILIARY_QUERY_SOURCE = 'auxiliary';
 const NOT_MEASURED_CODEX = 'Codex';
 const NOT_MEASURED_NO_RECEIVER = 'receptor no disponible';
 const NOT_MEASURED_NO_SESSIONS = 'sin sesiones';
-const NOT_MEASURED_NO_EVENTS = 'sin eventos';
+const NOT_MEASURED_TELEMETRY_OFF = 'telemetría no activada';
 const CACHE_RATIO_FACTOR = 1000;
 const PERCENT = 100;
 const MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
@@ -132,7 +132,7 @@ export function summarizeTokens({ events, sessionLog, metricsText, codex }) {
 	const runEvents = events.filter(
 		(event) => event !== null && typeof event === 'object' && sessions.has(event.sessionId) && !isBeforeFirstMilestone(event, milestones),
 	);
-	if (runEvents.length === 0) return unmeasuredTokens(NOT_MEASURED_NO_EVENTS);
+	if (runEvents.length === 0) return unmeasuredTokens(NOT_MEASURED_TELEMETRY_OFF);
 	const agentTypes = agentTypesOf(records);
 	return {
 		total: bucketOf(runEvents),
@@ -149,7 +149,7 @@ function tokenRow(label, bucket) {
 }
 
 export function renderTokensTable(tokens) {
-	if (!isTokenBucket(tokens?.total)) return `Tokens: no medido (${tokens?.unmeasuredReason ?? NOT_MEASURED_NO_EVENTS})\n`;
+	if (!isTokenBucket(tokens?.total)) return `Tokens: no medido (${tokens?.unmeasuredReason ?? NOT_MEASURED_TELEMETRY_OFF})\n`;
 	const roleRows = Object.entries(tokens.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket));
 	const phaseRows = PHASES.filter((phase) => isTokenBucket(tokens.byPhase?.[phase])).map((phase) => tokenRow(phase, tokens.byPhase[phase]));
 	return `${[TOKEN_TABLE_HEADER, TOKEN_TABLE_SEPARATOR, ...roleRows, ...phaseRows].join('\n')}\n`;

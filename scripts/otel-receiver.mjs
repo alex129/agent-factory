@@ -18,6 +18,15 @@ const TELEMETRY_FIELDS = ['receiver_id', 'events_log'];
 const HOME_PREFIX = '~/';
 const SCRIPT_NAME = 'otel-receiver';
 
+const PORT_OPTION = '--port';
+const LOG_OPTION = '--log';
+const MIN_PORT = 1;
+const MAX_PORT = 65535;
+const EXIT_USAGE = 2;
+const USAGE = `usage: node scripts/harness/otel-receiver.mjs [${PORT_OPTION} <n>] [${LOG_OPTION} <path>]`;
+
+class UsageError extends Error {}
+
 const API_REQUEST_BODY = 'claude_code.api_request';
 const API_REQUEST_EVENT = 'api_request';
 
@@ -123,6 +132,15 @@ function appendEvents(receiverId, logPath, events) {
 	}
 }
 
+function createEventsLog(receiverId, logPath) {
+	try {
+		mkdirSync(path.dirname(logPath), { recursive: true });
+		appendFileSync(logPath, '');
+	} catch (error) {
+		process.stderr.write(`${receiverId}: cannot create ${logPath}: ${error.message}\n`);
+	}
+}
+
 function sendJson(response, status, body) {
 	response.writeHead(status, { 'content-type': 'application/json' });
 	response.end(body);
@@ -166,20 +184,64 @@ export function createReceiver({ logPath = bindingTelemetry().eventsLog }) {
 	});
 }
 
-function startCli() {
-	let server;
+function parsePort(text) {
+	const port = Number(text);
+	if (!/^\d+$/.test(text) || port < MIN_PORT || port > MAX_PORT)
+		throw new UsageError(`${PORT_OPTION} needs an integer from ${MIN_PORT} to ${MAX_PORT}, got ${text}`);
+	return port;
+}
+
+function optionValue(args, index) {
+	const value = args[index + 1];
+	if (value === undefined || value === '' || value.startsWith('--')) throw new UsageError(`${args[index]} needs a value`);
+	return value;
+}
+
+function parseCliOptions(args) {
+	const options = { port: RECEIVER_PORT, logPath: null };
+	for (let index = 0; index < args.length; index += 2) {
+		const option = args[index];
+		if (option === PORT_OPTION) options.port = parsePort(optionValue(args, index));
+		else if (option === LOG_OPTION) options.logPath = path.resolve(underHome(optionValue(args, index)));
+		else throw new UsageError(`unknown argument: ${option}`);
+	}
+	return options;
+}
+
+function openReceiver(options) {
 	try {
-		server = createReceiver({});
+		const { receiverId, eventsLog } = bindingTelemetry();
+		const logPath = options.logPath ?? eventsLog;
+		return { receiverId, logPath, server: createReceiver({ logPath }) };
 	} catch (error) {
 		process.stderr.write(`${SCRIPT_NAME}: ${error.message}\n`);
 		process.exitCode = 1;
-		return;
+		return null;
 	}
-	server.on('error', (error) => {
-		process.stderr.write(`${bindingTelemetry().receiverId}: ${error.message}\n`);
-		process.exitCode = 1;
-	});
-	server.listen(RECEIVER_PORT, RECEIVER_HOST);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startCli();
+function readCliOptions(args) {
+	try {
+		return parseCliOptions(args);
+	} catch (error) {
+		if (!(error instanceof UsageError)) throw error;
+		process.stderr.write(`${SCRIPT_NAME}: ${error.message}\n${USAGE}\n`);
+		process.exitCode = EXIT_USAGE;
+		return null;
+	}
+}
+
+function startCli(args) {
+	const options = readCliOptions(args);
+	if (options === null) return;
+	const receiver = openReceiver(options);
+	if (receiver === null) return;
+	const { server, receiverId, logPath } = receiver;
+	server.on('error', (error) => {
+		process.stderr.write(`${receiverId}: ${error.message}\n`);
+		process.exitCode = 1;
+	});
+	server.listen(options.port, RECEIVER_HOST, () => createEventsLog(receiverId, logPath));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startCli(process.argv.slice(2));

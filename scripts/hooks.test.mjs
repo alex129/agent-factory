@@ -2763,32 +2763,43 @@ test('generated claude settings run record-approval-wait after every Bash call',
 	]);
 });
 
-const TELEMETRY_ENV = {
-	CLAUDE_CODE_ENABLE_TELEMETRY: '1',
-	OTEL_LOGS_EXPORTER: 'otlp',
-	OTEL_METRICS_EXPORTER: 'none',
-	OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json',
-	OTEL_EXPORTER_OTLP_ENDPOINT: 'http://localhost:4318',
-};
+const TELEMETRY_VARIABLES = [
+	'CLAUDE_CODE_ENABLE_TELEMETRY',
+	'OTEL_LOGS_EXPORTER',
+	'OTEL_METRICS_EXPORTER',
+	'OTEL_EXPORTER_OTLP_PROTOCOL',
+	'OTEL_EXPORTER_OTLP_ENDPOINT',
+	'OTEL_LOG_USER_PROMPTS',
+];
 
-test('the claude build renders the telemetry env block with the five variables and never exports prompts', () => {
+const TELEMETRY_TEXT = /CLAUDE_CODE_ENABLE_TELEMETRY|OTEL_/;
+
+test('the claude build from the real harness renders no env key and none of the telemetry variables', () => {
 	const root = harnessFixture('telemetry-env-');
 	try {
-		const settings = builtSettings(root);
+		const file = buildClaudeManifest(root).files.find((entry) => entry.path === '.claude/settings.json');
+		const content = file.content.toString('utf8');
 
-		assert.deepEqual(settings.env, TELEMETRY_ENV);
-		assert.equal(Object.hasOwn(settings.env ?? {}, 'OTEL_LOG_USER_PROMPTS'), false, 'prompts exported');
+		assert.equal('env' in JSON.parse(content), false, `env rendered: ${content}`);
+		assert.doesNotMatch(content, TELEMETRY_TEXT);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
 });
 
-test('the claude build keeps the PreToolUse and PostToolUse entries next to the telemetry env block', () => {
+test('the generated claude settings carry no env key and none of the telemetry variables', () => {
+	const content = readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8');
+
+	assert.equal('env' in JSON.parse(content), false, `env rendered: ${content}`);
+	assert.doesNotMatch(content, TELEMETRY_TEXT);
+});
+
+test('the claude build keeps the PreToolUse and PostToolUse entries without an env block', () => {
 	const root = harnessFixture('telemetry-env-hooks-');
 	try {
 		const settings = builtSettings(root);
 
-		assert.deepEqual(settings.env, TELEMETRY_ENV);
+		assert.equal('env' in settings, false, `env rendered: ${JSON.stringify(settings.env)}`);
 		assert.deepEqual(settings.hooks.PostToolUse, [
 			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
 		]);
@@ -2801,13 +2812,26 @@ test('the claude build keeps the PreToolUse and PostToolUse entries next to the 
 	}
 });
 
-const CLAUDE_ENV_BLOCK = /^env:\n(?: {2}.*\n)*/m;
+const CLAUDE_ENV_BLOCK = /^env:.*\n(?: {2}.*\n)*/m;
 
 function withClaudeEnv(root, block) {
-	const provider = readFileSync(join(repoRoot, 'harness', 'providers', 'claude.yaml'), 'utf8');
-	assert.match(provider, CLAUDE_ENV_BLOCK, 'source provider declares the env block');
-	writeFileSync(join(root, 'harness', 'providers', 'claude.yaml'), provider.replace(CLAUDE_ENV_BLOCK, block === null ? '' : `${block}\n`));
+	const provider = readFileSync(join(repoRoot, 'harness', 'providers', 'claude.yaml'), 'utf8').replace(CLAUDE_ENV_BLOCK, '');
+	writeFileSync(join(root, 'harness', 'providers', 'claude.yaml'), block === null ? provider : `${provider.trimEnd()}\n${block}\n`);
 }
+
+test('the claude build renders a non-empty env mapping of the provider file', () => {
+	const root = harnessFixture('telemetry-env-rendered-');
+	try {
+		withClaudeEnv(root, 'env:\n  FLUXPUT_SAMPLE_VARIABLE: "1"');
+
+		const settings = builtSettings(root);
+
+		assert.deepEqual(settings.env, { FLUXPUT_SAMPLE_VARIABLE: '1' });
+		assert.ok(settings.hooks.PreToolUse.length > 0, 'PreToolUse kept');
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
 
 test('the claude build renders no env key when env is missing or empty', () => {
 	const root = harnessFixture('telemetry-env-empty-');
@@ -2862,7 +2886,7 @@ test('the codex build carries none of the telemetry variables', () => {
 		);
 		for (const entry of configFiles) {
 			const content = entry.content.toString('utf8');
-			for (const name of [...Object.keys(TELEMETRY_ENV), 'OTEL_LOG_USER_PROMPTS']) {
+			for (const name of TELEMETRY_VARIABLES) {
 				assert.equal(content.includes(name), false, `${entry.path}: carries ${name}`);
 			}
 		}

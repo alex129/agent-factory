@@ -1133,9 +1133,15 @@ describe('summarizeTokens', () => {
 		assert.deepEqual(summarizeRun({ events, sessionLog: '' }), unmeasuredTokens('sin sesiones'));
 	});
 
-	test('should give every figure null with the reason sin eventos when no event belongs to the run sessions', () => {
-		assert.deepEqual(summarizeRun({ events: [tokenEvent('2026-11-05T08:05:00Z', { session: 's2', input: 100 })] }), unmeasuredTokens('sin eventos'));
-		assert.deepEqual(summarizeRun({ events: [] }), unmeasuredTokens('sin eventos'));
+	test('should give every figure null with the reason telemetría no activada when no event belongs to the run sessions', () => {
+		assert.deepEqual(
+			summarizeRun({ events: [tokenEvent('2026-11-05T08:05:00Z', { session: 's2', input: 100 })] }),
+			unmeasuredTokens('telemetría no activada'),
+		);
+	});
+
+	test('should give every figure null with the reason telemetría no activada when the events log is empty', () => {
+		assert.deepEqual(summarizeRun({ events: [] }), unmeasuredTokens('telemetría no activada'));
 	});
 });
 
@@ -1186,6 +1192,14 @@ describe('renderTokensTable', () => {
 	test('should say no medido with the reason when the tokens are not measured', () => {
 		assert.match(renderTokensTable(unmeasuredTokens('Codex')), /no medido \(Codex\)/);
 		assert.match(renderTokensTable(unmeasuredTokens('receptor no disponible')), /no medido \(receptor no disponible\)/);
+	});
+
+	test('should say no medido (telemetría no activada) when the figures are null and the tokens carry no reason', () => {
+		const { unmeasuredReason, ...withoutReason } = unmeasuredTokens(null);
+
+		assert.equal(unmeasuredReason, null);
+		assert.equal(renderTokensTable(withoutReason), 'Tokens: no medido (telemetría no activada)\n');
+		assert.equal(renderTokensTable(unmeasuredTokens(null)), 'Tokens: no medido (telemetría no activada)\n');
 	});
 });
 
@@ -1270,14 +1284,30 @@ describe('main tokens', () => {
 		assert.deepEqual(JSON.parse(stdout), unmeasuredTokens('sin sesiones'));
 	});
 
-	test('should print all-null tokens with the reason sin eventos and exit 0 when no event of the log belongs to the run', () => {
+	test('should print all-null tokens with the reason telemetría no activada and exit 0 when no event of the log belongs to the run', () => {
 		const { code, stdout } = withTokensRun(
 			{ events: [tokenEvent('2026-11-05T08:05:00Z', { session: 'other-run', input: 100 })] },
 			({ log, metricsFile }) => runMain(['tokens', log, metricsFile], unreachableFetch),
 		);
 
 		assert.equal(code, 0);
-		assert.deepEqual(JSON.parse(stdout), unmeasuredTokens('sin eventos'));
+		assert.deepEqual(JSON.parse(stdout), unmeasuredTokens('telemetría no activada'));
+	});
+
+	test('should print all-null tokens with the reason telemetría no activada and exit 0 when the events log exists and is empty', () => {
+		const { code, stdout } = withTokensRun({ events: [] }, ({ log, metricsFile }) => runMain(['tokens', log, metricsFile], unreachableFetch));
+
+		assert.equal(code, 0);
+		assert.deepEqual(JSON.parse(stdout), unmeasuredTokens('telemetría no activada'));
+	});
+
+	test('should render the tokens table with no medido (telemetría no activada) when the events log exists and is empty', () => {
+		const { code, stdout } = withTokensRun({ events: [] }, ({ log, metricsFile }) =>
+			runMain(['tokens', log, metricsFile, '--table'], unreachableFetch),
+		);
+
+		assert.equal(code, 0);
+		assert.match(stdout, /no medido \(telemetría no activada\)/);
 	});
 
 	test('should print the tokens object when the tokens subcommand runs from the command line', () => {
@@ -1432,7 +1462,7 @@ describe('branchDiffSize and worktreeDiffSize', () => {
 
 function tokensOfTotal(total) {
 	return total === null
-		? unmeasuredTokens('sin eventos')
+		? unmeasuredTokens('telemetría no activada')
 		: { total, byRole: { leader: total }, byPhase: {}, byModel: { [opus]: total }, unmeasuredReason: null };
 }
 

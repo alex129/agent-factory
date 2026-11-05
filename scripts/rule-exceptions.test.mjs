@@ -3643,17 +3643,18 @@ test('deliver-pr says the metrics never block the delivery', () => {
 	assert.ok(sentence, 'deliver-pr does not say the metrics never block the delivery');
 });
 
-test('the harness README documents the telemetry env block that .claude/settings.json carries', () => {
-	const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
-	const keys = Object.keys(settings.env ?? {});
-	assert.ok(keys.includes('CLAUDE_CODE_ENABLE_TELEMETRY'), '.claude/settings.json carries no telemetry env block');
-	const readme = harnessReadme();
-	const telemetry = readme.split('\n').find((line) => line.includes('`CLAUDE_CODE_ENABLE_TELEMETRY'));
-	assert.ok(telemetry, 'the README does not document the telemetry env block');
-	for (const key of keys) {
-		assert.ok(telemetry.includes(key), `the README telemetry paragraph does not name ${key}`);
+test('the harness README names the telemetry variables to set and never sets OTEL_LOG_USER_PROMPTS', () => {
+	const telemetry = sourceLine(harnessReadmePath, '**Token telemetry.**', 'the README lost its Token telemetry paragraph');
+	for (const variable of [
+		'CLAUDE_CODE_ENABLE_TELEMETRY=1',
+		'OTEL_LOGS_EXPORTER=otlp',
+		'OTEL_METRICS_EXPORTER=none',
+		'OTEL_EXPORTER_OTLP_PROTOCOL=http/json',
+		'OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318',
+	]) {
+		assert.ok(telemetry.includes(`\`${variable}\``), `the README telemetry paragraph does not name \`${variable}\``);
 	}
-	assert.match(telemetry, /`env`/, 'the README telemetry paragraph does not name the `env` block');
+	assert.match(telemetry, /`OTEL_LOG_USER_PROMPTS` is never set/, 'the README does not say OTEL_LOG_USER_PROMPTS is never set');
 });
 
 test('the harness README documents the receiver port, its per-machine log, its health probe and that the log can be deleted between runs', () => {
@@ -3700,9 +3701,41 @@ test('the harness README documents the tokens and diff subcommands, the v3 comme
 	assert.ok(perRun.includes('`<!-- run-metrics {"v":3,…} -->`'), 'the README Per-run metrics paragraph does not name the v3 comment');
 	const unmeasured = readme.split('\n').find((line) => line.includes('no medido'));
 	assert.ok(unmeasured, 'the README does not document «no medido»');
-	for (const reason of ['Codex', 'receptor no disponible', 'sin sesiones', 'sin eventos']) {
+	for (const reason of ['Codex', 'receptor no disponible', 'sin sesiones', 'telemetría no activada']) {
 		assert.ok(unmeasured.includes(`\`${reason}\``), `the README «no medido» paragraph does not name the reason \`${reason}\``);
 	}
+	assert.ok(!unmeasured.includes('`sin eventos`'), 'the README «no medido» paragraph still names the reason `sin eventos`');
+});
+
+test('the harness README says Claude Code ignores the telemetry variables in project settings and where they must be set', () => {
+	const telemetry = sourceLine(harnessReadmePath, '**Token telemetry.**', 'the README lost its Token telemetry paragraph');
+	assert.match(
+		telemetry,
+		/\bignor(?:es|ed|e)\b[^.]{0,160}\bproject\b/,
+		'the README does not say the telemetry variables are ignored in project settings',
+	);
+	assert.ok(telemetry.includes('`~/.claude/settings.json`'), 'the README does not name the user settings `~/.claude/settings.json`');
+	assert.match(telemetry, /\bmanaged settings\b/, 'the README does not name the managed settings');
+	assert.match(telemetry, /\bshell\b/, 'the README does not name the shell environment');
+	assert.match(telemetry, /\bcloud environment\b/, "the README does not name the cloud environment's variables");
+	assert.doesNotMatch(
+		telemetry,
+		/every Claude session of the repository exports/,
+		'the README still says the project settings make every Claude session export its events',
+	);
+});
+
+test('the pr-delivery spec enables the telemetry export outside the repository settings, never through the project configuration', () => {
+	const spec = readSourceText(join(repoRoot, 'openspec/specs/pr-delivery/spec.md'), 'utf8');
+	assert.ok(
+		!spec.includes('The project configuration SHALL enable that export'),
+		'the pr-delivery spec still lets the project configuration enable the telemetry export',
+	);
+	const exportSentence = sentencesOf(spec).find(
+		(sentence) => /\bexport\b/.test(sentence) && /\boutside the repository'?s?\b[^.]{0,40}\bsettings\b/.test(sentence),
+	);
+	assert.ok(exportSentence, 'the pr-delivery spec does not say the telemetry export is enabled outside the repository settings');
+	assert.match(exportSentence, /\bSHALL\b[^.]*\benabl/, 'the pr-delivery spec sentence does not require the export to be enabled');
 });
 
 test('the harness README takes each round refuted and per-lens counts from the Metrics line finalize prints and never counts them by hand', () => {
