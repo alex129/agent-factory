@@ -2,10 +2,18 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BindingShapeError, PROJECT_BINDING_FILE, sequenceItemScalars } from './binding-text-reader.mjs';
+import { BindingShapeError, PROJECT_BINDING_FILE, sequenceItemScalarLists, sequenceItemScalars } from './binding-text-reader.mjs';
 
 export { PROJECT_BINDING_FILE };
 export const HARNESS_ENVIRONMENT_ID = 'harness';
+export const HARNESS_ENVIRONMENT_PATHS = [
+	'harness/',
+	'scripts/harness/',
+	'.agents/skills/',
+	'.claude/routines/',
+	'docs/harness/',
+	'harness/skill-evals/',
+];
 
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RANK_SEPARATOR = ' → ';
@@ -17,6 +25,7 @@ const PROJECT_BLOCK_LINE = /^\{\{project-block:(.*)\}\}$/;
 const ANY_TOKEN = /\{\{[^{}]*\}\}/g;
 const LIST_SEPARATOR = ', ';
 const LITERAL_ENVIRONMENT_FIELDS = ['id', 'label', 'tasks_rank'];
+const ENVIRONMENT_PATHS_FIELD = 'paths';
 const LITERAL_TELEMETRY_FIELDS = ['receiver_id', 'events_log'];
 const LITERAL_ONLY_PROBLEM = 'must be a literal value, not a {{project:…}} reference: a dependency-free reader reads it';
 
@@ -206,6 +215,12 @@ function assertLiteralValues(binding) {
 		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
 			LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${itemPath('environments', environment, index, 'id')}.${field}`, environment?.[field]]),
 		),
+		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
+			(Array.isArray(environment?.paths) ? environment.paths : []).map((value, pathIndex) => [
+				`${itemPath('environments', environment, index, 'id')}.paths[${pathIndex}]`,
+				value,
+			]),
+		),
 		...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
 		...(Array.isArray(binding?.review_seal?.excluded_paths) ? binding.review_seal.excluded_paths : []).map((value, index) => [
 			`review_seal.excluded_paths[${index}]`,
@@ -289,6 +304,32 @@ export function loadRepositoryEnvironmentBinding() {
 		repositoryEnvironmentCache.set(REPOSITORY_ROOT, { environments: readEnvironmentEntries(fs.readFileSync(file, 'utf8')) });
 	}
 	return repositoryEnvironmentCache.get(REPOSITORY_ROOT);
+}
+
+function readEnvironmentPaths(text) {
+	try {
+		const entries = readEnvironmentEntries(text);
+		const pathLists = sequenceItemScalarLists(text, 'environments', ENVIRONMENT_PATHS_FIELD);
+		return entries.map((entry, index) => ({ ...entry, paths: pathLists[index] }));
+	} catch (error) {
+		if (!(error instanceof BindingShapeError)) throw error;
+		throw new Error(`${PROJECT_BINDING_FILE}: environments is not a list of entries with ${ENVIRONMENT_PATHS_FIELD} (${error.message})`);
+	}
+}
+
+const repositoryEnvironmentPathsCache = new Map();
+
+export function loadRepositoryEnvironmentPaths() {
+	if (!repositoryEnvironmentPathsCache.has(REPOSITORY_ROOT)) {
+		const file = path.join(REPOSITORY_ROOT, PROJECT_BINDING_FILE);
+		if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${REPOSITORY_ROOT}`);
+		const environments = environmentsByTasksRank({ environments: readEnvironmentPaths(fs.readFileSync(file, 'utf8')) });
+		repositoryEnvironmentPathsCache.set(REPOSITORY_ROOT, [
+			...environments.map(({ id, paths }) => ({ id, paths })),
+			{ id: HARNESS_ENVIRONMENT_ID, paths: HARNESS_ENVIRONMENT_PATHS },
+		]);
+	}
+	return repositoryEnvironmentPathsCache.get(REPOSITORY_ROOT);
 }
 
 export function environmentsByTasksRank(binding) {

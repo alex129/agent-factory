@@ -25,10 +25,14 @@ import {
 	renderTrackerScopeLabelsBlock,
 	ruleAppsFromBinding,
 } from './build.mjs';
+import { BindingShapeError, sequenceItemScalarLists } from './binding-text-reader.mjs';
 import {
 	assertTokensResolved,
+	environmentsByTasksRank,
 	findUnresolvedTokens,
+	HARNESS_ENVIRONMENT_PATHS,
 	loadProjectBinding,
+	loadRepositoryEnvironmentPaths,
 	PROJECT_BINDING_FILE,
 	parseProjectBinding,
 	renderProjectBlocks,
@@ -1022,6 +1026,19 @@ describe('generated .gitattributes', () => {
 			`the committed ${GITATTRIBUTES} lacks "${OPENSPEC_CONFIG_GITATTRIBUTE}"`,
 		);
 	});
+
+	test('should mark both provider mode directories as generated in the regenerated and the committed .gitattributes', () => {
+		const entries = ['.claude/agent-modes/** linguist-generated=true', '.codex/agent-modes/** linguist-generated=true'];
+		const problems = [];
+		for (const [label, text] of [
+			['regenerated', regenerated(GITATTRIBUTES)],
+			['committed', committed(GITATTRIBUTES)],
+		]) {
+			const lines = text.split('\n');
+			for (const entry of entries) if (!lines.includes(entry)) problems.push(`the ${label} ${GITATTRIBUTES} lacks "${entry}"`);
+		}
+		assert.deepEqual(problems, []);
+	});
 });
 
 describe('domain design skills of the binding', () => {
@@ -1743,6 +1760,21 @@ describe('generated OpenSpec configuration reaches the commit and the CI', () =>
 	});
 });
 
+describe('generated mode files reach the commit', () => {
+	test('should stage the regenerated mode file of both providers when the pre-commit hook runs on a staged mode source change alone', () => {
+		const root = createCommittedRunnableRepoCopy();
+		appendToFile(root, 'harness/roles/modes/test-writer/fix.md', 'A rule the hook carries into the generated mode files.');
+		git(root, 'add', 'harness/roles/modes/test-writer/fix.md');
+		const hook = runHook(root, PRE_COMMIT_HOOK);
+		const staged = git(root, 'diff', '--cached', '--name-only').split('\n');
+		assert.deepEqual(
+			['.claude/agent-modes/test-writer/fix.md', '.codex/agent-modes/test-writer/fix.md'].filter((file) => !staged.includes(file)),
+			[],
+			`the pre-commit hook left a regenerated mode file unstaged (exit ${hook.status}): ${hook.stderr}`,
+		);
+	});
+});
+
 const PRE_COMMIT_STAGE_COMMAND = 'git add ';
 const PROJECT_SKILLS_HEADING = '## Project skills (load on demand)';
 const DELIVER_PR_SKILL_LINE = '- `deliver-pr` — ';
@@ -1753,6 +1785,12 @@ const DEPENDENCY_FREE_KEYS = [
 		key: 'environments[backend].tasks_rank',
 		edit: (binding) => {
 			environmentById(binding, 'backend').tasks_rank = '{{project:tests.verification.e2e_web_port}}';
+		},
+	},
+	{
+		key: 'environments[web].paths[0]',
+		edit: (binding) => {
+			environmentById(binding, 'web').paths[0] = '{{project:product.name}}';
 		},
 	},
 	{
@@ -1867,6 +1905,75 @@ describe('process-skill descriptions in the generated roles', () => {
 		assert.deepEqual(
 			roles.filter((path) => sectionLines(texts.get(path), PROJECT_SKILLS_HEADING).some((line) => line.includes(UNRESOLVED_PROJECT_TOKEN))),
 			[],
+		);
+	});
+});
+
+describe('environment paths read by the dependency-free reader', () => {
+	test('should list the binding environments in tasks_rank order with their paths and then the harness row when it loads the repository environment paths', () => {
+		const expected = [
+			...environmentsByTasksRank(loadProjectBinding(REPO_ROOT)).map(({ id, paths }) => ({ id, paths })),
+			{ id: 'harness', paths: HARNESS_ENVIRONMENT.paths },
+		];
+		assert.deepEqual(loadRepositoryEnvironmentPaths(), expected);
+	});
+
+	test('should return the same cached list when it loads the repository environment paths twice', () => {
+		assert.equal(loadRepositoryEnvironmentPaths(), loadRepositoryEnvironmentPaths());
+	});
+
+	test('should give the build harness environment the paths of HARNESS_ENVIRONMENT_PATHS when the build defines the harness row', () => {
+		assert.equal(HARNESS_ENVIRONMENT.paths, HARNESS_ENVIRONMENT_PATHS);
+		assert.deepEqual(HARNESS_ENVIRONMENT_PATHS, [
+			'harness/',
+			'scripts/harness/',
+			'.agents/skills/',
+			'.claude/routines/',
+			'docs/harness/',
+			'harness/skill-evals/',
+		]);
+	});
+
+	test('should read a block list and a flow list of quoted and plain scalars when each sequence item holds the field', () => {
+		const text = [
+			'product:',
+			'  name: x',
+			'environments:',
+			'  - id: a',
+			'    label: A',
+			'    paths:',
+			'      - apps/a/ # app',
+			"      - 'packages/x/'",
+			'    docs:',
+			'      path: apps/a/docs/',
+			'  - id: b',
+			'    paths: [apps/b/, "packages/y/"]',
+			'tests:',
+			'  red: []',
+		].join('\n');
+		assert.deepEqual(sequenceItemScalarLists(text, 'environments', 'paths'), [
+			['apps/a/', 'packages/x/'],
+			['apps/b/', 'packages/y/'],
+		]);
+	});
+
+	test('should throw a BindingShapeError naming the field when a sequence item holds it only in a nested mapping', () => {
+		const text = ['environments:', '  - id: a', '    paths: [apps/a/]', '  - id: b', '    docs:', '      paths: [apps/b/docs/]'].join('\n');
+		assert.throws(
+			() => sequenceItemScalarLists(text, 'environments', 'paths'),
+			(error) => error instanceof BindingShapeError && /^paths missing, line 4$/.test(error.message),
+		);
+	});
+
+	test('should throw a BindingShapeError when the field holds a scalar instead of a list', () => {
+		const text = ['environments:', '  - id: a', '    paths: apps/a/'].join('\n');
+		assert.throws(() => sequenceItemScalarLists(text, 'environments', 'paths'), BindingShapeError);
+	});
+
+	test('should throw a BindingShapeError naming the section when the binding has no such top-level key', () => {
+		assert.throws(
+			() => sequenceItemScalarLists('product:\n  name: x\n', 'environments', 'paths'),
+			(error) => error instanceof BindingShapeError && error.message === 'no environments section',
 		);
 	});
 });

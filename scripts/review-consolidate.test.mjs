@@ -1083,6 +1083,380 @@ describe('delta round owner lens contract', () => {
 	});
 });
 
+describe('polish round reviewed by the correctness lens', () => {
+	const CONVENTIONS_FILE_A = 'apps/web/src/a.tsx';
+	const CONVENTIONS_FILE_B = 'apps/web/src/b.tsx';
+	const WEB_TESTS_FILE = 'apps/web/src/c.test.tsx';
+	const BACKEND_TESTS_FILE = 'apps/backend/tests/d.test.ts';
+
+	function playWarningRoundOne(root, testsFile = WEB_TESTS_FILE) {
+		writeLens(root, 'correctness_web', []);
+		writeLens(root, 'conventions_web', [
+			finding({
+				category: 'Naming',
+				file: CONVENTIONS_FILE_A,
+				line: 4,
+				endLine: 4,
+				claim: 'alpha helper name breaks the convention',
+				evidence: 'ev-a',
+			}),
+			finding({ category: 'Naming', file: CONVENTIONS_FILE_B, line: 8, endLine: 8, claim: 'beta prop name breaks the convention', evidence: 'ev-b' }),
+		]);
+		writeLens(root, 'tests', [
+			finding({ category: 'Test coverage', file: testsFile, line: 12, endLine: 12, claim: 'gamma empty state has no test', evidence: 'ev-c' }),
+		]);
+		const { finalize } = mergeThenFinalize(root);
+		assert.equal(verdictOf(finalize), 'APPROVED');
+		closeRound(root, 1);
+		return new Map(consolidatedFindings(root).map((entry) => [entry.file, entry.id]));
+	}
+
+	function polish(args) {
+		return [...args, '--polish'];
+	}
+
+	function assertRejectedFlag(result) {
+		assert.equal(result.status, 1);
+		assert.doesNotMatch(result.stderr, /needs a value|unknown argument/);
+	}
+
+	test('should reject merge --polish when it runs without --previous', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness_web', [], []);
+
+		const result = run(root, polish(mergeArgs()));
+
+		assertRejectedFlag(result);
+		assert.match(result.stderr, /--polish/);
+		assert.match(result.stderr, /--previous/);
+	});
+
+	test('should reject finalize --polish when it runs without --previous', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness_web', []);
+		succeed(run(root, mergeArgs()));
+
+		const result = run(root, polish(finalizeArgs()));
+
+		assertRejectedFlag(result);
+		assert.match(result.stderr, /--polish/);
+		assert.match(result.stderr, /--previous/);
+	});
+
+	test('should reject finalize --polish when merge ran without --polish', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root);
+		writeLens(
+			root,
+			'conventions_web',
+			[],
+			[
+				{ id: ids.get(CONVENTIONS_FILE_A), state: 'Resolved', evidence: 'renamed' },
+				{ id: ids.get(CONVENTIONS_FILE_B), state: 'Resolved', evidence: 'renamed' },
+			],
+		);
+		writeLens(root, 'tests', [], [{ id: ids.get(WEB_TESTS_FILE), state: 'Resolved', evidence: 'test added' }]);
+		succeed(run(root, mergeArgs(previousPath(1))));
+		const consolidatedBefore = readProgress(root, 'review_c.md');
+
+		const result = run(root, polish(finalizeArgs(previousPath(1))));
+
+		assertRejectedFlag(result);
+		assert.match(result.stderr, /--polish/);
+		assert.match(result.stderr, /merge/);
+		assert.equal(readProgress(root, 'review_c.md'), consolidatedBefore);
+	});
+
+	test('should reject finalize without --polish when merge ran with --polish', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[...ids.values()].map((id) => ({ id, state: 'Resolved', evidence: 'fixed in the polish diff' })),
+		);
+		succeed(run(root, polish(mergeArgs(previousPath(1)))));
+		const consolidatedBefore = readProgress(root, 'review_c.md');
+
+		const result = run(root, finalizeArgs(previousPath(1)));
+
+		assertRejectedFlag(result);
+		assert.match(result.stderr, /--polish/);
+		assert.match(result.stderr, /merge/);
+		assert.equal(readProgress(root, 'review_c.md'), consolidatedBefore);
+	});
+
+	test('should resolve conventions-owned and tests-owned warnings from the web correctness lens alone when merge and finalize run with --polish', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[
+				{ id: ids.get(CONVENTIONS_FILE_A), state: 'Resolved', evidence: 'helper renamed at apps/web/src/a.tsx:4' },
+				{ id: ids.get(CONVENTIONS_FILE_B), state: 'Not resolved', evidence: 'prop still misnamed at apps/web/src/b.tsx:8' },
+				{ id: ids.get(WEB_TESTS_FILE), state: 'Resolved', evidence: 'empty state test added' },
+			],
+		);
+
+		const merge = run(root, polish(mergeArgs(previousPath(1))));
+		assert.equal(merge.status, 0, merge.stderr);
+		const finalize = run(root, polish(finalizeArgs(previousPath(1))));
+		assert.equal(finalize.status, 0, finalize.stderr);
+
+		const entries = consolidatedFindings(root);
+		const conventionsA = findingById(entries, ids.get(CONVENTIONS_FILE_A));
+		const conventionsB = findingById(entries, ids.get(CONVENTIONS_FILE_B));
+		const testsOwned = findingById(entries, ids.get(WEB_TESTS_FILE));
+		assert.deepEqual(
+			[conventionsA, conventionsB, testsOwned].map((entry) => [entry.lens, entry.env, entry.state, entry.resolutionEvidence]),
+			[
+				['conventions', 'web', 'Resolved', 'helper renamed at apps/web/src/a.tsx:4'],
+				['conventions', 'web', 'Not resolved', 'prop still misnamed at apps/web/src/b.tsx:8'],
+				['tests', null, 'Resolved', 'empty state test added'],
+			],
+		);
+		assert.equal(verdictOf(finalize), 'APPROVED');
+		assert.match(readProgress(root, 'review_c.md'), /### Prior Findings Resolution/);
+	});
+
+	test('should fail merge --polish naming the web correctness lens report when only the owner lens reports judge the prior findings', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root);
+		writeLens(
+			root,
+			'conventions_web',
+			[],
+			[
+				{ id: ids.get(CONVENTIONS_FILE_A), state: 'Resolved', evidence: 'renamed' },
+				{ id: ids.get(CONVENTIONS_FILE_B), state: 'Resolved', evidence: 'renamed' },
+			],
+		);
+		writeLens(root, 'tests', [], [{ id: ids.get(WEB_TESTS_FILE), state: 'Resolved', evidence: 'test added' }]);
+
+		const result = run(root, polish(mergeArgs(previousPath(1))));
+
+		assertRejectedFlag(result);
+		assert.match(result.stderr, /review_c_correctness_web\.md/);
+	});
+
+	test('should fail merge --polish naming the web correctness lens report and the finding when that report has no row for a tests-owned warning', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[
+				{ id: ids.get(CONVENTIONS_FILE_A), state: 'Resolved', evidence: 'renamed' },
+				{ id: ids.get(CONVENTIONS_FILE_B), state: 'Resolved', evidence: 'renamed' },
+			],
+		);
+
+		const result = run(root, polish(mergeArgs(previousPath(1))));
+
+		assertRejectedFlag(result);
+		assert.match(result.stderr, /review_c_correctness_web\.md/);
+		assert.match(result.stderr, new RegExp(`\\b${ids.get(WEB_TESTS_FILE)}\\b`));
+	});
+
+	test('should print exactly the missing resolution row error and exit 1 when merge --polish finds a judge report with no row for an open prior finding', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[
+				{ id: ids.get(CONVENTIONS_FILE_A), state: 'Resolved', evidence: 'renamed' },
+				{ id: ids.get(CONVENTIONS_FILE_B), state: 'Resolved', evidence: 'renamed' },
+			],
+		);
+
+		const result = run(root, polish(mergeArgs(previousPath(1))));
+
+		assert.deepEqual(
+			{ status: result.status, stderr: result.stderr },
+			{
+				status: 1,
+				stderr: `review-consolidate: openspec/progress/review_c_correctness_web.md: no resolution row for prior finding ${ids.get(WEB_TESTS_FILE)}; under --polish this lens judges it\n`,
+			},
+		);
+	});
+
+	test('should fail merge --polish naming the backend correctness lens report when a block-level tests warning sits in a backend file', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root, BACKEND_TESTS_FILE);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[...ids.values()].map((id) => ({ id, state: 'Resolved', evidence: 'fixed in the polish diff' })),
+		);
+
+		const result = run(root, polish(mergeArgs(previousPath(1))));
+
+		assertRejectedFlag(result);
+		assert.match(result.stderr, /review_c_correctness_backend\.md/);
+		assert.match(result.stderr, new RegExp(`\\b${ids.get(BACKEND_TESTS_FILE)}\\b`));
+	});
+
+	test('should resolve a block-level tests warning in a backend file from the backend correctness lens when merge and finalize run with --polish', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root, BACKEND_TESTS_FILE);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[
+				{ id: ids.get(CONVENTIONS_FILE_A), state: 'Resolved', evidence: 'renamed' },
+				{ id: ids.get(CONVENTIONS_FILE_B), state: 'Resolved', evidence: 'renamed' },
+				{ id: ids.get(BACKEND_TESTS_FILE), state: 'Not resolved', evidence: 'web lens is not the judge' },
+			],
+		);
+		writeLens(root, 'correctness_backend', [], [{ id: ids.get(BACKEND_TESTS_FILE), state: 'Resolved', evidence: 'backend test added' }]);
+
+		const merge = run(root, polish(mergeArgs(previousPath(1))));
+		assert.equal(merge.status, 0, merge.stderr);
+		const finalize = run(root, polish(finalizeArgs(previousPath(1))));
+		assert.equal(finalize.status, 0, finalize.stderr);
+
+		const testsOwned = findingById(consolidatedFindings(root), ids.get(BACKEND_TESTS_FILE));
+		assert.deepEqual([testsOwned.state, testsOwned.resolutionEvidence], ['Resolved', 'backend test added']);
+		assert.equal(verdictOf(finalize), 'APPROVED');
+	});
+
+	test('should still fail merge without --polish when only the correctness lens judges a conventions-owned prior finding', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[...ids.values()].map((id) => ({ id, state: 'Resolved', evidence: 'fixed in the polish diff' })),
+		);
+
+		const result = run(root, mergeArgs(previousPath(1)));
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /review_c_(tests|conventions_web)\.md: not found; it is the owner lens report/);
+	});
+
+	test('should reject merge when --polish is given twice', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[...ids.values()].map((id) => ({ id, state: 'Resolved', evidence: 'fixed in the polish diff' })),
+		);
+
+		const mergedBefore = readProgress(root, 'review_c_merged.md');
+
+		const result = run(root, polish(polish(mergeArgs(previousPath(1)))));
+
+		assert.deepEqual(
+			{ status: result.status, stderr: result.stderr, merged: readProgress(root, 'review_c_merged.md') },
+			{ status: 1, stderr: 'review-consolidate: --polish given more than once\n', merged: mergedBefore },
+		);
+	});
+
+	test('should fail merge --polish with the full delta panel fall-back message when a block-level warning sits in a file under no environment', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root, 'README.md');
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[...ids.values()].map((id) => ({ id, state: 'Resolved', evidence: 'fixed in the polish diff' })),
+		);
+
+		const mergedBefore = readProgress(root, 'review_c_merged.md');
+
+		const result = run(root, polish(mergeArgs(previousPath(1))));
+
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stderr,
+			`review-consolidate: ${ids.get('README.md')}: no environment holds README.md; run this round's merge and finalize without --polish (full delta panel)\n`,
+		);
+		assert.equal(readProgress(root, 'review_c_merged.md'), mergedBefore);
+	});
+
+	test('should fail merge --polish with the full delta panel fall-back message when a block-level warning has no file', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root, null);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[...ids.values()].map((id) => ({ id, state: 'Resolved', evidence: 'fixed in the polish diff' })),
+		);
+
+		const result = run(root, polish(mergeArgs(previousPath(1))));
+
+		assert.equal(result.status, 1);
+		assert.equal(
+			result.stderr,
+			`review-consolidate: ${ids.get(null)}: no environment holds a finding with no file; run this round's merge and finalize without --polish (full delta panel)\n`,
+		);
+	});
+
+	test('should consolidate the same polish round with the full delta panel without --polish after merge --polish failed on a file under no environment', () => {
+		const root = createEnv();
+		const ids = playWarningRoundOne(root, 'README.md');
+		writeLens(root, 'correctness_web', [], []);
+		writeLens(
+			root,
+			'conventions_web',
+			[],
+			[
+				{ id: ids.get(CONVENTIONS_FILE_A), state: 'Resolved', evidence: 'renamed' },
+				{ id: ids.get(CONVENTIONS_FILE_B), state: 'Resolved', evidence: 'renamed' },
+			],
+		);
+		writeLens(root, 'tests', [], [{ id: ids.get('README.md'), state: 'Resolved', evidence: 'readme test added' }]);
+		assert.equal(run(root, polish(mergeArgs(previousPath(1)))).status, 1);
+
+		const { finalize } = mergeThenFinalize(root, { previous: previousPath(1) });
+
+		assert.equal(verdictOf(finalize), 'APPROVED');
+		assert.deepEqual(
+			consolidatedFindings(root).map((entry) => entry.state),
+			['Resolved', 'Resolved', 'Resolved'],
+		);
+		assert.doesNotMatch(readProgress(root, 'review_c_merged.md'), /^### Polish Review$/m);
+	});
+
+	test('should resolve a block-level tests warning in a harness file from the harness correctness lens when merge and finalize run with --polish', () => {
+		const root = createEnv();
+		const harnessFile = 'scripts/harness/e.test.mjs';
+		const ids = playWarningRoundOne(root, harnessFile);
+		writeLens(
+			root,
+			'correctness_web',
+			[],
+			[
+				{ id: ids.get(CONVENTIONS_FILE_A), state: 'Resolved', evidence: 'renamed' },
+				{ id: ids.get(CONVENTIONS_FILE_B), state: 'Resolved', evidence: 'renamed' },
+			],
+		);
+		writeLens(root, 'correctness_harness', [], [{ id: ids.get(harnessFile), state: 'Resolved', evidence: 'harness row added' }]);
+
+		const merge = run(root, polish(mergeArgs(previousPath(1))));
+		assert.equal(merge.status, 0, merge.stderr);
+		assert.match(readProgress(root, 'review_c_merged.md'), /^### Polish Review\n- yes$/m);
+		const finalize = run(root, polish(finalizeArgs(previousPath(1))));
+		assert.equal(finalize.status, 0, finalize.stderr);
+
+		const testsOwned = findingById(consolidatedFindings(root), ids.get(harnessFile));
+		assert.deepEqual([testsOwned.state, testsOwned.resolutionEvidence], ['Resolved', 'harness row added']);
+	});
+});
+
 describe('deferred note merged with a non-deferred finding', () => {
 	test('a deferred CRITICAL note does not turn a merged WARNING into a blocking CRITICAL', () => {
 		const root = createEnv();
@@ -1416,6 +1790,26 @@ describe('review consolidation outside an installed repository', () => {
 		assert.deepEqual(
 			{ status: result.status, stderr: result.stderr, merged: existsSync(progressFile(root, `review_${PR_CHANGE}_merged.md`)) },
 			{ status: 0, stderr: '', merged: true },
+		);
+	});
+
+	test('should judge a block-level finding by the correctness lens of the environment whose binding paths hold its file when a polish merge runs from a copy with no installed dependencies', () => {
+		const root = harnessScriptsCopy({ installed: false });
+		writeLens(root, 'tests', [finding({ category: 'Test coverage', file: 'apps/backend/src/x.ts', claim: 'delta branch has no test' })]);
+		assert.equal(runCopy(root, mergeArgs()).status, 0);
+		assert.equal(runCopy(root, finalizeArgs()).status, 0);
+		closeRound(root, 1);
+		const [prior] = consolidatedFindings(root);
+		writeLens(root, 'correctness_backend', [], [{ id: prior.id, state: 'Resolved', evidence: 'backend test added' }]);
+
+		const merge = runCopy(root, [...mergeArgs(previousPath(1)), '--polish']);
+		assert.equal(merge.status, 0, merge.stderr);
+		const finalize = runCopy(root, [...finalizeArgs(previousPath(1)), '--polish']);
+		assert.equal(finalize.status, 0, finalize.stderr);
+
+		assert.deepEqual(
+			consolidatedFindings(root).map((entry) => [entry.id, entry.state, entry.resolutionEvidence]),
+			[[prior.id, 'Resolved', 'backend test added']],
 		);
 	});
 });
