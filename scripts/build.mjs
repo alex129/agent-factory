@@ -258,24 +258,46 @@ function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
 	}
 }
 
-function settingsHookEntry(hookNames, claude) {
-	return {
-		matcher: claude.hook_matchers[0],
-		hooks: hookNames.map((hook) => ({
-			type: 'command',
-			command: `${claude.hook_path}/${hook}.sh`,
-		})),
-	};
+const readGlobalSessionHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_session_hooks', 'global session hook');
+
+const SETTINGS_SESSION_EVENTS = ['UserPromptSubmit', 'Stop', 'SubagentStop'];
+
+function commandHooks(hookNames, claude) {
+	return hookNames.map((hook) => ({
+		type: 'command',
+		command: `${claude.hook_path}/${hook}.sh`,
+	}));
 }
 
-function buildSettings(neutralRoles, globalHooks, postHooks, claude) {
-	const sessionHooks = [...globalHooks, ...(neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
+function settingsHookEntry(hookNames, claude) {
+	return { matcher: claude.hook_matchers[0], hooks: commandHooks(hookNames, claude) };
+}
+
+function sessionHookEvents(sessionHooks, claude) {
+	if (sessionHooks.length === 0) return {};
+	return Object.fromEntries(SETTINGS_SESSION_EVENTS.map((event) => [event, [{ hooks: commandHooks(sessionHooks, claude) }]]));
+}
+
+function readSettingsEnv(claude) {
+	const env = claude.env ?? {};
+	const isMapping = typeof env === 'object' && env !== null && !Array.isArray(env);
+	if (!isMapping || Object.values(env).some((value) => typeof value !== 'string')) {
+		throw new Error('harness/providers/claude.yaml `env` must be a mapping of variable names to string values');
+	}
+	return env;
+}
+
+function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks }, claude) {
+	const preToolHooks = [...globalHooks, ...(neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
+	const env = readSettingsEnv(claude);
 	const settings = {
 		plansDirectory: SETTINGS_PLANS_DIRECTORY,
 		agent: SETTINGS_MAIN_AGENT,
+		...(Object.keys(env).length > 0 ? { env } : {}),
 		hooks: {
-			PreToolUse: [settingsHookEntry(sessionHooks, claude)],
+			PreToolUse: [settingsHookEntry(preToolHooks, claude)],
 			...(postHooks.length > 0 ? { PostToolUse: [settingsHookEntry(postHooks, claude)] } : {}),
+			...sessionHookEvents(sessionHooks, claude),
 		},
 	};
 	return `${JSON.stringify(settings, null, '\t')}\n`;
@@ -633,7 +655,18 @@ export function buildClaudeManifest(repoRoot) {
 
 	files.push({
 		path: '.claude/settings.json',
-		content: Buffer.from(buildSettings(neutral.roles, readGlobalHooks(neutral, repoRoot), readGlobalPostHooks(neutral, repoRoot), claude), 'utf8'),
+		content: Buffer.from(
+			buildSettings(
+				neutral.roles,
+				{
+					globalHooks: readGlobalHooks(neutral, repoRoot),
+					postHooks: readGlobalPostHooks(neutral, repoRoot),
+					sessionHooks: readGlobalSessionHooks(neutral, repoRoot),
+				},
+				claude,
+			),
+			'utf8',
+		),
 	});
 
 	const instructions = readText(path.join(harnessDir, 'instructions.md'));

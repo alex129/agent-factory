@@ -21,7 +21,8 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 import { approvalLogPath, projectRoot, recordAsk, recordDone, repositoryRoot } from '../../harness/hooks/lib/approval-log.mjs';
-import { buildClaudeManifest, buildManifest } from './build.mjs';
+import { parseJsonLines } from '../../harness/hooks/lib/json-lines.mjs';
+import { buildClaudeManifest, buildCodexManifest, buildManifest } from './build.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const hooksDir = join(repoRoot, 'harness', 'hooks');
@@ -2293,14 +2294,14 @@ test('record-approval-wait exits 0 silently on garbage stdin and when node is mi
 	}
 });
 
-function runApprovalShimWithNodeStub(env) {
+function runApprovalShimWithNodeStub(env, { hook = APPROVAL_HOOK, payload = toolPayload('git reset --hard', { cwd: hookSandbox }) } = {}) {
 	const directory = pathWithout([]);
 	const marker = join(directory, 'node-started');
 	writeFileSync(join(directory, 'node'), `#!/bin/sh\nprintf started > '${marker}'\nexit 0\n`);
 	chmodSync(join(directory, 'node'), 0o755);
 	try {
-		const result = spawnSync(join(directory, 'bash'), [join(hooksDir, APPROVAL_HOOK)], {
-			input: JSON.stringify(toolPayload('git reset --hard', { cwd: hookSandbox })),
+		const result = spawnSync(join(directory, 'bash'), [join(hooksDir, hook)], {
+			input: JSON.stringify(payload),
 			encoding: 'utf8',
 			cwd: hookSandbox,
 			env: { PATH: directory, HOME: guardHome, ...env },
@@ -2737,4 +2738,447 @@ test('generated claude settings run record-approval-wait after every Bash call',
 	assert.deepEqual(settings.hooks.PostToolUse, [
 		{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
 	]);
+});
+
+const TELEMETRY_ENV = {
+	CLAUDE_CODE_ENABLE_TELEMETRY: '1',
+	OTEL_LOGS_EXPORTER: 'otlp',
+	OTEL_METRICS_EXPORTER: 'none',
+	OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json',
+	OTEL_EXPORTER_OTLP_ENDPOINT: 'http://localhost:4318',
+};
+
+test('the claude build renders the telemetry env block with the five variables and never exports prompts', () => {
+	const root = harnessFixture('telemetry-env-');
+	try {
+		const settings = builtSettings(root);
+
+		assert.deepEqual(settings.env, TELEMETRY_ENV);
+		assert.equal(Object.hasOwn(settings.env ?? {}, 'OTEL_LOG_USER_PROMPTS'), false, 'prompts exported');
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build keeps the PreToolUse and PostToolUse entries next to the telemetry env block', () => {
+	const root = harnessFixture('telemetry-env-hooks-');
+	try {
+		const settings = builtSettings(root);
+
+		assert.deepEqual(settings.env, TELEMETRY_ENV);
+		assert.deepEqual(settings.hooks.PostToolUse, [
+			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
+		]);
+		assert.deepEqual(
+			settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command),
+			['$CLAUDE_PROJECT_DIR/harness/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/harness/hooks/allow-progress-cleanup.sh'],
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+const CLAUDE_ENV_BLOCK = /^env:\n(?: {2}.*\n)*/m;
+
+function withClaudeEnv(root, block) {
+	const provider = readFileSync(join(repoRoot, 'harness', 'providers', 'claude.yaml'), 'utf8');
+	assert.match(provider, CLAUDE_ENV_BLOCK, 'source provider declares the env block');
+	writeFileSync(join(root, 'harness', 'providers', 'claude.yaml'), provider.replace(CLAUDE_ENV_BLOCK, block === null ? '' : `${block}\n`));
+}
+
+test('the claude build renders no env key when env is missing or empty', () => {
+	const root = harnessFixture('telemetry-env-empty-');
+	try {
+		for (const block of [null, 'env: {}']) {
+			withClaudeEnv(root, block);
+
+			const settings = builtSettings(root);
+
+			assert.equal('env' in settings, false, `${block}: env rendered`);
+			assert.equal(settings.agent, 'leader', `${block}: agent kept`);
+			assert.ok(settings.hooks.PreToolUse.length > 0, `${block}: PreToolUse kept`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build throws naming env when env is not a mapping of string values', () => {
+	const root = harnessFixture('telemetry-env-invalid-');
+	try {
+		for (const block of [
+			'env: [CLAUDE_CODE_ENABLE_TELEMETRY]',
+			'env: otlp',
+			'env:\n  CLAUDE_CODE_ENABLE_TELEMETRY: 1',
+			'env:\n  OTEL_LOGS_EXPORTER: true',
+			'env:\n  OTEL_LOGS_EXPORTER:\n    nested: otlp',
+		]) {
+			withClaudeEnv(root, block);
+
+			assert.throws(
+				() => buildClaudeManifest(root),
+				/harness\/providers\/claude\.yaml `env` must be a mapping of variable names to string values/,
+				`${block}: accepted`,
+			);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the codex build carries none of the telemetry variables', () => {
+	const root = harnessFixture('telemetry-env-codex-');
+	try {
+		const configFiles = buildCodexManifest(root).files.filter(
+			(entry) => entry.path === '.codex/config.toml' || entry.path === '.codex/hooks.json' || entry.path.startsWith('.codex/agents/'),
+		);
+
+		assert.ok(
+			configFiles.some((entry) => entry.path === '.codex/config.toml'),
+			'codex config rendered',
+		);
+		for (const entry of configFiles) {
+			const content = entry.content.toString('utf8');
+			for (const name of [...Object.keys(TELEMETRY_ENV), 'OTEL_LOG_USER_PROMPTS']) {
+				assert.equal(content.includes(name), false, `${entry.path}: carries ${name}`);
+			}
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+const SESSION_HOOK = 'record-agent-session.sh';
+const SESSION_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/harness/hooks/record-agent-session.sh';
+
+function tokensFile(root) {
+	return join(root, 'openspec', 'progress', 'tokens.md');
+}
+
+function tokensRecords(root) {
+	return readFileSync(tokensFile(root), 'utf8')
+		.split('\n')
+		.filter((line) => line !== '')
+		.map((line) => JSON.parse(line));
+}
+
+function tokensProject() {
+	const root = approvalProject();
+	writeFileSync(tokensFile(root), '');
+	return root;
+}
+
+function stopPayload(session, root) {
+	return {
+		session_id: session,
+		transcript_path: join(root, `${session}.jsonl`),
+		cwd: root,
+		hook_event_name: 'Stop',
+		stop_hook_active: false,
+	};
+}
+
+function subagentStopPayload(session, agentId, agentType, root) {
+	return {
+		...stopPayload(session, root),
+		hook_event_name: 'SubagentStop',
+		agent_id: agentId,
+		agent_type: agentType,
+		agent_transcript_path: join(root, `${agentId}.jsonl`),
+	};
+}
+
+function assertSessionHookExists() {
+	assert.equal(existsSync(join(hooksDir, SESSION_HOOK)), true, `harness/hooks/${SESSION_HOOK} exists`);
+}
+
+function runSessionHook(input, root) {
+	assertSessionHookExists();
+	const result = spawnSync('bash', [join(hooksDir, SESSION_HOOK)], {
+		input: typeof input === 'string' ? input : JSON.stringify(input),
+		encoding: 'utf8',
+		env: guardEnv({ CLAUDE_PROJECT_DIR: root }),
+	});
+	return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function hookCommands(entries) {
+	return (entries ?? []).flatMap((entry) => entry.hooks.map((hook) => [hook.type, hook.command]));
+}
+
+test('record-agent-session exits 0 and creates no tokens log when the project has none', () => {
+	for (const progress of [true, false]) {
+		const root = approvalProject({ progress });
+
+		for (const payload of [stopPayload('session-a', root), subagentStopPayload('session-a', 'agent-1', 'implementer', root)]) {
+			assertSilentExit(runSessionHook(payload, root), `progress ${progress} ${payload.hook_event_name}`);
+		}
+
+		assert.equal(existsSync(tokensFile(root)), false, `progress ${progress}: no tokens log`);
+	}
+});
+
+test('record-agent-session exits before starting node when CLAUDE_PROJECT_DIR has no tokens log and starts it when it has one', () => {
+	assertSessionHookExists();
+	const withoutLog = approvalProject();
+	const withLog = tokensProject();
+
+	const skipped = runApprovalShimWithNodeStub(
+		{ CLAUDE_PROJECT_DIR: withoutLog },
+		{ hook: SESSION_HOOK, payload: stopPayload('session-a', withoutLog) },
+	);
+	const started = runApprovalShimWithNodeStub({ CLAUDE_PROJECT_DIR: withLog }, { hook: SESSION_HOOK, payload: stopPayload('session-a', withLog) });
+
+	assertSilentExit(skipped, 'no tokens log');
+	assert.equal(skipped.nodeStarted, false, 'no tokens log: node is not started');
+	assertSilentExit(started, 'tokens log present');
+	assert.equal(started.nodeStarted, true, 'tokens log present: node is started');
+});
+
+test('record-agent-session records a Stop session once even when the payload is sent twice', () => {
+	const root = tokensProject();
+
+	assertSilentExit(runSessionHook(stopPayload('session-a', root), root), 'first Stop');
+	assertSilentExit(runSessionHook(stopPayload('session-a', root), root), 'second Stop');
+
+	assert.deepEqual(tokensRecords(root), [{ event: 'session', session: 'session-a' }]);
+});
+
+test('record-agent-session records the session and the agent_id to agent_type pair of a SubagentStop payload', () => {
+	const root = tokensProject();
+
+	assertSilentExit(runSessionHook(subagentStopPayload('session-a', 'agent-7f3', 'test-writer', root), root), 'SubagentStop');
+
+	assert.deepEqual(tokensRecords(root), [
+		{ event: 'session', session: 'session-a' },
+		{ event: 'agent', session: 'session-a', agentId: 'agent-7f3', agentType: 'test-writer' },
+	]);
+});
+
+test('record-agent-session appends the session of a resumed run next to the first one', () => {
+	const root = tokensProject();
+
+	assertSilentExit(runSessionHook(subagentStopPayload('session-a', 'agent-1', 'implementer', root), root), 'first session');
+	assertSilentExit(runSessionHook(stopPayload('session-a', root), root), 'first session stop');
+	assertSilentExit(runSessionHook(stopPayload('session-b', root), root), 'resumed session stop');
+	assertSilentExit(runSessionHook(subagentStopPayload('session-b', 'agent-2', 'reviewer', root), root), 'resumed session sub-agent');
+
+	assert.deepEqual(tokensRecords(root), [
+		{ event: 'session', session: 'session-a' },
+		{ event: 'agent', session: 'session-a', agentId: 'agent-1', agentType: 'implementer' },
+		{ event: 'session', session: 'session-b' },
+		{ event: 'agent', session: 'session-b', agentId: 'agent-2', agentType: 'reviewer' },
+	]);
+});
+
+test('record-agent-session exits 0 silently and writes nothing on malformed stdin or a payload without a session', () => {
+	for (const [label, input] of [
+		['garbage stdin', 'not json'],
+		['empty stdin', ''],
+		['payload without session_id', { hook_event_name: 'Stop', cwd: hookSandbox }],
+	]) {
+		const root = tokensProject();
+
+		assertSilentExit(runSessionHook(input, root), label);
+		assert.equal(readFileSync(tokensFile(root), 'utf8'), '', `${label}: tokens log unchanged`);
+	}
+});
+
+test('the record-agent-session shim is executable', () => {
+	assertSessionHookExists();
+	assert.notEqual(statSync(join(hooksDir, SESSION_HOOK)).mode & 0o111, 0);
+});
+
+const SESSION_HOOK_EVENTS = ['UserPromptSubmit', 'Stop', 'SubagentStop'];
+
+const SESSION_HOOK_ENTRIES = [{ hooks: [{ type: 'command', command: SESSION_HOOK_COMMAND }] }];
+
+test('the claude build registers record-agent-session under the UserPromptSubmit, Stop and SubagentStop events', () => {
+	const root = harnessFixture('global-session-hooks-');
+	try {
+		const settings = builtSettings(root);
+
+		for (const event of SESSION_HOOK_EVENTS) {
+			assert.deepEqual(settings.hooks[event], SESSION_HOOK_ENTRIES, `${event} hooks`);
+		}
+		assert.deepEqual(settings.hooks.PostToolUse, [
+			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
+		]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('generated claude settings run record-agent-session on UserPromptSubmit, Stop and SubagentStop, each as one entry with no matcher', () => {
+	const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
+
+	for (const event of SESSION_HOOK_EVENTS) {
+		assert.deepEqual(hookCommands(settings.hooks[event]), [['command', SESSION_HOOK_COMMAND]], `${event} hooks`);
+		assert.deepEqual(settings.hooks[event], SESSION_HOOK_ENTRIES, `${event}: one entry with no matcher`);
+	}
+});
+
+test('record-agent-session records the session of a UserPromptSubmit payload once in an existing tokens log and prints nothing', () => {
+	const root = tokensProject();
+	const payload = {
+		session_id: 'session-a',
+		transcript_path: join(root, 'session-a.jsonl'),
+		cwd: root,
+		hook_event_name: 'UserPromptSubmit',
+		prompt: '/task FLUX-1234',
+	};
+
+	assertSilentExit(runSessionHook(payload, root), 'first UserPromptSubmit');
+	assertSilentExit(runSessionHook(payload, root), 'second UserPromptSubmit');
+	assertSilentExit(runSessionHook(stopPayload('session-a', root), root), 'Stop of the same session');
+
+	assert.deepEqual(tokensRecords(root), [{ event: 'session', session: 'session-a' }]);
+});
+
+test('record-agent-session adds no second agent line when the same sub-agent of a session stops again', () => {
+	const root = tokensProject();
+
+	assertSilentExit(runSessionHook(subagentStopPayload('session-a', 'agent-1', 'implementer', root), root), 'first SubagentStop');
+	assertSilentExit(runSessionHook(subagentStopPayload('session-a', 'agent-1', 'implementer', root), root), 'repeated SubagentStop');
+	assertSilentExit(runSessionHook(subagentStopPayload('session-b', 'agent-1', 'implementer', root), root), 'same agent id in another session');
+
+	assert.deepEqual(tokensRecords(root), [
+		{ event: 'session', session: 'session-a' },
+		{ event: 'agent', session: 'session-a', agentId: 'agent-1', agentType: 'implementer' },
+		{ event: 'session', session: 'session-b' },
+		{ event: 'agent', session: 'session-b', agentId: 'agent-1', agentType: 'implementer' },
+	]);
+});
+
+test('record-agent-session writes only the session line when a SubagentStop has an empty or missing agent_id or agent_type', () => {
+	for (const [label, change] of [
+		['empty agent_id', { agent_id: '' }],
+		['empty agent_type', { agent_type: '' }],
+		['missing agent_id', { agent_id: undefined }],
+		['missing agent_type', { agent_type: undefined }],
+		['non-string agent_id', { agent_id: 7 }],
+	]) {
+		const root = tokensProject();
+		const payload = { ...subagentStopPayload('session-a', 'agent-1', 'implementer', root), ...change };
+
+		assertSilentExit(runSessionHook(payload, root), label);
+		assert.deepEqual(tokensRecords(root), [{ event: 'session', session: 'session-a' }], `${label}: records`);
+	}
+});
+
+test('record-agent-session records under the git top-level of the payload cwd when CLAUDE_PROJECT_DIR is unset', () => {
+	const root = approvalProject({ git: true });
+	writeFileSync(tokensFile(root), '');
+	const subdirectory = join(root, 'apps', 'mobile');
+	mkdirSync(subdirectory, { recursive: true });
+
+	const result = runHook(SESSION_HOOK, subagentStopPayload('session-a', 'agent-1', 'reviewer', subdirectory), guardEnvWithoutProjectDir());
+
+	assertSilentExit(result, 'CLAUDE_PROJECT_DIR unset');
+	assert.deepEqual(tokensRecords(root), [
+		{ event: 'session', session: 'session-a' },
+		{ event: 'agent', session: 'session-a', agentId: 'agent-1', agentType: 'reviewer' },
+	]);
+	assert.equal(existsSync(tokensFile(subdirectory)), false, 'no tokens log under the cwd');
+});
+
+test('record-agent-session creates no tokens log when CLAUDE_PROJECT_DIR is unset and the project of the payload cwd has none', () => {
+	for (const git of [true, false]) {
+		const root = approvalProject({ git });
+
+		const result = runHook(SESSION_HOOK, subagentStopPayload('session-a', 'agent-1', 'reviewer', root), guardEnvWithoutProjectDir());
+
+		assertSilentExit(result, `git ${git}`);
+		assert.equal(existsSync(tokensFile(root)), false, `git ${git}: no tokens log`);
+	}
+});
+
+test('parseJsonLines returns the JSON objects of a log in order and skips blank, malformed and non-object lines', () => {
+	const text = [
+		'{"event":"session","session":"session-a"}',
+		'',
+		'   ',
+		'{not json',
+		'42',
+		'"text"',
+		'null',
+		'{"event":"agent","session":"session-a","agentId":"agent-1","agentType":"implementer"}',
+		'{"event":"session","session":"session-b"',
+		'',
+	].join('\n');
+
+	assert.deepEqual(parseJsonLines(text), [
+		{ event: 'session', session: 'session-a' },
+		{ event: 'agent', session: 'session-a', agentId: 'agent-1', agentType: 'implementer' },
+	]);
+	assert.deepEqual(parseJsonLines(''), []);
+});
+
+const SESSION_HOOKS_LINE = /^global_session_hooks:.*\n/m;
+
+function withSessionHooks(root, line) {
+	const rolesPath = join(root, 'harness', 'roles.yaml');
+	const roles = readFileSync(rolesPath, 'utf8').replace(SESSION_HOOKS_LINE, '');
+	assert.ok(roles.includes('global_hooks: [danger-guard]\n'), 'fixture roles declares the guard');
+	writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]\n', `global_hooks: [danger-guard]\n${line === null ? '' : `${line}\n`}`));
+}
+
+test('the claude build throws when global_session_hooks names a hook with no script or is not a list of names', () => {
+	const root = harnessFixture('global-session-hooks-missing-');
+	try {
+		withSessionHooks(root, 'global_session_hooks: [no-such-hook]');
+		assert.throws(
+			() => buildClaudeManifest(root),
+			(error) => /lists global session hook "no-such-hook"/.test(error.message) && /harness\/hooks\/no-such-hook\.sh/.test(error.message),
+		);
+
+		for (const line of ['global_session_hooks: record-agent-session', "global_session_hooks: ['']", 'global_session_hooks: [1]']) {
+			withSessionHooks(root, line);
+
+			assert.throws(
+				() => buildClaudeManifest(root),
+				(error) => error.message.includes('harness/roles.yaml `global_session_hooks` must be a list of hook names'),
+				`${line}: accepted`,
+			);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build renders no UserPromptSubmit, Stop or SubagentStop key when global_session_hooks is empty or missing', () => {
+	const root = harnessFixture('global-session-hooks-empty-');
+	try {
+		for (const line of ['global_session_hooks: []', null]) {
+			withSessionHooks(root, line);
+
+			const settings = builtSettings(root);
+
+			for (const event of SESSION_HOOK_EVENTS) {
+				assert.equal(event in settings.hooks, false, `${line}: ${event} rendered`);
+			}
+			assert.deepEqual(settings.hooks.PostToolUse, [
+				{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
+			]);
+			assert.ok(settings.hooks.PreToolUse.length > 0, `${line}: PreToolUse kept`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the codex build carries no record-agent-session wiring and no Stop events', () => {
+	const root = harnessFixture('global-session-hooks-codex-');
+	try {
+		const codexFiles = buildCodexManifest(root).files.filter((entry) => entry.path.startsWith('.codex/'));
+		const hooksJson = codexFiles.find((entry) => entry.path === '.codex/hooks.json');
+
+		assert.ok(hooksJson, 'codex hooks.json rendered');
+		assert.deepEqual(Object.keys(JSON.parse(hooksJson.content.toString('utf8')).hooks), ['PreToolUse']);
+		for (const entry of codexFiles) {
+			assert.equal(entry.content.toString('utf8').includes('record-agent-session'), false, `${entry.path}: wires record-agent-session`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });

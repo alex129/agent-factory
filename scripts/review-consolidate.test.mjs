@@ -1179,3 +1179,125 @@ describe('failures', () => {
 		assert.equal(run(root, ['merge']).status, 1);
 	});
 });
+
+describe('finalize metrics line', () => {
+	function playMetricsRound(root) {
+		writeLens(root, 'correctness_harness', [
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/a.ts', claim: 'alpha refuted claim', evidence: 'ea' }),
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/b.ts', claim: 'beta unproven claim', evidence: 'eb' }),
+			finding({ severity: 'WARNING', category: 'Style', file: 'src/c.ts', claim: 'gamma warning', evidence: 'ec' }),
+		]);
+		writeLens(root, 'security', [finding({ severity: 'CRITICAL', category: 'Security', file: 'src/d.ts', claim: 'delta leak', evidence: 'ed' })]);
+		writeLens(root, 'tests', [
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/g.ts', claim: 'eta refuted test', evidence: 'eg' }),
+		]);
+		writeLens(root, 'conventions_harness', [
+			finding({ severity: 'WARNING', category: 'Naming', file: 'src/e.ts', claim: 'epsilon naming', evidence: 'ee' }),
+			finding({ severity: 'WARNING', category: 'Style', file: 'src/f.ts', claim: 'zeta style', evidence: 'ef' }),
+		]);
+		succeed(run(root, mergeArgs()));
+		const idByFile = new Map(mergedFindings(root).map((entry) => [entry.file, entry.id]));
+		for (const [file, verdict] of [
+			['src/a.ts', 'REFUTED'],
+			['src/b.ts', 'UNPROVEN'],
+			['src/d.ts', 'CONFIRMED'],
+			['src/g.ts', 'REFUTED'],
+		]) {
+			writeVerifier(root, idByFile.get(file), verdict);
+		}
+		return succeed(run(root, finalizeArgs()));
+	}
+
+	test('prints after the Verdict line the refuted count and the CRITICAL and WARNING counts of each lens left with findings, lenses sorted', () => {
+		const root = createEnv();
+
+		const finalize = playMetricsRound(root);
+
+		const lines = finalize.stdout.split('\n');
+		assert.deepEqual(lines.slice(0, 2), ['openspec/progress/review_c.md', 'Verdict: CHANGES_REQUESTED']);
+		assert.equal(
+			lines[2],
+			'Metrics: refuted=2 conventions_harness=critical:0,warning:2 correctness_harness=critical:0,warning:2 security=critical:1,warning:0',
+		);
+		assert.equal(
+			finalize.stdout,
+			'openspec/progress/review_c.md\nVerdict: CHANGES_REQUESTED\nMetrics: refuted=2 conventions_harness=critical:0,warning:2 correctness_harness=critical:0,warning:2 security=critical:1,warning:0\n',
+		);
+		assert.doesNotMatch(readProgress(root, 'review_c.md'), /Metrics:/);
+	});
+
+	test('prints a metrics line with no lens token when no lens reported a finding', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness_harness', []);
+		writeLens(root, 'conventions_harness', []);
+
+		const { finalize } = mergeThenFinalize(root);
+
+		assert.equal(finalize.stdout, 'openspec/progress/review_c.md\nVerdict: APPROVED\nMetrics: refuted=0\n');
+	});
+
+	test('prints only the refuted count when every finding of the round was refuted', () => {
+		const root = createEnv();
+		writeLens(root, 'security', [finding({ severity: 'CRITICAL', category: 'Security', file: 'src/s.ts', claim: 'sigma leak', evidence: 'es' })]);
+		writeLens(root, 'correctness_harness', [
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/t.ts', claim: 'tau crash', evidence: 'et' }),
+		]);
+		succeed(run(root, mergeArgs()));
+		for (const { id } of mergedFindings(root)) writeVerifier(root, id, 'REFUTED');
+
+		const finalize = succeed(run(root, finalizeArgs()));
+
+		assert.equal(finalize.stdout.split('\n')[2], 'Metrics: refuted=2');
+	});
+
+	test('leaves the deferred notes out of the lens counts of a first round', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness_harness', [
+			finding({ severity: 'WARNING', category: 'Style', file: 'src/k.ts', claim: 'kappa warning', evidence: 'ek' }),
+			finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/l.ts', claim: 'lambda later', evidence: 'el', deferred: true }),
+			finding({ severity: 'WARNING', category: 'Style', file: 'src/m.ts', claim: 'mu later', evidence: 'em', deferred: true }),
+		]);
+		writeLens(root, 'conventions_harness', [
+			finding({ severity: 'WARNING', category: 'Naming', file: 'src/n.ts', claim: 'nu later', evidence: 'en', deferred: true }),
+		]);
+
+		const { finalize } = mergeThenFinalize(root);
+
+		assert.equal(finalize.stdout.split('\n')[2], 'Metrics: refuted=0 correctness_harness=critical:0,warning:1');
+	});
+
+	test('counts in a fix round only the findings and the refuted entries of that round, never the prior findings nor the refuted entries carried from the previous round', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root, { F1: 'CONFIRMED', F2: 'REFUTED' });
+		writeLens(
+			root,
+			'correctness',
+			[
+				finding({ severity: 'CRITICAL', category: 'Correctness', file: 'src/p.ts', claim: 'pi refuted crash', evidence: 'ep' }),
+				finding({ severity: 'WARNING', category: 'Style', file: 'src/q.ts', claim: 'rho warning', evidence: 'eq' }),
+				finding({ severity: 'WARNING', category: 'Style', file: 'src/r.ts', claim: 'sigma later', evidence: 'er', deferred: true }),
+			],
+			[{ id: 'F1', state: 'Not resolved', evidence: 'still breaks at src/a.ts:5' }],
+		);
+		writeLens(root, 'security', [finding({ severity: 'CRITICAL', category: 'Security', file: 'src/s.ts', claim: 'tau leak', evidence: 'es' })]);
+		succeed(run(root, mergeArgs(previousPath(1))));
+		const idByFile = new Map(mergedFindings(root).map((entry) => [entry.file, entry.id]));
+		writeVerifier(root, idByFile.get('src/p.ts'), 'REFUTED');
+		writeVerifier(root, idByFile.get('src/s.ts'), 'CONFIRMED');
+
+		const finalize = succeed(run(root, finalizeArgs(previousPath(1))));
+
+		assert.equal(verdictOf(finalize), 'CHANGES_REQUESTED');
+		assert.equal(finalize.stdout.split('\n')[2], 'Metrics: refuted=1 correctness=critical:0,warning:1 security=critical:1,warning:0');
+	});
+
+	test('prints a metrics line with no lens token in a fix round where every prior finding is resolved and no lens reports a new one', () => {
+		const root = createEnv();
+		playTwoCriticalRoundOne(root, { F1: 'CONFIRMED', F2: 'REFUTED' });
+		writeLens(root, 'correctness', [], [{ id: 'F1', state: 'Resolved', evidence: 'guard added at src/a.ts:5' }]);
+
+		const { finalize } = mergeThenFinalize(root, { previous: previousPath(1) });
+
+		assert.equal(finalize.stdout, 'openspec/progress/review_c.md\nVerdict: APPROVED\nMetrics: refuted=0\n');
+	});
+});
