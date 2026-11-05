@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { extractFencedBlocks } from './review-consolidate.mjs';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { loadProjectBinding } from './project-binding.mjs';
+import { environmentsFromBinding, extractFencedBlocks } from './review-consolidate.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'review-consolidate.mjs');
 const CHANGE = 'c';
@@ -1299,5 +1313,127 @@ describe('finalize metrics line', () => {
 		const { finalize } = mergeThenFinalize(root, { previous: previousPath(1) });
 
 		assert.equal(finalize.stdout, 'openspec/progress/review_c.md\nVerdict: APPROVED\nMetrics: refuted=0\n');
+	});
+});
+
+const REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+function outcome(action) {
+	try {
+		return { value: action() };
+	} catch (error) {
+		return { error: String(error?.message ?? error) };
+	}
+}
+
+function bindingWithIntegrations(binding) {
+	const next = structuredClone(binding);
+	const web = next.environments.find((environment) => environment.id === 'web');
+	assert.ok(web, 'the binding has no web environment');
+	const ranks = next.environments.map((environment) => environment.tasks_rank).filter((rank) => Number.isFinite(rank));
+	next.environments.push({ ...structuredClone(web), id: 'integrations', label: 'Integrations', tasks_rank: Math.max(...ranks) + 1 });
+	return next;
+}
+
+describe('environment list from the project binding', () => {
+	test('keeps the current environment order with harness last for the repository binding', () => {
+		assert.deepEqual(
+			outcome(() => environmentsFromBinding(loadProjectBinding(REPOSITORY_ROOT))),
+			{ value: ['shared', 'backend', 'web', 'mobile', 'harness'] },
+		);
+	});
+
+	test('lists a new binding environment before harness', () => {
+		assert.deepEqual(
+			outcome(() => environmentsFromBinding(bindingWithIntegrations(loadProjectBinding(REPOSITORY_ROOT)))),
+			{ value: ['shared', 'backend', 'web', 'mobile', 'integrations', 'harness'] },
+		);
+	});
+
+	test('should rank the lens reports by the binding of its own repository when the merge runs from a directory with no binding', () => {
+		const root = createEnv();
+		const shared = { category: 'Correctness', file: 'src/same.ts', line: 3, endLine: 3, claim: 'same subject breaks', evidence: 'same evidence' };
+		for (const env of ['web', 'harness', 'mobile', 'backend', 'shared']) writeLens(root, `correctness_${env}`, [finding(shared)]);
+		const result = run(root, mergeArgs());
+		assert.deepEqual(
+			{
+				status: result.status,
+				binding: existsSync(join(root, 'harness', 'project.yaml')),
+				sources: mergedFindings(root).map((entry) => entry.sources),
+			},
+			{
+				status: 0,
+				binding: false,
+				sources: [['correctness_shared', 'correctness_backend', 'correctness_web', 'correctness_mobile', 'correctness_harness']],
+			},
+		);
+	});
+});
+
+const BINDING_FILE = join('harness', 'project.yaml');
+const REORDERED_RANKS = { mobile: 0, web: 1, backend: 2, shared: 3, integrations: 4 };
+const REORDERED_ENVIRONMENTS = ['mobile', 'web', 'backend', 'shared', 'integrations', 'harness'];
+const PR_CHANGE = 'pr-1';
+
+function repositoryBinding() {
+	return parseYaml(readFileSync(join(REPOSITORY_ROOT, BINDING_FILE), 'utf8'));
+}
+
+function reorderedBindingWithIntegrations() {
+	const binding = bindingWithIntegrations(repositoryBinding());
+	for (const environment of binding.environments) {
+		assert.ok(Object.hasOwn(REORDERED_RANKS, environment.id), `the binding has an environment ${environment.id} this fixture does not rank`);
+		environment.tasks_rank = REORDERED_RANKS[environment.id];
+	}
+	return binding;
+}
+
+function harnessScriptsCopy({ installed, binding = repositoryBinding() }) {
+	const root = createEnv();
+	cpSync(join(REPOSITORY_ROOT, 'scripts', 'harness'), join(root, 'scripts', 'harness'), { recursive: true });
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	writeFileSync(join(root, BINDING_FILE), stringifyYaml(binding, { lineWidth: 0 }));
+	if (installed) symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+	return root;
+}
+
+function runCopy(root, args) {
+	const env = { ...process.env };
+	delete env.NODE_PATH;
+	const result = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'review-consolidate.mjs'), ...args], {
+		cwd: root,
+		env,
+		encoding: 'utf8',
+	});
+	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+describe('review consolidation outside an installed repository', () => {
+	test('should merge the lens reports of a pull request when it runs from a copy of the harness scripts with no installed dependencies', () => {
+		const root = harnessScriptsCopy({ installed: false });
+		writeProgress(root, `review_${PR_CHANGE}_correctness_web.md`, lensReport([finding()]));
+		const result = runCopy(root, ['merge', '--change', PR_CHANGE]);
+		assert.deepEqual(
+			{ status: result.status, stderr: result.stderr, merged: existsSync(progressFile(root, `review_${PR_CHANGE}_merged.md`)) },
+			{ status: 0, stderr: '', merged: true },
+		);
+	});
+});
+
+describe('environment list from a binding whose order differs from the repository one', () => {
+	test('should list the environments in the binding tasks_rank order with harness last', () => {
+		assert.deepEqual(environmentsFromBinding(reorderedBindingWithIntegrations()), REORDERED_ENVIRONMENTS);
+	});
+
+	test('should rank the lens reports by the reordered binding next to the script and read the lens report of a binding-only environment', () => {
+		const root = harnessScriptsCopy({ installed: true, binding: reorderedBindingWithIntegrations() });
+		const shared = { category: 'Correctness', file: 'src/same.ts', line: 3, endLine: 3, claim: 'same subject breaks', evidence: 'same evidence' };
+		for (const env of ['shared', 'harness', 'integrations', 'backend', 'web', 'mobile']) writeLens(root, `correctness_${env}`, [finding(shared)]);
+		const result = runCopy(root, mergeArgs());
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(
+			mergedFindings(root).map((entry) => entry.sources),
+			[REORDERED_ENVIRONMENTS.map((env) => `correctness_${env}`)],
+		);
 	});
 });

@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { environmentsByTasksRank, HARNESS_ENVIRONMENT_ID, loadRepositoryEnvironmentBinding } from './project-binding.mjs';
 
 export const PROGRESS_DIR = path.join('openspec', 'progress');
 export const LENS_ORDER = ['correctness', 'security', 'tests', 'conventions'];
-export const ENVIRONMENTS = ['shared', 'backend', 'web', 'mobile', 'harness'];
 export const CRITICAL = 'CRITICAL';
 export const WARNING = 'WARNING';
 export const SEVERITY_ORDER = [CRITICAL, WARNING];
@@ -34,6 +34,14 @@ export const PREVIOUS_HEADING = '### Previous Report';
 export const IN_PROGRESS_STATUS = 'Status: in progress';
 export const NO_PREVIOUS = 'None.';
 export const LENS_FINDING_KEYS = ['severity', 'category', 'file', 'line', 'endLine', 'claim', 'evidence', 'repro', 'deferred'];
+
+export function environmentsFromBinding(binding) {
+	return [...environmentsByTasksRank(binding).map((environment) => environment.id), HARNESS_ENVIRONMENT_ID];
+}
+
+function knownEnvironments() {
+	return environmentsFromBinding(loadRepositoryEnvironmentBinding());
+}
 
 const COMMANDS = [MERGE_COMMAND, FINALIZE_COMMAND];
 const CHANGE_FLAG = '--change';
@@ -89,7 +97,7 @@ function rankIn(list, value) {
 }
 
 function environmentRank(env) {
-	return env === null ? -1 : rankIn(ENVIRONMENTS, env);
+	return env === null ? -1 : rankIn(knownEnvironments(), env);
 }
 
 function severityRank(severity) {
@@ -373,7 +381,7 @@ function requireNullable(value, where) {
 }
 
 function requireEnvironment(value, where) {
-	return optionalOneOf(requireNullable(value, where), ENVIRONMENTS, where);
+	return optionalOneOf(requireNullable(value, where), knownEnvironments(), where);
 }
 
 function validateLocation(entry, where) {
@@ -753,7 +761,7 @@ export function renderConsolidatedReport({ change, hasPrevious, priorFindings, n
 
 export function lensReportPattern(change) {
 	const escaped = change.replace(REGEX_SPECIAL, '\\$&');
-	return new RegExp(`^review_${escaped}_(${LENS_ORDER.join('|')})(?:_(${ENVIRONMENTS.join('|')}))?\\.md$`);
+	return new RegExp(`^review_${escaped}_(${LENS_ORDER.join('|')})(?:_(${knownEnvironments().join('|')}))?\\.md$`);
 }
 
 export function lensReportName(change, source) {

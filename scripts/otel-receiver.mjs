@@ -1,18 +1,22 @@
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BindingShapeError, mappingScalars, PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
 
-const RECEIVER_ID = 'fluxput-otel-receiver';
 const RECEIVER_HOST = 'localhost';
 const RECEIVER_PORT = 4318;
-const DEFAULT_LOG_PATH = path.join(homedir(), '.cache', 'fluxput', 'otel-events.jsonl');
 
 const LOGS_ROUTE = '/v1/logs';
 const OTLP_ROUTE_PREFIX = '/v1/';
 const HEALTH_ROUTE = '/health';
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
+const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const TELEMETRY_KEY = 'telemetry';
+const TELEMETRY_FIELDS = ['receiver_id', 'events_log'];
+const HOME_PREFIX = '~/';
+const SCRIPT_NAME = 'otel-receiver';
 
 const API_REQUEST_BODY = 'claude_code.api_request';
 const API_REQUEST_EVENT = 'api_request';
@@ -39,6 +43,26 @@ const ATTRIBUTE_VALUE_KINDS = ['stringValue', 'intValue', 'doubleValue', 'boolVa
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const listOf = (value) => (Array.isArray(value) ? value : []);
+
+function underHome(file) {
+	return file.startsWith(HOME_PREFIX) ? path.join(homedir(), file.slice(HOME_PREFIX.length)) : file;
+}
+
+let telemetry = null;
+
+function bindingTelemetry() {
+	if (telemetry !== null) return telemetry;
+	const file = path.join(REPOSITORY_ROOT, PROJECT_BINDING_FILE);
+	if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${REPOSITORY_ROOT}`);
+	try {
+		const values = mappingScalars(readFileSync(file, 'utf8'), TELEMETRY_KEY, TELEMETRY_FIELDS);
+		telemetry = { receiverId: values.receiver_id, eventsLog: underHome(values.events_log) };
+		return telemetry;
+	} catch (error) {
+		if (!(error instanceof BindingShapeError)) throw error;
+		throw new Error(`${PROJECT_BINDING_FILE}: ${TELEMETRY_KEY} needs ${TELEMETRY_FIELDS.join(' and ')} as scalars (${error.message})`);
+	}
+}
 
 function attributeValue(value) {
 	if (!isObject(value)) return null;
@@ -89,13 +113,13 @@ function parsePayload(body) {
 	}
 }
 
-function appendEvents(logPath, events) {
+function appendEvents(receiverId, logPath, events) {
 	if (events.length === 0) return;
 	try {
 		mkdirSync(path.dirname(logPath), { recursive: true });
 		appendFileSync(logPath, events.map((event) => `${JSON.stringify(event)}\n`).join(''));
 	} catch (error) {
-		process.stderr.write(`${RECEIVER_ID}: cannot append to ${logPath}: ${error.message}\n`);
+		process.stderr.write(`${receiverId}: cannot append to ${logPath}: ${error.message}\n`);
 	}
 }
 
@@ -123,29 +147,39 @@ function routeOf(request) {
 	}
 }
 
-export function createReceiver({ logPath }) {
+export function createReceiver({ logPath = bindingTelemetry().eventsLog }) {
+	const { receiverId } = bindingTelemetry();
 	return createServer((request, response) => {
 		const route = routeOf(request);
 		if (request.method === 'GET' && route === HEALTH_ROUTE) {
-			sendJson(response, 200, JSON.stringify({ receiver: RECEIVER_ID, logPath }));
+			sendJson(response, 200, JSON.stringify({ receiver: receiverId, logPath }));
 			return;
 		}
 		if (request.method === 'POST' && route?.startsWith(OTLP_ROUTE_PREFIX)) {
 			readBody(request, (body) => {
-				if (route === LOGS_ROUTE) appendEvents(logPath, apiRequestEvents(parsePayload(body)));
+				if (route === LOGS_ROUTE) appendEvents(receiverId, logPath, apiRequestEvents(parsePayload(body)));
 				sendJson(response, 200, OTLP_ACCEPTED);
 			});
 			return;
 		}
-		sendJson(response, 404, JSON.stringify({ receiver: RECEIVER_ID, error: 'not found' }));
+		sendJson(response, 404, JSON.stringify({ receiver: receiverId, error: 'not found' }));
 	});
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	const server = createReceiver({ logPath: DEFAULT_LOG_PATH });
+function startCli() {
+	let server;
+	try {
+		server = createReceiver({});
+	} catch (error) {
+		process.stderr.write(`${SCRIPT_NAME}: ${error.message}\n`);
+		process.exitCode = 1;
+		return;
+	}
 	server.on('error', (error) => {
-		process.stderr.write(`${RECEIVER_ID}: ${error.message}\n`);
+		process.stderr.write(`${bindingTelemetry().receiverId}: ${error.message}\n`);
 		process.exitCode = 1;
 	});
 	server.listen(RECEIVER_PORT, RECEIVER_HOST);
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startCli();

@@ -15,8 +15,8 @@ should_trigger:
 
 should_not_trigger:
   - prompt: "Review pull request #812 and post inline comments with the verdict."
-    route_to: code-review-fluxput
-    why: "Reviewing an open PR is code-review-fluxput; create-pr only creates it."
+    route_to: code-review-pr
+    why: "Reviewing an open PR is code-review-pr; create-pr only creates it."
   - prompt: "Which e2e areas should I list under 'Áreas impactadas probadas' before opening the PR?"
     route_to: test-impact
     why: "Deciding the impacted test areas for the PR section is test-impact."

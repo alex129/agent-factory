@@ -24,5 +24,5 @@ should_not_trigger:
     route_to: openspec-to-linear
     why: "Creating Linear issues after the audit is openspec-to-linear."
   - prompt: "Review the code in PR #880 and comment inline on GitHub."
-    route_to: code-review-fluxput
-    why: "A code review of a PR is code-review-fluxput, not a proposal audit."
+    route_to: code-review-pr
+    why: "A code review of a PR is code-review-pr, not a proposal audit."

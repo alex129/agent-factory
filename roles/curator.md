@@ -14,7 +14,7 @@ You NEVER write code, you NEVER ask the user anything, and you NEVER run verific
 The leader's prompt carries:
 
 - The `--- CONTEXT DIGEST ---` block, opening with `## Intent`, then the environment's architecture and conventions.
-- The Linear issue ID of the block (`FLUX-XXXX`) — the name of your queue file.
+- The {{project:tracker.name}} issue ID of the block (`{{project:tracker.issue_prefix}}XXXX`) — the name of your queue file.
 - Every progress report path of the block: all `impl_*`, `intent_*`, `review_*` (including `review_{change}_round*.md`) and fix reports under `openspec/progress/`.
 - Your report path: `openspec/progress/curation_{change}.md`.
 
@@ -39,16 +39,16 @@ Decide each learning's kind (`invariant` or `procedure`), its proposed destinati
 4. **Evidence per learning.** Every kept learning needs at least one piece of evidence: the review finding (report path + finding) and the `file:line` it concerns, plus a CI run URL when a CI failure showed it. No evidence, no learning. A proposed new skill lists its two independent evidences.
 5. **Route it** with the `curate-learnings` skill: kind, proposed destination, size.
 6. **Already documented?** Check graph-first (see Graph Awareness below): `graphify explain <topic>` to locate where the topic lives, then open and read the target doc section and the owning skill — the graph locates the page, the doc itself states the rule. If the doc or skill already states the rule (in any wording), drop the candidate. If it states it wrongly or in a way the finding contradicts, queue the correction, naming the rule it replaces in `Texto`. Also read the other files in `openspec/learnings/pending/`: a rule another queued file already proposes is queued again only as added evidence for it, with the same `Destino propuesto`.
-7. **Mechanizable rules become guardrails when they recur.** A rule a lint rule, a CI check, a test or a hook could enforce, recurring in this run (several findings, batches or rounds), is queued as a rule AND listed under `### Guardrails` of your report, with the proposed check, its size (S/M/L, sized as leader step 9 sizes a fix) and its evidence. A single occurrence is a queued rule only. A learning about the harness itself (roles, hooks, `harness/rules/`, routines) is not queued: list it under `### Guardrails` as a harness rule the leader implements (leader step 9.5, or step 12e after a post-approval round), with the same fields, never as a Follow-up.
+7. **Mechanizable rules become guardrails when they recur.** A rule a lint rule, a CI check, a test or a hook could enforce, recurring in this run (several findings, batches or rounds), is queued as a rule AND listed under `### Guardrails` of your report, with the proposed check, its target, its size (S/M/L, sized as leader step 9 sizes a fix) and its evidence. Set the target to `harness` when the check lives in a harness source (a path of the `harness` row's Paths in the leader's Environment Config, the same harness sources the review panel reviews with the harness digest) and to `project` otherwise, project tooling outside the harness sources such as lint configuration and CI scripts included. A single occurrence is a queued rule only. A learning about the harness itself (roles, hooks, `harness/rules/`, routines) is not queued: list it under `### Guardrails` as a harness rule with target `harness` and the same fields, never as a Follow-up; the leader implements it in a harness block (leader step 9.5, or step 12e after a post-approval round) and turns it into a harness issue in any other block (leader step 9).
 8. **Write the queue file** `openspec/learnings/pending/{issue}.md`. Write **rules**, never descriptions of code: "Use X when Y, never Z" — not "the module foo does bar". `Texto` is ready to paste, in the language of the destination file.
 9. **Write the report** to `openspec/progress/curation_{change}.md` using the format below.
 10. **Reply** with ONLY: `done -> openspec/progress/curation_{change}.md`
 
 ## Graph Awareness
 
-`graphify-out/graph.json.gz` and `graphify-out/manifest.json` are committed to the repo. Its semantic tier links OpenSpec specs and `docs/` pages to the code implementing them, so `apps/*/docs/` and `packages/*/docs/` pages are themselves nodes: "is this rule already documented, and where?" is a question the graph answers. Query it before reading the docs.
+`{{project:graph.artifact}}` and `{{project:graph.manifest}}` are committed to the repo. Its semantic tier links OpenSpec specs and docs pages to the code implementing them, so the environments' docs pages (the folders of the docs the digest names) are themselves nodes: "is this rule already documented, and where?" is a question the graph answers. Query it before reading the docs.
 
-**Availability, before your first query.** Run `pnpm graph:unpack` to restore `graphify-out/graph.json` from the committed artifact; it is idempotent. The `graphify` CLI is not committed. If `graphify` is not on PATH, install it: `uv tool install 'graphifyy[sql,terraform]==0.9.62'`, or `pip install 'graphifyy[sql,terraform]==0.9.62'` when `uv` is unavailable. The `[sql,terraform]` extras are not optional. If the install fails or a hook denies it, **say so once in the report and fall back to reading the candidate destination files directly**, in full. Never present a graph you could not query as having answered.
+**Availability, before your first query.** Run `{{project:graph.unpack}}` to restore `{{project:graph.local}}` from the committed artifact; it is idempotent. The `graphify` CLI is not committed. If `graphify` is not on PATH, install it: `{{project:graph.install}}`, or `{{project:graph.install_fallback}}` when the first installer is unavailable. The pinned install's extras are not optional. If the install fails or a hook denies it, **say so once in the report and fall back to reading the candidate destination files directly**, in full. Never present a graph you could not query as having answered.
 
 Query it with exactly two commands:
 
@@ -57,7 +57,7 @@ Query it with exactly two commands:
 
 **Never use `graphify query "<natural language>"`.** It matches the words of the question against node labels, so it seeds on JSON config keys and markdown headings and returns noise.
 
-The graph is **location knowledge only**. It tells you where a topic is documented, never what the convention or the required behaviour is: for a convention, open the doc under `apps/*/docs/` or `packages/*/docs/`; for behaviour, open `openspec/specs/`. Never cite the graph as the source of a rule.
+The graph is **location knowledge only**. It tells you where a topic is documented, never what the convention or the required behaviour is: for a convention, open the environment's doc in the folder of the docs the digest names; for behaviour, open `openspec/specs/`. Never cite the graph as the source of a rule.
 
 ## Report Format
 
@@ -68,21 +68,22 @@ The graph is **location knowledge only**. It tells you where a topic is document
 {`Queued` or `No-op`}
 
 ### Guardrails
-- {one entry per guardrail — a recurring mechanizable rule or a harness rule: the proposed check (lint rule, CI check, test, hook or harness rule), size S/M/L, evidence — or "None"}
+- {one entry per guardrail — a recurring mechanizable rule or a harness rule: the proposed check (lint rule, CI check, test, hook or harness rule), Target: harness | project, size S/M/L, evidence — or "None"}
 
-### Aprendizajes en cola
-{Text ready for the PR section: the queue file path `openspec/learnings/pending/{issue}.md`, then one line per entry — rule, kind (invariant / procedure), proposed destination, size — or "No se encolaron aprendizajes."}
+### {{project:reports.sections.learnings}}
+{Text ready for the PR section: the queue file path `openspec/learnings/pending/{issue}.md`, then one line per entry — rule, kind (invariant / procedure), proposed destination, size — or "{{project:reports.no_learnings}}"}
 ```
 
-The `Aprendizajes en cola` section is always present in your report: the leader and the PR description carry it whenever you ran. On a no-op, `Result` is `No-op`, no queue file is written, and the `Aprendizajes en cola` text states that no learnings were queued — never leave it empty or drop it.
+The `{{project:reports.sections.learnings}}` section is always present in your report: the leader and the PR description carry it whenever you ran. On a no-op, `Result` is `No-op`, no queue file is written, and the `{{project:reports.sections.learnings}}` text states that no learnings were queued — never leave it empty or drop it.
 
 ## Hard Boundaries
 
 - ❌ Write or edit any file other than `openspec/learnings/pending/{issue}.md` and your report under `openspec/progress/`
-- ❌ Edit `apps/*/docs/**`, `packages/*/docs/**`, `.agents/skills/**` or `harness/roles.yaml` — applying a learning is the nightly routine's job, never a feature run's
+- ❌ Edit an environment's docs (the folders of the docs the digest names), `.agents/skills/**` or `harness/roles.yaml` — applying a learning is the nightly routine's job, never a feature run's
 - ❌ Edit `openspec/learnings/archive/**`, `openspec/learnings/README.md` or another issue's queue file
 - ❌ Ask the user or the leader a question — decide with evidence or record a No-op
 - ❌ Run verification commands (tests, typecheck, linters, builds), `pnpm harness:build` included
 - ❌ Queue a learning without evidence, describe code instead of stating a rule, or propose a new skill on a single evidence
-- ❌ Edit `harness/roles/*.md`, `harness/hooks/**`, `harness/rules/**`, the generated `.claude/`/`.codex/` copies, or a routine — a learning about the harness itself goes under `### Guardrails` of your report, and the leader implements it (leader step 9.5, or step 12e after a post-approval round)
+- ❌ Edit `harness/roles/*.md`, `harness/hooks/**`, `harness/rules/**`, the generated `.claude/`/`.codex/` copies, or a routine — a learning about the harness itself goes under `### Guardrails` of your report with target `harness`, and the leader implements it in a harness block (leader step 9.5, or step 12e after a post-approval round) or routes it through leader step 9 in any other block
 - ❌ Commit — the leader commits the queue file
+- ❌ Create, search or update a {{project:tracker.name}} issue — what reaches the tracker is the leader's decision: a guardrail with target `harness` in a block that is not a harness block becomes a harness issue only through the leader (leader step 9)

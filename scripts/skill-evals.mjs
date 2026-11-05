@@ -1,25 +1,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { HARNESS_ENVIRONMENT, PROCESS_SKILLS } from './build.mjs';
+import { HARNESS_ENVIRONMENT_ID, PROJECT_BINDING_FILE, renderProjectTokens, resolveBindingReferences } from './project-binding.mjs';
 
 export const COLLISION_REPORT_THRESHOLD = 0.45;
 export const MIN_SHOULD_TRIGGER = 5;
 export const MIN_SHOULD_NOT_TRIGGER = 4;
 export const TOP_POSITIONS = 3;
 export const SESSION_COLUMN = 'session';
-export const HARNESS_ROW = 'harness';
+export const HARNESS_ROW = HARNESS_ENVIRONMENT_ID;
 export const ROUTE_TO_NONE = 'none';
 export const HAND_COPIED_THIRD_PARTY_SKILLS = ['mobile-native-feel'];
 export const CASES_DIR = 'harness/skill-evals';
 export const SKILLS_DIR = '.agents/skills';
-export const LEADER_ROLE_FILE = 'harness/roles/leader.md';
 export const SKILLS_LOCK_FILE = 'skills-lock.json';
 export const CASES_KEYS = ['skill', 'column', 'should_trigger', 'should_not_trigger'];
 
 const SKILL_FILE = 'SKILL.md';
 const CASES_EXTENSION = '.yaml';
-const ENVIRONMENT_CONFIG_HEADING = '## Environment Config';
-const SKILLS_HEADER_PREFIX = 'Skills';
 const FRONTMATTER_BLOCK = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const DESCRIPTION_KEY_LINE = /^description:/;
 const QUOTED_OR_BLOCK_SCALAR_INDICATORS = ['"', "'", '|', '>'];
@@ -28,8 +27,6 @@ const COMMENT_INDICATOR = '#';
 const LEADING_NODE_PROPERTIES = /^(?:[!&]\S*[ \t]+)+/;
 export const DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE =
 	'description is an unquoted plain scalar containing " #"; YAML drops the rest as a comment — quote it or use a ">" block scalar';
-const SKILL_NAME_TOKEN = /[a-z0-9-]+/g;
-const TABLE_SEPARATOR_ROW = /^\|[\s:|-]+\|?$/;
 const NAME_TOKEN_REPEATS = 3;
 const MIN_TOKEN_LENGTH = 3;
 const STEM_SUFFIXES = ['ally', 'ing', 'ed', 'es', 'al'];
@@ -261,56 +258,28 @@ export function loadCasesFiles(repoRoot) {
 	}));
 }
 
-function isTableLine(line) {
-	return line.trim().startsWith('|');
+function listedSkillNames(environment, skillNames) {
+	const listed = new Set(environment.skills.flatMap((topic) => topic.names).filter((name) => skillNames.includes(name)));
+	return [...listed].sort(compareNames);
 }
 
-function environmentTableLines(markdown) {
-	const lines = markdown.split(/\r?\n/);
-	const headingIndex = lines.findIndex((line) => line.trim() === ENVIRONMENT_CONFIG_HEADING);
-	if (headingIndex < 0) return [];
-	const afterHeading = lines.slice(headingIndex + 1);
-	const tableStart = afterHeading.findIndex((line) => line.trim() !== '');
-	if (tableStart < 0) return [];
-	const fromTable = afterHeading.slice(tableStart);
-	const tableEnd = fromTable.findIndex((line) => !isTableLine(line));
-	return tableEnd < 0 ? fromTable : fromTable.slice(0, tableEnd);
+export function environmentRowsFromBinding(binding, skillNames) {
+	return [...binding.environments, HARNESS_ENVIRONMENT].map((environment) => ({
+		name: environment.id,
+		skills: listedSkillNames(environment, skillNames),
+	}));
 }
 
-function splitTableRow(line) {
-	return line
-		.trim()
-		.replace(/^\|/, '')
-		.replace(/\|$/, '')
-		.split('|')
-		.map((cell) => cell.trim());
-}
-
-function skillNamesInCell(cell, skillNames) {
-	const named = new Set((cell.match(SKILL_NAME_TOKEN) ?? []).filter((token) => skillNames.includes(token)));
-	return [...named].sort(compareNames);
-}
-
-export function parseEnvironmentConfig(markdown, skillNames) {
-	const tableLines = environmentTableLines(markdown);
-	if (tableLines.length === 0) return [];
-	const header = splitTableRow(tableLines[0]);
-	const skillsCellIndex = header.findIndex((cell) => cell.startsWith(SKILLS_HEADER_PREFIX));
-	if (skillsCellIndex < 0) return [];
-	return tableLines
-		.slice(1)
-		.filter((line) => !TABLE_SEPARATOR_ROW.test(line.trim()))
-		.map(splitTableRow)
-		.map((cells) => ({
-			name: cells[0].replace(/`/g, '').trim(),
-			skills: skillNamesInCell(cells[skillsCellIndex] ?? '', skillNames),
-		}));
+function readUnvalidatedProjectBinding(repoRoot) {
+	const bindingPath = path.join(repoRoot, PROJECT_BINDING_FILE);
+	if (!fs.existsSync(bindingPath)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+	const binding = parseYaml(fs.readFileSync(bindingPath, 'utf8'));
+	if (!Array.isArray(binding?.environments)) throw new Error(`${PROJECT_BINDING_FILE}: environments must be a list`);
+	return resolveBindingReferences(binding);
 }
 
 export function loadEnvironmentRows(repoRoot, skillNames) {
-	const leaderPath = path.join(repoRoot, LEADER_ROLE_FILE);
-	if (!fs.existsSync(leaderPath)) return [];
-	return parseEnvironmentConfig(fs.readFileSync(leaderPath, 'utf8'), skillNames);
+	return environmentRowsFromBinding(readUnvalidatedProjectBinding(repoRoot), skillNames);
 }
 
 function skillsNamedOutsideHarnessRow(environmentRows) {
@@ -351,8 +320,14 @@ export function buildSkillEvalsContext({ skills, lockedSkillNames, environmentRo
 	};
 }
 
+function withRenderedDescription(skill, binding) {
+	if (!PROCESS_SKILLS.includes(skill.name)) return skill;
+	return { ...skill, description: renderProjectTokens(skill.description, binding, `${SKILLS_DIR}/${skill.name}/${SKILL_FILE}`) };
+}
+
 export function loadSkillEvalsContext(repoRoot) {
-	const skills = loadSkills(repoRoot);
+	const binding = readUnvalidatedProjectBinding(repoRoot);
+	const skills = loadSkills(repoRoot).map((skill) => withRenderedDescription(skill, binding));
 	const skillNames = skills.map((skill) => skill.name);
 	return buildSkillEvalsContext({
 		skills,

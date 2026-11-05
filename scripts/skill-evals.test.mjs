@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE, isDescriptionTruncatedByComment, runSkillEvals } from './skill-evals.mjs';
+import { loadProjectBinding } from './project-binding.mjs';
+import {
+	buildRoutingColumns,
+	DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE,
+	environmentRowsFromBinding,
+	isDescriptionTruncatedByComment,
+	loadCasesFiles,
+	loadSkillEvalsContext,
+	needsCasesFile,
+	runSkillEvals,
+} from './skill-evals.mjs';
 
 const FIXTURE_FLOOR = 0.8;
 const FIXTURE_CEILING = 0.6;
@@ -126,6 +136,15 @@ function leaderMarkdown(table) {
 	].join('\n');
 }
 
+function bindingYaml(table) {
+	const environments = Object.entries(table).map(([id, members]) => ({
+		id,
+		label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`,
+		skills: [{ topic: 'fixture work', names: [...members] }],
+	}));
+	return `${JSON.stringify({ environments }, null, 2)}\n`;
+}
+
 function writeFixtureFile(root, relativePath, content) {
 	const target = join(root, relativePath);
 	mkdirSync(dirname(target), { recursive: true });
@@ -141,6 +160,7 @@ function writeFixture(spec) {
 	const lockedSkills = Object.fromEntries(spec.locked.map((name) => [name, { source: 'upstream' }]));
 	writeFixtureFile(root, 'skills-lock.json', JSON.stringify({ version: 1, skills: lockedSkills }, null, 2));
 	writeFixtureFile(root, 'harness/roles/leader.md', leaderMarkdown(spec.table));
+	writeFixtureFile(root, 'harness/project.yaml', bindingYaml(spec.bindingTable ?? spec.table));
 	for (const [name, cases] of Object.entries(spec.cases)) {
 		writeFixtureFile(root, `harness/skill-evals/${name}.yaml`, JSON.stringify(cases, null, 2));
 	}
@@ -484,6 +504,166 @@ describe('skill routing evals: routing columns', () => {
 		});
 		assert.ok(findViolation(stale, { file: casesPath('create-pr'), message: 'column "session" does not list create-pr' }));
 	});
+
+	test('should build a column from a binding environment that the leader table does not list', () => {
+		const result = runFixture((spec) => {
+			spec.bindingTable = { ...spec.table, integrations: ['create-pr', 'create-branch'] };
+			spec.cases['create-pr'].column = 'integrations';
+			spec.cases['create-branch'].column = 'integrations';
+		});
+		assert.deepEqual(result.violations, []);
+	});
+
+	test('should not build a column from a leader table row that the binding does not list', () => {
+		const result = runFixture((spec) => {
+			spec.bindingTable = { web: [...spec.table.web], mobile: [...spec.table.mobile] };
+			spec.table.integrations = ['create-pr', 'create-branch'];
+			spec.cases['create-pr'].column = 'integrations';
+			spec.cases['create-branch'].column = 'integrations';
+		});
+		assert.ok(findViolation(result, { file: casesPath('create-pr'), message: 'column "integrations" is not a routing column' }));
+	});
+});
+
+const BINDING_REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const GENERATED_LEADER = '.claude/agents/leader.md';
+const HARNESS_ROW_SKILLS = ['openspec-audit-proposal', 'openspec-explore', 'openspec-propose'];
+const SKILL_NAME = /[a-z0-9-]+/g;
+
+function outcome(run) {
+	try {
+		return { value: run() };
+	} catch (error) {
+		return { error: String(error?.message ?? error) };
+	}
+}
+
+function repositorySkillNames() {
+	const skillsRoot = join(BINDING_REPOSITORY_ROOT, '.agents', 'skills');
+	return readdirSync(skillsRoot)
+		.filter((name) => statSync(join(skillsRoot, name)).isDirectory())
+		.sort();
+}
+
+function generatedLeaderRows(skillNames) {
+	const lines = readFileSync(join(BINDING_REPOSITORY_ROOT, GENERATED_LEADER), 'utf8').split('\n');
+	const start = lines.indexOf('## Environment Config');
+	assert.notEqual(start, -1, `${GENERATED_LEADER} has no Environment Config section`);
+	const rest = lines.slice(start + 1);
+	const end = rest.findIndex((line) => line.startsWith('## '));
+	const rows = (end === -1 ? rest : rest.slice(0, end)).filter((line) => line.startsWith('|')).slice(2);
+	return rows.map((line) => {
+		const cells = line.split('|').map((cell) => cell.trim());
+		const skills = new Set((cells[4].match(SKILL_NAME) ?? []).filter((token) => skillNames.includes(token)));
+		return { name: cells[1], skills: [...skills].sort() };
+	});
+}
+
+function normalisedRows(rows) {
+	return rows.map((row) => ({ name: row.name, skills: [...row.skills].sort() }));
+}
+
+function bindingWithIntegrations(binding) {
+	const next = structuredClone(binding);
+	const web = next.environments.find((environment) => environment.id === 'web');
+	assert.ok(web, 'the binding has no web environment');
+	const clone = JSON.parse(JSON.stringify(web).split('web-forms').join('create-pr'));
+	clone.id = 'integrations';
+	clone.label = 'Integrations';
+	next.environments.push(clone);
+	return next;
+}
+
+function expectedRowsFromBinding(binding, skillNames) {
+	return [
+		...binding.environments.map((environment) => ({
+			name: environment.id,
+			skills: [...new Set(environment.skills.flatMap((topic) => topic.names))].filter((name) => skillNames.includes(name)).sort(),
+		})),
+		{ name: 'harness', skills: HARNESS_ROW_SKILLS },
+	];
+}
+
+describe('skill routing evals: routing columns from the project binding', () => {
+	test('should build one row per binding environment with the skills its topics name, then the harness row', () => {
+		const skillNames = repositorySkillNames();
+		const binding = loadProjectBinding(BINDING_REPOSITORY_ROOT);
+		assert.deepEqual(
+			outcome(() => normalisedRows(environmentRowsFromBinding(binding, skillNames))),
+			{ value: expectedRowsFromBinding(binding, skillNames) },
+		);
+	});
+
+	test('should list in the generated leader Environment Config table the skills of each binding environment', () => {
+		const skillNames = repositorySkillNames();
+		assert.deepEqual(generatedLeaderRows(skillNames), expectedRowsFromBinding(loadProjectBinding(BINDING_REPOSITORY_ROOT), skillNames));
+	});
+
+	test('should follow a skill moved between binding environments', () => {
+		const skillNames = repositorySkillNames();
+		const binding = structuredClone(loadProjectBinding(BINDING_REPOSITORY_ROOT));
+		const web = binding.environments.find((environment) => environment.id === 'web');
+		const mobile = binding.environments.find((environment) => environment.id === 'mobile');
+		assert.ok(web && mobile, 'the binding has no web or mobile environment');
+		web.skills = web.skills.map((topic) => ({ ...topic, names: topic.names.filter((name) => name !== 'web-forms') }));
+		mobile.skills.push({ topic: 'forms', names: ['web-forms'] });
+		const rows = environmentRowsFromBinding(binding, skillNames);
+		assert.deepEqual(
+			[rows.find((row) => row.name === 'web')?.skills.includes('web-forms'), rows.find((row) => row.name === 'mobile')?.skills.includes('web-forms')],
+			[false, true],
+		);
+	});
+
+	test('should end the rows with the harness row the harness defines', () => {
+		assert.deepEqual(
+			outcome(() => environmentRowsFromBinding(loadProjectBinding(BINDING_REPOSITORY_ROOT), repositorySkillNames()).at(-1)),
+			{ value: { name: 'harness', skills: HARNESS_ROW_SKILLS } },
+		);
+	});
+
+	test('should build a column for a new binding environment and drop its skills from the session column', () => {
+		const skillNames = repositorySkillNames();
+		assert.deepEqual(
+			outcome(() => {
+				const columns = buildRoutingColumns(
+					environmentRowsFromBinding(bindingWithIntegrations(loadProjectBinding(BINDING_REPOSITORY_ROOT)), skillNames),
+					skillNames,
+				);
+				return {
+					integrationsListsCreatePr: (columns.get('integrations') ?? []).includes('create-pr'),
+					sessionListsCreatePr: (columns.get('session') ?? []).includes('create-pr'),
+				};
+			}),
+			{ value: { integrationsListsCreatePr: true, sessionListsCreatePr: false } },
+		);
+	});
+});
+
+const PROCESS_SKILL_WITH_TOKEN = 'task';
+const DOMAIN_SKILL_WITH_LITERAL = 'web-literal';
+const FIXTURE_TRACKER = 'Zztracker';
+
+function fixtureWithTokenDescriptions() {
+	const spec = baseSpec();
+	spec.skills[PROCESS_SKILL_WITH_TOKEN] = { description: 'Bootstrap pipeline for {{project:tracker.name}} tasks and their branches' };
+	spec.skills[DOMAIN_SKILL_WITH_LITERAL] = { description: 'Renders {{asset}} placeholders in screens' };
+	const root = writeFixture(spec);
+	const binding = JSON.parse(bindingYaml(spec.table));
+	binding.tracker = { name: FIXTURE_TRACKER };
+	writeFixtureFile(root, 'harness/project.yaml', `${JSON.stringify(binding, null, 2)}\n`);
+	return root;
+}
+
+describe('skill routing evals: process skill descriptions rendered from the binding', () => {
+	test('should route on the description of a process skill with its binding tokens rendered', () => {
+		const skill = loadSkillEvalsContext(fixtureWithTokenDescriptions()).skillsByName.get(PROCESS_SKILL_WITH_TOKEN);
+		assert.equal(skill?.description, `Bootstrap pipeline for ${FIXTURE_TRACKER} tasks and their branches`);
+	});
+
+	test('should keep the literal braces of a domain skill description', () => {
+		const skill = loadSkillEvalsContext(fixtureWithTokenDescriptions()).skillsByName.get(DOMAIN_SKILL_WITH_LITERAL);
+		assert.equal(skill?.description, 'Renders {{asset}} placeholders in screens');
+	});
 });
 
 describe('skill routing evals: ranking', () => {
@@ -607,6 +787,52 @@ describe('skill routing evals: repository run', () => {
 		assert.ok(highestGated < COLLISION_CEILING);
 		assert.ok(Math.round(COLLISION_CEILING * 100) % 5 === 0);
 		assert.ok(Math.round(TOP3_FLOOR * 100) % 5 === 0);
+	});
+});
+
+const REVIEW_SKILL = 'code-review-pr';
+const OLD_REVIEW_SKILL = ['code-review', 'fluxput'].join('-');
+
+describe('skill routing evals: the renamed pull request review skill', () => {
+	test('should load harness/skill-evals/code-review-pr.yaml as the only cases file of the skill when the repository cases are read', () => {
+		const casesFiles = loadCasesFiles(REPOSITORY_ROOT);
+		assert.deepEqual(
+			casesFiles
+				.filter((casesFile) => casesFile.data?.skill === REVIEW_SKILL)
+				.map((casesFile) => ({ file: casesFile.file, baseName: casesFile.baseName })),
+			[{ file: casesPath(REVIEW_SKILL), baseName: REVIEW_SKILL }],
+		);
+		assert.deepEqual(
+			casesFiles
+				.filter((casesFile) => casesFile.file.includes(OLD_REVIEW_SKILL) || casesFile.data?.skill === OLD_REVIEW_SKILL)
+				.map((casesFile) => casesFile.file),
+			[],
+		);
+	});
+
+	test('should require a cases file for code-review-pr and report no violation in it when the repository is evaluated', () => {
+		const context = loadSkillEvalsContext(REPOSITORY_ROOT);
+		const skill = context.skillsByName.get(REVIEW_SKILL);
+		assert.ok(skill, `${REVIEW_SKILL} is not a loaded skill`);
+		assert.equal(skill.declaredName, REVIEW_SKILL);
+		assert.equal(needsCasesFile(skill, context.lockedSkillNames), true);
+		assert.deepEqual(
+			runSkillEvals(REPOSITORY_ROOT).violations.filter(
+				(violation) => violation.file === casesPath(REVIEW_SKILL) || violation.message.includes(REVIEW_SKILL),
+			),
+			[],
+		);
+	});
+
+	test('should fail naming the file when the review skill cases file keeps the old skill key', () => {
+		const result = runFixture((spec) => {
+			spec.skills[REVIEW_SKILL] = { description: 'Reviews an open pull request with the review panel and posts one advisory review' };
+			spec.cases[REVIEW_SKILL] = { ...casesFor('create-pr', 'session', OWNED_COLUMNS.session), skill: OLD_REVIEW_SKILL };
+		});
+		assert.ok(
+			findViolation(result, { file: casesPath(REVIEW_SKILL), message: `skill "${OLD_REVIEW_SKILL}" does not match the file name "${REVIEW_SKILL}"` }),
+			JSON.stringify(result.violations),
+		);
 	});
 });
 

@@ -154,20 +154,15 @@ The output of this phase is a persistent artifact: `exploration.md` (see below).
 
 Determine affected environments with evidence, not guesses:
 
-| Signal in the idea | Environment |
-|---|---|
-| New/changed HTTP contracts (Zod schemas), enums, error codes and maps, helpers web/mobile execute | Shared (`packages/shared`) |
-| New/changed domain models (entities, value objects, events), endpoints, persistence, business rules, RBAC, jobs, external integrations | Backend (`apps/backend`) |
-| Web UI, web-only flows, next-intl texts | Web (`apps/web`) |
-| Mobile UI, offline behavior, Capacitor plugins | Mobile (`apps/mobile`) |
+{{project-block:openspec-environments}}
 
 Confirm each candidate — **code graph first, grep second**:
 
-0. Run the idempotent `pnpm graph:unpack` to restore `graphify-out/graph.json` from the committed artifact. Ensure the `graphify` CLI is available (`command -v graphify`); if missing, install it: `uv tool install 'graphifyy[sql,terraform]==0.9.62'` (or `pip install 'graphifyy[sql,terraform]==0.9.62'`). If unpack or the install fails, say so explicitly and fall back to grep/Explore — never invent what the graph would have answered.
+0. Run the idempotent `{{project:graph.unpack}}` to restore `{{project:graph.local}}` from the committed artifact. Ensure the `graphify` CLI is available (`command -v graphify`); if missing, install it: `{{project:graph.install}}` (or `{{project:graph.install_fallback}}`). If unpack or the install fails, say so explicitly and fall back to grep/Explore — never invent what the graph would have answered.
 1. Identify the idea's 2–4 central entities (symbols, features, endpoints) and run `graphify explain <name>` on each (a bare symbol name works; an ambiguous name lists candidates with exact IDs — pick one and re-query). Use `graphify path "A" "B"` to trace how two entities connect. NEVER use `graphify query "<natural language>"` — it seeds on config keys and headings and returns noise. The graph answers what exists, where it lives, who depends on it, and — uniquely — proves absences ("nothing mutates X") that no grep can. If the graph predates HEAD and the idea touches recently merged files, treat those answers as provisional and confirm by reading.
-2. Grep the idea's keywords across `packages/shared/src`, `apps/backend/src`, `apps/web/src`, `apps/mobile/src` to complement the graph — a grep proves presence, never absence or coverage.
+2. Grep the idea's keywords across `{{project:code_roots}}` to complement the graph — a grep proves presence, never absence or coverage.
 3. Read the related capability spec(s) under `openspec/specs/<capability>/spec.md` — their requirements reveal which surfaces exist.
-4. If a shared type/schema would change, every app importing it is affected — grep the type name across `apps/`.
+4. If a shared type/schema would change, every app importing it is affected — grep the type name across `{{project:code_roots}}`.
 
 Then classify the change's size from the confirmed environments and the related specs:
 
@@ -201,7 +196,7 @@ Subagents do not run graph queries themselves — anything the graph answered in
 You are researching for an OpenSpec change exploration. READ-ONLY — do not modify anything.
 
 Change idea: <one-paragraph summary as converged in conversation>
-Environments: <each affected environment with its path: apps/backend | apps/web | apps/mobile | packages/shared | harness sources>
+Environments: <each affected environment with its path from the Step 0 table, or harness sources>
 Keywords: <feature keywords>
 Location knowledge (from the code graph, verified in Step 0 — trust it, do not re-derive):
 <paste the Step 0 graph findings: exact file paths, dependency edges, and proven absences, each with the graphify command it came from; or "N/A — graph unavailable, fallback stated">
@@ -233,7 +228,7 @@ Return EXACTLY these sections (markdown, cite file paths everywhere):
 You are researching for an OpenSpec change exploration. READ-ONLY — do not modify anything.
 
 Change idea: <one-paragraph summary as converged in conversation>
-Environment: <backend|web|mobile|shared> at <apps/backend|apps/web|apps/mobile|packages/shared>
+Environment: <environment> at <its path from the Step 0 table>
 Location knowledge (from the code graph, verified in Step 0 — trust it, do not re-derive):
 <paste the Step 0 graph findings relevant to this environment: exact file paths, dependency edges, and proven absences, each with the graphify command it came from; or "N/A — graph unavailable, fallback stated">
 
@@ -398,7 +393,7 @@ You: [reads codebase]
           ┌─────────────┼─────────────┐
           ▼             ▼             ▼
      ┌─────────┐  ┌─────────┐  ┌─────────┐
-     │ Google  │  │  GitHub │  │  Email  │
+     │ Google  │  │  Apple  │  │  Email  │
      │  OAuth  │  │  OAuth  │  │  Magic  │
      └────┬────┘  └────┬────┘  └────┬────┘
           │             │             │
@@ -525,7 +520,7 @@ Even then, NEVER launch propose without the user's explicit confirmation. For a 
 **Prior art**: <most relevant archived change(s), or "none found">
 **Exploration**: `<path to exploration.md>` (status: ready)
 **Research Checklist**: <8/8 for size S | 9/9 for size M or L> complete (size: <S|M|L>)
-**Small-product lane**: <only for size-S product work whose Step 0 Decision meets every condition: "fits the small-product lane — path: a Linear issue with Gherkin acceptance criteria (skill `create-issue`) implemented with `/task`, in place of a proposal"; omit the line otherwise>
+**Small-product lane**: <only for size-S product work whose Step 0 Decision meets every condition: "fits the small-product lane — path: a {{project:tracker.name}} issue with Gherkin acceptance criteria (skill `create-issue`) implemented with `/task`, in place of a proposal"; omit the line otherwise>
 
 **Issues found during exploration**:
 | # | Issue | Status |
@@ -538,7 +533,7 @@ Launch /openspec-propose? (needs your explicit confirmation)
 
 The design summary is built only from `exploration.md` › Decisions and › Affected Surfaces, and claims nothing they do not support. A decision about how the change is built that `exploration.md` does not hold yet is raised as an Open Item instead of guessed. The design summary is the user's chance to correct the approach before any artifact is written: a correction from the user updates `exploration.md` › Decisions, and, when the correction moves the work to other surfaces or environments, also › Affected Surfaces, › Affected Environments and the frontmatter `environments:`, before the readiness summary is shown again, so that every section the summary is built from reflects the correction.
 
-When the summary names the small-product lane, ask whether to take that path (a Linear issue with Gherkin acceptance criteria, created with `create-issue`, implemented with `/task`) instead of launching propose. The same explicit confirmation applies.
+When the summary names the small-product lane, ask whether to take that path (a {{project:tracker.name}} issue with Gherkin acceptance criteria, created with `create-issue`, implemented with `/task`) instead of launching propose. The same explicit confirmation applies.
 
 Only after the user explicitly confirms (e.g. "yes", "adelante", "haz el propose") may the propose flow start. Silence, ambiguity, or enthusiasm about the idea is NOT confirmation.
 <!-- END SYNC: gate -->

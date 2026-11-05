@@ -1,15 +1,26 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+	BindingShapeError,
+	PROJECT_BINDING_FILE,
+	bindingLines,
+	blockSequenceAfter,
+	indentationOf,
+	isSkippedLine,
+	parseFlowSequence,
+	topLevelSectionLines,
+	withoutTrailingComment,
+} from './binding-text-reader.mjs';
 
-const EXCLUDED_PATTERNS = [
-	'openspec/learnings/**',
-	'openspec/changes/**',
-	'openspec/specs/**',
-	'graphify-out/**',
-	'apps/backend/tests/integration/worksheet-report/visual/__snapshots__/**',
-];
+const HARNESS_EXCLUDED_PATTERNS = ['openspec/learnings/**', 'openspec/changes/**', 'openspec/specs/**', 'graphify-out/**'];
+
+const WORKING_TREE = 'the working tree';
+const SECTION_KEY = 'review_seal';
+const KEY_LINE = /^(\s+)excluded_paths:(.*)$/;
+const FLOW_SEQUENCE = /^\[(.*)\]$/;
 
 const NO_FINGERPRINT = 'none';
 const FINGERPRINT_PREFIX = 'sha256:';
@@ -48,10 +59,64 @@ const USAGE = [
 
 class UsageError extends Error {}
 
-const EXCLUDED_PREFIXES = EXCLUDED_PATTERNS.map((pattern) => pattern.slice(0, -RECURSIVE_SUFFIX.length));
+function excludedPathsInSection(section) {
+	const firstChild = section.find((line) => !isSkippedLine(line.text));
+	if (firstChild === undefined) return [];
+	const childIndentation = indentationOf(firstChild.text);
+	const keyIndex = section.findIndex((line) => {
+		const key = line.text.match(KEY_LINE);
+		return key !== null && key[1].length === childIndentation;
+	});
+	if (keyIndex === -1) return [];
+	const key = section[keyIndex];
+	const value = withoutTrailingComment(key.text.match(KEY_LINE)[2]);
+	if (value === '') return blockSequenceAfter(section, keyIndex, childIndentation);
+	const flow = value.match(FLOW_SEQUENCE);
+	if (flow === null) throw new BindingShapeError(`line ${key.number}`);
+	return parseFlowSequence(flow[1], key.number);
+}
 
-function isExcludedPath(repoPath) {
-	return EXCLUDED_PREFIXES.some((prefix) => repoPath.startsWith(prefix));
+function excludedPathsInBinding(text, source) {
+	const lines = bindingLines(text);
+	try {
+		return excludedPathsInSection(topLevelSectionLines(lines, SECTION_KEY) ?? []);
+	} catch (error) {
+		if (!(error instanceof BindingShapeError)) throw error;
+		throw new Error(`${PROJECT_BINDING_FILE} at ${source}: review_seal.excluded_paths is not a list of paths (${error.message})`);
+	}
+}
+
+function hasBindingAt(repo, revision) {
+	try {
+		runGit(repo, ['cat-file', '-e', `${revision}:${PROJECT_BINDING_FILE}`]);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function projectExcludedPatternsAt(repo, revision) {
+	if (!hasBindingAt(repo, revision)) return [];
+	return excludedPathsInBinding(runGit(repo, ['show', `${revision}:${PROJECT_BINDING_FILE}`]), revision);
+}
+
+function projectExcludedPatternsInWorkingTree(repo) {
+	const file = join(repo, PROJECT_BINDING_FILE);
+	if (!existsSync(file)) return [];
+	return excludedPathsInBinding(readFileSync(file, 'utf8'), WORKING_TREE);
+}
+
+function patternMatcher(pattern) {
+	if (pattern.endsWith(RECURSIVE_SUFFIX)) {
+		const prefix = pattern.slice(0, -RECURSIVE_SUFFIX.length);
+		return (repoPath) => repoPath.startsWith(prefix);
+	}
+	return (repoPath) => repoPath === pattern;
+}
+
+function exclusionAt(repo, mergeBase) {
+	const matchers = [...HARNESS_EXCLUDED_PATTERNS, ...projectExcludedPatternsAt(repo, mergeBase)].map(patternMatcher);
+	return (repoPath) => matchers.some((matches) => matches(repoPath));
 }
 
 function runGit(repo, args) {
@@ -91,7 +156,8 @@ function parseRawDiff(output) {
 }
 
 function sealedEntriesFrom(repo, from, target) {
-	return parseRawDiff(runGit(repo, diffArgumentsFrom(from, target))).filter((entry) => !isExcludedPath(entry.path));
+	const isExcluded = exclusionAt(repo, from);
+	return parseRawDiff(runGit(repo, diffArgumentsFrom(from, target))).filter((entry) => !isExcluded(entry.path));
 }
 
 function entryLine(entry) {
@@ -199,7 +265,8 @@ function parseArguments(args) {
 function run(args) {
 	const options = parseArguments(args);
 	if (options.command === EXCLUDED_COMMAND) {
-		process.stdout.write(`${EXCLUDED_PATTERNS.join('\n')}\n`);
+		const patterns = [...HARNESS_EXCLUDED_PATTERNS, ...projectExcludedPatternsInWorkingTree(options.repo)];
+		process.stdout.write(`${patterns.join('\n')}\n`);
 		return EXIT_PASS;
 	}
 	if (options.command === FINGERPRINT_COMMAND) {

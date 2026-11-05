@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { projectExcludedPatternsAt } from './review-seal.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'review-seal.mjs');
 const BASE = 'main';
@@ -95,7 +96,17 @@ function commitAll(repo, message, ...extraMessages) {
 	return gitOk(repo, 'rev-parse', 'HEAD');
 }
 
-function createRepo(files = { 'src/a.txt': 'one\ntwo\nthree\n', 'src/keep.txt': 'keep\n' }) {
+const BINDING_FILE = 'harness/project.yaml';
+const VISUAL_SNAPSHOTS = 'apps/backend/tests/integration/worksheet-report/visual/__snapshots__/**';
+
+function bindingWithExclusions(excludedPaths) {
+	return ['review_seal:', '  excluded_paths:', ...excludedPaths.map((pattern) => `    - ${pattern}`), ''].join('\n');
+}
+
+function createRepo(
+	files = { 'src/a.txt': 'one\ntwo\nthree\n', 'src/keep.txt': 'keep\n' },
+	{ binding = bindingWithExclusions([VISUAL_SNAPSHOTS]) } = {},
+) {
 	const repo = mkdtempSync(join(tmpdir(), 'review-seal-'));
 	roots.push(repo);
 	gitOk(repo, 'init', '-q', '-b', BASE);
@@ -104,6 +115,7 @@ function createRepo(files = { 'src/a.txt': 'one\ntwo\nthree\n', 'src/keep.txt': 
 	gitOk(repo, 'config', 'commit.gpgsign', 'false');
 	gitOk(repo, 'config', 'core.hooksPath', '/dev/null');
 	for (const [path, content] of Object.entries(files)) write(repo, path, content);
+	if (binding !== null) write(repo, BINDING_FILE, binding);
 	commitAll(repo, 'base');
 	gitOk(repo, 'checkout', '-q', '-b', 'feature');
 	return repo;
@@ -676,6 +688,275 @@ describe('usage errors', () => {
 		assert.equal(result.status, 2);
 		assert.equal(result.stdout, '');
 		assert.match(result.stderr, /^review-seal: /);
+	});
+});
+
+const VISUAL_SNAPSHOT_FILE = 'apps/backend/tests/integration/worksheet-report/visual/__snapshots__/report.png';
+const PROJECT_EXCLUSION = 'assets/visual/**';
+const PROJECT_EXCLUDED_FILE = 'assets/visual/page.png';
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const STATIC_IMPORT = /\bimport\s+(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]/g;
+const RE_EXPORT = /\bexport\s+[^'";]*?\s+from\s+['"]([^'"]+)['"]/g;
+const DYNAMIC_IMPORT = /\bimport\(\s*['"`]([^'"`]+)['"`]\s*\)/g;
+const SIBLING_FILE = /^\.\/[^/]+\.m?js$/;
+
+function outcome(run) {
+	try {
+		return { value: run() };
+	} catch (error) {
+		return { error: String(error?.message ?? error) };
+	}
+}
+
+function importSpecifiersOf(source) {
+	return [STATIC_IMPORT, RE_EXPORT, DYNAMIC_IMPORT].flatMap((pattern) => [...source.matchAll(pattern)].map((match) => match[1]));
+}
+
+function importClosure(entry) {
+	const seen = new Set();
+	const pending = [entry];
+	const offenders = [];
+	while (pending.length > 0) {
+		const file = pending.pop();
+		if (seen.has(file)) continue;
+		seen.add(file);
+		for (const specifier of importSpecifiersOf(readFileSync(join(SCRIPT_DIR, file), 'utf8'))) {
+			if (specifier.startsWith('node:')) continue;
+			if (SIBLING_FILE.test(specifier) && existsSync(join(SCRIPT_DIR, specifier))) {
+				pending.push(specifier.slice(2));
+				continue;
+			}
+			offenders.push(`${file} imports ${specifier}`);
+		}
+	}
+	return { files: [...seen].sort(), offenders };
+}
+
+describe('project exclusions from the binding at the merge-base', () => {
+	test('should keep the seal when a path the merge-base binding excludes changes after the sealed commit', () => {
+		const repo = createRepo(undefined, { binding: bindingWithExclusions([PROJECT_EXCLUSION]) });
+		stageChange(repo, 'src/a.txt', 'sealed content\n');
+		const { sealed } = sealStaged(repo);
+		write(repo, PROJECT_EXCLUDED_FILE, Buffer.from([1, 2, 3]));
+		commitAll(repo, 'chore: update visual assets');
+		const result = verifyHead(repo);
+		assert.deepEqual({ status: result.status, lines: stdoutLines(result) }, { status: 0, lines: [`sealed ${sealed}`] });
+	});
+
+	test('should print none when the only changed path is excluded by the merge-base binding', () => {
+		const repo = createRepo(undefined, { binding: bindingWithExclusions([PROJECT_EXCLUSION]) });
+		write(repo, PROJECT_EXCLUDED_FILE, 'content\n');
+		commitAll(repo, 'excluded by the binding only');
+		assert.equal(fingerprint(repo, head), 'none');
+	});
+
+	test('should count the visual snapshot path when the merge-base has no binding', () => {
+		const repo = createRepo(undefined, { binding: null });
+		stageChange(repo, 'src/a.txt', 'sealed content\n');
+		sealStaged(repo);
+		write(repo, VISUAL_SNAPSHOT_FILE, Buffer.from([9, 9, 9]));
+		commitAll(repo, 'chore: update visual baselines');
+		const result = verifyHead(repo);
+		assert.deepEqual({ status: result.status, lines: stdoutLines(result) }, { status: 1, lines: ['seal mismatch', VISUAL_SNAPSHOT_FILE] });
+	});
+
+	test('should break the seal when a commit after it adds an exclusion to the binding and changes a file under it', () => {
+		const { repo } = createSealedRepo();
+		write(repo, BINDING_FILE, bindingWithExclusions([VISUAL_SNAPSHOTS, 'apps/web/**']));
+		write(repo, 'apps/web/page.ts', 'export const page = 1;\n');
+		commitAll(repo, 'chore: widen the exclusions');
+		const result = verifyHead(repo);
+		assert.deepEqual(
+			{ status: result.status, lines: stdoutLines(result) },
+			{ status: 1, lines: ['seal mismatch', 'apps/web/page.ts', BINDING_FILE] },
+		);
+	});
+
+	test('should break the seal in the staged form when the index widens the binding exclusions', () => {
+		const { repo } = createSealedRepo();
+		stageChange(repo, BINDING_FILE, bindingWithExclusions([VISUAL_SNAPSHOTS, 'apps/web/**']));
+		stageChange(repo, 'apps/web/page.ts', 'export const page = 1;\n');
+		const result = verifyStaged(repo);
+		assert.deepEqual(
+			{ status: result.status, lines: stdoutLines(result) },
+			{ status: 1, lines: ['seal mismatch', 'apps/web/page.ts', BINDING_FILE] },
+		);
+	});
+
+	test('should break the seal when the base widens its binding exclusions after the merge-base and the head changes a file under the wider exclusion', () => {
+		const repo = createRepo(undefined, { binding: bindingWithExclusions([PROJECT_EXCLUSION]) });
+		stageChange(repo, 'src/a.txt', 'sealed content\n');
+		sealStaged(repo);
+		gitOk(repo, 'checkout', '-q', BASE);
+		write(repo, BINDING_FILE, bindingWithExclusions([PROJECT_EXCLUSION, 'apps/web/**']));
+		commitAll(repo, 'chore: widen the exclusions on the base');
+		gitOk(repo, 'checkout', '-q', 'feature');
+		write(repo, 'apps/web/page.ts', 'export const page = 1;\n');
+		commitAll(repo, 'feat: change a path only the base tip excludes');
+		const result = verifyHead(repo);
+		assert.deepEqual({ status: result.status, lines: stdoutLines(result) }, { status: 1, lines: ['seal mismatch', 'apps/web/page.ts'] });
+	});
+
+	test('should keep the seal when the base drops a binding exclusion after the merge-base and the head changes a file the merge-base excludes', () => {
+		const repo = createRepo(undefined, { binding: bindingWithExclusions([PROJECT_EXCLUSION]) });
+		stageChange(repo, 'src/a.txt', 'sealed content\n');
+		const { sealed } = sealStaged(repo);
+		gitOk(repo, 'checkout', '-q', BASE);
+		write(repo, BINDING_FILE, bindingWithExclusions([VISUAL_SNAPSHOTS]));
+		commitAll(repo, 'chore: narrow the exclusions on the base');
+		gitOk(repo, 'checkout', '-q', 'feature');
+		write(repo, PROJECT_EXCLUDED_FILE, Buffer.from([1, 2, 3]));
+		commitAll(repo, 'chore: update visual assets');
+		const result = verifyHead(repo);
+		assert.deepEqual({ status: result.status, lines: stdoutLines(result) }, { status: 0, lines: [`sealed ${sealed}`] });
+	});
+
+	test('should read the project excluded paths of the binding at the given revision', () => {
+		const repo = createRepo(undefined, { binding: bindingWithExclusions([PROJECT_EXCLUSION]) });
+		const base = gitOk(repo, 'rev-parse', BASE);
+		write(repo, BINDING_FILE, bindingWithExclusions([PROJECT_EXCLUSION, 'apps/web/**']));
+		commitAll(repo, 'chore: widen the exclusions');
+		assert.deepEqual(
+			outcome(() => projectExcludedPatternsAt(repo, base)),
+			{ value: [PROJECT_EXCLUSION] },
+		);
+	});
+
+	test('should read no project excluded path when the revision has no binding', () => {
+		const repo = createRepo(undefined, { binding: null });
+		assert.deepEqual(
+			outcome(() => projectExcludedPatternsAt(repo, gitOk(repo, 'rev-parse', BASE))),
+			{ value: [] },
+		);
+	});
+
+	test('should import only node built-ins and sibling files that do the same, so the trusted checker runs without dependencies', () => {
+		const closure = importClosure('review-seal.mjs');
+		assert.ok(closure.files.includes('review-seal.mjs'));
+		assert.deepEqual(closure.offenders, []);
+	});
+});
+
+function excludedPathsReadFrom(bindingText) {
+	const repo = createRepo(undefined, { binding: bindingText });
+	return outcome(() => projectExcludedPatternsAt(repo, gitOk(repo, 'rev-parse', BASE)));
+}
+
+describe('dependency-free binding reader', () => {
+	test('should read a block list with comments, blank lines and single, double and plain scalars', () => {
+		const binding = [
+			'product:',
+			'  name: Demo',
+			'# top-level comment',
+			'review_seal: # section comment',
+			'  # comment inside the section',
+			'',
+			'  excluded_paths: # key comment',
+			'    # comment between items',
+			"    - 'assets/it''s/**'",
+			'    - "assets/double quoted.png"',
+			'',
+			'    - assets/plain/** # trailing comment',
+			'',
+		].join('\n');
+		assert.deepEqual(excludedPathsReadFrom(binding), { value: ["assets/it's/**", 'assets/double quoted.png', 'assets/plain/**'] });
+	});
+
+	test('should read a flow list of plain, single and double quoted scalars', () => {
+		const binding = ['review_seal:', `  excluded_paths: [assets/a/**, 'assets/b c.png', "assets/d.png"] # comment`, ''].join('\n');
+		assert.deepEqual(excludedPathsReadFrom(binding), { value: ['assets/a/**', 'assets/b c.png', 'assets/d.png'] });
+	});
+
+	test('should read an empty flow list as no project exclusion', () => {
+		assert.deepEqual(excludedPathsReadFrom('review_seal:\n  excluded_paths: []\n'), { value: [] });
+	});
+
+	test('should end the section at the next column-0 key', () => {
+		const binding = ['review_seal:', '  excluded_paths:', '    - assets/a/**', 'excluded_paths:', '  - apps/web/**', ''].join('\n');
+		assert.deepEqual(excludedPathsReadFrom(binding), { value: ['assets/a/**'] });
+	});
+
+	test('should read no project exclusion when the section has no excluded_paths key and a later section has one', () => {
+		const binding = ['review_seal:', '  other: value', 'openspec:', '  excluded_paths:', '    - apps/web/**', ''].join('\n');
+		assert.deepEqual(excludedPathsReadFrom(binding), { value: [] });
+	});
+
+	test('should read no project exclusion when the binding has no review_seal line', () => {
+		assert.deepEqual(excludedPathsReadFrom('product:\n  name: Demo\n  excluded_paths:\n    - apps/web/**\n'), { value: [] });
+	});
+
+	const shapeErrors = [
+		['a nested mapping item', ['review_seal:', '  excluded_paths:', '    - path: assets/a/**', ''], 3],
+		['a nested sequence item', ['review_seal:', '  excluded_paths:', '    - - assets/a/**', ''], 3],
+		['an empty quoted scalar', ['review_seal:', '  excluded_paths:', "    - ''", ''], 3],
+		['a dash with no value', ['review_seal:', '  excluded_paths:', '    -', ''], 3],
+		['a scalar value instead of a list', ['review_seal:', '  excluded_paths: assets/a/**', ''], 2],
+	];
+
+	for (const [label, lines, line] of shapeErrors) {
+		for (const command of ['fingerprint', 'verify']) {
+			test(`should exit 2 naming the binding and line ${line} from ${command} when the merge-base binding holds ${label}`, () => {
+				const repo = createRepo(undefined, { binding: lines.join('\n') });
+				stageChange(repo, 'src/a.txt', 'changed\n');
+				const result = seal(repo, command, '--base', BASE, '--staged');
+				assert.equal(result.status, 2, result.stdout);
+				assert.equal(result.stdout, '');
+				for (const part of ['review-seal: ', BINDING_FILE, 'review_seal.excluded_paths', `(line ${line})`]) {
+					assert.ok(result.stderr.includes(part), `stderr "${result.stderr}" does not name ${part}`);
+				}
+			});
+		}
+	}
+});
+
+describe('exact-path project exclusions', () => {
+	const EXACT_PATH = 'assets/logo.png';
+
+	test('should ignore the exact path a pattern without ** names when it is the only changed path', () => {
+		const repo = createRepo(undefined, { binding: bindingWithExclusions([EXACT_PATH]) });
+		write(repo, EXACT_PATH, Buffer.from([1, 2, 3]));
+		commitAll(repo, 'chore: replace the logo');
+		assert.equal(fingerprint(repo, head), 'none');
+	});
+
+	for (const path of ['assets/logo.png.orig', 'assets/logo.pn', 'assets/logo.png2']) {
+		test(`should count ${path} next to an exact-path exclusion`, () => {
+			const repo = createRepo(undefined, { binding: bindingWithExclusions([EXACT_PATH]) });
+			write(repo, path, 'content\n');
+			commitAll(repo, 'chore: add a neighbour of the logo');
+			assert.match(fingerprint(repo, head), SHAPE);
+		});
+	}
+});
+
+describe('excluded list from the working-tree binding', () => {
+	const HARNESS_PATTERNS = EXCLUDED_PATTERNS.filter((pattern) => pattern !== VISUAL_SNAPSHOTS);
+
+	test('should print the harness patterns and then the project patterns of the working-tree binding, not the committed one', () => {
+		const repo = createRepo();
+		write(repo, BINDING_FILE, bindingWithExclusions([PROJECT_EXCLUSION, 'assets/logo.png']));
+		const result = seal(repo, 'excluded');
+		assert.deepEqual(
+			{ status: result.status, lines: stdoutLines(result) },
+			{ status: 0, lines: [...HARNESS_PATTERNS, PROJECT_EXCLUSION, 'assets/logo.png'] },
+		);
+	});
+
+	test('should print only the harness patterns when the working tree has no binding', () => {
+		const repo = createRepo(undefined, { binding: null });
+		const result = seal(repo, 'excluded');
+		assert.deepEqual({ status: result.status, lines: stdoutLines(result) }, { status: 0, lines: HARNESS_PATTERNS });
+	});
+
+	test('should exit 2 naming the working tree and the line when the working-tree binding has an unreadable shape', () => {
+		const repo = createRepo();
+		write(repo, BINDING_FILE, ['review_seal:', '  excluded_paths:', '    - path: assets/a/**', ''].join('\n'));
+		const result = seal(repo, 'excluded');
+		assert.equal(result.status, 2);
+		assert.equal(result.stdout, '');
+		for (const part of [BINDING_FILE, 'the working tree', '(line 3)']) {
+			assert.ok(result.stderr.includes(part), `stderr "${result.stderr}" does not name ${part}`);
+		}
 	});
 });
 
