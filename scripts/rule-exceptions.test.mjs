@@ -4669,6 +4669,66 @@ test('the test-writer Red mode makes a red test fail on a value assertion, not o
 	assert.deepEqual(restatements, [], `the value-assertion rule is restated outside ${owner} at:\n${restatements.join('\n')}`);
 });
 
+function testWriterRedEvidenceRule() {
+	const rules = blocksOf(markdownSection(testWriterRole(), 'Red mode')).filter((block) => block.startsWith('- **Red evidence.**'));
+	assert.equal(rules.length, 1, `${testWriterRolePath} › Red mode does not state the Red evidence rule exactly once`);
+	return rules[0];
+}
+
+test('the test-writer Red evidence rule never lets a fail row quote the not implemented: throw of a stub of the method under test or of a collaborator', () => {
+	const rule = testWriterRedEvidenceRule();
+	assert.match(
+		rule,
+		/A `fail` row's first failing line quotes an assertion failing on a received value or on the awaited error's type or code, never the `not implemented:` throw of a stub, whether of the method under test or of a collaborator/,
+		'the Red evidence rule lets a fail row quote a stub not implemented: throw',
+	);
+});
+
+test('the test-writer Red evidence rule restructures a test that would die on the stub throw until an assertion receives the result before it gets its fail row', () => {
+	const rule = testWriterRedEvidenceRule();
+	assert.match(
+		rule,
+		/A test whose run would die on the stub throw is restructured until an assertion receives the result — `await expect\(promise\)\.rejects\.toThrow\(<DomainError>\)`, a `\.catch` into a value the test asserts on, or a split into tests that each reach their own assertion — and only then gets its `fail` row\./,
+		'the Red evidence rule does not restructure a test that would die on the stub throw before giving it a fail row',
+	);
+});
+
+test('the test-writer role has no stub-only result and its Red evidence table header reads Result (fail / pass-expected)', () => {
+	const testWriter = testWriterRole();
+	assert.doesNotMatch(testWriter, /stub-only/, `${testWriterRolePath} still names a stub-only result`);
+	const report = sliceBetween(testWriter, /^## Report Format$/m, /\n## Rules$/m, `${testWriterRolePath} › Report Format`);
+	const headers = report.split('\n').filter((line) => line.startsWith('| File | Test | Result ('));
+	assert.deepEqual(
+		headers,
+		['| File | Test | Result (fail / pass-expected) | First failing line | Why this is the right reason |'],
+		`${testWriterRolePath} › Report Format › Red evidence table header does not read Result (fail / pass-expected)`,
+	);
+});
+
+test('the leader Test-Writer Red Template run instruction makes a fail row quote an assertion receiving the result and restructures a test that would die on a stub throw', () => {
+	const template = sliceBetween(leaderRole(), /^### Test-Writer Red Template/m, /^### /m, 'the leader Test-Writer Red Template');
+	const runInstructions = blocksOf(template).filter((block) => block.startsWith('- Run instruction:'));
+	assert.equal(runInstructions.length, 1, `${leaderRolePath} › Test-Writer Red Template does not carry exactly one Run instruction`);
+	assert.match(
+		runInstructions[0],
+		/a `fail` row's first failing line quotes an assertion receiving the result, never a `not implemented:` stub throw, so a test that would die on one is restructured until an assertion receives the result/,
+		'the Red Template run instruction does not make a fail row quote an assertion receiving the result or restructure a test that would die on a stub throw',
+	);
+	assert.doesNotMatch(runInstructions[0], /stub-only/, 'the Red Template run instruction still names stub-only');
+});
+
+test('the tests lens Red evidence flags a fail row quoting a not implemented: stub throw of the method under test or of a collaborator whatever the test expected', () => {
+	const lens = readFileSync(join(repoRoot, 'harness/roles/reviewer-tests.md'), 'utf8');
+	const redEvidence = sliceBetween(lens, /^### Red evidence/m, /\n#{1,3} /, 'the tests lens Red evidence section');
+	const rules = blocksOf(redEvidence).filter((block) => block.startsWith('- **A `fail` row quoting a stub throw.**'));
+	assert.equal(rules.length, 1, 'the tests lens › Red evidence does not flag a fail row quoting a stub throw exactly once');
+	assert.match(
+		rules[0],
+		/A `fail` row whose first failing line quotes a `not implemented:` stub throw, of the method under test or of a collaborator, is a defect whatever the test expected/,
+		'the tests lens does not flag a fail row quoting a not implemented: stub throw whatever the test expected',
+	);
+});
+
 test('the test-writer Fix round mode pins both the producer and the consumer of each fix so deleting either turns a test red', () => {
 	const owner = testWriterRolePath;
 	const testWriter = testWriterRole();
