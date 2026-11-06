@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
@@ -75,7 +76,7 @@ async function withReceiver(logPath, run) {
 	assert.equal(
 		typeof receiver.createReceiver,
 		'function',
-		`scripts/harness/otel-receiver.mjs exports createReceiver: ${receiver.loadError?.message ?? 'export missing'}`,
+		`the receiver module exports createReceiver: ${receiver.loadError?.message ?? 'export missing'}`,
 	);
 	const server = receiver.createReceiver({ logPath });
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -414,26 +415,122 @@ test('the receiver reports a failed write on stderr and still answers 200', asyn
 	}
 });
 
-test('the receiver CLI exits 1 with a message on stderr when its port is taken', async () => {
-	const holder = createServer();
-	const held = await new Promise((resolve) => {
-		holder.once('error', () => resolve(false));
-		holder.listen(4318, 'localhost', () => resolve(true));
-	});
-	try {
-		const result = spawnSync(process.execPath, [fileURLToPath(new URL('./otel-receiver.mjs', import.meta.url))], {
-			encoding: 'utf8',
-			timeout: 10000,
-		});
+const CLI_USAGE = 'usage: node scripts/harness/otel-receiver.mjs [--port <n>] [--log <path>]';
+const CLI_TEST_TIMEOUT_MS = 30000;
+const CLI_EXIT_DEADLINE_MS = 20000;
 
-		assert.equal(result.status, 1, `status ${result.status}, signal ${result.signal}, stderr ${result.stderr}`);
-		assert.match(result.stderr, new RegExp(`^${RECEIVER_ID}: .*EADDRINUSE`));
+async function freePort() {
+	const probe = createServer();
+	await new Promise((resolve) => probe.listen(0, 'localhost', resolve));
+	const { port } = probe.address();
+	await new Promise((resolve) => probe.close(resolve));
+	return port;
+}
+
+const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+
+async function runReceiverCli(args, { cwd, root = REPOSITORY_ROOT, exitDeadlineMs = CLI_EXIT_DEADLINE_MS } = {}) {
+	const script = join(root, 'scripts', 'harness', 'otel-receiver.mjs');
+	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(readFileSync(script, 'utf8'));
+	assert.notEqual(declared, null, `${script} no longer declares RECEIVER_PORT`);
+	const productionPort = Number(declared[1]);
+	const givenPorts = args.flatMap((arg, index) => (arg === '--port' ? [args[index + 1]] : []));
+	assert.ok(
+		givenPorts.every((value) => Number(value) !== productionPort),
+		`the receiver CLI never runs on its production port: ${args.join(' ')}`,
+	);
+	const port = givenPorts.length === 0 ? await freePort() : null;
+	const home = tempDir();
+	let stderr = '';
+	const child = spawn(process.execPath, [script, ...(port === null ? [] : ['--port', String(port)]), ...args], {
+		cwd: cwd ?? home,
+		env: { ...process.env, HOME: home },
+		stdio: ['ignore', 'ignore', 'pipe'],
+		timeout: exitDeadlineMs,
+		killSignal: 'SIGKILL',
+	});
+	child.stderr.setEncoding('utf8');
+	child.stderr.on('data', (chunk) => {
+		stderr += chunk;
+	});
+	const exited = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal, stderr })));
+	const stderrIncludes = (expected) =>
+		new Promise((resolve) => {
+			const check = () => {
+				if (stderr.includes(expected)) resolve(stderr);
+			};
+			child.stderr.on('data', check);
+			check();
+		});
+	const stop = async () => {
+		child.kill();
+		await exited;
+		rmSync(home, { recursive: true, force: true });
+	};
+	return { home, port, exited, stderrIncludes, stop };
+}
+
+async function withCli(args, options, run) {
+	const cli = await runReceiverCli(args, options);
+	try {
+		await run(cli);
 	} finally {
-		if (held) await new Promise((resolve) => holder.close(resolve));
+		await cli.stop();
+	}
+}
+
+test('the receiver CLI exits 1 with the EADDRINUSE message and never creates its events log when its port is taken', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const dir = tempDir();
+	const logPath = join(dir, 'events.jsonl');
+	const holder = createServer();
+	await new Promise((resolve) => holder.listen(0, 'localhost', resolve));
+	const { address, port } = holder.address();
+	try {
+		await withCli(['--port', String(port), '--log', logPath], {}, async ({ exited }) => {
+			const result = await exited;
+
+			assert.equal(result.code, 1, `code ${result.code}, signal ${result.signal}, stderr ${result.stderr}`);
+			assert.equal(result.stderr, `${RECEIVER_ID}: listen EADDRINUSE: address already in use ${address}:${port}\n`);
+			assert.equal(existsSync(logPath), false, 'a failed bind creates no events log');
+		});
+	} finally {
+		await new Promise((resolve) => holder.close(resolve));
+		rmSync(dir, { recursive: true, force: true });
 	}
 });
 
-const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+test('the receiver CLI exits 2 with the exact usage message on an invalid port, a missing value or an unknown argument', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const dir = tempDir();
+	const cases = [
+		[['--port', 'abc'], 'otel-receiver: --port needs an integer from 1 to 65535, got abc'],
+		[['--port', '0'], 'otel-receiver: --port needs an integer from 1 to 65535, got 0'],
+		[['--port', '65536'], 'otel-receiver: --port needs an integer from 1 to 65535, got 65536'],
+		[['--port', '-1'], 'otel-receiver: --port needs an integer from 1 to 65535, got -1'],
+		[['--port', '1.5'], 'otel-receiver: --port needs an integer from 1 to 65535, got 1.5'],
+		[['--log'], 'otel-receiver: --log needs a value'],
+		[['--port'], 'otel-receiver: --port needs a value'],
+		[['--port', '--log', join(dir, 'events.jsonl')], 'otel-receiver: --port needs a value'],
+		[['--log', '--port', '1234'], 'otel-receiver: --log needs a value'],
+		[['--bogus'], 'otel-receiver: unknown argument: --bogus'],
+	];
+	try {
+		for (const [args, message] of cases) {
+			await withCli(args, {}, async ({ exited }) => {
+				const result = await exited;
+
+				assert.equal(result.code, 2, `${args.join(' ')}: code ${result.code}, signal ${result.signal}, stderr ${result.stderr}`);
+				assert.equal(result.stderr, `${message}\n${CLI_USAGE}\n`, `${args.join(' ')}: stderr`);
+			});
+		}
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 const COPY_RECEIVER_ID = 'zz-otel-receiver';
 const COPY_EVENTS_LOG = ['.cache', 'zz-telemetry', 'zz-events.jsonl'];
 
@@ -454,17 +551,22 @@ function harnessCopyWithTelemetry() {
 	});
 }
 
-test('the receiver CLI exits 1 naming telemetry on stderr when the project binding has no telemetry section', () => {
+test('the receiver CLI exits 1 naming telemetry on stderr when the project binding has no telemetry section', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
 	const root = harnessCopy((binding) => {
 		delete binding.telemetry;
 	});
 	try {
-		const result = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'otel-receiver.mjs')], {
-			encoding: 'utf8',
-			timeout: 10000,
+		await withCli([], { root }, async ({ exited }) => {
+			const result = await exited;
+
+			assert.equal(result.code, 1, `code ${result.code}, signal ${result.signal}, stderr ${result.stderr}`);
+			assert.ok(
+				result.stderr.startsWith('otel-receiver: harness/project.yaml: telemetry needs receiver_id and events_log as scalars'),
+				result.stderr,
+			);
 		});
-		assert.equal(result.status, 1, `status ${result.status}, signal ${result.signal}, stderr ${result.stderr}`);
-		assert.ok(result.stderr.startsWith('otel-receiver: harness/project.yaml: telemetry needs receiver_id and events_log as scalars'), result.stderr);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -503,6 +605,202 @@ test('the receiver writes by default to the events log of the project binding un
 	}
 });
 
+const CLI_READY_DEADLINE_MS = 10000;
+const CLI_POLL_INTERVAL_MS = 50;
+
+function bindingEventsLog(home) {
+	const binding = parseYaml(readFileSync(join(REPOSITORY_ROOT, 'harness', 'project.yaml'), 'utf8'));
+	return join(home, binding.telemetry.events_log.replace(/^~\//, ''));
+}
+
+async function cliHealth(port, exited, { deadlineMs = CLI_READY_DEADLINE_MS } = {}) {
+	const deadline = Date.now() + deadlineMs;
+	let lastError = null;
+	while (Date.now() < deadline) {
+		const outcome = await Promise.race([
+			fetch(`http://localhost:${port}/health`).then(
+				(response) => response.json(),
+				(error) => ({ unreachable: error }),
+			),
+			exited.then((exit) => ({ exit })),
+		]);
+		if (outcome.exit) throw new Error(`receiver CLI exited before answering: ${JSON.stringify(outcome.exit)}`);
+		if (!outcome.unreachable) return outcome;
+		lastError = outcome.unreachable;
+		await delay(CLI_POLL_INTERVAL_MS);
+	}
+	throw new Error(`receiver CLI never answered on port ${port}: ${lastError?.cause?.message ?? lastError?.message}`);
+}
+
+test('the receiver CLI creates its empty events log with its parent directories once listening on the --port it was given', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const dir = tempDir();
+	const port = await freePort();
+	const logPath = join(dir, 'nested', 'deeper', 'events.jsonl');
+	try {
+		await withCli(['--port', String(port), '--log', logPath], {}, async ({ exited }) => {
+			const health = await cliHealth(port, exited);
+
+			assert.deepEqual(health, { receiver: RECEIVER_ID, logPath });
+			assert.equal(existsSync(logPath), true, `events log created once listening: ${logPath}`);
+			assert.equal(readFileSync(logPath, 'utf8'), '');
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('the receiver CLI keeps the content of an existing events log when it starts again', { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
+	const dir = tempDir();
+	const port = await freePort();
+	const logPath = join(dir, 'events.jsonl');
+	const previousEvents = '{"sessionId":"s1","event":"api_request"}\n{"sessionId":"s1","event":"api_request"}\n';
+	writeFileSync(logPath, previousEvents);
+	try {
+		await withCli(['--port', String(port), '--log', logPath], {}, async ({ exited }) => {
+			const health = await cliHealth(port, exited);
+
+			assert.equal(health.logPath, logPath);
+			assert.equal(readFileSync(logPath, 'utf8'), previousEvents);
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('the receiver CLI expands a --log under ~/ to HOME and appends the posted api_request events there', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const port = await freePort();
+	await withCli(['--port', String(port), '--log', '~/telemetry/events.jsonl'], {}, async ({ exited, home }) => {
+		const logPath = join(home, 'telemetry', 'events.jsonl');
+		const health = await cliHealth(port, exited);
+		const response = await postLogs(`http://localhost:${port}`, otlpBody([apiRequest()]));
+		await response.arrayBuffer();
+
+		assert.equal(health.logPath, logPath);
+		assert.equal(response.status, 200);
+		const lines = readFileSync(logPath, 'utf8').split('\n').filter(Boolean);
+		assert.equal(lines.length, 1, `lines: ${JSON.stringify(lines)}`);
+		assert.equal(JSON.parse(lines[0]).agentId, 'agent-impl-1');
+	});
+});
+
+test('the receiver CLI resolves a relative --log against its working directory and appends the posted api_request events there', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const cwd = tempDir();
+	const port = await freePort();
+	const logPath = join(cwd, 'relative', 'events.jsonl');
+	try {
+		await withCli(['--port', String(port), '--log', 'relative/events.jsonl'], { cwd }, async ({ exited }) => {
+			const health = await cliHealth(port, exited);
+			const response = await postLogs(`http://localhost:${port}`, otlpBody([apiRequest()]));
+			await response.arrayBuffer();
+
+			assert.equal(health.logPath, logPath);
+			assert.equal(response.status, 200);
+			assert.equal(readFileSync(logPath, 'utf8').split('\n').filter(Boolean).length, 1);
+		});
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+test('the receiver CLI without --port or --log listens on the free port runReceiverCli adds and creates the events log of the project binding under HOME', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	await withCli([], {}, async ({ exited, home, port }) => {
+		const logPath = bindingEventsLog(home);
+		assert.equal(typeof port, 'number', `runReceiverCli added no --port: ${port}`);
+		const health = await cliHealth(port, exited);
+
+		assert.deepEqual(health, { receiver: RECEIVER_ID, logPath });
+		assert.equal(existsSync(logPath), true, `default events log created once listening: ${logPath}`);
+		assert.equal(readFileSync(logPath, 'utf8'), '');
+	});
+});
+
+test('runReceiverCli ignores a home or env option, runs the receiver CLI with a fresh temporary HOME and never removes the caller directory', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const sentinel = tempDir();
+	const marker = join(sentinel, 'marker');
+	writeFileSync(marker, 'sentinel');
+	try {
+		let cliHome = null;
+		await withCli([], { home: sentinel, env: { HOME: sentinel } }, async ({ exited, home, port }) => {
+			cliHome = home;
+			const health = await cliHealth(port, exited);
+
+			assert.notEqual(home, sentinel);
+			assert.notEqual(home, homedir());
+			assert.equal(home.startsWith(realpathSync(tmpdir())), true, `HOME ${home} is not under the temporary directory`);
+			assert.equal(health.logPath, bindingEventsLog(home));
+		});
+
+		assert.equal(readFileSync(marker, 'utf8'), 'sentinel', 'the caller directory survives stop()');
+		assert.notEqual(cliHome, null);
+		assert.equal(existsSync(cliHome), false, `stop() removes the HOME runReceiverCli created: ${cliHome}`);
+	} finally {
+		rmSync(sentinel, { recursive: true, force: true });
+	}
+});
+
+test('runReceiverCli kills a receiver CLI still running at its exit deadline so its exit never stays pending', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	await withCli([], { exitDeadlineMs: 500 }, async ({ exited }) => {
+		const result = await exited;
+
+		assert.equal(result.code, null, `code ${result.code}, signal ${result.signal}, stderr ${result.stderr}`);
+		assert.equal(result.signal, 'SIGKILL');
+	});
+});
+
+test('cliHealth waits between attempts and gives up at its deadline when the receiver never answers', { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
+	const refuser = createServer();
+	let attempts = 0;
+	refuser.on('connection', (socket) => {
+		attempts += 1;
+		socket.destroy();
+	});
+	await new Promise((resolve) => refuser.listen(0, 'localhost', resolve));
+	const deadlineMs = 300;
+	try {
+		await assert.rejects(cliHealth(refuser.address().port, new Promise(() => {}), { deadlineMs }), /receiver CLI never answered on port/);
+
+		assert.ok(attempts >= 2, `attempts: ${attempts}`);
+		assert.ok(attempts <= Math.ceil(deadlineMs / CLI_POLL_INTERVAL_MS) + 1, `attempts: ${attempts}`);
+	} finally {
+		await new Promise((resolve) => refuser.close(resolve));
+	}
+});
+
+test('the receiver CLI reports on stderr an events log it cannot create and keeps listening', { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
+	const dir = tempDir();
+	const port = await freePort();
+	writeFileSync(join(dir, 'blocker'), 'not a directory');
+	const logPath = join(dir, 'blocker', 'events.jsonl');
+	const expectedPrefix = `${RECEIVER_ID}: cannot create ${logPath}: `;
+	try {
+		await withCli(['--port', String(port), '--log', logPath], {}, async ({ exited, stderrIncludes }) => {
+			const outcome = await Promise.race([stderrIncludes(expectedPrefix).then((stderr) => ({ stderr })), exited.then((exit) => ({ exit }))]);
+			assert.equal(outcome.exit, undefined, `receiver CLI exited: ${JSON.stringify(outcome.exit)}`);
+			const { stderr } = outcome;
+			const health = await cliHealth(port, exited);
+
+			assert.ok(stderr.startsWith(expectedPrefix), `stderr: ${JSON.stringify(stderr)}`);
+			assert.equal(stderr.split('\n').filter(Boolean).length, 1, `stderr: ${JSON.stringify(stderr)}`);
+			assert.deepEqual(health, { receiver: RECEIVER_ID, logPath });
+			assert.equal(existsSync(logPath), false);
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test('the health probe identifies the receiver', async () => {
 	const dir = tempDir();
 	const logPath = join(dir, 'otel-events.jsonl');
@@ -519,4 +817,255 @@ test('the health probe identifies the receiver', async () => {
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+const RECEIVER_CLI_GUARDRAIL =
+	'no harness test names the receiver script outside runReceiverCli, and the file that holds runReceiverCli never names the production port';
+const GUARDRAIL_MARKER = '\ntest(RECEIVER_CLI_GUARDRAIL,';
+const RECEIVER_HELPER = 'runReceiverCli';
+const HELPER_FILE = 'otel-receiver.test.mjs';
+const RECEIVER_REFERENCE = /(?<![\w-])otel-receiver(?=['"`])|receiver\.mjs/g;
+const HELPER_DEFINITION = new RegExp(`\\bfunction ${RECEIVER_HELPER}\\(`, 'g');
+const CLOSING = { '(': ')', '{': '}', '[': ']' };
+
+function closingIndex(source, openIndex) {
+	const open = source[openIndex];
+	const close = CLOSING[open];
+	let depth = 0;
+	for (let index = openIndex; index < source.length; index += 1) {
+		const char = source[index];
+		if (char === '\\') {
+			index += 1;
+			continue;
+		}
+		if (char === "'" || char === '"' || char === '`') {
+			index += 1;
+			while (index < source.length && source[index] !== char) {
+				if (source[index] === '\\') index += 1;
+				index += 1;
+			}
+			continue;
+		}
+		if (char === open) depth += 1;
+		if (char === close) {
+			depth -= 1;
+			if (depth === 0) return index;
+		}
+	}
+	return source.length - 1;
+}
+
+function withoutGuardrailTest(source) {
+	const start = source.lastIndexOf(GUARDRAIL_MARKER);
+	if (start === -1) return source;
+	const end = source.indexOf('\n});', start + 1);
+	const stop = end === -1 ? source.length : end + 4;
+	return `${source.slice(0, start)}${source.slice(start, stop).replace(/[^\n]/g, ' ')}${source.slice(stop)}`;
+}
+
+function lineOf(source, index) {
+	return source.slice(0, index).split('\n').length;
+}
+
+function spanAfter(source, openIndex) {
+	return { start: openIndex, end: closingIndex(source, openIndex) };
+}
+
+function helperDefinitions(source) {
+	return [...source.matchAll(HELPER_DEFINITION)].map((match) => {
+		const paramsEnd = closingIndex(source, match.index + match[0].length - 1);
+		return { start: match.index, end: spanAfter(source, source.indexOf('{', paramsEnd)).end };
+	});
+}
+
+function importSpans(source) {
+	return [...source.matchAll(/\bimport\(/g)].map((match) => spanAfter(source, match.index + match[0].length - 1));
+}
+
+function isDocumentationText(source, match) {
+	const lineStart = source.lastIndexOf('\n', match.index) + 1;
+	const lineEnd = source.indexOf('\n', match.index);
+	const before = source.slice(lineStart, match.index);
+	const after = source.slice(match.index + match[0].length, lineEnd === -1 ? source.length : lineEnd);
+	const markdownCode = /['"][^'"]*`scripts\/harness\/otel-$/.test(before) && /^`/.test(after);
+	const usageMessage = /['"]usage: node scripts\/harness\/otel-$/.test(before) && /^ \[/.test(after);
+	return markdownCode || usageMessage;
+}
+
+function receiverScriptViolations(file, source, { holdsHelper, productionPort }) {
+	const scanned = holdsHelper ? withoutGuardrailTest(source) : source;
+	const definitions = helperDefinitions(scanned);
+	const helper = holdsHelper && definitions.length === 1 ? definitions[0] : null;
+	const imports = importSpans(scanned);
+	const inside = (span, index) => span.start < index && index < span.end;
+	const references = [...scanned.matchAll(RECEIVER_REFERENCE)].filter(
+		(match) =>
+			!(helper !== null && inside(helper, match.index)) && !imports.some((span) => inside(span, match.index)) && !isDocumentationText(scanned, match),
+	);
+	const callsHelper = holdsHelper || scanned.includes(`${RECEIVER_HELPER}(`);
+	return [
+		...(holdsHelper && helper === null ? [`${file}: defines ${RECEIVER_HELPER} ${definitions.length} times, not once`] : []),
+		...(callsHelper && new RegExp(`\\b${productionPort}\\b`).test(scanned) ? [`${file}: names the production port ${productionPort}`] : []),
+		...references.map((match) => `${file}:${lineOf(scanned, match.index)}: names the receiver script outside ${RECEIVER_HELPER}`),
+	];
+}
+
+test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
+	const receiverSource = readFileSync(fileURLToPath(new URL('./otel-receiver.mjs', import.meta.url)), 'utf8');
+	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(receiverSource);
+	assert.notEqual(declared, null, 'scripts/harness/otel-receiver.mjs no longer declares RECEIVER_PORT');
+	const port = declared[1];
+	const scan = (file, source, holdsHelper = false) => receiverScriptViolations(file, source, { holdsHelper, productionPort: port });
+	const outside = (file, lines) => lines.map((line) => `${file}:${line}: names the receiver script outside ${RECEIVER_HELPER}`);
+
+	const harnessDir = join(REPOSITORY_ROOT, 'scripts', 'harness');
+	const testFiles = readdirSync(harnessDir).filter((name) => name.endsWith('.test.mjs'));
+	assert.ok(testFiles.includes(HELPER_FILE), `${HELPER_FILE} is not among the harness tests`);
+	assert.deepEqual(
+		testFiles.flatMap((name) => scan(`scripts/harness/${name}`, readFileSync(join(harnessDir, name), 'utf8'), name === HELPER_FILE)),
+		[],
+	);
+
+	const ownSource = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+	const [helper] = helperDefinitions(withoutGuardrailTest(ownSource));
+	const helperText = ownSource.slice(helper.start, helper.end + 1);
+	assert.match(helperText, /\benv: \{ \.\.\.process\.env, HOME: home \},/);
+	assert.match(helperText, /\n\tconst home = tempDir\(\);\n/);
+	assert.equal(helperText.match(/\bhome\s*=(?!=)/g)?.length, 1, helperText);
+	assert.equal(helperText.match(/\bHOME\b/g)?.length, 1, helperText);
+	assert.deepEqual(helperText.match(/\brmSync\([^,)]*/g), ['rmSync(home'], helperText);
+	assert.match(helperText, /\btimeout: exitDeadlineMs,\n\t\tkillSignal: 'SIGKILL',/);
+	assert.match(helperText, /\bexitDeadlineMs = CLI_EXIT_DEADLINE_MS\b/);
+	assert.ok(CLI_EXIT_DEADLINE_MS < CLI_TEST_TIMEOUT_MS, `${CLI_EXIT_DEADLINE_MS} >= ${CLI_TEST_TIMEOUT_MS}`);
+	for (const args of [
+		['--port', port],
+		['--log', 'events.jsonl', '--port', `0${port}`],
+		['--port', '9', '--port', port],
+	]) {
+		await assert.rejects(
+			async () => {
+				const cli = await runReceiverCli(args);
+				await cli.stop();
+			},
+			/the receiver CLI never runs on its production port/,
+			args.join(' '),
+		);
+	}
+
+	const renamed = scan(HELPER_FILE, ownSource.replace('async function runReceiverCli(', 'async function launchReceiver('), true);
+	assert.equal(renamed[0], `${HELPER_FILE}: defines ${RECEIVER_HELPER} 0 times, not once`);
+	assert.ok(
+		renamed.slice(1).length > 0 && renamed.slice(1).every((violation) => violation.endsWith(`names the receiver script outside ${RECEIVER_HELPER}`)),
+		JSON.stringify(renamed),
+	);
+	const directLine = ownSource.split('\n').length + 2;
+	assert.deepEqual(
+		scan(
+			HELPER_FILE,
+			`${ownSource}\ntest('direct', () => {\n\tspawnSync(process.execPath, [join(REPOSITORY_ROOT, 'scripts', 'harness', 'otel-receiver.mjs')]);\n});\n`,
+			true,
+		),
+		outside(HELPER_FILE, [directLine]),
+	);
+	const helperScriptLine = lineOf(ownSource, ownSource.indexOf('otel-receiver.mjs', helper.start));
+	assert.deepEqual(scan(HELPER_FILE, `${ownSource}\nasync function runReceiverCli() {}\n`, true), [
+		`${HELPER_FILE}: defines ${RECEIVER_HELPER} 2 times, not once`,
+		...outside(HELPER_FILE, [helperScriptLine]),
+	]);
+	assert.deepEqual(scan(HELPER_FILE, `${ownSource}\nconst PRODUCTION = ${port};\n`, true), [`${HELPER_FILE}: names the production port ${port}`]);
+
+	const script = "const RECEIVER_SCRIPT = fileURLToPath(new URL('./otel-receiver.mjs', import.meta.url));";
+	const cases = [
+		[
+			'f2-repro.test.mjs',
+			[
+				script,
+				"test('a', () => {",
+				"\tspawnSync(process.execPath, [RECEIVER_SCRIPT, '--port', '9'], { env: { HOME: home, ...process.env } });",
+				'});',
+			],
+			[1],
+		],
+		[
+			'f3-repro.test.mjs',
+			[
+				script,
+				"test('b', () => {",
+				"\tspawnSync(process.execPath, [RECEIVER_SCRIPT, '--port', String(p)], { env: { ...process.env, HOME: home } });",
+				'\tspawnSync(process.execPath, [RECEIVER_SCRIPT], { env: { ...process.env, HOME: home } });',
+				'});',
+			],
+			[1],
+		],
+		[
+			'f3-inline.test.mjs',
+			[
+				"test('b', () => {",
+				"\tspawnSync(process.execPath, [join(dir, 'otel-receiver.mjs'), '--port', String(p)], { env: { ...process.env, HOME: home } });",
+				"\tspawnSync(process.execPath, [join(dir, 'otel-receiver.mjs')], { env: { ...process.env, HOME: home } });",
+				'});',
+			],
+			[2, 3],
+		],
+		[
+			'f1-multiline-const.test.mjs',
+			[
+				'const RECEIVER_SCRIPT =',
+				"\tfileURLToPath(new URL('./otel-receiver.mjs', import.meta.url));",
+				"test('a', () => {",
+				"\tspawnSync(process.execPath, [RECEIVER_SCRIPT, '--port', '9'], { env: { ...process.env, HOME: home } });",
+				'});',
+			],
+			[2],
+		],
+		[
+			'f1-let.test.mjs',
+			['let script;', "script = join('scripts', 'harness', 'otel-receiver.mjs');", "test('a', () => spawn(process.execPath, [script]));"],
+			[2],
+		],
+		[
+			'f1-var-split.test.mjs',
+			["var script = 'scripts/harness/otel-' + 'receiver.mjs';", "var other = 'scripts/harness/' + 'otel-receiver' + '.mjs';"],
+			[1, 2],
+		],
+		[
+			'f1-exec.test.mjs',
+			[
+				"test('a', () => {",
+				"\texecSync('node scripts/harness/otel-receiver.mjs --port 9', { env: { ...process.env, HOME: home } });",
+				"\texec('node ' + dir + '/otel-receiver.mjs');",
+				"\texecSync('usage: node x; node scripts/harness/otel-receiver.mjs');",
+				'});',
+			],
+			[2, 3, 4],
+		],
+		[
+			'f4-real-home.test.mjs',
+			[
+				'const realHome = homedir();',
+				"test('a', () => spawn(process.execPath, [join(root, 'otel-receiver.mjs'), '--port', '9'], { env: { ...process.env, HOME: realHome } }));",
+			],
+			[2],
+		],
+	];
+	for (const [file, lines, expected] of cases) {
+		assert.deepEqual(scan(file, lines.join('\n')), outside(file, expected), file);
+	}
+
+	const allowed = [
+		'async function runReceiverCli(args) {',
+		"\tconst script = join(root, 'scripts', 'harness', 'otel-receiver.mjs');",
+		'\treturn spawn(process.execPath, [script, ...args]);',
+		'}',
+		"test('ok', async () => {",
+		"\tawait import('./otel-receiver.mjs');",
+		"\tawait import(pathToFileURL(join(root, 'scripts', 'harness', 'otel-receiver.mjs')).href);",
+		"\tassert.equal(stderr, 'usage: node scripts/harness/otel-receiver.mjs [--port <n>]');",
+		"\tassert.ok(text.includes('`scripts/harness/otel-receiver.mjs`'));",
+		"\tassert.equal(id, 'fluxput-otel-receiver');",
+		"\tawait runReceiverCli(['--port', '9']);",
+		'});',
+	].join('\n');
+	assert.deepEqual(scan('helper.test.mjs', allowed, true), []);
+	assert.deepEqual(scan('other.test.mjs', allowed), outside('other.test.mjs', [2]));
 });

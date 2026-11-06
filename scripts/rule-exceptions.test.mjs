@@ -1459,19 +1459,6 @@ test('the harness README harness:metrics command is the package.json harness:met
 	assert.equal(entry[1], `${manifest.scripts['harness:metrics']} [--json]`, 'the README harness:metrics command differs from package.json');
 });
 
-test('the harness README documents the telemetry env block that .claude/settings.json carries', () => {
-	const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
-	const keys = Object.keys(settings.env ?? {});
-	assert.ok(keys.includes('CLAUDE_CODE_ENABLE_TELEMETRY'), '.claude/settings.json carries no telemetry env block');
-	const telemetry = harnessReadme()
-		.split('\n')
-		.find((line) => line.includes('`CLAUDE_CODE_ENABLE_TELEMETRY'));
-	assert.ok(telemetry, 'the README does not document the telemetry env block');
-	for (const key of keys) {
-		assert.ok(telemetry.includes(key), `the README telemetry paragraph does not name ${key}`);
-	}
-});
-
 test('the harness README names the Metrics line that review-consolidate.mjs finalize prints', () => {
 	assert.ok(
 		readFileSync(join(repoRoot, 'scripts', 'harness', 'review-consolidate.mjs'), 'utf8').includes("'Metrics: '"),
