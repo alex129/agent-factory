@@ -876,7 +876,16 @@ describe('environment and test-command blocks', () => {
 		assert.deepEqual(
 			outcome(() => loadProjectBinding(REPO_ROOT).test_commands.map((row) => row.label)),
 			{
-				value: ['Backend unit', 'Backend integration', 'Web', 'Mobile', 'Web/Mobile e2e lint', 'Web/Mobile UI evidence test ids', 'Shared'],
+				value: [
+					'Backend unit',
+					'Backend integration',
+					'Web',
+					'Mobile',
+					'Web/Mobile e2e lint',
+					'Web/Mobile UI evidence test ids',
+					'Shared',
+					'Integration contract',
+				],
 			},
 		);
 	});
