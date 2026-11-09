@@ -514,7 +514,10 @@ function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
 
 const readGlobalSessionHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_session_hooks', 'global session hook');
 
+const readGlobalStartHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_start_hooks', 'global start hook');
+
 const SETTINGS_SESSION_EVENTS = ['UserPromptSubmit', 'Stop', 'SubagentStop'];
+const SETTINGS_START_EVENT = 'SessionStart';
 
 function commandHooks(hookNames, claude) {
 	return hookNames.map((hook) => ({
@@ -532,6 +535,16 @@ function sessionHookEvents(sessionHooks, claude) {
 	return Object.fromEntries(SETTINGS_SESSION_EVENTS.map((event) => [event, [{ hooks: commandHooks(sessionHooks, claude) }]]));
 }
 
+function startHookEvent(startHooks, claude) {
+	if (startHooks.length === 0) return {};
+	return { [SETTINGS_START_EVENT]: [{ hooks: commandHooks(startHooks, claude) }] };
+}
+
+function postToolHookEvent(postToolHooks, claude) {
+	if (postToolHooks.length === 0) return {};
+	return { PostToolUse: [settingsHookEntry(postToolHooks, claude)] };
+}
+
 function readSettingsEnv(claude) {
 	const env = claude.env ?? {};
 	const isMapping = typeof env === 'object' && env !== null && !Array.isArray(env);
@@ -541,7 +554,7 @@ function readSettingsEnv(claude) {
 	return env;
 }
 
-function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks }, claude) {
+function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, startHooks }, claude) {
 	const preToolHooks = [...globalHooks, ...(neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
 	const env = readSettingsEnv(claude);
 	const settings = {
@@ -550,8 +563,9 @@ function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks }, c
 		...(Object.keys(env).length > 0 ? { env } : {}),
 		hooks: {
 			PreToolUse: [settingsHookEntry(preToolHooks, claude)],
-			...(postHooks.length > 0 ? { PostToolUse: [settingsHookEntry(postHooks, claude)] } : {}),
+			...postToolHookEvent([...postHooks, ...sessionHooks], claude),
 			...sessionHookEvents(sessionHooks, claude),
+			...startHookEvent(startHooks, claude),
 		},
 	};
 	return `${JSON.stringify(settings, null, '\t')}\n`;
@@ -931,6 +945,7 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 					globalHooks: readGlobalHooks(neutral, repoRoot),
 					postHooks: readGlobalPostHooks(neutral, repoRoot),
 					sessionHooks: readGlobalSessionHooks(neutral, repoRoot),
+					startHooks: readGlobalStartHooks(neutral, repoRoot),
 				},
 				claude,
 			),

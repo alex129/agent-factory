@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
 	chmodSync,
@@ -14,8 +14,10 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
+	watch,
 	writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +26,8 @@ import { approvalLogPath, projectRoot, recordAsk, recordDone, repositoryRoot } f
 import { parseJsonLines } from '../../harness/hooks/lib/json-lines.mjs';
 import { buildClaudeManifest, buildCodexManifest, buildManifest, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS } from './build.mjs';
 import { loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
+
+const { createReceiver, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } = await import('./otel-receiver.mjs');
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const hooksDir = join(repoRoot, 'harness', 'hooks');
@@ -2664,6 +2668,7 @@ test('the claude build renders global_post_hooks as one PostToolUse entry and ke
 	const root = harnessFixture('global-post-hooks-');
 	try {
 		withPostHooks(root, 'global_post_hooks: [record-approval-wait]');
+		withSessionHooks(root, null);
 
 		const settings = builtSettings(root);
 
@@ -2679,13 +2684,60 @@ test('the claude build renders global_post_hooks as one PostToolUse entry and ke
 	}
 });
 
-test('the claude build renders no PostToolUse key when global_post_hooks is empty or missing', () => {
+test('the claude build renders no PostToolUse key when global_post_hooks and global_session_hooks are both empty or missing', () => {
 	const root = harnessFixture('global-post-hooks-empty-');
 	try {
 		for (const line of ['global_post_hooks: []', null]) {
-			withPostHooks(root, line);
+			for (const sessionLine of ['global_session_hooks: []', null]) {
+				withPostHooks(root, line);
+				withSessionHooks(root, sessionLine);
 
-			assert.equal('PostToolUse' in builtSettings(root).hooks, false, `${line}: PostToolUse rendered`);
+				assert.equal('PostToolUse' in builtSettings(root).hooks, false, `${line} / ${sessionLine}: PostToolUse rendered`);
+			}
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build appends the global_session_hooks to the PostToolUse Bash entry after the global_post_hooks', () => {
+	const root = harnessFixture('global-post-session-hooks-');
+	try {
+		withPostHooks(root, 'global_post_hooks: [record-approval-wait]');
+		withSessionHooks(root, 'global_session_hooks: [record-agent-session]');
+
+		assert.deepEqual(builtSettings(root).hooks.PostToolUse, BASH_POST_TOOL_ENTRIES);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build renders a PostToolUse Bash entry with only the session hooks when global_post_hooks is empty or missing', () => {
+	const root = harnessFixture('global-session-post-only-');
+	try {
+		for (const line of ['global_post_hooks: []', null]) {
+			withPostHooks(root, line);
+			withSessionHooks(root, 'global_session_hooks: [record-agent-session]');
+
+			assert.deepEqual(
+				builtSettings(root).hooks.PostToolUse,
+				[{ matcher: 'Bash', hooks: [{ type: 'command', command: SESSION_HOOK_COMMAND }] }],
+				`${line}: PostToolUse`,
+			);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build keeps the UserPromptSubmit, Stop and SubagentStop entries when it adds the session hooks to PostToolUse', () => {
+	const root = harnessFixture('global-session-post-events-');
+	try {
+		const settings = builtSettings(root);
+
+		assert.deepEqual(settings.hooks.PostToolUse, BASH_POST_TOOL_ENTRIES);
+		for (const event of SESSION_HOOK_EVENTS) {
+			assert.deepEqual(settings.hooks[event], SESSION_HOOK_ENTRIES, `${event} hooks`);
 		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -2755,12 +2807,10 @@ test('the build does not require the codex dispatch to run a global post hook', 
 	}
 });
 
-test('generated claude settings run record-approval-wait after every Bash call', () => {
+test('generated claude settings run record-approval-wait and then record-agent-session after every Bash call', () => {
 	const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
 
-	assert.deepEqual(settings.hooks.PostToolUse, [
-		{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
-	]);
+	assert.deepEqual(settings.hooks.PostToolUse, BASH_POST_TOOL_ENTRIES);
 });
 
 const TELEMETRY_VARIABLES = [
@@ -2800,9 +2850,7 @@ test('the claude build keeps the PreToolUse and PostToolUse entries without an e
 		const settings = builtSettings(root);
 
 		assert.equal('env' in settings, false, `env rendered: ${JSON.stringify(settings.env)}`);
-		assert.deepEqual(settings.hooks.PostToolUse, [
-			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
-		]);
+		assert.deepEqual(settings.hooks.PostToolUse, BASH_POST_TOOL_ENTRIES);
 		assert.deepEqual(
 			settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command),
 			['$CLAUDE_PROJECT_DIR/harness/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/harness/hooks/allow-progress-cleanup.sh'],
@@ -3040,6 +3088,26 @@ const SESSION_HOOK_EVENTS = ['UserPromptSubmit', 'Stop', 'SubagentStop'];
 
 const SESSION_HOOK_ENTRIES = [{ hooks: [{ type: 'command', command: SESSION_HOOK_COMMAND }] }];
 
+const BASH_POST_TOOL_ENTRIES = [
+	{
+		matcher: 'Bash',
+		hooks: [
+			{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' },
+			{ type: 'command', command: SESSION_HOOK_COMMAND },
+		],
+	},
+];
+
+test('record-agent-session records the session of a PostToolUse Bash payload once in an existing tokens log and prints nothing', () => {
+	const root = tokensProject();
+	const payload = { ...toolPayload('git status', { session: 'session-a', cwd: root }), hook_event_name: 'PostToolUse', tool_name: 'Bash' };
+
+	assertSilentExit(runSessionHook(payload, root), 'first PostToolUse');
+	assertSilentExit(runSessionHook(payload, root), 'second PostToolUse');
+
+	assert.deepEqual(tokensRecords(root), [{ event: 'session', session: 'session-a' }]);
+});
+
 test('the claude build registers record-agent-session under the UserPromptSubmit, Stop and SubagentStop events', () => {
 	const root = harnessFixture('global-session-hooks-');
 	try {
@@ -3048,9 +3116,7 @@ test('the claude build registers record-agent-session under the UserPromptSubmit
 		for (const event of SESSION_HOOK_EVENTS) {
 			assert.deepEqual(settings.hooks[event], SESSION_HOOK_ENTRIES, `${event} hooks`);
 		}
-		assert.deepEqual(settings.hooks.PostToolUse, [
-			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
-		]);
+		assert.deepEqual(settings.hooks.PostToolUse, BASH_POST_TOOL_ENTRIES);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -3227,5 +3293,671 @@ test('the codex build carries no record-agent-session wiring and no Stop events'
 		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+const START_HOOK = 'start-otel-receiver.sh';
+const START_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/harness/hooks/start-otel-receiver.sh';
+const START_HOOK_ENTRIES = [{ hooks: [{ type: 'command', command: START_HOOK_COMMAND }] }];
+const START_HOOKS_LINE = /^global_start_hooks:.*\n/m;
+const HARNESS_SCRIPTS = ['scripts', 'harness'];
+const RECEIVER_EXPORT = 'export function createReceiver(';
+const RECEIVER_ID_LINE = /^\s+receiver_id:\s*(\S+)\s*$/m;
+const START_HOOK_RETURN_MS = 5000;
+const START_HOOK_KILL_MS = 15000;
+const RECEIVER_START_WAIT_MS = 5000;
+const NO_START_WINDOW_MS = 3000;
+const PROBE_GIVE_UP_MS = 5000;
+const FAKE_RECEIVER_LIFETIME_SECONDS = 30;
+const SIGHUP_MASK = 1n;
+
+function withStartHooks(root, line) {
+	const rolesPath = join(root, 'harness', 'roles.yaml');
+	const roles = readFileSync(rolesPath, 'utf8').replace(START_HOOKS_LINE, '');
+	assert.ok(roles.includes('global_hooks: [danger-guard]\n'), 'fixture roles declares the guard');
+	writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]\n', `global_hooks: [danger-guard]\n${line === null ? '' : `${line}\n`}`));
+}
+
+test('the claude build renders global_start_hooks as one SessionStart entry with no matcher', () => {
+	const root = harnessFixture('global-start-hooks-');
+	try {
+		withStartHooks(root, 'global_start_hooks: [start-otel-receiver]');
+
+		assert.deepEqual(builtSettings(root).hooks.SessionStart, START_HOOK_ENTRIES);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build renders no SessionStart key when global_start_hooks is empty or missing', () => {
+	const root = harnessFixture('global-start-hooks-empty-');
+	try {
+		for (const line of ['global_start_hooks: []', null]) {
+			withStartHooks(root, line);
+
+			const settings = builtSettings(root);
+
+			assert.equal('SessionStart' in settings.hooks, false, `${line}: SessionStart rendered`);
+			assert.ok(settings.hooks.PreToolUse.length > 0, `${line}: PreToolUse kept`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build throws when global_start_hooks names a hook with no script or is not a list of names', () => {
+	const root = harnessFixture('global-start-hooks-missing-');
+	try {
+		withStartHooks(root, 'global_start_hooks: [no-such-hook]');
+		assert.throws(
+			() => buildClaudeManifest(root),
+			(error) => /no-such-hook/.test(error.message) && /harness\/hooks\/no-such-hook\.sh/.test(error.message),
+		);
+
+		withStartHooks(root, 'global_start_hooks: start-otel-receiver');
+		assert.throws(() => buildClaudeManifest(root), /global_start_hooks/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build throws naming global_start_hooks when an entry is blank or not a string', () => {
+	const root = harnessFixture('global-start-hooks-entries-');
+	try {
+		for (const line of [
+			"global_start_hooks: ['']",
+			"global_start_hooks: ['  ']",
+			'global_start_hooks: [1]',
+			'global_start_hooks: [[start-otel-receiver]]',
+		]) {
+			withStartHooks(root, line);
+
+			assert.throws(() => buildClaudeManifest(root), /`global_start_hooks` must be a list of hook names/, `${line}: accepted`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the build does not require the codex dispatch to run a global start hook', () => {
+	const root = harnessFixture('global-start-hooks-codex-');
+	try {
+		withStartHooks(root, 'global_start_hooks: [start-otel-receiver]');
+
+		assert.doesNotThrow(() => buildManifest(root));
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('generated claude settings run start-otel-receiver on SessionStart as one entry with no matcher', () => {
+	const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
+
+	assert.deepEqual(settings.hooks.SessionStart, START_HOOK_ENTRIES);
+});
+
+test('the start-otel-receiver hook is executable', () => {
+	assert.equal(existsSync(join(hooksDir, START_HOOK)), true, `harness/hooks/${START_HOOK} exists`);
+	assert.notEqual(statSync(join(hooksDir, START_HOOK)).mode & 0o111, 0);
+});
+
+function receiverProject({ git = false, scripts = true } = {}) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'start-otel-receiver-')));
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	copyFileSync(join(repoRoot, 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
+	if (scripts) cpSync(join(repoRoot, ...HARNESS_SCRIPTS), join(root, ...HARNESS_SCRIPTS), { recursive: true });
+	if (git) spawnSync('git', ['init', '--quiet', root], { encoding: 'utf8' });
+	return root;
+}
+
+function sessionStartPayload(cwd) {
+	return { session_id: 'session-a', transcript_path: join(cwd, 'session-a.jsonl'), cwd, hook_event_name: 'SessionStart', source: 'startup' };
+}
+
+function locatedTool(tool) {
+	return spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+}
+
+function pathWithoutNode(excluded = []) {
+	const directory = realpathSync(mkdtempSync(join(tmpdir(), 'start-hook-path-')));
+	const linked = new Set();
+	for (const source of (process.env.PATH ?? '').split(':')) {
+		if (!source.startsWith('/') || !existsSync(source) || !statSync(source).isDirectory()) continue;
+		for (const name of readdirSync(source)) {
+			if (name === 'node' || excluded.includes(name) || linked.has(name)) continue;
+			linked.add(name);
+			symlinkSync(join(source, name), join(directory, name));
+		}
+	}
+	return directory;
+}
+
+function installFakeNode(directory, { probeAnswers = true } = {}) {
+	const record = join(directory, 'receiver-started');
+	const script = [
+		'#!/bin/sh',
+		'case "$*" in',
+		...(probeAnswers ? [] : ['*receiver-health.mjs\\ answers*) exit 1 ;;']),
+		`*receiver-health.mjs*) exec '${process.execPath}' "$@" ;;`,
+		'esac',
+		`printf '%s\\n' "$$" "$@" > '${record}.tmp'`,
+		`'${locatedTool('mv')}' '${record}.tmp' '${record}'`,
+		`exec '${locatedTool('sleep')}' ${FAKE_RECEIVER_LIFETIME_SECONDS}`,
+	];
+	writeFileSync(join(directory, 'node'), `${script.join('\n')}\n`);
+	chmodSync(join(directory, 'node'), 0o755);
+	return record;
+}
+
+function runStartHook({ shell, env, payload, cwd, input = JSON.stringify(payload) }) {
+	return new Promise((resolveRun) => {
+		const startedAt = Date.now();
+		const child = spawn(shell, [join(hooksDir, START_HOOK)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+		let stdout = '';
+		let stderr = '';
+		child.stdout.on('data', (chunk) => {
+			stdout += chunk;
+		});
+		child.stderr.on('data', (chunk) => {
+			stderr += chunk;
+		});
+		child.stdin.on('error', () => {});
+		child.stdin.end(input);
+		const killer = setTimeout(() => child.kill('SIGKILL'), START_HOOK_KILL_MS);
+		child.on('close', (code) => {
+			clearTimeout(killer);
+			resolveRun({ code, stdout, stderr, elapsed: Date.now() - startedAt });
+		});
+	});
+}
+
+function fileAppears(file, timeoutMs) {
+	return new Promise((resolveWait) => {
+		let settled = false;
+		const finish = (found) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			watcher.close();
+			resolveWait(found);
+		};
+		const watcher = watch(dirname(file), () => {
+			if (existsSync(file)) finish(true);
+		});
+		const timer = setTimeout(() => finish(existsSync(file)), timeoutMs);
+		if (existsSync(file)) finish(true);
+	});
+}
+
+function startedReceiver(record) {
+	const [pid, ...argv] = readFileSync(record, 'utf8')
+		.split('\n')
+		.filter((line) => line !== '');
+	return { pid: Number(pid), argv };
+}
+
+function stopFakeReceiver(record) {
+	if (!existsSync(record)) return;
+	try {
+		process.kill(startedReceiver(record).pid, 'SIGKILL');
+	} catch (error) {
+		if (error.code !== 'ESRCH') throw error;
+	}
+}
+
+function isAlive(pid) {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function sessionOf(pid) {
+	const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+	const [, , , session] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+	return Number(session);
+}
+
+function ignoresHangup(pid) {
+	const ignored = readFileSync(`/proc/${pid}/status`, 'utf8')
+		.split('\n')
+		.find((line) => line.startsWith('SigIgn:'));
+	assert.ok(ignored, `/proc/${pid}/status lists SigIgn`);
+	return (BigInt(`0x${ignored.split(/\s+/)[1]}`) & SIGHUP_MASK) === SIGHUP_MASK;
+}
+
+function assertReceiverArgv(argv, root, port, label) {
+	const [script, ...options] = argv;
+	assert.equal(dirname(script ?? ''), join(root, ...HARNESS_SCRIPTS), `${label}: receiver script directory`);
+	assert.ok(
+		existsSync(script) && readFileSync(script, 'utf8').includes(RECEIVER_EXPORT),
+		`${label}: ${script} is not the receiver module of the project`,
+	);
+	assert.deepEqual(options, port === null ? [] : ['--port', String(port)], `${label}: receiver options`);
+}
+
+async function assertReceiverStartedDetached(result, record, root, label, detachment, port) {
+	assertSilentExit(result, label);
+	assert.ok(result.elapsed < START_HOOK_RETURN_MS, `${label}: hook returned after ${result.elapsed}ms`);
+	assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, `${label}: receiver started`);
+	const receiver = startedReceiver(record);
+	assertReceiverArgv(receiver.argv, root, port, label);
+	assert.equal(isAlive(receiver.pid), true, `${label}: receiver outlives the hook`);
+	if (detachment === 'session') {
+		assert.equal(sessionOf(receiver.pid), receiver.pid, `${label}: receiver leads its own session`);
+	} else {
+		assert.equal(ignoresHangup(receiver.pid), true, `${label}: receiver ignores SIGHUP`);
+	}
+}
+
+async function assertNoReceiverStarted(result, record, label) {
+	assertSilentExit(result, label);
+	assert.equal(await fileAppears(record, NO_START_WINDOW_MS), false, `${label}: no receiver is started`);
+}
+
+function listenOn(server) {
+	return new Promise((resolveListen, rejectListen) => {
+		server.once('error', rejectListen);
+		server.listen(0, RECEIVER_HOST, () => resolveListen(server.address().port));
+	});
+}
+
+function closeServer(server) {
+	server.closeAllConnections();
+	return new Promise((resolveClose) => server.close(resolveClose));
+}
+
+async function freePort() {
+	const server = createServer();
+	const port = await listenOn(server);
+	await closeServer(server);
+	return port;
+}
+
+async function listeningServer(server) {
+	const port = await listenOn(server);
+	return { port, close: () => closeServer(server) };
+}
+
+function startHookEnv(directory, port, extra = {}) {
+	return { PATH: directory, HOME: guardHome, [RECEIVER_PORT_VARIABLE]: String(port), ...extra };
+}
+
+test('start-otel-receiver starts node on the receiver of CLAUDE_PROJECT_DIR in its own session, returns promptly and prints nothing when no receiver answers', async () => {
+	const root = receiverProject();
+	const directory = pathWithoutNode();
+	const record = installFakeNode(directory);
+	const port = await freePort();
+	try {
+		const result = await runStartHook({
+			shell: join(directory, 'bash'),
+			env: startHookEnv(directory, port, { CLAUDE_PROJECT_DIR: root }),
+			payload: sessionStartPayload(root),
+			cwd: root,
+		});
+
+		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR', 'session', port);
+	} finally {
+		stopFakeReceiver(record);
+		rmSync(directory, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('start-otel-receiver starts the receiver of the git top-level of the payload cwd when CLAUDE_PROJECT_DIR is unset and the process cwd is elsewhere', async () => {
+	const root = receiverProject({ git: true });
+	const subdirectory = join(root, 'apps', 'web');
+	mkdirSync(subdirectory, { recursive: true });
+	const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'start-hook-cwd-')));
+	const directory = pathWithoutNode();
+	const record = installFakeNode(directory);
+	const port = await freePort();
+	try {
+		const result = await runStartHook({
+			shell: join(directory, 'bash'),
+			env: startHookEnv(directory, port),
+			payload: sessionStartPayload(subdirectory),
+			cwd: elsewhere,
+		});
+
+		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR unset', 'session', port);
+	} finally {
+		stopFakeReceiver(record);
+		rmSync(directory, { recursive: true, force: true });
+		rmSync(elsewhere, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('start-otel-receiver exits 0 silently when node is missing', async () => {
+	assert.equal(existsSync(join(hooksDir, START_HOOK)), true, `harness/hooks/${START_HOOK} exists`);
+	const root = receiverProject();
+	const directory = pathWithout([]);
+	try {
+		for (const [label, shell, path] of [
+			['tools without node', join(directory, 'bash'), directory],
+			['empty PATH', '/bin/bash', '/nonexistent'],
+		]) {
+			const result = await runStartHook({
+				shell,
+				env: { PATH: path, HOME: guardHome, CLAUDE_PROJECT_DIR: root },
+				payload: sessionStartPayload(root),
+				cwd: root,
+			});
+
+			assertSilentExit(result, label);
+		}
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+function answeringReceiver(logPath) {
+	return listeningServer(createReceiver({ logPath }));
+}
+
+function silentListener() {
+	return listeningServer(createServer(() => {}));
+}
+
+test('start-otel-receiver starts nothing and prints nothing when the receiver of the project already answers its health probe', async () => {
+	const root = receiverProject();
+	const receiver = await answeringReceiver(join(root, 'otel-events.jsonl'));
+	const directory = pathWithoutNode();
+	const record = installFakeNode(directory);
+	try {
+		const result = await runStartHook({
+			shell: join(directory, 'bash'),
+			env: startHookEnv(directory, receiver.port, { CLAUDE_PROJECT_DIR: root }),
+			payload: sessionStartPayload(root),
+			cwd: root,
+		});
+
+		await assertNoReceiverStarted(result, record, 'receiver answering');
+	} finally {
+		stopFakeReceiver(record);
+		await receiver.close();
+		rmSync(directory, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('start-otel-receiver starts nothing and prints nothing when the project has no otel receiver script', async () => {
+	const root = receiverProject({ scripts: false });
+	const directory = pathWithoutNode();
+	const record = installFakeNode(directory);
+	try {
+		const result = await runStartHook({
+			shell: join(directory, 'bash'),
+			env: startHookEnv(directory, await freePort(), { CLAUDE_PROJECT_DIR: root }),
+			payload: sessionStartPayload(root),
+			cwd: root,
+		});
+
+		await assertNoReceiverStarted(result, record, 'no receiver script');
+	} finally {
+		stopFakeReceiver(record);
+		rmSync(directory, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('start-otel-receiver starts the receiver through nohup, ignoring SIGHUP, when setsid is not on PATH', async () => {
+	const root = receiverProject();
+	const directory = pathWithoutNode(['setsid']);
+	const record = installFakeNode(directory);
+	try {
+		assert.equal(existsSync(join(directory, 'setsid')), false, 'setsid is off PATH');
+		assert.equal(existsSync(join(directory, 'nohup')), true, 'nohup is on PATH');
+		const port = await freePort();
+
+		const result = await runStartHook({
+			shell: join(directory, 'bash'),
+			env: startHookEnv(directory, port, { CLAUDE_PROJECT_DIR: root }),
+			payload: sessionStartPayload(root),
+			cwd: root,
+		});
+
+		await assertReceiverStartedDetached(result, record, root, 'nohup fallback', 'hangup', port);
+	} finally {
+		stopFakeReceiver(record);
+		rmSync(directory, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('start-otel-receiver prints nothing, exits 0 and still starts the receiver of CLAUDE_PROJECT_DIR on malformed or empty stdin', async () => {
+	const root = receiverProject();
+	const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'start-hook-cwd-')));
+	try {
+		for (const [label, input] of [
+			['garbage stdin', 'not json'],
+			['empty stdin', ''],
+		]) {
+			const directory = pathWithoutNode();
+			const record = installFakeNode(directory);
+			const port = await freePort();
+			try {
+				const result = await runStartHook({
+					shell: join(directory, 'bash'),
+					env: startHookEnv(directory, port, { CLAUDE_PROJECT_DIR: root }),
+					input,
+					cwd: elsewhere,
+				});
+
+				await assertReceiverStartedDetached(result, record, root, label, 'session', port);
+			} finally {
+				stopFakeReceiver(record);
+				rmSync(directory, { recursive: true, force: true });
+			}
+		}
+	} finally {
+		rmSync(elsewhere, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('start-otel-receiver gives up on a listener that accepts and never answers, returns promptly and starts the receiver', async () => {
+	const root = receiverProject();
+	const listener = await silentListener();
+	const directory = pathWithoutNode();
+	const record = installFakeNode(directory);
+	try {
+		const result = await runStartHook({
+			shell: join(directory, 'bash'),
+			env: startHookEnv(directory, listener.port, { CLAUDE_PROJECT_DIR: root }),
+			payload: sessionStartPayload(root),
+			cwd: root,
+		});
+
+		await assertReceiverStartedDetached(result, record, root, 'silent listener', 'session', listener.port);
+	} finally {
+		stopFakeReceiver(record);
+		await listener.close();
+		rmSync(directory, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('start-otel-receiver starts exactly the receiver script with no --port when FLUXPUT_OTEL_RECEIVER_PORT is unset or invalid', async () => {
+	const root = receiverProject();
+	try {
+		for (const value of [undefined, '', '0', '01', '-1', '1.5', 'abc', '65536']) {
+			const label = `port ${JSON.stringify(value)}`;
+			const directory = pathWithoutNode();
+			const record = installFakeNode(directory, { probeAnswers: false });
+			try {
+				const env = {
+					PATH: directory,
+					HOME: guardHome,
+					CLAUDE_PROJECT_DIR: root,
+					...(value === undefined ? {} : { [RECEIVER_PORT_VARIABLE]: value }),
+				};
+
+				const result = await runStartHook({ shell: join(directory, 'bash'), env, payload: sessionStartPayload(root), cwd: root });
+
+				await assertReceiverStartedDetached(result, record, root, label, 'session', null);
+			} finally {
+				stopFakeReceiver(record);
+				rmSync(directory, { recursive: true, force: true });
+			}
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('receiver-health port prints a valid FLUXPUT_OTEL_RECEIVER_PORT exactly and prints nothing for an unset or invalid one', async () => {
+	for (const value of ['1', '8080', '65535']) {
+		assert.deepEqual(await runReceiverHealth(['port'], { env: guardEnv({ [RECEIVER_PORT_VARIABLE]: value }) }), { code: 0, stdout: value }, value);
+	}
+	for (const value of [undefined, '', '0', '01', '-1', '1.5', 'abc', '65536']) {
+		const env = value === undefined ? guardEnv() : guardEnv({ [RECEIVER_PORT_VARIABLE]: value });
+
+		assert.deepEqual(await runReceiverHealth(['port'], { env }), { code: 0, stdout: '' }, JSON.stringify(value));
+	}
+});
+
+const RECEIVER_HEALTH_LIB = join(hooksDir, 'lib', 'receiver-health.mjs');
+
+function runReceiverHealth(args, { env = guardEnv(), input = '' } = {}) {
+	return new Promise((resolveRun) => {
+		const child = spawn(process.execPath, [RECEIVER_HEALTH_LIB, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+		let stdout = '';
+		child.stdout.on('data', (chunk) => {
+			stdout += chunk;
+		});
+		child.stdin.on('error', () => {});
+		child.stdin.end(input);
+		const killer = setTimeout(() => child.kill('SIGKILL'), START_HOOK_KILL_MS);
+		child.on('close', (code) => {
+			clearTimeout(killer);
+			resolveRun({ code, stdout });
+		});
+	});
+}
+
+function withReceiverId(root, receiverId) {
+	const bindingPath = join(root, 'harness', 'project.yaml');
+	const binding = readFileSync(bindingPath, 'utf8');
+	assert.match(binding, RECEIVER_ID_LINE, 'fixture binding declares a receiver id');
+	writeFileSync(bindingPath, binding.replace(RECEIVER_ID_LINE, `  receiver_id: ${receiverId}`));
+}
+
+function portEnv(port) {
+	return guardEnv({ [RECEIVER_PORT_VARIABLE]: String(port) });
+}
+
+test('receiver-health answers probes the port of FLUXPUT_OTEL_RECEIVER_PORT: exit 0 when the receiver of the root answers there and 1 when it answers with another receiver id', async () => {
+	const root = receiverProject();
+	const receiver = await answeringReceiver(join(root, 'otel-events.jsonl'));
+	try {
+		assert.equal((await runReceiverHealth(['answers', root], { env: portEnv(receiver.port) })).code, 0, 'same receiver id');
+
+		withReceiverId(root, 'other-otel-receiver');
+
+		assert.equal((await runReceiverHealth(['answers', root], { env: portEnv(receiver.port) })).code, 1, 'other receiver id');
+	} finally {
+		await receiver.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('receiver-health answers exits 1 when the project receiver answers on another port than FLUXPUT_OTEL_RECEIVER_PORT', async () => {
+	const root = receiverProject();
+	const receiver = await answeringReceiver(join(root, 'otel-events.jsonl'));
+	try {
+		assert.equal((await runReceiverHealth(['answers', root], { env: portEnv(await freePort()) })).code, 1);
+	} finally {
+		await receiver.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('receiver-health answers exits 1 when the root has no project binding', async () => {
+	const root = receiverProject();
+	const receiver = await answeringReceiver(join(root, 'otel-events.jsonl'));
+	try {
+		rmSync(join(root, 'harness', 'project.yaml'));
+
+		assert.equal((await runReceiverHealth(['answers', root], { env: portEnv(receiver.port) })).code, 1);
+	} finally {
+		await receiver.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('receiver-health answers exits 1 when the health route answers a body that is not JSON', async () => {
+	const root = receiverProject();
+	const stub = await listeningServer(
+		createServer((_request, response) => {
+			response.writeHead(200, { 'content-type': 'text/plain' });
+			response.end('fluxput-otel-receiver');
+		}),
+	);
+	try {
+		assert.equal((await runReceiverHealth(['answers', root], { env: portEnv(stub.port) })).code, 1);
+	} finally {
+		await stub.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('receiver-health answers exits 1 when nothing listens on the receiver port', async () => {
+	const root = receiverProject();
+	try {
+		assert.equal((await runReceiverHealth(['answers', root], { env: portEnv(await freePort()) })).code, 1);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('receiver-health answers exits 1 within its probe timeout when a listener accepts and never answers', async () => {
+	const root = receiverProject();
+	const listener = await silentListener();
+	try {
+		const startedAt = Date.now();
+		const result = await runReceiverHealth(['answers', root], { env: portEnv(listener.port) });
+		const elapsed = Date.now() - startedAt;
+
+		assert.equal(result.code, 1);
+		assert.ok(elapsed < PROBE_GIVE_UP_MS, `probe gave up after ${elapsed}ms`);
+	} finally {
+		await listener.close();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('receiver-health root prints CLAUDE_PROJECT_DIR, and the git top-level of the payload cwd when it is unset', async () => {
+	const root = receiverProject({ git: true });
+	const subdirectory = join(root, 'apps', 'web');
+	mkdirSync(subdirectory, { recursive: true });
+	try {
+		const fromEnv = await runReceiverHealth(['root'], {
+			env: guardEnv({ CLAUDE_PROJECT_DIR: root }),
+			input: JSON.stringify(sessionStartPayload(subdirectory)),
+		});
+		const fromCwd = await runReceiverHealth(['root'], {
+			env: guardEnvWithoutProjectDir(),
+			input: JSON.stringify(sessionStartPayload(subdirectory)),
+		});
+
+		assert.deepEqual(fromEnv, { code: 0, stdout: root });
+		assert.deepEqual(fromCwd, { code: 0, stdout: root });
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('receiver-health exits 1 and prints nothing for an unknown mode or a malformed root payload', async () => {
+	for (const [label, args, input] of [
+		['unknown mode', ['probe'], ''],
+		['no mode', [], ''],
+		['malformed root payload', ['root'], 'not json'],
+	]) {
+		assert.deepEqual(await runReceiverHealth(args, { env: guardEnvWithoutProjectDir(), input }), { code: 1, stdout: '' }, label);
 	}
 });
