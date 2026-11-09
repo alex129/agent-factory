@@ -1,16 +1,19 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BindingShapeError, mappingScalars, PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
 
-const RECEIVER_HOST = 'localhost';
-const RECEIVER_PORT = 4318;
+export const RECEIVER_HOST = 'localhost';
+export const RECEIVER_PORT = 4318;
+export const RECEIVER_PORT_VARIABLE = 'FLUXPUT_OTEL_RECEIVER_PORT';
+export const HEALTH_ROUTE = '/health';
+const PORT_DIGITS = /^[1-9]\d*$/;
+const EVENTS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 const LOGS_ROUTE = '/v1/logs';
 const OTLP_ROUTE_PREFIX = '/v1/';
-const HEALTH_ROUTE = '/health';
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TELEMETRY_KEY = 'telemetry';
@@ -208,6 +211,39 @@ function parseCliOptions(args) {
 	return options;
 }
 
+export function receiverPort(env) {
+	const value = env[RECEIVER_PORT_VARIABLE];
+	if (typeof value !== 'string' || !PORT_DIGITS.test(value)) return RECEIVER_PORT;
+	const port = Number(value);
+	return port <= MAX_PORT ? port : RECEIVER_PORT;
+}
+
+function isRetainedEvent(event, oldestKept) {
+	if (!isObject(event)) return false;
+	if (typeof event.timestamp !== 'string') return true;
+	const at = Date.parse(event.timestamp);
+	return !Number.isFinite(at) || at >= oldestKept;
+}
+
+export function pruneEventsLog(logPath, now) {
+	try {
+		if (!existsSync(logPath)) return;
+		const text = readFileSync(logPath, 'utf8');
+		const oldestKept = now.getTime() - EVENTS_RETENTION_MS;
+		const kept = text
+			.split('\n')
+			.map(parsePayload)
+			.filter((event) => isRetainedEvent(event, oldestKept));
+		const content = kept.map((event) => `${JSON.stringify(event)}\n`).join('');
+		if (content === text) return;
+		const temporary = `${logPath}.${process.pid}.tmp`;
+		writeFileSync(temporary, content);
+		renameSync(temporary, logPath);
+	} catch (error) {
+		process.stderr.write(`${SCRIPT_NAME}: cannot prune ${logPath}: ${error.message}\n`);
+	}
+}
+
 function openReceiver(options) {
 	try {
 		const { receiverId, eventsLog } = bindingTelemetry();
@@ -241,7 +277,10 @@ function startCli(args) {
 		process.stderr.write(`${receiverId}: ${error.message}\n`);
 		process.exitCode = 1;
 	});
-	server.listen(options.port, RECEIVER_HOST, () => createEventsLog(receiverId, logPath));
+	server.listen(options.port, RECEIVER_HOST, () => {
+		pruneEventsLog(logPath, new Date());
+		createEventsLog(receiverId, logPath);
+	});
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startCli(process.argv.slice(2));
