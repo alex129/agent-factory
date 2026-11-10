@@ -187,10 +187,15 @@ export function createReceiver({ logPath = bindingTelemetry().eventsLog }) {
 	});
 }
 
-function parsePort(text) {
+export function portFrom(text) {
+	if (typeof text !== 'string' || !PORT_DIGITS.test(text)) return null;
 	const port = Number(text);
-	if (!/^\d+$/.test(text) || port < MIN_PORT || port > MAX_PORT)
-		throw new UsageError(`${PORT_OPTION} needs an integer from ${MIN_PORT} to ${MAX_PORT}, got ${text}`);
+	return port >= MIN_PORT && port <= MAX_PORT ? port : null;
+}
+
+function parsePort(text) {
+	const port = portFrom(text);
+	if (port === null) throw new UsageError(`${PORT_OPTION} needs an integer from ${MIN_PORT} to ${MAX_PORT}, got ${text}`);
 	return port;
 }
 
@@ -212,10 +217,7 @@ function parseCliOptions(args) {
 }
 
 export function receiverPort(env) {
-	const value = env[RECEIVER_PORT_VARIABLE];
-	if (typeof value !== 'string' || !PORT_DIGITS.test(value)) return RECEIVER_PORT;
-	const port = Number(value);
-	return port <= MAX_PORT ? port : RECEIVER_PORT;
+	return portFrom(env[RECEIVER_PORT_VARIABLE]) ?? RECEIVER_PORT;
 }
 
 function isRetainedEvent(event, oldestKept) {
@@ -278,7 +280,7 @@ function startCli(args) {
 		process.exitCode = 1;
 	});
 	server.listen(options.port, RECEIVER_HOST, () => {
-		pruneEventsLog(logPath, new Date());
+		if (options.logPath === null) pruneEventsLog(logPath, new Date());
 		createEventsLog(receiverId, logPath);
 	});
 }

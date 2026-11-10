@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -431,7 +431,7 @@ async function freePort() {
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-async function runReceiverCli(args, { cwd, root = REPOSITORY_ROOT, exitDeadlineMs = CLI_EXIT_DEADLINE_MS } = {}) {
+async function runReceiverCli(args, { cwd, root = REPOSITORY_ROOT, exitDeadlineMs = CLI_EXIT_DEADLINE_MS, seedHome = () => {} } = {}) {
 	const script = join(root, 'scripts', 'harness', 'otel-receiver.mjs');
 	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(readFileSync(script, 'utf8'));
 	assert.notEqual(declared, null, `${script} no longer declares RECEIVER_PORT`);
@@ -443,6 +443,7 @@ async function runReceiverCli(args, { cwd, root = REPOSITORY_ROOT, exitDeadlineM
 	);
 	const port = givenPorts.length === 0 ? await freePort() : null;
 	const home = tempDir();
+	seedHome(home);
 	let stderr = '';
 	const child = spawn(process.execPath, [script, ...(port === null ? [] : ['--port', String(port)]), ...args], {
 		cwd: cwd ?? home,
@@ -530,6 +531,20 @@ test('the receiver CLI exits 2 with the exact usage message on an invalid port, 
 		}
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+const LEADING_ZERO_EXIT_DEADLINE_MS = 5000;
+
+test('the receiver CLI exits 2 with the exact usage message on a --port with a leading zero', { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
+	const port = await freePort();
+	for (const value of [`0${port}`, `00${port}`]) {
+		await withCli(['--port', value], { exitDeadlineMs: LEADING_ZERO_EXIT_DEADLINE_MS }, async ({ exited }) => {
+			const result = await exited;
+
+			assert.equal(result.code, 2, `${value}: code ${result.code}, signal ${result.signal}, stderr ${result.stderr}`);
+			assert.equal(result.stderr, `otel-receiver: --port needs an integer from 1 to 65535, got ${value}\n${CLI_USAGE}\n`, `${value}: stderr`);
+		});
 	}
 });
 
@@ -1084,6 +1099,10 @@ test('receiverPort returns the FLUXPUT_OTEL_RECEIVER_PORT value from 1 to 65535 
 		['0', RECEIVER_PORT],
 		['-1', RECEIVER_PORT],
 		['01', RECEIVER_PORT],
+		['0080', RECEIVER_PORT],
+		['+80', RECEIVER_PORT],
+		[' 80', RECEIVER_PORT],
+		['1e3', RECEIVER_PORT],
 		['1.5', RECEIVER_PORT],
 		['abc', RECEIVER_PORT],
 		['65536', RECEIVER_PORT],
@@ -1132,13 +1151,7 @@ test('the receiver CLI ignores FLUXPUT_OTEL_RECEIVER_PORT and listens only on th
 	}
 });
 
-test('the receiver CLI prunes its --log file once listening, keeping every JSON object event in order unless its string timestamp is older than 30 days, dropping non-object lines, leaving no temporary file and never touching the binding log', {
-	timeout: CLI_TEST_TIMEOUT_MS,
-}, async () => {
-	const dir = tempDir();
-	const logPath = join(dir, 'events.jsonl');
-	const port = await freePort();
-	const now = Date.now();
+function agedEventsLog(now) {
 	const recent = eventLine(new Date(now - DAY_MS).toISOString(), 'session-recent');
 	const noTimestamp = `${JSON.stringify({ sessionId: 'session-no-timestamp' })}\n`;
 	const nullTimestamp = eventLine(null, 'session-null-timestamp');
@@ -1161,33 +1174,130 @@ test('the receiver CLI prunes its --log file once listening, keeping every JSON 
 		'\n',
 		edge,
 	].join('');
+	return { original, kept: `${recent}${noTimestamp}${nullTimestamp}${unparseable}${numeric}${edge}` };
+}
+
+function writeBindingEventsLog(home, content) {
+	const logPath = bindingEventsLog(home);
+	mkdirSync(dirname(logPath), { recursive: true });
+	writeFileSync(logPath, content);
+}
+
+test('the receiver CLI prunes the binding events log under HOME once listening, keeping every JSON object event in order unless its string timestamp is older than 30 days, dropping non-object lines and leaving no temporary file', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const { original, kept } = agedEventsLog(Date.now());
+	await withCli([], { seedHome: (home) => writeBindingEventsLog(home, original) }, async ({ exited, home, port }) => {
+		const logPath = bindingEventsLog(home);
+		const health = await cliHealth(port, exited);
+
+		assert.equal(health.logPath, logPath);
+		assert.equal(readFileSync(logPath, 'utf8'), kept);
+		assert.deepEqual(
+			readdirSync(dirname(logPath)).filter((name) => name.endsWith('.tmp')),
+			[],
+		);
+	});
+});
+
+test('the receiver CLI never rewrites an explicit --log file: its old events and non-object lines stay byte-for-byte once listening', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const dir = tempDir();
+	const logPath = join(dir, 'events.jsonl');
+	const port = await freePort();
+	const { original } = agedEventsLog(Date.now());
 	writeFileSync(logPath, original);
 	try {
-		await withCli(['--port', String(port), '--log', logPath], {}, async ({ exited, home }) => {
+		await withCli(['--port', String(port), '--log', logPath], {}, async ({ exited }) => {
 			const health = await cliHealth(port, exited);
 
 			assert.equal(health.logPath, logPath);
-			assert.equal(readFileSync(logPath, 'utf8'), `${recent}${noTimestamp}${nullTimestamp}${unparseable}${numeric}${edge}`);
+			assert.equal(readFileSync(logPath, 'utf8'), original);
 			assert.deepEqual(
 				readdirSync(dir).filter((name) => name.endsWith('.tmp')),
 				[],
 			);
-			assert.equal(existsSync(bindingEventsLog(home)), false, 'the binding log is never touched');
 		});
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
 
-test('the receiver CLI reports an unreadable --log on stderr as a failed prune and still answers /health', {
+test('the receiver CLI with --log never creates the binding events log under an empty HOME once listening', {
 	timeout: CLI_TEST_TIMEOUT_MS,
 }, async () => {
 	const dir = tempDir();
 	const logPath = join(dir, 'events.jsonl');
-	mkdirSync(logPath);
 	const port = await freePort();
 	try {
-		await withCli(['--port', String(port), '--log', logPath], {}, async ({ exited, stderrIncludes }) => {
+		await withCli(['--port', String(port), '--log', logPath], {}, async ({ exited, home }) => {
+			const health = await cliHealth(port, exited);
+
+			assert.equal(health.logPath, logPath);
+			assert.equal(existsSync(logPath), true, `the --log file is created once listening: ${logPath}`);
+			assert.equal(existsSync(bindingEventsLog(home)), false, `the binding events log is never created: ${bindingEventsLog(home)}`);
+		});
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('the receiver CLI with --log leaves the binding events log under HOME byte-for-byte untouched once listening, its 40-day-old event and non-object line included', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const dir = tempDir();
+	const logPath = join(dir, 'events.jsonl');
+	const port = await freePort();
+	const seeded = `${eventLine(new Date(Date.now() - 40 * DAY_MS).toISOString(), 'session-stale')}[1]\n`;
+	try {
+		await withCli(
+			['--port', String(port), '--log', logPath],
+			{ seedHome: (home) => writeBindingEventsLog(home, seeded) },
+			async ({ exited, home }) => {
+				const health = await cliHealth(port, exited);
+
+				assert.equal(health.logPath, logPath);
+				assert.equal(readFileSync(bindingEventsLog(home), 'utf8'), seeded);
+				assert.deepEqual(
+					readdirSync(dirname(bindingEventsLog(home))).filter((name) => name.endsWith('.tmp')),
+					[],
+				);
+			},
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('the receiver CLI leaves the binding events log byte-for-byte untouched, old events and non-object lines included, when its port is taken', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	const { original } = agedEventsLog(Date.now());
+	const holder = createServer();
+	await new Promise((resolve) => holder.listen(0, 'localhost', resolve));
+	const { port } = holder.address();
+	try {
+		await withCli(['--port', String(port)], { seedHome: (home) => writeBindingEventsLog(home, original) }, async ({ exited, home }) => {
+			const result = await exited;
+
+			assert.equal(result.code, 1, `code ${result.code}, signal ${result.signal}, stderr ${result.stderr}`);
+			assert.match(result.stderr, /EADDRINUSE/);
+			assert.equal(readFileSync(bindingEventsLog(home), 'utf8'), original);
+		});
+	} finally {
+		await new Promise((resolve) => holder.close(resolve));
+	}
+});
+
+test('the receiver CLI reports an unreadable binding events log on stderr as a failed prune and still answers /health', {
+	timeout: CLI_TEST_TIMEOUT_MS,
+}, async () => {
+	await withCli(
+		[],
+		{ seedHome: (home) => mkdirSync(bindingEventsLog(home), { recursive: true }) },
+		async ({ exited, home, port, stderrIncludes }) => {
+			const logPath = bindingEventsLog(home);
 			const expectedPrefix = `otel-receiver: cannot prune ${logPath}: `;
 			const outcome = await Promise.race([stderrIncludes(expectedPrefix).then((stderr) => ({ stderr })), exited.then((exit) => ({ exit }))]);
 			assert.equal(outcome.exit, undefined, `receiver CLI exited: ${JSON.stringify(outcome.exit)}`);
@@ -1198,10 +1308,8 @@ test('the receiver CLI reports an unreadable --log on stderr as a failed prune a
 				outcome.stderr,
 			);
 			assert.deepEqual(health, { receiver: RECEIVER_ID, logPath });
-		});
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+		},
+	);
 });
 
 function capturedStderr(run) {

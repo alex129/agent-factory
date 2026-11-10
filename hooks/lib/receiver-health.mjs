@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mappingScalars, PROJECT_BINDING_FILE } from '../../../scripts/harness/binding-text-reader.mjs';
-import { HEALTH_ROUTE, RECEIVER_HOST, RECEIVER_PORT_VARIABLE, receiverPort } from '../../../scripts/harness/otel-receiver.mjs';
+import { HEALTH_ROUTE, portFrom, RECEIVER_HOST, RECEIVER_PORT_VARIABLE, receiverPort } from '../../../scripts/harness/otel-receiver.mjs';
 import { projectRoot } from './approval-log.mjs';
 
 const ROOT_MODE = 'root';
@@ -23,14 +23,21 @@ async function receiverAnswers(root) {
 	return health?.receiver === receiverIdOf(root);
 }
 
+function stdinPayload() {
+	try {
+		return JSON.parse(readFileSync(0, 'utf8'));
+	} catch {
+		return {};
+	}
+}
+
 function printRoot() {
-	const payload = JSON.parse(readFileSync(0, 'utf8'));
-	process.stdout.write(projectRoot(payload, process.env));
+	process.stdout.write(projectRoot(stdinPayload(), process.env));
 }
 
 function printConfiguredPort() {
-	const configured = String(receiverPort(process.env));
-	if (configured === process.env[RECEIVER_PORT_VARIABLE]) process.stdout.write(configured);
+	const configured = portFrom(process.env[RECEIVER_PORT_VARIABLE]);
+	if (configured !== null) process.stdout.write(String(configured));
 }
 
 async function runMode(mode, root) {

@@ -4,13 +4,8 @@ command -v node >/dev/null 2>&1 || exit 0
 
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
-root=$(node "$dir/lib/receiver-health.mjs" root 2>/dev/null)
-if [ -z "$root" ]; then
-	root=${CLAUDE_PROJECT_DIR:-}
-fi
-if [ -z "$root" ]; then
-	root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-fi
+root=$(node "$dir/lib/receiver-health.mjs" root 2>/dev/null) || exit 0
+[ -n "$root" ] || exit 0
 
 receiver="$root/scripts/harness/otel-receiver.mjs"
 [ -f "$receiver" ] || exit 0
