@@ -3432,11 +3432,12 @@ function pathWithoutNode(excluded = []) {
 	return directory;
 }
 
-function installFakeNode(directory, { probeAnswers = true } = {}) {
+function installFakeNode(directory, { probeAnswers = true, rootExit = null } = {}) {
 	const record = join(directory, 'receiver-started');
 	const script = [
 		'#!/bin/sh',
 		'case "$*" in',
+		...(rootExit === null ? [] : [`*receiver-health.mjs\\ root*) exit ${rootExit} ;;`]),
 		...(probeAnswers ? [] : ['*receiver-health.mjs\\ answers*) exit 1 ;;']),
 		`*receiver-health.mjs*) exec '${process.execPath}' "$@" ;;`,
 		'esac',
@@ -3760,6 +3761,60 @@ test('start-otel-receiver prints nothing, exits 0 and still starts the receiver 
 	}
 });
 
+test('start-otel-receiver starts the receiver of the git top-level of its process cwd on malformed or empty stdin when CLAUDE_PROJECT_DIR is unset', async () => {
+	const root = receiverProject({ git: true });
+	const subdirectory = join(root, 'apps', 'web');
+	mkdirSync(subdirectory, { recursive: true });
+	try {
+		for (const [label, input] of [
+			['garbage stdin', 'not json'],
+			['empty stdin', ''],
+		]) {
+			const directory = pathWithoutNode();
+			const record = installFakeNode(directory);
+			const port = await freePort();
+			try {
+				const result = await runStartHook({ shell: join(directory, 'bash'), env: startHookEnv(directory, port), input, cwd: subdirectory });
+
+				await assertReceiverStartedDetached(result, record, root, label, 'session', port);
+			} finally {
+				stopFakeReceiver(record);
+				rmSync(directory, { recursive: true, force: true });
+			}
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('start-otel-receiver starts nothing, exits 0 and prints nothing when receiver-health root fails or prints no root, even with CLAUDE_PROJECT_DIR set', async () => {
+	const root = receiverProject();
+	try {
+		for (const [label, rootExit] of [
+			['root mode fails', 1],
+			['root mode prints nothing', 0],
+		]) {
+			const directory = pathWithoutNode();
+			const record = installFakeNode(directory, { rootExit });
+			try {
+				const result = await runStartHook({
+					shell: join(directory, 'bash'),
+					env: startHookEnv(directory, await freePort(), { CLAUDE_PROJECT_DIR: root }),
+					payload: sessionStartPayload(root),
+					cwd: root,
+				});
+
+				await assertNoReceiverStarted(result, record, label);
+			} finally {
+				stopFakeReceiver(record);
+				rmSync(directory, { recursive: true, force: true });
+			}
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test('start-otel-receiver gives up on a listener that accepts and never answers, returns promptly and starts the receiver', async () => {
 	const root = receiverProject();
 	const listener = await silentListener();
@@ -3814,8 +3869,8 @@ test('receiver-health port prints a valid FLUXPUT_OTEL_RECEIVER_PORT exactly and
 	for (const value of ['1', '8080', '65535']) {
 		assert.deepEqual(await runReceiverHealth(['port'], { env: guardEnv({ [RECEIVER_PORT_VARIABLE]: value }) }), { code: 0, stdout: value }, value);
 	}
-	for (const value of [undefined, '', '0', '01', '-1', '1.5', 'abc', '65536']) {
-		const env = value === undefined ? guardEnv() : guardEnv({ [RECEIVER_PORT_VARIABLE]: value });
+	for (const value of [undefined, '', '0', '01', '0080', '-1', '1.5', 'abc', '65536']) {
+		const env = guardEnv({ [RECEIVER_PORT_VARIABLE]: value });
 
 		assert.deepEqual(await runReceiverHealth(['port'], { env }), { code: 0, stdout: '' }, JSON.stringify(value));
 	}
@@ -3823,9 +3878,9 @@ test('receiver-health port prints a valid FLUXPUT_OTEL_RECEIVER_PORT exactly and
 
 const RECEIVER_HEALTH_LIB = join(hooksDir, 'lib', 'receiver-health.mjs');
 
-function runReceiverHealth(args, { env = guardEnv(), input = '' } = {}) {
+function runReceiverHealth(args, { env = guardEnv(), input = '', cwd } = {}) {
 	return new Promise((resolveRun) => {
-		const child = spawn(process.execPath, [RECEIVER_HEALTH_LIB, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+		const child = spawn(process.execPath, [RECEIVER_HEALTH_LIB, ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 		let stdout = '';
 		child.stdout.on('data', (chunk) => {
 			stdout += chunk;
@@ -3952,12 +4007,34 @@ test('receiver-health root prints CLAUDE_PROJECT_DIR, and the git top-level of t
 	}
 });
 
-test('receiver-health exits 1 and prints nothing for an unknown mode or a malformed root payload', async () => {
+test('receiver-health exits 1 and prints nothing for an unknown mode', async () => {
 	for (const [label, args, input] of [
 		['unknown mode', ['probe'], ''],
 		['no mode', [], ''],
-		['malformed root payload', ['root'], 'not json'],
 	]) {
 		assert.deepEqual(await runReceiverHealth(args, { env: guardEnvWithoutProjectDir(), input }), { code: 1, stdout: '' }, label);
+	}
+});
+
+test('receiver-health root exits 0 on a malformed or empty payload, printing CLAUDE_PROJECT_DIR, and the git top-level of its process cwd when it is unset', async () => {
+	const root = receiverProject({ git: true });
+	const subdirectory = join(root, 'apps', 'web');
+	mkdirSync(subdirectory, { recursive: true });
+	const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'receiver-health-cwd-')));
+	try {
+		for (const [label, input] of [
+			['garbage payload', 'not json'],
+			['truncated payload', '{"cwd":'],
+			['empty payload', ''],
+		]) {
+			const fromEnv = await runReceiverHealth(['root'], { env: guardEnv({ CLAUDE_PROJECT_DIR: root }), input, cwd: elsewhere });
+			const fromCwd = await runReceiverHealth(['root'], { env: guardEnvWithoutProjectDir(), input, cwd: subdirectory });
+
+			assert.deepEqual(fromEnv, { code: 0, stdout: root }, `${label}: CLAUDE_PROJECT_DIR`);
+			assert.deepEqual(fromCwd, { code: 0, stdout: root }, `${label}: process cwd`);
+		}
+	} finally {
+		rmSync(elsewhere, { recursive: true, force: true });
+		rmSync(root, { recursive: true, force: true });
 	}
 });
