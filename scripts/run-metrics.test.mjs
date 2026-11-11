@@ -7,7 +7,8 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { approvalLogPath, recordAsk, recordDone } from '../../harness/hooks/lib/approval-log.mjs';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
-import { aggregate, main, parseRunMetrics, RunMetricsError, summarizeApprovals } from './run-metrics.mjs';
+import { aggregate, estimateCost, harnessCohorts, main, parseRunMetrics, RunMetricsError, summarizeApprovals } from './run-metrics.mjs';
+import { buildRunMetricsBlock, parseMetricsFile, renderRunMetricsComment } from './run-metrics-block.mjs';
 import { renderTokensTable, summarizeTokens } from './run-metrics-tokens.mjs';
 
 const phaseNames = ['plan', 'implement', 'verify', 'review', 'curate', 'deliver', 'ci'];
@@ -864,6 +865,23 @@ describe('main', () => {
 		assert.deepEqual(
 			tableRows(result.stdout).find((cells) => cells[0] === 'Preflight'),
 			['Preflight', '1', '4.0 min', '16.0 min'],
+		);
+	});
+
+	test('should report the runs of the Tests workflow in the CI row when no workflow reader is injected', () => {
+		const runsEndpoint = 'repos/{owner}/{repo}/actions/runs?branch=feature%2Fy&per_page=100';
+		const { result } = runWithFakeGh([pageOf([{ number: 1, head: 'feature/y', body: metricsBody(validRun) }])], {
+			argv: [],
+			routes: {
+				[runsEndpoint]: `${JSON.stringify({ id: 9, name: 'Tests', createdAt: '2026-11-05T11:00:00Z', updatedAt: '2026-11-05T11:32:00Z' })}\n`,
+				'repos/{owner}/{repo}/actions/runs/9/jobs?per_page=100': '{"startedAt":"2026-11-05T11:02:00Z"}\n',
+			},
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(
+			tableRows(result.stdout).find((cells) => cells[0] === 'CI'),
+			['CI', '1', '2.0 min', '30.0 min'],
 		);
 	});
 
@@ -1820,20 +1838,6 @@ describe('tokens edge cases', () => {
 	});
 });
 
-const blockModulePath = './run-metrics-block.mjs';
-
-async function exportedFunction(modulePath, name) {
-	let module;
-	try {
-		module = await import(modulePath);
-	} catch (error) {
-		if (error?.code !== 'ERR_MODULE_NOT_FOUND' || !String(error.message).includes(modulePath.slice(2))) throw error;
-		module = {};
-	}
-	assert.equal(typeof module[name], 'function', `${modulePath} does not export ${name}`);
-	return module[name];
-}
-
 function isoAt(time) {
 	return `2026-11-05T${time.length === 5 ? `${time}:00` : time}.000Z`;
 }
@@ -1958,8 +1962,6 @@ function unmeasuredBlockTokens(reason) {
 
 describe('parseMetricsFile', () => {
 	test('should read the identity, harness version, counters with the last value winning, replan, verdict, resumed, phases and rounds of the metrics file', async () => {
-		const parseMetricsFile = await exportedFunction(blockModulePath, 'parseMetricsFile');
-
 		const { phases, ...parsed } = parseMetricsFile(fullMetricsText);
 
 		assert.deepEqual(parsed, {
@@ -1986,8 +1988,6 @@ describe('parseMetricsFile', () => {
 	});
 
 	test('should give null identity values, zero counters, no replan, no verdict, no resume and no round when the file holds only a milestone', async () => {
-		const parseMetricsFile = await exportedFunction(blockModulePath, 'parseMetricsFile');
-
 		const { phases, ...parsed } = parseMetricsFile(`plan start ${isoAt('08:00')}\n`);
 
 		assert.deepEqual(parsed, {
@@ -2008,16 +2008,12 @@ describe('parseMetricsFile', () => {
 	});
 
 	test('should split the environments line on spaces as well as on commas', async () => {
-		const parseMetricsFile = await exportedFunction(blockModulePath, 'parseMetricsFile');
-
 		assert.deepEqual(parseMetricsFile('environments web mobile\n').environments, ['web', 'mobile']);
 	});
 });
 
 describe('buildRunMetricsBlock', () => {
 	test('should build a v4 block with every key, all nine counts at zero, a null postMerge and a reason for every null field when the file holds no counter', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const block = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null }));
 
 		assert.equal(block.v, 4);
@@ -2041,8 +2037,6 @@ describe('buildRunMetricsBlock', () => {
 	});
 
 	test('should record the harness version, size, verdict, counters, quality, rounds, diff and approvals of the run and give none of them a null reason', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const block = buildRunMetricsBlock(
 			blockArgsOf({ metricsText: fullMetricsText, events: null, approvalsText: tenMinuteApprovals, diff: { files: 2, added: 10, removed: 3 } }),
 		);
@@ -2064,8 +2058,6 @@ describe('buildRunMetricsBlock', () => {
 	});
 
 	test('should give the diff error as the null reason of the diff when the diff could not be measured', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const block = buildRunMetricsBlock(blockArgsOf({ diff: null, diffError: 'error: fatal: bad revision' }));
 
 		assert.equal(block.diff, null);
@@ -2073,8 +2065,6 @@ describe('buildRunMetricsBlock', () => {
 	});
 
 	test('should give every token bucket null with the reason receptor no disponible and every idle time null when the receiver did not answer', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const block = buildRunMetricsBlock(blockArgsOf({ events: null }));
 
 		assert.deepEqual(block.tokens, unmeasuredBlockTokens('receptor no disponible'));
@@ -2084,8 +2074,6 @@ describe('buildRunMetricsBlock', () => {
 	});
 
 	test('should give every token bucket null with the reason Codex for a Codex run, whatever the events', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const block = buildRunMetricsBlock(blockArgsOf({ codex: true, events: [tokenEvent(isoAt('08:05'), { input: 100 })] }));
 
 		assert.deepEqual(block.tokens, unmeasuredBlockTokens('Codex'));
@@ -2135,8 +2123,6 @@ describe('buildRunMetricsBlock per agent and per round', () => {
 	];
 
 	test('should give one row per launched agent with its role, phase, round, requests, peak context and tokens, in the order of its first event', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 
 		assert.deepEqual(tokens.agents, [
@@ -2164,8 +2150,6 @@ describe('buildRunMetricsBlock per agent and per round', () => {
 	});
 
 	test('should split each review round into panel tokens and fix-batch tokens, a side with no agent being null', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 
 		assert.deepEqual(tokens.byRound, [
@@ -2176,8 +2160,6 @@ describe('buildRunMetricsBlock per agent and per round', () => {
 	});
 
 	test('should bucket the tokens by role and phase, a test-writer of a fix batch inside review', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 
 		assert.deepEqual(tokens.byRolePhase['test-writer'], { review: bucket(100, 10, 0, 0, 0) });
@@ -2187,8 +2169,6 @@ describe('buildRunMetricsBlock per agent and per round', () => {
 	});
 
 	test('should keep the total, role, phase and model buckets exactly as summarizeTokens gives them', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 		const summary = summarizeTokens({ events, sessionLog, metricsText, codex: false });
 
@@ -2213,7 +2193,7 @@ describe('buildRunMetricsBlock idle time', () => {
 	const events = [
 		tokenEvent(isoAt('08:05'), { input: 10 }),
 		tokenEvent(isoAt('08:15'), { input: 10 }),
-		tokenEvent(isoAt('08:30'), { session: 's2', input: 10 }),
+		tokenEvent(isoAt('08:25'), { session: 's2', input: 10 }),
 		tokenEvent(isoAt('08:55'), { agentId: 'a1', input: 10 }),
 		tokenEvent(isoAt('09:05'), { input: 10 }),
 		tokenEvent(isoAt('09:15'), { input: 10 }),
@@ -2221,16 +2201,12 @@ describe('buildRunMetricsBlock idle time', () => {
 	];
 
 	test('should report 40 idle minutes for a phase with one 40-minute gap and gaps of at most 10 minutes otherwise, ignoring another run session', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { phases } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 
 		assert.deepEqual(phases.implement, { start: isoAt('08:00'), end: isoAt('09:30'), idleMinutes: 40 });
 	});
 
 	test('should count a closed phase with no event as one gap of its whole duration rounded to one decimal, and a 10-minute one as no idle time', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { phases } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 
 		assert.equal(phases.verify?.idleMinutes, 12.5);
@@ -2238,8 +2214,6 @@ describe('buildRunMetricsBlock idle time', () => {
 	});
 
 	test('should give a null idle time to a phase that is not closed', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { phases } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 
 		assert.deepEqual(phases.review, { start: isoAt('09:42:30'), end: null, idleMinutes: null });
@@ -2276,8 +2250,6 @@ function agentsRunOf(implementerCount, panelCount) {
 
 describe('buildRunMetricsBlock size bound', () => {
 	test('should drop the agent rows and say how many were omitted when more than 60 agents ran, keeping the round and role by phase buckets', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { tokens } = buildRunMetricsBlock(blockArgsOf(agentsRunOf(60, 1)));
 
 		assert.equal(tokens.agents, null);
@@ -2288,8 +2260,6 @@ describe('buildRunMetricsBlock size bound', () => {
 	});
 
 	test('should keep every agent row when exactly 60 agents ran', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { tokens } = buildRunMetricsBlock(blockArgsOf(agentsRunOf(59, 1)));
 
 		assert.equal(tokens.agents?.length, 60);
@@ -2299,8 +2269,6 @@ describe('buildRunMetricsBlock size bound', () => {
 
 describe('renderRunMetricsComment', () => {
 	test('should render the block as one run-metrics comment line that parseRunMetrics reads back', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-		const renderRunMetricsComment = await exportedFunction(blockModulePath, 'renderRunMetricsComment');
 		const block = buildRunMetricsBlock(blockArgsOf({ events: [tokenEvent(isoAt('08:05'), { input: 100, output: 10 })] }));
 
 		const comment = renderRunMetricsComment(block);
@@ -2441,7 +2409,6 @@ describe('schema version 4', () => {
 	});
 
 	test('should estimate the dollar cost from the longest matching price prefix of each model, rounded to two decimals', async () => {
-		const estimateCost = await exportedFunction('./run-metrics.mjs', 'estimateCost');
 		const tokens = {
 			...tokensOfTotal(bucket(1_500_000, 150_000, 2_000_000, 400_000, 0.513)),
 			byModel: {
@@ -2455,7 +2422,6 @@ describe('schema version 4', () => {
 	});
 
 	test('should give a null cost when a model has no price or the tokens are not measured', async () => {
-		const estimateCost = await exportedFunction('./run-metrics.mjs', 'estimateCost');
 		const priced = bucket(1_000_000, 0, 0, 0, 0);
 
 		assert.equal(estimateCost({ ...tokensOfTotal(priced), byModel: { 'gpt-5': priced } }, priceTable), null);
@@ -2478,7 +2444,6 @@ describe('schema version 4', () => {
 	});
 
 	test('should group the runs by harness version, a run without one under unknown', async () => {
-		const harnessCohorts = await exportedFunction('./run-metrics.mjs', 'harnessCohorts');
 		const first = v4RunOf({ harnessVersion: 'abc1234', size: 'S' });
 		const second = v4RunOf({ harnessVersion: 'def5678' });
 		const third = v4RunOf({ harnessVersion: 'abc1234', size: 'L' });
@@ -2616,12 +2581,12 @@ describe('schema version 4', () => {
 		const workflowRuns = {
 			501: [
 				{ name: 'Preflight', createdAt: isoAt('10:00'), firstJobStartedAt: isoAt('10:04'), updatedAt: isoAt('10:20') },
-				{ name: 'CI', createdAt: isoAt('11:00'), firstJobStartedAt: isoAt('11:02'), updatedAt: isoAt('11:32') },
+				{ name: 'Tests', createdAt: isoAt('11:00'), firstJobStartedAt: isoAt('11:02'), updatedAt: isoAt('11:32') },
 				{ name: 'Lint', createdAt: isoAt('12:00'), firstJobStartedAt: isoAt('12:30'), updatedAt: isoAt('12:40') },
 			],
 			502: [
 				{ name: 'Preflight', createdAt: isoAt('10:00'), firstJobStartedAt: isoAt('10:06'), updatedAt: isoAt('10:16') },
-				{ name: 'CI', createdAt: isoAt('11:00'), firstJobStartedAt: isoAt('11:04'), updatedAt: isoAt('11:24') },
+				{ name: 'Tests', createdAt: isoAt('11:00'), firstJobStartedAt: isoAt('11:04'), updatedAt: isoAt('11:24') },
 			],
 		};
 		const fetched = [];
@@ -2665,8 +2630,6 @@ describe('schema version 4', () => {
 
 describe('parseMetricsFile edge lines', () => {
 	test('should skip an unparsable milestone, keep the first start and the last end of a resumed phase, ignore a non-integer counter and an unknown key, and sort the rounds by number', async () => {
-		const parseMetricsFile = await exportedFunction(blockModulePath, 'parseMetricsFile');
-
 		const parsed = parseMetricsFile(
 			[
 				'plan start not-a-time',
@@ -2700,8 +2663,6 @@ describe('parseMetricsFile edge lines', () => {
 
 describe('buildRunMetricsBlock null reasons and rounds edge cases', () => {
 	test('should give every null identity field the reason no registrado when the metrics file is empty', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const { nullReasons } = buildRunMetricsBlock(blockArgsOf({ metricsText: '', events: null }));
 
 		for (const key of ['issue', 'change', 'lane', 'environments', 'context', 'harnessVersion']) {
@@ -2710,8 +2671,6 @@ describe('buildRunMetricsBlock null reasons and rounds edge cases', () => {
 	});
 
 	test('should give the idle time of a closed phase the reason tokens no medidos only when the tokens are not measured', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-
 		const unmeasured = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null }));
 		const measured = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: [tokenEvent(isoAt('08:05'), { input: 10 })] }));
 
@@ -2721,7 +2680,6 @@ describe('buildRunMetricsBlock null reasons and rounds edge cases', () => {
 	});
 
 	test('should leave an agent started before the first round out of every round, count an agent of unknown type as fix and an auxiliary query as no agent, and keep the last round open while review is open', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
 		const metricsText = metricsTextOf([
 			`review start ${isoAt('09:00')}`,
 			`round 1 first start ${isoAt('09:10')}`,
@@ -2760,8 +2718,6 @@ describe('buildRunMetricsBlock null reasons and rounds edge cases', () => {
 
 describe('renderRunMetricsComment escaping', () => {
 	test('should keep the comment open until its own end when the verdict carries a comment close, and read the verdict back unchanged', async () => {
-		const buildRunMetricsBlock = await exportedFunction(blockModulePath, 'buildRunMetricsBlock');
-		const renderRunMetricsComment = await exportedFunction(blockModulePath, 'renderRunMetricsComment');
 		const block = buildRunMetricsBlock(blockArgsOf({ metricsText: `verdict CHANGES --> later\n`, events: null }));
 
 		const comment = renderRunMetricsComment(block);
@@ -2875,10 +2831,145 @@ describe('aggregator options', () => {
 	});
 
 	test('should give a null cost when the longest matching price prefix lacks one of its four prices', async () => {
-		const estimateCost = await exportedFunction('./run-metrics.mjs', 'estimateCost');
 		const priced = bucket(1_000_000, 0, 0, 0, 0);
 		const prices = { unit: 'USD per million tokens', models: { 'claude-opus': { input: 5, output: 25, cacheRead: 0.5 } } };
 
 		assert.equal(estimateCost({ ...tokensOfTotal(priced), byModel: { [opus]: priced } }, prices), null);
+	});
+
+	test('should count an injected run of the Tests workflow in the CI row', () => {
+		const fetchWorkflowRuns = () => [{ name: 'Tests', createdAt: isoAt('11:00'), firstJobStartedAt: isoAt('11:02'), updatedAt: isoAt('11:32') }];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[1, tokenRun]]), { fetchWorkflowRuns }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(
+			tableRows(stdout).find((cells) => cells[0] === 'CI'),
+			['CI', '1', '2.0 min', '30.0 min'],
+		);
+	});
+
+	test('should give each harness version cohort its run count, median wall-clock, median tokens and median estimated dollars', () => {
+		const runs = [
+			v4RunOf({
+				harnessVersion: 'abc1234',
+				phases: { plan: span(12), implement: span(30) },
+				tokensTotal: bucket(1_000_000, 100_000, 2_000_000, 400_000, 0.588),
+			}),
+			v4RunOf({ harnessVersion: 'def5678', phases: { plan: span(5) }, tokensTotal: bucket(10, 0, 0, 0, 0) }),
+			v4RunOf({ harnessVersion: 'abc1234', phases: { plan: span(18) }, tokensTotal: bucket(1_000_000, 0, 0, 0, 0) }),
+			runOf({ phases: { plan: span(9) } }),
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf(runs.map((run, index) => [index + 1, run]))),
+		);
+
+		assert.equal(code, 0, stderr);
+		const rows = tableRows(harnessSectionOf(stdout).join('\n')).slice(1);
+		assert.deepEqual(rows, [
+			['abc1234', '2', '30.0 min', '2250000', '$8.00'],
+			['def5678', '1', '5.0 min', '10', '$0.00'],
+			['unknown', '1', '9.0 min', '—', '—'],
+		]);
+	});
+});
+
+describe('buildRunMetricsBlock round windows', () => {
+	test('should bound the last first round by the review end, leaving an agent started after review in no round', () => {
+		const metricsText = metricsTextOf([
+			`review start ${isoAt('09:00')}`,
+			`round 1 first start ${isoAt('09:10')}`,
+			`review end ${isoAt('10:00')}`,
+			`curate start ${isoAt('10:00')}`,
+			`curate end ${isoAt('10:40')}`,
+		]);
+		const sessionLog = sessionLogOf(
+			['s1'],
+			[
+				{ session: 's1', agentId: 'panel', agentType: 'reviewer-correctness' },
+				{ session: 's1', agentId: 'curator', agentType: 'curator' },
+			],
+		);
+		const events = [tokenEvent(isoAt('09:15'), { agentId: 'panel', input: 10 }), tokenEvent(isoAt('10:30'), { agentId: 'curator', input: 20 })];
+
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(
+			tokens.agents.map(({ role, round }) => [role, round]),
+			[
+				['reviewer-correctness', 1],
+				['curator', null],
+			],
+		);
+		assert.deepEqual(tokens.byRound, [{ n: 1, panel: bucket(10, 0, 0, 0, 0), fix: null }]);
+	});
+
+	test('should keep curate agents out of the round before a post-approval round and put the post-approval panel in its own round', () => {
+		const metricsText = metricsTextOf([
+			`review start ${isoAt('10:10')}`,
+			`round 1 first start ${isoAt('10:10')}`,
+			`review end ${isoAt('10:30')}`,
+			`curate start ${isoAt('10:30')}`,
+			`curate end ${isoAt('10:40')}`,
+			`round 2 post-approval start ${isoAt('11:10')}`,
+		]);
+		const sessionLog = sessionLogOf(
+			['s1'],
+			[
+				{ session: 's1', agentId: 'first-panel', agentType: 'reviewer-correctness' },
+				{ session: 's1', agentId: 'curator', agentType: 'curator' },
+				{ session: 's1', agentId: 'late-panel', agentType: 'reviewer-correctness' },
+			],
+		);
+		const events = [
+			tokenEvent(isoAt('10:11'), { agentId: 'first-panel', input: 10 }),
+			tokenEvent(isoAt('10:35'), { agentId: 'curator', input: 20 }),
+			tokenEvent(isoAt('11:12'), { agentId: 'late-panel', input: 30 }),
+		];
+
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(
+			tokens.agents.map(({ round }) => round),
+			[1, null, 2],
+		);
+		assert.equal(tokens.byRound[0]?.fix, null);
+		assert.deepEqual(tokens.byRound[1]?.panel, bucket(30, 0, 0, 0, 0));
+	});
+});
+
+describe('default price table and module boundaries', () => {
+	test('should price one million tokens of each kind per model from the default price table by its longest matching prefix', () => {
+		const prices = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'model-prices.json'), 'utf8'));
+		const million = bucket(1_000_000, 1_000_000, 1_000_000, 1_000_000, 0.333);
+
+		const costs = Object.fromEntries(
+			[
+				'claude-opus-5-5',
+				'claude-opus-4-1-20250805',
+				'claude-opus-4-20250514',
+				'claude-opus-4-8',
+				'claude-3-5-haiku-20241022',
+				'claude-sonnet-5-5',
+			].map((model) => [model, estimateCost({ total: million, byModel: { [model]: million } }, prices)]),
+		);
+
+		assert.deepEqual(costs, {
+			'claude-opus-5-5': 29.2,
+			'claude-opus-4-1-20250805': 110.25,
+			'claude-opus-4-20250514': 110.25,
+			'claude-opus-4-8': 36.75,
+			'claude-3-5-haiku-20241022': 5.88,
+			'claude-sonnet-5-5': 14.6,
+		});
+	});
+
+	test('should keep run-metrics-block.mjs free of any import of run-metrics.mjs', () => {
+		const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'run-metrics-block.mjs'), 'utf8');
+
+		assert.equal(source.includes("from './run-metrics.mjs'"), false, 'run-metrics-block.mjs imports run-metrics.mjs again');
 	});
 });

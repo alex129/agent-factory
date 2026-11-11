@@ -1,12 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ASK_EVENT, approvalLogPath, DONE_EVENT, sameToolCall } from '../../harness/hooks/lib/approval-log.mjs';
+import { APPROVALS_LOG_NAME } from '../../harness/hooks/lib/approval-log.mjs';
 import { parseJsonLines } from '../../harness/hooks/lib/json-lines.mjs';
 import { USAGE_LOG_NAME } from '../../harness/hooks/lib/usage-log.mjs';
 import { branchDiffSize, COMMAND_MAX_BUFFER, worktreeDiffSize } from './diff-size.mjs';
+import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
+import { summarizeApprovals } from './run-metrics-approvals.mjs';
 import { buildRunMetricsBlock, renderRunMetricsComment } from './run-metrics-block.mjs';
+import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import {
 	bucketTotal,
 	EMPTY_CELL,
@@ -31,15 +34,16 @@ const QUALITY_SIGNALS = {
 	approvals: (run) => numberOrZero(run.approvals?.count),
 	approvalWaitMinutes: (run) => numberOrZero(run.approvals?.waitMinutes),
 };
-const ONE_DECIMAL_FACTOR = 10;
 const TWO_DECIMALS_FACTOR = 100;
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
 const COST_PRICE_FIELDS = { input: 'input', output: 'output', cacheRead: 'cacheRead', cacheCreation: 'cacheWrite' };
 const IDLE_SHARE_DENOMINATOR = 2;
 const UNKNOWN_HARNESS_VERSION = 'unknown';
 const DEFAULT_PRICES_FILE = join(dirname(fileURLToPath(import.meta.url)), 'model-prices.json');
-const REPORTED_WORKFLOWS = ['Preflight', 'CI'];
-const APPROVALS_LOG_NAME = basename(approvalLogPath(''));
+const REPORTED_WORKFLOWS = [
+	{ label: 'Preflight', nameKey: 'ci.names.preflight' },
+	{ label: 'CI', nameKey: 'ci.names.tests' },
+];
 const APPROVALS_COMMAND = 'approvals';
 const BLOCK_COMMAND = 'block';
 const PRICES_FLAG = '--prices';
@@ -50,7 +54,6 @@ const UNKNOWN_SIZE = 'unknown';
 const RUN_METRICS_COMMENT = /<!-- run-metrics (.*) -->/g;
 const P90_NUMERATOR = 9;
 const P90_DENOMINATOR = 10;
-const MINUTE_MS = 60_000;
 const JSON_FLAG = '--json';
 const EXIT_OK = 0;
 const EXIT_FAILURE = 1;
@@ -64,6 +67,7 @@ const WORKTREE_FLAG = '--worktree';
 const TOKENS_FLAGS = [CODEX_FLAG, TABLE_FLAG];
 const FLAG_PREFIX = '--';
 const TOKENS_OPERANDS = 2;
+const BLOCK_OPERANDS = 2;
 const USAGE = [
 	'usage: node scripts/harness/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]',
 	'       node scripts/harness/run-metrics.mjs approvals <file>',
@@ -78,6 +82,8 @@ const PULL_FIELDS = '.[] | {number, body, head: .head.ref}';
 const WORKFLOW_RUNS_ENDPOINT = 'repos/{owner}/{repo}/actions/runs';
 const WORKFLOW_RUN_FIELDS = '.workflow_runs[] | {id, name, createdAt: .created_at, updatedAt: .updated_at}';
 const FIRST_JOB_START_FIELDS = '{startedAt: ([.jobs[].started_at | select(. != null)] | min)}';
+
+export { summarizeApprovals };
 
 export class RunMetricsError extends Error {}
 
@@ -197,12 +203,6 @@ export function estimateCost(tokens, prices) {
 	return Math.round(dollars * TWO_DECIMALS_FACTOR) / TWO_DECIMALS_FACTOR;
 }
 
-function spanDuration(span) {
-	if (!span?.start || !span?.end) return null;
-	const duration = Date.parse(span.end) - Date.parse(span.start);
-	return Number.isFinite(duration) && duration >= 0 ? duration : null;
-}
-
 function durationStats(durations) {
 	if (durations.length === 0) return { count: 0, median: null, p90: null };
 	const sorted = sortedAscending(durations);
@@ -260,29 +260,6 @@ function qualityStats(roundRuns) {
 	);
 }
 
-export function summarizeApprovals(text) {
-	const records = parseJsonLines(text);
-	const openAsks = [];
-	let count = 0;
-	let waitMs = 0;
-	for (const record of records) {
-		if (record.event === ASK_EVENT) {
-			count++;
-			openAsks.push(record);
-		} else if (record.event === DONE_EVENT) {
-			const index = openAsks.findIndex((ask) => sameToolCall(record, ask) && spanDuration({ start: ask.at, end: record.at }) !== null);
-			if (index === -1) continue;
-			const [ask] = openAsks.splice(index, 1);
-			waitMs += spanDuration({ start: ask.at, end: record.at });
-		}
-	}
-	return { count, waitMinutes: roundToOneDecimal(waitMs / MINUTE_MS) };
-}
-
-export function roundToOneDecimal(value) {
-	return Math.round(value * ONE_DECIMAL_FACTOR) / ONE_DECIMAL_FACTOR;
-}
-
 function ghJsonLines(endpoint, jqFilter) {
 	const output = execFileSync('gh', ['api', endpoint, '--jq', jqFilter], {
 		encoding: 'utf8',
@@ -299,15 +276,21 @@ function fetchPullRequestPage(page) {
 	return ghJsonLines(`${PULLS_ENDPOINT}&page=${page}`, PULL_FIELDS);
 }
 
+function reportedWorkflows() {
+	const binding = loadRepositoryBinding();
+	return REPORTED_WORKFLOWS.map(({ label, nameKey }) => ({ label, name: resolveProjectKey(binding, nameKey) }));
+}
+
 function firstJobStartOf(runId) {
-	const [jobs] = ghJsonLines(`${WORKFLOW_RUNS_ENDPOINT}/${runId}/jobs?per_page=${PULLS_PER_PAGE}`, FIRST_JOB_START_FIELDS);
-	return typeof jobs?.startedAt === 'string' ? jobs.startedAt : null;
+	const [jobStart] = ghJsonLines(`${WORKFLOW_RUNS_ENDPOINT}/${runId}/jobs?per_page=${PULLS_PER_PAGE}`, FIRST_JOB_START_FIELDS);
+	return typeof jobStart?.startedAt === 'string' ? jobStart.startedAt : null;
 }
 
 function fetchWorkflowRunsFromGitHub({ head }) {
 	if (typeof head !== 'string' || head === '') return [];
+	const names = reportedWorkflows().map(({ name }) => name);
 	return ghJsonLines(`${WORKFLOW_RUNS_ENDPOINT}?branch=${encodeURIComponent(head)}&per_page=${PULLS_PER_PAGE}`, WORKFLOW_RUN_FIELDS)
-		.filter((run) => REPORTED_WORKFLOWS.includes(run.name))
+		.filter((run) => names.includes(run.name))
 		.map(({ id, name, createdAt, updatedAt }) => ({ name, createdAt, firstJobStartedAt: firstJobStartOf(id), updatedAt }));
 }
 
@@ -483,11 +466,11 @@ function harnessComparisonTable(runs, prices, compare) {
 }
 
 function workflowTable(workflowRuns) {
-	const rows = REPORTED_WORKFLOWS.map((name) => {
+	const rows = reportedWorkflows().map(({ label, name }) => {
 		const ofWorkflow = workflowRuns.filter((run) => run?.name === name);
 		const queue = presentValues(ofWorkflow.map((run) => spanDuration({ start: run.createdAt, end: run.firstJobStartedAt })));
 		const running = presentValues(ofWorkflow.map((run) => spanDuration({ start: run.firstJobStartedAt, end: run.updatedAt })));
-		return `| ${name} | ${ofWorkflow.length} | ${formatDuration(medianOrNull(queue))} | ${formatDuration(medianOrNull(running))} |`;
+		return `| ${label} | ${ofWorkflow.length} | ${formatDuration(medianOrNull(queue))} | ${formatDuration(medianOrNull(running))} |`;
 	});
 	return ['## workflow runs', '| workflow | runs | median queue | median run |', '|---|---|---|---|', ...rows].join('\n');
 }
@@ -561,9 +544,13 @@ function runTokens(args, { stdout, stderr }) {
 	return EXIT_OK;
 }
 
+function isFlagValue(value) {
+	return typeof value === 'string' && !value.startsWith(FLAG_PREFIX);
+}
+
 function diffMeasurement(args) {
 	if (args.length === 1 && args[0] === WORKTREE_FLAG) return (cwd) => worktreeDiffSize({ cwd });
-	if (args.length === 2 && args[0] === BASE_FLAG && !args[1].startsWith(FLAG_PREFIX)) return (cwd) => branchDiffSize({ cwd, base: args[1] });
+	if (args.length === 2 && args[0] === BASE_FLAG && isFlagValue(args[1])) return (cwd) => branchDiffSize({ cwd, base: args[1] });
 	return null;
 }
 
@@ -582,10 +569,6 @@ function runDiff(args, { stdout, stderr }) {
 	}
 }
 
-function isFlagValue(value) {
-	return typeof value === 'string' && !value.startsWith(FLAG_PREFIX);
-}
-
 function parseBlockArgs(args) {
 	const operands = [];
 	const diffArgs = [];
@@ -600,7 +583,7 @@ function parseBlockArgs(args) {
 		} else if (argument.startsWith(FLAG_PREFIX)) return null;
 		else operands.push(argument);
 	}
-	if (operands.length !== TOKENS_OPERANDS) return null;
+	if (operands.length !== BLOCK_OPERANDS) return null;
 	if (diffArgs.length > 0 && diffMeasurement(diffArgs) === null) return null;
 	return { operands, diffArgs, codex };
 }
@@ -656,8 +639,46 @@ function parseAggregatorArgs(argv) {
 	return options;
 }
 
-function readPrices(file) {
-	return JSON.parse(readFileSync(file, 'utf8'));
+function readPriceTable(file) {
+	try {
+		return { prices: JSON.parse(readFileSync(file, 'utf8')), error: null };
+	} catch (error) {
+		return { prices: null, error: errorDetail(error) };
+	}
+}
+
+function readPullRequests(fetchPullRequests) {
+	try {
+		return { pullRequests: fetchPullRequests(), error: null };
+	} catch (error) {
+		return { pullRequests: null, error: errorDetail(error) };
+	}
+}
+
+function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, stdout, stderr }) {
+	const options = parseAggregatorArgs(argv);
+	if (options.error !== null) {
+		stderr.write(`run-metrics: ${options.error}\n${USAGE}\n`);
+		return EXIT_USAGE;
+	}
+	const priceTable = options.json ? { prices: null, error: null } : readPriceTable(options.pricesFile);
+	if (priceTable.error !== null) {
+		stderr.write(`run-metrics: could not read the price table: ${priceTable.error}\n`);
+		return EXIT_FAILURE;
+	}
+	const read = readPullRequests(fetchPullRequests);
+	if (read.error !== null) {
+		stderr.write(`run-metrics: could not read the pull requests: ${read.error}\n`);
+		return EXIT_FAILURE;
+	}
+	const measured = collectRuns(read.pullRequests, stderr);
+	if (options.json) {
+		stdout.write(`${JSON.stringify(aggregate(measured.map(({ run }) => run)), null, 2)}\n`);
+		return EXIT_OK;
+	}
+	const workflowRuns = collectWorkflowRuns(measured, fetchWorkflowRuns, stderr);
+	stdout.write(formatTables(measured, { prices: priceTable.prices, compare: options.compare, workflowRuns }));
+	return EXIT_OK;
 }
 
 export function main(
@@ -673,35 +694,7 @@ export function main(
 	if (argv[0] === TOKENS_COMMAND) return runTokens(argv.slice(1), { stdout, stderr });
 	if (argv[0] === BLOCK_COMMAND) return runBlock(argv.slice(1), { stdout, stderr });
 	if (argv[0] === DIFF_COMMAND) return runDiff(argv.slice(1), { stdout, stderr });
-	const options = parseAggregatorArgs(argv);
-	if (options.error !== null) {
-		stderr.write(`run-metrics: ${options.error}\n${USAGE}\n`);
-		return EXIT_USAGE;
-	}
-	let prices = null;
-	if (!options.json) {
-		try {
-			prices = readPrices(options.pricesFile);
-		} catch (error) {
-			stderr.write(`run-metrics: could not read the price table: ${errorDetail(error)}\n`);
-			return EXIT_FAILURE;
-		}
-	}
-	let pullRequests;
-	try {
-		pullRequests = fetchPullRequests();
-	} catch (error) {
-		stderr.write(`run-metrics: could not read the pull requests: ${errorDetail(error)}\n`);
-		return EXIT_FAILURE;
-	}
-	const measured = collectRuns(pullRequests, stderr);
-	if (options.json) {
-		stdout.write(`${JSON.stringify(aggregate(measured.map(({ run }) => run)), null, 2)}\n`);
-		return EXIT_OK;
-	}
-	const workflowRuns = collectWorkflowRuns(measured, fetchWorkflowRuns, stderr);
-	stdout.write(formatTables(measured, { prices, compare: options.compare, workflowRuns }));
-	return EXIT_OK;
+	return runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, stdout, stderr });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

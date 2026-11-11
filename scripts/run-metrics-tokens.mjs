@@ -14,7 +14,7 @@ const NOT_MEASURED_NO_SESSIONS = 'sin sesiones';
 const NOT_MEASURED_TELEMETRY_OFF = 'telemetría no activada';
 const CACHE_RATIO_FACTOR = 1000;
 const PERCENT = 100;
-export const MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
+const MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
 export const MILESTONE_START = 'start';
 const TOKEN_TABLE_HEADER = '| rol / fase | entrada | salida | lectura caché | escritura caché | % caché | total |';
 const TOKEN_TABLE_SEPARATOR = '|---|---|---|---|---|---|---|';
@@ -69,14 +69,21 @@ function closedSpansFirst(spans) {
 	return [...closed, ...open];
 }
 
+export function parseMilestoneLine(line) {
+	const match = MILESTONE_LINE.exec(line.trim());
+	const time = match === null ? Number.NaN : Date.parse(match[3]);
+	if (!Number.isFinite(time)) return null;
+	const [, phase, edge, at] = match;
+	return { phase, edge, at, time };
+}
+
 function parseMilestones(metricsText) {
 	const spans = [];
 	const times = [];
 	for (const line of (metricsText ?? '').split('\n')) {
-		const match = MILESTONE_LINE.exec(line.trim());
-		const at = match === null ? Number.NaN : Date.parse(match[3]);
-		if (!Number.isFinite(at)) continue;
-		const [, phase, edge] = match;
+		const milestone = parseMilestoneLine(line);
+		if (milestone === null) continue;
+		const { phase, edge, time: at } = milestone;
 		times.push(at);
 		if (edge === MILESTONE_START) {
 			spans.push({ phase, start: at, end: null });
@@ -92,10 +99,12 @@ function isBeforeFirstMilestone(event, { firstMilestone }) {
 	return firstMilestone !== null && Date.parse(event.timestamp) < firstMilestone;
 }
 
-export function phaseOf(event, { spans }) {
-	const at = Date.parse(event.timestamp);
-	const containing = spans.find((span) => at >= span.start && at < span.end);
-	return containing === undefined ? null : containing.phase;
+export function spanAt(time, { spans }) {
+	return spans.find((span) => time >= span.start && time < span.end) ?? null;
+}
+
+export function phaseOf(event, milestones) {
+	return spanAt(Date.parse(event.timestamp), milestones)?.phase ?? null;
 }
 
 function agentKey(session, agentId) {
@@ -144,8 +153,7 @@ export function collectRunEvents({ events, sessionLog, metricsText, codex }) {
 	return { unmeasuredReason: null, runEvents, milestones, agentTypes: agentTypesOf(records) };
 }
 
-export function summarizeTokens(run) {
-	const { unmeasuredReason, runEvents, milestones, agentTypes } = collectRunEvents(run);
+export function summarizeCollectedRun({ unmeasuredReason, runEvents, milestones, agentTypes }) {
 	if (unmeasuredReason !== null) return unmeasuredTokens(unmeasuredReason);
 	return {
 		total: bucketOf(runEvents),
@@ -154,6 +162,10 @@ export function summarizeTokens(run) {
 		byModel: bucketsBy(runEvents, modelOf),
 		unmeasuredReason: null,
 	};
+}
+
+export function summarizeTokens(input) {
+	return summarizeCollectedRun(collectRunEvents(input));
 }
 
 function tokenRow(label, bucket) {

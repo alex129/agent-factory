@@ -1,4 +1,5 @@
-import { roundToOneDecimal, summarizeApprovals } from './run-metrics.mjs';
+import { summarizeApprovals } from './run-metrics-approvals.mjs';
+import { MINUTE_MS, roundToOneDecimal } from './run-metrics-time.mjs';
 import {
 	agentKeyOf,
 	bucketOf,
@@ -6,13 +7,14 @@ import {
 	collectRunEvents,
 	hasAgentId,
 	isAuxiliaryQuery,
-	MILESTONE_LINE,
 	MILESTONE_START,
 	numberOrZero,
 	PHASES,
+	parseMilestoneLine,
 	phaseOf,
 	roleOf,
-	summarizeTokens,
+	spanAt,
+	summarizeCollectedRun,
 } from './run-metrics-tokens.mjs';
 
 const SCHEMA_VERSION = 4;
@@ -40,10 +42,8 @@ const ROUND_EDGE_LINE = /^round (\d+) (\S+) (start|end) (\S+)$/;
 const ROUND_RESUMED_LINE = /^round (\d+) resumed$/;
 const ROUND_FINDINGS_LINE = /^round (\d+) findings critical=(\d+) warning=(\d+) confirmed=(\d+) refuted=(\d+)$/;
 const ROUND_LENS_LINE = /^round (\d+) lens (\S+) critical=(\d+) warning=(\d+)$/;
-const REVIEW_PHASE = 'review';
 const PANEL_ROLES = new Set(['reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests', 'finding-verifier']);
 const AGENT_ROW_LIMIT = 60;
-const MINUTE_MS = 60_000;
 const IDLE_GAP_MS = 10 * MINUTE_MS;
 const COMMENT_CLOSE_CHARACTER = '>';
 const ESCAPED_COMMENT_CLOSE_CHARACTER = '\\u003e';
@@ -78,10 +78,9 @@ function emptyMetrics() {
 }
 
 function readMilestoneLine(metrics, line) {
-	const match = MILESTONE_LINE.exec(line);
-	if (match === null) return false;
-	const [, phase, edge, at] = match;
-	if (!Number.isFinite(Date.parse(at))) return true;
+	const milestone = parseMilestoneLine(line);
+	if (milestone === null) return false;
+	const { phase, edge, at } = milestone;
 	const span = metrics.phases[phase];
 	if (edge !== MILESTONE_START) span.end = at;
 	else if (span.start === null) span.start = at;
@@ -205,14 +204,17 @@ function phasesWithIdle(phases, run) {
 	);
 }
 
-function roundWindows(rounds, reviewSpan) {
+function startOfRound(round) {
+	return round === undefined ? Number.POSITIVE_INFINITY : Date.parse(round.start);
+}
+
+function roundWindows(rounds, milestones) {
 	const started = rounds.filter((round) => Number.isFinite(Date.parse(round.start)));
-	const reviewEnd = Date.parse(reviewSpan.end);
-	return started.map((round, index) => ({
-		n: round.n,
-		start: Date.parse(round.start),
-		end: index + 1 < started.length ? Date.parse(started[index + 1].start) : Number.isFinite(reviewEnd) ? reviewEnd : Number.POSITIVE_INFINITY,
-	}));
+	return started.map((round, index) => {
+		const start = startOfRound(round);
+		const phaseEnd = spanAt(start, milestones)?.end ?? Number.POSITIVE_INFINITY;
+		return { n: round.n, start, end: Math.min(startOfRound(started[index + 1]), phaseEnd) };
+	});
 }
 
 function roundNumberAt(time, windows) {
@@ -294,10 +296,10 @@ function agentRowsWithinLimit(agents) {
 	return { agents: agents.map((agent) => agent.row), agentsOmitted: null };
 }
 
-function blockTokens(run, metrics, tokenInput) {
+function blockTokens(run, metrics) {
 	if (run.unmeasuredReason !== null) return unmeasuredBlockTokens(run.unmeasuredReason);
-	const { total, byRole, byPhase, byModel } = summarizeTokens(tokenInput);
-	const windows = roundWindows(metrics.rounds, metrics.phases[REVIEW_PHASE]);
+	const { total, byRole, byPhase, byModel } = summarizeCollectedRun(run);
+	const windows = roundWindows(metrics.rounds, run.milestones);
 	const agents = agentGroupsOf(run.runEvents).map((events) => launchedAgentOf(events, { ...run, windows }));
 	return {
 		total,
@@ -327,8 +329,7 @@ function nullReasonsOf(block, diffError) {
 
 export function buildRunMetricsBlock({ metricsText, events, sessionLog, approvalsText, diff, diffError, codex }) {
 	const metrics = parseMetricsFile(metricsText);
-	const tokenInput = { events, sessionLog, metricsText, codex };
-	const run = collectRunEvents(tokenInput);
+	const run = collectRunEvents({ events, sessionLog, metricsText, codex });
 	const block = {
 		v: SCHEMA_VERSION,
 		issue: metrics.issue,
@@ -346,7 +347,7 @@ export function buildRunMetricsBlock({ metricsText, events, sessionLog, approval
 		diff: diff ?? null,
 		approvals: summarizeApprovals(approvalsText ?? ''),
 		quality: { ...metrics.quality, postMerge: null },
-		tokens: blockTokens(run, metrics, tokenInput),
+		tokens: blockTokens(run, metrics),
 	};
 	return { ...block, nullReasons: nullReasonsOf(block, diffError ?? null) };
 }
