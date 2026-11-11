@@ -325,6 +325,32 @@ describe('several files', () => {
 	});
 });
 
+describe('runBurnIn onRun', () => {
+	test('should call onRun once per executed run in order with the run record and the planned total when run 2 fails', async () => {
+		const script = scriptedRuns([
+			{ code: 0, output: 'first', ms: 41_000 },
+			{ code: 1, output: 'boom', ms: 39_000 },
+			{ code: 0, output: 'third', ms: 39_000 },
+		]);
+		const calls = [];
+		await runBurnIn({
+			command: ['pnpm'],
+			runs: 3,
+			execute: script.execute,
+			writeLog: script.writeLog,
+			now: script.now,
+			onRun: (run, total) => calls.push({ run, total }),
+		});
+		assert.deepEqual(
+			calls.map(({ run, total }) => ({ n: run.n, passed: run.passed, seconds: run.seconds, logPath: run.logPath, total })),
+			[
+				{ n: 1, passed: true, seconds: 41, logPath: '/tmp/burn-in/run-1.log', total: 3 },
+				{ n: 2, passed: false, seconds: 39, logPath: '/tmp/burn-in/run-2.log', total: 3 },
+			],
+		);
+	});
+});
+
 describe('main streamed output', () => {
 	function mainDeps(script, stdout) {
 		return { execute: script.execute, writeLog: script.writeLog, now: script.now, loadBinding: () => binding, stdout, stderr: stream() };

@@ -568,6 +568,29 @@ for (const [label, command] of BURN_IN_NON_CANONICAL) {
 	});
 }
 
+const BURN_IN_WRAPPED = [
+	['time', 'time node scripts/harness/burn-in.mjs web e2e/'],
+	['env', 'env node scripts/harness/burn-in.mjs web e2e/'],
+	['env with a variable', 'env FOO=1 node scripts/harness/burn-in.mjs web e2e/'],
+	['bash -c', 'bash -c "node scripts/harness/burn-in.mjs web e2e/"'],
+	['pnpm exec', 'pnpm exec node scripts/harness/burn-in.mjs web e2e/'],
+	['npx', 'npx node scripts/harness/burn-in.mjs backend tests/integration/'],
+];
+
+for (const [label, command] of BURN_IN_WRAPPED) {
+	test(`block-unscoped-test-runs blocks the burn-in runner wrapped by ${label}`, () => {
+		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in wrapped by ${label}`);
+	});
+}
+
+test('block-unscoped-test-runs allows a command that only mentions burn-in.mjs inside a node_modules path', () => {
+	assertExit('block-unscoped-test-runs.sh', bash('ls node_modules/burn-in.mjs'), ALLOW, 'ls node_modules burn-in.mjs');
+});
+
+test('block-unscoped-test-runs blocks a command holding a node word and the burn-in runner for another purpose', () => {
+	assertExit('block-unscoped-test-runs.sh', bash('grep node scripts/harness/burn-in.mjs'), BLOCK, 'grep node in the runner');
+});
+
 test('block-unscoped-test-runs blocks the burn-in runner started by a node binary given by path', () => {
 	assertExit(
 		'block-unscoped-test-runs.sh',

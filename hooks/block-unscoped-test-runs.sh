@@ -11,8 +11,8 @@
 #   pnpm biome check [--write] <file>…
 #   node [./]scripts/harness/burn-in.mjs <backend|web|mobile> <one integration/e2e file>
 # (--filter=<pkg> and -F <pkg> are accepted spellings; the unit selector is
-# --project=<name> or --project <name> with a unit* name; any other node
-# invocation of burn-in.mjs is blocked). Whole-suite,
+# --project=<name> or --project <name> with a unit* name; any other command
+# holding both a node word and a burn-in.mjs word is blocked). Whole-suite,
 # directory, glob, shard and other package-script runs stay blocked; so does
 # everything block-verification.sh blocks. Fails closed: a missing helper
 # library or a missing jq denies the command.
@@ -137,10 +137,11 @@ is_scoped_biome_check() {
 }
 
 BURN_IN_RUNNER='scripts/harness/burn-in.mjs'
-BURN_IN_INVOCATION='(^|[|;&(`])[[:space:]]*([^[:space:]|;&()`]*/)?node[[:space:]]([^|;&]*[[:space:]/])?burn-in\.mjs([[:space:]]|$)'
+NODE_WORD='(^|[[:space:]|;&(`=])([^[:space:]|;&()`=]*/)?node([[:space:]|;&)`]|$)'
+BURN_IN_WORD='(^|[[:space:]|;&(`=/])burn-in\.mjs([[:space:]|;&)`]|$)'
 
 is_burn_in_invocation() {
-  printf '%s\n' "$1" | grep -Eq "$BURN_IN_INVOCATION"
+  printf '%s\n' "$1" | grep -Eq "$NODE_WORD" && printf '%s\n' "$1" | grep -Eq "$BURN_IN_WORD"
 }
 
 is_burn_in_test_file_for() {

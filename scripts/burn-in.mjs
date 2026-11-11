@@ -35,7 +35,9 @@ export function burnInCommand(binding, env, files) {
 	return words.flatMap((word) => (word === FILES_PLACEHOLDER ? files : [word]));
 }
 
-export async function runBurnIn({ command, runs, execute, writeLog, now }) {
+function ignoreRun() {}
+
+export async function runBurnIn({ command, runs, execute, writeLog, now, onRun = ignoreRun }) {
 	const results = [];
 	for (let n = 1; n <= runs; n += 1) {
 		const startedAt = now();
@@ -43,7 +45,9 @@ export async function runBurnIn({ command, runs, execute, writeLog, now }) {
 		const seconds = Math.round((now() - startedAt) / MS_PER_SECOND);
 		const logPath = writeLog(n, output);
 		const passed = code === 0;
-		results.push({ n, passed, seconds, logPath, output });
+		const run = { n, passed, seconds, logPath, output };
+		results.push(run);
+		onRun(run, runs);
 		if (!passed) return { passed: false, total: runs, runs: results };
 	}
 	return { passed: true, total: runs, runs: results };
@@ -84,27 +88,8 @@ export function formatBurnInReport(summary, options) {
 	return linesText([...runLines(summary), ...closingLines(summary, options)]);
 }
 
-function streamingRun({ execute, writeLog, now, total, stdout }) {
-	const measuredSeconds = [];
-	let code = 0;
-	return {
-		execute: async (argv) => {
-			const startedAt = now();
-			const result = await execute(argv);
-			measuredSeconds.push(Math.round((now() - startedAt) / MS_PER_SECOND));
-			code = result.code;
-			return result;
-		},
-		writeLog: (n, output) => {
-			const logPath = writeLog(n, output);
-			stdout.write(linesText([runLine({ n, passed: code === 0, seconds: measuredSeconds.at(-1), logPath }, total)]));
-			return logPath;
-		},
-		withMeasuredSeconds: (summary) => ({
-			...summary,
-			runs: summary.runs.map((run, index) => ({ ...run, seconds: measuredSeconds[index] })),
-		}),
-	};
+function runLineWriter(stdout) {
+	return (run, total) => stdout.write(linesText([runLine(run, total)]));
 }
 
 function executeInRepository(argv) {
@@ -148,15 +133,14 @@ export async function main(
 		return EXIT_USAGE;
 	}
 	const command = burnInCommand(loadBinding(), options.env, options.files);
-	const streaming = streamingRun({
+	const summary = await runBurnIn({
+		command,
+		runs: RUN_COUNT,
 		execute,
 		writeLog: writeLog ?? logWriterFor(options.env, now()),
 		now,
-		total: RUN_COUNT,
-		stdout,
+		onRun: runLineWriter(stdout),
 	});
-	const measured = await runBurnIn({ command, runs: RUN_COUNT, execute: streaming.execute, writeLog: streaming.writeLog, now });
-	const summary = streaming.withMeasuredSeconds(measured);
 	stdout.write(linesText(closingLines(summary, { env: options.env, files: options.files, tailLines: TAIL_LINES })));
 	return summary.passed ? EXIT_PASS : EXIT_FAIL;
 }
