@@ -258,9 +258,11 @@ function bucketOrNull(events) {
 	return events.length === 0 ? null : bucketOf(events);
 }
 
-function roundSides(round, agents) {
-	const ofRound = agents.filter((agent) => agent.row.round === round.n);
-	const eventsOf = (isPanel) => ofRound.filter((agent) => PANEL_ROLES.has(agent.row.role) === isPanel).flatMap((agent) => agent.events);
+function roundSides(round, agents, windows) {
+	const eventsOf = (isPanel) =>
+		agents
+			.filter((agent) => PANEL_ROLES.has(agent.row.role) === isPanel)
+			.flatMap((agent) => agent.events.filter((event) => roundNumberAt(timeOf(event), windows) === round.n));
 	return { n: round.n, panel: bucketOrNull(eventsOf(true)), fix: bucketOrNull(eventsOf(false)) };
 }
 
@@ -307,7 +309,7 @@ function blockTokens(run, metrics) {
 		byPhase,
 		byModel,
 		byRolePhase: bucketsByRoleAndPhase(run.runEvents, run),
-		byRound: metrics.rounds.map((round) => roundSides(round, agents)),
+		byRound: metrics.rounds.map((round) => roundSides(round, agents, windows)),
 		...agentRowsWithinLimit(agents),
 		unmeasuredReason: null,
 	};

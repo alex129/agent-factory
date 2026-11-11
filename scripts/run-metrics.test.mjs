@@ -2154,8 +2154,8 @@ describe('buildRunMetricsBlock per agent and per round', () => {
 		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 
 		assert.deepEqual(tokens.byRound, [
-			{ n: 1, panel: bucket(1500, 180, 10000, 500, 0.833), fix: bucket(520, 52, 1000, 0, 0.658) },
-			{ n: 2, panel: bucket(500, 50, 0, 0, 0), fix: bucket(600, 60, 0, 0, 0) },
+			{ n: 1, panel: bucket(1500, 180, 10000, 500, 0.833), fix: bucket(500, 50, 1000, 0, 0.667) },
+			{ n: 2, panel: bucket(500, 50, 0, 0, 0), fix: bucket(620, 62, 0, 0, 0) },
 			{ n: 3, panel: bucket(700, 70, 0, 0, 0), fix: null },
 		]);
 	});
@@ -2972,5 +2972,32 @@ describe('default price table and module boundaries', () => {
 		const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'run-metrics-block.mjs'), 'utf8');
 
 		assert.equal(source.includes("from './run-metrics.mjs'"), false, 'run-metrics-block.mjs imports run-metrics.mjs again');
+	});
+});
+
+describe('buildRunMetricsBlock rounds of a continued agent', () => {
+	test('should count the fix-batch events of an agent continued from implement in the round whose window contains them, keeping its row on its first event', () => {
+		const metricsText = metricsTextOf([
+			`implement start ${isoAt('10:00')}`,
+			`implement end ${isoAt('10:30')}`,
+			`review start ${isoAt('10:30')}`,
+			`round 1 first start ${isoAt('10:30')}`,
+			`round 1 first end ${isoAt('10:40')}`,
+			`round 2 fix start ${isoAt('10:50')}`,
+			`review end ${isoAt('11:30')}`,
+		]);
+		const sessionLog = sessionLogOf(['s1'], [{ session: 's1', agentId: 'impl', agentType: 'implementer' }]);
+		const events = [
+			tokenEvent(isoAt('10:05'), { agentId: 'impl', input: 50 }),
+			tokenEvent(isoAt('10:45'), { agentId: 'impl', input: 70, output: 7 }),
+		];
+
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(tokens.byRound[0], { n: 1, panel: null, fix: bucket(70, 7, 0, 0, 0) });
+		assert.deepEqual(
+			tokens.agents.map(({ role, phase, round, requests }) => ({ role, phase, round, requests })),
+			[{ role: 'implementer', phase: 'implement', round: null, requests: 2 }],
+		);
 	});
 });
