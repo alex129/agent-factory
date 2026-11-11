@@ -9,8 +9,10 @@
 #   pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] <tests/integration/…/*.integration.test.ts>…
 #   pnpm test:backend:integration:debug <tests/integration/…/*.integration.test.ts>…
 #   pnpm biome check [--write] <file>…
+#   node [./]scripts/harness/burn-in.mjs <backend|web|mobile> <one integration/e2e file>
 # (--filter=<pkg> and -F <pkg> are accepted spellings; the unit selector is
-# --project=<name> or --project <name> with a unit* name). Whole-suite,
+# --project=<name> or --project <name> with a unit* name; any other command
+# holding both a node word and a burn-in.mjs word is blocked). Whole-suite,
 # directory, glob, shard and other package-script runs stay blocked; so does
 # everything block-verification.sh blocks. Fails closed: a missing helper
 # library or a missing jq denies the command.
@@ -133,6 +135,52 @@ is_scoped_biome_check() {
   fi
   all_match is_biome_target_file "${files[@]}"
 }
+
+BURN_IN_RUNNER='scripts/harness/burn-in.mjs'
+NODE_WORD='(^|[[:space:]|;&(`=])([^[:space:]|;&()`=]*/)?node([[:space:]|;&)`]|$)'
+BURN_IN_WORD='(^|[[:space:]|;&(`=/])burn-in\.mjs([[:space:]|;&)`]|$)'
+
+is_burn_in_invocation() {
+  printf '%s\n' "$1" | grep -Eq "$NODE_WORD" && printf '%s\n' "$1" | grep -Eq "$BURN_IN_WORD"
+}
+
+is_burn_in_test_file_for() {
+  case "$1" in
+    backend) is_integration_test_file "$2" ;;
+    web | mobile) is_e2e_test_file "$2" ;;
+    *) return 1 ;;
+  esac
+}
+
+is_scoped_burn_in() {
+  is_single_simple_command "$1" || return 1
+  has_only_plain_words "$1" || return 1
+  local -a words
+  read -ra words <<< "$1"
+  [ "${#words[@]}" -eq 4 ] || return 1
+  [ "${words[0]}" = "node" ] || return 1
+  [ "${words[1]}" = "$BURN_IN_RUNNER" ] || [ "${words[1]}" = "./$BURN_IN_RUNNER" ] || return 1
+  is_burn_in_test_file_for "${words[2]}" "${words[3]}"
+}
+
+if is_burn_in_invocation "$NORMALIZED"; then
+  if is_scoped_burn_in "$CMD"; then
+    exit 0
+  fi
+  cat >&2 <<MSG
+Blocked: the burn-in runner takes one env and exactly one file, as a single
+command with no chaining, pipes, redirects or substitutions:
+  node $BURN_IN_RUNNER <backend|web|mobile> <file>
+(<file> is package-relative: tests/integration/…/<name>.integration.test.ts for
+backend, e2e/…/<flow>.integration.test.ts for web and mobile.)
+
+Command rejected: $CMD
+
+Run each file you wrote through its own runner command; the leader runs
+several files at once.
+MSG
+  exit 2
+fi
 
 if is_scoped_check "$CMD" || is_scoped_integration_script "$CMD" || is_scoped_biome_check "$CMD"; then
   exit 0
