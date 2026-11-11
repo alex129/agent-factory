@@ -526,6 +526,58 @@ test('block-unscoped-test-runs blocks suites, directories, shards, scripts and c
 	}
 });
 
+const BURN_IN_ALLOWED = [
+	['web e2e file', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts'],
+	['mobile e2e file', 'node scripts/harness/burn-in.mjs mobile e2e/x.integration.test.ts'],
+	['backend integration file', 'node scripts/harness/burn-in.mjs backend tests/integration/a/b.integration.test.ts'],
+];
+
+for (const [label, command] of BURN_IN_ALLOWED) {
+	test(`block-unscoped-test-runs allows the burn-in runner on one ${label}`, () => {
+		assertExit('block-unscoped-test-runs.sh', bash(command), ALLOW, `burn-in ${label}`);
+	});
+}
+
+const BURN_IN_BLOCKED = [
+	['two files', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts e2e/flows/y.integration.test.ts'],
+	['a chained command', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts && pnpm test'],
+	['an unknown env', 'node scripts/harness/burn-in.mjs desktop e2e/flows/x.integration.test.ts'],
+	['a unit test file', 'node scripts/harness/burn-in.mjs web src/a.test.ts'],
+	['no file', 'node scripts/harness/burn-in.mjs web'],
+];
+
+for (const [label, command] of BURN_IN_BLOCKED) {
+	test(`block-unscoped-test-runs blocks the burn-in runner on ${label}`, () => {
+		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in ${label}`);
+	});
+}
+
+test('block-unscoped-test-runs allows the dot-slash spelling of the burn-in runner on one file', () => {
+	assertExit(
+		'block-unscoped-test-runs.sh',
+		bash('node ./scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts'),
+		ALLOW,
+		'burn-in dot-slash',
+	);
+});
+
+test('block-unscoped-test-runs blocks the burn-in runner on a file of the wrong environment or an unsafe shape', () => {
+	const blocked = [
+		['backend env with an e2e file', 'node scripts/harness/burn-in.mjs backend e2e/flows/x.integration.test.ts'],
+		['web env with a backend integration file', 'node scripts/harness/burn-in.mjs web tests/integration/a/b.integration.test.ts'],
+		['redirected output', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts > out.txt'],
+		['piped output', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts | tail -n 5'],
+		['quoted file', "node scripts/harness/burn-in.mjs web 'e2e/flows/x.integration.test.ts'"],
+		['parent traversal', 'node scripts/harness/burn-in.mjs web e2e/../src/x.integration.test.ts'],
+		['e2e directory', 'node scripts/harness/burn-in.mjs web e2e/flows/'],
+		['glob', 'node scripts/harness/burn-in.mjs web e2e/flows/*.integration.test.ts'],
+		['extra flag', 'node scripts/harness/burn-in.mjs web --retries=2 e2e/flows/x.integration.test.ts'],
+	];
+	for (const [label, command] of blocked) {
+		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in ${label}`);
+	}
+});
+
 const QUEUE = 'openspec/learnings/pending';
 const QUEUE_FILE = `${QUEUE}/FLUX-2301.md`;
 

@@ -3,7 +3,7 @@
 In a fix round, the leader's fix list gives some findings a `Repro test` sketch (`input/state → action → expected`), each under its finding id (`F<n>`). A batch with such findings runs before any implementer of the round, and for each such finding:
 
 - **Write the test first**, before any code changes: the sketch's input or state, through the entry point it names, asserting the expected outcome.
-- **Run it scoped**, with the commands of your role body's `## Run what you wrote`: a unit file once; an integration or e2e file three times with retries off.
+- **Run it scoped**, with the commands of your role body's `## Run what you wrote`: a unit file once; an integration or e2e file three times with retries off, through the burn-in runner.
 - **Report it per finding id** under `### Repro results` as `fails` or `passes` against the current code. A `fails` repro goes to the implementer, who fixes the code until it passes. A `passes` repro refutes its finding: the implementer changes no code for it.
 - **Keep a passing repro** in the diff as a regression pin. Never weaken, loosen or rewrite a repro so that it fails: it must test exactly what the sketch states, and its result is reported as it is.
 
