@@ -15,7 +15,7 @@ const NOT_MEASURED_TELEMETRY_OFF = 'telemetría no activada';
 const CACHE_RATIO_FACTOR = 1000;
 const PERCENT = 100;
 const MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
-const MILESTONE_START = 'start';
+export const MILESTONE_START = 'start';
 const TOKEN_TABLE_HEADER = '| rol / fase | entrada | salida | lectura caché | escritura caché | % caché | total |';
 const TOKEN_TABLE_SEPARATOR = '|---|---|---|---|---|---|---|';
 
@@ -44,12 +44,12 @@ function cacheRatio({ input, cacheRead, cacheCreation }) {
 	return denominator === 0 ? null : Math.round((cacheRead / denominator) * CACHE_RATIO_FACTOR) / CACHE_RATIO_FACTOR;
 }
 
-function bucketOf(events) {
+export function bucketOf(events) {
 	const sums = Object.fromEntries(TOKEN_FIELDS.map((field) => [field, events.reduce((sum, event) => sum + numberOrZero(event[field]), 0)]));
 	return { ...sums, cacheRatio: cacheRatio(sums) };
 }
 
-function bucketsBy(events, labelOf) {
+export function bucketsBy(events, labelOf) {
 	const groups = new Map();
 	for (const event of events) {
 		const label = labelOf(event);
@@ -69,14 +69,21 @@ function closedSpansFirst(spans) {
 	return [...closed, ...open];
 }
 
+export function parseMilestoneLine(line) {
+	const match = MILESTONE_LINE.exec(line.trim());
+	const time = match === null ? Number.NaN : Date.parse(match[3]);
+	if (!Number.isFinite(time)) return null;
+	const [, phase, edge, at] = match;
+	return { phase, edge, at, time };
+}
+
 function parseMilestones(metricsText) {
 	const spans = [];
 	const times = [];
 	for (const line of (metricsText ?? '').split('\n')) {
-		const match = MILESTONE_LINE.exec(line.trim());
-		const at = match === null ? Number.NaN : Date.parse(match[3]);
-		if (!Number.isFinite(at)) continue;
-		const [, phase, edge] = match;
+		const milestone = parseMilestoneLine(line);
+		if (milestone === null) continue;
+		const { phase, edge, time: at } = milestone;
 		times.push(at);
 		if (edge === MILESTONE_START) {
 			spans.push({ phase, start: at, end: null });
@@ -92,10 +99,12 @@ function isBeforeFirstMilestone(event, { firstMilestone }) {
 	return firstMilestone !== null && Date.parse(event.timestamp) < firstMilestone;
 }
 
-function phaseOf(event, { spans }) {
-	const at = Date.parse(event.timestamp);
-	const containing = spans.find((span) => at >= span.start && at < span.end);
-	return containing === undefined ? null : containing.phase;
+export function spanAt(time, { spans }) {
+	return spans.find((span) => time >= span.start && time < span.end) ?? null;
+}
+
+export function phaseOf(event, milestones) {
+	return spanAt(Date.parse(event.timestamp), milestones)?.phase ?? null;
 }
 
 function agentKey(session, agentId) {
@@ -108,32 +117,44 @@ function agentTypesOf(records) {
 	);
 }
 
-function hasAgentId(event) {
+export function hasAgentId(event) {
 	return typeof event.agentId === 'string' && event.agentId !== '';
 }
 
-function roleOf(event, agentTypes) {
-	if (event.querySource === AUXILIARY_QUERY_SOURCE) return AUXILIARY_ROLE;
+export function isAuxiliaryQuery(event) {
+	return event.querySource === AUXILIARY_QUERY_SOURCE;
+}
+
+export function agentKeyOf(event) {
+	return agentKey(event.sessionId, event.agentId);
+}
+
+export function roleOf(event, agentTypes) {
+	if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
 	if (!hasAgentId(event)) return LEADER_ROLE;
-	return agentTypes.get(agentKey(event.sessionId, event.agentId)) ?? UNKNOWN_LABEL;
+	return agentTypes.get(agentKeyOf(event)) ?? UNKNOWN_LABEL;
 }
 
 function modelOf(event) {
 	return typeof event.model === 'string' && event.model !== '' ? event.model : UNKNOWN_LABEL;
 }
 
-export function summarizeTokens({ events, sessionLog, metricsText, codex }) {
-	if (codex === true) return unmeasuredTokens(NOT_MEASURED_CODEX);
-	if (!Array.isArray(events)) return unmeasuredTokens(NOT_MEASURED_NO_RECEIVER);
+export function collectRunEvents({ events, sessionLog, metricsText, codex }) {
+	if (codex === true) return { unmeasuredReason: NOT_MEASURED_CODEX };
+	if (!Array.isArray(events)) return { unmeasuredReason: NOT_MEASURED_NO_RECEIVER };
 	const records = parseJsonLines(sessionLog ?? '');
 	const sessions = new Set(records.filter((record) => record.event === SESSION_EVENT).map((record) => record.session));
-	if (sessions.size === 0) return unmeasuredTokens(NOT_MEASURED_NO_SESSIONS);
+	if (sessions.size === 0) return { unmeasuredReason: NOT_MEASURED_NO_SESSIONS };
 	const milestones = parseMilestones(metricsText);
 	const runEvents = events.filter(
 		(event) => event !== null && typeof event === 'object' && sessions.has(event.sessionId) && !isBeforeFirstMilestone(event, milestones),
 	);
-	if (runEvents.length === 0) return unmeasuredTokens(NOT_MEASURED_TELEMETRY_OFF);
-	const agentTypes = agentTypesOf(records);
+	if (runEvents.length === 0) return { unmeasuredReason: NOT_MEASURED_TELEMETRY_OFF };
+	return { unmeasuredReason: null, runEvents, milestones, agentTypes: agentTypesOf(records) };
+}
+
+export function summarizeCollectedRun({ unmeasuredReason, runEvents, milestones, agentTypes }) {
+	if (unmeasuredReason !== null) return unmeasuredTokens(unmeasuredReason);
 	return {
 		total: bucketOf(runEvents),
 		byRole: bucketsBy(runEvents, (event) => roleOf(event, agentTypes)),
@@ -141,6 +162,10 @@ export function summarizeTokens({ events, sessionLog, metricsText, codex }) {
 		byModel: bucketsBy(runEvents, modelOf),
 		unmeasuredReason: null,
 	};
+}
+
+export function summarizeTokens(input) {
+	return summarizeCollectedRun(collectRunEvents(input));
 }
 
 function tokenRow(label, bucket) {

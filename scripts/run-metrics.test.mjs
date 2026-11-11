@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { approvalLogPath, recordAsk, recordDone } from '../../harness/hooks/lib/approval-log.mjs';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
-import { aggregate, main, parseRunMetrics, RunMetricsError, summarizeApprovals } from './run-metrics.mjs';
+import { aggregate, estimateCost, harnessCohorts, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';
+import { summarizeApprovals } from './run-metrics-approvals.mjs';
+import { buildRunMetricsBlock, parseMetricsFile, renderRunMetricsComment } from './run-metrics-block.mjs';
 import { renderTokensTable, summarizeTokens } from './run-metrics-tokens.mjs';
 
 const phaseNames = ['plan', 'implement', 'verify', 'review', 'curate', 'deliver', 'ci'];
@@ -80,7 +82,7 @@ function planRuns(minutesList, options = {}) {
 }
 
 function emptyPhases() {
-	return Object.fromEntries(phaseNames.map((name) => [name, { count: 0, median: null, p90: null }]));
+	return Object.fromEntries(phaseNames.map((name) => [name, { count: 0, median: null, p90: null, excludedIdle: 0 }]));
 }
 
 function bodyWith(comment) {
@@ -141,8 +143,8 @@ describe('parseRunMetrics', () => {
 		assert.equal(parseRunMetrics(body).v, 2);
 	});
 
-	test('should throw a RunMetricsError when the schema version is neither 1, 2 nor 3', () => {
-		for (const v of [4, 0]) {
+	test('should throw a RunMetricsError when the schema version is neither 1, 2, 3 nor 4', () => {
+		for (const v of [5, 0]) {
 			const run = { ...runOf(), v };
 			assert.throws(() => parseRunMetrics(bodyWith(`<!-- run-metrics ${JSON.stringify(run)} -->`)), RunMetricsError, `v ${v} is accepted`);
 		}
@@ -187,7 +189,7 @@ describe('aggregate', () => {
 			runOf({ lane: 'change', size: 'M', phases: { plan: span(10), implement: span(30) } }),
 			runOf({ lane: 'small-product', size: null, phases: { plan: span(20) } }),
 		];
-		const plan = (minutes) => ({ count: 1, median: minutes * minute, p90: minutes * minute });
+		const plan = (minutes) => ({ count: 1, median: minutes * minute, p90: minutes * minute, excludedIdle: 0 });
 		const changeGroup = { runs: 1, resumed: 0, phases: { ...emptyPhases(), plan: plan(10), implement: plan(30) }, ...emptyV2() };
 		const smallProductGroup = { runs: 1, resumed: 0, phases: { ...emptyPhases(), plan: plan(20) }, ...emptyV2() };
 
@@ -195,7 +197,7 @@ describe('aggregate', () => {
 			total: {
 				runs: 2,
 				resumed: 0,
-				phases: { ...emptyPhases(), plan: { count: 2, median: 15 * minute, p90: 20 * minute }, implement: plan(30) },
+				phases: { ...emptyPhases(), plan: { count: 2, median: 15 * minute, p90: 20 * minute, excludedIdle: 0 }, implement: plan(30) },
 				...emptyV2(),
 			},
 			byLane: { change: changeGroup, 'small-product': smallProductGroup },
@@ -211,13 +213,13 @@ describe('aggregate', () => {
 	test('should take the p90 by nearest rank when there are 10 runs', () => {
 		const stats = aggregate(planRuns([10, 9, 8, 7, 6, 5, 4, 3, 2, 1])).total.phases.plan;
 
-		assert.deepEqual(stats, { count: 10, median: 5.5 * minute, p90: 9 * minute });
+		assert.deepEqual(stats, { count: 10, median: 5.5 * minute, p90: 9 * minute, excludedIdle: 0 });
 	});
 
 	test('should take the p90 by nearest rank when there are 11 runs', () => {
 		const stats = aggregate(planRuns([11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])).total.phases.plan;
 
-		assert.deepEqual(stats, { count: 11, median: 6 * minute, p90: 10 * minute });
+		assert.deepEqual(stats, { count: 11, median: 6 * minute, p90: 10 * minute, excludedIdle: 0 });
 	});
 
 	test('should split the stats of each lane and each size into their own groups', () => {
@@ -229,14 +231,14 @@ describe('aggregate', () => {
 
 		assert.deepEqual(Object.keys(result.byLane).sort(), ['change', 'small-product']);
 		assert.deepEqual(Object.keys(result.bySize).sort(), ['L', 'S', 'unknown']);
-		assert.deepEqual(result.byLane.change.phases.plan, { count: 5, median: 30 * minute, p90: 70 * minute });
-		assert.deepEqual(result.byLane['small-product'].phases.plan, { count: 1, median: 5 * minute, p90: 5 * minute });
-		assert.deepEqual(result.bySize.S.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute });
-		assert.deepEqual(result.bySize.L.phases.plan, { count: 3, median: 50 * minute, p90: 70 * minute });
+		assert.deepEqual(result.byLane.change.phases.plan, { count: 5, median: 30 * minute, p90: 70 * minute, excludedIdle: 0 });
+		assert.deepEqual(result.byLane['small-product'].phases.plan, { count: 1, median: 5 * minute, p90: 5 * minute, excludedIdle: 0 });
+		assert.deepEqual(result.bySize.S.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute, excludedIdle: 0 });
+		assert.deepEqual(result.bySize.L.phases.plan, { count: 3, median: 50 * minute, p90: 70 * minute, excludedIdle: 0 });
 		assert.equal(result.bySize.unknown.runs, 1);
-		assert.deepEqual(result.bySize.unknown.phases.plan, { count: 1, median: 5 * minute, p90: 5 * minute });
+		assert.deepEqual(result.bySize.unknown.phases.plan, { count: 1, median: 5 * minute, p90: 5 * minute, excludedIdle: 0 });
 		assert.equal(result.total.runs, 6);
-		assert.deepEqual(result.total.phases.plan, { count: 6, median: 25 * minute, p90: 70 * minute });
+		assert.deepEqual(result.total.phases.plan, { count: 6, median: 25 * minute, p90: 70 * minute, excludedIdle: 0 });
 	});
 
 	test('should ignore a phase whose time is null or whose start or end is null', () => {
@@ -249,8 +251,8 @@ describe('aggregate', () => {
 		]);
 
 		assert.equal(result.total.runs, 4);
-		assert.deepEqual(result.total.phases.review, { count: 1, median: 20 * minute, p90: 20 * minute });
-		assert.deepEqual(result.total.phases.ci, { count: 0, median: null, p90: null });
+		assert.deepEqual(result.total.phases.review, { count: 1, median: 20 * minute, p90: 20 * minute, excludedIdle: 0 });
+		assert.deepEqual(result.total.phases.ci, { count: 0, median: null, p90: null, excludedIdle: 0 });
 	});
 
 	test('should ignore a half-open span in every lane and size group, whether the group keeps a complete span or none', () => {
@@ -261,8 +263,8 @@ describe('aggregate', () => {
 			runOf({ lane: 'small-product', size: 'S', phases: { review: { start: null, end } } }),
 			runOf({ lane: 'small-product', size: 'S', phases: { review: { start, end: null } } }),
 		]);
-		const complete = { count: 1, median: 20 * minute, p90: 20 * minute };
-		const none = { count: 0, median: null, p90: null };
+		const complete = { count: 1, median: 20 * minute, p90: 20 * minute, excludedIdle: 0 };
+		const none = { count: 0, median: null, p90: null, excludedIdle: 0 };
 
 		assert.deepEqual(
 			{
@@ -284,7 +286,7 @@ describe('aggregate', () => {
 			runOf({ phases: { plan: { start: '2026-11-01T10:30:00.000Z', end: '2026-11-01T10:00:00.000Z' } } }),
 		];
 
-		assert.deepEqual(aggregate(runs).total.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute });
+		assert.deepEqual(aggregate(runs).total.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute, excludedIdle: 0 });
 	});
 
 	test('should skip a span whose start does not parse when it computes the stats', () => {
@@ -294,7 +296,7 @@ describe('aggregate', () => {
 			runOf({ phases: { plan: { start: 'not-a-date', end: span(30).end } } }),
 		];
 
-		assert.deepEqual(aggregate(runs).total.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute });
+		assert.deepEqual(aggregate(runs).total.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute, excludedIdle: 0 });
 	});
 
 	test('should keep a resumed run in the stats and count it as resumed in every group it belongs to', () => {
@@ -303,11 +305,11 @@ describe('aggregate', () => {
 			runOf({ lane: 'change', size: 'S', resumed: false, phases: { verify: span(4) } }),
 		]);
 
-		assert.deepEqual(result.total.phases.verify, { count: 2, median: 6 * minute, p90: 8 * minute });
+		assert.deepEqual(result.total.phases.verify, { count: 2, median: 6 * minute, p90: 8 * minute, excludedIdle: 0 });
 		assert.equal(result.total.resumed, 1);
 		assert.equal(result.byLane.change.resumed, 1);
 		assert.deepEqual({ M: result.bySize.M.resumed, S: result.bySize.S.resumed }, { M: 1, S: 0 });
-		assert.deepEqual(result.bySize.M.phases.verify, { count: 1, median: 8 * minute, p90: 8 * minute });
+		assert.deepEqual(result.bySize.M.phases.verify, { count: 1, median: 8 * minute, p90: 8 * minute, excludedIdle: 0 });
 	});
 
 	test('should count the resumed runs of each lane and each size apart from the total when the counts differ per group', () => {
@@ -354,7 +356,7 @@ describe('aggregate', () => {
 
 		assert.equal(total.runs, 2);
 		assert.equal(total.resumed, 1);
-		assert.deepEqual(total.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute });
+		assert.deepEqual(total.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute, excludedIdle: 0 });
 		assert.equal(total.v2Runs, 1);
 		assert.deepEqual(total.rounds, { ...emptyRounds(), first: { count: 1, resumed: 0, median: 30 * minute, p90: 30 * minute, refuted: 0 } });
 		assert.deepEqual(total.quality, {
@@ -424,7 +426,7 @@ describe('aggregate', () => {
 		assert.deepEqual(result.total.rounds, emptyRounds());
 		assert.deepEqual(result.total.quality.critical, { total: 0, median: 0 });
 		assert.deepEqual(result.total.quality.warning, { total: 0, median: 0 });
-		assert.deepEqual(result.total.phases.plan, { count: 1, median: 5 * minute, p90: 5 * minute });
+		assert.deepEqual(result.total.phases.plan, { count: 1, median: 5 * minute, p90: 5 * minute, excludedIdle: 0 });
 	});
 
 	test('should sum the quality signals over the v2 runs and take their median per run, ignoring the v1 runs', () => {
@@ -601,15 +603,26 @@ describe('summarizeApprovals', () => {
 	});
 });
 
+const groupHeading = /^## (total|lane |size )/;
+
+function groupSectionsOf(stdout) {
+	return stdout.split(/\n(?=#+ )/).filter((section) => groupHeading.test(section));
+}
+
 function metricsBody(run) {
 	return bodyWith(`<!-- run-metrics ${JSON.stringify(run)} -->`);
 }
 
-function runMain(argv, fetchPullRequests) {
+function noWorkflowRuns() {
+	return [];
+}
+
+function runMain(argv, fetchPullRequests, { fetchWorkflowRuns = noWorkflowRuns } = {}) {
 	const stdout = [];
 	const stderr = [];
 	const code = main(argv, {
 		fetchPullRequests,
+		fetchWorkflowRuns,
 		stdout: { write: (chunk) => stdout.push(String(chunk)) },
 		stderr: { write: (chunk) => stderr.push(String(chunk)) },
 	});
@@ -649,7 +662,7 @@ describe('main', () => {
 
 	test('should report and skip a PR whose schema version is unknown and exit 0', () => {
 		const pullRequests = [
-			{ number: 201, body: metricsBody({ ...validRun, v: 4 }) },
+			{ number: 201, body: metricsBody({ ...validRun, v: 5 }) },
 			{ number: 202, body: metricsBody(validRun) },
 		];
 
@@ -657,7 +670,7 @@ describe('main', () => {
 
 		assert.equal(code, 0);
 		assert.deepEqual(JSON.parse(stdout), aggregate([validRun]));
-		assert.match(stderr, /^run-metrics: skipped PR #201: .*schema version 4/m);
+		assert.match(stderr, /^run-metrics: skipped PR #201: .*schema version 5/m);
 		assert.doesNotMatch(stderr, /#202/);
 	});
 
@@ -694,11 +707,11 @@ describe('main', () => {
 		const { code, stdout } = runMain([], () => [{ number: 1, body: metricsBody(newRun) }]);
 
 		assert.equal(code, 0);
-		const sections = stdout.split(/\n(?=## )/);
+		const sections = groupSectionsOf(stdout);
 		assert.equal(sections.length, 3);
 		for (const section of sections) {
 			const lines = section.split('\n');
-			const phaseHeader = lines.indexOf('| phase | count | median | p90 |');
+			const phaseHeader = lines.findIndex((line) => line.startsWith('| phase | count | median | p90 |'));
 			const roundHeader = lines.indexOf('| round kind | count | resumed | median | p90 |');
 			const qualityHeader = lines.indexOf('| signal | total | median per run |');
 			assert.ok(phaseHeader >= 0, `a section lost its phase table:\n${section}`);
@@ -740,9 +753,9 @@ describe('main', () => {
 
 		assert.equal(code, 0);
 		assert.equal(stderr, '');
-		const headings = stdout.split('\n').filter((line) => line.startsWith('## '));
+		const headings = stdout.split('\n').filter((line) => groupHeading.test(line));
 		assert.deepEqual(headings, ['## total — 1 runs, 0 resumed', '## lane change — 1 runs, 0 resumed', '## size M — 1 runs, 0 resumed']);
-		for (const section of stdout.split(/\n(?=## )/)) {
+		for (const section of groupSectionsOf(stdout)) {
 			assert.ok(section.includes('| phase | count | median | p90 |'), `a table lost its header row:\n${section}`);
 			assert.ok(section.includes('| plan | 1 | 12.0 min | 12.0 min |'), `a table lost the plan row:\n${section}`);
 			for (const phase of phaseNames.filter((name) => name !== 'plan')) {
@@ -756,7 +769,7 @@ describe('main', () => {
 
 		assert.equal(code, 0);
 		assert.deepEqual(
-			stdout.split('\n').filter((line) => line.startsWith('## ')),
+			stdout.split('\n').filter((line) => groupHeading.test(line)),
 			['## total — 0 runs, 0 resumed'],
 		);
 	});
@@ -782,7 +795,7 @@ describe('main', () => {
 		assert.match(stderr, /^run-metrics: could not read the pull requests: gh: command not found$/m);
 	});
 
-	function runWithFakeGh(pages) {
+	function runWithFakeGh(pages, { routes = {}, argv = ['--json'] } = {}) {
 		const directory = mkdtempSync(join(tmpdir(), 'run-metrics-gh-'));
 		try {
 			const callsFile = join(directory, 'calls.jsonl');
@@ -795,19 +808,21 @@ describe('main', () => {
 					"require('node:fs').appendFileSync(process.env.FAKE_GH_CALLS, JSON.stringify(args) + '\\n');",
 					"const endpoint = args.find((arg) => arg.startsWith('repos/')) ?? '';",
 					"const page = Number(new URLSearchParams(endpoint.split('?')[1] ?? '').get('page'));",
-					"process.stdout.write(JSON.parse(process.env.FAKE_GH_PAGES)[page - 1] ?? '');",
+					"const routes = JSON.parse(process.env.FAKE_GH_ROUTES ?? '{}');",
+					"process.stdout.write(endpoint in routes ? routes[endpoint] : (JSON.parse(process.env.FAKE_GH_PAGES)[page - 1] ?? ''));",
 					'',
 				].join('\n'),
 				{ mode: 0o755 },
 			);
 
-			const result = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.mjs'), '--json'], {
+			const result = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.mjs'), ...argv], {
 				encoding: 'utf8',
 				env: {
 					...process.env,
 					PATH: `${directory}${delimiter}${process.env.PATH}`,
 					FAKE_GH_CALLS: callsFile,
 					FAKE_GH_PAGES: JSON.stringify(pages),
+					FAKE_GH_ROUTES: JSON.stringify(routes),
 				},
 			});
 			const calls = readFileSync(callsFile, 'utf8')
@@ -824,12 +839,92 @@ describe('main', () => {
 
 	const pageQuery = (endpoint) => new URLSearchParams(endpoint.split('?')[1] ?? '');
 
+	const pullCallsOf = (calls) => calls.filter((args) => String(args[1]).startsWith('repos/{owner}/{repo}/pulls?'));
+
+	test('should read the Preflight and CI runs of each PR branch and the first job start of each through gh api when no workflow reader is injected', () => {
+		const runsEndpoint = 'repos/{owner}/{repo}/actions/runs?branch=feature%2Fx&per_page=100';
+		const jobsEndpoint = (id) => `repos/{owner}/{repo}/actions/runs/${id}/jobs?per_page=100`;
+		const { result, calls } = runWithFakeGh([pageOf([{ number: 1, head: 'feature/x', body: metricsBody(validRun) }])], {
+			argv: [],
+			routes: {
+				[runsEndpoint]: [
+					{ id: 7, name: 'Preflight', createdAt: '2026-11-05T10:00:00Z', updatedAt: '2026-11-05T10:20:00Z' },
+					{ id: 8, name: 'Lint', createdAt: '2026-11-05T10:00:00Z', updatedAt: '2026-11-05T10:30:00Z' },
+				]
+					.map((run) => `${JSON.stringify(run)}\n`)
+					.join(''),
+				[jobsEndpoint(7)]: '{"startedAt":"2026-11-05T10:04:00Z"}\n',
+			},
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stderr, '');
+		const endpoints = calls.map((args) => args[1]);
+		assert.ok(endpoints.includes(runsEndpoint), JSON.stringify(endpoints));
+		assert.ok(endpoints.includes(jobsEndpoint(7)), JSON.stringify(endpoints));
+		assert.equal(endpoints.includes(jobsEndpoint(8)), false, 'the jobs of a workflow other than Preflight and CI are read');
+		assert.deepEqual(
+			tableRows(result.stdout).find((cells) => cells[0] === 'Preflight'),
+			['Preflight', '1', '4.0 min', '16.0 min'],
+		);
+	});
+
+	test('should report the runs of the Tests workflow in the CI row when no workflow reader is injected', () => {
+		const runsEndpoint = 'repos/{owner}/{repo}/actions/runs?branch=feature%2Fy&per_page=100';
+		const { result } = runWithFakeGh([pageOf([{ number: 1, head: 'feature/y', body: metricsBody(validRun) }])], {
+			argv: [],
+			routes: {
+				[runsEndpoint]: `${JSON.stringify({ id: 9, name: 'Tests', createdAt: '2026-11-05T11:00:00Z', updatedAt: '2026-11-05T11:32:00Z' })}\n`,
+				'repos/{owner}/{repo}/actions/runs/9/jobs?per_page=100': '{"startedAt":"2026-11-05T11:02:00Z"}\n',
+			},
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(
+			tableRows(result.stdout).find((cells) => cells[0] === 'CI'),
+			['CI', '1', '2.0 min', '30.0 min'],
+		);
+	});
+
+	test('should read no workflow run for a PR without metrics and report no run when gh prints nothing', () => {
+		const { result, calls } = runWithFakeGh(
+			[
+				pageOf([
+					{ number: 1, head: 'with-metrics', body: metricsBody(validRun) },
+					{ number: 2, head: 'without-metrics', body: null },
+				]),
+			],
+			{ argv: [] },
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stderr, '');
+		const endpoints = calls.map((args) => args[1]);
+		assert.ok(endpoints.some((endpoint) => endpoint.includes('branch=with-metrics')));
+		assert.equal(
+			endpoints.some((endpoint) => endpoint.includes('branch=without-metrics')),
+			false,
+		);
+		assert.deepEqual(
+			tableRows(result.stdout).find((cells) => cells[0] === 'CI'),
+			['CI', '0', '—', '—'],
+		);
+	});
+
 	test('should read the repository pull requests through gh api page by page with a jq filter and no --paginate when no reader is injected', () => {
 		const otherRun = runOf({ lane: 'small-product', size: null, resumed: true, phases: { plan: span(20), ci: span(5) } });
-		const fullPage = [{ number: 1, body: metricsBody(validRun) }, ...Array.from({ length: 99 }, (_, index) => ({ number: index + 2, body: null }))];
-		const shortPage = [{ number: 101, body: metricsBody(otherRun) }];
+		const fullPage = [
+			{ number: 1, head: 'branch-1', body: metricsBody(validRun) },
+			...Array.from({ length: 99 }, (_, index) => ({ number: index + 2, head: `branch-${index + 2}`, body: null })),
+		];
+		const shortPage = [{ number: 101, head: 'branch-101', body: metricsBody(otherRun) }];
 
-		const { result, calls } = runWithFakeGh([pageOf(fullPage), pageOf(shortPage), pageOf([{ number: 999, body: metricsBody(validRun) }])]);
+		const { result, calls: allCalls } = runWithFakeGh([
+			pageOf(fullPage),
+			pageOf(shortPage),
+			pageOf([{ number: 999, head: 'branch-999', body: metricsBody(validRun) }]),
+		]);
+		const calls = pullCallsOf(allCalls);
 
 		assert.equal(result.status, 0, result.stderr);
 		assert.equal(result.stderr, '');
@@ -840,7 +935,7 @@ describe('main', () => {
 			assert.equal(args.length, 4, `call ${index + 1}: ${JSON.stringify(args)}`);
 			assert.ok(!args.includes('--paginate'), `call ${index + 1} still uses --paginate`);
 			assert.deepEqual([command, jqFlag], ['api', '--jq']);
-			assert.equal(jqFilter, '.[] | {number, body}');
+			assert.equal(jqFilter, '.[] | {number, body, head: .head.ref}');
 			assert.match(endpoint, /^repos\/\{owner\}\/\{repo\}\/pulls\?/, 'the reader does not list the repository pull requests');
 			const query = pageQuery(endpoint);
 			assert.equal(query.get('state'), 'all', 'the reader does not list closed and merged pull requests too');
@@ -850,10 +945,11 @@ describe('main', () => {
 	});
 
 	test('should request a single page when the first page returns fewer than 100 rows', () => {
-		const { result, calls } = runWithFakeGh([
-			pageOf([{ number: 1, body: metricsBody(validRun) }]),
-			pageOf([{ number: 2, body: metricsBody(validRun) }]),
+		const { result, calls: allCalls } = runWithFakeGh([
+			pageOf([{ number: 1, head: 'branch-1', body: metricsBody(validRun) }]),
+			pageOf([{ number: 2, head: 'branch-2', body: metricsBody(validRun) }]),
 		]);
+		const calls = pullCallsOf(allCalls);
 
 		assert.equal(result.status, 0, result.stderr);
 		assert.deepEqual(JSON.parse(result.stdout), aggregate([validRun]));
@@ -862,9 +958,14 @@ describe('main', () => {
 	});
 
 	test('should request the next page when a page returns exactly 100 rows and stop on an empty page', () => {
-		const fullPage = Array.from({ length: 100 }, (_, index) => ({ number: index + 1, body: index === 0 ? metricsBody(validRun) : null }));
+		const fullPage = Array.from({ length: 100 }, (_, index) => ({
+			number: index + 1,
+			head: `branch-${index + 1}`,
+			body: index === 0 ? metricsBody(validRun) : null,
+		}));
 
-		const { result, calls } = runWithFakeGh([pageOf(fullPage), '']);
+		const { result, calls: allCalls } = runWithFakeGh([pageOf(fullPage), '']);
+		const calls = pullCallsOf(allCalls);
 
 		assert.equal(result.status, 0, result.stderr);
 		assert.deepEqual(JSON.parse(result.stdout), aggregate([validRun]));
@@ -1538,7 +1639,7 @@ describe('schema version 3', () => {
 			assert.equal(lines[header + 1], '|---|---|---|---|---|---|', section);
 			return lines[header + 2];
 		};
-		const rowsByHeading = new Map(stdout.split(/\n(?=## )/).map((section) => [section.split('\n')[0], tokenRowOf(section)]));
+		const rowsByHeading = new Map(groupSectionsOf(stdout).map((section) => [section.split('\n')[0], tokenRowOf(section)]));
 		assert.deepEqual(Object.fromEntries(rowsByHeading), {
 			'## total — 3 runs, 0 resumed': '| 2 | 1 | 2500 | 4000 | 62.5% | 15 |',
 			'## lane change — 2 runs, 0 resumed': '| 1 | 1 | 1000 | 1000 | 50.0% | 10 |',
@@ -1583,7 +1684,7 @@ describe('schema version 3', () => {
 			{ number: 402, body: metricsBody(v2Run) },
 			{ number: 403, body: metricsBody(v3Run) },
 			{ number: 404, body: bodyWith('<!-- run-metrics {"v":3,"issue": -->') },
-			{ number: 405, body: metricsBody({ ...v3Run, v: 4 }) },
+			{ number: 405, body: metricsBody({ ...v3Run, v: 5 }) },
 		];
 
 		const { code, stdout, stderr } = runMain(['--json'], () => pullRequests);
@@ -1591,7 +1692,7 @@ describe('schema version 3', () => {
 		assert.equal(code, 0);
 		const summary = JSON.parse(stdout);
 		assert.equal(summary.total.runs, 3, stderr);
-		assert.deepEqual(summary.total.phases.plan, { count: 3, median: 20 * minute, p90: 30 * minute });
+		assert.deepEqual(summary.total.phases.plan, { count: 3, median: 20 * minute, p90: 30 * minute, excludedIdle: 0 });
 		assert.equal(summary.total.tokens.measured, 1);
 		assert.equal(summary.total.rounds.first.count, 2);
 		assert.deepEqual(
@@ -1735,5 +1836,1168 @@ describe('tokens edge cases', () => {
 		assert.equal(result.status, 1, result.stdout);
 		assert.equal(result.stdout, '');
 		assert.match(result.stderr, /^run-metrics: could not measure the diff: .*no-such-ref/s);
+	});
+});
+
+function isoAt(time) {
+	return `2026-11-05T${time.length === 5 ? `${time}:00` : time}.000Z`;
+}
+
+const countKeys = [
+	'implementerBatches',
+	'testWriterBatches',
+	'reviewRounds',
+	'fixRounds',
+	'verificationFailures',
+	'decisions',
+	'doubts',
+	'followUps',
+];
+
+const emptyCounts = { ...Object.fromEntries(countKeys.map((key) => [key, 0])), replan: false };
+
+const blockKeys = [
+	'v',
+	'issue',
+	'change',
+	'lane',
+	'size',
+	'environments',
+	'context',
+	'harnessVersion',
+	'resumed',
+	'verdict',
+	'phases',
+	'counts',
+	'rounds',
+	'diff',
+	'approvals',
+	'quality',
+	'tokens',
+	'nullReasons',
+];
+
+const fullMetricsText = [
+	'issue FLUX-2709',
+	'change none',
+	'lane small-product',
+	'size M',
+	'environments harness,backend',
+	'context unattended',
+	'harnessVersion abc1234',
+	`plan start ${isoAt('08:00')}`,
+	`plan end ${isoAt('08:10')}`,
+	`implement start ${isoAt('08:10')}`,
+	'implementerBatches 1',
+	'decisions 2',
+	'replan true',
+	'ciFixRounds 1',
+	'preflightRounds 2',
+	'implementerBatches 3',
+	'resumed',
+	'verdict APPROVED con 2 warnings',
+	`round 1 first start ${isoAt('08:41')}`,
+	`round 1 first end ${isoAt('08:55')}`,
+	'round 1 findings critical=2 warning=3 confirmed=1 refuted=1',
+	'round 1 lens correctness_harness critical=2 warning=1',
+	'round 1 lens tests critical=0 warning=2',
+	`round 2 fix start ${isoAt('09:10')}`,
+	'round 2 resumed',
+	'',
+].join('\n');
+
+const fullMetricsRounds = [
+	{
+		n: 1,
+		kind: 'first',
+		start: isoAt('08:41'),
+		end: isoAt('08:55'),
+		resumed: false,
+		critical: 2,
+		warning: 3,
+		confirmedCritical: 1,
+		refuted: 1,
+		byLens: { correctness_harness: { critical: 2, warning: 1 }, tests: { critical: 0, warning: 2 } },
+	},
+	{ n: 2, kind: 'fix', start: isoAt('09:10'), end: null, resumed: true, critical: 0, warning: 0, confirmedCritical: 0, refuted: 0, byLens: {} },
+];
+
+const bareMetricsText = [
+	'issue FLUX-2709',
+	'change none',
+	'lane small-product',
+	'environments harness',
+	'context interactive',
+	`plan start ${isoAt('08:00')}`,
+	`plan end ${isoAt('08:10')}`,
+	'',
+].join('\n');
+
+const tenMinuteApprovals = `${[approvalLine('ask', 'toolu_1', isoAt('08:00')), approvalLine('done', 'toolu_1', isoAt('08:10'))].join('\n')}\n`;
+
+function blockArgsOf({
+	metricsText = runMetricsText,
+	events = [],
+	sessionLog = sessionLogOf(['s1']),
+	approvalsText = '',
+	diff = null,
+	diffError = null,
+	codex = false,
+} = {}) {
+	return { metricsText, events, sessionLog, approvalsText, diff, diffError, codex };
+}
+
+function unmeasuredBlockTokens(reason) {
+	return {
+		total: null,
+		byRole: null,
+		byPhase: null,
+		byModel: null,
+		byRolePhase: null,
+		byRound: null,
+		agents: null,
+		agentsOmitted: null,
+		unmeasuredReason: reason,
+	};
+}
+
+describe('parseMetricsFile', () => {
+	test('should read the identity, harness version, counters with the last value winning, replan, verdict, resumed, phases and rounds of the metrics file', async () => {
+		const { phases, ...parsed } = parseMetricsFile(fullMetricsText);
+
+		assert.deepEqual(parsed, {
+			issue: 'FLUX-2709',
+			change: 'none',
+			lane: 'small-product',
+			size: 'M',
+			environments: ['harness', 'backend'],
+			context: 'unattended',
+			harnessVersion: 'abc1234',
+			resumed: true,
+			verdict: 'APPROVED con 2 warnings',
+			counts: { ...emptyCounts, implementerBatches: 3, decisions: 2, replan: true },
+			quality: { ciFixRounds: 1, preflightRounds: 2 },
+			rounds: fullMetricsRounds,
+		});
+		assert.deepEqual(Object.keys(phases).sort(), [...phaseNames].sort());
+		assert.deepEqual(phases.plan, { start: isoAt('08:00'), end: isoAt('08:10') });
+		assert.deepEqual(phases.implement, { start: isoAt('08:10'), end: null });
+		for (const phase of ['verify', 'review', 'curate', 'deliver', 'ci']) {
+			assert.equal(phases[phase]?.start ?? null, null, `${phase} start`);
+			assert.equal(phases[phase]?.end ?? null, null, `${phase} end`);
+		}
+	});
+
+	test('should give null identity values, zero counters, no replan, no verdict, no resume and no round when the file holds only a milestone', async () => {
+		const { phases, ...parsed } = parseMetricsFile(`plan start ${isoAt('08:00')}\n`);
+
+		assert.deepEqual(parsed, {
+			issue: null,
+			change: null,
+			lane: null,
+			size: null,
+			environments: null,
+			context: null,
+			harnessVersion: null,
+			resumed: false,
+			verdict: null,
+			counts: emptyCounts,
+			quality: { ciFixRounds: 0, preflightRounds: 0 },
+			rounds: [],
+		});
+		assert.deepEqual(phases.plan, { start: isoAt('08:00'), end: null });
+	});
+
+	test('should split the environments line on spaces as well as on commas', async () => {
+		assert.deepEqual(parseMetricsFile('environments web mobile\n').environments, ['web', 'mobile']);
+	});
+});
+
+describe('buildRunMetricsBlock', () => {
+	test('should build a v4 block with every key, all nine counts at zero, a null postMerge with its reason and a reason for each unrecorded size, harness version, verdict, diff and unobserved phase when the file holds no counter', async () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null }));
+
+		assert.equal(block.v, 4);
+		assert.deepEqual(Object.keys(block).sort(), [...blockKeys].sort());
+		assert.deepEqual(block.counts, emptyCounts);
+		assert.deepEqual(block.quality, { ciFixRounds: 0, preflightRounds: 0, postMerge: null });
+		assert.deepEqual(block.approvals, { count: 0, waitMinutes: 0 });
+		assert.deepEqual(block.rounds, []);
+		assert.equal(block.diff, null);
+		assert.deepEqual(block.phases.plan, { start: isoAt('08:00'), end: isoAt('08:10'), idleMinutes: null });
+		assert.equal(block.nullReasons['quality.postMerge'], 'reservado para una rutina posterior al merge');
+		assert.equal(block.nullReasons.size, 'sin tamaño');
+		assert.equal(block.nullReasons.harnessVersion, 'no registrado');
+		assert.equal(block.nullReasons.verdict, 'sin veredicto');
+		assert.equal(block.nullReasons.diff, 'no medido');
+		assert.equal('phases.plan' in block.nullReasons, false, 'a closed phase is given a null reason');
+		for (const phase of ['implement', 'verify', 'review', 'curate', 'deliver', 'ci']) {
+			assert.equal(block.nullReasons[`phases.${phase}`], 'no observado', `phases.${phase}`);
+			assert.equal(block.phases[phase]?.start ?? null, null, `${phase} start`);
+		}
+	});
+
+	test('should record the harness version, size, verdict, counters, quality, rounds, diff and approvals of the run and give none of them a null reason', async () => {
+		const block = buildRunMetricsBlock(
+			blockArgsOf({ metricsText: fullMetricsText, events: null, approvalsText: tenMinuteApprovals, diff: { files: 2, added: 10, removed: 3 } }),
+		);
+
+		assert.equal(block.harnessVersion, 'abc1234');
+		assert.equal(block.size, 'M');
+		assert.equal(block.verdict, 'APPROVED con 2 warnings');
+		assert.equal(block.resumed, true);
+		assert.deepEqual(block.environments, ['harness', 'backend']);
+		assert.deepEqual(block.counts, { ...emptyCounts, implementerBatches: 3, decisions: 2, replan: true });
+		assert.deepEqual(block.quality, { ciFixRounds: 1, preflightRounds: 2, postMerge: null });
+		assert.deepEqual(block.rounds, fullMetricsRounds);
+		assert.deepEqual(block.diff, { files: 2, added: 10, removed: 3 });
+		assert.deepEqual(block.approvals, { count: 1, waitMinutes: 10 });
+		for (const path of ['harnessVersion', 'size', 'verdict', 'diff', 'phases.plan']) {
+			assert.equal(path in block.nullReasons, false, `${path} is given a null reason`);
+		}
+		assert.equal(block.nullReasons['phases.implement'], 'no observado');
+	});
+
+	test('should give the diff error as the null reason of the diff when the diff could not be measured', async () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ diff: null, diffError: 'error: fatal: bad revision' }));
+
+		assert.equal(block.diff, null);
+		assert.equal(block.nullReasons.diff, 'error: fatal: bad revision');
+	});
+
+	test('should give every token bucket null with the reason receptor no disponible and every idle time null when the receiver did not answer', async () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ events: null }));
+
+		assert.deepEqual(block.tokens, unmeasuredBlockTokens('receptor no disponible'));
+		for (const phase of ['plan', 'implement']) {
+			assert.equal(block.phases[phase]?.idleMinutes, null, `${phase} idleMinutes`);
+		}
+	});
+
+	test('should give every token bucket null with the reason Codex for a Codex run, whatever the events', async () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ codex: true, events: [tokenEvent(isoAt('08:05'), { input: 100 })] }));
+
+		assert.deepEqual(block.tokens, unmeasuredBlockTokens('Codex'));
+	});
+});
+
+describe('buildRunMetricsBlock per agent and per round', () => {
+	const metricsText = metricsTextOf([
+		`plan start ${isoAt('08:00')}`,
+		`plan end ${isoAt('09:00')}`,
+		`review start ${isoAt('09:00')}`,
+		`round 1 first start ${isoAt('09:00')}`,
+		`round 1 first end ${isoAt('09:30')}`,
+		`round 2 fix start ${isoAt('10:00')}`,
+		`round 2 fix end ${isoAt('10:30')}`,
+		`round 3 fix start ${isoAt('11:00')}`,
+		`round 3 fix end ${isoAt('11:30')}`,
+		`review end ${isoAt('12:00')}`,
+	]);
+	const sessionLog = sessionLogOf(
+		['s1'],
+		[
+			['p1', 'implementer'],
+			['r1c', 'reviewer-correctness'],
+			['r1v', 'finding-verifier'],
+			['f1i', 'implementer'],
+			['f1t', 'test-writer'],
+			['r2t', 'reviewer-tests'],
+			['f2i', 'implementer'],
+			['r3s', 'reviewer-security'],
+		].map(([agentId, agentType]) => ({ session: 's1', agentId, agentType })),
+	);
+	const events = [
+		tokenEvent(isoAt('08:10'), { input: 100 }),
+		tokenEvent(isoAt('08:20'), { agentId: 'p1', input: 50, output: 5 }),
+		tokenEvent(isoAt('09:05'), { agentId: 'r1c', input: 1000, output: 100, cacheRead: 4000, cacheCreation: 500 }),
+		tokenEvent(isoAt('09:10'), { agentId: 'r1c', input: 200, output: 50, cacheRead: 6000 }),
+		tokenEvent(isoAt('09:20'), { agentId: 'r1v', input: 300, output: 30 }),
+		tokenEvent(isoAt('09:35'), { agentId: 'f1i', input: 400, output: 40, cacheRead: 1000 }),
+		tokenEvent(isoAt('09:45'), { agentId: 'f1t', input: 100, output: 10 }),
+		tokenEvent(isoAt('09:50'), { input: 10 }),
+		tokenEvent(isoAt('10:05'), { agentId: 'r2t', input: 500, output: 50 }),
+		tokenEvent(isoAt('10:10'), { agentId: 'f1i', input: 20, output: 2 }),
+		tokenEvent(isoAt('10:40'), { agentId: 'f2i', input: 600, output: 60 }),
+		tokenEvent(isoAt('11:05'), { agentId: 'r3s', input: 700, output: 70 }),
+		tokenEvent(isoAt('11:10'), { querySource: 'auxiliary', input: 5 }),
+	];
+
+	test('should give one row per launched agent with its role, phase, round, requests, peak context and tokens, in the order of its first event', async () => {
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(tokens.agents, [
+			{ role: 'implementer', phase: 'plan', round: null, requests: 1, peakContext: 50, input: 50, output: 5, cacheRead: 0, cacheCreation: 0 },
+			{
+				role: 'reviewer-correctness',
+				phase: 'review',
+				round: 1,
+				requests: 2,
+				peakContext: 6200,
+				input: 1200,
+				output: 150,
+				cacheRead: 10000,
+				cacheCreation: 500,
+			},
+			{ role: 'finding-verifier', phase: 'review', round: 1, requests: 1, peakContext: 300, input: 300, output: 30, cacheRead: 0, cacheCreation: 0 },
+			{ role: 'implementer', phase: 'review', round: 1, requests: 2, peakContext: 1400, input: 420, output: 42, cacheRead: 1000, cacheCreation: 0 },
+			{ role: 'test-writer', phase: 'review', round: 1, requests: 1, peakContext: 100, input: 100, output: 10, cacheRead: 0, cacheCreation: 0 },
+			{ role: 'reviewer-tests', phase: 'review', round: 2, requests: 1, peakContext: 500, input: 500, output: 50, cacheRead: 0, cacheCreation: 0 },
+			{ role: 'implementer', phase: 'review', round: 2, requests: 1, peakContext: 600, input: 600, output: 60, cacheRead: 0, cacheCreation: 0 },
+			{ role: 'reviewer-security', phase: 'review', round: 3, requests: 1, peakContext: 700, input: 700, output: 70, cacheRead: 0, cacheCreation: 0 },
+		]);
+		assert.equal(tokens.agentsOmitted, null);
+		assert.equal(tokens.unmeasuredReason, null);
+	});
+
+	test('should split each review round into panel tokens and fix-batch tokens, a side with no agent being null', async () => {
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(tokens.byRound, [
+			{ n: 1, panel: bucket(1500, 180, 10000, 500, 0.833), fix: bucket(500, 50, 1000, 0, 0.667) },
+			{ n: 2, panel: bucket(500, 50, 0, 0, 0), fix: bucket(620, 62, 0, 0, 0) },
+			{ n: 3, panel: bucket(700, 70, 0, 0, 0), fix: null },
+		]);
+	});
+
+	test('should bucket the tokens by role and phase, a test-writer of a fix batch inside review', async () => {
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(tokens.byRolePhase['test-writer'], { review: bucket(100, 10, 0, 0, 0) });
+		assert.deepEqual(tokens.byRolePhase.implementer, { plan: bucket(50, 5, 0, 0, 0), review: bucket(1020, 102, 1000, 0, 0.495) });
+		assert.deepEqual(tokens.byRolePhase.leader, { plan: bucket(100, 0, 0, 0, 0), review: bucket(10, 0, 0, 0, 0) });
+		assert.deepEqual(tokens.byRolePhase['reviewer-correctness'], { review: bucket(1200, 150, 10000, 500, 0.855) });
+	});
+
+	test('should keep the total, role, phase and model buckets exactly as summarizeTokens gives them', async () => {
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+		const summary = summarizeTokens({ events, sessionLog, metricsText, codex: false });
+
+		assert.deepEqual(
+			{ total: tokens.total, byRole: tokens.byRole, byPhase: tokens.byPhase, byModel: tokens.byModel },
+			{ total: summary.total, byRole: summary.byRole, byPhase: summary.byPhase, byModel: summary.byModel },
+		);
+	});
+});
+
+describe('buildRunMetricsBlock idle time', () => {
+	const metricsText = metricsTextOf([
+		`plan start ${isoAt('07:50')}`,
+		`plan end ${isoAt('08:00')}`,
+		`implement start ${isoAt('08:00')}`,
+		`implement end ${isoAt('09:30')}`,
+		`verify start ${isoAt('09:30')}`,
+		`verify end ${isoAt('09:42:30')}`,
+		`review start ${isoAt('09:42:30')}`,
+	]);
+	const sessionLog = sessionLogOf(['s1'], [{ session: 's1', agentId: 'a1', agentType: 'implementer' }]);
+	const events = [
+		tokenEvent(isoAt('08:05'), { input: 10 }),
+		tokenEvent(isoAt('08:15'), { input: 10 }),
+		tokenEvent(isoAt('08:25'), { session: 's2', input: 10 }),
+		tokenEvent(isoAt('08:55'), { agentId: 'a1', input: 10 }),
+		tokenEvent(isoAt('09:05'), { input: 10 }),
+		tokenEvent(isoAt('09:15'), { input: 10 }),
+		tokenEvent(isoAt('09:25'), { input: 10 }),
+	];
+
+	test('should report 40 idle minutes for a phase with one 40-minute gap and gaps of at most 10 minutes otherwise, ignoring another run session', async () => {
+		const { phases } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(phases.implement, { start: isoAt('08:00'), end: isoAt('09:30'), idleMinutes: 40 });
+	});
+
+	test('should count a closed phase with no event as one gap of its whole duration rounded to one decimal, and a 10-minute one as no idle time', async () => {
+		const { phases } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.equal(phases.verify?.idleMinutes, 12.5);
+		assert.equal(phases.plan?.idleMinutes, 0);
+	});
+
+	test('should give a null idle time to a phase that is not closed', async () => {
+		const { phases } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(phases.review, { start: isoAt('09:42:30'), end: null, idleMinutes: null });
+	});
+});
+
+function agentsRunOf(implementerCount, panelCount) {
+	const implementers = Array.from({ length: implementerCount }, (_, index) => ({
+		session: 's1',
+		agentId: `impl-${index}`,
+		agentType: 'implementer',
+	}));
+	const panel = Array.from({ length: panelCount }, (_, index) => ({ session: 's1', agentId: `panel-${index}`, agentType: 'reviewer-correctness' }));
+	const planStart = Date.parse(isoAt('08:00'));
+	const roundStart = Date.parse(isoAt('09:10'));
+	return {
+		metricsText: metricsTextOf([
+			`plan start ${isoAt('08:00')}`,
+			`plan end ${isoAt('09:00')}`,
+			`review start ${isoAt('09:00')}`,
+			`round 1 first start ${isoAt('09:00')}`,
+			`round 1 first end ${isoAt('09:30')}`,
+			`review end ${isoAt('10:00')}`,
+		]),
+		sessionLog: sessionLogOf(['s1'], [...implementers, ...panel]),
+		events: [
+			...implementers.map(({ agentId }, index) =>
+				tokenEvent(new Date(planStart + (index + 1) * 30_000).toISOString(), { agentId, input: 10, output: 1 }),
+			),
+			...panel.map(({ agentId }, index) => tokenEvent(new Date(roundStart + index * 1000).toISOString(), { agentId, input: 10, output: 1 })),
+		],
+	};
+}
+
+describe('buildRunMetricsBlock size bound', () => {
+	test('should drop the agent rows and say how many were omitted when more than 60 agents ran, keeping the round and role by phase buckets', async () => {
+		const { tokens } = buildRunMetricsBlock(blockArgsOf(agentsRunOf(60, 1)));
+
+		assert.equal(tokens.agents, null);
+		assert.deepEqual(tokens.agentsOmitted, { count: 61, limit: 60 });
+		assert.deepEqual(tokens.byRound, [{ n: 1, panel: bucket(10, 1, 0, 0, 0), fix: null }]);
+		assert.deepEqual(tokens.byRolePhase.implementer, { plan: bucket(600, 60, 0, 0, 0) });
+		assert.deepEqual(tokens.byRolePhase['reviewer-correctness'], { review: bucket(10, 1, 0, 0, 0) });
+	});
+
+	test('should keep every agent row when exactly 60 agents ran', async () => {
+		const { tokens } = buildRunMetricsBlock(blockArgsOf(agentsRunOf(59, 1)));
+
+		assert.equal(tokens.agents?.length, 60);
+		assert.equal(tokens.agentsOmitted, null);
+	});
+});
+
+describe('renderRunMetricsComment', () => {
+	test('should render the block as one run-metrics comment line that parseRunMetrics reads back', async () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ events: [tokenEvent(isoAt('08:05'), { input: 100, output: 10 })] }));
+
+		const comment = renderRunMetricsComment(block);
+
+		assert.equal(comment.includes('\n'), false, 'the comment spans more than one line');
+		assert.match(comment, /^<!-- run-metrics \{.*\} -->$/);
+		assert.deepEqual(parseRunMetrics(comment), block);
+	});
+});
+
+describe('main block', () => {
+	const leaderEvent = tokenEvent(isoAt('08:05'), { input: 100, output: 10, cacheRead: 300, cacheCreation: 100 });
+	const leaderBucket = bucket(100, 10, 300, 100, 0.6);
+
+	function runBlock(runOptions, extraArgs = []) {
+		return withTokensRun(runOptions, ({ log, metricsFile }) => {
+			writeFileSync(join(dirname(metricsFile), 'approvals.md'), tenMinuteApprovals);
+			return runMain(['block', log, metricsFile, ...extraArgs], unreachableFetch);
+		});
+	}
+
+	test('should print the v4 block as one run-metrics comment line with the tokens of tokens.md and the approvals of approvals.md, and exit 0', () => {
+		const { code, stdout, stderr } = runBlock({ events: [leaderEvent] });
+
+		assert.equal(code, 0, stderr);
+		assert.match(stdout, /^<!-- run-metrics \{.*\} -->\n$/);
+		const block = parseRunMetrics(stdout);
+		assert.equal(block.v, 4);
+		assert.deepEqual(block.tokens.total, leaderBucket);
+		assert.deepEqual(block.approvals, { count: 1, waitMinutes: 10 });
+		assert.equal(block.diff, null);
+		assert.equal(block.nullReasons.diff, 'no medido');
+	});
+
+	test('should print a block whose tokens are unmeasured with the reason receptor no disponible and exit 0 when the events log is missing', () => {
+		const { code, stdout, stderr } = runBlock({ events: null });
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(parseRunMetrics(stdout).tokens, unmeasuredBlockTokens('receptor no disponible'));
+	});
+
+	test('should print a block whose tokens are unmeasured with the reason Codex when --codex is passed', () => {
+		const { code, stdout, stderr } = runBlock({ events: [leaderEvent] }, ['--codex']);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(parseRunMetrics(stdout).tokens, unmeasuredBlockTokens('Codex'));
+	});
+
+	test('should measure the diff from the merge base when --base is passed, and give a null diff with an error reason and exit 0 when the base is unknown', () => {
+		const results = withDiffRepo((cwd) => {
+			const previousCwd = process.cwd();
+			process.chdir(cwd);
+			try {
+				return {
+					measured: runBlock({ events: [leaderEvent] }, ['--base', 'base']),
+					failed: runBlock({ events: [leaderEvent] }, ['--base', 'no-such-ref']),
+				};
+			} finally {
+				process.chdir(previousCwd);
+			}
+		});
+
+		assert.equal(results.measured.code, 0, results.measured.stderr);
+		assert.deepEqual(parseRunMetrics(results.measured.stdout).diff, { files: 4, added: 5, removed: 3 });
+		assert.equal(results.failed.code, 0, results.failed.stderr);
+		const failedBlock = parseRunMetrics(results.failed.stdout);
+		assert.equal(failedBlock.diff, null);
+		assert.match(failedBlock.nullReasons.diff, /^error: /);
+	});
+
+	test('should return 2 with the usage on stderr and print nothing when the block subcommand lacks an operand, has one too many or an unknown flag', () => {
+		for (const argv of [['block'], ['block', 'log.jsonl'], ['block', 'a', 'b', 'c'], ['block', 'a', 'b', '--bogus'], ['block', 'a', 'b', '--base']]) {
+			const { code, stdout, stderr } = runMain(argv, unreachableFetch);
+
+			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
+			assert.equal(stdout, '');
+			assert.match(stderr, /block <events log> <metrics file>/);
+		}
+	});
+
+	test('should print the run-metrics comment when the block subcommand runs from the command line', () => {
+		const result = withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+			spawnSync(process.execPath, [scriptPath, 'block', log, metricsFile], { encoding: 'utf8' }),
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /^<!-- run-metrics \{.*\} -->\n$/);
+	});
+});
+
+function v4RunOf({ harnessVersion = 'abc1234', ...options } = {}) {
+	return { ...v3RunOf(options), v: 4, harnessVersion };
+}
+
+const priceTable = {
+	unit: 'USD per million tokens',
+	models: {
+		'claude-opus': { input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
+		'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+		'claude-sonnet': { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+	},
+};
+
+function withPricesFile(prices, use) {
+	const directory = mkdtempSync(join(tmpdir(), 'run-metrics-prices-'));
+	try {
+		const file = join(directory, 'prices.json');
+		writeFileSync(file, JSON.stringify(prices));
+		return use(file);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+
+function harnessSectionOf(stdout) {
+	const lines = stdout.split('\n');
+	const heading = lines.findIndex((line) => /^#+ .*harness/i.test(line));
+	assert.ok(heading >= 0, `no harness version comparison section:\n${stdout}`);
+	const next = lines.findIndex((line, index) => index > heading && /^#+ /.test(line));
+	return lines.slice(heading + 1, next === -1 ? lines.length : next);
+}
+
+describe('schema version 4', () => {
+	test('should return the v4 metrics object with its harness version', () => {
+		const run = v4RunOf({ phases: { plan: { ...span(12), idleMinutes: 0 } } });
+		const body = metricsBody(run);
+
+		assert.doesNotThrow(() => parseRunMetrics(body), 'a v4 run is rejected');
+		assert.deepEqual(parseRunMetrics(body), run);
+	});
+
+	test('should count the v4 runs in the round, quality and token stats', () => {
+		const result = aggregate([v3RunOf({ rounds: [{ ...roundOf(1, 'first', 30), refuted: 0, byLens: {} }] }), v4RunOf({ rounds: [] })]);
+
+		assert.equal(result.total.v2Runs, 2);
+		assert.equal(result.total.tokens.measured, 2);
+		assert.equal(result.total.rounds.first.count, 1);
+	});
+
+	test('should estimate the dollar cost from the longest matching price prefix of each model, rounded to two decimals', async () => {
+		const tokens = {
+			...tokensOfTotal(bucket(1_500_000, 150_000, 2_000_000, 400_000, 0.513)),
+			byModel: {
+				[opus]: bucket(1_000_000, 100_000, 2_000_000, 400_000, 0.588),
+				[sonnet]: bucket(500_000, 50_000, 0, 0, 0),
+			},
+		};
+
+		assert.equal(estimateCost(tokens, priceTable), 13.25);
+		assert.equal(estimateCost({ ...tokens, byModel: { [opus]: bucket(1234, 0, 0, 0, 0) } }, priceTable), 0.01);
+	});
+
+	test('should give a null cost when a model has no price or the tokens are not measured', async () => {
+		const priced = bucket(1_000_000, 0, 0, 0, 0);
+
+		assert.equal(estimateCost({ ...tokensOfTotal(priced), byModel: { 'gpt-5': priced } }, priceTable), null);
+		assert.equal(estimateCost({ ...tokensOfTotal(priced), byModel: { [opus]: priced, 'gpt-5': priced } }, priceTable), null);
+		assert.equal(estimateCost(tokensOfTotal(null), priceTable), null);
+	});
+
+	test('should ship a default price table in USD per million tokens with four finite prices per model', () => {
+		const file = join(dirname(fileURLToPath(import.meta.url)), 'model-prices.json');
+
+		assert.ok(existsSync(file), 'scripts/harness/model-prices.json does not exist');
+		const table = JSON.parse(readFileSync(file, 'utf8'));
+		assert.equal(table.unit, 'USD per million tokens');
+		assert.ok(Object.keys(table.models).length > 0);
+		for (const [model, prices] of Object.entries(table.models)) {
+			for (const field of ['input', 'output', 'cacheRead', 'cacheWrite']) {
+				assert.ok(Number.isFinite(prices[field]), `${model} ${field}`);
+			}
+		}
+	});
+
+	test('should group the runs by harness version, a run without one under unknown', async () => {
+		const first = v4RunOf({ harnessVersion: 'abc1234', size: 'S' });
+		const second = v4RunOf({ harnessVersion: 'def5678' });
+		const third = v4RunOf({ harnessVersion: 'abc1234', size: 'L' });
+		const old = v3RunOf();
+
+		assert.deepEqual(harnessCohorts([first, second, third, old]), { abc1234: [first, third], def5678: [second], unknown: [old] });
+	});
+
+	test('should leave a phase whose idle time exceeds half its duration out of the phase medians and count it as excluded', () => {
+		const result = aggregate([
+			v4RunOf({ phases: { implement: { ...span(60), idleMinutes: 40 } } }),
+			v4RunOf({ phases: { implement: { ...span(20), idleMinutes: 0 } } }),
+			v4RunOf({ phases: { implement: { ...span(40), idleMinutes: 20 } } }),
+		]);
+
+		assert.deepEqual(result.total.phases.implement, { count: 2, median: 30 * minute, p90: 40 * minute, excludedIdle: 1 });
+	});
+
+	test('should show the excluded idle count as the last cell of the phase row', () => {
+		const runs = [
+			v4RunOf({ phases: { implement: { ...span(60), idleMinutes: 40 } } }),
+			v4RunOf({ phases: { implement: { ...span(20), idleMinutes: 0 } } }),
+			v4RunOf({ phases: { implement: { ...span(40), idleMinutes: 20 } } }),
+		];
+
+		const { code, stdout, stderr } = runMain([], () =>
+			runs.map((run, index) => ({ number: index + 1, head: `b-${index + 1}`, body: metricsBody(run) })),
+		);
+
+		assert.equal(code, 0, stderr);
+		const [total] = groupSectionsOf(stdout);
+		const row = total.split('\n').find((line) => line.startsWith('| implement |'));
+		assert.ok(row?.startsWith('| implement | 2 | 30.0 min | 40.0 min |'), `the implement row is wrong:\n${total}`);
+		assert.equal(row.split('|').slice(1, -1).at(-1)?.trim(), '1', `the implement row does not end with the excluded idle count:\n${total}`);
+	});
+
+	const runA = v4RunOf({
+		harnessVersion: 'abc1234',
+		lane: 'change',
+		size: 'M',
+		phases: { plan: span(12), implement: span(30) },
+		tokensTotal: bucket(1_000_000, 100_000, 2_000_000, 400_000, 0.588),
+	});
+	const runB = v4RunOf({
+		harnessVersion: 'def5678',
+		lane: 'small-product',
+		size: 'S',
+		phases: { plan: span(5) },
+		tokensTotal: bucket(10, 0, 0, 0, 0),
+	});
+	const runC = v4RunOf({ harnessVersion: 'ghi9012', phases: { plan: span(8) } });
+	const runOld = v3RunOf({ phases: { plan: span(9) } });
+	const pullRequestsOf = (runs) => runs.map(([number, run]) => ({ number, head: `b-${number}`, body: metricsBody(run) }));
+
+	test('should print one per-run row with the PR, issue, harness version, lane, size, verdict, wall-clock, total tokens and estimated dollars', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () =>
+				pullRequestsOf([
+					[501, runA],
+					[502, runB],
+				]),
+			),
+		);
+
+		assert.equal(code, 0, stderr);
+		const row = tableRows(stdout).find((cells) => /^#?501$/.test(cells[0]));
+		assert.ok(row, `no per-run row for PR 501:\n${stdout}`);
+		for (const cell of ['FLUX-1234', 'abc1234', 'change', 'M', 'APPROVED', '42.0 min', '3500000']) {
+			assert.ok(row.includes(cell), `the PR 501 row lacks ${cell}: ${row.join(' | ')}`);
+		}
+		assert.ok(
+			row.some((cell) => /^\$?11(\.00)?$/.test(cell)),
+			`the PR 501 row lacks the estimated cost: ${row.join(' | ')}`,
+		);
+		assert.ok(
+			tableRows(stdout).some((cells) => /^#?502$/.test(cells[0])),
+			`no per-run row for PR 502:\n${stdout}`,
+		);
+	});
+
+	test('should print a comparison by harness version with every cohort, unknown included', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () =>
+				pullRequestsOf([
+					[501, runA],
+					[502, runB],
+					[503, runOld],
+				]),
+			),
+		);
+
+		assert.equal(code, 0, stderr);
+		const section = harnessSectionOf(stdout);
+		for (const version of ['abc1234', 'def5678', 'unknown']) {
+			assert.ok(
+				section.some((line) => line.includes(version)),
+				`the comparison lacks ${version}:\n${section.join('\n')}`,
+			);
+		}
+	});
+
+	test('should compare only the two harness versions named by --compare', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file, '--compare', 'abc1234', 'def5678'], () =>
+				pullRequestsOf([
+					[501, runA],
+					[502, runB],
+					[503, runC],
+				]),
+			),
+		);
+
+		assert.equal(code, 0, stderr);
+		const section = harnessSectionOf(stdout);
+		assert.ok(section.some((line) => line.includes('abc1234')) && section.some((line) => line.includes('def5678')), section.join('\n'));
+		assert.equal(
+			section.some((line) => line.includes('ghi9012')),
+			false,
+			`the comparison shows a version --compare did not name:\n${section.join('\n')}`,
+		);
+	});
+
+	test('should return 2 with the usage on stderr and never read the PRs when --compare lacks a version or --prices lacks a file', () => {
+		for (const argv of [['--compare', 'abc1234'], ['--compare'], ['--prices']]) {
+			const { code, stdout, stderr } = runMain(argv, unreachableFetch);
+
+			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
+			assert.equal(stdout, '');
+			assert.match(stderr, /--prices <file>/);
+			assert.match(stderr, /--compare <versionA> <versionB>/);
+		}
+	});
+
+	test('should report the Preflight and CI queue minutes apart from the run minutes, skip a PR whose runs cannot be read and exit 0', () => {
+		const workflowRuns = {
+			501: [
+				{ name: 'Preflight', createdAt: isoAt('10:00'), firstJobStartedAt: isoAt('10:04'), updatedAt: isoAt('10:20') },
+				{ name: 'Tests', createdAt: isoAt('11:00'), firstJobStartedAt: isoAt('11:02'), updatedAt: isoAt('11:32') },
+				{ name: 'Lint', createdAt: isoAt('12:00'), firstJobStartedAt: isoAt('12:30'), updatedAt: isoAt('12:40') },
+			],
+			502: [
+				{ name: 'Preflight', createdAt: isoAt('10:00'), firstJobStartedAt: isoAt('10:06'), updatedAt: isoAt('10:16') },
+				{ name: 'Tests', createdAt: isoAt('11:00'), firstJobStartedAt: isoAt('11:04'), updatedAt: isoAt('11:24') },
+			],
+		};
+		const fetched = [];
+		const fetchWorkflowRuns = (pullRequest) => {
+			fetched.push(pullRequest);
+			if (pullRequest.number === 503) throw new Error('gh: boom');
+			return workflowRuns[pullRequest.number];
+		};
+		const pullRequests = [
+			...pullRequestsOf([
+				[501, runA],
+				[502, runB],
+				[503, runC],
+			]),
+			{ number: 504, head: 'b-504', body: bodyWith('<!-- no metrics -->') },
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) => runMain(['--prices', file], () => pullRequests, { fetchWorkflowRuns }));
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(fetched.map(({ number }) => number).sort(), [501, 502, 503]);
+		assert.equal(fetched.find(({ number }) => number === 501)?.head, 'b-501');
+		assert.match(stderr, /^run-metrics: .*#503.*boom$/m);
+		const rows = tableRows(stdout);
+		for (const [name, queue, run] of [
+			['Preflight', '5.0 min', '13.0 min'],
+			['CI', '3.0 min', '25.0 min'],
+		]) {
+			const row = rows.find((cells) => cells[0] === name);
+			assert.ok(row, `no ${name} row:\n${stdout}`);
+			assert.ok(row.includes(queue) && row.includes(run), `the ${name} row is wrong: ${row.join(' | ')}`);
+			assert.ok(row.indexOf(queue) < row.indexOf(run), `the ${name} queue minutes do not come before the run minutes: ${row.join(' | ')}`);
+		}
+		assert.equal(
+			rows.some((cells) => cells[0] === 'Lint'),
+			false,
+			'a workflow other than Preflight and CI is reported',
+		);
+	});
+});
+
+describe('parseMetricsFile edge lines', () => {
+	test('should skip an unparsable milestone, keep the first start and the last end of a resumed phase, ignore a non-integer counter and an unknown key, and sort the rounds by number', async () => {
+		const parsed = parseMetricsFile(
+			[
+				'plan start not-a-time',
+				`plan start ${isoAt('08:00')}`,
+				`plan end ${isoAt('08:10')}`,
+				'resumed',
+				`plan start ${isoAt('09:00')}`,
+				`plan end ${isoAt('09:20')}`,
+				'implementerBatches two',
+				'implementerBatches 2',
+				'someUnknownKey 5',
+				`round 2 fix start ${isoAt('09:30')}`,
+				`round 1 first start ${isoAt('09:00')}`,
+				`round 1 first end ${isoAt('09:20')}`,
+				'',
+			].join('\n'),
+		);
+
+		assert.deepEqual(parsed.phases.plan, { start: isoAt('08:00'), end: isoAt('09:20') });
+		assert.equal(parsed.counts.implementerBatches, 2);
+		assert.equal('someUnknownKey' in parsed, false);
+		assert.deepEqual(
+			parsed.rounds.map(({ n, kind }) => [n, kind]),
+			[
+				[1, 'first'],
+				[2, 'fix'],
+			],
+		);
+	});
+});
+
+describe('buildRunMetricsBlock null reasons and rounds edge cases', () => {
+	test('should give every null identity field the reason no registrado when the metrics file is empty', async () => {
+		const { nullReasons } = buildRunMetricsBlock(blockArgsOf({ metricsText: '', events: null }));
+
+		for (const key of ['issue', 'change', 'lane', 'environments', 'context', 'harnessVersion']) {
+			assert.equal(nullReasons[key], 'no registrado', key);
+		}
+	});
+
+	test('should give the idle time of a closed phase the reason tokens no medidos only when the tokens are not measured', async () => {
+		const unmeasured = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null }));
+		const measured = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: [tokenEvent(isoAt('08:05'), { input: 10 })] }));
+
+		assert.equal(unmeasured.nullReasons['phases.plan.idleMinutes'], 'tokens no medidos');
+		assert.equal('phases.plan.idleMinutes' in measured.nullReasons, false);
+		assert.equal(measured.phases.plan.idleMinutes, 0);
+	});
+
+	test('should leave an agent started before the first round out of every round, count an agent of unknown type as fix and an auxiliary query as no agent, and keep the last round open while review is open', async () => {
+		const metricsText = metricsTextOf([
+			`review start ${isoAt('09:00')}`,
+			`round 1 first start ${isoAt('09:10')}`,
+			`round 2 fix start ${isoAt('09:40')}`,
+		]);
+		const sessionLog = sessionLogOf(
+			['s1'],
+			[
+				{ session: 's1', agentId: 'early', agentType: 'reviewer-correctness' },
+				{ session: 's1', agentId: 'late', agentType: 'reviewer-tests' },
+			],
+		);
+		const events = [
+			tokenEvent(isoAt('09:05'), { agentId: 'early', input: 10 }),
+			tokenEvent(isoAt('09:15'), { agentId: 'untyped', input: 20 }),
+			tokenEvent(isoAt('09:20'), { agentId: 'aux', querySource: 'auxiliary', input: 5 }),
+			tokenEvent(isoAt('11:00'), { agentId: 'late', input: 30 }),
+		];
+
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(
+			tokens.agents.map(({ role, round }) => [role, round]),
+			[
+				['reviewer-correctness', null],
+				['desconocido', 1],
+				['reviewer-tests', 2],
+			],
+		);
+		assert.deepEqual(tokens.byRound, [
+			{ n: 1, panel: null, fix: bucket(20, 0, 0, 0, 0) },
+			{ n: 2, panel: bucket(30, 0, 0, 0, 0), fix: null },
+		]);
+	});
+});
+
+describe('renderRunMetricsComment escaping', () => {
+	test('should keep the comment open until its own end when the verdict carries a comment close, and read the verdict back unchanged', async () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ metricsText: `verdict CHANGES --> later\n`, events: null }));
+
+		const comment = renderRunMetricsComment(block);
+
+		assert.equal(comment.indexOf('-->'), comment.length - '-->'.length);
+		assert.equal(parseRunMetrics(comment).verdict, 'CHANGES --> later');
+	});
+});
+
+describe('main block diff and missing files', () => {
+	const leaderEvent = tokenEvent(isoAt('08:05'), { input: 100 });
+
+	test('should measure the worktree diff when --worktree is passed and keep a diff error off stderr', () => {
+		const results = withDiffRepo((cwd) => {
+			const previousCwd = process.cwd();
+			process.chdir(cwd);
+			try {
+				return ['--worktree', '--base no-such-ref'].map((flags) =>
+					withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+						runMain(['block', log, metricsFile, ...flags.split(' ')], unreachableFetch),
+					),
+				);
+			} finally {
+				process.chdir(previousCwd);
+			}
+		});
+
+		const [worktree, failed] = results;
+		assert.equal(worktree.code, 0, worktree.stderr);
+		assert.deepEqual(parseRunMetrics(worktree.stdout).diff, { files: 0, added: 0, removed: 0 });
+		assert.equal(failed.code, 0);
+		assert.equal(failed.stderr, '');
+	});
+
+	test('should print a block with every phase not observed and exit 0 when the metrics file does not exist', () => {
+		const { code, stdout, stderr } = withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+			runMain(['block', log, join(dirname(metricsFile), 'missing.md')], unreachableFetch),
+		);
+
+		assert.equal(code, 0, stderr);
+		const block = parseRunMetrics(stdout);
+		assert.equal(block.issue, null);
+		for (const phase of phaseNames) {
+			assert.equal(block.nullReasons[`phases.${phase}`], 'no observado', phase);
+		}
+	});
+});
+
+describe('aggregator options', () => {
+	const tokenRun = v4RunOf({ harnessVersion: 'abc1234', phases: { plan: span(12) } });
+	const pullRequestsOf = (runs) => runs.map(([number, run]) => ({ number, head: `b-${number}`, body: metricsBody(run) }));
+
+	test('should return 1 with the reason on stderr and never read the PRs when the price table cannot be read', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) => runMain(['--prices', `${file}.missing`], unreachableFetch));
+
+		assert.equal(code, 1);
+		assert.equal(stdout, '');
+		assert.match(stderr, /^run-metrics: could not read the price table: /);
+	});
+
+	test('should print the aggregate JSON without reading the price table or the workflow runs when --json is passed', () => {
+		const { code, stdout, stderr } = runMain(
+			['--json', '--prices', join(tmpdir(), 'run-metrics-no-such-prices.json')],
+			() => pullRequestsOf([[1, tokenRun]]),
+			{
+				fetchWorkflowRuns: () => {
+					throw new Error('fetchWorkflowRuns must not be called');
+				},
+			},
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(stderr, '');
+		assert.deepEqual(JSON.parse(stdout), aggregate([tokenRun]));
+	});
+
+	test('should show a compared harness version with no run as a cohort of zero runs', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file, '--compare', 'abc1234', 'zzz9999'], () => pullRequestsOf([[1, tokenRun]])),
+		);
+
+		assert.equal(code, 0, stderr);
+		const section = harnessSectionOf(stdout);
+		const row = tableRows(section.join('\n')).find((cells) => cells[0] === 'zzz9999');
+		assert.equal(row?.[1], '0', section.join('\n'));
+	});
+
+	test('should leave the tokens and estimated cost cells empty in the per-run row of a run without tokens', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) => runMain(['--prices', file], () => pullRequestsOf([[7, runOf()]])));
+
+		assert.equal(code, 0, stderr);
+		const row = tableRows(stdout).find((cells) => cells[0] === '#7');
+		assert.deepEqual(row?.slice(-2), ['—', '—'], stdout);
+	});
+
+	test('should count a workflow run without a first job start in its runs and leave it out of the queue and run medians', () => {
+		const fetchWorkflowRuns = () => [
+			{ name: 'Preflight', createdAt: isoAt('10:00'), firstJobStartedAt: isoAt('10:04'), updatedAt: isoAt('10:20') },
+			{ name: 'Preflight', createdAt: isoAt('11:00'), firstJobStartedAt: null, updatedAt: isoAt('11:30') },
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[1, tokenRun]]), { fetchWorkflowRuns }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(
+			tableRows(stdout).find((cells) => cells[0] === 'Preflight'),
+			['Preflight', '2', '4.0 min', '16.0 min'],
+		);
+	});
+
+	test('should give a null cost when the longest matching price prefix lacks one of its four prices', async () => {
+		const priced = bucket(1_000_000, 0, 0, 0, 0);
+		const prices = { unit: 'USD per million tokens', models: { 'claude-opus': { input: 5, output: 25, cacheRead: 0.5 } } };
+
+		assert.equal(estimateCost({ ...tokensOfTotal(priced), byModel: { [opus]: priced } }, prices), null);
+	});
+
+	test('should count an injected run of the Tests workflow in the CI row', () => {
+		const fetchWorkflowRuns = () => [{ name: 'Tests', createdAt: isoAt('11:00'), firstJobStartedAt: isoAt('11:02'), updatedAt: isoAt('11:32') }];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[1, tokenRun]]), { fetchWorkflowRuns }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(
+			tableRows(stdout).find((cells) => cells[0] === 'CI'),
+			['CI', '1', '2.0 min', '30.0 min'],
+		);
+	});
+
+	test('should give each harness version cohort its run count, median wall-clock, median tokens and median estimated dollars', () => {
+		const runs = [
+			v4RunOf({
+				harnessVersion: 'abc1234',
+				phases: { plan: span(12), implement: span(30) },
+				tokensTotal: bucket(1_000_000, 100_000, 2_000_000, 400_000, 0.588),
+			}),
+			v4RunOf({ harnessVersion: 'def5678', phases: { plan: span(5) }, tokensTotal: bucket(10, 0, 0, 0, 0) }),
+			v4RunOf({ harnessVersion: 'abc1234', phases: { plan: span(18) }, tokensTotal: bucket(1_000_000, 0, 0, 0, 0) }),
+			runOf({ phases: { plan: span(9) } }),
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf(runs.map((run, index) => [index + 1, run]))),
+		);
+
+		assert.equal(code, 0, stderr);
+		const rows = tableRows(harnessSectionOf(stdout).join('\n')).slice(1);
+		assert.deepEqual(rows, [
+			['abc1234', '2', '30.0 min', '2250000', '$8.00'],
+			['def5678', '1', '5.0 min', '10', '$0.00'],
+			['unknown', '1', '9.0 min', '—', '—'],
+		]);
+	});
+});
+
+describe('buildRunMetricsBlock round windows', () => {
+	test('should bound the last first round by the review end, leaving an agent started after review in no round', () => {
+		const metricsText = metricsTextOf([
+			`review start ${isoAt('09:00')}`,
+			`round 1 first start ${isoAt('09:10')}`,
+			`review end ${isoAt('10:00')}`,
+			`curate start ${isoAt('10:00')}`,
+			`curate end ${isoAt('10:40')}`,
+		]);
+		const sessionLog = sessionLogOf(
+			['s1'],
+			[
+				{ session: 's1', agentId: 'panel', agentType: 'reviewer-correctness' },
+				{ session: 's1', agentId: 'curator', agentType: 'curator' },
+			],
+		);
+		const events = [tokenEvent(isoAt('09:15'), { agentId: 'panel', input: 10 }), tokenEvent(isoAt('10:30'), { agentId: 'curator', input: 20 })];
+
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(
+			tokens.agents.map(({ role, round }) => [role, round]),
+			[
+				['reviewer-correctness', 1],
+				['curator', null],
+			],
+		);
+		assert.deepEqual(tokens.byRound, [{ n: 1, panel: bucket(10, 0, 0, 0, 0), fix: null }]);
+	});
+
+	test('should keep curate agents out of the round before a post-approval round and put the post-approval panel in its own round', () => {
+		const metricsText = metricsTextOf([
+			`review start ${isoAt('10:10')}`,
+			`round 1 first start ${isoAt('10:10')}`,
+			`review end ${isoAt('10:30')}`,
+			`curate start ${isoAt('10:30')}`,
+			`curate end ${isoAt('10:40')}`,
+			`round 2 post-approval start ${isoAt('11:10')}`,
+		]);
+		const sessionLog = sessionLogOf(
+			['s1'],
+			[
+				{ session: 's1', agentId: 'first-panel', agentType: 'reviewer-correctness' },
+				{ session: 's1', agentId: 'curator', agentType: 'curator' },
+				{ session: 's1', agentId: 'late-panel', agentType: 'reviewer-correctness' },
+			],
+		);
+		const events = [
+			tokenEvent(isoAt('10:11'), { agentId: 'first-panel', input: 10 }),
+			tokenEvent(isoAt('10:35'), { agentId: 'curator', input: 20 }),
+			tokenEvent(isoAt('11:12'), { agentId: 'late-panel', input: 30 }),
+		];
+
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(
+			tokens.agents.map(({ round }) => round),
+			[1, null, 2],
+		);
+		assert.equal(tokens.byRound[0]?.fix, null);
+		assert.deepEqual(tokens.byRound[1]?.panel, bucket(30, 0, 0, 0, 0));
+	});
+});
+
+describe('default price table and module boundaries', () => {
+	test('should price one million tokens of each kind per model from the default price table by its longest matching prefix', () => {
+		const prices = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'model-prices.json'), 'utf8'));
+		const million = bucket(1_000_000, 1_000_000, 1_000_000, 1_000_000, 0.333);
+
+		const costs = Object.fromEntries(
+			[
+				'claude-opus-5-5',
+				'claude-opus-4-1-20250805',
+				'claude-opus-4-20250514',
+				'claude-opus-4-8',
+				'claude-3-5-haiku-20241022',
+				'claude-sonnet-5-5',
+			].map((model) => [model, estimateCost({ total: million, byModel: { [model]: million } }, prices)]),
+		);
+
+		assert.deepEqual(costs, {
+			'claude-opus-5-5': 29.2,
+			'claude-opus-4-1-20250805': 110.25,
+			'claude-opus-4-20250514': 110.25,
+			'claude-opus-4-8': 36.75,
+			'claude-3-5-haiku-20241022': 5.88,
+			'claude-sonnet-5-5': 14.6,
+		});
+	});
+
+	test('should keep run-metrics-block.mjs free of any import of run-metrics.mjs', () => {
+		const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'run-metrics-block.mjs'), 'utf8');
+
+		assert.equal(source.includes("from './run-metrics.mjs'"), false, 'run-metrics-block.mjs imports run-metrics.mjs again');
+	});
+});
+
+describe('buildRunMetricsBlock rounds of a continued agent', () => {
+	test('should count the fix-batch events of an agent continued from implement in the round whose window contains them, keeping its row on its first event', () => {
+		const metricsText = metricsTextOf([
+			`implement start ${isoAt('10:00')}`,
+			`implement end ${isoAt('10:30')}`,
+			`review start ${isoAt('10:30')}`,
+			`round 1 first start ${isoAt('10:30')}`,
+			`round 1 first end ${isoAt('10:40')}`,
+			`round 2 fix start ${isoAt('10:50')}`,
+			`review end ${isoAt('11:30')}`,
+		]);
+		const sessionLog = sessionLogOf(['s1'], [{ session: 's1', agentId: 'impl', agentType: 'implementer' }]);
+		const events = [
+			tokenEvent(isoAt('10:05'), { agentId: 'impl', input: 50 }),
+			tokenEvent(isoAt('10:45'), { agentId: 'impl', input: 70, output: 7 }),
+		];
+
+		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
+
+		assert.deepEqual(tokens.byRound[0], { n: 1, panel: null, fix: bucket(70, 7, 0, 0, 0) });
+		assert.deepEqual(
+			tokens.agents.map(({ role, phase, round, requests }) => ({ role, phase, round, requests })),
+			[{ role: 'implementer', phase: 'implement', round: null, requests: 2 }],
+		);
 	});
 });

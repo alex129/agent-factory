@@ -7,12 +7,13 @@ import { parseJsonLines } from './json-lines.mjs';
 const DONE_MODE = 'done';
 export const ASK_EVENT = 'ask';
 export const DONE_EVENT = 'done';
+export const APPROVALS_LOG_NAME = 'approvals.md';
 const GIT_ROOT_TIMEOUT_MS = 2000;
 
 const progressDirectory = (root) => join(root, 'openspec', 'progress');
 
 export function approvalLogPath(root) {
-	return join(progressDirectory(root), 'approvals.md');
+	return join(progressDirectory(root), APPROVALS_LOG_NAME);
 }
 
 function gitTopLevel(cwd) {
