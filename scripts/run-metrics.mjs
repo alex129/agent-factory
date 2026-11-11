@@ -83,8 +83,6 @@ const WORKFLOW_RUNS_ENDPOINT = 'repos/{owner}/{repo}/actions/runs';
 const WORKFLOW_RUN_FIELDS = '.workflow_runs[] | {id, name, createdAt: .created_at, updatedAt: .updated_at}';
 const FIRST_JOB_START_FIELDS = '{startedAt: ([.jobs[].started_at | select(. != null)] | min)}';
 
-export { summarizeApprovals };
-
 export class RunMetricsError extends Error {}
 
 export function parseRunMetrics(body) {

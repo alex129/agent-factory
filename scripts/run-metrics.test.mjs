@@ -7,7 +7,8 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { approvalLogPath, recordAsk, recordDone } from '../../harness/hooks/lib/approval-log.mjs';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
-import { aggregate, estimateCost, harnessCohorts, main, parseRunMetrics, RunMetricsError, summarizeApprovals } from './run-metrics.mjs';
+import { aggregate, estimateCost, harnessCohorts, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';
+import { summarizeApprovals } from './run-metrics-approvals.mjs';
 import { buildRunMetricsBlock, parseMetricsFile, renderRunMetricsComment } from './run-metrics-block.mjs';
 import { renderTokensTable, summarizeTokens } from './run-metrics-tokens.mjs';
 
@@ -2013,7 +2014,7 @@ describe('parseMetricsFile', () => {
 });
 
 describe('buildRunMetricsBlock', () => {
-	test('should build a v4 block with every key, all nine counts at zero, a null postMerge and a reason for every null field when the file holds no counter', async () => {
+	test('should build a v4 block with every key, all nine counts at zero, a null postMerge with its reason and a reason for each unrecorded size, harness version, verdict, diff and unobserved phase when the file holds no counter', async () => {
 		const block = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null }));
 
 		assert.equal(block.v, 4);
