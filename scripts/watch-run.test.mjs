@@ -577,4 +577,18 @@ describe('parseWatchArgs validation', () => {
 			assert.throws(() => parseWatchArgs(argv), WatchUsageError);
 		});
 	}
+
+	const missingValue = [
+		['a required flag whose value is another flag', ['tests', '--repo', 'o/r', '--sha', '--deadline-minutes'], '--sha'],
+		['an optional flag without a value at the end', ['tests', '--repo', 'o/r', '--sha', 'abc', '--deadline-minutes'], '--deadline-minutes'],
+	];
+
+	for (const [label, argv, flag] of missingValue) {
+		test(`should throw WatchUsageError naming the flag that needs a value when given ${label}`, () => {
+			assert.throws(
+				() => parseWatchArgs(argv),
+				(error) => error instanceof WatchUsageError && error.message === `${flag} needs a value`,
+			);
+		});
+	}
 });
