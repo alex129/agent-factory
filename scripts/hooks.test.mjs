@@ -540,7 +540,8 @@ for (const [label, command] of BURN_IN_ALLOWED) {
 
 const BURN_IN_BLOCKED = [
 	['two files', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts e2e/flows/y.integration.test.ts'],
-	['a chained command', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts && pnpm test'],
+	['a chained command', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts && git diff HEAD -- apps/web/src'],
+	['a command chained before it', 'git diff HEAD -- apps/web/src && node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts'],
 	['an unknown env', 'node scripts/harness/burn-in.mjs desktop e2e/flows/x.integration.test.ts'],
 	['a unit test file', 'node scripts/harness/burn-in.mjs web src/a.test.ts'],
 	['no file', 'node scripts/harness/burn-in.mjs web'],
@@ -551,6 +552,34 @@ for (const [label, command] of BURN_IN_BLOCKED) {
 		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in ${label}`);
 	});
 }
+
+const BURN_IN_NON_CANONICAL = [
+	['an absolute runner path on a directory', `node ${repoRoot}/scripts/harness/burn-in.mjs web e2e/flows/`],
+	['a node flag before the runner on a directory', 'node --no-warnings scripts/harness/burn-in.mjs web e2e/'],
+	['a dot segment inside the runner path on a directory', 'node scripts/harness/./burn-in.mjs web e2e/'],
+	['an absolute runner path on one file', `node ${repoRoot}/scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts`],
+	['a node flag before the runner on one file', 'node --no-warnings scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts'],
+	['a dot segment inside the runner path on one file', 'node scripts/harness/./burn-in.mjs web e2e/flows/x.integration.test.ts'],
+];
+
+for (const [label, command] of BURN_IN_NON_CANONICAL) {
+	test(`block-unscoped-test-runs blocks a non-canonical burn-in runner spelling: ${label}`, () => {
+		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in ${label}`);
+	});
+}
+
+test('block-unscoped-test-runs blocks the burn-in runner started by a node binary given by path', () => {
+	assertExit(
+		'block-unscoped-test-runs.sh',
+		bash('/usr/bin/node scripts/harness/burn-in.mjs web e2e/x.integration.test.ts'),
+		BLOCK,
+		'burn-in node by path',
+	);
+});
+
+test('block-unscoped-test-runs allows a command that only mentions the burn-in runner', () => {
+	assertExit('block-unscoped-test-runs.sh', bash('grep -n burn-in.mjs docs/harness/README.md'), ALLOW, 'grep for burn-in.mjs');
+});
 
 test('block-unscoped-test-runs allows the dot-slash spelling of the burn-in runner on one file', () => {
 	assertExit(

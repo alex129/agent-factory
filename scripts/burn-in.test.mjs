@@ -283,3 +283,179 @@ describe('main default log writer', () => {
 		assert.equal(readFileSync(logPath, 'utf8'), 'FULL-LOG-OF-RUN-1\nsecond line\n');
 	});
 });
+
+describe('several files', () => {
+	const SECOND_WEB_FILE = 'e2e/a/c.integration.test.ts';
+
+	test('should put every file in the argv when two files are given', () => {
+		assert.deepEqual(burnInCommand(binding, 'web', [WEB_FILE, SECOND_WEB_FILE]), [
+			'pnpm',
+			'--filter',
+			'web',
+			'exec',
+			'playwright',
+			'test',
+			'--retries=0',
+			WEB_FILE,
+			SECOND_WEB_FILE,
+		]);
+	});
+
+	test('should run both files on every run and report two files when main gets two files', async () => {
+		const script = scriptedRuns([
+			{ code: 0, output: 'a', ms: 10_000 },
+			{ code: 0, output: 'b', ms: 11_000 },
+			{ code: 0, output: 'c', ms: 12_000 },
+		]);
+		const stdout = stream();
+		const code = await main(['web', WEB_FILE, SECOND_WEB_FILE], {
+			execute: script.execute,
+			writeLog: script.writeLog,
+			now: script.now,
+			loadBinding: () => binding,
+			stdout,
+			stderr: stream(),
+		});
+		assert.equal(code, 0);
+		assert.equal(script.calls.length, 3);
+		for (const argv of script.calls) {
+			assert.deepEqual(argv.slice(-2), [WEB_FILE, SECOND_WEB_FILE]);
+		}
+		assert.equal(reportLines(stdout.text()).at(-1), 'burn-in web: 3/3 pass (10s, 11s, 12s) — 2 files');
+	});
+});
+
+describe('main streamed output', () => {
+	function mainDeps(script, stdout) {
+		return { execute: script.execute, writeLog: script.writeLog, now: script.now, loadBinding: () => binding, stdout, stderr: stream() };
+	}
+
+	test('should write each run line to stdout before the next run starts', async () => {
+		const script = scriptedRuns([
+			{ code: 0, output: 'a', ms: 41_000 },
+			{ code: 0, output: 'b', ms: 38_000 },
+			{ code: 0, output: 'c', ms: 39_000 },
+		]);
+		const stdout = stream();
+		const seenAtStart = [];
+		const execute = script.execute;
+		script.execute = (argv) => {
+			seenAtStart.push(stdout.text());
+			return execute(argv);
+		};
+		await main(['web', WEB_FILE], mainDeps(script, stdout));
+		assert.equal(seenAtStart[1], 'run 1/3 pass 41s\n');
+		assert.equal(seenAtStart[2], 'run 1/3 pass 41s\nrun 2/3 pass 38s\n');
+	});
+
+	test('should write the failed run line before its tail and the summary when run 2 fails', async () => {
+		const script = scriptedRuns([
+			{ code: 0, output: 'a', ms: 41_000 },
+			{ code: 1, output: 'boom', ms: 39_000 },
+		]);
+		const stdout = stream();
+		const code = await main(['web', WEB_FILE], mainDeps(script, stdout));
+		assert.equal(stdout.text(), 'run 1/3 pass 41s\nrun 2/3 fail 39s — log /tmp/burn-in/run-2.log\nboom\nburn-in web: FAIL at run 2/3\n');
+		assert.equal(code, 1);
+	});
+
+	test('should print the unchanged full report when every run passes', async () => {
+		const script = scriptedRuns([
+			{ code: 0, output: 'a', ms: 41_000 },
+			{ code: 0, output: 'b', ms: 38_000 },
+			{ code: 0, output: 'c', ms: 39_000 },
+		]);
+		const stdout = stream();
+		const code = await main(['web', WEB_FILE], mainDeps(script, stdout));
+		assert.equal(stdout.text(), 'run 1/3 pass 41s\nrun 2/3 pass 38s\nrun 3/3 pass 39s\nburn-in web: 3/3 pass (41s, 38s, 39s) — 1 file\n');
+		assert.equal(code, 0);
+	});
+
+	test('should print the same seconds in the run line and the summary when the clock reads straddle a half second', async () => {
+		let clock = 0;
+		const now = () => {
+			clock += 1;
+			return clock;
+		};
+		const stdout = stream();
+		const code = await main(['web', WEB_FILE], {
+			execute: async () => {
+				clock += 41_497;
+				return { code: 0, output: '' };
+			},
+			writeLog: (n) => {
+				clock += 10;
+				return `/tmp/burn-in/run-${n}.log`;
+			},
+			now,
+			loadBinding: () => binding,
+			stdout,
+			stderr: stream(),
+		});
+		const lines = reportLines(stdout.text());
+		const streamed = lines.filter((line) => line.startsWith('run ')).map((line) => line.split(' ')[3]);
+		const summary = lines
+			.at(-1)
+			.match(/\((.*)\)/)?.[1]
+			.split(', ');
+		assert.equal(code, 0);
+		assert.deepEqual(streamed, summary);
+	});
+});
+
+describe('main default executor', () => {
+	function bindingRunning(template) {
+		return { tests: { verification: { burn_in_web: `${template} <file>…` } } };
+	}
+
+	async function runWithDefaultExecutor(template) {
+		const logs = [];
+		const stdout = stream();
+		const code = await main(['web', WEB_FILE], {
+			writeLog: (n, output) => {
+				logs.push({ n, output });
+				return `/tmp/burn-in/run-${n}.log`;
+			},
+			loadBinding: () => bindingRunning(template),
+			stdout,
+			stderr: stream(),
+		});
+		return { code, logs, lines: reportLines(stdout.text()) };
+	}
+
+	test('should pass every run when the command exits 0', async () => {
+		const result = await runWithDefaultExecutor("node -e process.stdout.write('ok')");
+		assert.equal(result.code, 0);
+		assert.deepEqual(
+			result.logs.map((log) => log.output),
+			['ok', 'ok', 'ok'],
+		);
+		assert.match(result.lines.at(-1), /^burn-in web: 3\/3 pass \(\d+s, \d+s, \d+s\) — 1 file$/);
+	});
+
+	test('should fail the run and capture both stdout and stderr when the command exits non-zero', async () => {
+		const result = await runWithDefaultExecutor("node -e process.stdout.write('OUT-TEXT\\n');process.stderr.write('ERR-TEXT\\n');process.exit(3)");
+		assert.equal(result.code, 1);
+		assert.equal(result.logs.length, 1);
+		assert.match(result.logs[0].output, /OUT-TEXT/);
+		assert.match(result.logs[0].output, /ERR-TEXT/);
+		assert.ok(result.lines.includes('OUT-TEXT'));
+		assert.ok(result.lines.includes('ERR-TEXT'));
+		assert.equal(result.lines.at(-1), 'burn-in web: FAIL at run 1/3');
+	});
+
+	test('should fail the run when the command is killed by a signal', async () => {
+		const result = await runWithDefaultExecutor("node -e process.kill(process.pid,'SIGKILL')");
+		assert.equal(result.code, 1);
+		assert.equal(result.logs.length, 1);
+		assert.equal(result.lines.at(-1), 'burn-in web: FAIL at run 1/3');
+	});
+
+	test('should fail the run with the spawn error in its log when the command does not exist', async () => {
+		const result = await runWithDefaultExecutor('fluxput-burn-in-missing-command');
+		assert.equal(result.code, 1);
+		assert.equal(result.logs.length, 1);
+		assert.match(result.logs[0].output, /ENOENT/);
+		assert.equal(result.lines.at(-1), 'burn-in web: FAIL at run 1/3');
+	});
+});

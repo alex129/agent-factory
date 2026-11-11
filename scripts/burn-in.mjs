@@ -63,17 +63,48 @@ function filesLabel(files) {
 	return files.length === 1 ? '1 file' : `${files.length} files`;
 }
 
-export function formatBurnInReport(summary, { env, files, tailLines }) {
-	const lines = summary.runs.map((run, index) => runLine({ n: index + 1, ...run }, summary.total));
+function runLines(summary) {
+	return summary.runs.map((run, index) => runLine({ n: index + 1, ...run }, summary.total));
+}
+
+function closingLines(summary, { env, files, tailLines }) {
 	if (summary.passed) {
 		const seconds = summary.runs.map((run) => `${run.seconds}s`).join(', ');
-		lines.push(`burn-in ${env}: ${summary.runs.length}/${summary.total} pass (${seconds}) — ${filesLabel(files)}`);
-		return `${lines.join('\n')}\n`;
+		return [`burn-in ${env}: ${summary.runs.length}/${summary.total} pass (${seconds}) — ${filesLabel(files)}`];
 	}
 	const failed = summary.runs.at(-1);
-	lines.push(...tailOf(failed.output, tailLines));
-	lines.push(`burn-in ${env}: FAIL at run ${summary.runs.length}/${summary.total}`);
+	return [...tailOf(failed.output, tailLines), `burn-in ${env}: FAIL at run ${summary.runs.length}/${summary.total}`];
+}
+
+function linesText(lines) {
 	return `${lines.join('\n')}\n`;
+}
+
+export function formatBurnInReport(summary, options) {
+	return linesText([...runLines(summary), ...closingLines(summary, options)]);
+}
+
+function streamingRun({ execute, writeLog, now, total, stdout }) {
+	const measuredSeconds = [];
+	let code = 0;
+	return {
+		execute: async (argv) => {
+			const startedAt = now();
+			const result = await execute(argv);
+			measuredSeconds.push(Math.round((now() - startedAt) / MS_PER_SECOND));
+			code = result.code;
+			return result;
+		},
+		writeLog: (n, output) => {
+			const logPath = writeLog(n, output);
+			stdout.write(linesText([runLine({ n, passed: code === 0, seconds: measuredSeconds.at(-1), logPath }, total)]));
+			return logPath;
+		},
+		withMeasuredSeconds: (summary) => ({
+			...summary,
+			runs: summary.runs.map((run, index) => ({ ...run, seconds: measuredSeconds[index] })),
+		}),
+	};
 }
 
 function executeInRepository(argv) {
@@ -117,14 +148,16 @@ export async function main(
 		return EXIT_USAGE;
 	}
 	const command = burnInCommand(loadBinding(), options.env, options.files);
-	const summary = await runBurnIn({
-		command,
-		runs: RUN_COUNT,
+	const streaming = streamingRun({
 		execute,
 		writeLog: writeLog ?? logWriterFor(options.env, now()),
 		now,
+		total: RUN_COUNT,
+		stdout,
 	});
-	stdout.write(formatBurnInReport(summary, { env: options.env, files: options.files, tailLines: TAIL_LINES }));
+	const measured = await runBurnIn({ command, runs: RUN_COUNT, execute: streaming.execute, writeLog: streaming.writeLog, now });
+	const summary = streaming.withMeasuredSeconds(measured);
+	stdout.write(linesText(closingLines(summary, { env: options.env, files: options.files, tailLines: TAIL_LINES })));
 	return summary.passed ? EXIT_PASS : EXIT_FAIL;
 }
 

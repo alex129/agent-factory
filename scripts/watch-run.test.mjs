@@ -450,4 +450,131 @@ describe('main outcomes', () => {
 		assert.equal(result.stdout.chunks.length, 0);
 		assert.equal(gh.calls.length, 0);
 	});
+
+	test('should report the latest completed gate check of the watched run and its attempt when the gate ran twice', async () => {
+		const testsRun = { id: 42, name: 'Tests', head_sha: 'abc', status: 'completed', conclusion: 'success', run_attempt: 2 };
+		const gh = routedExec([
+			[
+				/check-runs/,
+				[
+					{
+						total_count: 2,
+						check_runs: [
+							{
+								id: 1,
+								name: 'CI',
+								status: 'completed',
+								conclusion: 'failure',
+								completed_at: '2026-11-11T10:00:00Z',
+								html_url: 'https://github.com/o/r/actions/runs/42/job/1',
+							},
+							{
+								id: 2,
+								name: 'CI',
+								status: 'completed',
+								conclusion: 'success',
+								completed_at: '2026-11-11T10:30:00Z',
+								html_url: 'https://github.com/o/r/actions/runs/42/job/2',
+							},
+						],
+					},
+				],
+			],
+			[/actions\/runs\?head_sha=abc/, [{ workflow_runs: [testsRun] }]],
+		]);
+		const result = await watch(['tests', '--repo', 'o/r', '--sha', 'abc'], gh);
+		assert.equal(result.code, 0);
+		const line = JSON.parse(result.lines[0]);
+		assert.equal(line.outcome, 'completed');
+		assert.equal(line.gate?.id, 2);
+		assert.equal(line.gate?.conclusion, 'success');
+		assert.equal(line.run_attempt, 2);
+	});
+
+	test('should report the latest completed gate check of the sha when no check run names the watched run', async () => {
+		const testsRun = { id: 42, name: 'Tests', head_sha: 'abc', status: 'completed', conclusion: 'success', run_attempt: 1 };
+		const gh = routedExec([
+			[
+				/check-runs/,
+				[
+					{
+						total_count: 2,
+						check_runs: [
+							{
+								id: 1,
+								name: 'CI',
+								status: 'completed',
+								conclusion: 'failure',
+								completed_at: '2026-11-11T10:00:00Z',
+								html_url: 'https://github.com/o/r/runs/1',
+							},
+							{
+								id: 2,
+								name: 'CI',
+								status: 'completed',
+								conclusion: 'success',
+								completed_at: '2026-11-11T10:30:00Z',
+								html_url: 'https://github.com/o/r/runs/2',
+							},
+						],
+					},
+				],
+			],
+			[/actions\/runs\?head_sha=abc/, [{ workflow_runs: [testsRun] }]],
+		]);
+		const result = await watch(['tests', '--repo', 'o/r', '--sha', 'abc'], gh);
+		assert.equal(result.code, 0);
+		assert.equal(JSON.parse(result.lines[0]).gate?.id, 2);
+	});
+
+	test('should print a completed line with a null gate when the sha has no gate check run', async () => {
+		const gh = routedExec([
+			[/check-runs/, [{ total_count: 0, check_runs: [] }]],
+			[/actions\/runs\?head_sha=s/, [{ workflow_runs: [testsCompleted] }]],
+		]);
+		const result = await watch(TESTS_ARGV, gh);
+		assert.equal(result.code, 0);
+		assert.equal(result.stdout.chunks.length, 1);
+		const line = JSON.parse(result.lines[0]);
+		assert.equal(line.outcome, 'completed');
+		assert.equal(line.runId, 90);
+		assert.ok('gate' in line, `received ${result.lines[0]}`);
+		assert.equal(line.gate, null);
+	});
+
+	test('should print one deadline line with the run when the dispatched preflight run is found but never finishes', async () => {
+		const run = { id: 77, name: 'Preflight', head_sha: 's', created_at: '2026-11-11T10:00:30Z', status: 'in_progress', conclusion: null };
+		const gh = routedExec([
+			[/\/jobs/, [{ jobs: [{ name: 'Preflight', status: 'queued', conclusion: null }] }]],
+			[/actions\/runs\/77/, [run]],
+			[/actions\/workflows\/preflight\.yml\/runs/, [{ workflow_runs: [run] }]],
+		]);
+		const result = await watch([...PREFLIGHT_ARGV, '--deadline-minutes', '5'], gh);
+		assert.equal(result.code, 0);
+		assert.equal(result.stdout.chunks.length, 1);
+		const line = JSON.parse(result.lines[0]);
+		assert.equal(line.outcome, 'deadline');
+		assert.equal(line.runId, 77);
+		assert.ok(result.elapsedMs >= 5 * 60_000 && result.elapsedMs <= 6 * 60_000, `watched for ${result.elapsedMs} ms`);
+	});
+});
+
+describe('parseWatchArgs validation', () => {
+	const invalid = [
+		['an unknown flag', [...PREFLIGHT_ARGV, '--foo', 'x']],
+		['a flag without a value at the end', ['tests', '--repo', 'o/r', '--sha']],
+		['a flag followed by another flag', ['tests', '--sha', '--repo', 'o/r']],
+		['a zero deadline', ['tests', '--repo', 'o/r', '--sha', 's', '--deadline-minutes', '0']],
+		['a negative deadline', ['tests', '--repo', 'o/r', '--sha', 's', '--deadline-minutes', '-5']],
+		['a non-numeric deadline', ['tests', '--repo', 'o/r', '--sha', 's', '--deadline-minutes', 'abc']],
+		['a non-numeric interval', ['tests', '--repo', 'o/r', '--sha', 's', '--interval-seconds', 'NaN']],
+		['an unparsable dispatch time', ['preflight', '--repo', 'o/r', '--branch', 'b', '--sha', 's', '--dispatched-at', 'not-a-date']],
+		['no kind', []],
+	];
+
+	for (const [label, argv] of invalid) {
+		test(`should throw WatchUsageError when given ${label}`, () => {
+			assert.throws(() => parseWatchArgs(argv), WatchUsageError);
+		});
+	}
 });

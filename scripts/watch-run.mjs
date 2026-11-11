@@ -151,6 +151,7 @@ function runFields(run) {
 		conclusion: run.conclusion ?? null,
 		head_sha: run.head_sha ?? null,
 		created_at: run.created_at ?? null,
+		run_attempt: run.run_attempt ?? null,
 	};
 }
 
@@ -163,6 +164,31 @@ function jobFields(job) {
 		completed_at: job.completed_at ?? null,
 		html_url: job.html_url ?? null,
 	};
+}
+
+function isCheckOfRun(checkRun, runId) {
+	return String(checkRun.html_url ?? '').includes(`/actions/runs/${runId}/`);
+}
+
+function completionRank(checkRun) {
+	const completedAt = Date.parse(checkRun.completed_at ?? '');
+	return Number.isNaN(completedAt) ? Number.NEGATIVE_INFINITY : completedAt;
+}
+
+function isLaterCheck(candidate, current) {
+	const candidateRank = completionRank(candidate);
+	const currentRank = completionRank(current);
+	if (candidateRank !== currentRank) return candidateRank > currentRank;
+	return Number(candidate.id) > Number(current.id);
+}
+
+function latestGateCheck(checkRuns, runId) {
+	const ofRun = checkRuns.filter((checkRun) => isCheckOfRun(checkRun, runId));
+	const scoped = ofRun.length > 0 ? ofRun : checkRuns;
+	const completed = scoped.filter((checkRun) => checkRun.status === COMPLETED_STATUS);
+	const candidates = completed.length > 0 ? completed : scoped;
+	if (candidates.length === 0) return undefined;
+	return candidates.reduce((latest, checkRun) => (isLaterCheck(checkRun, latest) ? checkRun : latest));
 }
 
 function gateFields(checkRun) {
@@ -224,7 +250,7 @@ async function watchTests(options, names, context) {
 	if (watch.outcome === 'deadline')
 		return { outcome: 'deadline', run: latest.run, polls: watch.polls, reason: 'the run did not complete before the watch deadline' };
 	const checks = await api(`commits/${options.sha}/check-runs?check_name=${encodeURIComponent(names.gateName)}&filter=all`);
-	return { outcome: 'completed', run: latest.run, polls: watch.polls, gate: gateFields((checks.check_runs ?? [])[0]) };
+	return { outcome: 'completed', run: latest.run, polls: watch.polls, gate: gateFields(latestGateCheck(checks.check_runs ?? [], latest.run.id)) };
 }
 
 function roundedMinutes(ms) {
