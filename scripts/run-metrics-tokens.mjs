@@ -14,8 +14,8 @@ const NOT_MEASURED_NO_SESSIONS = 'sin sesiones';
 const NOT_MEASURED_TELEMETRY_OFF = 'telemetría no activada';
 const CACHE_RATIO_FACTOR = 1000;
 const PERCENT = 100;
-const MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
-const MILESTONE_START = 'start';
+export const MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
+export const MILESTONE_START = 'start';
 const TOKEN_TABLE_HEADER = '| rol / fase | entrada | salida | lectura caché | escritura caché | % caché | total |';
 const TOKEN_TABLE_SEPARATOR = '|---|---|---|---|---|---|---|';
 
@@ -44,12 +44,12 @@ function cacheRatio({ input, cacheRead, cacheCreation }) {
 	return denominator === 0 ? null : Math.round((cacheRead / denominator) * CACHE_RATIO_FACTOR) / CACHE_RATIO_FACTOR;
 }
 
-function bucketOf(events) {
+export function bucketOf(events) {
 	const sums = Object.fromEntries(TOKEN_FIELDS.map((field) => [field, events.reduce((sum, event) => sum + numberOrZero(event[field]), 0)]));
 	return { ...sums, cacheRatio: cacheRatio(sums) };
 }
 
-function bucketsBy(events, labelOf) {
+export function bucketsBy(events, labelOf) {
 	const groups = new Map();
 	for (const event of events) {
 		const label = labelOf(event);
@@ -92,7 +92,7 @@ function isBeforeFirstMilestone(event, { firstMilestone }) {
 	return firstMilestone !== null && Date.parse(event.timestamp) < firstMilestone;
 }
 
-function phaseOf(event, { spans }) {
+export function phaseOf(event, { spans }) {
 	const at = Date.parse(event.timestamp);
 	const containing = spans.find((span) => at >= span.start && at < span.end);
 	return containing === undefined ? null : containing.phase;
@@ -108,32 +108,45 @@ function agentTypesOf(records) {
 	);
 }
 
-function hasAgentId(event) {
+export function hasAgentId(event) {
 	return typeof event.agentId === 'string' && event.agentId !== '';
 }
 
-function roleOf(event, agentTypes) {
-	if (event.querySource === AUXILIARY_QUERY_SOURCE) return AUXILIARY_ROLE;
+export function isAuxiliaryQuery(event) {
+	return event.querySource === AUXILIARY_QUERY_SOURCE;
+}
+
+export function agentKeyOf(event) {
+	return agentKey(event.sessionId, event.agentId);
+}
+
+export function roleOf(event, agentTypes) {
+	if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
 	if (!hasAgentId(event)) return LEADER_ROLE;
-	return agentTypes.get(agentKey(event.sessionId, event.agentId)) ?? UNKNOWN_LABEL;
+	return agentTypes.get(agentKeyOf(event)) ?? UNKNOWN_LABEL;
 }
 
 function modelOf(event) {
 	return typeof event.model === 'string' && event.model !== '' ? event.model : UNKNOWN_LABEL;
 }
 
-export function summarizeTokens({ events, sessionLog, metricsText, codex }) {
-	if (codex === true) return unmeasuredTokens(NOT_MEASURED_CODEX);
-	if (!Array.isArray(events)) return unmeasuredTokens(NOT_MEASURED_NO_RECEIVER);
+export function collectRunEvents({ events, sessionLog, metricsText, codex }) {
+	if (codex === true) return { unmeasuredReason: NOT_MEASURED_CODEX };
+	if (!Array.isArray(events)) return { unmeasuredReason: NOT_MEASURED_NO_RECEIVER };
 	const records = parseJsonLines(sessionLog ?? '');
 	const sessions = new Set(records.filter((record) => record.event === SESSION_EVENT).map((record) => record.session));
-	if (sessions.size === 0) return unmeasuredTokens(NOT_MEASURED_NO_SESSIONS);
+	if (sessions.size === 0) return { unmeasuredReason: NOT_MEASURED_NO_SESSIONS };
 	const milestones = parseMilestones(metricsText);
 	const runEvents = events.filter(
 		(event) => event !== null && typeof event === 'object' && sessions.has(event.sessionId) && !isBeforeFirstMilestone(event, milestones),
 	);
-	if (runEvents.length === 0) return unmeasuredTokens(NOT_MEASURED_TELEMETRY_OFF);
-	const agentTypes = agentTypesOf(records);
+	if (runEvents.length === 0) return { unmeasuredReason: NOT_MEASURED_TELEMETRY_OFF };
+	return { unmeasuredReason: null, runEvents, milestones, agentTypes: agentTypesOf(records) };
+}
+
+export function summarizeTokens(run) {
+	const { unmeasuredReason, runEvents, milestones, agentTypes } = collectRunEvents(run);
+	if (unmeasuredReason !== null) return unmeasuredTokens(unmeasuredReason);
 	return {
 		total: bucketOf(runEvents),
 		byRole: bucketsBy(runEvents, (event) => roleOf(event, agentTypes)),

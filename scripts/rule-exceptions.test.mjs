@@ -9,6 +9,7 @@ import { lineNumberAt } from '../ci/lint-e2e-stability.mjs';
 import { HARNESS_ENVIRONMENT, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS, renderEnvironmentConfigBlock } from './build.mjs';
 import { loadProjectBinding, PROJECT_BINDING_FILE, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 import { aggregate } from './run-metrics.mjs';
+import { parseMetricsFile } from './run-metrics-block.mjs';
 
 const repoRoot = process.env.RULE_EXCEPTIONS_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -1430,11 +1431,33 @@ test('leader step 1 records every phase run-metrics.mjs aggregates in the metric
 	}
 });
 
-test('deliver-pr Pull request writes the one-line v3 run-metrics comment with every field run-metrics.mjs reads', () => {
+test('deliver-pr Pull request writes the one-line v4 run-metrics comment that the run-metrics.mjs block subcommand prints, with every field it carries', () => {
 	const bullet = deliverPrMetricsBullet();
-	const comment = bullet.match(/`<!-- run-metrics \{"v":3,[^`\n]*\} -->`/);
-	assert.ok(comment, 'the `## Métricas` section lost its one-line hidden `<!-- run-metrics {"v":3,…} -->` comment');
-	for (const field of ['v', 'lane', 'size', 'resumed', 'phases', 'rounds', 'approvals', 'quality', 'tokens', 'diff']) {
+	const comment = bullet.match(/`<!-- run-metrics \{"v":4,[^`\n]*\} -->`/);
+	assert.ok(comment, 'the `## Métricas` section lost its one-line hidden `<!-- run-metrics {"v":4,…} -->` comment');
+	assert.ok(
+		bullet.slice(comment.index).includes('`node scripts/harness/run-metrics.mjs block '),
+		'the run-metrics comment is no longer the output of `node scripts/harness/run-metrics.mjs block`',
+	);
+	for (const field of [
+		'v',
+		'lane',
+		'size',
+		'resumed',
+		'phases',
+		'rounds',
+		'approvals',
+		'quality',
+		'tokens',
+		'diff',
+		'harnessVersion',
+		'nullReasons',
+		'idleMinutes',
+		'byRolePhase',
+		'byRound',
+		'agents',
+		'agentsOmitted',
+	]) {
 		assert.ok(bullet.includes(`\`${field}\``), `the run-metrics JSON lost its field \`${field}\``);
 	}
 	const roundKeys = bullet.match(/`rounds` \(one object `\{([^}`]*)\}`/);
@@ -1445,6 +1468,29 @@ test('deliver-pr Pull request writes the one-line v3 run-metrics comment with ev
 	for (const key of ['count', 'waitMinutes', 'ciFixRounds', 'preflightRounds']) {
 		assert.ok(bullet.includes(`"${key}"`), `the run-metrics JSON lost the key "${key}"`);
 	}
+});
+
+test('leader step 1 writes every identity line that run-metrics-block.mjs parseMetricsFile reads', () => {
+	const stepOne = leaderNumberedStep(1);
+	for (const [key, value] of [
+		['issue', 'FLUX-1'],
+		['change', 'none'],
+		['lane', 'change'],
+		['size', 'M'],
+		['environments', 'harness'],
+		['context', 'interactive'],
+		['harnessVersion', 'abc1234'],
+	]) {
+		assert.notEqual(parseMetricsFile(`${key} ${value}\n`)[key], null, `parseMetricsFile no longer reads the \`${key}\` line`);
+		assert.ok(stepOne.includes(`\`${key} <`), `leader step 1 lost the \`${key} <…>\` identity line`);
+	}
+});
+
+test('leader step 10 takes the run-metrics comment from the run-metrics.mjs block subcommand', () => {
+	assert.ok(
+		leaderNumberedStep(10).includes('`node scripts/harness/run-metrics.mjs block '),
+		'leader step 10 no longer prints the run-metrics comment with `node scripts/harness/run-metrics.mjs block`',
+	);
 });
 
 test('the harness README harness:metrics command is the package.json harness:metrics script', () => {
