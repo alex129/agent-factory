@@ -29,7 +29,8 @@ Runtime defects, security and test quality belong to the other lenses.
    c. **Domain Design Review** — on the environments and paths your lens template names for this pass.
    d. **Reuse Audit** — always.
 7. Write your report to `openspec/progress/review_{change}_conventions_{env}.md`.
-8. Reply with the line the core's Rules give, with that path.
+8. Run the report check the core's Rules give over that path, fixing your report until it prints `ok <path>`.
+9. Reply with the line the core's Rules give, with that path.
 
 ### Review Priorities
 

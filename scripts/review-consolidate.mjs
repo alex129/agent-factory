@@ -34,6 +34,7 @@ export const RESOLUTIONS_INFO_STRING = 'json resolutions';
 export const VERDICT_INFO_STRING = 'json verdict';
 export const MERGE_COMMAND = 'merge';
 export const FINALIZE_COMMAND = 'finalize';
+export const CHECK_COMMAND = 'check';
 export const REFUTED_HEADING = '### Refuted';
 export const PREVIOUS_HEADING = '### Previous Report';
 export const POLISH_HEADING = '### Polish Review';
@@ -73,7 +74,7 @@ const NO_ID = 0;
 const JSON_INDENT = 2;
 const METRICS_PREFIX = 'Metrics: ';
 const USAGE =
-	'usage: review-consolidate.mjs merge --change <c> [--previous <path> [--polish]] | finalize --change <c> [--previous <path> [--polish]] [--unverified <id>]…';
+	'usage: review-consolidate.mjs merge --change <c> [--previous <path> [--polish]] | finalize --change <c> [--previous <path> [--polish]] [--unverified <id>]… | check <report>';
 
 export class ConsolidationError extends Error {}
 
@@ -1087,7 +1088,19 @@ export function parseArguments(argv) {
 	return { command, change, previous, polish, unverified: [...new Set(unverified)].sort(compareIds) };
 }
 
+function parseCheckArguments(args) {
+	if (args.length !== 1 || args[0].startsWith(FLAG_PREFIX)) fail(USAGE);
+	return { report: args[0] };
+}
+
+function runCheck({ cwd, report }) {
+	parseLensReport(readTextFile(path.resolve(cwd, report), report), report);
+	return `ok ${report}\n`;
+}
+
 export function main(argv, cwd) {
+	const [command, ...args] = argv;
+	if (command === CHECK_COMMAND) return runCheck({ cwd, ...parseCheckArguments(args) });
 	const options = parseArguments(argv);
 	if (options.command === MERGE_COMMAND) {
 		const { outputPath, needsVerification } = runMerge({ cwd, ...options });

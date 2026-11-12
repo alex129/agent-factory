@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { HARNESS_ENVIRONMENT_PATHS } from './project-binding.mjs';
 import { summarizeApprovals } from './run-metrics-approvals.mjs';
 import { MINUTE_MS, roundToOneDecimal } from './run-metrics-time.mjs';
 import {
@@ -30,7 +32,7 @@ const COUNT_KEYS = [
 	'doubts',
 	'followUps',
 ];
-const QUALITY_KEYS = ['ciFixRounds', 'preflightRounds'];
+const QUALITY_KEYS = ['ciFixRounds', 'preflightRounds', 'preflightStalls'];
 const REPLAN_KEY = 'replan';
 const REPLAN_TRUE = 'true';
 const VERDICT_KEY = 'verdict';
@@ -52,6 +54,8 @@ const NOT_RECORDED_REASON = 'no registrado';
 const NOT_MEASURED_REASON = 'no medido';
 const POST_MERGE_REASON = 'reservado para una rutina posterior al merge';
 const IDLE_UNMEASURED_REASON = 'tokens no medidos';
+const UNREADABLE_EVENTS_LOG_REASON = 'registro de eventos no legible';
+const NO_AGENT_REQUEST_REASON = 'el agente no tiene peticiones en el registro de eventos';
 const NULL_FIELD_REASONS = {
 	issue: NOT_RECORDED_REASON,
 	change: NOT_RECORDED_REASON,
@@ -235,6 +239,25 @@ function contextSize(event) {
 	return numberOrZero(event.input) + numberOrZero(event.cacheRead) + numberOrZero(event.cacheCreation);
 }
 
+function unmeasuredAgentContext(agentId, threshold, reason) {
+	return { agentId, requests: 0, lastContext: null, peakContext: null, threshold, overThreshold: null, reason };
+}
+
+export function agentContextUsage({ events, agentId, threshold }) {
+	if (events === null) return unmeasuredAgentContext(agentId, threshold, UNREADABLE_EVENTS_LOG_REASON);
+	const requests = chronological(events.filter((event) => event?.agentId === agentId && !isAuxiliaryQuery(event)));
+	if (requests.length === 0) return unmeasuredAgentContext(agentId, threshold, NO_AGENT_REQUEST_REASON);
+	const lastContext = contextSize(requests.at(-1));
+	return {
+		agentId,
+		requests: requests.length,
+		lastContext,
+		peakContext: Math.max(...requests.map(contextSize)),
+		threshold,
+		overThreshold: lastContext > threshold,
+	};
+}
+
 function launchedAgentOf(events, { agentTypes, milestones, windows }) {
 	const [first] = events;
 	const { input, output, cacheRead, cacheCreation } = bucketOf(events);
@@ -329,7 +352,37 @@ function nullReasonsOf(block, diffError) {
 	return reasons;
 }
 
-export function buildRunMetricsBlock({ metricsText, events, sessionLog, approvalsText, diff, diffError, codex }) {
+export function harnessVersionAtGit({ planStart, cwd = process.cwd() }) {
+	const before = planStart === null || planStart === undefined ? [] : [`--before=${planStart}`];
+	const output = execFileSync('git', ['log', '-1', '--format=%h', ...before, '--', ...HARNESS_ENVIRONMENT_PATHS], {
+		cwd,
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'pipe'],
+	});
+	const shortCommit = output.trim();
+	return shortCommit === '' ? null : shortCommit;
+}
+
+export function isHarnessVersion(value) {
+	return typeof value === 'string' && value !== '';
+}
+
+export function lookedUpHarnessVersion(harnessVersionAt, planStart) {
+	try {
+		const version = harnessVersionAt(planStart);
+		return isHarnessVersion(version) ? version : null;
+	} catch {
+		return null;
+	}
+}
+
+function harnessVersionOfMetrics(metrics, harnessVersionAt) {
+	if (metrics.harnessVersion !== null) return metrics.harnessVersion;
+	if (typeof harnessVersionAt !== 'function') return null;
+	return lookedUpHarnessVersion(harnessVersionAt, metrics.phases.plan.start);
+}
+
+export function buildRunMetricsBlock({ metricsText, events, sessionLog, approvalsText, diff, diffError, codex, harnessVersionAt }) {
 	const metrics = parseMetricsFile(metricsText);
 	const run = collectRunEvents({ events, sessionLog, metricsText, codex });
 	const block = {
@@ -340,7 +393,7 @@ export function buildRunMetricsBlock({ metricsText, events, sessionLog, approval
 		size: metrics.size,
 		environments: metrics.environments,
 		context: metrics.context,
-		harnessVersion: metrics.harnessVersion,
+		harnessVersion: harnessVersionOfMetrics(metrics, harnessVersionAt),
 		resumed: metrics.resumed,
 		verdict: metrics.verdict,
 		phases: phasesWithIdle(metrics.phases, run),

@@ -18,6 +18,9 @@ const OPTION_KEYS = {
 	'--deadline-minutes': 'deadlineMinutes',
 	'--interval-seconds': 'intervalSeconds',
 };
+export const STALL_MINUTES = 10;
+const STALL_REASON = `no job of the run started within ${STALL_MINUTES} minutes`;
+const NOT_STARTED_JOB_STATUSES = ['queued', 'waiting', 'pending', 'requested'];
 const COMPLETED_STATUS = 'completed';
 const CANCELLED_CONCLUSION = 'cancelled';
 const PREFLIGHT_LISTING_SIZE = 5;
@@ -84,10 +87,21 @@ export function pickDispatchedRun(runs, { sha, dispatchedAt }) {
 	return candidates.reduce((newest, run) => (Date.parse(run.created_at) > Date.parse(newest.created_at) ? run : newest));
 }
 
-export function preflightRunState(run, jobs, resultJobName) {
+function hasNoStartedJob(jobs) {
+	return jobs.every((job) => NOT_STARTED_JOB_STATUSES.includes(job.status));
+}
+
+function waitedPastStall(run, nowMs) {
+	if (nowMs === undefined) return false;
+	const createdMs = Date.parse(run.created_at ?? '');
+	return !Number.isNaN(createdMs) && nowMs - createdMs >= STALL_MINUTES * MS_PER_MINUTE;
+}
+
+export function preflightRunState(run, jobs, resultJobName, nowMs) {
 	if (run.status === COMPLETED_STATUS && run.conclusion === CANCELLED_CONCLUSION) return { state: 'cancelled' };
 	const resultJob = jobs.find((job) => job.name === resultJobName);
 	if (resultJob !== undefined && resultJob.status === COMPLETED_STATUS) return { state: 'completed', resultJob };
+	if (run.status !== COMPLETED_STATUS && hasNoStartedJob(jobs) && waitedPastStall(run, nowMs)) return { state: 'stalled' };
 	return { state: 'pending' };
 }
 
@@ -215,7 +229,7 @@ async function watchPreflight(options, names, context) {
 		poll: async () => {
 			run = await api(`actions/runs/${run.id}`);
 			const jobs = (await api(`actions/runs/${run.id}/jobs?per_page=100`)).jobs ?? [];
-			const state = preflightRunState(run, jobs, names.resultJobName);
+			const state = preflightRunState(run, jobs, names.resultJobName, context.now());
 			return { done: state.state !== 'pending', value: state };
 		},
 		deadlineMs: context.remainingMs(),
@@ -226,6 +240,7 @@ async function watchPreflight(options, names, context) {
 	const polls = discovery.polls + watch.polls;
 	if (watch.outcome === 'deadline') return { outcome: 'deadline', run, polls, reason: 'the run did not complete before the watch deadline' };
 	if (watch.value.state === 'cancelled') return { outcome: 'cancelled', run, polls };
+	if (watch.value.state === 'stalled') return { outcome: 'stalled', run, polls, reason: STALL_REASON };
 	return { outcome: 'completed', run, polls, resultJob: jobFields(watch.value.resultJob) };
 }
 

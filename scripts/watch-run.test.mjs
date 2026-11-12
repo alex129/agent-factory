@@ -10,6 +10,7 @@ import {
 	WatchUsageError,
 	watchUntil,
 } from './watch-run.mjs';
+import * as watchRunModule from './watch-run.mjs';
 
 const DISPATCHED_AT = '2026-11-11T10:00:00Z';
 
@@ -168,6 +169,122 @@ describe('preflightRunState', () => {
 		const run = { id: 7, status: 'in_progress', conclusion: null };
 		const result = settle(() => preflightRunState(run, [{ name: 'Lint', status: 'completed', conclusion: 'success' }], 'Preflight'));
 		assert.equal(result.value?.state, 'pending');
+	});
+});
+
+describe('preflightRunState stall', () => {
+	const CREATED_AT = '2026-11-11T10:00:00Z';
+	const queuedRun = { id: 7, status: 'queued', conclusion: null, created_at: CREATED_AT };
+	const minutesAfterCreation = (minutes) => Date.parse(CREATED_AT) + minutes * 60_000;
+
+	test('should export a ten minute stall threshold', () => {
+		assert.equal(watchRunModule.STALL_MINUTES, 10);
+	});
+
+	test('should be stalled when every job is still queued exactly ten minutes after the run was created', () => {
+		const jobs = [
+			{ name: 'Lint', status: 'queued', conclusion: null },
+			{ name: 'Preflight', status: 'queued', conclusion: null },
+		];
+		const result = settle(() => preflightRunState(queuedRun, jobs, 'Preflight', minutesAfterCreation(10)));
+		assert.equal(result.value?.state, 'stalled');
+	});
+
+	test('should be stalled when the run has no job ten minutes after it was created', () => {
+		const result = settle(() => preflightRunState(queuedRun, [], 'Preflight', minutesAfterCreation(12)));
+		assert.equal(result.value?.state, 'stalled');
+	});
+
+	test('should be stalled when every job is queued, waiting or pending ten minutes after the run was created', () => {
+		const jobs = [
+			{ name: 'Lint', status: 'waiting', conclusion: null },
+			{ name: 'Unit', status: 'pending', conclusion: null },
+			{ name: 'Preflight', status: 'queued', conclusion: null },
+		];
+		const result = settle(() => preflightRunState(queuedRun, jobs, 'Preflight', minutesAfterCreation(10)));
+		assert.equal(result.value?.state, 'stalled');
+	});
+
+	test('should be pending when every job is still queued just under ten minutes after the run was created', () => {
+		const jobs = [{ name: 'Preflight', status: 'queued', conclusion: null }];
+		const result = settle(() => preflightRunState(queuedRun, jobs, 'Preflight', minutesAfterCreation(10) - 1000));
+		assert.equal(result.value?.state, 'pending');
+	});
+
+	test('should be pending and never stalled when one job has started, however long the run has waited', () => {
+		const jobs = [
+			{ name: 'Lint', status: 'in_progress', conclusion: null },
+			{ name: 'Preflight', status: 'queued', conclusion: null },
+		];
+		const result = settle(() => preflightRunState({ ...queuedRun, status: 'in_progress' }, jobs, 'Preflight', minutesAfterCreation(60)));
+		assert.equal(result.value?.state, 'pending');
+	});
+
+	test('should be pending and never stalled when one job has already completed, however long the run has waited', () => {
+		const jobs = [
+			{ name: 'Lint', status: 'completed', conclusion: 'success' },
+			{ name: 'Preflight', status: 'queued', conclusion: null },
+		];
+		const result = settle(() => preflightRunState({ ...queuedRun, status: 'in_progress' }, jobs, 'Preflight', minutesAfterCreation(60)));
+		assert.equal(result.value?.state, 'pending');
+	});
+
+	test('should stay pending when the time is not given, whatever the jobs', () => {
+		const result = settle(() => preflightRunState(queuedRun, [{ name: 'Preflight', status: 'queued', conclusion: null }], 'Preflight'));
+		assert.equal(result.value?.state, 'pending');
+	});
+
+	test('should never be stalled when the run is already completed, even with every job queued long after its creation', () => {
+		const jobs = [{ name: 'Preflight', status: 'queued', conclusion: null }];
+		const completedRun = { ...queuedRun, status: 'completed', conclusion: 'failure' };
+
+		const withJobs = settle(() => preflightRunState(completedRun, jobs, 'Preflight', minutesAfterCreation(30)));
+		const withoutJobs = settle(() => preflightRunState(completedRun, [], 'Preflight', minutesAfterCreation(30)));
+
+		assert.equal(withJobs.error, undefined);
+		assert.notEqual(withJobs.value?.state, 'stalled');
+		assert.equal(withoutJobs.error, undefined);
+		assert.notEqual(withoutJobs.value?.state, 'stalled');
+	});
+
+	test('should be cancelled and not stalled when the run was cancelled with every job still queued long after its creation', () => {
+		const jobs = [{ name: 'Preflight', status: 'queued', conclusion: null }];
+		const result = settle(() =>
+			preflightRunState({ ...queuedRun, status: 'completed', conclusion: 'cancelled' }, jobs, 'Preflight', minutesAfterCreation(30)),
+		);
+		assert.equal(result.value?.state, 'cancelled');
+	});
+
+	test('should be pending and never stalled when the run has no readable creation time', () => {
+		const jobs = [{ name: 'Preflight', status: 'queued', conclusion: null }];
+		const withoutCreation = { id: 7, status: 'queued', conclusion: null };
+
+		const missing = settle(() => preflightRunState(withoutCreation, jobs, 'Preflight', minutesAfterCreation(60)));
+		const unreadable = settle(() => preflightRunState({ ...queuedRun, created_at: 'not-a-date' }, jobs, 'Preflight', minutesAfterCreation(60)));
+
+		assert.equal(missing.value?.state, 'pending');
+		assert.equal(unreadable.value?.state, 'pending');
+	});
+
+	test('should be stalled when the only job is still requested eleven minutes after the run was created', () => {
+		const jobs = [{ name: 'Preflight', status: 'requested' }];
+		const result = settle(() => preflightRunState(queuedRun, jobs, 'Preflight', minutesAfterCreation(11)));
+		assert.equal(result.value?.state, 'stalled');
+	});
+
+	test('should be pending when a requested job sits beside a job that has started', () => {
+		const jobs = [
+			{ name: 'Lint', status: 'in_progress', conclusion: null },
+			{ name: 'Preflight', status: 'requested', conclusion: null },
+		];
+		const result = settle(() => preflightRunState({ ...queuedRun, status: 'in_progress' }, jobs, 'Preflight', minutesAfterCreation(30)));
+		assert.equal(result.value?.state, 'pending');
+	});
+
+	test('should be stalled for a run still in progress whose jobs have none started ten minutes after its creation', () => {
+		const jobs = [{ name: 'Preflight', status: 'waiting', conclusion: null }];
+		const result = settle(() => preflightRunState({ ...queuedRun, status: 'in_progress' }, jobs, 'Preflight', minutesAfterCreation(15)));
+		assert.equal(result.value?.state, 'stalled');
 	});
 });
 
@@ -556,6 +673,103 @@ describe('main outcomes', () => {
 		assert.equal(line.outcome, 'deadline');
 		assert.equal(line.runId, 77);
 		assert.ok(result.elapsedMs >= 5 * 60_000 && result.elapsedMs <= 6 * 60_000, `watched for ${result.elapsedMs} ms`);
+	});
+
+	test('should print one stalled JSON line with the run and its reason when no job of the dispatched preflight run starts within ten minutes', async () => {
+		const run = { id: 77, name: 'Preflight', head_sha: 's', created_at: '2026-11-11T10:00:30Z', status: 'queued', conclusion: null };
+		const gh = routedExec([
+			[
+				/\/jobs/,
+				[
+					{
+						jobs: [
+							{ name: 'Lint', status: 'queued', conclusion: null },
+							{ name: 'Preflight', status: 'queued', conclusion: null },
+						],
+					},
+				],
+			],
+			[/actions\/runs\/77/, [run]],
+			[/actions\/workflows\/preflight\.yml\/runs/, [{ workflow_runs: [run] }]],
+		]);
+		const result = await watch(PREFLIGHT_ARGV, gh);
+		assert.equal(result.code, 0);
+		assert.equal(result.stdout.chunks.length, 1);
+		const line = JSON.parse(result.lines[0]);
+		assert.equal(line.outcome, 'stalled');
+		assert.equal(line.kind, 'preflight');
+		assert.equal(line.runId, 77);
+		assert.equal(line.created_at, '2026-11-11T10:00:30Z');
+		assert.equal(line.reason, 'no job of the run started within 10 minutes');
+		assert.ok(Number.isInteger(line.polls) && line.polls > 1, `received polls ${line.polls}`);
+		assert.ok(Number.isFinite(line.elapsedMinutes), `received elapsedMinutes ${line.elapsedMinutes}`);
+		const sinceCreation = START + result.elapsedMs - Date.parse('2026-11-11T10:00:30Z');
+		assert.ok(sinceCreation >= 10 * 60_000 && sinceCreation <= 11 * 60_000, `stalled ${sinceCreation} ms after the run was created`);
+	});
+
+	test('should print one stalled JSON line when the dispatched preflight run still has no job ten minutes after its creation', async () => {
+		const run = { id: 77, name: 'Preflight', head_sha: 's', created_at: '2026-11-11T10:00:30Z', status: 'queued', conclusion: null };
+		const gh = routedExec([
+			[/\/jobs/, [{ jobs: [] }]],
+			[/actions\/runs\/77/, [run]],
+			[/actions\/workflows\/preflight\.yml\/runs/, [{ workflow_runs: [run] }]],
+		]);
+		const result = await watch(PREFLIGHT_ARGV, gh);
+		assert.equal(result.code, 0);
+		assert.equal(result.lines.length, 1);
+		assert.equal(JSON.parse(result.lines[0]).outcome, 'stalled');
+	});
+
+	test('should print one stalled JSON line when every job of the dispatched preflight run stays requested for ten minutes', async () => {
+		const run = { id: 77, name: 'Preflight', head_sha: 's', created_at: '2026-11-11T10:00:30Z', status: 'queued', conclusion: null };
+		const gh = routedExec([
+			[
+				/\/jobs/,
+				[
+					{
+						jobs: [
+							{ name: 'Lint', status: 'requested', conclusion: null },
+							{ name: 'Preflight', status: 'requested', conclusion: null },
+						],
+					},
+				],
+			],
+			[/actions\/runs\/77/, [run]],
+			[/actions\/workflows\/preflight\.yml\/runs/, [{ workflow_runs: [run] }]],
+		]);
+		const result = await watch(PREFLIGHT_ARGV, gh);
+		assert.equal(result.code, 0);
+		assert.equal(result.lines.length, 1);
+		const line = JSON.parse(result.lines[0]);
+		assert.equal(line.outcome, 'stalled');
+		assert.equal(line.reason, 'no job of the run started within 10 minutes');
+		const sinceCreation = START + result.elapsedMs - Date.parse('2026-11-11T10:00:30Z');
+		assert.ok(sinceCreation >= 10 * 60_000 && sinceCreation <= 11 * 60_000, `stalled ${sinceCreation} ms after the run was created`);
+	});
+
+	test('should never report a stall but the deadline when one job of the dispatched preflight run has started', async () => {
+		const run = { id: 77, name: 'Preflight', head_sha: 's', created_at: '2026-11-11T10:00:30Z', status: 'in_progress', conclusion: null };
+		const gh = routedExec([
+			[
+				/\/jobs/,
+				[
+					{
+						jobs: [
+							{ name: 'Lint', status: 'in_progress', conclusion: null },
+							{ name: 'Preflight', status: 'queued', conclusion: null },
+						],
+					},
+				],
+			],
+			[/actions\/runs\/77/, [run]],
+			[/actions\/workflows\/preflight\.yml\/runs/, [{ workflow_runs: [run] }]],
+		]);
+		const result = await watch([...PREFLIGHT_ARGV, '--deadline-minutes', '20'], gh);
+		assert.equal(result.code, 0);
+		assert.equal(result.stdout.chunks.length, 1);
+		const line = JSON.parse(result.lines[0]);
+		assert.equal(line.outcome, 'deadline');
+		assert.ok(result.elapsedMs >= 20 * 60_000, `watched for ${result.elapsedMs} ms`);
 	});
 });
 
