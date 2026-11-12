@@ -3355,6 +3355,25 @@ describe('harness version fallback', () => {
 		assert.equal(block.harnessVersion, null);
 		assert.equal(block.nullReasons.harnessVersion, 'no registrado');
 	});
+
+	test('should show the short commit of the last harness change before the plan start when the aggregator uses its default lookup', () => {
+		const plan = { start: '2026-11-02T12:00:00.000Z', end: '2026-11-02T12:12:00.000Z' };
+		const run = v4RunOf({ harnessVersion: null, phases: { plan } });
+
+		const result = withHarnessHistoryRepo(({ cwd, hashes }) => {
+			const previousCwd = process.cwd();
+			process.chdir(cwd);
+			try {
+				return { hashes, run: withPricesFile(priceTable, (file) => runMain(['--prices', file], () => pullRequestsOf([[607, run]]))) };
+			} finally {
+				process.chdir(previousCwd);
+			}
+		});
+
+		assert.equal(result.run.code, 0, result.run.stderr);
+		assert.notEqual(result.hashes[0], result.hashes[2]);
+		assert.equal(tableRows(result.run.stdout).find((cells) => cells[0] === '#607')?.[2], result.hashes[0]);
+	});
 });
 
 function settleValue(fn) {
@@ -3474,6 +3493,60 @@ describe('approval entries', () => {
 			assert.equal(maskedCommandOf(command), masked);
 		});
 	}
+
+	const reproMaskingCases = [
+		['a secret flag joined to its value', 'curl --password=hunter2 x', 'curl --password=*** x'],
+		['a secret flag followed by its value', 'gh x --token abc123', 'gh x --token ***'],
+		['a double-quoted secret assignment with a space', 'TOKEN="a b" cmd', 'TOKEN=*** cmd'],
+		['a single-quoted secret assignment with a space', "TOKEN='a b' cmd", 'TOKEN=*** cmd'],
+	];
+
+	for (const [label, command, masked] of reproMaskingCases) {
+		test(`should export maskCommand masking ${label}`, () => {
+			assert.equal(
+				settleValue(() => approvalsModule.maskCommand(command)),
+				masked,
+			);
+		});
+	}
+
+	test('should mask a double-quoted secret assignment with a space in the entry command', () => {
+		assert.equal(maskedCommandOf('GH_TOKEN="abc def" gh pr create'), 'GH_TOKEN=*** gh pr create');
+	});
+
+	test('should never show the value of a secret flag in the entry command', () => {
+		const command = maskedCommandOf('mysql --password=hunter2 -u root');
+
+		assert.equal(typeof command, 'string');
+		assert.equal(command.includes('hunter2'), false, `received ${command}`);
+		assert.ok(command.includes('-u root'), `received ${command}`);
+	});
+
+	test('should never show the value of a spaced secret flag in the entry command', () => {
+		const command = maskedCommandOf('npm login --auth-key s3cr3tvalue --registry https://r.example.test');
+
+		assert.equal(typeof command, 'string');
+		assert.equal(command.includes('s3cr3tvalue'), false, `received ${command}`);
+		assert.ok(command.includes('--registry https://r.example.test'), `received ${command}`);
+	});
+
+	test('should keep the next flag unmasked when a spaced secret flag is followed by another flag', () => {
+		assert.equal(
+			settleValue(() => approvalsModule.maskCommand('cmd --token --verbose')),
+			'cmd --token --verbose',
+		);
+	});
+
+	test('should mask a quoted value of a spaced secret flag whole', () => {
+		assert.equal(
+			settleValue(() => approvalsModule.maskCommand('cmd --password "a b" x')),
+			'cmd --password *** x',
+		);
+	});
+
+	test('should keep a flag whose name holds no secret word and its value', () => {
+		assert.equal(maskedCommandOf('pnpm test --reporter=dot --filter web'), 'pnpm test --reporter=dot --filter web');
+	});
 
 	test('should leave an already masked command unchanged when masked again', () => {
 		const masked = 'GH_TOKEN=*** curl -H Authorization: Bearer *** https://***@example.test';

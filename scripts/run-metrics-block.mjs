@@ -363,10 +363,14 @@ export function harnessVersionAtGit({ planStart, cwd = process.cwd() }) {
 	return shortCommit === '' ? null : shortCommit;
 }
 
-function lookedUpHarnessVersion(harnessVersionAt, planStart) {
+export function isHarnessVersion(value) {
+	return typeof value === 'string' && value !== '';
+}
+
+export function lookedUpHarnessVersion(harnessVersionAt, planStart) {
 	try {
 		const version = harnessVersionAt(planStart);
-		return typeof version === 'string' && version !== '' ? version : null;
+		return isHarnessVersion(version) ? version : null;
 	} catch {
 		return null;
 	}

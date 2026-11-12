@@ -8,7 +8,14 @@ import { USAGE_LOG_NAME } from '../../harness/hooks/lib/usage-log.mjs';
 import { branchDiffSize, COMMAND_MAX_BUFFER, worktreeDiffSize } from './diff-size.mjs';
 import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
 import { summarizeApprovals } from './run-metrics-approvals.mjs';
-import { agentContextUsage, buildRunMetricsBlock, harnessVersionAtGit, renderRunMetricsComment } from './run-metrics-block.mjs';
+import {
+	agentContextUsage,
+	buildRunMetricsBlock,
+	harnessVersionAtGit,
+	isHarnessVersion,
+	lookedUpHarnessVersion,
+	renderRunMetricsComment,
+} from './run-metrics-block.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import {
 	bucketTotal,
@@ -132,23 +139,10 @@ function summarizeBy(runs, keyOf) {
 	return Object.fromEntries([...groupBy(runs, keyOf)].map(([key, group]) => [key, summarize(group)]));
 }
 
-function isHarnessVersion(value) {
-	return typeof value === 'string' && value !== '';
-}
-
-function harnessVersionAtPlanStart(run, harnessVersionAt) {
-	try {
-		const version = harnessVersionAt(run.phases?.plan?.start ?? null);
-		return isHarnessVersion(version) ? version : UNKNOWN_HARNESS_VERSION;
-	} catch {
-		return UNKNOWN_HARNESS_VERSION;
-	}
-}
-
 function harnessVersionOf(run, harnessVersionAt = null) {
 	if (isHarnessVersion(run.harnessVersion)) return run.harnessVersion;
 	if (harnessVersionAt === null || !HARNESS_VERSION_FALLBACK_SCHEMA_VERSIONS.includes(run.v)) return UNKNOWN_HARNESS_VERSION;
-	return harnessVersionAtPlanStart(run, harnessVersionAt);
+	return lookedUpHarnessVersion(harnessVersionAt, run.phases?.plan?.start ?? null) ?? UNKNOWN_HARNESS_VERSION;
 }
 
 function harnessVersionAtRepository(planStart) {

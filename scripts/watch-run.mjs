@@ -20,7 +20,7 @@ const OPTION_KEYS = {
 };
 export const STALL_MINUTES = 10;
 const STALL_REASON = `no job of the run started within ${STALL_MINUTES} minutes`;
-const NOT_STARTED_JOB_STATUSES = ['queued', 'waiting', 'pending'];
+const NOT_STARTED_JOB_STATUSES = ['queued', 'waiting', 'pending', 'requested'];
 const COMPLETED_STATUS = 'completed';
 const CANCELLED_CONCLUSION = 'cancelled';
 const PREFLIGHT_LISTING_SIZE = 5;

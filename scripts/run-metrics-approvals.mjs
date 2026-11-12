@@ -5,7 +5,9 @@ import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.m
 const MASK = '***';
 const COMMAND_LENGTH_LIMIT = 120;
 const TRUNCATION_MARK = '…';
-const SECRET_ASSIGNMENT = /(^|\s)([A-Za-z_][A-Za-z0-9_]*)=\S+/g;
+const SECRET_ASSIGNMENT = /(^|\s)([A-Za-z_][A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|\S+)/g;
+const SECRET_JOINED_FLAG = /(^|\s)(--?[A-Za-z][A-Za-z0-9_-]*)=(?:"[^"]*"|'[^']*'|\S+)/g;
+const SECRET_SPACED_FLAG = /(^|\s)(--?[A-Za-z][A-Za-z0-9_-]*)(\s+)(?:"[^"]*"|'[^']*'|[^\s"'-]\S*)/g;
 const SECRET_NAME = /token|secret|password|passwd|key|credential/i;
 const BEARER_TOKEN = /\bBearer\s+\S+/g;
 const GITHUB_TOKEN = /gh[pousr]_[A-Za-z0-9]{20,}/g;
@@ -18,7 +20,9 @@ export function maskCommand(command) {
 		.replace(BEARER_TOKEN, `Bearer ${MASK}`)
 		.replace(GITHUB_TOKEN, MASK)
 		.replace(API_KEY, MASK)
-		.replace(SECRET_ASSIGNMENT, (assignment, lead, name) => (SECRET_NAME.test(name) ? `${lead}${name}=${MASK}` : assignment));
+		.replace(SECRET_ASSIGNMENT, (assignment, lead, name) => (SECRET_NAME.test(name) ? `${lead}${name}=${MASK}` : assignment))
+		.replace(SECRET_JOINED_FLAG, (flag, lead, name) => (SECRET_NAME.test(name) ? `${lead}${name}=${MASK}` : flag))
+		.replace(SECRET_SPACED_FLAG, (flag, lead, name, gap) => (SECRET_NAME.test(name) ? `${lead}${name}${gap}${MASK}` : flag));
 }
 
 function truncatedCommand(command) {

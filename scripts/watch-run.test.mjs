@@ -266,6 +266,21 @@ describe('preflightRunState stall', () => {
 		assert.equal(unreadable.value?.state, 'pending');
 	});
 
+	test('should be stalled when the only job is still requested eleven minutes after the run was created', () => {
+		const jobs = [{ name: 'Preflight', status: 'requested' }];
+		const result = settle(() => preflightRunState(queuedRun, jobs, 'Preflight', minutesAfterCreation(11)));
+		assert.equal(result.value?.state, 'stalled');
+	});
+
+	test('should be pending when a requested job sits beside a job that has started', () => {
+		const jobs = [
+			{ name: 'Lint', status: 'in_progress', conclusion: null },
+			{ name: 'Preflight', status: 'requested', conclusion: null },
+		];
+		const result = settle(() => preflightRunState({ ...queuedRun, status: 'in_progress' }, jobs, 'Preflight', minutesAfterCreation(30)));
+		assert.equal(result.value?.state, 'pending');
+	});
+
 	test('should be stalled for a run still in progress whose jobs have none started ten minutes after its creation', () => {
 		const jobs = [{ name: 'Preflight', status: 'waiting', conclusion: null }];
 		const result = settle(() => preflightRunState({ ...queuedRun, status: 'in_progress' }, jobs, 'Preflight', minutesAfterCreation(15)));
@@ -703,6 +718,33 @@ describe('main outcomes', () => {
 		assert.equal(result.code, 0);
 		assert.equal(result.lines.length, 1);
 		assert.equal(JSON.parse(result.lines[0]).outcome, 'stalled');
+	});
+
+	test('should print one stalled JSON line when every job of the dispatched preflight run stays requested for ten minutes', async () => {
+		const run = { id: 77, name: 'Preflight', head_sha: 's', created_at: '2026-11-11T10:00:30Z', status: 'queued', conclusion: null };
+		const gh = routedExec([
+			[
+				/\/jobs/,
+				[
+					{
+						jobs: [
+							{ name: 'Lint', status: 'requested', conclusion: null },
+							{ name: 'Preflight', status: 'requested', conclusion: null },
+						],
+					},
+				],
+			],
+			[/actions\/runs\/77/, [run]],
+			[/actions\/workflows\/preflight\.yml\/runs/, [{ workflow_runs: [run] }]],
+		]);
+		const result = await watch(PREFLIGHT_ARGV, gh);
+		assert.equal(result.code, 0);
+		assert.equal(result.lines.length, 1);
+		const line = JSON.parse(result.lines[0]);
+		assert.equal(line.outcome, 'stalled');
+		assert.equal(line.reason, 'no job of the run started within 10 minutes');
+		const sinceCreation = START + result.elapsedMs - Date.parse('2026-11-11T10:00:30Z');
+		assert.ok(sinceCreation >= 10 * 60_000 && sinceCreation <= 11 * 60_000, `stalled ${sinceCreation} ms after the run was created`);
 	});
 
 	test('should never report a stall but the deadline when one job of the dispatched preflight run has started', async () => {
