@@ -21,7 +21,8 @@ Conventions, smells, accessibility, domain design, security and test quality bel
 7. **Test coverage** — only when your lens template says this round's diff carries no test file or test support (so no tests lens runs). Map every behaviour the block owes in your environment — the `## Intent` success criteria, the in-scope tasks, and the acceptance criteria of a `--- CHANGE SPEC ---` block when your prompt carries one, read as step 5 reads them, in a block review and in a PR review alike — to a test that exercises it. A behaviour with no test is missing test coverage for the change, raised with the core's Severity Guide (category `Tests`). In Delta Re-Review mode, map only the behaviour the fix diff adds or alters. Leave out the behaviour of the harness prose entries your lens template names: harness prose has no test by design, the review panel is its check, and it is never missing test coverage. The behaviour of hook or script code is mapped as usual.
 8. **Run the Correctness & Bug Detection pass** below over every changed file.
 9. Write your report to `openspec/progress/review_{change}_correctness_{env}.md`.
-10. Reply with the line the core's Rules give, with that path.
+10. Run the report check the core's Rules give over that path, fixing your report until it prints `ok <path>`.
+11. Reply with the line the core's Rules give, with that path.
 
 **PR-CI carve-out reminder.** In a PR review, a `Status: FAIL`, `RUNNING` or `NOT RUN` block that carries the PR-CI instruction is information, not the leader's verification gate (core Protocol step 2): run steps 3–8 in full, quote the failing jobs under Test Results, and let the verdict follow your findings.
 

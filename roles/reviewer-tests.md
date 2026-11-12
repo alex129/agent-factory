@@ -28,7 +28,8 @@ You are block-level by design. Your prompt carries one `--- CONTEXT DIGEST ---` 
    c. **Test Stability Review** — whenever the diff creates or modifies an integration or e2e test file, as the testing skills the digests name identify them.
    d. **UI evidence** — whenever your lens template says the block changes what a user sees.
 6. Write your report to `openspec/progress/review_{change}_tests.md`.
-7. Reply with the line the core's Rules give, with that path.
+7. Run the report check the core's Rules give over that path, fixing your report until it prints `ok <path>`.
+8. Reply with the line the core's Rules give, with that path.
 
 ### Red evidence
 

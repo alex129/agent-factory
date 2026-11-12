@@ -22,7 +22,8 @@ This section applies ONLY in Delta Re-Review mode (a `--- PREVIOUS REVIEW ---` b
 6. **When your role body owns the `Behaviour removed/changed` audit, run it limited to the fix diff.** Any behaviour the fix diff removes or alters must be declared with a valid justification in the fix implementer's report (or derived from the diff when no report exists); an undeclared or unjustified removal inside the fix diff is a CRITICAL Correctness finding. Do not audit removals that predate the fix.
 7. Do NOT re-audit unchanged files. Do NOT re-run your checklist over files the fix did not touch. Do NOT restate prior findings that are already Resolved as new findings.
 8. Write the re-review report (format below) to the report path your role body names, overwriting the previous round's report.
-9. Respond with the reply line of Rules.
+9. Run the report check of Rules over that report, fixing it until the check prints `ok <report path>`.
+10. Respond with the reply line of Rules.
 
 ### Finding freeze
 

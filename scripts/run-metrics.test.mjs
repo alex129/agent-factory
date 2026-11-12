@@ -8,9 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { approvalLogPath, recordAsk, recordDone } from '../../harness/hooks/lib/approval-log.mjs';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
 import { aggregate, estimateCost, harnessCohorts, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';
-import { summarizeApprovals } from './run-metrics-approvals.mjs';
-import { buildRunMetricsBlock, parseMetricsFile, renderRunMetricsComment } from './run-metrics-block.mjs';
+import * as approvalsModule from './run-metrics-approvals.mjs';
+import * as blockModule from './run-metrics-block.mjs';
 import { renderTokensTable, summarizeTokens } from './run-metrics-tokens.mjs';
+
+const { summarizeApprovals } = approvalsModule;
+
+const { buildRunMetricsBlock, parseMetricsFile, renderRunMetricsComment } = blockModule;
 
 const phaseNames = ['plan', 'implement', 'verify', 'review', 'curate', 'deliver', 'ci'];
 
@@ -79,6 +83,18 @@ function emptyV2() {
 
 function planRuns(minutesList, options = {}) {
 	return minutesList.map((minutes) => runOf({ ...options, phases: { plan: span(minutes) } }));
+}
+
+function countAndWait(approvals) {
+	return { count: approvals?.count, waitMinutes: approvals?.waitMinutes };
+}
+
+function withoutStalledCell(row) {
+	return row === undefined ? undefined : [row[0], row[1], ...row.slice(-2)];
+}
+
+function withoutStallSignal(value) {
+	return JSON.parse(JSON.stringify(value, (key, entry) => (key === 'preflightStalls' ? undefined : entry)));
 }
 
 function emptyPhases() {
@@ -181,7 +197,11 @@ describe('parseRunMetrics', () => {
 
 describe('aggregate', () => {
 	test('should return zero runs and every phase empty when there are no runs', () => {
-		assert.deepEqual(aggregate([]), { total: { runs: 0, resumed: 0, phases: emptyPhases(), ...emptyV2() }, byLane: {}, bySize: {} });
+		assert.deepEqual(withoutStallSignal(aggregate([])), {
+			total: { runs: 0, resumed: 0, phases: emptyPhases(), ...emptyV2() },
+			byLane: {},
+			bySize: {},
+		});
 	});
 
 	test('should give count, median and p90 in milliseconds per phase, split by lane and by size', () => {
@@ -193,7 +213,7 @@ describe('aggregate', () => {
 		const changeGroup = { runs: 1, resumed: 0, phases: { ...emptyPhases(), plan: plan(10), implement: plan(30) }, ...emptyV2() };
 		const smallProductGroup = { runs: 1, resumed: 0, phases: { ...emptyPhases(), plan: plan(20) }, ...emptyV2() };
 
-		assert.deepEqual(aggregate(runs), {
+		assert.deepEqual(withoutStallSignal(aggregate(runs)), {
 			total: {
 				runs: 2,
 				resumed: 0,
@@ -359,7 +379,7 @@ describe('aggregate', () => {
 		assert.deepEqual(total.phases.plan, { count: 2, median: 15 * minute, p90: 20 * minute, excludedIdle: 0 });
 		assert.equal(total.v2Runs, 1);
 		assert.deepEqual(total.rounds, { ...emptyRounds(), first: { count: 1, resumed: 0, median: 30 * minute, p90: 30 * minute, refuted: 0 } });
-		assert.deepEqual(total.quality, {
+		assert.deepEqual(withoutStallSignal(total.quality), {
 			critical: { total: 2, median: 2 },
 			warning: { total: 1, median: 1 },
 			confirmedCritical: { total: 1, median: 1 },
@@ -380,7 +400,7 @@ describe('aggregate', () => {
 		]) {
 			assert.equal(group.v2Runs, 0, `${label} v2Runs`);
 			assert.deepEqual(group.rounds, emptyRounds(), `${label} rounds`);
-			assert.deepEqual(group.quality, emptyQuality(), `${label} quality`);
+			assert.deepEqual(withoutStallSignal(group.quality), emptyQuality(), `${label} quality`);
 		}
 	});
 
@@ -451,7 +471,7 @@ describe('aggregate', () => {
 		]);
 
 		assert.equal(result.total.v2Runs, 3);
-		assert.deepEqual(result.total.quality, {
+		assert.deepEqual(withoutStallSignal(result.total.quality), {
 			critical: { total: 4, median: 1 },
 			warning: { total: 6, median: 2 },
 			confirmedCritical: { total: 3, median: 1 },
@@ -501,7 +521,7 @@ describe('summarizeApprovals', () => {
 	test('should count one ask and ten minutes of wait when one ask is paired with a done ten minutes later', () => {
 		const text = [approvalLine('ask', 'toolu_1', '2026-11-01T10:00:00.000Z'), approvalLine('done', 'toolu_1', '2026-11-01T10:10:00.000Z')].join('\n');
 
-		assert.deepEqual(summarizeApprovals(`${text}\n`), { count: 1, waitMinutes: 10 });
+		assert.deepEqual(countAndWait(summarizeApprovals(`${text}\n`)), { count: 1, waitMinutes: 10 });
 	});
 
 	test('should count an ask with no done and add no wait for it', () => {
@@ -511,7 +531,7 @@ describe('summarizeApprovals', () => {
 			approvalLine('done', 'toolu_1', '2026-11-01T10:10:00.000Z'),
 		].join('\n');
 
-		assert.deepEqual(summarizeApprovals(text), { count: 2, waitMinutes: 10 });
+		assert.deepEqual(countAndWait(summarizeApprovals(text)), { count: 2, waitMinutes: 10 });
 	});
 
 	test('should pair an ask and a done by session and command when they carry no id', () => {
@@ -521,7 +541,7 @@ describe('summarizeApprovals', () => {
 			approvalLine('done', null, '2026-11-01T10:04:00.000Z', { session: 's-a', command: 'git clean -fd' }),
 		].join('\n');
 
-		assert.deepEqual(summarizeApprovals(text), { count: 2, waitMinutes: 4 });
+		assert.deepEqual(countAndWait(summarizeApprovals(text)), { count: 2, waitMinutes: 4 });
 	});
 
 	test('should round the total wait to one decimal', () => {
@@ -532,7 +552,7 @@ describe('summarizeApprovals', () => {
 			approvalLine('done', 'toolu_2', '2026-11-01T10:05:20.000Z'),
 		].join('\n');
 
-		assert.deepEqual(summarizeApprovals(text), { count: 2, waitMinutes: 1.7 });
+		assert.deepEqual(countAndWait(summarizeApprovals(text)), { count: 2, waitMinutes: 1.7 });
 	});
 
 	test('should skip the lines that are not readable records', () => {
@@ -544,11 +564,11 @@ describe('summarizeApprovals', () => {
 			approvalLine('done', 'toolu_1', '2026-11-01T10:10:00.000Z'),
 		].join('\n');
 
-		assert.deepEqual(summarizeApprovals(text), { count: 1, waitMinutes: 10 });
+		assert.deepEqual(countAndWait(summarizeApprovals(text)), { count: 1, waitMinutes: 10 });
 	});
 
 	test('should return no ask and no wait for an empty log', () => {
-		assert.deepEqual(summarizeApprovals(''), { count: 0, waitMinutes: 0 });
+		assert.deepEqual(countAndWait(summarizeApprovals('')), { count: 0, waitMinutes: 0 });
 	});
 
 	test('should add no ask and no wait for a done that matches no ask', () => {
@@ -558,13 +578,13 @@ describe('summarizeApprovals', () => {
 			approvalLine('done', 'toolu_1', '2026-11-01T10:03:00.000Z'),
 		].join('\n');
 
-		assert.deepEqual(summarizeApprovals(text), { count: 1, waitMinutes: 3 });
+		assert.deepEqual(countAndWait(summarizeApprovals(text)), { count: 1, waitMinutes: 3 });
 	});
 
 	test('should add no wait for a done whose time comes before its ask', () => {
 		const text = [approvalLine('ask', 'toolu_1', '2026-11-01T10:10:00.000Z'), approvalLine('done', 'toolu_1', '2026-11-01T10:00:00.000Z')].join('\n');
 
-		assert.deepEqual(summarizeApprovals(text), { count: 1, waitMinutes: 0 });
+		assert.deepEqual(countAndWait(summarizeApprovals(text)), { count: 1, waitMinutes: 0 });
 	});
 
 	test('should pair each done with one ask only when the same command is asked twice in a session with no id', () => {
@@ -575,7 +595,7 @@ describe('summarizeApprovals', () => {
 			approvalLine('done', null, '2026-11-01T11:05:00.000Z'),
 		].join('\n');
 
-		assert.deepEqual(summarizeApprovals(text), { count: 2, waitMinutes: 7 });
+		assert.deepEqual(countAndWait(summarizeApprovals(text)), { count: 2, waitMinutes: 7 });
 	});
 
 	test('should count one approval and about ten minutes when the log is written by recordAsk and recordDone ten minutes apart', () => {
@@ -596,7 +616,8 @@ describe('summarizeApprovals', () => {
 			});
 
 			assert.equal(code, 0);
-			assert.equal(stdout.join(''), '{"count":1,"waitMinutes":10}\n');
+			assert.match(stdout.join(''), /^\{.*\}\n$/);
+			assert.deepEqual(countAndWait(JSON.parse(stdout.join(''))), { count: 1, waitMinutes: 10 });
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -617,12 +638,13 @@ function noWorkflowRuns() {
 	return [];
 }
 
-function runMain(argv, fetchPullRequests, { fetchWorkflowRuns = noWorkflowRuns } = {}) {
+function runMain(argv, fetchPullRequests, { fetchWorkflowRuns = noWorkflowRuns, harnessVersionAt } = {}) {
 	const stdout = [];
 	const stderr = [];
 	const code = main(argv, {
 		fetchPullRequests,
 		fetchWorkflowRuns,
+		harnessVersionAt,
 		stdout: { write: (chunk) => stdout.push(String(chunk)) },
 		stderr: { write: (chunk) => stderr.push(String(chunk)) },
 	});
@@ -863,10 +885,12 @@ describe('main', () => {
 		assert.ok(endpoints.includes(runsEndpoint), JSON.stringify(endpoints));
 		assert.ok(endpoints.includes(jobsEndpoint(7)), JSON.stringify(endpoints));
 		assert.equal(endpoints.includes(jobsEndpoint(8)), false, 'the jobs of a workflow other than Preflight and CI are read');
-		assert.deepEqual(
-			tableRows(result.stdout).find((cells) => cells[0] === 'Preflight'),
-			['Preflight', '1', '4.0 min', '16.0 min'],
-		);
+		assert.deepEqual(withoutStalledCell(tableRows(result.stdout).find((cells) => cells[0] === 'Preflight')), [
+			'Preflight',
+			'1',
+			'4.0 min',
+			'16.0 min',
+		]);
 	});
 
 	test('should report the runs of the Tests workflow in the CI row when no workflow reader is injected', () => {
@@ -880,10 +904,7 @@ describe('main', () => {
 		});
 
 		assert.equal(result.status, 0, result.stderr);
-		assert.deepEqual(
-			tableRows(result.stdout).find((cells) => cells[0] === 'CI'),
-			['CI', '1', '2.0 min', '30.0 min'],
-		);
+		assert.deepEqual(withoutStalledCell(tableRows(result.stdout).find((cells) => cells[0] === 'CI')), ['CI', '1', '2.0 min', '30.0 min']);
 	});
 
 	test('should read no workflow run for a PR without metrics and report no run when gh prints nothing', () => {
@@ -905,10 +926,7 @@ describe('main', () => {
 			endpoints.some((endpoint) => endpoint.includes('branch=without-metrics')),
 			false,
 		);
-		assert.deepEqual(
-			tableRows(result.stdout).find((cells) => cells[0] === 'CI'),
-			['CI', '0', '—', '—'],
-		);
+		assert.deepEqual(withoutStalledCell(tableRows(result.stdout).find((cells) => cells[0] === 'CI')), ['CI', '0', '—', '—']);
 	});
 
 	test('should read the repository pull requests through gh api page by page with a jq filter and no --paginate when no reader is injected', () => {
@@ -1004,7 +1022,8 @@ describe('main', () => {
 		const { code, stdout, stderr } = withApprovalsFile(tenMinuteWait, (file) => runMain(['approvals', file], unreachableFetch));
 
 		assert.equal(code, 0, stderr);
-		assert.equal(stdout, '{"count":1,"waitMinutes":10}\n');
+		assert.match(stdout, /^\{.*\}\n$/);
+		assert.deepEqual(countAndWait(JSON.parse(stdout)), { count: 1, waitMinutes: 10 });
 		assert.equal(stderr, '');
 	});
 
@@ -1012,7 +1031,8 @@ describe('main', () => {
 		const { code, stdout } = withApprovalsFile(null, (file) => runMain(['approvals', file], unreachableFetch));
 
 		assert.equal(code, 0);
-		assert.equal(stdout, '{"count":0,"waitMinutes":0}\n');
+		assert.match(stdout, /^\{.*\}\n$/);
+		assert.deepEqual(countAndWait(JSON.parse(stdout)), { count: 0, waitMinutes: 0 });
 	});
 
 	test('should return 2 with the usage on stderr when the approvals subcommand has no file or more than one', () => {
@@ -1045,7 +1065,8 @@ describe('main', () => {
 		);
 
 		assert.equal(result.status, 0, result.stderr);
-		assert.equal(result.stdout, '{"count":1,"waitMinutes":10}\n');
+		assert.match(result.stdout, /^\{.*\}\n$/);
+		assert.deepEqual(countAndWait(JSON.parse(result.stdout)), { count: 1, waitMinutes: 10 });
 	});
 });
 
@@ -1944,7 +1965,7 @@ function blockArgsOf({
 	diffError = null,
 	codex = false,
 } = {}) {
-	return { metricsText, events, sessionLog, approvalsText, diff, diffError, codex };
+	return { metricsText, events, sessionLog, approvalsText, diff, diffError, codex, harnessVersionAt: () => null };
 }
 
 function unmeasuredBlockTokens(reason) {
@@ -1965,7 +1986,7 @@ describe('parseMetricsFile', () => {
 	test('should read the identity, harness version, counters with the last value winning, replan, verdict, resumed, phases and rounds of the metrics file', async () => {
 		const { phases, ...parsed } = parseMetricsFile(fullMetricsText);
 
-		assert.deepEqual(parsed, {
+		assert.deepEqual(withoutStallSignal(parsed), {
 			issue: 'FLUX-2709',
 			change: 'none',
 			lane: 'small-product',
@@ -1991,7 +2012,7 @@ describe('parseMetricsFile', () => {
 	test('should give null identity values, zero counters, no replan, no verdict, no resume and no round when the file holds only a milestone', async () => {
 		const { phases, ...parsed } = parseMetricsFile(`plan start ${isoAt('08:00')}\n`);
 
-		assert.deepEqual(parsed, {
+		assert.deepEqual(withoutStallSignal(parsed), {
 			issue: null,
 			change: null,
 			lane: null,
@@ -2020,8 +2041,8 @@ describe('buildRunMetricsBlock', () => {
 		assert.equal(block.v, 4);
 		assert.deepEqual(Object.keys(block).sort(), [...blockKeys].sort());
 		assert.deepEqual(block.counts, emptyCounts);
-		assert.deepEqual(block.quality, { ciFixRounds: 0, preflightRounds: 0, postMerge: null });
-		assert.deepEqual(block.approvals, { count: 0, waitMinutes: 0 });
+		assert.deepEqual(withoutStallSignal(block.quality), { ciFixRounds: 0, preflightRounds: 0, postMerge: null });
+		assert.deepEqual(countAndWait(block.approvals), { count: 0, waitMinutes: 0 });
 		assert.deepEqual(block.rounds, []);
 		assert.equal(block.diff, null);
 		assert.deepEqual(block.phases.plan, { start: isoAt('08:00'), end: isoAt('08:10'), idleMinutes: null });
@@ -2048,10 +2069,10 @@ describe('buildRunMetricsBlock', () => {
 		assert.equal(block.resumed, true);
 		assert.deepEqual(block.environments, ['harness', 'backend']);
 		assert.deepEqual(block.counts, { ...emptyCounts, implementerBatches: 3, decisions: 2, replan: true });
-		assert.deepEqual(block.quality, { ciFixRounds: 1, preflightRounds: 2, postMerge: null });
+		assert.deepEqual(withoutStallSignal(block.quality), { ciFixRounds: 1, preflightRounds: 2, postMerge: null });
 		assert.deepEqual(block.rounds, fullMetricsRounds);
 		assert.deepEqual(block.diff, { files: 2, added: 10, removed: 3 });
-		assert.deepEqual(block.approvals, { count: 1, waitMinutes: 10 });
+		assert.deepEqual(countAndWait(block.approvals), { count: 1, waitMinutes: 10 });
 		for (const path of ['harnessVersion', 'size', 'verdict', 'diff', 'phases.plan']) {
 			assert.equal(path in block.nullReasons, false, `${path} is given a null reason`);
 		}
@@ -2299,7 +2320,7 @@ describe('main block', () => {
 		const block = parseRunMetrics(stdout);
 		assert.equal(block.v, 4);
 		assert.deepEqual(block.tokens.total, leaderBucket);
-		assert.deepEqual(block.approvals, { count: 1, waitMinutes: 10 });
+		assert.deepEqual(countAndWait(block.approvals), { count: 1, waitMinutes: 10 });
 		assert.equal(block.diff, null);
 		assert.equal(block.nullReasons.diff, 'no medido');
 	});
@@ -2825,10 +2846,7 @@ describe('aggregator options', () => {
 		);
 
 		assert.equal(code, 0, stderr);
-		assert.deepEqual(
-			tableRows(stdout).find((cells) => cells[0] === 'Preflight'),
-			['Preflight', '2', '4.0 min', '16.0 min'],
-		);
+		assert.deepEqual(withoutStalledCell(tableRows(stdout).find((cells) => cells[0] === 'Preflight')), ['Preflight', '2', '4.0 min', '16.0 min']);
 	});
 
 	test('should give a null cost when the longest matching price prefix lacks one of its four prices', async () => {
@@ -2846,10 +2864,7 @@ describe('aggregator options', () => {
 		);
 
 		assert.equal(code, 0, stderr);
-		assert.deepEqual(
-			tableRows(stdout).find((cells) => cells[0] === 'CI'),
-			['CI', '1', '2.0 min', '30.0 min'],
-		);
+		assert.deepEqual(withoutStalledCell(tableRows(stdout).find((cells) => cells[0] === 'CI')), ['CI', '1', '2.0 min', '30.0 min']);
 	});
 
 	test('should give each harness version cohort its run count, median wall-clock, median tokens and median estimated dollars', () => {
@@ -2999,5 +3014,720 @@ describe('buildRunMetricsBlock rounds of a continued agent', () => {
 			tokens.agents.map(({ role, phase, round, requests }) => ({ role, phase, round, requests })),
 			[{ role: 'implementer', phase: 'implement', round: null, requests: 2 }],
 		);
+	});
+});
+
+describe('preflight stalls', () => {
+	const tokenRun = v4RunOf({ harnessVersion: 'abc1234', phases: { plan: span(12) } });
+	const pullRequestsOf = (runs) => runs.map(([number, run]) => ({ number, head: `b-${number}`, body: metricsBody(run) }));
+	const stalledRuns = () => [
+		{ name: 'Preflight', createdAt: isoAt('10:00'), firstJobStartedAt: isoAt('10:04'), updatedAt: isoAt('10:20') },
+		{ name: 'Preflight', createdAt: isoAt('11:00'), firstJobStartedAt: null, updatedAt: isoAt('11:30') },
+		{ name: 'Preflight', createdAt: isoAt('12:00'), firstJobStartedAt: isoAt('12:06'), updatedAt: isoAt('12:16') },
+		{ name: 'Tests', createdAt: isoAt('13:00'), firstJobStartedAt: isoAt('13:02'), updatedAt: isoAt('13:32') },
+	];
+
+	test('should give the workflow table a stalled column between the runs and the median queue', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[1, tokenRun]]), { fetchWorkflowRuns: stalledRuns }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.ok(stdout.split('\n').includes('| workflow | runs | stalled | median queue | median run |'), stdout);
+	});
+
+	test('should count the runs without a first job start as stalled and leave them out of both medians', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[1, tokenRun]]), { fetchWorkflowRuns: stalledRuns }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(
+			tableRows(stdout).find((cells) => cells[0] === 'Preflight'),
+			['Preflight', '3', '1', '5.0 min', '13.0 min'],
+		);
+		assert.deepEqual(
+			tableRows(stdout).find((cells) => cells[0] === 'CI'),
+			['CI', '1', '0', '2.0 min', '30.0 min'],
+		);
+	});
+
+	test('should record the preflightStalls counter of the metrics file in the block quality', () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ metricsText: `${bareMetricsText}preflightStalls 2\n`, events: null }));
+
+		assert.equal(block.quality.preflightStalls, 2);
+	});
+
+	test('should give zero preflight stalls in the block quality when the metrics file has no preflightStalls line', () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null }));
+
+		assert.equal(block.quality.preflightStalls, 0);
+	});
+
+	test('should sum the preflight stalls over the runs and give their median per run, a run without the counter counting zero', () => {
+		const withStalls = (stalls) => {
+			const run = v4RunOf({ harnessVersion: 'abc1234' });
+			return { ...run, quality: { ...run.quality, preflightStalls: stalls } };
+		};
+		const runs = [withStalls(1), withStalls(2), v4RunOf({ harnessVersion: 'abc1234' })];
+
+		assert.deepEqual(aggregate(runs).total.quality.preflightStalls, { total: 3, median: 1 });
+	});
+
+	test('should add a preflightStalls row with its total and median to the quality table', () => {
+		const withStalls = (stalls) => {
+			const run = v4RunOf({ harnessVersion: 'abc1234', phases: { plan: span(12) } });
+			return { ...run, quality: { ...run.quality, preflightStalls: stalls } };
+		};
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () =>
+				pullRequestsOf([
+					[1, withStalls(1)],
+					[2, withStalls(2)],
+				]),
+			),
+		);
+
+		assert.equal(code, 0, stderr);
+		const [total] = groupSectionsOf(stdout);
+		assert.ok(total.split('\n').includes('| preflightStalls | 3 | 1.5 |'), `the preflightStalls row is wrong or missing:\n${total}`);
+	});
+});
+
+const harnessHistory = [
+	{ path: 'harness/roles/leader.md', at: '2026-11-01T10:00:00Z' },
+	{ path: 'apps/backend/src/app.ts', at: '2026-11-02T10:00:00Z' },
+	{ path: 'scripts/harness/run-metrics.mjs', at: '2026-11-03T10:00:00Z' },
+	{ path: 'apps/web/src/main.tsx', at: '2026-11-04T10:00:00Z' },
+];
+
+function commitAt(cwd, path, at) {
+	mkdirSync(dirname(join(cwd, path)), { recursive: true });
+	writeFileSync(join(cwd, path), `${path} ${at}\n`);
+	git(cwd, ['add', '-A']);
+	execFileSync('git', ['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', `change ${path}`], {
+		cwd,
+		encoding: 'utf8',
+		env: { ...gitEnv, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at },
+	});
+	return git(cwd, ['rev-parse', '--short', 'HEAD']).trim();
+}
+
+function withHarnessHistoryRepo(use) {
+	const cwd = mkdtempSync(join(tmpdir(), 'run-metrics-harness-version-'));
+	try {
+		git(cwd, ['init', '-q', '-b', 'main']);
+		const hashes = harnessHistory.map(({ path, at }) => commitAt(cwd, path, at));
+		return use({ cwd, hashes });
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+}
+
+describe('harness version fallback', () => {
+	function spyHarnessVersionAt(answer) {
+		const calls = [];
+		return {
+			calls,
+			harnessVersionAt: (planStart) => {
+				calls.push(planStart);
+				if (answer instanceof Error) throw answer;
+				return answer;
+			},
+		};
+	}
+
+	test('should take the harness version at the plan start when the metrics file has no harnessVersion line', () => {
+		const spy = spyHarnessVersionAt('f00ba12');
+
+		const block = buildRunMetricsBlock({ ...blockArgsOf({ metricsText: bareMetricsText, events: null }), harnessVersionAt: spy.harnessVersionAt });
+
+		assert.equal(block.harnessVersion, 'f00ba12');
+		assert.deepEqual(spy.calls, [isoAt('08:00')]);
+		assert.equal('harnessVersion' in block.nullReasons, false);
+	});
+
+	test('should ask for the harness version with a null plan start when the metrics file has no plan start', () => {
+		const spy = spyHarnessVersionAt('f00ba12');
+
+		const block = buildRunMetricsBlock({
+			...blockArgsOf({ metricsText: 'issue FLUX-2710\n', events: null }),
+			harnessVersionAt: spy.harnessVersionAt,
+		});
+
+		assert.deepEqual(spy.calls, [null]);
+		assert.equal(block.harnessVersion, 'f00ba12');
+	});
+
+	test('should keep the recorded harness version and never ask for one when the metrics file carries a harnessVersion line', () => {
+		const spy = spyHarnessVersionAt('f00ba12');
+
+		const block = buildRunMetricsBlock({ ...blockArgsOf({ metricsText: fullMetricsText, events: null }), harnessVersionAt: spy.harnessVersionAt });
+
+		assert.equal(block.harnessVersion, 'abc1234');
+		assert.deepEqual(spy.calls, []);
+	});
+
+	test('should leave the harness version null with the reason no registrado when the lookup finds none', () => {
+		const spy = spyHarnessVersionAt(null);
+
+		const block = buildRunMetricsBlock({ ...blockArgsOf({ metricsText: bareMetricsText, events: null }), harnessVersionAt: spy.harnessVersionAt });
+
+		assert.equal(block.harnessVersion, null);
+		assert.equal(block.nullReasons.harnessVersion, 'no registrado');
+	});
+
+	test('should leave the harness version null with the reason no registrado when the lookup throws', () => {
+		const spy = spyHarnessVersionAt(new Error('git: not a repository'));
+
+		const block = buildRunMetricsBlock({ ...blockArgsOf({ metricsText: bareMetricsText, events: null }), harnessVersionAt: spy.harnessVersionAt });
+
+		assert.equal(block.harnessVersion, null);
+		assert.equal(block.nullReasons.harnessVersion, 'no registrado');
+	});
+
+	test('should give the short commit of the last harness change before the plan start, skipping later changes and changes outside the harness', () => {
+		const result = withHarnessHistoryRepo(({ cwd, hashes }) => ({
+			hashes,
+			type: typeof blockModule.harnessVersionAtGit,
+			beforeSecond: settleValue(() => blockModule.harnessVersionAtGit({ planStart: '2026-11-02T12:00:00Z', cwd })),
+			afterAll: settleValue(() => blockModule.harnessVersionAtGit({ planStart: '2026-11-05T12:00:00Z', cwd })),
+			unbounded: settleValue(() => blockModule.harnessVersionAtGit({ planStart: null, cwd })),
+		}));
+
+		assert.equal(result.type, 'function');
+		assert.equal(result.beforeSecond, result.hashes[0]);
+		assert.equal(result.afterAll, result.hashes[2]);
+		assert.equal(result.unbounded, result.hashes[2]);
+	});
+
+	test('should write the harness version of the repository history into the block when the block subcommand reads a metrics file without one', () => {
+		const result = withHarnessHistoryRepo(({ cwd, hashes }) => {
+			const previousCwd = process.cwd();
+			process.chdir(cwd);
+			try {
+				const metricsText = metricsTextOf([`plan start 2026-11-03T12:00:00Z`, `plan end 2026-11-03T12:10:00Z`]);
+				return {
+					hashes,
+					run: withTokensRun({ events: null, metricsText }, ({ log, metricsFile }) => runMain(['block', log, metricsFile], unreachableFetch)),
+				};
+			} finally {
+				process.chdir(previousCwd);
+			}
+		});
+
+		assert.equal(result.run.code, 0, result.run.stderr);
+		assert.equal(parseRunMetrics(result.run.stdout).harnessVersion, result.hashes[2]);
+	});
+
+	const pullRequestsOf = (runs) => runs.map(([number, run]) => ({ number, head: `b-${number}`, body: metricsBody(run) }));
+
+	test('should show the harness version at the plan start of a v4 run that has none in the per-run table and the comparison', () => {
+		const spy = spyHarnessVersionAt('f00ba12');
+		const run = v4RunOf({ harnessVersion: null, phases: { plan: span(12) } });
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[601, run]]), { harnessVersionAt: spy.harnessVersionAt }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.ok(spy.calls.includes(span(12).start), `received calls ${JSON.stringify(spy.calls)}`);
+		const row = tableRows(stdout).find((cells) => cells[0] === '#601');
+		assert.equal(row?.[2], 'f00ba12', `the PR 601 row is wrong: ${row?.join(' | ')}`);
+		const section = harnessSectionOf(stdout);
+		assert.ok(
+			section.some((line) => line.includes('f00ba12')),
+			section.join('\n'),
+		);
+		assert.equal(
+			section.some((line) => line.includes('unknown')),
+			false,
+			section.join('\n'),
+		);
+	});
+
+	test('should use the fallback for a v4 run whose harness version is empty and pass a null plan start when the run has no plan', () => {
+		const spy = spyHarnessVersionAt('f00ba12');
+		const run = v4RunOf({ harnessVersion: '' });
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[602, run]]), { harnessVersionAt: spy.harnessVersionAt }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.ok(spy.calls.includes(null), `received calls ${JSON.stringify(spy.calls)}`);
+		assert.equal(tableRows(stdout).find((cells) => cells[0] === '#602')?.[2], 'f00ba12');
+	});
+
+	test('should show unknown for a v4 run without a harness version when the fallback finds none', () => {
+		const spy = spyHarnessVersionAt(null);
+		const run = v4RunOf({ harnessVersion: null, phases: { plan: span(12) } });
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[603, run]]), { harnessVersionAt: spy.harnessVersionAt }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(tableRows(stdout).find((cells) => cells[0] === '#603')?.[2], 'unknown');
+	});
+
+	test('should show unknown and never ask for a harness version for a v3 run', () => {
+		const spy = spyHarnessVersionAt('f00ba12');
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[604, v3RunOf({ phases: { plan: span(9) } })]]), {
+				harnessVersionAt: spy.harnessVersionAt,
+			}),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(tableRows(stdout).find((cells) => cells[0] === '#604')?.[2], 'unknown');
+		assert.deepEqual(spy.calls, []);
+	});
+
+	test('should show unknown for a v4 run without a harness version when the fallback throws', () => {
+		const spy = spyHarnessVersionAt(new Error('git: not a repository'));
+		const run = v4RunOf({ harnessVersion: null, phases: { plan: span(12) } });
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[605, run]]), { harnessVersionAt: spy.harnessVersionAt }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(tableRows(stdout).find((cells) => cells[0] === '#605')?.[2], 'unknown');
+	});
+
+	test('should keep the recorded harness version of a v4 run and never ask for one', () => {
+		const spy = spyHarnessVersionAt('f00ba12');
+		const run = v4RunOf({ harnessVersion: 'abc1234', phases: { plan: span(12) } });
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([[606, run]]), { harnessVersionAt: spy.harnessVersionAt }),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(tableRows(stdout).find((cells) => cells[0] === '#606')?.[2], 'abc1234');
+		assert.deepEqual(spy.calls, []);
+	});
+
+	test('should give null when no harness change precedes the plan start or the history has no harness change', () => {
+		const result = withHarnessHistoryRepo(({ cwd }) => ({
+			beforeFirst: settleValue(() => blockModule.harnessVersionAtGit({ planStart: '2026-10-31T12:00:00Z', cwd })),
+		}));
+		const cwd = mkdtempSync(join(tmpdir(), 'run-metrics-no-harness-history-'));
+		try {
+			git(cwd, ['init', '-q', '-b', 'main']);
+			commitAt(cwd, 'apps/web/src/main.tsx', '2026-11-02T10:00:00Z');
+
+			assert.equal(result.beforeFirst, null);
+			assert.equal(
+				settleValue(() => blockModule.harnessVersionAtGit({ planStart: null, cwd })),
+				null,
+			);
+		} finally {
+			rmSync(cwd, { recursive: true, force: true });
+		}
+	});
+
+	test('should throw when the directory is not inside a git repository', () => {
+		const cwd = mkdtempSync(join(tmpdir(), 'run-metrics-not-a-repository-'));
+		try {
+			assert.throws(() => blockModule.harnessVersionAtGit({ planStart: null, cwd }));
+		} finally {
+			rmSync(cwd, { recursive: true, force: true });
+		}
+	});
+
+	test('should leave the harness version null with the reason no registrado when the block subcommand runs outside a git repository', () => {
+		const result = withTokensRun({ events: null, metricsText: metricsTextOf(['plan start 2026-11-03T12:00:00Z']) }, ({ log, metricsFile }) => {
+			const previousCwd = process.cwd();
+			process.chdir(dirname(log));
+			try {
+				return runMain(['block', log, metricsFile], unreachableFetch);
+			} finally {
+				process.chdir(previousCwd);
+			}
+		});
+
+		assert.equal(result.code, 0, result.stderr);
+		const block = parseRunMetrics(result.stdout);
+		assert.equal(block.harnessVersion, null);
+		assert.equal(block.nullReasons.harnessVersion, 'no registrado');
+	});
+});
+
+function settleValue(fn) {
+	try {
+		return fn();
+	} catch (error) {
+		return `threw: ${error?.message ?? error}`;
+	}
+}
+
+function approvalsLogOf(pairs) {
+	return `${pairs
+		.flatMap(({ id, command, rule, askAt, doneAt }) => [
+			approvalLine('ask', id, askAt, { command, rule }),
+			...(doneAt === undefined ? [] : [approvalLine('done', id, doneAt, { command })]),
+		])
+		.join('\n')}\n`;
+}
+
+function entriesOf(text) {
+	return summarizeApprovals(text).entries;
+}
+
+function maskedCommandOf(command) {
+	return entriesOf(approvalsLogOf([{ id: 'toolu_1', command, rule: 'some-rule', askAt: isoAt('08:00'), doneAt: isoAt('08:01') }]))?.[0]?.command;
+}
+
+describe('approval entries', () => {
+	test('should list each approval in order with its guard rule, its command and its wait in minutes', () => {
+		const text = approvalsLogOf([
+			{ id: 'toolu_1', command: 'git reset --hard', rule: 'git-reset-hard', askAt: isoAt('08:00'), doneAt: isoAt('08:10') },
+			{ id: 'toolu_2', command: 'git clean -fd', rule: 'git-clean', askAt: isoAt('09:00'), doneAt: isoAt('09:01:20') },
+		]);
+
+		assert.deepEqual(entriesOf(text), [
+			{ rule: 'git-reset-hard', command: 'git reset --hard', waitMinutes: 10 },
+			{ rule: 'git-clean', command: 'git clean -fd', waitMinutes: 1.3 },
+		]);
+		assert.deepEqual(countAndWait(summarizeApprovals(text)), { count: 2, waitMinutes: 11.3 });
+	});
+
+	test('should give a null wait to an ask that was never answered and a null rule to an ask without one', () => {
+		const askWithoutRule = JSON.stringify({ event: 'ask', id: 'toolu_1', session: 'session-1', command: 'git reset --hard', at: isoAt('08:00') });
+		const text = [
+			askWithoutRule,
+			approvalLine('done', 'toolu_1', isoAt('08:04')),
+			approvalsLogOf([{ id: 'toolu_2', command: 'rm -rf dist', rule: 'rm-rf', askAt: isoAt('09:00') }]),
+		].join('\n');
+
+		assert.deepEqual(entriesOf(text), [
+			{ rule: null, command: 'git reset --hard', waitMinutes: 4 },
+			{ rule: 'rm-rf', command: 'rm -rf dist', waitMinutes: null },
+		]);
+	});
+
+	test('should give no entry for an empty log', () => {
+		assert.deepEqual(summarizeApprovals(''), { count: 0, waitMinutes: 0, entries: [] });
+	});
+
+	const ghToken = (length) => `ghp_${'A'.repeat(length)}`;
+	const maskingCases = [
+		['an assignment whose name holds TOKEN', 'GH_TOKEN=abc123 gh pr create --fill', 'GH_TOKEN=*** gh pr create --fill'],
+		['an assignment whose name holds PASSWORD', 'DB_PASSWORD=hunter2 pnpm db:migrate', 'DB_PASSWORD=*** pnpm db:migrate'],
+		[
+			'an exported assignment whose name holds SECRET and KEY',
+			'export AWS_SECRET_ACCESS_KEY=wJalr pnpm deploy',
+			'export AWS_SECRET_ACCESS_KEY=*** pnpm deploy',
+		],
+		['an assignment whose name holds PASSWD in lower case', 'npm_auth_passwd=x npm publish', 'npm_auth_passwd=*** npm publish'],
+		['an assignment whose name holds CREDENTIAL', 'GOOGLE_CREDENTIALS=/tmp/c.json gcloud auth list', 'GOOGLE_CREDENTIALS=*** gcloud auth list'],
+		['an assignment whose name holds no secret word', 'NODE_ENV=production pnpm build', 'NODE_ENV=production pnpm build'],
+		[
+			'a bearer token',
+			'curl -H Authorization: Bearer abc.def-ghi https://api.example.test/v1',
+			'curl -H Authorization: Bearer *** https://api.example.test/v1',
+		],
+		['a GitHub token of exactly 20 characters', `gh auth login --with-token ${ghToken(20)}`, 'gh auth login --with-token ***'],
+		['a GitHub token of 19 characters', `echo ${ghToken(19)} done`, `echo ${ghToken(19)} done`],
+		['a GitHub server token', `echo ghs_${'b'.repeat(36)} | gh auth login`, 'echo *** | gh auth login'],
+		['an API key of exactly 16 characters', `echo sk-${'a'.repeat(16)} | pbcopy`, 'echo *** | pbcopy'],
+		['an API key of 15 characters', `echo sk-${'a'.repeat(15)} | pbcopy`, `echo sk-${'a'.repeat(15)} | pbcopy`],
+		['URL credentials', 'git push https://user:s3cret@github.com/o/r.git main', 'git push https://***@github.com/o/r.git main'],
+	];
+
+	for (const [label, command, masked] of maskingCases) {
+		test(`should mask the command of an entry when it carries ${label}`, () => {
+			assert.equal(maskedCommandOf(command), masked);
+		});
+	}
+
+	const moreMaskingCases = [
+		['two secret assignments in a row', 'GH_TOKEN=abc NPM_TOKEN=def pnpm publish', 'GH_TOKEN=*** NPM_TOKEN=*** pnpm publish'],
+		[
+			'assignments without a secret word around a secret one',
+			'NODE_ENV=production API_KEY=abc PORT=3000 pnpm start',
+			'NODE_ENV=production API_KEY=*** PORT=3000 pnpm start',
+		],
+		[
+			'a secret assignment after the command and a bearer token',
+			`curl -H Authorization: Bearer abc https://api.example.test && SESSION_SECRET=xyz node app.mjs`,
+			'curl -H Authorization: Bearer *** https://api.example.test && SESSION_SECRET=*** node app.mjs',
+		],
+		[
+			'URL credentials and a GitHub token',
+			`git clone https://bot:pw@github.com/o/r.git && echo ghp_${'C'.repeat(36)}`,
+			'git clone https://***@github.com/o/r.git && echo ***',
+		],
+		[
+			'an assignment-like argument whose name holds no secret word',
+			'git config user.name=bot && FOO=bar ls',
+			'git config user.name=bot && FOO=bar ls',
+		],
+	];
+
+	for (const [label, command, masked] of moreMaskingCases) {
+		test(`should mask every secret and keep the rest when the command carries ${label}`, () => {
+			assert.equal(maskedCommandOf(command), masked);
+		});
+	}
+
+	test('should leave an already masked command unchanged when masked again', () => {
+		const masked = 'GH_TOKEN=*** curl -H Authorization: Bearer *** https://***@example.test';
+
+		assert.equal(
+			settleValue(() => approvalsModule.maskCommand(masked)),
+			masked,
+		);
+	});
+
+	test('should give a null command to an ask that carries none and still count it', () => {
+		const askWithoutCommand = JSON.stringify({ event: 'ask', id: 'toolu_1', session: 'session-1', rule: 'some-rule', at: isoAt('08:00') });
+
+		const summary = summarizeApprovals(`${askWithoutCommand}\n`);
+
+		assert.deepEqual(summary.entries, [{ rule: 'some-rule', command: null, waitMinutes: null }]);
+		assert.equal(summary.count, 1);
+	});
+
+	test('should keep a command of exactly 120 characters whole', () => {
+		const command = `echo ${'a'.repeat(115)}`;
+		assert.equal(command.length, 120);
+
+		assert.equal(maskedCommandOf(command), command);
+	});
+
+	test('should cut a command of 121 characters to its first 119 characters and an ellipsis', () => {
+		const command = `echo ${'a'.repeat(116)}`;
+
+		assert.equal(maskedCommandOf(command), `echo ${'a'.repeat(114)}…`);
+	});
+
+	test('should mask the command before cutting it, so a long secret leaves the command whole and a late one never shows', () => {
+		const longSecret = `GH_TOKEN=${'t'.repeat(60)} gh release create v1 --notes ${'n'.repeat(30)}`;
+		const lateSecret = `echo ${'a'.repeat(110)} GH_TOKEN=secretvalue`;
+		const lateMasked = `echo ${'a'.repeat(110)} GH_TOKEN=***`;
+
+		assert.equal(maskedCommandOf(longSecret), `GH_TOKEN=*** gh release create v1 --notes ${'n'.repeat(30)}`);
+		assert.equal(maskedCommandOf(lateSecret), `${lateMasked.slice(0, 119)}…`);
+	});
+
+	test('should export maskCommand masking a command the same way', () => {
+		assert.equal(typeof approvalsModule.maskCommand, 'function');
+		assert.equal(
+			settleValue(() => approvalsModule.maskCommand('git push https://user:s3cret@github.com/o/r.git')),
+			'git push https://***@github.com/o/r.git',
+		);
+	});
+
+	test('should carry the entries in the block approvals', () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null, approvalsText: tenMinuteApprovals }));
+
+		assert.deepEqual(block.approvals, {
+			count: 1,
+			waitMinutes: 10,
+			entries: [{ rule: 'git-reset-hard', command: 'git reset --hard', waitMinutes: 10 }],
+		});
+	});
+
+	test('should print the entries with the count and the wait when the approvals subcommand runs', () => {
+		const directory = mkdtempSync(join(tmpdir(), 'run-metrics-approval-entries-'));
+		try {
+			const file = join(directory, 'approvals.md');
+			writeFileSync(
+				file,
+				approvalsLogOf([
+					{ id: 'toolu_1', command: 'DB_PASSWORD=hunter2 pnpm db:migrate', rule: 'db-migrate', askAt: isoAt('08:00'), doneAt: isoAt('08:02') },
+					{ id: 'toolu_2', command: 'git reset --hard', rule: 'git-reset-hard', askAt: isoAt('09:00') },
+				]),
+			);
+
+			const { code, stdout, stderr } = runMain(['approvals', file], unreachableFetch);
+
+			assert.equal(code, 0, stderr);
+			assert.deepEqual(JSON.parse(stdout), {
+				count: 2,
+				waitMinutes: 2,
+				entries: [
+					{ rule: 'db-migrate', command: 'DB_PASSWORD=*** pnpm db:migrate', waitMinutes: 2 },
+					{ rule: 'git-reset-hard', command: 'git reset --hard', waitMinutes: null },
+				],
+			});
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	});
+});
+
+function contextEvent(at, agentId, context, { session = 's1', querySource = 'main' } = {}) {
+	return tokenEvent(at, { session, agentId, querySource, input: 1000, output: 50, cacheRead: context - 10_000, cacheCreation: 9000 });
+}
+
+function runContext(events, operands) {
+	return withTokensRun({ events }, ({ log }) => runMain(['context', log, ...operands], unreachableFetch));
+}
+
+describe('main context', () => {
+	const events = [
+		contextEvent(isoAt('08:30'), 'impl-1', 180_000),
+		contextEvent(isoAt('08:05'), 'impl-1', 150_000),
+		contextEvent(isoAt('08:20'), 'impl-1', 250_000, { session: 's2' }),
+		contextEvent(isoAt('08:40'), 'impl-1', 300_000, { querySource: 'auxiliary' }),
+		contextEvent(isoAt('08:50'), 'other', 400_000),
+		contextEvent(isoAt('09:00'), null, 500_000),
+	];
+
+	test('should print the requests, last and peak context of the agent over every session, leaving auxiliary queries out', () => {
+		const { code, stdout, stderr } = runContext(events, ['impl-1']);
+
+		assert.equal(code, 0, stderr);
+		assert.match(stdout, /^\{.*\}\n$/);
+		assert.deepEqual(JSON.parse(stdout), {
+			agentId: 'impl-1',
+			requests: 3,
+			lastContext: 180_000,
+			peakContext: 250_000,
+			threshold: 200_000,
+			overThreshold: false,
+		});
+	});
+
+	test('should compare the last context with the threshold given by --threshold, equal being not over', () => {
+		const atLast = runContext(events, ['impl-1', '--threshold', '180000']);
+		const belowLast = runContext(events, ['impl-1', '--threshold', '179999']);
+
+		assert.equal(atLast.code, 0, atLast.stderr);
+		assert.deepEqual(
+			{ threshold: JSON.parse(atLast.stdout).threshold, overThreshold: JSON.parse(atLast.stdout).overThreshold },
+			{ threshold: 180_000, overThreshold: false },
+		);
+		assert.equal(belowLast.code, 0, belowLast.stderr);
+		assert.equal(JSON.parse(belowLast.stdout).overThreshold, true);
+	});
+
+	test('should be over the default threshold only when the last context exceeds 200000', () => {
+		const atDefault = runContext([contextEvent(isoAt('08:05'), 'impl-1', 200_000)], ['impl-1']);
+		const overDefault = runContext([contextEvent(isoAt('08:05'), 'impl-1', 200_001)], ['impl-1']);
+
+		assert.equal(atDefault.code, 0, atDefault.stderr);
+		assert.equal(JSON.parse(atDefault.stdout).overThreshold, false);
+		assert.equal(overDefault.code, 0, overDefault.stderr);
+		assert.equal(JSON.parse(overDefault.stdout).overThreshold, true);
+	});
+
+	test('should print null contexts, zero requests and a reason and exit 0 when the agent made no request', () => {
+		const { code, stdout, stderr } = runContext(events, ['nobody']);
+
+		assert.equal(code, 0, stderr);
+		const { reason, ...rest } = JSON.parse(stdout);
+		assert.deepEqual(rest, { agentId: 'nobody', requests: 0, lastContext: null, peakContext: null, threshold: 200_000, overThreshold: null });
+		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
+	});
+
+	test('should print null contexts, zero requests and a reason and exit 0 when the events log does not exist', () => {
+		const { code, stdout, stderr } = runMain(['context', join(tmpdir(), 'run-metrics-no-such-events.jsonl'), 'impl-1'], unreachableFetch);
+
+		assert.equal(code, 0, stderr);
+		const { reason, ...rest } = JSON.parse(stdout);
+		assert.deepEqual(rest, { agentId: 'impl-1', requests: 0, lastContext: null, peakContext: null, threshold: 200_000, overThreshold: null });
+		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
+	});
+
+	test('should return 2 with the context usage on stderr and print nothing when the operands are wrong', () => {
+		for (const argv of [['context'], ['context', 'log.jsonl'], ['context', 'a', 'b', 'c'], ['context', 'a', 'b', '--threshold']]) {
+			const { code, stdout, stderr } = runMain(argv, unreachableFetch);
+
+			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
+			assert.equal(stdout, '');
+			assert.match(stderr, /context <events log> <agent id>/);
+		}
+	});
+
+	test('should print null contexts, zero requests and a reason when every request of the agent is an auxiliary query', () => {
+		const auxiliaryOnly = [
+			contextEvent(isoAt('08:05'), 'impl-2', 250_000, { querySource: 'auxiliary' }),
+			contextEvent(isoAt('08:10'), 'impl-2', 260_000, { querySource: 'auxiliary' }),
+		];
+
+		const { code, stdout, stderr } = runContext(auxiliaryOnly, ['impl-2']);
+
+		assert.equal(code, 0, stderr);
+		const { reason, ...rest } = JSON.parse(stdout);
+		assert.deepEqual(rest, { agentId: 'impl-2', requests: 0, lastContext: null, peakContext: null, threshold: 200_000, overThreshold: null });
+		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
+	});
+
+	test('should echo the given threshold when the agent made no request', () => {
+		const { code, stdout, stderr } = runContext(events, ['nobody', '--threshold', '150000']);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(JSON.parse(stdout).threshold, 150_000);
+		assert.equal(JSON.parse(stdout).overThreshold, null);
+	});
+
+	test('should accept the threshold flag before the operands', () => {
+		const { code, stdout, stderr } = runContext(events, ['--threshold', '179999', 'impl-1']);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(
+			{ agentId: JSON.parse(stdout).agentId, threshold: JSON.parse(stdout).threshold, overThreshold: JSON.parse(stdout).overThreshold },
+			{ agentId: 'impl-1', threshold: 179_999, overThreshold: true },
+		);
+	});
+
+	test('should be over a zero threshold whenever the agent made a request', () => {
+		const { code, stdout, stderr } = runContext(events, ['impl-1', '--threshold', '0']);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(JSON.parse(stdout).overThreshold, true);
+	});
+
+	const invalidThresholds = [
+		['a non-numeric threshold', ['impl-1', '--threshold', 'abc']],
+		['a negative threshold', ['impl-1', '--threshold', '-5']],
+		['a fractional threshold', ['impl-1', '--threshold', '1.5']],
+		['an empty threshold', ['impl-1', '--threshold', '']],
+		['an unknown flag', ['impl-1', '--codex']],
+	];
+
+	for (const [label, operands] of invalidThresholds) {
+		test(`should return 2 with the context usage and print nothing when given ${label}`, () => {
+			const { code, stdout, stderr } = runContext(events, operands);
+
+			assert.equal(code, 2, `${operands.join(' ')} is accepted`);
+			assert.equal(stdout, '');
+			assert.match(stderr, /context <events log> <agent id>/);
+		});
+	}
+
+	test('should count only the readable requests when the events log carries an unparsable line', () => {
+		const logText = [
+			JSON.stringify(contextEvent(isoAt('08:05'), 'impl-1', 150_000)),
+			'{not json',
+			JSON.stringify(contextEvent(isoAt('08:10'), 'impl-1', 210_000)),
+			'',
+		].join('\n');
+
+		const { code, stdout, stderr } = withTokensRun({ events: null, logText }, ({ log }) => runMain(['context', log, 'impl-1'], unreachableFetch));
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(
+			{ requests: JSON.parse(stdout).requests, lastContext: JSON.parse(stdout).lastContext, overThreshold: JSON.parse(stdout).overThreshold },
+			{ requests: 2, lastContext: 210_000, overThreshold: true },
+		);
+	});
+
+	test('should print null contexts and a reason and exit 0 when the events log is a directory', () => {
+		const { code, stdout, stderr } = withTokensRun({ events: null, logIsDirectory: true }, ({ log }) =>
+			runMain(['context', log, 'impl-1'], unreachableFetch),
+		);
+
+		assert.equal(code, 0, stderr);
+		const { reason, ...rest } = JSON.parse(stdout);
+		assert.deepEqual(rest, { agentId: 'impl-1', requests: 0, lastContext: null, peakContext: null, threshold: 200_000, overThreshold: null });
+		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
 	});
 });

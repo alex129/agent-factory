@@ -1814,6 +1814,169 @@ describe('review consolidation outside an installed repository', () => {
 	});
 });
 
+describe('check subcommand', () => {
+	const REPORT = `openspec/progress/review_${CHANGE}_correctness.md`;
+
+	test('should print ok with the path as given and exit 0 when the lens report is valid', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding()], [{ id: 'F1', state: 'Resolved', evidence: 'test added' }]);
+
+		const result = run(root, ['check', REPORT]);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stdout, `ok ${REPORT}\n`);
+		assert.equal(result.stderr, '');
+	});
+
+	test('should print ok when the lens report has no resolutions block and no finding', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', []);
+
+		const result = run(root, ['check', REPORT]);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stdout, `ok ${REPORT}\n`);
+	});
+
+	test('should exit 1 naming the resolutions entry and its evidence field when a json resolutions entry carries note instead of evidence', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding()], [{ id: 'F1', state: 'Resolved', note: 'test added' }]);
+
+		const result = run(root, ['check', REPORT]);
+
+		assert.equal(result.status, 1, result.stdout);
+		assert.equal(result.stdout, '');
+		assert.equal(result.stderr, `review-consolidate: ${REPORT}: json resolutions entry 1: evidence: must be a non-empty string\n`);
+	});
+
+	test('should give the same error message as merge when the lens report is invalid', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding()], [{ id: 'F1', state: 'Resolved', note: 'test added' }]);
+
+		const merge = run(root, mergeArgs());
+		const check = run(root, ['check', REPORT]);
+
+		assert.equal(merge.status, 1, merge.stdout);
+		assert.equal(check.status, 1, check.stdout);
+		assert.equal(check.stderr, merge.stderr);
+	});
+
+	test('should give the same error message as merge when a json findings entry lacks a key', () => {
+		const root = createEnv();
+		const { deferred, ...withoutDeferred } = finding();
+		assert.equal(deferred, false);
+		writeLens(root, 'correctness', [withoutDeferred]);
+
+		const merge = run(root, mergeArgs());
+		const check = run(root, ['check', REPORT]);
+
+		assert.equal(check.status, 1, check.stdout);
+		assert.match(check.stderr, /json findings entry 1: missing key "deferred"/);
+		assert.equal(check.stderr, merge.stderr);
+	});
+
+	test('should resolve the report path against the working directory when the path is relative to a subdirectory', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding()]);
+
+		const result = spawnSync(process.execPath, [SCRIPT, 'check', `progress/review_${CHANGE}_correctness.md`], {
+			cwd: join(root, 'openspec'),
+			encoding: 'utf8',
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stdout, `ok progress/review_${CHANGE}_correctness.md\n`);
+	});
+
+	test('should exit 1 naming the path and not the usage when the report file does not exist', () => {
+		const root = createEnv();
+		const missing = `openspec/progress/review_${CHANGE}_missing.md`;
+
+		const result = run(root, ['check', missing]);
+
+		assert.equal(result.status, 1, result.stdout);
+		assert.ok(result.stderr.includes(missing), `the error does not name ${missing}: ${result.stderr}`);
+		assert.doesNotMatch(result.stderr, /usage:/);
+	});
+
+	const wrongOperands = [
+		['no operand', ['check']],
+		['two operands', ['check', REPORT, REPORT]],
+		['a flag', ['check', REPORT, '--change', CHANGE]],
+	];
+
+	for (const [label, args] of wrongOperands) {
+		test(`should exit 1 with the check usage and print nothing on stdout when given ${label}`, () => {
+			const root = createEnv();
+			writeLens(root, 'correctness', [finding()]);
+
+			const result = run(root, args);
+
+			assert.equal(result.status, 1, result.stdout);
+			assert.equal(result.stdout, '');
+			assert.match(result.stderr, /usage:.*\bcheck\b/s);
+		});
+	}
+
+	test('should exit 1 with the check usage when the only operand is a flag', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding()]);
+
+		const result = run(root, ['check', '--change']);
+
+		assert.equal(result.status, 1, result.stdout);
+		assert.equal(result.stdout, '');
+		assert.match(result.stderr, /usage:.*\bcheck\b/s);
+	});
+
+	test('should print ok with the absolute path when the lens report is given by an absolute path', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding()]);
+		const absolute = progressFile(root, `review_${CHANGE}_correctness.md`);
+
+		const result = run(root, ['check', absolute]);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stdout, `ok ${absolute}\n`);
+	});
+
+	test('should write no file and leave the lens report unchanged when the report is valid', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding()], [{ id: 'F1', state: 'Resolved', evidence: 'test added' }]);
+		const before = readProgress(root, `review_${CHANGE}_correctness.md`);
+
+		const result = run(root, ['check', REPORT]);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(readdirSync(join(root, 'openspec', 'progress')), [`review_${CHANGE}_correctness.md`]);
+		assert.equal(readProgress(root, `review_${CHANGE}_correctness.md`), before);
+	});
+
+	test('should give the same error message as merge when the lens report has no json findings block', () => {
+		const root = createEnv();
+		writeProgress(root, `review_${CHANGE}_correctness.md`, '## Review\n\nNo findings.\n');
+
+		const merge = run(root, mergeArgs());
+		const check = run(root, ['check', REPORT]);
+
+		assert.equal(check.status, 1, check.stdout);
+		assert.equal(check.stdout, '');
+		assert.ok(check.stderr.includes(REPORT), `the error does not name ${REPORT}: ${check.stderr}`);
+		assert.equal(check.stderr, merge.stderr);
+	});
+
+	test('should check only the named report and print ok when another lens report of the change is invalid', () => {
+		const root = createEnv();
+		writeLens(root, 'correctness', [finding()]);
+		writeLens(root, 'security', [finding()], [{ id: 'F1', state: 'Resolved', note: 'test added' }]);
+
+		const result = run(root, ['check', REPORT]);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stdout, `ok ${REPORT}\n`);
+	});
+});
+
 describe('environment list from a binding whose order differs from the repository one', () => {
 	test('should list the environments in the binding tasks_rank order with harness last', () => {
 		assert.deepEqual(environmentsFromBinding(reorderedBindingWithIntegrations()), REORDERED_ENVIRONMENTS);

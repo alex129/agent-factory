@@ -8,7 +8,7 @@ import { USAGE_LOG_NAME } from '../../harness/hooks/lib/usage-log.mjs';
 import { branchDiffSize, COMMAND_MAX_BUFFER, worktreeDiffSize } from './diff-size.mjs';
 import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
 import { summarizeApprovals } from './run-metrics-approvals.mjs';
-import { buildRunMetricsBlock, renderRunMetricsComment } from './run-metrics-block.mjs';
+import { agentContextUsage, buildRunMetricsBlock, harnessVersionAtGit, renderRunMetricsComment } from './run-metrics-block.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import {
 	bucketTotal,
@@ -24,6 +24,7 @@ import {
 const SCHEMA_VERSIONS = [1, 2, 3, 4];
 const ROUND_SCHEMA_VERSIONS = [2, 3, 4];
 const TOKENS_SCHEMA_VERSIONS = [3, 4];
+const HARNESS_VERSION_FALLBACK_SCHEMA_VERSIONS = [4];
 const ROUND_KINDS = ['first', 'fix', 'polish', 'leftover', 'guardrails', 'post-approval'];
 const QUALITY_SIGNALS = {
 	critical: (run) => sumOverRounds(run, 'critical'),
@@ -33,6 +34,7 @@ const QUALITY_SIGNALS = {
 	preflightRounds: (run) => numberOrZero(run.quality?.preflightRounds),
 	approvals: (run) => numberOrZero(run.approvals?.count),
 	approvalWaitMinutes: (run) => numberOrZero(run.approvals?.waitMinutes),
+	preflightStalls: (run) => numberOrZero(run.quality?.preflightStalls),
 };
 const TWO_DECIMALS_FACTOR = 100;
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
@@ -68,12 +70,18 @@ const TOKENS_FLAGS = [CODEX_FLAG, TABLE_FLAG];
 const FLAG_PREFIX = '--';
 const TOKENS_OPERANDS = 2;
 const BLOCK_OPERANDS = 2;
+const CONTEXT_COMMAND = 'context';
+const CONTEXT_OPERANDS = 2;
+const THRESHOLD_FLAG = '--threshold';
+const DEFAULT_CONTEXT_THRESHOLD = 200_000;
+const INTEGER_ARGUMENT = /^\d+$/;
 const USAGE = [
 	'usage: node scripts/harness/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]',
 	'       node scripts/harness/run-metrics.mjs approvals <file>',
 	'       node scripts/harness/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
 	'       node scripts/harness/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
 	'       node scripts/harness/run-metrics.mjs diff --base <ref> | --worktree',
+	'       node scripts/harness/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
 ].join('\n');
 const PULLS_PER_PAGE = 100;
 const FIRST_PAGE = 1;
@@ -124,8 +132,31 @@ function summarizeBy(runs, keyOf) {
 	return Object.fromEntries([...groupBy(runs, keyOf)].map(([key, group]) => [key, summarize(group)]));
 }
 
-function harnessVersionOf(run) {
-	return typeof run.harnessVersion === 'string' && run.harnessVersion !== '' ? run.harnessVersion : UNKNOWN_HARNESS_VERSION;
+function isHarnessVersion(value) {
+	return typeof value === 'string' && value !== '';
+}
+
+function harnessVersionAtPlanStart(run, harnessVersionAt) {
+	try {
+		const version = harnessVersionAt(run.phases?.plan?.start ?? null);
+		return isHarnessVersion(version) ? version : UNKNOWN_HARNESS_VERSION;
+	} catch {
+		return UNKNOWN_HARNESS_VERSION;
+	}
+}
+
+function harnessVersionOf(run, harnessVersionAt = null) {
+	if (isHarnessVersion(run.harnessVersion)) return run.harnessVersion;
+	if (harnessVersionAt === null || !HARNESS_VERSION_FALLBACK_SCHEMA_VERSIONS.includes(run.v)) return UNKNOWN_HARNESS_VERSION;
+	return harnessVersionAtPlanStart(run, harnessVersionAt);
+}
+
+function harnessVersionAtRepository(planStart) {
+	return harnessVersionAtGit({ planStart, cwd: process.cwd() });
+}
+
+function withResolvedHarnessVersions(measured, harnessVersionAt) {
+	return measured.map(({ pullRequest, run }) => ({ pullRequest, run: { ...run, harnessVersion: harnessVersionOf(run, harnessVersionAt) } }));
 }
 
 export function harnessCohorts(runs) {
@@ -463,14 +494,19 @@ function harnessComparisonTable(runs, prices, compare) {
 	].join('\n');
 }
 
+function isStalledWorkflowRun(run) {
+	return (run.firstJobStartedAt ?? null) === null;
+}
+
 function workflowTable(workflowRuns) {
 	const rows = reportedWorkflows().map(({ label, name }) => {
 		const ofWorkflow = workflowRuns.filter((run) => run?.name === name);
 		const queue = presentValues(ofWorkflow.map((run) => spanDuration({ start: run.createdAt, end: run.firstJobStartedAt })));
 		const running = presentValues(ofWorkflow.map((run) => spanDuration({ start: run.firstJobStartedAt, end: run.updatedAt })));
-		return `| ${label} | ${ofWorkflow.length} | ${formatDuration(medianOrNull(queue))} | ${formatDuration(medianOrNull(running))} |`;
+		const stalled = ofWorkflow.filter(isStalledWorkflowRun).length;
+		return `| ${label} | ${ofWorkflow.length} | ${stalled} | ${formatDuration(medianOrNull(queue))} | ${formatDuration(medianOrNull(running))} |`;
 	});
-	return ['## workflow runs', '| workflow | runs | median queue | median run |', '|---|---|---|---|', ...rows].join('\n');
+	return ['## workflow runs', '| workflow | runs | stalled | median queue | median run |', '|---|---|---|---|---|', ...rows].join('\n');
 }
 
 function formatTables(measured, { prices, compare, workflowRuns }) {
@@ -567,6 +603,32 @@ function runDiff(args, { stdout, stderr }) {
 	}
 }
 
+function parseContextArgs(args) {
+	const operands = [];
+	let threshold = DEFAULT_CONTEXT_THRESHOLD;
+	for (let index = 0; index < args.length; index++) {
+		const argument = args[index];
+		if (argument === THRESHOLD_FLAG) {
+			const value = args[++index];
+			if (!INTEGER_ARGUMENT.test(value ?? '')) return null;
+			threshold = Number(value);
+		} else if (argument.startsWith(FLAG_PREFIX)) return null;
+		else operands.push(argument);
+	}
+	return operands.length === CONTEXT_OPERANDS ? { operands, threshold } : null;
+}
+
+function runContext(args, { stdout, stderr }) {
+	const parsed = parseContextArgs(args);
+	if (parsed === null) {
+		stderr.write(`run-metrics: ${CONTEXT_COMMAND} takes an events log, an agent id and optionally ${THRESHOLD_FLAG} <n>\n${USAGE}\n`);
+		return EXIT_USAGE;
+	}
+	const [log, agentId] = parsed.operands;
+	stdout.write(`${JSON.stringify(agentContextUsage({ events: readEventsLog(log), agentId, threshold: parsed.threshold }))}\n`);
+	return EXIT_OK;
+}
+
 function parseBlockArgs(args) {
 	const operands = [];
 	const diffArgs = [];
@@ -612,6 +674,7 @@ function runBlock(args, { stdout, stderr }) {
 		approvalsText: readOptionalText(join(directory, APPROVALS_LOG_NAME)) ?? '',
 		...measuredDiff(parsed.diffArgs),
 		codex: parsed.codex,
+		harnessVersionAt: harnessVersionAtRepository,
 	});
 	stdout.write(`${renderRunMetricsComment(block)}\n`);
 	return EXIT_OK;
@@ -653,7 +716,7 @@ function readPullRequests(fetchPullRequests) {
 	}
 }
 
-function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, stdout, stderr }) {
+function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersionAt, stdout, stderr }) {
 	const options = parseAggregatorArgs(argv);
 	if (options.error !== null) {
 		stderr.write(`run-metrics: ${options.error}\n${USAGE}\n`);
@@ -675,7 +738,9 @@ function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, stdout, stde
 		return EXIT_OK;
 	}
 	const workflowRuns = collectWorkflowRuns(measured, fetchWorkflowRuns, stderr);
-	stdout.write(formatTables(measured, { prices: priceTable.prices, compare: options.compare, workflowRuns }));
+	stdout.write(
+		formatTables(withResolvedHarnessVersions(measured, harnessVersionAt), { prices: priceTable.prices, compare: options.compare, workflowRuns }),
+	);
 	return EXIT_OK;
 }
 
@@ -684,6 +749,7 @@ export function main(
 	{
 		fetchPullRequests = fetchPullRequestsFromGitHub,
 		fetchWorkflowRuns = fetchWorkflowRunsFromGitHub,
+		harnessVersionAt = harnessVersionAtRepository,
 		stdout = process.stdout,
 		stderr = process.stderr,
 	} = {},
@@ -692,7 +758,8 @@ export function main(
 	if (argv[0] === TOKENS_COMMAND) return runTokens(argv.slice(1), { stdout, stderr });
 	if (argv[0] === BLOCK_COMMAND) return runBlock(argv.slice(1), { stdout, stderr });
 	if (argv[0] === DIFF_COMMAND) return runDiff(argv.slice(1), { stdout, stderr });
-	return runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, stdout, stderr });
+	if (argv[0] === CONTEXT_COMMAND) return runContext(argv.slice(1), { stdout, stderr });
+	return runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersionAt, stdout, stderr });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -22,7 +22,8 @@ You are block-level by design. Your prompt carries one `--- CONTEXT DIGEST ---` 
    If the diff output is truncated, fall back to reading the changed files the implementer reports list. Your turn budget is finite: get the diff in one command, read each untracked file once with `Read`, and never re-fetch what you already have.
 5. **Run the Security Review** below over every changed file of every environment.
 6. Write your report to `openspec/progress/review_{change}_security.md`.
-7. Reply with the line the core's Rules give, with that path.
+7. Run the report check the core's Rules give over that path, fixing your report until it prints `ok <path>`.
+8. Reply with the line the core's Rules give, with that path.
 
 ### Security Review
 

@@ -623,7 +623,7 @@ Launch every lens of the matrix in **one message**, each with its `subagent_type
 node scripts/harness/review-consolidate.mjs merge --change pr-<number>
 ```
 
-It reads exactly the lens reports of 7a, merges duplicate findings, gives each one an owner lens and an id, and writes `openspec/progress/review_pr-<number>_merged.md`; its stdout ends with `Needs verification: F1 F3` (or `none`). A non-zero exit naming a lens report (a missing or invalid findings block) counts as that lens's failure: relaunch it once with a reminder of its report format, then the lens-failure rule above. Never merge findings, drop duplicates or compute the verdict by hand. When every lens failed twice (7d › Every lens failed), do not run `merge`, 7f or 7g; go straight to step 9.
+It reads exactly the lens reports of 7a, merges duplicate findings, gives each one an owner lens and an id, and writes `openspec/progress/review_pr-<number>_merged.md`; its stdout ends with `Needs verification: F1 F3` (or `none`). A non-zero exit naming a lens report (a missing or invalid findings block) counts as that lens's failure: relaunch it once with the script's error line (its stderr line, `review-consolidate: …`) quoted verbatim in the relaunch prompt, together with a reminder of its report format — never the reminder alone — then the lens-failure rule above. Never merge findings, drop duplicates or compute the verdict by hand. When every lens failed twice (7d › Every lens failed), do not run `merge`, 7f or 7g; go straight to step 9.
 
 #### 7f. Verify
 
