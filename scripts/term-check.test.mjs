@@ -316,6 +316,15 @@ describe('harness:check runs the term check', () => {
 		const check = runNode(REPO_ROOT, 'check.mjs');
 		assert.equal(check.status, 0, `${check.stdout}\n${check.stderr}`);
 	});
+
+	test('should print exactly the generated-files line and the no-project-specifics line when harness:check passes on the current repository', () => {
+		const check = runNode(REPO_ROOT, 'check.mjs');
+		assert.equal(check.status, 0, `${check.stdout}\n${check.stderr}`);
+		assert.equal(
+			check.stdout,
+			`harness:check ok -> ${buildManifest(REPO_ROOT).files.length} generated files match harness/ source\nharness:check ok -> no project specifics in role or process skill sources\n`,
+		);
+	});
 });
 
 const PROCESS_SKILL_FILE = `${PROCESS_SKILL_SOURCES_DIR}/task/SKILL.md`;

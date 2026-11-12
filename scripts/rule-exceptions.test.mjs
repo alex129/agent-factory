@@ -262,6 +262,46 @@ const ownedRules = [
 		signature: /\broles,? modes,? skills,? routines,? (?:and )?instructions\b|`harness\/hooks\/\*\*`,? (?:and |or )?`scripts\/harness\/\*\.mjs`/,
 		owners: [leaderRolePath],
 	},
+	{
+		name: 'Stated elsewhere: every stated copy of a changed behaviour, sibling scenarios included, is brought in line in the same round',
+		signature: /\bsibling scenario\b[^.\n]{0,80}\bnever defers?\b/,
+		owners: ['harness/roles/implementer.md'],
+	},
+	{
+		name: 'Stated elsewhere: the leader routes every handed-on hit in the same round through the rule that owns it',
+		signature: /\*\*Stated elsewhere:\*\*[^\n]*\bsame round\b[^\n]*\bnever in a later round\b/,
+		owners: [leaderRolePath],
+	},
+	{
+		name: 'Stated elsewhere: a main-spec hit the change spec delta already modifies is neither acted on nor handed on',
+		signature: /\bspec delta already modifies\b[^.\n]{0,80}\bnot hand it on\b/,
+		owners: ['harness/roles/implementer.md'],
+	},
+	{
+		name: 'Stated elsewhere: a doc hit in a harness source outside a harness block is handed on, never updated',
+		signature: /\bdoc is a harness source\b[^.\n]{0,120}\bnot a harness block\b/,
+		owners: ['harness/roles/implementer.md'],
+	},
+	{
+		name: 'Stated elsewhere: a stale main spec handed on in a fix round gets the spec-update fix batch, never a relaunched step-7.4 batch',
+		signature: /\bspec-update fix batch\b[^\n]{0,160}\bnever by relaunching the step-7\.4 batch\b/,
+		owners: [leaderRolePath],
+	},
+	{
+		name: 'Stated elsewhere resume: a batch a Routed line names is a fix agent of the round whose report the round needs',
+		signature: /\bnamed by a `Routed:` line\b[^\n]{0,80}\bfix agent of the round\b[^\n]{0,40}\bwhose report the round's fix needs\b/,
+		owners: [leaderRolePath],
+	},
+	{
+		name: 'Stated elsewhere resume: an unrouted handed-on hit resumes ahead of every step-7.5 or step-9 line',
+		signature: /`Routed:`[^\n]*\btakes precedence over every line\b[^\n]*\bstep 7\.5 or step 9\b/,
+		owners: [leaderRolePath],
+	},
+	{
+		name: 'Stated elsewhere resume: only the Handed on hits and Routed lines are checked, and their Doubts and Decisions are never routed again',
+		signature: /\bchecks only the `Handed on:` hits\b[^\n]*\bnever routed again\b/,
+		owners: [leaderRolePath],
+	},
 ];
 
 const clauseWordingPin = {
@@ -374,7 +414,10 @@ function sentencesOf(text) {
 }
 
 function leaderNumberedStep(number) {
-	const leader = leaderRole();
+	return numberedStepOf(leaderRole(), number);
+}
+
+function numberedStepOf(leader, number) {
 	const start = leader.search(new RegExp(`^${number}\\. \\*\\*`, 'm'));
 	assert.notEqual(start, -1, `the leader protocol has no step ${number}`);
 	const rest = leader.slice(start + 1);
@@ -821,6 +864,7 @@ const removedPhrases = [
 		phrase: /mkdir -p openspec\/changes\/archive|\bmv openspec\/changes\/|Sync anyway|subagent_type/,
 	},
 	{ file: implementerRolePath, phrase: /openspec instructions apply/ },
+	{ file: leaderRolePath, phrase: /_artifacts\.md/ },
 ];
 
 function findRemovedPhrases(root, entries) {
@@ -1025,6 +1069,334 @@ function findStartStops(root, files) {
 
 test('no harness source keeps a human stop between the issue and the final result', () => {
 	assert.deepEqual(findStartStops(repoRoot, ownershipFiles), []);
+});
+
+const statedElsewhereRuleLabel = '**Stated elsewhere.**';
+
+const statedElsewhereRoutingLabel = '**Stated elsewhere:**';
+
+const statedElsewhereReportHeading = '### Stated elsewhere';
+
+function boldLabelledParagraph(text, label) {
+	const start = text.indexOf(label);
+	if (start === -1) return '';
+	const end = text.slice(start + label.length).search(/\n| \*\*[A-Z][^*\n]*[.:]\*\* /);
+	return end === -1 ? text.slice(start) : text.slice(start, start + label.length + end);
+}
+
+function lineAfterHeading(text, heading) {
+	const start = text.indexOf(`\n${heading}\n`);
+	if (start === -1) return '';
+	return text.slice(start + heading.length + 2).split('\n')[0];
+}
+
+function implementerReportFormat(implementer) {
+	return sliceBetween(implementer, /^## Report Format$/m, /^## Scope: Tasks Only$/m, 'implementer › Report Format');
+}
+
+function subStepLine(step, letter) {
+	return step.match(new RegExp(`^\\s*${letter}\\. [^\\n]*`, 'm'))?.[0] ?? '';
+}
+
+function statedElsewherePieces(implementer, leader) {
+	const stepSeven = numberedStepOf(leader, 7);
+	const stepNine = numberedStepOf(leader, 9);
+	const rePlanStart = stepSeven.search(/^\s*e\. \*\*/m);
+	return {
+		rule: boldLabelledParagraph(markdownSection(implementer, 'Scope: Tasks Only'), statedElsewhereRuleLabel),
+		report: lineAfterHeading(implementerReportFormat(implementer), statedElsewhereReportHeading),
+		routing: boldLabelledParagraph(subStepLine(stepSeven, 'b'), statedElsewhereRoutingLabel),
+		fixRoundPointer: boldLabelledParagraph(subStepLine(stepNine, 'b'), statedElsewhereRoutingLabel),
+		fixTestsPointer: numberedStepOf(leader, '7\\.5').match(/^[^\n]*Fix-Tests Template[^\n]*$/m)?.[0] ?? '',
+		rePlan: rePlanStart === -1 ? '' : stepSeven.slice(rePlanStart),
+		stepSevenFour: numberedStepOf(leader, '7\\.4'),
+		stepNine,
+		resumeLine: numberedStepOf(leader, 1).match(/^[^\n]*`Handed on:`[^\n]*`Routed:`[^\n]*$/m)?.[0] ?? '',
+		harnessIssues: boldLabelledParagraph(stepNine, '**Harness issues.**'),
+		fixDiffCapture: subStepLine(stepNine, 'c'),
+		fixCompletenessLine: numberedStepOf(leader, 1).match(/^(?![^\n]*`Handed on:`)[^\n]*`Routed:`[^\n]*$/m)?.[0] ?? '',
+	};
+}
+
+const statedElsewhereRequiredTokens = [
+	{
+		where: 'implementer › Scope: Tasks Only › Stated elsewhere',
+		piece: 'rule',
+		tokens: [
+			'`openspec/specs/`',
+			'`docs/`',
+			'`design.md`',
+			'`openspec/changes/`',
+			'`docs/harness/`',
+			'leader step 7.4',
+			`\`${statedElsewhereReportHeading}\``,
+		],
+	},
+	{
+		where: 'implementer › Report Format › Stated elsewhere',
+		piece: 'report',
+		tokens: ['`## Scope: Tasks Only` › Stated elsewhere', '`Greps:`', '`Updated:`', '`Handed on:`'],
+	},
+	{
+		where: 'leader step 7b › Stated elsewhere',
+		piece: 'routing',
+		tokens: [
+			'`Handed on:`',
+			`\`${statedElsewhereReportHeading}\``,
+			'implementer › Scope: Tasks Only',
+			'step 7e › Bounds',
+			'never a delta rewrite',
+			'step 7.4',
+			'› Regression',
+			'step 9 › Harness issues',
+			'`Routed: <file:line> — <owning rule> — <outcome>`',
+			'step 1',
+			'`openspec/progress/impl_{change-name}[_{issue-id}]_spec-update_fix{N}.md`',
+			'`openspec/progress/impl_{change-name}[_{issue-id}]_spec-update_fix-tests.md`',
+		],
+	},
+	{
+		where: 'leader step 1 Stated elsewhere resume line',
+		piece: 'resumeLine',
+		tokens: [
+			`\`${statedElsewhereReportHeading}\``,
+			'`Handed on:`',
+			'`Routed:`',
+			'`Status: in progress`',
+			'step 7b › Stated elsewhere',
+			'step 9c',
+			'step 7.5',
+		],
+	},
+	{ where: 'leader step 9 › Harness issues', piece: 'harnessIssues', tokens: ['`Routed:`', 'step 7b › Stated elsewhere'] },
+	{ where: 'leader step 9c fix diff capture', piece: 'fixDiffCapture', tokens: ['`Routed:`', 'step 7b › Stated elsewhere', 'Created/Modified'] },
+	{ where: 'leader step 1 fix-completeness line', piece: 'fixCompletenessLine', tokens: ['`Routed:`', 'Created/Modified', 'step 9c'] },
+	{ where: 'leader step 9b › Stated elsewhere', piece: 'fixRoundPointer', tokens: ['`Handed on:`', 'step 7b › Stated elsewhere', 'before step 9c'] },
+	{ where: 'leader step 7.5 fix-tests bullet', piece: 'fixTestsPointer', tokens: ['`Handed on:`', 'step 7b › Stated elsewhere'] },
+];
+
+const statedElsewherePointerTargets = [
+	{ piece: 'rePlan', target: /^\s*- \*\*Bounds\./m, gap: 'leader step 7e has no Bounds bullet' },
+	{ piece: 'stepSevenFour', target: /^\s*- \*\*Write\b/m, gap: 'leader step 7.4 has no Write bullet' },
+	{ piece: 'stepSevenFour', target: /^\s*- \*\*Regression\b/m, gap: 'leader step 7.4 has no Regression bullet' },
+	{ piece: 'stepNine', target: /\*\*Harness issues\.\*\*/, gap: 'leader step 9 has no Harness issues paragraph' },
+	{ piece: 'stepNine', target: /^\s*c\. [^\n]*\bcapture the fix diff\b/m, gap: 'leader step 9 has no step 9c that captures the fix diff' },
+];
+
+function statedElsewhereGaps(implementer, leader) {
+	const pieces = statedElsewherePieces(implementer, leader);
+	return [
+		...statedElsewhereRequiredTokens.flatMap(({ where, piece, tokens }) =>
+			tokens.filter((token) => !pieces[piece].includes(token)).map((token) => `${where} lacks ${token}`),
+		),
+		...statedElsewherePointerTargets.filter(({ piece, target }) => !target.test(pieces[piece])).map(({ gap }) => gap),
+	];
+}
+
+function tokensLackedBy(where) {
+	const entry = statedElsewhereRequiredTokens.find((candidate) => candidate.where === where);
+	assert.ok(entry, `no required-token entry for ${where}`);
+	return entry.tokens.map((token) => `${where} lacks ${token}`);
+}
+
+function statedElsewhereSources() {
+	return {
+		implementer: readSourceText(join(repoRoot, implementerRolePath), 'utf8'),
+		leader: leaderRole(),
+	};
+}
+
+test('should find the Stated elsewhere rule, its report section, the leader step-7b routing and the step-9b and step-7.5 pointers to it, with every pointer they name resolving, when the harness sources are read', () => {
+	const { implementer, leader } = statedElsewhereSources();
+	assert.deepEqual(statedElsewhereGaps(implementer, leader), []);
+});
+
+test('should report every missing part when the Stated elsewhere rule, its report section, the leader routing or a pointer it names is removed', () => {
+	const { implementer, leader } = statedElsewhereSources();
+	const pieces = statedElsewherePieces(implementer, leader);
+	for (const piece of [
+		'rule',
+		'routing',
+		'fixRoundPointer',
+		'fixTestsPointer',
+		'stepSevenFour',
+		'resumeLine',
+		'harnessIssues',
+		'fixDiffCapture',
+		'fixCompletenessLine',
+	]) {
+		assert.notEqual(pieces[piece], '', `the Stated elsewhere piece ${piece} is missing, so this test cannot remove it`);
+	}
+
+	assert.deepEqual(
+		statedElsewhereGaps(implementer.replace(pieces.rule, ''), leader),
+		tokensLackedBy('implementer › Scope: Tasks Only › Stated elsewhere'),
+	);
+
+	const withoutReportSection = implementer.replace(new RegExp(`\\n${statedElsewhereReportHeading}\\n[^\\n]*\\n`), '\n');
+	assert.notEqual(withoutReportSection, implementer, 'implementer › Report Format has no Stated elsewhere section to remove');
+	assert.deepEqual(statedElsewhereGaps(withoutReportSection, leader), tokensLackedBy('implementer › Report Format › Stated elsewhere'));
+
+	assert.deepEqual(statedElsewhereGaps(implementer, leader.replace(pieces.routing, '')), tokensLackedBy('leader step 7b › Stated elsewhere'));
+
+	assert.deepEqual(
+		statedElsewhereGaps(implementer, leader.replace(pieces.fixRoundPointer, pieces.fixRoundPointer.replace('step 7b › Stated elsewhere', 'step 9d'))),
+		['leader step 9b › Stated elsewhere lacks step 7b › Stated elsewhere'],
+	);
+
+	assert.deepEqual(
+		statedElsewhereGaps(implementer, leader.replace(pieces.fixTestsPointer, pieces.fixTestsPointer.replace('step 7b › Stated elsewhere', 'step 9b'))),
+		['leader step 7.5 fix-tests bullet lacks step 7b › Stated elsewhere'],
+	);
+
+	assert.deepEqual(
+		statedElsewhereGaps(implementer, leader.replace(pieces.routing, pieces.routing.replace('never a delta rewrite', 'or a delta rewrite'))),
+		['leader step 7b › Stated elsewhere lacks never a delta rewrite'],
+	);
+
+	assert.deepEqual(
+		statedElsewhereGaps(implementer, leader.replace(pieces.stepSevenFour, pieces.stepSevenFour.replace(/^(\s*- \*\*)Regression\b/m, '$1Rewrite'))),
+		['leader step 7.4 has no Regression bullet'],
+	);
+
+	assert.deepEqual(statedElsewhereGaps(implementer, leader.replace(pieces.rePlan, pieces.rePlan.replace(/^(\s*- \*\*)Bounds\./m, '$1Limits.'))), [
+		'leader step 7e has no Bounds bullet',
+	]);
+
+	assert.deepEqual(statedElsewhereGaps(implementer, leader.replace('**Harness issues.**', '**Harness notes.**')), [
+		...tokensLackedBy('leader step 9 › Harness issues'),
+		'leader step 9 has no Harness issues paragraph',
+	]);
+
+	assert.deepEqual(
+		statedElsewhereGaps(
+			implementer,
+			leader.replace(
+				pieces.fixDiffCapture,
+				pieces.fixDiffCapture.replace(/, and every batch a `Routed:` line of the round's fix reports names, step 7b › Stated elsewhere/, ''),
+			),
+		),
+		['leader step 9c fix diff capture lacks `Routed:`', 'leader step 9c fix diff capture lacks step 7b › Stated elsewhere'],
+	);
+
+	assert.deepEqual(
+		statedElsewhereGaps(
+			implementer,
+			leader.replace(pieces.fixCompletenessLine, pieces.fixCompletenessLine.replace(/; a batch named by a `Routed:` line[^\n]*$/, '')),
+		),
+		tokensLackedBy('leader step 1 fix-completeness line'),
+	);
+
+	assert.deepEqual(
+		statedElsewhereGaps(implementer, leader.replace(pieces.resumeLine, '')),
+		tokensLackedBy('leader step 1 Stated elsewhere resume line'),
+	);
+
+	assert.deepEqual(
+		statedElsewhereGaps(
+			implementer,
+			leader.replace(pieces.harnessIssues, pieces.harnessIssues.replace(/ and the implementer reports' `Routed:` lines/, '')),
+		),
+		['leader step 9 › Harness issues lacks `Routed:`'],
+	);
+
+	assert.deepEqual(
+		statedElsewhereGaps(implementer, leader.replace(pieces.routing, pieces.routing.replace(/_spec-update_fix\{N\}\.md/, '_spec-update.md'))),
+		['leader step 7b › Stated elsewhere lacks `openspec/progress/impl_{change-name}[_{issue-id}]_spec-update_fix{N}.md`'],
+	);
+});
+
+function statedElsewhereOwnedRule(owner, namePrefix) {
+	const rule = ownedRules.find((candidate) => candidate.owners.includes(owner) && candidate.name.startsWith(namePrefix));
+	assert.ok(rule, `the owned-rule table lost the rule "${namePrefix}…" of ${owner}`);
+	return rule;
+}
+
+test('should match the Stated elsewhere owned-rule signatures in their owners and stop matching once the same-round, sibling-scenario, exemption, no-relaunch, precedence or check-only clause is dropped', () => {
+	const { implementer, leader } = statedElsewhereSources();
+	const { rule, routing, resumeLine, fixCompletenessLine } = statedElsewherePieces(implementer, leader);
+	const calibrations = [
+		{
+			owned: statedElsewhereOwnedRule(leaderRolePath, 'Stated elsewhere resume: a batch a Routed line names'),
+			text: fixCompletenessLine,
+			weakened: [
+				fixCompletenessLine.replace(/, whose report the round's fix needs/, ''),
+				fixCompletenessLine.replace('is a fix agent of the round', 'is not a fix agent'),
+			],
+		},
+		{
+			owned: statedElsewhereOwnedRule(leaderRolePath, 'Stated elsewhere: a stale main spec'),
+			text: routing,
+			weakened: [routing.replace(/, never by relaunching the step-7\.4 batch/, '')],
+		},
+		{
+			owned: statedElsewhereOwnedRule(leaderRolePath, 'Stated elsewhere resume: an unrouted'),
+			text: resumeLine,
+			weakened: [resumeLine.replace(/; this line takes precedence[^.]*\./, '.')],
+		},
+		{
+			owned: statedElsewhereOwnedRule(leaderRolePath, 'Stated elsewhere resume: only'),
+			text: resumeLine,
+			weakened: [resumeLine.replace(/, never routed again/, ''), resumeLine.replace('checks only', 'checks among others')],
+		},
+		{
+			owned: statedElsewhereOwnedRule(implementerRolePath, 'Stated elsewhere: every stated copy'),
+			text: rule,
+			weakened: [rule.replace(/every sibling scenario[^,]*, /, ''), rule.replace(/,? and never defers[^.]*/, '')],
+		},
+		{
+			owned: statedElsewhereOwnedRule(implementerRolePath, 'Stated elsewhere: a main-spec hit'),
+			text: rule,
+			weakened: [rule.replace(/ and do not hand it on/, '')],
+		},
+		{
+			owned: statedElsewhereOwnedRule(implementerRolePath, 'Stated elsewhere: a doc hit in a harness source'),
+			text: rule,
+			weakened: [rule.replace(/ and the block is not a harness block/, '')],
+		},
+		{
+			owned: statedElsewhereOwnedRule(leaderRolePath, 'Stated elsewhere: the leader routes'),
+			text: routing,
+			weakened: [routing.replace(/ and never in a later round/, ''), routing.replace('in the same round', 'in a later round')],
+		},
+	];
+	for (const { owned, text, weakened } of calibrations) {
+		assert.match(text, owned.signature, `${owned.name} does not match its owner paragraph`);
+		for (const variant of weakened) {
+			assert.notEqual(variant, text, `${owned.name}: the weakening found nothing to drop`);
+			assert.doesNotMatch(variant, owned.signature, `${owned.name} still matches once its clause is dropped`);
+		}
+	}
+});
+
+test('should report a pinned _artifacts.md report name when it is planted back into the leader', () => {
+	const entry = removedPhrases.filter(({ file, phrase }) => file === leaderRolePath && phrase.test('impl_{change-name}_fix{N}_artifacts.md'));
+	assert.equal(entry.length, 1, 'the removed-phrase table lost the leader _artifacts.md tombstone');
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
+	try {
+		mkdirSync(join(root, dirname(leaderRolePath)), { recursive: true });
+		writeFileSync(join(root, leaderRolePath), 'Route each hit as step 7b › Stated elsewhere states.\n');
+		assert.deepEqual(findRemovedPhrases(root, entry), []);
+		appendFileSync(join(root, leaderRolePath), 'Report `openspec/progress/impl_{change-name}_fix{N}_artifacts.md`.\n');
+		assert.deepEqual(findRemovedPhrases(root, entry), [`${leaderRolePath}: _artifacts\\.md`]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('should exit 1 with no output when git grep -c counts _artifacts.md in the leader source', () => {
+	const result = spawnSync('git', ['grep', '--no-index', '-c', '_artifacts.md', '--', leaderRolePath], { cwd: repoRoot, encoding: 'utf8' });
+	assert.equal(result.status, 1, `git grep exited ${result.status}: ${result.stdout}${result.stderr}`);
+	assert.equal(result.stdout, '');
+});
+
+test('should print the leader source with a count of 5 and exit 0 when git grep -c counts the Routed: record and the spec-update_fix report names in it', () => {
+	const result = spawnSync('git', ['grep', '--no-index', '-c', '-e', 'Routed:', '-e', 'spec-update_fix', '--', leaderRolePath], {
+		cwd: repoRoot,
+		encoding: 'utf8',
+	});
+	assert.equal(result.status, 0, `git grep exited ${result.status}: ${result.stdout}${result.stderr}`);
+	assert.equal(result.stdout, `${leaderRolePath}:5\n`);
 });
 
 test('a start stop pasted into a harness source is reported', () => {
