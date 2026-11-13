@@ -1,9 +1,9 @@
 ---
 name: openspec-to-linear
-description: Create a {{project:tracker.name}} epic with subtasks from an OpenSpec change, then update the change artifacts with the created {{project:tracker.name}} IDs.
+description: Create the {{project:tracker.name}} issues of an OpenSpec change — one standalone issue for a one-section change, or an epic with one independent subtask per section — then update the change artifacts with the created {{project:tracker.name}} IDs.
 ---
 
-You create a {{project:tracker.name}} epic with subtasks from an OpenSpec change, then update the change artifacts with the created {{project:tracker.name}} IDs.
+You create the {{project:tracker.name}} issues of an OpenSpec change — one standalone issue when its `tasks.md` has one section, or an epic with one subtask per section when it has two to four — then update the change artifacts with the created {{project:tracker.name}} IDs. Every section is an independent group (the `tasks` rules of `openspec/config.yaml`), so no issue of the change is ever `blockedBy` another issue of the same change: every issue can be launched at once.
 
 # Parameters
 - **Change name**: {change_name} (optional)
@@ -11,7 +11,7 @@ You create a {{project:tracker.name}} epic with subtasks from an OpenSpec change
 
 # Language
 
-ALL {{project:tracker.name}} content this skill writes — epic title, epic description, subtask titles, subtask descriptions, blocker blockquotes — MUST be in English, regardless of the language of the OpenSpec artifacts. When `proposal.md`, `design.md` or `tasks.md` are written in another language (typically {{project:reports.language_name}}), translate their content into English while writing the issues; keep file paths, code identifiers, i18n keys and OpenSpec section references verbatim. Only the conversation with the user (AskUserQuestion prompts, the final summary) follows the user's language.
+ALL {{project:tracker.name}} content this skill writes — issue, epic and subtask titles and descriptions, blocker blockquotes — MUST be in English, regardless of the language of the OpenSpec artifacts. When `proposal.md`, `design.md` or `tasks.md` are written in another language (typically {{project:reports.language_name}}), translate their content into English while writing the issues; keep file paths, code identifiers, i18n keys and OpenSpec section references verbatim. Only the conversation with the user (AskUserQuestion prompts, the final summary) follows the user's language.
 
 # Workflow
 
@@ -42,7 +42,8 @@ The one exception is an explicit user override, given in the user's own message 
 - Read `openspec/changes/{change_name}/proposal.md`
 - If either file is missing, **stop and report the error**
 - Parse tasks.md sections: each `## N. Section Title` is a section with its task items below
-- From proposal.md, extract only the **"Why"** section, for the epic description. No other proposal or design section is copied into {{project:tracker.name}}: the issues point to the change instead
+- Count the sections: one section takes the standalone-issue breakdown of Step 3.5; two or more sections (at most four in the group shape; a legacy change may have more) take the epic breakdown of Steps 4 and 5
+- From proposal.md, extract only the **"Why"** section, for the epic description (or the standalone issue's description). No other proposal or design section is copied into {{project:tracker.name}}: the issues point to the change instead
 - Identify the **domain context** of the change (e.g., "Billing", "Orders", "Inventory")
 
 ## Step 2: Get {{project:tracker.name}} Project and Team Information
@@ -54,11 +55,11 @@ Before creating tickets, retrieve the necessary IDs:
 
 ## Step 2.5: Ask for Assignee
 
-Use `mcp__{{project:tracker.connector}}__list_users` to retrieve the active users of the workspace. Present them to the user (via `AskUserQuestion` if available, with each detected user as an option plus a "Nadie" option) and ask which user ALL the issues (epic + subtasks) should be assigned to.
+Use `mcp__{{project:tracker.connector}}__list_users` to retrieve the active users of the workspace. Present them to the user (via `AskUserQuestion` if available, with each detected user as an option plus a "Nadie" option) and ask which user ALL the issues (the standalone issue, or the epic and its subtasks) should be assigned to.
 
-Save the selected assignee for use when creating the epic and subtasks. If the user chooses "Nadie", create everything unassigned.
+Save the selected assignee for use when creating the issues. If the user chooses "Nadie", create everything unassigned.
 
-**Cycle policy**: NEVER assign a cycle. All issues (epic + subtasks) are ALWAYS created in the **{{project:tracker.states.backlog}}** state with no cycle.
+**Cycle policy**: NEVER assign a cycle. All issues (standalone issue, epic and subtasks) are ALWAYS created in the **{{project:tracker.states.backlog}}** state with no cycle.
 
 ## Step 3: Resolve Labels
 
@@ -83,14 +84,38 @@ Identify the primary domain/module from the change content:
 - **If a matching label exists**: use its ID
 - **If NO matching label exists**: use `mcp__{{project:tracker.connector}}__create_issue_label` to create a new label, then use its ID
 
-### 3.3 Scope labels for subtasks
-Each subtask gets an additional scope label based on its section content:
+### 3.3 Scope labels per section
+A section is an outcome group that crosses the environments it needs, so its issue (the standalone issue or its subtask) carries the scope labels of **every** environment the section touches: read the environments from the paths its tasks name and the environments its tasks name, and add the label(s) of each one's row below, once each. A `Harness: <area>` section gets the `{{project:tracker.labels.harness}}` label. A legacy section named after one environment (`## N. Backend`) gets that environment's label(s).
 
 {{project-block:tracker-scope-labels}}
 
+## Step 3.5: One Section — Standalone Issue
+
+When `tasks.md` has exactly one section, create no epic and no subtask. Create one issue using `mcp__{{project:tracker.connector}}__save_issue`:
+- **Title**: Descriptive name derived from proposal.md, in English (e.g., "Bulk Order Export")
+- **Description**: A pointer to the plan, not a copy of it, in English, with exactly these three parts:
+
+  ```
+  ## Why
+  {2–4 sentences of business rationale, summarized from the proposal "Why" section}
+
+  {1–3 sentence summary of what the section delivers}
+
+  ## OpenSpec
+  `openspec/changes/{change_name}/tasks.md` — Section 1
+  ```
+
+  Never copy the section's task items or checkboxes: the `task` skill resolves the change and Section 1 from the OpenSpec section.
+- **Project**: "$ARGUMENTS.project_name"
+- **State**: {{project:tracker.states.backlog}} (no cycle, always)
+- **Assignee**: Selected assignee from Step 2.5 (omit if "Nadie")
+- **Labels**: type label + context label + scope label(s) from 3.3
+
+Save the returned identifier, skip Steps 4 and 5, and continue with Step 5.6. In Steps 5.6 to 7, the standalone issue takes the place of the epic and of its only subtask.
+
 ## Step 4: Create Epic in {{project:tracker.name}}
 
-Create the main issue (epic) using `mcp__{{project:tracker.connector}}__save_issue`:
+Only when `tasks.md` has two or more sections. Create the main issue (epic) using `mcp__{{project:tracker.connector}}__save_issue`:
 - **Title**: Descriptive name derived from proposal.md, in English (e.g., "Bulk Order Export")
 - **Description**: A pointer to the plan, not a copy of it, in English (translating when the proposal is in another language), with exactly these two sections:
 
@@ -117,7 +142,7 @@ Create the main issue (epic) using `mcp__{{project:tracker.connector}}__save_iss
 For each `## N. Section Title` in tasks.md:
 
 1. Create a sub-issue using `mcp__{{project:tracker.connector}}__save_issue`:
-   - **Title**: The section title without the number prefix, translated to English if needed (e.g., "Shared Package — Domain Models & Contracts")
+   - **Title**: The section title without the number prefix, translated to English if needed (e.g., "Export orders as CSV")
    - **Description**: A 1–3 sentence English summary of what the section delivers, followed by an **OpenSpec** section pointing to the specific section:
      ```
      ## OpenSpec
@@ -132,45 +157,15 @@ For each `## N. Section Title` in tasks.md:
 
 2. Save the returned issue identifier (e.g., {{project:tracker.issue_prefix}}XXX)
 
-## Step 5.5: Set Cross-Section Dependencies
-
-After ALL subtasks are created, analyze the sections for dependency relationships and set them in {{project:tracker.name}}.
-
-### 5.5.1 Dependency rules
-
-Apply these rules based on section scope labels and natural ordering:
-
-| Dependency pattern | Relationship |
-|---|---|
-| Sections of an environment earlier in the environment order of the `tasks` rules of `openspec/config.yaml` → sections of a later environment that consume what they introduce (types, endpoints) | The later **blocked by** the earlier |
-| Within one environment: its domain sections → its application sections → its infrastructure sections | Natural order, set **blocked by** chain |
-| Within one environment: its foundation sections (contracts, data access, hooks) → its UI sections (components, routes) | UI **blocked by** Foundation |
-| An earlier Harness section whose files a later Harness section builds on | Later Harness section **blocked by** the earlier one |
-
-### 5.5.2 How to detect dependencies
-
-1. Read each section's task items for cross-references:
-   - Tasks mentioning files/types from another section's scope
-   - Tasks that say "after", "requires", "depends on", "uses endpoint from"
-   - Shared package sections are always dependencies of sections that consume those types
-2. Apply the scope-based rules above for implicit dependencies (e.g., backend before frontend is a standard pattern)
-3. When in doubt, prefer **blockedBy** over **relatedTo** — it's more actionable
-
-### 5.5.3 Set relationships
-
-Use `mcp__{{project:tracker.connector}}__save_issue` with `blockedBy` or `relatedTo` arrays:
-- **blockedBy**: Section B cannot start until Section A is done (e.g., frontend blocked by backend endpoint)
-- **relatedTo**: Sections are related but can be worked in parallel (e.g., two independent frontend sections)
-
-Only set relationships where there is a clear dependency. Do NOT create relationships between every pair of sections.
+Set no `blockedBy` between sibling subtasks: the sections are independent groups and every subtask can be launched at once. A section that seems to need another one is a defect of `tasks.md` (the proposal audit's Slicing check), never a reason to chain subtasks. Existing issues of a change already broken down are never migrated.
 
 ## Step 5.6: Detect Epic-Level Blockers (backlog dependencies)
 
-After internal dependencies are set, determine whether this epic can be worked **in parallel** with the pending work already in {{project:tracker.name}}, or whether it is **blocked by** an existing epic/task in backlog.
+After the issues are created, determine whether this epic can be worked **in parallel** with the pending work already in {{project:tracker.name}}, or whether it is **blocked by** an existing epic/task in backlog.
 
 ### 5.6.1 Build the candidate list
 
-1. **Other pending OpenSpec changes**: list every other directory in `openspec/changes/` (exclude `archive/` and the current change). For each, read its `proposal.md` (What Changes / Impact / affected specs). Resolve its {{project:tracker.name}} epic by extracting any `[{{project:tracker.issue_prefix}}XXX]` ID from its tasks.md headers, calling `mcp__{{project:tracker.connector}}__get_issue` on it, and taking the **parent** issue (the epic).
+1. **Other pending OpenSpec changes**: list every other directory in `openspec/changes/` (exclude `archive/` and the current change). For each, read its `proposal.md` (What Changes / Impact / affected specs). Resolve its {{project:tracker.name}} epic by extracting any `[{{project:tracker.issue_prefix}}XXX]` ID from its tasks.md headers, calling `mcp__{{project:tracker.connector}}__get_issue` on it, and taking the **parent** issue (the epic), or the issue itself when it has no parent (the standalone issue of a one-section change).
 2. **{{project:tracker.name}} backlog**: use `mcp__{{project:tracker.connector}}__list_issues` on the project filtered by the context label from Step 3.2 and states {{project:tracker.states.backlog}}/{{project:tracker.states.todo}}/{{project:tracker.states.in_progress}}. Keep only parent-less issues (epics/standalone tasks) not already found in point 1.
 
 If there are no candidates, skip to Step 6.
@@ -207,13 +202,15 @@ For each section header in tasks.md, append the {{project:tracker.name}} issue I
 
 **Before:**
 ```markdown
-## 1. Shared Package — Domain Models & Contracts
+## 1. Export orders as CSV
 ```
 
 **After:**
 ```markdown
-## 1. Shared Package — Domain Models & Contracts [{{project:tracker.issue_prefix}}123]
+## 1. Export orders as CSV [{{project:tracker.issue_prefix}}123]
 ```
+
+A one-section change tags its only header with the standalone issue's ID.
 
 Update each section header with Bash, never the `Edit` or `Write` tool (the leader has neither): one `sed -i` per section, anchored on that header's exact number, skipping a header that already ends in `[{{project:tracker.issue_prefix}}<n>]`:
 
@@ -224,10 +221,10 @@ sed -i -E 's/^(## <N>\. .*[^[:space:]])[[:space:]]*$/\1 [{{project:tracker.issue
 ## Step 7: Summary
 
 After completing all operations, provide a summary:
-- **Epic**: ID, title, URL
-- **Subtasks created**: Count and list with IDs, titles, and labels
+- **Breakdown**: standalone issue (one section) or epic with independent subtasks (two to four sections)
+- **Standalone issue** or **Epic**: ID, title, URL
+- **Subtasks created**: Count and list with IDs, titles, and labels (none for a standalone issue)
 - **Assignee**: Selected user (or "sin asignar")
-- **Dependencies set**: List of blockedBy/relatedTo relationships (e.g., "{{project:tracker.issue_prefix}}852 blocked by {{project:tracker.issue_prefix}}850")
 - **Epic blockers**: External backlog dependencies applied to the epic/subtasks (e.g., "Epic blocked by {{project:tracker.issue_prefix}}1720 `order-list-v2`"), or "puede trabajarse en paralelo — sin bloqueos externos"
 - **Labels used**: List indicating which were existing vs newly created
 

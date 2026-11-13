@@ -149,9 +149,19 @@ export function sequenceItemScalarLists(text, key, field) {
 	return sequenceItems(section).map((item) => scalarListAt(item, field, item[0].number));
 }
 
-export function mappingScalars(text, key, fields) {
+function mappingSection(text, key) {
 	const lines = bindingLines(text);
 	const section = topLevelSectionLines(lines, key);
 	if (section === null) throw new BindingShapeError(`no ${key} section`);
-	return scalarFieldsAt(section, fields, lines.findIndex((line) => line.startsWith(`${key}:`)) + 1);
+	return { section, ownerLine: lines.findIndex((line) => line.startsWith(`${key}:`)) + 1 };
+}
+
+export function mappingScalars(text, key, fields) {
+	const { section, ownerLine } = mappingSection(text, key);
+	return scalarFieldsAt(section, fields, ownerLine);
+}
+
+export function mappingScalarList(text, key, field) {
+	const { section, ownerLine } = mappingSection(text, key);
+	return scalarListAt(section, field, ownerLine);
 }

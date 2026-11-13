@@ -16,7 +16,7 @@ I'll create a change whose artifacts an `implementer` artifact batch writes:
 - design.md (how)
 - tasks.md (implementation steps)
 
-When done, the artifacts go through the light proposal audit (skill `openspec-audit-proposal`, `propose` context). Only an APPROVED verdict, or your explicit override of a non-APPROVED one, launches the `openspec-to-linear` skill to create the {{project:tracker.name}} epic + subtasks.
+When done, the artifacts go through the light proposal audit (skill `openspec-audit-proposal`, `propose` context). Only an APPROVED verdict, or your explicit override of a non-APPROVED one, launches the `openspec-to-linear` skill to create the {{project:tracker.name}} issues (one standalone issue, or an epic with independent subtasks).
 
 For tier-1 and tier-2 work (step 1.5) the flow ends once `openspec-to-linear` has created the {{project:tracker.name}} issues: implementation is a separate flow, run later, and this skill never starts or suggests it. Tier-3 work, and tier-1 work in the small-product lane, create no change and end at step 1.5.
 
@@ -46,8 +46,8 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    | Tier | What it is | Examples | What this skill does |
    |---|---|---|---|
    | 1. Product work, small-product lane | Changes user-visible behaviour, or behaviour a requirement under `openspec/specs/` specifies, and meets every small-product condition: one environment (counted as in `openspec-explore` Step 0), inside an existing capability with a spec under `openspec/specs/`, no migration, no new endpoint, and acceptance criteria that can be written in Gherkin | a web-only notice inside an existing capability, a changed error message in one app | No OpenSpec change. Tell the user to create a {{project:tracker.name}} issue with skill `create-issue`, carrying Gherkin acceptance criteria, and implement it with `/task <{{project:tracker.issue_prefix}}XXX>`, then stop: no later step runs |
-   | 1. Product work, full-product lane | Changes user-visible or spec-specified behaviour, and misses at least one small-product condition | a new feature, a new screen, a new endpoint, a change across two environments | The full flow below, unchanged: exploration, proposal, design, spec deltas, tasks, the proposal audit and the {{project:tracker.name}} epic |
-   | 2. Large technical work | Changes no user-visible or spec-specified behaviour, and is too large for a single issue | a library or framework migration, a domain move, a large harness change | The flow below with `skip_specs`: step 5's artifact-batch prompt says `skip_specs`, so the change's `.openspec.yaml` sets `skip_specs: true` and it has proposal.md, design.md and tasks.md and no file under `specs/`. The proposal audit and the {{project:tracker.name}} epic still run |
+   | 1. Product work, full-product lane | Changes user-visible or spec-specified behaviour, and misses at least one small-product condition | a new feature, a new screen, a new endpoint, a change across two environments | The full flow below, unchanged: exploration, proposal, design, spec deltas, tasks, the proposal audit and the {{project:tracker.name}} issues |
+   | 2. Large technical work | Changes no user-visible or spec-specified behaviour, and is too large for a single issue | a library or framework migration, a domain move, a large harness change | The flow below with `skip_specs`: step 5's artifact-batch prompt says `skip_specs`, so the change's `.openspec.yaml` sets `skip_specs: true` and it has proposal.md, design.md and tasks.md and no file under `specs/`. The proposal audit and the {{project:tracker.name}} issues still run |
    | 3. Small technical work | Changes no user-visible or spec-specified behaviour, and fits in one issue | a dependency bump, a contained refactor | No OpenSpec change. Tell the user to create a {{project:tracker.name}} issue (skill `create-issue`) and implement it with `/task <{{project:tracker.issue_prefix}}XXX>`, then stop: no later step runs |
 
    When it is unclear whether the work changes user-visible or spec-specified behaviour, it is tier 1. When it is unclear whether tier-1 work meets every small-product condition, it takes the full-product lane. State the tier, the lane for tier 1, and the reason to the user before step 2.
@@ -119,7 +119,7 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
         | Problem & Goal, Out of Scope | proposal.md |
         | Decisions, Affected Surfaces | design.md |
         | Capabilities & Specs Affected, Edge Cases | specs/<capability>/spec.md deltas |
-        | Affected Surfaces, environments, size | tasks.md (environment grouping and batches) |
+        | Affected Surfaces, environments, size | tasks.md (independent outcome groups, one `## N.` section each, and their batches) |
         | Resolved Questions, Open Risks | do not re-ask; carry accepted risks into proposal.md |
 <!-- END SYNC: exploration-mapping -->
       - Create the artifact file using `template` as the structure
@@ -143,27 +143,27 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
    ```
    Follow skill `openspec-audit-proposal` in the `propose` context: `openspec validate <name> --strict` and `pnpm openspec:check <name>` always, one reviewer pass when the exploration's size is M or L (M when the size is missing) and always, whatever the size, for a `skip_specs: true` change, at most one artifact fix batch. It writes `openspec/changes/<name>/review.md`. If a CRITICAL finding remains after the fix batch, show the findings and let the user decide whether to edit the artifacts (and run a new audit) or to override (the override is step 7's).
 
-7. **Create the {{project:tracker.name}} epic**
+7. **Create the {{project:tracker.name}} issues**
 
-   Only when `review.md` is fresh and APPROVED, or when the user explicitly overrides a non-APPROVED verdict (pass that override on to `openspec-to-linear`, so its precondition does not refuse), invoke the **`openspec-to-linear`** skill (via the Skill tool) passing the change name `<name>` as argument. That skill creates the {{project:tracker.name}} epic with subtasks in {{project:tracker.states.backlog}} (no cycle), asks which user to assign ALL issues to, sets internal blockedBy dependencies between subtasks, checks whether the epic is blocked by other pending epics/tasks in backlog (setting `blockedBy`/`relatedTo` on the epic or affected subtasks), and updates tasks.md with the {{project:tracker.name}} IDs.
+   Only when `review.md` is fresh and APPROVED, or when the user explicitly overrides a non-APPROVED verdict (pass that override on to `openspec-to-linear`, so its precondition does not refuse), invoke the **`openspec-to-linear`** skill (via the Skill tool) passing the change name `<name>` as argument. That skill creates, in {{project:tracker.states.backlog}} (no cycle), one standalone issue for a one-section change or an epic with one independent subtask per section (no `blockedBy` between them), asks which user to assign ALL issues to, checks whether the work is blocked by other pending epics/tasks in backlog (setting `blockedBy`/`relatedTo` on the epic or affected subtasks), and updates tasks.md with the {{project:tracker.name}} IDs.
 
    The flow ends here.
 
 **Output**
 
-After completing all artifacts, the audit and the {{project:tracker.name}} epic, summarize:
+After completing all artifacts, the audit and the {{project:tracker.name}} issues, summarize:
 - Change name and location
 - List of artifacts created with brief descriptions
 - Proposal audit: verdict, size, the path `openspec/changes/<name>/review.md`, and the unresolved findings or the user's override
 - `review.md` and the artifacts are left uncommitted, for the user to commit on an explicit order
-- {{project:tracker.name}} epic and subtasks created (IDs from the openspec-to-linear skill), only when step 7 ran
+- {{project:tracker.name}} issues created — the standalone issue, or the epic and its subtasks (IDs from the openspec-to-linear skill), only when step 7 ran
 - End of the spec flow: "Specs, scenarios, tasks and {{project:tracker.name}} issues are ready. Implementation is a separate flow." Never suggest a command that starts implementation and never offer to implement.
 
 **Tasks.md conventions (this project)**
 
 - Condensed batches, not atomic steps: each task is a coherent block of work completable in one session (e.g. "order totals: value object + entity + schemas"), never a checklist of file-by-file micro-steps. A change of medium size should land around 6-10 tasks total.
-- Group by environment in the dependency order the `tasks` rules of `openspec/config.yaml` state, one `## N. <Env>` section per environment (only the groups the change touches), or `## N. Harness: <area>` sections, one per coherent area, for a harness change.
-- Within a section, production tasks first, then that environment's test task(s) marked `(test-writer)` (each environment's unit tests, plus integration tests for its endpoints and one e2e task covering the full user flow where its testing skills have them; a harness code section: red rows in `scripts/harness/*.test.mjs`). A harness prose section has no `(test-writer)` task (leader step 5 defines harness prose and harness code). Tests and their support (Object Mothers, mocks, seeds, e2e fixtures) never go inside a production task; the leader routes the `(test-writer)` tasks to the test-writer and classifies each by the paths it names, with no extra marker or section: a task naming unit test files (`{{project:tests.red}}`) is red, written before the production batches; a task naming integration or e2e files or UI evidence captures (`{{project:tests.close}}`) is close, written after them; a task naming both is split by the leader into its red and close parts.
+- Group by outcome, as the `tasks` rules of `openspec/config.yaml` state: each `## N. <outcome>` section is an independent group that delivers at least one spec scenario end to end and crosses the environments it needs, with no section depending on another (`## N. Harness: <area>` sections, under the same rule, for a harness change). The config rules own what makes two pieces of work one group, the registry files that do not, the limit of 4 sections and the legacy shape; never restate them here. The exploration's proposed groups are the starting point.
+- Within a section, production tasks first in the environment order of the config rules, then the section's test task(s) marked `(test-writer)` (each environment's unit tests, plus integration tests for its endpoints and one e2e task covering the full user flow where its testing skills have them; a harness code section: red rows in `scripts/harness/*.test.mjs`). A harness prose section has no `(test-writer)` task (leader step 5 defines harness prose and harness code). Tests and their support (Object Mothers, mocks, seeds, e2e fixtures) never go inside a production task; the leader routes the `(test-writer)` tasks to the test-writer and classifies each by the paths it names, with no extra marker or section: a task naming unit test files (`{{project:tests.red}}`) is red, written before the production batches; a task naming integration or e2e files or UI evidence captures (`{{project:tests.close}}`) is close, written after them; a task naming both is split by the leader into its red and close parts.
 - Never add a "Verification" / "QA" / "final checks" group — verification belongs to each task and to the reviewer.
 - A "Verify with" line is optional. On a production task it names ONLY `pnpm --filter <pkg> ts-check` or `pnpm --filter <pkg> exec vitest run [--project=<unit project>] <path>` over a unit test file that already exists or that a red `(test-writer)` task of the same section creates (backend one of `{{project:environments.backend.tests.unit_projects}}`, web `{{project:environments.web.tests.unit_projects}}`); in a `Harness: <area>` section, `pnpm harness:build` then `pnpm harness:check`. A harness `(test-writer)` task may name `pnpm harness:test`. Integration and e2e runs belong to the leader gate and CI, never to "Verify with".
 - Same shape as the `tasks` rules of `openspec/config.yaml`.

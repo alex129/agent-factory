@@ -498,11 +498,13 @@ First show a short `### Task Summary` of what the change will do, so the user an
 
 Then stop and wait for the user's answers. Do not move toward propose until every item is either resolved or explicitly accepted by the user as a risk.
 
-**Size L: offer a vertical split.** Every path through the gate meets this offer, branch 2 included. For a size-L exploration, before the readiness summary, list the proposed vertical slices: what each slice delivers and why it can be deployed alone. Then ask whether to split. On yes, write one exploration per slice (`openspec/explorations/<slug>-<n>.md`, or a slug of its own per slice) and run the gate per slice. On no, continue unchanged. The split needs the user's explicit answer, and the gate launches nothing on its own.
+**Proposed groups.** Before any offer or summary, cut the work into the independent groups its `tasks.md` will have, from `exploration.md` › Affected Surfaces and › Decisions, under the `tasks` rules of `openspec/config.yaml` (they own what makes two pieces of work one group and the limit of 4). For each group, know what it delivers and why it is independent of the others.
+
+**Size L or more than 4 groups: offer a vertical split.** Every path through the gate meets this offer, branch 2 included. For a size-L exploration, or for an exploration of any size with more than 4 proposed groups, before the readiness summary, list the proposed vertical slices: what each slice delivers and why it can be deployed alone. Then ask whether to split. On yes, write one exploration per slice (`openspec/explorations/<slug>-<n>.md`, or a slug of its own per slice) and run the gate per slice. On no with at most 4 groups, continue unchanged. On no with more than 4 groups, reduce the scope to at most 4 groups: record the left-out work under `exploration.md` › Out of Scope as a later change, and continue with the groups that stay. The split needs the user's explicit answer, and the gate launches nothing on its own.
 
 **2. If the exploration is ready for propose**
 
-Even then, NEVER launch propose without the user's explicit confirmation. For a size-L exploration, make the size-L offer above first. Then show a readiness summary:
+Even then, NEVER launch propose without the user's explicit confirmation. For a size-L exploration or one with more than 4 proposed groups, make the offer above first. Then show a readiness summary:
 
 ```
 ## Propose Readiness
@@ -516,6 +518,9 @@ Even then, NEVER launch propose without the user's explicit confirmation. For a 
 - Data: <new or changed tables/fields and the migration, or "no migration">
 - Key decisions: <decision # — choice, why, alternative rejected>
 **Environments**: <e.g. Shared, Backend, Web>
+**Proposed groups** (one `tasks.md` section and one {{project:tracker.name}} issue each, at most 4):
+1. <outcome> — delivers: <scenario or goal, end to end> — independent because: <it consumes nothing another group creates and shares no non-registry file>
+2. ...
 **Capabilities affected**: <capability (modified) / capability (new)>
 **Prior art**: <most relevant archived change(s), or "none found">
 **Exploration**: `<path to exploration.md>` (status: ready)
@@ -531,7 +536,7 @@ Even then, NEVER launch propose without the user's explicit confirmation. For a 
 Launch /openspec-propose? (needs your explicit confirmation)
 ```
 
-The design summary is built only from `exploration.md` › Decisions and › Affected Surfaces, and claims nothing they do not support. A decision about how the change is built that `exploration.md` does not hold yet is raised as an Open Item instead of guessed. The design summary is the user's chance to correct the approach before any artifact is written: a correction from the user updates `exploration.md` › Decisions, and, when the correction moves the work to other surfaces or environments, also › Affected Surfaces, › Affected Environments and the frontmatter `environments:`, before the readiness summary is shown again, so that every section the summary is built from reflects the correction.
+The design summary and the proposed groups are built only from `exploration.md` › Decisions and › Affected Surfaces, and claim nothing they do not support. A decision about how the change is built that `exploration.md` does not hold yet is raised as an Open Item instead of guessed. The design summary is the user's chance to correct the approach before any artifact is written: a correction from the user updates `exploration.md` › Decisions, and, when the correction moves the work to other surfaces or environments, also › Affected Surfaces, › Affected Environments and the frontmatter `environments:`, before the readiness summary is shown again, so that every section the summary is built from reflects the correction.
 
 When the summary names the small-product lane, ask whether to take that path (a {{project:tracker.name}} issue with Gherkin acceptance criteria, created with `create-issue`, implemented with `/task`) instead of launching propose. The same explicit confirmation applies.
 

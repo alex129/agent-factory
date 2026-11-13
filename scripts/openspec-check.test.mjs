@@ -80,7 +80,7 @@ describe('environment order from the project binding', () => {
 		try {
 			const changeDir = join(root, 'openspec', 'changes', 'order');
 			mkdirSync(changeDir, { recursive: true });
-			writeFileSync(join(changeDir, 'tasks.md'), '## 1. Mobile\n\n- [ ] 1.1 Screen\n\n## 2. Shared\n\n- [ ] 2.1 Schema\n');
+			writeFileSync(join(changeDir, 'tasks.md'), '## 1. Mobile [FLUX-1]\n\n- [ ] 1.1 Screen\n\n## 2. Shared [FLUX-2]\n\n- [ ] 2.1 Schema\n');
 			const result = spawnSync(process.execPath, [join(REPOSITORY_ROOT, 'scripts', 'harness', 'openspec-check.mjs'), 'order'], {
 				cwd: root,
 				encoding: 'utf8',
@@ -102,8 +102,8 @@ describe('environment order from the project binding', () => {
 
 const BINDING_FILE = join('harness', 'project.yaml');
 const REVERSED_RANKS = { mobile: 0, web: 1, backend: 2, shared: 3 };
-const MOBILE_THEN_SHARED = '## 1. Mobile\n\n- [ ] 1.1 Screen\n\n## 2. Shared\n\n- [ ] 2.1 Schema\n';
-const SHARED_THEN_MOBILE = '## 1. Shared\n\n- [ ] 1.1 Schema\n\n## 2. Mobile\n\n- [ ] 2.1 Screen\n';
+const MOBILE_THEN_SHARED = '## 1. Mobile [FLUX-1]\n\n- [ ] 1.1 Screen\n\n## 2. Shared [FLUX-2]\n\n- [ ] 2.1 Schema\n';
+const SHARED_THEN_MOBILE = '## 1. Shared [FLUX-1]\n\n- [ ] 1.1 Schema\n\n## 2. Mobile [FLUX-2]\n\n- [ ] 2.1 Screen\n';
 
 function reverseRanks(binding) {
 	for (const environment of binding.environments) {
@@ -258,41 +258,47 @@ function lines(findings) {
 	return findings.map(({ line }) => line);
 }
 
+const BEFORE_ANY_CUT_OFF = '2020-01-01';
+
+function checkLegacyTasks(content, artifact = 'tasks.md') {
+	return checkTasks(content, artifact, undefined, BEFORE_ANY_CUT_OFF);
+}
+
 describe('checkTasks', () => {
 	test('should report nothing when tasks.md follows the single shape', () => {
 		assert.deepEqual(checkTasks(wellFormedTasks), []);
 	});
 
 	test('should report the Backend header line when Backend follows Web', () => {
-		const findings = checkTasks('## 1. Web\n\n- [ ] 1.1 Page\n\n## 2. Backend\n\n- [ ] 2.1 Use case\n');
+		const findings = checkLegacyTasks('## 1. Web\n\n- [ ] 1.1 Page\n\n## 2. Backend\n\n- [ ] 2.1 Use case\n');
 		assert.equal(findings.length, 1);
 		assert.equal(findings[0].line, 5);
 		assert.match(findings[0].message, /Backend section after Web/);
 	});
 
 	test('should report Shared after Backend and accept Web next to Mobile in either order', () => {
-		assert.deepEqual(lines(checkTasks('## 1. Backend\n## 2. Shared\n')), [2]);
-		assert.deepEqual(checkTasks('## 1. Web\n## 2. Mobile\n## 3. Web\n'), []);
-		assert.deepEqual(checkTasks('## 1. Mobile\n## 2. Web\n'), []);
+		assert.deepEqual(lines(checkLegacyTasks('## 1. Backend\n## 2. Shared\n')), [2]);
+		assert.deepEqual(checkLegacyTasks('## 1. Web\n## 2. Mobile\n## 3. Web\n'), []);
+		assert.deepEqual(checkLegacyTasks('## 1. Mobile\n## 2. Web\n'), []);
 	});
 
 	test('should accept two sections of the same environment', () => {
-		assert.deepEqual(checkTasks('## 1. Backend\n## 2. Backend\n'), []);
+		assert.deepEqual(checkLegacyTasks('## 1. Backend\n## 2. Backend\n'), []);
 	});
 
 	test('should report the production task line when it follows a test-writer task', () => {
-		const findings = checkTasks('## 1. Backend\n\n- [ ] 1.1 Use case\n- [ ] 1.2 (test-writer) Tests\n- [ ] 1.3 Another use case\n');
+		const findings = checkLegacyTasks('## 1. Backend\n\n- [ ] 1.1 Use case\n- [ ] 1.2 (test-writer) Tests\n- [ ] 1.3 Another use case\n');
 		assert.equal(findings.length, 1);
 		assert.equal(findings[0].line, 5);
 		assert.match(findings[0].message, /production task after a \(test-writer\) task/);
 	});
 
 	test('should reset the test-writer state at the next section', () => {
-		assert.deepEqual(checkTasks('## 1. Backend\n- [ ] 1.1 (test-writer) Tests\n## 2. Web\n- [ ] 2.1 Page\n'), []);
+		assert.deepEqual(checkLegacyTasks('## 1. Backend\n- [ ] 1.1 (test-writer) Tests\n## 2. Web\n- [ ] 2.1 Page\n'), []);
 	});
 
 	test('should report a Verification section header line', () => {
-		const findings = checkTasks('## 1. Backend\n\n- [ ] 1.1 Use case\n\n## 2. Verification\n\n- [ ] 2.1 Run everything\n');
+		const findings = checkLegacyTasks('## 1. Backend\n\n- [ ] 1.1 Use case\n\n## 2. Verification\n\n- [ ] 2.1 Run everything\n');
 		assert.equal(findings.length, 1);
 		assert.equal(findings[0].line, 5);
 		assert.match(findings[0].message, /group is not allowed/);
@@ -319,14 +325,14 @@ describe('checkTasks', () => {
 	});
 
 	test('should report the Verify with line naming an integration run', () => {
-		const findings = checkTasks('## 1. Backend\n\n- [ ] 1.1 Use case. Verify with: `pnpm test:backend:integration`\n');
+		const findings = checkLegacyTasks('## 1. Backend\n\n- [ ] 1.1 Use case. Verify with: `pnpm test:backend:integration`\n');
 		assert.equal(findings.length, 1);
 		assert.equal(findings[0].line, 3);
 		assert.match(findings[0].message, /disallowed Verify with command `pnpm test:backend:integration`/);
 	});
 
 	test('should report every disallowed command named after the last Verify with', () => {
-		const findings = checkTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm --filter backend ts-check` then `pnpm test`\n');
+		const findings = checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm --filter backend ts-check` then `pnpm test`\n');
 		assert.equal(findings.length, 1);
 		assert.match(findings[0].message, /`pnpm test`/);
 	});
@@ -336,15 +342,15 @@ describe('checkTasks', () => {
 			'## 1. Backend',
 			'- [ ] 1.1 Use case. A "Verify with" line is optional, so do not write Verify with `pnpm test` here. Verify with: `pnpm --filter backend ts-check`',
 		].join('\n');
-		assert.deepEqual(checkTasks(text), []);
+		assert.deepEqual(checkLegacyTasks(text), []);
 	});
 
 	test('should ignore backtick spans in a line without a Verify with', () => {
-		assert.deepEqual(checkTasks('## 1. Backend\n- [ ] 1.1 Edit `src/a.ts` and `pnpm test`\n'), []);
+		assert.deepEqual(checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Edit `src/a.ts` and `pnpm test`\n'), []);
 	});
 
 	test('should accept Verify with without a colon', () => {
-		assert.deepEqual(checkTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with `pnpm --filter backend ts-check`\n'), []);
+		assert.deepEqual(checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with `pnpm --filter backend ts-check`\n'), []);
 	});
 
 	test('should accept harness commands in a Harness section and a harness test-writer task with harness:test', () => {
@@ -375,7 +381,7 @@ describe('checkTasks', () => {
 	});
 
 	test('should report harness commands outside a Harness section', () => {
-		const findings = checkTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm harness:build`\n');
+		const findings = checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm harness:build`\n');
 		assert.deepEqual(lines(findings), [2]);
 	});
 
@@ -383,7 +389,7 @@ describe('checkTasks', () => {
 		const text = ['## 1. Backend', '```', '## 2. Verification', '- [ ] 2.1 Run. Verify with: `pnpm test`', '```', '- [ ] 1.1 Use case', ''].join(
 			'\n',
 		);
-		assert.deepEqual(checkTasks(text), []);
+		assert.deepEqual(checkLegacyTasks(text), []);
 	});
 
 	test('should anchor findings on the given artifact name', () => {
@@ -392,7 +398,7 @@ describe('checkTasks', () => {
 	});
 
 	test('should never print a code path in a message', () => {
-		const [finding] = checkTasks(
+		const [finding] = checkLegacyTasks(
 			'## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm exec vitest run apps/backend/tests/integration/a.integration.test.ts`\n',
 		);
 		assert.doesNotMatch(finding.message, /apps\/|packages\/|src\/|tests\//);
@@ -428,7 +434,7 @@ describe('checkTasks', () => {
 			'## 5. Backend integration tests',
 		];
 		for (const header of headers) {
-			const findings = checkTasks(`## 1. Backend\n${header}\n`);
+			const findings = checkLegacyTasks(`## 1. Backend\n${header}\n`);
 			assert.deepEqual(lines(findings), [2], header);
 			assert.match(findings[0].message, /group is not allowed: tests go in each environment's \(test-writer\) task\(s\)/, header);
 		}
@@ -451,7 +457,7 @@ describe('checkTasks', () => {
 
 	test('should still report a command-like span after a prose span', () => {
 		const text = '## 1. Backend\n- [ ] 1.1 Edit. Verify with: `src/a.ts` then `pnpm test`\n';
-		assert.deepEqual(lines(checkTasks(text)), [2]);
+		assert.deepEqual(lines(checkLegacyTasks(text)), [2]);
 	});
 
 	test('should read a trailing test-writer marker as a test-writer task', () => {
@@ -469,21 +475,407 @@ describe('checkTasks', () => {
 			lines(checkTasks('## 1. Harness: area\n- [ ] 1.1 Add tests with a `(test-writer)` marker. Verify with: `pnpm harness:test`\n')),
 			[2],
 		);
-		assert.deepEqual(checkTasks('## 1. Backend\n- [ ] 1.1 Mention the `(test-writer)` marker\n- [ ] 1.2 Use case\n'), []);
+		assert.deepEqual(checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Mention the `(test-writer)` marker\n- [ ] 1.2 Use case\n'), []);
 	});
 
 	test('should report a production task after a bold test-writer task', () => {
-		const findings = checkTasks('## 1. Backend\n- [ ] 1.1 **(test-writer) Tests**\n- [ ] 1.2 Use case\n');
+		const findings = checkLegacyTasks('## 1. Backend\n- [ ] 1.1 **(test-writer) Tests**\n- [ ] 1.2 Use case\n');
 		assert.deepEqual(lines(findings), [3]);
 		assert.match(findings[0].message, /production task after a \(test-writer\) task/);
 	});
 
 	test('should end a disallowed command finding with the reason and never print a slash', () => {
-		const [finding] = checkTasks(
+		const [finding] = checkLegacyTasks(
 			'## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm --filter backend exec vitest run tests/integration/a/a.integration.test.ts`\n',
 		);
 		assert.match(finding.message, /^disallowed Verify with command `[^`]+`: not a unit test file$/);
 		assert.doesNotMatch(finding.message, /\//);
+	});
+});
+
+const GROUP_SHAPE_SINCE = '2026-11-14';
+const DAY_BEFORE_CUT_OFF = '2026-11-13';
+const WEB_MESSAGES_GLOB = 'apps/web/src/messages/**';
+const WEB_MESSAGES_FILE = 'apps/web/src/messages/es/orders.json';
+const ORDER_FILE = 'apps/backend/src/domain/order/Order.ts';
+
+function groupShapeBinding({ registryFiles = [WEB_MESSAGES_GLOB], since = GROUP_SHAPE_SINCE } = {}) {
+	const binding = structuredClone(loadProjectBinding(REPOSITORY_ROOT));
+	binding.openspec.registry_files = registryFiles;
+	binding.openspec.group_shape_since = since;
+	return binding;
+}
+
+const groupShapeTasks = [
+	'## 1. Order export',
+	'',
+	'- [ ] 1.1 Add the contract in `packages/shared/src/domain/order/OrderExportResponse.ts`',
+	'- [ ] 1.2 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`. Verify with: `pnpm --filter backend ts-check`',
+	`- [ ] 1.3 Add the page in \`apps/web/src/features/order/OrderExportPage.tsx\` and its keys in \`${WEB_MESSAGES_FILE}\``,
+	'- [ ] 1.4 Add the screen in `apps/mobile/src/features/order/OrderExportScreen.tsx`',
+	'- [ ] 1.5 (test-writer) Add the unit tests in `apps/backend/tests/application/order/ExportOrders.test.ts`',
+	'',
+	'## 2. Invoice reminders',
+	'',
+	'- [ ] 2.1 Add the reminder use case in `apps/backend/src/application/invoice/SendInvoiceReminder.ts`',
+	`- [ ] 2.2 Add the reminder banner in \`apps/web/src/features/invoice/InvoiceReminderBanner.tsx\` and its keys in \`${WEB_MESSAGES_FILE}\``,
+	'- [ ] 2.3 (test-writer) Add the unit tests in `apps/backend/tests/application/invoice/SendInvoiceReminder.test.ts`',
+	'',
+].join('\n');
+
+const sharedFileTasks = [
+	'## 1. Order export',
+	'',
+	`- [ ] 1.1 Add the export state to \`${ORDER_FILE}\``,
+	'',
+	'## 2. Order archive',
+	'',
+	`- [ ] 2.1 Add the archive state to \`${ORDER_FILE}\``,
+	'',
+].join('\n');
+
+function outcomeSections(count) {
+	return Array.from({ length: count }, (_, index) => {
+		const number = index + 1;
+		return `## ${number}. Outcome ${number}\n\n- [ ] ${number}.1 Add \`apps/backend/src/application/outcome${number}/DoOutcome${number}.ts\`\n`;
+	}).join('\n');
+}
+
+const legacyEnvironmentTasks = [
+	'## 1. Shared',
+	'',
+	'- [ ] 1.1 Add the contract in `packages/shared/src/domain/order/OrderResponse.ts`',
+	'',
+	'## 2. Backend',
+	'',
+	`- [ ] 2.1 Add the export state to \`${ORDER_FILE}\``,
+	'',
+	'## 3. Web',
+	'',
+	`- [ ] 3.1 Show the export state read from \`${ORDER_FILE}\``,
+	'',
+	'## 4. Mobile',
+	'',
+	'- [ ] 4.1 Add the screen in `apps/mobile/src/features/order/OrderScreen.tsx`',
+	'',
+	'## 5. Web',
+	'',
+	'- [ ] 5.1 Add the page in `apps/web/src/features/order/OrderPage.tsx`',
+	'',
+].join('\n');
+
+function tagged(content) {
+	let issue = 0;
+	return content
+		.split('\n')
+		.map((line) => {
+			if (!/^## \d+\. /.test(line)) return line;
+			issue++;
+			return `${line} [FLUX-${issue}]`;
+		})
+		.join('\n');
+}
+
+const harnessTasks = [
+	'## 1. Harness: spec flow',
+	'',
+	'- [ ] 1.1 Rewrite `.agents/skills/openspec-propose/SKILL.md`. Verify with: `pnpm harness:build` then `pnpm harness:check`',
+	'- [ ] 1.2 (test-writer) Add the checker tests in `scripts/harness/openspec-check.test.mjs`. Verify with: `pnpm harness:test`',
+	'',
+	'## 2. Harness: delivery',
+	'',
+	'- [ ] 2.1 Rewrite `.agents/skills/deliver-pr/SKILL.md`. Verify with: `pnpm harness:build` then `pnpm harness:check`',
+	'',
+].join('\n');
+
+describe('checkTasks on a group-shape change', () => {
+	test('should report nothing when independent outcome sections follow the environment order and share only a registry file', () => {
+		assert.deepEqual(checkTasks(groupShapeTasks, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	test('should report the later task line naming both sections when two sections name the same file', () => {
+		const findings = checkTasks(sharedFileTasks, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.deepEqual(lines(findings), [7]);
+		assert.match(findings[0].message, /section/i);
+		assert.match(findings[0].message, /\b1\b/);
+		assert.match(findings[0].message, /\b2\b/);
+	});
+
+	test('should name the first and the third section when the third section names a file of the first', () => {
+		const content = [
+			'## 1. Order export',
+			`- [ ] 1.1 Add the export state to \`${ORDER_FILE}\``,
+			'## 2. Invoice reminders',
+			'- [ ] 2.1 Add `apps/backend/src/application/invoice/SendInvoiceReminder.ts`',
+			'## 3. Order archive',
+			`- [ ] 3.1 Add the archive state to \`${ORDER_FILE}\``,
+			'',
+		].join('\n');
+		const findings = checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.deepEqual(lines(findings), [6]);
+		assert.match(findings[0].message, /\b1\b/);
+		assert.match(findings[0].message, /\b3\b/);
+	});
+
+	test('should report no shared-file finding when two sections name only a file matching a registry glob of the binding', () => {
+		const content = [
+			'## 1. Order export',
+			`- [ ] 1.1 Add the export keys to \`${WEB_MESSAGES_FILE}\``,
+			'## 2. Order archive',
+			`- [ ] 2.1 Add the archive keys to \`${WEB_MESSAGES_FILE}\``,
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	test('should report the shared registry file when the binding lists no registry glob', () => {
+		const content = [
+			'## 1. Order export',
+			`- [ ] 1.1 Add the export keys to \`${WEB_MESSAGES_FILE}\``,
+			'## 2. Order archive',
+			`- [ ] 2.1 Add the archive keys to \`${WEB_MESSAGES_FILE}\``,
+			'',
+		].join('\n');
+		assert.deepEqual(lines(checkTasks(content, 'tasks.md', groupShapeBinding({ registryFiles: [] }), GROUP_SHAPE_SINCE)), [4]);
+	});
+
+	test('should report the fifth section header line when a change has five sections', () => {
+		const content = outcomeSections(5);
+		const fifthHeader = content.split('\n').indexOf('## 5. Outcome 5') + 1;
+		const findings = checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.deepEqual(lines(findings), [fifthHeader]);
+		assert.match(findings[0].message, /section/i);
+		assert.match(findings[0].message, /\b4\b|\b5\b|four|five/i);
+	});
+
+	test('should accept four sections', () => {
+		assert.deepEqual(checkTasks(outcomeSections(4), 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	test('should report the Backend task line when a Web task comes before it inside one section', () => {
+		const content = [
+			'## 1. Order export',
+			'',
+			'- [ ] 1.1 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'- [ ] 1.2 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`',
+			'',
+		].join('\n');
+		assert.deepEqual(lines(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE)), [4]);
+	});
+
+	test('should report the Shared task line when a Backend task comes before it inside one section', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`',
+			'- [ ] 1.2 Add the contract in `packages/shared/src/domain/order/OrderExportResponse.ts`',
+			'',
+		].join('\n');
+		assert.deepEqual(lines(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE)), [3]);
+	});
+
+	test('should exempt a task naming only harness or unregistered paths from the order inside a section', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`',
+			'- [ ] 1.2 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'- [ ] 1.3 Document the export in `docs/orders/export.md`',
+			'- [ ] 1.4 Register the check in `scripts/harness/openspec-check.mjs`',
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	for (const environment of ['Shared', 'Backend', 'Web', 'Mobile']) {
+		test(`should report a ${environment} section header line in an untagged change created on the cut-off date`, () => {
+			const content = `## 1. ${environment}\n\n- [ ] 1.1 Add the work\n`;
+			assert.deepEqual(lines(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE)), [1]);
+		});
+	}
+
+	test('should report a Backend section header line in an untagged change with no created date', () => {
+		assert.deepEqual(lines(checkTasks('## 1. Backend\n\n- [ ] 1.1 Add the use case\n', 'tasks.md', groupShapeBinding())), [1]);
+	});
+
+	test('should report a Backend section header line when the binding cut-off is before the created date', () => {
+		const binding = groupShapeBinding({ since: '2026-11-01' });
+		assert.deepEqual(lines(checkTasks('## 1. Backend\n\n- [ ] 1.1 Add the use case\n', 'tasks.md', binding, DAY_BEFORE_CUT_OFF)), [1]);
+	});
+
+	test('should accept Harness sections in a group-shape change', () => {
+		assert.deepEqual(checkTasks(harnessTasks, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+});
+
+describe('checkTasks on a legacy-shape change', () => {
+	test('should report no environment-section, shared-file or section-count finding for an untagged change created before the cut-off', () => {
+		assert.deepEqual(checkTasks(legacyEnvironmentTasks, 'tasks.md', groupShapeBinding(), DAY_BEFORE_CUT_OFF), []);
+	});
+
+	test('should report no environment-section, shared-file or section-count finding for a tagged change created on the cut-off date', () => {
+		assert.deepEqual(checkTasks(tagged(legacyEnvironmentTasks), 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	test('should report the Backend header line when a tagged change has Web before Backend', () => {
+		const findings = checkTasks(
+			tagged('## 1. Web\n\n- [ ] 1.1 Page\n\n## 2. Backend\n\n- [ ] 2.1 Use case\n'),
+			'tasks.md',
+			groupShapeBinding(),
+			GROUP_SHAPE_SINCE,
+		);
+		assert.deepEqual(lines(findings), [5]);
+		assert.match(findings[0].message, /Backend section after Web/);
+	});
+
+	test('should report the Backend header line when an untagged change created before the cut-off has Web before Backend', () => {
+		const findings = checkTasks(
+			'## 1. Web\n\n- [ ] 1.1 Page\n\n## 2. Backend\n\n- [ ] 2.1 Use case\n',
+			'tasks.md',
+			groupShapeBinding(),
+			DAY_BEFORE_CUT_OFF,
+		);
+		assert.deepEqual(lines(findings), [5]);
+		assert.match(findings[0].message, /Backend section after Web/);
+	});
+
+	test('should accept Harness sections in a tagged change and in a change created before the cut-off', () => {
+		assert.deepEqual(
+			[
+				checkTasks(tagged(harnessTasks), 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE),
+				checkTasks(harnessTasks, 'tasks.md', groupShapeBinding(), DAY_BEFORE_CUT_OFF),
+			],
+			[[], []],
+		);
+	});
+});
+
+describe('checkTasks group-shape edge cases', () => {
+	test('should name the basename and both section numbers in the shared-file message and never the full path', () => {
+		const [finding] = checkTasks(sharedFileTasks, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.ok(finding.message.includes('`Order.ts`'), finding.message);
+		assert.match(finding.message, /\b1\b/);
+		assert.match(finding.message, /\b2\b/);
+		assert.doesNotMatch(finding.message, /apps\/|src\/|domain\//);
+	});
+
+	test('should report the shared file on the later task line when the later section names it only on a continuation line', () => {
+		const content = [
+			'## 1. Order export',
+			`- [ ] 1.1 Add the export state to \`${ORDER_FILE}\``,
+			'## 2. Order archive',
+			'- [ ] 2.1 Add the archive state',
+			`  to \`${ORDER_FILE}\``,
+			'',
+		].join('\n');
+		assert.deepEqual(lines(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE)), [4]);
+	});
+
+	test('should report the shared file when the earlier section names it only on a continuation line', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the export state',
+			`  to \`${ORDER_FILE}\``,
+			'## 2. Order archive',
+			`- [ ] 2.1 Add the archive state to \`${ORDER_FILE}\``,
+			'',
+		].join('\n');
+		assert.deepEqual(lines(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE)), [5]);
+	});
+
+	test('should report the Backend task line when its path is named only on a continuation line after a Web task', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'- [ ] 1.2 Add the use case',
+			'  in `apps/backend/src/application/order/ExportOrders.ts`',
+			'',
+		].join('\n');
+		assert.deepEqual(lines(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE)), [3]);
+	});
+
+	test('should report one shared-file finding when the same file is named by several tasks of the later section', () => {
+		const content = [
+			'## 1. Order export',
+			`- [ ] 1.1 Add the export state to \`${ORDER_FILE}\``,
+			'## 2. Order archive',
+			`- [ ] 2.1 Add the archive state to \`${ORDER_FILE}\``,
+			`- [ ] 2.2 Add the archive date to \`${ORDER_FILE}\``,
+			'',
+		].join('\n');
+		assert.deepEqual(lines(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE)), [4]);
+	});
+
+	test('should report no shared-file finding for a file named by two tasks of the same section', () => {
+		const content = [
+			'## 1. Order export',
+			`- [ ] 1.1 Add the export state to \`${ORDER_FILE}\``,
+			`- [ ] 1.2 Add the export date to \`${ORDER_FILE}\``,
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	test('should report only the fifth section header when a change has six sections', () => {
+		const content = outcomeSections(6);
+		const fifthHeader = content.split('\n').indexOf('## 5. Outcome 5') + 1;
+		assert.deepEqual(lines(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE)), [fifthHeader]);
+	});
+
+	test('should report both the section count and the environment name on the header of a fifth section named after an environment', () => {
+		const content = `${outcomeSections(4)}\n## 5. Backend\n\n- [ ] 5.1 Add the work\n`;
+		const fifthHeader = content.split('\n').indexOf('## 5. Backend') + 1;
+		const findings = checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.deepEqual(lines(findings), [fifthHeader, fifthHeader]);
+		assert.ok(
+			findings.some(({ message }) => /environment/i.test(message)),
+			findings.map(({ message }) => message).join('\n'),
+		);
+		assert.ok(
+			findings.some(({ message }) => /\b4\b/.test(message)),
+			findings.map(({ message }) => message).join('\n'),
+		);
+	});
+
+	test('should ignore a path named inside a code fence', () => {
+		const content = [
+			'## 1. Order export',
+			`- [ ] 1.1 Add the export state to \`${ORDER_FILE}\``,
+			'## 2. Order archive',
+			'```',
+			`- [ ] 2.1 Add the archive state to \`${ORDER_FILE}\``,
+			'```',
+			'- [ ] 2.2 Add the archive use case in `apps/backend/src/application/order/ArchiveOrder.ts`',
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+});
+
+describe('the group-shape proposal check outside an installed repository', () => {
+	test('should report a file shared by two sections of an undated untagged change from a copy with no installed dependencies', () => {
+		const root = harnessScriptsCopy({ installed: false });
+		try {
+			const result = runCheckCopy(root, 'shared-file', sharedFileTasks);
+			assert.deepEqual({ status: result.status, stderr: result.stderr }, { status: 1, stderr: '' });
+			assert.match(result.stdout, /^tasks\.md:7 .*`Order\.ts`.*\n$/);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test('should accept a registry file of the repository binding shared by two sections from a copy with no installed dependencies', () => {
+		const root = harnessScriptsCopy({ installed: false });
+		try {
+			const tasks = [
+				'## 1. Order export',
+				`- [ ] 1.1 Add the export keys to \`${WEB_MESSAGES_FILE}\``,
+				'## 2. Order archive',
+				`- [ ] 2.1 Add the archive keys to \`${WEB_MESSAGES_FILE}\``,
+				'',
+			].join('\n');
+			assert.deepEqual(runCheckCopy(root, 'registry', tasks), { status: 0, stdout: '', stderr: '' });
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -693,10 +1085,11 @@ describe('formatFinding', () => {
 describe('checkChange and main', () => {
 	let root;
 
-	function writeChange(name, { tasks, specs = {} }) {
+	function writeChange(name, { tasks, specs = {}, created }) {
 		const changeDir = join(root, 'openspec', 'changes', name);
 		mkdirSync(changeDir, { recursive: true });
 		if (tasks !== undefined) writeFileSync(join(changeDir, 'tasks.md'), tasks);
+		if (created !== undefined) writeFileSync(join(changeDir, '.openspec.yaml'), `schema: spec-driven\ncreated: ${created}\n`);
 		for (const [capability, content] of Object.entries(specs)) {
 			mkdirSync(join(changeDir, 'specs', capability), { recursive: true });
 			writeFileSync(join(changeDir, 'specs', capability, 'spec.md'), content);
@@ -740,28 +1133,31 @@ describe('checkChange and main', () => {
 	});
 
 	test('should exit 1 and print artifact:line for out-of-order sections', () => {
-		writeChange('order', { tasks: '## 1. Web\n\n- [ ] 1.1 Page\n\n## 2. Backend\n\n- [ ] 2.1 Use case\n' });
+		writeChange('order', { tasks: '## 1. Web\n\n- [ ] 1.1 Page\n\n## 2. Backend\n\n- [ ] 2.1 Use case\n', created: BEFORE_ANY_CUT_OFF });
 		const { code, stdout } = captureMain(['order']);
 		assert.equal(code, 1);
 		assert.match(stdout, /^tasks\.md:5 Backend section after Web/);
 	});
 
 	test('should exit 1 for a production task after a test-writer task', () => {
-		writeChange('late', { tasks: '## 1. Backend\n\n- [ ] 1.1 (test-writer) Tests\n- [ ] 1.2 Use case\n' });
+		writeChange('late', { tasks: '## 1. Backend\n\n- [ ] 1.1 (test-writer) Tests\n- [ ] 1.2 Use case\n', created: BEFORE_ANY_CUT_OFF });
 		const { code, stdout } = captureMain(['late']);
 		assert.equal(code, 1);
 		assert.match(stdout, /^tasks\.md:4 production task after a \(test-writer\) task/);
 	});
 
 	test('should exit 1 for a Verification group', () => {
-		writeChange('verification', { tasks: '## 1. Backend\n\n- [ ] 1.1 Use case\n\n## 2. Verification\n' });
+		writeChange('verification', { tasks: '## 1. Backend\n\n- [ ] 1.1 Use case\n\n## 2. Verification\n', created: BEFORE_ANY_CUT_OFF });
 		const { code, stdout } = captureMain(['verification']);
 		assert.equal(code, 1);
 		assert.match(stdout, /^tasks\.md:5 /);
 	});
 
 	test('should exit 1 for a disallowed Verify with command', () => {
-		writeChange('verify', { tasks: '## 1. Backend\n\n- [ ] 1.1 Use case. Verify with: `pnpm test:backend:integration`\n' });
+		writeChange('verify', {
+			tasks: '## 1. Backend\n\n- [ ] 1.1 Use case. Verify with: `pnpm test:backend:integration`\n',
+			created: BEFORE_ANY_CUT_OFF,
+		});
 		const { code, stdout } = captureMain(['verify']);
 		assert.equal(code, 1);
 		assert.match(stdout, /^tasks\.md:3 disallowed Verify with command `pnpm test:backend:integration`/);
@@ -867,5 +1263,38 @@ describe('checkChange and main', () => {
 		].join('\n');
 		const changeDir = writeChange('fixture-real', { tasks, specs: { 'proposal-review': spec } });
 		assert.deepEqual(checkChange(changeDir).map(formatFinding), []);
+	});
+
+	test('should report an environment-named section when the change .openspec.yaml is created on the cut-off date', () => {
+		const changeDir = writeChange('group-shape', { tasks: '## 1. Backend\n\n- [ ] 1.1 Add the use case\n', created: GROUP_SHAPE_SINCE });
+		assert.deepEqual(lines(checkChange(changeDir, groupShapeBinding())), [1]);
+	});
+
+	test('should report no finding for environment sections when the change .openspec.yaml is created before the cut-off', () => {
+		const changeDir = writeChange('legacy-shape', { tasks: legacyEnvironmentTasks, created: DAY_BEFORE_CUT_OFF });
+		assert.deepEqual(checkChange(changeDir, groupShapeBinding()), []);
+	});
+
+	test('should read a quoted created date from .openspec.yaml', () => {
+		const groupShape = writeChange('quoted-group', { tasks: '## 1. Backend\n\n- [ ] 1.1 Add the use case\n', created: `'${GROUP_SHAPE_SINCE}'` });
+		const legacyShape = writeChange('quoted-legacy', { tasks: '## 1. Backend\n\n- [ ] 1.1 Add the use case\n', created: `"${DAY_BEFORE_CUT_OFF}"` });
+		assert.deepEqual([lines(checkChange(groupShape, groupShapeBinding())), checkChange(legacyShape, groupShapeBinding())], [[1], []]);
+	});
+
+	test('should check an untagged change with no .openspec.yaml in the group shape', () => {
+		const changeDir = writeChange('no-metadata', { tasks: '## 1. Backend\n\n- [ ] 1.1 Add the use case\n' });
+		assert.deepEqual(lines(checkChange(changeDir, groupShapeBinding())), [1]);
+	});
+
+	test('should exit 1 from main for an environment-named section of a change created on the cut-off date of the repository binding', () => {
+		writeChange('main-group', { tasks: '## 1. Backend\n\n- [ ] 1.1 Add the use case\n', created: GROUP_SHAPE_SINCE });
+		const { code, stdout } = captureMain(['main-group']);
+		assert.equal(code, 1);
+		assert.match(stdout, /^tasks\.md:1 /);
+	});
+
+	test('should report a file shared by two sections of a change created on the cut-off date', () => {
+		const changeDir = writeChange('shared-file', { tasks: sharedFileTasks, created: GROUP_SHAPE_SINCE });
+		assert.deepEqual(lines(checkChange(changeDir, groupShapeBinding())), [7]);
 	});
 });

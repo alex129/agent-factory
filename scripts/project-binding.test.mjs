@@ -25,14 +25,16 @@ import {
 	renderTrackerScopeLabelsBlock,
 	ruleAppsFromBinding,
 } from './build.mjs';
-import { BindingShapeError, sequenceItemScalarLists } from './binding-text-reader.mjs';
+import { BindingShapeError, mappingScalarList, sequenceItemScalarLists } from './binding-text-reader.mjs';
 import {
 	assertTokensResolved,
 	environmentsByTasksRank,
 	findUnresolvedTokens,
 	HARNESS_ENVIRONMENT_PATHS,
 	loadProjectBinding,
+	loadRepositoryEnvironmentBinding,
 	loadRepositoryEnvironmentPaths,
+	loadRepositoryTasksBinding,
 	PROJECT_BINDING_FILE,
 	parseProjectBinding,
 	renderProjectBlocks,
@@ -496,6 +498,189 @@ describe('binding validation', () => {
 		assert.deepEqual(
 			['CLAUDE.md', 'AGENTS.md', '.claude/agents', '.codex/agents', '.claude/skills'].filter((path) => existsSync(join(root, path))),
 			[],
+		);
+	});
+});
+
+function bindingWithGroupShapeKeys(edit) {
+	const binding = rawRealBinding();
+	binding.openspec.registry_files = ['apps/web/src/messages/**', 'apps/backend/src/infrastructure/di/ContainerNames.ts'];
+	binding.openspec.group_shape_since = '2026-11-14';
+	edit(binding.openspec);
+	return binding;
+}
+
+describe('openspec group-shape keys of the binding', () => {
+	test('should carry registry_files as a list of non-empty strings and group_shape_since as a YYYY-MM-DD date in the repository binding', () => {
+		const { registry_files: registryFiles, group_shape_since: since } = loadProjectBinding(REPO_ROOT).openspec;
+		assert.deepEqual(
+			{
+				registryFiles:
+					Array.isArray(registryFiles) && registryFiles.length > 0 && registryFiles.every((glob) => typeof glob === 'string' && glob !== ''),
+				since,
+			},
+			{ registryFiles: true, since: '2026-11-14' },
+		);
+	});
+
+	test('should list neither the database schema nor a migration as a registry file in the repository binding', () => {
+		const registryFiles = loadProjectBinding(REPO_ROOT).openspec.registry_files;
+		assert.ok(Array.isArray(registryFiles), `registry_files is ${JSON.stringify(registryFiles)}`);
+		assert.deepEqual(
+			registryFiles.filter(
+				(glob) =>
+					matchesGlob('apps/backend/prisma/schema.prisma', glob) ||
+					matchesGlob('apps/backend/prisma/migrations/20260101000000_add_order/migration.sql', glob),
+			),
+			[],
+		);
+	});
+
+	test('should accept registry_files as a list of globs and group_shape_since as a YYYY-MM-DD date', () => {
+		assert.deepEqual(
+			outcome(() => validateProjectBinding(bindingWithGroupShapeKeys(() => {}))),
+			{ value: undefined },
+		);
+	});
+
+	for (const [label, value] of [
+		['a single string', 'apps/web/src/messages/**'],
+		['a list with an empty string', ['apps/web/src/messages/**', '']],
+		['a list with a number', ['apps/web/src/messages/**', 42]],
+		['a mapping', { web: 'apps/web/src/messages/**' }],
+		['null', null],
+	]) {
+		test(`should fail naming registry_files when it is ${label}`, () => {
+			const message = failureMessage(() =>
+				validateProjectBinding(
+					bindingWithGroupShapeKeys((openspec) => {
+						openspec.registry_files = value;
+					}),
+				),
+			);
+			assertFailureNames(message, ['registry_files']);
+		});
+	}
+
+	for (const [label, value] of [
+		['a slash-separated date', '2026/11/14'],
+		['a day-first date', '14-11-2026'],
+		['a timestamp', '2026-11-14T00:00:00Z'],
+		['a number', 20261114],
+		['an empty string', ''],
+		['null', null],
+	]) {
+		test(`should fail naming group_shape_since when it is ${label}`, () => {
+			const message = failureMessage(() =>
+				validateProjectBinding(
+					bindingWithGroupShapeKeys((openspec) => {
+						openspec.group_shape_since = value;
+					}),
+				),
+			);
+			assertFailureNames(message, ['group_shape_since']);
+		});
+	}
+
+	for (const value of ['2026-02-30', '2026-13-01', '2026-00-10', '2026-04-31', '2027-02-29']) {
+		test(`should fail naming group_shape_since when it is the impossible calendar date ${value}`, () => {
+			const message = failureMessage(() =>
+				validateProjectBinding(
+					bindingWithGroupShapeKeys((openspec) => {
+						openspec.group_shape_since = value;
+					}),
+				),
+			);
+			assertFailureNames(message, ['group_shape_since']);
+		});
+	}
+
+	test('should accept group_shape_since on a leap day', () => {
+		assert.deepEqual(
+			outcome(() =>
+				validateProjectBinding(
+					bindingWithGroupShapeKeys((openspec) => {
+						openspec.group_shape_since = '2028-02-29';
+					}),
+				),
+			),
+			{ value: undefined },
+		);
+	});
+
+	for (const key of ['registry_files', 'group_shape_since']) {
+		test(`should fail naming ${key} when it holds a project reference`, () => {
+			const message = failureMessage(() => {
+				const binding = rawRealBinding();
+				if (key === 'registry_files') binding.openspec.registry_files = ['{{project:product.name}}'];
+				else binding.openspec.group_shape_since = '{{project:product.name}}';
+				parseProjectBinding(stringifyYaml(binding, { lineWidth: 0 }));
+			});
+			assertFailureNames(message, [key]);
+		});
+	}
+});
+
+describe('tasks binding read by the dependency-free reader', () => {
+	test('should return the environments with their paths and the openspec group-shape keys of the repository binding', () => {
+		const binding = loadProjectBinding(REPO_ROOT);
+		assert.deepEqual(loadRepositoryTasksBinding(), {
+			environments: binding.environments.map(({ id, label, tasks_rank: rank, paths }) => ({ id, label, tasks_rank: rank, paths })),
+			openspec: { registry_files: binding.openspec.registry_files, group_shape_since: binding.openspec.group_shape_since },
+		});
+	});
+
+	test('should return the same cached binding when it loads the tasks binding twice', () => {
+		assert.equal(loadRepositoryTasksBinding(), loadRepositoryTasksBinding());
+	});
+
+	test('should keep the repository environment binding to id, label and tasks_rank', () => {
+		assert.deepEqual(loadRepositoryEnvironmentBinding(), {
+			environments: loadProjectBinding(REPO_ROOT).environments.map(({ id, label, tasks_rank: rank }) => ({ id, label, tasks_rank: rank })),
+		});
+	});
+
+	test('should read a block list and a flow list of quoted and plain scalars under a mapping key', () => {
+		const block = [
+			'product:',
+			'  name: x',
+			'openspec:',
+			'  schema: spec-driven',
+			'  context: |',
+			'    Some text: here',
+			'  registry_files:',
+			'    - apps/web/src/messages/** # translations',
+			"    - 'apps/backend/src/app.ts'",
+			'    - "packages/shared/src/i18n/*/**"',
+			'  group_shape_since: 2026-11-14',
+			'tests:',
+			'  red: []',
+		].join('\n');
+		const flow = ['openspec:', '  schema: spec-driven', "  registry_files: [apps/web/src/messages/**, 'apps/backend/src/app.ts']"].join('\n');
+		assert.deepEqual(
+			[mappingScalarList(block, 'openspec', 'registry_files'), mappingScalarList(flow, 'openspec', 'registry_files')],
+			[
+				['apps/web/src/messages/**', 'apps/backend/src/app.ts', 'packages/shared/src/i18n/*/**'],
+				['apps/web/src/messages/**', 'apps/backend/src/app.ts'],
+			],
+		);
+	});
+
+	test('should throw a BindingShapeError naming the field when the mapping key has no such list', () => {
+		assert.throws(
+			() => mappingScalarList('openspec:\n  schema: spec-driven\n', 'openspec', 'registry_files'),
+			(error) => error instanceof BindingShapeError && /^registry_files missing, line 1$/.test(error.message),
+		);
+	});
+
+	test('should throw a BindingShapeError when the mapping field holds a scalar instead of a list', () => {
+		assert.throws(() => mappingScalarList('openspec:\n  registry_files: apps/web/\n', 'openspec', 'registry_files'), BindingShapeError);
+	});
+
+	test('should throw a BindingShapeError naming the section when the binding has no such mapping key', () => {
+		assert.throws(
+			() => mappingScalarList('product:\n  name: x\n', 'openspec', 'registry_files'),
+			(error) => error instanceof BindingShapeError && error.message === 'no openspec section',
 		);
 	});
 });

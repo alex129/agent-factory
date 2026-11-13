@@ -1,9 +1,16 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { basename, join, matchesGlob, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryEnvironmentBinding } from './project-binding.mjs';
+import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryTasksBinding } from './project-binding.mjs';
 
 const ORDER_HINT_PREFIX = 'sections go ';
+const TASK_ORDER_HINT_PREFIX = 'tasks go ';
+const LEGACY_TAG = /\[FLUX-\d+\]\s*$/;
+const SECTION_LIMIT = 4;
+const CHANGE_METADATA_FILE = '.openspec.yaml';
+const CREATED_LINE = /^created:\s*['"]?(\d{4}-\d{2}-\d{2})['"]?\s*(?:#.*)?$/m;
+const URL_SCHEME = '://';
+const WHITESPACE = /\s/;
 const SECTION_HEADER = /^## (\d+)\. (.+?)(?: \[FLUX-\d+\])?\s*$/;
 const ANY_SECTION_HEADER = /^## /;
 const DESCRIPTION_SEPARATOR = ' — ';
@@ -193,26 +200,159 @@ function verifyFindings(text, { harness, currentTaskIsTestWriter }) {
 	});
 }
 
-export function checkTasks(content, artifact = 'tasks.md', binding = loadRepositoryEnvironmentBinding()) {
+function isSectionHeaderLine({ text, fenced }) {
+	return !fenced && ANY_SECTION_HEADER.test(text);
+}
+
+function isLegacyShape(lines, binding, created) {
+	if (lines.some((line) => isSectionHeaderLine(line) && LEGACY_TAG.test(line.text))) return true;
+	return created !== null && created < binding.openspec.group_shape_since;
+}
+
+function legacySectionFindings(binding) {
+	const orderFinding = sectionOrderCheck(binding);
+	return (header) => {
+		const finding = header.finding ?? orderFinding(header.environment);
+		return finding === null ? [] : [finding];
+	};
+}
+
+function environmentNameFinding(labels, environment) {
+	if (!labels.has(environment)) return null;
+	return `"${environment}" section is named after an environment: name each section by the outcome it delivers`;
+}
+
+function groupSectionFindings(binding) {
+	const labels = new Set(binding.environments.map((environment) => environment.label));
+	let sectionCount = 0;
+	return (header) => {
+		sectionCount += 1;
+		const findings = [header.finding ?? environmentNameFinding(labels, header.environment)];
+		if (sectionCount === SECTION_LIMIT + 1) {
+			findings.push(`section ${sectionCount} exceeds the limit of ${SECTION_LIMIT} sections: reduce scope instead of adding sections`);
+		}
+		return findings.filter((finding) => finding !== null);
+	};
+}
+
+function isPathSpan(span) {
+	return span.includes('/') && !WHITESPACE.test(span) && !span.includes(URL_SCHEME) && !isCommandSpan(span);
+}
+
+function namedPaths(text) {
+	return [...text.matchAll(BACKTICK_SPAN)].map(([, span]) => span.trim()).filter(isPathSpan);
+}
+
+function sectionNumber(text, sections) {
+	const header = SECTION_HEADER.exec(text);
+	return header === null ? String(sections.length + 1) : header[1];
+}
+
+function sectionsWithTasks(lines) {
+	const sections = [];
+	let task = null;
+	for (const line of lines) {
+		if (line.fenced) continue;
+		if (isSectionHeaderLine(line)) {
+			sections.push({ number: sectionNumber(line.text, sections), tasks: [] });
+			task = null;
+			continue;
+		}
+		const taskLine = TASK_LINE.exec(line.text);
+		if (taskLine !== null) {
+			task = sections.length === 0 ? null : { line: line.number, testWriter: isTestWriterTask(taskLine[1]), paths: new Set() };
+			if (task !== null) sections.at(-1).tasks.push(task);
+		}
+		if (task !== null) for (const file of namedPaths(line.text)) task.paths.add(file);
+	}
+	return sections;
+}
+
+function environmentHoldingPath(environments, file) {
+	return environments.find(({ paths }) => paths.some((prefix) => file.startsWith(prefix)));
+}
+
+function taskEnvironments(task, environments) {
+	return [...task.paths]
+		.map((file) => environmentHoldingPath(environments, file))
+		.filter((environment) => environment !== undefined)
+		.sort((first, second) => first.tasks_rank - second.tasks_rank);
+}
+
+function taskOrderFindings(section, binding) {
+	const orderHint = `${TASK_ORDER_HINT_PREFIX}${environmentSectionOrder(binding)}`;
+	const findings = [];
+	let highest = null;
+	for (const task of section.tasks) {
+		if (task.testWriter) continue;
+		const environments = taskEnvironments(task, binding.environments);
+		if (environments.length === 0) continue;
+		const [lowest] = environments;
+		const top = environments.at(-1);
+		if (highest !== null && lowest.tasks_rank < highest.tasks_rank) {
+			findings.push({ line: task.line, message: `${lowest.label} task after a ${highest.label} task in the same section: ${orderHint}` });
+		}
+		if (highest === null || top.tasks_rank > highest.tasks_rank) highest = top;
+	}
+	return findings;
+}
+
+function isRegistryFile(file, registryFiles) {
+	return registryFiles.some((glob) => matchesGlob(file, glob));
+}
+
+function sharedFileFindings(sections, registryFiles) {
+	const firstSection = new Map();
+	const findings = [];
+	for (const section of sections) {
+		const reported = new Set();
+		for (const task of section.tasks) {
+			for (const file of task.paths) {
+				if (isRegistryFile(file, registryFiles)) continue;
+				const owner = firstSection.get(file);
+				if (owner === undefined) {
+					firstSection.set(file, section);
+					continue;
+				}
+				if (owner === section || reported.has(file)) continue;
+				reported.add(file);
+				findings.push({
+					line: task.line,
+					message: `\`${basename(file)}\` is also named by section ${owner.number}: merge sections ${owner.number} and ${section.number}`,
+				});
+			}
+		}
+	}
+	return findings;
+}
+
+function groupTaskFindings(lines, binding) {
+	const sections = sectionsWithTasks(lines);
+	return [...sections.flatMap((section) => taskOrderFindings(section, binding)), ...sharedFileFindings(sections, binding.openspec.registry_files)];
+}
+
+export function checkTasks(content, artifact = 'tasks.md', binding = loadRepositoryTasksBinding(), created = null) {
+	const lines = unfencedLines(content);
+	const legacy = isLegacyShape(lines, binding, created);
 	const findings = [];
 	const report = (line, message) => findings.push({ artifact, line, message });
-	const orderFinding = sectionOrderCheck(binding);
+	const sectionFindings = legacy ? legacySectionFindings(binding) : groupSectionFindings(binding);
 	let section = openSection(false);
 
-	for (const { text, number, fenced } of unfencedLines(content)) {
+	for (const { text, number, fenced } of lines) {
 		if (fenced) continue;
 		if (ANY_SECTION_HEADER.test(text)) {
 			const header = checkSectionHeader(text);
 			section = openSection(header.harness);
-			const finding = header.finding ?? orderFinding(header.environment);
-			if (finding !== null) report(number, finding);
+			for (const message of sectionFindings(header)) report(number, message);
 			continue;
 		}
 		const taskFinding = trackTask(section, text);
 		if (taskFinding !== null) report(number, taskFinding);
 		for (const message of verifyFindings(text, section)) report(number, message);
 	}
-	return findings;
+	if (!legacy) for (const { line, message } of groupTaskFindings(lines, binding)) report(line, message);
+	return findings.sort((first, second) => first.line - second.line);
 }
 
 export function checkSpecDelta(content, artifact) {
@@ -264,10 +404,17 @@ function artifactPath(changeDir, file) {
 	return relative(changeDir, file).split(sep).join('/');
 }
 
-export function checkChange(changeDir, binding = loadRepositoryEnvironmentBinding()) {
+function changeCreatedDate(changeDir) {
+	const metadataPath = join(changeDir, CHANGE_METADATA_FILE);
+	if (!existsSync(metadataPath)) return null;
+	const created = CREATED_LINE.exec(readFileSync(metadataPath, 'utf8'));
+	return created === null ? null : created[1];
+}
+
+export function checkChange(changeDir, binding = loadRepositoryTasksBinding()) {
 	const tasksPath = join(changeDir, 'tasks.md');
 	const findings = existsSync(tasksPath)
-		? checkTasks(readFileSync(tasksPath, 'utf8'), 'tasks.md', binding)
+		? checkTasks(readFileSync(tasksPath, 'utf8'), 'tasks.md', binding, changeCreatedDate(changeDir))
 		: [{ artifact: 'tasks.md', line: 1, message: 'tasks.md is missing' }];
 	for (const file of specDeltaFiles(join(changeDir, 'specs'))) {
 		findings.push(...checkSpecDelta(readFileSync(file, 'utf8'), artifactPath(changeDir, file)));

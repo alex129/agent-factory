@@ -74,7 +74,7 @@ openspec validate <change> --strict
 pnpm openspec:check <change>
 ```
 
-`pnpm openspec:check` (`scripts/harness/openspec-check.mjs`) checks the tasks.md shape of `openspec/config.yaml` (section headers and the dependency order of the environment sections that the `tasks` rules of `openspec/config.yaml` state; production tasks before `(test-writer)` tasks in a section; no Verification / QA / final-checks group; "Verify with" names only the allowed commands), Open Item markers in spec delta requirement text and requirements without a scenario. It prints one `artifact:line message` per finding and exits non-zero on any. Every finding of either command is a CRITICAL `Pipeline` finding (an Open Item marker one is `Spec`); none is fixed before step 3.
+`pnpm openspec:check` (`scripts/harness/openspec-check.mjs`) checks the tasks.md shape of `openspec/config.yaml` (section headers; for a group-shape change, no section named after an environment, at most 4 sections, the environment order of the production tasks inside each section and no file named by two sections unless it matches a registry glob of the binding; for a legacy change, the dependency order of its environment sections that the `tasks` rules of `openspec/config.yaml` state; production tasks before `(test-writer)` tasks in a section; no Verification / QA / final-checks group; "Verify with" names only the allowed commands), Open Item markers in spec delta requirement text and requirements without a scenario. It prints one `artifact:line message` per finding and exits non-zero on any. Every finding of either command is a CRITICAL `Pipeline` finding (an Open Item marker one is `Spec`); none is fixed before step 3.
 
 ### 3. Step B: one reviewer pass (size M or L, `unattended`, or `skip_specs`)
 

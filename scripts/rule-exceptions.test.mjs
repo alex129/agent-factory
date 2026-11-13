@@ -865,6 +865,7 @@ const removedPhrases = [
 	},
 	{ file: implementerRolePath, phrase: /openspec instructions apply/ },
 	{ file: leaderRolePath, phrase: /_artifacts\.md/ },
+	{ file: '.agents/skills/openspec-to-linear/SKILL.md', phrase: /^## Step 5\.5\b/m },
 ];
 
 function findRemovedPhrases(root, entries) {

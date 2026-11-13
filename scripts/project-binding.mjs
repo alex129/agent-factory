@@ -2,7 +2,14 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BindingShapeError, PROJECT_BINDING_FILE, sequenceItemScalarLists, sequenceItemScalars } from './binding-text-reader.mjs';
+import {
+	BindingShapeError,
+	mappingScalarList,
+	mappingScalars,
+	PROJECT_BINDING_FILE,
+	sequenceItemScalarLists,
+	sequenceItemScalars,
+} from './binding-text-reader.mjs';
 
 export { PROJECT_BINDING_FILE };
 export const HARNESS_ENVIRONMENT_ID = 'harness';
@@ -26,6 +33,8 @@ const ANY_TOKEN = /\{\{[^{}]*\}\}/g;
 const LIST_SEPARATOR = ', ';
 const LITERAL_ENVIRONMENT_FIELDS = ['id', 'label', 'tasks_rank'];
 const ENVIRONMENT_PATHS_FIELD = 'paths';
+const REGISTRY_FILES_FIELD = 'registry_files';
+const GROUP_SHAPE_SINCE_FIELD = 'group_shape_since';
 const LITERAL_TELEMETRY_FIELDS = ['receiver_id', 'events_log'];
 const LITERAL_ONLY_PROBLEM = 'must be a literal value, not a {{project:…}} reference: a dependency-free reader reads it';
 
@@ -34,7 +43,10 @@ const NUMBER = { type: 'number' };
 const BOOLEAN = { type: 'boolean' };
 const OBJECT = { type: 'object' };
 const STRINGS = { type: 'list', of: STRING };
+const NON_EMPTY_STRING = { type: 'non-empty-string' };
+const ISO_DATE = { type: 'iso-date' };
 const RULE_APP_RANK = { type: 'rule-app-rank' };
+const ISO_DATE_FORMAT = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 function shape(fields) {
 	return { type: 'object', fields };
@@ -124,7 +136,13 @@ const BINDING_SCHEMA = shape({
 	reports: OBJECT,
 	review_seal: shape({ excluded_paths: STRINGS }),
 	telemetry: shape({ receiver_id: STRING, events_log: STRING }),
-	openspec: shape({ schema: STRING, context: STRING, rules: shape({ proposal: STRINGS, design: STRINGS, tasks: STRINGS }) }),
+	openspec: shape({
+		schema: STRING,
+		context: STRING,
+		registry_files: listOf(NON_EMPTY_STRING),
+		group_shape_since: ISO_DATE,
+		rules: shape({ proposal: STRINGS, design: STRINGS, tasks: STRINGS }),
+	}),
 });
 
 const TYPE_NAMES = {
@@ -133,6 +151,8 @@ const TYPE_NAMES = {
 	boolean: 'a boolean',
 	object: 'a mapping',
 	list: 'a list',
+	'non-empty-string': 'a non-empty string',
+	'iso-date': 'a YYYY-MM-DD calendar date',
 	'rule-app-rank': 'false or a non-negative integer (the rule-app rank)',
 };
 
@@ -140,10 +160,21 @@ function isPlainObject(value) {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function isCalendarDate(value) {
+	if (typeof value !== 'string') return false;
+	const parts = value.match(ISO_DATE_FORMAT);
+	if (parts === null) return false;
+	const [year, month, day] = parts.slice(1).map(Number);
+	const date = new Date(Date.UTC(year, month - 1, day));
+	return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 function hasType(value, type) {
 	if (type === 'list') return Array.isArray(value);
 	if (type === 'object') return isPlainObject(value);
 	if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
+	if (type === 'non-empty-string') return typeof value === 'string' && value !== '';
+	if (type === 'iso-date') return isCalendarDate(value);
 	if (type === 'rule-app-rank') return value === false || (Number.isInteger(value) && value >= 0);
 	return typeof value === type;
 }
@@ -222,6 +253,11 @@ function assertLiteralValues(binding) {
 			]),
 		),
 		...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
+		...(Array.isArray(binding?.openspec?.registry_files) ? binding.openspec.registry_files : []).map((value, index) => [
+			`openspec.registry_files[${index}]`,
+			value,
+		]),
+		['openspec.group_shape_since', binding?.openspec?.group_shape_since],
 		...(Array.isArray(binding?.review_seal?.excluded_paths) ? binding.review_seal.excluded_paths : []).map((value, index) => [
 			`review_seal.excluded_paths[${index}]`,
 			value,
@@ -346,6 +382,30 @@ export function environmentSectionOrder(binding) {
 				.join(SAME_RANK_SEPARATOR),
 		)
 		.join(RANK_SEPARATOR);
+}
+
+function readGroupShapeKeys(text) {
+	try {
+		return {
+			registry_files: mappingScalarList(text, 'openspec', REGISTRY_FILES_FIELD),
+			group_shape_since: mappingScalars(text, 'openspec', [GROUP_SHAPE_SINCE_FIELD])[GROUP_SHAPE_SINCE_FIELD],
+		};
+	} catch (error) {
+		if (!(error instanceof BindingShapeError)) throw error;
+		throw new Error(`${PROJECT_BINDING_FILE}: openspec has no ${REGISTRY_FILES_FIELD} list and ${GROUP_SHAPE_SINCE_FIELD} date (${error.message})`);
+	}
+}
+
+const repositoryTasksBindingCache = new Map();
+
+export function loadRepositoryTasksBinding() {
+	if (!repositoryTasksBindingCache.has(REPOSITORY_ROOT)) {
+		const file = path.join(REPOSITORY_ROOT, PROJECT_BINDING_FILE);
+		if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${REPOSITORY_ROOT}`);
+		const text = fs.readFileSync(file, 'utf8');
+		repositoryTasksBindingCache.set(REPOSITORY_ROOT, { environments: readEnvironmentPaths(text), openspec: readGroupShapeKeys(text) });
+	}
+	return repositoryTasksBindingCache.get(REPOSITORY_ROOT);
 }
 
 function isScalar(value) {
