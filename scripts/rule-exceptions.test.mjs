@@ -1865,6 +1865,18 @@ test('leader step 10 takes the run-metrics comment from the run-metrics.mjs bloc
 	);
 });
 
+test('leader step 7b2 checks the red evidence with the red-evidence.mjs script', () => {
+	const stepSeven = leaderNumberedStep(7);
+	const start = stepSeven.search(/^\s+b2\. \*\*/m);
+	assert.notEqual(start, -1, 'leader step 7 has no b2 sub-step');
+	const end = stepSeven.slice(start).search(/\n\s+b3\. \*\*/);
+	const stepB2 = end === -1 ? stepSeven.slice(start) : stepSeven.slice(start, start + end);
+	assert.ok(
+		stepB2.includes('`node scripts/harness/red-evidence.mjs <report>`'),
+		'leader step 7b2 no longer runs `node scripts/harness/red-evidence.mjs <report>`',
+	);
+});
+
 test('the harness README harness:metrics command is the package.json harness:metrics script', () => {
 	const manifest = JSON.parse(readSourceText(join(repoRoot, 'package.json'), 'utf8'));
 	assert.equal(
