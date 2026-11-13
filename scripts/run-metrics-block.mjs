@@ -32,7 +32,7 @@ const COUNT_KEYS = [
 	'doubts',
 	'followUps',
 ];
-const QUALITY_KEYS = ['ciFixRounds', 'preflightRounds', 'preflightStalls'];
+export const QUALITY_KEYS = ['ciFixRounds', 'preflightRounds', 'preflightStalls'];
 const REPLAN_KEY = 'replan';
 const REPLAN_TRUE = 'true';
 const VERDICT_KEY = 'verdict';

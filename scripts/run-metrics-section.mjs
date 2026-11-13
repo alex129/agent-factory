@@ -1,4 +1,4 @@
-import { renderRunMetricsComment } from './run-metrics-block.mjs';
+import { QUALITY_KEYS, renderRunMetricsComment } from './run-metrics-block.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import { EMPTY_CELL, PHASES, renderTokensTable } from './run-metrics-tokens.mjs';
 
@@ -17,7 +17,6 @@ const LENS_SEPARATOR = ', ';
 const COUNTER_SEPARATOR = ', ';
 const RESUMED_YES = 'sí';
 const RESUMED_NO = 'no';
-const QUALITY_SIGNAL_KEYS = ['ciFixRounds', 'preflightRounds', 'preflightStalls'];
 const TRAILING_NEWLINE = /\n$/;
 const LINE_BREAKS = /\s*[\r\n]+\s*/g;
 
@@ -101,7 +100,7 @@ function bulletLines(block) {
 		`- Reanudada: ${block.resumed === true ? RESUMED_YES : RESUMED_NO}`,
 		verdictLine(block),
 		`- Aprobaciones: ${block.approvals.count} (espera ${block.approvals.waitMinutes} min)`,
-		`- Señales de calidad: ${keyValues(QUALITY_SIGNAL_KEYS.map((key) => [key, block.quality[key]]))}`,
+		`- Señales de calidad: ${keyValues(QUALITY_KEYS.map((key) => [key, block.quality[key]]))}`,
 	].join('\n');
 }
 
