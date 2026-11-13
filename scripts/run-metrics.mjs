@@ -16,6 +16,7 @@ import {
 	lookedUpHarnessVersion,
 	renderRunMetricsComment,
 } from './run-metrics-block.mjs';
+import { renderMetricsSection } from './run-metrics-section.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import {
 	bucketTotal,
@@ -55,6 +56,7 @@ const REPORTED_WORKFLOWS = [
 ];
 const APPROVALS_COMMAND = 'approvals';
 const BLOCK_COMMAND = 'block';
+const SECTION_COMMAND = 'section';
 const PRICES_FLAG = '--prices';
 const COMPARE_FLAG = '--compare';
 const COMPARED_VERSIONS = 2;
@@ -87,6 +89,7 @@ const USAGE = [
 	'       node scripts/harness/run-metrics.mjs approvals <file>',
 	'       node scripts/harness/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
 	'       node scripts/harness/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
+	'       node scripts/harness/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
 	'       node scripts/harness/run-metrics.mjs diff --base <ref> | --worktree',
 	'       node scripts/harness/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
 ].join('\n');
@@ -651,28 +654,36 @@ function measuredDiff(diffArgs) {
 	}
 }
 
-function runBlock(args, { stdout, stderr }) {
-	const parsed = parseBlockArgs(args);
-	if (parsed === null) {
-		stderr.write(
-			`run-metrics: ${BLOCK_COMMAND} takes an events log, a metrics file and optionally ${CODEX_FLAG} and ${BASE_FLAG} <ref> or ${WORKTREE_FLAG}\n${USAGE}\n`,
-		);
-		return EXIT_USAGE;
-	}
-	const [log, metricsFile] = parsed.operands;
+function blockOfRun({ operands, diffArgs, codex }) {
+	const [log, metricsFile] = operands;
 	const directory = dirname(metricsFile);
-	const block = buildRunMetricsBlock({
+	return buildRunMetricsBlock({
 		metricsText: readOptionalText(metricsFile) ?? '',
-		events: parsed.codex ? null : readEventsLog(log),
+		events: codex ? null : readEventsLog(log),
 		sessionLog: readOptionalText(join(directory, USAGE_LOG_NAME)),
 		approvalsText: readOptionalText(join(directory, APPROVALS_LOG_NAME)) ?? '',
-		...measuredDiff(parsed.diffArgs),
-		codex: parsed.codex,
+		...measuredDiff(diffArgs),
+		codex,
 		harnessVersionAt: harnessVersionAtRepository,
 	});
-	stdout.write(`${renderRunMetricsComment(block)}\n`);
-	return EXIT_OK;
 }
+
+function runWithBlock(command, render) {
+	return (args, { stdout, stderr }) => {
+		const parsed = parseBlockArgs(args);
+		if (parsed === null) {
+			stderr.write(
+				`run-metrics: ${command} takes an events log, a metrics file and optionally ${CODEX_FLAG} and ${BASE_FLAG} <ref> or ${WORKTREE_FLAG}\n${USAGE}\n`,
+			);
+			return EXIT_USAGE;
+		}
+		stdout.write(render(blockOfRun(parsed)));
+		return EXIT_OK;
+	};
+}
+
+const runBlock = runWithBlock(BLOCK_COMMAND, (block) => `${renderRunMetricsComment(block)}\n`);
+const runSection = runWithBlock(SECTION_COMMAND, renderMetricsSection);
 
 function parseAggregatorArgs(argv) {
 	const options = { json: false, pricesFile: DEFAULT_PRICES_FILE, compare: null, error: null };
@@ -751,6 +762,7 @@ export function main(
 	if (argv[0] === APPROVALS_COMMAND) return runApprovals(argv.slice(1), { stdout, stderr });
 	if (argv[0] === TOKENS_COMMAND) return runTokens(argv.slice(1), { stdout, stderr });
 	if (argv[0] === BLOCK_COMMAND) return runBlock(argv.slice(1), { stdout, stderr });
+	if (argv[0] === SECTION_COMMAND) return runSection(argv.slice(1), { stdout, stderr });
 	if (argv[0] === DIFF_COMMAND) return runDiff(argv.slice(1), { stdout, stderr });
 	if (argv[0] === CONTEXT_COMMAND) return runContext(argv.slice(1), { stdout, stderr });
 	return runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersionAt, stdout, stderr });
