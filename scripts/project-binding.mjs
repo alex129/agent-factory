@@ -22,7 +22,7 @@ export const HARNESS_ENVIRONMENT_PATHS = [
 	'harness/skill-evals/',
 ];
 
-const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RANK_SEPARATOR = ' → ';
 const SAME_RANK_SEPARATOR = ' / ';
 

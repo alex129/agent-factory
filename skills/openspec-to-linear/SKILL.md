@@ -85,7 +85,7 @@ Identify the primary domain/module from the change content:
 - **If NO matching label exists**: use `mcp__{{project:tracker.connector}}__create_issue_label` to create a new label, then use its ID
 
 ### 3.3 Scope labels per section
-A section's issue (the standalone issue or its subtask) carries the scope labels of every environment the section touches, read from the paths its tasks name: the label(s) of each environment's row below, once each; a `## N. Harness: <area>` section and a legacy section named after one environment (`## N. Backend`) take the row of their name.
+A section's issue (the standalone issue or its subtask) carries the scope labels of every environment the section touches, whether a task names one of its paths or names the environment itself: the label(s) of each environment's row below, once each; a `## N. Harness: <area>` section and a legacy section named after one environment (`## N. Backend`) take the row of their name.
 
 {{project-block:tracker-scope-labels}}
 

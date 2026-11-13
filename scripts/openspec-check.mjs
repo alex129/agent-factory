@@ -1,7 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, matchesGlob, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryTasksBinding } from './project-binding.mjs';
+import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryTasksBinding, REPOSITORY_ROOT } from './project-binding.mjs';
 
 const ORDER_HINT_PREFIX = 'sections go ';
 const TASK_ORDER_HINT_PREFIX = 'tasks go ';
@@ -11,6 +11,7 @@ const CHANGE_METADATA_FILE = '.openspec.yaml';
 const CREATED_LINE = /^created:\s*['"]?(\d{4}-\d{2}-\d{2})['"]?\s*(?:#.*)?$/m;
 const URL_SCHEME = '://';
 const WHITESPACE = /\s/;
+const GLOB_CHARACTER = /[*?[{]/;
 const SECTION_HEADER = /^## (\d+)\. (.+?)(?: \[FLUX-\d+\])?\s*$/;
 const ANY_SECTION_HEADER = /^## /;
 const DESCRIPTION_SEPARATOR = ' — ';
@@ -241,7 +242,9 @@ function isPathSpan(span) {
 
 function isFilePath(span) {
 	if (span.startsWith('@') || span.startsWith('/') || span.endsWith('/')) return false;
-	return extname(span) !== '';
+	if (extname(span) !== '') return true;
+	if (GLOB_CHARACTER.test(span)) return false;
+	return statSync(join(REPOSITORY_ROOT, span), { throwIfNoEntry: false })?.isDirectory() !== true;
 }
 
 function namedPaths(text) {
@@ -343,7 +346,7 @@ function groupTaskFindings(lines, binding) {
 	return [...sections.flatMap((section) => taskOrderFindings(section, binding)), ...sharedFileFindings(sections, binding.openspec.registry_files)];
 }
 
-export function checkTasks(content, artifact = 'tasks.md', binding = loadRepositoryTasksBinding(), created = null) {
+export function checkTasks(content, { artifact = 'tasks.md', binding = loadRepositoryTasksBinding(), created = null } = {}) {
 	const lines = unfencedLines(content);
 	const legacy = isLegacyShape(lines, binding, created);
 	const findings = [];
@@ -426,7 +429,7 @@ function changeCreatedDate(changeDir) {
 export function checkChange(changeDir, binding = loadRepositoryTasksBinding()) {
 	const tasksPath = join(changeDir, 'tasks.md');
 	const findings = existsSync(tasksPath)
-		? checkTasks(readFileSync(tasksPath, 'utf8'), 'tasks.md', binding, changeCreatedDate(changeDir))
+		? checkTasks(readFileSync(tasksPath, 'utf8'), { binding, created: changeCreatedDate(changeDir) })
 		: [{ artifact: 'tasks.md', line: 1, message: 'tasks.md is missing' }];
 	for (const file of specDeltaFiles(join(changeDir, 'specs'))) {
 		findings.push(...checkSpecDelta(readFileSync(file, 'utf8'), artifactPath(changeDir, file)));
