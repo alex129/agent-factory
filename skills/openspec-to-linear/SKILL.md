@@ -85,7 +85,7 @@ Identify the primary domain/module from the change content:
 - **If NO matching label exists**: use `mcp__{{project:tracker.connector}}__create_issue_label` to create a new label, then use its ID
 
 ### 3.3 Scope labels per section
-A section is an outcome group that crosses the environments it needs, so its issue (the standalone issue or its subtask) carries the scope labels of **every** environment the section touches: read the environments from the paths its tasks name and the environments its tasks name, and add the label(s) of each one's row below, once each. A `Harness: <area>` section gets the `{{project:tracker.labels.harness}}` label. A legacy section named after one environment (`## N. Backend`) gets that environment's label(s).
+A section's issue (the standalone issue or its subtask) carries the scope labels of every environment the section touches, read from the paths its tasks name: the label(s) of each environment's row below, once each; a `## N. Harness: <area>` section and a legacy section named after one environment (`## N. Backend`) take the row of their name.
 
 {{project-block:tracker-scope-labels}}
 
@@ -149,6 +149,7 @@ For each `## N. Section Title` in tasks.md:
      `openspec/changes/{change_name}/tasks.md` — Section N
      ```
      Never copy the section's task items or checkboxes: the implementer and the `task` skill read them from `tasks.md` through the OpenSpec section.
+     For a legacy change (its `.openspec.yaml` `created` date is before `{{project:openspec.group_shape_since}}`; no section header carries a `[{{project:tracker.issue_prefix}}<n>]` tag before this breakdown) whose sections follow the environment order, the description of a section that builds on earlier environment sections also carries one line naming them, e.g. `Depends on: the Backend subtask — implement it first`, so the dependency stays visible without a blocker. A group-shape change carries no such line.
    - **Parent**: Epic issue ID from Step 4
    - **Project**: "$ARGUMENTS.project_name" (same as the epic — subtasks do NOT inherit it automatically)
    - **State**: {{project:tracker.states.backlog}} (no cycle, always)
@@ -157,7 +158,7 @@ For each `## N. Section Title` in tasks.md:
 
 2. Save the returned issue identifier (e.g., {{project:tracker.issue_prefix}}XXX)
 
-Set no `blockedBy` between sibling subtasks: the sections are independent groups and every subtask can be launched at once. A section that seems to need another one is a defect of `tasks.md` (the proposal audit's Slicing check), never a reason to chain subtasks. Existing issues of a change already broken down are never migrated.
+Set no `blockedBy` between sibling subtasks, a legacy change included: in a group-shape change the sections are independent groups and every subtask can be launched at once; a legacy change states its order only through the `Depends on:` line of point 1. A section that seems to need another one is a defect of `tasks.md` (the proposal audit's Slicing check), never a reason to chain subtasks. Existing issues of a change already broken down are never migrated.
 
 ## Step 5.6: Detect Epic-Level Blockers (backlog dependencies)
 

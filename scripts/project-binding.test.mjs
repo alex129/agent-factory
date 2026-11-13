@@ -536,11 +536,25 @@ describe('openspec group-shape keys of the binding', () => {
 		);
 	});
 
-	test('should accept registry_files as a list of globs and group_shape_since as a YYYY-MM-DD date', () => {
-		assert.deepEqual(
-			outcome(() => validateProjectBinding(bindingWithGroupShapeKeys(() => {}))),
-			{ value: undefined },
+	test('should accept registry_files as a list of globs and group_shape_since as a YYYY-MM-DD date and reject the same binding once either value turns invalid', () => {
+		const accepted = outcome(() => validateProjectBinding(bindingWithGroupShapeKeys(() => {})));
+		const rejectedRegistryFiles = failureMessage(() =>
+			validateProjectBinding(
+				bindingWithGroupShapeKeys((openspec) => {
+					openspec.registry_files = [...openspec.registry_files, ''];
+				}),
+			),
 		);
+		const rejectedSince = failureMessage(() =>
+			validateProjectBinding(
+				bindingWithGroupShapeKeys((openspec) => {
+					openspec.group_shape_since = '2026-11-31';
+				}),
+			),
+		);
+		assert.deepEqual(accepted, { value: undefined });
+		assertFailureNames(rejectedRegistryFiles, ['registry_files']);
+		assertFailureNames(rejectedSince, ['group_shape_since']);
 	});
 
 	for (const [label, value] of [
@@ -1510,6 +1524,29 @@ describe('environment tables of the process skills', () => {
 		assertFailureNames(
 			failureMessage(() => renderTrackerScopeLabelsBlock(binding)),
 			['tracker.scope_labels'],
+		);
+	});
+
+	test('should render the tracker-scope-labels header and the Shared row of the repository binding', () => {
+		const block = renderTrackerScopeLabelsBlock(loadProjectBinding(REPO_ROOT)).split('\n');
+		assert.deepEqual(
+			[block[0], block.filter((row) => row.startsWith('| "Shared" |'))],
+			['| Environment | Scope Label |', ['| "Shared" | "Backend" + "Frontend" |']],
+		);
+	});
+
+	test('should render the binding group_shape_since date as the legacy cut-off of openspec-to-linear', () => {
+		const repositoryCopy = createRepoCopy();
+		const editedCopy = createRepoCopy();
+		editBindingAt(editedCopy, (binding) => {
+			binding.openspec.group_shape_since = '2027-01-05';
+		});
+		assert.deepEqual(
+			[
+				fileOf(buildClaudeManifest(repositoryCopy), '.claude/skills/openspec-to-linear/SKILL.md').includes('`created` date is before `2026-11-14`'),
+				fileOf(buildClaudeManifest(editedCopy), '.claude/skills/openspec-to-linear/SKILL.md').includes('`created` date is before `2027-01-05`'),
+			],
+			[true, true],
 		);
 	});
 

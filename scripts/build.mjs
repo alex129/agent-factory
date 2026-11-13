@@ -276,7 +276,7 @@ function bindingTextBlock(dottedKey) {
 
 const OPENSPEC_ENVIRONMENTS_HEADER = ['| Signal in the idea | Environment |', '|---|---|'];
 const ENVIRONMENT_PATHS_HEADER = ['| Path prefix | Environment |', '|---|---|'];
-const TRACKER_SCOPE_LABELS_HEADER = ['| Section contains | Scope Label |', '|---|---|'];
+const TRACKER_SCOPE_LABELS_HEADER = ['| Environment | Scope Label |', '|---|---|'];
 const HARNESS_SCOPE_SECTION = '"Harness"';
 
 function withoutTrailingSlash(value) {

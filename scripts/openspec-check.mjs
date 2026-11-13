@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, join, matchesGlob, relative, sep } from 'node:path';
+import { basename, extname, join, matchesGlob, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryTasksBinding } from './project-binding.mjs';
 
@@ -239,33 +239,45 @@ function isPathSpan(span) {
 	return span.includes('/') && !WHITESPACE.test(span) && !span.includes(URL_SCHEME) && !isCommandSpan(span);
 }
 
+function isFilePath(span) {
+	if (span.startsWith('@') || span.startsWith('/') || span.endsWith('/')) return false;
+	return extname(span) !== '';
+}
+
 function namedPaths(text) {
 	return [...text.matchAll(BACKTICK_SPAN)].map(([, span]) => span.trim()).filter(isPathSpan);
 }
 
-function sectionNumber(text, sections) {
+function sectionNumber(text, index) {
 	const header = SECTION_HEADER.exec(text);
-	return header === null ? String(sections.length + 1) : header[1];
+	return header === null ? String(index + 1) : header[1];
+}
+
+function groupsStartingAt(items, startsGroup) {
+	const groups = [];
+	for (const item of items) {
+		if (startsGroup(item)) groups.push([item]);
+		else groups.at(-1)?.push(item);
+	}
+	return groups;
+}
+
+function isTaskLine({ text }) {
+	return TASK_LINE.test(text);
+}
+
+function taskFromLines([taskLine, ...continuation]) {
+	const [, description] = TASK_LINE.exec(taskLine.text);
+	const paths = new Set([taskLine, ...continuation].flatMap(({ text }) => namedPaths(text)));
+	return { line: taskLine.number, testWriter: isTestWriterTask(description), paths };
 }
 
 function sectionsWithTasks(lines) {
-	const sections = [];
-	let task = null;
-	for (const line of lines) {
-		if (line.fenced) continue;
-		if (isSectionHeaderLine(line)) {
-			sections.push({ number: sectionNumber(line.text, sections), tasks: [] });
-			task = null;
-			continue;
-		}
-		const taskLine = TASK_LINE.exec(line.text);
-		if (taskLine !== null) {
-			task = sections.length === 0 ? null : { line: line.number, testWriter: isTestWriterTask(taskLine[1]), paths: new Set() };
-			if (task !== null) sections.at(-1).tasks.push(task);
-		}
-		if (task !== null) for (const file of namedPaths(line.text)) task.paths.add(file);
-	}
-	return sections;
+	const unfenced = lines.filter(({ fenced }) => !fenced);
+	return groupsStartingAt(unfenced, isSectionHeaderLine).map(([header, ...body], index) => ({
+		number: sectionNumber(header.text, index),
+		tasks: groupsStartingAt(body, isTaskLine).map(taskFromLines),
+	}));
 }
 
 function environmentHoldingPath(environments, file) {
@@ -308,7 +320,7 @@ function sharedFileFindings(sections, registryFiles) {
 		const reported = new Set();
 		for (const task of section.tasks) {
 			for (const file of task.paths) {
-				if (isRegistryFile(file, registryFiles)) continue;
+				if (!isFilePath(file) || isRegistryFile(file, registryFiles)) continue;
 				const owner = firstSection.get(file);
 				if (owner === undefined) {
 					firstSection.set(file, section);

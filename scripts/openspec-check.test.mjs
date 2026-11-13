@@ -183,6 +183,29 @@ describe('the proposal check on a binding it cannot read', () => {
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
+
+	for (const key of ['registry_files', 'group_shape_since']) {
+		test(`should fail naming the openspec group-shape keys, the missing ${key} and the openspec line when the binding has no ${key}`, () => {
+			const binding = repositoryBinding();
+			assert.ok(Object.hasOwn(binding.openspec ?? {}, key), `the repository binding has no openspec ${key}`);
+			delete binding.openspec[key];
+			const root = harnessScriptsCopy({ installed: false, binding });
+			try {
+				const openspecLine = readFileSync(join(root, BINDING_FILE), 'utf8').split('\n').indexOf('openspec:');
+				assert.notEqual(openspecLine, -1, 'the written binding has no openspec line');
+				const result = runCheckCopy(root, 'no-group-shape-keys', SHARED_THEN_MOBILE);
+				assert.notEqual(result.status, 0, 'the check passed on a binding with no group-shape keys');
+				assert.ok(
+					result.stderr.includes(
+						`harness/project.yaml: openspec has no registry_files list and group_shape_since date (${key} missing, line ${openspecLine + 1})`,
+					),
+					result.stderr,
+				);
+			} finally {
+				rmSync(root, { recursive: true, force: true });
+			}
+		});
+	}
 });
 
 describe('section order from a binding whose order differs from the repository one', () => {
@@ -617,7 +640,7 @@ describe('checkTasks on a group-shape change', () => {
 		assert.match(findings[0].message, /\b3\b/);
 	});
 
-	test('should report no shared-file finding when two sections name only a file matching a registry glob of the binding', () => {
+	test('should report no shared-file finding when two sections name only a file matching a registry glob of the binding and report it when the only glob does not match it', () => {
 		const content = [
 			'## 1. Order export',
 			`- [ ] 1.1 Add the export keys to \`${WEB_MESSAGES_FILE}\``,
@@ -625,7 +648,13 @@ describe('checkTasks on a group-shape change', () => {
 			`- [ ] 2.1 Add the archive keys to \`${WEB_MESSAGES_FILE}\``,
 			'',
 		].join('\n');
-		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+		assert.deepEqual(
+			[
+				checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE),
+				lines(checkTasks(content, 'tasks.md', groupShapeBinding({ registryFiles: ['apps/mobile/src/messages/**'] }), GROUP_SHAPE_SINCE)),
+			],
+			[[], [4]],
+		);
 	});
 
 	test('should report the shared registry file when the binding lists no registry glob', () => {
@@ -648,8 +677,16 @@ describe('checkTasks on a group-shape change', () => {
 		assert.match(findings[0].message, /\b4\b|\b5\b|four|five/i);
 	});
 
-	test('should accept four sections', () => {
-		assert.deepEqual(checkTasks(outcomeSections(4), 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	test('should accept four sections and report only the fifth header once the same sections grow to five', () => {
+		const five = outcomeSections(5);
+		const fifthHeader = five.split('\n').indexOf('## 5. Outcome 5') + 1;
+		assert.deepEqual(
+			[
+				checkTasks(outcomeSections(4), 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE),
+				lines(checkTasks(five, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE)),
+			],
+			[[], [fifthHeader]],
+		);
 	});
 
 	test('should report the Backend task line when a Web task comes before it inside one section', () => {
@@ -683,6 +720,108 @@ describe('checkTasks on a group-shape change', () => {
 			'',
 		].join('\n');
 		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	test('should accept tasks naming only harness or unregistered paths before and after higher-ranked tasks inside a section', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`',
+			'- [ ] 1.2 Register the check in `scripts/harness/openspec-check.mjs`',
+			'- [ ] 1.3 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'- [ ] 1.4 Document the export in `docs/orders/export.md`',
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	test('should report the task line when a task naming an unregistered path also names a lower-ranked registered path after a higher-ranked task', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`',
+			'- [ ] 1.2 Register the check in `scripts/harness/openspec-check.mjs`',
+			'- [ ] 1.3 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'- [ ] 1.4 Document the export in `docs/orders/export.md` next to `packages/shared/src/domain/order/OrderExportResponse.ts`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.deepEqual(lines(findings), [5]);
+		assert.match(findings[0].message, /Shared task after a Web task/);
+	});
+
+	test('should accept a Shared task first in a later section after an earlier section ends with a Web task', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`',
+			'- [ ] 1.2 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'## 2. Invoice reminders',
+			'- [ ] 2.1 Add the contract in `packages/shared/src/domain/invoice/InvoiceReminderResponse.ts`',
+			'- [ ] 2.2 Add the use case in `apps/backend/src/application/invoice/SendInvoiceReminder.ts`',
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	test('should report the Shared task line when it follows a Web task of the same later section', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`',
+			'## 2. Invoice reminders',
+			'- [ ] 2.1 Add the banner in `apps/web/src/features/invoice/InvoiceReminderBanner.tsx`',
+			'- [ ] 2.2 Add the contract in `packages/shared/src/domain/invoice/InvoiceReminderResponse.ts`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.deepEqual(lines(findings), [5]);
+		assert.match(findings[0].message, /Shared task after a Web task/);
+	});
+
+	test('should accept a (test-writer) task naming a Backend path after a Web task inside a section', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'- [ ] 1.2 (test-writer) Add the unit tests in `apps/backend/tests/application/order/ExportOrders.test.ts`',
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+
+	test('should report the task line when a production task naming a Backend path follows a Web task inside a section', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'- [ ] 1.2 Add the unit tests in `apps/backend/tests/application/order/ExportOrders.test.ts`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.deepEqual(lines(findings), [3]);
+		assert.match(findings[0].message, /Backend task after a Web task/);
+	});
+
+	test('should report the production task line when it follows a (test-writer) task in an outcome-named section', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`',
+			'- [ ] 1.2 (test-writer) Add the unit tests in `apps/backend/tests/application/order/ExportOrders.test.ts`',
+			'- [ ] 1.3 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.deepEqual(findings, [{ artifact: 'tasks.md', line: 4, message: 'production task after a (test-writer) task in the same section' }]);
+	});
+
+	test('should reset the (test-writer) state at the next outcome-named section and still report a production task after a later (test-writer) task', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`',
+			'- [ ] 1.2 (test-writer) Add the unit tests in `apps/backend/tests/application/order/ExportOrders.test.ts`',
+			'## 2. Invoice reminders',
+			'- [ ] 2.1 Add the banner in `apps/web/src/features/invoice/InvoiceReminderBanner.tsx`',
+			'- [ ] 2.2 (test-writer) Add the unit tests in `apps/web/src/features/invoice/InvoiceReminderBanner.test.tsx`',
+			'- [ ] 2.3 Add the banner keys in `apps/web/src/features/invoice/invoiceReminderKeys.ts`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE);
+		assert.deepEqual(findings, [{ artifact: 'tasks.md', line: 7, message: 'production task after a (test-writer) task in the same section' }]);
 	});
 
 	for (const environment of ['Shared', 'Backend', 'Web', 'Mobile']) {
@@ -847,6 +986,82 @@ describe('checkTasks group-shape edge cases', () => {
 			'',
 		].join('\n');
 		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), GROUP_SHAPE_SINCE), []);
+	});
+});
+
+describe('the group-shape shared-file check on spans that are not file paths', () => {
+	for (const [label, first, second] of [
+		[
+			'the package name `@packages/shared`',
+			'- [ ] 1.1 Add `packages/shared/src/domain/order/OrderExportResponse.ts` and import it from `@packages/shared`',
+			'- [ ] 2.1 Add `packages/shared/src/domain/invoice/InvoiceReminderResponse.ts` and import it from `@packages/shared`',
+		],
+		[
+			'the import alias `@/i18n/navigation`',
+			'- [ ] 1.1 Add `apps/web/src/features/order/OrderExportPage.tsx` and navigate with `@/i18n/navigation`',
+			'- [ ] 2.1 Add `apps/web/src/features/invoice/InvoiceReminderPage.tsx` and navigate with `@/i18n/navigation`',
+		],
+		[
+			'the bare app root `apps/web`',
+			'- [ ] 1.1 Add `apps/web/src/features/order/OrderExportPage.tsx` under `apps/web`',
+			'- [ ] 2.1 Add `apps/web/src/features/invoice/InvoiceReminderPage.tsx` under `apps/web`',
+		],
+		[
+			'the route `/me`',
+			'- [ ] 1.1 Show the order export on `/me` in `apps/web/src/features/order/OrderExportPanel.tsx`',
+			'- [ ] 2.1 Show the invoice reminders on `/me` in `apps/web/src/features/invoice/InvoiceReminderPanel.tsx`',
+		],
+		[
+			'the registry folder `apps/web/src/messages` without a trailing slash',
+			'- [ ] 1.1 Add `apps/web/src/features/order/OrderExportPage.tsx` and its keys under `apps/web/src/messages`',
+			'- [ ] 2.1 Add `apps/web/src/features/invoice/InvoiceReminderPage.tsx` and its keys under `apps/web/src/messages`',
+		],
+	]) {
+		test(`should report no shared-file finding when two independent sections both name ${label}`, () => {
+			const content = ['## 1. Order export', first, '## 2. Invoice reminders', second, ''].join('\n');
+			assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), '2026-11-20'), []);
+		});
+	}
+
+	test('should report no shared-file finding when two sections both name the extensionless file `apps/web/Dockerfile`', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Copy the export assets in `apps/web/Dockerfile`',
+			'## 2. Invoice reminders',
+			'- [ ] 2.1 Copy the reminder assets in `apps/web/Dockerfile`',
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), '2026-11-20'), []);
+	});
+
+	test('should report a file with an extension outside any environment path when two sections name it', () => {
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Document the export in `docs/orders/export.md`',
+			'## 2. Invoice reminders',
+			'- [ ] 2.1 Document the reminders in `docs/orders/export.md`',
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', groupShapeBinding(), '2026-11-20'), [
+			{ artifact: 'tasks.md', line: 4, message: '`export.md` is also named by section 1: merge sections 1 and 2' },
+		]);
+	});
+
+	test('should report the task line when a task naming only a Backend folder follows a Web task inside a section', () => {
+		const binding = groupShapeBinding();
+		const content = [
+			'## 1. Order export',
+			'- [ ] 1.1 Add the page in `apps/web/src/features/order/OrderExportPage.tsx`',
+			'- [ ] 1.2 Add the export state under `apps/backend/src/domain/order/`',
+			'',
+		].join('\n');
+		assert.deepEqual(checkTasks(content, 'tasks.md', binding, '2026-11-20'), [
+			{
+				artifact: 'tasks.md',
+				line: 3,
+				message: `Backend task after a Web task in the same section: ${orderHintFromBinding(binding).replace(/^sections go /, 'tasks go ')}`,
+			},
+		]);
 	});
 });
 
