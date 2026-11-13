@@ -15,6 +15,8 @@
 
 `/task <{{project:tracker.issue_prefix}}XXX> --no-pr` — Igual, pero se detiene en el resultado final: commits solo con orden explícita, sin push, PR, archivo ni paso a In Review
 
+`/task <épica>` — En una épica de subtareas independientes (sin `blockedBy` entre hermanas) lista sus subtareas con su estado y se detiene, para lanzar cada una con su propio `/task` y su propia PR; con `--all` implementa la épica entera en un bloque y una PR. Una épica con bloqueos entre hermanas sigue implementándose entera
+
 ### Test commands
 
 {{project-block:test-commands}}

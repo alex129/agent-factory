@@ -14,7 +14,7 @@ You are the `/task` skill. You bootstrap the pipeline: gather context from {{pro
 
 ## Input
 
-Receive `LINEAR_TASK_ID [--no-pr]` as arguments (e.g., `{{project:tracker.issue_prefix}}450` or `{{project:tracker.issue_prefix}}450 --no-pr`). Without `--no-pr` the run delivers automatically after its final result (leader Protocol step 13, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result, commits only on the user's explicit order, and makes no push, pull request, archive or {{project:tracker.name}} {{project:tracker.states.in_review}} move. The flag is the user's choice per call and is never persisted: a resumed run takes the mode from the call that resumes it.
+Receive `LINEAR_TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., `{{project:tracker.issue_prefix}}450`, `{{project:tracker.issue_prefix}}450 --no-pr` or `{{project:tracker.issue_prefix}}450 --all`). `--all` matters only on an epic of independent subtasks (Step 1.5): it runs the whole epic in one block and one pull request instead of listing its subtasks; on any other issue it changes nothing. Like `--no-pr`, it is the user's choice per call and is never persisted. Without `--no-pr` the run delivers automatically after its final result (leader Protocol step 13, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result, commits only on the user's explicit order, and makes no push, pull request, archive or {{project:tracker.name}} {{project:tracker.states.in_review}} move. The flag is the user's choice per call and is never persisted: a resumed run takes the mode from the call that resumes it.
 
 ## Workflow
 
@@ -22,8 +22,9 @@ Receive `LINEAR_TASK_ID [--no-pr]` as arguments (e.g., `{{project:tracker.issue_
 
 Use MCP tools to read the {{project:tracker.name}} task:
 - `mcp__{{project:tracker.connector}}__get_issue` with the task identifier
-- Extract: title, description, labels, priority, status
-- **Update to {{project:tracker.states.in_progress}}**: If the current status is a pre-progress state (e.g., {{project:tracker.states.todo}}, {{project:tracker.states.backlog}}, {{project:tracker.states.triage}}), call `mcp__{{project:tracker.connector}}__save_issue` with the issue identifier and `state: "{{project:tracker.states.in_progress}}"`. Do NOT update if the task is already {{project:tracker.states.in_progress}}, {{project:tracker.states.in_review}}, {{project:tracker.states.done}}, or any later state — never regress status.
+- Extract: title, description, labels, priority, status, and its parent issue when it has one
+- **Update to {{project:tracker.states.in_progress}}** — only after Step 1.5, and never when Step 1.5 stops at the subtask listing: if the current status is a pre-progress state (e.g., {{project:tracker.states.todo}}, {{project:tracker.states.backlog}}, {{project:tracker.states.triage}}), call `mcp__{{project:tracker.connector}}__save_issue` with the issue identifier and `state: "{{project:tracker.states.in_progress}}"`. Do NOT update if the task is already {{project:tracker.states.in_progress}}, {{project:tracker.states.in_review}}, {{project:tracker.states.done}}, or any later state — never regress status.
+- **Parent epic with its first subtask**: when the issue is a subtask (it has a parent issue), apply the same update, with the same pre-progress rule, to that parent epic, so the epic moves to {{project:tracker.states.in_progress}} with the run of its first subtask.
 
 ### Step 1.5: Detect Epic (Child Issues)
 
@@ -32,8 +33,29 @@ Check if the {{project:tracker.name}} task has child issues:
 - If children exist (count > 0):
   - Type = **Epic**
   - Record: list of child issues with their identifiers (e.g., {{project:tracker.issue_prefix}}1212), titles, and current statuses
+  - Read each child's relations (`mcp__{{project:tracker.connector}}__get_issue` with its relations included) and record whether any child is `blockedBy` another child of the same epic (a sibling blocker). A blocker outside the epic is no sibling blocker.
+  - **Independent epic** (no sibling blocker) and the call carries no `--all`: present the Subtask Listing below and STOP. Create no branch, update no status, implement nothing and deliver nothing; Steps 2–5 do not run, and the leader starts no Orchestration Protocol. Each subtask is launched with its own `/task <subtask>` run and delivers its own pull request.
+  - **Independent epic with `--all`**, or **epic with a sibling blocker** (the legacy shape, with or without `--all`): continue as an Epic run, one block and one pull request for every child (Step 5's Epic mode).
 - If no children:
-  - Type = **Task**
+  - Type = **Task**. A subtask (an issue with a parent epic) is a Task: its run is scoped to the section its `## OpenSpec` block names (Step 3).
+
+**Subtask Listing** (an independent epic without `--all`):
+
+```markdown
+## Epic {{{project:tracker.issue_prefix}}XXX}: independent subtasks
+
+**Task**: {title}
+**Status**: {current status, unchanged}
+
+| ID | Title | Status |
+|----|-------|--------|
+| {{project:tracker.issue_prefix}}1212 | {subtask title} | {{project:tracker.states.todo}} |
+| ... | ... | ... |
+
+Launch each subtask with its own `/task <ID>` run (one pull request per subtask), or run `/task {{{project:tracker.issue_prefix}}XXX} --all` to implement the whole epic in one block and one pull request.
+```
+
+**Bootstrap stopped: nothing to implement in this run.**
 
 ### Step 2: Detect Environment
 
@@ -90,6 +112,8 @@ Present the gathered context and suggest next steps:
 
 **Task**: {title}
 **Type**: {Epic | Task}
+**Epic run**: {`--all` (independent subtasks) | sibling blockers (legacy) | n/a}
+**Parent epic**: {{{project:tracker.issue_prefix}}YYY, status | none}
 **Status**: Updated to {{project:tracker.states.in_progress}}
 **Environment**: {ENV}
 **Branch**: {branch-name}
@@ -120,7 +144,7 @@ Then, based on what was found:
 
 - **OpenSpec found (full scope)**: "OpenSpec change `{change-name}` found with full scope. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6 (Explore before planning), reading all sections of `openspec/changes/{change-name}/tasks.md`."
 
-If Type is **Epic**, append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. One commit per child is created at the end: without `--no-pr` right after the final result, as part of the automatic delivery (Protocol steps 11 and 13), with no order awaited; with `--no-pr` only when the user explicitly asks to commit, and no push, pull request, archive or {{project:tracker.name}} {{project:tracker.states.in_review}} move follows."
+If Type is **Epic** (reached only with `--all` on an independent epic, or on an epic with a sibling blocker, with or without `--all`; an independent epic without `--all` stopped at the Subtask Listing of Step 1.5), append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (Protocol step 3.5), explore before planning (Protocol step 3.6), implement every child, then run verification and a SINGLE review for the whole block. One commit per child is created at the end: without `--no-pr` right after the final result, as part of the automatic delivery (Protocol steps 11 and 13), with no order awaited; with `--no-pr` only when the user explicitly asks to commit, and no push, pull request, archive or {{project:tracker.name}} {{project:tracker.states.in_review}} move follows."
 
 - **No OpenSpec found**: "No OpenSpec reference found in the task description. Ready to proceed with implementation — start the Orchestration Protocol from step 3.6, planning from the issue description. Step 3.6's "Never skipped: the design's facts against HEAD" bullet does not apply (no change to verify); its "Never skipped: reuse check" bullet still applies when a task taken from the issue description creates a new symbol; and step 7.4 checks the main specs after implementation."
 
