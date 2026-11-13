@@ -10,6 +10,7 @@ import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
 import { aggregate, estimateCost, harnessCohorts, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';
 import * as approvalsModule from './run-metrics-approvals.mjs';
 import * as blockModule from './run-metrics-block.mjs';
+import { renderMetricsSection } from './run-metrics-section.mjs';
 import { renderTokensTable, summarizeTokens } from './run-metrics-tokens.mjs';
 
 const { summarizeApprovals } = approvalsModule;
@@ -2378,6 +2379,328 @@ describe('main block', () => {
 
 		assert.equal(result.status, 0, result.stderr);
 		assert.match(result.stdout, /^<!-- run-metrics \{.*\} -->\n$/);
+	});
+});
+
+describe('main section', () => {
+	const sectionMetricsText = metricsTextOf([
+		`plan start ${isoAt('08:00')}`,
+		`plan end ${isoAt('08:20')}`,
+		`implement start ${isoAt('08:20')}`,
+		`implement end ${isoAt('08:50:30')}`,
+		`verify start ${isoAt('08:50:30')}`,
+		`verify end ${isoAt('09:00:30')}`,
+		`review start ${isoAt('09:00:30')}`,
+		`round 1 first start ${isoAt('09:01')}`,
+		`round 1 first end ${isoAt('09:15')}`,
+		'round 1 findings critical=2 warning=3 confirmed=1 refuted=1',
+		'round 1 lens correctness_harness critical=2 warning=1',
+		'round 1 lens tests critical=0 warning=2',
+		`round 2 fix start ${isoAt('09:20')}`,
+		`round 2 fix end ${isoAt('09:30:30')}`,
+		'round 2 resumed',
+		`review end ${isoAt('09:40:30')}`,
+		`deliver start ${isoAt('09:40:30')}`,
+		`deliver end ${isoAt('09:50:30')}`,
+		`ci start ${isoAt('09:50:30')}`,
+		'implementerBatches 2',
+		'reviewRounds 2',
+		'fixRounds 1',
+		'ciFixRounds 1',
+		'preflightRounds 2',
+		'resumed',
+		'verdict APPROVED',
+	]);
+	const sectionEvents = [
+		tokenEvent(isoAt('08:05'), { input: 100, output: 10 }),
+		...['08:25', '08:35', '08:45', '09:05', '09:15', '09:25', '09:35'].map((time) => tokenEvent(isoAt(time), { input: 10 })),
+	];
+	const openRunMetricsText = metricsTextOf([
+		`plan start ${isoAt('08:00')}`,
+		`plan end ${isoAt('08:20')}`,
+		`deliver start ${isoAt('09:40:30')}`,
+		`ci start ${isoAt('09:50:30')}`,
+	]);
+	const phasesHeader = ['| fase | inicio | fin | duración (min) | inactivo (min) |', '|---|---|---|---|---|'];
+	const roundsHeader = [
+		'| ronda | tipo | inicio | fin | duración (min) | critical | warning | confirmed | refuted | por lente |',
+		'|---|---|---|---|---|---|---|---|---|---|',
+	];
+
+	function runSection(runOptions, extraArgs = []) {
+		return withTokensRun({ metricsText: sectionMetricsText, ...runOptions }, ({ log, metricsFile }) => {
+			writeFileSync(join(dirname(metricsFile), 'approvals.md'), tenMinuteApprovals);
+			const codexArgs = extraArgs.filter((argument) => argument === '--codex');
+			return {
+				section: runMain(['section', log, metricsFile, ...extraArgs], unreachableFetch),
+				block: runMain(['block', log, metricsFile, ...extraArgs], unreachableFetch),
+				tokensTable: runMain(['tokens', log, metricsFile, '--table', ...codexArgs], unreachableFetch),
+			};
+		});
+	}
+
+	function phaseBlockOf(stdout) {
+		return stdout
+			.split('\n\n')
+			.find((part) => part.startsWith(phasesHeader[0]))
+			?.split('\n');
+	}
+
+	function bulletLinesOf(stdout) {
+		return stdout.split('\n').filter((line) => line.startsWith('- '));
+	}
+
+	test('should print the heading, the phases and rounds tables, the bullet lines, the tokens table and the run-metrics comment last, and exit 0', () => {
+		const { section, block, tokensTable } = runSection({ events: sectionEvents });
+
+		assert.equal(section.code, 0, section.stderr);
+		assert.equal(block.code, 0, block.stderr);
+		assert.equal(tokensTable.code, 0, tokensTable.stderr);
+		assert.ok(tokensTable.stdout.endsWith('\n'));
+		const expected = [
+			'## Métricas',
+			'',
+			...phasesHeader,
+			'| plan | 08:00:00Z | 08:20:00Z | 20 | 15 |',
+			'| implement | 08:20:00Z | 08:50:30Z | 30.5 | 0 |',
+			'| verify | 08:50:30Z | 09:00:30Z | 10 | 0 |',
+			'| review | 09:00:30Z | 09:40:30Z | 40 | 0 |',
+			'| curate | — | — | — | — |',
+			'| deliver | 09:40:30Z | 09:50:30Z | 10 | 0 |',
+			'| ci | 09:50:30Z | — | — | — |',
+			'',
+			...roundsHeader,
+			'| 1 | first | 09:01:00Z | 09:15:00Z | 14 | 2 | 3 | 1 | 1 | correctness_harness 2/1, tests 0/2 |',
+			'| 2 | fix (reanudada) | 09:20:00Z | 09:30:30Z | 10.5 | 0 | 0 | 0 | 0 | — |',
+			'',
+			'- Contadores: implementerBatches=2, testWriterBatches=0, reviewRounds=2, fixRounds=1, verificationFailures=0, decisions=0, doubts=0, followUps=0, replan=false',
+			'- Diff: — (no medido)',
+			'- Reanudada: sí',
+			'- Veredicto: APPROVED',
+			'- Aprobaciones: 1 (espera 10 min)',
+			'- Señales de calidad: ciFixRounds=1, preflightRounds=2, preflightStalls=0',
+			'',
+			tokensTable.stdout.slice(0, -1),
+			'',
+			block.stdout,
+		].join('\n');
+		assert.equal(section.stdout, expected);
+	});
+
+	test('should read — in every cell of an unobserved phase and show only the start of a phase that has no end, with — for its end, duration and idle minutes', () => {
+		const { section } = runSection({ events: null, metricsText: openRunMetricsText });
+
+		assert.equal(section.code, 0, section.stderr);
+		assert.deepEqual(phaseBlockOf(section.stdout), [
+			...phasesHeader,
+			'| plan | 08:00:00Z | 08:20:00Z | 20 | — |',
+			'| implement | — | — | — | — |',
+			'| verify | — | — | — | — |',
+			'| review | — | — | — | — |',
+			'| curate | — | — | — | — |',
+			'| deliver | 09:40:30Z | — | — | — |',
+			'| ci | 09:50:30Z | — | — | — |',
+		]);
+	});
+
+	test('should show the end, duration and idle minutes of the deliver and ci rows once the CI loop has closed them', () => {
+		const metricsText = metricsTextOf([
+			`plan start ${isoAt('08:00')}`,
+			`plan end ${isoAt('08:20')}`,
+			`deliver start ${isoAt('09:40:30')}`,
+			`deliver end ${isoAt('09:50:30')}`,
+			`ci start ${isoAt('09:50:30')}`,
+			`ci end ${isoAt('10:20:30')}`,
+		]);
+
+		const { section } = runSection({ events: [tokenEvent(isoAt('08:05'), { input: 100 })], metricsText });
+
+		assert.equal(section.code, 0, section.stderr);
+		const phaseRows = phaseBlockOf(section.stdout) ?? [];
+		assert.ok(phaseRows.includes('| deliver | 09:40:30Z | 09:50:30Z | 10 | 0 |'), phaseRows.join('\n'));
+		assert.ok(phaseRows.includes('| ci | 09:50:30Z | 10:20:30Z | 30 | 30 |'), phaseRows.join('\n'));
+	});
+
+	test('should print no rounds table and the zero counters, no diff, no resume, no verdict with its reason and no approval when the run has none of them', () => {
+		const { code, stdout, stderr } = withTokensRun({ events: null, metricsText: openRunMetricsText }, ({ log, metricsFile }) =>
+			runMain(['section', log, metricsFile], unreachableFetch),
+		);
+		assert.equal(code, 0, stderr);
+		assert.equal(
+			stdout.split('\n').some((line) => line.startsWith('| ronda |')),
+			false,
+			'a run with no round prints a rounds table',
+		);
+		assert.deepEqual(bulletLinesOf(stdout), [
+			'- Contadores: implementerBatches=0, testWriterBatches=0, reviewRounds=0, fixRounds=0, verificationFailures=0, decisions=0, doubts=0, followUps=0, replan=false',
+			'- Diff: — (no medido)',
+			'- Reanudada: no',
+			'- Veredicto: — (sin veredicto)',
+			'- Aprobaciones: 0 (espera 0 min)',
+			'- Señales de calidad: ciFixRounds=0, preflightRounds=0, preflightStalls=0',
+		]);
+	});
+
+	test('should print the diff measured with --worktree, and a null diff with its error reason and exit 0 when the --base ref is unknown', () => {
+		const results = withDiffRepo((cwd) => {
+			dirtyWorktree(cwd);
+			const previousCwd = process.cwd();
+			process.chdir(cwd);
+			try {
+				return {
+					measured: runSection({ events: sectionEvents }, ['--worktree']).section,
+					failed: runSection({ events: sectionEvents }, ['--base', 'no-such-ref']).section,
+				};
+			} finally {
+				process.chdir(previousCwd);
+			}
+		});
+
+		assert.equal(results.measured.code, 0, results.measured.stderr);
+		assert.ok(bulletLinesOf(results.measured.stdout).includes('- Diff: 3 ficheros, +6 / -0'), results.measured.stdout);
+		assert.equal(results.failed.code, 0, results.failed.stderr);
+		const failedDiffLine = bulletLinesOf(results.failed.stdout).find((line) => line.startsWith('- Diff: '));
+		assert.match(failedDiffLine ?? '', /^- Diff: — \(error: .+\)$/);
+	});
+
+	test('should print the same tokens table as tokens --table and the same last line as block for the same files, with ## Métricas first, also for a Codex run', () => {
+		for (const extraArgs of [[], ['--codex']]) {
+			const { section, block, tokensTable } = runSection({ events: sectionEvents }, extraArgs);
+
+			assert.equal(section.code, 0, section.stderr);
+			const parts = section.stdout.split('\n\n');
+			assert.equal(parts[0], '## Métricas', `the section does not start with its heading for ${extraArgs.join(' ')}`);
+			assert.equal(parts.at(-1), block.stdout, `the last line is not the block output for ${extraArgs.join(' ')}`);
+			assert.equal(`${parts.at(-2)}\n`, tokensTable.stdout, `the tokens table differs from tokens --table for ${extraArgs.join(' ')}`);
+			assert.ok(section.stdout.endsWith(' -->\n') && !section.stdout.endsWith('\n\n'), 'the section does not end with one newline after the comment');
+		}
+	});
+
+	test('should return 2 with the usage on stderr and print nothing when the section subcommand lacks an operand, has one too many or an unknown flag', () => {
+		for (const argv of [
+			['section'],
+			['section', 'log.jsonl'],
+			['section', 'a', 'b', 'c'],
+			['section', 'a', 'b', '--bogus'],
+			['section', 'a', 'b', '--base'],
+		]) {
+			const { code, stdout, stderr } = runMain(argv, unreachableFetch);
+
+			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
+			assert.equal(stdout, '');
+			assert.match(stderr, /section <events log> <metrics file>/);
+		}
+	});
+
+	test('should print the section when the section subcommand runs from the command line', () => {
+		const result = withTokensRun({ events: sectionEvents, metricsText: sectionMetricsText }, ({ log, metricsFile }) =>
+			spawnSync(process.execPath, [scriptPath, 'section', log, metricsFile], { encoding: 'utf8' }),
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /^## Métricas\n\n\| fase \|[\s\S]*\n<!-- run-metrics \{.*\} -->\n$/);
+	});
+
+	test('should keep the block subcommand usage message naming block and its flags after the section subcommand was added', () => {
+		const { code, stdout, stderr } = runMain(['block', 'log.jsonl'], unreachableFetch);
+
+		assert.equal(code, 2);
+		assert.equal(stdout, '');
+		assert.equal(
+			stderr.split('\n')[0],
+			'run-metrics: block takes an events log, a metrics file and optionally --codex and --base <ref> or --worktree',
+		);
+		assert.match(stderr, /run-metrics\.mjs block <events log> <metrics file> \[--codex\] \[--base <ref> \| --worktree\]/);
+	});
+});
+
+describe('renderMetricsSection', () => {
+	const bareRound = {
+		n: 3,
+		kind: null,
+		start: null,
+		end: null,
+		resumed: false,
+		critical: null,
+		warning: null,
+		confirmedCritical: null,
+		refuted: null,
+		byLens: {},
+	};
+
+	function sectionBlockOf(overrides = {}, args = {}) {
+		return { ...buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null, ...args })), ...overrides };
+	}
+
+	function linesOf(section) {
+		return section.split('\n');
+	}
+
+	test('should collapse a multi-line diff or verdict null reason into one bullet line while the run-metrics comment keeps the reason unchanged', () => {
+		const diffError = 'error: fatal: bad revision\n  no-such-ref\r\nusage: git diff';
+		const built = sectionBlockOf({}, { diffError });
+		const block = { ...built, nullReasons: { ...built.nullReasons, verdict: 'sin veredicto\n  todavía' } };
+
+		const section = renderMetricsSection(block);
+
+		const lines = linesOf(section);
+		assert.ok(lines.includes('- Diff: — (error: fatal: bad revision no-such-ref usage: git diff)'), section);
+		assert.ok(lines.includes('- Veredicto: — (sin veredicto todavía)'), section);
+		const comment = lines.at(-2) ?? '';
+		assert.equal(parseRunMetrics(comment).nullReasons.diff, diffError);
+		assert.equal(parseRunMetrics(comment).nullReasons.verdict, 'sin veredicto\n  todavía');
+	});
+
+	test('should render — for an unparsable time and for the duration it makes uncomputable', () => {
+		const built = sectionBlockOf();
+		const block = { ...built, phases: { ...built.phases, plan: { start: 'not a time', end: isoAt('08:20'), idleMinutes: null } } };
+
+		const lines = linesOf(renderMetricsSection(block));
+
+		assert.ok(lines.includes('| plan | — | 08:20:00Z | — | — |'), lines.join('\n'));
+	});
+
+	test('should show the duration and — as idle minutes for a closed phase whose tokens were not measured', () => {
+		const lines = linesOf(renderMetricsSection(sectionBlockOf()));
+
+		assert.ok(lines.includes('| plan | 08:00:00Z | 08:10:00Z | 10 | — |'), lines.join('\n'));
+	});
+
+	test('should render — for the kind, times, duration and counts of a round that has none, and keep the resumed mark on a round with no kind', () => {
+		const block = sectionBlockOf({ rounds: [bareRound, { ...bareRound, n: 4, resumed: true }] });
+
+		const lines = linesOf(renderMetricsSection(block));
+
+		assert.ok(lines.includes('| 3 | — | — | — | — | — | — | — | — | — |'), lines.join('\n'));
+		assert.ok(lines.includes('| 4 | — (reanudada) | — | — | — | — | — | — | — | — |'), lines.join('\n'));
+	});
+
+	test('should list the lenses of a round in the key order of its byLens', () => {
+		const round = {
+			...bareRound,
+			n: 1,
+			kind: 'first',
+			start: isoAt('09:00'),
+			end: isoAt('09:12:30'),
+			critical: 3,
+			warning: 3,
+			confirmedCritical: 2,
+			refuted: 1,
+			byLens: { tests: { critical: 0, warning: 2 }, correctness_harness: { critical: 2, warning: 1 }, security: { critical: 1, warning: 0 } },
+		};
+
+		const lines = linesOf(renderMetricsSection(sectionBlockOf({ rounds: [round] })));
+
+		assert.ok(
+			lines.includes('| 1 | first | 09:00:00Z | 09:12:30Z | 12.5 | 3 | 3 | 2 | 1 | tests 0/2, correctness_harness 2/1, security 1/0 |'),
+			lines.join('\n'),
+		);
+	});
+
+	test('should print the Tokens no medido line with its reason in place of the tokens table when the tokens are not measured', () => {
+		const parts = renderMetricsSection(sectionBlockOf()).split('\n\n');
+
+		assert.equal(parts.at(-2), 'Tokens: no medido (receptor no disponible)');
 	});
 });
 
