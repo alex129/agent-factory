@@ -19,14 +19,19 @@ import {
 import { renderMetricsSection } from './run-metrics-section.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import {
+	bucketCost,
 	bucketTotal,
+	collectRunEvents,
+	costsOfRun,
 	EMPTY_CELL,
 	formatCachePercent,
+	formatDollars,
 	isTokenBucket,
 	numberOrZero,
 	PHASES,
+	priceOf,
 	renderTokensTable,
-	summarizeTokens,
+	summarizeCollectedRun,
 } from './run-metrics-tokens.mjs';
 
 const SCHEMA_VERSIONS = [1, 2, 3, 4];
@@ -45,8 +50,6 @@ const QUALITY_SIGNALS = {
 	preflightStalls: (run) => numberOrZero(run.quality?.preflightStalls),
 };
 const TWO_DECIMALS_FACTOR = 100;
-const TOKENS_PER_PRICE_UNIT = 1_000_000;
-const COST_PRICE_FIELDS = { input: 'input', output: 'output', cacheRead: 'cacheRead', cacheCreation: 'cacheWrite' };
 const IDLE_SHARE_DENOMINATOR = 2;
 const UNKNOWN_HARNESS_VERSION = 'unknown';
 const DEFAULT_PRICES_FILE = join(dirname(fileURLToPath(import.meta.url)), 'model-prices.json');
@@ -203,22 +206,6 @@ function phaseStats(runs, phase) {
 	const observed = runs.map((run) => run.phases?.[phase]).filter((span) => spanDuration(span) !== null);
 	const kept = observed.filter((span) => !isMostlyIdle(span));
 	return { ...durationStats(kept.map(spanDuration)), excludedIdle: observed.length - kept.length };
-}
-
-function priceOf(model, prices) {
-	const [prefix] = Object.keys(prices?.models ?? {})
-		.filter((candidate) => model.startsWith(candidate))
-		.sort((left, right) => right.length - left.length);
-	if (prefix === undefined) return null;
-	const price = prices.models[prefix];
-	return Object.values(COST_PRICE_FIELDS).every((field) => Number.isFinite(price?.[field])) ? price : null;
-}
-
-function bucketCost(bucket, price) {
-	return Object.entries(COST_PRICE_FIELDS).reduce(
-		(sum, [tokenField, priceField]) => sum + (numberOrZero(bucket[tokenField]) * price[priceField]) / TOKENS_PER_PRICE_UNIT,
-		0,
-	);
 }
 
 export function estimateCost(tokens, prices) {
@@ -417,10 +404,6 @@ function groupTable(title, group) {
 	].join('\n\n');
 }
 
-function formatDollars(dollars) {
-	return dollars === null ? EMPTY_CELL : `$${dollars.toFixed(2)}`;
-}
-
 function totalTokensOf(run) {
 	return TOKENS_SCHEMA_VERSIONS.includes(run.v) && isTokenBucket(run.tokens?.total) ? bucketTotal(run.tokens.total) : null;
 }
@@ -565,14 +548,19 @@ function runTokens(args, { stdout, stderr }) {
 		return EXIT_USAGE;
 	}
 	const [log, metricsFile] = operands;
-	const tokens = summarizeTokens({
+	const run = collectRunEvents({
 		events: args.includes(CODEX_FLAG) ? null : readEventsLog(log),
 		sessionLog: readOptionalText(join(dirname(metricsFile), USAGE_LOG_NAME)),
 		metricsText: readOptionalText(metricsFile) ?? '',
 		codex: args.includes(CODEX_FLAG),
 	});
-	stdout.write(args.includes(TABLE_FLAG) ? renderTokensTable(tokens) : `${JSON.stringify(tokens)}\n`);
+	const tokens = summarizeCollectedRun(run);
+	stdout.write(args.includes(TABLE_FLAG) ? renderTokensTable(tokens, costsOfRun(run, defaultPrices())) : `${JSON.stringify(tokens)}\n`);
 	return EXIT_OK;
+}
+
+function defaultPrices() {
+	return readPriceTable(DEFAULT_PRICES_FILE).prices;
 }
 
 function isFlagValue(value) {
@@ -654,16 +642,26 @@ function measuredDiff(diffArgs) {
 	}
 }
 
-function blockOfRun({ operands, diffArgs, codex }) {
+function runInputsOf({ operands, codex }) {
 	const [log, metricsFile] = operands;
 	const directory = dirname(metricsFile);
-	return buildRunMetricsBlock({
+	return {
 		metricsText: readOptionalText(metricsFile) ?? '',
 		events: codex ? null : readEventsLog(log),
 		sessionLog: readOptionalText(join(directory, USAGE_LOG_NAME)),
 		approvalsText: readOptionalText(join(directory, APPROVALS_LOG_NAME)) ?? '',
-		...measuredDiff(diffArgs),
 		codex,
+	};
+}
+
+function blockOfRun(inputs, diffArgs) {
+	return buildRunMetricsBlock({
+		metricsText: inputs.metricsText,
+		events: inputs.events,
+		sessionLog: inputs.sessionLog,
+		approvalsText: inputs.approvalsText,
+		...measuredDiff(diffArgs),
+		codex: inputs.codex,
 		harnessVersionAt: harnessVersionAtRepository,
 	});
 }
@@ -677,13 +675,18 @@ function runWithBlock(command, render) {
 			);
 			return EXIT_USAGE;
 		}
-		stdout.write(render(blockOfRun(parsed)));
+		const inputs = runInputsOf(parsed);
+		stdout.write(render(blockOfRun(inputs, parsed.diffArgs), inputs));
 		return EXIT_OK;
 	};
 }
 
+function renderSectionOfRun(block, inputs) {
+	return renderMetricsSection(block, costsOfRun(collectRunEvents(inputs), defaultPrices()));
+}
+
 const runBlock = runWithBlock(BLOCK_COMMAND, (block) => `${renderRunMetricsComment(block)}\n`);
-const runSection = runWithBlock(SECTION_COMMAND, renderMetricsSection);
+const runSection = runWithBlock(SECTION_COMMAND, renderSectionOfRun);
 
 function parseAggregatorArgs(argv) {
 	const options = { json: false, pricesFile: DEFAULT_PRICES_FILE, compare: null, error: null };
