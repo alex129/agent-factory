@@ -7,10 +7,12 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { approvalLogPath, recordAsk, recordDone } from '../../harness/hooks/lib/approval-log.mjs';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
+import { loadRepositoryBinding } from './project-binding.mjs';
 import { aggregate, estimateCost, harnessCohorts, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';
 import * as approvalsModule from './run-metrics-approvals.mjs';
 import * as blockModule from './run-metrics-block.mjs';
-import { renderMetricsSection } from './run-metrics-section.mjs';
+import { budgetThreshold, isOverBudget, repositoryCostBudget } from './run-metrics-budget.mjs';
+import { postMergeBugsLine, renderMetricsSection } from './run-metrics-section.mjs';
 import { collectRunEvents, costsOfRun, renderTokensTable, summarizeCollectedRun, summarizeTokens } from './run-metrics-tokens.mjs';
 
 const { summarizeApprovals } = approvalsModule;
@@ -639,13 +641,14 @@ function noWorkflowRuns() {
 	return [];
 }
 
-function runMain(argv, fetchPullRequests, { fetchWorkflowRuns = noWorkflowRuns, harnessVersionAt } = {}) {
+function runMain(argv, fetchPullRequests, { fetchWorkflowRuns = noWorkflowRuns, harnessVersionAt, budget } = {}) {
 	const stdout = [];
 	const stderr = [];
 	const code = main(argv, {
 		fetchPullRequests,
 		fetchWorkflowRuns,
 		harnessVersionAt,
+		budget,
 		stdout: { write: (chunk) => stdout.push(String(chunk)) },
 		stderr: { write: (chunk) => stderr.push(String(chunk)) },
 	});
@@ -3051,6 +3054,110 @@ describe('renderMetricsSection', () => {
 
 		assert.equal(parts.at(-2), 'Tokens: no medido (receptor no disponible)');
 	});
+
+	const costBudget = { S: 50, M: 125, L: 250 };
+
+	function costsOfTotal(dollars, partial = false) {
+		return { byRole: {}, byPhase: {}, unphased: null, total: { dollars, partial } };
+	}
+
+	function budgetLinesOf(section) {
+		return linesOf(section).filter((line) => line.startsWith('- Presupuesto'));
+	}
+
+	function withPostMergeBugs(block, bugs) {
+		return { ...block, quality: { ...block.quality, postMerge: { bugs } } };
+	}
+
+	test('should add the over-budget line with the cost and the threshold when a size-S run costs more than the size-S threshold', () => {
+		const section = renderMetricsSection(sectionBlockOf({ size: 'S' }), costsOfTotal(60), costBudget);
+
+		assert.deepEqual(budgetLinesOf(section), ['- Presupuesto: excedido — coste $60.00, umbral $50.00 (tamaño S)']);
+	});
+
+	test('should add the over-budget line with the cost rounded to cents when a size-L run costs more than the size-L threshold', () => {
+		const section = renderMetricsSection(sectionBlockOf({ size: 'L' }), costsOfTotal(312.4), costBudget);
+
+		assert.deepEqual(budgetLinesOf(section), ['- Presupuesto: excedido — coste $312.40, umbral $250.00 (tamaño L)']);
+	});
+
+	test('should mark the cost as partial in the over-budget line when the total cost is partial', () => {
+		const section = renderMetricsSection(sectionBlockOf({ size: 'S' }), costsOfTotal(60, true), costBudget);
+
+		assert.deepEqual(budgetLinesOf(section), ['- Presupuesto: excedido — coste $60.00 (parcial), umbral $50.00 (tamaño S)']);
+	});
+
+	test('should add no budget line when a size-M run costs less than the size-M threshold', () => {
+		const section = renderMetricsSection(sectionBlockOf({ size: 'M' }), costsOfTotal(100), costBudget);
+
+		assert.deepEqual(budgetLinesOf(section), []);
+	});
+
+	test('should add no budget line when the cost equals the threshold of the run size', () => {
+		const section = renderMetricsSection(sectionBlockOf({ size: 'S' }), costsOfTotal(50), costBudget);
+
+		assert.deepEqual(budgetLinesOf(section), []);
+	});
+
+	test('should add no budget line when the run has no size, its size has no threshold, the costs or their dollars are null or there is no budget', () => {
+		const cases = [
+			['no size', sectionBlockOf({ size: null }), costsOfTotal(500), costBudget],
+			['size without threshold', sectionBlockOf({ size: 'XL' }), costsOfTotal(500), costBudget],
+			['null costs', sectionBlockOf({ size: 'S' }), null, costBudget],
+			['null dollars', sectionBlockOf({ size: 'S' }), costsOfTotal(null), costBudget],
+			['null budget', sectionBlockOf({ size: 'S' }), costsOfTotal(500), null],
+		];
+
+		assert.deepEqual(
+			cases.map(([label, block, costs, budget]) => [label, budgetLinesOf(renderMetricsSection(block, costs, budget))]),
+			cases.map(([label]) => [label, []]),
+		);
+	});
+
+	test('should add the post-merge bugs line with the count and the ids right after the quality signals line when bugs were linked after the merge', () => {
+		const lines = linesOf(renderMetricsSection(withPostMergeBugs(sectionBlockOf(), ['FLUX-10', 'FLUX-12'])));
+
+		const signals = lines.findIndex((line) => line.startsWith('- Señales de calidad:'));
+		assert.equal(lines[signals + 1], '- Bugs tras el merge: 2 (FLUX-10, FLUX-12)', lines.join('\n'));
+	});
+
+	test('should add the post-merge bugs line with a zero count and no ids when no bug was linked after the merge', () => {
+		const lines = linesOf(renderMetricsSection(withPostMergeBugs(sectionBlockOf(), [])));
+
+		const signals = lines.findIndex((line) => line.startsWith('- Señales de calidad:'));
+		assert.equal(lines[signals + 1], '- Bugs tras el merge: 0', lines.join('\n'));
+	});
+
+	test('should add no post-merge bugs line when the post-merge record is null', () => {
+		const lines = linesOf(renderMetricsSection(sectionBlockOf({ size: 'S' }), costsOfTotal(10), costBudget));
+
+		assert.deepEqual(
+			lines.filter((line) => line.startsWith('- Bugs tras el merge')),
+			[],
+		);
+	});
+
+	test('should place the quality signals, post-merge bugs and budget lines in that order, one after the other', () => {
+		const block = withPostMergeBugs(sectionBlockOf({ size: 'L' }), ['FLUX-7']);
+
+		const lines = linesOf(renderMetricsSection(block, costsOfTotal(312.4), costBudget));
+
+		const signals = lines.findIndex((line) => line.startsWith('- Señales de calidad:'));
+		assert.deepEqual(lines.slice(signals + 1, signals + 3), [
+			'- Bugs tras el merge: 1 (FLUX-7)',
+			'- Presupuesto: excedido — coste $312.40, umbral $250.00 (tamaño L)',
+		]);
+	});
+
+	test('should keep the run-metrics comment identical to the block comment and free of any budget field when the run is over budget', () => {
+		const block = sectionBlockOf({ size: 'L' });
+
+		const lines = linesOf(renderMetricsSection(block, costsOfTotal(312.4), costBudget));
+
+		const comment = lines.at(-2) ?? '';
+		assert.equal(comment, renderRunMetricsComment(block));
+		assert.doesNotMatch(comment, /budget|umbral|Presupuesto|312/);
+	});
 });
 
 function v4RunOf({ harnessVersion = 'abc1234', ...options } = {}) {
@@ -4474,5 +4581,477 @@ describe('main context', () => {
 		const { reason, ...rest } = JSON.parse(stdout);
 		assert.deepEqual(rest, { agentId: 'impl-1', requests: 0, lastContext: null, peakContext: null, threshold: 200_000, overThreshold: null });
 		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
+	});
+});
+
+describe('cost budget in the aggregator', () => {
+	const runsHeader = '| PR | issue | harness version | lane | size | verdict | wall-clock | tokens | estimated $ | post-merge bugs |';
+	const overBudgetHeader = ['| PR | issue | size | estimated $ | threshold $ |', '|---|---|---|---|---|'];
+	const fiftyDollarRun = v4RunOf({ size: 'S', tokensTotal: bucket(10_000_000, 0, 0, 0, 0) });
+	const elevenDollarRun = v4RunOf({ size: 'M', tokensTotal: bucket(1_000_000, 100_000, 2_000_000, 400_000, 0.588) });
+	const threeHundredDollarRun = v4RunOf({ size: 'L', tokensTotal: bucket(10_000_000, 10_000_000, 0, 0, 0) });
+
+	function aggregatorOutput(numberedRuns, budget, extraArgs = []) {
+		return withPricesFile(priceTable, (file) =>
+			runMain(
+				['--prices', file, ...extraArgs],
+				() => numberedRuns.map(([number, run]) => ({ number, head: `b-${number}`, body: metricsBody(run) })),
+				{
+					budget,
+				},
+			),
+		);
+	}
+
+	function sectionAfter(stdout, heading) {
+		const lines = stdout.split('\n');
+		const start = lines.indexOf(heading);
+		assert.ok(start >= 0, `no ${heading} section:\n${stdout}`);
+		const rest = lines.slice(start + 1);
+		const end = rest.findIndex((line) => line === '' || /^#+ /.test(line));
+		return end === -1 ? rest : rest.slice(0, end);
+	}
+
+	test('should list only the run over the threshold of its size with its PR, issue, size, estimated dollars and threshold', () => {
+		const { code, stdout, stderr } = aggregatorOutput(
+			[
+				[11, elevenDollarRun],
+				[12, threeHundredDollarRun],
+				[13, fiftyDollarRun],
+			],
+			{ S: 40, M: 100, L: 400 },
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(sectionAfter(stdout, '## over budget'), [...overBudgetHeader, '| #13 | FLUX-1234 | S | $50.00 | $40.00 |']);
+	});
+
+	test('should print No run over budget. under the heading when no run costs more than its threshold, a cost equal to the threshold included', () => {
+		const { code, stdout, stderr } = aggregatorOutput(
+			[
+				[11, elevenDollarRun],
+				[13, fiftyDollarRun],
+			],
+			{ S: 50, M: 125, L: 250 },
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(sectionAfter(stdout, '## over budget'), ['No run over budget.']);
+	});
+
+	test('should never list a run whose cost cannot be estimated', () => {
+		const { code, stdout, stderr } = aggregatorOutput([[14, v2RunOf({ size: 'S' })]], { S: 0, M: 0, L: 0 });
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(sectionAfter(stdout, '## over budget'), ['No run over budget.']);
+	});
+
+	test('should print the over-budget section right after the runs table', () => {
+		const { code, stdout, stderr } = aggregatorOutput([[12, threeHundredDollarRun]], { S: 50, M: 125, L: 250 });
+
+		assert.equal(code, 0, stderr);
+		const headings = stdout.split('\n').filter((line) => /^## /.test(line));
+		assert.equal(headings[headings.indexOf('## runs') + 1], '## over budget', headings.join('\n'));
+		assert.deepEqual(sectionAfter(stdout, '## over budget'), [...overBudgetHeader, '| #12 | FLUX-1234 | L | $300.00 | $250.00 |']);
+	});
+
+	test('should end each per-run row with the number of bugs linked after the merge, or — when the run has no post-merge record', () => {
+		const withBugs = { ...elevenDollarRun, quality: { ...elevenDollarRun.quality, postMerge: { bugs: ['FLUX-10', 'FLUX-12'] } } };
+
+		const { code, stdout, stderr } = aggregatorOutput(
+			[
+				[21, withBugs],
+				[22, elevenDollarRun],
+			],
+			{ S: 50, M: 125, L: 250 },
+		);
+
+		assert.equal(code, 0, stderr);
+		const runs = sectionAfter(stdout, '## runs');
+		assert.equal(runs[0], runsHeader);
+		assert.equal(runs[1], '|---|---|---|---|---|---|---|---|---|---|');
+		const lastCells = tableRows(runs.join('\n'))
+			.slice(1)
+			.map((cells) => [cells[0], cells.at(-1)]);
+		assert.deepEqual(lastCells, [
+			['#21', '2'],
+			['#22', '—'],
+		]);
+	});
+
+	test('should keep the --json output unchanged when a budget is injected', () => {
+		const numberedRuns = [
+			[12, threeHundredDollarRun],
+			[13, fiftyDollarRun],
+		];
+
+		const { code, stdout, stderr } = aggregatorOutput(numberedRuns, { S: 1, M: 1, L: 1 }, ['--json']);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(JSON.parse(stdout), aggregate(numberedRuns.map(([, run]) => run)));
+	});
+
+	test('should list an over-budget run with — in the issue cell when the run has no issue', () => {
+		const { code, stdout, stderr } = aggregatorOutput([[31, { ...fiftyDollarRun, issue: null }]], { S: 40, M: 100, L: 400 });
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(sectionAfter(stdout, '## over budget'), [...overBudgetHeader, '| #31 | — | S | $50.00 | $40.00 |']);
+	});
+
+	test('should never list a run whose size is null or has no threshold in the budget, whatever its cost', () => {
+		const { code, stdout, stderr } = aggregatorOutput(
+			[
+				[32, { ...threeHundredDollarRun, size: null }],
+				[33, { ...threeHundredDollarRun, size: 'XL' }],
+			],
+			{ S: 0, M: 0, L: 0 },
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(sectionAfter(stdout, '## over budget'), ['No run over budget.']);
+	});
+
+	test('should print No run over budget. when the budget is null', () => {
+		const { code, stdout, stderr } = aggregatorOutput([[34, threeHundredDollarRun]], null);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(sectionAfter(stdout, '## over budget'), ['No run over budget.']);
+	});
+});
+
+describe('main section budget of the repository binding', () => {
+	test('should add the over-budget line with the size-M threshold of the repository binding when the run costs more than it', () => {
+		const events = [tokenEvent(isoAt('08:05'), { input: 100_000_000 })];
+		assert.ok(dollarsOf(events) > 125, `the fixture costs only ${dollarCell(events)}`);
+
+		const { code, stdout, stderr } = withTokensRun({ events }, ({ log, metricsFile }) => runMain(['section', log, metricsFile], unreachableFetch));
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(
+			stdout.split('\n').filter((line) => line.startsWith('- Presupuesto')),
+			[`- Presupuesto: excedido — coste ${dollarCell(events)}, umbral $125.00 (tamaño M)`],
+		);
+	});
+
+	test('should add no budget line when the run costs less than the size-M threshold of the repository binding', () => {
+		const events = [tokenEvent(isoAt('08:05'), { input: 100, output: 10 })];
+
+		const { code, stdout, stderr } = withTokensRun({ events }, ({ log, metricsFile }) => runMain(['section', log, metricsFile], unreachableFetch));
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(
+			stdout.split('\n').filter((line) => line.startsWith('- Presupuesto')),
+			[],
+		);
+	});
+
+	test('should add no budget line and exit 0 when --codex leaves the tokens unmeasured, even for events over the size-M threshold', () => {
+		const events = [tokenEvent(isoAt('08:05'), { input: 100_000_000 })];
+		assert.ok(dollarsOf(events) > 125, `the fixture costs only ${dollarCell(events)}`);
+
+		const { code, stdout, stderr } = withTokensRun({ events }, ({ log, metricsFile }) =>
+			runMain(['section', log, metricsFile, '--codex'], unreachableFetch),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.ok(stdout.startsWith('## Métricas'), stdout);
+		assert.deepEqual(
+			stdout.split('\n').filter((line) => line.startsWith('- Presupuesto')),
+			[],
+		);
+	});
+});
+
+describe('postMergeBugsLine', () => {
+	test('should state a zero count and no ids when the list is empty', () => {
+		assert.equal(postMergeBugsLine([]), '- Bugs tras el merge: 0');
+	});
+
+	test('should state the count and the single id in parentheses when one bug was linked', () => {
+		assert.equal(postMergeBugsLine(['FLUX-7']), '- Bugs tras el merge: 1 (FLUX-7)');
+	});
+
+	test('should state the count and the ids in the given order separated by a comma when several bugs were linked', () => {
+		assert.equal(postMergeBugsLine(['FLUX-12', 'FLUX-3', 'AB-1']), '- Bugs tras el merge: 3 (FLUX-12, FLUX-3, AB-1)');
+	});
+});
+
+function withBodyFile(body, use) {
+	const directory = mkdtempSync(join(tmpdir(), 'run-metrics-post-merge-'));
+	try {
+		const file = join(directory, 'body.md');
+		if (body !== null) writeFileSync(file, body);
+		return use(file);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+}
+
+describe('main post-merge', () => {
+	const postMergeUsage = /run-metrics\.mjs post-merge <body file> \[<issue id>…\]/;
+	const anyRunMetricsComment = /<!-- run-metrics .* -->/g;
+	const block = buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null }));
+	const section = renderMetricsSection(block);
+	const signalsLine = section.split('\n').find((line) => line.startsWith('- Señales de calidad:')) ?? '';
+	const prBody = [
+		'**Sesión de Claude:** https://claude.ai/code/session_x',
+		'',
+		'## Resumen',
+		'Texto con <!-- otro comentario --> dentro.',
+		'',
+		section,
+		'## Notas',
+		'Fin.',
+		'',
+	].join('\n');
+
+	function withoutComments(text) {
+		return text.replace(anyRunMetricsComment, '<!-- run-metrics -->');
+	}
+
+	function expectedRun(bugs) {
+		const { 'quality.postMerge': removed, ...nullReasons } = block.nullReasons;
+		assert.equal(typeof removed, 'string');
+		return { ...block, quality: { ...block.quality, postMerge: { bugs } }, nullReasons };
+	}
+
+	function postMerge(body, ids) {
+		return withBodyFile(body, (file) => runMain(['post-merge', file, ...ids], unreachableFetch));
+	}
+
+	test('should fill the post-merge bugs unique and sorted by number, drop their null reason and insert the visible line after the quality signals line', () => {
+		const { code, stdout, stderr } = postMerge(prBody, ['FLUX-10', 'FLUX-9', 'FLUX-10']);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(stderr, '');
+		assert.deepEqual(parseRunMetrics(stdout), expectedRun(['FLUX-9', 'FLUX-10']));
+		assert.equal(
+			withoutComments(stdout),
+			withoutComments(prBody.replace(`${signalsLine}\n`, `${signalsLine}\n- Bugs tras el merge: 2 (FLUX-9, FLUX-10)\n`)),
+		);
+	});
+
+	test('should record zero post-merge bugs with a zero-count line when no issue id is given', () => {
+		const { code, stdout, stderr } = postMerge(prBody, []);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(parseRunMetrics(stdout), expectedRun([]));
+		assert.equal(withoutComments(stdout), withoutComments(prBody.replace(`${signalsLine}\n`, `${signalsLine}\n- Bugs tras el merge: 0\n`)));
+	});
+
+	test('should give the same body when it runs twice with the same ids', () => {
+		const first = postMerge(prBody, ['FLUX-12', 'FLUX-10']);
+		assert.equal(first.code, 0, first.stderr);
+
+		const second = postMerge(first.stdout, ['FLUX-12', 'FLUX-10']);
+
+		assert.equal(second.code, 0, second.stderr);
+		assert.equal(second.stdout, first.stdout);
+	});
+
+	test('should replace the existing post-merge bugs line instead of adding a second one when it runs again with other ids', () => {
+		const first = postMerge(prBody, ['FLUX-12', 'FLUX-10']);
+		assert.equal(first.code, 0, first.stderr);
+
+		const second = postMerge(first.stdout, ['FLUX-11']);
+
+		assert.equal(second.code, 0, second.stderr);
+		assert.deepEqual(parseRunMetrics(second.stdout), expectedRun(['FLUX-11']));
+		assert.deepEqual(
+			second.stdout.split('\n').filter((line) => line.startsWith('- Bugs tras el merge:')),
+			['- Bugs tras el merge: 1 (FLUX-11)'],
+		);
+		assert.equal(
+			withoutComments(second.stdout),
+			withoutComments(prBody.replace(`${signalsLine}\n`, `${signalsLine}\n- Bugs tras el merge: 1 (FLUX-11)\n`)),
+		);
+	});
+
+	test('should update only the run-metrics comment when the body has neither a quality signals line nor a post-merge bugs line', () => {
+		const body = bodyWith(renderRunMetricsComment(block));
+
+		const { code, stdout, stderr } = postMerge(body, ['FLUX-3']);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(parseRunMetrics(stdout), expectedRun(['FLUX-3']));
+		assert.equal(withoutComments(stdout), withoutComments(body));
+	});
+
+	test('should return 1 with the reason on stderr and print nothing when the body has no run-metrics comment', () => {
+		const { code, stdout, stderr } = postMerge(bodyWith('<!-- some other comment -->'), ['FLUX-1']);
+
+		assert.equal(code, 1);
+		assert.equal(stdout, '');
+		assert.match(stderr, /^run-metrics: post-merge: the body has no run-metrics comment$/m);
+	});
+
+	test('should return 1 with the parse error on stderr and print nothing when the run-metrics comment does not parse', () => {
+		const { code, stdout, stderr } = postMerge(bodyWith('<!-- run-metrics {"v":1,"issue": -->'), ['FLUX-1']);
+
+		assert.equal(code, 1);
+		assert.equal(stdout, '');
+		assert.match(stderr, /^run-metrics: post-merge: run-metrics JSON does not parse: /m);
+	});
+
+	test('should return 1 with the version error on stderr and print nothing when the run-metrics comment has an unknown schema version', () => {
+		const { code, stdout, stderr } = postMerge(metricsBody({ ...runOf(), v: 9 }), ['FLUX-1']);
+
+		assert.equal(code, 1);
+		assert.equal(stdout, '');
+		assert.match(stderr, /^run-metrics: post-merge: unknown run-metrics schema version 9$/m);
+	});
+
+	test('should return 1 and print nothing when the body file cannot be read', () => {
+		const { code, stdout } = postMerge(null, ['FLUX-1']);
+
+		assert.equal(code, 1);
+		assert.equal(stdout, '');
+	});
+
+	test('should return 2 with the post-merge usage on stderr and print nothing when the body file operand is missing', () => {
+		const { code, stdout, stderr } = runMain(['post-merge'], unreachableFetch);
+
+		assert.equal(code, 2);
+		assert.equal(stdout, '');
+		assert.match(stderr, postMergeUsage);
+	});
+
+	for (const id of ['flux-1', 'FLUX1', 'FLUX-', 'FLUX-1a', '-1']) {
+		test(`should return 2 with the post-merge usage on stderr and print nothing when the issue id ${id} is malformed`, () => {
+			const { code, stdout, stderr } = postMerge(prBody, ['FLUX-1', id]);
+
+			assert.equal(code, 2);
+			assert.equal(stdout, '');
+			assert.match(stderr, postMergeUsage);
+		});
+	}
+
+	test('should change only the last run-metrics comment when the body has two of them', () => {
+		const earlierComment = renderRunMetricsComment({ ...block, issue: 'FLUX-1' });
+		const body = `${earlierComment}\n${prBody}`;
+
+		const { code, stdout, stderr } = postMerge(body, ['FLUX-5']);
+
+		assert.equal(code, 0, stderr);
+		const comments = stdout.split('\n').filter((line) => line.startsWith('<!-- run-metrics '));
+		assert.equal(comments.length, 2, stdout);
+		assert.equal(comments[0], earlierComment);
+		assert.equal(comments[1], renderRunMetricsComment(expectedRun(['FLUX-5'])));
+		assert.deepEqual(parseRunMetrics(stdout), expectedRun(['FLUX-5']));
+	});
+
+	test('should keep > escaped in the rewritten comment so it closes only at its own end, and read the value back unchanged', () => {
+		const verdictBlock = buildRunMetricsBlock(blockArgsOf({ metricsText: 'verdict CHANGES --> later\n', events: null }));
+		const body = bodyWith(renderRunMetricsComment(verdictBlock));
+
+		const { code, stdout, stderr } = postMerge(body, ['FLUX-2']);
+
+		assert.equal(code, 0, stderr);
+		const comment = stdout.split('\n').find((line) => line.startsWith('<!-- run-metrics ')) ?? '';
+		assert.equal(comment.indexOf('-->'), comment.length - '-->'.length, comment);
+		assert.match(comment, /\\u003e/);
+		const parsed = parseRunMetrics(stdout);
+		assert.equal(parsed.verdict, 'CHANGES --> later');
+		assert.deepEqual(parsed.quality.postMerge, { bugs: ['FLUX-2'] });
+	});
+
+	test('should sort the ids by their number, not as text, when the ids have different prefixes or digit counts', () => {
+		const { code, stdout, stderr } = postMerge(prBody, ['FLUX-100', 'FLUX-10', 'AB-2', 'FLUX-9', 'ABC-30']);
+
+		assert.equal(code, 0, stderr);
+		const bugs = ['AB-2', 'FLUX-9', 'FLUX-10', 'ABC-30', 'FLUX-100'];
+		assert.deepEqual(parseRunMetrics(stdout).quality.postMerge, { bugs });
+		assert.deepEqual(
+			stdout.split('\n').filter((line) => line.startsWith('- Bugs tras el merge:')),
+			['- Bugs tras el merge: 5 (AB-2, FLUX-9, FLUX-10, ABC-30, FLUX-100)'],
+		);
+	});
+
+	test('should keep both ids when two ids share a number but not a prefix', () => {
+		const { code, stdout, stderr } = postMerge(prBody, ['FLUX-1', 'AB-1', 'FLUX-1']);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual([...parseRunMetrics(stdout).quality.postMerge.bugs].sort(), ['AB-1', 'FLUX-1']);
+	});
+});
+
+const repositoryBudget = { S: 50, M: 125, L: 250 };
+
+describe('budgetThreshold', () => {
+	test('should return the threshold of the size when the budget has a number for it', () => {
+		assert.deepEqual(
+			['S', 'M', 'L'].map((size) => budgetThreshold(repositoryBudget, size)),
+			[50, 125, 250],
+		);
+	});
+
+	test('should return null when the budget has no threshold for the size', () => {
+		assert.equal(budgetThreshold(repositoryBudget, 'XL'), null);
+	});
+
+	test('should return null when the size is null, undefined or not a string', () => {
+		assert.deepEqual(
+			[null, undefined, 1, {}].map((size) => budgetThreshold(repositoryBudget, size)),
+			[null, null, null, null],
+		);
+	});
+
+	test('should return null when the threshold of the size is not a finite number', () => {
+		const budget = { S: '50', M: null, L: Number.NaN, XL: Number.POSITIVE_INFINITY };
+
+		assert.deepEqual(
+			['S', 'M', 'L', 'XL'].map((size) => budgetThreshold(budget, size)),
+			[null, null, null, null],
+		);
+	});
+
+	test('should return null when the budget is null or undefined', () => {
+		assert.deepEqual([budgetThreshold(null, 'S'), budgetThreshold(undefined, 'S')], [null, null]);
+	});
+
+	test('should not read inherited properties of the budget as a threshold when the size names one', () => {
+		assert.equal(budgetThreshold(repositoryBudget, 'toString'), null);
+	});
+});
+
+describe('isOverBudget', () => {
+	test('should be true when the dollars are strictly greater than the threshold of the size', () => {
+		assert.equal(isOverBudget('S', 50.01, repositoryBudget), true);
+	});
+
+	test('should be false when the dollars equal the threshold of the size', () => {
+		assert.equal(isOverBudget('S', 50, repositoryBudget), false);
+	});
+
+	test('should be false when the dollars are below the threshold of the size', () => {
+		assert.equal(isOverBudget('M', 124.99, repositoryBudget), false);
+	});
+
+	test('should be false when the dollars are NaN, Infinity, null or undefined', () => {
+		assert.deepEqual(
+			[Number.NaN, Number.POSITIVE_INFINITY, null, undefined].map((dollars) => isOverBudget('S', dollars, repositoryBudget)),
+			[false, false, false, false],
+		);
+	});
+
+	test('should be false when the size has no threshold or the budget is null', () => {
+		assert.deepEqual(
+			[isOverBudget('XL', 1000, repositoryBudget), isOverBudget(null, 1000, repositoryBudget), isOverBudget('S', 1000, null)],
+			[false, false, false],
+		);
+	});
+
+	test('should be true for any positive cost when the threshold of the size is zero', () => {
+		assert.equal(isOverBudget('L', 0.01, { S: 0, M: 0, L: 0 }), true);
+	});
+});
+
+describe('repositoryCostBudget', () => {
+	test('should return the cost budget of the repository binding when the binding loads', () => {
+		assert.deepEqual(repositoryCostBudget(), loadRepositoryBinding().telemetry.cost_budget);
+	});
+
+	test('should return the S, M and L thresholds of harness/project.yaml', () => {
+		assert.deepEqual(repositoryCostBudget(), repositoryBudget);
 	});
 });

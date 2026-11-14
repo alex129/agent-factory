@@ -135,7 +135,7 @@ const BINDING_SCHEMA = shape({
 	tracker: shape({ name: STRING, issue_prefix: STRING, connector: STRING }),
 	reports: OBJECT,
 	review_seal: shape({ excluded_paths: STRINGS }),
-	telemetry: shape({ receiver_id: STRING, events_log: STRING }),
+	telemetry: shape({ receiver_id: STRING, events_log: STRING, cost_budget: shape({ S: NUMBER, M: NUMBER, L: NUMBER }) }),
 	openspec: shape({
 		schema: STRING,
 		context: STRING,

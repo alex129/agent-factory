@@ -16,7 +16,8 @@ import {
 	lookedUpHarnessVersion,
 	renderRunMetricsComment,
 } from './run-metrics-block.mjs';
-import { renderMetricsSection } from './run-metrics-section.mjs';
+import { budgetThreshold, isOverBudget, repositoryCostBudget } from './run-metrics-budget.mjs';
+import { POST_MERGE_BUGS_PREFIX, postMergeBugsLine, QUALITY_SIGNALS_PREFIX, renderMetricsSection } from './run-metrics-section.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import {
 	bucketCost,
@@ -87,6 +88,11 @@ const CONTEXT_OPERANDS = 2;
 const THRESHOLD_FLAG = '--threshold';
 const DEFAULT_CONTEXT_THRESHOLD = 200_000;
 const INTEGER_ARGUMENT = /^\d+$/;
+const POST_MERGE_COMMAND = 'post-merge';
+const ISSUE_ID = /^[A-Z]+-\d+$/;
+const ISSUE_NUMBER_SEPARATOR = '-';
+const POST_MERGE_NULL_REASON = 'quality.postMerge';
+const NO_RUN_OVER_BUDGET = 'No run over budget.';
 const USAGE = [
 	'usage: node scripts/harness/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]',
 	'       node scripts/harness/run-metrics.mjs approvals <file>',
@@ -95,6 +101,7 @@ const USAGE = [
 	'       node scripts/harness/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
 	'       node scripts/harness/run-metrics.mjs diff --base <ref> | --worktree',
 	'       node scripts/harness/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
+	'       node scripts/harness/run-metrics.mjs post-merge <body file> [<issue id>…]',
 ].join('\n');
 const PULLS_PER_PAGE = 100;
 const FIRST_PAGE = 1;
@@ -421,6 +428,11 @@ function cellOrEmpty(value) {
 	return typeof value === 'string' && value !== '' ? value : EMPTY_CELL;
 }
 
+function postMergeBugsCell(run) {
+	const bugs = run.quality?.postMerge?.bugs;
+	return Array.isArray(bugs) ? String(bugs.length) : EMPTY_CELL;
+}
+
 function perRunTable(measured, prices) {
 	const rows = measured.map(({ pullRequest, run }) => {
 		const tokens = totalTokensOf(run);
@@ -434,15 +446,27 @@ function perRunTable(measured, prices) {
 			formatDuration(wallClockOf(run)),
 			tokens === null ? EMPTY_CELL : String(tokens),
 			formatDollars(costOf(run, prices)),
+			postMergeBugsCell(run),
 		];
 		return `| ${cells.join(' | ')} |`;
 	});
 	return [
 		'## runs',
-		'| PR | issue | harness version | lane | size | verdict | wall-clock | tokens | estimated $ |',
-		'|---|---|---|---|---|---|---|---|---|',
+		'| PR | issue | harness version | lane | size | verdict | wall-clock | tokens | estimated $ | post-merge bugs |',
+		'|---|---|---|---|---|---|---|---|---|---|',
 		...rows,
 	].join('\n');
+}
+
+function overBudgetTable(measured, prices, budget) {
+	const rows = measured.flatMap(({ pullRequest, run }) => {
+		const cost = costOf(run, prices);
+		if (!isOverBudget(run.size, cost, budget)) return [];
+		const cells = [`#${pullRequest.number}`, cellOrEmpty(run.issue), run.size, formatDollars(cost), formatDollars(budgetThreshold(budget, run.size))];
+		return [`| ${cells.join(' | ')} |`];
+	});
+	if (rows.length === 0) return ['## over budget', NO_RUN_OVER_BUDGET].join('\n');
+	return ['## over budget', '| PR | issue | size | estimated $ | threshold $ |', '|---|---|---|---|---|', ...rows].join('\n');
 }
 
 function comparedCohorts(runs, compare) {
@@ -489,7 +513,7 @@ function workflowTable(workflowRuns) {
 	return ['## workflow runs', '| workflow | runs | stalled | median queue | median run |', '|---|---|---|---|---|', ...rows].join('\n');
 }
 
-function formatTables(measured, { prices, compare, workflowRuns }) {
+function formatTables(measured, { prices, compare, workflowRuns, budget }) {
 	const runs = measured.map(({ run }) => run);
 	const summary = aggregate(runs);
 	const sections = [
@@ -497,6 +521,7 @@ function formatTables(measured, { prices, compare, workflowRuns }) {
 		...Object.entries(summary.byLane).map(([lane, group]) => groupTable(`lane ${lane}`, group)),
 		...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group)),
 		perRunTable(measured, prices),
+		overBudgetTable(measured, prices, budget),
 		harnessComparisonTable(runs, prices, compare),
 		workflowTable(workflowRuns),
 	];
@@ -682,7 +707,69 @@ function runWithBlock(command, render) {
 }
 
 function renderSectionOfRun(block, inputs) {
-	return renderMetricsSection(block, costsOfRun(collectRunEvents(inputs), defaultPrices()));
+	return renderMetricsSection(block, costsOfRun(collectRunEvents(inputs), defaultPrices()), repositoryCostBudget());
+}
+
+function issueNumberOf(id) {
+	return Number(id.slice(id.lastIndexOf(ISSUE_NUMBER_SEPARATOR) + 1));
+}
+
+function sortedUniqueIssueIds(ids) {
+	return [...new Set(ids)].sort((left, right) => issueNumberOf(left) - issueNumberOf(right) || left.localeCompare(right));
+}
+
+function withoutPostMergeNullReason(nullReasons) {
+	return Object.fromEntries(Object.entries(nullReasons).filter(([key]) => key !== POST_MERGE_NULL_REASON));
+}
+
+function withPostMergeBugs(run, bugs) {
+	const updated = { ...run, quality: { ...run.quality, postMerge: { bugs } } };
+	if (run.nullReasons !== null && typeof run.nullReasons === 'object') updated.nullReasons = withoutPostMergeNullReason(run.nullReasons);
+	return updated;
+}
+
+function withReplacedComment(body, match, run) {
+	return `${body.slice(0, match.index)}${renderRunMetricsComment(run)}${body.slice(match.index + match[0].length)}`;
+}
+
+function withPostMergeLine(body, bugs) {
+	const lines = body.split('\n');
+	const existing = lines.findIndex((line) => line.startsWith(POST_MERGE_BUGS_PREFIX));
+	if (existing >= 0) return lines.toSpliced(existing, 1, postMergeBugsLine(bugs)).join('\n');
+	const signals = lines.findIndex((line) => line.startsWith(QUALITY_SIGNALS_PREFIX));
+	if (signals >= 0) return lines.toSpliced(signals + 1, 0, postMergeBugsLine(bugs)).join('\n');
+	return body;
+}
+
+function runPostMerge(args, { stdout, stderr }) {
+	const [bodyFile, ...ids] = args;
+	if (bodyFile === undefined || !ids.every((id) => ISSUE_ID.test(id))) {
+		stderr.write(`run-metrics: ${POST_MERGE_COMMAND} takes a body file and issue ids like FLUX-123\n${USAGE}\n`);
+		return EXIT_USAGE;
+	}
+	let body;
+	try {
+		body = readFileSync(bodyFile, 'utf8');
+	} catch (error) {
+		stderr.write(`run-metrics: ${POST_MERGE_COMMAND}: could not read the body: ${String(error?.message ?? error)}\n`);
+		return EXIT_FAILURE;
+	}
+	const match = [...body.matchAll(RUN_METRICS_COMMENT)].at(-1) ?? null;
+	if (match === null) {
+		stderr.write(`run-metrics: ${POST_MERGE_COMMAND}: the body has no run-metrics comment\n`);
+		return EXIT_FAILURE;
+	}
+	let run;
+	try {
+		run = parseRunMetrics(body);
+	} catch (error) {
+		if (!(error instanceof RunMetricsError)) throw error;
+		stderr.write(`run-metrics: ${POST_MERGE_COMMAND}: ${error.message}\n`);
+		return EXIT_FAILURE;
+	}
+	const bugs = sortedUniqueIssueIds(ids);
+	stdout.write(withPostMergeLine(withReplacedComment(body, match, withPostMergeBugs(run, bugs)), bugs));
+	return EXIT_OK;
 }
 
 const runBlock = runWithBlock(BLOCK_COMMAND, (block) => `${renderRunMetricsComment(block)}\n`);
@@ -724,7 +811,7 @@ function readPullRequests(fetchPullRequests) {
 	}
 }
 
-function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersionAt, stdout, stderr }) {
+function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersionAt, budget, stdout, stderr }) {
 	const options = parseAggregatorArgs(argv);
 	if (options.error !== null) {
 		stderr.write(`run-metrics: ${options.error}\n${USAGE}\n`);
@@ -747,7 +834,12 @@ function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersi
 	}
 	const workflowRuns = collectWorkflowRuns(measured, fetchWorkflowRuns, stderr);
 	stdout.write(
-		formatTables(withResolvedHarnessVersions(measured, harnessVersionAt), { prices: priceTable.prices, compare: options.compare, workflowRuns }),
+		formatTables(withResolvedHarnessVersions(measured, harnessVersionAt), {
+			prices: priceTable.prices,
+			compare: options.compare,
+			workflowRuns,
+			budget,
+		}),
 	);
 	return EXIT_OK;
 }
@@ -758,17 +850,19 @@ export function main(
 		fetchPullRequests = fetchPullRequestsFromGitHub,
 		fetchWorkflowRuns = fetchWorkflowRunsFromGitHub,
 		harnessVersionAt = harnessVersionAtRepository,
+		budget = repositoryCostBudget(),
 		stdout = process.stdout,
 		stderr = process.stderr,
 	} = {},
 ) {
+	if (argv[0] === POST_MERGE_COMMAND) return runPostMerge(argv.slice(1), { stdout, stderr });
 	if (argv[0] === APPROVALS_COMMAND) return runApprovals(argv.slice(1), { stdout, stderr });
 	if (argv[0] === TOKENS_COMMAND) return runTokens(argv.slice(1), { stdout, stderr });
 	if (argv[0] === BLOCK_COMMAND) return runBlock(argv.slice(1), { stdout, stderr });
 	if (argv[0] === SECTION_COMMAND) return runSection(argv.slice(1), { stdout, stderr });
 	if (argv[0] === DIFF_COMMAND) return runDiff(argv.slice(1), { stdout, stderr });
 	if (argv[0] === CONTEXT_COMMAND) return runContext(argv.slice(1), { stdout, stderr });
-	return runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersionAt, stdout, stderr });
+	return runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersionAt, budget, stdout, stderr });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

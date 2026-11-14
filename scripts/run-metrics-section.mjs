@@ -1,6 +1,7 @@
 import { QUALITY_KEYS, renderRunMetricsComment } from './run-metrics-block.mjs';
+import { budgetThreshold, isOverBudget } from './run-metrics-budget.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
-import { EMPTY_CELL, PHASES, renderTokensTable } from './run-metrics-tokens.mjs';
+import { EMPTY_CELL, formatDollars, PARTIAL_COST_SUFFIX, PHASES, renderTokensTable } from './run-metrics-tokens.mjs';
 
 const SECTION_HEADING = '## Métricas';
 const BLOCK_SEPARATOR = '\n\n';
@@ -19,6 +20,9 @@ const RESUMED_YES = 'sí';
 const RESUMED_NO = 'no';
 const TRAILING_NEWLINE = /\n$/;
 const LINE_BREAKS = /\s*[\r\n]+\s*/g;
+const BUG_ID_SEPARATOR = ', ';
+export const POST_MERGE_BUGS_PREFIX = '- Bugs tras el merge:';
+export const QUALITY_SIGNALS_PREFIX = '- Señales de calidad:';
 
 function timeCell(at) {
 	const time = Date.parse(at ?? '');
@@ -93,23 +97,46 @@ function verdictLine(block) {
 	return block.verdict === null ? `- Veredicto: ${absentValue(block.nullReasons.verdict)}` : `- Veredicto: ${block.verdict}`;
 }
 
-function bulletLines(block) {
+export function postMergeBugsLine(bugs) {
+	const ids = bugs.length === 0 ? '' : ` (${bugs.join(BUG_ID_SEPARATOR)})`;
+	return `${POST_MERGE_BUGS_PREFIX} ${bugs.length}${ids}`;
+}
+
+function postMergeLines(block) {
+	const bugs = block.quality?.postMerge?.bugs;
+	return Array.isArray(bugs) ? [postMergeBugsLine(bugs)] : [];
+}
+
+function costWithPartialMark(total) {
+	return total.partial === true ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
+}
+
+function budgetLines(block, costs, budget) {
+	const total = costs?.total;
+	if (!isOverBudget(block.size, total?.dollars, budget)) return [];
+	const threshold = formatDollars(budgetThreshold(budget, block.size));
+	return [`- Presupuesto: excedido — coste ${costWithPartialMark(total)}, umbral ${threshold} (tamaño ${block.size})`];
+}
+
+function bulletLines(block, costs, budget) {
 	return [
 		`- Contadores: ${keyValues(Object.entries(block.counts))}`,
 		diffLine(block),
 		`- Reanudada: ${block.resumed === true ? RESUMED_YES : RESUMED_NO}`,
 		verdictLine(block),
 		`- Aprobaciones: ${block.approvals.count} (espera ${block.approvals.waitMinutes} min)`,
-		`- Señales de calidad: ${keyValues(QUALITY_KEYS.map((key) => [key, block.quality[key]]))}`,
+		`${QUALITY_SIGNALS_PREFIX} ${keyValues(QUALITY_KEYS.map((key) => [key, block.quality[key]]))}`,
+		...postMergeLines(block),
+		...budgetLines(block, costs, budget),
 	].join('\n');
 }
 
-export function renderMetricsSection(block, costs = null) {
+export function renderMetricsSection(block, costs = null, budget = null) {
 	const parts = [
 		SECTION_HEADING,
 		phasesTable(block.phases),
 		...(block.rounds.length === 0 ? [] : [roundsTable(block.rounds)]),
-		bulletLines(block),
+		bulletLines(block, costs, budget),
 		renderTokensTable(block.tokens, costs).replace(TRAILING_NEWLINE, ''),
 		renderRunMetricsComment(block),
 	];
