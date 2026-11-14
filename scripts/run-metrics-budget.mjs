@@ -10,9 +10,9 @@ export function isOverBudget(size, dollars, budget) {
 	return threshold !== null && Number.isFinite(dollars) && dollars > threshold;
 }
 
-export function repositoryCostBudget() {
+export function repositoryCostBudget(loadBinding = loadRepositoryBinding) {
 	try {
-		return loadRepositoryBinding().telemetry.cost_budget;
+		return loadBinding().telemetry?.cost_budget ?? null;
 	} catch {
 		return null;
 	}

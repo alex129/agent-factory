@@ -23,7 +23,7 @@ const PHASE_TABLE = { caption: '**Tokens por fase**', label: 'fase' };
 const TOTAL_LABEL = 'total';
 const UNPHASED_LABEL = 'sin fase';
 const NO_PRICE = 'sin precio';
-export const PARTIAL_COST_SUFFIX = ' (parcial)';
+const PARTIAL_COST_SUFFIX = ' (parcial)';
 const BLANK_LINE_BREAK = '\n\n';
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
 const COST_PRICE_FIELDS = { input: 'input', output: 'output', cacheRead: 'cacheRead', cacheCreation: 'cacheWrite' };
@@ -244,9 +244,13 @@ function costCell(dollars) {
 	return dollars === null || dollars === undefined ? NO_PRICE : formatDollars(dollars);
 }
 
+export function formatTotalDollars(total) {
+	return total.partial ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
+}
+
 function totalCostCell(total) {
 	if (total === null || total === undefined || total.dollars === null) return NO_PRICE;
-	return total.partial ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
+	return formatTotalDollars(total);
 }
 
 function unphasedBucket(tokens) {

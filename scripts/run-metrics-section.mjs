@@ -1,7 +1,7 @@
 import { QUALITY_KEYS, renderRunMetricsComment } from './run-metrics-block.mjs';
 import { budgetThreshold, isOverBudget } from './run-metrics-budget.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
-import { EMPTY_CELL, formatDollars, PARTIAL_COST_SUFFIX, PHASES, renderTokensTable } from './run-metrics-tokens.mjs';
+import { EMPTY_CELL, formatDollars, formatTotalDollars, PHASES, renderTokensTable } from './run-metrics-tokens.mjs';
 
 const SECTION_HEADING = '## Métricas';
 const BLOCK_SEPARATOR = '\n\n';
@@ -107,15 +107,11 @@ function postMergeLines(block) {
 	return Array.isArray(bugs) ? [postMergeBugsLine(bugs)] : [];
 }
 
-function costWithPartialMark(total) {
-	return total.partial === true ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
-}
-
 function budgetLines(block, costs, budget) {
 	const total = costs?.total;
 	if (!isOverBudget(block.size, total?.dollars, budget)) return [];
 	const threshold = formatDollars(budgetThreshold(budget, block.size));
-	return [`- Presupuesto: excedido — coste ${costWithPartialMark(total)}, umbral ${threshold} (tamaño ${block.size})`];
+	return [`- Presupuesto: excedido — coste ${formatTotalDollars(total)}, umbral ${threshold} (tamaño ${block.size})`];
 }
 
 function bulletLines(block, costs, budget) {

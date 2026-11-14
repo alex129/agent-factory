@@ -4717,6 +4717,15 @@ describe('cost budget in the aggregator', () => {
 		assert.equal(code, 0, stderr);
 		assert.deepEqual(sectionAfter(stdout, '## over budget'), ['No run over budget.']);
 	});
+
+	test('should list the run over the size-L threshold of the repository binding when no budget is injected', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => [{ number: 12, head: 'b-12', body: metricsBody(threeHundredDollarRun) }]),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(sectionAfter(stdout, '## over budget'), [...overBudgetHeader, '| #12 | FLUX-1234 | L | $300.00 | $250.00 |']);
+	});
 });
 
 describe('main section budget of the repository binding', () => {
@@ -5053,5 +5062,35 @@ describe('repositoryCostBudget', () => {
 
 	test('should return the S, M and L thresholds of harness/project.yaml', () => {
 		assert.deepEqual(repositoryCostBudget(), repositoryBudget);
+	});
+
+	test('should return null when the binding loader throws', () => {
+		assert.equal(
+			repositoryCostBudget(() => {
+				throw new Error('x');
+			}),
+			null,
+		);
+	});
+
+	test('should return null, not undefined, when the binding telemetry has no cost budget', () => {
+		assert.equal(
+			repositoryCostBudget(() => ({ telemetry: { receiver_id: 'r', events_log: 'e' } })),
+			null,
+		);
+	});
+
+	test('should return null when the binding has no telemetry', () => {
+		assert.equal(
+			repositoryCostBudget(() => ({})),
+			null,
+		);
+	});
+
+	test('should return the cost budget of the loaded binding when the loader returns one', () => {
+		assert.deepEqual(
+			repositoryCostBudget(() => ({ telemetry: { cost_budget: { S: 1, M: 2, L: 3 } } })),
+			{ S: 1, M: 2, L: 3 },
+		);
 	});
 });

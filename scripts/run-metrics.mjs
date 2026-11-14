@@ -14,6 +14,7 @@ import {
 	harnessVersionAtGit,
 	isHarnessVersion,
 	lookedUpHarnessVersion,
+	POST_MERGE_REASON_KEY,
 	renderRunMetricsComment,
 } from './run-metrics-block.mjs';
 import { budgetThreshold, isOverBudget, repositoryCostBudget } from './run-metrics-budget.mjs';
@@ -91,7 +92,6 @@ const INTEGER_ARGUMENT = /^\d+$/;
 const POST_MERGE_COMMAND = 'post-merge';
 const ISSUE_ID = /^[A-Z]+-\d+$/;
 const ISSUE_NUMBER_SEPARATOR = '-';
-const POST_MERGE_NULL_REASON = 'quality.postMerge';
 const NO_RUN_OVER_BUDGET = 'No run over budget.';
 const USAGE = [
 	'usage: node scripts/harness/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]',
@@ -113,9 +113,16 @@ const FIRST_JOB_START_FIELDS = '{startedAt: ([.jobs[].started_at | select(. != n
 
 export class RunMetricsError extends Error {}
 
+function lastRunMetricsComment(body) {
+	return typeof body === 'string' ? ([...body.matchAll(RUN_METRICS_COMMENT)].at(-1) ?? null) : null;
+}
+
 export function parseRunMetrics(body) {
-	const match = typeof body === 'string' ? ([...body.matchAll(RUN_METRICS_COMMENT)].at(-1) ?? null) : null;
-	if (!match) return null;
+	const match = lastRunMetricsComment(body);
+	return match === null ? null : runMetricsOfComment(match);
+}
+
+function runMetricsOfComment(match) {
 	const run = parseJson(match[1]);
 	if (!SCHEMA_VERSIONS.includes(run?.v)) {
 		throw new RunMetricsError(`unknown run-metrics schema version ${JSON.stringify(run?.v)}`);
@@ -719,7 +726,7 @@ function sortedUniqueIssueIds(ids) {
 }
 
 function withoutPostMergeNullReason(nullReasons) {
-	return Object.fromEntries(Object.entries(nullReasons).filter(([key]) => key !== POST_MERGE_NULL_REASON));
+	return Object.fromEntries(Object.entries(nullReasons).filter(([key]) => key !== POST_MERGE_REASON_KEY));
 }
 
 function withPostMergeBugs(run, bugs) {
@@ -741,34 +748,50 @@ function withPostMergeLine(body, bugs) {
 	return body;
 }
 
-function runPostMerge(args, { stdout, stderr }) {
+function parsePostMergeArgs(args) {
 	const [bodyFile, ...ids] = args;
-	if (bodyFile === undefined || !ids.every((id) => ISSUE_ID.test(id))) {
+	if (bodyFile === undefined || !ids.every((id) => ISSUE_ID.test(id))) return null;
+	return { bodyFile, ids };
+}
+
+function withPostMergeBugsRecorded(body, match, run, ids) {
+	const bugs = sortedUniqueIssueIds(ids);
+	return withPostMergeLine(withReplacedComment(body, match, withPostMergeBugs(run, bugs)), bugs);
+}
+
+function readBodyFile(bodyFile) {
+	try {
+		return { body: readFileSync(bodyFile, 'utf8') };
+	} catch (error) {
+		return { failure: `could not read the body: ${String(error?.message ?? error)}` };
+	}
+}
+
+function postMergeInputOf(bodyFile) {
+	const { body, failure } = readBodyFile(bodyFile);
+	if (failure !== undefined) return { failure };
+	const match = lastRunMetricsComment(body);
+	if (match === null) return { failure: 'the body has no run-metrics comment' };
+	try {
+		return { body, match, run: runMetricsOfComment(match) };
+	} catch (error) {
+		if (!(error instanceof RunMetricsError)) throw error;
+		return { failure: error.message };
+	}
+}
+
+function runPostMerge(args, { stdout, stderr }) {
+	const parsed = parsePostMergeArgs(args);
+	if (parsed === null) {
 		stderr.write(`run-metrics: ${POST_MERGE_COMMAND} takes a body file and issue ids like FLUX-123\n${USAGE}\n`);
 		return EXIT_USAGE;
 	}
-	let body;
-	try {
-		body = readFileSync(bodyFile, 'utf8');
-	} catch (error) {
-		stderr.write(`run-metrics: ${POST_MERGE_COMMAND}: could not read the body: ${String(error?.message ?? error)}\n`);
+	const { body, match, run, failure } = postMergeInputOf(parsed.bodyFile);
+	if (failure !== undefined) {
+		stderr.write(`run-metrics: ${POST_MERGE_COMMAND}: ${failure}\n`);
 		return EXIT_FAILURE;
 	}
-	const match = [...body.matchAll(RUN_METRICS_COMMENT)].at(-1) ?? null;
-	if (match === null) {
-		stderr.write(`run-metrics: ${POST_MERGE_COMMAND}: the body has no run-metrics comment\n`);
-		return EXIT_FAILURE;
-	}
-	let run;
-	try {
-		run = parseRunMetrics(body);
-	} catch (error) {
-		if (!(error instanceof RunMetricsError)) throw error;
-		stderr.write(`run-metrics: ${POST_MERGE_COMMAND}: ${error.message}\n`);
-		return EXIT_FAILURE;
-	}
-	const bugs = sortedUniqueIssueIds(ids);
-	stdout.write(withPostMergeLine(withReplacedComment(body, match, withPostMergeBugs(run, bugs)), bugs));
+	stdout.write(withPostMergeBugsRecorded(body, match, run, parsed.ids));
 	return EXIT_OK;
 }
 
