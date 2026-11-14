@@ -728,3 +728,57 @@ describe('ctx tests of another file with the same stem', () => {
 		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, ['apps/web/src/lib/format.test.ts'], result.stdout);
 	});
 });
+
+describe('ctx importers resolved by specifier', () => {
+	const runWithUnknownGraph = (files, args) =>
+		withFixtureRepo(({ repo, graph }) => {
+			commitFiles(repo, files);
+			const unknownGraph = join(dirname(graph), 'graphify-unknown');
+			writeExecutable(unknownGraph, `process.stdout.write(${JSON.stringify("No node matching 'x' found.\n")});`);
+			return runCtx(repo, args, unknownGraph);
+		});
+
+	const messages = 'src/messages/en/business.json';
+	const coverageTest = 'src/i18n/coverage.test.ts';
+	const jsonFiles = {
+		[messages]: '{ "title": "Business" }\n',
+		[coverageTest]: "import business from '../messages/en/business.json';\n\ntest('covers', () => business);\n",
+	};
+
+	test('should list a test that imports a json file with its extension under --tests', () => {
+		const result = runWithUnknownGraph(jsonFiles, ['--file', messages, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [coverageTest], result.stdout);
+	});
+
+	test('should list the importer of a json file in the git grep fallback when the graph has no node for it', () => {
+		const result = runWithUnknownGraph(jsonFiles, ['--file', messages, '--consumers']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [GRAPH_FALLBACK_LINE, coverageTest], result.stdout);
+	});
+
+	const webConfig = 'apps/web/src/config/config.ts';
+	const webConfigTest = 'apps/web/tests/settings.test.ts';
+	const aliasFiles = {
+		[webConfig]: 'export const config = { app: "web" };\n',
+		'apps/backend/src/config/config.ts': 'export const config = { app: "backend" };\n',
+		[webConfigTest]: "import { config } from '@/config/config';\n\ntest('reads web config', () => config);\n",
+		'apps/backend/tests/settings.test.ts': "import { config } from '@/config/config';\n\ntest('reads backend config', () => config);\n",
+	};
+
+	test('should list only the same environment test that imports the file through an alias under --tests', () => {
+		const result = runWithUnknownGraph(aliasFiles, ['--file', webConfig, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [webConfigTest], result.stdout);
+	});
+
+	test('should list only the same environment importer through an alias in the git grep fallback when the graph has no node for the file', () => {
+		const result = runWithUnknownGraph(aliasFiles, ['--file', webConfig, '--consumers']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [GRAPH_FALLBACK_LINE, webConfigTest], result.stdout);
+	});
+});

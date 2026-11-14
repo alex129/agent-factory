@@ -4,6 +4,7 @@ import path from 'node:path';
 import { isNonEmptyString } from '../../../harness/hooks/lib/approval-log.mjs';
 import { escapeRegExp } from '../build.mjs';
 import { COMMAND_MAX_BUFFER } from '../diff-size.mjs';
+import { environmentsOf } from './ctx-conventions.mjs';
 import { gitGrep } from './ctx-git.mjs';
 import { fileStem, isFile, nulFields, orNone, uniqueSorted, withoutExtension } from './ctx-text.mjs';
 
@@ -19,6 +20,8 @@ const IMPORT_SPECIFIER = /(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g;
 const CODE_EXTENSION = /\.[cm]?[jt]sx?$/;
 const RELATIVE_SPECIFIER = '.';
 const BARE_ALIAS = '@';
+const SOURCE_ALIAS = '@/';
+const SOURCE_FOLDER = 'src';
 
 function graphNodeId(file) {
 	return withoutExtension(file)
@@ -47,32 +50,50 @@ function graphAnswer(root, file) {
 	return { consumers: uniqueSorted(consumers), truncated: GRAPH_TRUNCATION.test(result.stdout) };
 }
 
-function pathInsidePackage(specifier) {
+function isSpecifierOf(resolved, file) {
+	if (resolved === file) return true;
+	return CODE_EXTENSION.test(file) && resolved.replace(CODE_EXTENSION, '') === withoutExtension(file);
+}
+
+function sourceFolderOf(workspaces, importer) {
+	const workspace = workspaces.filter((prefix) => importer.startsWith(prefix)).sort((left, right) => right.length - left.length)[0];
+	return workspace === undefined ? null : path.posix.join(workspace, SOURCE_FOLDER);
+}
+
+function packageSpecifierResolvesTo(specifier, file) {
 	const segments = specifier.split('/');
-	const scoped = segments[0].startsWith(BARE_ALIAS) && segments[0] !== BARE_ALIAS;
-	return segments.slice(scoped ? 2 : 1).join('/');
+	const scoped = segments[0].startsWith(BARE_ALIAS);
+	const name = segments[scoped ? 1 : 0];
+	const inside = segments.slice(scoped ? 2 : 1).join('/');
+	if (name === undefined || inside === '') return false;
+	const folders = file.split('/');
+	const packageFolder = folders.indexOf(name);
+	if (packageFolder === -1) return false;
+	return folders.slice(packageFolder + 1).some((_, start) => isSpecifierOf(inside, folders.slice(packageFolder + 1 + start).join('/')));
 }
 
-function resolvesTo(importer, specifier, target) {
-	const bare = specifier.replace(CODE_EXTENSION, '');
-	if (bare.startsWith(RELATIVE_SPECIFIER)) return path.posix.join(path.posix.dirname(importer), bare) === target;
-	const inside = pathInsidePackage(bare);
-	return inside !== '' && (target === inside || target.endsWith(`/${inside}`));
+function resolvesTo(workspaces, importer, specifier, file) {
+	if (specifier.startsWith(RELATIVE_SPECIFIER)) return isSpecifierOf(path.posix.join(path.posix.dirname(importer), specifier), file);
+	if (specifier.startsWith(SOURCE_ALIAS)) {
+		const sourceFolder = sourceFolderOf(workspaces, importer);
+		return sourceFolder !== null && isSpecifierOf(path.posix.join(sourceFolder, specifier.slice(SOURCE_ALIAS.length)), file);
+	}
+	return packageSpecifierResolvesTo(specifier, file);
 }
 
-function importsFile(root, importer, target) {
+function importsFile(root, workspaces, importer, file) {
 	const absolute = path.join(root, importer);
 	if (!isFile(absolute)) return false;
 	const specifiers = [...readFileSync(absolute, 'utf8').matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
-	return specifiers.some((specifier) => resolvesTo(importer, specifier, target));
+	return specifiers.some((specifier) => resolvesTo(workspaces, importer, specifier, file));
 }
 
 export function importingFiles(root, file) {
 	const stem = escapeRegExp(fileStem(file));
 	const importPattern = `(from|import|require)[[:space:]]*\\(?[[:space:]]*['"]([^'"]*/)?${stem}(\\.[a-z]+)?['"]`;
 	const candidates = nulFields(gitGrep(root, ['-l', '-z', '-E', '--untracked', '-e', importPattern]));
-	const target = withoutExtension(file);
-	return uniqueSorted(candidates.filter((candidate) => candidate !== file && importsFile(root, candidate, target)));
+	const workspaces = environmentsOf(root).flatMap(({ paths }) => paths);
+	return uniqueSorted(candidates.filter((candidate) => candidate !== file && importsFile(root, workspaces, candidate, file)));
 }
 
 export function consumerLines(root, file) {

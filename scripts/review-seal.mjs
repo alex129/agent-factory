@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -14,6 +13,7 @@ import {
 	topLevelSectionLines,
 	withoutTrailingComment,
 } from './binding-text-reader.mjs';
+import { runGit } from './diff-size.mjs';
 
 const HARNESS_EXCLUDED_PATTERNS = ['openspec/learnings/**', 'openspec/changes/**', 'openspec/specs/**', 'graphify-out/**'];
 
@@ -45,7 +45,6 @@ const RAW_META_NEW_BLOB_INDEX = 3;
 const NUL = '\0';
 const COMMIT_SEPARATOR = '\x1e';
 const FIELD_SEPARATOR = '\x1f';
-const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const EXIT_PASS = 0;
 const EXIT_FAIL = 1;
 const EXIT_USAGE = 2;
@@ -117,10 +116,6 @@ function patternMatcher(pattern) {
 function exclusionAt(repo, mergeBase) {
 	const matchers = [...HARNESS_EXCLUDED_PATTERNS, ...projectExcludedPatternsAt(repo, mergeBase)].map(patternMatcher);
 	return (repoPath) => matchers.some((matches) => matches(repoPath));
-}
-
-function runGit(repo, args) {
-	return execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 function hasMergeInProgress(repo) {
