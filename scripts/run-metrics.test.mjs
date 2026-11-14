@@ -11,7 +11,7 @@ import { aggregate, estimateCost, harnessCohorts, main, parseRunMetrics, RunMetr
 import * as approvalsModule from './run-metrics-approvals.mjs';
 import * as blockModule from './run-metrics-block.mjs';
 import { renderMetricsSection } from './run-metrics-section.mjs';
-import { renderTokensTable, summarizeTokens } from './run-metrics-tokens.mjs';
+import { collectRunEvents, costsOfRun, renderTokensTable, summarizeCollectedRun, summarizeTokens } from './run-metrics-tokens.mjs';
 
 const { summarizeApprovals } = approvalsModule;
 
@@ -1286,32 +1286,6 @@ test('should export the tokens and diff size functions from their own modules an
 });
 
 describe('renderTokensTable', () => {
-	const measured = {
-		total: bucket(350, 40, 300, 150, 0.375),
-		byRole: { leader: bucket(150, 15, 300, 150, 0.5), implementer: bucket(200, 20, 0, 0, 0), auxiliary: bucket(0, 5, 0, 0, null) },
-		byPhase: { review: bucket(0, 5, 0, 0, null), implement: bucket(200, 20, 0, 0, 0), plan: bucket(150, 15, 300, 150, 0.5) },
-		byModel: { [opus]: bucket(350, 40, 300, 150, 0.375) },
-		unmeasuredReason: null,
-	};
-
-	test('should render one row per role and then one row per phase with the six token columns', () => {
-		const rows = tableRows(renderTokensTable(measured));
-
-		assert.deepEqual(rows[0]?.slice(1), tokenColumns);
-		const rowOf = (label) => rows.find((cells) => cells[0] === label);
-		assert.deepEqual(rowOf('leader'), ['leader', '150', '15', '300', '150', '50.0%', '615']);
-		assert.deepEqual(rowOf('implementer'), ['implementer', '200', '20', '0', '0', '0.0%', '220']);
-		assert.deepEqual(rowOf('auxiliary'), ['auxiliary', '0', '5', '0', '0', '—', '5']);
-		assert.deepEqual(rowOf('plan'), ['plan', '150', '15', '300', '150', '50.0%', '615']);
-		assert.deepEqual(rowOf('implement'), ['implement', '200', '20', '0', '0', '0.0%', '220']);
-		assert.deepEqual(rowOf('review'), ['review', '0', '5', '0', '0', '—', '5']);
-		assert.deepEqual(
-			rows.slice(1).map(([label]) => label),
-			['leader', 'implementer', 'auxiliary', 'plan', 'implement', 'review'],
-			'the role rows do not come first or the phase rows are not in phase order',
-		);
-	});
-
 	test('should say no medido with the reason when the tokens are not measured', () => {
 		assert.match(renderTokensTable(unmeasuredTokens('Codex')), /no medido \(Codex\)/);
 		assert.match(renderTokensTable(unmeasuredTokens('receptor no disponible')), /no medido \(receptor no disponible\)/);
@@ -1370,14 +1344,8 @@ describe('main tokens', () => {
 
 		assert.equal(code, 0);
 		const rows = tableRows(stdout);
-		assert.deepEqual(
-			rows.find((cells) => cells[0] === 'leader'),
-			['leader', '100', '10', '300', '100', '60.0%', '510'],
-		);
-		assert.deepEqual(
-			rows.find((cells) => cells[0] === 'plan'),
-			['plan', '100', '10', '300', '100', '60.0%', '510'],
-		);
+		assert.deepEqual(rows.find((cells) => cells[0] === 'leader')?.slice(0, 7), ['leader', '100', '10', '300', '100', '60.0%', '510']);
+		assert.deepEqual(rows.find((cells) => cells[0] === 'plan')?.slice(0, 7), ['plan', '100', '10', '300', '100', '60.0%', '510']);
 	});
 
 	test('should print all-null tokens with the reason Codex and exit 0 when --codex is passed', () => {
@@ -1440,6 +1408,334 @@ describe('main tokens', () => {
 
 		assert.equal(result.status, 0, result.stderr);
 		assert.deepEqual(JSON.parse(result.stdout).total, leaderBucket);
+	});
+});
+
+const defaultPrices = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'model-prices.json'), 'utf8'));
+
+const tokenTableColumns = [...tokenColumns, 'coste'];
+
+const tokenCountColumns = [1, 2, 3, 4, 6];
+
+function defaultPriceOf(model) {
+	const [prefix] = Object.keys(defaultPrices.models)
+		.filter((candidate) => model.startsWith(candidate))
+		.sort((left, right) => right.length - left.length);
+	return prefix === undefined ? null : defaultPrices.models[prefix];
+}
+
+function dollarsOf(events) {
+	return events.reduce((sum, { model, input, output, cacheRead, cacheCreation }) => {
+		const price = defaultPriceOf(model);
+		assert.ok(price !== null, `${model} has no price in model-prices.json`);
+		return sum + (input * price.input + output * price.output + cacheRead * price.cacheRead + cacheCreation * price.cacheWrite) / 1_000_000;
+	}, 0);
+}
+
+function dollarCell(events) {
+	return `$${dollarsOf(events).toFixed(2)}`;
+}
+
+function tokenTablesOf(stdout) {
+	const [roleCaption, roleTable = '', phaseCaption, phaseTable = ''] = stdout.replace(/\n$/, '').split('\n\n');
+	return { roleCaption, roleTable, phaseCaption, phaseTable, roleRows: tableRows(roleTable), phaseRows: tableRows(phaseTable) };
+}
+
+function rowOf(rows, label) {
+	return rows.find((cells) => cells[0] === label);
+}
+
+function columnSums(rows) {
+	return tokenCountColumns.map((column) => rows.reduce((sum, cells) => sum + Number(cells[column]), 0));
+}
+
+function countCells(row) {
+	return tokenCountColumns.map((column) => Number(row?.[column]));
+}
+
+describe('main tokens tables by role and by phase', () => {
+	const tableSessionLog = sessionLogOf(
+		['s1'],
+		[
+			{ session: 's1', agentId: 'a1', agentType: 'implementer' },
+			{ session: 's1', agentId: 'a2', agentType: 'reviewer-tests' },
+		],
+	);
+	const planLeader = tokenEvent('2026-11-05T08:05:00Z', { input: 1_234_567, output: 123_457, cacheRead: 2_345_679, cacheCreation: 456_791 });
+	const implementImplementer = tokenEvent('2026-11-05T08:20:00Z', {
+		agentId: 'a1',
+		model: sonnet,
+		input: 512_345,
+		output: 51_237,
+		cacheRead: 1_012_347,
+	});
+	const gapLeader = tokenEvent('2026-11-05T08:35:00Z', { input: 203_457, output: 20_351 });
+	const reviewImplementer = tokenEvent('2026-11-05T08:50:00Z', {
+		agentId: 'a1',
+		model: sonnet,
+		input: 301_237,
+		output: 30_129,
+		cacheRead: 600_431,
+		cacheCreation: 100_237,
+	});
+	const reviewLeader = tokenEvent('2026-11-05T08:55:00Z', { input: 100_391, output: 10_217, cacheCreation: 50_129 });
+	const reviewUnpriced = tokenEvent('2026-11-05T08:57:00Z', { agentId: 'a2', model: 'acme-model-1', input: 10_000, output: 1_000 });
+	const phasedEvents = [planLeader, implementImplementer, reviewImplementer, reviewLeader];
+	const gappedEvents = [planLeader, implementImplementer, gapLeader, reviewImplementer, reviewLeader];
+
+	function runTokensTable(events) {
+		return withTokensRun({ events, sessionLog: tableSessionLog }, ({ log, metricsFile }) =>
+			runMain(['tokens', log, metricsFile, '--table'], unreachableFetch),
+		);
+	}
+
+	test('should print a Tokens por rol caption and table with one row per role in first-event order and a total row summing the role rows', () => {
+		const { code, stdout, stderr } = runTokensTable(gappedEvents);
+
+		assert.equal(code, 0, stderr);
+		const { roleCaption, roleTable, roleRows } = tokenTablesOf(stdout);
+		assert.equal(roleCaption, '**Tokens por rol**', stdout);
+		assert.equal(roleTable.split('\n')[0], '| rol | entrada | salida | lectura caché | escritura caché | % caché | total | coste |');
+		assert.deepEqual(roleRows[0], ['rol', ...tokenTableColumns]);
+		assert.deepEqual(
+			roleRows.slice(1).map(([label]) => label),
+			['leader', 'implementer', 'total'],
+		);
+		const total = rowOf(roleRows, 'total');
+		assert.deepEqual(countCells(total), columnSums(roleRows.slice(1, -1)));
+		const [input, , cacheRead, cacheCreation] = countCells(total);
+		const ratio = Math.round((cacheRead / (input + cacheRead + cacheCreation)) * 1000) / 1000;
+		assert.equal(total?.[5], `${(ratio * 100).toFixed(1)}%`);
+	});
+
+	test('should keep the role and phase figures and the — cache cell of a role or phase with no input in the two tables', () => {
+		const events = [
+			tokenEvent('2026-11-05T08:05:00Z', { input: 150, output: 15, cacheRead: 300, cacheCreation: 150 }),
+			tokenEvent('2026-11-05T08:20:00Z', { agentId: 'a1', input: 200, output: 20 }),
+			tokenEvent('2026-11-05T08:50:00Z', { querySource: 'auxiliary', output: 5 }),
+		];
+
+		const { code, stdout, stderr } = runTokensTable(events);
+
+		assert.equal(code, 0, stderr);
+		const { roleRows, phaseRows } = tokenTablesOf(stdout);
+		assert.deepEqual(
+			roleRows.slice(1).map((cells) => cells.slice(0, 7)),
+			[
+				['leader', '150', '15', '300', '150', '50.0%', '615'],
+				['implementer', '200', '20', '0', '0', '0.0%', '220'],
+				['auxiliary', '0', '5', '0', '0', '—', '5'],
+				['total', '350', '40', '300', '150', '37.5%', '840'],
+			],
+		);
+		assert.deepEqual(
+			phaseRows.slice(1).map((cells) => cells.slice(0, 7)),
+			[
+				['plan', '150', '15', '300', '150', '50.0%', '615'],
+				['implement', '200', '20', '0', '0', '0.0%', '220'],
+				['review', '0', '5', '0', '0', '—', '5'],
+				['total', '350', '40', '300', '150', '37.5%', '840'],
+			],
+		);
+	});
+
+	test('should print a separate Tokens por fase caption and table with the phase rows in phase order and a total row identical to the role total', () => {
+		const { code, stdout, stderr } = runTokensTable(phasedEvents);
+
+		assert.equal(code, 0, stderr);
+		const { phaseCaption, phaseTable, roleRows, phaseRows } = tokenTablesOf(stdout);
+		assert.equal(phaseCaption, '**Tokens por fase**', stdout);
+		assert.equal(phaseTable.split('\n')[0], '| fase | entrada | salida | lectura caché | escritura caché | % caché | total | coste |');
+		assert.deepEqual(phaseRows[0], ['fase', ...tokenTableColumns]);
+		assert.deepEqual(
+			phaseRows.slice(1).map(([label]) => label),
+			['plan', 'implement', 'review', 'total'],
+		);
+		const roleTotal = rowOf(roleRows, 'total');
+		assert.ok(roleTotal !== undefined, stdout);
+		assert.deepEqual(rowOf(phaseRows, 'total'), roleTotal);
+		assert.deepEqual(countCells(roleTotal), columnSums(phaseRows.slice(1, -1)));
+	});
+
+	test('should add a sin fase row before total holding the events outside every phase, so the phase rows sum to the total', () => {
+		const { code, stdout, stderr } = runTokensTable(gappedEvents);
+
+		assert.equal(code, 0, stderr);
+		const { phaseRows } = tokenTablesOf(stdout);
+		assert.deepEqual(
+			phaseRows.slice(1).map(([label]) => label),
+			['plan', 'implement', 'review', 'sin fase', 'total'],
+			stdout,
+		);
+		assert.deepEqual(rowOf(phaseRows, 'sin fase')?.slice(0, 7), ['sin fase', '203457', '20351', '0', '0', '0.0%', '223808']);
+		assert.deepEqual(countCells(rowOf(phaseRows, 'total')), columnSums(phaseRows.slice(1, -1)));
+	});
+
+	test('should show the dollar cost of every row and of both totals when every model of the run has a price', () => {
+		assert.ok(defaultPriceOf(opus) !== null && defaultPriceOf(sonnet) !== null, 'the fixture models must have a default price');
+
+		const { code, stdout, stderr } = runTokensTable(gappedEvents);
+
+		assert.equal(code, 0, stderr);
+		const { roleRows, phaseRows } = tokenTablesOf(stdout);
+		const costs = (rows) => Object.fromEntries(rows.slice(1).map((cells) => [cells[0], cells[7]]));
+		assert.deepEqual(costs(roleRows), {
+			leader: dollarCell([planLeader, gapLeader, reviewLeader]),
+			implementer: dollarCell([implementImplementer, reviewImplementer]),
+			total: dollarCell(gappedEvents),
+		});
+		assert.deepEqual(costs(phaseRows), {
+			plan: dollarCell([planLeader]),
+			implement: dollarCell([implementImplementer]),
+			review: dollarCell([reviewImplementer, reviewLeader]),
+			'sin fase': dollarCell([gapLeader]),
+			total: dollarCell(gappedEvents),
+		});
+	});
+
+	test('should read sin precio in the cost of a row with an unpriced model and a partial priced sum in both totals', () => {
+		assert.equal(defaultPriceOf(reviewUnpriced.model), null, 'the unpriced fixture model must have no default price');
+
+		const { code, stdout, stderr } = runTokensTable([...gappedEvents, reviewUnpriced]);
+
+		assert.equal(code, 0, stderr);
+		const { roleRows, phaseRows } = tokenTablesOf(stdout);
+		const costs = (rows) => Object.fromEntries(rows.slice(1).map((cells) => [cells[0], cells[7]]));
+		const partialTotal = `${dollarCell(gappedEvents)} (parcial)`;
+		assert.deepEqual(costs(roleRows), {
+			leader: dollarCell([planLeader, gapLeader, reviewLeader]),
+			implementer: dollarCell([implementImplementer, reviewImplementer]),
+			'reviewer-tests': 'sin precio',
+			total: partialTotal,
+		});
+		assert.deepEqual(costs(phaseRows), {
+			plan: dollarCell([planLeader]),
+			implement: dollarCell([implementImplementer]),
+			review: 'sin precio',
+			'sin fase': dollarCell([gapLeader]),
+			total: partialTotal,
+		});
+	});
+
+	test('should read sin precio in every cost cell, both totals included, when no model of the run has a price', () => {
+		const { code, stdout, stderr } = runTokensTable([reviewUnpriced]);
+
+		assert.equal(code, 0, stderr);
+		const { roleRows, phaseRows } = tokenTablesOf(stdout);
+		assert.deepEqual(
+			[...roleRows.slice(1), ...phaseRows.slice(1)].map((cells) => [cells[0], cells[7]]),
+			[
+				['reviewer-tests', 'sin precio'],
+				['total', 'sin precio'],
+				['review', 'sin precio'],
+				['total', 'sin precio'],
+			],
+			stdout,
+		);
+	});
+
+	test('should still print only the Tokens no medido line with its reason and no table when the tokens are not measured', () => {
+		const { code, stdout, stderr } = runTokensTable([]);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(stdout, 'Tokens: no medido (telemetría no activada)\n');
+	});
+});
+
+describe('costsOfRun and the cost cells of renderTokensTable', () => {
+	const costSessionLog = sessionLogOf(['s1'], [{ session: 's1', agentId: 'a1', agentType: 'implementer' }]);
+	const planOpus = tokenEvent('2026-11-05T08:05:00Z', { input: 1_000_000 });
+	const implementSonnet = tokenEvent('2026-11-05T08:20:00Z', { agentId: 'a1', model: sonnet, input: 1_000_000, output: 100_000 });
+	const gapOpus = tokenEvent('2026-11-05T08:35:00Z', { output: 50_000 });
+	const reviewUnpricedLeader = tokenEvent('2026-11-05T08:50:00Z', { model: 'acme-model-1', input: 10 });
+	const pricedEvents = [planOpus, implementSonnet, gapOpus];
+	const mixedEvents = [...pricedEvents, reviewUnpricedLeader];
+
+	function collectedRun(events, codex = false) {
+		return collectRunEvents({ events, sessionLog: costSessionLog, metricsText: runMetricsText, codex });
+	}
+
+	function costCellsOf(table) {
+		const { roleRows, phaseRows } = tokenTablesOf(table);
+		return [...roleRows.slice(1), ...phaseRows.slice(1)].map((cells) => [cells[0], cells[7]]);
+	}
+
+	test('should give the dollars of each role, phase and unphased row and a whole total when every model has a price', () => {
+		assert.deepEqual(costsOfRun(collectedRun(pricedEvents), priceTable), {
+			byRole: { leader: 6.25, implementer: 4.5 },
+			byPhase: { plan: 5, implement: 4.5 },
+			unphased: 1.25,
+			total: { dollars: 10.75, partial: false },
+		});
+	});
+
+	test('should give a null cost to a role and a phase mixing a priced and an unpriced model while their priced part still counts in a partial total', () => {
+		const run = collectedRun(mixedEvents);
+
+		assert.deepEqual(costsOfRun(run, priceTable), {
+			byRole: { leader: null, implementer: 4.5 },
+			byPhase: { plan: 5, implement: 4.5, review: null },
+			unphased: 1.25,
+			total: { dollars: 10.75, partial: true },
+		});
+		assert.deepEqual(costCellsOf(renderTokensTable(summarizeCollectedRun(run), costsOfRun(run, priceTable))), [
+			['leader', 'sin precio'],
+			['implementer', '$4.50'],
+			['total', '$10.75 (parcial)'],
+			['plan', '$5.00'],
+			['implement', '$4.50'],
+			['review', 'sin precio'],
+			['sin fase', '$1.25'],
+			['total', '$10.75 (parcial)'],
+		]);
+	});
+
+	test('should give a null unphased cost when every event falls in a phase', () => {
+		assert.equal(costsOfRun(collectedRun([planOpus, implementSonnet]), priceTable)?.unphased, null);
+	});
+
+	test('should read sin precio in every cost cell, both totals included, when the price table could not be read', () => {
+		const run = collectedRun(pricedEvents);
+
+		assert.deepEqual(costCellsOf(renderTokensTable(summarizeCollectedRun(run), costsOfRun(run, null))), [
+			['leader', 'sin precio'],
+			['implementer', 'sin precio'],
+			['total', 'sin precio'],
+			['plan', 'sin precio'],
+			['implement', 'sin precio'],
+			['sin fase', 'sin precio'],
+			['total', 'sin precio'],
+		]);
+	});
+
+	test('should read sin precio in every cost cell when renderTokensTable gets no costs', () => {
+		const cells = costCellsOf(renderTokensTable(summarizeCollectedRun(collectedRun(pricedEvents))));
+
+		assert.ok(cells.length > 0);
+		assert.deepEqual(
+			cells.filter(([, cost]) => cost !== 'sin precio'),
+			[],
+		);
+	});
+
+	test('should give null costs for an unmeasured run, a Codex run or a run with no event', () => {
+		assert.equal(costsOfRun(collectedRun([]), priceTable), null);
+		assert.equal(costsOfRun(collectedRun(pricedEvents, true), priceTable), null);
+		assert.equal(costsOfRun(collectRunEvents({ events: pricedEvents, sessionLog: null, metricsText: runMetricsText }), priceTable), null);
+	});
+
+	test('should pass the costs through to the token part of renderMetricsSection and keep rendering with the block alone', () => {
+		const args = blockArgsOf({ events: pricedEvents, sessionLog: costSessionLog });
+		const block = buildRunMetricsBlock(args);
+		const costs = costsOfRun(collectRunEvents(args), priceTable);
+
+		const withCosts = renderMetricsSection(block, costs);
+		const withoutCosts = renderMetricsSection(block);
+
+		assert.ok(withCosts.includes(renderTokensTable(block.tokens, costs).replace(/\n$/, '')), withCosts);
+		assert.ok(withCosts.includes('| total | 2000000 | 150000 | 0 | 0 | 0.0% | 2150000 | $10.75 |'), withCosts);
+		assert.ok(withoutCosts.includes(renderTokensTable(block.tokens).replace(/\n$/, '')), withoutCosts);
+		assert.equal(withCosts.split('\n\n').at(-1), withoutCosts.split('\n\n').at(-1));
 	});
 });
 
@@ -2563,6 +2859,12 @@ describe('main section', () => {
 		assert.match(failedDiffLine ?? '', /^- Diff: — \(error: .+\)$/);
 	});
 
+	function tokenPartOf(stdout) {
+		const parts = stdout.split('\n\n');
+		const bullets = parts.findIndex((part) => part.startsWith('- Contadores: '));
+		return `${parts.slice(bullets + 1, -1).join('\n\n')}\n`;
+	}
+
 	test('should print the same tokens table as tokens --table and the same last line as block for the same files, with ## Métricas first, also for a Codex run', () => {
 		for (const extraArgs of [[], ['--codex']]) {
 			const { section, block, tokensTable } = runSection({ events: sectionEvents }, extraArgs);
@@ -2571,9 +2873,33 @@ describe('main section', () => {
 			const parts = section.stdout.split('\n\n');
 			assert.equal(parts[0], '## Métricas', `the section does not start with its heading for ${extraArgs.join(' ')}`);
 			assert.equal(parts.at(-1), block.stdout, `the last line is not the block output for ${extraArgs.join(' ')}`);
-			assert.equal(`${parts.at(-2)}\n`, tokensTable.stdout, `the tokens table differs from tokens --table for ${extraArgs.join(' ')}`);
+			assert.equal(tokenPartOf(section.stdout), tokensTable.stdout, `the tokens part differs from tokens --table for ${extraArgs.join(' ')}`);
 			assert.ok(section.stdout.endsWith(' -->\n') && !section.stdout.endsWith('\n\n'), 'the section does not end with one newline after the comment');
 		}
+	});
+
+	test('should print the role and phase token tables with their captions as its token part, the same as tokens --table', () => {
+		const { section, tokensTable } = runSection({ events: sectionEvents });
+
+		assert.equal(section.code, 0, section.stderr);
+		const tokenPart = tokenPartOf(section.stdout);
+		assert.equal(tokenPart, tokensTable.stdout);
+		const { roleCaption, phaseCaption, roleRows, phaseRows } = tokenTablesOf(tokenPart);
+		assert.equal(roleCaption, '**Tokens por rol**', tokenPart);
+		assert.equal(phaseCaption, '**Tokens por fase**', tokenPart);
+		assert.equal(roleRows.at(-1)?.[0], 'total');
+		assert.deepEqual(phaseRows.at(-1), roleRows.at(-1));
+	});
+
+	test('should keep the run-metrics comment at schema 4 with no cost or money field, identical to the block output, when the tables show costs', () => {
+		const { section, block } = runSection({ events: sectionEvents });
+
+		assert.equal(block.code, 0, block.stderr);
+		assert.equal(section.stdout.split('\n\n').at(-1), block.stdout);
+		assert.match(block.stdout, /^<!-- run-metrics \{.*\} -->\n$/);
+		const json = block.stdout.slice('<!-- run-metrics '.length, -' -->\n'.length);
+		assert.equal(JSON.parse(json).v, 4);
+		assert.equal(/coste|cost|\$|precio|dollar|usd/i.test(json), false, json);
 	});
 
 	test('should return 2 with the usage on stderr and print nothing when the section subcommand lacks an operand, has one too many or an unknown flag', () => {

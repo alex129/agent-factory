@@ -104,13 +104,13 @@ function bulletLines(block) {
 	].join('\n');
 }
 
-export function renderMetricsSection(block) {
+export function renderMetricsSection(block, costs = null) {
 	const parts = [
 		SECTION_HEADING,
 		phasesTable(block.phases),
 		...(block.rounds.length === 0 ? [] : [roundsTable(block.rounds)]),
 		bulletLines(block),
-		renderTokensTable(block.tokens).replace(TRAILING_NEWLINE, ''),
+		renderTokensTable(block.tokens, costs).replace(TRAILING_NEWLINE, ''),
 		renderRunMetricsComment(block),
 	];
 	return `${parts.join(BLOCK_SEPARATOR)}\n`;

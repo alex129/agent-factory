@@ -16,8 +16,17 @@ const CACHE_RATIO_FACTOR = 1000;
 const PERCENT = 100;
 const MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
 export const MILESTONE_START = 'start';
-const TOKEN_TABLE_HEADER = '| rol / fase | entrada | salida | lectura caché | escritura caché | % caché | total |';
-const TOKEN_TABLE_SEPARATOR = '|---|---|---|---|---|---|---|';
+const TOKEN_TABLE_COLUMNS = ['entrada', 'salida', 'lectura caché', 'escritura caché', '% caché', 'total', 'coste'];
+const TOKEN_TABLE_SEPARATOR = '|---|---|---|---|---|---|---|---|';
+const ROLE_TABLE = { caption: '**Tokens por rol**', label: 'rol' };
+const PHASE_TABLE = { caption: '**Tokens por fase**', label: 'fase' };
+const TOTAL_LABEL = 'total';
+const UNPHASED_LABEL = 'sin fase';
+const NO_PRICE = 'sin precio';
+const PARTIAL_COST_SUFFIX = ' (parcial)';
+const TABLE_SEPARATOR = '\n\n';
+const TOKENS_PER_PRICE_UNIT = 1_000_000;
+const COST_PRICE_FIELDS = { input: 'input', output: 'output', cacheRead: 'cacheRead', cacheCreation: 'cacheWrite' };
 
 export function numberOrZero(value) {
 	return Number.isFinite(value) ? value : 0;
@@ -49,14 +58,18 @@ export function bucketOf(events) {
 	return { ...sums, cacheRatio: cacheRatio(sums) };
 }
 
-export function bucketsBy(events, labelOf) {
+function groupsBy(events, labelOf) {
 	const groups = new Map();
 	for (const event of events) {
 		const label = labelOf(event);
 		if (label === null) continue;
 		groups.set(label, [...(groups.get(label) ?? []), event]);
 	}
-	return Object.fromEntries([...groups].map(([label, group]) => [label, bucketOf(group)]));
+	return groups;
+}
+
+export function bucketsBy(events, labelOf) {
+	return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, bucketOf(group)]));
 }
 
 function nextStartAfter(spans, start) {
@@ -168,14 +181,107 @@ export function summarizeTokens(input) {
 	return summarizeCollectedRun(collectRunEvents(input));
 }
 
-function tokenRow(label, bucket) {
-	const cells = [label, ...TOKEN_FIELDS.map((field) => String(bucket[field])), formatCachePercent(bucket.cacheRatio), String(bucketTotal(bucket))];
+export function priceOf(model, prices) {
+	const [prefix] = Object.keys(prices?.models ?? {})
+		.filter((candidate) => model.startsWith(candidate))
+		.sort((left, right) => right.length - left.length);
+	if (prefix === undefined) return null;
+	const price = prices.models[prefix];
+	return Object.values(COST_PRICE_FIELDS).every((field) => Number.isFinite(price?.[field])) ? price : null;
+}
+
+export function bucketCost(bucket, price) {
+	return Object.entries(COST_PRICE_FIELDS).reduce(
+		(sum, [tokenField, priceField]) => sum + (numberOrZero(bucket[tokenField]) * price[priceField]) / TOKENS_PER_PRICE_UNIT,
+		0,
+	);
+}
+
+export function formatDollars(dollars) {
+	return dollars === null ? EMPTY_CELL : `$${dollars.toFixed(2)}`;
+}
+
+function pricedModelsOf(events, prices) {
+	return Object.entries(bucketsBy(events, modelOf)).map(([model, bucket]) => ({ bucket, price: priceOf(model, prices) }));
+}
+
+function rowCost(events, prices) {
+	const priced = pricedModelsOf(events, prices);
+	if (priced.some(({ price }) => price === null)) return null;
+	return priced.reduce((sum, { bucket, price }) => sum + bucketCost(bucket, price), 0);
+}
+
+function totalCost(events, prices) {
+	const priced = pricedModelsOf(events, prices).filter(({ price }) => price !== null);
+	const partial = priced.length < Object.keys(bucketsBy(events, modelOf)).length;
+	if (priced.length === 0) return { dollars: null, partial };
+	return { dollars: priced.reduce((sum, { bucket, price }) => sum + bucketCost(bucket, price), 0), partial };
+}
+
+function rowCostsBy(events, labelOf, prices) {
+	return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, rowCost(group, prices)]));
+}
+
+export function costsOfRun(run, prices) {
+	if (run.unmeasuredReason !== null) return null;
+	const { runEvents, milestones, agentTypes } = run;
+	const unphasedEvents = runEvents.filter((event) => phaseOf(event, milestones) === null);
+	return {
+		byRole: rowCostsBy(runEvents, (event) => roleOf(event, agentTypes), prices),
+		byPhase: rowCostsBy(runEvents, (event) => phaseOf(event, milestones), prices),
+		unphased: unphasedEvents.length === 0 ? null : rowCost(unphasedEvents, prices),
+		total: totalCost(runEvents, prices),
+	};
+}
+
+function costCell(dollars) {
+	return dollars === null || dollars === undefined ? NO_PRICE : formatDollars(dollars);
+}
+
+function totalCostCell(total) {
+	if (total === null || total === undefined || total.dollars === null) return NO_PRICE;
+	return total.partial ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
+}
+
+function unphasedBucket(tokens) {
+	const phaseBuckets = Object.values(tokens.byPhase ?? {}).filter(isTokenBucket);
+	const sums = Object.fromEntries(
+		TOKEN_FIELDS.map((field) => [
+			field,
+			numberOrZero(tokens.total[field]) - phaseBuckets.reduce((sum, bucket) => sum + numberOrZero(bucket[field]), 0),
+		]),
+	);
+	return { ...sums, cacheRatio: cacheRatio(sums) };
+}
+
+function tokenRow(label, bucket, cost) {
+	const cells = [
+		label,
+		...TOKEN_FIELDS.map((field) => String(bucket[field])),
+		formatCachePercent(bucket.cacheRatio),
+		String(bucketTotal(bucket)),
+		cost,
+	];
 	return `| ${cells.join(' | ')} |`;
 }
 
-export function renderTokensTable(tokens) {
+function captionedTable({ caption, label }, rows) {
+	const header = `| ${[label, ...TOKEN_TABLE_COLUMNS].join(' | ')} |`;
+	return `${caption}${TABLE_SEPARATOR}${[header, TOKEN_TABLE_SEPARATOR, ...rows].join('\n')}`;
+}
+
+function phaseRowsOf(tokens, costs) {
+	const phaseRows = PHASES.filter((phase) => isTokenBucket(tokens.byPhase?.[phase])).map((phase) =>
+		tokenRow(phase, tokens.byPhase[phase], costCell(costs?.byPhase?.[phase])),
+	);
+	const unphased = unphasedBucket(tokens);
+	return bucketTotal(unphased) === 0 ? phaseRows : [...phaseRows, tokenRow(UNPHASED_LABEL, unphased, costCell(costs?.unphased))];
+}
+
+export function renderTokensTable(tokens, costs = null) {
 	if (!isTokenBucket(tokens?.total)) return `Tokens: no medido (${tokens?.unmeasuredReason ?? NOT_MEASURED_TELEMETRY_OFF})\n`;
-	const roleRows = Object.entries(tokens.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket));
-	const phaseRows = PHASES.filter((phase) => isTokenBucket(tokens.byPhase?.[phase])).map((phase) => tokenRow(phase, tokens.byPhase[phase]));
-	return `${[TOKEN_TABLE_HEADER, TOKEN_TABLE_SEPARATOR, ...roleRows, ...phaseRows].join('\n')}\n`;
+	const totalRow = tokenRow(TOTAL_LABEL, tokens.total, totalCostCell(costs?.total));
+	const roleRows = Object.entries(tokens.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket, costCell(costs?.byRole?.[role])));
+	const tables = [captionedTable(ROLE_TABLE, [...roleRows, totalRow]), captionedTable(PHASE_TABLE, [...phaseRowsOf(tokens, costs), totalRow])];
+	return `${tables.join(TABLE_SEPARATOR)}\n`;
 }
