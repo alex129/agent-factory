@@ -1286,6 +1286,29 @@ test('should export the tokens and diff size functions from their own modules an
 });
 
 describe('renderTokensTable', () => {
+	test('should list the phase rows in phase order, not in the key order of byPhase, and end the phase table with total', () => {
+		const tokens = {
+			total: bucket(350, 40, 300, 150, 0.375),
+			byRole: { leader: bucket(150, 15, 300, 150, 0.5), implementer: bucket(200, 20, 0, 0, 0), auxiliary: bucket(0, 5, 0, 0, null) },
+			byPhase: { review: bucket(0, 5, 0, 0, null), implement: bucket(200, 20, 0, 0, 0), plan: bucket(150, 15, 300, 150, 0.5) },
+			byModel: { [opus]: bucket(350, 40, 300, 150, 0.375) },
+			unmeasuredReason: null,
+		};
+
+		const { phaseCaption, phaseRows } = tokenTablesOf(renderTokensTable(tokens));
+
+		assert.equal(phaseCaption, '**Tokens por fase**');
+		assert.deepEqual(
+			phaseRows.slice(1).map((cells) => cells.slice(0, 7)),
+			[
+				['plan', '150', '15', '300', '150', '50.0%', '615'],
+				['implement', '200', '20', '0', '0', '0.0%', '220'],
+				['review', '0', '5', '0', '0', '—', '5'],
+				['total', '350', '40', '300', '150', '37.5%', '840'],
+			],
+		);
+	});
+
 	test('should say no medido with the reason when the tokens are not measured', () => {
 		assert.match(renderTokensTable(unmeasuredTokens('Codex')), /no medido \(Codex\)/);
 		assert.match(renderTokensTable(unmeasuredTokens('receptor no disponible')), /no medido \(receptor no disponible\)/);
