@@ -1,4 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { isNonEmptyString } from '../../harness/hooks/lib/approval-log.mjs';
+import { parseJsonLines } from '../../harness/hooks/lib/json-lines.mjs';
+import { CTX_EVENT } from '../../harness/hooks/lib/usage-log.mjs';
 import { HARNESS_ENVIRONMENT_PATHS } from './project-binding.mjs';
 import { summarizeApprovals } from './run-metrics-approvals.mjs';
 import { MINUTE_MS, roundToOneDecimal } from './run-metrics-time.mjs';
@@ -382,6 +385,16 @@ function harnessVersionOfMetrics(metrics, harnessVersionAt) {
 	return lookedUpHarnessVersion(harnessVersionAt, metrics.phases.plan.start);
 }
 
+function ctxUsageOf(sessionLog) {
+	const calls = parseJsonLines(sessionLog ?? '').filter((record) => record?.event === CTX_EVENT && Array.isArray(record.options));
+	if (calls.length === 0) return null;
+	const byOption = {};
+	for (const option of calls.flatMap((record) => record.options).filter(isNonEmptyString)) {
+		byOption[option] = (byOption[option] ?? 0) + 1;
+	}
+	return { calls: calls.length, byOption };
+}
+
 export function buildRunMetricsBlock({ metricsText, events, sessionLog, approvalsText, diff, diffError, codex, harnessVersionAt }) {
 	const metrics = parseMetricsFile(metricsText);
 	const run = collectRunEvents({ events, sessionLog, metricsText, codex });
@@ -403,6 +416,7 @@ export function buildRunMetricsBlock({ metricsText, events, sessionLog, approval
 		approvals: summarizeApprovals(approvalsText ?? ''),
 		quality: { ...metrics.quality, postMerge: null },
 		tokens: blockTokens(run, metrics),
+		ctx: ctxUsageOf(sessionLog),
 	};
 	return { ...block, nullReasons: nullReasonsOf(block, diffError ?? null) };
 }

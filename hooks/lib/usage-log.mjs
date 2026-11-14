@@ -7,6 +7,7 @@ import { parseJsonLines } from './json-lines.mjs';
 const RECORD_MODE = 'record';
 export const SESSION_EVENT = 'session';
 export const AGENT_EVENT = 'agent';
+export const CTX_EVENT = 'ctx';
 export const USAGE_LOG_NAME = 'tokens.md';
 const SUBAGENT_STOP = 'SubagentStop';
 

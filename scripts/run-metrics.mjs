@@ -63,6 +63,10 @@ const SECTION_COMMAND = 'section';
 const PRICES_FLAG = '--prices';
 const COMPARE_FLAG = '--compare';
 const COMPARED_VERSIONS = 2;
+const COMPARED_SIZES = ['S', 'M'];
+const ALL_SIZES = 'all';
+const IMPLEMENTER_ROLE = 'implementer';
+const TEST_WRITER_ROLE = 'test-writer';
 const MISSING_FILE_CODE = 'ENOENT';
 const UNKNOWN_SIZE = 'unknown';
 const RUN_METRICS_COMMENT = /<!-- run-metrics (.*) -->/g;
@@ -447,31 +451,58 @@ function perRunTable(measured, prices) {
 
 function comparedCohorts(runs, compare) {
 	const cohorts = harnessCohorts(runs);
-	if (compare === null) return Object.entries(cohorts);
-	return compare.map((version) => [version, cohorts[version] ?? []]);
+	if (compare === null) return Object.entries(cohorts).map(([version, cohort]) => ({ version, size: ALL_SIZES, cohort }));
+	return compare.flatMap((version) =>
+		COMPARED_SIZES.map((size) => ({ version, size, cohort: (cohorts[version] ?? []).filter((run) => run.size === size) })),
+	);
 }
 
 function presentValues(values) {
 	return values.filter((value) => value !== null);
 }
 
+function roleCacheReadOf(run, role) {
+	if (!TOKENS_SCHEMA_VERSIONS.includes(run.v)) return null;
+	const cacheRead = run.tokens?.byRole?.[role]?.cacheRead;
+	return Number.isFinite(cacheRead) ? cacheRead : null;
+}
+
 function harnessComparisonTable(runs, prices, compare) {
-	const rows = comparedCohorts(runs, compare).map(([version, cohort]) => {
+	const rows = comparedCohorts(runs, compare).map(({ version, size, cohort }) => {
 		const cells = [
 			version,
+			size,
 			cohort.length,
 			formatDuration(medianOrNull(presentValues(cohort.map(wallClockOf)))),
 			formatNumber(medianOrNull(presentValues(cohort.map(totalTokensOf)))),
 			formatDollars(medianOrNull(presentValues(cohort.map((run) => costOf(run, prices))))),
+			formatNumber(medianOrNull(presentValues(cohort.map((run) => roleCacheReadOf(run, IMPLEMENTER_ROLE))))),
+			formatNumber(medianOrNull(presentValues(cohort.map((run) => roleCacheReadOf(run, TEST_WRITER_ROLE))))),
 		];
 		return `| ${cells.join(' | ')} |`;
 	});
 	return [
 		'## harness version comparison',
-		'| harness version | runs | median wall-clock | median tokens | median estimated $ |',
-		'|---|---|---|---|---|',
+		'| harness version | size | runs | median wall-clock | median tokens | median estimated $ | median implementer cache read | median test-writer cache read |',
+		'|---|---|---|---|---|---|---|---|',
 		...rows,
 	].join('\n');
+}
+
+function ctxOptionRows(runs) {
+	const options = new Map();
+	for (const byOption of runs.map((run) => run.ctx?.byOption ?? {})) {
+		for (const [option, calls] of Object.entries(byOption)) {
+			const seen = options.get(option) ?? { runs: 0, calls: 0 };
+			options.set(option, { runs: seen.runs + 1, calls: seen.calls + numberOrZero(calls) });
+		}
+	}
+	return [...options].sort(([leftOption, left], [rightOption, right]) => right.calls - left.calls || leftOption.localeCompare(rightOption));
+}
+
+function ctxOptionsTable(runs) {
+	const rows = ctxOptionRows(runs).map(([option, { runs: optionRuns, calls }]) => `| ${option} | ${optionRuns} | ${calls} |`);
+	return ['## ctx options', '| option | runs | calls |', '|---|---|---|', ...rows].join('\n');
 }
 
 function isStalledWorkflowRun(run) {
@@ -498,6 +529,7 @@ function formatTables(measured, { prices, compare, workflowRuns }) {
 		...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group)),
 		perRunTable(measured, prices),
 		harnessComparisonTable(runs, prices, compare),
+		ctxOptionsTable(runs),
 		workflowTable(workflowRuns),
 	];
 	return `${sections.join('\n\n')}\n`;

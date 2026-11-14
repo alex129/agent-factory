@@ -1918,10 +1918,11 @@ test('the harness README lists exactly the files package.json harness:test runs,
 	assert.ok(listed, 'the README lost its `pnpm harness:test` (`<command>`) line');
 	assert.equal(listed[1], script, 'the README harness:test command differs from package.json');
 	const run = script.split(/\s+/).filter((part) => part.endsWith('.test.mjs'));
-	const onDisk = readdirSync(join(repoRoot, 'scripts/harness'))
+	const onDisk = readdirSync(join(repoRoot, 'scripts/harness'), { recursive: true })
+		.map((name) => String(name).split('\\').join('/'))
 		.filter((name) => name.endsWith('.test.mjs'))
 		.map((name) => `scripts/harness/${name}`);
-	assert.deepEqual([...run].sort(), onDisk.sort(), 'harness:test does not run every scripts/harness/*.test.mjs file');
+	assert.deepEqual([...run].sort(), onDisk.sort(), 'harness:test does not run every *.test.mjs file under scripts/harness/, subfolders included');
 });
 
 const quotedLiteral = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;

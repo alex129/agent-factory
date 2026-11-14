@@ -28,6 +28,8 @@ The leader's prompt carries:
 
 Read the digest, the environment's testing conventions it names (the Testing section of the conventions doc under `## Conventions`, or, on a harness test task, `docs/harness/README.md` plus the existing `scripts/harness/*.test.mjs` files listed under the digest's `## Location knowledge`) and, in full, every testing skill its `## Skills` section lists BEFORE writing: they carry the environment's test structure, fixtures, mocks, run commands and stability rules. Of each doc the digest names with `read: § <Section>, …`, read only those sections plus any section they refer to; a doc it names `in full` you read in full. Load no skill the digest does not list. The conventions and skills are your structural reference; a neighbouring test file is not — many pre-date the rules.
 
+**Gather a file's context in one call.** Before you read the files under test one by one, run `node scripts/harness/context/ctx.mjs --file <path> [--lines a-b] --tests --consumers --conventions <env>` for the file you test: it prints the file (or its lines a to b), its existing test files, its consumers and the conventions sections that match its path. Put independent reads in one turn, and read a line range instead of a whole file when the range is enough. The command adds to the digest and never replaces it: the doc sections and skills the digest names stay mandatory.
+
 ## What you may edit
 
 - Test files: `*.test.ts`, `*.test.tsx`, `*.spec.*`, `*.integration.test.ts`, `*.stories.tsx`

@@ -1125,7 +1125,7 @@ function summarizeRun({ events, sessionLog = sessionLogOf(['s1']), metricsText =
 function tableRows(table) {
 	return table
 		.split('\n')
-		.filter((line) => line.startsWith('|') && !/^\|\s*-/.test(line))
+		.filter((line) => line.startsWith('|') && !/^\|(\s*:?-+:?\s*\|)+$/.test(line))
 		.map((line) =>
 			line
 				.split('|')
@@ -2215,6 +2215,7 @@ const blockKeys = [
 	'approvals',
 	'quality',
 	'tokens',
+	'ctx',
 	'nullReasons',
 ];
 
@@ -2798,6 +2799,7 @@ describe('main section', () => {
 			'- Veredicto: APPROVED',
 			'- Aprobaciones: 1 (espera 10 min)',
 			'- Señales de calidad: ciFixRounds=1, preflightRounds=2, preflightStalls=0',
+			'- Opciones de ctx: ninguna',
 			'',
 			tokensTable.stdout.slice(0, -1),
 			'',
@@ -2857,6 +2859,7 @@ describe('main section', () => {
 			'- Veredicto: — (sin veredicto)',
 			'- Aprobaciones: 0 (espera 0 min)',
 			'- Señales de calidad: ciFixRounds=0, preflightRounds=0, preflightStalls=0',
+			'- Opciones de ctx: ninguna',
 		]);
 	});
 
@@ -3083,6 +3086,11 @@ function harnessSectionOf(stdout) {
 	assert.ok(heading >= 0, `no harness version comparison section:\n${stdout}`);
 	const next = lines.findIndex((line, index) => index > heading && /^#+ /.test(line));
 	return lines.slice(heading + 1, next === -1 ? lines.length : next);
+}
+
+function keyedRowsOf(sectionLines) {
+	const [header = [], ...rows] = tableRows(sectionLines.join('\n'));
+	return rows.map((cells) => Object.fromEntries(header.map((column, index) => [column, cells[index]])));
 }
 
 describe('schema version 4', () => {
@@ -3495,8 +3503,8 @@ describe('aggregator options', () => {
 
 		assert.equal(code, 0, stderr);
 		const section = harnessSectionOf(stdout);
-		const row = tableRows(section.join('\n')).find((cells) => cells[0] === 'zzz9999');
-		assert.equal(row?.[1], '0', section.join('\n'));
+		const row = keyedRowsOf(section).find((cells) => cells['harness version'] === 'zzz9999' && cells.size === 'S');
+		assert.equal(row?.runs, '0', section.join('\n'));
 	});
 
 	test('should leave the tokens and estimated cost cells empty in the per-run row of a run without tokens', () => {
@@ -3556,11 +3564,12 @@ describe('aggregator options', () => {
 		);
 
 		assert.equal(code, 0, stderr);
-		const rows = tableRows(harnessSectionOf(stdout).join('\n')).slice(1);
+		const columns = ['harness version', 'size', 'runs', 'median wall-clock', 'median tokens', 'median estimated $'];
+		const rows = keyedRowsOf(harnessSectionOf(stdout)).map((cells) => columns.map((column) => cells[column]));
 		assert.deepEqual(rows, [
-			['abc1234', '2', '30.0 min', '2250000', '$8.00'],
-			['def5678', '1', '5.0 min', '10', '$0.00'],
-			['unknown', '1', '9.0 min', '—', '—'],
+			['abc1234', 'all', '2', '30.0 min', '2250000', '$8.00'],
+			['def5678', 'all', '1', '5.0 min', '10', '$0.00'],
+			['unknown', 'all', '1', '9.0 min', '—', '—'],
 		]);
 	});
 });
@@ -4474,5 +4483,260 @@ describe('main context', () => {
 		const { reason, ...rest } = JSON.parse(stdout);
 		assert.deepEqual(rest, { agentId: 'impl-1', requests: 0, lastContext: null, peakContext: null, threshold: 200_000, overThreshold: null });
 		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
+	});
+});
+
+function ctxLogOf(optionLists) {
+	return optionLists.map((options, index) => `${JSON.stringify({ event: 'ctx', options, at: isoAt(`08:${String(10 + index)}`) })}\n`).join('');
+}
+
+function sectionLinesOf(stdout, heading) {
+	const lines = stdout.split('\n');
+	const start = lines.indexOf(heading);
+	assert.ok(start >= 0, `no ${heading} section:\n${stdout}`);
+	const next = lines.findIndex((line, index) => index > start && /^#+ /.test(line));
+	return lines.slice(start + 1, next === -1 ? lines.length : next);
+}
+
+function roleCacheRun({ harnessVersion, size, implementer = null, testWriter = null }) {
+	const run = v4RunOf({ harnessVersion, size, phases: { plan: span(10) } });
+	const roles = [
+		['leader', run.tokens.total],
+		['implementer', implementer === null ? null : bucket(100, 10, implementer, 0, 0.5)],
+		['test-writer', testWriter === null ? null : bucket(100, 10, testWriter, 0, 0.5)],
+	].filter(([, value]) => value !== null);
+	return { ...run, tokens: { ...run.tokens, byRole: Object.fromEntries(roles) } };
+}
+
+describe('ctx usage in the run block and section', () => {
+	const ctxLog = ctxLogOf([['--file', '--tests'], ['--file'], ['--diff', '--siblings', '--rules']]);
+
+	test('should count the ctx calls and each option from the ctx records of tokens.md in the block', () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ events: null, sessionLog: sessionLogOf(['s1']) + ctxLog }));
+
+		assert.equal(block.v, 4);
+		assert.deepEqual(block.ctx, { calls: 3, byOption: { '--file': 2, '--tests': 1, '--diff': 1, '--siblings': 1, '--rules': 1 } });
+	});
+
+	test('should give a null ctx when tokens.md has no ctx record or is missing', () => {
+		for (const sessionLog of [sessionLogOf(['s1']), null]) {
+			const block = buildRunMetricsBlock(blockArgsOf({ events: null, sessionLog }));
+
+			assert.equal(block.ctx, null, `sessionLog ${JSON.stringify(sessionLog)}`);
+		}
+	});
+
+	test('should print the ctx counts of the tokens.md beside the metrics file in the block subcommand', () => {
+		const { code, stdout, stderr } = withTokensRun({ events: null, sessionLog: sessionLogOf(['s1']) + ctxLog }, ({ log, metricsFile }) =>
+			runMain(['block', log, metricsFile], unreachableFetch),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(parseRunMetrics(stdout).ctx, { calls: 3, byOption: { '--file': 2, '--tests': 1, '--diff': 1, '--siblings': 1, '--rules': 1 } });
+	});
+
+	test('should print the ctx options line sorted by count then name in the section', () => {
+		const sessionLog =
+			sessionLogOf(['s1']) +
+			ctxLogOf([
+				['--file', '--tests', '--consumers'],
+				['--file', '--tests'],
+				['--file', '--consumers'],
+			]);
+		const lines = renderMetricsSection(buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null, sessionLog }))).split('\n');
+
+		const ctxLines = lines.filter((line) => /^(- )?Opciones de ctx: /.test(line));
+		assert.deepEqual(ctxLines, ['- Opciones de ctx: --file 3 · --consumers 2 · --tests 2'], lines.join('\n'));
+		assert.equal(lines.filter((line) => line.startsWith('- ')).at(-1), ctxLines[0], lines.join('\n'));
+	});
+
+	test('should print Opciones de ctx: ninguna in the section when the run has no ctx record', () => {
+		const lines = renderMetricsSection(buildRunMetricsBlock(blockArgsOf({ metricsText: bareMetricsText, events: null }))).split('\n');
+
+		const ctxLines = lines.filter((line) => /^(- )?Opciones de ctx: /.test(line));
+		assert.deepEqual(ctxLines, ['- Opciones de ctx: ninguna'], lines.join('\n'));
+		assert.equal(lines.filter((line) => line.startsWith('- ')).at(-1), ctxLines[0], lines.join('\n'));
+	});
+});
+
+describe('ctx options and cache reads in the aggregator', () => {
+	const pullRequestsOf = (runs) => runs.map((run, index) => ({ number: index + 1, head: `b-${index + 1}`, body: metricsBody(run) }));
+
+	test('should print a ctx options table with the runs and calls of each option seen in any run block', () => {
+		const runs = [
+			{ ...v4RunOf({ phases: { plan: span(10) } }), ctx: { calls: 3, byOption: { '--file': 2, '--tests': 1 } } },
+			{ ...v4RunOf({ phases: { plan: span(10) } }), ctx: { calls: 1, byOption: { '--file': 1 } } },
+			{ ...v4RunOf({ phases: { plan: span(10) } }), ctx: null },
+			v3RunOf({ phases: { plan: span(10) } }),
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) => runMain(['--prices', file], () => pullRequestsOf(runs)));
+
+		assert.equal(code, 0, stderr);
+		const section = sectionLinesOf(stdout, '## ctx options');
+		const [header, ...rows] = tableRows(section.join('\n'));
+		assert.deepEqual(header, ['option', 'runs', 'calls'], section.join('\n'));
+		assert.deepEqual(
+			[...rows].sort((a, b) => a[0].localeCompare(b[0])),
+			[
+				['--file', '2', '3'],
+				['--tests', '1', '1'],
+			],
+			section.join('\n'),
+		);
+	});
+
+	test('should add a size column after the harness version and the median implementer and test-writer cache reads to the comparison, one all-size row per version', () => {
+		const runs = [
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'S', implementer: 1000, testWriter: 300 }),
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'M', implementer: 3000 }),
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'L', implementer: 2000, testWriter: 500 }),
+			roleCacheRun({ harnessVersion: 'def5678', size: 'S' }),
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) => runMain(['--prices', file], () => pullRequestsOf(runs)));
+
+		assert.equal(code, 0, stderr);
+		const section = harnessSectionOf(stdout);
+		const [header = []] = tableRows(section.join('\n'));
+		assert.deepEqual(header.slice(0, 2), ['harness version', 'size'], section.join('\n'));
+		const columns = ['harness version', 'size', 'runs', 'median implementer cache read', 'median test-writer cache read'];
+		assert.deepEqual(
+			keyedRowsOf(section).map((cells) => columns.map((column) => cells[column])),
+			[
+				['abc1234', 'all', '3', '2000', '400'],
+				['def5678', 'all', '1', '—', '—'],
+			],
+			section.join('\n'),
+		);
+	});
+
+	test('should print, with --compare, one row per version and size S then M with the median implementer and test-writer cache reads of the runs of that size', () => {
+		const runs = [
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'S', implementer: 100, testWriter: 10 }),
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'S', implementer: 300, testWriter: 30 }),
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'M', implementer: 5000, testWriter: 700 }),
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'L', implementer: 9999, testWriter: 9999 }),
+			roleCacheRun({ harnessVersion: 'def5678', size: 'S', implementer: 50, testWriter: 5 }),
+			roleCacheRun({ harnessVersion: 'def5678', size: 'M', implementer: 2000, testWriter: 200 }),
+			roleCacheRun({ harnessVersion: 'def5678', size: 'M', implementer: 4000, testWriter: 400 }),
+			roleCacheRun({ harnessVersion: 'ghi9012', size: 'S', implementer: 7777, testWriter: 7777 }),
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file, '--compare', 'abc1234', 'def5678'], () => pullRequestsOf(runs)),
+		);
+
+		assert.equal(code, 0, stderr);
+		const section = harnessSectionOf(stdout);
+		const columns = ['harness version', 'size', 'runs', 'median implementer cache read', 'median test-writer cache read'];
+		assert.deepEqual(
+			keyedRowsOf(section).map((cells) => columns.map((column) => cells[column])),
+			[
+				['abc1234', 'S', '2', '200', '20'],
+				['abc1234', 'M', '1', '5000', '700'],
+				['def5678', 'S', '1', '50', '5'],
+				['def5678', 'M', '2', '3000', '300'],
+			],
+			section.join('\n'),
+		);
+	});
+
+	test('should print a 0-run row with empty medians for a compared version that has no run of that size', () => {
+		const runs = [
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'S', implementer: 100, testWriter: 10 }),
+			roleCacheRun({ harnessVersion: 'def5678', size: 'M', implementer: 2000, testWriter: 200 }),
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file, '--compare', 'abc1234', 'def5678'], () => pullRequestsOf(runs)),
+		);
+
+		assert.equal(code, 0, stderr);
+		const section = harnessSectionOf(stdout);
+		const columns = ['harness version', 'size', 'runs', 'median wall-clock', 'median implementer cache read', 'median test-writer cache read'];
+		assert.deepEqual(
+			keyedRowsOf(section).map((cells) => columns.map((column) => cells[column])),
+			[
+				['abc1234', 'S', '1', '10.0 min', '100', '10'],
+				['abc1234', 'M', '0', '—', '—', '—'],
+				['def5678', 'S', '0', '—', '—', '—'],
+				['def5678', 'M', '1', '10.0 min', '2000', '200'],
+			],
+			section.join('\n'),
+		);
+	});
+
+	test('should order the ctx options rows by calls descending, then by name', () => {
+		const runs = [
+			{ ...v4RunOf({ phases: { plan: span(10) } }), ctx: { calls: 5, byOption: { '--tests': 2, '--consumers': 1, '--file': 4, '--diff': 1 } } },
+			{ ...v4RunOf({ phases: { plan: span(10) } }), ctx: { calls: 2, byOption: { '--consumers': 1, '--file': 1 } } },
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) => runMain(['--prices', file], () => pullRequestsOf(runs)));
+
+		assert.equal(code, 0, stderr);
+		const section = sectionLinesOf(stdout, '## ctx options');
+		assert.deepEqual(
+			tableRows(section.join('\n')).slice(1),
+			[
+				['--file', '2', '5'],
+				['--consumers', '2', '2'],
+				['--tests', '1', '2'],
+				['--diff', '1', '1'],
+			],
+			section.join('\n'),
+		);
+	});
+
+	test('should print the ctx options table with only its header when no run block carries ctx', () => {
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file], () => pullRequestsOf([v4RunOf({ phases: { plan: span(10) } }), v3RunOf({ phases: { plan: span(10) } })])),
+		);
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(tableRows(sectionLinesOf(stdout, '## ctx options').join('\n')), [['option', 'runs', 'calls']]);
+	});
+});
+
+describe('ctx usage edge cases', () => {
+	test('should count only the ctx records whose options are an array and only their non-empty string options', () => {
+		const sessionLog = [
+			'{"event":"session","session":"s1"}',
+			'{"event":"ctx","options":["--file","--tests"],"at":"2026-11-05T08:10:00.000Z"}',
+			'{"event":"ctx","at":"2026-11-05T08:11:00.000Z"}',
+			'{"event":"ctx","options":"--file","at":"2026-11-05T08:12:00.000Z"}',
+			'{"event":"ctx","options":["--file",3,""],"at":"2026-11-05T08:13:00.000Z"}',
+			'not json',
+			'{"event":"agent","options":["--diff"]}',
+			'',
+		].join('\n');
+
+		const block = buildRunMetricsBlock(blockArgsOf({ events: null, sessionLog }));
+
+		assert.deepEqual(block.ctx, { calls: 2, byOption: { '--file': 2, '--tests': 1 } });
+	});
+
+	test('should read Opciones de ctx: ninguna in the section of an older block that has no ctx key', () => {
+		const { ctx, ...olderBlock } = buildRunMetricsBlock(
+			blockArgsOf({ metricsText: bareMetricsText, events: null, sessionLog: sessionLogOf(['s1']) + ctxLogOf([['--file']]) }),
+		);
+
+		assert.deepEqual(ctx, { calls: 1, byOption: { '--file': 1 } });
+		const bullets = renderMetricsSection(olderBlock)
+			.split('\n')
+			.filter((line) => line.startsWith('- '));
+		assert.equal(bullets.at(-1), '- Opciones de ctx: ninguna', bullets.join('\n'));
+	});
+
+	test('should keep the tokens of the run unchanged when tokens.md also carries ctx records', () => {
+		const leaderEvent = tokenEvent(isoAt('08:05'), { input: 100, output: 10, cacheRead: 300, cacheCreation: 100 });
+
+		const withCtx = buildRunMetricsBlock(
+			blockArgsOf({ events: [leaderEvent], sessionLog: sessionLogOf(['s1']) + ctxLogOf([['--file'], ['--diff']]) }),
+		);
+		const withoutCtx = buildRunMetricsBlock(blockArgsOf({ events: [leaderEvent], sessionLog: sessionLogOf(['s1']) }));
+
+		assert.deepEqual(withCtx.tokens, withoutCtx.tokens);
 	});
 });

@@ -1,0 +1,454 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { devNull, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SCRIPT_PATH = join(HERE, 'ctx.mjs');
+const REAL_PROJECT_YAML = join(HERE, '..', '..', '..', 'harness', 'project.yaml');
+
+const COMPONENT = 'apps/web/src/components/StatusBadge/StatusBadge.tsx';
+const COMPONENT_TEST = 'apps/web/src/components/StatusBadge/StatusBadge.test.tsx';
+const COMPONENT_NODE_ID = 'apps_web_src_components_statusbadge_statusbadge';
+const JOB_ROW = 'apps/web/src/features/jobs/JobRow.tsx';
+const JOB_CARD = 'apps/web/src/features/jobs/JobCard.tsx';
+const FORMAT_HELPER = 'apps/web/src/lib/format.ts';
+const WEB_CONVENTIONS = 'apps/web/docs/conventions.md';
+const GRAPH_FALLBACK_LINE = 'graph unavailable — git grep fallback';
+
+const webConventionsText = [
+	'# Web conventions',
+	'',
+	'## Components',
+	'',
+	'- Components live in their own folder with a same-folder test.',
+	'- Card rows align with `items-center` and `gap-2` utility classes.',
+	'',
+	'## Hooks',
+	'',
+	'- Queries stay inside hooks.',
+	'',
+	'## Testing',
+	'',
+	'- Tests render through renderWithIntl.',
+	'',
+].join('\n');
+
+const componentText = [
+	"import { clsx } from 'clsx';",
+	'',
+	'export function StatusBadge({ status }) {',
+	"\treturn <span className={clsx('badge', status)}>{status}</span>;",
+	'}',
+	'',
+].join('\n');
+
+const consumerText = (name) =>
+	[
+		"import { StatusBadge } from '@/components/StatusBadge/StatusBadge';",
+		'',
+		`export function ${name}({ job }) {`,
+		'\treturn <StatusBadge status={job.status} />;',
+		'}',
+		'',
+	].join('\n');
+
+const siblingText = (name) =>
+	[`export function ${name}({ children }) {`, '\treturn (', '\t\t<div className="flex items-center gap-2">{children}</div>', '\t);', '}', ''].join(
+		'\n',
+	);
+
+const fixtureFiles = {
+	'docs/harness/README.md': '# Harness\n\n## Gotchas\n\n- Restart the session after a hook change.\n',
+	[WEB_CONVENTIONS]: webConventionsText,
+	[COMPONENT]: componentText,
+	[COMPONENT_TEST]: "import { StatusBadge } from './StatusBadge';\n\ntest('renders', () => StatusBadge);\n",
+	[JOB_ROW]: consumerText('JobRow'),
+	[JOB_CARD]: consumerText('JobCard'),
+	[FORMAT_HELPER]: 'export const formatDate = (value) => value;\n',
+	'apps/web/src/lib/format.test.ts': "import { formatDate } from './format';\n\ntest('formats', () => formatDate);\n",
+	'apps/web/src/components/Card/Card.tsx': siblingText('Card'),
+	'apps/web/src/components/Row/Row.tsx': siblingText('Row'),
+};
+
+const gitEnv = {
+	...process.env,
+	GIT_AUTHOR_NAME: 'Ctx Test',
+	GIT_AUTHOR_EMAIL: 'ctx@test.invalid',
+	GIT_COMMITTER_NAME: 'Ctx Test',
+	GIT_COMMITTER_EMAIL: 'ctx@test.invalid',
+	GIT_CONFIG_NOSYSTEM: '1',
+	GIT_CONFIG_GLOBAL: devNull,
+};
+
+function git(cwd, args) {
+	return execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', env: gitEnv });
+}
+
+function writeRepoFile(repo, path, text) {
+	mkdirSync(dirname(join(repo, path)), { recursive: true });
+	writeFileSync(join(repo, path), text);
+}
+
+function writeExecutable(path, body) {
+	writeFileSync(path, `#!${process.execPath}\n${body}\n`);
+	chmodSync(path, 0o755);
+}
+
+function graphStubBody() {
+	const edges = [
+		`  --> clsx [imports] [EXTRACTED] ${COMPONENT}:L1`,
+		`  <-- JobRow [imports] [EXTRACTED] ${JOB_ROW}:L1`,
+		`  <-- JobCard [imports] [EXTRACTED] ${JOB_CARD}:L1`,
+		`  <-- JobCard [calls] [EXTRACTED] ${JOB_CARD}:L4`,
+	];
+	return [
+		'const [command, nodeId] = process.argv.slice(2);',
+		`if (command !== 'explain' || nodeId !== '${COMPONENT_NODE_ID}') process.exit(1);`,
+		`process.stdout.write(${JSON.stringify(`Node: ${COMPONENT_NODE_ID}\n${edges.join('\n')}\n`)});`,
+	].join('\n');
+}
+
+function withFixtureRepo(use) {
+	const root = mkdtempSync(join(tmpdir(), 'ctx-'));
+	try {
+		const repo = join(root, 'repo');
+		const bin = join(root, 'bin');
+		mkdirSync(repo);
+		mkdirSync(bin);
+		git(repo, ['init', '-q', '-b', 'main']);
+		mkdirSync(join(repo, 'harness'));
+		copyFileSync(REAL_PROJECT_YAML, join(repo, 'harness', 'project.yaml'));
+		for (const [path, text] of Object.entries(fixtureFiles)) writeRepoFile(repo, path, text);
+		git(repo, ['add', '-A']);
+		git(repo, ['commit', '-q', '-m', 'base']);
+		const graph = join(bin, 'graphify');
+		writeExecutable(graph, graphStubBody());
+		const brokenGraph = join(bin, 'graphify-broken');
+		writeExecutable(brokenGraph, 'process.exit(1);');
+		return use({ repo, graph, brokenGraph, missingGraph: join(bin, 'no-such-graphify') });
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+}
+
+function runCtx(repo, args, graphBinary) {
+	const result = spawnSync(process.execPath, [SCRIPT_PATH, ...args], {
+		cwd: repo,
+		encoding: 'utf8',
+		env: { ...gitEnv, FLUXPUT_GRAPHIFY_BIN: graphBinary },
+	});
+	return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+}
+
+function sectionsOf(stdout) {
+	const sections = [];
+	for (const line of stdout.split('\n')) {
+		if (line.startsWith('## ')) sections.push({ heading: line, lines: [] });
+		else if (sections.length > 0 && line !== '') sections.at(-1).lines.push(line);
+	}
+	return sections;
+}
+
+function sectionOf(stdout, heading) {
+	return sectionsOf(stdout).find((section) => section.heading === heading);
+}
+
+function headingsOf(stdout) {
+	return sectionsOf(stdout).map((section) => section.heading);
+}
+
+function conventionLine(lineNumber) {
+	return `${WEB_CONVENTIONS}:${lineNumber}: ${webConventionsText.split('\n')[lineNumber - 1]}`;
+}
+
+function branchWith(repo, path, text) {
+	git(repo, ['checkout', '-q', '-b', 'feature']);
+	writeRepoFile(repo, path, text);
+	git(repo, ['add', '-A']);
+	git(repo, ['commit', '-q', '-m', 'feature']);
+}
+
+describe('ctx component context', () => {
+	test('should print the file, its tests, its consumers and the matching conventions section in one call when given --file --tests --consumers --conventions web', () => {
+		const result = withFixtureRepo(({ repo, graph }) => runCtx(repo, ['--file', COMPONENT, '--tests', '--consumers', '--conventions', 'web'], graph));
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(
+			headingsOf(result.stdout),
+			[`## file ${COMPONENT}`, '## tests', '## consumers', '## conventions web › Components'],
+			result.stdout,
+		);
+		assert.deepEqual(
+			sectionOf(result.stdout, `## file ${COMPONENT}`)?.lines.filter((line) => !/^\d+:\s*$/.test(line)),
+			componentText
+				.split('\n')
+				.map((text, index) => ({ text, number: index + 1 }))
+				.filter(({ text }) => text !== '')
+				.map(({ text, number }) => `${number}: ${text}`),
+			result.stdout,
+		);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [COMPONENT_TEST], result.stdout);
+		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [JOB_CARD, JOB_ROW], result.stdout);
+		const conventions = sectionOf(result.stdout, '## conventions web › Components')?.lines ?? [];
+		assert.ok(conventions.includes(conventionLine(5)), result.stdout);
+		assert.ok(conventions.includes(conventionLine(6)), result.stdout);
+		assert.equal(
+			conventions.some((line) => line.startsWith(`${WEB_CONVENTIONS}:10:`) || line.startsWith(`${WEB_CONVENTIONS}:14:`)),
+			false,
+			result.stdout,
+		);
+	});
+
+	test('should print only lines a to b of the file when --lines a-b is given', () => {
+		const result = withFixtureRepo(({ repo, graph }) => runCtx(repo, ['--file', COMPONENT, '--lines', '3-4'], graph));
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(
+			sectionOf(result.stdout, `## file ${COMPONENT}`)?.lines,
+			['3: export function StatusBadge({ status }) {', "4: \treturn <span className={clsx('badge', status)}>{status}</span>;"],
+			result.stdout,
+		);
+	});
+
+	test('should print the Testing section among the conventions when the file is a test file', () => {
+		const result = withFixtureRepo(({ repo, graph }) => runCtx(repo, ['--file', COMPONENT_TEST, '--conventions', 'web'], graph));
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(sectionOf(result.stdout, '## conventions web › Testing')?.lines.includes(conventionLine(14)), result.stdout);
+		assert.equal(headingsOf(result.stdout).includes('## conventions web › Hooks'), false, result.stdout);
+	});
+
+	test('should print one no-section line when no conventions heading matches the file', () => {
+		const result = withFixtureRepo(({ repo, graph }) => runCtx(repo, ['--file', FORMAT_HELPER, '--conventions', 'web'], graph));
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(result.stdout.split('\n').includes(`${WEB_CONVENTIONS}: no section matches ${FORMAT_HELPER}`), result.stdout);
+		assert.equal(
+			headingsOf(result.stdout).some((heading) => heading.startsWith('## conventions web › ')),
+			false,
+			result.stdout,
+		);
+	});
+
+	test('should print the graph-unavailable line and the importing files from git grep when the graph binary is missing or fails', () => {
+		for (const pick of [({ missingGraph }) => missingGraph, ({ brokenGraph }) => brokenGraph]) {
+			const result = withFixtureRepo((fixture) => runCtx(fixture.repo, ['--file', COMPONENT, '--consumers'], pick(fixture)));
+
+			assert.equal(result.status, 0, result.stderr);
+			const consumers = sectionOf(result.stdout, '## consumers')?.lines ?? [];
+			assert.equal(consumers[0], GRAPH_FALLBACK_LINE, result.stdout);
+			assert.ok(consumers.includes(JOB_ROW) && consumers.includes(JOB_CARD), result.stdout);
+		}
+	});
+});
+
+describe('ctx lens context', () => {
+	const badge = 'apps/web/src/components/Badge/Badge.tsx';
+	const badgeText = ['export function Badge({ label }) {', '\treturn <span className="flex items-center gap-2">{label}</span>;', '}', ''].join('\n');
+
+	test('should list the diff, the sibling files sharing the added class string and the applying rule line when given --diff --siblings --rules', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			branchWith(repo, badge, badgeText);
+			writeFileSync(join(repo, 'notes.txt'), 'draft\n');
+			return runCtx(repo, ['--diff', 'main', '--siblings', '--rules'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(headingsOf(result.stdout), ['## diff main', '## siblings', '## rules'], result.stdout);
+		assert.deepEqual(sectionOf(result.stdout, '## diff main')?.lines, [`A\t${badge}`, '?\tnotes.txt'], result.stdout);
+		const [literal, ...paths] = sectionOf(result.stdout, '## siblings')?.lines ?? [];
+		assert.equal(literal, '"flex items-center gap-2"', result.stdout);
+		assert.deepEqual([...paths].sort(), ['  apps/web/src/components/Card/Card.tsx:3', '  apps/web/src/components/Row/Row.tsx:3'], result.stdout);
+		assert.deepEqual(sectionOf(result.stdout, '## rules')?.lines, [conventionLine(6)], result.stdout);
+	});
+
+	test('should print none under siblings and rules when the added lines carry no shared string and no rule token', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			branchWith(repo, 'apps/web/src/lib/limit.ts', 'export const limit = 3;\n');
+			return runCtx(repo, ['--diff', 'main', '--siblings', '--rules'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## siblings')?.lines, ['none'], result.stdout);
+		assert.deepEqual(sectionOf(result.stdout, '## rules')?.lines, ['none'], result.stdout);
+	});
+});
+
+describe('ctx usage errors', () => {
+	test('should exit 2 with a ctx: message on stderr and print nothing on each usage error', () => {
+		const cases = [
+			[],
+			['--tests'],
+			['--consumers'],
+			['--conventions', 'web'],
+			['--siblings'],
+			['--rules'],
+			['--diff', 'main', '--tests'],
+			['--file', COMPONENT, '--siblings'],
+			['--file', COMPONENT, '--bogus'],
+			['--file', COMPONENT, '--conventions', 'nope'],
+			['--file', 'apps/web/src/components/Missing.tsx'],
+		];
+
+		const results = withFixtureRepo(({ repo, graph }) => cases.map((args) => ({ args, ...runCtx(repo, args, graph) })));
+
+		for (const { args, status, stdout, stderr } of results) {
+			assert.equal(status, 2, `ctx ${args.join(' ')} exits ${status}: ${stderr}`);
+			assert.ok(stderr.startsWith('ctx: '), `ctx ${args.join(' ')} stderr: ${stderr}`);
+			assert.equal(stdout, '', `ctx ${args.join(' ')} stdout: ${stdout}`);
+		}
+	});
+});
+
+describe('ctx usage record', () => {
+	test('should append one ctx record with the option names in order to tokens.md when it exists', () => {
+		const sessionLine = '{"event":"session","session":"s1"}';
+		const { result, lines } = withFixtureRepo(({ repo, graph }) => {
+			const tokensFile = join(repo, 'openspec', 'progress', 'tokens.md');
+			writeRepoFile(repo, 'openspec/progress/tokens.md', `${sessionLine}\n`);
+			const run = runCtx(repo, ['--file', COMPONENT, '--lines', '1-2', '--tests'], graph);
+			return { result: run, lines: readFileSync(tokensFile, 'utf8').split('\n').filter(Boolean) };
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(lines.length, 2, lines.join('\n'));
+		assert.equal(lines[0], sessionLine);
+		const record = JSON.parse(lines[1]);
+		assert.deepEqual(Object.keys(record).sort(), ['at', 'event', 'options']);
+		assert.equal(record.event, 'ctx');
+		assert.deepEqual(record.options, ['--file', '--lines', '--tests']);
+		assert.match(record.at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+		assert.ok(Number.isFinite(Date.parse(record.at)), record.at);
+	});
+
+	test('should write no tokens.md and still exit 0 when it does not exist', () => {
+		const { result, written } = withFixtureRepo(({ repo, graph }) => {
+			const run = runCtx(repo, ['--file', COMPONENT, '--tests'], graph);
+			return { result: run, written: existsSync(join(repo, 'openspec', 'progress', 'tokens.md')) };
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(written, false);
+	});
+
+	test('should record the option names in argument order without their values in diff mode', () => {
+		const lines = withFixtureRepo(({ repo, graph }) => {
+			writeRepoFile(repo, 'openspec/progress/tokens.md', '');
+			branchWith(repo, 'apps/web/src/lib/limit.ts', 'export const limit = 3;\n');
+			const run = runCtx(repo, ['--rules', '--diff', 'main', '--siblings'], graph);
+			assert.equal(run.status, 0, run.stderr);
+			return readFileSync(join(repo, 'openspec', 'progress', 'tokens.md'), 'utf8')
+				.split('\n')
+				.filter(Boolean);
+		});
+
+		assert.equal(lines.length, 1, lines.join('\n'));
+		assert.deepEqual(JSON.parse(lines[0]).options, ['--rules', '--diff', '--siblings']);
+	});
+
+	test('should append no record when the command ends on a usage error', () => {
+		const text = withFixtureRepo(({ repo, graph }) => {
+			writeRepoFile(repo, 'openspec/progress/tokens.md', '{"event":"session","session":"s1"}\n');
+			const run = runCtx(repo, ['--file', COMPONENT, '--bogus'], graph);
+			assert.equal(run.status, 2, run.stderr);
+			return readFileSync(join(repo, 'openspec', 'progress', 'tokens.md'), 'utf8');
+		});
+
+		assert.equal(text, '{"event":"session","session":"s1"}\n');
+	});
+});
+
+function commitFiles(repo, files) {
+	for (const [path, text] of Object.entries(files)) writeRepoFile(repo, path, text);
+	git(repo, ['add', '-A']);
+	git(repo, ['commit', '-q', '-m', 'more']);
+}
+
+describe('ctx more usage errors', () => {
+	test('should exit 2 with a ctx: message and the usage line, print nothing, on a repeated option, a missing value, a malformed range, mixed modes or an unknown base', () => {
+		const cases = [
+			['--file', COMPONENT, '--file', COMPONENT],
+			['--file', COMPONENT, '--tests', '--tests'],
+			['--file'],
+			['--file', '--tests'],
+			['--file', COMPONENT, '--lines'],
+			['--file', COMPONENT, '--conventions'],
+			['--file', COMPONENT, '--lines', '3'],
+			['--file', COMPONENT, '--lines', '4-2'],
+			['--file', COMPONENT, '--lines', '0-2'],
+			['--file', COMPONENT, '--lines', 'a-b'],
+			['--file', COMPONENT, '--diff', 'main'],
+			['--diff'],
+			['--diff', 'main', '--lines', '1-2'],
+			['--diff', 'main', '--consumers'],
+			['--diff', 'main', '--conventions', 'web'],
+			['--diff', 'no-such-ref', '--siblings'],
+			['--file', '../outside.tsx'],
+			['--file', 'apps/web/src/components'],
+		];
+
+		const results = withFixtureRepo(({ repo, graph }) => cases.map((args) => ({ args, ...runCtx(repo, args, graph) })));
+
+		for (const { args, status, stdout, stderr } of results) {
+			assert.equal(status, 2, `ctx ${args.join(' ')} exits ${status}: ${stderr}`);
+			assert.ok(stderr.startsWith('ctx: '), `ctx ${args.join(' ')} stderr: ${stderr}`);
+			assert.ok(stderr.includes('usage: node scripts/harness/context/ctx.mjs'), `ctx ${args.join(' ')} stderr lacks the usage line: ${stderr}`);
+			assert.equal(stdout, '', `ctx ${args.join(' ')} stdout: ${stdout}`);
+		}
+	});
+
+	test('should accept a one-line range at the boundary a equal to b', () => {
+		const result = withFixtureRepo(({ repo, graph }) => runCtx(repo, ['--file', COMPONENT, '--lines', '3-3'], graph));
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, `## file ${COMPONENT}`)?.lines, ['3: export function StatusBadge({ status }) {'], result.stdout);
+	});
+});
+
+describe('ctx tests section', () => {
+	test('should list the same-folder test and a test elsewhere that imports the file, and leave out a test of another stem', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			commitFiles(repo, {
+				'apps/web/src/features/jobs/JobRow.test.tsx':
+					"import { StatusBadge } from '@/components/StatusBadge/StatusBadge';\n\ntest('row', () => StatusBadge);\n",
+				'apps/web/src/components/StatusBadgeList/StatusBadgeList.test.tsx': "import { StatusBadgeList } from './StatusBadgeList';\n",
+			});
+			return runCtx(repo, ['--file', COMPONENT, '--tests'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [COMPONENT_TEST, 'apps/web/src/features/jobs/JobRow.test.tsx'], result.stdout);
+	});
+
+	test('should leave the file itself out of its tests and print none when it has no other test', () => {
+		const result = withFixtureRepo(({ repo, graph }) => runCtx(repo, ['--file', COMPONENT_TEST, '--tests'], graph));
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, ['none'], result.stdout);
+	});
+});
+
+describe('ctx rules cap', () => {
+	test('should print at most 60 rule lines followed by a count of the rest', () => {
+		const bullets = Array.from({ length: 62 }, (_, index) => `- Rule ${index + 1} spaces rows with \`gap-2\`.`);
+		const result = withFixtureRepo(({ repo, graph }) => {
+			git(repo, ['checkout', '-q', '-b', 'feature']);
+			commitFiles(repo, {
+				[WEB_CONVENTIONS]: ['# Web conventions', '', '## Components', '', ...bullets, ''].join('\n'),
+				'apps/web/src/lib/spacing.ts': "export const spacing = 'gap-2';\n",
+			});
+			return runCtx(repo, ['--diff', 'main', '--rules'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		const rules = sectionOf(result.stdout, '## rules')?.lines ?? [];
+		assert.equal(rules.length, 61, result.stdout);
+		assert.equal(rules[0], `${WEB_CONVENTIONS}:5: ${bullets[0]}`);
+		assert.equal(rules[59], `${WEB_CONVENTIONS}:64: ${bullets[59]}`);
+		assert.equal(rules[60], '… 2 more');
+	});
+});

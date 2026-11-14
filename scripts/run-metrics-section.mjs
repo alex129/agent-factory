@@ -17,6 +17,8 @@ const LENS_SEPARATOR = ', ';
 const COUNTER_SEPARATOR = ', ';
 const RESUMED_YES = 'sí';
 const RESUMED_NO = 'no';
+const NO_CTX_OPTIONS = 'ninguna';
+const CTX_OPTION_SEPARATOR = ' · ';
 const TRAILING_NEWLINE = /\n$/;
 const LINE_BREAKS = /\s*[\r\n]+\s*/g;
 
@@ -93,6 +95,16 @@ function verdictLine(block) {
 	return block.verdict === null ? `- Veredicto: ${absentValue(block.nullReasons.verdict)}` : `- Veredicto: ${block.verdict}`;
 }
 
+function byCountThenName([leftOption, leftCount], [rightOption, rightCount]) {
+	return rightCount - leftCount || leftOption.localeCompare(rightOption);
+}
+
+function ctxOptionsLine(block) {
+	const options = Object.entries(block.ctx?.byOption ?? {}).sort(byCountThenName);
+	if (options.length === 0) return `- Opciones de ctx: ${NO_CTX_OPTIONS}`;
+	return `- Opciones de ctx: ${options.map(([option, count]) => `${option} ${count}`).join(CTX_OPTION_SEPARATOR)}`;
+}
+
 function bulletLines(block) {
 	return [
 		`- Contadores: ${keyValues(Object.entries(block.counts))}`,
@@ -101,6 +113,7 @@ function bulletLines(block) {
 		verdictLine(block),
 		`- Aprobaciones: ${block.approvals.count} (espera ${block.approvals.waitMinutes} min)`,
 		`- Señales de calidad: ${keyValues(QUALITY_KEYS.map((key) => [key, block.quality[key]]))}`,
+		ctxOptionsLine(block),
 	].join('\n');
 }
 

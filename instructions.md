@@ -37,6 +37,14 @@ Para convenciones, patrones y reglas específicas, los sub-agentes leen on-deman
 - `{{project:environments.mobile.docs.path}}` — {{project:environments.mobile.label}}
 - `{{project:environments.shared.docs.path}}` — {{project:environments.shared.label}}
 
+## Lecturas de contexto
+
+- Agrupa en un mismo turno las lecturas independientes, y lee un rango de líneas en vez del fichero entero cuando basta.
+- Usa `node scripts/harness/context/ctx.mjs` para reunir el contexto de un fichero o de un diff en una sola llamada:
+  - un fichero: `node scripts/harness/context/ctx.mjs --file <ruta> [--lines a-b] --tests --consumers --conventions <entorno>`
+  - un diff: `node scripts/harness/context/ctx.mjs --diff <base> --siblings --rules`
+- `ctx.mjs` complementa el digest, no lo sustituye: las secciones de docs y las skills que nombra el digest se siguen leyendo.
+
 ## Harness del agente
 
 Esta configuración de agente se genera a partir de `harness/` (+ `.agents/skills/`). NUNCA edites a mano `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` ni los `apps/*/AGENTS.md` — son artefactos generados y cualquier edición manual se pierde en la siguiente regeneración.
