@@ -3,7 +3,7 @@ name: openspec-to-linear
 description: Create the {{project:tracker.name}} issues of an OpenSpec change — one standalone issue for a one-section change, or an epic with one independent subtask per section — then update the change artifacts with the created {{project:tracker.name}} IDs.
 ---
 
-You create the {{project:tracker.name}} issues of an OpenSpec change — one standalone issue when its `tasks.md` has one section, or an epic with one subtask per section when it has two to four — then update the change artifacts with the created {{project:tracker.name}} IDs. Every section is an independent group (the `tasks` rules of `openspec/config.yaml`), so no issue of the change is ever `blockedBy` another issue of the same change: every issue can be launched at once.
+You create the {{project:tracker.name}} issues of an OpenSpec change — one standalone issue when its `tasks.md` has one section, or an epic with one subtask per section when it has two to four — then update the change artifacts with the created {{project:tracker.name}} IDs. In a group-shape change every section is an independent group (the `tasks` rules of `openspec/config.yaml`), so no issue of the change is `blockedBy` another issue of the same change: every issue can be launched at once. A legacy change (Step 5) keeps the environment-order `blockedBy` of Step 5.5 between its sibling subtasks.
 
 # Parameters
 - **Change name**: {change_name} (optional)
@@ -149,7 +149,6 @@ For each `## N. Section Title` in tasks.md:
      `openspec/changes/{change_name}/tasks.md` — Section N
      ```
      Never copy the section's task items or checkboxes: the implementer and the `task` skill read them from `tasks.md` through the OpenSpec section.
-     For a legacy change (its `.openspec.yaml` `created` date is before `{{project:openspec.group_shape_since}}`; no section header carries a `[{{project:tracker.issue_prefix}}<n>]` tag before this breakdown) whose sections follow the environment order, the description of a section that builds on earlier environment sections also carries one line naming them, e.g. `Depends on: the Backend subtask — implement it first`, so the dependency stays visible without a blocker. A group-shape change carries no such line.
    - **Parent**: Epic issue ID from Step 4
    - **Project**: "$ARGUMENTS.project_name" (same as the epic — subtasks do NOT inherit it automatically)
    - **State**: {{project:tracker.states.backlog}} (no cycle, always)
@@ -158,7 +157,39 @@ For each `## N. Section Title` in tasks.md:
 
 2. Save the returned issue identifier (e.g., {{project:tracker.issue_prefix}}XXX)
 
-Set no `blockedBy` between sibling subtasks, a legacy change included: in a group-shape change the sections are independent groups and every subtask can be launched at once; a legacy change states its order only through the `Depends on:` line of point 1. A section that seems to need another one is a defect of `tasks.md` (the proposal audit's Slicing check), never a reason to chain subtasks. Existing issues of a change already broken down are never migrated.
+The change's shape decides the sibling relationships. A legacy change is one whose `.openspec.yaml` `created` date is before `{{project:openspec.group_shape_since}}` (no section header carries a `[{{project:tracker.issue_prefix}}<n>]` tag before this breakdown): it runs Step 5.5 and keeps the environment-order `blockedBy` between its sibling subtasks, so `/task <epic>` keeps its Epic mode for it. A group-shape change (every other change) skips Step 5.5 and sets no `blockedBy` between sibling subtasks: its sections are independent groups and every subtask can be launched at once; a section that seems to need another one is a defect of `tasks.md` (the proposal audit's Slicing check), never a reason to chain subtasks. Existing issues of a change already broken down are never migrated.
+
+## Step 5.5: Set Cross-Section Dependencies (legacy change only)
+
+Only for a legacy change (Step 5); a group-shape change skips this step. After ALL subtasks are created, analyze the sections for dependency relationships and set them in {{project:tracker.name}}.
+
+### 5.5.1 Dependency rules
+
+Apply these rules based on section scope labels and natural ordering:
+
+| Dependency pattern | Relationship |
+|---|---|
+| Sections of an environment earlier in the environment order of the `tasks` rules of `openspec/config.yaml` → sections of a later environment that consume what they introduce (types, endpoints) | The later **blocked by** the earlier |
+| Within one environment: its domain sections → its application sections → its infrastructure sections | Natural order, set **blocked by** chain |
+| Within one environment: its foundation sections (contracts, data access, hooks) → its UI sections (components, routes) | UI **blocked by** Foundation |
+| An earlier Harness section whose files a later Harness section builds on | Later Harness section **blocked by** the earlier one |
+
+### 5.5.2 How to detect dependencies
+
+1. Read each section's task items for cross-references:
+   - Tasks mentioning files/types from another section's scope
+   - Tasks that say "after", "requires", "depends on", "uses endpoint from"
+   - Shared package sections are always dependencies of sections that consume those types
+2. Apply the scope-based rules above for implicit dependencies (e.g., backend before frontend is a standard pattern)
+3. When in doubt, prefer **blockedBy** over **relatedTo** — it's more actionable
+
+### 5.5.3 Set relationships
+
+Use `mcp__{{project:tracker.connector}}__save_issue` with `blockedBy` or `relatedTo` arrays:
+- **blockedBy**: Section B cannot start until Section A is done (e.g., frontend blocked by backend endpoint)
+- **relatedTo**: Sections are related but can be worked in parallel (e.g., two independent frontend sections)
+
+Only set relationships where there is a clear dependency. Do NOT create relationships between every pair of sections.
 
 ## Step 5.6: Detect Epic-Level Blockers (backlog dependencies)
 
@@ -222,10 +253,11 @@ sed -i -E 's/^(## <N>\. .*[^[:space:]])[[:space:]]*$/\1 [{{project:tracker.issue
 ## Step 7: Summary
 
 After completing all operations, provide a summary:
-- **Breakdown**: standalone issue (one section) or epic with independent subtasks (two to four sections)
+- **Breakdown**: standalone issue (one section), epic with independent subtasks (a group-shape change with two to four sections) or legacy epic with sibling blockers (a legacy change)
 - **Standalone issue** or **Epic**: ID, title, URL
 - **Subtasks created**: Count and list with IDs, titles, and labels (none for a standalone issue)
 - **Assignee**: Selected user (or "sin asignar")
+- **Dependencies set** (legacy change only): List of blockedBy/relatedTo relationships of Step 5.5 (e.g., "{{project:tracker.issue_prefix}}852 blocked by {{project:tracker.issue_prefix}}850")
 - **Epic blockers**: External backlog dependencies applied to the epic/subtasks (e.g., "Epic blocked by {{project:tracker.issue_prefix}}1720 `order-list-v2`"), or "puede trabajarse en paralelo — sin bloqueos externos"
 - **Labels used**: List indicating which were existing vs newly created
 

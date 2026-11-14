@@ -1550,6 +1550,47 @@ describe('environment tables of the process skills', () => {
 		);
 	});
 
+	test('should render no Depends on subtask line of any environment into the generated openspec-to-linear and task skills', () => {
+		const root = createRepoCopy();
+		const claude = buildClaudeManifest(root);
+		const codex = buildCodexManifest(root);
+		const skills = [
+			['.claude/skills/openspec-to-linear/SKILL.md', fileOf(claude, '.claude/skills/openspec-to-linear/SKILL.md')],
+			['.claude/skills/task/SKILL.md', fileOf(claude, '.claude/skills/task/SKILL.md')],
+			['.codex/skills/openspec-to-linear/SKILL.md', fileOf(codex, '.codex/skills/openspec-to-linear/SKILL.md')],
+			['.codex/skills/task/SKILL.md', fileOf(codex, '.codex/skills/task/SKILL.md')],
+		];
+		assert.deepEqual(
+			skills.filter(([, text]) => /Depends on:/.test(text)).map(([path]) => path),
+			[],
+		);
+	});
+
+	test('should count a canceled sibling subtask as finished in the deliver-pr subtask delivery for every provider', () => {
+		const root = createRepoCopy();
+		const canceled = 'Closed as not planned';
+		editBindingAt(root, (binding) => {
+			binding.tracker.states.canceled = canceled;
+		});
+		const inReview = resolveProjectKey(rawRealBinding(), 'tracker.states.in_review');
+		const done = resolveProjectKey(rawRealBinding(), 'tracker.states.done');
+		const expected = [
+			`when every one of them is ${inReview}, ${done} or ${canceled} (or the epic has no other subtask), it is the last pending group`,
+			`one \`<subtask id> (<state>)\` per other subtask that is neither ${inReview}, ${done} nor ${canceled}`,
+		];
+		const skills = [
+			fileOf(buildClaudeManifest(root), '.claude/skills/deliver-pr/SKILL.md'),
+			fileOf(buildCodexManifest(root), '.codex/skills/deliver-pr/SKILL.md'),
+		];
+		assert.deepEqual(
+			skills.map((skill) => expected.map((phrase) => skill.includes(phrase))),
+			[
+				[true, true],
+				[true, true],
+			],
+		);
+	});
+
 	test('should render a new environment and a new scope label into the generated process skills with no source edit', () => {
 		const root = createRepoCopy();
 		cpSync(join(root, 'harness', 'rules', 'web.md'), join(root, 'harness', 'rules', `${NEW_ENVIRONMENT}.md`));

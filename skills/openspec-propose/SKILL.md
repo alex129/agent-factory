@@ -145,7 +145,7 @@ This flow consumes the exploration produced by `/openspec-explore` (`exploration
 
 7. **Create the {{project:tracker.name}} issues**
 
-   Only when `review.md` is fresh and APPROVED, or when the user explicitly overrides a non-APPROVED verdict (pass that override on to `openspec-to-linear`, so its precondition does not refuse), invoke the **`openspec-to-linear`** skill (via the Skill tool) passing the change name `<name>` as argument. That skill creates, in {{project:tracker.states.backlog}} (no cycle), one standalone issue for a one-section change or an epic with one independent subtask per section (no `blockedBy` between them), asks which user to assign ALL issues to, checks whether the work is blocked by other pending epics/tasks in backlog (setting `blockedBy`/`relatedTo` on the epic or affected subtasks), and updates tasks.md with the {{project:tracker.name}} IDs.
+   Only when `review.md` is fresh and APPROVED, or when the user explicitly overrides a non-APPROVED verdict (pass that override on to `openspec-to-linear`, so its precondition does not refuse), invoke the **`openspec-to-linear`** skill (via the Skill tool) passing the change name `<name>` as argument. That skill creates, in {{project:tracker.states.backlog}} (no cycle), one standalone issue for a one-section change or an epic with one independent subtask per section (no `blockedBy` between them; a legacy change keeps the environment-order `blockedBy` between its subtasks), asks which user to assign ALL issues to, checks whether the work is blocked by other pending epics/tasks in backlog (setting `blockedBy`/`relatedTo` on the epic or affected subtasks), and updates tasks.md with the {{project:tracker.name}} IDs.
 
    The flow ends here.
 

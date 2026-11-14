@@ -33,7 +33,7 @@ Check if the {{project:tracker.name}} task has child issues:
 - If children exist (count > 0):
   - Type = **Epic**
   - Record: list of child issues with their identifiers (e.g., {{project:tracker.issue_prefix}}1212), titles, and current statuses
-  - Read each child's relations (`mcp__{{project:tracker.connector}}__get_issue` with its relations included) and record whether any child is `blockedBy` another child of the same epic (a sibling blocker). A blocker outside the epic is no sibling blocker. From the same call, record each child's `Depends on:` line when its description carries one (the line `openspec-to-linear` writes for a legacy subtask).
+  - Read each child's relations (`mcp__{{project:tracker.connector}}__get_issue` with its relations included) and record whether any child is `blockedBy` another child of the same epic (a sibling blocker). A blocker outside the epic is no sibling blocker.
   - **Independent epic** (no sibling blocker) and the call carries no `--all`: present the Subtask Listing below and STOP. Create no branch, update no status, implement nothing and deliver nothing; Steps 2–5 do not run, and the leader starts no Orchestration Protocol. Each subtask is launched with its own `/task <subtask>` run and delivers its own pull request.
   - **Independent epic with `--all`**, or **epic with a sibling blocker** (the legacy shape, with or without `--all`): continue as an Epic run, one block and one pull request for every child (Step 5's Epic mode).
 - If no children:
@@ -42,17 +42,17 @@ Check if the {{project:tracker.name}} task has child issues:
 **Subtask Listing** (an independent epic without `--all`):
 
 ```markdown
-## Epic {{{project:tracker.issue_prefix}}XXX}: subtasks
+## Epic {{{project:tracker.issue_prefix}}XXX}: independent subtasks
 
 **Task**: {title}
 **Status**: {current status, unchanged}
 
-| ID | Title | Status | Depends on |
-|----|-------|--------|------------|
-| {{project:tracker.issue_prefix}}1212 | {subtask title} | {{project:tracker.states.todo}} | {the child's `Depends on:` line, or —} |
-| ... | ... | ... | ... |
+| ID | Title | Status |
+|----|-------|--------|
+| {{project:tracker.issue_prefix}}1212 | {subtask title} | {{project:tracker.states.todo}} |
+| ... | ... | ... |
 
-Launch each subtask with its own `/task <ID>` run (one pull request per subtask); a subtask with a `Depends on:` line is launched after the subtask it names, once that one is delivered. Or run `/task {{{project:tracker.issue_prefix}}XXX} --all` to implement the whole epic in one block and one pull request.
+Launch each subtask with its own `/task <ID>` run (one pull request per subtask), or run `/task {{{project:tracker.issue_prefix}}XXX} --all` to implement the whole epic in one block and one pull request.
 ```
 
 **Bootstrap stopped: nothing to implement in this run.**

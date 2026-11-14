@@ -865,7 +865,6 @@ const removedPhrases = [
 	},
 	{ file: implementerRolePath, phrase: /openspec instructions apply/ },
 	{ file: leaderRolePath, phrase: /_artifacts\.md/ },
-	{ file: '.agents/skills/openspec-to-linear/SKILL.md', phrase: /^## Step 5\.5\b/m },
 ];
 
 function findRemovedPhrases(root, entries) {
@@ -1788,6 +1787,15 @@ test('the openspec-to-linear epic description template carries exactly the Why a
 		.map((line) => line.trim())
 		.filter((line) => line.startsWith('## '));
 	assert.deepEqual(headings, ['## Why', '## OpenSpec']);
+});
+
+test('should keep the legacy-scoped openspec-to-linear Step 5.5 section and point to it from Step 5', () => {
+	const skill = readSourceText(join(repoRoot, '.agents/skills/openspec-to-linear/SKILL.md'), 'utf8');
+	const stepHeadings = [...skill.matchAll(/^## (Step 5\.5\b.*)$/gm)].map((match) => match[1].trim());
+	assert.deepEqual(
+		[stepHeadings, markdownSection(skill, 'Step 5: Create Subtasks per Section').includes('Step 5.5')],
+		[['Step 5.5: Set Cross-Section Dependencies (legacy change only)'], true],
+	);
 });
 
 const runMetricsPhases = Object.keys(aggregate([]).total.phases);
