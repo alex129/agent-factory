@@ -4611,7 +4611,7 @@ describe('ctx options and cache reads in the aggregator', () => {
 		);
 	});
 
-	test('should print, with --compare, one row per version and size S then M with the median implementer and test-writer cache reads of the runs of that size', () => {
+	test('should print, with --compare, one all row per version and then one row per size S then M with the median implementer and test-writer cache reads of the runs of that size', () => {
 		const runs = [
 			roleCacheRun({ harnessVersion: 'abc1234', size: 'S', implementer: 100, testWriter: 10 }),
 			roleCacheRun({ harnessVersion: 'abc1234', size: 'S', implementer: 300, testWriter: 30 }),
@@ -4633,8 +4633,10 @@ describe('ctx options and cache reads in the aggregator', () => {
 		assert.deepEqual(
 			keyedRowsOf(section).map((cells) => columns.map((column) => cells[column])),
 			[
+				['abc1234', 'all', '4', '2650', '365'],
 				['abc1234', 'S', '2', '200', '20'],
 				['abc1234', 'M', '1', '5000', '700'],
+				['def5678', 'all', '3', '2000', '200'],
 				['def5678', 'S', '1', '50', '5'],
 				['def5678', 'M', '2', '3000', '300'],
 			],
@@ -4658,10 +4660,41 @@ describe('ctx options and cache reads in the aggregator', () => {
 		assert.deepEqual(
 			keyedRowsOf(section).map((cells) => columns.map((column) => cells[column])),
 			[
+				['abc1234', 'all', '1', '10.0 min', '100', '10'],
 				['abc1234', 'S', '1', '10.0 min', '100', '10'],
 				['abc1234', 'M', '0', '—', '—', '—'],
+				['def5678', 'all', '1', '10.0 min', '2000', '200'],
 				['def5678', 'S', '0', '—', '—', '—'],
 				['def5678', 'M', '1', '10.0 min', '2000', '200'],
+			],
+			section.join('\n'),
+		);
+	});
+
+	test('should keep the runs of size L and of no size in the all row of each compared version when given --compare', () => {
+		const runs = [
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'S', implementer: 100, testWriter: 10 }),
+			roleCacheRun({ harnessVersion: 'abc1234', size: 'L', implementer: 9000, testWriter: 900 }),
+			{ ...roleCacheRun({ harnessVersion: 'abc1234', implementer: 3000, testWriter: 300 }), size: null },
+			roleCacheRun({ harnessVersion: 'def5678', size: 'L', implementer: 4000, testWriter: 400 }),
+		];
+
+		const { code, stdout, stderr } = withPricesFile(priceTable, (file) =>
+			runMain(['--prices', file, '--compare', 'abc1234', 'def5678'], () => pullRequestsOf(runs)),
+		);
+
+		assert.equal(code, 0, stderr);
+		const section = harnessSectionOf(stdout);
+		const columns = ['harness version', 'size', 'runs', 'median implementer cache read', 'median test-writer cache read'];
+		assert.deepEqual(
+			keyedRowsOf(section).map((cells) => columns.map((column) => cells[column])),
+			[
+				['abc1234', 'all', '3', '3000', '300'],
+				['abc1234', 'S', '1', '100', '10'],
+				['abc1234', 'M', '0', '—', '—'],
+				['def5678', 'all', '1', '4000', '400'],
+				['def5678', 'S', '0', '—', '—'],
+				['def5678', 'M', '0', '—', '—'],
 			],
 			section.join('\n'),
 		);

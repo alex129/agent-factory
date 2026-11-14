@@ -8,7 +8,7 @@ const NUL_BYTE = 0;
 const LINE_FEED = 0x0a;
 export const COMMAND_MAX_BUFFER = 256 * 1024 * 1024;
 
-function runGit(cwd, args) {
+export function runGit(cwd, args) {
 	return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: COMMAND_MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 

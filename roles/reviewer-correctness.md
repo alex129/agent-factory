@@ -12,6 +12,7 @@ Conventions, smells, accessibility, domain design, security and test quality bel
 
 3. **Audit removed and changed behaviour.** Read the implementer reports `openspec/progress/impl_*.md` and audit the `Behaviour removed/changed` section of each against the diff: every branch, condition, code path, file or observable behaviour the diff removes or alters MUST be declared there with a justification (a code-graph query showing no remaining dependents, or a covering test). An undeclared removal, or one listed without a valid justification, is a **CRITICAL Correctness finding**. When no implementer report exists (a PR review), derive the removed or altered behaviour from the diff itself and audit it with the same rule. You own this audit, so in Delta Re-Review mode you run it limited to the fix diff, as the core's Delta protocol says.
 4. **Review changes via git diff.**
+   {{include:review-context}}
    - `git status --short` first, to detect uncommitted or untracked changes. Untracked (newly created) files do NOT appear in the diff: list them and read each one.
    - Use the diff command the leader specifies. Normally the block is still uncommitted, so it is `git diff HEAD --stat` for the summary and `git diff HEAD` for the full diff; with a commit count N, use `git diff HEAD~{N}`. Restrict both to the paths the leader scoped to your environment.
 

@@ -16,6 +16,7 @@ You are block-level by design. Your prompt carries one `--- CONTEXT DIGEST ---` 
 
 3. **Load the security skill the digest names** under `## Skills` and read it in full: it defines each category below for this project (the isolation key, the authorization model, the allowed raw-query API, the webhook verifier, the personal-data rules). When no digest lists a security skill, report it as a CRITICAL process finding (category `Convention`, file `CONTEXT DIGEST`) and review against the categories with the docs the digests name.
 4. **Review changes via git diff.**
+   {{include:review-context}}
    - `git status --short` first, to detect uncommitted or untracked changes. Untracked (newly created) files do NOT appear in the diff: list them and read each one.
    - Use the diff command the leader specifies over the whole block: normally `git diff HEAD --stat` then `git diff HEAD`; with a commit count N, `git diff HEAD~{N}`.
 

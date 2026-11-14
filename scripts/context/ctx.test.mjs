@@ -451,4 +451,280 @@ describe('ctx rules cap', () => {
 		assert.equal(rules[59], `${WEB_CONVENTIONS}:64: ${bullets[59]}`);
 		assert.equal(rules[60], '… 2 more');
 	});
+
+	const rulesFor = (count) => {
+		const bullets = Array.from({ length: count }, (_, index) => `- Rule ${index + 1} spaces rows with \`gap-2\`.`);
+		const result = withFixtureRepo(({ repo, graph }) => {
+			git(repo, ['checkout', '-q', '-b', 'feature']);
+			commitFiles(repo, {
+				[WEB_CONVENTIONS]: ['# Web conventions', '', '## Components', '', ...bullets, ''].join('\n'),
+				'apps/web/src/lib/spacing.ts': "export const spacing = 'gap-2';\n",
+			});
+			return runCtx(repo, ['--diff', 'main', '--rules'], graph);
+		});
+		return { bullets, result, rules: sectionOf(result.stdout, '## rules')?.lines ?? [] };
+	};
+
+	test('should print all 60 rule lines and no count line when exactly 60 rules apply', () => {
+		const { bullets, result, rules } = rulesFor(60);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(rules.length, 60, result.stdout);
+		assert.equal(rules[59], `${WEB_CONVENTIONS}:64: ${bullets[59]}`, result.stdout);
+		assert.equal(
+			rules.some((line) => line.startsWith('… ')),
+			false,
+			result.stdout,
+		);
+	});
+
+	test('should print 60 rule lines followed by … 1 more when 61 rules apply', () => {
+		const { bullets, result, rules } = rulesFor(61);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(rules.length, 61, result.stdout);
+		assert.equal(rules[59], `${WEB_CONVENTIONS}:64: ${bullets[59]}`, result.stdout);
+		assert.equal(rules[60], '… 1 more', result.stdout);
+	});
+});
+
+describe('ctx consumers when the graph answers incompletely', () => {
+	test('should print the graph-unavailable line and the importing files from git grep when the graph has no node for the file', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			const unknownGraph = join(dirname(graph), 'graphify-unknown');
+			writeExecutable(unknownGraph, `process.stdout.write(${JSON.stringify("No node matching 'x' found.\n")});`);
+			return runCtx(repo, ['--file', COMPONENT, '--consumers'], unknownGraph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		const consumers = sectionOf(result.stdout, '## consumers')?.lines ?? [];
+		assert.equal(consumers[0], GRAPH_FALLBACK_LINE, result.stdout);
+		assert.ok(consumers.includes(JOB_ROW) && consumers.includes(JOB_CARD), result.stdout);
+		assert.equal(consumers.includes('none'), false, result.stdout);
+	});
+
+	const money = 'apps/web/src/lib/money.ts';
+	const importers = Array.from({ length: 25 }, (_, index) => `apps/web/src/features/billing/Use${String(index + 1).padStart(2, '0')}.ts`);
+	const truncatedConsumers = () =>
+		withFixtureRepo(({ repo, graph }) => {
+			commitFiles(repo, {
+				[money]: 'export const money = (value) => value;\n',
+				...Object.fromEntries(importers.map((file) => [file, "import { money } from '@/lib/money';\n\nexport const use = money;\n"])),
+			});
+			const edges = importers.slice(0, 20).map((file) => `  <-- ${file.split('/').at(-1).replace('.ts', '')} [imports] [EXTRACTED] ${file}:L1`);
+			const truncatedGraph = join(dirname(graph), 'graphify-truncated');
+			writeExecutable(
+				truncatedGraph,
+				`process.stdout.write(${JSON.stringify(`Node: apps_web_src_lib_money\n${edges.join('\n')}\n  ... and 5 more\n`)});`,
+			);
+			return runCtx(repo, ['--file', money, '--consumers'], truncatedGraph);
+		});
+
+	test('should list every importer when the graph prints 20 edges and an and-N-more line', () => {
+		const result = truncatedConsumers();
+
+		assert.equal(result.status, 0, result.stderr);
+		const consumers = sectionOf(result.stdout, '## consumers')?.lines ?? [];
+		assert.deepEqual(
+			importers.filter((file) => !consumers.includes(file)),
+			[],
+			result.stdout,
+		);
+	});
+
+	test('should print the graph-truncated line and then every importer when the graph output ends in an and-N-more line', () => {
+		const result = truncatedConsumers();
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, ['graph truncated — completed by git grep', ...importers], result.stdout);
+	});
+});
+
+describe('ctx siblings caps', () => {
+	const siblingsForLiterals = (count) => {
+		const classes = Array.from({ length: count }, (_, index) => `px-${index + 1} py-1`);
+		const linesOf = (prefix) => `${classes.map((value, index) => `export const ${prefix}${index + 1} = "${value}";`).join('\n')}\n`;
+		const result = withFixtureRepo(({ repo, graph }) => {
+			commitFiles(repo, { 'apps/web/src/components/Spacing/Spacing.tsx': linesOf('spacing') });
+			git(repo, ['checkout', '-q', '-b', 'feature']);
+			commitFiles(repo, { 'apps/web/src/components/Grid/Grid.tsx': linesOf('grid') });
+			return runCtx(repo, ['--diff', 'main', '--siblings'], graph);
+		});
+		return { classes, result, siblings: sectionOf(result.stdout, '## siblings')?.lines ?? [] };
+	};
+
+	const expectedLiteralLines = (classes) =>
+		classes.flatMap((value, index) => [JSON.stringify(value), `  apps/web/src/components/Spacing/Spacing.tsx:${index + 1}`]);
+
+	test('should print all 10 class strings with their siblings when the diff adds exactly 10', () => {
+		const { classes, result, siblings } = siblingsForLiterals(10);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(siblings, expectedLiteralLines(classes), result.stdout);
+	});
+
+	test('should print only the first 10 class strings when the diff adds 11', () => {
+		const { classes, result, siblings } = siblingsForLiterals(11);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(siblings, expectedLiteralLines(classes.slice(0, 10)), result.stdout);
+	});
+
+	const siblingsForFiles = (count) => {
+		const boxes = Array.from({ length: count }, (_, index) => {
+			const name = `Box${String(index + 1).padStart(2, '0')}`;
+			return `apps/web/src/components/${name}/${name}.tsx`;
+		});
+		const result = withFixtureRepo(({ repo, graph }) => {
+			commitFiles(repo, Object.fromEntries(boxes.map((file) => [file, 'export const box = "mx-2 my-2";\n'])));
+			git(repo, ['checkout', '-q', '-b', 'feature']);
+			commitFiles(repo, { 'apps/web/src/components/Grid/Grid.tsx': 'export const grid = "mx-2 my-2";\n' });
+			return runCtx(repo, ['--diff', 'main', '--siblings'], graph);
+		});
+		const [literal, ...paths] = sectionOf(result.stdout, '## siblings')?.lines ?? [];
+		return { boxLines: boxes.map((file) => `  ${file}:1`), result, literal, paths };
+	};
+
+	test('should print all 20 sibling files of a class string when exactly 20 share it', () => {
+		const { boxLines, result, literal, paths } = siblingsForFiles(20);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(literal, '"mx-2 my-2"', result.stdout);
+		assert.deepEqual([...paths].sort(), boxLines, result.stdout);
+	});
+
+	test('should print only 20 sibling files of a class string when 21 share it', () => {
+		const { boxLines, result, literal, paths } = siblingsForFiles(21);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(literal, '"mx-2 my-2"', result.stdout);
+		assert.equal(paths.length, 20, result.stdout);
+		assert.equal(new Set(paths).size, 20, result.stdout);
+		assert.deepEqual(
+			paths.filter((line) => !boxLines.includes(line)),
+			[],
+			result.stdout,
+		);
+	});
+
+	test('should print none under siblings when the only shared string the diff adds is a list of CLI flags', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			commitFiles(repo, { 'scripts/tool.mjs': "export const flags = '--file --tests';\n" });
+			branchWith(repo, 'apps/web/src/lib/cli.ts', "export const args = '--file --tests';\n");
+			return runCtx(repo, ['--diff', 'main', '--siblings'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## siblings')?.lines, ['none'], result.stdout);
+	});
+});
+
+describe('ctx usage record failure', () => {
+	test('should exit 0 with its normal output when tokens.md exists but cannot be written', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			mkdirSync(join(repo, 'openspec', 'progress', 'tokens.md'), { recursive: true });
+			return runCtx(repo, ['--file', COMPONENT, '--lines', '3-3'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stderr, '');
+		assert.deepEqual(headingsOf(result.stdout), [`## file ${COMPONENT}`], result.stdout);
+		assert.deepEqual(sectionOf(result.stdout, `## file ${COMPONENT}`)?.lines, ['3: export function StatusBadge({ status }) {'], result.stdout);
+	});
+});
+
+describe('ctx harness environment', () => {
+	const harnessReadme = 'docs/harness/README.md';
+	const harnessReadmeText = [
+		'# Harness',
+		'',
+		'## Hooks',
+		'',
+		'- Hooks log each call to `tokens.md`.',
+		'',
+		'## Routines',
+		'',
+		'- Routines run in the cloud.',
+		'',
+	].join('\n');
+	const hookRule = `${harnessReadme}:5: - Hooks log each call to \`tokens.md\`.`;
+
+	test('should print the matching section of the harness README when given --conventions harness on a harness path', () => {
+		const hook = 'harness/hooks/guard.sh';
+		const result = withFixtureRepo(({ repo, graph }) => {
+			commitFiles(repo, { [harnessReadme]: harnessReadmeText, [hook]: 'echo guard\n' });
+			return runCtx(repo, ['--file', hook, '--conventions', 'harness'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(headingsOf(result.stdout), [`## file ${hook}`, '## conventions harness › Hooks'], result.stdout);
+		assert.deepEqual(sectionOf(result.stdout, '## conventions harness › Hooks')?.lines, [hookRule], result.stdout);
+	});
+
+	test('should print the harness README line whose token the added harness code mentions when given --rules', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			commitFiles(repo, { [harnessReadme]: harnessReadmeText });
+			branchWith(repo, 'scripts/harness/guard.mjs', "export const LOG = 'tokens.md';\n");
+			return runCtx(repo, ['--diff', 'main', '--rules'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## rules')?.lines, [hookRule], result.stdout);
+	});
+});
+
+describe('ctx diff mode renames and untracked files', () => {
+	const badge = 'apps/web/src/components/Badge/Badge.tsx';
+	const badgeText = 'export const badge = "flex items-center gap-2";\n';
+
+	test('should print a rename with both paths and leave the renamed file out of the siblings', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			git(repo, ['checkout', '-q', '-b', 'feature']);
+			git(repo, ['mv', 'apps/web/src/components/Row/Row.tsx', 'apps/web/src/components/Row/TableRow.tsx']);
+			commitFiles(repo, { [badge]: badgeText, 'apps/web/src/lib/limit.ts': 'export const limit = 3;\n' });
+			return runCtx(repo, ['--diff', 'main', '--siblings'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(
+			sectionOf(result.stdout, '## diff main')?.lines,
+			[`A\t${badge}`, 'R100\tapps/web/src/components/Row/Row.tsx\tapps/web/src/components/Row/TableRow.tsx', 'A\tapps/web/src/lib/limit.ts'],
+			result.stdout,
+		);
+		assert.deepEqual(
+			sectionOf(result.stdout, '## siblings')?.lines,
+			['"flex items-center gap-2"', '  apps/web/src/components/Card/Card.tsx:3'],
+			result.stdout,
+		);
+	});
+
+	test('should feed the content of an untracked file to the siblings and the rules', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			writeRepoFile(repo, badge, badgeText);
+			return runCtx(repo, ['--diff', 'main', '--siblings', '--rules'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## diff main')?.lines, [`?\t${badge}`], result.stdout);
+		const [literal, ...paths] = sectionOf(result.stdout, '## siblings')?.lines ?? [];
+		assert.equal(literal, '"flex items-center gap-2"', result.stdout);
+		assert.deepEqual([...paths].sort(), ['  apps/web/src/components/Card/Card.tsx:3', '  apps/web/src/components/Row/Row.tsx:3'], result.stdout);
+		assert.deepEqual(sectionOf(result.stdout, '## rules')?.lines, [conventionLine(6)], result.stdout);
+	});
+});
+
+describe('ctx tests of another file with the same stem', () => {
+	test('should leave out a same-stem test in another folder that does not import the file', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			commitFiles(repo, {
+				'apps/web/src/features/jobs/format.ts': 'export const formatJob = (job) => job;\n',
+				'apps/web/src/features/jobs/format.test.ts': "import { formatJob } from './format';\n\ntest('formats a job', () => formatJob);\n",
+				'apps/web/src/features/invoices/format.test.ts': "test('formats an invoice', () => true);\n",
+			});
+			return runCtx(repo, ['--file', FORMAT_HELPER, '--tests'], graph);
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, ['apps/web/src/lib/format.test.ts'], result.stdout);
+	});
 });

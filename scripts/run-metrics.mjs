@@ -452,9 +452,13 @@ function perRunTable(measured, prices) {
 function comparedCohorts(runs, compare) {
 	const cohorts = harnessCohorts(runs);
 	if (compare === null) return Object.entries(cohorts).map(([version, cohort]) => ({ version, size: ALL_SIZES, cohort }));
-	return compare.flatMap((version) =>
-		COMPARED_SIZES.map((size) => ({ version, size, cohort: (cohorts[version] ?? []).filter((run) => run.size === size) })),
-	);
+	return compare.flatMap((version) => {
+		const cohort = cohorts[version] ?? [];
+		return [
+			{ version, size: ALL_SIZES, cohort },
+			...COMPARED_SIZES.map((size) => ({ version, size, cohort: cohort.filter((run) => run.size === size) })),
+		];
+	});
 }
 
 function presentValues(values) {

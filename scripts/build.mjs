@@ -394,7 +394,7 @@ function readText(absPath) {
 	return fs.readFileSync(absPath, 'utf8');
 }
 
-function escapeRegExp(value) {
+export function escapeRegExp(value) {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 

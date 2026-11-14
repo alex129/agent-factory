@@ -17,6 +17,7 @@ Runtime defects, security and test quality belong to the other lenses.
 ### Protocol (continued)
 
 3. **Review changes via git diff.**
+   {{include:review-context}}
    - `git status --short` first, to detect uncommitted or untracked changes. Untracked (newly created) files do NOT appear in the diff: list them and read each one.
    - Use the diff command the leader specifies. Normally the block is still uncommitted, so it is `git diff HEAD --stat` for the summary and `git diff HEAD` for the full diff; with a commit count N, use `git diff HEAD~{N}`. Restrict both to the paths the leader scoped to your environment.
 

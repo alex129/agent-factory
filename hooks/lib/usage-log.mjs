@@ -44,6 +44,12 @@ export function recordSession(payload, { root }) {
 	appendFileSync(log, missing.map((record) => `${JSON.stringify(record)}\n`).join(''));
 }
 
+export function recordContextCall(options, { root, at }) {
+	const log = usageLogPath(root);
+	if (!existsSync(log)) return;
+	appendFileSync(log, `${JSON.stringify({ event: CTX_EVENT, options, at })}\n`);
+}
+
 function runRecord() {
 	const payload = JSON.parse(readFileSync(0, 'utf8'));
 	recordSession(payload, { root: projectRoot(payload, process.env) });

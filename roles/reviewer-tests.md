@@ -18,6 +18,7 @@ You are block-level by design. Your prompt carries one `--- CONTEXT DIGEST ---` 
 
    **Check the red evidence.** For every red report your lens template lists (`tests_{change}[_{issue-id}]_red[_{env}].md` and `tests_{change}[_{issue-id}]_red-fix[_{env}].md`), read its `### Red evidence` table and judge every row as the Red evidence section below says, without running anything. In Delta Re-Review mode the core's Delta protocol scopes this check to the red reports the fix round changed.
 4. **Review changes via git diff.**
+   {{include:review-context}}
    - `git status --short` first, to detect uncommitted or untracked changes. Untracked (newly created) files do NOT appear in the diff: list them and read each one.
    - Use the diff command the leader specifies over the whole block: normally `git diff HEAD --stat` then `git diff HEAD`; with a commit count N, `git diff HEAD~{N}`.
 
