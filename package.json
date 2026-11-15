@@ -23,7 +23,7 @@
 		"LICENSE.rsc-harness"
 	],
 	"engines": {
-		"node": "22.x",
+		"node": "26.x",
 		"pnpm": ">=12.0.0"
 	},
 	"packageManager": "pnpm@12.21.0",
