@@ -56,6 +56,7 @@ const NOT_OBSERVED_REASON = 'no observado';
 const NOT_RECORDED_REASON = 'no registrado';
 const NOT_MEASURED_REASON = 'no medido';
 const POST_MERGE_REASON = 'reservado para una rutina posterior al merge';
+export const POST_MERGE_REASON_KEY = 'quality.postMerge';
 const IDLE_UNMEASURED_REASON = 'tokens no medidos';
 const UNREADABLE_EVENTS_LOG_REASON = 'registro de eventos no legible';
 const NO_AGENT_REQUEST_REASON = 'el agente no tiene peticiones en el registro de eventos';
@@ -342,7 +343,7 @@ function blockTokens(run, metrics) {
 }
 
 function nullReasonsOf(block, diffError) {
-	const reasons = { 'quality.postMerge': POST_MERGE_REASON };
+	const reasons = { [POST_MERGE_REASON_KEY]: POST_MERGE_REASON };
 	for (const [key, reason] of Object.entries(NULL_FIELD_REASONS)) {
 		if (block[key] === null) reasons[key] = reason;
 	}

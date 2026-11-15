@@ -32,6 +32,7 @@ import {
 	findUnresolvedTokens,
 	HARNESS_ENVIRONMENT_PATHS,
 	loadProjectBinding,
+	loadRepositoryBinding,
 	loadRepositoryEnvironmentBinding,
 	loadRepositoryEnvironmentPaths,
 	loadRepositoryTasksBinding,
@@ -2247,5 +2248,37 @@ describe('environment paths read by the dependency-free reader', () => {
 			() => sequenceItemScalarLists('product:\n  name: x\n', 'environments', 'paths'),
 			(error) => error instanceof BindingShapeError && error.message === 'no environments section',
 		);
+	});
+});
+
+describe('telemetry cost budget of the binding', () => {
+	function parsedWithCostBudget(costBudget) {
+		const binding = rawRealBinding();
+		if (costBudget === undefined) delete binding.telemetry.cost_budget;
+		else binding.telemetry.cost_budget = costBudget;
+		return () => parseProjectBinding(stringifyYaml(binding, { lineWidth: 0 }));
+	}
+
+	test('should reject a binding without telemetry.cost_budget naming the missing key', () => {
+		assert.equal(failureMessage(parsedWithCostBudget(undefined)), 'harness/project.yaml: telemetry.cost_budget is missing');
+	});
+
+	test('should reject a binding whose size-S threshold is not a number naming the key', () => {
+		assert.equal(
+			failureMessage(parsedWithCostBudget({ S: 'fifty', M: 125, L: 250 })),
+			'harness/project.yaml: telemetry.cost_budget.S must be a number',
+		);
+	});
+
+	test('should reject a binding whose cost budget has no size-L threshold naming the key', () => {
+		assert.equal(failureMessage(parsedWithCostBudget({ S: 50, M: 125 })), 'harness/project.yaml: telemetry.cost_budget.L is missing');
+	});
+
+	test('should accept a binding whose cost budget holds a number for each of S, M and L', () => {
+		assert.deepEqual(outcome(parsedWithCostBudget({ S: 10, M: 20.5, L: 30 })).error, undefined);
+	});
+
+	test('should expose a cost budget of 50, 125 and 250 dollars for S, M and L in the repository binding', () => {
+		assert.deepEqual(loadRepositoryBinding().telemetry.cost_budget, { S: 50, M: 125, L: 250 });
 	});
 });

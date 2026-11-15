@@ -244,9 +244,13 @@ function costCell(dollars) {
 	return dollars === null || dollars === undefined ? NO_PRICE : formatDollars(dollars);
 }
 
+export function formatTotalDollars(total) {
+	return total.partial ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
+}
+
 function totalCostCell(total) {
 	if (total === null || total === undefined || total.dollars === null) return NO_PRICE;
-	return total.partial ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
+	return formatTotalDollars(total);
 }
 
 function unphasedBucket(tokens) {

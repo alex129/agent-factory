@@ -14,6 +14,8 @@ should_trigger:
     why: "The skill is used by the learnings-curator routine."
   - prompt: "As the curator role, process the pending learnings and update the matching skills and docs."
     why: "The skill is used by the curator role to apply learnings to docs and skills."
+  - prompt: "Mine the review comments that authors applied on last week's merged pull requests and turn the recurring ones into learning rules."
+    why: "Mining the inline review comments authors applied on merged pull requests into learning rules is a stated trigger of the description."
 
 should_not_trigger:
   - prompt: "Let's think through how the integrations hub should handle webhooks before we write a change."
