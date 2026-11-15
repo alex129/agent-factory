@@ -1,85 +1,57 @@
-# @fluxput/agent-factory
+# agent-factory
 
-The agent harness as a package: the provider-neutral core (roles, modes, the roles registry, instructions, providers, hooks, process skills and their routing eval cases), the CLI `agent-factory build | check | test` that generates a project's Claude Code and Codex configuration from that core and the project's binding, and the runtime it vendors into the project.
+The agent harness as a package. It holds the shared core (roles, modes, hooks, process skills) and a CLI that turns that core plus a project's settings into the project's Claude Code and Codex configuration.
 
-## Bootstrap record
+## Use it in a project
 
-This repository was created from the history of `fluxput/fluxput-app` with `git filter-repo`, keeping and renaming the harness paths, so `git log` and `git blame` on a moved file show its Fluxput commits.
-
-| | |
-|---|---|
-| Source repository | `fluxput/fluxput-app` |
-| Start commit | `3d8a666906069275a3017be6da82f60ea03aa116` (2026-11-15) |
-| Change | `openspec/changes/agent-factory-core-package/` (Linear FLUX-2741, section 1) |
-
-The start commit is also the start of the **Fluxput harness freeze**: Fluxput's harness sources (`harness/`, `scripts/harness/`, the process skills under `.agents/skills/`, `docs/harness/README.md`) do not change from that commit until Fluxput consumes this package (slice 2, `fluxput-consumes-agent-factory`). An unavoidable fix lands in Fluxput, is cherry-picked here the same week and is listed in `acceptance/fluxput/README.md`.
-
-Path map of the move:
-
-| Fluxput path | Package path |
-|---|---|
-| `harness/roles/*.md` | `roles/*.md` |
-| `harness/roles/modes/**` | `modes/**` |
-| `harness/roles.yaml`, `harness/instructions.md`, `harness/term-check.yaml` | `roles.yaml`, `instructions.md`, `term-check.yaml` |
-| `harness/providers/**` | `providers/**` |
-| `harness/hooks/**` | `hooks/**` |
-| `harness/skill-evals/<process skill>.yaml` | `skill-evals/<process skill>.yaml` |
-| `scripts/harness/**` | `scripts/**` |
-| `.agents/skills/<process skill>/**` | `skills/<process skill>/**` |
-| `docs/harness/README.md` | `docs/README.md` |
-
-Project-only files (Fluxput's binding, rules, domain and third-party skills and their eval cases, routines) were not moved.
-
-## Running the CLI in a project
-
-A project never declares the package in its root manifest. It pins the release tag in `.agent-factory/version` and runs the CLI from that tag, only where it regenerates or checks its harness:
+Pin a release tag in `.agent-factory/version`, then run the CLI from that tag:
 
 ```bash
 pnpm dlx github:fluxput/agent-factory#vX.Y.Z build
 ```
 
-```bash
-pnpm dlx github:fluxput/agent-factory#vX.Y.Z check
-```
+| Command | What it does |
+|---|---|
+| `build` | Writes `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `openspec/config.yaml` and `.agent-factory/` |
+| `check` | Fails if a committed output differs from a fresh build, or if the core names something project-specific |
+| `test` | Runs the skill routing evals |
 
-```bash
-pnpm dlx github:fluxput/agent-factory#vX.Y.Z test
-```
+Options: `--project <dir>` (default: current directory) and, for `build`, `--out <dir>`.
 
-- `build [--project <dir>] [--out <dir>]` writes the provider outputs (`.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md`, `openspec/config.yaml`) and the vendored runtime under `.agent-factory/` (hooks and runtime scripts) into the project, or into `--out`.
-- `check [--project <dir>]` fails, naming each file, when a committed output differs from a fresh build, then runs the term check over the core with the project's terms.
-- `test [--project <dir>]` runs the routing evals of the skills.
+Never add the package to the project's `package.json`: it only runs where the harness is rebuilt or checked.
 
-`--project` defaults to the current directory. A command that fails exits non-zero and names the failure.
+## What the project provides
 
-## The project layer
+| Path | Content |
+|---|---|
+| `harness/project.yaml` | The binding: environments, test commands, CI, tracker, reports |
+| `harness/rules/<app>.md` | Rules per environment |
+| `.agents/skills/` | The project's own skills |
+| `harness/overrides/` | Changes to the core, see below |
 
-A project holds everything specific to it; the package holds none of it:
+The core reads binding values through `{{project:<key>}}` tokens and `{{project-block:<name>}}` blocks.
 
-- `harness/project.yaml` — the binding: product, environments, test commands, CI, tracker, reports, telemetry and OpenSpec rules. Core text reaches its values through `{{project:<key>}}` tokens and `{{project-block:<name>}}` blocks.
-- `harness/rules/<app>.md` — per-environment rules.
-- `.agents/skills/` — the project's own skills, generated next to the core process skills.
-- `harness/overrides/` — the override model below.
+### Overrides
 
-### Override model
+A project never edits core files. It changes the core only through `harness/overrides/`:
 
-A project changes the core only through `harness/overrides/`, never by patching core files:
+| File | Changes |
+|---|---|
+| `roles.yaml` | A role's `skills`, `model_tier`, `effort_tier` and extra `hooks` |
+| `providers/<provider>.yaml` | Role descriptions for one provider |
+| `slots/<slot>.md` | Text for a `{{slot:<name>}}` line in the core |
+| `hooks/<name>.sh` | Extra hooks registered for a role |
+| `layer.yaml` | Where the project skills live |
 
-- `roles.yaml` — per core role, only `skills`, `model_tier`, `effort_tier` and `hooks`.
-- `providers/<provider>.yaml` — role descriptions for that provider.
-- `slots/<slot>.md` — the text of a named extension slot that a core source declares with a `{{slot:<name>}}` line.
-- `hooks/<name>.sh` — extra hooks the overlay registers for a role.
-- `layer.yaml` — the project skill root.
-
-The override model, two source roots with collision checks, schema 1.0 of the binding and the bundled runtime arrive with section 2 of the change (Linear FLUX-2742).
+Overrides arrive with section 2 of the change (FLUX-2742).
 
 ## Codex re-trust
 
-Codex trusts hooks by hash. When a project switches to the hooks this package vendors under `.agent-factory/hooks/`, each developer re-trusts them once in Codex. The `v1.0.0` release notes carry this note.
+Codex trusts hooks by hash. When a project switches to the hooks under `.agent-factory/hooks/`, each developer re-trusts them once.
 
-## This repository hosts itself
+## Working on this repository
 
-The package is a project of its own harness: `harness/project.yaml` declares one environment, the harness itself, with `pnpm test` as its gate and `scripts/*.test.mjs` as its red test glob. Its generated outputs are committed; after a core change run:
+This repository runs on its own harness, generated from `harness/project.yaml`. After changing the core:
 
 ```bash
 pnpm harness:build
@@ -93,4 +65,24 @@ pnpm harness:check
 pnpm test
 ```
 
-Harness changes run with `/task` in this repository.
+Harness changes go through `/task` here.
+
+## Origin
+
+The repository was split out of `fluxput/fluxput-app` with `git filter-repo`, so moved files keep their history.
+
+- Source commit: `3d8a666906069275a3017be6da82f60ea03aa116` (2026-11-15).
+- Change: `openspec/changes/agent-factory-core-package/` (FLUX-2741).
+- From that commit, Fluxput's harness is frozen until Fluxput uses this package. Any urgent fix made in Fluxput meanwhile is copied here and listed in `acceptance/fluxput/README.md`.
+
+| Fluxput path | Here |
+|---|---|
+| `harness/roles/`, `harness/roles/modes/` | `roles/`, `modes/` |
+| `harness/roles.yaml`, `instructions.md`, `term-check.yaml` | same names at the root |
+| `harness/providers/`, `harness/hooks/` | `providers/`, `hooks/` |
+| `harness/skill-evals/<process skill>.yaml` | `skill-evals/` |
+| `scripts/harness/` | `scripts/` |
+| `.agents/skills/<process skill>/` | `skills/` |
+| `docs/harness/README.md` | `docs/README.md` |
+
+Fluxput's own files (binding, rules, domain skills, routines) stayed in Fluxput.
