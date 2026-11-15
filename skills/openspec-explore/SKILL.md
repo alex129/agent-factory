@@ -587,3 +587,4 @@ But this summary is optional. Sometimes the thinking IS the value.
 - **Do visualize** - A good diagram is worth many paragraphs
 - **Do explore the codebase** - Ground discussions in reality
 - **Do question assumptions** - Including the user's and your own
+- **Do choose the simplest approach** - Per the `## Simplicidad` rule of the project instructions, the Decisions take the smallest change that meets the goal, name the standard tool when one covers the need and use it as it is, and add no custom script, check, condition or abstraction unless a concrete need is stated
