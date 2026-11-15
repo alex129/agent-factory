@@ -8,7 +8,7 @@ should_trigger:
     why: "'run the review panel on a PR' is a stated manual trigger, and the panel ends in one consolidated GitHub review."
   - prompt: "A review was requested on PR #860. Do the code review and comment it on GitHub."
     why: "'Pull request: review requested' is the routine trigger, and commenting a code review on GitHub is a manual one."
-  - prompt: "Code review this open pull request and leave inline comments: https://github.com/fluxput/fluxput-app/pull/871"
+  - prompt: "Code review this open pull request and leave inline comments: {{project:ci.forge_url}}/acme/app/pull/871"
     why: "Reviewing an open GitHub pull request with inline comments."
   - prompt: "Post an advisory code review on GitHub for the worksheets pull request."
     why: "The verdict is posted as an advisory GitHub review (event COMMENT)."
@@ -19,10 +19,10 @@ should_not_trigger:
   - prompt: "Approve PR #812 so it can be merged."
     route_to: none
     why: "The skill never posts an approving or blocking GitHub review, and no session skill approves PRs."
-  - prompt: "Create the pull request for my pushed branch feat/FLUX-2604."
+  - prompt: "Create the pull request for my pushed branch feat/{{project:tracker.issue_prefix}}2604."
     route_to: create-pr
     why: "Creating a PR is create-pr; code-review-pr reviews one that is already open."
-  - prompt: "Audit the openspec change contacts-export before we create Linear issues."
+  - prompt: "Audit the openspec change contacts-export before we create {{project:tracker.name}} issues."
     route_to: openspec-audit-proposal
     why: "The light proposal audit of an OpenSpec change is openspec-audit-proposal."
   - prompt: "Walk me through the backlog-proposal PR and resolve its Open Items with me one by one."

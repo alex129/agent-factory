@@ -7,6 +7,7 @@ import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { USAGE_LOG_NAME } from '../hooks/lib/usage-log.mjs';
 import { branchDiffSize, COMMAND_MAX_BUFFER, worktreeDiffSize } from './diff-size.mjs';
 import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
+import { resolveProjectRoot } from './project-root.mjs';
 import { summarizeApprovals } from './run-metrics-approvals.mjs';
 import {
 	agentContextUsage,
@@ -170,7 +171,7 @@ function harnessVersionOf(run, harnessVersionAt = null) {
 }
 
 function harnessVersionAtRepository(planStart) {
-	return harnessVersionAtGit({ planStart, cwd: process.cwd() });
+	return harnessVersionAtGit({ planStart, cwd: resolveProjectRoot() });
 }
 
 function withResolvedHarnessVersions(measured, harnessVersionAt) {
@@ -648,7 +649,7 @@ function runDiff(args, { stdout, stderr }) {
 		return EXIT_USAGE;
 	}
 	try {
-		stdout.write(`${JSON.stringify(measure(process.cwd()))}\n`);
+		stdout.write(`${JSON.stringify(measure(resolveProjectRoot()))}\n`);
 		return EXIT_OK;
 	} catch (error) {
 		stderr.write(`run-metrics: could not measure the diff: ${errorDetail(error)}\n`);
@@ -704,7 +705,7 @@ function parseBlockArgs(args) {
 function measuredDiff(diffArgs) {
 	if (diffArgs.length === 0) return { diff: null, diffError: null };
 	try {
-		return { diff: diffMeasurement(diffArgs)(process.cwd()), diffError: null };
+		return { diff: diffMeasurement(diffArgs)(resolveProjectRoot()), diffError: null };
 	} catch (error) {
 		return { diff: null, diffError: `error: ${errorDetail(error)}` };
 	}
@@ -819,7 +820,7 @@ function postMergeInputOf(bodyFile) {
 function runPostMerge(args, { stdout, stderr }) {
 	const parsed = parsePostMergeArgs(args);
 	if (parsed === null) {
-		stderr.write(`run-metrics: ${POST_MERGE_COMMAND} takes a body file and issue ids like FLUX-123\n${USAGE}\n`);
+		stderr.write(`run-metrics: ${POST_MERGE_COMMAND} takes a body file and issue ids like ABC-123\n${USAGE}\n`);
 		return EXIT_USAGE;
 	}
 	const { body, match, run, failure } = postMergeInputOf(parsed.bodyFile);

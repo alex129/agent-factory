@@ -19,7 +19,7 @@ import { loadProjectBinding, renderProjectBlocks, renderProjectTokens } from './
 
 const REPO_ROOT = PACKAGE_ROOT;
 const REVIEW_CORE_SOURCE = 'roles/review-core.md';
-const CORE_ENTRIES = ['roles', 'modes', 'providers', 'hooks', 'skills', 'scripts', 'roles.yaml', 'instructions.md', 'term-check.yaml', 'LICENSE.rsc-harness'];
+const CORE_ENTRIES = ['roles', 'modes', 'providers', 'hooks', 'skills', 'scripts', 'runtime', 'roles.yaml', 'instructions.md', 'term-check.yaml', 'LICENSE.rsc-harness', 'package.json'];
 const REVIEW_ROLES = ['reviewer', 'reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests'];
 const CLAUDE_AGENTS_DIR = '.claude/agents';
 const CODEX_AGENTS_DIR = '.codex/agents';

@@ -23,20 +23,20 @@ You are running on the main thread, which is the **leader** role. Before doing a
 - SIEMPRE pnpm desde la raíz del monorepo (nunca npm excepto en apps/mobile)
 - NUNCA `cd` y una redirección de salida (`>`, `>>`, `2>&1`, `2>/dev/null`) en el mismo comando — dispara una aprobación manual imposible de silenciar y `danger-guard` lo deniega; usa rutas absolutas, `git -C <dir>`, `pnpm --dir <dir>`/`--filter` o `npm --prefix <dir>`. `cd <dir> && <comando>` (sin redirección) sí vale
 
-## Simplicidad
+## Simplicity
 
-- El cambio más pequeño que cumple el objetivo.
-- Si una herramienta o librería estándar ya cubre la necesidad, se usa tal cual: con su propia configuración, sin envoltorio.
-- Ni scripts, ni checks, ni condiciones (p. ej. "solo falla lo nuevo"), ni configuración ni abstracciones propias, salvo que la tarea declare una necesidad concreta. Lo que ya exigen las convenciones, los docs de arquitectura y las skills del proyecto (un puerto y su adaptador, un límite de entrada, una validación) forma parte de la necesidad, no es complejidad no pedida.
-- Rige al escribir el trabajo (issues, ideas, propuestas), al implementar y al revisar: la complejidad no pedida es un hallazgo cuyo arreglo es la alternativa más simple.
+- The smallest change that meets the goal.
+- When a standard tool or library already covers the need, use it as it is: with its own configuration, without a wrapper.
+- No scripts, checks, conditions (e.g. "only new failures fail"), configuration or abstractions of your own, unless the task declares a concrete need. What the conventions, the architecture docs and the project skills already require (a port and its adapter, an input boundary, a validation) is part of the need, not unrequested complexity.
+- It applies when writing the work (issues, ideas, proposals), when implementing and when reviewing: unrequested complexity is a finding whose fix is the simpler alternative.
 
 ## Pipeline
 
-`/task <FLUX-XXX>` — Pipeline completo (detecta entorno automáticamente) con entrega automática: commits, push, Preflight y PR lista para revisión, nunca mergeada
+`/task <FLUX-XXX>` — Full pipeline (detects the environment automatically) with automatic delivery: commits, push, Preflight and a pull request ready for review, never merged
 
-`/task <FLUX-XXX> --no-pr` — Igual, pero se detiene en el resultado final: commits solo con orden explícita, sin push, PR, archivo ni paso a In Review
+`/task <FLUX-XXX> --no-pr` — The same, but it stops at the final result: commits only on explicit order, no push, pull request, archive or move to In Review
 
-`/task <épica>` — En una épica de subtareas independientes (sin `blockedBy` entre hermanas) lista sus subtareas con su estado y se detiene, para lanzar cada una con su propio `/task` y su propia PR; con `--all` implementa la épica entera en un bloque y una PR. Una épica con bloqueos entre hermanas sigue implementándose entera
+`/task <epic>` — On an epic of independent subtasks (no `blockedBy` between siblings) it lists its subtasks with their state and stops, so each one runs with its own `/task` and its own pull request; with `--all` it implements the whole epic in one block and one pull request. An epic with blocks between siblings is still implemented whole
 
 ### Test commands
 
@@ -46,35 +46,35 @@ You are running on the main thread, which is the **leader** role. Before doing a
 
 ## OpenSpec
 
-| Comando | Acción |
+| Command | Action |
 |---------|--------|
-| `/openspec-explore <tema>` | Explorar una idea |
-| `/openspec-propose <nombre>` | Crear change con artefactos |
-| `/openspec-archive-change [nombre]` | Archivar change completado |
+| `/openspec-explore <topic>` | Explore an idea |
+| `/openspec-propose <name>` | Create a change with its artifacts |
+| `/openspec-archive-change [name]` | Archive a completed change |
 
-## Documentación por entorno
+## Documentation per environment
 
-Para convenciones, patrones y reglas específicas, los sub-agentes leen on-demand:
+For conventions, patterns and specific rules, the sub-agents read on demand:
 - `docs/` — Harness
 
-## Lecturas de contexto
+## Context reads
 
-- Agrupa en un mismo turno las lecturas independientes, y lee un rango de líneas en vez del fichero entero cuando basta.
-- Usa `node scripts/harness/context/ctx.mjs` para reunir el contexto de un fichero o de un diff en una sola llamada:
-  - un fichero: `node scripts/harness/context/ctx.mjs --file <ruta> [--lines a-b] --tests --consumers --conventions <entorno>`
-  - un diff: `node scripts/harness/context/ctx.mjs --diff <base> --siblings --rules`
-- `ctx.mjs` complementa el digest, no lo sustituye: las secciones de docs y las skills que nombra el digest se siguen leyendo.
+- Group independent reads in one turn, and read a range of lines instead of the whole file when that is enough.
+- Use `node .agent-factory/scripts/ctx.mjs` to gather the context of a file or of a diff in one call:
+  - a file: `node .agent-factory/scripts/ctx.mjs --file <path> [--lines a-b] --tests --consumers --conventions <environment>`
+  - a diff: `node .agent-factory/scripts/ctx.mjs --diff <base> --siblings --rules`
+- `ctx.mjs` complements the digest, it does not replace it: the doc sections and skills the digest names are still read.
 
-## Harness del agente
+## Agent harness
 
-Esta configuración de agente se genera a partir de `harness/` (+ `.agents/skills/`). NUNCA edites a mano `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` ni los `apps/*/AGENTS.md` — son artefactos generados y cualquier edición manual se pierde en la siguiente regeneración.
+This agent configuration is generated by `agent-factory build` from the package core and the project layer under `harness/` (+ the project skills). NEVER edit by hand `.claude/`, `.codex/`, `.agent-factory/`, `CLAUDE.md`, `AGENTS.md` or an environment's `AGENTS.md` — they are generated artifacts and any manual edit is lost at the next regeneration.
 
-Para modificar el harness (modelos, roles, skills, hooks, reglas, instrucciones): lee primero `docs/harness/README.md`, edita el source correspondiente bajo `harness/` (o `.agents/skills/`), y luego ejecuta `pnpm harness:build`.
+To change the harness (models, roles, skills, hooks, rules, instructions): first read the agent-factory documentation (`docs/README.md` of the package), edit the matching source of the project layer under `harness/` (or the project skills), and then run `pnpm harness:build`.
 
-## Grafo de código
+## Code graph
 
-El artefacto commiteado es `none (the package has no code graph)` junto con `none (the package has no code graph)`. Antes de la primera consulta, ejecuta `none (the package has no code graph)` para restaurar de forma determinista el grafo local `none (the package has no code graph)`; es idempotente. Se consulta con `graphify explain` / `graphify path`.
+The committed artifact is `none (the package has no code graph)` together with `none (the package has no code graph)`. Before the first query, run `none (the package has no code graph)` to restore the local graph `none (the package has no code graph)` deterministically; it is idempotent. Query it with `graphify explain` / `graphify path`.
 
-- El artefacto está commiteado, pero el CLI NO viene con el repo. Si `graphify` no está en el PATH: `none (the package has no code graph)` (o `none (the package has no code graph)`). Tarda segundos.
-- Instálalo cuando lo necesites, no al arrancar la sesión.
-- Si la instalación falla (sin red, sin permisos), dilo explícitamente y cae a `Explore` — nunca inventes lo que habría respondido el grafo.
+- The artifact is committed, but the CLI does NOT come with the repository. If `graphify` is not on the PATH: `none (the package has no code graph)` (or `none (the package has no code graph)`). It takes seconds.
+- Install it when you need it, not when the session starts.
+- If the install fails (no network, no permissions), say so explicitly and fall back to `Explore` — never invent what the graph would have answered.

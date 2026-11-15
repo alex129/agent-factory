@@ -1,5 +1,6 @@
 import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { AGENT_EVENT, SESSION_EVENT } from '../hooks/lib/usage-log.mjs';
+import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
 
 export const PHASES = ['plan', 'implement', 'verify', 'review', 'curate', 'deliver', 'ci'];
 export const EMPTY_CELL = '—';
@@ -12,6 +13,8 @@ const NOT_MEASURED_CODEX = 'Codex';
 const NOT_MEASURED_NO_RECEIVER = 'receptor no disponible';
 const NOT_MEASURED_NO_SESSIONS = 'sin sesiones';
 const NOT_MEASURED_TELEMETRY_OFF = 'telemetría no activada';
+const NOT_MEASURED_TEXT_KEY = 'reports.texts.not_measured';
+const NOT_MEASURED_REASON_PLACEHOLDER = '<reason>';
 const CACHE_RATIO_FACTOR = 1000;
 const PERCENT = 100;
 const MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
@@ -288,8 +291,10 @@ function phaseRowsOf(tokens, costs) {
 	return bucketTotal(unphased) === 0 ? phaseRows : [...phaseRows, tokenRow(UNPHASED_LABEL, unphased, costCell(costs?.unphased))];
 }
 
-export function renderTokensTable(tokens, costs = null) {
-	if (!isTokenBucket(tokens?.total)) return `Tokens: no medido (${tokens?.unmeasuredReason ?? NOT_MEASURED_TELEMETRY_OFF})\n`;
+export function renderTokensTable(tokens, costs = null, notMeasured = resolveProjectKey(loadRepositoryBinding(), NOT_MEASURED_TEXT_KEY)) {
+	if (!isTokenBucket(tokens?.total)) {
+		return `Tokens: ${notMeasured.replace(NOT_MEASURED_REASON_PLACEHOLDER, tokens?.unmeasuredReason ?? NOT_MEASURED_TELEMETRY_OFF)}\n`;
+	}
 	const totalRow = tokenRow(TOTAL_LABEL, tokens.total, totalCostCell(costs?.total));
 	const roleRows = Object.entries(tokens.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket, costCell(costs?.byRole?.[role])));
 	const tables = [captionedTable(ROLE_TABLE, [...roleRows, totalRow]), captionedTable(PHASE_TABLE, [...phaseRowsOf(tokens, costs), totalRow])];

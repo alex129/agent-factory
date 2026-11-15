@@ -37,13 +37,15 @@ A project never edits core files. It changes the core only through `harness/over
 
 | File | Changes |
 |---|---|
-| `roles.yaml` | A role's `skills`, `model_tier`, `effort_tier` and extra `hooks` |
-| `providers/<provider>.yaml` | Role descriptions for one provider |
-| `slots/<slot>.md` | Text for a `{{slot:<name>}}` line in the core |
-| `hooks/<name>.sh` | Extra hooks registered for a role |
-| `layer.yaml` | Where the project skills live |
+| `roles.yaml` | Per core role, only `skills` (replaces the role's list), `model_tier`, `effort_tier` and `hooks` (extra hooks, each a file under `hooks/`, run after the role's core hooks) |
+| `providers/<provider>.yaml` | `roles: { <role>: { description } }`: replaces that role's description for one provider (`claude` or `codex`) |
+| `slots/<slot>.md` | Text for a `{{slot:<name>}}` line in a core role, mode, skill or the instructions; with no file the line is removed |
+| `hooks/<name>.sh` | Extra hooks, vendored under `.agent-factory/hooks/` and registered for the roles that list them on every provider |
+| `layer.yaml` | `skill_root: <dir>`: where the project skills live (default `.agents/skills`) |
 
-Overrides arrive with section 2 of the change (FLUX-2742).
+`explore` is a built-in role on Claude, so its overrides reach Codex only.
+
+The build fails, naming the file and the key, on an unknown role or field, a hook with no file, and a slot file that no core source declares.
 
 ## Codex re-trust
 

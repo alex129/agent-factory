@@ -83,7 +83,7 @@ otherwise.]
 - `## Technical Notes` must come from real prior investigation — never speculate to fill it. No investigation → no section, so the implementer knows to investigate from scratch.
 - `## Acceptance Criteria` is mandatory for an issue that changes user-visible or spec-specified behaviour: one Gherkin `Scenario` per behaviour, each with `Given` / `When` / `Then`, in business language. For any other issue (a dependency bump, a refactor) it is optional.
 - Focus on **WHAT and WHY**, not HOW
-- Ask for the minimum, per the `## Simplicidad` rule of the project instructions; when a standard tool covers the idea, name it in the issue
+- Ask for the minimum, per the `## Simplicity` rule of the project instructions; when a standard tool covers the idea, name it in the issue
 - Keep it concise but complete
 - Include ALL context the user provided
 - If user shared Figma screenshots, describe the visual elements you see
@@ -101,13 +101,11 @@ Based on the scope argument and issue content, determine labels:
 | Refactor | Code restructuring |
 
 **Scope label** (from argument):
-| Scope | Labels |
-|-------|--------|
-| frontend | Frontend |
-| backend | Backend |
-| both | Frontend + Backend |
+| Environment | Scope Label |
+|---|---|
+| "Harness" | "harness" |
 
-**Context label**: Derive from the issue domain (e.g., "Contact", "Work Order", "Asset", "Protocol").
+**Context label**: Derive from the issue domain.
 
 ## Step 4: Present & Confirm
 
@@ -146,25 +144,12 @@ If the user approves (option 1):
 - Confirm the creation:
 
 ```
-Issue {FLUX-XXX} created in Linear: {url}
+Issue <FLUX-XXX> created in Linear: {url}
 
 Want to start implementing it?
-  - /task-frontend {FLUX-XXX}
-  - /task-backend {FLUX-XXX}
+  - /task <FLUX-XXX>
 ```
 
-If scope is "both", also suggest creating subtasks:
-
-```
-This issue has both frontend and backend scope. Want me to create subtasks?
-  - [Backend] subtask assigned to Alejandro
-  - [Frontend] subtask assigned to Victor
-```
-
-If the user wants subtasks, create them as sub-issues with:
-- `parentId`: the main issue ID
-- Backend subtask: label "Backend", assignee "Alejandro"
-- Frontend subtask: label "Frontend", assignee "Victor", `blockedBy`: backend subtask ID
 
 If the user wants edits (option 2):
 - Apply their requested changes
@@ -177,5 +162,5 @@ If cancelled (option 3):
 ## Notes
 
 - This command ONLY creates issues. It does NOT start implementation.
-- After creating, suggest the appropriate `/task-frontend` or `/task-backend` command
+- After creating, suggest the `/task` command
 - If the user provides very little context, still write the best issue you can and flag what's missing

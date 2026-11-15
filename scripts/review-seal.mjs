@@ -14,6 +14,7 @@ import {
 	withoutTrailingComment,
 } from './binding-text-reader.mjs';
 import { runGit } from './diff-size.mjs';
+import { resolveProjectRoot } from './project-root.mjs';
 
 const HARNESS_EXCLUDED_PATTERNS = ['openspec/learnings/**', 'openspec/changes/**', 'openspec/specs/**', 'graphify-out/**'];
 
@@ -230,7 +231,7 @@ function readOptionValue(args, index, option) {
 function parseArguments(args) {
 	const [command, ...rest] = args;
 	if (![FINGERPRINT_COMMAND, VERIFY_COMMAND, EXCLUDED_COMMAND].includes(command)) throw new UsageError(`unknown command: ${command ?? '(none)'}`);
-	const options = { command, repo: process.cwd(), base: null, mode: null, head: null };
+	const options = { command, repo: null, base: null, mode: null, head: null };
 	for (let index = 0; index < rest.length; index += 1) {
 		const argument = rest[index];
 		if (argument === '--repo') {
@@ -251,6 +252,7 @@ function parseArguments(args) {
 			throw new UsageError(`unknown argument: ${argument}`);
 		}
 	}
+	options.repo ??= resolveProjectRoot();
 	if (command === EXCLUDED_COMMAND) return options;
 	if (options.base === null) throw new UsageError(`${command} needs --base <ref>`);
 	if (options.mode === null) throw new UsageError(`${command} needs --staged or --head <rev>`);

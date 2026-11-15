@@ -44,20 +44,36 @@ const CORE_ENTRIES = [
 	'scripts',
 	'bin',
 	'docs',
+	'runtime',
 	'roles.yaml',
 	'instructions.md',
 	'term-check.yaml',
 	'LICENSE.rsc-harness',
+	'package.json',
 ];
 const PROJECT_SOURCE_ENTRIES = ['harness', '.agents', '.claude/routines', '.gitignore', '.gitattributes', 'openspec/config.yaml'];
 const SAMPLE_PRODUCT = { name: 'Fluxput', description: 'field support platform.', agents_title: 'Fluxput Monorepo' };
 const SAMPLE_VERIFICATION = {
-	backend_unit: '{{project:environments.backend.test_command}}',
-	web_unit: 'pnpm --filter web test:unit',
-	web_e2e: 'pnpm --filter web e2e e2e/domain/{feature}/',
-	mobile: '{{project:environments.mobile.test_command}}',
-	shared: '{{project:environments.shared.test_command}}',
+	backend: { unit: '{{project:environments.backend.test_command}}' },
+	web: { unit: 'pnpm --filter web test:unit', e2e: 'pnpm --filter web e2e e2e/domain/{feature}/' },
+	mobile: { unit: '{{project:environments.mobile.test_command}}' },
+	shared: { unit: '{{project:environments.shared.test_command}}' },
 };
+const ENVIRONMENT_NAMED_VERIFICATION_KEYS = [
+	'backend_unit',
+	'backend_integration',
+	'web_typecheck_lint',
+	'web_unit',
+	'web_e2e',
+	'web_e2e_full_suite_minutes',
+	'e2e_backend_port',
+	'e2e_web_port',
+	'mobile',
+	'shared',
+	'burn_in_backend',
+	'burn_in_web',
+	'burn_in_mobile',
+];
 
 function sampleEnvironment(id, label, rank, paths, testCommand) {
 	return {
@@ -77,11 +93,13 @@ function sampleEnvironment(id, label, rank, paths, testCommand) {
 		domain_design_skills: [],
 		ui: { evidence: false },
 		tests: { unit_projects: [] },
+		verification: SAMPLE_VERIFICATION[id],
 	};
 }
 
 function sampleBinding() {
 	const binding = parseYaml(readFileSync(join(PACKAGE_ROOT, PROJECT_BINDING_FILE), 'utf8'));
+	binding.schema_version = '1.0';
 	binding.product = { ...binding.product, ...SAMPLE_PRODUCT };
 	binding.environments = [
 		sampleEnvironment('shared', 'Shared', 0, ['packages/shared/'], 'pnpm --filter @packages/shared test'),
@@ -90,7 +108,9 @@ function sampleBinding() {
 		sampleEnvironment('mobile', 'Mobile', 2, ['apps/mobile/'], 'cd apps/mobile && npm test'),
 	];
 	binding.test_commands = [{ label: 'Backend unit', command: '{{project:environments.backend.test_command}}' }];
-	Object.assign(binding.tests.verification, SAMPLE_VERIFICATION);
+	for (const key of ENVIRONMENT_NAMED_VERIFICATION_KEYS) delete binding.tests.verification[key];
+	binding.code = { ...binding.code, roots: binding.code?.roots ?? binding.code_roots };
+	delete binding.code_roots;
 	return binding;
 }
 
@@ -108,7 +128,7 @@ function createSampleProject() {
 	writeProjectFile(root, ROUTINE_FILE, '# Nightly repair\n\nRepair the nightly failures.\n');
 	writeProjectFile(root, '.gitignore', 'node_modules/\n');
 	writeProjectFile(root, '.gitattributes', '* text=auto\n');
-	writeManifest(root, buildManifestFrom(root, root));
+	settle(() => writeManifest(root, buildManifestFrom(root, root)));
 	return root;
 }
 
@@ -142,7 +162,9 @@ function tempDir(prefix) {
 
 function createRepoCopy() {
 	const root = tempDir('term-check-repo-');
-	for (const entry of [...CORE_ENTRIES, ...PROJECT_SOURCE_ENTRIES]) cpSync(join(REPO_ROOT, entry), join(root, entry), { recursive: true });
+	for (const entry of [...CORE_ENTRIES, ...PROJECT_SOURCE_ENTRIES].filter((name) => existsSync(join(REPO_ROOT, name)))) {
+		cpSync(join(REPO_ROOT, entry), join(root, entry), { recursive: true });
+	}
 	return root;
 }
 
@@ -189,7 +211,7 @@ function addCuratedTerm(root, term) {
 }
 
 function runNode(root, command) {
-	return spawnSync(process.execPath, [join(root, 'bin', 'agent-factory.mjs'), command], { cwd: root, encoding: 'utf8' });
+	return spawnSync(process.execPath, [join(root, 'bin', 'agent-factory.mjs'), command, '--project', root], { cwd: root, encoding: 'utf8' });
 }
 
 describe('term check reports project specifics in a role', () => {
@@ -324,7 +346,7 @@ describe('scanned sources', () => {
 		);
 	});
 
-	test('should not read a routine, a hook, a domain skill or a generated output when the sources are listed', () => {
+	test('should read a core hook but not a routine, a domain skill or a generated output when the sources are listed', () => {
 		const root = createRepoCopy();
 		const leak = 'Run `pnpm --filter backend test` under `apps/web/e2e/domain/` for FLUX-1234.';
 		appendLine(root, ROUTINE_FILE, leak);
@@ -335,12 +357,16 @@ describe('scanned sources', () => {
 		const outside = sources.filter(
 			(path) =>
 				!((path.startsWith(`${ROLE_SOURCES_DIR}/`) || path.startsWith(`${MODE_SOURCES_DIR}/`)) && path.endsWith('.md')) &&
-				!PROCESS_SKILLS.some((skill) => path.startsWith(`${PROCESS_SKILL_SOURCES_DIR}/${skill}/`)),
+				!PROCESS_SKILLS.some((skill) => path.startsWith(`${PROCESS_SKILL_SOURCES_DIR}/${skill}/`)) &&
+				!path.startsWith('hooks/') &&
+				!(path.startsWith('scripts/') && !path.endsWith('.test.mjs')) &&
+				path !== 'instructions.md',
 		);
 		assert.deepEqual(outside, []);
+		assert.ok(sources.includes(HOOK_FILE), `${HOOK_FILE} is not scanned`);
 		assert.deepEqual(
-			runTermCheck(root).filter((finding) => [ROUTINE_FILE, HOOK_FILE, DOMAIN_SKILL_FILE].includes(finding.file)),
-			[],
+			[...new Set(runTermCheck(root).filter((finding) => [ROUTINE_FILE, HOOK_FILE, DOMAIN_SKILL_FILE].includes(finding.file)).map((finding) => finding.file))],
+			[HOOK_FILE],
 		);
 	});
 });
@@ -780,5 +806,77 @@ describe('the renamed review skill is rendered as a process skill', () => {
 			assert.ok(rendered.includes(`\`${binding.ci.forge_cli} pr view <n>\``), `${path} does not render ci.forge_cli from the binding`);
 			assert.equal(rendered, readFileSync(join(REPO_ROOT, path), 'utf8'));
 		}
+	});
+});
+
+const STACK_TERMS_FILE = join(PACKAGE_ROOT, 'fixtures', 'stack-terms', 'fluxput.yaml');
+const STACK_TERMS_BINDING = join(PACKAGE_ROOT, 'fixtures', 'sample-project', PROJECT_BINDING_FILE);
+const PROJECT_TERMS_FILE = 'harness/term-check.yaml';
+const STACK_CORE_ENTRIES = CORE_ENTRIES;
+const CORE_SKILL_NAME = 'openspec-to-linear';
+const CORE_SKILL_SOURCE = `${PROCESS_SKILL_SOURCES_DIR}/openspec-propose/SKILL.md`;
+const STACK_ROLE_SOURCE = `${ROLE_SOURCES_DIR}/leader.md`;
+const STACK_HOOK_SOURCE = 'hooks/block-source-writes.sh';
+
+function stackTermsProject() {
+	const root = tempDir('term-check-stack-project-');
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	cpSync(STACK_TERMS_BINDING, join(root, PROJECT_BINDING_FILE));
+	cpSync(STACK_TERMS_FILE, join(root, PROJECT_TERMS_FILE));
+	return root;
+}
+
+function stackTermsCore() {
+	const root = tempDir('term-check-stack-core-');
+	for (const entry of STACK_CORE_ENTRIES) {
+		if (existsSync(join(PACKAGE_ROOT, entry))) cpSync(join(PACKAGE_ROOT, entry), join(root, entry), { recursive: true });
+	}
+	return root;
+}
+
+const runStackTermCheck = (projectRoot, coreRoot) => settle(() => termCheck.runTermCheck(projectRoot, coreRoot));
+
+function appendedLineNumber(root, relativePath, line) {
+	appendLine(root, relativePath, line);
+	return readFileSync(join(root, relativePath), 'utf8').replace(/\n$/, '').split('\n').length;
+}
+
+describe("Fluxput's stack terms over the core", () => {
+	test('should report nothing when the term check runs over all core text with the Fluxput stack terms', () => {
+		assert.deepEqual(runStackTermCheck(stackTermsProject(), PACKAGE_ROOT), []);
+	});
+
+	test('should not report the openspec-to-linear skill name in a core skill while reporting the tracker name next to it', () => {
+		const core = stackTermsCore();
+		const allowedLine = appendedLineNumber(core, CORE_SKILL_SOURCE, `Hand the change to the \`${CORE_SKILL_NAME}\` skill.`);
+		const trackerLine = appendedLineNumber(core, CORE_SKILL_SOURCE, 'Track the change in linear.');
+		const findings = findingsIn(runStackTermCheck(stackTermsProject(), core), CORE_SKILL_SOURCE);
+		assert.deepEqual(
+			{
+				skillName: findings.filter((finding) => finding.line === allowedLine),
+				tracker: findings.filter((finding) => finding.line === trackerLine).map((finding) => finding.term),
+			},
+			{ skillName: [], tracker: ['linear'] },
+		);
+	});
+
+	test('should report the file, the line and the term when a core role gains pnpm --filter backend test', () => {
+		const core = stackTermsCore();
+		const line = appendedLineNumber(core, STACK_ROLE_SOURCE, 'Run `pnpm --filter backend test` once.');
+		const findings = findingsIn(runStackTermCheck(stackTermsProject(), core), STACK_ROLE_SOURCE);
+		assert.ok(
+			findings.map(formatTermFinding).includes(`${STACK_ROLE_SOURCE}:${line} pnpm --filter backend test`),
+			`no finding ${STACK_ROLE_SOURCE}:${line} pnpm --filter backend test in ${JSON.stringify(findings)}`,
+		);
+	});
+
+	test('should report the file, the line and the term when a core hook gains prisma migrate reset', () => {
+		const core = stackTermsCore();
+		const line = appendedLineNumber(core, STACK_HOOK_SOURCE, 'echo "prisma migrate reset"');
+		const findings = findingsIn(runStackTermCheck(stackTermsProject(), core), STACK_HOOK_SOURCE);
+		assert.ok(
+			findings.map(formatTermFinding).includes(`${STACK_HOOK_SOURCE}:${line} prisma migrate reset`),
+			`no finding ${STACK_HOOK_SOURCE}:${line} prisma migrate reset in ${JSON.stringify(findings)}`,
+		);
 	});
 });

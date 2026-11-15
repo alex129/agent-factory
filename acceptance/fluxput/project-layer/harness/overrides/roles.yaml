@@ -1,0 +1,188 @@
+leader:
+  skills:
+    - test-impact
+    - openspec-audit-proposal
+    - deliver-pr
+implementer:
+  skills:
+    - openspec-propose
+    - openspec-explore
+    - shared-domain-model
+    - backend-domain-model
+    - backend-use-cases
+    - backend-repository-criteria
+    - backend-infra-services
+    - backend-db-migrations
+    - web-ui-components
+    - web-api
+    - web-hooks
+    - web-tables
+    - web-forms
+    - mobile-ui-components
+    - mobile-native
+    - mobile-hooks
+    - mobile-api
+    - dependency-management
+    - emil-design-eng
+    - animate
+    - pick-ui-library
+    - mobile-native-feel
+test-writer:
+  skills:
+    - backend-unit-tests
+    - backend-integration-tests
+    - web-unit-tests
+    - web-e2e-tests
+    - mobile-testing
+    - web-forms
+    - shared-domain-model
+    - backend-domain-model
+    - break-ui
+reviewer:
+  skills:
+    - shared-domain-model
+    - backend-domain-model
+    - backend-use-cases
+    - backend-repository-criteria
+    - backend-infra-services
+    - backend-db-migrations
+    - backend-unit-tests
+    - backend-integration-tests
+    - web-ui-components
+    - web-api
+    - web-hooks
+    - web-tables
+    - web-forms
+    - web-unit-tests
+    - web-e2e-tests
+    - mobile-ui-components
+    - mobile-native
+    - mobile-hooks
+    - mobile-api
+    - mobile-testing
+    - dependency-management
+    - security-review
+    - openspec-propose
+reviewer-correctness:
+  skills:
+    - shared-domain-model
+    - backend-domain-model
+    - backend-use-cases
+    - backend-repository-criteria
+    - backend-infra-services
+    - backend-db-migrations
+    - backend-unit-tests
+    - backend-integration-tests
+    - web-ui-components
+    - web-api
+    - web-hooks
+    - web-tables
+    - web-forms
+    - web-unit-tests
+    - web-e2e-tests
+    - mobile-ui-components
+    - mobile-native
+    - mobile-hooks
+    - mobile-api
+    - mobile-testing
+    - dependency-management
+reviewer-conventions:
+  skills:
+    - shared-domain-model
+    - backend-domain-model
+    - backend-use-cases
+    - backend-repository-criteria
+    - backend-infra-services
+    - backend-db-migrations
+    - backend-unit-tests
+    - backend-integration-tests
+    - web-ui-components
+    - web-api
+    - web-hooks
+    - web-tables
+    - web-forms
+    - web-unit-tests
+    - web-e2e-tests
+    - mobile-ui-components
+    - mobile-native
+    - mobile-hooks
+    - mobile-api
+    - mobile-testing
+    - dependency-management
+    - emil-design-eng
+    - review-animations
+    - animation-performance
+    - mobile-native-feel
+reviewer-security:
+  skills:
+    - security-review
+    - backend-domain-model
+    - backend-use-cases
+    - backend-repository-criteria
+    - backend-infra-services
+    - backend-db-migrations
+    - backend-integration-tests
+    - shared-domain-model
+    - web-api
+    - mobile-api
+reviewer-tests:
+  skills:
+    - backend-unit-tests
+    - backend-integration-tests
+    - web-unit-tests
+    - web-e2e-tests
+    - mobile-testing
+finding-verifier:
+  skills:
+    - shared-domain-model
+    - backend-domain-model
+    - backend-use-cases
+    - backend-repository-criteria
+    - backend-infra-services
+    - backend-db-migrations
+    - backend-unit-tests
+    - backend-integration-tests
+    - web-ui-components
+    - web-api
+    - web-hooks
+    - web-tables
+    - web-forms
+    - web-unit-tests
+    - web-e2e-tests
+    - mobile-ui-components
+    - mobile-native
+    - mobile-hooks
+    - mobile-api
+    - mobile-testing
+    - dependency-management
+    - security-review
+curator:
+  skills:
+    - curate-learnings
+    - shared-domain-model
+    - backend-domain-model
+    - backend-use-cases
+    - backend-repository-criteria
+    - backend-infra-services
+    - backend-db-migrations
+    - backend-unit-tests
+    - backend-integration-tests
+    - web-ui-components
+    - web-api
+    - web-hooks
+    - web-tables
+    - web-forms
+    - web-unit-tests
+    - web-e2e-tests
+    - mobile-ui-components
+    - mobile-native
+    - mobile-hooks
+    - mobile-api
+    - mobile-testing
+    - dependency-management
+    - security-review
+    - test-impact
+revert-planner:
+  skills:
+    - backend-db-migrations
+    - backend-domain-model

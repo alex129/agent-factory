@@ -14,8 +14,9 @@
 # ancestor, symbolic links included, and must still match once resolved.
 # The writers accept only an allow-list of short options, and cp never copies
 # recursively. Only an allow-list of command names runs: the role's read
-# commands, the parsed writers, read-only git and graphify, and pnpm
-# graph:unpack and the pinned graphify CLI install. Directory changes, every
+# commands, the parsed writers, read-only git and graphify, and the graph
+# unpack and pinned install commands of the binding (graph.unpack,
+# graph.install, graph.install_fallback). Directory changes, every
 # other command, unknown wrapper or compound-command keyword are denied.
 # Fail-safe: a write whose target cannot be parsed or resolved is denied, and
 # so is a missing jq or an empty WRITE_FENCE_ROLE or ALLOWED_TARGET. An option through which an allow-listed
@@ -27,6 +28,8 @@
 # (${x@P}), assign (${x=y}, ${x:=y}) or subscript (${x[i]}). Any ASCII control
 # character other than newline and tab in the command, or in an apply_patch
 # line that is not file content, is denied before anything is parsed.
+
+source "$(dirname "${BASH_SOURCE[0]}")/project-binding.sh" || exit 2
 
 HAS_CONTROL_CHARACTER='any(explode[]; . < 9 or (. > 10 and . < 32) or . == 127)'
 PATCH_LINE_DEFINITIONS='
@@ -84,8 +87,8 @@ MKDIR_SHORT_OPTIONS='pv'
 TOUCH_SHORT_OPTIONS=''
 WRAPPERS=' env nohup time command exec nice builtin stdbuf timeout '
 GIT_READ_SUBCOMMANDS=' status diff log show ls-files grep blame rev-parse describe cat-file ls-tree shortlog rev-list merge-base name-rev '
-GRAPHIFY_PACKAGE_MASKED='graphifyy_sql,terraform_==0.9.62'
-GRAPHIFY_PACKAGE_QUOTED="(^|[[:space:]])('graphifyy\\[sql,terraform\\]==0\\.9\\.62'|\"graphifyy\\[sql,terraform\\]==0\\.9\\.62\")([[:space:]]|$)"
+GRAPH_COMMANDS=""
+GRAPH_COMMANDS_READ=""
 GRAPHIFY_READ_SUBCOMMANDS=' explain path query help --help -h --version '
 
 HEREDOC_BODIES=""
@@ -617,26 +620,71 @@ check_reader() {
   return 0
 }
 
+read_declared_graph_commands() {
+  [ -z "$GRAPH_COMMANDS_READ" ] || return 0
+  GRAPH_COMMANDS=$(binding_values "$REPO_ROOT" graph.unpack graph.install graph.install_fallback 2>/dev/null)
+  GRAPH_COMMANDS_READ=1
+}
+
+masked_word() {
+  local word="$1" quote="" out="" i
+  case "$word" in
+    \'*\') quote=single ;;
+    \"*\") quote=double ;;
+  esac
+  [ -n "$quote" ] || { printf '%s' "$word"; return; }
+  for ((i = 1; i < ${#word} - 1; i++)); do
+    masked_quoted_char "${word:i:1}" "$quote"
+    out+="$MASKED_CHAR"
+  done
+  printf '%s' "$out"
+}
+
+holds_quoted_literal() {
+  local literal="${1:1:${#1}-2}" escaped pattern
+  escaped=$(printf '%s' "$literal" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+  pattern="(^|[[:space:]])('${escaped}'|\"${escaped}\")([[:space:]]|\$)"
+  [[ "$CMD" =~ $pattern ]]
+}
+
+matches_declared_command() {
+  local -a declared
+  read -ra declared <<< "$1"
+  shift
+  [ "${#declared[@]}" -eq "$#" ] || return 1
+  local index=0 word
+  for word in "$@"; do
+    [ "$(masked_word "${declared[index]}")" = "$word" ] || return 1
+    case "${declared[index]}" in
+      \'*\' | \"*\") holds_quoted_literal "${declared[index]}" || return 1 ;;
+    esac
+    index=$((index + 1))
+  done
+}
+
+is_declared_graph_command() {
+  read_declared_graph_commands
+  local command
+  while IFS= read -r command; do
+    [ -n "$command" ] || continue
+    matches_declared_command "$command" "$@" && return 0
+  done <<< "$GRAPH_COMMANDS"
+  return 1
+}
+
 check_pnpm() {
-  local -a words=("$@")
-  [ "${words[0]}" = "run" ] && words=("${words[@]:1}")
-  if [ "${#words[@]}" -eq 1 ] && [ "${words[0]}" = "graph:unpack" ]; then
-    return
-  fi
+  is_declared_graph_command pnpm "$@" && return
+  [ "$1" = "run" ] && is_declared_graph_command pnpm "${@:2}" && return
   deny "pnpm $*"
 }
 
-is_graphify_install_package() {
-  [ "$1" = "$GRAPHIFY_PACKAGE_MASKED" ] && [[ "$CMD" =~ $GRAPHIFY_PACKAGE_QUOTED ]]
-}
-
 check_uv() {
-  [ "$#" -eq 3 ] && [ "$1" = "tool" ] && [ "$2" = "install" ] && is_graphify_install_package "$3" && return
+  is_declared_graph_command uv "$@" && return
   deny "uv $*"
 }
 
 check_pip() {
-  [ "$#" -eq 2 ] && [ "$1" = "install" ] && is_graphify_install_package "$2" && return
+  is_declared_graph_command pip "$@" && return
   deny "pip $*"
 }
 
@@ -848,7 +896,10 @@ check_statement() {
       sort) check_sort "${args[@]}" ;;
       uniq) check_uniq "${args[@]}" ;;
       apply_patch | applypatch) check_apply_patch ;;
-      *) deny "a command outside the ${WRITE_FENCE_ROLE}'s allow-list: $name" ;;
+      *)
+        is_declared_graph_command "$name" "${args[@]}" && return
+        deny "a command outside the ${WRITE_FENCE_ROLE}'s allow-list: $name"
+        ;;
     esac
   fi
 }

@@ -1,6 +1,8 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, resolve, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
+import { mappingSequenceItemScalars, PROJECT_BINDING_FILE } from '../../scripts/binding-text-reader.mjs';
+import { resolveProjectRoot } from '../../scripts/project-root.mjs';
 import { projectRoot, recordAsk, repositoryRoot } from './approval-log.mjs';
 import { baseName, expand, findStartPaths, isOption, positionals, skipOptions, withoutHeredocs } from './shell-unwrap.mjs';
 
@@ -8,10 +10,11 @@ const GIT_GLOBAL_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-
 const GIT_PUSH_OPTIONS_WITH_VALUE = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
 const GIT_PATHSPEC_OPTIONS_WITH_VALUE = new Set(['-s', '--source', '-b', '-B', '--orphan', '--conflict', '--pathspec-from-file']);
 const DISCARD_ALL_PATHSPECS = new Set(['.', './', ':/', ':/.', '*', ':/*']);
-const PRISMA_OPTIONS_WITH_VALUE = new Set(['--schema', '--url', '--file', '--name']);
 const DOCKER_GLOBAL_OPTIONS_WITH_VALUE = new Set(['--context', '-c', '--host', '-H', '--config', '--log-level', '-l']);
-const SQL_CLIENTS = new Set(['psql', 'mysql']);
-const DESTRUCTIVE_SQL = /\bdrop\s+(database|schema|table)\b|\btruncate\b/i;
+const GUARD_SECTION = 'guard';
+const GUARD_RULES_FIELD = 'rules';
+const GUARD_RULE_FIELDS = ['id', 'pattern', 'reason'];
+const BINDING_RULE_ALTERNATIVE = 'leave this command to a person and report what it was for';
 const HOME_PREFIX = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/;
 const UNPROVABLE = /[$`]|^~/;
 const GLOB = /[*?[]/;
@@ -76,32 +79,6 @@ const isGitBranchForceDelete = gitRule(['branch'], (args) => {
 	const forced = hasLongFlag(args, '--force') || hasShortFlag(args, 'f');
 	return deletes && forced;
 });
-
-function prismaCommand(argv) {
-	if (baseName(argv[0]) !== 'prisma') return null;
-	const args = argv.slice(1);
-	return { words: positionals(args, PRISMA_OPTIONS_WITH_VALUE), args };
-}
-
-function isPrismaReset(argv) {
-	const prisma = prismaCommand(argv);
-	if (prisma === null) return false;
-	const [group, action] = prisma.words;
-	if (group === 'migrate' && action === 'reset') return true;
-	return group === 'db' && action === 'push' && (hasLongFlag(prisma.args, '--force-reset') || hasLongFlag(prisma.args, '--accept-data-loss'));
-}
-
-function isPrismaDbExecute(argv) {
-	const prisma = prismaCommand(argv);
-	return prisma !== null && prisma.words[0] === 'db' && prisma.words[1] === 'execute';
-}
-
-function isSqlDrop(argv) {
-	const program = baseName(argv[0]);
-	if (program === 'dropdb') return true;
-	if (!SQL_CLIENTS.has(program) && !isPrismaDbExecute(argv)) return false;
-	return DESTRUCTIVE_SQL.test(argv.slice(1).join(' '));
-}
 
 function isTerraformDestroy(argv) {
 	if (baseName(argv[0]) !== 'terraform') return false;
@@ -309,18 +286,6 @@ const RULES = [
 		always: ALWAYS_DENY,
 	},
 	{
-		id: 'prisma-reset',
-		why: 'drops and recreates the database, losing all its data',
-		alternative: '`prisma migrate dev` or `prisma migrate deploy`',
-		match: () => isPrismaReset,
-	},
-	{
-		id: 'sql-drop',
-		why: 'drops or empties a database, schema or table',
-		alternative: 'a scoped `DELETE … WHERE …` after a backup',
-		match: () => isSqlDrop,
-	},
-	{
 		id: 'infra-destroy',
 		why: 'destroys infrastructure or data volumes',
 		alternative: '`terraform plan -destroy` to review, or `docker compose down` without `-v`',
@@ -341,10 +306,36 @@ function firstSegmentRule(rules, argvs, context) {
 
 const firstCommandRule = (rules, command, argvs) => rules.find((rule) => rule.matchCommand?.(command, argvs) === true) ?? null;
 
-function matchingRule(command, cwd) {
+function compiledPattern(pattern) {
+	try {
+		return new RegExp(pattern);
+	} catch {
+		return null;
+	}
+}
+
+function bindingRule({ id, pattern, reason }) {
+	const regex = compiledPattern(pattern);
+	if (regex === null) return null;
+	return { id, why: reason, alternative: BINDING_RULE_ALTERNATIVE, match: () => (argv) => regex.test(argv.join(' ')) };
+}
+
+function bindingRules(cwd, env) {
+	try {
+		const root = resolveProjectRoot({ cwd, env });
+		const text = readFileSync(join(root, PROJECT_BINDING_FILE), 'utf8');
+		return mappingSequenceItemScalars(text, GUARD_SECTION, GUARD_RULES_FIELD, GUARD_RULE_FIELDS)
+			.map(bindingRule)
+			.filter((rule) => rule !== null);
+	} catch {
+		return [];
+	}
+}
+
+function matchingRule(command, cwd, env) {
 	const context = targetContext(cwd);
 	const argvs = expand(command).filter((argv) => argv.length > 0);
-	const confirmable = RULES.filter((rule) => !deniesAlways(rule));
+	const confirmable = [...RULES.filter((rule) => !deniesAlways(rule)), ...bindingRules(cwd, env)];
 	const retryable = RULES.filter(deniesAlways);
 	return firstSegmentRule(confirmable, argvs, context) ?? firstSegmentRule(retryable, argvs, context) ?? firstCommandRule(retryable, command, argvs);
 }
@@ -400,7 +391,7 @@ function run() {
 	const command = payload?.tool_input?.command;
 	if (typeof command !== 'string' || command.trim() === '') return;
 	const cwd = resolve(typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : process.cwd());
-	const rule = matchingRule(command, cwd);
+	const rule = matchingRule(command, cwd, process.env);
 	if (rule === null) return;
 	render(rule, process.env);
 	if (asksPerson(rule, process.env)) recordAskedPerson(rule, payload, process.env);

@@ -1,0 +1,11 @@
+roles:
+  leader:
+    description: '"Orchestrator. Reads Linear task, detects environment, decomposes work, and delegates to implementer/reviewer sub-agents. NEVER writes code directly.\n\nExamples:\n\n- user: \"/task FLUX-123\"\n  assistant: \"I''ll orchestrate the implementation of FLUX-123.\"\n\n- user: \"Implement the new catalog feature\"\n  assistant: \"This sounds like a task. Let me orchestrate the implementation.\""'
+  test-writer:
+    description: '"Writes the tests of one queue entry around the implementer: the red unit tests before its green batches (each failing for the right reason, with a Red evidence table) and the backend integration, web and mobile e2e and UI evidence tests plus remaining coverage after them, with their support (Object Mothers, mocks, seeds); also restores changed red files and writes fix-round Repro tests. Runs what it writes (integration/e2e three times with retries off) and never changes application code beyond data-testid attributes."'
+  reviewer:
+    description: '"Reviews the artifacts of one OpenSpec change in PROPOSAL mode (exploration, proposal, design, spec deltas, tasks) before any Linear issue or code depends on them. Code review of a block or pull request belongs to the review panel lenses. Approves or rejects. NEVER edits artifacts or code, NEVER runs tests."'
+  reviewer-security:
+    description: '"Security lens of the review panel: reviews every block that touches backend, with every touched environment''s digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data. NEVER edits code, NEVER runs tests."'
+  revert-planner:
+    description: '"Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only openspec/progress/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."'

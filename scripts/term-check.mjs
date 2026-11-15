@@ -5,11 +5,16 @@ import { PROCESS_SKILLS } from './build.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 
 export const TERM_CHECK_CONFIG_FILE = 'term-check.yaml';
+const PROJECT_TERMS_FILE = 'harness/term-check.yaml';
 export const ROLE_SOURCES_DIR = 'roles';
 export const PROCESS_SKILL_SOURCES_DIR = 'skills';
 
 const ROLE_SOURCE_EXTENSION = '.md';
 const ROLE_MODE_SOURCES_DIR = 'modes';
+const CORE_HOOK_SOURCES_DIR = 'hooks';
+const CORE_SCRIPT_SOURCES_DIR = 'scripts';
+const SCRIPT_TEST_SUFFIX = '.test.mjs';
+const CORE_INSTRUCTIONS_FILE = 'instructions.md';
 const BINDING_TOKEN = /\{\{project(?:-block)?:[^{}]*\}\}/g;
 const PATH_CUT = /[*{<[…]/;
 const COMMAND_CUT = /[<{…]/;
@@ -223,12 +228,21 @@ function roleSources(repoRoot) {
 
 export function listScannedSources(repoRoot) {
 	const skills = PROCESS_SKILLS.flatMap((skill) => filesUnder(repoRoot, `${PROCESS_SKILL_SOURCES_DIR}/${skill}`));
-	return [...roleSources(repoRoot), ...skills];
+	const hooks = filesUnder(repoRoot, CORE_HOOK_SOURCES_DIR);
+	const scripts = filesUnder(repoRoot, CORE_SCRIPT_SOURCES_DIR).filter((file) => !file.endsWith(SCRIPT_TEST_SUFFIX));
+	const instructions = fs.existsSync(path.join(repoRoot, CORE_INSTRUCTIONS_FILE)) ? [CORE_INSTRUCTIONS_FILE] : [];
+	return [...roleSources(repoRoot), ...skills, ...hooks, ...scripts, ...instructions];
+}
+
+function loadProjectTerms(projectRoot) {
+	const file = path.join(projectRoot, PROJECT_TERMS_FILE);
+	if (!fs.existsSync(file)) return [];
+	return parseTermCheckConfig(fs.readFileSync(file, 'utf8')).terms;
 }
 
 export function runTermCheck(projectRoot, coreRoot = projectRoot) {
 	const config = loadTermCheckConfig(coreRoot);
-	const terms = deriveTerms(loadProjectBinding(projectRoot), config);
+	const terms = deriveTerms(loadProjectBinding(projectRoot), { ...config, terms: [...config.terms, ...loadProjectTerms(projectRoot)] });
 	return listScannedSources(coreRoot).flatMap((file) => {
 		const text = fs.readFileSync(path.join(coreRoot, file), 'utf8');
 		return scanText(text, file, terms, config.allow);

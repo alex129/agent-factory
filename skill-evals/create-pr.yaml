@@ -4,7 +4,7 @@ column: session
 should_trigger:
   - prompt: "Create a pull request for my branch; the code is already pushed."
     why: "Creating a pull request when the code is already pushed is the whole description."
-  - prompt: "Open a pull request on GitHub from feat/FLUX-2533-contacts-export to main."
+  - prompt: "Open a pull request on {{project:ci.forge}} from feat/{{project:tracker.issue_prefix}}2533-contacts-export to main."
     why: "Opening a pull request on GitHub is the skill's job."
   - prompt: "Everything is pushed. Use the GitHub MCP to create the pull request."
     why: "The description names the GitHub MCP and assumes the code is already pushed."
@@ -17,10 +17,10 @@ should_not_trigger:
   - prompt: "Review pull request #812 and post inline comments with the verdict."
     route_to: code-review-pr
     why: "Reviewing an open PR is code-review-pr; create-pr only creates it."
-  - prompt: "Which e2e areas should I list under 'Áreas impactadas probadas' before opening the PR?"
+  - prompt: "Which e2e areas should I list under '{{project:reports.sections.impacted_areas}}' before opening the PR?"
     route_to: test-impact
     why: "Deciding the impacted test areas for the PR section is test-impact."
-  - prompt: "Create the branch for FLUX-2620 before I start coding."
+  - prompt: "Create the branch for {{project:tracker.issue_prefix}}2620 before I start coding."
     route_to: create-branch
     why: "Creating a git branch from a task ID is create-branch, before any PR exists."
   - prompt: "Walk me through the qa-proposal PR #901 and resolve its Open Items with me."

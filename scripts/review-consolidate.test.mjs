@@ -36,6 +36,7 @@ function createEnv() {
 	const root = mkdtempSync(join(tmpdir(), 'review-consolidate-'));
 	roots.push(root);
 	mkdirSync(join(root, 'openspec', 'progress'), { recursive: true });
+	cpSync(join(SYNTHETIC_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
 	return root;
 }
 
@@ -85,10 +86,10 @@ function writeVerifier(root, id, verdict, proof) {
 	writeProgress(root, `review_${CHANGE}_verify_${id}.md`, verifierReport(id, verdict, proof));
 }
 
-function run(root, args) {
+function run(root, args, cwd = root) {
 	const result = spawnSync(process.execPath, [SCRIPT, ...args], {
-		cwd: root,
-		env: { ...process.env, CLAUDE_PROJECT_DIR: SYNTHETIC_ROOT },
+		cwd,
+		env: { ...process.env, CLAUDE_PROJECT_DIR: root },
 		encoding: 'utf8',
 	});
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
@@ -1754,13 +1755,16 @@ describe('environment list from the project binding', () => {
 
 	test('should rank the lens reports by the binding of the resolved project root when the merge runs from a directory with no binding', () => {
 		const root = createEnv();
+		spawnSync('git', ['init', '-q', root], { encoding: 'utf8' });
+		const subdirectory = join(root, 'apps', 'web');
+		mkdirSync(subdirectory, { recursive: true });
 		const shared = { category: 'Correctness', file: 'src/same.ts', line: 3, endLine: 3, claim: 'same subject breaks', evidence: 'same evidence' };
 		for (const env of ['web', 'harness', 'mobile', 'backend', 'shared']) writeLens(root, `correctness_${env}`, [finding(shared)]);
-		const result = run(root, mergeArgs());
+		const result = run(root, mergeArgs(), subdirectory);
 		assert.deepEqual(
 			{
 				status: result.status,
-				binding: existsSync(join(root, 'harness', 'project.yaml')),
+				binding: existsSync(join(subdirectory, 'harness', 'project.yaml')),
 				sources: mergedFindings(root).map((entry) => entry.sources),
 			},
 			{

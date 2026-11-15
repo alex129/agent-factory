@@ -1,0 +1,319 @@
+schema_version: "1.0"
+product:
+  name: Quillstack
+  description: publishing tool for small editorial teams.
+  agents_title: Quillstack Repository
+  per_developer_connectors:
+    - Figma
+instructions:
+  main_thread_appendix: |-
+    ## Main thread role: leader
+
+    In this repository you always act as the `leader` agent.
+skills:
+  external: []
+environments:
+  - id: api
+    label: API
+    tasks_rank: 0
+    explore_signal: Endpoints, persistence, editorial rules
+    paths:
+      - services/api/
+    docs:
+      path: services/api/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills:
+      - topic: request contracts
+        names:
+          - api-contracts
+    test_command: npm --prefix services/api test
+    scoped_checks:
+      - npm --prefix services/api run test:file -- <test-file-path>
+    batch:
+      green_batches: "2"
+      strategy: Contract → red → Handlers+Store → close
+      parallel: No (handlers depend on the store)
+    rules_app: 0
+    security_review: true
+    domain_design_paths: []
+    domain_design_skills: []
+    ui:
+      evidence: false
+    tests:
+      unit_projects: []
+    verification:
+      unit: "{{project:environments.api.test_command}}"
+      integration: npm --prefix services/api run test:integration -- <file>…
+      burn_in: npm --prefix services/api run test:integration -- <file>…
+    agents_file: services/api/AGENTS.md
+  - id: site
+    label: Site
+    tasks_rank: 1
+    explore_signal: Pages, editor screens, reader flows
+    paths:
+      - services/site/
+    docs:
+      path: services/site/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills: []
+    test_command: npm --prefix services/site test
+    scoped_checks:
+      - npm --prefix services/site run test:file -- <test-file-path>
+    batch:
+      green_batches: "1"
+      strategy: Contract → red → Pages → close
+      parallel: "No"
+    rules_app: 1
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    ui:
+      evidence: true
+      source: services/site/src
+    tests:
+      unit_projects: []
+    verification:
+      unit: "{{project:environments.site.test_command}}"
+      e2e: npm --prefix services/site run e2e -- <file>…
+      e2e_full_suite_minutes: 10
+      e2e_port: 4300
+      burn_in: npm --prefix services/site run e2e -- <file>…
+    agents_file: services/site/AGENTS.md
+test_commands:
+  - label: API
+    command: "{{project:environments.api.test_command}}"
+  - label: Site
+    command: "{{project:environments.site.test_command}}"
+tests:
+  red:
+    - services/*/src/**/*.test.js
+  close:
+    - services/api/tests/integration/**
+    - services/site/e2e/**
+  support:
+    - services/*/tests/fixtures/**
+  burn_in_workflow: none (the project has no burn-in workflow)
+  ui_evidence_dir: ui-evidence/
+  verification:
+    e2e_timeout_ms: 300000
+    e2e_stability_lint: none (the project has no e2e lint)
+    ui_evidence_lint: none (the project has no UI evidence lint)
+    dist_packages: []
+    dist_build: none (the project has no built packages)
+    stub_search_roots:
+      - services/
+    burn_in_runner: node .agent-factory/scripts/burn-in.mjs <env> <file>…
+    integration_file_run: npm --prefix services/api run test:integration -- <file>
+    root_typecheck: none (the project has no type check)
+migrations:
+  tool: none (the project has no migrations)
+  folder: none (the project has no migrations)
+  migration_file: none (the project has no migrations)
+  lock_file: none (the project has no migrations)
+  applied_table: none (the project has no migrations)
+  schema: none (the project has no migrations)
+  seed: none (the project has no migrations)
+  codec: none (the project has no migrations)
+  codec_skill: none (the project has no migrations)
+  migrate_command: none (the project has no migrations)
+  generate_paths: none (the project has no migrations)
+  generate_command: none (the project has no migrations)
+  generate_script: none (the project has no migrations)
+  skill: none (the project has no migrations)
+  rollback_runbook: none (the project has no migrations)
+  rollback_runbook_url: none (the project has no migrations)
+ci:
+  forge: GitHub
+  forge_connector: github
+  forge_cli: gh
+  forge_url: https://github.com
+  service: GitHub Actions
+  contributing_doc: CONTRIBUTING.md
+  install: npm ci
+  workflows:
+    tests: .github/workflows/ci.yml
+    preflight: none (the project has no Preflight workflow)
+    nightly: none (the project has no nightly workflow)
+  watch_runner: node .agent-factory/scripts/watch-run.mjs
+  workflow_files:
+    preflight: preflight.yml
+    nightly: nightly.yml
+  jobs:
+    harness_check: harness-check
+    review_seal: review-seal
+    gate: ci-gate
+    setup: setup
+    static_checks: static-checks
+    preflight_result: preflight-result
+  names:
+    preflight: Preflight
+    gate: CI
+    burn_in: Burn-in (<env>)
+    tests: CI
+    review_seal: Review Seal
+    flaky_quarantine: Flaky Quarantine (non-blocking)
+    publish_ui_evidence: Publish UI Evidence
+    update_visual_baselines: Update Visual Baselines
+    nightly_failures: Nightly Failures
+    setup: Setup
+    docker_smoke: Docker Smoke
+    preflight_burn_in: Burn-in (<env>)
+    preflight_impacted: Impacted (<env>)
+  labels:
+    update_visual_baselines: update-visual-baselines
+    nightly_repair: nightly-repair
+  nightly_failures:
+    begin: NIGHTLY_FAILURES_JSON_BEGIN
+    end: NIGHTLY_FAILURES_JSON_END
+  ui_evidence:
+    branch: ui-evidence
+    comment_marker: <!-- quillstack-ui-evidence -->
+    burn_in_artifact: <env>-ui-evidence-burnin
+  artifacts:
+    preflight_e2e_reports: "`preflight-<env>-e2e-report`"
+    e2e_reports: "`site-e2e-report`"
+  gate_summary:
+    heading: "### CI gate:"
+    table: Job | Result | Reason
+  gate_reasons:
+    draft: "draft PR: no job ran"
+    superseded: cancelled by a newer push
+    head_cancel: cancelled at the PR head
+    unverified: cancelled and the PR head could not be verified
+    not_needed: not needed for this change
+  gate_levels:
+    lean: lean
+    setup_line: level=<lean|full>
+    setup_step: scope
+  gate_needs: the test jobs
+  lean_skipped: nothing
+  pr_checks: the CI workflow
+  docker_smoke_noop: Docker smoke not needed for this change
+  static_checks_scope: none (the project has no static checks job)
+  verification_examples: "`npm --prefix services/api test`"
+  templates:
+    local_hook_coverage: "- None: the project has no local git hooks; CI runs every check on each pull request"
+  base_branch: main
+  main_branch: main
+  pre_commit: none (the project has no pre-commit hook)
+  pre_commit_format: none (the project has no formatter)
+  format_files: none (the project has no formatter)
+  lint_files: none (the project has no linter)
+graph:
+  unpack: none (the project has no code graph)
+  install: none (the project has no code graph)
+  install_fallback: none (the project has no code graph)
+  artifact: none (the project has no code graph)
+  manifest: none (the project has no code graph)
+  local: none (the project has no code graph)
+  covers: none (the project has no code graph)
+conventions:
+  - Conventional commits
+  - Every exported function has a unit test next to it
+code:
+  roots:
+    - services/
+guard:
+  rules: []
+tracker:
+  name: GitHub Issues
+  issue_prefix: GH-
+  branch_prefix: gh-
+  team: quillstack
+  connector: github
+  labels:
+    harness: harness
+    feature: enhancement
+    improvement: improvement
+    refactor: refactor
+    chore: chore
+  scope_labels:
+    - section: '"API"'
+      labels: '"api"'
+    - section: '"Site"'
+      labels: '"site"'
+  states:
+    in_progress: In progress
+    in_review: In review
+    done: Closed
+    canceled: Not planned
+    backlog: Backlog
+    todo: Todo
+    triage: Triage
+  backlog:
+    name: GitHub Projects
+    pr_property: Pull request
+    person_property: Assignee
+reports:
+  language: en
+  language_name: English
+  sections:
+    summary: Summary
+    rollback: Rollback
+    follow_ups: Follow-ups
+    learnings: Queued learnings
+    metrics: Metrics
+    amended_design: Amended design
+    impacted_areas: Impacted areas tested
+    follow_ups_comment: Follow-ups awaiting your review
+    harness_issues: Harness issues
+  texts:
+    known_failure: Blocked by a known failure on main
+    repair_pr: repair pull request
+    no_open_repair_pr: no open repair pull request
+    no_repair_pr: no repair pull request
+    flaky_preexisting: pre-existing flaky test
+    not_measured: not measured (<reason>)
+    session_label: Agent session
+    ready_to_merge: Ready for a merge review.
+    proposal_audit_fresh: "The proposal audit already covers this pull request: `review.md` is current with the head artifacts and its verdict is APPROVED, so the review is not repeated."
+    sealed_review: "Sealed: reviewed in the implementation flow (Review-Seal at <commit>)."
+  notifications:
+    tool: email
+    unattended: email
+  not_assessed: not assessed — <reason>
+  none: None
+  no_learnings: No learnings were queued.
+  templates:
+    rollback: |-
+      **Level: {🟢 | 🟡 | 🔴}** — {one sentence with the reason for the worst level}
+    summary: |-
+      ## Summary
+      **What:** <1–2 lines: what now exists or changes>
+      **Why:** <1 line: the problem or request, with GH-XXXX>
+      **Where to look first:** <1–2 key files and why>
+    follow_up: |-
+      ### N. <short title> (<report and finding, or file:line and evidence>)
+      What: 1–2 lines and one concrete example.
+      Decide: reply «implement follow-up N» to do it in this pull request or «do nothing» to drop it.
+review_seal:
+  excluded_paths: []
+telemetry:
+  receiver_id: quillstack-otel-receiver
+  events_log: ~/.cache/quillstack/otel-events.jsonl
+  cost_budget:
+    S: 40
+    M: 100
+    L: 200
+openspec:
+  schema: spec-driven
+  context: |
+    Quillstack is a publishing tool for small editorial teams.
+
+    Layout:
+      services/api/   - the API
+      services/site/  - the site and its editor
+  registry_files: []
+  group_shape_since: 2026-11-14
+  rules:
+    proposal:
+      - Extract intent from the exploration and the source request
+    design:
+      - Name every module a decision changes by its path
+    tasks:
+      - "Sections follow the environment order {{environment-order}}"
+      - Each production task must specify exact file paths and what to create/modify

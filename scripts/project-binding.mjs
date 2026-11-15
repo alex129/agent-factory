@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import {
 	BindingShapeError,
@@ -12,6 +11,13 @@ import {
 import { projectRoot } from './project-root.mjs';
 
 export { PROJECT_BINDING_FILE };
+
+const parseYaml = await import('yaml').then(
+	(module) => module.parse,
+	(error) => () => {
+		throw error;
+	},
+);
 export const HARNESS_ENVIRONMENT_ID = 'harness';
 export const HARNESS_ENVIRONMENT_PATHS = [
 	'harness/',
@@ -35,6 +41,8 @@ const ENVIRONMENT_PATHS_FIELD = 'paths';
 const REGISTRY_FILES_FIELD = 'registry_files';
 const GROUP_SHAPE_SINCE_FIELD = 'group_shape_since';
 const LITERAL_TELEMETRY_FIELDS = ['receiver_id', 'events_log'];
+const LITERAL_GRAPH_FIELDS = ['unpack', 'install', 'install_fallback'];
+const LITERAL_GUARD_RULE_FIELDS = ['id', 'pattern', 'reason'];
 const LITERAL_ONLY_PROBLEM = 'must be a literal value, not a {{project:…}} reference: a dependency-free reader reads it';
 
 const STRING = { type: 'string' };
@@ -55,6 +63,41 @@ function listOf(of, idKey) {
 	return { type: 'list', of, idKey };
 }
 
+function optional(schema) {
+	return { ...schema, optional: true };
+}
+
+const SCHEMA_VERSION_KEY = 'schema_version';
+const SUPPORTED_SCHEMA_MAJOR = '1';
+const SCHEMA_MIGRATION = `migrate the binding to ${SCHEMA_VERSION_KEY}: "1.0": add that key, move the environment-named tests.verification keys into environments[].verification and code_roots into code.roots`;
+
+const MOVED_BINDING_KEYS = {
+	'tests.verification.backend_unit': 'environments[backend].verification.unit',
+	'tests.verification.backend_integration': 'environments[backend].verification.integration',
+	'tests.verification.web_typecheck_lint': 'environments[web].verification.typecheck_lint',
+	'tests.verification.web_unit': 'environments[web].verification.unit',
+	'tests.verification.web_e2e': 'environments[web].verification.e2e',
+	'tests.verification.web_e2e_full_suite_minutes': 'environments[web].verification.e2e_full_suite_minutes',
+	'tests.verification.e2e_backend_port': 'environments[backend].verification.e2e_port',
+	'tests.verification.e2e_web_port': 'environments[web].verification.e2e_port',
+	'tests.verification.mobile': 'environments[mobile].verification.unit',
+	'tests.verification.shared': 'environments[shared].verification.unit',
+	'tests.verification.burn_in_backend': 'environments[backend].verification.burn_in',
+	'tests.verification.burn_in_web': 'environments[web].verification.burn_in',
+	'tests.verification.burn_in_mobile': 'environments[mobile].verification.burn_in',
+	code_roots: 'code.roots',
+};
+
+const ENVIRONMENT_VERIFICATION_SCHEMA = shape({
+	unit: optional(STRING),
+	integration: optional(STRING),
+	typecheck_lint: optional(STRING),
+	e2e: optional(STRING),
+	e2e_full_suite_minutes: optional(NUMBER),
+	e2e_port: optional(NUMBER),
+	burn_in: optional(STRING),
+});
+
 const ENVIRONMENT_SCHEMA = shape({
 	id: STRING,
 	label: STRING,
@@ -72,28 +115,17 @@ const ENVIRONMENT_SCHEMA = shape({
 	domain_design_skills: STRINGS,
 	ui: OBJECT,
 	tests: OBJECT,
+	verification: ENVIRONMENT_VERIFICATION_SCHEMA,
+	agents_file: optional(STRING),
 });
 
 const VERIFICATION_SCHEMA = shape({
-	backend_unit: STRING,
-	backend_integration: STRING,
-	web_typecheck_lint: STRING,
-	web_unit: STRING,
-	web_e2e: STRING,
-	web_e2e_full_suite_minutes: NUMBER,
-	e2e_backend_port: NUMBER,
-	e2e_web_port: NUMBER,
 	e2e_timeout_ms: NUMBER,
-	mobile: STRING,
-	shared: STRING,
 	e2e_stability_lint: STRING,
 	ui_evidence_lint: STRING,
 	dist_packages: STRINGS,
 	dist_build: STRING,
 	stub_search_roots: STRINGS,
-	burn_in_backend: STRING,
-	burn_in_web: STRING,
-	burn_in_mobile: STRING,
 });
 
 const TESTS_SCHEMA = shape({
@@ -122,17 +154,21 @@ const MIGRATIONS_SCHEMA = shape({
 });
 
 const BINDING_SCHEMA = shape({
+	schema_version: STRING,
 	product: shape({ name: STRING, description: STRING, agents_title: STRING, per_developer_connectors: STRINGS }),
+	instructions: shape({ main_thread_appendix: STRING }),
+	skills: shape({ external: STRINGS }),
 	environments: listOf(ENVIRONMENT_SCHEMA, 'id'),
 	test_commands: listOf(shape({ label: STRING, command: STRING })),
 	tests: TESTS_SCHEMA,
 	migrations: MIGRATIONS_SCHEMA,
 	ci: shape({ forge: STRING, forge_connector: STRING }),
-	graph: OBJECT,
+	graph: shape({ install: STRING, install_fallback: STRING }),
 	conventions: STRINGS,
-	code_roots: STRINGS,
+	code: shape({ roots: STRINGS }),
+	guard: shape({ rules: listOf(shape({ id: STRING, pattern: STRING, reason: STRING }), 'id') }),
 	tracker: shape({ name: STRING, issue_prefix: STRING, connector: STRING }),
-	reports: OBJECT,
+	reports: shape({ language: STRING, texts: OBJECT }),
 	review_seal: shape({ excluded_paths: STRINGS }),
 	telemetry: shape({ receiver_id: STRING, events_log: STRING, cost_budget: shape({ S: NUMBER, M: NUMBER, L: NUMBER }) }),
 	openspec: shape({
@@ -196,6 +232,7 @@ function validateAgainst(value, schema, keyPath) {
 	if (schema.fields !== undefined) {
 		for (const [key, fieldSchema] of Object.entries(schema.fields)) {
 			const fieldPath = childPath(keyPath, key);
+			if (!(key in value) && fieldSchema.optional === true) continue;
 			if (!(key in value)) throw bindingError(fieldPath, 'is missing');
 			validateAgainst(value[key], fieldSchema, fieldPath);
 		}
@@ -225,15 +262,37 @@ function assertNoTomlBreakingValue(value, keyPath) {
 	}
 }
 
+function assertSupportedSchemaVersion(binding) {
+	if (!(SCHEMA_VERSION_KEY in binding)) {
+		throw bindingError(SCHEMA_VERSION_KEY, `is missing; this agent-factory reads binding schema major version ${SUPPORTED_SCHEMA_MAJOR}: ${SCHEMA_MIGRATION}`);
+	}
+	const version = String(binding[SCHEMA_VERSION_KEY]);
+	if (version.split('.')[0] !== SUPPORTED_SCHEMA_MAJOR) {
+		throw bindingError(
+			SCHEMA_VERSION_KEY,
+			`"${version}" is not supported; this agent-factory reads binding schema major version ${SUPPORTED_SCHEMA_MAJOR}: ${SCHEMA_MIGRATION}`,
+		);
+	}
+}
+
+function assertNoMovedKeys(binding) {
+	for (const [oldKey, newKey] of Object.entries(MOVED_BINDING_KEYS)) {
+		const segments = oldKey.split('.');
+		const parent = segments.slice(0, -1).reduce((value, segment) => (isPlainObject(value) ? value[segment] : undefined), binding);
+		if (isPlainObject(parent) && segments.at(-1) in parent) throw bindingError(oldKey, `is not a schema 1.0 key: move it to ${newKey}`);
+	}
+}
+
 export function validateProjectBinding(binding) {
 	if (!isPlainObject(binding)) throw bindingError('the binding', 'must be a mapping');
+	assertSupportedSchemaVersion(binding);
+	assertNoMovedKeys(binding);
 	validateAgainst(binding, BINDING_SCHEMA, '');
 	assertNoTomlBreakingValue(binding, '');
 }
 
 function parseYamlText(text) {
-	const { parse } = createRequire(import.meta.url)('yaml');
-	return parse(text);
+	return parseYaml(text);
 }
 
 function holdsReference(value) {
@@ -251,7 +310,16 @@ function assertLiteralValues(binding) {
 				value,
 			]),
 		),
+		...(Array.isArray(binding?.environments) ? binding.environments : []).map((environment, index) => [
+			`${itemPath('environments', environment, index, 'id')}.verification.integration`,
+			environment?.verification?.integration,
+		]),
 		...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
+		...LITERAL_GRAPH_FIELDS.map((field) => [`graph.${field}`, binding?.graph?.[field]]),
+		...(Array.isArray(binding?.code?.roots) ? binding.code.roots : []).map((value, index) => [`code.roots[${index}]`, value]),
+		...(Array.isArray(binding?.guard?.rules) ? binding.guard.rules : []).flatMap((rule, index) =>
+			LITERAL_GUARD_RULE_FIELDS.map((field) => [`${itemPath('guard.rules', rule, index, 'id')}.${field}`, rule?.[field]]),
+		),
 		...(Array.isArray(binding?.openspec?.registry_files) ? binding.openspec.registry_files : []).map((value, index) => [
 			`openspec.registry_files[${index}]`,
 			value,
@@ -296,6 +364,7 @@ export function resolveBindingReferences(binding) {
 export function parseProjectBinding(text) {
 	const raw = parseYamlText(text);
 	if (!isPlainObject(raw)) throw bindingError('the binding', 'must be a mapping');
+	assertSupportedSchemaVersion(raw);
 	assertLiteralValues(raw);
 	const binding = resolveBindingReferences(raw);
 	validateProjectBinding(binding);

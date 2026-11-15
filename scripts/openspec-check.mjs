@@ -6,14 +6,14 @@ import { projectRoot } from './project-root.mjs';
 
 const ORDER_HINT_PREFIX = 'sections go ';
 const TASK_ORDER_HINT_PREFIX = 'tasks go ';
-const LEGACY_TAG = /\[FLUX-\d+\]\s*$/;
+const LEGACY_TAG = /\[[A-Z][A-Z0-9]*-\d+\]\s*$/;
 const SECTION_LIMIT = 4;
 const CHANGE_METADATA_FILE = '.openspec.yaml';
 const CREATED_LINE = /^created:\s*['"]?(\d{4}-\d{2}-\d{2})['"]?\s*(?:#.*)?$/m;
 const URL_SCHEME = '://';
 const WHITESPACE = /\s/;
 const GLOB_CHARACTER = /[*?[{]/;
-const SECTION_HEADER = /^## (\d+)\. (.+?)(?: \[FLUX-\d+\])?\s*$/;
+const SECTION_HEADER = /^## (\d+)\. (.+?)(?: \[[A-Z][A-Z0-9]*-\d+\])?\s*$/;
 const ANY_SECTION_HEADER = /^## /;
 const DESCRIPTION_SEPARATOR = ' — ';
 const HARNESS_SECTION = /^Harness: \S/;
@@ -438,7 +438,7 @@ export function checkChange(changeDir, binding = loadRepositoryTasksBinding()) {
 	return findings;
 }
 
-export function main(argv, root = process.cwd()) {
+export function main(argv, root = projectRoot()) {
 	const [change] = argv;
 	if (!change) {
 		process.stderr.write('usage: pnpm openspec:check <change>\n');

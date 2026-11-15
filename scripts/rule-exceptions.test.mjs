@@ -1830,10 +1830,10 @@ test('every step-3.6 bullet the task skill quotes exists in leader step 3.6', ()
 
 test('the deliver-pr skill exists and is listed in the leader skills of roles.yaml', () => {
 	deliverPrSkill();
-	const roles = readSourceText(join(repoRoot, 'roles.yaml'), 'utf8');
-	const leaderStart = roles.indexOf('\n  leader:');
-	assert.notEqual(leaderStart, -1, 'roles.yaml lost its leader role');
-	const leaderEnd = roles.indexOf('\n  implementer:', leaderStart);
+	const roles = `\n${readSourceText(join(repoRoot, 'harness', 'overrides', 'roles.yaml'), 'utf8')}`;
+	const leaderStart = roles.indexOf('\nleader:');
+	assert.notEqual(leaderStart, -1, 'harness/overrides/roles.yaml lost its leader role');
+	const leaderEnd = roles.indexOf('\nimplementer:', leaderStart);
 	const leaderRoleEntry = roles.slice(leaderStart, leaderEnd === -1 ? undefined : leaderEnd);
 	assert.match(leaderRoleEntry, /^\s+- deliver-pr$/m, 'the leader skills do not list deliver-pr');
 });

@@ -82,7 +82,7 @@ Blocked: this is not a scoped check. The implementer may run only, as a single
 command with no chaining, pipes, redirects or substitutions:
   pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>.test.ts …
   pnpm --filter <pkg> ts-check
-(<unit project> is unit on web, unit-fast or unit-isolated on backend.)
+(<unit project> is one of the environment's unit projects, tests.unit_projects of the binding.)
 
 Command rejected: $CMD
 

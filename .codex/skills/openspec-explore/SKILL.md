@@ -174,7 +174,7 @@ Then classify the change's size from the confirmed environments and the related 
 | M | Neither S nor L | ONE Explore subagent covering the affected environments plus OpenSpec prior art |
 | L | Three or more environments, or a new capability | One Explore subagent per affected environment plus one for OpenSpec history, in parallel |
 
-A harness change (sources under `harness/`, `.agents/skills/`, `scripts/harness/` or the hand-maintained routines) counts as one environment for sizing.
+A harness change (sources under `harness/`, `.agents/skills/`, `scripts/` or the hand-maintained routines) counts as one environment for sizing.
 
 Record the size as `size: S|M|L` in the `exploration.md` frontmatter.
 
@@ -589,4 +589,4 @@ But this summary is optional. Sometimes the thinking IS the value.
 - **Do visualize** - A good diagram is worth many paragraphs
 - **Do explore the codebase** - Ground discussions in reality
 - **Do question assumptions** - Including the user's and your own
-- **Do choose the simplest approach** - The Decisions follow the `## Simplicidad` rule of the project instructions and name the standard tool when one covers the need
+- **Do choose the simplest approach** - The Decisions follow the `## Simplicity` rule of the project instructions and name the standard tool when one covers the need

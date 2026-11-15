@@ -32,7 +32,12 @@ function stdinPayload() {
 }
 
 function printRoot() {
-	process.stdout.write(projectRoot(stdinPayload(), process.env));
+	const root = projectRoot(stdinPayload(), process.env);
+	if (root === null) {
+		process.exitCode = 1;
+		return;
+	}
+	process.stdout.write(root);
 }
 
 function printConfiguredPort() {

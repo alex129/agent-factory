@@ -112,15 +112,19 @@ describe('environment order from the project binding', () => {
 		const root = mkdtempSync(join(tmpdir(), 'openspec-check-cli-'));
 		try {
 			const changeDir = join(root, 'openspec', 'changes', 'order');
+			const subdirectory = join(root, 'apps', 'mobile');
 			mkdirSync(changeDir, { recursive: true });
+			mkdirSync(subdirectory, { recursive: true });
+			cpSync(join(SYNTHETIC_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
+			spawnSync('git', ['init', '-q', root], { encoding: 'utf8' });
 			writeFileSync(join(changeDir, 'tasks.md'), '## 1. Mobile [FLUX-1]\n\n- [ ] 1.1 Screen\n\n## 2. Shared [FLUX-2]\n\n- [ ] 2.1 Schema\n');
 			const result = spawnSync(process.execPath, [join(PACKAGE_ROOT, 'scripts', 'openspec-check.mjs'), 'order'], {
-				cwd: root,
-				env: projectEnv(SYNTHETIC_ROOT),
+				cwd: subdirectory,
+				env: projectEnv(root),
 				encoding: 'utf8',
 			});
 			assert.deepEqual(
-				{ status: result.status, binding: existsSync(join(root, 'harness', 'project.yaml')), stdout: result.stdout, stderr: result.stderr },
+				{ status: result.status, binding: existsSync(join(subdirectory, 'harness', 'project.yaml')), stdout: result.stdout, stderr: result.stderr },
 				{
 					status: 1,
 					binding: false,
@@ -890,6 +894,21 @@ describe('checkTasks on a legacy-shape change', () => {
 
 	test('should report the Backend header line when a tagged change has Web before Backend', () => {
 		const findings = checkTasks(tagged('## 1. Web\n\n- [ ] 1.1 Page\n\n## 2. Backend\n\n- [ ] 2.1 Use case\n'), {
+			binding: groupShapeBinding(),
+			created: GROUP_SHAPE_SINCE,
+		});
+		assert.deepEqual(lines(findings), [5]);
+		assert.match(findings[0].message, /Backend section after Web/);
+	});
+
+	test('should report no environment-section, shared-file or section-count finding for a change tagged with another tracker prefix created on the cut-off date', () => {
+		const ghTagged = tagged(legacyEnvironmentTasks).replaceAll('[FLUX-', '[GH-1');
+		assert.ok(ghTagged.includes('[GH-12]'), ghTagged);
+		assert.deepEqual(checkTasks(ghTagged, { binding: groupShapeBinding(), created: GROUP_SHAPE_SINCE }), []);
+	});
+
+	test('should report the Backend header line when a change tagged [GH-12] has Web before Backend', () => {
+		const findings = checkTasks('## 1. Web [GH-12]\n\n- [ ] 1.1 Page\n\n## 2. Backend [GH-13]\n\n- [ ] 2.1 Use case\n', {
 			binding: groupShapeBinding(),
 			created: GROUP_SHAPE_SINCE,
 		});

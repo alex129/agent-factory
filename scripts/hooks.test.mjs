@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { approvalLogPath, projectRoot, recordAsk, recordDone, repositoryRoot } from '../hooks/lib/approval-log.mjs';
 import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { buildClaudeManifest, buildCodexManifest, buildManifest, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS } from './build.mjs';
@@ -33,8 +34,40 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const hooksDir = join(repoRoot, 'hooks');
 const realRepoRoot = realpathSync(repoRoot);
 
+const STACK_INTEGRATION_COMMAND = 'pnpm test:backend:integration:debug <file>…';
+const STACK_GUARD_RULES = [
+	{ id: 'prisma-reset', pattern: '\\bprisma\\s+migrate\\s+reset\\b', reason: 'drops and recreates the database, losing all its data' },
+	{
+		id: 'sql-drop',
+		pattern: '\\b(psql|mysql)\\b.*\\b(DROP|TRUNCATE)\\b|\\bprisma\\s+db\\s+execute\\b.*\\b(DROP|TRUNCATE)\\b|\\bdropdb\\b',
+		reason: 'drops or empties a database object, losing its data',
+	},
+];
+const SANDBOX_ROOT_HOOKS = new Set(['block-verification.sh', 'block-unscoped-verification.sh', 'block-unscoped-test-runs.sh']);
+const STACK_CODE_ROOTS = ['apps/', 'packages/', 'src/', 'tests/'];
+const STACK_GRAPH = {
+	unpack: 'pnpm graph:unpack',
+	install: "uv tool install 'graphifyy[sql,terraform]==0.9.62'",
+	install_fallback: "pip install 'graphifyy[sql,terraform]==0.9.62'",
+};
+
+function writeStackBinding(root, { codeRoots = STACK_CODE_ROOTS, graph = STACK_GRAPH } = {}) {
+	const binding = parseYaml(readFileSync(join(repoRoot, 'harness', 'project.yaml'), 'utf8'));
+	binding.schema_version = '1.0';
+	const [environment] = binding.environments;
+	environment.verification = { ...(environment.verification ?? {}), integration: STACK_INTEGRATION_COMMAND };
+	binding.guard = { ...(binding.guard ?? {}), rules: [...(binding.guard?.rules ?? []), ...STACK_GUARD_RULES] };
+	delete binding.code_roots;
+	binding.code = { ...(binding.code ?? {}), roots: codeRoots };
+	binding.graph = { ...(binding.graph ?? {}), ...graph };
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+	return root;
+}
+
 const hookSandbox = realpathSync(mkdtempSync(join(tmpdir(), 'hook-sandbox-')));
 mkdirSync(join(hookSandbox, 'openspec', 'progress'), { recursive: true });
+writeStackBinding(hookSandbox);
 process.env.CLAUDE_PROJECT_DIR = hookSandbox;
 
 after(() => {
@@ -47,7 +80,11 @@ function isInsideRepository(path) {
 	return real === realRepoRoot || real.startsWith(`${realRepoRoot}${sep}`);
 }
 
-function assertDisposableProjectRoot(payload, env) {
+function assertDisposableProjectRoot(payload, env, spawnCwd) {
+	const payloadCwd = payload?.cwd;
+	if ((typeof payloadCwd !== 'string' || payloadCwd === '') && isInsideRepository(spawnCwd)) {
+		throw new Error(`runHook: a payload without cwd records under the git top-level of the hook cwd, so the hook needs a cwd outside the repository, got ${spawnCwd}`);
+	}
 	const projectDir = env.CLAUDE_PROJECT_DIR;
 	if (typeof projectDir === 'string' && projectDir !== '') {
 		if (isInsideRepository(projectDir)) {
@@ -55,18 +92,19 @@ function assertDisposableProjectRoot(payload, env) {
 		}
 		return;
 	}
-	const cwd = payload?.cwd;
-	const isDisposableDirectory = typeof cwd === 'string' && cwd !== '' && existsSync(cwd) && statSync(cwd).isDirectory() && !isInsideRepository(cwd);
+	const cwd = typeof payloadCwd === 'string' && payloadCwd !== '' ? resolve(spawnCwd, payloadCwd) : payloadCwd;
+	const isDisposableDirectory = typeof cwd === 'string' && existsSync(cwd) && statSync(cwd).isDirectory() && !isInsideRepository(cwd);
 	if (!isDisposableDirectory) {
 		throw new Error(
-			`runHook: without CLAUDE_PROJECT_DIR the hook records under the git top-level of the payload cwd, so the payload needs a directory outside the repository as cwd, got ${JSON.stringify(cwd)}`,
+			`runHook: without CLAUDE_PROJECT_DIR the hook records under the git top-level of the payload cwd, so the payload needs a directory outside the repository as cwd, got ${JSON.stringify(payloadCwd)}`,
 		);
 	}
 }
 
-function runHook(hook, payload, env) {
-	assertDisposableProjectRoot(payload, env ?? process.env);
+function runHook(hook, payload, env, cwd = hookSandbox) {
+	assertDisposableProjectRoot(payload, env ?? process.env, cwd);
 	const result = spawnSync('bash', [join(hooksDir, hook)], {
+		cwd,
 		input: JSON.stringify(payload),
 		encoding: 'utf8',
 		...(env ? { env } : {}),
@@ -93,8 +131,8 @@ function patchBody(path) {
 const BLOCK = 2;
 const ALLOW = 0;
 
-function assertExit(hook, payload, expected, label) {
-	const { code, stderr } = runHook(hook, payload);
+function assertExit(hook, payload, expected, label, cwd = SANDBOX_ROOT_HOOKS.has(hook) ? hookSandbox : undefined) {
+	const { code, stderr } = runHook(hook, payload, undefined, cwd);
 	assert.equal(code, expected, `${hook}: ${label}`);
 	if (expected === BLOCK) {
 		assert.match(stderr, /^Blocked:/, `${hook}: ${label} is denied by the hook, not by a crash`);
@@ -638,7 +676,7 @@ test('block-non-docs-writes allows writes to the learnings queue file and progre
 		['queue redirect', `echo x > ${QUEUE_FILE}`],
 		['queue append', `echo x >> ${QUEUE_FILE}`],
 		['dot-slash queue redirect', `echo x > ./${QUEUE_FILE}`],
-		['absolute repo queue redirect', `echo x > ${join(repoRoot, QUEUE_FILE)}`],
+		['absolute repo queue redirect', `echo x > ${join(hookSandbox, QUEUE_FILE)}`],
 		['queue tee', `echo x | tee ${QUEUE_FILE}`],
 		['queue tee append', `echo x | tee -a ${QUEUE_FILE}`],
 		['sed on queue file', `sed -i s/a/b/ ${QUEUE_FILE}`],
@@ -681,7 +719,7 @@ test('block-non-docs-writes checks redirect targets under every bash, 3.2 includ
 });
 
 test('block-non-docs-writes denies docs, skills, the roles mapping and the rest of openspec/learnings', () => {
-	const repoRootSkill = join(repoRoot, '.agents', 'skills', 'web-e2e-tests', 'SKILL.md');
+	const repoRootSkill = join(hookSandbox, '.agents', 'skills', 'web-e2e-tests', 'SKILL.md');
 	const blocked = [
 		['web conventions redirect', 'echo x >> apps/web/docs/conventions.md'],
 		['backend docs tee', 'tee apps/backend/docs/conventions.md'],
@@ -741,10 +779,11 @@ function applyPatchHeredoc(body) {
 }
 
 test('block-non-docs-writes keeps queue writes and ordinary reads allowed', () => {
+	const stackRoot = writeStackBinding(approvalProject({ git: true }));
 	const allowed = [
 		['queue redirect', `echo x > ${QUEUE_FILE}`],
 		['dot-slash queue redirect', `echo x > ./${QUEUE_FILE}`],
-		['absolute repo queue redirect', `echo x > ${join(repoRoot, QUEUE_FILE)}`],
+		['absolute repo queue redirect', `echo x > ${join(hookSandbox, QUEUE_FILE)}`],
 		['quoted queue target', `echo "a > b" > "${QUEUE}/my notes.md"`],
 		['tee progress', 'tee openspec/progress/curation_x.md'],
 		['piped tee queue', `echo x | tee -a ${QUEUE_FILE}`],
@@ -768,15 +807,15 @@ test('block-non-docs-writes keeps queue writes and ordinary reads allowed', () =
 		['git status', 'git status'],
 		['graphify explain', 'graphify explain RouteManager'],
 		['graphify path', 'graphify path A B'],
-		['graph unpack', 'pnpm graph:unpack'],
+		['graph unpack', 'pnpm graph:unpack', stackRoot],
 		['find read', 'find apps/web/docs -name "*.md"'],
 		['test expression', '[ -f apps/web/docs/a.md ] && cat apps/web/docs/a.md'],
 		['comment only', '# just a note'],
 		['empty', ''],
 	];
-	for (const [label, payloadOrCommand] of allowed) {
+	for (const [label, payloadOrCommand, cwd] of allowed) {
 		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
-		assertExit('block-non-docs-writes.sh', payload, ALLOW, label);
+		assertExit('block-non-docs-writes.sh', payload, ALLOW, label, cwd);
 	}
 });
 
@@ -803,6 +842,7 @@ test('block-non-docs-writes runs only allow-listed commands (N1)', () => {
 });
 
 test('block-non-docs-writes allows exactly the prescribed graphify install', () => {
+	const stackRoot = writeStackBinding(approvalProject({ git: true }));
 	const allowed = [
 		['uv tool install single-quoted', "uv tool install 'graphifyy[sql,terraform]==0.9.62'"],
 		['uv tool install double-quoted', 'uv tool install "graphifyy[sql,terraform]==0.9.62"'],
@@ -828,16 +868,25 @@ test('block-non-docs-writes allows exactly the prescribed graphify install', () 
 		['install then write', "pip install 'graphifyy[sql,terraform]==0.9.62' && rm apps/web/src/a.ts"],
 	];
 	for (const [label, command] of allowed) {
-		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label, stackRoot);
 	}
 	for (const [label, command] of blocked) {
-		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label);
+		assertExit('block-non-docs-writes.sh', bash(command), BLOCK, label, stackRoot);
 	}
 });
 
+test('block-non-docs-writes allows the graph install the binding declares and refuses the graphify pin it does not', () => {
+	const stackRoot = writeStackBinding(approvalProject({ git: true }), {
+		graph: { install: "uv tool install 'zzgraph==1.2.3'", install_fallback: "pip install 'zzgraph==1.2.3'" },
+	});
+	assertExit('block-non-docs-writes.sh', bash("uv tool install 'zzgraph==1.2.3'"), ALLOW, 'graph install the binding declares', stackRoot);
+	assertExit('block-non-docs-writes.sh', bash("uv tool install 'graphifyy[sql,terraform]==0.9.62'"), BLOCK, 'graphify pin the binding does not declare', stackRoot);
+});
+
 test('block-non-docs-writes keeps the curator workflow allowed under the allow-list', () => {
+	const stackRoot = writeStackBinding(approvalProject({ git: true }));
 	const allowed = [
-		['graph unpack when missing', '[ -f graphify-out/graph.json ] || pnpm graph:unpack'],
+		['graph unpack when missing', '[ -f graphify-out/graph.json ] || pnpm graph:unpack', stackRoot],
 		['graphify explain quoted', 'graphify explain "Route Manager"'],
 		['cat progress reports', 'cat openspec/progress/*.md'],
 		['wc docs', 'wc -l apps/web/docs/conventions.md'],
@@ -856,8 +905,8 @@ test('block-non-docs-writes keeps the curator workflow allowed under the allow-l
 		['brace group of reads', '{ cat apps/web/docs/a.md; cat apps/web/docs/b.md; }'],
 		['no-op', ': && true'],
 	];
-	for (const [label, command] of allowed) {
-		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	for (const [label, command, cwd] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label, cwd);
 	}
 });
 
@@ -883,11 +932,12 @@ test('block-non-docs-writes keeps the reader options the curator uses', () => {
 });
 
 test('block-non-docs-writes keeps every command the curator intent requires', () => {
+	const stackRoot = writeStackBinding(approvalProject({ git: true }));
 	const allowed = [
-		['graph unpack', 'pnpm graph:unpack'],
-		['graph unpack when missing', '[ -f graphify-out/graph.json ] || pnpm graph:unpack'],
+		['graph unpack', 'pnpm graph:unpack', stackRoot],
+		['graph unpack when missing', '[ -f graphify-out/graph.json ] || pnpm graph:unpack', stackRoot],
 		['command lookup', 'command -v graphify'],
-		['graphify install', "uv tool install 'graphifyy[sql,terraform]==0.9.62'"],
+		['graphify install', "uv tool install 'graphifyy[sql,terraform]==0.9.62'", stackRoot],
 		['graphify explain', 'graphify explain foo'],
 		['graphify path', 'graphify path "A" "B"'],
 		['git status short', 'git status --short'],
@@ -910,8 +960,8 @@ test('block-non-docs-writes keeps every command the curator intent requires', ()
 		['tee into the queue', `echo x | tee ${QUEUE_FILE}`],
 		['tee into progress', 'echo x | tee openspec/progress/curation_x.md'],
 	];
-	for (const [label, command] of allowed) {
-		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label);
+	for (const [label, command, cwd] of allowed) {
+		assertExit('block-non-docs-writes.sh', bash(command), ALLOW, label, cwd);
 	}
 });
 
@@ -1286,19 +1336,28 @@ test('write-fence hooks fail closed when WRITE_FENCE_ROLE or ALLOWED_TARGET is e
 });
 
 test('block-source-writes decisions are unchanged', () => {
-	assertExit('block-source-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
-	assertExit('block-source-writes.sh', bash('sed -i s/a/b/ packages/shared/src/x.ts'), BLOCK, 'sed source');
-	assertExit('block-source-writes.sh', bash('echo x > openspec/progress/report.md'), ALLOW, 'progress write');
-	assertExit('block-source-writes.sh', bash('git status'), ALLOW, 'git status');
-	assertExit('block-source-writes.sh', patch(patchHeader('apps/web/src/foo.ts')), BLOCK, 'patch source');
-	assertExit('block-source-writes.sh', patch(patchHeader('openspec/progress/report.md')), ALLOW, 'patch progress');
+	const stackRoot = writeStackBinding(approvalProject({ git: true }));
+	assertExit('block-source-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect', stackRoot);
+	assertExit('block-source-writes.sh', bash('sed -i s/a/b/ packages/shared/src/x.ts'), BLOCK, 'sed source', stackRoot);
+	assertExit('block-source-writes.sh', bash('echo x > openspec/progress/report.md'), ALLOW, 'progress write', stackRoot);
+	assertExit('block-source-writes.sh', bash('git status'), ALLOW, 'git status', stackRoot);
+	assertExit('block-source-writes.sh', patch(patchHeader('apps/web/src/foo.ts')), BLOCK, 'patch source', stackRoot);
+	assertExit('block-source-writes.sh', patch(patchHeader('openspec/progress/report.md')), ALLOW, 'patch progress', stackRoot);
+});
+
+test('block-source-writes blocks writes under the code roots the binding declares and only there', () => {
+	const stackRoot = writeStackBinding(approvalProject({ git: true }), { codeRoots: ['lib/'] });
+	assertExit('block-source-writes.sh', bash('echo x > lib/x.ts'), BLOCK, 'redirect under a declared code root', stackRoot);
+	assertExit('block-source-writes.sh', patch(patchHeader('lib/x.ts')), BLOCK, 'patch under a declared code root', stackRoot);
+	assertExit('block-source-writes.sh', bash('echo x > apps/x.ts'), ALLOW, 'redirect outside the declared code roots', stackRoot);
 });
 
 test('block-leader-writes decisions are unchanged', () => {
-	assertExit('block-leader-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
-	assertExit('block-leader-writes.sh', bash('mv apps/web/src/a.ts apps/web/src/b.ts'), BLOCK, 'mv source');
-	assertExit('block-leader-writes.sh', bash('echo x > openspec/progress/report.md'), ALLOW, 'progress write');
-	assertExit('block-leader-writes.sh', bash('git status'), ALLOW, 'git status');
+	const stackRoot = writeStackBinding(approvalProject({ git: true }));
+	assertExit('block-leader-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect', stackRoot);
+	assertExit('block-leader-writes.sh', bash('mv apps/web/src/a.ts apps/web/src/b.ts'), BLOCK, 'mv source', stackRoot);
+	assertExit('block-leader-writes.sh', bash('echo x > openspec/progress/report.md'), ALLOW, 'progress write', stackRoot);
+	assertExit('block-leader-writes.sh', bash('git status'), ALLOW, 'git status', stackRoot);
 });
 
 test('allow-progress-cleanup decisions are unchanged', () => {
@@ -1321,18 +1380,19 @@ const REVERT_HOOK = 'block-non-progress-writes.sh';
 const REVERT_REPORT = 'openspec/progress/revert_pr-rollback-assessment.md';
 
 test('block-non-progress-writes allows only the revert report and the revert-planner read workflow', () => {
+	const stackRoot = writeStackBinding(approvalProject({ git: true }));
 	const allowed = [
 		['report redirect', `echo x > ${REVERT_REPORT}`],
 		['report append', `echo x >> ${REVERT_REPORT}`],
 		['dot-slash report redirect', `echo x > ./${REVERT_REPORT}`],
-		['absolute repo report redirect', `echo x > ${join(repoRoot, REVERT_REPORT)}`],
+		['absolute repo report redirect', `echo x > ${join(hookSandbox, REVERT_REPORT)}`],
 		['report tee', `echo x | tee ${REVERT_REPORT}`],
 		['report tee append', `echo x | tee -a ${REVERT_REPORT}`],
 		['report heredoc', `cat > ${REVERT_REPORT} <<'EOF'\nrollback $(none)\nEOF`],
 		['patch new report', patchBody(REVERT_REPORT)],
 		['patch existing report', patch(updatePatch(REVERT_REPORT))],
 		['dot-slash patch report', patchBody(`./${REVERT_REPORT}`)],
-		['absolute patch report', patchBody(join(repoRoot, REVERT_REPORT))],
+		['absolute patch report', patchBody(join(hookSandbox, REVERT_REPORT))],
 		['apply_patch heredoc report', applyPatchHeredoc(updatePatch(REVERT_REPORT))],
 		['rm report', `rm ${REVERT_REPORT}`],
 		['changed migrations', 'git diff --name-only --diff-filter=AM abc1234...HEAD -- apps/backend/prisma/migrations'],
@@ -1341,15 +1401,15 @@ test('block-non-progress-writes allows only the revert report and the revert-pla
 		['schema at a sha', 'git show abc1234:apps/backend/prisma/schema.prisma'],
 		['cat migrations', 'cat apps/backend/prisma/migrations/20260101000000_x/migration.sql'],
 		['rg migrations', 'rg -n "DROP COLUMN" apps/backend/prisma/migrations'],
-		['graph unpack', 'pnpm graph:unpack'],
+		['graph unpack', 'pnpm graph:unpack', stackRoot],
 		['graphify explain', 'graphify explain WorkOrder'],
 		['graphify path', 'graphify path "WorkOrder" "Asset"'],
-		['pinned graphify install', "uv tool install 'graphifyy[sql,terraform]==0.9.62'"],
+		['pinned graphify install', "uv tool install 'graphifyy[sql,terraform]==0.9.62'", stackRoot],
 		['stderr to dev null', 'cat apps/backend/prisma/schema.prisma 2>/dev/null'],
 	];
-	for (const [label, payloadOrCommand] of allowed) {
+	for (const [label, payloadOrCommand, cwd] of allowed) {
 		const payload = typeof payloadOrCommand === 'string' ? bash(payloadOrCommand) : payloadOrCommand;
-		assertExit(REVERT_HOOK, payload, ALLOW, label);
+		assertExit(REVERT_HOOK, payload, ALLOW, label, cwd);
 	}
 });
 
@@ -1414,7 +1474,7 @@ test('block-non-progress-writes denies every path except the revert report and e
 test('block-non-progress-writes denies a symlink under progress that resolves outside the report', () => {
 	const directory = mkdtempSync(join(tmpdir(), 'hooks-revert-'));
 	const linkName = `revert_symlink_${process.pid}.md`;
-	const progressDirectory = join(repoRoot, 'openspec', 'progress');
+	const progressDirectory = join(hookSandbox, 'openspec', 'progress');
 	const createdProgressDirectory = !existsSync(progressDirectory);
 	const linkPath = join(progressDirectory, linkName);
 	try {
@@ -1429,11 +1489,11 @@ test('block-non-progress-writes denies a symlink under progress that resolves ou
 	}
 });
 
-function runDispatch(agentType, payload) {
+function runDispatch(agentType, payload, cwd = hookSandbox) {
 	const result = spawnSync('bash', [join(hooksDir, 'codex-dispatch.sh')], {
 		input: JSON.stringify({ agent_type: agentType, ...payload }),
 		encoding: 'utf8',
-		cwd: repoRoot,
+		cwd,
 		env: { ...process.env, CLAUDE_PROJECT_DIR: hookSandbox },
 	});
 	return { code: result.status, stderr: result.stderr };
@@ -1479,6 +1539,7 @@ const guardBackend = join(guardRepo, 'apps', 'backend');
 mkdirSync(guardBackend, { recursive: true });
 mkdirSync(join(guardRepo, 'openspec', 'progress'), { recursive: true });
 spawnSync('git', ['init', '--quiet', guardRepo], { encoding: 'utf8' });
+writeStackBinding(guardRepo);
 
 after(() => {
 	rmSync(guardTmp, { recursive: true, force: true });
@@ -1502,7 +1563,7 @@ function guardPayload(command, cwd) {
 }
 
 function runGuard(command, cwd, extra) {
-	return runHook(GUARD_HOOK, guardPayload(command, cwd), guardEnv(extra));
+	return runHook(GUARD_HOOK, guardPayload(command, cwd), guardEnv(extra), hookSandbox);
 }
 
 function decisionOf(result) {
@@ -1850,7 +1911,8 @@ test('prescribed commands of roles and process skills are scanned with their pro
 	const text = 'Run `git log --grep {{project:tracker.issue_prefix}}1`.\n';
 	assert.deepEqual(commandSpans(prescribedText('roles/leader.md', text)), [`git log --grep ${prefix}1`]);
 	assert.deepEqual(commandSpans(prescribedText('skills/deliver-pr/SKILL.md', text)), [`git log --grep ${prefix}1`]);
-	assert.deepEqual(commandSpans(prescribedText('skills/create-pr/SKILL.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
+	assert.deepEqual(commandSpans(prescribedText('skills/create-pr/SKILL.md', text)), [`git log --grep ${prefix}1`]);
+	assert.deepEqual(commandSpans(prescribedText('skills/backend-testing/SKILL.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
 	assert.deepEqual(commandSpans(prescribedText('.claude/routines/nightly-repair.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
 });
 
@@ -1962,8 +2024,9 @@ test('codex-dispatch ends a progress cleanup compound in the guard deny', () => 
 });
 
 test('codex-dispatch review-panel arms deny source writes and verification and allow a progress report', () => {
+	const stackRoot = writeStackBinding(approvalProject({ git: true }));
 	for (const agentType of REVIEW_PANEL_TYPES) {
-		const sourceWrite = runDispatch(agentType, bash('echo x > apps/backend/src/a.ts'));
+		const sourceWrite = runDispatch(agentType, bash('echo x > apps/backend/src/a.ts'), stackRoot);
 		assert.equal(sourceWrite.code, BLOCK, `${agentType}: source write`);
 		assert.match(sourceWrite.stderr, /^Blocked:/, `${agentType}: source write is denied by a hook`);
 		const verification = runDispatch(agentType, bash('pnpm test'));
@@ -1975,7 +2038,8 @@ test('codex-dispatch review-panel arms deny source writes and verification and a
 
 test('codex-dispatch gives an unknown agent type the leader policy', () => {
 	assert.equal(runDispatch('reviewer-unknown', bash('pnpm test')).code, ALLOW, 'leader policy runs verification');
-	assert.equal(runDispatch('reviewer-unknown', bash('echo x > apps/backend/src/a.ts')).code, BLOCK, 'leader policy blocks source writes');
+	const stackRoot = writeStackBinding(approvalProject({ git: true }));
+	assert.equal(runDispatch('reviewer-unknown', bash('echo x > apps/backend/src/a.ts'), stackRoot).code, BLOCK, 'leader policy blocks source writes');
 	assert.equal(runDispatch('reviewer-unknown', bash('git reset --hard')).code, BLOCK, 'guard still applies');
 });
 
@@ -2153,7 +2217,7 @@ function toolPayload(command, { id = 'toolu_1', session = 'session-1', cwd = gua
 }
 
 function runRecordedGuard(command, root, extra = {}, payloadOptions = {}) {
-	return runHook(GUARD_HOOK, toolPayload(command, payloadOptions), guardEnv({ CLAUDE_PROJECT_DIR: root, ...extra }));
+	return runHook(GUARD_HOOK, toolPayload(command, { cwd: root, ...payloadOptions }), guardEnv({ CLAUDE_PROJECT_DIR: root, ...extra }));
 }
 
 function assertAskRecord(record, { id, session, command, rule }, before, label) {
@@ -2311,8 +2375,8 @@ test('danger-guard records the ask in the repository of the payload cwd when CLA
 });
 
 function runApprovalHook(payload, root, extra = {}) {
-	const env = root === null ? guardEnvWithoutProjectDir(extra) : guardEnv({ CLAUDE_PROJECT_DIR: root, ...extra });
-	return runHook(APPROVAL_HOOK, payload, env);
+	if (root === null) return runHook(APPROVAL_HOOK, payload, guardEnvWithoutProjectDir(extra));
+	return runHook(APPROVAL_HOOK, { ...payload, cwd: root }, guardEnv({ CLAUDE_PROJECT_DIR: root, ...extra }));
 }
 
 function assertSilentExit(result, label) {
@@ -2551,10 +2615,10 @@ test('a danger-guard spawned outside runHook, through its library, a renamed ide
 		const guardLibrary = join(hooksDir, 'lib', 'danger-guard.mjs');
 		const renamedGuard = ['danger', 'guard.sh'].join('-');
 
-		spawnSync('node', [guardLibrary], { input: JSON.stringify(bash(viaLibrary)), encoding: 'utf8' });
-		spawnSync('bash', [join(hooksDir, renamedGuard)], { input: JSON.stringify(bash(viaRenamedHook)), encoding: 'utf8' });
+		spawnSync('node', [guardLibrary], { input: JSON.stringify(bash(viaLibrary)), encoding: 'utf8', cwd: hookSandbox });
+		spawnSync('bash', [join(hooksDir, renamedGuard)], { input: JSON.stringify(bash(viaRenamedHook)), encoding: 'utf8', cwd: hookSandbox });
 		spawnSync('bash', [join(hooksDir, GUARD_HOOK)], {
-			input: JSON.stringify(guardPayload(viaRepositoryPayloadCwd, repoRoot)),
+			input: JSON.stringify(guardPayload(viaRepositoryPayloadCwd, approvalProject({ progress: false }))),
 			encoding: 'utf8',
 			cwd: hookSandbox,
 		});
@@ -2623,13 +2687,17 @@ test('approvalLogPath names approvals.md under openspec/progress of the root', (
 	assert.equal(approvalLogPath(root), join(root, 'openspec', 'progress', 'approvals.md'));
 });
 
-test('projectRoot takes CLAUDE_PROJECT_DIR first and else the git top-level of the payload cwd', () => {
+test('projectRoot takes the git top-level of the payload cwd first and else CLAUDE_PROJECT_DIR', () => {
 	const root = approvalProject({ git: true });
 	const subdirectory = join(root, 'apps', 'mobile');
 	mkdirSync(subdirectory, { recursive: true });
 
-	assert.equal(projectRoot({ cwd: subdirectory }, { CLAUDE_PROJECT_DIR: '/srv/project' }), '/srv/project');
+	const outside = approvalProject({ progress: false });
+
+	assert.equal(projectRoot({ cwd: subdirectory }, { CLAUDE_PROJECT_DIR: '/srv/project' }), root);
 	assert.equal(projectRoot({ cwd: subdirectory }, {}), root);
+	assert.equal(projectRoot({ cwd: outside }, { CLAUDE_PROJECT_DIR: '/srv/project' }), '/srv/project');
+	assert.equal(projectRoot({ cwd: outside }, {}), null);
 });
 
 test('repositoryRoot returns the git top-level of a cwd inside a repository, the cwd itself outside one, and resolves an empty cwd from the process cwd', () => {
@@ -2752,10 +2820,12 @@ const HARNESS_CORE_ENTRIES = [
 	'providers',
 	'skills',
 	'scripts',
+	'runtime',
 	'harness',
 	'roles.yaml',
 	'instructions.md',
 	'LICENSE.rsc-harness',
+	'package.json',
 	'.gitattributes',
 	'.gitignore',
 ];
@@ -4166,4 +4236,89 @@ test('receiver-health root exits 0 on a malformed or empty payload, printing CLA
 		rmSync(elsewhere, { recursive: true, force: true });
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+const BINDING_INTEGRATION_COMMAND = 'pnpm test:zz:integration:debug <file>…';
+const BINDING_INTEGRATION_RUN = 'pnpm test:zz:integration:debug tests/integration/orders/create.integration.test.ts';
+const UNDECLARED_INTEGRATION_RUN = 'pnpm test:backend:integration:debug tests/integration/orders/create.integration.test.ts';
+const BINDING_GUARD_RULE = { id: 'zz-wipe', pattern: 'zzdb wipe', reason: 'wipes the zz database' };
+const bindingProjects = [];
+
+after(() => {
+	for (const root of bindingProjects) rmSync(root, { recursive: true, force: true });
+});
+
+function outsideWorkTree(prefix) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+	bindingProjects.push(root);
+	return root;
+}
+
+function bindingProject() {
+	const root = outsideWorkTree('hook-binding-project-');
+	const binding = parseYaml(readFileSync(join(repoRoot, 'harness', 'project.yaml'), 'utf8'));
+	const [environment] = binding.environments;
+	environment.verification = { ...(environment.verification ?? {}), integration: BINDING_INTEGRATION_COMMAND };
+	binding.guard = { ...(binding.guard ?? {}), rules: [BINDING_GUARD_RULE] };
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	mkdirSync(join(root, 'openspec', 'progress'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+	return root;
+}
+
+function envOutsideWorkTree(root, extra) {
+	return guardEnvWithoutProjectDir({ GIT_CEILING_DIRECTORIES: dirname(root), ...extra });
+}
+
+function runHookIn(root, hook, command, env) {
+	const result = spawnSync('bash', [join(hooksDir, hook)], {
+		cwd: root,
+		input: JSON.stringify({ tool_input: { command }, cwd: root }),
+		encoding: 'utf8',
+		env,
+	});
+	return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function hookDecision(result) {
+	return result.stdout.trim() === '' ? null : JSON.parse(result.stdout).hookSpecificOutput;
+}
+
+test('block-unscoped-test-runs allows the integration test command the binding declares', () => {
+	const root = bindingProject();
+	const result = runHookIn(root, 'block-unscoped-test-runs.sh', BINDING_INTEGRATION_RUN, envOutsideWorkTree(root, { CLAUDE_PROJECT_DIR: root }));
+	assert.equal(result.code, ALLOW, result.stderr);
+});
+
+test('block-unscoped-test-runs blocks an integration debug script the binding does not declare', () => {
+	const root = bindingProject();
+	const result = runHookIn(root, 'block-unscoped-test-runs.sh', UNDECLARED_INTEGRATION_RUN, envOutsideWorkTree(root, { CLAUDE_PROJECT_DIR: root }));
+	assert.equal(result.code, BLOCK, result.stderr);
+	assert.match(result.stderr, /^Blocked:/);
+});
+
+test('danger-guard asks for a command a guard rule of the binding matches', () => {
+	const root = bindingProject();
+	const decision = hookDecision(runHookIn(root, GUARD_HOOK, 'zzdb wipe --all', envOutsideWorkTree(root, { CLAUDE_PROJECT_DIR: root })));
+	assert.equal(decision?.permissionDecision, 'ask', `no ask decision for a binding guard rule: ${JSON.stringify(decision)}`);
+	assert.ok(decision.permissionDecisionReason.startsWith(`${BINDING_GUARD_RULE.id}:`), decision.permissionDecisionReason);
+});
+
+function runProjectRoot(cwd, env) {
+	const result = spawnSync('bash', ['-c', 'source "$1" && project_root', 'project-root', join(hooksDir, 'lib', 'project-root.sh')], { cwd, encoding: 'utf8', env });
+	return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+test('project-root.sh resolves CLAUDE_PROJECT_DIR when the hook runs outside a git work tree', () => {
+	const cwd = outsideWorkTree('hook-root-cwd-');
+	const projectDir = outsideWorkTree('hook-root-project-');
+	assert.deepEqual(runProjectRoot(cwd, envOutsideWorkTree(cwd, { CLAUDE_PROJECT_DIR: projectDir })), { code: 0, stdout: projectDir, stderr: '' });
+});
+
+test('project-root.sh fails naming the git work tree and CLAUDE_PROJECT_DIR when the hook has neither', () => {
+	const cwd = outsideWorkTree('hook-root-none-');
+	const result = runProjectRoot(cwd, envOutsideWorkTree(cwd));
+	assert.notEqual(result.code, 0);
+	assert.match(result.stderr, /git work tree/);
+	assert.match(result.stderr, /CLAUDE_PROJECT_DIR/);
 });

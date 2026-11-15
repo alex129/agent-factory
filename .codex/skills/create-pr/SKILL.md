@@ -35,11 +35,12 @@ If an issue ID is found from **any** source, fetch it via `mcp__linear-server__g
 
 ## Step 4: Determine Scope
 
-Determine the scope from the changed files:
-- `apps/backend/` → `backend`
-- `apps/web/` → `web`
-- `apps/mobile/` → `mobile`
-- `packages/shared/` → `shared`
+Determine the scope from the changed files: the environment whose path prefix holds them.
+
+| Path prefix | Environment |
+|---|---|
+| `roles/`, `modes/`, `hooks/`, `providers/`, `skills/`, `skill-evals/`, `scripts/`, `bin/`, `runtime/`, `fixtures/`, `acceptance/`, `harness/`, `docs/`, `.github/`, `roles.yaml`, `instructions.md`, `term-check.yaml`, `package.json` | harness |
+
 - Multiple areas → use the primary one, or omit scope if truly mixed
 
 Use conversation context to determine scope. Only run `git diff $ARGUMENTS.base...HEAD --stat` if you have no context.
@@ -78,21 +79,14 @@ emoji type(scope): description (FLUX-XXX)
 - Include `(FLUX-XXX)` at the end if a Linear issue was found
 - Description should be concise and derived from the Linear issue title or conversation context
 
-### Examples
-
-- `✨ feat(web): implement contact detail work orders tab (FLUX-680)`
-- `🐛 fix(backend): resolve auth token refresh race condition (FLUX-450)`
-- `♻️ refactor(mobile): extract navigation hook from main layout`
-- `📝 docs(shared): update API contract documentation (FLUX-300)`
-- `🔧 chore(backend): update Prisma dependencies`
 
 ## Step 6: Rollback Assessment (only when the branch adds or modifies migrations)
 
 This step always runs its git commands, with or without conversation context: it is detection, not a review of changes you already know.
 
-1. **Detect.** Run `git fetch --no-tags origin $ARGUMENTS.base` and take the merge-base with `git merge-base origin/$ARGUMENTS.base HEAD` (for a stacked PR, `$ARGUMENTS.base` is the blocker's branch). List the migration paths the branch touches with `git diff --name-only --no-renames --diff-filter=AMD <merge-base>...HEAD -- apps/backend/prisma/migrations`; `--no-renames` reports a renamed folder as a delete of its old path plus an add of its new one. Reduce each path to its folder `apps/backend/prisma/migrations/<folder>/`; a file directly under that path (`migration_lock.toml`) is not a migration folder. A folder that exists at the merge-base (`git ls-tree <merge-base> apps/backend/prisma/migrations/` lists it) is **modified after merge** whether the branch edits, deletes or renames it away; every other folder is **added** when it still exists at `HEAD`. The three-dot form leaves out folders that reached the branch by merging the base: they are not part of this PR. When both lists are empty, skip the rest of this step: no revert-planner and no `Rollback` section.
+1. **Detect.** Run `git fetch --no-tags origin $ARGUMENTS.base` and take the merge-base with `git merge-base origin/$ARGUMENTS.base HEAD` (for a stacked PR, `$ARGUMENTS.base` is the blocker's branch). List the migration paths the branch touches with `git diff --name-only --no-renames --diff-filter=AMD <merge-base>...HEAD -- none (the package has no database or migrations)`; `--no-renames` reports a renamed folder as a delete of its old path plus an add of its new one. Reduce each path to its folder `none (the package has no database or migrations)<folder>/`; a file directly under that path (`none (the package has no database or migrations)`) is not a migration folder. A folder that exists at the merge-base (`git ls-tree <merge-base> none (the package has no database or migrations)` lists it) is **modified after merge** whether the branch edits, deletes or renames it away; every other folder is **added** when it still exists at `HEAD`. The three-dot form leaves out folders that reached the branch by merging the base: they are not part of this PR. When both lists are empty, skip the rest of this step: no revert-planner and no `Rollback` section.
 2. **Launch** exactly one `revert-planner` sub-agent — on Claude the Agent tool with `subagent_type: 'revert-planner'`, on Codex a sub-agent with `agent_type = "revert-planner"`. The prompt must contain:
-   - A `--- CONTEXT DIGEST ---` … `--- END CONTEXT DIGEST ---` block with `## Intent` (Objective, Success criteria, Non-goals, Behaviours to preserve — from the Linear issue of Step 3 or the conversation context) and `## Skills` naming `backend-db-migrations/SKILL.md` (the `## Rollback classes` rubric) and `backend-domain-model/SKILL.md` (codecs and `z.enum`s the previous code parses) under your provider's skills directory (`.claude/skills/` on Claude, `.codex/skills/` on Codex).
+   - A `--- CONTEXT DIGEST ---` … `--- END CONTEXT DIGEST ---` block with `## Intent` (Objective, Success criteria, Non-goals, Behaviours to preserve — from the Linear issue of Step 3 or the conversation context) and `## Skills` naming `none (the package has no database or migrations)/SKILL.md` (the `## Rollback classes` rubric) and `none (the package has no database or migrations)/SKILL.md` (codecs and `z.enum`s the previous code parses) under your provider's skills directory (`.claude/skills/` on Claude, `.codex/skills/` on Codex).
    - The base ref `origin/$ARGUMENTS.base` and its merge-base SHA with `HEAD`.
    - The list of **added** migration folders, or `Ninguna`.
    - The list of folders flagged **modified after merge** (always 🔴), or `Ninguna` — both lists are always present.

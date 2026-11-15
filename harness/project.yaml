@@ -1,9 +1,17 @@
+schema_version: "1.0"
 product:
   name: agent-factory
   description: "paquete del harness de agentes: core (roles, modos, hooks, skills de proceso), CLI y runtime que generan el harness de un proyecto."
   agents_title: agent-factory
   per_developer_connectors:
     - Notion
+instructions:
+  main_thread_appendix: |-
+    ## Rol obligatorio: leader
+
+    En este repositorio actúas siempre como el agente `leader`.
+skills:
+  external: []
 environments:
   - id: harness
     label: Harness
@@ -56,6 +64,8 @@ environments:
       evidence: false
     tests:
       unit_projects: []
+    verification:
+      unit: "{{project:environments.harness.test_command}}"
 test_commands:
   - label: Harness
     command: "{{project:environments.harness.test_command}}"
@@ -69,17 +79,7 @@ tests:
   burn_in_workflow: none (the package has no burn-in workflow)
   ui_evidence_dir: ui-evidence/
   verification:
-    backend_unit: "{{project:environments.harness.test_command}}"
-    backend_integration: none (the package has no integration suite)
-    web_typecheck_lint: none (the package has no typecheck or lint step)
-    web_unit: "{{project:environments.harness.test_command}}"
-    web_e2e: none (the package has no e2e suite)
-    web_e2e_full_suite_minutes: 0
-    e2e_backend_port: 0
-    e2e_web_port: 0
     e2e_timeout_ms: 600000
-    mobile: "{{project:environments.harness.test_command}}"
-    shared: "{{project:environments.harness.test_command}}"
     e2e_stability_lint: none (the package has no e2e files)
     ui_evidence_lint: none (the package has no UI)
     dist_packages: []
@@ -88,9 +88,6 @@ tests:
       - scripts/
       - hooks/
       - bin/
-    burn_in_backend: none (the package has no integration suite)
-    burn_in_web: none (the package has no e2e suite)
-    burn_in_mobile: none (the package has no e2e suite)
     burn_in_runner: node .agent-factory/scripts/burn-in.mjs <env> <file>…
     integration_file_run: none (the package has no integration suite)
     root_typecheck: none (the package has no typecheck step)
@@ -202,11 +199,14 @@ conventions:
   - "Never use barrel files (index.mjs): import the declaring file"
   - "Never write comments or JSDoc: the code explains itself; the only exception is a linter or compiler directive"
   - Tests use node:test and live next to their script as scripts/<name>.test.mjs
-code_roots:
-  - bin/
-  - hooks/
-  - scripts/
-  - runtime/
+code:
+  roots:
+    - bin/
+    - hooks/
+    - scripts/
+    - runtime/
+guard:
+  rules: []
 tracker:
   name: Linear
   issue_prefix: FLUX-

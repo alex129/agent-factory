@@ -669,6 +669,20 @@ describe('skill routing evals: process skill descriptions rendered from the bind
 	});
 });
 
+describe('skill routing evals: core cases rendered from the project binding', () => {
+	test('should render the tracker issue prefix of a core cases file from the project binding when the project is not the package', () => {
+		const project = mkdtempSync(join(tmpdir(), 'skill-evals-project-'));
+		roots.push(project);
+		const binding = structuredClone(loadProjectBinding(BINDING_REPOSITORY_ROOT));
+		binding.tracker.issue_prefix = 'ZZQ-';
+		writeFixtureFile(project, 'harness/project.yaml', `${JSON.stringify(binding, null, 2)}\n`);
+
+		const casesFile = loadSkillEvalsContext(project, BINDING_REPOSITORY_ROOT).casesFiles.find((candidate) => candidate.baseName === 'create-branch');
+
+		assert.equal(casesFile?.data?.should_trigger?.[0]?.prompt, 'Create a git branch for ZZQ-2533.');
+	});
+});
+
 describe('skill routing evals: ranking', () => {
 	test('a skill whose prompts all miss the top 3 fails while the global share stays above the floor', () => {
 		const result = runFixture((spec) => {

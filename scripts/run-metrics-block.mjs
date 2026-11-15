@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { isNonEmptyString } from '../hooks/lib/approval-log.mjs';
 import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { CTX_EVENT } from '../hooks/lib/usage-log.mjs';
-import { HARNESS_ENVIRONMENT_PATHS } from './project-binding.mjs';
 import { summarizeApprovals } from './run-metrics-approvals.mjs';
 import { MINUTE_MS, roundToOneDecimal } from './run-metrics-time.mjs';
+import { projectLayerPaths, RUNTIME_VERSION_FILE } from './source-roots.mjs';
 import {
 	agentKeyOf,
 	bucketOf,
@@ -356,15 +358,29 @@ function nullReasonsOf(block, diffError) {
 	return reasons;
 }
 
-export function harnessVersionAtGit({ planStart, cwd = process.cwd() }) {
+const RELEASE_TAG_PREFIX = 'v';
+
+function packageVersionAt(root) {
+	const file = join(root, RUNTIME_VERSION_FILE);
+	if (!existsSync(file)) return '';
+	const tag = readFileSync(file, 'utf8').trim();
+	return tag.startsWith(RELEASE_TAG_PREFIX) ? tag.slice(RELEASE_TAG_PREFIX.length) : tag;
+}
+
+function projectLayerCommitAt(root, planStart) {
 	const before = planStart === null || planStart === undefined ? [] : [`--before=${planStart}`];
-	const output = execFileSync('git', ['log', '-1', '--format=%h', ...before, '--', ...HARNESS_ENVIRONMENT_PATHS], {
-		cwd,
+	const output = execFileSync('git', ['log', '-1', '--format=%h', ...before, '--', ...projectLayerPaths(root)], {
+		cwd: root,
 		encoding: 'utf8',
 		stdio: ['ignore', 'pipe', 'pipe'],
 	});
-	const shortCommit = output.trim();
-	return shortCommit === '' ? null : shortCommit;
+	return output.trim();
+}
+
+export function harnessVersionAtGit({ planStart, cwd = process.cwd() }) {
+	const packageVersion = packageVersionAt(cwd);
+	const layerCommit = projectLayerCommitAt(cwd, planStart);
+	return packageVersion === '' || layerCommit === '' ? null : `${packageVersion}+${layerCommit}`;
 }
 
 export function isHarnessVersion(value) {

@@ -35,7 +35,7 @@ model_reasoning_effort = "high"
 config_file = "./agents/reviewer-conventions.toml"
 
 [agents.reviewer-security]
-description = "Security lens of the review panel: reviews every block that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification."
+description = "Security lens of the review panel: reviews every block that touches an environment with the security lens on, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification."
 model = "gpt-5.6-sol"
 model_reasoning_effort = "high"
 config_file = "./agents/reviewer-security.toml"

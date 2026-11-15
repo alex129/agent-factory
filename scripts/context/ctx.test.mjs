@@ -29,11 +29,29 @@ function sampleEnvironment(id, label, rank, paths) {
 		domain_design_skills: [],
 		ui: { evidence: false },
 		tests: { unit_projects: [] },
+		verification: { unit: `{{project:environments.${id}.test_command}}` },
 	};
 }
 
+const ENVIRONMENT_NAMED_VERIFICATION_KEYS = [
+	'backend_unit',
+	'backend_integration',
+	'web_typecheck_lint',
+	'web_unit',
+	'web_e2e',
+	'web_e2e_full_suite_minutes',
+	'e2e_backend_port',
+	'e2e_web_port',
+	'mobile',
+	'shared',
+	'burn_in_backend',
+	'burn_in_web',
+	'burn_in_mobile',
+];
+
 function sampleProjectYaml() {
 	const binding = parseYaml(readFileSync(PACKAGE_PROJECT_YAML, 'utf8'));
+	binding.schema_version = '1.0';
 	binding.environments = [
 		sampleEnvironment('shared', 'Shared', 0, ['packages/shared/']),
 		sampleEnvironment('backend', 'Backend', 1, ['apps/backend/']),
@@ -41,12 +59,9 @@ function sampleProjectYaml() {
 		sampleEnvironment('mobile', 'Mobile', 2, ['apps/mobile/']),
 	];
 	binding.test_commands = [{ label: 'Backend unit', command: '{{project:environments.backend.test_command}}' }];
-	Object.assign(binding.tests.verification, {
-		backend_unit: '{{project:environments.backend.test_command}}',
-		web_unit: '{{project:environments.web.test_command}}',
-		mobile: '{{project:environments.mobile.test_command}}',
-		shared: '{{project:environments.shared.test_command}}',
-	});
+	for (const key of ENVIRONMENT_NAMED_VERIFICATION_KEYS) delete binding.tests.verification[key];
+	binding.code = { ...binding.code, roots: binding.code?.roots ?? binding.code_roots };
+	delete binding.code_roots;
 	return stringifyYaml(binding, { lineWidth: 0 });
 }
 

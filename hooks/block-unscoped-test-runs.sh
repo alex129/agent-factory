@@ -7,9 +7,10 @@
 #   pnpm --filter <pkg> ts-check
 #   pnpm --filter <pkg> exec playwright test [--retries=0] <e2e/…/*.integration.test.ts>…
 #   pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] <tests/integration/…/*.integration.test.ts>…
-#   pnpm test:backend:integration:debug <tests/integration/…/*.integration.test.ts>…
-#   pnpm biome check [--write] <file>…
-#   node [./]scripts/harness/burn-in.mjs <backend|web|mobile> <one integration/e2e file>
+#   <an environments[].verification.integration command of the binding, its
+#    trailing <file>… placeholder filled with> <tests/integration/…/*.integration.test.ts>…
+#   biome check [--write] <file>… through pnpm
+#   node [./].agent-factory/scripts/burn-in.mjs <env> <one integration/e2e file>
 # (--filter=<pkg> and -F <pkg> are accepted spellings; the unit selector is
 # --project=<name> or --project <name> with a unit* name; any other command
 # holding both a node word and a burn-in.mjs word is blocked). Whole-suite,
@@ -18,6 +19,8 @@
 # library or a missing jq denies the command.
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/verification-patterns.sh" || exit 2
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 2
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-binding.sh" || exit 2
 require_jq
 
 INPUT=$(cat)
@@ -37,7 +40,7 @@ SCOPED_PACKAGE='^@?[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?$'
 E2E_TEST_FILE='^e2e/[A-Za-z0-9_@/.+-]+\.integration\.test\.ts$'
 INTEGRATION_TEST_FILE='^tests/integration/[A-Za-z0-9_@/.+-]+\.integration\.test\.ts$'
 INTEGRATION_CONFIG='vitest.config.integration.mts'
-INTEGRATION_DEBUG_SCRIPT='test:backend:integration:debug'
+FILE_PLACEHOLDER='^<[^>]+>'
 BIOME_TARGET_FILE='^[A-Za-z0-9_@/][A-Za-z0-9_@/.+-]*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc)$'
 
 is_scoped_package() {
@@ -114,14 +117,42 @@ is_scoped_check() {
   all_match is_scoped_unit_test_file "${files[@]}"
 }
 
-is_scoped_integration_script() {
-  local prefix="pnpm $INTEGRATION_DEBUG_SCRIPT "
-  [[ "$1" == "$prefix"* ]] || return 1
-  local paths="${1#"$prefix"}"
+declared_integration_prefixes() {
+  local root commands command
+  root=$(project_root 2>/dev/null) || return 0
+  commands=$(binding_values "$root" environments.verification.integration 2>/dev/null)
+  while IFS= read -r command; do
+    [[ "${command##* }" =~ $FILE_PLACEHOLDER ]] || continue
+    [ "${command% *}" != "$command" ] || continue
+    printf '%s\n' "${command% *}"
+  done <<< "$commands"
+}
+
+is_scoped_integration_run() {
+  local prefix="$1 "
+  [[ "$2" == "$prefix"* ]] || return 1
+  local paths="${2#"$prefix"}"
   has_only_plain_words "$paths" || return 1
   local -a files
   read -ra files <<< "$paths"
   all_match is_integration_test_file "${files[@]}"
+}
+
+is_scoped_integration_script() {
+  local prefix
+  while IFS= read -r prefix; do
+    [ -n "$prefix" ] || continue
+    is_scoped_integration_run "$prefix" "$1" && return 0
+  done < <(declared_integration_prefixes)
+  return 1
+}
+
+integration_usage_lines() {
+  local prefix
+  while IFS= read -r prefix; do
+    [ -n "$prefix" ] || continue
+    printf '  %s tests/integration/…/<name>.integration.test.ts …\n' "$prefix"
+  done < <(declared_integration_prefixes)
 }
 
 is_scoped_biome_check() {
@@ -170,9 +201,9 @@ if is_burn_in_invocation "$NORMALIZED"; then
   cat >&2 <<MSG
 Blocked: the burn-in runner takes one env and exactly one file, as a single
 command with no chaining, pipes, redirects or substitutions:
-  node $BURN_IN_RUNNER <backend|web|mobile> <file>
+  node $BURN_IN_RUNNER <env> <file>
 (<file> is package-relative: tests/integration/…/<name>.integration.test.ts for
-backend, e2e/…/<flow>.integration.test.ts for web and mobile.)
+an integration file, e2e/…/<flow>.integration.test.ts for an e2e flow.)
 
 Command rejected: $CMD
 
@@ -187,6 +218,7 @@ if is_scoped_check "$CMD" || is_scoped_integration_script "$CMD" || is_scoped_bi
 fi
 
 if is_blocked_verification "$NORMALIZED"; then
+  INTEGRATION_USAGE=$(integration_usage_lines)
   cat >&2 <<MSG
 Blocked: this is not a scoped test run. The test-writer may run only, as a
 single command with no chaining, pipes, redirects or substitutions:
@@ -194,9 +226,9 @@ single command with no chaining, pipes, redirects or substitutions:
   pnpm --filter <pkg> ts-check
   pnpm --filter <pkg> exec playwright test [--retries=0] e2e/…/<flow>.integration.test.ts …
   pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…/<name>.integration.test.ts …
-  pnpm test:backend:integration:debug tests/integration/…/<name>.integration.test.ts …
-  pnpm biome check [--write] <file> …
-(<unit project> is unit on web, unit-fast or unit-isolated on backend.)
+${INTEGRATION_USAGE:+$INTEGRATION_USAGE
+}  biome check [--write] <file> … through pnpm
+(<unit project> is one of the environment's unit projects, tests.unit_projects of the binding.)
 
 Command rejected: $CMD
 

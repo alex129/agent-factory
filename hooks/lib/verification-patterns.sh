@@ -14,7 +14,7 @@ require_jq() {
 }
 
 # Strip wrappers that would hide the real command from the pattern matchers:
-# quote characters and backslashes (so p''npm or bash -c "pnpm test" are seen
+# quote characters and backslashes (so p''npm or bash -c "pnpm exec vitest" are seen
 # as plain words), a leading "cd ... && ", leading "FOO=bar " env assignments,
 # and normalize the "--filter=<pkg>" and "-F <pkg>" spellings to "--filter <pkg>".
 normalize_command() {
@@ -71,7 +71,7 @@ is_biome_write() {
 
 # A vitest unit-project selector placed right after "vitest run": the
 # --project=<name> or --project <name> spelling, where <name> is a unit
-# project (web "unit", backend "unit-fast"/"unit-isolated"). Prints how many
+# project of the binding's tests.unit_projects ("unit", "unit-fast", ...). Prints how many
 # leading words form the selector (0, 1 or 2) so the caller can skip them.
 # Any other project (storybook, ...) is not a selector and stays blocked.
 UNIT_PROJECT_NAME='^unit(-[A-Za-z0-9]+)*$'

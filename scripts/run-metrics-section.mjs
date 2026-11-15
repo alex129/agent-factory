@@ -1,9 +1,10 @@
+import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
 import { QUALITY_KEYS, renderRunMetricsComment } from './run-metrics-block.mjs';
 import { budgetThreshold, isOverBudget } from './run-metrics-budget.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import { EMPTY_CELL, formatDollars, formatTotalDollars, PHASES, renderTokensTable } from './run-metrics-tokens.mjs';
 
-const SECTION_HEADING = '## Métricas';
+const SECTION_HEADING_KEY = 'reports.sections.metrics';
 const BLOCK_SEPARATOR = '\n\n';
 const PHASES_HEADER = ['| fase | inicio | fin | duración (min) | inactivo (min) |', '|---|---|---|---|---|'];
 const ROUNDS_HEADER = [
@@ -140,9 +141,9 @@ function bulletLines(block, costs, budget) {
 	].join('\n');
 }
 
-export function renderMetricsSection(block, costs = null, budget = null) {
+export function renderMetricsSection(block, costs = null, budget = null, heading = resolveProjectKey(loadRepositoryBinding(), SECTION_HEADING_KEY)) {
 	const parts = [
-		SECTION_HEADING,
+		`## ${heading}`,
 		phasesTable(block.phases),
 		...(block.rounds.length === 0 ? [] : [roundsTable(block.rounds)]),
 		bulletLines(block, costs, budget),

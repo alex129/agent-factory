@@ -1,0 +1,1 @@
+1. Leer la sección `## Development Workflow` de `docs/onboarding/DEVELOPMENT.md` para obtener las convenciones de nombrado de ramas y tipos de commit

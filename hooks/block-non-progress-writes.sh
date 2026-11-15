@@ -19,8 +19,8 @@ openspec/progress/revert_<change>.md."
 DENY_GUIDANCE="The rollback assessment is informative: it never edits code, migrations,
 tests, docs, skills or the learnings queue, so no other path is writable. Only
 the revert-planner's read commands (cat, rg, grep, ls, head, tail, wc, sed,
-find, sort, uniq, diff, jq, echo, printf, read-only git and graphify, pnpm
-graph:unpack, the pinned graphify install) and the parsed writers run;
+find, sort, uniq, diff, jq, echo, printf, read-only git and graphify, the
+graph unpack and install commands of the binding) and the parsed writers run;
 interpreters, substitutions, globs, unknown commands and wrappers, and
 compound-command keywords are denied."
 
