@@ -13,7 +13,7 @@
 
 - El cambio más pequeño que cumple el objetivo.
 - Si una herramienta o librería estándar ya cubre la necesidad, se usa tal cual: con su propia configuración, sin envoltorio.
-- Ni scripts, ni checks, ni condiciones (p. ej. "solo falla lo nuevo"), ni configuración ni abstracciones propias, salvo que la tarea declare una necesidad concreta.
+- Ni scripts, ni checks, ni condiciones (p. ej. "solo falla lo nuevo"), ni configuración ni abstracciones propias, salvo que la tarea declare una necesidad concreta. Lo que ya exigen las convenciones, los docs de arquitectura y las skills del proyecto (un puerto y su adaptador, un límite de entrada, una validación) forma parte de la necesidad, no es complejidad no pedida.
 - Rige al escribir el trabajo (issues, ideas, propuestas), al implementar y al revisar: la complejidad no pedida es un hallazgo cuyo arreglo es la alternativa más simple.
 
 ## Pipeline

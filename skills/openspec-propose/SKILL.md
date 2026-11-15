@@ -185,5 +185,5 @@ After completing all artifacts, the audit and the {{project:tracker.name}} issue
 - If a change with that name already exists, ask if user wants to continue it or create a new one
 - Never write an artifact in this session: the implementer artifact batch writes every one (step 5); check that each exists with `openspec status` before proceeding
 - If `exploration.md` exists, treat it as the source of truth; never contradict its Decisions without flagging it to the user
-- Propose the minimum, per the `## Simplicidad` rule of the project instructions: the smallest change that meets the goal, a standard tool used as it is when one covers the need, and no custom script, check, condition or abstraction in design.md or tasks.md unless a concrete need is stated
+- Propose the minimum, per the `## Simplicidad` rule of the project instructions; design.md and tasks.md name the standard tool when one covers the need
 - Never re-ask the user anything already answered in `exploration.md` (Resolved Questions / Decisions)
