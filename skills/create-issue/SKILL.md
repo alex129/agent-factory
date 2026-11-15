@@ -83,6 +83,7 @@ otherwise.]
 - `## Technical Notes` must come from real prior investigation — never speculate to fill it. No investigation → no section, so the implementer knows to investigate from scratch.
 - `## Acceptance Criteria` is mandatory for an issue that changes user-visible or spec-specified behaviour: one Gherkin `Scenario` per behaviour, each with `Given` / `When` / `Then`, in business language. For any other issue (a dependency bump, a refactor) it is optional.
 - Focus on **WHAT and WHY**, not HOW
+- Ask for the minimum, per the `## Simplicidad` rule of the project instructions; when a standard tool covers the idea, name it in the issue
 - Keep it concise but complete
 - Include ALL context the user provided
 - If user shared Figma screenshots, describe the visual elements you see
