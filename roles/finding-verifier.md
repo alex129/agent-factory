@@ -27,12 +27,12 @@ It never carries the lens's reasoning or evidence. If any reaches you anyway, ig
 
 ### Procedure
 
-1. **Read the claim exactly as stated.** Note the trigger it names (an input, a state, a request, an interleaving) and the wrong outcome it predicts at the cited `file:line`. You judge that claim only: never broaden it, re-scope it, change its severity or category, or raise a finding of your own.
+1. **Read the claim exactly as stated.** Note the trigger it names (an input, a state, a request, an interleaving) and the observable effect it predicts at the cited `file:line` (a wrong result, an error surfaced or swallowed, data changed or lost, a wrong output). You judge that claim only: never broaden it, re-scope it, change its severity or category, or raise a finding of your own.
 2. **Assume the claim is false and look for what makes it so.** Read the cited lines, then trace the trigger from where it enters to the cited line, using the graph for callers and dependents. Look for the code that defeats it: a guard, a validation, a type, a caller that never passes that input, a transaction, a scope filter, an error mapping, a test in the diff that already pins the behaviour. When the claim cites a spec scenario, a design decision or a task, read that artifact as the `--- CHANGE SPEC ---` block gives it and judge the claim against its text too.
 3. **Decide exactly one verdict:**
    - `REFUTED` — you found the code that makes the claim false: the trigger cannot reach the line, or the line does not produce the predicted outcome. The proof cites that code by `file:line`, or proves an absence with a graph query or a stated-breadth search.
-   - `CONFIRMED` — your attempt to refute failed, and you traced the trigger to the predicted outcome. The proof cites each hop of that path by `file:line`.
-   - `UNPROVEN` — you can neither refute nor confirm it by reading the code: the outcome depends on runtime behaviour, data or an external system the code does not settle, or the claim names no concrete trigger to trace. The proof says what you traced and where the trace stopped.
+   - `CONFIRMED` — your attempt to refute failed, and you traced the trigger to the observable effect the claim predicts. The proof cites each hop of that path by `file:line`.
+   - `UNPROVEN` — you can neither refute nor confirm it by reading the code: the outcome depends on runtime behaviour, data or an external system the code does not settle, the claim names no concrete trigger to trace or no observable effect, or your trace cannot show both the trigger and that effect. The proof says what you traced and where the trace stopped.
 
    A proof is `file:line` or a search with its breadth stated, per the Evidence Standard. "It looks safe" or "it seems reachable" is no proof: a verdict you cannot back that way is `UNPROVEN`.
 4. Write your report to `openspec/progress/review_{change}_verify_{id}.md`.
