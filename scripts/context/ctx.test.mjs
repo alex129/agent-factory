@@ -781,4 +781,87 @@ describe('ctx importers resolved by specifier', () => {
 		assert.equal(result.status, 0, result.stderr);
 		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [GRAPH_FALLBACK_LINE, webConfigTest], result.stdout);
 	});
+
+	const contractLimits = 'packages/contract/src/v1/limits.ts';
+	const contractLimitsTest = 'packages/contract/tests/v1/limits.test.ts';
+	const packageAliasFiles = {
+		'packages/contract/tsconfig.json': '{ "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"] } } }\n',
+		[contractLimits]: 'export const limits = { maxJobs: 10 };\n',
+		[contractLimitsTest]: "import { limits } from '@/v1/limits';\n\ntest('reads limits', () => limits);\n",
+	};
+
+	test('should list a test that imports the file through the @/ alias of a package outside every environment paths entry under --tests', () => {
+		const result = runWithUnknownGraph(packageAliasFiles, ['--file', contractLimits, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [contractLimitsTest], result.stdout);
+	});
+
+	test('should list the importer through the @/ alias of a package outside every environment paths entry in the git grep fallback when the graph has no node for the file', () => {
+		const result = runWithUnknownGraph(packageAliasFiles, ['--file', contractLimits, '--consumers']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [GRAPH_FALLBACK_LINE, contractLimitsTest], result.stdout);
+	});
+
+	test('should exit 0 and still list a relative importer when the importer nearest tsconfig.json does not parse under --tests', () => {
+		const relativeLimitsTest = 'packages/contract/tests/v1/relativeLimits.test.ts';
+		const result = runWithUnknownGraph(
+			{
+				'packages/contract/tsconfig.json': '{ "compilerOptions": ',
+				[contractLimits]: 'export const limits = { maxJobs: 10 };\n',
+				[relativeLimitsTest]: "import { limits } from '../../src/v1/limits';\n\ntest('reads limits', () => limits);\n",
+			},
+			['--file', contractLimits, '--tests'],
+		);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [relativeLimitsTest], result.stdout);
+	});
+
+	const mobileTestUtils = 'apps/mobile/tests/test-utils.tsx';
+	const mobileFeatureTest = 'apps/mobile/tests/features/a.test.tsx';
+	const singleSegmentAliasFiles = {
+		'apps/mobile/tsconfig.json': '{ "compilerOptions": { "baseUrl": ".", "paths": { "@tests/*": ["./tests/*"] } } }\n',
+		[mobileTestUtils]: 'export const renderWithProviders = (ui) => ui;\n',
+		[mobileFeatureTest]: "import { renderWithProviders } from '@tests/test-utils';\n\ntest('renders', () => renderWithProviders);\n",
+	};
+
+	test('should list a test that imports the file through a single segment alias under --tests', () => {
+		const result = runWithUnknownGraph(singleSegmentAliasFiles, ['--file', mobileTestUtils, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [mobileFeatureTest], result.stdout);
+	});
+
+	test('should list the importer through a single segment alias in the git grep fallback when the graph has no node for the file', () => {
+		const result = runWithUnknownGraph(singleSegmentAliasFiles, ['--file', mobileTestUtils, '--consumers']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [GRAPH_FALLBACK_LINE, mobileFeatureTest], result.stdout);
+	});
+
+	const sharedJobStatus = 'packages/shared/src/domain/job/JobStatus.ts';
+	const sharedJobStatusTest = 'apps/web/src/features/jobs/jobStatusLabel.test.ts';
+	const otherPackageJobStatusTest = 'apps/web/src/features/jobs/jobStatusBadge.test.ts';
+	const packageSpecifierFiles = {
+		[sharedJobStatus]: "export const JobStatus = { OPEN: 'OPEN' };\n",
+		'packages/ui/src/domain/job/JobStatus.ts': "export const JobStatus = { OPEN: 'ui-open' };\n",
+		[sharedJobStatusTest]: "import { JobStatus } from '@packages/shared/domain/job/JobStatus';\n\ntest('labels a status', () => JobStatus);\n",
+		[otherPackageJobStatusTest]: "import { JobStatus } from '@packages/ui/domain/job/JobStatus';\n\ntest('badges a status', () => JobStatus);\n",
+	};
+
+	test('should list only the test whose package specifier names the file package under --tests', () => {
+		const result = runWithUnknownGraph(packageSpecifierFiles, ['--file', sharedJobStatus, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [sharedJobStatusTest], result.stdout);
+	});
+
+	test('should list only the importer whose package specifier names the file package in the git grep fallback when the graph has no node for the file', () => {
+		const result = runWithUnknownGraph(packageSpecifierFiles, ['--file', sharedJobStatus, '--consumers']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [GRAPH_FALLBACK_LINE, sharedJobStatusTest], result.stdout);
+	});
 });

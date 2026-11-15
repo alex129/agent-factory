@@ -22,6 +22,13 @@ const RELATIVE_SPECIFIER = '.';
 const BARE_ALIAS = '@';
 const SOURCE_ALIAS = '@/';
 const SOURCE_FOLDER = 'src';
+const TSCONFIG_FILE = 'tsconfig.json';
+const REPOSITORY_FOLDER = '.';
+const WILDCARD = '*';
+const LINE_COMMENT = '//';
+const BLOCK_COMMENT_START = '/*';
+const BLOCK_COMMENT_END = '*/';
+const TRAILING_COMMA = /^\s*[}\]]/;
 
 function graphNodeId(file) {
 	return withoutExtension(file)
@@ -60,6 +67,87 @@ function sourceFolderOf(workspaces, importer) {
 	return workspace === undefined ? null : path.posix.join(workspace, SOURCE_FOLDER);
 }
 
+function commentEnd(text, index) {
+	if (text.startsWith(LINE_COMMENT, index)) {
+		const lineEnd = text.indexOf('\n', index);
+		return lineEnd === -1 ? text.length : lineEnd;
+	}
+	if (text.startsWith(BLOCK_COMMENT_START, index)) {
+		const blockEnd = text.indexOf(BLOCK_COMMENT_END, index + BLOCK_COMMENT_START.length);
+		return blockEnd === -1 ? text.length : blockEnd + BLOCK_COMMENT_END.length;
+	}
+	return index;
+}
+
+function strictJsonText(text) {
+	let strict = '';
+	let inString = false;
+	let index = 0;
+	while (index < text.length) {
+		const character = text[index];
+		const afterComment = inString ? index : commentEnd(text, index);
+		if (afterComment !== index) {
+			index = afterComment;
+		} else if (inString && character === '\\') {
+			strict += text.slice(index, index + 2);
+			index += 2;
+		} else {
+			if (character === '"') inString = !inString;
+			if (inString || character !== ',' || !TRAILING_COMMA.test(text.slice(index + 1))) strict += character;
+			index += 1;
+		}
+	}
+	return strict;
+}
+
+function tsconfigAliases(root, folder) {
+	const tsconfig = path.join(root, folder, TSCONFIG_FILE);
+	if (!isFile(tsconfig)) return null;
+	try {
+		const options = JSON.parse(strictJsonText(readFileSync(tsconfig, 'utf8'))).compilerOptions;
+		const aliases = options?.paths;
+		if (aliases === null || typeof aliases !== 'object') return null;
+		return { base: path.posix.join(folder, typeof options.baseUrl === 'string' ? options.baseUrl : '.'), aliases };
+	} catch {
+		return null;
+	}
+}
+
+function nearestTsconfigAliases(root, cache, importer) {
+	const visited = [];
+	let folder = path.posix.dirname(importer);
+	let found = null;
+	while (found === null) {
+		if (cache.has(folder)) {
+			found = cache.get(folder);
+			break;
+		}
+		visited.push(folder);
+		found = tsconfigAliases(root, folder);
+		if (folder === REPOSITORY_FOLDER) break;
+		folder = path.posix.dirname(folder);
+	}
+	for (const each of visited) cache.set(each, found);
+	return found;
+}
+
+function aliasTargets(tsconfig, specifier) {
+	for (const [pattern, targets] of Object.entries(tsconfig.aliases)) {
+		const [prefix, suffix] = pattern.split(WILDCARD);
+		const wildcard = suffix !== undefined;
+		const matches = wildcard
+			? specifier.startsWith(prefix) && specifier.endsWith(suffix) && specifier.length >= prefix.length + suffix.length
+			: specifier === pattern;
+		if (matches && Array.isArray(targets)) {
+			const captured = wildcard ? specifier.slice(prefix.length, specifier.length - suffix.length) : '';
+			return targets
+				.filter((target) => typeof target === 'string')
+				.map((target) => path.posix.join(tsconfig.base, target.replace(WILDCARD, captured)));
+		}
+	}
+	return null;
+}
+
 function packageSpecifierResolvesTo(specifier, file) {
 	const segments = specifier.split('/');
 	const scoped = segments[0].startsWith(BARE_ALIAS);
@@ -72,28 +160,31 @@ function packageSpecifierResolvesTo(specifier, file) {
 	return folders.slice(packageFolder + 1).some((_, start) => isSpecifierOf(inside, folders.slice(packageFolder + 1 + start).join('/')));
 }
 
-function resolvesTo(workspaces, importer, specifier, file) {
+function resolvesTo(resolution, importer, specifier, file) {
 	if (specifier.startsWith(RELATIVE_SPECIFIER)) return isSpecifierOf(path.posix.join(path.posix.dirname(importer), specifier), file);
+	const tsconfig = nearestTsconfigAliases(resolution.root, resolution.tsconfigs, importer);
+	const targets = tsconfig === null ? null : aliasTargets(tsconfig, specifier);
+	if (targets !== null) return targets.some((target) => isSpecifierOf(target, file));
 	if (specifier.startsWith(SOURCE_ALIAS)) {
-		const sourceFolder = sourceFolderOf(workspaces, importer);
+		const sourceFolder = sourceFolderOf(resolution.workspaces, importer);
 		return sourceFolder !== null && isSpecifierOf(path.posix.join(sourceFolder, specifier.slice(SOURCE_ALIAS.length)), file);
 	}
 	return packageSpecifierResolvesTo(specifier, file);
 }
 
-function importsFile(root, workspaces, importer, file) {
-	const absolute = path.join(root, importer);
+function importsFile(resolution, importer, file) {
+	const absolute = path.join(resolution.root, importer);
 	if (!isFile(absolute)) return false;
 	const specifiers = [...readFileSync(absolute, 'utf8').matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
-	return specifiers.some((specifier) => resolvesTo(workspaces, importer, specifier, file));
+	return specifiers.some((specifier) => resolvesTo(resolution, importer, specifier, file));
 }
 
 export function importingFiles(root, file) {
 	const stem = escapeRegExp(fileStem(file));
 	const importPattern = `(from|import|require)[[:space:]]*\\(?[[:space:]]*['"]([^'"]*/)?${stem}(\\.[a-z]+)?['"]`;
 	const candidates = nulFields(gitGrep(root, ['-l', '-z', '-E', '--untracked', '-e', importPattern]));
-	const workspaces = environmentsOf(root).flatMap(({ paths }) => paths);
-	return uniqueSorted(candidates.filter((candidate) => candidate !== file && importsFile(root, workspaces, candidate, file)));
+	const resolution = { root, workspaces: environmentsOf(root).flatMap(({ paths }) => paths), tsconfigs: new Map() };
+	return uniqueSorted(candidates.filter((candidate) => candidate !== file && importsFile(resolution, candidate, file)));
 }
 
 export function consumerLines(root, file) {
