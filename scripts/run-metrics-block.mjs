@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { isNonEmptyString } from '../../harness/hooks/lib/approval-log.mjs';
-import { parseJsonLines } from '../../harness/hooks/lib/json-lines.mjs';
-import { CTX_EVENT } from '../../harness/hooks/lib/usage-log.mjs';
+import { isNonEmptyString } from '../hooks/lib/approval-log.mjs';
+import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
+import { CTX_EVENT } from '../hooks/lib/usage-log.mjs';
 import { HARNESS_ENVIRONMENT_PATHS } from './project-binding.mjs';
 import { summarizeApprovals } from './run-metrics-approvals.mjs';
 import { MINUTE_MS, roundToOneDecimal } from './run-metrics-time.mjs';

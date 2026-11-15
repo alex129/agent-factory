@@ -1,0 +1,37 @@
+MIT License
+
+Copyright (c) 2026 Eric Risco
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+harness/hooks/lib/danger-guard.mjs and harness/hooks/lib/shell-unwrap.mjs are ported from
+the files targets/danger-guard.mjs and targets/shell-unwrap.mjs of rsc-harness
+(https://github.com/alex129/harnest, commit cb9e051d2fd4bafb3919dd0b9fb4a3ae5f0b5955),
+distributed under the MIT License above.
+
+scripts/harness/skill-evals.mjs is ported from the files scripts/eval-lint.sh,
+scripts/routing-audit.js and scripts/lib/text-rank.js of rsc-harness
+(https://github.com/alex129/harnest, commit cb9e051d2fd4bafb3919dd0b9fb4a3ae5f0b5955),
+distributed under the MIT License above.
+
+The finding merge rule of scripts/harness/review-consolidate.mjs is ported from the
+file scripts/lib/review-findings.js of rsc-harness (https://github.com/alex129/harnest),
+distributed under the MIT License above.

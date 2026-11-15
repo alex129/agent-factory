@@ -136,7 +136,7 @@ is_scoped_biome_check() {
   all_match is_biome_target_file "${files[@]}"
 }
 
-BURN_IN_RUNNER='scripts/harness/burn-in.mjs'
+BURN_IN_RUNNER='.agent-factory/scripts/burn-in.mjs'
 NODE_WORD='(^|[[:space:]|;&(`=])([^[:space:]|;&()`=]*/)?node([[:space:]|;&)`]|$)'
 BURN_IN_WORD='(^|[[:space:]|;&(`=/])burn-in\.mjs([[:space:]|;&)`]|$)'
 

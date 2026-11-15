@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
+import { projectRoot } from './project-root.mjs';
 
 const ENVIRONMENTS = ['backend', 'web', 'mobile'];
 const VERIFICATION_KEY_PREFIX = 'tests.verification.burn_in_';
@@ -11,7 +12,6 @@ const FILES_PLACEHOLDER = '<file>…';
 const RUN_COUNT = 3;
 const TAIL_LINES = 80;
 const LOG_DIRECTORY = join(tmpdir(), 'fluxput-burn-in');
-const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const MS_PER_SECOND = 1000;
 const SPAWN_FAILURE_CODE = 127;
 const EXIT_PASS = 0;
@@ -96,7 +96,7 @@ function executeInRepository(argv) {
 	return new Promise((resolveRun) => {
 		const [program, ...args] = argv;
 		const chunks = [];
-		const child = spawn(program, args, { cwd: REPOSITORY_ROOT });
+		const child = spawn(program, args, { cwd: projectRoot() });
 		child.stdout.on('data', (chunk) => chunks.push(chunk));
 		child.stderr.on('data', (chunk) => chunks.push(chunk));
 		child.on('error', (error) => resolveRun({ code: SPAWN_FAILURE_CODE, output: `${Buffer.concat(chunks).toString('utf8')}${error.message}\n` }));

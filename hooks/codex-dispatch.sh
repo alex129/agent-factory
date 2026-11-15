@@ -5,8 +5,8 @@ INPUT=$(cat)
 resolve_hook_dir() {
   local root
   root=$(git rev-parse --show-toplevel 2>/dev/null || true)
-  if [ -n "$root" ] && [ -d "$root/harness/hooks" ]; then
-    printf '%s' "$root/harness/hooks"
+  if [ -n "$root" ] && [ -d "$root/.agent-factory/hooks" ]; then
+    printf '%s' "$root/.agent-factory/hooks"
   else
     ( cd "$(dirname "${BASH_SOURCE[0]}")" && pwd )
   fi

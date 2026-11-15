@@ -7,7 +7,7 @@ dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(node "$dir/lib/receiver-health.mjs" root 2>/dev/null) || exit 0
 [ -n "$root" ] || exit 0
 
-receiver="$root/scripts/harness/otel-receiver.mjs"
+receiver="$dir/../scripts/otel-receiver.mjs"
 [ -f "$receiver" ] || exit 0
 
 node "$dir/lib/receiver-health.mjs" answers "$root" </dev/null >/dev/null 2>&1 && exit 0

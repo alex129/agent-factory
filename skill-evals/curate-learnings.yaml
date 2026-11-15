@@ -25,8 +25,8 @@ should_not_trigger:
     route_to: none
     why: "Delta specs reach the main specs only through openspec archive; the docs and skills curation never touches main specs."
   - prompt: "Turn this product idea about offline worksheets into a Notion task."
-    route_to: idea-to-notion
-    why: "A product idea for the Notion board is idea-to-notion; curate-learnings handles agent learnings, not product ideas."
+    route_to: none
+    why: "A product idea for the Notion board belongs to a project skill, not the core; curate-learnings handles agent learnings, not product ideas."
   - prompt: "Archive the completed change harness-danger-guard."
     route_to: openspec-archive-change
     why: "Archiving a finished change is openspec-archive-change; curation never archives changes."

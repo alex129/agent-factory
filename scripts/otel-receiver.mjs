@@ -2,8 +2,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeF
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { BindingShapeError, mappingScalars, PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
+import { projectRoot } from './project-root.mjs';
 
 export const RECEIVER_HOST = 'localhost';
 export const RECEIVER_PORT = 4318;
@@ -15,7 +16,6 @@ const EVENTS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const LOGS_ROUTE = '/v1/logs';
 const OTLP_ROUTE_PREFIX = '/v1/';
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
-const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TELEMETRY_KEY = 'telemetry';
 const TELEMETRY_FIELDS = ['receiver_id', 'events_log'];
 const HOME_PREFIX = '~/';
@@ -64,8 +64,9 @@ let telemetry = null;
 
 function bindingTelemetry() {
 	if (telemetry !== null) return telemetry;
-	const file = path.join(REPOSITORY_ROOT, PROJECT_BINDING_FILE);
-	if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${REPOSITORY_ROOT}`);
+	const root = projectRoot();
+	const file = path.join(root, PROJECT_BINDING_FILE);
+	if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
 	try {
 		const values = mappingScalars(readFileSync(file, 'utf8'), TELEMETRY_KEY, TELEMETRY_FIELDS);
 		telemetry = { receiverId: values.receiver_id, eventsLog: underHome(values.events_log) };

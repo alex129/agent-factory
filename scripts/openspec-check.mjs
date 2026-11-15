@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, matchesGlob, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryTasksBinding, REPOSITORY_ROOT } from './project-binding.mjs';
+import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryTasksBinding } from './project-binding.mjs';
+import { projectRoot } from './project-root.mjs';
 
 const ORDER_HINT_PREFIX = 'sections go ';
 const TASK_ORDER_HINT_PREFIX = 'tasks go ';
@@ -244,7 +245,7 @@ function isFilePath(span) {
 	if (span.startsWith('@') || span.startsWith('/') || span.endsWith('/')) return false;
 	if (extname(span) !== '') return true;
 	if (GLOB_CHARACTER.test(span)) return false;
-	return statSync(join(REPOSITORY_ROOT, span), { throwIfNoEntry: false })?.isDirectory() !== true;
+	return statSync(join(projectRoot(), span), { throwIfNoEntry: false })?.isDirectory() !== true;
 }
 
 function namedPaths(text) {

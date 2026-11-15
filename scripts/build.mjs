@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
 	assertTokensResolved,
@@ -18,9 +18,7 @@ import {
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-export function getRepoRoot() {
-	return path.resolve(SCRIPT_DIR, '..', '..');
-}
+export const PACKAGE_ROOT = path.resolve(SCRIPT_DIR, '..');
 
 const EXTERNAL_SKILLS = ['terraform-specialist', 'vercel-react-best-practices'];
 
@@ -33,6 +31,35 @@ const CODEX_SKILLS_DIR = '.codex/skills';
 const CLAUDE_MODES_DIR = '.claude/agent-modes';
 const CODEX_MODES_DIR = '.codex/agent-modes';
 const MODE_SOURCES_DIR = 'modes';
+const ROLE_SOURCES_DIR = 'roles';
+const CORE_SKILLS_DIR = 'skills';
+const PROJECT_SKILLS_DIR = '.agents/skills';
+const PROJECT_RULES_DIR = 'harness/rules';
+export const RUNTIME_DIR = '.agent-factory';
+const RUNTIME_HOOKS_DIR = `${RUNTIME_DIR}/hooks`;
+const RUNTIME_SCRIPTS_DIR = `${RUNTIME_DIR}/scripts`;
+export const RUNTIME_SCRIPTS = [
+	'binding-text-reader.mjs',
+	'burn-in.mjs',
+	'diff-size.mjs',
+	'model-prices.json',
+	'openspec-check.mjs',
+	'otel-receiver.mjs',
+	'project-binding.mjs',
+	'project-root.mjs',
+	'red-evidence.mjs',
+	'review-consolidate.mjs',
+	'review-seal.mjs',
+	'run-metrics-approvals.mjs',
+	'run-metrics-block.mjs',
+	'run-metrics-budget.mjs',
+	'run-metrics-section.mjs',
+	'run-metrics-time.mjs',
+	'run-metrics-tokens.mjs',
+	'run-metrics.mjs',
+	'watch-run.mjs',
+];
+const MIT_NOTICE_FILE = 'LICENSE.rsc-harness';
 
 const CLAUDE_ROLE_TOKENS = {
 	'{{explore}}': 'Explore',
@@ -40,6 +67,7 @@ const CLAUDE_ROLE_TOKENS = {
 	'{{skills-dir}}': CLAUDE_SKILLS_DIR,
 	'{{modes-dir}}': CLAUDE_MODES_DIR,
 	'{{continue-agent}}': "`SendMessage` addressed to that agent's id (the id returned when you launched it)",
+	'{{runtime-dir}}': RUNTIME_DIR,
 };
 
 const CODEX_ROLE_TOKENS = {
@@ -48,6 +76,7 @@ const CODEX_ROLE_TOKENS = {
 	'{{skills-dir}}': CODEX_SKILLS_DIR,
 	'{{modes-dir}}': CODEX_MODES_DIR,
 	'{{continue-agent}}': '`followup_task` addressed to that same agent',
+	'{{runtime-dir}}': RUNTIME_DIR,
 };
 
 function renderRoleBody(body, tokens) {
@@ -78,7 +107,7 @@ export function resolveRoleIncludes(body, readInclude) {
 			if (name === null) return line;
 			if (!INCLUDE_NAME.test(name)) throw new Error(`invalid role include name "${name}"`);
 			const included = readInclude(name);
-			if (hasIncludeLine(included)) throw new Error(`nested include: harness/roles/${name}.md contains an include line`);
+			if (hasIncludeLine(included)) throw new Error(`nested include: ${ROLE_SOURCES_DIR}/${name}.md contains an include line`);
 			return included.replace(/^\n+/, '').replace(/\s+$/, '');
 		})
 		.join('\n');
@@ -87,37 +116,72 @@ export function resolveRoleIncludes(body, readInclude) {
 export function roleIncludeReader(rolesDir) {
 	return (name) => {
 		const file = path.join(rolesDir, `${name}.md`);
-		if (!fs.existsSync(file)) throw new Error(`unknown include "${name}": harness/roles/${name}.md does not exist`);
+		if (!fs.existsSync(file)) throw new Error(`unknown include "${name}": ${ROLE_SOURCES_DIR}/${name}.md does not exist`);
 		return fs.readFileSync(file, 'utf8');
 	};
 }
 
-function readRoleBody(harnessDir, role) {
-	const rolesDir = path.join(harnessDir, 'roles');
-	return resolveRoleIncludes(fs.readFileSync(path.join(rolesDir, `${role}.md`), 'utf8'), roleIncludeReader(rolesDir));
+function readRoleBody(coreRoot, file) {
+	return resolveRoleIncludes(fs.readFileSync(path.join(coreRoot, file), 'utf8'), roleIncludeReader(path.join(coreRoot, ROLE_SOURCES_DIR)));
+}
+
+const ENVIRONMENTS_TOKEN = /\{\{environments:([a-z-]+)\}\}/g;
+const NO_UI_SOURCE = 'a UI source (none declared in the binding)';
+const NO_UNIT_PROJECTS = 'none declared in the binding';
+
+function codeAlternatives(values) {
+	const quoted = values.map((value) => `\`${value}\``);
+	if (quoted.length <= 1) return quoted.join('');
+	return `${quoted.slice(0, -1).join(', ')} or ${quoted[quoted.length - 1]}`;
+}
+
+export function renderUiSources(binding) {
+	const sources = binding.environments
+		.filter((environment) => environment.ui?.evidence === true && typeof environment.ui.source === 'string')
+		.map((environment) => environment.ui.source);
+	return sources.length === 0 ? NO_UI_SOURCE : codeAlternatives(sources);
+}
+
+export function renderUnitProjects(binding) {
+	const rows = environmentsByTasksRank(binding)
+		.filter((environment) => Array.isArray(environment.tests?.unit_projects) && environment.tests.unit_projects.length > 0)
+		.map((environment) => `${environment.id} \`${environment.tests.unit_projects.join(', ')}\``);
+	return rows.length === 0 ? NO_UNIT_PROJECTS : rows.join(', ');
+}
+
+const ENVIRONMENTS_TOKEN_RENDERERS = {
+	'ui-sources': renderUiSources,
+	'unit-projects': renderUnitProjects,
+};
+
+function renderEnvironmentsTokens(text, binding, file) {
+	return text.replace(ENVIRONMENTS_TOKEN, (token, name) => {
+		if (!Object.hasOwn(ENVIRONMENTS_TOKEN_RENDERERS, name)) throw new Error(`${file}: unknown environments token ${token}`);
+		return ENVIRONMENTS_TOKEN_RENDERERS[name](binding);
+	});
 }
 
 function renderProjectText(text, binding, file) {
-	return renderProjectTokens(renderProjectBlocks(text, binding, PROJECT_BLOCK_RENDERERS, file), binding, file);
+	const withBlocks = renderProjectBlocks(text, binding, PROJECT_BLOCK_RENDERERS, file);
+	return renderProjectTokens(renderEnvironmentsTokens(withBlocks, binding, file), binding, file);
 }
 
 const INLINE_INCLUDE_TOKEN = /\{\{include:[a-z0-9-]+\}\}/g;
 
-function renderRole(harnessDir, role, binding, providerTokens) {
-	const file = `harness/roles/${role}.md`;
-	const rendered = renderRoleBody(renderProjectText(readRoleBody(harnessDir, role), binding, file), providerTokens);
+function renderRole(coreRoot, file, binding, providerTokens) {
+	const rendered = renderRoleBody(renderProjectText(readRoleBody(coreRoot, file), binding, file), providerTokens);
 	assertTokensResolved(rendered.replace(INLINE_INCLUDE_TOKEN, ''), file);
 	return rendered;
 }
 
-function buildModeFiles(harnessDir, binding, providerTokens, modesDir) {
-	const sourcesDir = path.join(harnessDir, 'roles', MODE_SOURCES_DIR);
+function buildModeFiles(coreRoot, binding, providerTokens, modesDir) {
+	const sourcesDir = path.join(coreRoot, MODE_SOURCES_DIR);
 	if (!fs.existsSync(sourcesDir)) return [];
 	return readDirFiles(sourcesDir, MODE_SOURCES_DIR)
 		.filter((entry) => entry.path.endsWith('.md'))
 		.map((entry) => ({
 			path: `${modesDir}${entry.path.slice(MODE_SOURCES_DIR.length)}`,
-			content: Buffer.from(renderRole(harnessDir, entry.path.slice(0, -'.md'.length), binding, providerTokens), 'utf8'),
+			content: Buffer.from(renderRole(coreRoot, entry.path, binding, providerTokens), 'utf8'),
 		}));
 }
 
@@ -137,27 +201,35 @@ function renderSkillText(entry, name, tokens, binding) {
 	return rendered;
 }
 
-function buildSkillFiles(skillsRoot, name, outputDir, tokens, binding) {
-	const sourceDir = `.agents/skills/${name}`;
-	return readDirFiles(path.join(skillsRoot, name), sourceDir).map((entry) => ({
-		path: `${outputDir}/${name}${entry.path.slice(sourceDir.length)}`,
-		content: Buffer.from(renderSkillText(entry, name, tokens, binding), 'utf8'),
+function buildSkillFiles(skill, outputDir, tokens, binding) {
+	const sourceDir = `${skill.sourceRoot}/${skill.name}`;
+	return readDirFiles(skill.dir, sourceDir).map((entry) => ({
+		path: `${outputDir}/${skill.name}${entry.path.slice(sourceDir.length)}`,
+		content: Buffer.from(renderSkillText(entry, skill.name, tokens, binding), 'utf8'),
 	}));
 }
 
-function listGeneratedSkills(skillsRoot) {
+function listSkillsUnder(root, sourceRoot) {
+	const absRoot = path.join(root, sourceRoot);
+	if (!fs.existsSync(absRoot)) return [];
 	return fs
-		.readdirSync(skillsRoot)
-		.filter((name) => fs.statSync(path.join(skillsRoot, name)).isDirectory() && !EXTERNAL_SKILLS.includes(name))
-		.sort();
+		.readdirSync(absRoot)
+		.filter((name) => fs.statSync(path.join(absRoot, name)).isDirectory() && !EXTERNAL_SKILLS.includes(name))
+		.sort()
+		.map((name) => ({ name, sourceRoot, dir: path.join(absRoot, name) }));
 }
 
-function renderInstructions(harnessDir, binding) {
-	return renderProjectText(readText(path.join(harnessDir, 'instructions.md')), binding, 'harness/instructions.md');
+function listGeneratedSkills(roots) {
+	return [...listSkillsUnder(roots.core, CORE_SKILLS_DIR), ...listSkillsUnder(roots.project, PROJECT_SKILLS_DIR)];
 }
 
-function renderRule(harnessDir, app, binding) {
-	return renderProjectText(readText(path.join(harnessDir, 'rules', `${app}.md`)), binding, `harness/rules/${app}.md`);
+function renderInstructions(coreRoot, binding) {
+	return renderProjectText(readText(path.join(coreRoot, 'instructions.md')), binding, 'instructions.md');
+}
+
+function renderRule(projectRoot, app, binding) {
+	const file = `${PROJECT_RULES_DIR}/${app}.md`;
+	return renderProjectText(readText(path.join(projectRoot, file)), binding, file);
 }
 
 const SETTINGS_PLANS_DIRECTORY = '.claude/plans';
@@ -241,7 +313,8 @@ const TEST_COMMANDS_HEADER = ['| Entorno | Comando |', '|---------|---------|'];
 const SKILL_TOPIC_SEPARATOR = ' · ';
 const ENVIRONMENT_ORDER_PLACEHOLDER = '{{environment-order}}';
 
-function environmentsWithHarness(binding) {
+export function environmentsWithHarness(binding) {
+	if (binding.environments.some((environment) => environment.id === HARNESS_ENVIRONMENT_ID)) return binding.environments;
 	return [...binding.environments, HARNESS_ENVIRONMENT];
 }
 
@@ -308,6 +381,10 @@ export function renderBatchStrategiesBlock(binding) {
 	return [...BATCH_STRATEGIES_HEADER, ...rows].join('\n');
 }
 
+export function renderEnvironmentDocsBlock(binding) {
+	return binding.environments.map((environment) => `- \`${environment.docs.path}\` — ${environment.label}`).join('\n');
+}
+
 export function renderTestCommandsBlock(binding) {
 	const rows = binding.test_commands.map(({ label, command }) => `| ${label} | \`${command}\` |`);
 	return [...TEST_COMMANDS_HEADER, ...rows].join('\n');
@@ -321,6 +398,7 @@ export const PROJECT_BLOCK_RENDERERS = {
 	'report-follow-up-template': bindingTextBlock('reports.templates.follow_up'),
 	'openspec-environments': renderOpenspecEnvironmentsBlock,
 	'environment-paths': renderEnvironmentPathsBlock,
+	'environment-docs': renderEnvironmentDocsBlock,
 	'tracker-scope-labels': renderTrackerScopeLabelsBlock,
 	'ci-local-hook-coverage': bindingTextBlock('ci.templates.local_hook_coverage'),
 };
@@ -355,7 +433,7 @@ export function renderOpenspecConfig(binding) {
 	return rendered;
 }
 
-const GITATTRIBUTES_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
+const GITATTRIBUTES_BEGIN = '# BEGIN harness-generated (managed by agent-factory build)';
 const GITATTRIBUTES_END = '# END harness-generated';
 
 function gitattributesEntries(ruleApps) {
@@ -375,10 +453,11 @@ function gitattributesEntries(ruleApps) {
 		'AGENTS.md linguist-generated=true',
 		...ruleApps.map((app) => `apps/${app}/AGENTS.md linguist-generated=true`),
 		`${OPENSPEC_CONFIG_OUTPUT} linguist-generated=true`,
+		`${RUNTIME_DIR}/** linguist-generated=true`,
 	];
 }
 
-const GITIGNORE_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
+const GITIGNORE_BEGIN = '# BEGIN harness-generated (managed by agent-factory build)';
 const GITIGNORE_END = '# END harness-generated';
 const GITIGNORE_ENTRIES = [
 	'.codex/sessions/',
@@ -394,6 +473,10 @@ function readText(absPath) {
 	return fs.readFileSync(absPath, 'utf8');
 }
 
+function readOptionalText(absPath) {
+	return fs.existsSync(absPath) ? readText(absPath) : '';
+}
+
 export function escapeRegExp(value) {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -406,7 +489,7 @@ function readDirFiles(absDir, relBase) {
 		if (fs.statSync(abs).isDirectory()) {
 			entries.push(...readDirFiles(abs, rel));
 		} else {
-			entries.push({ path: rel, content: fs.readFileSync(abs) });
+			entries.push({ path: rel, content: fs.readFileSync(abs), mode: fs.statSync(abs).mode & 0o777 });
 		}
 	}
 	return entries;
@@ -438,15 +521,23 @@ function buildAgentFrontmatter(role, neutral, claude) {
 
 const PROJECT_SKILLS_HEADING = '## Project skills (load on demand)';
 const PROJECT_SKILLS_INTRO =
-	'Registered for your role in `harness/roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
-const PROJECT_SKILLS_NONE = 'None registered for this role in `harness/roles.yaml`.';
+	'Registered for your role in `roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
+const PROJECT_SKILLS_NONE = 'None registered for this role in `roles.yaml`.';
 
-function readSkillDescription(repoRoot, name, binding) {
-	const skillFile = path.join(repoRoot, '.agents', 'skills', name, 'SKILL.md');
-	if (!fs.existsSync(skillFile)) {
-		throw new Error(`harness/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
+function findSkillFile(roots, name) {
+	const candidates = [
+		{ root: roots.core, relPath: `${CORE_SKILLS_DIR}/${name}/SKILL.md` },
+		{ root: roots.project, relPath: `${PROJECT_SKILLS_DIR}/${name}/SKILL.md` },
+	];
+	const found = candidates.find(({ root, relPath }) => fs.existsSync(path.join(root, relPath)));
+	if (found === undefined) {
+		throw new Error(`roles.yaml registers skill "${name}" but neither ${candidates.map(({ relPath }) => relPath).join(' nor ')} exists`);
 	}
-	const relPath = `.agents/skills/${name}/SKILL.md`;
+	return { skillFile: path.join(found.root, found.relPath), relPath: found.relPath };
+}
+
+function readSkillDescription(roots, name, binding) {
+	const { skillFile, relPath } = findSkillFile(roots, name);
 	const frontmatter = readText(skillFile).match(/^---\n([\s\S]*?)\n---\n/);
 	if (!frontmatter) throw new Error(`${relPath} has no frontmatter block`);
 	let metadata;
@@ -465,9 +556,9 @@ function readSkillDescription(repoRoot, name, binding) {
 	return description.replace(/\s+/g, ' ').trim();
 }
 
-function renderProjectSkillsSection(repoRoot, skills, skillsDir, binding) {
+function renderProjectSkillsSection(roots, skills, skillsDir, binding) {
 	if (skills.length === 0) return `${PROJECT_SKILLS_HEADING}\n\n${PROJECT_SKILLS_NONE}\n`;
-	const lines = skills.map((name) => `- \`${name}\` — ${readSkillDescription(repoRoot, name, binding)} — \`${skillsDir}/${name}/SKILL.md\``);
+	const lines = skills.map((name) => `- \`${name}\` — ${readSkillDescription(roots, name, binding)} — \`${skillsDir}/${name}/SKILL.md\``);
 	return `${PROJECT_SKILLS_HEADING}\n\n${PROJECT_SKILLS_INTRO}\n\n${lines.join('\n')}\n`;
 }
 
@@ -475,24 +566,24 @@ function appendProjectSkills(body, section) {
 	return `${body.replace(/\s+$/, '')}\n\n${section}`;
 }
 
-function readHookList(neutral, repoRoot, key, label) {
+function readHookList(neutral, coreRoot, key, label) {
 	const hooks = neutral[key] ?? [];
 	if (!Array.isArray(hooks) || hooks.some((name) => typeof name !== 'string' || name.trim() === '')) {
-		throw new Error(`harness/roles.yaml \`${key}\` must be a list of hook names`);
+		throw new Error(`roles.yaml \`${key}\` must be a list of hook names`);
 	}
 	for (const name of hooks) {
-		if (!fs.existsSync(path.join(repoRoot, 'harness', 'hooks', `${name}.sh`))) {
-			throw new Error(`harness/roles.yaml lists ${label} "${name}" but harness/hooks/${name}.sh does not exist`);
+		if (!fs.existsSync(path.join(coreRoot, 'hooks', `${name}.sh`))) {
+			throw new Error(`roles.yaml lists ${label} "${name}" but hooks/${name}.sh does not exist`);
 		}
 	}
 	return hooks;
 }
 
-const readGlobalHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_hooks', 'global hook');
+const readGlobalHooks = (neutral, coreRoot) => readHookList(neutral, coreRoot, 'global_hooks', 'global hook');
 
-const readGlobalPostHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_post_hooks', 'global post hook');
+const readGlobalPostHooks = (neutral, coreRoot) => readHookList(neutral, coreRoot, 'global_post_hooks', 'global post hook');
 
-const CODEX_DISPATCH_SOURCE = 'harness/hooks/codex-dispatch.sh';
+const CODEX_DISPATCH_SOURCE = 'hooks/codex-dispatch.sh';
 const CODEX_DISPATCH_CASE = /^\s*case\s/m;
 
 function codexDispatchRunsHook(dispatch, name) {
@@ -506,15 +597,15 @@ function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
 	for (const name of globalHooks) {
 		if (!codexDispatchRunsHook(dispatch, name)) {
 			throw new Error(
-				`harness/roles.yaml lists global hook "${name}" but ${CODEX_DISPATCH_SOURCE} (codex-dispatch) does not run \`run_hook ${name}.sh\` before its \`case\``,
+				`roles.yaml lists global hook "${name}" but ${CODEX_DISPATCH_SOURCE} (codex-dispatch) does not run \`run_hook ${name}.sh\` before its \`case\``,
 			);
 		}
 	}
 }
 
-const readGlobalSessionHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_session_hooks', 'global session hook');
+const readGlobalSessionHooks = (neutral, coreRoot) => readHookList(neutral, coreRoot, 'global_session_hooks', 'global session hook');
 
-const readGlobalStartHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_start_hooks', 'global start hook');
+const readGlobalStartHooks = (neutral, coreRoot) => readHookList(neutral, coreRoot, 'global_start_hooks', 'global start hook');
 
 const SETTINGS_SESSION_EVENTS = ['UserPromptSubmit', 'Stop', 'SubagentStop'];
 const SETTINGS_START_EVENT = 'SessionStart';
@@ -549,7 +640,7 @@ function readSettingsEnv(claude) {
 	const env = claude.env ?? {};
 	const isMapping = typeof env === 'object' && env !== null && !Array.isArray(env);
 	if (!isMapping || Object.values(env).some((value) => typeof value !== 'string')) {
-		throw new Error('harness/providers/claude.yaml `env` must be a mapping of variable names to string values');
+		throw new Error('providers/claude.yaml `env` must be a mapping of variable names to string values');
 	}
 	return env;
 }
@@ -808,14 +899,13 @@ function renderCodexAppendix(role, neutral, appendices) {
 	return renderRoleBody(appendices[role], { '{{role-skills}}': listSkillsAsAlternatives(skills) });
 }
 
-function buildCodexRoleBody(role, neutral, repoRoot, binding) {
-	const harnessDir = path.join(repoRoot, 'harness');
-	const body = renderRole(harnessDir, role, binding, CODEX_ROLE_TOKENS);
+function buildCodexRoleBody(role, neutral, roots, binding) {
+	const body = renderRole(roots.core, `${ROLE_SOURCES_DIR}/${role}.md`, binding, CODEX_ROLE_TOKENS);
 	const skills = neutral.roles[role].skills ?? [];
-	return appendProjectSkills(body, renderProjectSkillsSection(repoRoot, skills, CODEX_SKILLS_DIR, binding));
+	return appendProjectSkills(body, renderProjectSkillsSection(roots, skills, CODEX_SKILLS_DIR, binding));
 }
 
-function buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices) {
+function buildCodexAgentToml(role, neutral, codex, roots, binding, appendices) {
 	const model = codex.tiers[neutral.roles[role].tier];
 	const effort = codex.effort[neutral.roles[role].effort];
 	const lines = [];
@@ -825,17 +915,21 @@ function buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices
 	lines.push(`model_reasoning_effort = ${tomlString(effort)}`);
 	lines.push(`sandbox_mode = ${tomlString(sandboxMode)}`);
 	if (role !== CODEX_MAIN_AGENT) {
-		const body = buildCodexRoleBody(role, neutral, repoRoot, binding);
+		const body = buildCodexRoleBody(role, neutral, roots, binding);
 		const instructions = composeRoleInstructions(body, renderCodexAppendix(role, neutral, appendices));
 		lines.push(`developer_instructions = ${tomlMultiline(instructions)}`);
 	}
 	return `${lines.join('\n')}\n`;
 }
 
-export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
-	const harnessDir = path.join(repoRoot, 'harness');
-	const neutral = parseYaml(readText(path.join(harnessDir, 'roles.yaml')));
-	const codex = parseYaml(readText(path.join(harnessDir, 'providers', 'codex.yaml')));
+function projectRoots(projectRoot, coreRoot) {
+	return { core: coreRoot, project: projectRoot };
+}
+
+export function buildCodexManifest(projectRoot, binding = loadProjectBinding(projectRoot), coreRoot = PACKAGE_ROOT) {
+	const roots = projectRoots(projectRoot, coreRoot);
+	const neutral = parseYaml(readText(path.join(coreRoot, 'roles.yaml')));
+	const codex = parseYaml(readText(path.join(coreRoot, 'providers', 'codex.yaml')));
 	const appendices = renderCodexRoleAppendices(binding);
 	const files = [];
 
@@ -847,52 +941,51 @@ export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRo
 	for (const role of CODEX_AGENT_ROLES) {
 		files.push({
 			path: `.codex/agents/${role}.toml`,
-			content: Buffer.from(buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices), 'utf8'),
+			content: Buffer.from(buildCodexAgentToml(role, neutral, codex, roots, binding, appendices), 'utf8'),
 		});
 	}
 
-	const leaderBody = buildCodexRoleBody(CODEX_MAIN_AGENT, neutral, repoRoot, binding);
+	const leaderBody = buildCodexRoleBody(CODEX_MAIN_AGENT, neutral, roots, binding);
 	files.push({
 		path: '.codex/agents/leader.md',
 		content: Buffer.from(composeRoleInstructions(leaderBody, appendices.leader), 'utf8'),
 	});
 
-	files.push(...buildModeFiles(harnessDir, binding, CODEX_ROLE_TOKENS, CODEX_MODES_DIR));
+	files.push(...buildModeFiles(coreRoot, binding, CODEX_ROLE_TOKENS, CODEX_MODES_DIR));
 
 	files.push({
 		path: '.codex/hooks.json',
 		content: Buffer.from(CODEX_HOOKS_JSON, 'utf8'),
 	});
 
-	const dispatch = readText(path.join(harnessDir, 'hooks', 'codex-dispatch.sh'));
-	assertCodexDispatchRunsGlobalHooks(readGlobalHooks(neutral, repoRoot), dispatch);
+	const dispatch = readText(path.join(coreRoot, CODEX_DISPATCH_SOURCE));
+	assertCodexDispatchRunsGlobalHooks(readGlobalHooks(neutral, coreRoot), dispatch);
 	files.push({
 		path: '.codex/hooks/dispatch.sh',
 		content: Buffer.from(dispatch, 'utf8'),
 		mode: CODEX_EXECUTABLE_MODE,
 	});
 
-	const skillsRoot = path.join(repoRoot, '.agents', 'skills');
 	const codexSkillTokens = skillTokens(codex, CODEX_ROLE_TOKENS);
-	for (const name of listGeneratedSkills(skillsRoot)) {
-		files.push(...buildSkillFiles(skillsRoot, name, CODEX_SKILLS_DIR, codexSkillTokens, binding));
+	for (const skill of listGeneratedSkills(roots)) {
+		files.push(...buildSkillFiles(skill, CODEX_SKILLS_DIR, codexSkillTokens, binding));
 	}
 
 	files.push({
 		path: 'AGENTS.md',
-		content: Buffer.from(renderCodexAgentsAppendix(binding) + renderInstructions(harnessDir, binding), 'utf8'),
+		content: Buffer.from(renderCodexAgentsAppendix(binding) + renderInstructions(coreRoot, binding), 'utf8'),
 	});
 
 	for (const app of ruleAppsFromBinding(binding)) {
 		files.push({
 			path: `apps/${app}/AGENTS.md`,
-			content: Buffer.from(stripFrontmatter(renderRule(harnessDir, app, binding)), 'utf8'),
+			content: Buffer.from(stripFrontmatter(renderRule(projectRoot, app, binding)), 'utf8'),
 		});
 	}
 
 	files.push({
 		path: '.gitignore',
-		content: Buffer.from(applyGitignore(readText(path.join(repoRoot, '.gitignore'))), 'utf8'),
+		content: Buffer.from(applyGitignore(readOptionalText(path.join(projectRoot, '.gitignore'))), 'utf8'),
 	});
 
 	return {
@@ -902,10 +995,10 @@ export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRo
 	};
 }
 
-export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
-	const harnessDir = path.join(repoRoot, 'harness');
-	const neutral = parseYaml(readText(path.join(harnessDir, 'roles.yaml')));
-	const claude = parseYaml(readText(path.join(harnessDir, 'providers', 'claude.yaml')));
+export function buildClaudeManifest(projectRoot, binding = loadProjectBinding(projectRoot), coreRoot = PACKAGE_ROOT) {
+	const roots = projectRoots(projectRoot, coreRoot);
+	const neutral = parseYaml(readText(path.join(coreRoot, 'roles.yaml')));
+	const claude = parseYaml(readText(path.join(coreRoot, 'providers', 'claude.yaml')));
 	const ruleApps = ruleAppsFromBinding(binding);
 	const files = [];
 
@@ -913,26 +1006,25 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 	for (const role of AGENT_ROLES) {
 		if (builtinRoles.includes(role)) continue;
 		const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude);
-		const body = renderRole(harnessDir, role, binding, CLAUDE_ROLE_TOKENS);
-		const skillsSection = renderProjectSkillsSection(repoRoot, neutral.roles[role].skills ?? [], CLAUDE_SKILLS_DIR, binding);
+		const body = renderRole(coreRoot, `${ROLE_SOURCES_DIR}/${role}.md`, binding, CLAUDE_ROLE_TOKENS);
+		const skillsSection = renderProjectSkillsSection(roots, neutral.roles[role].skills ?? [], CLAUDE_SKILLS_DIR, binding);
 		files.push({
 			path: `.claude/agents/${role}.md`,
 			content: Buffer.from(frontmatter + appendProjectSkills(body, skillsSection), 'utf8'),
 		});
 	}
 
-	files.push(...buildModeFiles(harnessDir, binding, CLAUDE_ROLE_TOKENS, CLAUDE_MODES_DIR));
+	files.push(...buildModeFiles(coreRoot, binding, CLAUDE_ROLE_TOKENS, CLAUDE_MODES_DIR));
 
-	const skillsRoot = path.join(repoRoot, '.agents', 'skills');
 	const claudeSkillTokens = skillTokens(claude, CLAUDE_ROLE_TOKENS);
-	for (const name of listGeneratedSkills(skillsRoot)) {
-		files.push(...buildSkillFiles(skillsRoot, name, CLAUDE_SKILLS_DIR, claudeSkillTokens, binding));
+	for (const skill of listGeneratedSkills(roots)) {
+		files.push(...buildSkillFiles(skill, CLAUDE_SKILLS_DIR, claudeSkillTokens, binding));
 	}
 
 	for (const app of ruleApps) {
 		files.push({
 			path: `.claude/rules/${app}.md`,
-			content: Buffer.from(renderRule(harnessDir, app, binding), 'utf8'),
+			content: Buffer.from(renderRule(projectRoot, app, binding), 'utf8'),
 		});
 	}
 
@@ -942,10 +1034,10 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 			buildSettings(
 				neutral.roles,
 				{
-					globalHooks: readGlobalHooks(neutral, repoRoot),
-					postHooks: readGlobalPostHooks(neutral, repoRoot),
-					sessionHooks: readGlobalSessionHooks(neutral, repoRoot),
-					startHooks: readGlobalStartHooks(neutral, repoRoot),
+					globalHooks: readGlobalHooks(neutral, coreRoot),
+					postHooks: readGlobalPostHooks(neutral, coreRoot),
+					sessionHooks: readGlobalSessionHooks(neutral, coreRoot),
+					startHooks: readGlobalStartHooks(neutral, coreRoot),
 				},
 				claude,
 			),
@@ -955,12 +1047,12 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 
 	files.push({
 		path: 'CLAUDE.md',
-		content: Buffer.from(renderClaudeInstructionsAppendix(binding) + renderInstructions(harnessDir, binding), 'utf8'),
+		content: Buffer.from(renderClaudeInstructionsAppendix(binding) + renderInstructions(coreRoot, binding), 'utf8'),
 	});
 
 	files.push({
 		path: '.gitattributes',
-		content: Buffer.from(applyGitattributes(readText(path.join(repoRoot, '.gitattributes')), ruleApps), 'utf8'),
+		content: Buffer.from(applyGitattributes(readOptionalText(path.join(projectRoot, '.gitattributes')), ruleApps), 'utf8'),
 	});
 
 	return {
@@ -970,36 +1062,46 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 	};
 }
 
+export function buildRuntimeManifest(coreRoot = PACKAGE_ROOT) {
+	const hooks = readDirFiles(path.join(coreRoot, 'hooks'), RUNTIME_HOOKS_DIR);
+	const scripts = [...RUNTIME_SCRIPTS, MIT_NOTICE_FILE].map((name) => {
+		const source = name === MIT_NOTICE_FILE ? path.join(coreRoot, name) : path.join(coreRoot, 'scripts', name);
+		return { path: `${RUNTIME_SCRIPTS_DIR}/${name}`, content: fs.readFileSync(source) };
+	});
+	return { files: [...hooks, ...scripts], deletions: [], managedDirs: [RUNTIME_DIR] };
+}
+
 const OPENSPEC_CONFIG_OUTPUT = 'openspec/config.yaml';
 
-export function buildManifest(repoRoot) {
-	const binding = loadProjectBinding(repoRoot);
-	const claude = buildClaudeManifest(repoRoot, binding);
-	const codex = buildCodexManifest(repoRoot, binding);
+export function buildManifest(projectRoot, coreRoot = PACKAGE_ROOT) {
+	const binding = loadProjectBinding(projectRoot);
+	const claude = buildClaudeManifest(projectRoot, binding, coreRoot);
+	const codex = buildCodexManifest(projectRoot, binding, coreRoot);
+	const runtime = buildRuntimeManifest(coreRoot);
 	const openspecConfig = { path: OPENSPEC_CONFIG_OUTPUT, content: Buffer.from(renderOpenspecConfig(binding), 'utf8') };
 	return {
-		files: [...claude.files, ...codex.files, openspecConfig],
+		files: [...claude.files, ...codex.files, ...runtime.files, openspecConfig],
 		deletions: [...claude.deletions, ...codex.deletions],
-		managedDirs: [...claude.managedDirs, ...codex.managedDirs],
+		managedDirs: [...claude.managedDirs, ...codex.managedDirs, ...runtime.managedDirs],
 	};
 }
 
-export function writeManifest(repoRoot, manifest) {
+export function writeManifest(targetRoot, manifest) {
 	for (const relDir of [...manifest.deletions, ...manifest.managedDirs]) {
-		fs.rmSync(path.join(repoRoot, relDir), { recursive: true, force: true });
+		fs.rmSync(path.join(targetRoot, relDir), { recursive: true, force: true });
 	}
 	for (const file of manifest.files) {
-		const abs = path.join(repoRoot, file.path);
+		const abs = path.join(targetRoot, file.path);
 		fs.mkdirSync(path.dirname(abs), { recursive: true });
 		fs.writeFileSync(abs, file.content);
 		if (file.mode !== undefined) fs.chmodSync(abs, file.mode);
 	}
 }
 
-export function checkManifest(repoRoot, manifest) {
+export function checkManifest(targetRoot, manifest) {
 	const problems = [];
 	for (const file of manifest.files) {
-		const abs = path.join(repoRoot, file.path);
+		const abs = path.join(targetRoot, file.path);
 		if (!fs.existsSync(abs)) {
 			problems.push(`missing: ${file.path}`);
 			continue;
@@ -1009,13 +1111,13 @@ export function checkManifest(repoRoot, manifest) {
 		}
 	}
 	for (const relDir of manifest.deletions) {
-		if (fs.existsSync(path.join(repoRoot, relDir))) {
+		if (fs.existsSync(path.join(targetRoot, relDir))) {
 			problems.push(`not retired: ${relDir}`);
 		}
 	}
 	const expected = new Set(manifest.files.map((file) => file.path));
 	for (const relDir of manifest.managedDirs) {
-		const absDir = path.join(repoRoot, relDir);
+		const absDir = path.join(targetRoot, relDir);
 		if (!fs.existsSync(absDir)) continue;
 		for (const entry of readDirFiles(absDir, relDir)) {
 			if (!expected.has(entry.path)) problems.push(`stale: ${entry.path}`);
@@ -1024,13 +1126,3 @@ export function checkManifest(repoRoot, manifest) {
 	return problems;
 }
 
-function isMain() {
-	return process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
-}
-
-if (isMain()) {
-	const repoRoot = getRepoRoot();
-	const manifest = buildManifest(repoRoot);
-	writeManifest(repoRoot, manifest);
-	console.log(`harness:build -> ${manifest.files.length} files written, retired ${manifest.deletions.join(', ')}`);
-}
