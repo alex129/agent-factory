@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, test } from 'node:test';
+import { after, afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
@@ -21,7 +21,40 @@ import {
 } from './openspec-check.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 
-const REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SYNTHETIC_ENVIRONMENTS = [
+	{ id: 'shared', label: 'Shared', tasks_rank: 0, paths: ['packages/shared/', 'packages/ui/'] },
+	{ id: 'backend', label: 'Backend', tasks_rank: 1, paths: ['apps/backend/'] },
+	{ id: 'web', label: 'Web', tasks_rank: 2, paths: ['apps/web/'] },
+	{ id: 'mobile', label: 'Mobile', tasks_rank: 2, paths: ['apps/mobile/'] },
+];
+const SYNTHETIC_REGISTRY_FILES = ['apps/web/src/messages/**', 'apps/mobile/src/locales/**', 'packages/shared/src/i18n/*/**'];
+
+function syntheticBinding() {
+	const text = readFileSync(join(PACKAGE_ROOT, 'harness', 'project.yaml'), 'utf8').split('environments.harness.').join('environments.backend.');
+	const binding = parseYaml(text);
+	const [template] = binding.environments;
+	binding.environments = SYNTHETIC_ENVIRONMENTS.map((environment) => ({ ...structuredClone(template), ...environment }));
+	binding.openspec.registry_files = SYNTHETIC_REGISTRY_FILES;
+	return binding;
+}
+
+function writeProject(binding) {
+	const root = mkdtempSync(join(tmpdir(), 'openspec-check-project-'));
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+	return root;
+}
+
+const SYNTHETIC_ROOT = writeProject(syntheticBinding());
+mkdirSync(join(SYNTHETIC_ROOT, 'apps', 'web', 'src', 'messages'), { recursive: true });
+process.env.CLAUDE_PROJECT_DIR = SYNTHETIC_ROOT;
+process.chdir(SYNTHETIC_ROOT);
+after(() => rmSync(SYNTHETIC_ROOT, { recursive: true, force: true }));
+
+function projectEnv(root) {
+	return { ...process.env, CLAUDE_PROJECT_DIR: root };
+}
 
 function outcome(run) {
 	try {
@@ -49,40 +82,41 @@ function bindingWithIntegrations(binding) {
 describe('environment order from the project binding', () => {
 	test('should rank Shared, then Backend, then Web and Mobile together from the repository binding', () => {
 		assert.deepEqual(
-			outcome(() => rankGroups(environmentRanksFromBinding(loadProjectBinding(REPOSITORY_ROOT)))),
+			outcome(() => rankGroups(environmentRanksFromBinding(loadProjectBinding(SYNTHETIC_ROOT)))),
 			{ value: [['Shared'], ['Backend'], ['Mobile', 'Web']] },
 		);
 	});
 
 	test('should state the current order hint from the repository binding', () => {
 		assert.deepEqual(
-			outcome(() => orderHintFromBinding(loadProjectBinding(REPOSITORY_ROOT))),
+			outcome(() => orderHintFromBinding(loadProjectBinding(SYNTHETIC_ROOT))),
 			{ value: 'sections go Shared → Backend → Web / Mobile' },
 		);
 	});
 
 	test('should rank a new binding environment after Web and Mobile when its tasks rank is the highest', () => {
 		assert.deepEqual(
-			outcome(() => rankGroups(environmentRanksFromBinding(bindingWithIntegrations(loadProjectBinding(REPOSITORY_ROOT))))),
+			outcome(() => rankGroups(environmentRanksFromBinding(bindingWithIntegrations(loadProjectBinding(SYNTHETIC_ROOT))))),
 			{ value: [['Shared'], ['Backend'], ['Mobile', 'Web'], ['Integrations']] },
 		);
 	});
 
 	test('should name a new binding environment in the order hint', () => {
 		assert.deepEqual(
-			outcome(() => orderHintFromBinding(bindingWithIntegrations(loadProjectBinding(REPOSITORY_ROOT)))),
+			outcome(() => orderHintFromBinding(bindingWithIntegrations(loadProjectBinding(SYNTHETIC_ROOT)))),
 			{ value: 'sections go Shared → Backend → Web / Mobile → Integrations' },
 		);
 	});
 
-	test('should order the sections by the binding of its own repository when the command runs from a directory with no binding', () => {
+	test('should order the sections by the binding of the resolved project root when the command runs from a directory with no binding', () => {
 		const root = mkdtempSync(join(tmpdir(), 'openspec-check-cli-'));
 		try {
 			const changeDir = join(root, 'openspec', 'changes', 'order');
 			mkdirSync(changeDir, { recursive: true });
 			writeFileSync(join(changeDir, 'tasks.md'), '## 1. Mobile [FLUX-1]\n\n- [ ] 1.1 Screen\n\n## 2. Shared [FLUX-2]\n\n- [ ] 2.1 Schema\n');
-			const result = spawnSync(process.execPath, [join(REPOSITORY_ROOT, 'scripts', 'harness', 'openspec-check.mjs'), 'order'], {
+			const result = spawnSync(process.execPath, [join(PACKAGE_ROOT, 'scripts', 'openspec-check.mjs'), 'order'], {
 				cwd: root,
+				env: projectEnv(SYNTHETIC_ROOT),
 				encoding: 'utf8',
 			});
 			assert.deepEqual(
@@ -114,20 +148,20 @@ function reverseRanks(binding) {
 }
 
 function repositoryBinding() {
-	return parseYaml(readFileSync(join(REPOSITORY_ROOT, BINDING_FILE), 'utf8'));
+	return syntheticBinding();
 }
 
 function harnessScriptsCopy({ installed, binding = repositoryBinding() }) {
 	const root = mkdtempSync(join(tmpdir(), 'openspec-check-copy-'));
-	cpSync(join(REPOSITORY_ROOT, 'scripts', 'harness'), join(root, 'scripts', 'harness'), { recursive: true });
+	cpSync(join(PACKAGE_ROOT, 'scripts'), join(root, '.agent-factory', 'scripts'), { recursive: true });
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	writeFileSync(join(root, BINDING_FILE), stringifyYaml(binding, { lineWidth: 0 }));
-	if (installed) symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+	if (installed) symlinkSync(join(PACKAGE_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
 	return root;
 }
 
-function withoutGlobalModules() {
-	const env = { ...process.env };
+function withoutGlobalModules(root) {
+	const env = projectEnv(root);
 	delete env.NODE_PATH;
 	return env;
 }
@@ -136,9 +170,9 @@ function runCheckCopy(root, change, tasks) {
 	const changeDir = join(root, 'openspec', 'changes', change);
 	mkdirSync(changeDir, { recursive: true });
 	writeFileSync(join(changeDir, 'tasks.md'), tasks);
-	const result = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'openspec-check.mjs'), change], {
+	const result = spawnSync(process.execPath, [join(root, '.agent-factory', 'scripts', 'openspec-check.mjs'), change], {
 		cwd: root,
-		env: withoutGlobalModules(),
+		env: withoutGlobalModules(root),
 		encoding: 'utf8',
 	});
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
@@ -523,7 +557,7 @@ const WEB_MESSAGES_FILE = 'apps/web/src/messages/es/orders.json';
 const ORDER_FILE = 'apps/backend/src/domain/order/Order.ts';
 
 function groupShapeBinding({ registryFiles = [WEB_MESSAGES_GLOB], since = GROUP_SHAPE_SINCE } = {}) {
-	const binding = structuredClone(loadProjectBinding(REPOSITORY_ROOT));
+	const binding = structuredClone(loadProjectBinding(SYNTHETIC_ROOT));
 	binding.openspec.registry_files = registryFiles;
 	binding.openspec.group_shape_since = since;
 	return binding;

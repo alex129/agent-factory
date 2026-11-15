@@ -5,7 +5,7 @@ import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { approvalLogPath, recordAsk, recordDone } from '../../harness/hooks/lib/approval-log.mjs';
+import { approvalLogPath, recordAsk, recordDone } from '../hooks/lib/approval-log.mjs';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
 import { loadRepositoryBinding } from './project-binding.mjs';
 import { aggregate, estimateCost, harnessCohorts, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';

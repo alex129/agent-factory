@@ -8,16 +8,18 @@ import {
 	buildCodexManifest,
 	buildManifest,
 	checkManifest,
-	getRepoRoot,
+	PACKAGE_ROOT,
 	PROJECT_BLOCK_RENDERERS,
+	RUNTIME_DIR,
 	resolveRoleIncludes,
 	roleIncludeReader,
 	writeManifest,
 } from './build.mjs';
 import { loadProjectBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
-const REPO_ROOT = getRepoRoot();
-const REVIEW_CORE_SOURCE = 'harness/roles/review-core.md';
+const REPO_ROOT = PACKAGE_ROOT;
+const REVIEW_CORE_SOURCE = 'roles/review-core.md';
+const CORE_ENTRIES = ['roles', 'modes', 'providers', 'hooks', 'skills', 'scripts', 'roles.yaml', 'instructions.md', 'term-check.yaml', 'LICENSE.rsc-harness'];
 const REVIEW_ROLES = ['reviewer', 'reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests'];
 const CLAUDE_AGENTS_DIR = '.claude/agents';
 const CODEX_AGENTS_DIR = '.codex/agents';
@@ -53,15 +55,27 @@ function createRolesDir(files) {
 function createRepoCopy() {
 	const root = mkdtempSync(join(tmpdir(), 'build-include-repo-'));
 	roots.push(root);
+	for (const entry of CORE_ENTRIES) cpSync(join(REPO_ROOT, entry), join(root, entry), { recursive: true });
 	cpSync(join(REPO_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
-	cpSync(join(REPO_ROOT, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
 	cpSync(join(REPO_ROOT, '.gitignore'), join(root, '.gitignore'));
 	cpSync(join(REPO_ROOT, '.gitattributes'), join(root, '.gitattributes'));
 	return root;
 }
 
+function claudeManifestOf(root) {
+	return buildClaudeManifest(root, loadProjectBinding(root), root);
+}
+
+function codexManifestOf(root) {
+	return buildCodexManifest(root, loadProjectBinding(root), root);
+}
+
+function manifestOf(root) {
+	return buildManifest(root, root);
+}
+
 function writeHarnessRole(root, name, content) {
-	const file = join(root, 'harness', 'roles', `${name}.md`);
+	const file = name.startsWith('modes/') ? join(root, `${name}.md`) : join(root, 'roles', `${name}.md`);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, content);
 }
@@ -103,7 +117,15 @@ function readReviewCore(root) {
 }
 
 function renderCore(core, explore, agentsDir) {
-	return core.split('{{explore}}').join(explore).split('{{agents-dir}}').join(agentsDir).replace(/^\n+/, '').replace(/\s+$/, '');
+	return core
+		.split('{{explore}}')
+		.join(explore)
+		.split('{{agents-dir}}')
+		.join(agentsDir)
+		.split('{{runtime-dir}}')
+		.join(RUNTIME_DIR)
+		.replace(/^\n+/, '')
+		.replace(/\s+$/, '');
 }
 
 describe('resolveRoleIncludes', () => {
@@ -162,7 +184,7 @@ describe('generated role bodies', () => {
 		writeHarnessRole(root, 'review-core', 'Core reads {{agents-dir}}/leader.md and uses {{explore}} fan-out.\n');
 		writeHarnessRole(root, 'reviewer', 'Reviewer intro\n{{include:review-core}}\nReviewer outro\n');
 
-		const claude = fileOf(buildClaudeManifest(root), '.claude/agents/reviewer.md');
+		const claude = fileOf(claudeManifestOf(root), '.claude/agents/reviewer.md');
 		assert.ok(claude.includes('Core reads .claude/agents/leader.md and uses Explore fan-out.'));
 		assert.ok(claude.includes('Reviewer intro\nCore reads'));
 		assert.ok(claude.includes('fan-out.\nReviewer outro'));
@@ -170,7 +192,7 @@ describe('generated role bodies', () => {
 		assert.ok(!claude.includes('{{agents-dir}}'));
 		assert.ok(!claude.includes('{{explore}}'));
 
-		const codex = fileOf(buildCodexManifest(root), '.codex/agents/reviewer.toml');
+		const codex = fileOf(codexManifestOf(root), '.codex/agents/reviewer.toml');
 		assert.ok(codex.includes('Core reads .codex/agents/leader.md and uses explore fan-out.'));
 		assert.ok(!codex.includes('{{include:'));
 		assert.ok(!codex.includes('{{agents-dir}}'));
@@ -180,8 +202,8 @@ describe('generated role bodies', () => {
 	test('fail the build when a role includes an unknown file', () => {
 		const root = createRepoCopy();
 		writeHarnessRole(root, 'reviewer', 'Reviewer intro\n{{include:no-such-core}}\n');
-		assert.throws(() => buildClaudeManifest(root), /unknown include "no-such-core"/);
-		assert.throws(() => buildCodexManifest(root), /unknown include "no-such-core"/);
+		assert.throws(() => claudeManifestOf(root), /unknown include "no-such-core"/);
+		assert.throws(() => codexManifestOf(root), /unknown include "no-such-core"/);
 	});
 
 	test('fail the build when an included file includes another file', () => {
@@ -189,15 +211,15 @@ describe('generated role bodies', () => {
 		writeHarnessRole(root, 'second-core', 'Second\n');
 		writeHarnessRole(root, 'review-core', 'First\n{{include:second-core}}\n');
 		writeHarnessRole(root, 'reviewer', '{{include:review-core}}\n');
-		assert.throws(() => buildClaudeManifest(root), /nested include/);
-		assert.throws(() => buildCodexManifest(root), /nested include/);
+		assert.throws(() => claudeManifestOf(root), /nested include/);
+		assert.throws(() => codexManifestOf(root), /nested include/);
 	});
 
 	test('leave an inline include token in a role body unchanged', () => {
 		const root = createRepoCopy();
 		writeHarnessRole(root, 'reviewer', 'Reviewer says {{include:review-core}} inline in a sentence.\n');
-		const claude = fileOf(buildClaudeManifest(root), '.claude/agents/reviewer.md');
-		const codex = fileOf(buildCodexManifest(root), '.codex/agents/reviewer.toml');
+		const claude = fileOf(claudeManifestOf(root), '.claude/agents/reviewer.md');
+		const codex = fileOf(codexManifestOf(root), '.codex/agents/reviewer.toml');
 		assert.ok(claude.includes('Reviewer says {{include:review-core}} inline in a sentence.'));
 		assert.ok(codex.includes('Reviewer says {{include:review-core}} inline in a sentence.'));
 	});
@@ -226,14 +248,14 @@ describe('generated role bodies', () => {
 		writeHarnessRole(
 			root,
 			'review-core',
-			`${source.replace(/\s+$/, '')}\n\nCore issues look like {{project:tracker.issue_prefix}}123; backend docs live in {{project:environments.backend.docs.path}}.\n`,
+			`${source.replace(/\s+$/, '')}\n\nCore issues look like {{project:tracker.issue_prefix}}123; harness docs live in {{project:environments.harness.docs.path}}.\n`,
 		);
 		const binding = loadProjectBinding(root);
-		const backend = binding.environments.find((environment) => environment.id === 'backend');
-		const rendered = `Core issues look like ${binding.tracker.issue_prefix}123; backend docs live in ${backend?.docs.path}.`;
+		const harness = binding.environments.find((environment) => environment.id === 'harness');
+		const rendered = `Core issues look like ${binding.tracker.issue_prefix}123; harness docs live in ${harness?.docs.path}.`;
 		const core = readReviewCore(root);
-		const claude = buildClaudeManifest(root);
-		const codex = buildCodexManifest(root);
+		const claude = claudeManifestOf(root);
+		const codex = codexManifestOf(root);
 		const problems = [];
 		for (const role of REVIEW_ROLES) {
 			const bodies = [
@@ -282,11 +304,11 @@ describe('generated role bodies', () => {
 		writeHarnessRole(root, 'second-core', 'Second core text {{agents-dir}}\n');
 		writeHarnessRole(root, 'reviewer', 'Intro\n{{include:first-core}}\nMiddle\n{{include:second-core}}\nOutro\n');
 
-		const claude = fileOf(buildClaudeManifest(root), '.claude/agents/reviewer.md');
+		const claude = fileOf(claudeManifestOf(root), '.claude/agents/reviewer.md');
 		assert.ok(claude.includes('Intro\nFirst core text Explore\nMiddle\nSecond core text .claude/agents\nOutro'));
 		assert.ok(!claude.includes('{{include:'));
 
-		const codex = fileOf(buildCodexManifest(root), '.codex/agents/reviewer.toml');
+		const codex = fileOf(codexManifestOf(root), '.codex/agents/reviewer.toml');
 		assert.ok(codex.includes('Intro\nFirst core text explore\nMiddle\nSecond core text .codex/agents\nOutro'));
 		assert.ok(!codex.includes('{{include:'));
 	});
@@ -488,8 +510,8 @@ describe('generated mode files', () => {
 			writeHarnessRole(root, `modes/${role}/${mode}`, `${role} ${mode} rules for {{project:tracker.issue_prefix}}123.\n`);
 		}
 		const prefix = loadProjectBinding(root).tracker.issue_prefix;
-		const claude = buildClaudeManifest(root);
-		const codex = buildCodexManifest(root);
+		const claude = claudeManifestOf(root);
+		const codex = codexManifestOf(root);
 		const problems = [];
 		for (const { role, mode } of modeEntries()) {
 			const claudeFile = claude.files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/${role}/${mode}.md`);
@@ -512,8 +534,8 @@ describe('generated mode files', () => {
 			'modes/test-writer/close',
 			'Close reads {{modes-dir}}/test-writer/red.md and {{agents-dir}}/leader.md with {{explore}}.\n',
 		);
-		const claude = buildClaudeManifest(root).files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/test-writer/close.md`);
-		const codex = buildCodexManifest(root).files.find((entry) => entry.path === `${CODEX_MODES_DIR}/test-writer/close.md`);
+		const claude = claudeManifestOf(root).files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/test-writer/close.md`);
+		const codex = codexManifestOf(root).files.find((entry) => entry.path === `${CODEX_MODES_DIR}/test-writer/close.md`);
 		assert.equal(claude?.content.toString('utf8'), 'Close reads .claude/agent-modes/test-writer/red.md and .claude/agents/leader.md with Explore.\n');
 		assert.equal(codex?.content.toString('utf8'), 'Close reads .codex/agent-modes/test-writer/red.md and .codex/agents/leader.md with explore.\n');
 	});
@@ -521,21 +543,21 @@ describe('generated mode files', () => {
 	test('should fail the build naming the mode source when it holds an unresolved token', () => {
 		const root = createRepoCopy();
 		writeHarnessRole(root, 'modes/test-writer/red', 'Red rules {{no-such-token}}\n');
-		assert.throws(() => buildClaudeManifest(root), /harness\/roles\/modes\/test-writer\/red\.md/);
-		assert.throws(() => buildCodexManifest(root), /harness\/roles\/modes\/test-writer\/red\.md/);
+		assert.throws(() => claudeManifestOf(root), /modes\/test-writer\/red\.md/);
+		assert.throws(() => codexManifestOf(root), /modes\/test-writer\/red\.md/);
 	});
 
 	test('should report a hand-edited or stale mode file when the drift check runs', () => {
 		const root = createRepoCopy();
-		writeManifest(root, buildManifest(root));
-		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
+		writeManifest(root, manifestOf(root));
+		assert.deepEqual(checkManifest(root, manifestOf(root)), []);
 		const edited = [`${CLAUDE_MODES_DIR}/test-writer/red.md`, `${CODEX_MODES_DIR}/test-writer/red.md`];
 		const stale = `${CODEX_MODES_DIR}/test-writer/retired.md`;
 		for (const path of [...edited, stale]) {
 			mkdirSync(dirname(join(root, path)), { recursive: true });
 			appendFileSync(join(root, path), 'Hand-edited line.\n');
 		}
-		const problems = checkManifest(root, buildManifest(root));
+		const problems = checkManifest(root, manifestOf(root));
 		assert.deepEqual([...problems].sort(), [...edited.map((path) => `differs: ${path}`), `stale: ${stale}`].sort());
 	});
 
@@ -673,8 +695,8 @@ describe('generated skills', () => {
 		].join('\n');
 		writeFileSync(join(skillDir, 'SKILL.md'), skill);
 
-		const claude = fileOf(buildClaudeManifest(root), '.claude/skills/fake-include-skill/SKILL.md');
-		const codex = fileOf(buildCodexManifest(root), '.codex/skills/fake-include-skill/SKILL.md');
+		const claude = fileOf(claudeManifestOf(root), '.claude/skills/fake-include-skill/SKILL.md');
+		const codex = fileOf(codexManifestOf(root), '.codex/skills/fake-include-skill/SKILL.md');
 		assert.equal(claude, skill);
 		assert.equal(codex, skill);
 	});
@@ -689,8 +711,8 @@ describe('continue-agent token', () => {
 		const root = createRepoCopy();
 		writeHarnessRole(root, 'reviewer', 'Continue it with [{{continue-agent}}] now.\n');
 		const rendered = [
-			['Claude', fileOf(buildClaudeManifest(root), `${CLAUDE_AGENTS_DIR}/reviewer.md`), claudeContinuation],
-			['Codex', fileOf(buildCodexManifest(root), `${CODEX_AGENTS_DIR}/reviewer.toml`), codexContinuation],
+			['Claude', fileOf(claudeManifestOf(root), `${CLAUDE_AGENTS_DIR}/reviewer.md`), claudeContinuation],
+			['Codex', fileOf(codexManifestOf(root), `${CODEX_AGENTS_DIR}/reviewer.toml`), codexContinuation],
 		];
 		for (const [label, body, expected] of rendered) {
 			const match = body.match(/Continue it with \[(.*)\] now\./);

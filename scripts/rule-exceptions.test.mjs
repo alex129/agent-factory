@@ -2,19 +2,129 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { dirname, join, matchesGlob } from 'node:path';
+import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { lineNumberAt } from '../ci/lint-e2e-stability.mjs';
-import { HARNESS_ENVIRONMENT, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS, renderEnvironmentConfigBlock } from './build.mjs';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { environmentsWithHarness, HARNESS_ENVIRONMENT, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS, renderEnvironmentConfigBlock } from './build.mjs';
 import { loadProjectBinding, PROJECT_BINDING_FILE, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 import { aggregate } from './run-metrics.mjs';
 import { parseMetricsFile } from './run-metrics-block.mjs';
 
-const repoRoot = process.env.RULE_EXCEPTIONS_ROOT ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+const visualSnapshotsExclusion = 'apps/backend/tests/integration/worksheet-report/visual/__snapshots__/**';
+
+const SAMPLE_CORE_ENTRIES = [
+	'roles',
+	'modes',
+	'skills',
+	'skill-evals',
+	'docs',
+	'scripts',
+	'hooks',
+	'harness',
+	'package.json',
+	'roles.yaml',
+	'instructions.md',
+	'term-check.yaml',
+];
+
+const SAMPLE_PRE_COMMIT_FORMAT = 'pnpm exec biome check --write --staged --files-ignore-unknown=true --no-errors-on-unmatched';
+
+const SAMPLE_PRE_COMMIT = [
+	'pnpm harness:build',
+	'git add .claude/agents .claude/agent-modes .claude/skills .claude/rules .claude/settings.json CLAUDE.md .codex AGENTS.md openspec/config.yaml .gitattributes .gitignore .agent-factory',
+	'',
+	SAMPLE_PRE_COMMIT_FORMAT,
+	'git update-index --again',
+	'',
+].join('\n');
+
+const SAMPLE_EPIC_ROUTINE = [
+	'# Epic task implementer',
+	'',
+	'Run the next pending subtask of the epic with the leader protocol, unattended.',
+	'',
+	'1. Commits: Orchestration Protocol step 11 runs as `deliver-pr` › Commits states, without waiting for an order.',
+	'2. Preflight: `deliver-pr` › Base sync, Push and Preflight, in that order.',
+	'3. Pull request: `deliver-pr` › Pull request, its Plan section being the step 5 plan.',
+	'4. CI loop: `deliver-pr` › CI loop, with the local tier only as every fix verification.',
+	'5. Cleanup: `deliver-pr` › Progress cleanup, then `deliver-pr` › Watch.',
+	'',
+	'## Questions',
+	'',
+	'   d. **A genuine doubt**: the sources are silent and the choice is costly to reverse. Record it as a structured entry for the pull request and go on.',
+	'',
+].join('\n');
+
+const SAMPLE_NIGHTLY_ROUTINE = [
+	'# Nightly repair',
+	'',
+	'Read the failures of the nightly run, fix them on a repair branch and open a pull request.',
+	'',
+	'Dispatch the Preflight of the repair branch with `gh api -X POST repos/<owner>/<repo>/actions/workflows/preflight.yml/dispatches -f ref=<branch>`.',
+	'',
+].join('\n');
+
+const SAMPLE_E2E_DOMAINS = {
+	'apps/web/e2e/domain': ['work-orders', 'technicians'],
+	'apps/mobile/e2e/domain': ['work-orders'],
+};
+
+const SAMPLE_DOMAIN_SKILLS = {
+	'.agents/skills/web-e2e-tests/SKILL.md': 'apps/web/e2e/domain',
+	'.agents/skills/mobile-testing/SKILL.md': 'apps/mobile/e2e/domain',
+};
+
+function writeSampleFile(root, relativePath, content) {
+	const file = join(root, relativePath);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, content);
+}
+
+function sampleBindingText() {
+	const binding = parseYaml(readFileSync(join(PACKAGE_ROOT, PROJECT_BINDING_FILE), 'utf8'));
+	binding.review_seal.excluded_paths = [visualSnapshotsExclusion];
+	binding.ci.pre_commit = '.husky/pre-commit';
+	binding.ci.pre_commit_format = SAMPLE_PRE_COMMIT_FORMAT;
+	return stringifyYaml(binding, { lineWidth: 0 });
+}
+
+function domainSkillText(name, domains) {
+	const folders = SAMPLE_E2E_DOMAINS[domains].map((folder) => `- \`${domains}/${folder}/\``).join('\n');
+	return `---\nname: ${name}\ndescription: Use when writing an e2e test.\n---\n\n# ${name}\n\nDomain folders:\n\n${folders}\n`;
+}
+
+function createSampleProject() {
+	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-sample-'));
+	for (const entry of SAMPLE_CORE_ENTRIES) cpSync(join(PACKAGE_ROOT, entry), join(root, entry), { recursive: true });
+	writeSampleFile(root, PROJECT_BINDING_FILE, sampleBindingText());
+	writeSampleFile(root, '.husky/pre-commit', SAMPLE_PRE_COMMIT);
+	writeSampleFile(root, '.claude/routines/epic-task-implementer.md', SAMPLE_EPIC_ROUTINE);
+	writeSampleFile(root, '.claude/routines/nightly-repair.md', SAMPLE_NIGHTLY_ROUTINE);
+	writeSampleFile(root, '.claude/settings.json', '{}\n');
+	for (const [domains, folders] of Object.entries(SAMPLE_E2E_DOMAINS)) {
+		for (const folder of folders) writeSampleFile(root, `${domains}/${folder}/flow.integration.test.ts`, '');
+	}
+	for (const [skill, domains] of Object.entries(SAMPLE_DOMAIN_SKILLS)) writeSampleFile(root, skill, domainSkillText(dirname(skill).split('/').at(-1), domains));
+	return root;
+}
+
+const sampleRoot = process.env.RULE_EXCEPTIONS_ROOT === undefined ? createSampleProject() : null;
+
+after(() => {
+	if (sampleRoot !== null) rmSync(sampleRoot, { recursive: true, force: true });
+});
+
+const repoRoot = process.env.RULE_EXCEPTIONS_ROOT ?? sampleRoot;
+
+function lineNumberAt(source, offset) {
+	return source.slice(0, offset).split('\n').length;
+}
 
 const projectPassSource =
-	/(?:^|\/)(harness\/(?:roles\/(?:modes\/[^/]+\/)?[^/]+|instructions|rules\/[^/]+)\.md|\.agents\/skills\/([^/]+)\/SKILL\.md)$/;
+	/(?:^|\/)((?:roles\/[^/]+|modes\/[^/]+\/[^/]+|instructions|harness\/rules\/[^/]+)\.md|skills\/([^/]+)\/SKILL\.md)$/;
 
 const projectTokenSpan = /\{\{project(?:-block)?:[^}]*\}\}/g;
 
@@ -30,7 +140,9 @@ function projectPassFile(absolutePath) {
 	const match = absolutePath.match(projectPassSource);
 	if (match === null) return null;
 	if (match[2] !== undefined && !PROCESS_SKILLS.includes(match[2])) return null;
-	return { root: absolutePath.slice(0, absolutePath.length - match[1].length), file: match[1] };
+	const root = absolutePath.slice(0, absolutePath.length - match[1].length);
+	if (root.endsWith('.agents/')) return null;
+	return { root, file: match[1] };
 }
 
 function readSourceText(absolutePath, encoding) {
@@ -50,10 +162,10 @@ function repoText(path) {
 }
 
 const sourceGlobs = [
-	{ dir: 'harness/roles', match: (name) => name.endsWith('.md') },
-	{ dir: 'harness/roles/modes', match: (name) => name.endsWith('.md'), recursive: true },
-	{ dir: '.claude/routines', match: (name) => name.endsWith('.md') },
-	{ dir: '.agents/skills', match: (name) => name === 'SKILL.md', recursive: true },
+	{ dir: 'roles', match: (name) => name.endsWith('.md') },
+	{ dir: 'modes', match: (name) => name.endsWith('.md'), recursive: true },
+	{ dir: '.claude/routines', match: (name) => name.endsWith('.md'), optional: true },
+	{ dir: 'skills', match: (name) => name === 'SKILL.md', recursive: true },
 ];
 
 const governedRules = [
@@ -63,7 +175,7 @@ const governedRules = [
 		scope: 'block',
 		exception: /nightly-repair|the digest declares that failure in scope/,
 		exceptionLabel: 'nightly-repair or the digest declares that failure in scope',
-		pinnedFiles: ['harness/roles/test-writer.md', 'harness/roles/reviewer-tests.md', '.agents/skills/web-e2e-tests/SKILL.md'],
+		pinnedFiles: ['roles/test-writer.md', 'roles/reviewer-tests.md'],
 	},
 	{
 		name: 'a failing verification status forces CHANGES_REQUESTED',
@@ -71,7 +183,7 @@ const governedRules = [
 		scope: 'file',
 		exception: /PR-CI carve-out/,
 		exceptionLabel: 'PR-CI carve-out',
-		pinnedFiles: ['harness/roles/review-core.md'],
+		pinnedFiles: ['roles/review-core.md'],
 	},
 	{
 		name: 'a missing TEST RESULTS block is a CRITICAL process failure',
@@ -80,19 +192,19 @@ const governedRules = [
 		exception:
 			/^(?=[\s\S]*Backward Compatibility rule on a missing `--- TEST RESULTS ---` block)(?=[\s\S]*never report their absence as a process failure)/,
 		exceptionLabel: 'PROPOSAL-mode exemption',
-		pinnedFiles: ['harness/roles/review-core.md'],
+		pinnedFiles: ['roles/review-core.md'],
 	},
 ];
 
 const listItemStart = /^\s*(?:[-*]|\d+\.)\s/;
 
-const ownershipGlobs = [...sourceGlobs, { dir: 'docs/harness', match: (name) => name.endsWith('.md') }];
+const ownershipGlobs = [...sourceGlobs, { dir: 'docs', match: (name) => name.endsWith('.md') }];
 
-const skillOwner = '.agents/skills/openspec-audit-proposal/SKILL.md';
+const skillOwner = 'skills/openspec-audit-proposal/SKILL.md';
 
-const deliverPrSkillPath = '.agents/skills/deliver-pr/SKILL.md';
+const deliverPrSkillPath = 'skills/deliver-pr/SKILL.md';
 
-const leaderRolePath = 'harness/roles/leader.md';
+const leaderRolePath = 'roles/leader.md';
 
 function leaderRole() {
 	return readSourceText(join(repoRoot, leaderRolePath), 'utf8');
@@ -102,19 +214,19 @@ function leaderRoleSource() {
 	return readFileSync(join(repoRoot, leaderRolePath), 'utf8');
 }
 
-const testWriterRedModePath = 'harness/roles/modes/test-writer/red.md';
+const testWriterRedModePath = 'modes/test-writer/red.md';
 
-const testWriterFixModePath = 'harness/roles/modes/test-writer/fix.md';
+const testWriterFixModePath = 'modes/test-writer/fix.md';
 
-const reviewCoreDeltaModePath = 'harness/roles/modes/review-core/delta.md';
+const reviewCoreDeltaModePath = 'modes/review-core/delta.md';
 
-const reviewCoreRolePath = 'harness/roles/review-core.md';
+const reviewCoreRolePath = 'roles/review-core.md';
 
 function reviewCoreRole() {
 	return readSourceText(join(repoRoot, reviewCoreRolePath), 'utf8');
 }
 
-const harnessReadmePath = 'docs/harness/README.md';
+const harnessReadmePath = 'docs/README.md';
 
 function harnessReadme() {
 	return readSourceText(join(repoRoot, harnessReadmePath), 'utf8');
@@ -132,7 +244,7 @@ function nightlyRoutine() {
 	return readSourceText(join(repoRoot, nightlyRoutinePath), 'utf8');
 }
 
-const taskSkillPath = '.agents/skills/task/SKILL.md';
+const taskSkillPath = 'skills/task/SKILL.md';
 
 function taskSkill() {
 	return readSourceText(join(repoRoot, taskSkillPath), 'utf8');
@@ -178,7 +290,7 @@ const ownedRules = [
 	{
 		name: 'Conformance rule: a task ticked as done but not implemented is CRITICAL',
 		signature: /ticked\s+(as\s+)?done\s+(in\s+tasks\.md\s+)?but\s+not\s+(actually\s+)?implemented/,
-		owners: ['harness/roles/reviewer-correctness.md'],
+		owners: ['roles/reviewer-correctness.md'],
 	},
 	{
 		name: 'Leader Claims rule: a claim is verified against the code and is never a mitigation',
@@ -189,12 +301,12 @@ const ownedRules = [
 	{
 		name: 'R14 New symbol definition',
 		signature: /new public method (added )?to an existing class/,
-		owners: ['harness/roles/search-before-create.md'],
+		owners: ['roles/search-before-create.md'],
 	},
 	{
 		name: 'D12 Open-Item resume',
 		signature: /\*\*ANSWERED\*\* when a human \(unsigned\) reply/,
-		owners: ['.agents/skills/proposer-routine-procedure/SKILL.md'],
+		owners: ['skills/proposer-routine-procedure/SKILL.md'],
 	},
 	{
 		name: 'D12 Step-9 hard signal',
@@ -210,7 +322,7 @@ const ownedRules = [
 	{
 		name: 'Blast radius before the panel',
 		signature: /Blast radius before the panel|Blast radius \(step 7\.8\)|let them re-derive the blast radius/,
-		owners: [leaderRolePath, '.agents/skills/code-review-pr/SKILL.md'],
+		owners: [leaderRolePath, 'skills/code-review-pr/SKILL.md'],
 	},
 	{
 		name: 'Post-approval round cap',
@@ -250,12 +362,12 @@ const ownedRules = [
 	{
 		name: 'Valid destination of a learning the queuing pull request modified',
 		signature: /the queuing pull request itself modified|is still a valid destination/,
-		owners: ['.agents/skills/curate-learnings/SKILL.md'],
+		owners: ['skills/curate-learnings/SKILL.md'],
 	},
 	{
 		name: 'Harness prose is covered only by the structural checks',
 		signature: /\bonly checks? over (?:the )?harness prose\b|\bharness prose\b[^.\n]{0,40}\bonly\b[^.\n]{0,40}\bstructural checks?\b/i,
-		owners: ['harness/roles/test-writer.md'],
+		owners: ['roles/test-writer.md'],
 	},
 	{
 		name: 'Harness prose and harness code entry members',
@@ -265,7 +377,7 @@ const ownedRules = [
 	{
 		name: 'Stated elsewhere: every stated copy of a changed behaviour, sibling scenarios included, is brought in line in the same round',
 		signature: /\bsibling scenario\b[^.\n]{0,80}\bnever defers?\b/,
-		owners: ['harness/roles/implementer.md'],
+		owners: ['roles/implementer.md'],
 	},
 	{
 		name: 'Stated elsewhere: the leader routes every handed-on hit in the same round through the rule that owns it',
@@ -275,12 +387,12 @@ const ownedRules = [
 	{
 		name: 'Stated elsewhere: a main-spec hit the change spec delta already modifies is neither acted on nor handed on',
 		signature: /\bspec delta already modifies\b[^.\n]{0,80}\bnot hand it on\b/,
-		owners: ['harness/roles/implementer.md'],
+		owners: ['roles/implementer.md'],
 	},
 	{
 		name: 'Stated elsewhere: a doc hit in a harness source outside a harness block is handed on, never updated',
 		signature: /\bdoc is a harness source\b[^.\n]{0,120}\bnot a harness block\b/,
-		owners: ['harness/roles/implementer.md'],
+		owners: ['roles/implementer.md'],
 	},
 	{
 		name: 'Stated elsewhere: a stale main spec handed on in a fix round gets the spec-update fix batch, never a relaunched step-7.4 batch',
@@ -340,7 +452,8 @@ function assertStatedByOwnersOnly(root, rule, files) {
 
 function collectSourceFiles(root, globs = sourceGlobs) {
 	const files = [];
-	for (const { dir, match, recursive } of globs) {
+	for (const { dir, match, recursive, optional } of globs) {
+		if (optional === true && !existsSync(join(root, dir))) continue;
 		const found = [];
 		const walk = (current) => {
 			for (const entry of readdirSync(join(root, current), { withFileTypes: true })) {
@@ -350,7 +463,7 @@ function collectSourceFiles(root, globs = sourceGlobs) {
 			}
 		};
 		walk(dir);
-		assert.ok(found.length > 0, `source glob "${dir}" yields no files`);
+		assert.ok(found.length > 0 || optional === true, `source glob "${dir}" yields no files`);
 		files.push(...found);
 	}
 	return files.sort();
@@ -358,9 +471,9 @@ function collectSourceFiles(root, globs = sourceGlobs) {
 
 function roleAndProcessSkillSources() {
 	return collectSourceFiles(repoRoot, [
-		{ dir: 'harness/roles', match: (name) => name.endsWith('.md') },
-		{ dir: '.agents/skills', match: (name) => name === 'SKILL.md', recursive: true },
-	]).filter((path) => path.startsWith('harness/') || PROCESS_SKILLS.some((skill) => path === join('.agents/skills', skill, 'SKILL.md')));
+		{ dir: 'roles', match: (name) => name.endsWith('.md') },
+		{ dir: 'skills', match: (name) => name === 'SKILL.md', recursive: true },
+	]).filter((path) => path.startsWith('roles/') || PROCESS_SKILLS.some((skill) => path === join('skills', skill, 'SKILL.md')));
 }
 
 function blockRange(lines, index) {
@@ -425,13 +538,23 @@ function numberedStepOf(leader, number) {
 	return next === -1 ? leader.slice(start) : leader.slice(start, start + 1 + next);
 }
 
+function copyOwnershipSources(root) {
+	for (const { dir } of ownershipGlobs) {
+		if (existsSync(join(repoRoot, dir))) cpSync(join(repoRoot, dir), join(root, dir), { recursive: true });
+		else mkdirSync(join(root, dir), { recursive: true });
+	}
+	for (const routine of [epicRoutinePath, nightlyRoutinePath]) {
+		if (!existsSync(join(root, routine))) writeFileSync(join(root, routine), 'plain\n');
+	}
+}
+
 function plantOwnedRuleTree(root, owner, ownerText, routines) {
 	for (const { dir } of ownershipGlobs) mkdirSync(join(root, dir), { recursive: true });
-	mkdirSync(join(root, '.agents/skills/plain'), { recursive: true });
-	writeFileSync(join(root, '.agents/skills/plain/SKILL.md'), 'plain\n');
-	writeFileSync(join(root, 'harness/roles/plain.md'), 'plain\n');
-	writeFileSync(join(root, 'harness/roles/modes/plain.md'), 'plain\n');
-	writeFileSync(join(root, 'docs/harness/README.md'), 'plain\n');
+	mkdirSync(join(root, 'skills/plain'), { recursive: true });
+	writeFileSync(join(root, 'skills/plain/SKILL.md'), 'plain\n');
+	writeFileSync(join(root, 'roles/plain.md'), 'plain\n');
+	writeFileSync(join(root, 'modes/plain.md'), 'plain\n');
+	writeFileSync(join(root, 'docs/README.md'), 'plain\n');
 	for (const routine of routines) writeFileSync(join(root, routine), 'plain\n');
 	mkdirSync(join(root, dirname(owner)), { recursive: true });
 	writeFileSync(join(root, owner), ownerText);
@@ -487,17 +610,17 @@ test('the guard reports file:line for a governed statement lacking its exception
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 	try {
 		for (const { dir } of sourceGlobs) mkdirSync(join(root, dir, 'nested'), { recursive: true });
-		writeFileSync(join(root, 'harness/roles/ok.md'), 'Failing tests are reported, not patched, except under nightly-repair.\n');
-		writeFileSync(join(root, 'harness/roles/bad.md'), 'intro\n\n- Pre-existing failures are reported, not patched.\n');
+		writeFileSync(join(root, 'roles/ok.md'), 'Failing tests are reported, not patched, except under nightly-repair.\n');
+		writeFileSync(join(root, 'roles/bad.md'), 'intro\n\n- Pre-existing failures are reported, not patched.\n');
 		writeFileSync(join(root, '.claude/routines/bad.md'), 'Failing tests = automatic `CHANGES_REQUESTED`.\n');
 		writeFileSync(join(root, '.claude/routines/ok.md'), 'Failing tests = automatic `CHANGES_REQUESTED`. PR-CI carve-out applies.\n');
-		writeFileSync(join(root, '.agents/skills/nested/SKILL.md'), 'plain\n');
-		writeFileSync(join(root, 'harness/roles/modes/nested/plain.md'), 'plain\n');
+		writeFileSync(join(root, 'skills/nested/SKILL.md'), 'plain\n');
+		writeFileSync(join(root, 'modes/nested/plain.md'), 'plain\n');
 
 		const files = collectSourceFiles(root);
 		const [patchRule, verdictRule] = governedRules;
 
-		assert.deepEqual(findOffenders(root, patchRule, files), ['harness/roles/bad.md:3']);
+		assert.deepEqual(findOffenders(root, patchRule, files), ['roles/bad.md:3']);
 		assert.deepEqual(findOffenders(root, verdictRule, files), ['.claude/routines/bad.md:1']);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -560,22 +683,22 @@ test('should fail naming the owner file and the copy file:line when an owned rul
 test('a rule signature pasted into a non-owner file is reported', () => {
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 	try {
-		for (const { dir } of ownershipGlobs) cpSync(join(repoRoot, dir), join(root, dir), { recursive: true });
+		copyOwnershipSources(root);
 		const files = collectSourceFiles(root, ownershipGlobs);
 		for (const rule of ownedRules) assert.deepEqual(findRestatements(root, rule, files), [], `${rule.name} already restated in the copied tree`);
 
 		const pastes = [
-			['harness/roles/implementer.md', 'The proposal audit belongs to the spec flow only.\n', 'R3 Light audit belongs to the spec flow'],
-			['docs/harness/README.md', '\n## Audit record\n', 'R7 review.md and Audit record'],
+			['roles/implementer.md', 'The proposal audit belongs to the spec flow only.\n', 'R3 Light audit belongs to the spec flow'],
+			['docs/README.md', '\n## Audit record\n', 'R7 review.md and Audit record'],
 			['.claude/routines/epic-task-implementer.md', 'Verdicts of APPROVED means no unresolved CRITICAL.\n', 'A prior-finding states and verdict'],
 			[
-				'harness/roles/reviewer.md',
+				'roles/reviewer.md',
 				"The leader writes `review.md`, only in the spec flow (`openspec-propose`, the proposer routines' `unattended` audit).\n",
 				'B leader writes review.md only in the spec flow',
 			],
 			['.claude/routines/epic-task-implementer.md', 'Ask the user before the fix batch; the answer joins the fix list.\n', 'R5 Two audit contexts'],
-			['harness/roles/test-writer.md', 'The leader never adds, removes, renumbers or retags the breakdown.\n', 'R9 Frozen breakdown'],
-			['harness/roles/leader.md', 'grep -n x openspec/changes/*/specs/y/spec.md\n', 'R12 Overlapping changes'],
+			['roles/test-writer.md', 'The leader never adds, removes, renumbers or retags the breakdown.\n', 'R9 Frozen breakdown'],
+			['roles/leader.md', 'grep -n x openspec/changes/*/specs/y/spec.md\n', 'R12 Overlapping changes'],
 		];
 		for (const [file, line, ruleName] of pastes) {
 			const rule = ownedRules.find((candidate) => candidate.name === ruleName);
@@ -590,11 +713,11 @@ test('a rule signature pasted into a non-owner file is reported', () => {
 test('R14 New symbol definition pasted into the conventions lens source or the PR review skill is reported', () => {
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 	try {
-		for (const { dir } of ownershipGlobs) cpSync(join(repoRoot, dir), join(root, dir), { recursive: true });
+		copyOwnershipSources(root);
 		const files = collectSourceFiles(root, ownershipGlobs);
 		const rule = ownedRules.find((candidate) => candidate.name === 'R14 New symbol definition');
-		const lens = 'harness/roles/reviewer-conventions.md';
-		const skill = '.agents/skills/code-review-pr/SKILL.md';
+		const lens = 'roles/reviewer-conventions.md';
+		const skill = 'skills/code-review-pr/SKILL.md';
 		assert.ok(files.includes(lens) && files.includes(skill), 'the conventions lens or the PR review skill is not a scanned source');
 		assert.deepEqual(findRestatements(root, rule, files), []);
 
@@ -602,7 +725,7 @@ test('R14 New symbol definition pasted into the conventions lens source or the P
 		assert.deepEqual(findRestatements(root, rule, files), [lens]);
 
 		appendFileSync(join(root, skill), 'Count a new public method to an existing class as a new symbol.\n');
-		assert.deepEqual(findRestatements(root, rule, files), [skill, lens]);
+		assert.deepEqual(findRestatements(root, rule, files), [lens, skill]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -700,7 +823,7 @@ test('the step-9 hard signal signature matches the leader alone and not the genu
 test('the re-plan bound pasted into a routine or a skill is reported as a restatement outside the leader', () => {
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 	try {
-		for (const { dir } of ownershipGlobs) cpSync(join(repoRoot, dir), join(root, dir), { recursive: true });
+		copyOwnershipSources(root);
 		const files = collectSourceFiles(root, ownershipGlobs);
 		const rule = ownedRules.find((candidate) => candidate.name === 'Autonomous re-plan bounds');
 		assert.ok(rule, 'the owned rules lost Autonomous re-plan bounds');
@@ -708,7 +831,7 @@ test('the re-plan bound pasted into a routine or a skill is reported as a restat
 		appendFileSync(join(root, epicRoutinePath), 'The leader makes one amendment per run.\n');
 		assert.deepEqual(findRestatements(root, rule, files), [epicRoutinePath]);
 		appendFileSync(join(root, deliverPrSkillPath), 'A run makes at most one amendment.\n');
-		assert.deepEqual(findRestatements(root, rule, files), [deliverPrSkillPath, epicRoutinePath]);
+		assert.deepEqual(findRestatements(root, rule, files), [epicRoutinePath, deliverPrSkillPath]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -807,7 +930,7 @@ test('should fail naming each harness source that instructs an agent to pin the 
 
 test('should match an instruction to pin a clause wording and its paraphrase but not the exact-output claim rule when the clause-pin signature is calibrated', () => {
 	for (const instruction of [
-		'write a row in `scripts/harness/rule-exceptions.test.mjs` that fails when the clause is reverted to its previous wording',
+		'write a row in `scripts/rule-exceptions.test.mjs` that fails when the clause is reverted to its previous wording',
 		'the expected result is that it must exit non-zero once the clause goes back to its previous wording',
 		'add a harness test that turns red if the clause returns to the old text',
 		'pin each reworded clause against its prior wording in a harness test',
@@ -845,7 +968,7 @@ test('should name no removed {change}_guardrails round in any harness source whe
 	assert.deepEqual(namers, [], 'a harness source still names the removed `{change}_guardrails` round');
 });
 
-const implementerRolePath = 'harness/roles/implementer.md';
+const implementerRolePath = 'roles/implementer.md';
 
 const removedPhrases = [
 	{ file: taskSkillPath, phrase: /review freshness check|Freshness Check/i },
@@ -855,12 +978,12 @@ const removedPhrases = [
 	{ file: leaderRolePath, phrase: /it touches harness sources or docs,/ },
 	{ file: harnessReadmePath, phrase: /mirror the leader protocol by hand/ },
 	{
-		file: '.agents/skills/proposer-routine-procedure/SKILL.md',
+		file: 'skills/proposer-routine-procedure/SKILL.md',
 		phrase:
 			/\bvertical (?:slices?|split|changes?)\b|\bsplit(?:s|ting)? (?:the |a |an |this |each )?(?:size-L )?(?:change|exploration)s?\b|\b(?:into|per) slices?\b/i,
 	},
 	{
-		file: '.agents/skills/openspec-archive-change/SKILL.md',
+		file: 'skills/openspec-archive-change/SKILL.md',
 		phrase: /mkdir -p openspec\/changes\/archive|\bmv openspec\/changes\/|Sync anyway|subagent_type/,
 	},
 	{ file: implementerRolePath, phrase: /openspec instructions apply/ },
@@ -894,7 +1017,7 @@ test('should report a removed phrase when it is planted back into its file', () 
 });
 
 test('the search-before-create fragment names no project path or symbol', () => {
-	const fragmentPath = 'harness/roles/search-before-create.md';
+	const fragmentPath = 'roles/search-before-create.md';
 	assert.ok(existsSync(join(repoRoot, fragmentPath)), `${fragmentPath} does not exist`);
 	const fragment = readSourceText(join(repoRoot, fragmentPath), 'utf8');
 	assert.doesNotMatch(fragment, /(^|[^\w])(apps|packages)\//, 'fragment names an apps/ or packages/ path');
@@ -905,7 +1028,7 @@ test('the search-before-create fragment names no project path or symbol', () => 
 
 test('should set the disable-model-invocation token skill-evals.mjs reads in the deliver-pr skill frontmatter', () => {
 	assert.ok(
-		readFileSync(join(repoRoot, 'scripts/harness/skill-evals.mjs'), 'utf8').includes("frontmatter['disable-model-invocation']"),
+		readFileSync(join(repoRoot, 'scripts/skill-evals.mjs'), 'utf8').includes("frontmatter['disable-model-invocation']"),
 		'skill-evals.mjs no longer reads the disable-model-invocation frontmatter key',
 	);
 	const frontmatter = deliverPrSkill().match(/^---\n([\s\S]*?)\n---/);
@@ -946,11 +1069,19 @@ test('should name every mutation of the pre-commit hook in hook order when leade
 const rewordGuard = 'RULE_EXCEPTIONS_REWORD_CHILD';
 
 const rewordCopyPaths = [
+	'roles',
+	'modes',
+	'skills',
+	'skill-evals',
+	'hooks',
 	'harness',
-	'.agents',
-	'docs/harness',
-	'scripts/harness',
+	'docs',
+	'scripts',
 	'package.json',
+	'roles.yaml',
+	'instructions.md',
+	'.agents',
+	'term-check.yaml',
 	'.claude/routines',
 	'.claude/settings.json',
 	'.husky/pre-commit',
@@ -958,7 +1089,7 @@ const rewordCopyPaths = [
 	'apps/mobile/e2e/domain',
 ];
 
-const testWriterRolePath = 'harness/roles/test-writer.md';
+const testWriterRolePath = 'roles/test-writer.md';
 
 const meaningPreservingSwaps = [
 	[/\bthen\b/g, 'after that'],
@@ -1022,7 +1153,7 @@ test('should keep every test of this file green when a leader step-5 harness row
 }, () => {
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-reword-'));
 	try {
-		for (const path of rewordCopyPaths) {
+		for (const path of rewordCopyPaths.filter((candidate) => existsSync(join(repoRoot, candidate)))) {
 			mkdirSync(dirname(join(root, path)), { recursive: true });
 			cpSync(join(repoRoot, path), join(root, path), { recursive: true });
 		}
@@ -1051,7 +1182,7 @@ const bannedEverywhere = ['planning-gate', 'Lowest-Open-Section'];
 const bannedPerFile = [
 	[leaderRolePath, ['get approval (single gate)', 'Ask to proceed', '"Which environment?', 'If ambiguous, ask the user']],
 	[taskSkillPath, ['Ask the user for approval', 'ask the user: "Which environment?']],
-	['scripts/harness/build.mjs', ["get the user's approval"]],
+	['scripts/build.mjs', ["get the user's approval"]],
 ];
 
 function findStartStops(root, files) {
@@ -1402,19 +1533,19 @@ test('should print the leader source with a count of 5 and exit 0 when git grep 
 test('a start stop pasted into a harness source is reported', () => {
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 	try {
-		for (const { dir } of ownershipGlobs) cpSync(join(repoRoot, dir), join(root, dir), { recursive: true });
-		mkdirSync(join(root, 'scripts/harness'), { recursive: true });
-		cpSync(join(repoRoot, 'scripts/harness/build.mjs'), join(root, 'scripts/harness/build.mjs'));
+		copyOwnershipSources(root);
+		mkdirSync(join(root, 'scripts'), { recursive: true });
+		cpSync(join(repoRoot, 'scripts/build.mjs'), join(root, 'scripts/build.mjs'));
 		const files = collectSourceFiles(root, ownershipGlobs);
 		assert.deepEqual(findStartStops(root, files), []);
 
-		appendFileSync(join(root, 'harness/roles/implementer.md'), 'Run the planning-gate first.\n');
-		assert.deepEqual(findStartStops(root, files), ['harness/roles/implementer.md: planning-gate']);
+		appendFileSync(join(root, 'roles/implementer.md'), 'Run the planning-gate first.\n');
+		assert.deepEqual(findStartStops(root, files), ['roles/implementer.md: planning-gate']);
 
-		appendFileSync(join(root, 'scripts/harness/build.mjs'), "\nget the user's approval\n");
+		appendFileSync(join(root, 'scripts/build.mjs'), "\nget the user's approval\n");
 		assert.deepEqual(findStartStops(root, files), [
-			'harness/roles/implementer.md: planning-gate',
-			"scripts/harness/build.mjs: get the user's approval",
+			'roles/implementer.md: planning-gate',
+			"scripts/build.mjs: get the user's approval",
 		]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -1432,15 +1563,15 @@ test('a missing source directory fails loudly', () => {
 
 const deletedSkills = ['openspec-apply-change', 'openspec-bulk-archive-change', 'openspec-sync-specs'];
 
-const deletedSkillScanFiles = ['harness/instructions.md', 'harness/roles.yaml'];
+const deletedSkillScanFiles = ['instructions.md', 'roles.yaml'];
 
 function findDeletedSkillMentions(root) {
 	const found = [];
 	for (const skill of deletedSkills) {
-		if (existsSync(join(root, '.agents/skills', skill))) found.push(`.agents/skills/${skill}/`);
+		if (existsSync(join(root, 'skills', skill))) found.push(`skills/${skill}/`);
 	}
 	const files = [
-		...collectSourceFiles(root, [...ownershipGlobs, { dir: 'harness/skill-evals', match: (name) => name.endsWith('.yaml') }]),
+		...collectSourceFiles(root, [...ownershipGlobs, { dir: 'skill-evals', match: (name) => name.endsWith('.yaml') }]),
 		...deletedSkillScanFiles,
 	];
 	for (const file of files) {
@@ -1459,34 +1590,34 @@ test('a planted deleted-skill folder or mention is reported', () => {
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 	try {
 		for (const { dir } of ownershipGlobs) mkdirSync(join(root, dir), { recursive: true });
-		writeFileSync(join(root, 'harness/roles/clean.md'), 'plain\n');
-		writeFileSync(join(root, 'harness/roles/modes/clean.md'), 'plain\n');
+		writeFileSync(join(root, 'roles/clean.md'), 'plain\n');
+		writeFileSync(join(root, 'modes/clean.md'), 'plain\n');
 		writeFileSync(join(root, '.claude/routines/clean.md'), 'plain\n');
-		mkdirSync(join(root, '.agents/skills/openspec-archive-change'), { recursive: true });
-		writeFileSync(join(root, '.agents/skills/openspec-archive-change/SKILL.md'), 'Run openspec archive.\n');
-		writeFileSync(join(root, 'docs/harness/README.md'), 'plain\n');
-		writeFileSync(join(root, 'harness/instructions.md'), 'plain\n');
-		writeFileSync(join(root, 'harness/roles.yaml'), 'roles: {}\n');
-		mkdirSync(join(root, 'harness/skill-evals'), { recursive: true });
-		writeFileSync(join(root, 'harness/skill-evals/openspec-archive-change.yaml'), 'skill: openspec-archive-change\n');
+		mkdirSync(join(root, 'skills/openspec-archive-change'), { recursive: true });
+		writeFileSync(join(root, 'skills/openspec-archive-change/SKILL.md'), 'Run openspec archive.\n');
+		writeFileSync(join(root, 'docs/README.md'), 'plain\n');
+		writeFileSync(join(root, 'instructions.md'), 'plain\n');
+		writeFileSync(join(root, 'roles.yaml'), 'roles: {}\n');
+		mkdirSync(join(root, 'skill-evals'), { recursive: true });
+		writeFileSync(join(root, 'skill-evals/openspec-archive-change.yaml'), 'skill: openspec-archive-change\n');
 		assert.deepEqual(findDeletedSkillMentions(root), []);
 
-		mkdirSync(join(root, '.agents/skills/openspec-sync-specs'), { recursive: true });
-		assert.deepEqual(findDeletedSkillMentions(root), ['.agents/skills/openspec-sync-specs/']);
+		mkdirSync(join(root, 'skills/openspec-sync-specs'), { recursive: true });
+		assert.deepEqual(findDeletedSkillMentions(root), ['skills/openspec-sync-specs/']);
 
-		appendFileSync(join(root, 'harness/roles.yaml'), 'skills: [openspec-apply-change]\n');
-		appendFileSync(join(root, 'docs/harness/README.md'), 'Run openspec-bulk-archive-change.\n');
-		appendFileSync(join(root, 'harness/instructions.md'), '`/openspec-sync-specs`\n');
+		appendFileSync(join(root, 'roles.yaml'), 'skills: [openspec-apply-change]\n');
+		appendFileSync(join(root, 'docs/README.md'), 'Run openspec-bulk-archive-change.\n');
+		appendFileSync(join(root, 'instructions.md'), '`/openspec-sync-specs`\n');
 		appendFileSync(
-			join(root, 'harness/skill-evals/openspec-archive-change.yaml'),
+			join(root, 'skill-evals/openspec-archive-change.yaml'),
 			'    why: "Applying tasks is openspec-apply-change, not archiving."\n',
 		);
 		assert.deepEqual(findDeletedSkillMentions(root), [
-			'.agents/skills/openspec-sync-specs/',
-			'docs/harness/README.md: openspec-bulk-archive-change',
-			'harness/skill-evals/openspec-archive-change.yaml: openspec-apply-change',
-			'harness/instructions.md: openspec-sync-specs',
-			'harness/roles.yaml: openspec-apply-change',
+			'skills/openspec-sync-specs/',
+			'docs/README.md: openspec-bulk-archive-change',
+			'skill-evals/openspec-archive-change.yaml: openspec-apply-change',
+			'instructions.md: openspec-sync-specs',
+			'roles.yaml: openspec-apply-change',
 		]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -1497,7 +1628,7 @@ test('the vertical split offer lives only in the openspec-explore gate sync bloc
 	const splitOffer = /\bvertical (?:slices?|split)\b|\bwhether to split\b|\bone exploration per slice\b|\bthe gate per slice\b/i;
 	const offenders = collectSourceFiles(repoRoot).filter((file) => {
 		const content = readSourceText(join(repoRoot, file), 'utf8');
-		if (file !== '.agents/skills/openspec-explore/SKILL.md') return splitOffer.test(content);
+		if (file !== 'skills/openspec-explore/SKILL.md') return splitOffer.test(content);
 		const gateStart = content.indexOf('<!-- BEGIN SYNC: gate -->');
 		const gateEnd = content.indexOf('<!-- END SYNC: gate -->');
 		assert.ok(gateStart !== -1 && gateEnd > gateStart, 'openspec-explore gate sync block is missing');
@@ -1515,7 +1646,7 @@ test('the vertical split offer lives only in the openspec-explore gate sync bloc
 const sealExclusionRule = {
 	name: 'Seal harness excluded-path list',
 	signature: /^(?=[\s\S]*graphify-out\/\*\*)(?=[\s\S]*openspec\/learnings\/\*\*)/,
-	owners: ['scripts/harness/review-seal.mjs'],
+	owners: ['scripts/review-seal.mjs'],
 };
 
 const sealProjectExclusionRule = {
@@ -1524,7 +1655,6 @@ const sealProjectExclusionRule = {
 	owners: [PROJECT_BINDING_FILE],
 };
 
-const visualSnapshotsExclusion = 'apps/backend/tests/integration/worksheet-report/visual/__snapshots__/**';
 
 test('the seal excluded-path list is stated only in the seal script and every source names the excluded subcommand instead', () => {
 	const [owner] = sealExclusionRule.owners;
@@ -1533,7 +1663,7 @@ test('the seal excluded-path list is stated only in the seal script and every so
 	assert.doesNotMatch(checker, sealProjectExclusionRule.signature, `${owner} states the project's visual-snapshot exclusion`);
 	const restatements = findRestatements(repoRoot, sealExclusionRule, ownershipFiles);
 	assert.deepEqual(restatements, [], `the seal harness excluded-path list restated outside ${owner} at:\n${restatements.join('\n')}`);
-	assert.ok(leaderRole().includes('`node scripts/harness/review-seal.mjs excluded`'), 'the leader no longer names the excluded subcommand');
+	assert.ok(leaderRole().includes('`node {{runtime-dir}}/scripts/review-seal.mjs excluded`'), 'the leader no longer names the excluded subcommand');
 });
 
 test("the visual-snapshot seal exclusion is stated only in the binding's review_seal.excluded_paths", () => {
@@ -1549,7 +1679,7 @@ test('the seal excluded-path list pasted into a routine or a skill is reported',
 	const root = mkdtempSync(join(tmpdir(), 'rule-exceptions-'));
 	try {
 		const [owner] = sealExclusionRule.owners;
-		const skill = '.agents/skills/plain/SKILL.md';
+		const skill = 'skills/plain/SKILL.md';
 		const files = plantOwnedRuleTree(
 			root,
 			owner,
@@ -1564,7 +1694,7 @@ test('the seal excluded-path list pasted into a routine or a skill is reported',
 		assert.deepEqual(findRestatements(root, sealExclusionRule, files), [epicRoutinePath]);
 
 		appendFileSync(join(root, skill), 'The seal skips `graphify-out/**` and `openspec/learnings/**`.\n');
-		assert.deepEqual(findRestatements(root, sealExclusionRule, files), [skill, epicRoutinePath]);
+		assert.deepEqual(findRestatements(root, sealExclusionRule, files), [epicRoutinePath, skill]);
 
 		assert.deepEqual(findRestatements(root, sealProjectExclusionRule, files), []);
 		appendFileSync(join(root, epicRoutinePath), `The seal also skips \`${visualSnapshotsExclusion}\`.\n`);
@@ -1581,7 +1711,7 @@ const e2eDomainSkills = [
 
 const migrationReversibilityFacts = ['schema.prisma', 'seed.ts', 'PrimitivesSchema'];
 
-const revertPlannerRolePath = 'harness/roles/revert-planner.md';
+const revertPlannerRolePath = 'roles/revert-planner.md';
 
 const staleE2eFixtureFacts = /no credit accounts are seeded|Available domains:/;
 
@@ -1599,9 +1729,9 @@ function namesE2eFolder(text, folder) {
 }
 
 function roleSourcePaths() {
-	return readdirSync(join(repoRoot, 'harness/roles'))
+	return readdirSync(join(repoRoot, 'roles'))
 		.filter((name) => name.endsWith('.md'))
-		.map((name) => `harness/roles/${name}`)
+		.map((name) => `roles/${name}`)
 		.sort();
 }
 
@@ -1649,18 +1779,21 @@ test('the revert-planner role names no migration-tool specifics outside binding 
 });
 
 test('the harness sources of the harness issue rules are the harness row Paths of the Environment Config, and no role or process skill restates those paths as a list', () => {
-	const harnessRow = renderEnvironmentConfigBlock(bindingFor(repoRoot))
+	const binding = bindingFor(repoRoot);
+	const harnessEnvironment = environmentsWithHarness(binding).find((environment) => environment.id === HARNESS_ENVIRONMENT.id);
+	assert.ok(harnessEnvironment, 'the binding has no harness environment');
+	const harnessRow = renderEnvironmentConfigBlock(binding)
 		.split('\n')
 		.find((row) => row.startsWith(`| ${HARNESS_ENVIRONMENT.id} |`));
 	assert.ok(harnessRow, 'the Environment Config has no harness row');
-	for (const path of HARNESS_ENVIRONMENT.paths) {
+	for (const path of harnessEnvironment.paths) {
 		assert.ok(harnessRow.includes(`\`${path}\``), `the Environment Config harness row does not carry the path ${path}`);
 	}
 	const restating = [];
 	for (const path of roleAndProcessSkillSources()) {
 		for (const paragraph of readFileSync(join(repoRoot, path), 'utf8').split(/\n\s*\n/)) {
-			const named = HARNESS_ENVIRONMENT.paths.filter((harnessPath) => paragraph.includes(`\`${harnessPath}\``));
-			if (named.length * 2 > HARNESS_ENVIRONMENT.paths.length) restating.push(`${path}: ${named.join(', ')}`);
+			const named = harnessEnvironment.paths.filter((harnessPath) => paragraph.includes(`\`${harnessPath}\``));
+			if (named.length * 2 > harnessEnvironment.paths.length) restating.push(`${path}: ${named.join(', ')}`);
 		}
 	}
 	assert.deepEqual(restating, [], 'a role or process skill restates the harness row Paths as a list instead of pointing to the Environment Config');
@@ -1697,7 +1830,7 @@ test('every step-3.6 bullet the task skill quotes exists in leader step 3.6', ()
 
 test('the deliver-pr skill exists and is listed in the leader skills of roles.yaml', () => {
 	deliverPrSkill();
-	const roles = readSourceText(join(repoRoot, 'harness/roles.yaml'), 'utf8');
+	const roles = readSourceText(join(repoRoot, 'roles.yaml'), 'utf8');
 	const leaderStart = roles.indexOf('\n  leader:');
 	assert.notEqual(leaderStart, -1, 'roles.yaml lost its leader role');
 	const leaderEnd = roles.indexOf('\n  implementer:', leaderStart);
@@ -1753,13 +1886,13 @@ test('every deliver-pr section the harness README points to is a section of the 
 });
 
 test('the deliver-pr skill has no skill eval and no Environment Config row of the leader names it', () => {
-	assert.equal(existsSync(join(repoRoot, 'harness/skill-evals/deliver-pr.yaml')), false, 'harness/skill-evals/deliver-pr.yaml exists');
+	assert.equal(existsSync(join(repoRoot, 'skill-evals/deliver-pr.yaml')), false, 'skill-evals/deliver-pr.yaml exists');
 	assert.ok(
 		markdownSection(leaderRoleSource(), 'Environment Config').split('\n').includes('{{project-block:environment-config}}'),
 		'the leader Environment Config is no longer rendered from the project binding',
 	);
 	const binding = loadProjectBinding(repoRoot);
-	const environments = [...binding.environments, HARNESS_ENVIRONMENT];
+	const environments = environmentsWithHarness(binding);
 	assert.deepEqual(
 		environments.filter((environment) => environment.skills.some((topic) => topic.names.includes('deliver-pr'))).map((environment) => environment.id),
 		[],
@@ -1775,7 +1908,7 @@ test('the deliver-pr skill has no skill eval and no Environment Config row of th
 });
 
 test('the openspec-to-linear epic description template carries exactly the Why and OpenSpec headings', () => {
-	const skill = readSourceText(join(repoRoot, '.agents/skills/openspec-to-linear/SKILL.md'), 'utf8');
+	const skill = readSourceText(join(repoRoot, 'skills/openspec-to-linear/SKILL.md'), 'utf8');
 	const epicStart = skill.indexOf('## Step 4: Create Epic in Linear');
 	const subtaskStart = skill.indexOf('## Step 5: Create Subtasks per Section');
 	assert.notEqual(epicStart, -1, 'openspec-to-linear lost its Step 4');
@@ -1790,7 +1923,7 @@ test('the openspec-to-linear epic description template carries exactly the Why a
 });
 
 test('should keep the legacy-scoped openspec-to-linear Step 5.5 section and point to it from Step 5', () => {
-	const skill = readSourceText(join(repoRoot, '.agents/skills/openspec-to-linear/SKILL.md'), 'utf8');
+	const skill = readSourceText(join(repoRoot, 'skills/openspec-to-linear/SKILL.md'), 'utf8');
 	const stepHeadings = [...skill.matchAll(/^## (Step 5\.5\b.*)$/gm)].map((match) => match[1].trim());
 	assert.deepEqual(
 		[stepHeadings, markdownSection(skill, 'Step 5: Create Subtasks per Section').includes('Step 5.5')],
@@ -1806,7 +1939,7 @@ test('leader step 1 records every phase run-metrics.mjs aggregates in the metric
 		.filter((line) => line.includes('`openspec/progress/metrics_{change}.md`'))
 		.join('\n');
 	assert.notEqual(metrics, '', 'leader step 1 does not name `openspec/progress/metrics_{change}.md`');
-	assert.ok(runMetricsPhases.length > 0, 'scripts/harness/run-metrics.mjs aggregates no phase');
+	assert.ok(runMetricsPhases.length > 0, 'scripts/run-metrics.mjs aggregates no phase');
 	for (const phase of runMetricsPhases) {
 		assert.ok(metrics.includes(`\`${phase}\``), `the step 1 metrics record lost the phase \`${phase}\``);
 	}
@@ -1817,8 +1950,8 @@ test('deliver-pr Pull request writes the one-line v4 run-metrics comment that th
 	const comment = bullet.match(/`<!-- run-metrics \{"v":4,[^`\n]*\} -->`/);
 	assert.ok(comment, 'the `## Métricas` section lost its one-line hidden `<!-- run-metrics {"v":4,…} -->` comment');
 	assert.ok(
-		bullet.slice(comment.index).includes('`node scripts/harness/run-metrics.mjs block '),
-		'the run-metrics comment is no longer the output of `node scripts/harness/run-metrics.mjs block`',
+		bullet.slice(comment.index).includes('`node {{runtime-dir}}/scripts/run-metrics.mjs block '),
+		'the run-metrics comment is no longer the output of `node {{runtime-dir}}/scripts/run-metrics.mjs block`',
 	);
 	for (const field of [
 		'v',
@@ -1869,8 +2002,8 @@ test('leader step 1 writes every identity line that run-metrics-block.mjs parseM
 
 test('leader step 10 takes the run-metrics comment from the run-metrics.mjs block subcommand', () => {
 	assert.ok(
-		leaderNumberedStep(10).includes('`node scripts/harness/run-metrics.mjs block '),
-		'leader step 10 no longer prints the run-metrics comment with `node scripts/harness/run-metrics.mjs block`',
+		leaderNumberedStep(10).includes('`node {{runtime-dir}}/scripts/run-metrics.mjs block '),
+		'leader step 10 no longer prints the run-metrics comment with `node {{runtime-dir}}/scripts/run-metrics.mjs block`',
 	);
 });
 
@@ -1881,8 +2014,8 @@ test('leader step 7b2 checks the red evidence with the red-evidence.mjs script',
 	const end = stepSeven.slice(start).search(/\n\s+b3\. \*\*/);
 	const stepB2 = end === -1 ? stepSeven.slice(start) : stepSeven.slice(start, start + end);
 	assert.ok(
-		stepB2.includes('`node scripts/harness/red-evidence.mjs <report>`'),
-		'leader step 7b2 no longer runs `node scripts/harness/red-evidence.mjs <report>`',
+		stepB2.includes('`node {{runtime-dir}}/scripts/red-evidence.mjs <report>`'),
+		'leader step 7b2 no longer runs `node {{runtime-dir}}/scripts/red-evidence.mjs <report>`',
 	);
 });
 
@@ -1890,8 +2023,8 @@ test('the harness README harness:metrics command is the package.json harness:met
 	const manifest = JSON.parse(readSourceText(join(repoRoot, 'package.json'), 'utf8'));
 	assert.equal(
 		manifest.scripts['harness:metrics'],
-		'node scripts/harness/run-metrics.mjs',
-		'package.json harness:metrics does not run scripts/harness/run-metrics.mjs',
+		'node scripts/run-metrics.mjs',
+		'package.json harness:metrics does not run scripts/run-metrics.mjs',
 	);
 	const entry = harnessReadme().match(/^- `pnpm harness:metrics` \(`([^`]+)`\)/m);
 	assert.ok(entry, 'the README lost its `pnpm harness:metrics` (`<command>`) line');
@@ -1900,13 +2033,13 @@ test('the harness README harness:metrics command is the package.json harness:met
 
 test('the harness README names the Metrics line that review-consolidate.mjs finalize prints', () => {
 	assert.ok(
-		readFileSync(join(repoRoot, 'scripts', 'harness', 'review-consolidate.mjs'), 'utf8').includes("'Metrics: '"),
+		readFileSync(join(repoRoot, 'scripts', 'review-consolidate.mjs'), 'utf8').includes("'Metrics: '"),
 		'review-consolidate.mjs finalize no longer prints a `Metrics:` line',
 	);
 	const metrics = sentencesOf(harnessReadme()).find((sentence) => sentence.includes('`Metrics: refuted=<r>'));
 	assert.ok(metrics, 'the README does not document the `Metrics: refuted=<r> …` line of finalize');
 	assert.ok(
-		metrics.includes('`node scripts/harness/review-consolidate.mjs finalize`'),
+		metrics.includes('`node .agent-factory/scripts/review-consolidate.mjs finalize`'),
 		'the README `Metrics:` line is not the one review-consolidate.mjs finalize prints',
 	);
 });
@@ -1917,12 +2050,13 @@ test('the harness README lists exactly the files package.json harness:test runs,
 	const listed = harnessReadme().match(/^- `pnpm harness:test` \(`([^`]+)`\)/m);
 	assert.ok(listed, 'the README lost its `pnpm harness:test` (`<command>`) line');
 	assert.equal(listed[1], script, 'the README harness:test command differs from package.json');
-	const run = script.split(/\s+/).filter((part) => part.endsWith('.test.mjs'));
-	const onDisk = readdirSync(join(repoRoot, 'scripts/harness'), { recursive: true })
+	const onDisk = readdirSync(join(repoRoot, 'scripts'), { recursive: true })
 		.map((name) => String(name).split('\\').join('/'))
 		.filter((name) => name.endsWith('.test.mjs'))
-		.map((name) => `scripts/harness/${name}`);
-	assert.deepEqual([...run].sort(), onDisk.sort(), 'harness:test does not run every *.test.mjs file under scripts/harness/, subfolders included');
+		.map((name) => `scripts/${name}`);
+	const patterns = script.split(/\s+/).filter((part) => part.endsWith('.test.mjs'));
+	const run = onDisk.filter((file) => patterns.some((pattern) => matchesGlob(file, pattern)));
+	assert.deepEqual([...run].sort(), onDisk.sort(), 'harness:test does not run every *.test.mjs file under scripts/, subfolders included');
 });
 
 const quotedLiteral = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g;

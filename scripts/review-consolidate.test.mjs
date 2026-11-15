@@ -86,7 +86,11 @@ function writeVerifier(root, id, verdict, proof) {
 }
 
 function run(root, args) {
-	const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: root, encoding: 'utf8' });
+	const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+		cwd: root,
+		env: { ...process.env, CLAUDE_PROJECT_DIR: SYNTHETIC_ROOT },
+		encoding: 'utf8',
+	});
 	return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
@@ -1690,7 +1694,31 @@ describe('finalize metrics line', () => {
 	});
 });
 
-const REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SYNTHETIC_ENVIRONMENTS = [
+	{ id: 'shared', label: 'Shared', tasks_rank: 0, paths: ['packages/shared/', 'packages/ui/'] },
+	{ id: 'backend', label: 'Backend', tasks_rank: 1, paths: ['apps/backend/'] },
+	{ id: 'web', label: 'Web', tasks_rank: 2, paths: ['apps/web/'] },
+	{ id: 'mobile', label: 'Mobile', tasks_rank: 2, paths: ['apps/mobile/'] },
+];
+
+function syntheticBinding() {
+	const text = readFileSync(join(PACKAGE_ROOT, 'harness', 'project.yaml'), 'utf8').split('environments.harness.').join('environments.backend.');
+	const binding = parseYaml(text);
+	const [template] = binding.environments;
+	binding.environments = SYNTHETIC_ENVIRONMENTS.map((environment) => ({ ...structuredClone(template), ...environment }));
+	return binding;
+}
+
+function writeProject(binding) {
+	const root = mkdtempSync(join(tmpdir(), 'review-consolidate-project-'));
+	roots.push(root);
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+	return root;
+}
+
+const SYNTHETIC_ROOT = writeProject(syntheticBinding());
 
 function outcome(action) {
 	try {
@@ -1712,19 +1740,19 @@ function bindingWithIntegrations(binding) {
 describe('environment list from the project binding', () => {
 	test('keeps the current environment order with harness last for the repository binding', () => {
 		assert.deepEqual(
-			outcome(() => environmentsFromBinding(loadProjectBinding(REPOSITORY_ROOT))),
+			outcome(() => environmentsFromBinding(loadProjectBinding(SYNTHETIC_ROOT))),
 			{ value: ['shared', 'backend', 'web', 'mobile', 'harness'] },
 		);
 	});
 
 	test('lists a new binding environment before harness', () => {
 		assert.deepEqual(
-			outcome(() => environmentsFromBinding(bindingWithIntegrations(loadProjectBinding(REPOSITORY_ROOT)))),
+			outcome(() => environmentsFromBinding(bindingWithIntegrations(loadProjectBinding(SYNTHETIC_ROOT)))),
 			{ value: ['shared', 'backend', 'web', 'mobile', 'integrations', 'harness'] },
 		);
 	});
 
-	test('should rank the lens reports by the binding of its own repository when the merge runs from a directory with no binding', () => {
+	test('should rank the lens reports by the binding of the resolved project root when the merge runs from a directory with no binding', () => {
 		const root = createEnv();
 		const shared = { category: 'Correctness', file: 'src/same.ts', line: 3, endLine: 3, claim: 'same subject breaks', evidence: 'same evidence' };
 		for (const env of ['web', 'harness', 'mobile', 'backend', 'shared']) writeLens(root, `correctness_${env}`, [finding(shared)]);
@@ -1750,7 +1778,7 @@ const REORDERED_ENVIRONMENTS = ['mobile', 'web', 'backend', 'shared', 'integrati
 const PR_CHANGE = 'pr-1';
 
 function repositoryBinding() {
-	return parseYaml(readFileSync(join(REPOSITORY_ROOT, BINDING_FILE), 'utf8'));
+	return syntheticBinding();
 }
 
 function reorderedBindingWithIntegrations() {
@@ -1764,17 +1792,17 @@ function reorderedBindingWithIntegrations() {
 
 function harnessScriptsCopy({ installed, binding = repositoryBinding() }) {
 	const root = createEnv();
-	cpSync(join(REPOSITORY_ROOT, 'scripts', 'harness'), join(root, 'scripts', 'harness'), { recursive: true });
+	cpSync(join(PACKAGE_ROOT, 'scripts'), join(root, '.agent-factory', 'scripts'), { recursive: true });
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	writeFileSync(join(root, BINDING_FILE), stringifyYaml(binding, { lineWidth: 0 }));
-	if (installed) symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+	if (installed) symlinkSync(join(PACKAGE_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
 	return root;
 }
 
 function runCopy(root, args) {
-	const env = { ...process.env };
+	const env = { ...process.env, CLAUDE_PROJECT_DIR: root };
 	delete env.NODE_PATH;
-	const result = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'review-consolidate.mjs'), ...args], {
+	const result = spawnSync(process.execPath, [join(root, '.agent-factory', 'scripts', 'review-consolidate.mjs'), ...args], {
 		cwd: root,
 		env,
 		encoding: 'utf8',

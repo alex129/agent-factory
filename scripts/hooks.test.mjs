@@ -22,15 +22,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
-import { approvalLogPath, projectRoot, recordAsk, recordDone, repositoryRoot } from '../../harness/hooks/lib/approval-log.mjs';
-import { parseJsonLines } from '../../harness/hooks/lib/json-lines.mjs';
+import { approvalLogPath, projectRoot, recordAsk, recordDone, repositoryRoot } from '../hooks/lib/approval-log.mjs';
+import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { buildClaudeManifest, buildCodexManifest, buildManifest, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS } from './build.mjs';
 import { loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 const { createReceiver, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } = await import('./otel-receiver.mjs');
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const hooksDir = join(repoRoot, 'harness', 'hooks');
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const hooksDir = join(repoRoot, 'hooks');
 const realRepoRoot = realpathSync(repoRoot);
 
 const hookSandbox = realpathSync(mkdtempSync(join(tmpdir(), 'hook-sandbox-')));
@@ -527,9 +527,9 @@ test('block-unscoped-test-runs blocks suites, directories, shards, scripts and c
 });
 
 const BURN_IN_ALLOWED = [
-	['web e2e file', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts'],
-	['mobile e2e file', 'node scripts/harness/burn-in.mjs mobile e2e/x.integration.test.ts'],
-	['backend integration file', 'node scripts/harness/burn-in.mjs backend tests/integration/a/b.integration.test.ts'],
+	['web e2e file', 'node .agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts'],
+	['mobile e2e file', 'node .agent-factory/scripts/burn-in.mjs mobile e2e/x.integration.test.ts'],
+	['backend integration file', 'node .agent-factory/scripts/burn-in.mjs backend tests/integration/a/b.integration.test.ts'],
 ];
 
 for (const [label, command] of BURN_IN_ALLOWED) {
@@ -539,12 +539,12 @@ for (const [label, command] of BURN_IN_ALLOWED) {
 }
 
 const BURN_IN_BLOCKED = [
-	['two files', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts e2e/flows/y.integration.test.ts'],
-	['a chained command', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts && git diff HEAD -- apps/web/src'],
-	['a command chained before it', 'git diff HEAD -- apps/web/src && node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts'],
-	['an unknown env', 'node scripts/harness/burn-in.mjs desktop e2e/flows/x.integration.test.ts'],
-	['a unit test file', 'node scripts/harness/burn-in.mjs web src/a.test.ts'],
-	['no file', 'node scripts/harness/burn-in.mjs web'],
+	['two files', 'node .agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts e2e/flows/y.integration.test.ts'],
+	['a chained command', 'node .agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts && git diff HEAD -- apps/web/src'],
+	['a command chained before it', 'git diff HEAD -- apps/web/src && node .agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts'],
+	['an unknown env', 'node .agent-factory/scripts/burn-in.mjs desktop e2e/flows/x.integration.test.ts'],
+	['a unit test file', 'node .agent-factory/scripts/burn-in.mjs web src/a.test.ts'],
+	['no file', 'node .agent-factory/scripts/burn-in.mjs web'],
 ];
 
 for (const [label, command] of BURN_IN_BLOCKED) {
@@ -554,12 +554,12 @@ for (const [label, command] of BURN_IN_BLOCKED) {
 }
 
 const BURN_IN_NON_CANONICAL = [
-	['an absolute runner path on a directory', `node ${repoRoot}/scripts/harness/burn-in.mjs web e2e/flows/`],
-	['a node flag before the runner on a directory', 'node --no-warnings scripts/harness/burn-in.mjs web e2e/'],
-	['a dot segment inside the runner path on a directory', 'node scripts/harness/./burn-in.mjs web e2e/'],
-	['an absolute runner path on one file', `node ${repoRoot}/scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts`],
-	['a node flag before the runner on one file', 'node --no-warnings scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts'],
-	['a dot segment inside the runner path on one file', 'node scripts/harness/./burn-in.mjs web e2e/flows/x.integration.test.ts'],
+	['an absolute runner path on a directory', `node ${repoRoot}/.agent-factory/scripts/burn-in.mjs web e2e/flows/`],
+	['a node flag before the runner on a directory', 'node --no-warnings .agent-factory/scripts/burn-in.mjs web e2e/'],
+	['a dot segment inside the runner path on a directory', 'node .agent-factory/scripts/./burn-in.mjs web e2e/'],
+	['an absolute runner path on one file', `node ${repoRoot}/.agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts`],
+	['a node flag before the runner on one file', 'node --no-warnings .agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts'],
+	['a dot segment inside the runner path on one file', 'node .agent-factory/scripts/./burn-in.mjs web e2e/flows/x.integration.test.ts'],
 ];
 
 for (const [label, command] of BURN_IN_NON_CANONICAL) {
@@ -569,12 +569,12 @@ for (const [label, command] of BURN_IN_NON_CANONICAL) {
 }
 
 const BURN_IN_WRAPPED = [
-	['time', 'time node scripts/harness/burn-in.mjs web e2e/'],
-	['env', 'env node scripts/harness/burn-in.mjs web e2e/'],
-	['env with a variable', 'env FOO=1 node scripts/harness/burn-in.mjs web e2e/'],
-	['bash -c', 'bash -c "node scripts/harness/burn-in.mjs web e2e/"'],
-	['pnpm exec', 'pnpm exec node scripts/harness/burn-in.mjs web e2e/'],
-	['npx', 'npx node scripts/harness/burn-in.mjs backend tests/integration/'],
+	['time', 'time node .agent-factory/scripts/burn-in.mjs web e2e/'],
+	['env', 'env node .agent-factory/scripts/burn-in.mjs web e2e/'],
+	['env with a variable', 'env FOO=1 node .agent-factory/scripts/burn-in.mjs web e2e/'],
+	['bash -c', 'bash -c "node .agent-factory/scripts/burn-in.mjs web e2e/"'],
+	['pnpm exec', 'pnpm exec node .agent-factory/scripts/burn-in.mjs web e2e/'],
+	['npx', 'npx node .agent-factory/scripts/burn-in.mjs backend tests/integration/'],
 ];
 
 for (const [label, command] of BURN_IN_WRAPPED) {
@@ -588,13 +588,13 @@ test('block-unscoped-test-runs allows a command that only mentions burn-in.mjs i
 });
 
 test('block-unscoped-test-runs blocks a command holding a node word and the burn-in runner for another purpose', () => {
-	assertExit('block-unscoped-test-runs.sh', bash('grep node scripts/harness/burn-in.mjs'), BLOCK, 'grep node in the runner');
+	assertExit('block-unscoped-test-runs.sh', bash('grep node .agent-factory/scripts/burn-in.mjs'), BLOCK, 'grep node in the runner');
 });
 
 test('block-unscoped-test-runs blocks the burn-in runner started by a node binary given by path', () => {
 	assertExit(
 		'block-unscoped-test-runs.sh',
-		bash('/usr/bin/node scripts/harness/burn-in.mjs web e2e/x.integration.test.ts'),
+		bash('/usr/bin/node .agent-factory/scripts/burn-in.mjs web e2e/x.integration.test.ts'),
 		BLOCK,
 		'burn-in node by path',
 	);
@@ -607,7 +607,7 @@ test('block-unscoped-test-runs allows a command that only mentions the burn-in r
 test('block-unscoped-test-runs allows the dot-slash spelling of the burn-in runner on one file', () => {
 	assertExit(
 		'block-unscoped-test-runs.sh',
-		bash('node ./scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts'),
+		bash('node ./.agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts'),
 		ALLOW,
 		'burn-in dot-slash',
 	);
@@ -615,15 +615,15 @@ test('block-unscoped-test-runs allows the dot-slash spelling of the burn-in runn
 
 test('block-unscoped-test-runs blocks the burn-in runner on a file of the wrong environment or an unsafe shape', () => {
 	const blocked = [
-		['backend env with an e2e file', 'node scripts/harness/burn-in.mjs backend e2e/flows/x.integration.test.ts'],
-		['web env with a backend integration file', 'node scripts/harness/burn-in.mjs web tests/integration/a/b.integration.test.ts'],
-		['redirected output', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts > out.txt'],
-		['piped output', 'node scripts/harness/burn-in.mjs web e2e/flows/x.integration.test.ts | tail -n 5'],
-		['quoted file', "node scripts/harness/burn-in.mjs web 'e2e/flows/x.integration.test.ts'"],
-		['parent traversal', 'node scripts/harness/burn-in.mjs web e2e/../src/x.integration.test.ts'],
-		['e2e directory', 'node scripts/harness/burn-in.mjs web e2e/flows/'],
-		['glob', 'node scripts/harness/burn-in.mjs web e2e/flows/*.integration.test.ts'],
-		['extra flag', 'node scripts/harness/burn-in.mjs web --retries=2 e2e/flows/x.integration.test.ts'],
+		['backend env with an e2e file', 'node .agent-factory/scripts/burn-in.mjs backend e2e/flows/x.integration.test.ts'],
+		['web env with a backend integration file', 'node .agent-factory/scripts/burn-in.mjs web tests/integration/a/b.integration.test.ts'],
+		['redirected output', 'node .agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts > out.txt'],
+		['piped output', 'node .agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts | tail -n 5'],
+		['quoted file', "node .agent-factory/scripts/burn-in.mjs web 'e2e/flows/x.integration.test.ts'"],
+		['parent traversal', 'node .agent-factory/scripts/burn-in.mjs web e2e/../src/x.integration.test.ts'],
+		['e2e directory', 'node .agent-factory/scripts/burn-in.mjs web e2e/flows/'],
+		['glob', 'node .agent-factory/scripts/burn-in.mjs web e2e/flows/*.integration.test.ts'],
+		['extra flag', 'node .agent-factory/scripts/burn-in.mjs web --retries=2 e2e/flows/x.integration.test.ts'],
 	];
 	for (const [label, command] of blocked) {
 		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in ${label}`);
@@ -1239,7 +1239,7 @@ test('write hooks fail closed when the shared allow-list library is missing', ()
 
 test('write-fence hooks fail closed when WRITE_FENCE_ROLE or ALLOWED_TARGET is empty', () => {
 	const directory = mkdtempSync(join(tmpdir(), 'hooks-write-config-'));
-	const library = join(repoRoot, 'harness', 'hooks', 'lib', 'write-allowlist.sh');
+	const library = join(repoRoot, 'hooks', 'lib', 'write-allowlist.sh');
 	const wrapperFor = (role, target) =>
 		[
 			'#!/bin/bash',
@@ -1414,13 +1414,17 @@ test('block-non-progress-writes denies every path except the revert report and e
 test('block-non-progress-writes denies a symlink under progress that resolves outside the report', () => {
 	const directory = mkdtempSync(join(tmpdir(), 'hooks-revert-'));
 	const linkName = `revert_symlink_${process.pid}.md`;
-	const linkPath = join(repoRoot, 'openspec', 'progress', linkName);
+	const progressDirectory = join(repoRoot, 'openspec', 'progress');
+	const createdProgressDirectory = !existsSync(progressDirectory);
+	const linkPath = join(progressDirectory, linkName);
 	try {
+		mkdirSync(progressDirectory, { recursive: true });
 		symlinkSync(join(directory, 'outside.md'), linkPath);
 		assertExit(REVERT_HOOK, bash(`echo x > openspec/progress/${linkName}`), BLOCK, 'redirect through a symlink');
 		assertExit(REVERT_HOOK, patchBody(`openspec/progress/${linkName}`), BLOCK, 'patch through a symlink');
 	} finally {
 		rmSync(linkPath, { force: true });
+		if (createdProgressDirectory) rmSync(progressDirectory, { recursive: true, force: true });
 		rmSync(directory, { recursive: true, force: true });
 	}
 });
@@ -1799,8 +1803,8 @@ function resolvePlaceholders(span) {
 }
 
 function rendersProjectTokens(relativePath) {
-	if (/^harness\/roles\/[^/]+\.md$/.test(relativePath)) return true;
-	const skill = relativePath.match(/^\.agents\/skills\/([^/]+)\/SKILL\.md$/);
+	if (/^roles\/[^/]+\.md$/.test(relativePath)) return true;
+	const skill = relativePath.match(/^skills\/([^/]+)\/SKILL\.md$/);
 	return skill !== null && PROCESS_SKILLS.includes(skill[1]);
 }
 
@@ -1812,9 +1816,9 @@ function prescribedText(relativePath, text) {
 
 function prescribedCommands() {
 	const files = [
-		...markdownFiles(join(repoRoot, 'harness', 'roles')),
-		...markdownFiles(join(repoRoot, '.agents', 'skills')),
-		...markdownFiles(join(repoRoot, '.claude', 'routines')),
+		...markdownFiles(join(repoRoot, 'roles')),
+		...markdownFiles(join(repoRoot, 'modes')),
+		...markdownFiles(join(repoRoot, 'skills')),
 	];
 	const commands = [];
 	for (const file of files) {
@@ -1844,9 +1848,9 @@ test('commandSpans extracts multi-backtick spans, nested fences and tilde fences
 test('prescribed commands of roles and process skills are scanned with their project tokens rendered', () => {
 	const prefix = loadRepositoryBinding().tracker.issue_prefix;
 	const text = 'Run `git log --grep {{project:tracker.issue_prefix}}1`.\n';
-	assert.deepEqual(commandSpans(prescribedText('harness/roles/leader.md', text)), [`git log --grep ${prefix}1`]);
-	assert.deepEqual(commandSpans(prescribedText('.agents/skills/deliver-pr/SKILL.md', text)), [`git log --grep ${prefix}1`]);
-	assert.deepEqual(commandSpans(prescribedText('.agents/skills/web-e2e-tests/SKILL.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
+	assert.deepEqual(commandSpans(prescribedText('roles/leader.md', text)), [`git log --grep ${prefix}1`]);
+	assert.deepEqual(commandSpans(prescribedText('skills/deliver-pr/SKILL.md', text)), [`git log --grep ${prefix}1`]);
+	assert.deepEqual(commandSpans(prescribedText('skills/create-pr/SKILL.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
 	assert.deepEqual(commandSpans(prescribedText('.claude/routines/nightly-repair.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
 });
 
@@ -2048,21 +2052,19 @@ test('codex-dispatch ends an out-of-folder cleanup operand in the guard deny', (
 test('generated claude settings list danger-guard before allow-progress-cleanup', () => {
 	const settings = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
 	const commands = settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command);
-	assert.deepEqual(commands, ['$CLAUDE_PROJECT_DIR/harness/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/harness/hooks/allow-progress-cleanup.sh']);
+	assert.deepEqual(commands, ['$CLAUDE_PROJECT_DIR/.agent-factory/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/.agent-factory/hooks/allow-progress-cleanup.sh']);
 });
 
 test('the claude build throws when global_hooks names a hook with no script', () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'global-hooks-')));
 	try {
-		cpSync(join(repoRoot, 'harness'), join(root, 'harness'), { recursive: true });
-		cpSync(join(repoRoot, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
-		copyFileSync(join(repoRoot, '.gitattributes'), join(root, '.gitattributes'));
-		const rolesPath = join(root, 'harness', 'roles.yaml');
+		copyHarnessCore(root);
+		const rolesPath = join(root, 'roles.yaml');
 		const roles = readFileSync(rolesPath, 'utf8');
 		assert.ok(roles.includes('global_hooks: [danger-guard]'), 'fixture roles declares the guard');
-		assert.doesNotThrow(() => buildClaudeManifest(root), 'the real global hook builds');
+		assert.doesNotThrow(() => buildClaudeManifest(root, undefined, root), 'the real global hook builds');
 		writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]', 'global_hooks: [no-such-hook]'));
-		assert.throws(() => buildClaudeManifest(root), /global hook "no-such-hook"/);
+		assert.throws(() => buildClaudeManifest(root, undefined, root), /global hook "no-such-hook"/);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -2077,18 +2079,15 @@ test('allow-progress-cleanup stays silent on a progress .git path the guard flag
 test('the build throws when global_hooks names a hook the codex dispatch does not run', () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'global-hooks-codex-')));
 	try {
-		cpSync(join(repoRoot, 'harness'), join(root, 'harness'), { recursive: true });
-		cpSync(join(repoRoot, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
-		copyFileSync(join(repoRoot, '.gitattributes'), join(root, '.gitattributes'));
-		copyFileSync(join(repoRoot, '.gitignore'), join(root, '.gitignore'));
-		const dispatchPath = join(root, 'harness', 'hooks', 'codex-dispatch.sh');
+		copyHarnessCore(root);
+		const dispatchPath = join(root, 'hooks', 'codex-dispatch.sh');
 		const dispatch = readFileSync(dispatchPath, 'utf8');
 		const guardLine = 'HARNESS_PROVIDER=codex run_hook danger-guard.sh\n';
 		assert.ok(dispatch.includes(guardLine), 'fixture dispatch wires the guard');
-		assert.doesNotThrow(() => buildManifest(root), 'the wired global hook builds');
+		assert.doesNotThrow(() => buildManifest(root, root), 'the wired global hook builds');
 		writeFileSync(dispatchPath, dispatch.replace(guardLine, ''));
 		assert.throws(
-			() => buildManifest(root),
+			() => buildManifest(root, root),
 			(error) => /danger-guard/.test(error.message) && /codex-dispatch/.test(error.message),
 		);
 	} finally {
@@ -2746,25 +2745,40 @@ test('recordDone creates no file when the approvals log does not exist', () => {
 });
 
 const POST_HOOKS_LINE = /^global_post_hooks:.*\n/m;
+const HARNESS_CORE_ENTRIES = [
+	'roles',
+	'modes',
+	'hooks',
+	'providers',
+	'skills',
+	'scripts',
+	'harness',
+	'roles.yaml',
+	'instructions.md',
+	'LICENSE.rsc-harness',
+	'.gitattributes',
+	'.gitignore',
+];
+
+function copyHarnessCore(root) {
+	for (const entry of HARNESS_CORE_ENTRIES) cpSync(join(repoRoot, entry), join(root, entry), { recursive: true });
+}
 
 function harnessFixture(prefix) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
-	cpSync(join(repoRoot, 'harness'), join(root, 'harness'), { recursive: true });
-	cpSync(join(repoRoot, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
-	copyFileSync(join(repoRoot, '.gitattributes'), join(root, '.gitattributes'));
-	copyFileSync(join(repoRoot, '.gitignore'), join(root, '.gitignore'));
+	copyHarnessCore(root);
 	return root;
 }
 
 function withPostHooks(root, line) {
-	const rolesPath = join(root, 'harness', 'roles.yaml');
+	const rolesPath = join(root, 'roles.yaml');
 	const roles = readFileSync(rolesPath, 'utf8').replace(POST_HOOKS_LINE, '');
 	assert.ok(roles.includes('global_hooks: [danger-guard]\n'), 'fixture roles declares the guard');
 	writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]\n', `global_hooks: [danger-guard]\n${line === null ? '' : `${line}\n`}`));
 }
 
 function builtSettings(root) {
-	const file = buildClaudeManifest(root).files.find((entry) => entry.path === '.claude/settings.json');
+	const file = buildClaudeManifest(root, undefined, root).files.find((entry) => entry.path === '.claude/settings.json');
 	return JSON.parse(file.content.toString('utf8'));
 }
 
@@ -2777,11 +2791,11 @@ test('the claude build renders global_post_hooks as one PostToolUse entry and ke
 		const settings = builtSettings(root);
 
 		assert.deepEqual(settings.hooks.PostToolUse, [
-			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
+			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/.agent-factory/hooks/record-approval-wait.sh' }] },
 		]);
 		assert.deepEqual(
 			settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command),
-			['$CLAUDE_PROJECT_DIR/harness/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/harness/hooks/allow-progress-cleanup.sh'],
+			['$CLAUDE_PROJECT_DIR/.agent-factory/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/.agent-factory/hooks/allow-progress-cleanup.sh'],
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -2853,12 +2867,12 @@ test('the claude build throws when global_post_hooks names a hook with no script
 	try {
 		withPostHooks(root, 'global_post_hooks: [no-such-hook]');
 		assert.throws(
-			() => buildClaudeManifest(root),
-			(error) => /no-such-hook/.test(error.message) && /harness\/hooks\/no-such-hook\.sh/.test(error.message),
+			() => buildClaudeManifest(root, undefined, root),
+			(error) => /no-such-hook/.test(error.message) && /hooks\/no-such-hook\.sh/.test(error.message),
 		);
 
 		withPostHooks(root, 'global_post_hooks: record-approval-wait');
-		assert.throws(() => buildClaudeManifest(root), /global_post_hooks/);
+		assert.throws(() => buildClaudeManifest(root, undefined, root), /global_post_hooks/);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -2875,7 +2889,7 @@ test('the claude build throws naming global_post_hooks when an entry is blank or
 		]) {
 			withPostHooks(root, line);
 
-			assert.throws(() => buildClaudeManifest(root), /`global_post_hooks` must be a list of hook names/, `${line}: accepted`);
+			assert.throws(() => buildClaudeManifest(root, undefined, root), /`global_post_hooks` must be a list of hook names/, `${line}: accepted`);
 		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -2886,15 +2900,15 @@ test('the claude build names a missing global post hook as a global post hook an
 	const root = harnessFixture('global-post-hooks-label-');
 	try {
 		withPostHooks(root, 'global_post_hooks: [no-such-hook]');
-		assert.throws(() => buildClaudeManifest(root), /lists global post hook "no-such-hook"/);
+		assert.throws(() => buildClaudeManifest(root, undefined, root), /lists global post hook "no-such-hook"/);
 
-		const rolesPath = join(root, 'harness', 'roles.yaml');
+		const rolesPath = join(root, 'roles.yaml');
 		withPostHooks(root, null);
 		writeFileSync(
 			rolesPath,
 			readFileSync(rolesPath, 'utf8').replace('global_hooks: [danger-guard]\n', 'global_hooks: [danger-guard, no-such-guard]\n'),
 		);
-		assert.throws(() => buildClaudeManifest(root), /lists global hook "no-such-guard"/);
+		assert.throws(() => buildClaudeManifest(root, undefined, root), /lists global hook "no-such-guard"/);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -2905,7 +2919,7 @@ test('the build does not require the codex dispatch to run a global post hook', 
 	try {
 		withPostHooks(root, 'global_post_hooks: [record-approval-wait]');
 
-		assert.doesNotThrow(() => buildManifest(root));
+		assert.doesNotThrow(() => buildManifest(root, root));
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -2931,7 +2945,7 @@ const TELEMETRY_TEXT = /CLAUDE_CODE_ENABLE_TELEMETRY|OTEL_/;
 test('the claude build from the real harness renders no env key and none of the telemetry variables', () => {
 	const root = harnessFixture('telemetry-env-');
 	try {
-		const file = buildClaudeManifest(root).files.find((entry) => entry.path === '.claude/settings.json');
+		const file = buildClaudeManifest(root, undefined, root).files.find((entry) => entry.path === '.claude/settings.json');
 		const content = file.content.toString('utf8');
 
 		assert.equal('env' in JSON.parse(content), false, `env rendered: ${content}`);
@@ -2957,7 +2971,7 @@ test('the claude build keeps the PreToolUse and PostToolUse entries without an e
 		assert.deepEqual(settings.hooks.PostToolUse, BASH_POST_TOOL_ENTRIES);
 		assert.deepEqual(
 			settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command),
-			['$CLAUDE_PROJECT_DIR/harness/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/harness/hooks/allow-progress-cleanup.sh'],
+			['$CLAUDE_PROJECT_DIR/.agent-factory/hooks/danger-guard.sh', '$CLAUDE_PROJECT_DIR/.agent-factory/hooks/allow-progress-cleanup.sh'],
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -2967,8 +2981,8 @@ test('the claude build keeps the PreToolUse and PostToolUse entries without an e
 const CLAUDE_ENV_BLOCK = /^env:.*\n(?: {2}.*\n)*/m;
 
 function withClaudeEnv(root, block) {
-	const provider = readFileSync(join(repoRoot, 'harness', 'providers', 'claude.yaml'), 'utf8').replace(CLAUDE_ENV_BLOCK, '');
-	writeFileSync(join(root, 'harness', 'providers', 'claude.yaml'), block === null ? provider : `${provider.trimEnd()}\n${block}\n`);
+	const provider = readFileSync(join(repoRoot, 'providers', 'claude.yaml'), 'utf8').replace(CLAUDE_ENV_BLOCK, '');
+	writeFileSync(join(root, 'providers', 'claude.yaml'), block === null ? provider : `${provider.trimEnd()}\n${block}\n`);
 }
 
 test('the claude build renders a non-empty env mapping of the provider file', () => {
@@ -3015,8 +3029,8 @@ test('the claude build throws naming env when env is not a mapping of string val
 			withClaudeEnv(root, block);
 
 			assert.throws(
-				() => buildClaudeManifest(root),
-				/harness\/providers\/claude\.yaml `env` must be a mapping of variable names to string values/,
+				() => buildClaudeManifest(root, undefined, root),
+				/providers\/claude\.yaml `env` must be a mapping of variable names to string values/,
 				`${block}: accepted`,
 			);
 		}
@@ -3028,7 +3042,7 @@ test('the claude build throws naming env when env is not a mapping of string val
 test('the codex build carries none of the telemetry variables', () => {
 	const root = harnessFixture('telemetry-env-codex-');
 	try {
-		const configFiles = buildCodexManifest(root).files.filter(
+		const configFiles = buildCodexManifest(root, undefined, root).files.filter(
 			(entry) => entry.path === '.codex/config.toml' || entry.path === '.codex/hooks.json' || entry.path.startsWith('.codex/agents/'),
 		);
 
@@ -3048,7 +3062,7 @@ test('the codex build carries none of the telemetry variables', () => {
 });
 
 const SESSION_HOOK = 'record-agent-session.sh';
-const SESSION_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/harness/hooks/record-agent-session.sh';
+const SESSION_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/hooks/record-agent-session.sh';
 
 function tokensFile(root) {
 	return join(root, 'openspec', 'progress', 'tokens.md');
@@ -3088,7 +3102,7 @@ function subagentStopPayload(session, agentId, agentType, root) {
 }
 
 function assertSessionHookExists() {
-	assert.equal(existsSync(join(hooksDir, SESSION_HOOK)), true, `harness/hooks/${SESSION_HOOK} exists`);
+	assert.equal(existsSync(join(hooksDir, SESSION_HOOK)), true, `hooks/${SESSION_HOOK} exists`);
 }
 
 function runSessionHook(input, root) {
@@ -3196,7 +3210,7 @@ const BASH_POST_TOOL_ENTRIES = [
 	{
 		matcher: 'Bash',
 		hooks: [
-			{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' },
+			{ type: 'command', command: '$CLAUDE_PROJECT_DIR/.agent-factory/hooks/record-approval-wait.sh' },
 			{ type: 'command', command: SESSION_HOOK_COMMAND },
 		],
 	},
@@ -3334,7 +3348,7 @@ test('parseJsonLines returns the JSON objects of a log in order and skips blank,
 const SESSION_HOOKS_LINE = /^global_session_hooks:.*\n/m;
 
 function withSessionHooks(root, line) {
-	const rolesPath = join(root, 'harness', 'roles.yaml');
+	const rolesPath = join(root, 'roles.yaml');
 	const roles = readFileSync(rolesPath, 'utf8').replace(SESSION_HOOKS_LINE, '');
 	assert.ok(roles.includes('global_hooks: [danger-guard]\n'), 'fixture roles declares the guard');
 	writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]\n', `global_hooks: [danger-guard]\n${line === null ? '' : `${line}\n`}`));
@@ -3345,16 +3359,16 @@ test('the claude build throws when global_session_hooks names a hook with no scr
 	try {
 		withSessionHooks(root, 'global_session_hooks: [no-such-hook]');
 		assert.throws(
-			() => buildClaudeManifest(root),
-			(error) => /lists global session hook "no-such-hook"/.test(error.message) && /harness\/hooks\/no-such-hook\.sh/.test(error.message),
+			() => buildClaudeManifest(root, undefined, root),
+			(error) => /lists global session hook "no-such-hook"/.test(error.message) && /hooks\/no-such-hook\.sh/.test(error.message),
 		);
 
 		for (const line of ['global_session_hooks: record-agent-session', "global_session_hooks: ['']", 'global_session_hooks: [1]']) {
 			withSessionHooks(root, line);
 
 			assert.throws(
-				() => buildClaudeManifest(root),
-				(error) => error.message.includes('harness/roles.yaml `global_session_hooks` must be a list of hook names'),
+				() => buildClaudeManifest(root, undefined, root),
+				(error) => error.message.includes('roles.yaml `global_session_hooks` must be a list of hook names'),
 				`${line}: accepted`,
 			);
 		}
@@ -3375,7 +3389,7 @@ test('the claude build renders no UserPromptSubmit, Stop or SubagentStop key whe
 				assert.equal(event in settings.hooks, false, `${line}: ${event} rendered`);
 			}
 			assert.deepEqual(settings.hooks.PostToolUse, [
-				{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/record-approval-wait.sh' }] },
+				{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/.agent-factory/hooks/record-approval-wait.sh' }] },
 			]);
 			assert.ok(settings.hooks.PreToolUse.length > 0, `${line}: PreToolUse kept`);
 		}
@@ -3387,7 +3401,7 @@ test('the claude build renders no UserPromptSubmit, Stop or SubagentStop key whe
 test('the codex build carries no record-agent-session wiring and no Stop events', () => {
 	const root = harnessFixture('global-session-hooks-codex-');
 	try {
-		const codexFiles = buildCodexManifest(root).files.filter((entry) => entry.path.startsWith('.codex/'));
+		const codexFiles = buildCodexManifest(root, undefined, root).files.filter((entry) => entry.path.startsWith('.codex/'));
 		const hooksJson = codexFiles.find((entry) => entry.path === '.codex/hooks.json');
 
 		assert.ok(hooksJson, 'codex hooks.json rendered');
@@ -3401,10 +3415,11 @@ test('the codex build carries no record-agent-session wiring and no Stop events'
 });
 
 const START_HOOK = 'start-otel-receiver.sh';
-const START_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/harness/hooks/start-otel-receiver.sh';
+const START_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/hooks/start-otel-receiver.sh';
 const START_HOOK_ENTRIES = [{ hooks: [{ type: 'command', command: START_HOOK_COMMAND }] }];
 const START_HOOKS_LINE = /^global_start_hooks:.*\n/m;
-const HARNESS_SCRIPTS = ['scripts', 'harness'];
+const RUNTIME_DIR = '.agent-factory';
+const HARNESS_SCRIPTS = [RUNTIME_DIR, 'scripts'];
 const RECEIVER_EXPORT = 'export function createReceiver(';
 const RECEIVER_ID_LINE = /^\s+receiver_id:\s*(\S+)\s*$/m;
 const START_HOOK_RETURN_MS = 5000;
@@ -3416,7 +3431,7 @@ const FAKE_RECEIVER_LIFETIME_SECONDS = 30;
 const SIGHUP_MASK = 1n;
 
 function withStartHooks(root, line) {
-	const rolesPath = join(root, 'harness', 'roles.yaml');
+	const rolesPath = join(root, 'roles.yaml');
 	const roles = readFileSync(rolesPath, 'utf8').replace(START_HOOKS_LINE, '');
 	assert.ok(roles.includes('global_hooks: [danger-guard]\n'), 'fixture roles declares the guard');
 	writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]\n', `global_hooks: [danger-guard]\n${line === null ? '' : `${line}\n`}`));
@@ -3454,12 +3469,12 @@ test('the claude build throws when global_start_hooks names a hook with no scrip
 	try {
 		withStartHooks(root, 'global_start_hooks: [no-such-hook]');
 		assert.throws(
-			() => buildClaudeManifest(root),
-			(error) => /no-such-hook/.test(error.message) && /harness\/hooks\/no-such-hook\.sh/.test(error.message),
+			() => buildClaudeManifest(root, undefined, root),
+			(error) => /no-such-hook/.test(error.message) && /hooks\/no-such-hook\.sh/.test(error.message),
 		);
 
 		withStartHooks(root, 'global_start_hooks: start-otel-receiver');
-		assert.throws(() => buildClaudeManifest(root), /global_start_hooks/);
+		assert.throws(() => buildClaudeManifest(root, undefined, root), /global_start_hooks/);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -3476,7 +3491,7 @@ test('the claude build throws naming global_start_hooks when an entry is blank o
 		]) {
 			withStartHooks(root, line);
 
-			assert.throws(() => buildClaudeManifest(root), /`global_start_hooks` must be a list of hook names/, `${line}: accepted`);
+			assert.throws(() => buildClaudeManifest(root, undefined, root), /`global_start_hooks` must be a list of hook names/, `${line}: accepted`);
 		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -3488,7 +3503,7 @@ test('the build does not require the codex dispatch to run a global start hook',
 	try {
 		withStartHooks(root, 'global_start_hooks: [start-otel-receiver]');
 
-		assert.doesNotThrow(() => buildManifest(root));
+		assert.doesNotThrow(() => buildManifest(root, root));
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -3501,7 +3516,7 @@ test('generated claude settings run start-otel-receiver on SessionStart as one e
 });
 
 test('the start-otel-receiver hook is executable', () => {
-	assert.equal(existsSync(join(hooksDir, START_HOOK)), true, `harness/hooks/${START_HOOK} exists`);
+	assert.equal(existsSync(join(hooksDir, START_HOOK)), true, `hooks/${START_HOOK} exists`);
 	assert.notEqual(statSync(join(hooksDir, START_HOOK)).mode & 0o111, 0);
 });
 
@@ -3509,7 +3524,8 @@ function receiverProject({ git = false, scripts = true } = {}) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'start-otel-receiver-')));
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	copyFileSync(join(repoRoot, 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
-	if (scripts) cpSync(join(repoRoot, ...HARNESS_SCRIPTS), join(root, ...HARNESS_SCRIPTS), { recursive: true });
+	cpSync(hooksDir, join(root, RUNTIME_DIR, 'hooks'), { recursive: true });
+	if (scripts) cpSync(join(repoRoot, 'scripts'), join(root, ...HARNESS_SCRIPTS), { recursive: true });
 	if (git) spawnSync('git', ['init', '--quiet', root], { encoding: 'utf8' });
 	return root;
 }
@@ -3554,10 +3570,10 @@ function installFakeNode(directory, { probeAnswers = true, rootExit = null } = {
 	return record;
 }
 
-function runStartHook({ shell, env, payload, cwd, input = JSON.stringify(payload) }) {
+function runStartHook({ root, shell, env, payload, cwd, input = JSON.stringify(payload) }) {
 	return new Promise((resolveRun) => {
 		const startedAt = Date.now();
-		const child = spawn(shell, [join(hooksDir, START_HOOK)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+		const child = spawn(shell, [join(root, RUNTIME_DIR, 'hooks', START_HOOK)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 		let stdout = '';
 		let stderr = '';
 		child.stdout.on('data', (chunk) => {
@@ -3635,7 +3651,7 @@ function ignoresHangup(pid) {
 
 function assertReceiverArgv(argv, root, port, label) {
 	const [script, ...options] = argv;
-	assert.equal(dirname(script ?? ''), join(root, ...HARNESS_SCRIPTS), `${label}: receiver script directory`);
+	assert.equal(resolve(dirname(script ?? '')), join(root, ...HARNESS_SCRIPTS), `${label}: receiver script directory`);
 	assert.ok(
 		existsSync(script) && readFileSync(script, 'utf8').includes(RECEIVER_EXPORT),
 		`${label}: ${script} is not the receiver module of the project`,
@@ -3697,6 +3713,7 @@ test('start-otel-receiver starts node on the receiver of CLAUDE_PROJECT_DIR in i
 	const port = await freePort();
 	try {
 		const result = await runStartHook({
+			root,
 			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, port, { CLAUDE_PROJECT_DIR: root }),
 			payload: sessionStartPayload(root),
@@ -3721,6 +3738,7 @@ test('start-otel-receiver starts the receiver of the git top-level of the payloa
 	const port = await freePort();
 	try {
 		const result = await runStartHook({
+			root,
 			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, port),
 			payload: sessionStartPayload(subdirectory),
@@ -3737,7 +3755,7 @@ test('start-otel-receiver starts the receiver of the git top-level of the payloa
 });
 
 test('start-otel-receiver exits 0 silently when node is missing', async () => {
-	assert.equal(existsSync(join(hooksDir, START_HOOK)), true, `harness/hooks/${START_HOOK} exists`);
+	assert.equal(existsSync(join(hooksDir, START_HOOK)), true, `hooks/${START_HOOK} exists`);
 	const root = receiverProject();
 	const directory = pathWithout([]);
 	try {
@@ -3746,6 +3764,7 @@ test('start-otel-receiver exits 0 silently when node is missing', async () => {
 			['empty PATH', '/bin/bash', '/nonexistent'],
 		]) {
 			const result = await runStartHook({
+				root,
 				shell,
 				env: { PATH: path, HOME: guardHome, CLAUDE_PROJECT_DIR: root },
 				payload: sessionStartPayload(root),
@@ -3775,6 +3794,7 @@ test('start-otel-receiver starts nothing and prints nothing when the receiver of
 	const record = installFakeNode(directory);
 	try {
 		const result = await runStartHook({
+			root,
 			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, receiver.port, { CLAUDE_PROJECT_DIR: root }),
 			payload: sessionStartPayload(root),
@@ -3796,6 +3816,7 @@ test('start-otel-receiver starts nothing and prints nothing when the project has
 	const record = installFakeNode(directory);
 	try {
 		const result = await runStartHook({
+			root,
 			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, await freePort(), { CLAUDE_PROJECT_DIR: root }),
 			payload: sessionStartPayload(root),
@@ -3820,6 +3841,7 @@ test('start-otel-receiver starts the receiver through nohup, ignoring SIGHUP, wh
 		const port = await freePort();
 
 		const result = await runStartHook({
+			root,
 			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, port, { CLAUDE_PROJECT_DIR: root }),
 			payload: sessionStartPayload(root),
@@ -3847,6 +3869,7 @@ test('start-otel-receiver prints nothing, exits 0 and still starts the receiver 
 			const port = await freePort();
 			try {
 				const result = await runStartHook({
+					root,
 					shell: join(directory, 'bash'),
 					env: startHookEnv(directory, port, { CLAUDE_PROJECT_DIR: root }),
 					input,
@@ -3878,7 +3901,7 @@ test('start-otel-receiver starts the receiver of the git top-level of its proces
 			const record = installFakeNode(directory);
 			const port = await freePort();
 			try {
-				const result = await runStartHook({ shell: join(directory, 'bash'), env: startHookEnv(directory, port), input, cwd: subdirectory });
+				const result = await runStartHook({ root, shell: join(directory, 'bash'), env: startHookEnv(directory, port), input, cwd: subdirectory });
 
 				await assertReceiverStartedDetached(result, record, root, label, 'session', port);
 			} finally {
@@ -3902,6 +3925,7 @@ test('start-otel-receiver starts nothing, exits 0 and prints nothing when receiv
 			const record = installFakeNode(directory, { rootExit });
 			try {
 				const result = await runStartHook({
+					root,
 					shell: join(directory, 'bash'),
 					env: startHookEnv(directory, await freePort(), { CLAUDE_PROJECT_DIR: root }),
 					payload: sessionStartPayload(root),
@@ -3926,6 +3950,7 @@ test('start-otel-receiver gives up on a listener that accepts and never answers,
 	const record = installFakeNode(directory);
 	try {
 		const result = await runStartHook({
+			root,
 			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, listener.port, { CLAUDE_PROJECT_DIR: root }),
 			payload: sessionStartPayload(root),
@@ -3956,7 +3981,7 @@ test('start-otel-receiver starts exactly the receiver script with no --port when
 					...(value === undefined ? {} : { [RECEIVER_PORT_VARIABLE]: value }),
 				};
 
-				const result = await runStartHook({ shell: join(directory, 'bash'), env, payload: sessionStartPayload(root), cwd: root });
+				const result = await runStartHook({ root, shell: join(directory, 'bash'), env, payload: sessionStartPayload(root), cwd: root });
 
 				await assertReceiverStartedDetached(result, record, root, label, 'session', null);
 			} finally {
