@@ -7,7 +7,7 @@
 - NUNCA commits sin orden explícita del usuario — `/task <{{project:tracker.issue_prefix}}XXX>` sin `--no-pr` es esa orden (entrega automática: commits, push y PR)
 - SIEMPRE `Nullable<T>` en vez de `T | null`
 - SIEMPRE pnpm desde la raíz del monorepo (nunca npm excepto en apps/mobile)
-- NUNCA `cd` y una redirección de salida (`>`, `>>`, `2>&1`, `2>/dev/null`) en el mismo comando — dispara una aprobación manual imposible de silenciar y `danger-guard` lo deniega; usa rutas absolutas, `git -C <dir>`, `pnpm --dir <dir>`/`--filter` o `npm --prefix <dir>`. `{{project:environments.mobile.test_command}}` (sin redirección) sí vale
+- NUNCA `cd` y una redirección de salida (`>`, `>>`, `2>&1`, `2>/dev/null`) en el mismo comando — dispara una aprobación manual imposible de silenciar y `danger-guard` lo deniega; usa rutas absolutas, `git -C <dir>`, `pnpm --dir <dir>`/`--filter` o `npm --prefix <dir>`. `cd <dir> && <comando>` (sin redirección) sí vale
 
 ## Simplicidad
 
@@ -39,10 +39,7 @@
 ## Documentación por entorno
 
 Para convenciones, patrones y reglas específicas, los sub-agentes leen on-demand:
-- `{{project:environments.backend.docs.path}}` — {{project:environments.backend.label}}
-- `{{project:environments.web.docs.path}}` — {{project:environments.web.label}}
-- `{{project:environments.mobile.docs.path}}` — {{project:environments.mobile.label}}
-- `{{project:environments.shared.docs.path}}` — {{project:environments.shared.label}}
+{{project-block:environment-docs}}
 
 ## Lecturas de contexto
 

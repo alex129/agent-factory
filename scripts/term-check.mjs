@@ -4,9 +4,9 @@ import { parse as parseYaml } from 'yaml';
 import { PROCESS_SKILLS } from './build.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 
-export const TERM_CHECK_CONFIG_FILE = 'harness/term-check.yaml';
-export const ROLE_SOURCES_DIR = 'harness/roles';
-export const PROCESS_SKILL_SOURCES_DIR = '.agents/skills';
+export const TERM_CHECK_CONFIG_FILE = 'term-check.yaml';
+export const ROLE_SOURCES_DIR = 'roles';
+export const PROCESS_SKILL_SOURCES_DIR = 'skills';
 
 const ROLE_SOURCE_EXTENSION = '.md';
 const ROLE_MODE_SOURCES_DIR = 'modes';
@@ -217,7 +217,7 @@ function roleSources(repoRoot) {
 		.filter((entry) => entry.isFile() && entry.name.endsWith(ROLE_SOURCE_EXTENSION))
 		.map((entry) => `${ROLE_SOURCES_DIR}/${entry.name}`)
 		.sort();
-	const modes = filesUnder(repoRoot, `${ROLE_SOURCES_DIR}/${ROLE_MODE_SOURCES_DIR}`).filter((file) => file.endsWith(ROLE_SOURCE_EXTENSION));
+	const modes = filesUnder(repoRoot, ROLE_MODE_SOURCES_DIR).filter((file) => file.endsWith(ROLE_SOURCE_EXTENSION));
 	return [...roles, ...modes];
 }
 
@@ -226,11 +226,11 @@ export function listScannedSources(repoRoot) {
 	return [...roleSources(repoRoot), ...skills];
 }
 
-export function runTermCheck(repoRoot) {
-	const config = loadTermCheckConfig(repoRoot);
-	const terms = deriveTerms(loadProjectBinding(repoRoot), config);
-	return listScannedSources(repoRoot).flatMap((file) => {
-		const text = fs.readFileSync(path.join(repoRoot, file), 'utf8');
+export function runTermCheck(projectRoot, coreRoot = projectRoot) {
+	const config = loadTermCheckConfig(coreRoot);
+	const terms = deriveTerms(loadProjectBinding(projectRoot), config);
+	return listScannedSources(coreRoot).flatMap((file) => {
+		const text = fs.readFileSync(path.join(coreRoot, file), 'utf8');
 		return scanText(text, file, terms, config.allow);
 	});
 }

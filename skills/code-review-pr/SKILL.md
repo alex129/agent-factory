@@ -5,7 +5,7 @@ description: "Reviews an open {{project:ci.forge}} pull request with the project
 
 # Code Review ({{project:product.name}} PR)
 
-You run the project's **review panel** against a **{{project:ci.forge}} pull request** instead of the local pipeline: the lenses `reviewer-correctness`, `reviewer-conventions`, `reviewer-security` and `reviewer-tests`, the consolidation script `scripts/harness/review-consolidate.mjs` and the `finding-verifier`, exactly as the leader's step 8 runs them. A proposal-only PR goes to `reviewer` in PROPOSAL mode instead (step 4b). Their contracts are fixed — you satisfy them, you never change them. Your output is exactly **one {{project:ci.forge}} review with `event: COMMENT`** (inline comments + a summary body), which neither approves nor blocks.
+You run the project's **review panel** against a **{{project:ci.forge}} pull request** instead of the local pipeline: the lenses `reviewer-correctness`, `reviewer-conventions`, `reviewer-security` and `reviewer-tests`, the consolidation script `{{runtime-dir}}/scripts/review-consolidate.mjs` and the `finding-verifier`, exactly as the leader's step 8 runs them. A proposal-only PR goes to `reviewer` in PROPOSAL mode instead (step 4b). Their contracts are fixed — you satisfy them, you never change them. Your output is exactly **one {{project:ci.forge}} review with `event: COMMENT`** (inline comments + a summary body), which neither approves nor blocks.
 
 Optional argument: a PR number.
 
@@ -277,7 +277,7 @@ The reviewer audits the change's artifacts as they stand on the PR head, through
    **Missing, stale, or fresh but not APPROVED** → continue with step 4b.2.
 2. **Run the deterministic checks in the worktree**, each as one command with no redirection, and keep their full output:
    - `cd <worktree> && openspec validate <name> --strict`
-   - first `git cat-file -e <headRefOid>:scripts/harness/openspec-check.mjs`; when it succeeds, `cd <worktree> && pnpm openspec:check <name>`. When it fails, the PR's branch predates the check script: do not run it, write `not available at the PR head: scripts/harness/openspec-check.mjs does not exist at <headRefOid>` as its output in the block, and state it in the review body (see the end of this step).
+   - first `git cat-file -e <headRefOid>:{{runtime-dir}}/scripts/openspec-check.mjs`; when it succeeds, `cd <worktree> && pnpm openspec:check <name>`. When it fails, the PR's branch predates the check script: do not run it, write `not available at the PR head: {{runtime-dir}}/scripts/openspec-check.mjs does not exist at <headRefOid>` as its output in the block, and state it in the review body (see the end of this step).
 
    Both are deterministic artifact checks, not the tests, typecheck, linters or formatters step 10 forbids. Run every later command with absolute paths, and never a `cd` together with a redirection (see the guardrail under step 6).
 3. **Build the PROPOSAL-mode digest.** It replaces the zero-environment digest of step 5. `<worktree change>` below is `<worktree>/openspec/changes/<name>`.
@@ -345,7 +345,7 @@ The reviewer audits the change's artifacts as they stand on the PR head, through
    Step 9 then anchors the findings inline as usual.
 7. **Remove the worktree** with `git worktree remove --force <worktree>` once the mapping is done, and also on any path that stops the run early.
 
-In the review body (step 9), the narrative is the report's `### Proposal Checklist` sections instead of Correctness, Requirements conformance, Accessibility and Environment Compliance. The `Reviewed:` line names `proposal <name>` and the number of artifacts in the diff, and the CI line is omitted. When step 4b.2 found the check script missing at the PR head, the body carries, in place of the CI line, `Check script: not run — scripts/harness/openspec-check.mjs is missing at the PR head; this review rests on openspec validate and the reviewer pass.` Everything else in step 9 is unchanged, including the advisory `COMMENT` event, the marker line and the fallback.
+In the review body (step 9), the narrative is the report's `### Proposal Checklist` sections instead of Correctness, Requirements conformance, Accessibility and Environment Compliance. The `Reviewed:` line names `proposal <name>` and the number of artifacts in the diff, and the CI line is omitted. When step 4b.2 found the check script missing at the PR head, the body carries, in place of the CI line, `Check script: not run — {{runtime-dir}}/scripts/openspec-check.mjs is missing at the PR head; this review rests on openspec validate and the reviewer pass.` Everything else in step 9 is unchanged, including the advisory `COMMENT` event, the marker line and the fallback.
 
 ### 4c. Sealed PR — skip the panel
 
@@ -354,7 +354,7 @@ A code PR only: a proposal-only PR took step 4b and never reaches this step. The
 1. **Fetch the base and the head** with step 6's two `git fetch` commands, if step 4 has not already run them.
 2. **Check the seal** from the routine's own checkout, as one command with no `cd` and no redirection:
    ```bash
-   node scripts/harness/review-seal.mjs verify --base origin/<baseRefName> --head <headRefOid>
+   node {{runtime-dir}}/scripts/review-seal.mjs verify --base origin/<baseRefName> --head <headRefOid>
    ```
 3. **`sealed <commit>`** (exit 0) → skip steps 5–9 apart from step 9's posting flow: no digest, diff, panel or guardrails (steps 5–8). Post one `COMMENT` review with that posting flow only (create, then `submit_pending` with `event: "COMMENT"`), with no inline comment and no `### Additional findings`, whose body is exactly:
    ```markdown
@@ -368,7 +368,7 @@ A code PR only: a proposal-only PR took step 4b and never reaches this step. The
    _{{attribution}}_
    ```
    The marker line keeps step 2's guard working for this SHA. The step-9 fallback (a plain PR comment carrying this body) applies if the MCP flow fails. Then stop.
-4. **Any other result** — `nothing to seal`, `no Review-Seal trailer`, `seal mismatch`, any other exit — or `scripts/harness/review-seal.mjs` absent from the working tree → continue with step 5 as usual. Never treat a missing checker as a seal.
+4. **Any other result** — `nothing to seal`, `no Review-Seal trailer`, `seal mismatch`, any other exit — or `{{runtime-dir}}/scripts/review-seal.mjs` absent from the working tree → continue with step 5 as usual. Never treat a missing checker as a seal.
 
 ### 5. Build the context digest
 
@@ -620,7 +620,7 @@ Launch every lens of the matrix in **one message**, each with its `subagent_type
 #### 7e. Merge
 
 ```bash
-node scripts/harness/review-consolidate.mjs merge --change pr-<number>
+node {{runtime-dir}}/scripts/review-consolidate.mjs merge --change pr-<number>
 ```
 
 It reads exactly the lens reports of 7a, merges duplicate findings, gives each one an owner lens and an id, and writes `openspec/progress/review_pr-<number>_merged.md`; its stdout ends with `Needs verification: F1 F3` (or `none`). A non-zero exit naming a lens report (a missing or invalid findings block) counts as that lens's failure: relaunch it once with the script's error line (its stderr line, `review-consolidate: …`) quoted verbatim in the relaunch prompt, together with a reminder of its report format — never the reminder alone — then the lens-failure rule above. Never merge findings, drop duplicates or compute the verdict by hand. When every lens failed twice (7d › Every lens failed), do not run `merge`, 7f or 7g; go straight to step 9.
@@ -641,7 +641,7 @@ No `--- TEST RESULTS ---` block: the verifier runs nothing. A verifier that retu
 #### 7g. Finalize
 
 ```bash
-node scripts/harness/review-consolidate.mjs finalize --change pr-<number> [--unverified <id>]…
+node {{runtime-dir}}/scripts/review-consolidate.mjs finalize --change pr-<number> [--unverified <id>]…
 ```
 
 One `--unverified <id>` per verifier that failed twice; for such an id, a report left at `Status: in progress` or without a valid `json verdict` block counts as missing, so its skeleton stays in place, while a valid report still wins. It drops REFUTED findings into a `### Refuted` list, downgrades UNPROVEN ones to WARNING, and writes `openspec/progress/review_pr-<number>.md` with `### Verdict: APPROVED|CHANGES_REQUESTED` (stdout `Verdict: …`): `APPROVED` iff no CRITICAL is left. That consolidated report is the one step 9 publishes; never edit it by hand.
@@ -803,7 +803,7 @@ _{{attribution}}_
 
 - **NEVER** post a {{project:ci.forge}} review with `event: APPROVE` or `event: REQUEST_CHANGES`. The only permitted event is `COMMENT`.
 - **NEVER** push commits, edit source files, or merge.
-- **NEVER** run tests, typecheck, linters or formatters. Running `scripts/harness/review-consolidate.mjs` is report consolidation, not verification: it executes no code under review.
+- **NEVER** run tests, typecheck, linters or formatters. Running `{{runtime-dir}}/scripts/review-consolidate.mjs` is report consolidation, not verification: it executes no code under review.
 - **NEVER** edit `review_pr-<number>.md` or `review_pr-<number>_merged.md` by hand, and never merge findings or compute the verdict yourself.
 - **NEVER** post a finding that fails the step 8b gate. A quiet review is a good review.
 - **NEVER** drop a finding that passed the gate because it cannot be anchored — it goes in the review body.

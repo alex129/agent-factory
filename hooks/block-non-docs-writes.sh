@@ -7,7 +7,8 @@
 # in lib/write-allowlist.sh, shared with block-non-progress-writes.sh.
 # Fails closed: a missing library or a missing jq denies the command.
 
-REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 2
+source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 2
+REPO_ROOT=$(cd "$(project_root)" && pwd -P) || exit 2
 source "$(dirname "${BASH_SOURCE[0]}")/lib/write-allowlist.sh" || exit 2
 
 WRITE_FENCE_ROLE='curator'

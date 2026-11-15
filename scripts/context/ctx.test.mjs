@@ -1,14 +1,54 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT_PATH = join(HERE, 'ctx.mjs');
-const REAL_PROJECT_YAML = join(HERE, '..', '..', '..', 'harness', 'project.yaml');
+const PACKAGE_PROJECT_YAML = join(HERE, '..', '..', 'harness', 'project.yaml');
+
+function sampleEnvironment(id, label, rank, paths) {
+	return {
+		id,
+		label,
+		tasks_rank: rank,
+		explore_signal: `${label} changes`,
+		paths,
+		docs: { path: `${paths[0]}docs/`, read_in_full: ['architecture.md', 'conventions.md'], conventions: 'conventions.md' },
+		skills: [],
+		test_command: `pnpm --filter ${id} test`,
+		scoped_checks: [],
+		batch: { green_batches: '1', strategy: 'Contract → red → green → close', parallel: 'No' },
+		rules_app: false,
+		security_review: false,
+		domain_design_paths: [],
+		domain_design_skills: [],
+		ui: { evidence: false },
+		tests: { unit_projects: [] },
+	};
+}
+
+function sampleProjectYaml() {
+	const binding = parseYaml(readFileSync(PACKAGE_PROJECT_YAML, 'utf8'));
+	binding.environments = [
+		sampleEnvironment('shared', 'Shared', 0, ['packages/shared/']),
+		sampleEnvironment('backend', 'Backend', 1, ['apps/backend/']),
+		sampleEnvironment('web', 'Web', 2, ['apps/web/']),
+		sampleEnvironment('mobile', 'Mobile', 2, ['apps/mobile/']),
+	];
+	binding.test_commands = [{ label: 'Backend unit', command: '{{project:environments.backend.test_command}}' }];
+	Object.assign(binding.tests.verification, {
+		backend_unit: '{{project:environments.backend.test_command}}',
+		web_unit: '{{project:environments.web.test_command}}',
+		mobile: '{{project:environments.mobile.test_command}}',
+		shared: '{{project:environments.shared.test_command}}',
+	});
+	return stringifyYaml(binding, { lineWidth: 0 });
+}
 
 const COMPONENT = 'apps/web/src/components/StatusBadge/StatusBadge.tsx';
 const COMPONENT_TEST = 'apps/web/src/components/StatusBadge/StatusBadge.test.tsx';
@@ -121,7 +161,7 @@ function withFixtureRepo(use) {
 		mkdirSync(bin);
 		git(repo, ['init', '-q', '-b', 'main']);
 		mkdirSync(join(repo, 'harness'));
-		copyFileSync(REAL_PROJECT_YAML, join(repo, 'harness', 'project.yaml'));
+		writeFileSync(join(repo, 'harness', 'project.yaml'), sampleProjectYaml());
 		for (const [path, text] of Object.entries(fixtureFiles)) writeRepoFile(repo, path, text);
 		git(repo, ['add', '-A']);
 		git(repo, ['commit', '-q', '-m', 'base']);

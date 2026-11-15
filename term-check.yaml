@@ -21,3 +21,7 @@ allow:
   - Rollback
   - architecture.md
   - conventions.md
+  - roles.yaml
+  - README.md
+  - package.json
+  - pnpm harness:test

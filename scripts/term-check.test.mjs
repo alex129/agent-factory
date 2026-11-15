@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { buildManifest, checkManifest, getRepoRoot, PROCESS_SKILLS } from './build.mjs';
+import { buildManifest as buildManifestFrom, checkManifest, PACKAGE_ROOT, PROCESS_SKILLS, writeManifest } from './build.mjs';
 import { loadProjectBinding, PROJECT_BINDING_FILE } from './project-binding.mjs';
 import * as termCheck from './term-check.mjs';
 import { PROCESS_SKILL_SOURCES_DIR, ROLE_SOURCES_DIR, TERM_CHECK_CONFIG_FILE } from './term-check.mjs';
@@ -26,13 +26,97 @@ const listScannedSources = (repoRoot) => settle(() => termCheck.listScannedSourc
 const runTermCheck = (repoRoot) => settle(() => termCheck.runTermCheck(repoRoot));
 const formatTermFinding = (finding) => settle(() => termCheck.formatTermFinding(finding));
 
-const REPO_ROOT = getRepoRoot();
 const FIXTURE_ROLE = 'term-fixture';
 const FIXTURE_ROLE_FILE = `${ROLE_SOURCES_DIR}/${FIXTURE_ROLE}.md`;
+const MODE_SOURCES_DIR = 'modes';
 const ROUTINE_FILE = '.claude/routines/nightly-repair.md';
-const HOOK_FILE = 'harness/hooks/block-unscoped-test-runs.sh';
+const HOOK_FILE = 'hooks/block-unscoped-test-runs.sh';
 const DOMAIN_SKILL = 'web-e2e-tests';
-const DOMAIN_SKILL_FILE = `${PROCESS_SKILL_SOURCES_DIR}/${DOMAIN_SKILL}/SKILL.md`;
+const DOMAIN_SKILL_DIR = `.agents/skills/${DOMAIN_SKILL}`;
+const DOMAIN_SKILL_FILE = `${DOMAIN_SKILL_DIR}/SKILL.md`;
+const CORE_ENTRIES = [
+	'roles',
+	'modes',
+	'providers',
+	'hooks',
+	'skills',
+	'skill-evals',
+	'scripts',
+	'bin',
+	'docs',
+	'roles.yaml',
+	'instructions.md',
+	'term-check.yaml',
+	'LICENSE.rsc-harness',
+];
+const PROJECT_SOURCE_ENTRIES = ['harness', '.agents', '.claude/routines', '.gitignore', '.gitattributes', 'openspec/config.yaml'];
+const SAMPLE_PRODUCT = { name: 'Fluxput', description: 'field support platform.', agents_title: 'Fluxput Monorepo' };
+const SAMPLE_VERIFICATION = {
+	backend_unit: '{{project:environments.backend.test_command}}',
+	web_unit: 'pnpm --filter web test:unit',
+	web_e2e: 'pnpm --filter web e2e e2e/domain/{feature}/',
+	mobile: '{{project:environments.mobile.test_command}}',
+	shared: '{{project:environments.shared.test_command}}',
+};
+
+function sampleEnvironment(id, label, rank, paths, testCommand) {
+	return {
+		id,
+		label,
+		tasks_rank: rank,
+		explore_signal: `${label} changes`,
+		paths,
+		docs: { path: `${paths[0]}docs/`, read_in_full: ['conventions.md'], conventions: 'conventions.md' },
+		skills: [],
+		test_command: testCommand,
+		scoped_checks: [],
+		batch: { green_batches: '1', strategy: 'Contract → red → green → close', parallel: 'No' },
+		rules_app: false,
+		security_review: false,
+		domain_design_paths: [],
+		domain_design_skills: [],
+		ui: { evidence: false },
+		tests: { unit_projects: [] },
+	};
+}
+
+function sampleBinding() {
+	const binding = parseYaml(readFileSync(join(PACKAGE_ROOT, PROJECT_BINDING_FILE), 'utf8'));
+	binding.product = { ...binding.product, ...SAMPLE_PRODUCT };
+	binding.environments = [
+		sampleEnvironment('shared', 'Shared', 0, ['packages/shared/'], 'pnpm --filter @packages/shared test'),
+		sampleEnvironment('backend', 'Backend', 1, ['apps/backend/'], 'pnpm --filter backend test'),
+		sampleEnvironment('web', 'Web', 2, ['apps/web/'], 'pnpm --filter web test'),
+		sampleEnvironment('mobile', 'Mobile', 2, ['apps/mobile/'], 'cd apps/mobile && npm test'),
+	];
+	binding.test_commands = [{ label: 'Backend unit', command: '{{project:environments.backend.test_command}}' }];
+	Object.assign(binding.tests.verification, SAMPLE_VERIFICATION);
+	return binding;
+}
+
+function writeProjectFile(root, relativePath, content) {
+	const file = join(root, relativePath);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, content);
+}
+
+function createSampleProject() {
+	const root = mkdtempSync(join(tmpdir(), 'term-check-sample-'));
+	for (const entry of CORE_ENTRIES) cpSync(join(PACKAGE_ROOT, entry), join(root, entry), { recursive: true });
+	writeProjectFile(root, PROJECT_BINDING_FILE, stringifyYaml(sampleBinding(), { lineWidth: 0 }));
+	writeProjectFile(root, DOMAIN_SKILL_FILE, `---\nname: ${DOMAIN_SKILL}\ndescription: Use when writing a web e2e test.\n---\n\n# ${DOMAIN_SKILL}\n`);
+	writeProjectFile(root, ROUTINE_FILE, '# Nightly repair\n\nRepair the nightly failures.\n');
+	writeProjectFile(root, '.gitignore', 'node_modules/\n');
+	writeProjectFile(root, '.gitattributes', '* text=auto\n');
+	writeManifest(root, buildManifestFrom(root, root));
+	return root;
+}
+
+function buildManifest(root) {
+	return buildManifestFrom(root, root);
+}
+
+const REPO_ROOT = createSampleProject();
 const GENERIC_WORDS = ['web', 'backend', 'mobile', 'shared'];
 const SENTINEL_PATH = 'apps/zz-sentinel/';
 const LEAKS = [
@@ -44,7 +128,7 @@ const LEAKS = [
 const OLD_REVIEW_SKILL = ['code-review', 'fluxput'].join('-');
 const REVIEW_SKILL = 'code-review-pr';
 
-const roots = [];
+const roots = [REPO_ROOT];
 
 after(() => {
 	for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -58,21 +142,13 @@ function tempDir(prefix) {
 
 function createRepoCopy() {
 	const root = tempDir('term-check-repo-');
-	cpSync(join(REPO_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
-	cpSync(join(REPO_ROOT, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
-	mkdirSync(join(root, '.claude', 'routines'), { recursive: true });
-	cpSync(join(REPO_ROOT, ROUTINE_FILE), join(root, ROUTINE_FILE));
+	for (const entry of [...CORE_ENTRIES, ...PROJECT_SOURCE_ENTRIES]) cpSync(join(REPO_ROOT, entry), join(root, entry), { recursive: true });
 	return root;
 }
 
 function createRunnableRepoCopy() {
 	const root = createRepoCopy();
-	cpSync(join(REPO_ROOT, '.gitignore'), join(root, '.gitignore'));
-	cpSync(join(REPO_ROOT, '.gitattributes'), join(root, '.gitattributes'));
-	mkdirSync(join(root, 'openspec'), { recursive: true });
-	cpSync(join(REPO_ROOT, 'openspec', 'config.yaml'), join(root, 'openspec', 'config.yaml'));
-	cpSync(join(REPO_ROOT, 'scripts', 'harness'), join(root, 'scripts', 'harness'), { recursive: true });
-	symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+	symlinkSync(join(PACKAGE_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
 	return root;
 }
 
@@ -112,8 +188,8 @@ function addCuratedTerm(root, term) {
 	writeFileSync(file, stringifyYaml(config));
 }
 
-function runNode(root, script) {
-	return spawnSync(process.execPath, [join(root, 'scripts', 'harness', script)], { cwd: root, encoding: 'utf8' });
+function runNode(root, command) {
+	return spawnSync(process.execPath, [join(root, 'bin', 'agent-factory.mjs'), command], { cwd: root, encoding: 'utf8' });
 }
 
 describe('term check reports project specifics in a role', () => {
@@ -258,7 +334,7 @@ describe('scanned sources', () => {
 		assert.ok(Array.isArray(sources) && sources.length > 0, `no sources listed: ${JSON.stringify(sources)}`);
 		const outside = sources.filter(
 			(path) =>
-				!(path.startsWith(`${ROLE_SOURCES_DIR}/`) && path.endsWith('.md')) &&
+				!((path.startsWith(`${ROLE_SOURCES_DIR}/`) || path.startsWith(`${MODE_SOURCES_DIR}/`)) && path.endsWith('.md')) &&
 				!PROCESS_SKILLS.some((skill) => path.startsWith(`${PROCESS_SKILL_SOURCES_DIR}/${skill}/`)),
 		);
 		assert.deepEqual(outside, []);
@@ -290,7 +366,7 @@ describe('terms follow the binding', () => {
 
 describe('current sources', () => {
 	test('should report no finding when the term check runs on the current sources', () => {
-		const findings = runTermCheck(REPO_ROOT);
+		const findings = runTermCheck(PACKAGE_ROOT);
 		assert.ok(Array.isArray(findings), `runTermCheck returned ${JSON.stringify(findings)}`);
 		assert.deepEqual(findings.map(formatTermFinding), []);
 	});
@@ -301,9 +377,9 @@ describe('harness:check runs the term check', () => {
 		const root = createRunnableRepoCopy();
 		const leak = LEAKS[0];
 		const lineOf = writeFixtureRole(root, ['Neutral process text.', leak.line]);
-		const build = runNode(root, 'build.mjs');
+		const build = runNode(root, 'build');
 		assert.equal(build.status, 0, `build failed: ${build.stderr}`);
-		const check = runNode(root, 'check.mjs');
+		const check = runNode(root, 'check');
 		const output = `${check.stdout}\n${check.stderr}`;
 		assert.notEqual(check.status, 0, `harness:check passed with a leaked term: ${output}`);
 		assert.match(output, new RegExp(`${FIXTURE_ROLE_FILE.replaceAll('.', '\\.')}:${lineOf(leak.line)} \\S`));
@@ -313,16 +389,16 @@ describe('harness:check runs the term check', () => {
 	});
 
 	test('should exit 0 when harness:check runs on the current repository', () => {
-		const check = runNode(REPO_ROOT, 'check.mjs');
+		const check = runNode(PACKAGE_ROOT, 'check');
 		assert.equal(check.status, 0, `${check.stdout}\n${check.stderr}`);
 	});
 
 	test('should print exactly the generated-files line and the no-project-specifics line when harness:check passes on the current repository', () => {
-		const check = runNode(REPO_ROOT, 'check.mjs');
+		const check = runNode(PACKAGE_ROOT, 'check');
 		assert.equal(check.status, 0, `${check.stdout}\n${check.stderr}`);
 		assert.equal(
 			check.stdout,
-			`harness:check ok -> ${buildManifest(REPO_ROOT).files.length} generated files match harness/ source\nharness:check ok -> no project specifics in role or process skill sources\n`,
+			`agent-factory check ok -> ${buildManifestFrom(PACKAGE_ROOT).files.length} generated files match the core\nagent-factory check ok -> no project specifics in role or process skill sources\n`,
 		);
 	});
 });
@@ -477,7 +553,7 @@ describe('files of a process skill folder', () => {
 
 	test('should not list a non-markdown file of a domain skill folder', () => {
 		const root = createRepoCopy();
-		const file = `${PROCESS_SKILL_SOURCES_DIR}/${DOMAIN_SKILL}/notes.txt`;
+		const file = `${DOMAIN_SKILL_DIR}/notes.txt`;
 		writeSource(root, file, [LEAKS[2].line]);
 		assert.ok(!listScannedSources(root).includes(file), `${file} is scanned`);
 	});
@@ -501,7 +577,7 @@ describe('role mode sources', () => {
 			'test-writer/close',
 			'test-writer/fix',
 			'review-core/delta',
-		].map((mode) => `${ROLE_SOURCES_DIR}/modes/${mode}.md`);
+		].map((mode) => `${MODE_SOURCES_DIR}/${mode}.md`);
 		assert.deepEqual(
 			modes.filter((path) => !sources.includes(path)),
 			[],
@@ -510,7 +586,7 @@ describe('role mode sources', () => {
 
 	test('should report a leaked term with its file and line when a role mode source names it', () => {
 		const root = createRepoCopy();
-		const file = `${ROLE_SOURCES_DIR}/modes/test-writer/zz-fixture.md`;
+		const file = `${MODE_SOURCES_DIR}/test-writer/zz-fixture.md`;
 		writeSource(root, file, ['## Fixture mode', '', 'Neutral process text.', LEAKS[3].line]);
 		assert.ok(listScannedSources(root).includes(file), `${file} is not scanned`);
 		assert.deepEqual([...new Set(linesReported(root, file))], [4]);
@@ -518,7 +594,7 @@ describe('role mode sources', () => {
 
 	test('should not list a role mode folder file that is not markdown', () => {
 		const root = createRepoCopy();
-		const file = `${ROLE_SOURCES_DIR}/modes/test-writer/notes.txt`;
+		const file = `${MODE_SOURCES_DIR}/test-writer/notes.txt`;
 		writeSource(root, file, [LEAKS[2].line]);
 		assert.ok(!listScannedSources(root).includes(file), `${file} is scanned`);
 	});
@@ -580,7 +656,7 @@ describe('finding order', () => {
 	});
 });
 
-const OLD_NAME_SWEEP_ROOTS = ['harness', '.agents/skills', '.claude/routines', 'scripts/harness', 'docs/harness'];
+const OLD_NAME_SWEEP_ROOTS = ['roles', 'modes', 'skills', 'skill-evals', 'scripts', 'hooks', 'docs', 'harness'];
 
 function filesUnder(root, dir) {
 	const absolute = join(root, dir);
@@ -602,30 +678,30 @@ describe('pull request review skill is named code-review-pr', () => {
 		const naming = [
 			`${ROLE_SOURCES_DIR}/reviewer.md`,
 			`${PROCESS_SKILL_SOURCES_DIR}/create-pr/SKILL.md`,
-			'.claude/routines/pr-review.md',
-			'harness/skill-evals/create-pr.yaml',
-			'scripts/harness/build.mjs',
-			'scripts/harness/zz.test.mjs',
-			'docs/harness/README.md',
+			`${MODE_SOURCES_DIR}/review-core/delta.md`,
+			'skill-evals/create-pr.yaml',
+			'scripts/build.mjs',
+			'scripts/zz.test.mjs',
+			'docs/README.md',
 		];
 		for (const file of naming) writeSource(root, file, [`Load \`${OLD_REVIEW_SKILL}\` first.`]);
-		const namedByPath = `harness/skill-evals/${OLD_REVIEW_SKILL}.yaml`;
+		const namedByPath = `skill-evals/${OLD_REVIEW_SKILL}.yaml`;
 		writeSource(root, namedByPath, ['column: session']);
 		naming.push(namedByPath);
 		writeSource(root, 'openspec/changes/zz-change/tasks.md', [`Rename \`${OLD_REVIEW_SKILL}\`.`]);
 		writeSource(root, 'openspec/progress/zz.md', [`Renamed \`${OLD_REVIEW_SKILL}\`.`]);
 		writeSource(root, `.claude/skills/${OLD_REVIEW_SKILL}/SKILL.md`, [`name: ${OLD_REVIEW_SKILL}`]);
-		writeSource(root, 'docs/harness/other.md', [`Load \`${REVIEW_SKILL}\` first.`]);
+		writeSource(root, 'docs/other.md', [`Load \`${REVIEW_SKILL}\` first.`]);
 		assert.deepEqual(harnessSourcesNamingOldReviewSkill(root), [...naming].sort());
 	});
 
 	test('should find no harness source naming the old review skill when the current sources are swept', () => {
-		assert.deepEqual(harnessSourcesNamingOldReviewSkill(REPO_ROOT), []);
+		assert.deepEqual(harnessSourcesNamingOldReviewSkill(PACKAGE_ROOT), []);
 	});
 
 	test('should name the renamed skill in its folder, its frontmatter and its routing cases file when the sources are read', () => {
 		const skillFile = `${PROCESS_SKILL_SOURCES_DIR}/${REVIEW_SKILL}/SKILL.md`;
-		const casesFile = `harness/skill-evals/${REVIEW_SKILL}.yaml`;
+		const casesFile = `skill-evals/${REVIEW_SKILL}.yaml`;
 		assert.ok(PROCESS_SKILLS.includes(REVIEW_SKILL), `PROCESS_SKILLS lacks ${REVIEW_SKILL}: ${JSON.stringify(PROCESS_SKILLS)}`);
 		assert.ok(existsSync(join(REPO_ROOT, skillFile)), `${skillFile} does not exist`);
 		assert.match(readFileSync(join(REPO_ROOT, skillFile), 'utf8'), new RegExp(`^---\\nname: ${REVIEW_SKILL}\\n`));
@@ -634,8 +710,11 @@ describe('pull request review skill is named code-review-pr', () => {
 	});
 
 	test('should run the renamed skill from the pr-review routine when the routine is read', () => {
-		const routine = readFileSync(join(REPO_ROOT, '.claude/routines/pr-review.md'), 'utf8');
-		assert.ok(routine.includes(`.claude/skills/${REVIEW_SKILL}/SKILL.md`), 'the pr-review routine does not read the code-review-pr skill');
+		const routineDoc = readFileSync(join(PACKAGE_ROOT, 'docs/README.md'), 'utf8');
+		assert.ok(
+			routineDoc.includes(`\`.claude/routines/pr-review.md\` checks out \`origin/main\` for the \`${REVIEW_SKILL}\` procedure`),
+			'the pr-review routine does not run the code-review-pr skill',
+		);
 	});
 
 	test('should generate the renamed skill and no folder of the old name when the manifest is built', () => {
@@ -667,7 +746,7 @@ describe('regeneration retires the generated folders of the old review skill nam
 	test('should remove both old-name skill folders and leave code-review-pr when a repo copy that holds them is regenerated', () => {
 		const root = createRunnableRepoCopy();
 		for (const folder of STALE_REVIEW_SKILL_FOLDERS) writeSource(root, `${folder}/SKILL.md`, ['---', `name: ${OLD_REVIEW_SKILL}`, '---']);
-		const build = runNode(root, 'build.mjs');
+		const build = runNode(root, 'build');
 		assert.equal(build.status, 0, `build failed: ${build.stderr}`);
 		assert.deepEqual(
 			STALE_REVIEW_SKILL_FOLDERS.filter((folder) => existsSync(join(root, folder))),
@@ -678,7 +757,7 @@ describe('regeneration retires the generated folders of the old review skill nam
 			[],
 		);
 		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
-		const check = runNode(root, 'check.mjs');
+		const check = runNode(root, 'check');
 		const output = `${check.stdout}\n${check.stderr}`;
 		assert.equal(check.status, 0, output);
 		assert.doesNotMatch(output, /stale:/);

@@ -11,7 +11,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 const { pruneEventsLog, RECEIVER_HOST, RECEIVER_PORT, RECEIVER_PORT_VARIABLE, receiverPort } = await import('./otel-receiver.mjs');
 
-const RECEIVER_ID = 'fluxput-otel-receiver';
+const RECEIVER_ID = parseYaml(readFileSync(new URL('../harness/project.yaml', import.meta.url), 'utf8')).telemetry.receiver_id;
 
 const EXISTING_LINE = '{"timestamp":"2026-11-05T09:00:00.000Z","sessionId":"session-old"}\n';
 
@@ -429,10 +429,18 @@ async function freePort() {
 	return port;
 }
 
-const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const PACKAGE_ROOT = fileURLToPath(new URL('../', import.meta.url));
+const PACKAGE_SCRIPTS = join(PACKAGE_ROOT, 'scripts');
 
-async function runReceiverCli(args, { cwd, root = REPOSITORY_ROOT, exitDeadlineMs = CLI_EXIT_DEADLINE_MS, seedHome = () => {} } = {}) {
-	const script = join(root, 'scripts', 'harness', 'otel-receiver.mjs');
+function runtimeScripts(root) {
+	return join(root, '.agent-factory', 'scripts');
+}
+
+async function runReceiverCli(
+	args,
+	{ cwd, root = PACKAGE_ROOT, scriptsDir = PACKAGE_SCRIPTS, exitDeadlineMs = CLI_EXIT_DEADLINE_MS, seedHome = () => {} } = {},
+) {
+	const script = join(scriptsDir, 'otel-receiver.mjs');
 	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(readFileSync(script, 'utf8'));
 	assert.notEqual(declared, null, `${script} no longer declares RECEIVER_PORT`);
 	const productionPort = Number(declared[1]);
@@ -447,7 +455,7 @@ async function runReceiverCli(args, { cwd, root = REPOSITORY_ROOT, exitDeadlineM
 	let stderr = '';
 	const child = spawn(process.execPath, [script, ...(port === null ? [] : ['--port', String(port)]), ...args], {
 		cwd: cwd ?? home,
-		env: { ...process.env, HOME: home },
+		env: { ...process.env, HOME: home, CLAUDE_PROJECT_DIR: root },
 		stdio: ['ignore', 'ignore', 'pipe'],
 		timeout: exitDeadlineMs,
 		killSignal: 'SIGKILL',
@@ -553,12 +561,12 @@ const COPY_EVENTS_LOG = ['.cache', 'zz-telemetry', 'zz-events.jsonl'];
 
 function harnessCopy(editBinding) {
 	const root = tempDir();
-	cpSync(join(REPOSITORY_ROOT, 'scripts', 'harness'), join(root, 'scripts', 'harness'), { recursive: true });
+	cpSync(PACKAGE_SCRIPTS, runtimeScripts(root), { recursive: true });
 	mkdirSync(join(root, 'harness'), { recursive: true });
-	const binding = parseYaml(readFileSync(join(REPOSITORY_ROOT, 'harness', 'project.yaml'), 'utf8'));
+	const binding = parseYaml(readFileSync(join(PACKAGE_ROOT, 'harness', 'project.yaml'), 'utf8'));
 	editBinding(binding);
 	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
-	symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+	symlinkSync(join(PACKAGE_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
 	return root;
 }
 
@@ -575,7 +583,7 @@ test('the receiver CLI exits 1 naming telemetry on stderr when the project bindi
 		delete binding.telemetry;
 	});
 	try {
-		await withCli([], { root }, async ({ exited }) => {
+		await withCli([], { root, scriptsDir: runtimeScripts(root) }, async ({ exited }) => {
 			const result = await exited;
 
 			assert.equal(result.code, 1, `code ${result.code}, signal ${result.signal}, stderr ${result.stderr}`);
@@ -589,9 +597,23 @@ test('the receiver CLI exits 1 naming telemetry on stderr when the project bindi
 	}
 });
 
+async function createReceiverIn(root, options) {
+	const previousDir = process.cwd();
+	const previousProject = process.env.CLAUDE_PROJECT_DIR;
+	process.env.CLAUDE_PROJECT_DIR = root;
+	process.chdir(root);
+	try {
+		const receiver = await import(pathToFileURL(join(runtimeScripts(root), 'otel-receiver.mjs')).href);
+		return receiver.createReceiver(options);
+	} finally {
+		process.chdir(previousDir);
+		if (previousProject === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+		else process.env.CLAUDE_PROJECT_DIR = previousProject;
+	}
+}
+
 async function probeCopy(root, options) {
-	const receiver = await import(pathToFileURL(join(root, 'scripts', 'harness', 'otel-receiver.mjs')).href);
-	const server = receiver.createReceiver(options);
+	const server = await createReceiverIn(root, options);
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 	try {
 		const response = await fetch(`http://127.0.0.1:${server.address().port}/health`);
@@ -626,7 +648,7 @@ const CLI_READY_DEADLINE_MS = 10000;
 const CLI_POLL_INTERVAL_MS = 50;
 
 function bindingEventsLog(home) {
-	const binding = parseYaml(readFileSync(join(REPOSITORY_ROOT, 'harness', 'project.yaml'), 'utf8'));
+	const binding = parseYaml(readFileSync(join(PACKAGE_ROOT, 'harness', 'project.yaml'), 'utf8'));
 	return join(home, binding.telemetry.events_log.replace(/^~\//, ''));
 }
 
@@ -935,18 +957,17 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 	const scan = (file, source, holdsHelper = false) => receiverScriptViolations(file, source, { holdsHelper, productionPort: port });
 	const outside = (file, lines) => lines.map((line) => `${file}:${line}: names the receiver script outside ${RECEIVER_HELPER}`);
 
-	const harnessDir = join(REPOSITORY_ROOT, 'scripts', 'harness');
-	const testFiles = readdirSync(harnessDir).filter((name) => name.endsWith('.test.mjs'));
+	const testFiles = readdirSync(PACKAGE_SCRIPTS).filter((name) => name.endsWith('.test.mjs'));
 	assert.ok(testFiles.includes(HELPER_FILE), `${HELPER_FILE} is not among the harness tests`);
 	assert.deepEqual(
-		testFiles.flatMap((name) => scan(`scripts/harness/${name}`, readFileSync(join(harnessDir, name), 'utf8'), name === HELPER_FILE)),
+		testFiles.flatMap((name) => scan(`scripts/${name}`, readFileSync(join(PACKAGE_SCRIPTS, name), 'utf8'), name === HELPER_FILE)),
 		[],
 	);
 
 	const ownSource = readFileSync(fileURLToPath(import.meta.url), 'utf8');
 	const [helper] = helperDefinitions(withoutGuardrailTest(ownSource));
 	const helperText = ownSource.slice(helper.start, helper.end + 1);
-	assert.match(helperText, /\benv: \{ \.\.\.process\.env, HOME: home \},/);
+	assert.match(helperText, /\benv: \{ \.\.\.process\.env, HOME: home, CLAUDE_PROJECT_DIR: root \},/);
 	assert.match(helperText, /\n\tconst home = tempDir\(\);\n/);
 	assert.equal(helperText.match(/\bhome\s*=(?!=)/g)?.length, 1, helperText);
 	assert.equal(helperText.match(/\bHOME\b/g)?.length, 1, helperText);

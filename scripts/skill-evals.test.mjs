@@ -155,14 +155,14 @@ function writeFixture(spec) {
 	const root = mkdtempSync(join(tmpdir(), 'skill-evals-'));
 	roots.push(root);
 	for (const [name, definition] of Object.entries(spec.skills)) {
-		writeFixtureFile(root, `.agents/skills/${name}/SKILL.md`, skillMarkdown(name, definition));
+		writeFixtureFile(root, `skills/${name}/SKILL.md`, skillMarkdown(name, definition));
 	}
 	const lockedSkills = Object.fromEntries(spec.locked.map((name) => [name, { source: 'upstream' }]));
 	writeFixtureFile(root, 'skills-lock.json', JSON.stringify({ version: 1, skills: lockedSkills }, null, 2));
-	writeFixtureFile(root, 'harness/roles/leader.md', leaderMarkdown(spec.table));
+	writeFixtureFile(root, 'roles/leader.md', leaderMarkdown(spec.table));
 	writeFixtureFile(root, 'harness/project.yaml', bindingYaml(spec.bindingTable ?? spec.table));
 	for (const [name, cases] of Object.entries(spec.cases)) {
-		writeFixtureFile(root, `harness/skill-evals/${name}.yaml`, JSON.stringify(cases, null, 2));
+		writeFixtureFile(root, `skill-evals/${name}.yaml`, JSON.stringify(cases, null, 2));
 	}
 	return root;
 }
@@ -174,7 +174,7 @@ function runFixture(mutate = () => {}) {
 }
 
 function casesPath(name) {
-	return `harness/skill-evals/${name}.yaml`;
+	return `skill-evals/${name}.yaml`;
 }
 
 function findViolation(result, { file, message }) {
@@ -327,7 +327,7 @@ const violationRows = [
 	{
 		name: 'a cases file without a skill folder fails as an orphan',
 		file: casesPath('old-skill'),
-		message: 'orphan cases file: no skill folder .agents/skills/old-skill',
+		message: 'orphan cases file: no skill folder skills/old-skill',
 		mutate: (spec) => {
 			spec.cases['old-skill'] = { skill: 'old-skill', column: 'session', should_trigger: [], should_not_trigger: noneNegatives() };
 		},
@@ -335,7 +335,7 @@ const violationRows = [
 	{
 		name: 'a lock entry without a skill folder fails naming the entry',
 		file: 'skills-lock.json',
-		message: 'vercel-react-native-skills has no skill folder under .agents/skills',
+		message: 'vercel-react-native-skills has no skill folder under skills',
 		mutate: (spec) => {
 			spec.locked.push('vercel-react-native-skills');
 		},
@@ -415,7 +415,7 @@ describe('skill routing evals: violations', () => {
 const TRUNCATING_DESCRIPTION_LINES = ['description: Publishes release notes in the #releases channel. Use it for every release.'];
 
 function truncatedDescriptionFile(name) {
-	return `.agents/skills/${name}/SKILL.md`;
+	return `skills/${name}/SKILL.md`;
 }
 
 function truncatedDescriptionViolations(result) {
@@ -525,7 +525,7 @@ describe('skill routing evals: routing columns', () => {
 	});
 });
 
-const BINDING_REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const BINDING_REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GENERATED_LEADER = '.claude/agents/leader.md';
 const HARNESS_ROW_SKILLS = ['openspec-audit-proposal', 'openspec-explore', 'openspec-propose'];
 const SKILL_NAME = /[a-z0-9-]+/g;
@@ -539,7 +539,7 @@ function outcome(run) {
 }
 
 function repositorySkillNames() {
-	const skillsRoot = join(BINDING_REPOSITORY_ROOT, '.agents', 'skills');
+	const skillsRoot = join(BINDING_REPOSITORY_ROOT, 'skills');
 	return readdirSync(skillsRoot)
 		.filter((name) => statSync(join(skillsRoot, name)).isDirectory())
 		.sort();
@@ -563,24 +563,26 @@ function normalisedRows(rows) {
 	return rows.map((row) => ({ name: row.name, skills: [...row.skills].sort() }));
 }
 
-function bindingWithIntegrations(binding) {
+function bindingWithEnvironment(binding, id, skills) {
 	const next = structuredClone(binding);
-	const web = next.environments.find((environment) => environment.id === 'web');
-	assert.ok(web, 'the binding has no web environment');
-	const clone = JSON.parse(JSON.stringify(web).split('web-forms').join('create-pr'));
-	clone.id = 'integrations';
-	clone.label = 'Integrations';
-	next.environments.push(clone);
+	const [first] = next.environments;
+	assert.ok(first, 'the binding has no environment');
+	next.environments.push({ ...structuredClone(first), id, label: id, skills: [{ topic: id, names: skills }] });
 	return next;
 }
 
+function bindingWithIntegrations(binding) {
+	return bindingWithEnvironment(binding, 'integrations', ['create-pr']);
+}
+
 function expectedRowsFromBinding(binding, skillNames) {
+	const declaresHarness = binding.environments.some((environment) => environment.id === 'harness');
 	return [
 		...binding.environments.map((environment) => ({
 			name: environment.id,
 			skills: [...new Set(environment.skills.flatMap((topic) => topic.names))].filter((name) => skillNames.includes(name)).sort(),
 		})),
-		{ name: 'harness', skills: HARNESS_ROW_SKILLS },
+		...(declaresHarness ? [] : [{ name: 'harness', skills: HARNESS_ROW_SKILLS }]),
 	];
 }
 
@@ -601,15 +603,16 @@ describe('skill routing evals: routing columns from the project binding', () => 
 
 	test('should follow a skill moved between binding environments', () => {
 		const skillNames = repositorySkillNames();
-		const binding = structuredClone(loadProjectBinding(BINDING_REPOSITORY_ROOT));
-		const web = binding.environments.find((environment) => environment.id === 'web');
-		const mobile = binding.environments.find((environment) => environment.id === 'mobile');
-		assert.ok(web && mobile, 'the binding has no web or mobile environment');
-		web.skills = web.skills.map((topic) => ({ ...topic, names: topic.names.filter((name) => name !== 'web-forms') }));
-		mobile.skills.push({ topic: 'forms', names: ['web-forms'] });
+		const binding = bindingWithEnvironment(loadProjectBinding(BINDING_REPOSITORY_ROOT), 'site', []);
+		const [source, target] = binding.environments;
+		source.skills = source.skills.map((topic) => ({ ...topic, names: topic.names.filter((name) => name !== 'openspec-explore') }));
+		target.skills.push({ topic: 'exploration', names: ['openspec-explore'] });
 		const rows = environmentRowsFromBinding(binding, skillNames);
 		assert.deepEqual(
-			[rows.find((row) => row.name === 'web')?.skills.includes('web-forms'), rows.find((row) => row.name === 'mobile')?.skills.includes('web-forms')],
+			[
+				rows.find((row) => row.name === source.id)?.skills.includes('openspec-explore'),
+				rows.find((row) => row.name === 'site')?.skills.includes('openspec-explore'),
+			],
 			[false, true],
 		);
 	});
@@ -752,7 +755,7 @@ describe('skill routing evals: description collisions', () => {
 
 const TOP3_FLOOR = 1;
 const COLLISION_CEILING = 0.65;
-const REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('skill routing evals: repository run', () => {
 	const result = runSkillEvals(REPOSITORY_ROOT);
@@ -794,7 +797,7 @@ const REVIEW_SKILL = 'code-review-pr';
 const OLD_REVIEW_SKILL = ['code-review', 'fluxput'].join('-');
 
 describe('skill routing evals: the renamed pull request review skill', () => {
-	test('should load harness/skill-evals/code-review-pr.yaml as the only cases file of the skill when the repository cases are read', () => {
+	test('should load skill-evals/code-review-pr.yaml as the only cases file of the skill when the repository cases are read', () => {
 		const casesFiles = loadCasesFiles(REPOSITORY_ROOT);
 		assert.deepEqual(
 			casesFiles

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { HARNESS_ENVIRONMENT, PROCESS_SKILLS } from './build.mjs';
+import { environmentsWithHarness, PROCESS_SKILLS } from './build.mjs';
 import { HARNESS_ENVIRONMENT_ID, PROJECT_BINDING_FILE, renderProjectTokens, resolveBindingReferences } from './project-binding.mjs';
 
 export const COLLISION_REPORT_THRESHOLD = 0.45;
@@ -12,8 +12,8 @@ export const SESSION_COLUMN = 'session';
 export const HARNESS_ROW = HARNESS_ENVIRONMENT_ID;
 export const ROUTE_TO_NONE = 'none';
 export const HAND_COPIED_THIRD_PARTY_SKILLS = ['mobile-native-feel'];
-export const CASES_DIR = 'harness/skill-evals';
-export const SKILLS_DIR = '.agents/skills';
+export const CASES_DIR = 'skill-evals';
+export const SKILLS_DIR = 'skills';
 export const SKILLS_LOCK_FILE = 'skills-lock.json';
 export const CASES_KEYS = ['skill', 'column', 'should_trigger', 'should_not_trigger'];
 
@@ -264,7 +264,7 @@ function listedSkillNames(environment, skillNames) {
 }
 
 export function environmentRowsFromBinding(binding, skillNames) {
-	return [...binding.environments, HARNESS_ENVIRONMENT].map((environment) => ({
+	return environmentsWithHarness(binding).map((environment) => ({
 		name: environment.id,
 		skills: listedSkillNames(environment, skillNames),
 	}));
@@ -325,15 +325,15 @@ function withRenderedDescription(skill, binding) {
 	return { ...skill, description: renderProjectTokens(skill.description, binding, `${SKILLS_DIR}/${skill.name}/${SKILL_FILE}`) };
 }
 
-export function loadSkillEvalsContext(repoRoot) {
-	const binding = readUnvalidatedProjectBinding(repoRoot);
-	const skills = loadSkills(repoRoot).map((skill) => withRenderedDescription(skill, binding));
+export function loadSkillEvalsContext(projectRoot, coreRoot = projectRoot) {
+	const binding = readUnvalidatedProjectBinding(projectRoot);
+	const skills = loadSkills(coreRoot).map((skill) => withRenderedDescription(skill, binding));
 	const skillNames = skills.map((skill) => skill.name);
 	return buildSkillEvalsContext({
 		skills,
-		lockedSkillNames: loadLockedSkillNames(repoRoot),
-		environmentRows: loadEnvironmentRows(repoRoot, skillNames),
-		casesFiles: loadCasesFiles(repoRoot),
+		lockedSkillNames: loadLockedSkillNames(projectRoot),
+		environmentRows: loadEnvironmentRows(projectRoot, skillNames),
+		casesFiles: loadCasesFiles(coreRoot),
 	});
 }
 
@@ -759,6 +759,6 @@ export function evaluateSkillEvals(context) {
 	};
 }
 
-export function runSkillEvals(repoRoot) {
-	return evaluateSkillEvals(loadSkillEvalsContext(repoRoot));
+export function runSkillEvals(projectRoot, coreRoot = projectRoot) {
+	return evaluateSkillEvals(loadSkillEvalsContext(projectRoot, coreRoot));
 }

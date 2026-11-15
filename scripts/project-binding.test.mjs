@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, matchesGlob } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
-	buildClaudeManifest,
-	buildCodexManifest,
-	buildManifest,
+	buildClaudeManifest as buildClaudeManifestFrom,
+	buildCodexManifest as buildCodexManifestFrom,
+	buildManifest as buildManifestFrom,
 	checkManifest,
-	getRepoRoot,
 	HARNESS_ENVIRONMENT,
+	PACKAGE_ROOT,
 	PROCESS_SKILLS,
 	PROJECT_BLOCK_RENDERERS,
 	renderBatchStrategiesBlock,
@@ -24,6 +24,7 @@ import {
 	renderOpenspecEnvironmentsBlock,
 	renderTrackerScopeLabelsBlock,
 	ruleAppsFromBinding,
+	writeManifest,
 } from './build.mjs';
 import { BindingShapeError, mappingScalarList, sequenceItemScalarLists } from './binding-text-reader.mjs';
 import {
@@ -44,7 +45,6 @@ import {
 	validateProjectBinding,
 } from './project-binding.mjs';
 
-const REPO_ROOT = getRepoRoot();
 const OPENSPEC_CONFIG = 'openspec/config.yaml';
 const CLAUDE_LEADER = '.claude/agents/leader.md';
 const CODEX_LEADER = '.codex/agents/leader.md';
@@ -84,31 +84,31 @@ const BINDING_TEXT_BLOCKS = [
 	{ block: 'ci-local-hook-coverage', key: ['ci', 'templates', 'local_hook_coverage'] },
 ];
 const BLOCK_PLACEMENTS = [
-	{ block: 'report-summary-template', source: 'harness/roles/leader.md', outputs: [CLAUDE_LEADER, CODEX_LEADER] },
-	{ block: 'report-follow-up-template', source: 'harness/roles/leader.md', outputs: [CLAUDE_LEADER, CODEX_LEADER] },
+	{ block: 'report-summary-template', source: 'roles/leader.md', outputs: [CLAUDE_LEADER, CODEX_LEADER] },
+	{ block: 'report-follow-up-template', source: 'roles/leader.md', outputs: [CLAUDE_LEADER, CODEX_LEADER] },
 	{
 		block: 'report-follow-up-template',
-		source: '.agents/skills/deliver-pr/SKILL.md',
+		source: 'skills/deliver-pr/SKILL.md',
 		outputs: ['.claude/skills/deliver-pr/SKILL.md', '.codex/skills/deliver-pr/SKILL.md'],
 	},
 	{
 		block: 'ci-local-hook-coverage',
-		source: '.agents/skills/code-review-pr/SKILL.md',
+		source: 'skills/code-review-pr/SKILL.md',
 		outputs: ['.claude/skills/code-review-pr/SKILL.md', '.codex/skills/code-review-pr/SKILL.md'],
 	},
 	{
 		block: 'environment-paths',
-		source: '.agents/skills/code-review-pr/SKILL.md',
+		source: 'skills/code-review-pr/SKILL.md',
 		outputs: ['.claude/skills/code-review-pr/SKILL.md', '.codex/skills/code-review-pr/SKILL.md'],
 	},
 	{
 		block: 'openspec-environments',
-		source: '.agents/skills/openspec-explore/SKILL.md',
+		source: 'skills/openspec-explore/SKILL.md',
 		outputs: ['.claude/skills/openspec-explore/SKILL.md', '.codex/skills/openspec-explore/SKILL.md'],
 	},
 	{
 		block: 'tracker-scope-labels',
-		source: '.agents/skills/openspec-to-linear/SKILL.md',
+		source: 'skills/openspec-to-linear/SKILL.md',
 		outputs: ['.claude/skills/openspec-to-linear/SKILL.md', '.codex/skills/openspec-to-linear/SKILL.md'],
 	},
 ];
@@ -122,7 +122,211 @@ const GIT_ENV = {
 	GIT_COMMITTER_EMAIL: 'binding@test.invalid',
 };
 
-const roots = [];
+const HARNESS_CI_WORKFLOW = '.github/workflows/tests.yml';
+const PRE_COMMIT_HOOK = '.husky/pre-commit';
+
+const CORE_ENTRIES = ['roles', 'modes', 'providers', 'hooks', 'skills', 'scripts', 'bin', 'roles.yaml', 'instructions.md', 'term-check.yaml', 'LICENSE.rsc-harness'];
+const PROJECT_SOURCE_ENTRIES = ['harness', '.agents', '.gitignore', '.gitattributes', OPENSPEC_CONFIG];
+const SAMPLE_ENVIRONMENTS = [
+	{
+		id: 'backend',
+		label: 'Backend',
+		tasks_rank: 1,
+		explore_signal: 'New/changed domain models, endpoints, persistence, business rules',
+		paths: ['apps/backend/'],
+		docs: { path: 'apps/backend/docs/', read_in_full: ['architecture.md', 'conventions.md'], conventions: 'conventions.md' },
+		skills: [
+			{ topic: 'domain', names: ['backend-domain-model'] },
+			{ topic: 'application', names: ['backend-use-cases'] },
+		],
+		test_command: 'pnpm --filter backend test',
+		scoped_checks: ['pnpm --filter backend exec vitest run --project=unit-fast <test-file-path>', 'pnpm --filter backend ts-check'],
+		batch: { green_batches: '3 fixed', strategy: 'Contract → red → Domain → App+Infra → DB → close', parallel: 'No (sequential dependencies)' },
+		rules_app: 2,
+		security_review: true,
+		domain_design_paths: ['apps/backend/src/domain/**', 'apps/backend/src/application/**'],
+		domain_design_skills: ['backend-use-cases', 'backend-domain-model'],
+		ui: { evidence: false },
+		tests: { unit_projects: ['unit-fast', 'unit-isolated'] },
+	},
+	{
+		id: 'web',
+		label: 'Web',
+		tasks_rank: 2,
+		explore_signal: 'Web UI, web-only flows',
+		paths: ['apps/web/'],
+		docs: { path: 'apps/web/docs/', read_in_full: ['architecture.md', 'conventions.md'], conventions: 'conventions.md' },
+		skills: [{ topic: 'forms and overlays', names: ['web-forms'] }],
+		test_command: 'pnpm --filter web test',
+		scoped_checks: ['pnpm --filter web exec vitest run --project=unit <test-file-path>', 'pnpm --filter web ts-check'],
+		batch: { green_batches: '1-2 dynamic', strategy: 'Contract → red → Foundation+UI → close', parallel: 'Foundation+UI can run in parallel' },
+		rules_app: 0,
+		security_review: false,
+		domain_design_paths: [],
+		domain_design_skills: [],
+		ui: { evidence: true, source: 'apps/web/src' },
+		tests: { unit_projects: ['unit'] },
+	},
+	{
+		id: 'mobile',
+		label: 'Mobile',
+		tasks_rank: 2,
+		explore_signal: 'Mobile UI, offline behavior, native plugins',
+		paths: ['apps/mobile/'],
+		docs: { path: 'apps/mobile/docs/', read_in_full: ['architecture.md', 'conventions.md'], conventions: 'conventions.md' },
+		skills: [{ topic: 'screens and UI', names: ['mobile-ui-components'] }],
+		test_command: 'cd apps/mobile && npm test',
+		scoped_checks: ['pnpm --filter mobile exec vitest run <test-file-path>', 'pnpm --filter mobile ts-check'],
+		batch: { green_batches: '2 fixed', strategy: 'Contract → red → Foundation → UI → close', parallel: 'No (UI depends on Foundation)' },
+		rules_app: 1,
+		security_review: false,
+		domain_design_paths: [],
+		domain_design_skills: [],
+		ui: { evidence: true, source: 'apps/mobile/src' },
+		tests: { unit_projects: [] },
+	},
+	{
+		id: 'shared',
+		label: 'Shared',
+		tasks_rank: 0,
+		explore_signal: 'New/changed HTTP contracts, enums, error codes',
+		paths: ['packages/shared/', 'packages/ui/'],
+		docs: { path: 'packages/shared/docs/', read_in_full: ['conventions.md'], conventions: 'conventions.md' },
+		skills: [{ topic: 'tests and contract mothers', names: ['backend-domain-model'] }],
+		test_command: 'pnpm --filter @packages/shared test',
+		scoped_checks: ['pnpm --filter @packages/shared exec vitest run <test-file-path>'],
+		batch: { green_batches: '1', strategy: 'Models+Schemas → close', parallel: 'No (the test-writer depends on Models)' },
+		rules_app: false,
+		security_review: false,
+		domain_design_paths: [],
+		domain_design_skills: [],
+		ui: { evidence: false },
+		tests: { unit_projects: [] },
+	},
+];
+const SAMPLE_TEST_COMMANDS = [
+	{ label: 'Backend unit', command: '{{project:environments.backend.test_command}}' },
+	{ label: 'Backend integration', command: 'pnpm test:backend:integration tests/integration/{feature}/' },
+	{ label: 'Web', command: 'pnpm --filter web ts-check' },
+	{ label: 'Mobile', command: '{{project:environments.mobile.test_command}}' },
+	{ label: 'Web/Mobile e2e lint', command: 'pnpm lint:e2e-stability --files <every e2e file created or modified>' },
+	{ label: 'Web/Mobile UI evidence test ids', command: 'pnpm lint:ui-evidence-testids --base origin/<base branch>' },
+	{ label: 'Shared', command: '{{project:environments.shared.test_command}}' },
+	{ label: 'Integration contract', command: 'pnpm --filter @packages/integration-contract test' },
+];
+const SAMPLE_VERIFICATION = {
+	backend_unit: '{{project:environments.backend.test_command}}',
+	web_unit: 'pnpm --filter web test:unit',
+	mobile: '{{project:environments.mobile.test_command}}',
+	shared: '{{project:environments.shared.test_command}}',
+};
+const SAMPLE_SCOPE_LABELS = [
+	{ section: '"Backend"', labels: '"Backend"' },
+	{ section: '"Web"', labels: '"Frontend"' },
+	{ section: '"Mobile"', labels: '"Mobile"' },
+	{ section: '"Shared"', labels: '"Backend" + "Frontend"' },
+];
+const SAMPLE_REGISTRY_FILES = ['apps/web/src/messages/**', 'apps/backend/src/infrastructure/di/ContainerNames.ts'];
+const SAMPLE_EXCLUDED_PATHS = ['apps/backend/tests/integration/visual/__snapshots__/**'];
+const SAMPLE_RULE_APPS = ['web', 'mobile', 'backend'];
+const SAMPLE_DOMAIN_SKILLS = {
+	'backend-domain-model': 'Use when a backend task designs or reshapes a domain model.',
+	'backend-use-cases': 'Use when writing or changing a backend application use case.',
+	'web-forms': 'Use when building or modifying a form in apps/web.',
+	'mobile-ui-components': 'Use when creating or modifying a screen in apps/mobile.',
+};
+const SAMPLE_PRE_COMMIT = [
+	'pnpm harness:build',
+	'git add .claude/agents .claude/agent-modes .claude/skills .claude/rules .claude/settings.json CLAUDE.md .codex AGENTS.md apps/web/AGENTS.md apps/mobile/AGENTS.md apps/backend/AGENTS.md openspec/config.yaml .gitattributes .gitignore .agent-factory',
+	'',
+].join('\n');
+const SAMPLE_TESTS_WORKFLOW = {
+	name: 'Tests',
+	on: { pull_request: {} },
+	jobs: {
+		setup: {
+			'runs-on': 'ubuntu-latest',
+			steps: [
+				{
+					id: 'filter',
+					uses: 'dorny/paths-filter@v3',
+					with: {
+						filters: stringifyYaml({
+							harness: [
+								'harness/**',
+								'.agents/skills/**',
+								'.agent-factory/**',
+								'.claude/**',
+								'.codex/**',
+								'CLAUDE.md',
+								'AGENTS.md',
+								'apps/web/AGENTS.md',
+								'apps/mobile/AGENTS.md',
+								'apps/backend/AGENTS.md',
+								'openspec/config.yaml',
+								'.gitattributes',
+								'.gitignore',
+								'.husky/**',
+							],
+						}),
+					},
+				},
+			],
+		},
+	},
+};
+
+function sampleBinding() {
+	const binding = parseYaml(readFileSync(join(PACKAGE_ROOT, PROJECT_BINDING_FILE), 'utf8'));
+	binding.environments = structuredClone(SAMPLE_ENVIRONMENTS);
+	binding.test_commands = structuredClone(SAMPLE_TEST_COMMANDS);
+	Object.assign(binding.tests.verification, SAMPLE_VERIFICATION);
+	binding.tracker.scope_labels = structuredClone(SAMPLE_SCOPE_LABELS);
+	binding.openspec.registry_files = [...SAMPLE_REGISTRY_FILES];
+	binding.review_seal.excluded_paths = [...SAMPLE_EXCLUDED_PATHS];
+	return binding;
+}
+
+function writeSampleFile(root, relativePath, content) {
+	const file = join(root, relativePath);
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, content);
+}
+
+function domainSkillText(name, description) {
+	const asset = name === 'mobile-ui-components' ? 'Render {{asset}} as written.\n' : '';
+	return `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${asset}`;
+}
+
+function createSampleProject() {
+	const root = mkdtempSync(join(tmpdir(), 'project-binding-sample-'));
+	for (const entry of CORE_ENTRIES) cpSync(join(PACKAGE_ROOT, entry), join(root, entry), { recursive: true });
+	writeSampleFile(root, PROJECT_BINDING_FILE, stringifyYaml(sampleBinding(), { lineWidth: 0 }));
+	for (const app of SAMPLE_RULE_APPS) writeSampleFile(root, `harness/rules/${app}.md`, `---\npaths: apps/${app}/**\n---\n\n# ${app} rules\n\nFollow the ${app} conventions.\n`);
+	for (const [name, description] of Object.entries(SAMPLE_DOMAIN_SKILLS)) writeSampleFile(root, `.agents/skills/${name}/SKILL.md`, domainSkillText(name, description));
+	writeSampleFile(root, '.gitignore', 'node_modules/\n');
+	writeSampleFile(root, '.gitattributes', '* text=auto\n');
+	writeSampleFile(root, PRE_COMMIT_HOOK, SAMPLE_PRE_COMMIT);
+	writeSampleFile(root, HARNESS_CI_WORKFLOW, stringifyYaml(SAMPLE_TESTS_WORKFLOW));
+	writeManifest(root, buildManifestFrom(root, root));
+	return root;
+}
+
+const REPO_ROOT = createSampleProject();
+
+function buildClaudeManifest(root) {
+	return buildClaudeManifestFrom(root, loadProjectBinding(root), root);
+}
+
+function buildCodexManifest(root) {
+	return buildCodexManifestFrom(root, loadProjectBinding(root), root);
+}
+
+function buildManifest(root) {
+	return buildManifestFrom(root, root);
+}
+
+const roots = [REPO_ROOT];
 
 after(() => {
 	for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -158,20 +362,18 @@ function tempDir(prefix) {
 
 function createRepoCopy() {
 	const root = tempDir('project-binding-repo-');
-	cpSync(join(REPO_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
-	cpSync(join(REPO_ROOT, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
-	cpSync(join(REPO_ROOT, '.gitignore'), join(root, '.gitignore'));
-	cpSync(join(REPO_ROOT, '.gitattributes'), join(root, '.gitattributes'));
-	mkdirSync(join(root, 'openspec'), { recursive: true });
-	cpSync(join(REPO_ROOT, OPENSPEC_CONFIG), join(root, OPENSPEC_CONFIG));
+	for (const entry of [...CORE_ENTRIES, ...PROJECT_SOURCE_ENTRIES]) cpSync(join(REPO_ROOT, entry), join(root, entry), { recursive: true });
 	return root;
 }
 
 function createRunnableRepoCopy() {
 	const root = createRepoCopy();
-	cpSync(join(REPO_ROOT, 'scripts', 'harness'), join(root, 'scripts', 'harness'), { recursive: true });
-	symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+	symlinkSync(join(PACKAGE_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
 	return root;
+}
+
+function cliPath(root) {
+	return join(root, 'bin', 'agent-factory.mjs');
 }
 
 function readBindingAt(root) {
@@ -240,7 +442,7 @@ function appendToFile(root, relativePath, line) {
 }
 
 function writeRole(root, name, content) {
-	writeFileSync(join(root, 'harness', 'roles', `${name}.md`), content);
+	writeFileSync(join(root, 'roles', `${name}.md`), content);
 }
 
 function sectionLines(text, heading) {
@@ -325,7 +527,7 @@ function git(repo, ...args) {
 	return result.stdout.trim();
 }
 
-const PACKAGE_MANAGER_STUB = ['#!/bin/sh', 'if [ "$1" = "harness:build" ]; then exec node scripts/harness/build.mjs; fi', 'exit 0', ''].join('\n');
+const PACKAGE_MANAGER_STUB = ['#!/bin/sh', 'if [ "$1" = "harness:build" ]; then exec node bin/agent-factory.mjs build; fi', 'exit 0', ''].join('\n');
 
 function packageManagerStubDir() {
 	const bin = tempDir('project-binding-bin-');
@@ -341,7 +543,7 @@ function runHook(root, hook) {
 function createCommittedRunnableRepoCopy() {
 	const root = createRunnableRepoCopy();
 	cpSync(join(REPO_ROOT, '.husky'), join(root, '.husky'), { recursive: true });
-	const build = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+	const build = spawnSync(process.execPath, [cliPath(root), 'build'], { cwd: root, encoding: 'utf8' });
 	assert.equal(build.status, 0, `build failed: ${build.stderr}`);
 	git(root, 'init', '-q', '-b', 'main');
 	git(root, 'add', '-A');
@@ -493,7 +695,7 @@ describe('binding validation', () => {
 		editBindingAt(root, (binding) => {
 			delete environmentsOf(binding)[0].paths;
 		});
-		const result = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		const result = spawnSync(process.execPath, [cliPath(root), 'build'], { cwd: root, encoding: 'utf8' });
 		assert.notEqual(result.status, 0, `build succeeded: ${result.stdout}`);
 		assert.ok(result.stderr.includes('paths'), result.stderr);
 		assert.deepEqual(
@@ -638,7 +840,7 @@ describe('openspec group-shape keys of the binding', () => {
 
 describe('tasks binding read by the dependency-free reader', () => {
 	test('should return the environments with their paths and the openspec group-shape keys of the repository binding', () => {
-		const binding = loadProjectBinding(REPO_ROOT);
+		const binding = loadProjectBinding(PACKAGE_ROOT);
 		assert.deepEqual(loadRepositoryTasksBinding(), {
 			environments: binding.environments.map(({ id, label, tasks_rank: rank, paths }) => ({ id, label, tasks_rank: rank, paths })),
 			openspec: { registry_files: binding.openspec.registry_files, group_shape_since: binding.openspec.group_shape_since },
@@ -651,7 +853,7 @@ describe('tasks binding read by the dependency-free reader', () => {
 
 	test('should keep the repository environment binding to id, label and tasks_rank', () => {
 		assert.deepEqual(loadRepositoryEnvironmentBinding(), {
-			environments: loadProjectBinding(REPO_ROOT).environments.map(({ id, label, tasks_rank: rank }) => ({ id, label, tasks_rank: rank })),
+			environments: loadProjectBinding(PACKAGE_ROOT).environments.map(({ id, label, tasks_rank: rank }) => ({ id, label, tasks_rank: rank })),
 		});
 	});
 
@@ -860,7 +1062,7 @@ describe('generated roles, instructions and rules', () => {
 
 	test('should render a scalar token of the instructions into CLAUDE.md and AGENTS.md', () => {
 		const root = createRepoCopy();
-		appendToFile(root, 'harness/instructions.md', 'Prefijo de issue: {{project:tracker.issue_prefix}}');
+		appendToFile(root, 'instructions.md', 'Prefijo de issue: {{project:tracker.issue_prefix}}');
 		assert.ok(fileOf(buildClaudeManifest(root), 'CLAUDE.md').includes(`Prefijo de issue: ${ISSUE_PREFIX}\n`));
 		assert.ok(fileOf(buildCodexManifest(root), 'AGENTS.md').includes(`Prefijo de issue: ${ISSUE_PREFIX}\n`));
 	});
@@ -874,14 +1076,14 @@ describe('generated roles, instructions and rules', () => {
 
 	test('should render a scalar token of a process skill for every provider', () => {
 		const root = createRepoCopy();
-		appendToFile(root, '.agents/skills/task/SKILL.md', 'Issue prefix: {{project:tracker.issue_prefix}}');
+		appendToFile(root, 'skills/task/SKILL.md', 'Issue prefix: {{project:tracker.issue_prefix}}');
 		assert.ok(fileOf(buildClaudeManifest(root), '.claude/skills/task/SKILL.md').includes(`Issue prefix: ${ISSUE_PREFIX}\n`));
 		assert.ok(fileOf(buildCodexManifest(root), '.codex/skills/task/SKILL.md').includes(`Issue prefix: ${ISSUE_PREFIX}\n`));
 	});
 
 	test('should fail naming the role file and the token when a role names an unknown key', () => {
 		const root = createRepoCopy();
-		appendToFile(root, 'harness/roles/reviewer.md', 'Paths: {{project:enviroments.web.paths}}');
+		appendToFile(root, 'roles/reviewer.md', 'Paths: {{project:enviroments.web.paths}}');
 		assertFailureNames(
 			failureMessage(() => buildClaudeManifest(root)),
 			['reviewer.md', 'enviroments.web.paths'],
@@ -894,7 +1096,7 @@ describe('generated roles, instructions and rules', () => {
 
 	test('should fail naming the role file and the block when a role names an unknown block', () => {
 		const root = createRepoCopy();
-		appendToFile(root, 'harness/roles/reviewer.md', '{{project-block:no-such-block}}');
+		appendToFile(root, 'roles/reviewer.md', '{{project-block:no-such-block}}');
 		assertFailureNames(
 			failureMessage(() => buildClaudeManifest(root)),
 			['reviewer.md', 'no-such-block'],
@@ -907,7 +1109,7 @@ describe('generated roles, instructions and rules', () => {
 
 	test('should fail naming the role file and the token when a role keeps an unresolved token', () => {
 		const root = createRepoCopy();
-		appendToFile(root, 'harness/roles/reviewer.md', 'Left over {{no-such-token}} here.');
+		appendToFile(root, 'roles/reviewer.md', 'Left over {{no-such-token}} here.');
 		assertFailureNames(
 			failureMessage(() => buildClaudeManifest(root)),
 			['reviewer.md', '{{no-such-token}}'],
@@ -920,7 +1122,7 @@ describe('generated roles, instructions and rules', () => {
 
 	test('should fail naming the skill file and the token when a process skill names an unknown key', () => {
 		const root = createRepoCopy();
-		appendToFile(root, '.agents/skills/task/SKILL.md', 'Paths: {{project:enviroments.web.paths}}');
+		appendToFile(root, 'skills/task/SKILL.md', 'Paths: {{project:enviroments.web.paths}}');
 		assertFailureNames(
 			failureMessage(() => buildClaudeManifest(root)),
 			['task/SKILL.md', 'enviroments.web.paths'],
@@ -933,7 +1135,7 @@ describe('generated roles, instructions and rules', () => {
 
 	test('should fail naming the skill file and the token when a process skill keeps an unresolved token', () => {
 		const root = createRepoCopy();
-		appendToFile(root, '.agents/skills/deliver-pr/SKILL.md', 'Left over {{no-such-token}} here.');
+		appendToFile(root, 'skills/deliver-pr/SKILL.md', 'Left over {{no-such-token}} here.');
 		assertFailureNames(
 			failureMessage(() => buildClaudeManifest(root)),
 			['deliver-pr/SKILL.md', '{{no-such-token}}'],
@@ -969,7 +1171,7 @@ describe('generated roles, instructions and rules', () => {
 
 	test('should fail naming the skill file and the token when a process skill keeps an inline include mention', () => {
 		const root = createRepoCopy();
-		appendToFile(root, '.agents/skills/task/SKILL.md', 'Write `{{include:review-core}}` on its own line.');
+		appendToFile(root, 'skills/task/SKILL.md', 'Write `{{include:review-core}}` on its own line.');
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			assertFailureNames(
 				failureMessage(() => build(root)),
@@ -1169,9 +1371,7 @@ describe('values derived from the binding', () => {
 	});
 
 	test('should name a process skill folder that exists for every process skill', () => {
-		const skills = readdirSync(join(REPO_ROOT, '.agents', 'skills')).filter((name) =>
-			statSync(join(REPO_ROOT, '.agents', 'skills', name)).isDirectory(),
-		);
+		const skills = readdirSync(join(PACKAGE_ROOT, 'skills')).filter((name) => statSync(join(PACKAGE_ROOT, 'skills', name)).isDirectory());
 		assert.deepEqual(
 			PROCESS_SKILLS.filter((name) => !skills.includes(name)),
 			[],
@@ -1773,9 +1973,7 @@ describe('harness issues section of the reports', () => {
 });
 
 const CHANGED_BACKEND_TEST_COMMAND = 'zzrun backend-suite --changed-once';
-const SOURCE_DIRS = ['harness/roles', '.agents/skills'];
-const HARNESS_CI_WORKFLOW = '.github/workflows/tests.yml';
-const PRE_COMMIT_HOOK = '.husky/pre-commit';
+const SOURCE_DIRS = ['roles', 'modes', 'skills', '.agents/skills'];
 const RULE_APP_GITATTRIBUTE = /^apps\/(.+)\/AGENTS\.md linguist-generated=true$/;
 const CHANGED_PRODUCT = { name: 'Zzproduct', description: 'field operations platform for zz teams.', agents_title: 'Zzproduct Workspace' };
 const CHANGED_CODE_ROOTS = ['zzsrc/', 'zzlib/'];
@@ -1843,7 +2041,7 @@ describe('a project value changed once', () => {
 describe('binding change not regenerated', () => {
 	test('should report every output the binding change alters as differing when the binding is edited without regenerating', () => {
 		const root = createRunnableRepoCopy();
-		const build = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		const build = spawnSync(process.execPath, [cliPath(root), 'build'], { cwd: root, encoding: 'utf8' });
 		assert.equal(build.status, 0, `build failed: ${build.stderr}`);
 		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
 		const regeneratedBefore = manifestTexts(buildManifest(root));
@@ -1861,7 +2059,7 @@ describe('binding change not regenerated', () => {
 			[...checkManifest(root, buildManifest(root))].sort(),
 			altered.map((path) => `differs: ${path}`),
 		);
-		const check = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'check.mjs')], { cwd: root, encoding: 'utf8' });
+		const check = spawnSync(process.execPath, [cliPath(root), 'check'], { cwd: root, encoding: 'utf8' });
 		const output = `${check.stdout}\n${check.stderr}`;
 		assert.notEqual(check.status, 0, `harness:check passed on a binding change that was not regenerated: ${output}`);
 		assert.deepEqual(
@@ -2036,8 +2234,8 @@ describe('generated OpenSpec configuration reaches the commit and the CI', () =>
 describe('generated mode files reach the commit', () => {
 	test('should stage the regenerated mode file of both providers when the pre-commit hook runs on a staged mode source change alone', () => {
 		const root = createCommittedRunnableRepoCopy();
-		appendToFile(root, 'harness/roles/modes/test-writer/fix.md', 'A rule the hook carries into the generated mode files.');
-		git(root, 'add', 'harness/roles/modes/test-writer/fix.md');
+		appendToFile(root, 'modes/test-writer/fix.md', 'A rule the hook carries into the generated mode files.');
+		git(root, 'add', 'modes/test-writer/fix.md');
 		const hook = runHook(root, PRE_COMMIT_HOOK);
 		const staged = git(root, 'diff', '--cached', '--name-only').split('\n');
 		assert.deepEqual(
@@ -2081,7 +2279,7 @@ const DEPENDENCY_FREE_KEYS = [
 ];
 
 function runBuildAt(root) {
-	const build = spawnSync(process.execPath, [join(root, 'scripts', 'harness', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+	const build = spawnSync(process.execPath, [cliPath(root), 'build'], { cwd: root, encoding: 'utf8' });
 	return { status: build.status, stderr: build.stderr };
 }
 
@@ -2184,10 +2382,9 @@ describe('process-skill descriptions in the generated roles', () => {
 
 describe('environment paths read by the dependency-free reader', () => {
 	test('should list the binding environments in tasks_rank order with their paths and then the harness row when it loads the repository environment paths', () => {
-		const expected = [
-			...environmentsByTasksRank(loadProjectBinding(REPO_ROOT)).map(({ id, paths }) => ({ id, paths })),
-			{ id: 'harness', paths: HARNESS_ENVIRONMENT.paths },
-		];
+		const environments = environmentsByTasksRank(loadProjectBinding(PACKAGE_ROOT)).map(({ id, paths }) => ({ id, paths }));
+		const declaresHarness = environments.some(({ id }) => id === 'harness');
+		const expected = declaresHarness ? environments : [...environments, { id: 'harness', paths: HARNESS_ENVIRONMENT.paths }];
 		assert.deepEqual(loadRepositoryEnvironmentPaths(), expected);
 	});
 

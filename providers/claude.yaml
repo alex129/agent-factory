@@ -1,7 +1,7 @@
 provider: claude
 attribution: "Generated with [Claude Code](https://claude.com/claude-code)"
 agent_name: "Claude Code"
-hook_path: "$CLAUDE_PROJECT_DIR/harness/hooks"
+hook_path: "$CLAUDE_PROJECT_DIR/.agent-factory/hooks"
 hook_matchers: [Bash]
 tiers:
   prime: claude-opus-5-5

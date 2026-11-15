@@ -18,11 +18,11 @@ should_not_trigger:
     route_to: enrich-issue
     why: "Enriching an existing Linear issue is enrich-issue; create-issue makes a new one."
   - prompt: "Put this idea for offline mode on the Notion Backlog Dev board."
-    route_to: idea-to-notion
-    why: "A Notion Backlog Dev row is idea-to-notion; create-issue writes to Linear."
+    route_to: none
+    why: "A Notion Backlog Dev row belongs to a project skill, not the core; create-issue writes to Linear."
   - prompt: "Create a Linear epic with subtasks from the openspec change contacts-export."
     route_to: openspec-to-linear
     why: "An epic with subtasks from an OpenSpec change is openspec-to-linear."
   - prompt: "/qa-report the save button on worksheets does nothing on Safari"
-    route_to: qa-report
-    why: "A QA finding filed in Notion by the QA tester is qa-report; create-issue files Linear issues."
+    route_to: none
+    why: "A QA finding filed in Notion by the QA tester belongs to a project skill, not the core; create-issue files Linear issues."

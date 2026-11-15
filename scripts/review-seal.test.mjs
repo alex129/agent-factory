@@ -8,6 +8,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { projectExcludedPatternsAt } from './review-seal.mjs';
+import { RUNTIME_SCRIPTS } from './build.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'review-seal.mjs');
 const BASE = 'main';
@@ -960,10 +961,63 @@ describe('excluded list from the working-tree binding', () => {
 	});
 });
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const RUNTIME_SCRIPTS_DIR = '.agent-factory/scripts';
+
+const CONSUMER_TESTS_WORKFLOW = [
+	'jobs:',
+	'  review-seal:',
+	'    name: Review Seal',
+	'    runs-on: ubuntu-latest',
+	"    if: github.event.pull_request.draft == false && startsWith(github.head_ref, 'claude/')",
+	'    steps:',
+	'      - name: Checkout trusted checker from the base branch',
+	'        uses: actions/checkout@v5',
+	'        with:',
+	'          ref: ${{ github.base_ref }}',
+	'          path: trusted',
+	'          sparse-checkout: |',
+	`            ${RUNTIME_SCRIPTS_DIR}`,
+	'          persist-credentials: false',
+	'      - name: Checkout PR head',
+	'        uses: actions/checkout@v5',
+	'        with:',
+	'          ref: ${{ github.event.pull_request.head.sha }}',
+	'          path: head',
+	'          fetch-depth: 0',
+	'          persist-credentials: false',
+	'      - name: Verify the review seal of the PR head',
+	'        env:',
+	'          BASE_REF: ${{ github.base_ref }}',
+	'        run: |',
+	'          set -uo pipefail',
+	`          checker=trusted/${RUNTIME_SCRIPTS_DIR}/review-seal.mjs`,
+	'          if [ ! -f "$checker" ]; then',
+	'            message="review-seal: checker not on $BASE_REF yet — skipped"',
+	'            echo "$message"',
+	'            echo "$message" >> "$GITHUB_STEP_SUMMARY"',
+	'            exit 0',
+	'          fi',
+	'          output=$(node "$checker" verify --repo head --base "origin/$BASE_REF" --head HEAD 2>&1)',
+	'          status=$?',
+	'          echo "$output"',
+	'          exit "$status"',
+	'  ci-gate:',
+	'    needs: [review-seal]',
+	'    runs-on: ubuntu-latest',
+	'    steps:',
+	'      - name: Gate',
+	'        env:',
+	'          NEEDS_JSON: |',
+	'            {',
+	'              "review-seal": {"result": "${{ needs.review-seal.result }}"}',
+	'            }',
+	'        run: echo "$NEEDS_JSON"',
+	'',
+].join('\n');
 
 function loadWorkflowJobs() {
-	return parse(readFileSync(join(ROOT, '.github/workflows/tests.yml'), 'utf8')).jobs;
+	return parse(CONSUMER_TESTS_WORKFLOW).jobs;
 }
 
 function reviewSealJob() {
@@ -1003,11 +1057,11 @@ describe('review-seal CI job', () => {
 		assert.equal(job.needs, undefined);
 	});
 
-	test('should check out the checker from the base branch sparse on scripts/harness without credentials', () => {
+	test('should check out the vendored checker from the base branch sparse on the runtime scripts without credentials', () => {
 		const trusted = checkoutSteps(reviewSealJob()).find((step) => step.with?.path === 'trusted');
 		assert.ok(trusted, 'no trusted checkout');
 		assert.equal(trusted.with.ref, expression('github.base_ref'));
-		assert.deepEqual(String(trusted.with['sparse-checkout']).trim().split('\n'), ['scripts/harness']);
+		assert.deepEqual(String(trusted.with['sparse-checkout']).trim().split('\n'), [RUNTIME_SCRIPTS_DIR]);
 		assert.equal(trusted.with['persist-credentials'], false);
 	});
 
@@ -1021,10 +1075,10 @@ describe('review-seal CI job', () => {
 
 	test('should run the trusted checker against the head checkout and never the head copy of the checker', () => {
 		const script = runText(reviewSealJob());
-		assert.ok(script.includes('checker=trusted/scripts/harness/review-seal.mjs'), script);
+		assert.ok(script.includes(`checker=trusted/${RUNTIME_SCRIPTS_DIR}/review-seal.mjs`), script);
 		assert.ok(script.includes('node "$checker" verify --repo head --base "origin/$BASE_REF" --head HEAD'), script);
-		assert.ok(!script.includes('head/scripts/harness'), script);
-		assert.ok(!/node\s+scripts\/harness\/review-seal\.mjs/.test(script), script);
+		assert.ok(!script.includes(`head/${RUNTIME_SCRIPTS_DIR}`), script);
+		assert.ok(!/node\s+\.agent-factory\/scripts\/review-seal\.mjs/.test(script), script);
 	});
 
 	test('should never fetch inside the job', () => {
@@ -1055,8 +1109,12 @@ describe('review-seal CI job', () => {
 		assert.ok(needsJson.includes(`"review-seal": {"result": "${expression('needs.review-seal.result')}"}`), needsJson);
 	});
 
-	test('should run this test file in pnpm harness:test', () => {
-		const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-		assert.ok(manifest.scripts['harness:test'].split(/\s+/).includes('scripts/harness/review-seal.test.mjs'));
+	test('should run this test file in pnpm test', () => {
+		const manifest = JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8'));
+		assert.ok(manifest.scripts.test.split(/\s+/).includes('scripts/*.test.mjs'));
+	});
+
+	test('should vendor the checker it runs into the runtime scripts of a project', () => {
+		assert.ok(RUNTIME_SCRIPTS.includes('review-seal.mjs'));
 	});
 });

@@ -1,5 +1,5 @@
-import { ASK_EVENT, DONE_EVENT, sameToolCall } from '../../harness/hooks/lib/approval-log.mjs';
-import { parseJsonLines } from '../../harness/hooks/lib/json-lines.mjs';
+import { ASK_EVENT, DONE_EVENT, sameToolCall } from '../hooks/lib/approval-log.mjs';
+import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 
 const MASK = '***';

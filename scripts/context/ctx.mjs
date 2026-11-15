@@ -1,5 +1,5 @@
-import { repositoryRoot } from '../../../harness/hooks/lib/approval-log.mjs';
-import { recordContextCall } from '../../../harness/hooks/lib/usage-log.mjs';
+import { repositoryRoot } from '../../hooks/lib/approval-log.mjs';
+import { recordContextCall } from '../../hooks/lib/usage-log.mjs';
 import { diffContext } from './ctx-diff.mjs';
 import { fileContext } from './ctx-file.mjs';
 import { assertOneMode, FILE_OPTION, parseArguments, USAGE, UsageError } from './ctx-options.mjs';
