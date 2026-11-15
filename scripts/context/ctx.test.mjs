@@ -804,12 +804,13 @@ describe('ctx importers resolved by specifier', () => {
 		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [GRAPH_FALLBACK_LINE, contractLimitsTest], result.stdout);
 	});
 
-	test('should exit 0 and still list a relative importer when the importer nearest tsconfig.json does not parse under --tests', () => {
+	test('should exit 0, skip a tsconfig.json that does not parse and resolve an @/ importer outside every environment paths entry by the fallback rules under --tests', () => {
 		const relativeLimitsTest = 'packages/contract/tests/v1/relativeLimits.test.ts';
 		const result = runWithUnknownGraph(
 			{
 				'packages/contract/tsconfig.json': '{ "compilerOptions": ',
 				[contractLimits]: 'export const limits = { maxJobs: 10 };\n',
+				[contractLimitsTest]: "import { limits } from '@/v1/limits';\n\ntest('reads limits', () => limits);\n",
 				[relativeLimitsTest]: "import { limits } from '../../src/v1/limits';\n\ntest('reads limits', () => limits);\n",
 			},
 			['--file', contractLimits, '--tests'],
@@ -817,6 +818,134 @@ describe('ctx importers resolved by specifier', () => {
 
 		assert.equal(result.status, 0, result.stderr);
 		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [relativeLimitsTest], result.stdout);
+	});
+
+	test('should exit 0, skip a tsconfig.json that does not parse and resolve an @/ importer under the src of its environment paths entry under --tests', () => {
+		const result = runWithUnknownGraph({ ...aliasFiles, 'apps/web/tsconfig.json': '{ "compilerOptions": ' }, ['--file', webConfig, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [webConfigTest], result.stdout);
+	});
+
+	const contractWithTsconfig = (tsconfigText) => ({ ...packageAliasFiles, 'packages/contract/tsconfig.json': tsconfigText });
+
+	test('should list an @/ importer when the tsconfig paths entry has a trailing comma followed by a line comment under --tests', () => {
+		const tsconfigText = ['{', '  "compilerOptions": {', '    "paths": {', '      "@/*": ["./src/*"], // aliases', '    }', '  }', '}', ''].join(
+			'\n',
+		);
+		const result = runWithUnknownGraph(contractWithTsconfig(tsconfigText), ['--file', contractLimits, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [contractLimitsTest], result.stdout);
+	});
+
+	test('should list an @/ importer when the tsconfig paths entry has a trailing comma followed by a block comment under --tests', () => {
+		const tsconfigText = '{ "compilerOptions": { "paths": { "@/*": ["./src/*"], /* x */ } } }\n';
+		const result = runWithUnknownGraph(contractWithTsconfig(tsconfigText), ['--file', contractLimits, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [contractLimitsTest], result.stdout);
+	});
+
+	test('should list an @/ importer when the tsconfig paths entry has a trailing comma followed by a commented-out entry under --tests', () => {
+		const tsconfigText = [
+			'{',
+			'  "compilerOptions": {',
+			'    "paths": {',
+			'      "@/*": ["./src/*"],',
+			'      // "@x/*": ["./x/*"]',
+			'    }',
+			'  }',
+			'}',
+			'',
+		].join('\n');
+		const result = runWithUnknownGraph(contractWithTsconfig(tsconfigText), ['--file', contractLimits, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [contractLimitsTest], result.stdout);
+	});
+
+	test('should list an @/ importer when the tsconfig holds comments, a comment marker inside a string and trailing commas with no comment under --tests', () => {
+		const tsconfigText = [
+			'// contract package',
+			'{',
+			'  /* compiler */',
+			'  "$schema": "https://json.schemastore.org/tsconfig",',
+			'  "compilerOptions": {',
+			'    "baseUrl": ".", // root',
+			'    "paths": {',
+			'      "@/*": ["./src/*",],',
+			'    },',
+			'  },',
+			'}',
+			'',
+		].join('\n');
+		const result = runWithUnknownGraph(contractWithTsconfig(tsconfigText), ['--file', contractLimits, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [contractLimitsTest], result.stdout);
+	});
+
+	test('should walk past a nearer tsconfig.json without paths to an ancestor tsconfig.json with paths under --tests', () => {
+		const files = { ...packageAliasFiles, 'packages/contract/tests/tsconfig.json': '{ "compilerOptions": { "types": ["node"] } }\n' };
+		const result = runWithUnknownGraph(files, ['--file', contractLimits, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [contractLimitsTest], result.stdout);
+	});
+
+	const workspaceTsconfig = '{ "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"] } } }\n';
+	const twoWorkspaceAliasFiles = { ...aliasFiles, 'apps/web/tsconfig.json': workspaceTsconfig, 'apps/backend/tsconfig.json': workspaceTsconfig };
+
+	test('should list only the same workspace test when two workspace tsconfigs map the same @/ alias under --tests', () => {
+		const result = runWithUnknownGraph(twoWorkspaceAliasFiles, ['--file', webConfig, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [webConfigTest], result.stdout);
+	});
+
+	test('should list only the same workspace importer when two workspace tsconfigs map the same @/ alias in the git grep fallback when the graph has no node for the file', () => {
+		const result = runWithUnknownGraph(twoWorkspaceAliasFiles, ['--file', webConfig, '--consumers']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [GRAPH_FALLBACK_LINE, webConfigTest], result.stdout);
+	});
+
+	const exactAliasTest = 'packages/contract/tests/v1/exactLimits.test.ts';
+	const prefixedAliasTest = 'packages/contract/tests/v1/prefixedLimits.test.ts';
+	const exactAliasFiles = {
+		'packages/contract/tsconfig.json': '{ "compilerOptions": { "paths": { "contract-limits/limits": ["./src/v1/limits"] } } }\n',
+		[contractLimits]: 'export const limits = { maxJobs: 10 };\n',
+		[exactAliasTest]: "import { limits } from 'contract-limits/limits';\n\ntest('reads limits', () => limits);\n",
+		[prefixedAliasTest]: "import { limits } from 'other/contract-limits/limits';\n\ntest('reads limits', () => limits);\n",
+	};
+
+	test('should resolve a paths key with no wildcard only on an exact match under --tests', () => {
+		const result = runWithUnknownGraph(exactAliasFiles, ['--file', contractLimits, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [exactAliasTest], result.stdout);
+	});
+
+	const legacyLimits = 'packages/contract/legacy/limits.ts';
+	const firstPatternFiles = {
+		...packageAliasFiles,
+		'packages/contract/tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"], "@/v1/*": ["./legacy/*"] } } }\n',
+		[legacyLimits]: 'export const limits = { maxJobs: 5 };\n',
+	};
+
+	test('should resolve through the first matching paths pattern in key order under --tests', () => {
+		const result = runWithUnknownGraph(firstPatternFiles, ['--file', contractLimits, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [contractLimitsTest], result.stdout);
+	});
+
+	test('should not resolve through a later matching paths pattern in key order under --tests', () => {
+		const result = runWithUnknownGraph(firstPatternFiles, ['--file', legacyLimits, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, ['none'], result.stdout);
 	});
 
 	const mobileTestUtils = 'apps/mobile/tests/test-utils.tsx';
@@ -863,5 +992,13 @@ describe('ctx importers resolved by specifier', () => {
 
 		assert.equal(result.status, 0, result.stderr);
 		assert.deepEqual(sectionOf(result.stdout, '## consumers')?.lines, [GRAPH_FALLBACK_LINE, sharedJobStatusTest], result.stdout);
+	});
+
+	test('should fall back to the package rule when the importer tsconfig has no paths pattern matching the specifier under --tests', () => {
+		const files = { ...packageSpecifierFiles, 'apps/web/tsconfig.json': workspaceTsconfig };
+		const result = runWithUnknownGraph(files, ['--file', sharedJobStatus, '--tests']);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(sectionOf(result.stdout, '## tests')?.lines, [sharedJobStatusTest], result.stdout);
 	});
 });
