@@ -1,0 +1,331 @@
+product:
+  name: agent-factory
+  description: "paquete del harness de agentes: core (roles, modos, hooks, skills de proceso), CLI y runtime que generan el harness de un proyecto."
+  agents_title: agent-factory
+  per_developer_connectors:
+    - Notion
+environments:
+  - id: harness
+    label: Harness
+    tasks_rank: 0
+    explore_signal: Roles, modes, hooks, process skills and their eval cases, the build, check and runtime scripts, the CLI, fixtures and acceptance, the package binding
+    paths:
+      - roles/
+      - modes/
+      - hooks/
+      - providers/
+      - skills/
+      - skill-evals/
+      - scripts/
+      - bin/
+      - runtime/
+      - fixtures/
+      - acceptance/
+      - harness/
+      - docs/
+      - .github/
+      - roles.yaml
+      - instructions.md
+      - term-check.yaml
+      - package.json
+    docs:
+      path: docs/
+      read_in_full:
+        - README.md
+      conventions: README.md
+    skills:
+      - topic: artifact work (proposal, design, specs, tasks)
+        names:
+          - openspec-propose
+          - openspec-explore
+      - topic: light proposal audit of the spec flow (leader only)
+        names:
+          - openspec-audit-proposal
+    test_command: pnpm test
+    scoped_checks:
+      - pnpm harness:test
+    batch:
+      green_batches: one per coherent area
+      strategy: "Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `scripts/*.test.mjs` → one batch per `## N. Harness: <area>` area → close"
+      parallel: No (sequential)
+    rules_app: false
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    ui:
+      evidence: false
+    tests:
+      unit_projects: []
+test_commands:
+  - label: Harness
+    command: "{{project:environments.harness.test_command}}"
+tests:
+  red:
+    - scripts/*.test.mjs
+    - scripts/context/*.test.mjs
+  close: []
+  support:
+    - fixtures/**
+  burn_in_workflow: none (the package has no burn-in workflow)
+  ui_evidence_dir: ui-evidence/
+  verification:
+    backend_unit: "{{project:environments.harness.test_command}}"
+    backend_integration: none (the package has no integration suite)
+    web_typecheck_lint: none (the package has no typecheck or lint step)
+    web_unit: "{{project:environments.harness.test_command}}"
+    web_e2e: none (the package has no e2e suite)
+    web_e2e_full_suite_minutes: 0
+    e2e_backend_port: 0
+    e2e_web_port: 0
+    e2e_timeout_ms: 600000
+    mobile: "{{project:environments.harness.test_command}}"
+    shared: "{{project:environments.harness.test_command}}"
+    e2e_stability_lint: none (the package has no e2e files)
+    ui_evidence_lint: none (the package has no UI)
+    dist_packages: []
+    dist_build: none (the package has no built packages)
+    stub_search_roots:
+      - scripts/
+      - hooks/
+      - bin/
+    burn_in_backend: none (the package has no integration suite)
+    burn_in_web: none (the package has no e2e suite)
+    burn_in_mobile: none (the package has no e2e suite)
+    burn_in_runner: node .agent-factory/scripts/burn-in.mjs <env> <file>…
+    integration_file_run: none (the package has no integration suite)
+    root_typecheck: none (the package has no typecheck step)
+migrations:
+  tool: none (the package has no database or migrations)
+  folder: none (the package has no database or migrations)
+  migration_file: none (the package has no database or migrations)
+  lock_file: none (the package has no database or migrations)
+  applied_table: none (the package has no database or migrations)
+  schema: none (the package has no database or migrations)
+  seed: none (the package has no database or migrations)
+  codec: none (the package has no database or migrations)
+  codec_skill: none (the package has no database or migrations)
+  migrate_command: none (the package has no database or migrations)
+  generate_paths: none (the package has no database or migrations)
+  generate_command: none (the package has no database or migrations)
+  generate_script: none (the package has no database or migrations)
+  skill: none (the package has no database or migrations)
+  rollback_runbook: none (the package has no database or migrations)
+  rollback_runbook_url: none (the package has no database or migrations)
+ci:
+  forge: GitHub
+  forge_connector: github
+  forge_cli: gh
+  forge_url: https://github.com
+  service: GitHub Actions
+  contributing_doc: README.md
+  install: pnpm install --frozen-lockfile
+  workflows:
+    tests: .github/workflows/ci.yml
+    preflight: none (the package has no Preflight workflow)
+    nightly: none (the package has no nightly workflow)
+  watch_runner: node .agent-factory/scripts/watch-run.mjs
+  workflow_files:
+    preflight: preflight.yml
+    nightly: nightly-burn-in.yml
+  jobs:
+    harness_check: harness-check
+    review_seal: review-seal
+    gate: ci-gate
+    setup: setup
+    static_checks: static-checks
+    preflight_result: preflight-result
+  names:
+    preflight: Preflight
+    gate: CI
+    burn_in: Test Burn-in (<env>, chunk n)
+    tests: Tests
+    review_seal: Review Seal
+    flaky_quarantine: Flaky Quarantine (non-blocking)
+    publish_ui_evidence: Publish UI Evidence
+    update_visual_baselines: Update Visual Baselines
+    nightly_failures: Nightly Failures
+    setup: Setup & Build
+    docker_smoke: Docker Build Smoke
+    preflight_burn_in: Burn-in (<env>, chunk N)
+    preflight_impacted: Impacted (<env>)
+  labels:
+    update_visual_baselines: update-visual-baselines
+    nightly_repair: nightly-repair
+  nightly_failures:
+    begin: NIGHTLY_FAILURES_JSON_BEGIN
+    end: NIGHTLY_FAILURES_JSON_END
+  ui_evidence:
+    branch: ui-evidence
+    comment_marker: <!-- agent-factory-ui-evidence -->
+    burn_in_artifact: <env>-ui-evidence-shard-burnin-<chunk>
+  artifacts:
+    preflight_e2e_reports: "`preflight-<env>-playwright-report-chunk-N` / `preflight-<env>-playwright-report-impacted`"
+    e2e_reports: "`web-playwright-report-shard-N`, `mobile-playwright-report-shard-N`"
+  gate_summary:
+    heading: "### CI gate:"
+    table: Job | Result | Reason
+  gate_reasons:
+    draft: "draft PR: no job ran"
+    superseded: cancelled by a newer push
+    head_cancel: cancelled at the PR head (manual cancel or job timeout)
+    unverified: cancelled and the PR head could not be verified
+    not_needed: not needed for this change
+  gate_levels:
+    lean: lean (develop PR — full integration/e2e run nightly)
+    setup_line: level=<lean|full> run_all=…
+    setup_step: scope
+  gate_needs: "`pnpm test`"
+  lean_skipped: nothing (the package has no integration or e2e suites)
+  pr_checks: the package CI
+  docker_smoke_noop: Docker smoke not needed for this change
+  static_checks_scope: none (the package has no static checks job)
+  verification_examples: "`pnpm test`, `node --test`"
+  templates:
+    local_hook_coverage: "- None: the package has no local git hooks; `pnpm test` runs in CI on every pull request"
+  base_branch: main
+  main_branch: main
+  pre_commit: none (the package has no pre-commit hook)
+  pre_commit_format: none (the package has no formatter)
+  format_files: none (the package has no formatter)
+  lint_files: none (the package has no linter)
+graph:
+  unpack: none (the package has no code graph)
+  install: none (the package has no code graph)
+  install_fallback: none (the package has no code graph)
+  artifact: none (the package has no code graph)
+  manifest: none (the package has no code graph)
+  local: none (the package has no code graph)
+  covers: none (the package has no code graph)
+conventions:
+  - Conventional commits (versioning via semantic-release)
+  - Never use non-null assertions (!) — handle null/undefined explicitly
+  - "Never use barrel files (index.mjs): import the declaring file"
+  - "Never write comments or JSDoc: the code explains itself; the only exception is a linter or compiler directive"
+  - Tests use node:test and live next to their script as scripts/<name>.test.mjs
+code_roots:
+  - bin/
+  - hooks/
+  - scripts/
+  - runtime/
+tracker:
+  name: Linear
+  issue_prefix: FLUX-
+  branch_prefix: flux-
+  team: Fluxput
+  connector: linear-server
+  labels:
+    harness: harness
+    feature: Feature
+    improvement: Improvement
+    refactor: Refactor
+    chore: Chore
+  scope_labels: []
+  states:
+    in_progress: In Progress
+    in_review: In Review
+    done: Done
+    canceled: Canceled
+    backlog: Backlog
+    todo: Todo
+    triage: Triage
+  backlog:
+    name: Notion
+    pr_property: PR propuesta
+    person_property: Person
+reports:
+  language: es
+  language_name: Spanish
+  sections:
+    summary: Resumen
+    rollback: Rollback
+    follow_ups: Follow-ups
+    learnings: Aprendizajes en cola
+    metrics: Métricas
+    amended_design: Design enmendado
+    impacted_areas: Áreas impactadas probadas
+    follow_ups_comment: Follow-ups pendientes de tu revisión
+    harness_issues: Issues de harness
+  texts:
+    known_failure: Bloqueado por fallo conocido de develop
+    repair_pr: PR de reparación
+    no_open_repair_pr: sin PR de reparación abierto
+    no_repair_pr: sin PR de reparación
+    flaky_preexisting: flaky preexistente
+    not_measured: no medido (<reason>)
+    session_label: Sesión de Claude
+    ready_to_merge: Lista para mergear.
+    proposal_audit_fresh: "La auditoría de la propuesta ya cubre este PR: `review.md` está al día con los artefactos del head y su veredicto es APPROVED, así que no se repite la revisión."
+    sealed_review: "Sellada: revisada en el flujo de implementación (Review-Seal en <commit>)."
+  notifications:
+    tool: Slack
+    unattended: Slack DM
+  not_assessed: no evaluado — <motivo>
+  none: Ninguna
+  no_learnings: No se encolaron aprendizajes.
+  templates:
+    rollback: |-
+      **Nivel: {🟢 | 🟡 | 🔴}** — {una frase con el motivo del peor nivel}
+
+      - `{folder}` {🟢 | 🟡 | 🔴} — {motivo}
+
+      {Solo para 🟡 y 🔴} **Para volver atrás:** {qué haría falta: migración compensatoria, datos que no se pueden recuperar, restauración desde backup o point-in-time recovery (PITR solo en producción)}
+
+      {Solo si la migración toca tablas del seed} **Seed:** {al redesplegar la versión anterior se vuelve a ejecutar su seed contra el esquema nuevo; qué tablas toca}
+
+      _Alcance: solo el SQL de las migraciones (`migration.sql`); no evalúa payloads de eventos ni entradas de Redis escritas por el código nuevo._
+    summary: |-
+      ## Resumen
+      **Qué:** <1–2 líneas: lo que ahora existe o cambia, en lenguaje de producto>
+      **Por qué:** <1 línea: el problema o la petición de origen, con FLUX-XXXX>
+      **Para qué:** <1 línea: el beneficio para el usuario o el equipo>
+
+      **Ejemplos:**
+      - Antes: <…> → Ahora: <…>
+      - <entorno>: <cambio concreto en una línea, con fichero o endpoint>
+
+      **Qué se ha tocado:** <entornos y áreas, una línea>
+      **Dónde mirar primero:** <1–2 ficheros clave y por qué>
+    follow_up: |-
+      ### N. <título corto> (<report y hallazgo, o fichero:línea y evidencia>)
+      Qué: 1–2 líneas + un ejemplo concreto («hoy X; debería Y»).
+      Por qué no aquí: <la señal dura que aplica>.
+      Opciones (de mejor a peor):
+        a) <opción> — Recomendada. Tamaño <S/M/L>.
+        b) <opción>. Tamaño <…>.
+      Decide: responde «implementa el follow-up N» para hacerlo en esta PR o «no hacer nada» para descartarlo; si la PR se mergea sin respuesta, la rutina follow-up-tracker crea la issue de Linear.
+review_seal:
+  excluded_paths: []
+telemetry:
+  receiver_id: agent-factory-otel-receiver
+  events_log: ~/.cache/agent-factory/otel-events.jsonl
+  cost_budget:
+    S: 50
+    M: 125
+    L: 250
+openspec:
+  schema: spec-driven
+  context: |
+    agent-factory is the package of the agent harness: the provider-neutral core (roles, modes, hooks, process skills and their eval cases),
+    the CLI `agent-factory build | check | test` and the runtime it vendors into a project under `.agent-factory/`.
+
+    Layout:
+      roles/, modes/, instructions.md, roles.yaml, providers/, term-check.yaml - core sources
+      hooks/       - shell and node hooks, vendored into .agent-factory/hooks/
+      skills/, skill-evals/ - process skills and their routing eval cases
+      scripts/     - build, check, term check, skill evals and the runtime scripts, with their node:test tests
+      bin/         - the CLI entry point
+      harness/     - the package binding (its own harness is generated from it)
+
+    Tech stack: Node.js 22 (ES modules), bash, yaml, node:test, pnpm, semantic-release
+  registry_files: []
+  group_shape_since: 2026-11-14
+  rules:
+    proposal:
+      - Extract intent from the exploration and the source request
+    design:
+      - Name every core source, script and hook a decision changes by its path in the package
+    tasks:
+      - "Shape: `## N. Harness: <area>` sections, each an independent group named by the observable outcome it delivers, under the independence rule: work that depends on other work or names the same file goes in the same section, and no section depends on another. A change has at most 4 sections. A harness prose section (leader step 5 defines harness prose and harness code) carries no `(test-writer)` task; a harness code section carries its `(test-writer)` task (red rows in `scripts/*.test.mjs`). Inside a section, production tasks follow the environment order {{environment-order}}, then the `(test-writer)` tasks. A change whose `tasks.md` carries `[FLUX-<n>]` header tags, or whose `.openspec.yaml` `created` date is before {{project:openspec.group_shape_since}}, keeps its shape, never re-sliced"
+      - "Within a section, production tasks first, then the section's test task(s), each marked `(test-writer)`: tests and their support (fixtures) live only in those tasks, never inside a production task. The leader classifies each `(test-writer)` task by the paths it names: a task naming `scripts/*.test.mjs` is red, written before the production batches"
+      - Each production task must specify exact file paths and what to create/modify
+      - 'A "Verify with" line is optional. In a `Harness: <area>` section it names `pnpm harness:build` then `pnpm harness:check`; a harness `(test-writer)` task may name `pnpm harness:test`. The full `pnpm test` run belongs to the leader gate and CI, never to "Verify with"'
