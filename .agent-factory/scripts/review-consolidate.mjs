@@ -7667,6 +7667,16 @@ var BINDING_SCHEMA = shape({
     rules: shape({ proposal: STRINGS, design: STRINGS, tasks: STRINGS })
   })
 });
+function readBindingText(repoRoot) {
+  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  return fs.readFileSync(file, "utf8");
+}
+function readRepositoryBindingOnce(cache, readText) {
+  const root = projectRoot();
+  if (!cache.has(root)) cache.set(root, readText(readBindingText(root)));
+  return cache.get(root);
+}
 function readEnvironmentEntries(text) {
   try {
     return sequenceItemScalars(text, "environments", LITERAL_ENVIRONMENT_FIELDS).map((entry, index) => {
@@ -7683,13 +7693,7 @@ function readEnvironmentEntries(text) {
 }
 var repositoryEnvironmentCache = /* @__PURE__ */ new Map();
 function loadRepositoryEnvironmentBinding() {
-  const root = projectRoot();
-  if (!repositoryEnvironmentCache.has(root)) {
-    const file = path.join(root, PROJECT_BINDING_FILE);
-    if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
-    repositoryEnvironmentCache.set(root, { environments: readEnvironmentEntries(fs.readFileSync(file, "utf8")) });
-  }
-  return repositoryEnvironmentCache.get(root);
+  return readRepositoryBindingOnce(repositoryEnvironmentCache, (text) => ({ environments: readEnvironmentEntries(text) }));
 }
 function readEnvironmentPaths(text) {
   try {
@@ -7703,18 +7707,14 @@ function readEnvironmentPaths(text) {
 }
 var repositoryEnvironmentPathsCache = /* @__PURE__ */ new Map();
 function loadRepositoryEnvironmentPaths() {
-  const root = projectRoot();
-  if (!repositoryEnvironmentPathsCache.has(root)) {
-    const file = path.join(root, PROJECT_BINDING_FILE);
-    if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
-    const environments = environmentsByTasksRank({ environments: readEnvironmentPaths(fs.readFileSync(file, "utf8")) });
+  return readRepositoryBindingOnce(repositoryEnvironmentPathsCache, (text) => {
+    const environments = environmentsByTasksRank({ environments: readEnvironmentPaths(text) });
     const declaresHarness = environments.some(({ id }) => id === HARNESS_ENVIRONMENT_ID);
-    repositoryEnvironmentPathsCache.set(root, [
+    return [
       ...environments.map(({ id, paths }) => ({ id, paths })),
       ...declaresHarness ? [] : [{ id: HARNESS_ENVIRONMENT_ID, paths: HARNESS_ENVIRONMENT_PATHS }]
-    ]);
-  }
-  return repositoryEnvironmentPathsCache.get(root);
+    ];
+  });
 }
 function environmentsByTasksRank(binding) {
   return [...binding.environments].sort((first, second) => first.tasks_rank - second.tasks_rank);

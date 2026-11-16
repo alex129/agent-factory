@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, afterEach, beforeEach, describe, test } from 'node:test';
@@ -20,6 +20,7 @@ import {
 	verifyCommandRejection,
 } from './openspec-check.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
+import { projectRoot, resolveProjectRoot } from './project-root.mjs';
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SYNTHETIC_ENVIRONMENTS = [
@@ -77,9 +78,16 @@ function syntheticBinding() {
 }
 
 function writeProject(binding) {
-	const root = mkdtempSync(join(tmpdir(), 'openspec-check-project-'));
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'openspec-check-project-')));
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+	return asOwnWorkTree(root);
+}
+
+function asOwnWorkTree(root) {
+	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+	const init = spawnSync('git', ['init', '-q', root], { encoding: 'utf8', env });
+	assert.equal(init.status, 0, init.stderr);
 	return root;
 }
 
@@ -88,6 +96,15 @@ mkdirSync(join(SYNTHETIC_ROOT, 'apps', 'web', 'src', 'messages'), { recursive: t
 process.env.CLAUDE_PROJECT_DIR = SYNTHETIC_ROOT;
 process.chdir(SYNTHETIC_ROOT);
 after(() => rmSync(SYNTHETIC_ROOT, { recursive: true, force: true }));
+
+describe('the synthetic project root', () => {
+	test('should resolve the project root to the synthetic project as its own git work tree whatever CLAUDE_PROJECT_DIR holds', () => {
+		assert.deepEqual(
+			{ cached: projectRoot(), withoutProjectDir: resolveProjectRoot({ cwd: SYNTHETIC_ROOT, env: {} }) },
+			{ cached: SYNTHETIC_ROOT, withoutProjectDir: SYNTHETIC_ROOT },
+		);
+	});
+});
 
 function projectEnv(root) {
 	return { ...process.env, CLAUDE_PROJECT_DIR: root };
@@ -198,7 +215,7 @@ function harnessScriptsCopy({ installed, binding = repositoryBinding() }) {
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	writeFileSync(join(root, BINDING_FILE), stringifyYaml(binding, { lineWidth: 0 }));
 	if (installed) symlinkSync(join(PACKAGE_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
-	return root;
+	return asOwnWorkTree(root);
 }
 
 function withoutGlobalModules(root) {
@@ -582,6 +599,13 @@ describe('checkTasks', () => {
 		assert.match(findings[0].message, /production task after a \(test-writer\) task/);
 	});
 
+	test('should report a Backend production task whose Verify with names a scoped check of Web, naming the Backend environment', () => {
+		const findings = checkLegacyTasks('## 1. Backend\n\n- [ ] 1.1 Use case. Verify with: `pnpm --filter web ts-check`\n');
+		assert.deepEqual(lines(findings), [3]);
+		assert.match(findings[0].message, /`pnpm --filter web ts-check`/);
+		assert.match(findings[0].message, /\bBackend\b/);
+	});
+
 	test('should end a disallowed command finding with the reason and never print a slash', () => {
 		const [finding] = checkLegacyTasks(
 			'## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm --filter backend exec vitest run tests/integration/a/a.integration.test.ts`\n',
@@ -697,6 +721,19 @@ describe('checkTasks on a group-shape change', () => {
 		assert.match(findings[0].message, /section/i);
 		assert.match(findings[0].message, /\b1\b/);
 		assert.match(findings[0].message, /\b2\b/);
+	});
+
+	test('should report a production task naming a Backend file whose Verify with names a scoped check of Web, naming the Backend environment', () => {
+		const content = [
+			'## 1. Order export',
+			'',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`. Verify with: `pnpm --filter web ts-check`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, { binding: groupShapeBinding(), created: GROUP_SHAPE_SINCE });
+		assert.deepEqual(lines(findings), [3]);
+		assert.match(findings[0].message, /`pnpm --filter web ts-check`/);
+		assert.match(findings[0].message, /\bBackend\b/);
 	});
 
 	test('should name the first and the third section when the third section names a file of the first', () => {

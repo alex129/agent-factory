@@ -13,10 +13,8 @@ fi
 
 NORMALIZED=$(normalize_command "$CMD")
 
-TEST_FILE_PATH='^[A-Za-z0-9_@/.+-]+$'
-
 is_environment_test_file() {
-  [[ "$3" =~ $TEST_FILE_PATH ]] && [[ "$3" != *..* ]] && is_declared_test_file "$1" "$2" "$3"
+  is_plain_file_path "$3" && is_declared_test_file "$1" "$2" "$3"
 }
 
 is_binding_file_run() {

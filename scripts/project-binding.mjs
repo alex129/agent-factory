@@ -42,6 +42,7 @@ const LITERAL_GUARD_RULE_FIELDS = ['id', 'pattern', 'reason'];
 const LITERAL_VERIFICATION_FIELDS = ['integration', 'e2e', 'burn_in'];
 const LITERAL_CI_FIELDS = ['format_files', 'lint_files'];
 const LITERAL_TEST_FILE_FIELDS = ['integration_files', 'e2e_files'];
+const HARNESS_COMMAND_NAMES = ['build', 'check', 'test'];
 const LITERAL_ONLY_PROBLEM = 'must be a literal value, not a {{project:…}} reference: a dependency-free reader reads it';
 
 const STRING = { type: 'string' };
@@ -317,6 +318,12 @@ function assertLiteralValues(binding) {
 			]),
 		),
 		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
+			HARNESS_COMMAND_NAMES.map((field) => [
+				`${itemPath('environments', environment, index, 'id')}.harness_commands.${field}`,
+				environment?.harness_commands?.[field],
+			]),
+		),
+		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
 			(Array.isArray(environment?.scoped_checks) ? environment.scoped_checks : []).map((value, checkIndex) => [
 				`${itemPath('environments', environment, index, 'id')}.scoped_checks[${checkIndex}]`,
 				value,
@@ -412,18 +419,26 @@ export function parseProjectBinding(text) {
 	return binding;
 }
 
-export function loadProjectBinding(repoRoot) {
+function readBindingText(repoRoot) {
 	const file = path.join(repoRoot, PROJECT_BINDING_FILE);
 	if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-	return parseProjectBinding(fs.readFileSync(file, 'utf8'));
+	return fs.readFileSync(file, 'utf8');
+}
+
+function readRepositoryBindingOnce(cache, readText) {
+	const root = projectRoot();
+	if (!cache.has(root)) cache.set(root, readText(readBindingText(root)));
+	return cache.get(root);
+}
+
+export function loadProjectBinding(repoRoot) {
+	return parseProjectBinding(readBindingText(repoRoot));
 }
 
 const repositoryBindingCache = new Map();
 
 export function loadRepositoryBinding() {
-	const root = projectRoot();
-	if (!repositoryBindingCache.has(root)) repositoryBindingCache.set(root, loadProjectBinding(root));
-	return repositoryBindingCache.get(root);
+	return readRepositoryBindingOnce(repositoryBindingCache, parseProjectBinding);
 }
 
 function readEnvironmentEntries(text) {
@@ -444,13 +459,7 @@ function readEnvironmentEntries(text) {
 const repositoryEnvironmentCache = new Map();
 
 export function loadRepositoryEnvironmentBinding() {
-	const root = projectRoot();
-	if (!repositoryEnvironmentCache.has(root)) {
-		const file = path.join(root, PROJECT_BINDING_FILE);
-		if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
-		repositoryEnvironmentCache.set(root, { environments: readEnvironmentEntries(fs.readFileSync(file, 'utf8')) });
-	}
-	return repositoryEnvironmentCache.get(root);
+	return readRepositoryBindingOnce(repositoryEnvironmentCache, (text) => ({ environments: readEnvironmentEntries(text) }));
 }
 
 function readEnvironmentPaths(text) {
@@ -467,18 +476,14 @@ function readEnvironmentPaths(text) {
 const repositoryEnvironmentPathsCache = new Map();
 
 export function loadRepositoryEnvironmentPaths() {
-	const root = projectRoot();
-	if (!repositoryEnvironmentPathsCache.has(root)) {
-		const file = path.join(root, PROJECT_BINDING_FILE);
-		if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
-		const environments = environmentsByTasksRank({ environments: readEnvironmentPaths(fs.readFileSync(file, 'utf8')) });
+	return readRepositoryBindingOnce(repositoryEnvironmentPathsCache, (text) => {
+		const environments = environmentsByTasksRank({ environments: readEnvironmentPaths(text) });
 		const declaresHarness = environments.some(({ id }) => id === HARNESS_ENVIRONMENT_ID);
-		repositoryEnvironmentPathsCache.set(root, [
+		return [
 			...environments.map(({ id, paths }) => ({ id, paths })),
 			...(declaresHarness ? [] : [{ id: HARNESS_ENVIRONMENT_ID, paths: HARNESS_ENVIRONMENT_PATHS }]),
-		]);
-	}
-	return repositoryEnvironmentPathsCache.get(root);
+		];
+	});
 }
 
 export function environmentsByTasksRank(binding) {
@@ -509,7 +514,6 @@ function readGroupShapeKeys(text) {
 	}
 }
 
-const HARNESS_COMMAND_NAMES = ['build', 'check', 'test'];
 
 function harnessCommandsAt(commandsByName, index) {
 	const commands = commandsByName.filter(([, values]) => values[index] !== null).map(([name, values]) => [name, values[index]]);
@@ -538,26 +542,16 @@ function readEnvironmentVerifyKeys(text) {
 const repositoryTasksBindingCache = new Map();
 
 export function loadRepositoryTasksBinding() {
-	const root = projectRoot();
-	if (!repositoryTasksBindingCache.has(root)) {
-		const file = path.join(root, PROJECT_BINDING_FILE);
-		if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
-		const text = fs.readFileSync(file, 'utf8');
-		repositoryTasksBindingCache.set(root, { environments: readEnvironmentPaths(text), openspec: readGroupShapeKeys(text) });
-	}
-	return repositoryTasksBindingCache.get(root);
+	return readRepositoryBindingOnce(repositoryTasksBindingCache, (text) => ({
+		environments: readEnvironmentPaths(text),
+		openspec: readGroupShapeKeys(text),
+	}));
 }
 
 const repositoryVerifyBindingCache = new Map();
 
 export function loadRepositoryVerifyBinding() {
-	const root = projectRoot();
-	if (!repositoryVerifyBindingCache.has(root)) {
-		const file = path.join(root, PROJECT_BINDING_FILE);
-		if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
-		repositoryVerifyBindingCache.set(root, { environments: readEnvironmentVerifyKeys(fs.readFileSync(file, 'utf8')) });
-	}
-	return repositoryVerifyBindingCache.get(root);
+	return readRepositoryBindingOnce(repositoryVerifyBindingCache, (text) => ({ environments: readEnvironmentVerifyKeys(text) }));
 }
 
 function isScalar(value) {

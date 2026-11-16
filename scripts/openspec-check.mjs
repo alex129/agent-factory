@@ -105,20 +105,32 @@ function scopedCheckRejection(words, template, binding) {
 	return files.every((file) => isUnitTestFile(file, binding)) ? null : 'not a unit test file';
 }
 
-function scopedChecksRejection(normalized, binding) {
-	const words = normalized.split(' ');
-	const rejections = binding.environments
+function scopedCheckRejections(words, environments, binding) {
+	return environments
 		.flatMap((environment) => environment.scoped_checks ?? [])
 		.map((template) => scopedCheckRejection(words, template, binding));
+}
+
+function scopedChecksRejection(normalized, binding, environmentIds) {
+	const words = normalized.split(' ');
+	const ownEnvironments =
+		environmentIds === null ? binding.environments : binding.environments.filter((environment) => environmentIds.includes(environment.id));
+	const rejections = scopedCheckRejections(words, ownEnvironments, binding);
 	if (rejections.includes(null)) return null;
+	if (environmentIds !== null && scopedCheckRejections(words, binding.environments, binding).includes(null)) {
+		return `not a scoped check of ${ownEnvironments.map((environment) => environment.label).join(' or ')}`;
+	}
 	return rejections.find((reason) => reason !== NOT_ALLOWED) ?? NOT_ALLOWED;
 }
 
-export function verifyCommandRejection(command, { harness = false, testWriter = false, binding = loadRepositoryVerifyBinding() } = {}) {
+export function verifyCommandRejection(
+	command,
+	{ harness = false, testWriter = false, environmentIds = null, binding = loadRepositoryVerifyBinding() } = {},
+) {
 	const normalized = command.trim().split(/\s+/).join(' ');
 	const harnessCommand = harnessCommandNameOf(normalized, binding);
 	if (harnessCommand !== null) return harnessCommandRejection(harnessCommand, { harness, testWriter });
-	return scopedChecksRejection(normalized, binding);
+	return scopedChecksRejection(normalized, binding, environmentIds);
 }
 
 export function isAllowedVerifyCommand(command, options = {}) {
@@ -182,13 +194,21 @@ export function isTestWriterTask(taskText) {
 	return taskText.replace(BACKTICK_SPAN, '').includes(TEST_WRITER_MARKER);
 }
 
-function openSection(harness) {
-	return { harness, testWriterSeen: false, currentTaskIsTestWriter: false };
+function openSection(harness, headerEnvironmentIds = []) {
+	return { harness, headerEnvironmentIds, testWriterSeen: false, currentTaskIsTestWriter: false, currentTaskPaths: new Set() };
+}
+
+function headerEnvironmentIdsOf(header, binding) {
+	return binding.environments.filter((environment) => environment.label === header.environment).map((environment) => environment.id);
 }
 
 function trackTask(section, text) {
 	const task = TASK_LINE.exec(text);
-	if (task === null) return null;
+	if (task === null) {
+		for (const file of namedPaths(text)) section.currentTaskPaths.add(file);
+		return null;
+	}
+	section.currentTaskPaths = new Set(namedPaths(text));
 	section.currentTaskIsTestWriter = isTestWriterTask(task[1]);
 	if (section.currentTaskIsTestWriter) {
 		section.testWriterSeen = true;
@@ -197,9 +217,17 @@ function trackTask(section, text) {
 	return section.testWriterSeen ? PRODUCTION_AFTER_TEST_WRITER : null;
 }
 
-function verifyFindings(text, { harness, currentTaskIsTestWriter }) {
+function expectedEnvironmentIds(section, binding) {
+	if (section.currentTaskIsTestWriter) return null;
+	if (section.headerEnvironmentIds.length > 0) return section.headerEnvironmentIds;
+	const ids = taskEnvironments({ paths: section.currentTaskPaths }, binding.environments).map((environment) => environment.id);
+	return ids.length === 0 ? null : ids;
+}
+
+function verifyFindings(text, section, binding) {
+	const environmentIds = expectedEnvironmentIds(section, binding);
 	return verifyCommands(text).flatMap((command) => {
-		const reason = verifyCommandRejection(command, { harness, testWriter: currentTaskIsTestWriter });
+		const reason = verifyCommandRejection(command, { harness: section.harness, testWriter: section.currentTaskIsTestWriter, environmentIds });
 		return reason === null ? [] : [`disallowed Verify with command \`${commandHead(command)}\`: ${reason}`];
 	});
 }
@@ -361,13 +389,13 @@ export function checkTasks(content, { artifact = 'tasks.md', binding = loadRepos
 		if (fenced) continue;
 		if (ANY_SECTION_HEADER.test(text)) {
 			const header = checkSectionHeader(text);
-			section = openSection(header.harness);
+			section = openSection(header.harness, headerEnvironmentIdsOf(header, binding));
 			for (const message of sectionFindings(header)) report(number, message);
 			continue;
 		}
 		const taskFinding = trackTask(section, text);
 		if (taskFinding !== null) report(number, taskFinding);
-		for (const message of verifyFindings(text, section)) report(number, message);
+		for (const message of verifyFindings(text, section, binding)) report(number, message);
 	}
 	if (!legacy) for (const { line, message } of groupTaskFindings(lines, binding)) report(line, message);
 	return findings.sort((first, second) => first.line - second.line);

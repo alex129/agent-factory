@@ -1076,6 +1076,27 @@ for (const file of ['tests/integration/a.test.ts', 'tests/contract/a.test.ts']) 
 	});
 }
 
+const ANY_DEPTH_INTEGRATION_GLOB = '**/*.integration.test.ts';
+const LEADING_DASH_INTEGRATION_FILE = '-x.integration.test.ts';
+
+test('block-unscoped-test-runs blocks a declared integration file run whose file starts with a dash, a path is_plain_file_path rejects', () => {
+	assert.equal(matchesGlob(LEADING_DASH_INTEGRATION_FILE, ANY_DEPTH_INTEGRATION_GLOB), true, `path.matchesGlob does not match ${LEADING_DASH_INTEGRATION_FILE}`);
+	const root = templateBindingProject();
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	const api = binding.environments.find((environment) => environment.id === 'api');
+	assert.ok(api?.verification?.integration, 'the api template declares no integration command');
+	api.tests.integration_files = [ANY_DEPTH_INTEGRATION_GLOB];
+	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
+	assertExitAtProject(
+		root,
+		'block-unscoped-test-runs.sh',
+		`npm --prefix services/api run test:integration -- ${LEADING_DASH_INTEGRATION_FILE}`,
+		BLOCK,
+		'declared integration file with a leading dash',
+	);
+});
+
 const BINDING_VALUES_LIB = join(hooksDir, 'lib', 'binding-values.mjs');
 
 function runBindingValues(root, ...args) {

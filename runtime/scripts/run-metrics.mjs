@@ -7647,6 +7647,7 @@ var LITERAL_GUARD_RULE_FIELDS = ["id", "pattern", "reason"];
 var LITERAL_VERIFICATION_FIELDS = ["integration", "e2e", "burn_in"];
 var LITERAL_CI_FIELDS = ["format_files", "lint_files"];
 var LITERAL_TEST_FILE_FIELDS = ["integration_files", "e2e_files"];
+var HARNESS_COMMAND_NAMES = ["build", "check", "test"];
 var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
@@ -7895,6 +7896,12 @@ function assertLiteralValues(binding) {
       ])
     ),
     ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
+      (environment, index) => HARNESS_COMMAND_NAMES.map((field) => [
+        `${itemPath("environments", environment, index, "id")}.harness_commands.${field}`,
+        environment?.harness_commands?.[field]
+      ])
+    ),
+    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
       (environment, index) => (Array.isArray(environment?.scoped_checks) ? environment.scoped_checks : []).map((value, checkIndex) => [
         `${itemPath("environments", environment, index, "id")}.scoped_checks[${checkIndex}]`,
         value
@@ -7984,16 +7991,19 @@ function parseProjectBinding(text) {
   assertMetricsLabels(binding);
   return binding;
 }
-function loadProjectBinding(repoRoot) {
+function readBindingText(repoRoot) {
   const file = path.join(repoRoot, PROJECT_BINDING_FILE);
   if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-  return parseProjectBinding(fs.readFileSync(file, "utf8"));
+  return fs.readFileSync(file, "utf8");
+}
+function readRepositoryBindingOnce(cache, readText) {
+  const root = projectRoot();
+  if (!cache.has(root)) cache.set(root, readText(readBindingText(root)));
+  return cache.get(root);
 }
 var repositoryBindingCache = /* @__PURE__ */ new Map();
 function loadRepositoryBinding() {
-  const root = projectRoot();
-  if (!repositoryBindingCache.has(root)) repositoryBindingCache.set(root, loadProjectBinding(root));
-  return repositoryBindingCache.get(root);
+  return readRepositoryBindingOnce(repositoryBindingCache, parseProjectBinding);
 }
 function isScalar(value) {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";

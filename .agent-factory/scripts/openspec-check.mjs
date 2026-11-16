@@ -7610,6 +7610,7 @@ var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
 var ENVIRONMENT_PATHS_FIELD = "paths";
 var REGISTRY_FILES_FIELD = "registry_files";
 var GROUP_SHAPE_SINCE_FIELD = "group_shape_since";
+var HARNESS_COMMAND_NAMES = ["build", "check", "test"];
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
 var BOOLEAN = { type: "boolean" };
@@ -7716,6 +7717,16 @@ var BINDING_SCHEMA = shape({
     rules: shape({ proposal: STRINGS, design: STRINGS, tasks: STRINGS })
   })
 });
+function readBindingText(repoRoot) {
+  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  return fs.readFileSync(file, "utf8");
+}
+function readRepositoryBindingOnce(cache, readText) {
+  const root = projectRoot();
+  if (!cache.has(root)) cache.set(root, readText(readBindingText(root)));
+  return cache.get(root);
+}
 function readEnvironmentEntries(text) {
   try {
     return sequenceItemScalars(text, "environments", LITERAL_ENVIRONMENT_FIELDS).map((entry, index) => {
@@ -7760,7 +7771,6 @@ function readGroupShapeKeys(text) {
     throw new Error(`${PROJECT_BINDING_FILE}: openspec has no ${REGISTRY_FILES_FIELD} list and ${GROUP_SHAPE_SINCE_FIELD} date (${error.message})`);
   }
 }
-var HARNESS_COMMAND_NAMES = ["build", "check", "test"];
 function harnessCommandsAt(commandsByName, index) {
   const commands = commandsByName.filter(([, values]) => values[index] !== null).map(([name, values]) => [name, values[index]]);
   return commands.length === 0 ? {} : { harness_commands: Object.fromEntries(commands) };
@@ -7785,24 +7795,14 @@ function readEnvironmentVerifyKeys(text) {
 }
 var repositoryTasksBindingCache = /* @__PURE__ */ new Map();
 function loadRepositoryTasksBinding() {
-  const root = projectRoot();
-  if (!repositoryTasksBindingCache.has(root)) {
-    const file = path.join(root, PROJECT_BINDING_FILE);
-    if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
-    const text = fs.readFileSync(file, "utf8");
-    repositoryTasksBindingCache.set(root, { environments: readEnvironmentPaths(text), openspec: readGroupShapeKeys(text) });
-  }
-  return repositoryTasksBindingCache.get(root);
+  return readRepositoryBindingOnce(repositoryTasksBindingCache, (text) => ({
+    environments: readEnvironmentPaths(text),
+    openspec: readGroupShapeKeys(text)
+  }));
 }
 var repositoryVerifyBindingCache = /* @__PURE__ */ new Map();
 function loadRepositoryVerifyBinding() {
-  const root = projectRoot();
-  if (!repositoryVerifyBindingCache.has(root)) {
-    const file = path.join(root, PROJECT_BINDING_FILE);
-    if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
-    repositoryVerifyBindingCache.set(root, { environments: readEnvironmentVerifyKeys(fs.readFileSync(file, "utf8")) });
-  }
-  return repositoryVerifyBindingCache.get(root);
+  return readRepositoryBindingOnce(repositoryVerifyBindingCache, (text) => ({ environments: readEnvironmentVerifyKeys(text) }));
 }
 
 // scripts/openspec-check.mjs
@@ -7890,17 +7890,24 @@ function scopedCheckRejection(words, template, binding) {
   if (files.length === 0) return "no test file";
   return files.every((file) => isUnitTestFile(file, binding)) ? null : "not a unit test file";
 }
-function scopedChecksRejection(normalized, binding) {
+function scopedCheckRejections(words, environments, binding) {
+  return environments.flatMap((environment) => environment.scoped_checks ?? []).map((template) => scopedCheckRejection(words, template, binding));
+}
+function scopedChecksRejection(normalized, binding, environmentIds) {
   const words = normalized.split(" ");
-  const rejections = binding.environments.flatMap((environment) => environment.scoped_checks ?? []).map((template) => scopedCheckRejection(words, template, binding));
+  const ownEnvironments = environmentIds === null ? binding.environments : binding.environments.filter((environment) => environmentIds.includes(environment.id));
+  const rejections = scopedCheckRejections(words, ownEnvironments, binding);
   if (rejections.includes(null)) return null;
+  if (environmentIds !== null && scopedCheckRejections(words, binding.environments, binding).includes(null)) {
+    return `not a scoped check of ${ownEnvironments.map((environment) => environment.label).join(" or ")}`;
+  }
   return rejections.find((reason) => reason !== NOT_ALLOWED) ?? NOT_ALLOWED;
 }
-function verifyCommandRejection(command, { harness = false, testWriter = false, binding = loadRepositoryVerifyBinding() } = {}) {
+function verifyCommandRejection(command, { harness = false, testWriter = false, environmentIds = null, binding = loadRepositoryVerifyBinding() } = {}) {
   const normalized = command.trim().split(/\s+/).join(" ");
   const harnessCommand = harnessCommandNameOf(normalized, binding);
   if (harnessCommand !== null) return harnessCommandRejection(harnessCommand, { harness, testWriter });
-  return scopedChecksRejection(normalized, binding);
+  return scopedChecksRejection(normalized, binding, environmentIds);
 }
 function isAllowedVerifyCommand(command, options = {}) {
   return verifyCommandRejection(command, options) === null;
@@ -7950,12 +7957,19 @@ function sectionOrderCheck(binding) {
 function isTestWriterTask(taskText) {
   return taskText.replace(BACKTICK_SPAN, "").includes(TEST_WRITER_MARKER);
 }
-function openSection(harness) {
-  return { harness, testWriterSeen: false, currentTaskIsTestWriter: false };
+function openSection(harness, headerEnvironmentIds = []) {
+  return { harness, headerEnvironmentIds, testWriterSeen: false, currentTaskIsTestWriter: false, currentTaskPaths: /* @__PURE__ */ new Set() };
+}
+function headerEnvironmentIdsOf(header, binding) {
+  return binding.environments.filter((environment) => environment.label === header.environment).map((environment) => environment.id);
 }
 function trackTask(section, text) {
   const task = TASK_LINE.exec(text);
-  if (task === null) return null;
+  if (task === null) {
+    for (const file of namedPaths(text)) section.currentTaskPaths.add(file);
+    return null;
+  }
+  section.currentTaskPaths = new Set(namedPaths(text));
   section.currentTaskIsTestWriter = isTestWriterTask(task[1]);
   if (section.currentTaskIsTestWriter) {
     section.testWriterSeen = true;
@@ -7963,9 +7977,16 @@ function trackTask(section, text) {
   }
   return section.testWriterSeen ? PRODUCTION_AFTER_TEST_WRITER : null;
 }
-function verifyFindings(text, { harness, currentTaskIsTestWriter }) {
+function expectedEnvironmentIds(section, binding) {
+  if (section.currentTaskIsTestWriter) return null;
+  if (section.headerEnvironmentIds.length > 0) return section.headerEnvironmentIds;
+  const ids = taskEnvironments({ paths: section.currentTaskPaths }, binding.environments).map((environment) => environment.id);
+  return ids.length === 0 ? null : ids;
+}
+function verifyFindings(text, section, binding) {
+  const environmentIds = expectedEnvironmentIds(section, binding);
   return verifyCommands(text).flatMap((command) => {
-    const reason = verifyCommandRejection(command, { harness, testWriter: currentTaskIsTestWriter });
+    const reason = verifyCommandRejection(command, { harness: section.harness, testWriter: section.currentTaskIsTestWriter, environmentIds });
     return reason === null ? [] : [`disallowed Verify with command \`${commandHead(command)}\`: ${reason}`];
   });
 }
@@ -8103,13 +8124,13 @@ function checkTasks(content, { artifact = "tasks.md", binding = loadRepositoryTa
     if (fenced) continue;
     if (ANY_SECTION_HEADER.test(text)) {
       const header = checkSectionHeader(text);
-      section = openSection(header.harness);
+      section = openSection(header.harness, headerEnvironmentIdsOf(header, binding));
       for (const message of sectionFindings(header)) report(number, message);
       continue;
     }
     const taskFinding = trackTask(section, text);
     if (taskFinding !== null) report(number, taskFinding);
-    for (const message of verifyFindings(text, section)) report(number, message);
+    for (const message of verifyFindings(text, section, binding)) report(number, message);
   }
   if (!legacy) for (const { line, message } of groupTaskFindings(lines, binding)) report(line, message);
   return findings.sort((first, second) => first.line - second.line);

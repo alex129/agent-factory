@@ -2420,6 +2420,33 @@ describe('test file globs of an environment', () => {
 	}
 });
 
+describe('harness commands of an environment', () => {
+	const consumerBindingFile = join(PACKAGE_ROOT, 'fixtures', 'second-project', 'harness', 'project.yaml');
+
+	for (const name of ['build', 'check', 'test']) {
+		test(`should fail naming environments[api].harness_commands.${name} when that dependency-free key holds an in-binding reference`, () => {
+			const root = mkdtempSync(join(tmpdir(), 'binding-test-harness-commands-'));
+			try {
+				const binding = parseYaml(readFileSync(consumerBindingFile, 'utf8'));
+				environmentById(binding, 'api').harness_commands = {
+					build: 'pnpm harness:build',
+					check: 'pnpm harness:check',
+					test: 'pnpm harness:test',
+					[name]: '{{project:product.name}}',
+				};
+				mkdirSync(join(root, 'harness'));
+				writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+				assert.throws(
+					() => loadProjectBinding(root),
+					(error) => String(error?.message).includes(`harness/project.yaml: environments[api].harness_commands.${name} ${LITERAL_ONLY_FAILURE}`),
+				);
+			} finally {
+				rmSync(root, { recursive: true, force: true });
+			}
+		});
+	}
+});
+
 describe('process-skill descriptions in the generated roles', () => {
 	test('should render the deliver-pr line of the Project skills of the regenerated leader with Linear and Preflight and no project token', () => {
 		for (const leader of [CLAUDE_LEADER, CODEX_LEADER]) {
