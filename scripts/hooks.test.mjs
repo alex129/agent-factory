@@ -1683,7 +1683,7 @@ function pathWithout(excluded, extraTools = []) {
 }
 
 test('verification and docs hooks fail closed without jq', () => {
-	const directory = pathWithout(['jq']);
+	const directory = pathWithout(['jq'], ['git']);
 	try {
 		for (const hook of ['block-verification.sh', 'block-unscoped-verification.sh', 'block-non-docs-writes.sh']) {
 			const result = spawnSync(join(directory, 'bash'), [join(hooksDir, hook)], {
@@ -1693,6 +1693,24 @@ test('verification and docs hooks fail closed without jq', () => {
 			});
 			assert.equal(result.status, BLOCK, `${hook}: missing jq`);
 			assert.match(result.stderr, /jq/, `${hook}: names jq`);
+		}
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test('write-fence hooks fail closed when the project root cannot be resolved', () => {
+	const directory = realpathSync(mkdtempSync(join(tmpdir(), 'hooks-no-root-')));
+	const { CLAUDE_PROJECT_DIR, ...envWithoutProjectDir } = process.env;
+	try {
+		for (const [hook, command] of [
+			['block-non-docs-writes.sh', 'echo x > openspec/progress/report.md'],
+			['block-non-progress-writes.sh', 'echo x > openspec/progress/revert_change.md'],
+		]) {
+			const { code, stderr } = runHook(hook, { ...bash(command), cwd: directory }, envWithoutProjectDir, directory);
+			assert.equal(code, BLOCK, `${hook}: unresolved project root`);
+			assert.match(stderr, /cannot resolve the project root/, `${hook}: names the unresolved project root`);
+			assert.doesNotMatch(stderr, /null directory/, `${hook}: fails before changing directory`);
 		}
 	} finally {
 		rmSync(directory, { recursive: true, force: true });

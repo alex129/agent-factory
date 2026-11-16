@@ -8,7 +8,8 @@
 # Fails closed: a missing library or a missing jq denies the command.
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/project-root.sh" || exit 2
-REPO_ROOT=$(cd "$(project_root)" && pwd -P) || exit 2
+PROJECT_ROOT=$(project_root) || exit 2
+REPO_ROOT=$(cd "$PROJECT_ROOT" && pwd -P) || exit 2
 source "$(dirname "${BASH_SOURCE[0]}")/lib/write-allowlist.sh" || exit 2
 
 WRITE_FENCE_ROLE='curator'
