@@ -7471,7 +7471,7 @@ function sequenceItems(section) {
   }
   return items;
 }
-function scalarFieldsAt(lines, fields, ownerLine) {
+function scalarFieldsAt(lines, fields, ownerLine, optionalFields = []) {
   const keyLines = lines.filter((line) => !isSkippedLine(line.text));
   if (keyLines.length === 0) throw new BindingShapeError(`line ${ownerLine}`);
   const keyIndentation = indentationOf(keyLines[0].text);
@@ -7479,7 +7479,7 @@ function scalarFieldsAt(lines, fields, ownerLine) {
   for (const line of keyLines) {
     if (indentationOf(line.text) !== keyIndentation) continue;
     const key = line.text.match(KEY_LINE);
-    if (key === null || !fields.includes(key[2])) continue;
+    if (key === null || !fields.includes(key[2]) && !optionalFields.includes(key[2])) continue;
     if (key[3] === void 0) throw new BindingShapeError(`${key[2]}, line ${line.number}`);
     values[key[2]] = parseScalar(key[3], line.number);
   }
@@ -7640,7 +7640,8 @@ var ENVIRONMENT_VERIFICATION_SCHEMA = shape({
   e2e: optional(STRING),
   e2e_full_suite_minutes: optional(NUMBER),
   e2e_port: optional(NUMBER),
-  burn_in: optional(STRING)
+  burn_in: optional(STRING),
+  file_runs: optional(STRINGS)
 });
 var ENVIRONMENT_SCHEMA = shape({
   id: STRING,
@@ -7707,7 +7708,7 @@ var BINDING_SCHEMA = shape({
   graph: shape({ install: STRING, install_fallback: STRING }),
   conventions: STRINGS,
   code: shape({ roots: STRINGS }),
-  guard: shape({ rules: listOf(shape({ id: STRING, pattern: STRING, reason: STRING }), "id") }),
+  guard: shape({ rules: listOf(shape({ id: STRING, pattern: STRING, reason: STRING, alternative: optional(STRING) }), "id") }),
   tracker: shape({ name: STRING, issue_prefix: STRING, connector: STRING }),
   reports: shape({ language: STRING, texts: OBJECT }),
   review_seal: shape({ excluded_paths: STRINGS }),

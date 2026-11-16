@@ -947,6 +947,62 @@ describe("the synthetic fixtures' stack terms over the core", () => {
 	});
 });
 
+const PROJECT_DECLARED_PATH = 'docs/zz-harness/';
+const PROJECT_DECLARED_PATH_LINE = `Read the harness notes under \`${PROJECT_DECLARED_PATH}\` first.`;
+
+function projectWithDeclaredPath(allow) {
+	const root = stackTermsProject();
+	const binding = parseYaml(readFileSync(join(root, PROJECT_BINDING_FILE), 'utf8'));
+	binding.environments[0].paths = [...binding.environments[0].paths, PROJECT_DECLARED_PATH];
+	writeFileSync(join(root, PROJECT_BINDING_FILE), stringifyYaml(binding, { lineWidth: 0 }));
+	writeFileSync(join(root, PROJECT_TERMS_FILE), stringifyYaml({ terms: syntheticStackTerms(), allow }));
+	return root;
+}
+
+describe('the project term-check allow list', () => {
+	test('should report a binding path the project declares when the project allow list does not name it', () => {
+		const core = stackTermsCore();
+		const line = appendedLineNumber(core, STACK_ROLE_SOURCE, PROJECT_DECLARED_PATH_LINE);
+		const findings = findingsIn(runStackTermCheck(projectWithDeclaredPath([]), core), STACK_ROLE_SOURCE);
+		assert.deepEqual(
+			findings.filter((finding) => finding.line === line).map((finding) => finding.term),
+			[PROJECT_DECLARED_PATH],
+		);
+	});
+
+	test('should not report a binding path the project declares when the project allow list names it', () => {
+		const core = stackTermsCore();
+		const line = appendedLineNumber(core, STACK_ROLE_SOURCE, PROJECT_DECLARED_PATH_LINE);
+		const findings = findingsIn(runStackTermCheck(projectWithDeclaredPath([PROJECT_DECLARED_PATH]), core), STACK_ROLE_SOURCE);
+		assert.deepEqual(
+			findings.filter((finding) => finding.line === line),
+			[],
+		);
+	});
+
+	test('should still report a project term on the same line as a path the project allow list names', () => {
+		const core = stackTermsCore();
+		const line = appendedLineNumber(core, STACK_ROLE_SOURCE, `${PROJECT_DECLARED_PATH_LINE} Then run \`${STACK_ROLE_COMMAND}\` once.`);
+		const findings = findingsIn(runStackTermCheck(projectWithDeclaredPath([PROJECT_DECLARED_PATH]), core), STACK_ROLE_SOURCE);
+		assert.deepEqual(
+			findings.filter((finding) => finding.line === line).map((finding) => finding.term),
+			[STACK_ROLE_COMMAND],
+		);
+	});
+
+	test('should not report a binding path the project allow list names when the project term-check config declares allow but no terms', () => {
+		const core = stackTermsCore();
+		const line = appendedLineNumber(core, STACK_ROLE_SOURCE, PROJECT_DECLARED_PATH_LINE);
+		const project = projectWithDeclaredPath([]);
+		writeFileSync(join(project, PROJECT_TERMS_FILE), stringifyYaml({ allow: [PROJECT_DECLARED_PATH] }));
+		const findings = findingsIn(runStackTermCheck(project, core), STACK_ROLE_SOURCE);
+		assert.deepEqual(
+			findings.filter((finding) => finding.line === line),
+			[],
+		);
+	});
+});
+
 describe('the package holds no project-specific acceptance', () => {
 	test('should keep the synthetic stack terms as the only stack-terms list of the fixtures', () => {
 		assert.deepEqual(readdirSync(STACK_TERMS_DIR).sort(), [STACK_TERMS_NAME]);

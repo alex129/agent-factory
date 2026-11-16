@@ -26,7 +26,13 @@ import {
 	ruleAppsFromBinding,
 	writeManifest,
 } from './build.mjs';
-import { BindingShapeError, mappingScalarList, sequenceItemScalarLists } from './binding-text-reader.mjs';
+import {
+	BindingShapeError,
+	mappingScalarList,
+	mappingSequenceItemScalars,
+	mappingSequenceItemScalarsWithOptional,
+	sequenceItemScalarLists,
+} from './binding-text-reader.mjs';
 import {
 	assertTokensResolved,
 	environmentsByTasksRank,
@@ -731,6 +737,78 @@ describe('binding validation', () => {
 	});
 });
 
+const FILE_RUN_TEMPLATES = [
+	'pnpm --filter backend exec vitest run --config vitest.config.integration.mts --retry=0 <file>…',
+	'pnpm test:backend:integration:debug <file>…',
+];
+const GUARD_RULE = { id: 'zz-wipe', pattern: 'zzdb wipe', reason: 'wipes the zz database' };
+const GUARD_RULE_ALTERNATIVE = 'run `zzdb snapshot` and report what the wipe was for';
+
+function bindingWithFileRuns(fileRuns) {
+	const binding = rawRealBinding();
+	const environment = environmentsOf(binding)[0];
+	environment.verification = { ...(environment.verification ?? {}), file_runs: fileRuns };
+	return { binding, id: environment.id };
+}
+
+function bindingWithGuardRule(rule) {
+	const binding = rawRealBinding();
+	binding.guard = { ...(binding.guard ?? {}), rules: [rule] };
+	return binding;
+}
+
+describe('optional file runs and guard rule alternatives of the binding', () => {
+	test('should accept an environment whose verification.file_runs is a list of command templates', () => {
+		const { binding } = bindingWithFileRuns(FILE_RUN_TEMPLATES);
+		assert.deepEqual(
+			outcome(() => validateProjectBinding(binding)),
+			{ value: undefined },
+		);
+	});
+
+	test('should fail naming the environment and file_runs when verification.file_runs is not a list', () => {
+		let id = '';
+		const message = failureMessage(() => {
+			const edited = bindingWithFileRuns(FILE_RUN_TEMPLATES[0]);
+			id = edited.id;
+			validateProjectBinding(edited.binding);
+		});
+		assertFailureNames(message, [id, 'verification.file_runs']);
+	});
+
+	test('should fail naming the environment and file_runs when a verification.file_runs item is not a string', () => {
+		let id = '';
+		const message = failureMessage(() => {
+			const edited = bindingWithFileRuns([FILE_RUN_TEMPLATES[0], 42]);
+			id = edited.id;
+			validateProjectBinding(edited.binding);
+		});
+		assertFailureNames(message, [id, 'verification.file_runs']);
+	});
+
+	test('should accept a guard rule with an alternative string', () => {
+		assert.deepEqual(
+			outcome(() => validateProjectBinding(bindingWithGuardRule({ ...GUARD_RULE, alternative: GUARD_RULE_ALTERNATIVE }))),
+			{ value: undefined },
+		);
+	});
+
+	test('should fail naming the rule and alternative when a guard rule alternative is not a string', () => {
+		const message = failureMessage(() => validateProjectBinding(bindingWithGuardRule({ ...GUARD_RULE, alternative: ['zzdb snapshot'] })));
+		assertFailureNames(message, [`guard.rules[${GUARD_RULE.id}]`, 'alternative']);
+	});
+
+	test('should load a repository binding that declares neither file_runs nor a guard rule alternative', () => {
+		const root = createRepoCopy();
+		editBindingAt(root, (binding) => {
+			binding.guard = { ...(binding.guard ?? {}), rules: [GUARD_RULE] };
+		});
+		const loaded = outcome(() => loadProjectBinding(root));
+		assert.equal(loaded.error, undefined, loaded.error);
+		assert.deepEqual(loaded.value.guard.rules, [GUARD_RULE]);
+	});
+});
+
 function bindingWithGroupShapeKeys(edit) {
 	const binding = rawRealBinding();
 	binding.openspec.registry_files = ['apps/web/src/messages/**', 'apps/backend/src/infrastructure/di/ContainerNames.ts'];
@@ -924,6 +1002,45 @@ describe('tasks binding read by the dependency-free reader', () => {
 		assert.throws(
 			() => mappingScalarList('product:\n  name: x\n', 'openspec', 'registry_files'),
 			(error) => error instanceof BindingShapeError && error.message === 'no openspec section',
+		);
+	});
+});
+
+describe('mappingSequenceItemScalarsWithOptional', () => {
+	const RULE_FIELDS = ['id', 'pattern', 'reason'];
+	const OPTIONAL_RULE_FIELDS = ['alternative'];
+	const rulesText = [
+		'guard:',
+		'  rules:',
+		'    - id: zz-reset',
+		'      pattern: zz reset',
+		'      reason: drops the zz database',
+		'    - id: zz-purge',
+		'      pattern: zz purge',
+		'      reason: purges the zz database',
+		"      alternative: 'run zz snapshot first'",
+		'      note: ignored field',
+	].join('\n');
+
+	test('should read a present optional field and omit an absent one when guard rules are read with optional fields', () => {
+		assert.deepEqual(mappingSequenceItemScalarsWithOptional(rulesText, 'guard', 'rules', RULE_FIELDS, OPTIONAL_RULE_FIELDS), [
+			{ id: 'zz-reset', pattern: 'zz reset', reason: 'drops the zz database' },
+			{ id: 'zz-purge', pattern: 'zz purge', reason: 'purges the zz database', alternative: 'run zz snapshot first' },
+		]);
+	});
+
+	test('should not read an optional field when the rules are read through mappingSequenceItemScalars', () => {
+		assert.deepEqual(
+			mappingSequenceItemScalars(rulesText, 'guard', 'rules', RULE_FIELDS).map((rule) => 'alternative' in rule),
+			[false, false],
+		);
+	});
+
+	test('should throw a BindingShapeError naming a missing required field when an item declares only the optional one', () => {
+		const text = ['guard:', '  rules:', '    - id: zz-purge', '      pattern: zz purge', '      alternative: run zz snapshot first'].join('\n');
+		assert.throws(
+			() => mappingSequenceItemScalarsWithOptional(text, 'guard', 'rules', RULE_FIELDS, OPTIONAL_RULE_FIELDS),
+			(error) => error instanceof BindingShapeError && /^reason missing, line 3$/.test(error.message),
 		);
 	});
 });

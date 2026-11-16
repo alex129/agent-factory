@@ -112,7 +112,7 @@ function sequenceItems(section) {
 	return items;
 }
 
-function scalarFieldsAt(lines, fields, ownerLine) {
+function scalarFieldsAt(lines, fields, ownerLine, optionalFields = []) {
 	const keyLines = lines.filter((line) => !isSkippedLine(line.text));
 	if (keyLines.length === 0) throw new BindingShapeError(`line ${ownerLine}`);
 	const keyIndentation = indentationOf(keyLines[0].text);
@@ -120,7 +120,7 @@ function scalarFieldsAt(lines, fields, ownerLine) {
 	for (const line of keyLines) {
 		if (indentationOf(line.text) !== keyIndentation) continue;
 		const key = line.text.match(KEY_LINE);
-		if (key === null || !fields.includes(key[2])) continue;
+		if (key === null || (!fields.includes(key[2]) && !optionalFields.includes(key[2]))) continue;
 		if (key[3] === undefined) throw new BindingShapeError(`${key[2]}, line ${line.number}`);
 		values[key[2]] = parseScalar(key[3], line.number);
 	}
@@ -224,6 +224,10 @@ export function sequenceItemNestedScalarLists(text, key, path) {
 }
 
 export function mappingSequenceItemScalars(text, key, field, fields) {
+	return mappingSequenceItemScalarsWithOptional(text, key, field, fields, []);
+}
+
+export function mappingSequenceItemScalarsWithOptional(text, key, field, fields, optionalFields) {
 	const { section, ownerLine } = mappingSection(text, key);
 	const { keyIndex, keyIndentation, keyLine, value } = requiredFieldLineAt(section, field, ownerLine);
 	if (value !== '') {
@@ -231,5 +235,7 @@ export function mappingSequenceItemScalars(text, key, field, fields) {
 		if (flow === null || flow[1].trim() !== '') throw new BindingShapeError(`${field}, line ${keyLine.number}`);
 		return [];
 	}
-	return sequenceItems(blockAfter(section, keyIndex, keyIndentation)).map((item) => scalarFieldsAt(item, fields, item[0].number));
+	return sequenceItems(blockAfter(section, keyIndex, keyIndentation)).map((item) =>
+		scalarFieldsAt(item, fields, item[0].number, optionalFields),
+	);
 }

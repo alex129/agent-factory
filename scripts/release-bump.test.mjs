@@ -8,7 +8,8 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const RELEASED_VERSION = '1.0.0';
+const MANIFEST_MAJOR = Number(JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')).version.split('.')[0]);
+const RELEASED_VERSION = `${MANIFEST_MAJOR + 1}.0.0`;
 const COPY_EXCLUDED = new Set(['.git', 'node_modules']);
 const FIXTURES = ['sample-project', 'second-project'];
 const EXPECTED_DIR = 'expected';

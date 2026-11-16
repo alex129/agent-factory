@@ -37,7 +37,7 @@ const REGISTRY_FILES_FIELD = 'registry_files';
 const GROUP_SHAPE_SINCE_FIELD = 'group_shape_since';
 const LITERAL_TELEMETRY_FIELDS = ['receiver_id', 'events_log'];
 const LITERAL_GRAPH_FIELDS = ['unpack', 'install', 'install_fallback'];
-const LITERAL_GUARD_RULE_FIELDS = ['id', 'pattern', 'reason'];
+const LITERAL_GUARD_RULE_FIELDS = ['id', 'pattern', 'reason', 'alternative'];
 const LITERAL_VERIFICATION_FIELDS = ['integration', 'e2e', 'burn_in'];
 const LITERAL_CI_FIELDS = ['format_files', 'lint_files'];
 const LITERAL_TEST_FILE_FIELDS = ['integration_files', 'e2e_files'];
@@ -95,6 +95,7 @@ const ENVIRONMENT_VERIFICATION_SCHEMA = shape({
 	e2e_full_suite_minutes: optional(NUMBER),
 	e2e_port: optional(NUMBER),
 	burn_in: optional(STRING),
+	file_runs: optional(STRINGS),
 });
 
 const ENVIRONMENT_SCHEMA = shape({
@@ -166,7 +167,7 @@ const BINDING_SCHEMA = shape({
 	graph: shape({ install: STRING, install_fallback: STRING }),
 	conventions: STRINGS,
 	code: shape({ roots: STRINGS }),
-	guard: shape({ rules: listOf(shape({ id: STRING, pattern: STRING, reason: STRING }), 'id') }),
+	guard: shape({ rules: listOf(shape({ id: STRING, pattern: STRING, reason: STRING, alternative: optional(STRING) }), 'id') }),
 	tracker: shape({ name: STRING, issue_prefix: STRING, connector: STRING }),
 	reports: shape({ language: STRING, texts: OBJECT }),
 	review_seal: shape({ excluded_paths: STRINGS }),
@@ -314,6 +315,12 @@ function assertLiteralValues(binding) {
 			LITERAL_VERIFICATION_FIELDS.map((field) => [
 				`${itemPath('environments', environment, index, 'id')}.verification.${field}`,
 				environment?.verification?.[field],
+			]),
+		),
+		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
+			(Array.isArray(environment?.verification?.file_runs) ? environment.verification.file_runs : []).map((value, runIndex) => [
+				`${itemPath('environments', environment, index, 'id')}.verification.file_runs[${runIndex}]`,
+				value,
 			]),
 		),
 		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>

@@ -1129,6 +1129,79 @@ test('should print nothing and exit 2 when environments.test_file_kinds is given
 	assert.deepEqual(runBindingValues(join(repoRoot, 'fixtures', 'second-project'), 'environments.test_file_kinds'), { stdout: '', code: 2 });
 });
 
+const EXTRA_FILE_RUN_TEMPLATES = [
+	'pnpm --filter backend exec vitest run --config vitest.config.integration.mts --retry=0 <file>…',
+	'pnpm test:backend:integration:debug <file>…',
+];
+const EXTRA_FILE_RUN_PREFIXES = EXTRA_FILE_RUN_TEMPLATES.map((template) => template.replace(' <file>…', ''));
+const DECLARED_API_INTEGRATION_FILE = 'tests/integration/orders/create.test.ts';
+const INTEGRATION_KIND_WORD = 'integration';
+
+function extraFileRunsProject() {
+	const root = templateBindingProject();
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	const api = binding.environments.find((environment) => environment.id === BURN_IN_INTEGRATION_TEMPLATE);
+	assert.ok(api?.verification?.integration, 'the api template declares no integration command');
+	assert.ok(
+		api.tests.integration_files.some((glob) => matchesGlob(DECLARED_API_INTEGRATION_FILE, glob)),
+		`${DECLARED_API_INTEGRATION_FILE} matches no integration glob of the api template`,
+	);
+	api.verification.file_runs = EXTRA_FILE_RUN_TEMPLATES;
+	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
+	return root;
+}
+
+test('should print each verification.file_runs template as an integration file run of its environment when environments.file_runs reads a binding that declares them', () => {
+	const { stdout, code } = runBindingValues(extraFileRunsProject(), 'environments.file_runs');
+	assert.equal(code, 0);
+	const printed = stdout.split('\n');
+	assert.deepEqual(
+		EXTRA_FILE_RUN_TEMPLATES.filter((template) => !printed.includes(`${BURN_IN_INTEGRATION_TEMPLATE} ${INTEGRATION_KIND_WORD} ${template}`)),
+		[],
+		stdout,
+	);
+});
+
+test('should print a verification.file_runs template as an e2e file run when environments.file_runs reads an environment with no verification.integration', () => {
+	const root = templateBindingProject();
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	const site = binding.environments.find((environment) => environment.id === BURN_IN_E2E_TEMPLATE);
+	assert.equal(site?.verification?.integration, undefined, 'the site template declares an integration command');
+	const template = 'pnpm --filter site exec playwright test --retries=0 --headed <file>…';
+	site.verification = { ...site.verification, file_runs: [template] };
+	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
+	const { stdout, code } = runBindingValues(root, 'environments.file_runs');
+	assert.equal(code, 0);
+	const printed = stdout.split('\n');
+	assert.ok(printed.includes(`${BURN_IN_E2E_TEMPLATE} e2e ${template}`), stdout);
+	assert.ok(!printed.includes(`${BURN_IN_E2E_TEMPLATE} ${INTEGRATION_KIND_WORD} ${template}`), stdout);
+});
+
+for (const [index, prefix] of EXTRA_FILE_RUN_PREFIXES.entries()) {
+	test(`block-unscoped-test-runs allows the verification.file_runs template ${index + 1} filled with a declared integration file`, () => {
+		assertExitAtProject(extraFileRunsProject(), 'block-unscoped-test-runs.sh', `${prefix} ${DECLARED_API_INTEGRATION_FILE}`, ALLOW, `file_runs template ${index + 1}`);
+	});
+
+	test(`block-unscoped-test-runs blocks the verification.file_runs template ${index + 1} filled with an undeclared file or a directory`, () => {
+		const root = extraFileRunsProject();
+		for (const [label, target] of [
+			['e2e file', 'e2e/flows/x.test.ts'],
+			['source file', 'src/orders/create.ts'],
+			['directory', 'tests/integration/orders/'],
+		]) {
+			assertExitAtProject(root, 'block-unscoped-test-runs.sh', `${prefix} ${target}`, BLOCK, `file_runs template ${index + 1} with a ${label}`);
+		}
+	});
+}
+
+test('block-unscoped-test-runs allows the declared integration and burn-in templates when the environment also declares verification.file_runs', () => {
+	const root = extraFileRunsProject();
+	assertExitAtProject(root, 'block-unscoped-test-runs.sh', `npm --prefix services/api run test:integration -- ${DECLARED_API_INTEGRATION_FILE}`, ALLOW, 'integration template');
+	assertExitAtProject(root, 'block-unscoped-test-runs.sh', `node .agent-factory/scripts/burn-in.mjs api ${DECLARED_API_INTEGRATION_FILE}`, ALLOW, 'burn-in runner');
+});
+
 test('block-unscoped-test-runs allows the lint template on a dotfile with an extension', () => {
 	const result = runTestRunsHookAtLinterProject('pnpm biome check .eslintrc.json');
 	assert.equal(result.code, ALLOW, result.stderr);
@@ -4860,6 +4933,47 @@ test('danger-guard asks for a command a guard rule of the binding matches', () =
 	const decision = hookDecision(runHookIn(root, GUARD_HOOK, 'zzdb wipe --all', envOutsideWorkTree(root, { CLAUDE_PROJECT_DIR: root })));
 	assert.equal(decision?.permissionDecision, 'ask', `no ask decision for a binding guard rule: ${JSON.stringify(decision)}`);
 	assert.ok(decision.permissionDecisionReason.startsWith(`${BINDING_GUARD_RULE.id}:`), decision.permissionDecisionReason);
+});
+
+const FIXED_BINDING_RULE_ALTERNATIVE = 'leave this command to a person and report what it was for';
+const ALTERNATIVE_GUARD_RULE = {
+	id: 'zz-purge',
+	pattern: 'zzdb purge',
+	reason: 'purges the zz database',
+	alternative: '`zzdb snapshot` first, then report the purge for a person to run',
+};
+
+function guardRulesProject(rules) {
+	const root = bindingProject();
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	binding.guard = { ...binding.guard, rules };
+	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
+	return root;
+}
+
+function unattendedGuardDecision(root, command) {
+	return hookDecision(runHookIn(root, GUARD_HOOK, command, envOutsideWorkTree(root, { CLAUDE_PROJECT_DIR: root, CLAUDE_CODE_REMOTE: 'true' })));
+}
+
+test('danger-guard renders the alternative a binding guard rule declares in its unattended deny reason', () => {
+	const root = guardRulesProject([BINDING_GUARD_RULE, ALTERNATIVE_GUARD_RULE]);
+	const decision = unattendedGuardDecision(root, 'zzdb purge --all');
+	assert.equal(decision?.permissionDecision, 'deny', JSON.stringify(decision));
+	assert.ok(decision.permissionDecisionReason.startsWith(`${ALTERNATIVE_GUARD_RULE.id}:`), decision.permissionDecisionReason);
+	assert.ok(
+		decision.permissionDecisionReason.includes(`Safe alternative: ${ALTERNATIVE_GUARD_RULE.alternative}.`),
+		decision.permissionDecisionReason,
+	);
+	assert.ok(!decision.permissionDecisionReason.includes(FIXED_BINDING_RULE_ALTERNATIVE), decision.permissionDecisionReason);
+});
+
+test('danger-guard renders the fixed alternative in its unattended deny reason for a binding guard rule with no alternative', () => {
+	const root = guardRulesProject([BINDING_GUARD_RULE, ALTERNATIVE_GUARD_RULE]);
+	const decision = unattendedGuardDecision(root, 'zzdb wipe --all');
+	assert.equal(decision?.permissionDecision, 'deny', JSON.stringify(decision));
+	assert.ok(decision.permissionDecisionReason.startsWith(`${BINDING_GUARD_RULE.id}:`), decision.permissionDecisionReason);
+	assert.ok(decision.permissionDecisionReason.includes(`Safe alternative: ${FIXED_BINDING_RULE_ALTERNATIVE}.`), decision.permissionDecisionReason);
 });
 
 function runProjectRoot(cwd, env) {

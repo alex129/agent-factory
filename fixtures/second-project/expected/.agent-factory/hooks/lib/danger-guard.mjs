@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
-import { mappingSequenceItemScalars, PROJECT_BINDING_FILE } from '../../scripts/binding-text-reader.mjs';
+import { mappingSequenceItemScalarsWithOptional, PROJECT_BINDING_FILE } from '../../scripts/binding-text-reader.mjs';
 import { resolveProjectRoot } from '../../scripts/project-root.mjs';
 import { projectRoot, recordAsk, repositoryRoot } from './approval-log.mjs';
 import { baseName, expand, findStartPaths, isOption, positionals, skipOptions, withoutHeredocs } from './shell-unwrap.mjs';
@@ -14,6 +14,7 @@ const DOCKER_GLOBAL_OPTIONS_WITH_VALUE = new Set(['--context', '-c', '--host', '
 const GUARD_SECTION = 'guard';
 const GUARD_RULES_FIELD = 'rules';
 const GUARD_RULE_FIELDS = ['id', 'pattern', 'reason'];
+const GUARD_RULE_OPTIONAL_FIELDS = ['alternative'];
 const BINDING_RULE_ALTERNATIVE = 'leave this command to a person and report what it was for';
 const HOME_PREFIX = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/;
 const UNPROVABLE = /[$`]|^~/;
@@ -312,7 +313,7 @@ function noticeIgnored(subject, reason) {
 	process.stderr.write(`${IGNORED_RULES_NOTICE} ${subject} ignored: ${reason}\n`);
 }
 
-function bindingRule(file, { id, pattern, reason }) {
+function bindingRule(file, { id, pattern, reason, alternative = BINDING_RULE_ALTERNATIVE }) {
 	let regex;
 	try {
 		regex = new RegExp(pattern);
@@ -320,7 +321,7 @@ function bindingRule(file, { id, pattern, reason }) {
 		noticeIgnored(`${file}, rule ${id},`, error.message);
 		return null;
 	}
-	return { id, why: reason, alternative: BINDING_RULE_ALTERNATIVE, match: () => (argv) => regex.test(argv.join(' ')) };
+	return { id, why: reason, alternative, match: () => (argv) => regex.test(argv.join(' ')) };
 }
 
 function bindingFile(cwd, env) {
@@ -335,7 +336,7 @@ function bindingRules(cwd, env) {
 	const file = bindingFile(cwd, env);
 	if (file === null || !existsSync(file)) return [];
 	try {
-		return mappingSequenceItemScalars(readFileSync(file, 'utf8'), GUARD_SECTION, GUARD_RULES_FIELD, GUARD_RULE_FIELDS)
+		return mappingSequenceItemScalarsWithOptional(readFileSync(file, 'utf8'), GUARD_SECTION, GUARD_RULES_FIELD, GUARD_RULE_FIELDS, GUARD_RULE_OPTIONAL_FIELDS)
 			.map((rule) => bindingRule(file, rule))
 			.filter((rule) => rule !== null);
 	} catch (error) {

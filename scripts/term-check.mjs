@@ -248,15 +248,17 @@ export function listScannedSources(repoRoot) {
 	return [...roleSources(repoRoot), ...skills, ...hooks, ...scripts, ...instructions];
 }
 
-function loadProjectTerms(projectRoot) {
+function loadProjectTermCheckConfig(projectRoot) {
 	const file = path.join(projectRoot, PROJECT_TERMS_FILE);
-	if (!fs.existsSync(file)) return [];
-	return parseTermCheckConfig(fs.readFileSync(file, 'utf8')).terms;
+	if (!fs.existsSync(file)) return { terms: [], allow: [] };
+	return parseTermCheckConfig(fs.readFileSync(file, 'utf8'));
 }
 
 export function runTermCheck(projectRoot, coreRoot = projectRoot) {
-	const config = loadTermCheckConfig(coreRoot);
-	const terms = deriveTerms(loadProjectBinding(projectRoot), { ...config, terms: [...config.terms, ...loadProjectTerms(projectRoot)] });
+	const coreConfig = loadTermCheckConfig(coreRoot);
+	const projectConfig = loadProjectTermCheckConfig(projectRoot);
+	const config = { terms: [...coreConfig.terms, ...projectConfig.terms], allow: [...coreConfig.allow, ...projectConfig.allow] };
+	const terms = deriveTerms(loadProjectBinding(projectRoot), config);
 	return listScannedSources(coreRoot).flatMap((file) => {
 		const text = fs.readFileSync(path.join(coreRoot, file), 'utf8');
 		return scanText(text, file, terms, config.allow);

@@ -41,12 +41,15 @@ function fileRuns(text) {
 	const integration = sequenceItemNestedScalars(text, 'environments', ['verification', 'integration']);
 	const e2e = sequenceItemNestedScalars(text, 'environments', ['verification', 'e2e']);
 	const burnIn = sequenceItemNestedScalars(text, 'environments', ['verification', 'burn_in']);
+	const declaredFileRuns = sequenceItemNestedScalarLists(text, 'environments', ['verification', 'file_runs']);
 	return ids.flatMap((id, index) => {
 		const burnInKind = burnInKindOf(integration[index], burnIn[index]);
+		const fileRunKind = integration[index] === null ? E2E_KIND : INTEGRATION_KIND;
 		return [
 			...(integration[index] === null ? [] : [`${id} ${INTEGRATION_KIND} ${integration[index]}`]),
 			...(e2e[index] === null ? [] : [`${id} ${E2E_KIND} ${e2e[index]}`]),
 			...(burnInKind === null ? [] : [`${id} ${burnInKind} ${burnIn[index]}`]),
+			...declaredFileRuns[index].map((template) => `${id} ${fileRunKind} ${template}`),
 		];
 	});
 }

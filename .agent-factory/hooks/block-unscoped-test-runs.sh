@@ -100,7 +100,7 @@ if is_blocked_verification "$NORMALIZED"; then
 Blocked: this is not a scoped test run. The test-writer may run only, as a
 single command with no chaining, pipes, redirects or substitutions, a command
 the project binding declares (environments[].scoped_checks, the
-environments[].verification integration, e2e and burn_in commands,
+environments[].verification integration, e2e, burn_in and file_runs commands,
 ci.format_files, ci.lint_files), each placeholder filled with explicit files:
 ${DECLARED_RUNS:-  (the project binding declares none or cannot be read)}
 

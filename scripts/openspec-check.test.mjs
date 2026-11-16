@@ -1360,6 +1360,68 @@ describe('verifyCommandRejection', () => {
 	});
 });
 
+const DECLARED_HARNESS_COMMANDS = { build: 'pnpm harness:build', check: 'pnpm harness:check', test: 'pnpm harness:test' };
+
+function bindingWithDeclaredHarnessRow(binding = repositoryBinding()) {
+	const [template] = binding.environments;
+	binding.environments = [
+		...binding.environments,
+		{
+			...structuredClone(template),
+			id: 'harness',
+			label: 'Harness',
+			tasks_rank: Math.max(...binding.environments.map((environment) => environment.tasks_rank)) + 1,
+			paths: ['harness/', '.agents/skills/'],
+			scoped_checks: [],
+			harness_commands: DECLARED_HARNESS_COMMANDS,
+		},
+	];
+	return binding;
+}
+
+function declaredHarnessRowCopy() {
+	return harnessScriptsCopy({ installed: true, binding: bindingWithDeclaredHarnessRow() });
+}
+
+describe('harness commands a declared harness row names', () => {
+	test('should exit 0 when a Harness section names the declared harness commands and a (test-writer) task names the declared test command', () => {
+		const tasks = [
+			'## 1. Harness: term check [FLUX-7]',
+			'',
+			'- [ ] 1.1 Honour the project allow list. Verify with: `pnpm harness:build` then `pnpm harness:check`',
+			'- [ ] 1.2 (test-writer) Add the term check tests. Verify with: `pnpm harness:test`',
+			'',
+		].join('\n');
+		assert.deepEqual(runCheckCopy(declaredHarnessRowCopy(), 'harness-row', tasks), { status: 0, stdout: '', stderr: '' });
+	});
+
+	test('should report the declared test command on a Harness production task', () => {
+		const tasks = '## 1. Harness: term check\n\n- [ ] 1.1 Honour the project allow list. Verify with: `pnpm harness:test`\n';
+		const { status, stdout } = runCheckCopy(declaredHarnessRowCopy(), 'harness-row-production', tasks);
+		assert.deepEqual({ status, stdout }, { status: 1, stdout: 'tasks.md:3 disallowed Verify with command `pnpm harness:test`: only a harness (test-writer) task may name it\n' });
+	});
+
+	test('should report the declared harness commands outside a Harness section', () => {
+		const tasks = '## 1. Order export\n\n- [ ] 1.1 Use case. Verify with: `pnpm harness:build`\n';
+		const { status, stdout } = runCheckCopy(declaredHarnessRowCopy(), 'harness-row-outside', tasks);
+		assert.deepEqual({ status, stdout }, { status: 1, stdout: 'tasks.md:3 disallowed Verify with command `pnpm harness:build`: harness command outside a Harness section\n' });
+	});
+
+	test('should return the harness rejection reasons for the declared harness commands', () => {
+		const binding = bindingWithDeclaredHarnessRow({ environments: [{ id: 'backend', tasks_rank: 0, scoped_checks: [] }] });
+		assert.deepEqual(
+			[
+				verifyCommandRejection('pnpm harness:build', { harness: true, binding }),
+				verifyCommandRejection('pnpm harness:check', { harness: true, binding }),
+				verifyCommandRejection('pnpm harness:test', { harness: true, testWriter: true, binding }),
+				verifyCommandRejection('pnpm harness:test', { harness: true, binding }),
+				verifyCommandRejection('pnpm harness:check', { binding }),
+			],
+			[null, null, null, 'only a harness (test-writer) task may name it', 'harness command outside a Harness section'],
+		);
+	});
+});
+
 describe('checkSectionHeader', () => {
 	test('should return the environment and no finding for a Backend header', () => {
 		assert.deepEqual(checkSectionHeader('## 2. Backend'), { environment: 'Backend', harness: false, finding: null });

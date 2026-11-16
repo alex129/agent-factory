@@ -58,6 +58,8 @@ environments:
       unit: "{{project:environments.backend.test_command}}"
       integration: pnpm test:backend:integration:debug <file>…
       burn_in: pnpm test:backend:integration:debug <file>…
+      file_runs:
+        - pnpm test:backend:integration:watch <file>
     agents_file: apps/backend/AGENTS.md
   - id: web
     label: Web
@@ -328,6 +330,7 @@ guard:
     - id: zzmigrate-reset
       pattern: zzmigrate reset
       reason: drops and recreates the zz database, losing all its data
+      alternative: run zzmigrate up against a fresh test database instead
 tracker:
   name: Zztracker
   issue_prefix: ZZ-
