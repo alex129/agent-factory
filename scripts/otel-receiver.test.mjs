@@ -153,7 +153,7 @@ test('the receiver records a null agentId for a main-thread request without agen
 
 test('the receiver creates the missing directory of its log file', async () => {
 	const dir = tempDir();
-	const logPath = join(dir, 'state', 'fluxput', 'otel-events.jsonl');
+	const logPath = join(dir, 'state', 'zzproduct', 'otel-events.jsonl');
 	try {
 		await withReceiver(logPath, async (url) => {
 			const response = await postLogs(url, otlpBody([apiRequest()]));
@@ -1100,7 +1100,7 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 		"\tawait import(pathToFileURL(join(root, 'scripts', 'harness', 'otel-receiver.mjs')).href);",
 		"\tassert.equal(stderr, 'usage: node .agent-factory/scripts/otel-receiver.mjs [--port <n>]');",
 		"\tassert.ok(text.includes('`scripts/harness/otel-receiver.mjs`'));",
-		"\tassert.equal(id, 'fluxput-otel-receiver');",
+		"\tassert.equal(id, 'zzproduct-otel-receiver');",
 		"\tawait runReceiverCli(['--port', '9']);",
 		'});',
 	].join('\n');

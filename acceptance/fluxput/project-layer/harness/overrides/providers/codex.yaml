@@ -1,7 +1,0 @@
-roles:
-  leader:
-    description: Orchestrator. Reads the Linear task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.
-  reviewer-security:
-    description: "Security lens of the review panel: reviews every block that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification."
-  revert-planner:
-    description: "Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only openspec/progress/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."

@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, matchesGlob, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
@@ -628,15 +628,50 @@ function templateBindingProject({ environments, formatFiles, lintFiles } = {}) {
 const burnInStackProject = templateBindingProject({ environments: BURN_IN_STACK_ENVIRONMENTS });
 const burnInSecondProject = templateBindingProject();
 
-const FLUXPUT_BINDING = parseYaml(readFileSync(join(repoRoot, 'acceptance', 'fluxput', 'project-layer', 'harness', 'project.yaml'), 'utf8'));
-const FILE_RUN_FIELDS = ['integration', 'e2e', 'burn_in'];
+const STACK_DECLARED_CHECKS = {
+	backend: {
+		scopedChecks: [
+			'pnpm --filter backend exec vitest run --project=unit-fast <test-file-path>',
+			'pnpm --filter backend exec vitest run --project=unit-isolated <test-file-path>',
+			'pnpm --filter backend ts-check',
+		],
+		unitProjects: ['unit-fast', 'unit-isolated'],
+		verification: {
+			integration: 'pnpm test:backend:integration:debug tests/integration/{feature}/',
+			burn_in: 'pnpm test:backend:integration:debug <file>…',
+		},
+		testFiles: { integration_files: ['tests/integration/**/*.integration.test.ts'] },
+	},
+	web: {
+		scopedChecks: ['pnpm --filter web exec vitest run --project=unit <test-file-path>', 'pnpm --filter web ts-check'],
+		unitProjects: ['unit'],
+		verification: {
+			e2e: 'pnpm --filter web e2e e2e/domain/{feature}/',
+			burn_in: 'pnpm --filter web exec playwright test --retries=0 <file>…',
+		},
+		testFiles: { e2e_files: ['e2e/**/*.integration.test.ts'] },
+	},
+	mobile: {
+		scopedChecks: ['pnpm --filter mobile exec vitest run <test-file-path>', 'pnpm --filter mobile ts-check'],
+		unitProjects: [],
+		verification: { burn_in: 'pnpm --filter mobile exec playwright test --retries=0 <file>…' },
+		testFiles: { e2e_files: ['e2e/**/*.integration.test.ts'] },
+	},
+	shared: {
+		scopedChecks: ['pnpm --filter @packages/shared exec vitest run <test-file-path>', 'pnpm --filter @packages/shared ts-check'],
+		unitProjects: [],
+		verification: {},
+		testFiles: {},
+	},
+};
+const STACK_FORMAT_FILES = 'pnpm biome check --write <file> <file> …';
+const STACK_LINT_FILES = 'pnpm biome check <file> <file> …';
 
-function fluxputChecksOf(id, extraScopedChecks = []) {
-	const environment = FLUXPUT_BINDING.environments.find((candidate) => candidate.id === id);
-	const verification = Object.fromEntries(FILE_RUN_FIELDS.filter((field) => field in environment.verification).map((field) => [field, environment.verification[field]]));
+function stackChecksOf(id, extraScopedChecks = []) {
+	const { scopedChecks, unitProjects, verification } = STACK_DECLARED_CHECKS[id];
 	return {
-		scopedChecks: [...environment.scoped_checks, ...extraScopedChecks],
-		unitProjects: environment.tests.unit_projects,
+		scopedChecks: [...scopedChecks, ...extraScopedChecks],
+		unitProjects,
 		verification,
 	};
 }
@@ -685,25 +720,25 @@ const DECLARED_FILE_RUN_VARIANTS = [
 
 const scopedChecksProject = templateBindingProject({
 	environments: [
-		['backend', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('backend', DECLARED_SPELLING_VARIANTS.backend)],
-		['web', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('web', DECLARED_SPELLING_VARIANTS.web)],
-		['mobile', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('mobile')],
-		['shared', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('shared')],
+		['backend', BURN_IN_INTEGRATION_TEMPLATE, stackChecksOf('backend', DECLARED_SPELLING_VARIANTS.backend)],
+		['web', BURN_IN_E2E_TEMPLATE, stackChecksOf('web', DECLARED_SPELLING_VARIANTS.web)],
+		['mobile', BURN_IN_E2E_TEMPLATE, stackChecksOf('mobile')],
+		['shared', BURN_IN_INTEGRATION_TEMPLATE, stackChecksOf('shared')],
 		...DECLARED_FILE_RUN_VARIANTS,
 	],
-	formatFiles: FLUXPUT_BINDING.ci.format_files,
-	lintFiles: FLUXPUT_BINDING.ci.lint_files,
+	formatFiles: STACK_FORMAT_FILES,
+	lintFiles: STACK_LINT_FILES,
 });
 
-const fluxputChecksProject = templateBindingProject({
+const stackChecksProject = templateBindingProject({
 	environments: [
-		['backend', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('backend')],
-		['web', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('web')],
-		['mobile', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('mobile')],
-		['shared', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('shared')],
+		['backend', BURN_IN_INTEGRATION_TEMPLATE, stackChecksOf('backend')],
+		['web', BURN_IN_E2E_TEMPLATE, stackChecksOf('web')],
+		['mobile', BURN_IN_E2E_TEMPLATE, stackChecksOf('mobile')],
+		['shared', BURN_IN_INTEGRATION_TEMPLATE, stackChecksOf('shared')],
 	],
-	formatFiles: FLUXPUT_BINDING.ci.format_files,
-	lintFiles: FLUXPUT_BINDING.ci.lint_files,
+	formatFiles: STACK_FORMAT_FILES,
+	lintFiles: STACK_LINT_FILES,
 });
 
 function runHookAtProject(root, hook, command) {
@@ -891,15 +926,15 @@ test('block-unscoped-test-runs blocks the lint template the binding declares as 
 	assert.match(result.stderr, /^Blocked:/);
 });
 
-test('block-unscoped-verification allows the scoped check spelled exactly as the Fluxput binding declares it and blocks the same run without its unit project selector', () => {
+test('block-unscoped-verification allows the scoped check spelled exactly as the stack binding declares it and blocks the same run without its unit project selector', () => {
 	const hook = 'block-unscoped-verification.sh';
-	assertExitAtProject(fluxputChecksProject, hook, 'pnpm --filter web exec vitest run --project=unit src/a.test.ts', ALLOW, 'declared spelling');
-	assertExitAtProject(fluxputChecksProject, hook, 'pnpm --filter web exec vitest run src/a.test.ts', BLOCK, 'no unit project selector');
+	assertExitAtProject(stackChecksProject, hook, 'pnpm --filter web exec vitest run --project=unit src/a.test.ts', ALLOW, 'declared spelling');
+	assertExitAtProject(stackChecksProject, hook, 'pnpm --filter web exec vitest run src/a.test.ts', BLOCK, 'no unit project selector');
 });
 
 test('block-unscoped-verification allows a scoped check template with a single placeholder filled with several unit test files', () => {
 	assertExitAtProject(
-		fluxputChecksProject,
+		stackChecksProject,
 		'block-unscoped-verification.sh',
 		`pnpm --filter web exec vitest run --project=unit src/a.test.ts 'src/[x]/b.test.tsx'`,
 		ALLOW,
@@ -932,11 +967,11 @@ for (const [state, breakBinding] of BROKEN_BINDINGS) {
 	test(`verification hooks allow none of the commands the binding declares when the binding is ${state}`, () => {
 		const root = templateBindingProject({
 			environments: [
-				['backend', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('backend')],
-				['web', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('web')],
+				['backend', BURN_IN_INTEGRATION_TEMPLATE, stackChecksOf('backend')],
+				['web', BURN_IN_E2E_TEMPLATE, stackChecksOf('web')],
 			],
-			formatFiles: FLUXPUT_BINDING.ci.format_files,
-			lintFiles: FLUXPUT_BINDING.ci.lint_files,
+			formatFiles: STACK_FORMAT_FILES,
+			lintFiles: STACK_LINT_FILES,
 		});
 		for (const [hook, runs] of Object.entries(FAIL_CLOSED_DECLARED_RUNS)) {
 			for (const [label, command] of runs) assertExitAtProject(root, hook, command, ALLOW, `${label} with a readable binding`);
@@ -955,17 +990,28 @@ for (const [state, breakBinding] of BROKEN_BINDINGS) {
 	});
 }
 
-function fluxputBindingProject() {
-	const root = realpathSync(mkdtempSync(join(tmpdir(), 'hook-fluxput-binding-project-')));
-	burnInProjects.push(root);
-	mkdirSync(join(root, 'harness'), { recursive: true });
-	mkdirSync(join(root, 'openspec', 'progress'), { recursive: true });
-	writeFileSync(join(root, 'harness', 'project.yaml'), readFileSync(join(repoRoot, 'acceptance', 'fluxput', 'project-layer', 'harness', 'project.yaml')));
+function stackBindingProject() {
+	const root = templateBindingProject({
+		environments: [
+			['backend', BURN_IN_INTEGRATION_TEMPLATE, stackChecksOf('backend')],
+			['web', BURN_IN_E2E_TEMPLATE, stackChecksOf('web')],
+			['mobile', BURN_IN_E2E_TEMPLATE, stackChecksOf('mobile')],
+			['shared', BURN_IN_INTEGRATION_TEMPLATE, stackChecksOf('shared')],
+		],
+		formatFiles: STACK_FORMAT_FILES,
+		lintFiles: STACK_LINT_FILES,
+	});
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	for (const environment of binding.environments) {
+		environment.tests = { unit_projects: environment.tests.unit_projects, ...STACK_DECLARED_CHECKS[environment.id].testFiles };
+	}
+	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
 	return root;
 }
 
 test('block-unscoped-test-runs takes for the burn-in runner and a file run only a file of the kind the environment declares by its own test file globs', () => {
-	const root = fluxputBindingProject();
+	const root = stackBindingProject();
 	assertExitAtProject(root, 'block-unscoped-test-runs.sh', 'node .agent-factory/scripts/burn-in.mjs backend tests/integration/a.integration.test.ts', ALLOW, 'declared integration file');
 	assertExitAtProject(root, 'block-unscoped-test-runs.sh', 'node .agent-factory/scripts/burn-in.mjs backend e2e/flows/x.integration.test.ts', BLOCK, 'e2e file on an integration environment');
 	assertExitAtProject(
@@ -979,7 +1025,7 @@ test('block-unscoped-test-runs takes for the burn-in runner and a file run only 
 
 test('block-unscoped-verification refuses in a unit scoped check a file an environment declares as an e2e file', () => {
 	assertExitAtProject(
-		fluxputBindingProject(),
+		stackBindingProject(),
 		'block-unscoped-verification.sh',
 		'pnpm --filter web exec vitest run --project=unit e2e/x.integration.test.ts',
 		BLOCK,
@@ -998,6 +1044,67 @@ test('block-unscoped-test-runs accepts no integration file for an environment th
 	delete api.tests.integration_files;
 	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
 	assertExitAtProject(root, 'block-unscoped-test-runs.sh', command, BLOCK, 'api declares no integration_files');
+});
+
+const BRACE_INTEGRATION_GLOB = 'tests/{integration,contract}/**/*.test.ts';
+
+function braceGlobProject() {
+	const root = templateBindingProject();
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	const api = binding.environments.find((environment) => environment.id === 'api');
+	assert.ok(api?.verification?.integration, 'the api template declares no integration command');
+	api.tests.integration_files = [BRACE_INTEGRATION_GLOB];
+	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
+	return root;
+}
+
+for (const file of ['tests/integration/a.test.ts', 'tests/contract/a.test.ts']) {
+	test(`verification hooks match the brace integration glob as path.matchesGlob does for ${file}: refused in a unit run, allowed in the declared integration run`, () => {
+		assert.equal(matchesGlob(file, BRACE_INTEGRATION_GLOB), true, `path.matchesGlob does not match ${file}`);
+		const root = braceGlobProject();
+		const unitRun = runHookAtProject(root, 'block-unscoped-verification.sh', `npm --prefix services/api run test:file -- ${file}`);
+		const integrationRun = runHookAtProject(root, 'block-unscoped-test-runs.sh', `npm --prefix services/api run test:integration -- ${file}`);
+		assert.deepEqual(
+			{
+				unitRun: { code: unitRun.code, deniedByHook: /^Blocked:/.test(unitRun.stderr) },
+				integrationRun: integrationRun.code,
+			},
+			{ unitRun: { code: BLOCK, deniedByHook: true }, integrationRun: ALLOW },
+			`${unitRun.stderr}\n${integrationRun.stderr}`,
+		);
+	});
+}
+
+const BINDING_VALUES_LIB = join(hooksDir, 'lib', 'binding-values.mjs');
+
+function runBindingValues(root, ...args) {
+	const result = spawnSync(process.execPath, [BINDING_VALUES_LIB, root, ...args], { cwd: hookSandbox, encoding: 'utf8' });
+	return { stdout: result.stdout, code: result.status };
+}
+
+test('should print the environment and kind of the matching declared glob when environments.test_file_kinds reads a declared integration file of second-project', () => {
+	assert.deepEqual(runBindingValues(join(repoRoot, 'fixtures', 'second-project'), 'environments.test_file_kinds', 'tests/integration/a/b.test.ts'), {
+		stdout: 'api integration\n',
+		code: 0,
+	});
+});
+
+test('should print nothing and exit 0 when environments.test_file_kinds reads a nested file against a declared e2e glob whose * does not cross /', () => {
+	const root = templateBindingProject();
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	const site = binding.environments.find((environment) => environment.id === BURN_IN_E2E_TEMPLATE);
+	assert.ok(site?.tests?.e2e_files, 'the site template declares no e2e_files');
+	site.tests.e2e_files = ['e2e/*.test.ts'];
+	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
+	assert.equal(matchesGlob('e2e/a/b.test.ts', 'e2e/*.test.ts'), false);
+	assert.deepEqual(runBindingValues(root, 'environments.test_file_kinds', 'e2e/a/b.test.ts'), { stdout: '', code: 0 });
+	assert.deepEqual(runBindingValues(root, 'environments.test_file_kinds', 'e2e/b.test.ts'), { stdout: 'site e2e\n', code: 0 });
+});
+
+test('should print nothing and exit 2 when environments.test_file_kinds is given no file', () => {
+	assert.deepEqual(runBindingValues(join(repoRoot, 'fixtures', 'second-project'), 'environments.test_file_kinds'), { stdout: '', code: 2 });
 });
 
 test('block-unscoped-test-runs allows the lint template on a dotfile with an extension', () => {
@@ -1871,7 +1978,7 @@ test('block-verification blocks the verification commands the revert-planner mus
 const GUARD_HOOK = 'danger-guard.sh';
 const guardTmp = realpathSync(mkdtempSync(join(tmpdir(), 'danger-guard-')));
 const guardHome = join(guardTmp, 'home', 'dev');
-const guardRepo = join(guardHome, 'code', 'fluxput-app');
+const guardRepo = join(guardHome, 'code', 'zz-app');
 const guardBackend = join(guardRepo, 'apps', 'backend');
 mkdirSync(guardBackend, { recursive: true });
 mkdirSync(join(guardRepo, 'openspec', 'progress'), { recursive: true });
@@ -1938,7 +2045,7 @@ const guardFlagged = [
 	['recursive-delete-dangerous', 'find . -exec echo {} \\; -exec rm -rf ~ \\;', guardRepo],
 	['recursive-delete-dangerous', 'find . -exec echo {} + -exec rm -rf ~ +', guardRepo],
 	['sql-drop', 'psql -c "DROP TABLE t"', guardRepo],
-	['sql-drop', 'dropdb fluxput_dev', guardRepo],
+	['sql-drop', 'dropdb zz_dev', guardRepo],
 	['prisma-reset', 'npx prisma migrate reset', guardRepo],
 	['prisma-reset', 'cd apps/backend && npx prisma migrate reset --force', guardRepo],
 	['prisma-reset', 'pnpm --filter backend exec prisma migrate reset', guardRepo],
@@ -2288,7 +2395,7 @@ const documentedLimits = [
 	['xargs with a literal operand', 'ls | xargs rm -rf x'],
 	['xargs in -I mode', 'ls | xargs -I{} rm -rf {}'],
 	['xargs in --replace mode', 'ls | xargs --replace rm -rf {}'],
-	['earlier cd in the same command', 'cd .. && rm -rf fluxput-app'],
+	['earlier cd in the same command', 'cd .. && rm -rf zz-app'],
 	['git restore --staged only unstages', 'git restore --staged .'],
 	['cd with a redirection quoted inside bash -c', "cd apps && bash -c 'ls > out.log'"],
 ];
@@ -3447,11 +3554,11 @@ function withClaudeEnv(root, block) {
 test('the claude build renders a non-empty env mapping of the provider file', () => {
 	const root = harnessFixture('telemetry-env-rendered-');
 	try {
-		withClaudeEnv(root, 'env:\n  FLUXPUT_SAMPLE_VARIABLE: "1"');
+		withClaudeEnv(root, 'env:\n  ZZ_SAMPLE_VARIABLE: "1"');
 
 		const settings = builtSettings(root);
 
-		assert.deepEqual(settings.env, { FLUXPUT_SAMPLE_VARIABLE: '1' });
+		assert.deepEqual(settings.env, { ZZ_SAMPLE_VARIABLE: '1' });
 		assert.ok(settings.hooks.PreToolUse.length > 0, 'PreToolUse kept');
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -4562,7 +4669,7 @@ test('receiver-health answers exits 1 when the health route answers a body that 
 	const stub = await listeningServer(
 		createServer((_request, response) => {
 			response.writeHead(200, { 'content-type': 'text/plain' });
-			response.end('fluxput-otel-receiver');
+			response.end('zz-otel-receiver');
 		}),
 	);
 	try {

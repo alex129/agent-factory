@@ -238,7 +238,7 @@ From the changed paths, map to environments (a PR may touch several):
 
 | Path prefix | Environment |
 |---|---|
-| `roles/`, `modes/`, `hooks/`, `providers/`, `skills/`, `skill-evals/`, `scripts/`, `bin/`, `runtime/`, `fixtures/`, `acceptance/`, `harness/`, `docs/`, `.github/`, `roles.yaml`, `instructions.md`, `term-check.yaml`, `package.json` | harness |
+| `roles/`, `modes/`, `hooks/`, `providers/`, `skills/`, `skill-evals/`, `scripts/`, `bin/`, `runtime/`, `fixtures/`, `harness/`, `docs/`, `.github/`, `roles.yaml`, `instructions.md`, `term-check.yaml`, `package.json` | harness |
 
 The `harness` row is exactly the harness path set of the leader's step 8. The generated harness output — `.claude/` outside `.claude/routines/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` — maps to no environment.
 

@@ -70,7 +70,7 @@ Read every pending file before deciding anything.
 | **New topic, no owning skill, ≥ 2 independent evidences** | A new skill `.agents/skills/<env>-<topic>/SKILL.md` | Create it and register it (Creating and Registering a Skill) |
 | **New topic, no owning skill, 1 evidence** | One line in `## Pitfalls` of the closest owned skill (add the section at the end when missing) | Never create a skill on one evidence |
 
-Never a destination: an environment doc that only points at skills (an index of pointers), the generated `.claude/`/`.codex/` copies, `curate-learnings`, and every skill outside the `skills:` list of the `curator` role in `harness/overrides/roles.yaml` — the workflow skills and the imported third-party guides ({{environments:harness-docs}} › Third-party skills) among them. The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/overrides/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
+Never a destination: an environment doc that only points at skills (an index of pointers), the generated `.claude/`/`.codex/` copies, `curate-learnings`, and every skill outside the `skills:` list of the `curator` role in `harness/overrides/roles.yaml` — the workflow skills and the imported third-party guides among them. The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/overrides/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
 
 ## Guardrail Entries
 

@@ -75,9 +75,8 @@ The repository was split out of `fluxput/fluxput-app` with `git filter-repo`, so
 
 - Source commit: `3d8a666906069275a3017be6da82f60ea03aa116` (2026-11-15).
 - Change: `openspec/changes/agent-factory-core-package/` (FLUX-2741).
-- From that commit, Fluxput's harness is frozen until Fluxput uses this package. Any urgent fix made in Fluxput meanwhile is copied here and listed in `acceptance/fluxput/README.md`.
 
-| Fluxput path | Here |
+| Source path | Here |
 |---|---|
 | `harness/roles/`, `harness/roles/modes/` | `roles/`, `modes/` |
 | `harness/roles.yaml`, `instructions.md`, `term-check.yaml` | same names at the root |
@@ -87,4 +86,4 @@ The repository was split out of `fluxput/fluxput-app` with `git filter-repo`, so
 | `.agents/skills/<process skill>/` | `skills/` |
 | `docs/harness/README.md` | `docs/README.md` |
 
-Fluxput's own files (binding, rules, domain skills, routines) stayed in Fluxput.
+The source repository's own files (binding, rules, domain skills, routines) stayed there.

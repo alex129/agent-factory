@@ -16,7 +16,7 @@ environments:
   - id: harness
     label: Harness
     tasks_rank: 0
-    explore_signal: Roles, modes, hooks, process skills and their eval cases, the build, check and runtime scripts, the CLI, fixtures and acceptance, the package binding
+    explore_signal: Roles, modes, hooks, process skills and their eval cases, the build, check and runtime scripts, the CLI, fixtures, the package binding
     paths:
       - roles/
       - modes/
@@ -28,7 +28,6 @@ environments:
       - bin/
       - runtime/
       - fixtures/
-      - acceptance/
       - harness/
       - docs/
       - .github/

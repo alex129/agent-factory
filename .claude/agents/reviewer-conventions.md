@@ -366,7 +366,7 @@ Every finding of this audit is a normal row of the `### Findings` table and a no
 
 ### Third-party design skills
 
-The design skills the digest may list from the imported third-party guides (`docs/README.md` › Third-party skills) are not owned by this project. Their rules enter the step-4 checklist like any skill's, but never their `Initial Response`, their "default to flagging" posture, their Before/After or Block/Approve output formats, or their requests for a device recording: this protocol, the core's Rules, the Severity Guide and the Report Format win, and a motion finding is one more row under `### Findings`.
+The design skills the digest may list from the imported third-party guides are not owned by this project. Their rules enter the step-4 checklist like any skill's, but never their `Initial Response`, their "default to flagging" posture, their Before/After or Block/Approve output formats, or their requests for a device recording: this protocol, the core's Rules, the Severity Guide and the Report Format win, and a motion finding is one more row under `### Findings`.
 
 ### Report Format
 

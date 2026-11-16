@@ -156,7 +156,7 @@ Determine affected environments with evidence, not guesses:
 
 | Signal in the idea | Environment |
 |---|---|
-| Roles, modes, hooks, process skills and their eval cases, the build, check and runtime scripts, the CLI, fixtures and acceptance, the package binding | Harness (`roles`) |
+| Roles, modes, hooks, process skills and their eval cases, the build, check and runtime scripts, the CLI, fixtures, the package binding | Harness (`roles`) |
 
 Confirm each candidate — **code graph first, grep second**:
 

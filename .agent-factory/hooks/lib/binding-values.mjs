@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, matchesGlob } from 'node:path';
 import {
 	mappingScalarList,
 	mappingScalars,
@@ -51,15 +51,25 @@ function fileRuns(text) {
 	});
 }
 
-function testFiles(text) {
+function declaredTestFiles(text) {
 	const ids = environmentIds(text);
 	const globsOf = (kind) => sequenceItemNestedScalarLists(text, 'environments', ['tests', `${kind}_files`]);
 	const integration = globsOf(INTEGRATION_KIND);
 	const e2e = globsOf(E2E_KIND);
 	return ids.flatMap((id, index) => [
-		...integration[index].map((glob) => `${id} ${INTEGRATION_KIND} ${glob}`),
-		...e2e[index].map((glob) => `${id} ${E2E_KIND} ${glob}`),
+		...integration[index].map((glob) => ({ id, kind: INTEGRATION_KIND, glob })),
+		...e2e[index].map((glob) => ({ id, kind: E2E_KIND, glob })),
 	]);
+}
+
+function testFiles(text) {
+	return declaredTestFiles(text).map(({ id, kind, glob }) => `${id} ${kind} ${glob}`);
+}
+
+function testFileKinds(text, file) {
+	return declaredTestFiles(text)
+		.filter(({ glob }) => matchesGlob(file, glob))
+		.map(({ id, kind }) => `${id} ${kind}`);
 }
 
 const KEY_READERS = {
@@ -76,16 +86,28 @@ const KEY_READERS = {
 	'ci.lint_files': (text) => [mappingScalars(text, 'ci', ['lint_files']).lint_files],
 };
 
-function valuesOf(text, key) {
+const FILE_KEY_READERS = {
+	'environments.test_file_kinds': testFileKinds,
+};
+
+function readersOf(args) {
+	const [key, ...files] = args;
+	if (Object.hasOwn(FILE_KEY_READERS, key)) return files.length === 1 ? [(text) => FILE_KEY_READERS[key](text, files[0])] : null;
+	if (args.length === 0 || args.some((arg) => !Object.hasOwn(KEY_READERS, arg))) return null;
+	return args.map((arg) => KEY_READERS[arg]);
+}
+
+function valuesOf(text, reader) {
 	try {
-		return KEY_READERS[key](text);
+		return reader(text);
 	} catch {
 		return null;
 	}
 }
 
-function run([root, ...keys]) {
-	if (root === undefined || keys.length === 0 || keys.some((key) => !(key in KEY_READERS))) return USAGE_STATUS;
+function run([root, ...args]) {
+	const readers = readersOf(args);
+	if (root === undefined || readers === null) return USAGE_STATUS;
 	let text;
 	try {
 		text = readFileSync(join(root, PROJECT_BINDING_FILE), 'utf8');
@@ -93,8 +115,8 @@ function run([root, ...keys]) {
 		return FAILURE_STATUS;
 	}
 	let status = 0;
-	for (const key of keys) {
-		const values = valuesOf(text, key);
+	for (const reader of readers) {
+		const values = valuesOf(text, reader);
 		if (values === null) {
 			status = FAILURE_STATUS;
 			continue;

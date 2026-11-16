@@ -227,7 +227,7 @@ Compare the new change's proposal/design/tasks against each candidate:
    ```markdown
    > Web tasks (section 3) are **blocked by GH-XXX (`order-list-v2`)**: they build on the v2 list page.
    ```
-   Write it with Bash, never the `Edit` or `Write` tool (the leader has neither): one command per blocker inserts the blockquote and a blank line right above the first `## ` header, so successive blockers keep their order. Escape `/`, `&` and `\` inside the blocker text, and write `'` as `'\''` (the `sed` script is single-quoted). Name no code path containing a code root (`services/`) in the blocker text: refer to the blocking work by change and section, because `harness/hooks/block-leader-writes.sh` denies a leader `sed -i` whose text contains one of them:
+   Write it with Bash, never the `Edit` or `Write` tool (the leader has neither): one command per blocker inserts the blockquote and a blank line right above the first `## ` header, so successive blockers keep their order. Escape `/`, `&` and `\` inside the blocker text, and write `'` as `'\''` (the `sed` script is single-quoted). Name no code path containing a code root (`services/`) in the blocker text: refer to the blocking work by change and section, because `.agent-factory/hooks/block-leader-writes.sh` denies a leader `sed -i` whose text contains one of them:
    ```bash
    sed -i '0,/^## /s//> <blocker text>\n\n## /' openspec/changes/{change_name}/tasks.md
    ```

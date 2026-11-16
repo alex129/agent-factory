@@ -39,7 +39,7 @@ Determine the scope from the changed files: the environment whose path prefix ho
 
 | Path prefix | Environment |
 |---|---|
-| `roles/`, `modes/`, `hooks/`, `providers/`, `skills/`, `skill-evals/`, `scripts/`, `bin/`, `runtime/`, `fixtures/`, `acceptance/`, `harness/`, `docs/`, `.github/`, `roles.yaml`, `instructions.md`, `term-check.yaml`, `package.json` | harness |
+| `roles/`, `modes/`, `hooks/`, `providers/`, `skills/`, `skill-evals/`, `scripts/`, `bin/`, `runtime/`, `fixtures/`, `harness/`, `docs/`, `.github/`, `roles.yaml`, `instructions.md`, `term-check.yaml`, `package.json` | harness |
 
 - Multiple areas → use the primary one, or omit scope if truly mixed
 

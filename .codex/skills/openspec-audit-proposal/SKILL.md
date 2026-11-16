@@ -157,11 +157,11 @@ After the verdict, the leader writes `review.md` with Bash, without an implement
 - HEAD: <sha from 6.2>
 ```
 
-Keep the written text free of the code roots (`bin/, hooks/, scripts/, runtime/`): refer to a finding by its artifact and line, not by the code path it cites, or `harness/hooks/block-leader-writes.sh` blocks the write. The check script's messages never print a path for that reason.
+Keep the written text free of the code roots (`bin/, hooks/, scripts/, runtime/`): refer to a finding by its artifact and line, not by the code path it cites, or `.agent-factory/hooks/block-leader-writes.sh` blocks the write. The check script's messages never print a path for that reason.
 
 The `- Artifact hash:` and `- Verdict:` lines are what every later Freshness Check reads; a new audit replaces the whole file through step 6.3.
 
-**Change-Name Fallback.** `harness/hooks/block-leader-writes.sh:10-11` blocks a leader `cp`, `>` or `>>` whose text contains one of the code roots (`bin/, hooks/, scripts/, runtime/`), and `openspec/changes/<change>/` contains one of them when the change name ends in one of those root names. `openspec-propose` and the proposer routines' slug rules forbid such names, so only a change created before this rule reaches the fallback. Only steps 6.3-6.4 move: the leader computes 6.1 and 6.2, then launches a final artifact batch after the verdict that writes `openspec/changes/<change>/review.md` with the same content (the report, verdict, context, size, findings, the hash the leader recomputed and HEAD). The batch prompt says `artifact batch`, names `Change-Name Fallback` and carries the full `review.md` content to write. This is the single exception to the leader writing `review.md` with Bash.
+**Change-Name Fallback.** `.agent-factory/hooks/block-leader-writes.sh:10-11` blocks a leader `cp`, `>` or `>>` whose text contains one of the code roots (`bin/, hooks/, scripts/, runtime/`), and `openspec/changes/<change>/` contains one of them when the change name ends in one of those root names. `openspec-propose` and the proposer routines' slug rules forbid such names, so only a change created before this rule reaches the fallback. Only steps 6.3-6.4 move: the leader computes 6.1 and 6.2, then launches a final artifact batch after the verdict that writes `openspec/changes/<change>/review.md` with the same content (the report, verdict, context, size, findings, the hash the leader recomputed and HEAD). The batch prompt says `artifact batch`, names `Change-Name Fallback` and carries the full `review.md` content to write. This is the single exception to the leader writing `review.md` with Bash.
 
 ### 7. Clean up and hand back to the caller
 

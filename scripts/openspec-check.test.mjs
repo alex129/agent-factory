@@ -61,7 +61,7 @@ const SYNTHETIC_ENVIRONMENTS = [
 		tests: { unit_projects: [], e2e_files: ['e2e/**'] },
 	},
 ];
-const PINNED_CLI = 'pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version)';
+const PINNED_CLI = 'pnpm dlx github:example/agent-factory#$(cat .agent-factory/version)';
 const HARNESS_BUILD = `${PINNED_CLI} build`;
 const HARNESS_CHECK = `${PINNED_CLI} check`;
 const HARNESS_TEST = `${PINNED_CLI} test`;
@@ -455,8 +455,8 @@ describe('checkTasks', () => {
 		const text = [
 			'## 1. Harness: proposal audit [FLUX-5]',
 			'',
-			'- [ ] 1.1 Rewrite the skill. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) check`',
-			'- [ ] 1.2 (test-writer) Add the script tests. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) test`',
+			'- [ ] 1.1 Rewrite the skill. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
+			'- [ ] 1.2 (test-writer) Add the script tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 			'',
 		].join('\n');
 		assert.deepEqual(checkTasks(text), []);
@@ -466,20 +466,20 @@ describe('checkTasks', () => {
 		const text = [
 			'## 1. Harness: reviewer wording [FLUX-6]',
 			'',
-			'- [ ] 1.1 Reword the reviewer role. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) check`',
-			'- [ ] 1.2 Reword the leader step. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build`',
+			'- [ ] 1.1 Reword the reviewer role. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
+			'- [ ] 1.2 Reword the leader step. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build`',
 			'',
 		].join('\n');
 		assert.deepEqual(checkTasks(text), []);
 	});
 
 	test('should report harness:test on a harness production task', () => {
-		const findings = checkTasks('## 1. Harness: area\n- [ ] 1.1 Rewrite. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) test`\n');
+		const findings = checkTasks('## 1. Harness: area\n- [ ] 1.1 Rewrite. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`\n');
 		assert.deepEqual(lines(findings), [2]);
 	});
 
 	test('should report harness commands outside a Harness section', () => {
-		const findings = checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build`\n');
+		const findings = checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build`\n');
 		assert.deepEqual(lines(findings), [2]);
 	});
 
@@ -549,7 +549,7 @@ describe('checkTasks', () => {
 
 	test('should ignore a prose code span after Verify with that is not a command', () => {
 		const text =
-			'## 1. Harness: area\n- [ ] 1.1 Rewrite. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` (fails if a registered skill has no `SKILL.md`) then `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) check`\n';
+			'## 1. Harness: area\n- [ ] 1.1 Rewrite. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` (fails if a registered skill has no `SKILL.md`) then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`\n';
 		assert.deepEqual(checkTasks(text), []);
 	});
 
@@ -559,18 +559,18 @@ describe('checkTasks', () => {
 	});
 
 	test('should read a trailing test-writer marker as a test-writer task', () => {
-		const text = '## 1. Harness: area\n- [ ] 1.1 Rewrite\n- [ ] 1.2 Add the script tests (test-writer). Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) test`\n';
+		const text = '## 1. Harness: area\n- [ ] 1.1 Rewrite\n- [ ] 1.2 Add the script tests (test-writer). Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`\n';
 		assert.deepEqual(checkTasks(text), []);
 	});
 
 	test('should read the bold test-writer marker as a test-writer task', () => {
-		const text = '## 1. Harness: area\n- [ ] 1.1 Rewrite\n- [ ] 1.2 **(test-writer)** Add tests. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) test`\n';
+		const text = '## 1. Harness: area\n- [ ] 1.1 Rewrite\n- [ ] 1.2 **(test-writer)** Add tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`\n';
 		assert.deepEqual(checkTasks(text), []);
 	});
 
 	test('should not read a marker only inside backticks as a test-writer task', () => {
 		assert.deepEqual(
-			lines(checkTasks('## 1. Harness: area\n- [ ] 1.1 Add tests with a `(test-writer)` marker. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) test`\n')),
+			lines(checkTasks('## 1. Harness: area\n- [ ] 1.1 Add tests with a `(test-writer)` marker. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`\n')),
 			[2],
 		);
 		assert.deepEqual(checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Mention the `(test-writer)` marker\n- [ ] 1.2 Use case\n'), []);
@@ -677,12 +677,12 @@ function tagged(content) {
 const harnessTasks = [
 	'## 1. Harness: spec flow',
 	'',
-	'- [ ] 1.1 Rewrite `.agents/skills/openspec-propose/SKILL.md`. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) check`',
-	'- [ ] 1.2 (test-writer) Add the checker tests in `scripts/harness/openspec-check.test.mjs`. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) test`',
+	'- [ ] 1.1 Rewrite `.agents/skills/openspec-propose/SKILL.md`. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
+	'- [ ] 1.2 (test-writer) Add the checker tests in `scripts/harness/openspec-check.test.mjs`. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 	'',
 	'## 2. Harness: delivery',
 	'',
-	'- [ ] 2.1 Rewrite `.agents/skills/deliver-pr/SKILL.md`. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) check`',
+	'- [ ] 2.1 Rewrite `.agents/skills/deliver-pr/SKILL.md`. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
 	'',
 ].join('\n');
 
@@ -1545,8 +1545,8 @@ describe('checkChange and main', () => {
 		const tasks = [
 			'## 1. Harness: spec flow [FLUX-1]',
 			'',
-			'- [ ] 1.1 Rewrite the skill. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) check`',
-			'- [ ] 1.2 (test-writer) Add tests. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) test`',
+			'- [ ] 1.1 Rewrite the skill. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
+			'- [ ] 1.2 (test-writer) Add tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 			'',
 		].join('\n');
 		writeChange('harness', { tasks });
@@ -1588,18 +1588,18 @@ describe('checkChange and main', () => {
 		const tasks = [
 			'## 1. Harness: explore and propose',
 			'',
-			'- [x] 1.1 Rewrite `.agents/skills/openspec-explore/SKILL.md` for size tiers. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` (fails if a registered skill has no `SKILL.md`) then `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) check`',
+			'- [x] 1.1 Rewrite `.agents/skills/openspec-explore/SKILL.md` for size tiers. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` (fails if a registered skill has no `SKILL.md`) then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
 			'',
 			'## 2. Harness: proposal audit and reviewer',
 			'',
-			'- [x] 2.1 Create the script; production tasks after a `(test-writer)` task are reported. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) check`',
+			'- [x] 2.1 Create the script; production tasks after a `(test-writer)` task are reported. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
 			'- [x] 2.2 Rewrite the audit skill',
-			'- [x] 2.3 (test-writer) Create the script tests. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) test`',
+			'- [x] 2.3 (test-writer) Create the script tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 			'',
 			'## 3. Harness: qa-report routine',
 			'',
 			'- [x] 3.1 Mirror the flow in the routines',
-			'- [x] 3.2 (test-writer) Update the rule tests. Verify with: `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) test`',
+			'- [x] 3.2 (test-writer) Update the rule tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 			'',
 		].join('\n');
 		const spec = [

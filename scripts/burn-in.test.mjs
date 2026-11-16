@@ -486,7 +486,7 @@ describe('main default executor', () => {
 	});
 
 	test('should fail the run with the spawn error in its log when the command does not exist', async () => {
-		const result = await runWithDefaultExecutor('fluxput-burn-in-missing-command');
+		const result = await runWithDefaultExecutor('zz-burn-in-missing-command');
 		assert.equal(result.code, 1);
 		assert.equal(result.logs.length, 1);
 		assert.match(result.logs[0].output, /ENOENT/);

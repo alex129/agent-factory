@@ -47,27 +47,18 @@ is_scoped_unit_test_file() {
   [[ "$1" =~ $SCOPED_UNIT_TEST_FILE ]] && [[ "$1" != *..* ]] && ! is_declared_test_file "$ANY_DECLARED" "$ANY_DECLARED" "$1"
 }
 
-matches_test_file_glob() {
-  local pattern="${2//\*\*\//@(*/|)}"
-  [[ "$1" == $pattern ]]
-}
-
 declared_test_file_globs() {
-  if [ -z "${DECLARED_TEST_FILE_GLOBS_READ:-}" ]; then
-    DECLARED_TEST_FILE_GLOBS=$(binding_templates environments.test_files)
-    DECLARED_TEST_FILE_GLOBS_READ=1
-  fi
-  printf '%s\n' "$DECLARED_TEST_FILE_GLOBS"
+  binding_templates environments.test_files
 }
 
 is_declared_test_file() {
-  local environment="$1" kind="$2" file="$3" declared_environment declared_kind glob
-  while read -r declared_environment declared_kind glob; do
-    [ -n "$glob" ] || continue
+  local environment="$1" kind="$2" file="$3" declared_environment declared_kind
+  while read -r declared_environment declared_kind; do
+    [ -n "$declared_kind" ] || continue
     [ "$environment" = "$ANY_DECLARED" ] || [ "$declared_environment" = "$environment" ] || continue
     [ "$kind" = "$ANY_DECLARED" ] || [ "$declared_kind" = "$kind" ] || continue
-    matches_test_file_glob "$file" "$glob" && return 0
-  done < <(declared_test_file_globs)
+    return 0
+  done < <(binding_templates environments.test_file_kinds "$file")
   return 1
 }
 
@@ -165,7 +156,7 @@ is_explicit_file_path() {
 binding_templates() {
   local root
   root=$(project_root 2>/dev/null) || return 0
-  binding_values "$root" "$1" 2>/dev/null
+  binding_values "$root" "$@" 2>/dev/null
 }
 
 matches_binding_template() {

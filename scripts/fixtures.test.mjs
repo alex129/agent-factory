@@ -26,12 +26,15 @@ const FIXTURES = Object.keys(FIXTURE_MARKERS);
 const CONSUMER_FIXTURE = 'second-project';
 const LEADER_OUTPUTS = ['.claude/agents/leader.md', '.codex/agents/leader.md'];
 const PACKAGE_HARNESS_GATE = 'pnpm harness:build && pnpm harness:check && pnpm harness:test';
-const PINNED_CLI = 'pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version)';
+const PINNED_CLI = `pnpm dlx ${JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')).repository}#$(cat .agent-factory/version)`;
 const PINNED_CLI_HARNESS_GATE = `${PINNED_CLI} build && ${PINNED_CLI} check && ${PINNED_CLI} test`;
 const HARNESS_ROW_PREFIX = '| harness |';
 const ENVIRONMENT_CONFIG_HEADING = '## Environment Config';
 const ROLE_MODE_SKILL_DIRS = ['.claude/agents', '.claude/agent-modes', '.claude/skills', '.codex/agents', '.codex/agent-modes', '.codex/skills'];
 const PACKAGE_HARNESS_SCRIPT = /pnpm harness:(?:build|check|test)\b/g;
+const PACKAGE_DOCS = '`docs/README.md`';
+const THIRD_PARTY_SKILLS = 'Third-party skills';
+const PACKAGE_LAYOUT_PATTERNS = [/(?<![\w./-])scripts\/(?:\*|hooks|review-seal|rule-exceptions)\.test\.mjs/, /(?<![\w./-])harness\/hooks\//];
 
 const roots = [];
 const builds = new Map();
@@ -56,6 +59,14 @@ function filesUnder(root, relativeDir = '') {
 function packageHarnessScriptInstructions(out) {
 	return ROLE_MODE_SKILL_DIRS.flatMap((dir) => filesUnder(out, dir)).flatMap((relative) =>
 		[...new Set(readFileSync(join(out, relative), 'utf8').match(PACKAGE_HARNESS_SCRIPT) ?? [])].map((script) => `${relative}: ${script}`),
+	);
+}
+
+function namedLines(out, names) {
+	return ROLE_MODE_SKILL_DIRS.flatMap((dir) => filesUnder(out, dir)).flatMap((relative) =>
+		readFileSync(join(out, relative), 'utf8')
+			.split('\n')
+			.flatMap((line, index) => (names(line) ? [`${relative}:${index + 1}`] : [])),
 	);
 }
 
@@ -163,14 +174,26 @@ describe('harness commands of a consumer project', () => {
 		assert.ok(readFileSync(join(packageOut, '.claude/agents/test-writer.md'), 'utf8').includes('`pnpm harness:test`'));
 	});
 
-	test(`should point the leader of ${CONSUMER_FIXTURE} at the package documentation and never at docs/harness/README.md`, () => {
+	test(`should point the leader of ${CONSUMER_FIXTURE} neither at docs/harness/README.md nor at the Third-party skills of the package documentation`, () => {
 		const leader = readFileSync(join(builtFixture(CONSUMER_FIXTURE), '.claude/agents/leader.md'), 'utf8');
 		assert.deepEqual(
 			{
-				packageDocs: leader.includes('the agent-factory documentation (`docs/README.md` of the package) › Third-party skills'),
+				packageThirdPartySkills: leader.split('\n').some((line) => line.includes(PACKAGE_DOCS) && line.includes(THIRD_PARTY_SKILLS)),
 				harnessReadme: leader.includes('docs/harness/README.md'),
 			},
-			{ packageDocs: true, harnessReadme: false },
+			{ packageThirdPartySkills: false, harnessReadme: false },
 		);
+	});
+});
+
+describe('package layout and package documentation in a consumer project', () => {
+	test(`should name the package's own harness test files or hooks folder as project harness code in no generated role, mode or skill of ${CONSUMER_FIXTURE}`, () => {
+		const out = builtFixture(CONSUMER_FIXTURE);
+		assert.deepEqual(namedLines(out, (line) => PACKAGE_LAYOUT_PATTERNS.some((pattern) => pattern.test(line))), []);
+	});
+
+	test(`should point at the Third-party skills of the package documentation from no generated role, mode or skill of ${CONSUMER_FIXTURE}`, () => {
+		const out = builtFixture(CONSUMER_FIXTURE);
+		assert.deepEqual(namedLines(out, (line) => line.includes(PACKAGE_DOCS) && line.includes(THIRD_PARTY_SKILLS)), []);
 	});
 });

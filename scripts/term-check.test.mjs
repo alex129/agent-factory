@@ -52,7 +52,7 @@ const CORE_ENTRIES = [
 	'package.json',
 ];
 const PROJECT_SOURCE_ENTRIES = ['harness', '.agents', '.claude/routines', '.gitignore', '.gitattributes', 'openspec/config.yaml'];
-const SAMPLE_PRODUCT = { name: 'Fluxput', description: 'field support platform.', agents_title: 'Fluxput Monorepo' };
+const SAMPLE_PRODUCT = { name: 'Zzsample', description: 'field support platform.', agents_title: 'Zzsample Monorepo' };
 const SAMPLE_VERIFICATION = {
 	backend: { unit: '{{project:environments.backend.test_command}}' },
 	web: { unit: 'pnpm --filter web test:unit', e2e: 'pnpm --filter web e2e e2e/domain/{feature}/' },
@@ -145,7 +145,8 @@ const LEAKS = [
 	{ label: 'a tool command', fragment: 'pnpm --filter backend test', line: 'Run `pnpm --filter backend test` once.' },
 	{ label: 'a tracker prefix', fragment: 'FLUX-', line: 'Close FLUX-1234 when the batch is green.' },
 ];
-const OLD_REVIEW_SKILL = ['code-review', 'fluxput'].join('-');
+const oldReviewSkillOf = (productName) => ['code-review', productName.toLowerCase()].join('-');
+const OLD_REVIEW_SKILL = oldReviewSkillOf(SAMPLE_PRODUCT.name);
 const REVIEW_SKILL = 'code-review-pr';
 
 const roots = [REPO_ROOT];
@@ -542,12 +543,12 @@ describe('allow entries suppress only what they name', () => {
 	test('should report the product name inside the old review skill name but not the renamed review skill', () => {
 		assert.deepEqual(
 			realScan(`Load \`${OLD_REVIEW_SKILL}\` before the review.`).map((finding) => finding.term),
-			['fluxput'],
+			[SAMPLE_PRODUCT.name.toLowerCase()],
 		);
 		assert.deepEqual(realScan(`Load \`${REVIEW_SKILL}\` before the review.`), []);
 		assert.deepEqual(
-			realScan('The fluxput receiver stores the events.').map((finding) => finding.term),
-			['fluxput'],
+			realScan(`The ${SAMPLE_PRODUCT.name.toLowerCase()} receiver stores the events.`).map((finding) => finding.term),
+			[SAMPLE_PRODUCT.name.toLowerCase()],
 		);
 	});
 });
@@ -692,9 +693,9 @@ function filesUnder(root, dir) {
 		.filter((path) => statSync(join(root, path)).isFile());
 }
 
-function harnessSourcesNamingOldReviewSkill(root) {
+function harnessSourcesNamingOldReviewSkill(root, oldName = OLD_REVIEW_SKILL) {
 	return OLD_NAME_SWEEP_ROOTS.flatMap((dir) => filesUnder(root, dir))
-		.filter((path) => path.includes(OLD_REVIEW_SKILL) || readFileSync(join(root, path), 'utf8').includes(OLD_REVIEW_SKILL))
+		.filter((path) => path.includes(oldName) || readFileSync(join(root, path), 'utf8').includes(oldName))
 		.sort();
 }
 
@@ -722,7 +723,7 @@ describe('pull request review skill is named code-review-pr', () => {
 	});
 
 	test('should find no harness source naming the old review skill when the current sources are swept', () => {
-		assert.deepEqual(harnessSourcesNamingOldReviewSkill(PACKAGE_ROOT), []);
+		assert.deepEqual(harnessSourcesNamingOldReviewSkill(PACKAGE_ROOT, oldReviewSkillOf(loadProjectBinding(PACKAGE_ROOT).product.name)), []);
 	});
 
 	test('should name the renamed skill in its folder, its frontmatter and its routing cases file when the sources are read', () => {
@@ -809,24 +810,46 @@ describe('the renamed review skill is rendered as a process skill', () => {
 	});
 });
 
-const STACK_TERMS_FILE = join(PACKAGE_ROOT, 'fixtures', 'stack-terms', 'fluxput.yaml');
+const STACK_TERMS_DIR = join(PACKAGE_ROOT, 'fixtures', 'stack-terms');
+const STACK_TERMS_NAME = 'synthetic.yaml';
+const STACK_TERMS_FILE = join(STACK_TERMS_DIR, STACK_TERMS_NAME);
 const STACK_TERMS_BINDING = join(PACKAGE_ROOT, 'fixtures', 'sample-project', PROJECT_BINDING_FILE);
+const SYNTHETIC_FIXTURE_BINDINGS = ['sample-project', 'second-project'].map((name) => join(PACKAGE_ROOT, 'fixtures', name, PROJECT_BINDING_FILE));
 const PROJECT_TERMS_FILE = 'harness/term-check.yaml';
 const STACK_CORE_ENTRIES = CORE_ENTRIES;
 const CORE_SKILL_NAME = 'openspec-to-linear';
+const CORE_SKILL_TRACKER_TERM = 'linear';
 const CORE_SKILL_SOURCE = `${PROCESS_SKILL_SOURCES_DIR}/openspec-propose/SKILL.md`;
 const STACK_ROLE_SOURCE = `${ROLE_SOURCES_DIR}/leader.md`;
+const STACK_ROLE_COMMAND = 'npm --prefix services/api test';
 const STACK_HOOK_SOURCE = 'hooks/block-source-writes.sh';
+const STACK_HOOK_COMMAND = 'npm --prefix services/api run test:integration';
 const STACK_SCRIPT_SOURCE = 'scripts/burn-in.mjs';
-const PRODUCT_TERM = 'Fluxput';
-const PRODUCT_IDENTIFIER_LINE = "export const ZZ_PORT_VARIABLE = 'FLUXPUT_ZZ_PORT';";
+const PRODUCT_TERM = 'Quillstack';
+const PRODUCT_IDENTIFIER_LINE = "export const ZZ_PORT_VARIABLE = 'QUILLSTACK_ZZ_PORT';";
+const CI_WORKFLOW_FILE = join(PACKAGE_ROOT, '.github', 'workflows', 'ci.yml');
+const REMOVED_ACCEPTANCE_DIR = 'acceptance';
 
-function stackTermsProject() {
+function stackTermsProject(extraTerms = []) {
 	const root = tempDir('term-check-stack-project-');
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	cpSync(STACK_TERMS_BINDING, join(root, PROJECT_BINDING_FILE));
-	cpSync(STACK_TERMS_FILE, join(root, PROJECT_TERMS_FILE));
+	writeFileSync(join(root, PROJECT_TERMS_FILE), stringifyYaml({ terms: [...syntheticStackTerms(), ...extraTerms] }));
 	return root;
+}
+
+function syntheticStackTerms() {
+	return parseYaml(readFileSync(STACK_TERMS_FILE, 'utf8')).terms;
+}
+
+function syntheticFixtureValues() {
+	return SYNTHETIC_FIXTURE_BINDINGS.map((file) => parseYaml(readFileSync(file, 'utf8'))).flatMap((binding) => [
+		binding.product.name,
+		binding.tracker.name,
+		binding.tracker.issue_prefix,
+		...binding.code.roots,
+		...binding.environments.flatMap((environment) => [...environment.paths, environment.test_command]),
+	]);
 }
 
 function stackTermsCore() {
@@ -844,32 +867,40 @@ function appendedLineNumber(root, relativePath, line) {
 	return readFileSync(join(root, relativePath), 'utf8').replace(/\n$/, '').split('\n').length;
 }
 
-describe("Fluxput's stack terms over the core", () => {
-	test('should report nothing when the term check runs over all core text with the Fluxput stack terms', () => {
+describe("the synthetic fixtures' stack terms over the core", () => {
+	test('should list in the synthetic stack terms every product, tracker, issue prefix, code root, environment path and test command of the synthetic fixtures', () => {
+		const terms = syntheticStackTerms();
+		assert.deepEqual(
+			syntheticFixtureValues().filter((value) => !terms.includes(value)),
+			[],
+		);
+	});
+
+	test('should report nothing when the term check runs over all core text with the synthetic stack terms', () => {
 		assert.deepEqual(runStackTermCheck(stackTermsProject(), PACKAGE_ROOT), []);
 	});
 
 	test('should not report the openspec-to-linear skill name in a core skill while reporting the tracker name next to it', () => {
 		const core = stackTermsCore();
 		const allowedLine = appendedLineNumber(core, CORE_SKILL_SOURCE, `Hand the change to the \`${CORE_SKILL_NAME}\` skill.`);
-		const trackerLine = appendedLineNumber(core, CORE_SKILL_SOURCE, 'Track the change in linear.');
-		const findings = findingsIn(runStackTermCheck(stackTermsProject(), core), CORE_SKILL_SOURCE);
+		const trackerLine = appendedLineNumber(core, CORE_SKILL_SOURCE, `Track the change in ${CORE_SKILL_TRACKER_TERM}.`);
+		const findings = findingsIn(runStackTermCheck(stackTermsProject([CORE_SKILL_TRACKER_TERM]), core), CORE_SKILL_SOURCE);
 		assert.deepEqual(
 			{
 				skillName: findings.filter((finding) => finding.line === allowedLine),
 				tracker: findings.filter((finding) => finding.line === trackerLine).map((finding) => finding.term),
 			},
-			{ skillName: [], tracker: ['linear'] },
+			{ skillName: [], tracker: [CORE_SKILL_TRACKER_TERM] },
 		);
 	});
 
-	test('should report the file, the line and the term when a core role gains pnpm --filter backend test', () => {
+	test(`should report the file, the line and the term when a core role gains ${STACK_ROLE_COMMAND}`, () => {
 		const core = stackTermsCore();
-		const line = appendedLineNumber(core, STACK_ROLE_SOURCE, 'Run `pnpm --filter backend test` once.');
+		const line = appendedLineNumber(core, STACK_ROLE_SOURCE, `Run \`${STACK_ROLE_COMMAND}\` once.`);
 		const findings = findingsIn(runStackTermCheck(stackTermsProject(), core), STACK_ROLE_SOURCE);
 		assert.ok(
-			findings.map(formatTermFinding).includes(`${STACK_ROLE_SOURCE}:${line} pnpm --filter backend test`),
-			`no finding ${STACK_ROLE_SOURCE}:${line} pnpm --filter backend test in ${JSON.stringify(findings)}`,
+			findings.map(formatTermFinding).includes(`${STACK_ROLE_SOURCE}:${line} ${STACK_ROLE_COMMAND}`),
+			`no finding ${STACK_ROLE_SOURCE}:${line} ${STACK_ROLE_COMMAND} in ${JSON.stringify(findings)}`,
 		);
 	});
 
@@ -883,26 +914,55 @@ describe("Fluxput's stack terms over the core", () => {
 		);
 	});
 
-	test('should name the product in no core runtime source in any letter case', () => {
-		assert.ok(parseYaml(readFileSync(STACK_TERMS_FILE, 'utf8')).terms.includes(PRODUCT_TERM), `${STACK_TERMS_FILE} does not list ${PRODUCT_TERM}`);
-		const product = PRODUCT_TERM.toLowerCase();
+	test('should name no synthetic fixture product in any core runtime source in any letter case', () => {
+		const products = SYNTHETIC_FIXTURE_BINDINGS.map((file) => parseYaml(readFileSync(file, 'utf8')).product.name);
+		assert.ok(products.includes(PRODUCT_TERM), `no synthetic fixture names the product ${PRODUCT_TERM}`);
+		assert.deepEqual(
+			products.filter((product) => !syntheticStackTerms().includes(product)),
+			[],
+		);
 		const named = termCheck
 			.listScannedSources(PACKAGE_ROOT)
 			.flatMap((file) =>
 				readFileSync(join(PACKAGE_ROOT, file), 'utf8')
 					.split('\n')
-					.flatMap((text, index) => (text.toLowerCase().includes(product) ? [`${file}:${index + 1}`] : [])),
+					.flatMap((text, index) => products.filter((product) => text.toLowerCase().includes(product.toLowerCase())).map((product) => `${file}:${index + 1} ${product}`)),
 			);
 		assert.deepEqual(named, []);
 	});
 
-	test('should report the file, the line and the term when a core hook gains prisma migrate reset', () => {
+	test(`should report the file, the line and the term when a core hook gains ${STACK_HOOK_COMMAND}`, () => {
 		const core = stackTermsCore();
-		const line = appendedLineNumber(core, STACK_HOOK_SOURCE, 'echo "prisma migrate reset"');
+		const line = appendedLineNumber(core, STACK_HOOK_SOURCE, `echo "${STACK_HOOK_COMMAND} -- tests/integration/a.test.ts"`);
 		const findings = findingsIn(runStackTermCheck(stackTermsProject(), core), STACK_HOOK_SOURCE);
 		assert.ok(
-			findings.map(formatTermFinding).includes(`${STACK_HOOK_SOURCE}:${line} prisma migrate reset`),
-			`no finding ${STACK_HOOK_SOURCE}:${line} prisma migrate reset in ${JSON.stringify(findings)}`,
+			findings.map(formatTermFinding).includes(`${STACK_HOOK_SOURCE}:${line} ${STACK_HOOK_COMMAND}`),
+			`no finding ${STACK_HOOK_SOURCE}:${line} ${STACK_HOOK_COMMAND} in ${JSON.stringify(findings)}`,
+		);
+	});
+});
+
+describe('the package holds no project-specific acceptance', () => {
+	test('should keep the synthetic stack terms as the only stack-terms list of the fixtures', () => {
+		assert.deepEqual(readdirSync(STACK_TERMS_DIR).sort(), [STACK_TERMS_NAME]);
+	});
+
+	test('should hold no acceptance folder in the package', () => {
+		assert.equal(existsSync(join(PACKAGE_ROOT, REMOVED_ACCEPTANCE_DIR)), false, `${REMOVED_ACCEPTANCE_DIR}/ still exists`);
+	});
+
+	test('should run no acceptance job in CI and run the CI term check with the synthetic stack terms', () => {
+		const text = readFileSync(CI_WORKFLOW_FILE, 'utf8');
+		const workflow = parseYaml(text);
+		const needs = Object.values(workflow.jobs).flatMap((job) => [job.needs ?? []].flat());
+		assert.deepEqual(
+			{
+				acceptanceJob: Object.keys(workflow.jobs).filter((id) => id.includes(REMOVED_ACCEPTANCE_DIR)),
+				acceptanceNeeds: needs.filter((id) => id.includes(REMOVED_ACCEPTANCE_DIR)),
+				acceptancePath: text.includes(`${REMOVED_ACCEPTANCE_DIR}/`),
+				stackTermsFiles: [...new Set(text.match(/fixtures\/stack-terms\/[\w.-]+/g) ?? [])],
+			},
+			{ acceptanceJob: [], acceptanceNeeds: [], acceptancePath: false, stackTermsFiles: [`fixtures/stack-terms/${STACK_TERMS_NAME}`] },
 		);
 	});
 });
