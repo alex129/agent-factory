@@ -7382,9 +7382,17 @@ var PROJECT_BINDING_FILE = "harness/project.yaml";
 
 // scripts/project-root.mjs
 import { execFileSync } from "node:child_process";
+var GIT_ROOT_TIMEOUT_MS = 2e3;
 function gitTopLevel(cwd) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ROOT_TIMEOUT_MS
+    }).trim();
   } catch {
     return "";
   }
@@ -7402,6 +7410,49 @@ function projectRoot() {
   return cachedRoot;
 }
 
+// scripts/run-metrics-labels.mjs
+var METRICS_LABELS_KEY = "reports.texts.metrics";
+var DEFAULT_METRICS_LABELS = {
+  phases_header: "| phase | start | end | duration (min) | idle (min) |",
+  rounds_header: "| round | kind | start | end | duration (min) | critical | warning | confirmed | refuted | by lens |",
+  resumed_round: "(resumed)",
+  yes: "yes",
+  no: "no",
+  counters: "Counters",
+  diff: "Diff",
+  diff_files: "files",
+  resumed: "Resumed",
+  verdict: "Verdict",
+  approvals: "Approvals",
+  approvals_wait: "wait",
+  quality_signals: "Quality signals",
+  post_merge_bugs: "Bugs after the merge",
+  budget_exceeded: "Budget: exceeded \u2014 cost <cost>, threshold <threshold> (size <size>)",
+  ctx_options: "ctx options",
+  no_ctx_options: "none",
+  tokens_by_role: "Tokens by role",
+  tokens_by_phase: "Tokens by phase",
+  role: "role",
+  phase: "phase",
+  token_columns: "input | output | cache read | cache write | % cache | total | cost",
+  no_phase: "no phase",
+  unknown: "unknown",
+  no_price: "no price",
+  partial: "(partial)",
+  not_measured: "not measured",
+  not_recorded: "not recorded",
+  idle_not_measured: "tokens not measured",
+  no_receiver: "receiver not available",
+  no_sessions: "no sessions",
+  telemetry_off: "telemetry not enabled",
+  not_observed: "not observed",
+  post_merge_pending: "reserved for a routine after the merge",
+  no_size: "no size",
+  no_verdict: "no verdict",
+  unreadable_events_log: "events log not readable",
+  no_agent_requests: "the agent has no requests in the events log"
+};
+
 // scripts/project-binding.mjs
 var parseYaml = await Promise.resolve().then(() => __toESM(require_dist(), 1)).then(
   (module) => module.parse,
@@ -7416,6 +7467,8 @@ var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
 var LITERAL_TELEMETRY_FIELDS = ["receiver_id", "events_log"];
 var LITERAL_GRAPH_FIELDS = ["unpack", "install", "install_fallback"];
 var LITERAL_GUARD_RULE_FIELDS = ["id", "pattern", "reason"];
+var LITERAL_VERIFICATION_FIELDS = ["integration", "e2e", "burn_in"];
+var LITERAL_CI_FIELDS = ["format_files", "lint_files"];
 var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
@@ -7656,10 +7709,19 @@ function assertLiteralValues(binding) {
         value
       ])
     ),
-    ...(Array.isArray(binding?.environments) ? binding.environments : []).map((environment, index) => [
-      `${itemPath("environments", environment, index, "id")}.verification.integration`,
-      environment?.verification?.integration
-    ]),
+    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
+      (environment, index) => LITERAL_VERIFICATION_FIELDS.map((field) => [
+        `${itemPath("environments", environment, index, "id")}.verification.${field}`,
+        environment?.verification?.[field]
+      ])
+    ),
+    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
+      (environment, index) => (Array.isArray(environment?.scoped_checks) ? environment.scoped_checks : []).map((value, checkIndex) => [
+        `${itemPath("environments", environment, index, "id")}.scoped_checks[${checkIndex}]`,
+        value
+      ])
+    ),
+    ...LITERAL_CI_FIELDS.map((field) => [`ci.${field}`, binding?.ci?.[field]]),
     ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
     ...LITERAL_GRAPH_FIELDS.map((field) => [`graph.${field}`, binding?.graph?.[field]]),
     ...(Array.isArray(binding?.code?.roots) ? binding.code.roots : []).map((value, index) => [`code.roots[${index}]`, value]),
@@ -7704,6 +7766,26 @@ function resolveBindingReferences(binding) {
   };
   return resolveValue(binding, "");
 }
+function assertMetricsLabels(binding) {
+  const labels = binding.reports.texts.metrics;
+  if (labels === void 0) return;
+  if (!isPlainObject(labels)) throw bindingError(METRICS_LABELS_KEY, "must be a mapping of metrics label keys to strings");
+  for (const [key, value] of Object.entries(labels)) {
+    if (!(key in DEFAULT_METRICS_LABELS)) {
+      throw bindingError(`${METRICS_LABELS_KEY}.${key}`, `is not a metrics label (labels: ${Object.keys(DEFAULT_METRICS_LABELS).join(", ")})`);
+    }
+    if (typeof value !== "string") throw bindingError(`${METRICS_LABELS_KEY}.${key}`, "must be a string");
+  }
+}
+function assertGuardPatternsCompile(binding) {
+  binding.guard.rules.forEach((rule, index) => {
+    try {
+      new RegExp(rule.pattern);
+    } catch (error) {
+      throw bindingError(`${itemPath("guard.rules", rule, index, "id")}.pattern`, `is not a valid regular expression: ${error.message}`);
+    }
+  });
+}
 function parseProjectBinding(text) {
   const raw = parseYamlText(text);
   if (!isPlainObject(raw)) throw bindingError("the binding", "must be a mapping");
@@ -7711,6 +7793,8 @@ function parseProjectBinding(text) {
   assertLiteralValues(raw);
   const binding = resolveBindingReferences(raw);
   validateProjectBinding(binding);
+  assertGuardPatternsCompile(binding);
+  assertMetricsLabels(binding);
   return binding;
 }
 function loadProjectBinding(repoRoot) {

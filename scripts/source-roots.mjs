@@ -7,6 +7,7 @@ import { PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const RUNTIME_DIR = '.agent-factory';
 export const RUNTIME_VERSION_FILE = `${RUNTIME_DIR}/version`;
+export const RELEASE_TAG_PREFIX = 'v';
 export const PROJECT_RULES_ROOT = 'harness/rules';
 const OVERRIDES_ROOT = 'harness/overrides';
 
@@ -70,16 +71,18 @@ function skillsOf(roots, origin) {
 		}));
 }
 
-function filesWithExtension(roots, origin, folder, extension) {
-	const relRoot = SOURCE_FOLDERS[origin][folder];
-	return sortedEntries(path.join(roots[origin], relRoot))
+export function filesWithExtension(root, relDir, extension) {
+	return sortedEntries(path.join(root, relDir))
 		.filter((entry) => entry.isFile() && entry.name.endsWith(extension))
 		.map((entry) => ({
 			name: entry.name.slice(0, -extension.length),
-			origin,
-			relPath: `${relRoot}/${entry.name}`,
-			file: path.join(roots[origin], relRoot, entry.name),
+			relPath: `${relDir}/${entry.name}`,
+			file: path.join(root, relDir, entry.name),
 		}));
+}
+
+function sourceFiles(roots, origin, folder, extension) {
+	return filesWithExtension(roots[origin], SOURCE_FOLDERS[origin][folder], extension).map((entry) => ({ ...entry, origin }));
 }
 
 function assertNoCollision(kind, coreEntries, projectEntries, pathOf) {
@@ -101,8 +104,8 @@ export function listSkills(roots) {
 }
 
 export function listHooks(roots) {
-	const core = filesWithExtension(roots, 'core', 'hooks', HOOK_EXTENSION);
-	const project = filesWithExtension(roots, 'project', 'hooks', HOOK_EXTENSION);
+	const core = sourceFiles(roots, 'core', 'hooks', HOOK_EXTENSION);
+	const project = sourceFiles(roots, 'project', 'hooks', HOOK_EXTENSION);
 	assertNoCollision('hook', core, project, (entry) => entry.relPath);
 	return [...core, ...project];
 }
@@ -114,7 +117,7 @@ export function assertNoNameCollisions(roots) {
 
 export function listEvalCases(roots) {
 	return [
-		...filesWithExtension(roots, 'core', 'cases', CASES_EXTENSION),
-		...filesWithExtension(roots, 'project', 'cases', CASES_EXTENSION),
+		...sourceFiles(roots, 'core', 'cases', CASES_EXTENSION),
+		...sourceFiles(roots, 'project', 'cases', CASES_EXTENSION),
 	];
 }

@@ -17,7 +17,7 @@ block_source_write() {
   exit 2
 }
 
-code_roots() {
+require_code_roots() {
   CODE_ROOTS=$(code_roots_pattern) && return
   echo "Blocked: the code roots of the project binding cannot be read, so this agent may not write. Delegate to implementer." >&2
   exit 2
@@ -25,7 +25,7 @@ code_roots() {
 
 if [ -n "$CMD" ]; then
   if echo "$CMD" | grep -E '(\s>\s|\s>>\s|\|\s*tee|sed\s+-i|^(cp|mv)\s)' > /dev/null; then
-    code_roots
+    require_code_roots
     if [ -n "$CODE_ROOTS" ] && echo "$CMD" | grep -E "($CODE_ROOTS)" > /dev/null; then
       block_source_write
     fi
@@ -34,7 +34,7 @@ fi
 
 if [ -n "$PATCH" ]; then
   if echo "$PATCH" | grep -E "$PATCH_FILE_HEADER" > /dev/null; then
-    code_roots
+    require_code_roots
     if [ -n "$CODE_ROOTS" ] && echo "$PATCH" | grep -E "${PATCH_FILE_HEADER}($CODE_ROOTS)" > /dev/null; then
       block_source_write
     fi

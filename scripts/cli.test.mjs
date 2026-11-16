@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -13,6 +13,33 @@ const GENERATED_FILE = '.claude/agents/leader.md';
 const RUNTIME_FILE = '.agent-factory/hooks/danger-guard.sh';
 const MISSING_SKILL = 'zz-missing-skill';
 const MISSING_SKILL_CASE = `harness/skill-evals/${MISSING_SKILL}.yaml`;
+const DOMAIN_SKILL = 'zz-ledger-reconcile';
+const DOMAIN_SKILL_FILE = `.agents/skills/${DOMAIN_SKILL}/SKILL.md`;
+const DOMAIN_SKILL_CASE = `harness/skill-evals/${DOMAIN_SKILL}.yaml`;
+const DOMAIN_SKILL_TEXT = [
+	'---',
+	`name: ${DOMAIN_SKILL}`,
+	'description: Use when reconciling zzledger ledger entries, matching zzledger postings against bank statements and closing zzledger reconciliation periods.',
+	'---',
+	'',
+	`# ${DOMAIN_SKILL}`,
+	'',
+].join('\n');
+const DOMAIN_SKILL_PROMPTS = [
+	'Reconcile the zzledger ledger entries for March.',
+	'Match the zzledger postings against the bank statements.',
+	'Close the zzledger reconciliation period for the second quarter.',
+	'Find the zzledger postings that no bank statement matches.',
+	'Run the zzledger reconciliation for the closing period.',
+];
+const DOMAIN_SKILL_NEGATIVES = [
+	['Create the pull request for my pushed branch.', 'create-pr'],
+	['Create a git branch for this task.', 'create-branch'],
+	['Archive the completed openspec change.', 'openspec-archive-change'],
+	['What is the weather today?', 'none'],
+];
+const RANKING_LINE = /agent-factory test ok -> (\d+)\/(\d+) routing prompts/;
+const PROJECT_DIR_VARIABLE = 'CLAUDE_PROJECT_DIR';
 
 const roots = [];
 
@@ -42,6 +69,37 @@ function packageBindingProject() {
 function runCli(args) {
 	const result = spawnSync(process.execPath, [CLI, ...args], { cwd: PACKAGE_ROOT, encoding: 'utf8' });
 	return { status: result.status, output: `${result.stdout}\n${result.stderr}` };
+}
+
+function envWithoutProjectDir(extra) {
+	const env = { ...process.env };
+	delete env[PROJECT_DIR_VARIABLE];
+	return { ...env, ...extra };
+}
+
+function runCliFrom(args, cwd, env) {
+	const result = spawnSync(process.execPath, [CLI, ...args], { cwd, env, encoding: 'utf8', timeout: 120_000 });
+	return { status: result.status, output: `${result.stdout}\n${result.stderr}` };
+}
+
+function domainSkillCase() {
+	return [
+		`skill: ${DOMAIN_SKILL}`,
+		'column: session',
+		'',
+		'should_trigger:',
+		...DOMAIN_SKILL_PROMPTS.flatMap((prompt) => [`  - prompt: "${prompt}"`, '    why: "The prompt reconciles zzledger postings."']),
+		'',
+		'should_not_trigger:',
+		...DOMAIN_SKILL_NEGATIVES.flatMap(([prompt, routeTo]) => [`  - prompt: "${prompt}"`, `    route_to: ${routeTo}`, '    why: "The prompt is not a zzledger reconciliation."']),
+		'',
+	].join('\n');
+}
+
+function rankingOf(result) {
+	const match = result.output.match(RANKING_LINE);
+	assert.ok(match, `no ranking line in: ${result.output}`);
+	return { hits: Number(match[1]), total: Number(match[2]) };
 }
 
 function filesUnder(root, relativeDir = '') {
@@ -127,5 +185,54 @@ describe('check over a built project', () => {
 			[],
 			check.output,
 		);
+	});
+});
+
+describe('project eval cases in the merged set', () => {
+	test('should rank every routing prompt of a project eval case for a project domain skill and exit zero when test runs', () => {
+		const project = packageBindingProject();
+		const before = runCli(['test', '--project', project]);
+		assert.equal(before.status, 0, before.output);
+		writeProjectFile(project, DOMAIN_SKILL_FILE, DOMAIN_SKILL_TEXT);
+		writeProjectFile(project, DOMAIN_SKILL_CASE, domainSkillCase());
+		const after = runCli(['test', '--project', project]);
+		assert.equal(after.status, 0, after.output);
+		const [withoutCase, withCase] = [rankingOf(before), rankingOf(after)];
+		assert.deepEqual(
+			{ total: withCase.total - withoutCase.total, hits: withCase.hits - withoutCase.hits },
+			{ total: DOMAIN_SKILL_PROMPTS.length, hits: DOMAIN_SKILL_PROMPTS.length },
+		);
+	});
+});
+
+describe('default project root', () => {
+	test('should build into the git work tree top level when the CLI runs from a subdirectory without --project', () => {
+		const project = realpathSync(packageBindingProject());
+		const init = spawnSync('git', ['init', '-q'], { cwd: project, encoding: 'utf8' });
+		assert.equal(init.status, 0, init.stderr);
+		const subdirectory = join(project, 'zz-sub', 'deeper');
+		mkdirSync(subdirectory, { recursive: true });
+		const result = runCliFrom(['build'], subdirectory, envWithoutProjectDir({ GIT_CEILING_DIRECTORIES: dirname(project) }));
+		assert.equal(result.status, 0, result.output);
+		assert.deepEqual(
+			{ atTopLevel: existsSync(join(project, GENERATED_FILE)), inSubdirectory: existsSync(join(subdirectory, 'CLAUDE.md')) },
+			{ atTopLevel: true, inSubdirectory: false },
+		);
+	});
+
+	test('should build into CLAUDE_PROJECT_DIR when the CLI runs outside a git work tree without --project', () => {
+		const project = realpathSync(packageBindingProject());
+		const cwd = realpathSync(tempDir('cli-outside-'));
+		const result = runCliFrom(['build'], cwd, envWithoutProjectDir({ [PROJECT_DIR_VARIABLE]: project, GIT_CEILING_DIRECTORIES: dirname(cwd) }));
+		assert.equal(result.status, 0, result.output);
+		assert.deepEqual({ atProjectDir: existsSync(join(project, GENERATED_FILE)), inCwd: readdirSync(cwd) }, { atProjectDir: true, inCwd: [] });
+	});
+
+	test('should exit non-zero naming the git work tree and CLAUDE_PROJECT_DIR when the CLI runs outside both without --project', () => {
+		const cwd = realpathSync(tempDir('cli-nowhere-'));
+		const result = runCliFrom(['check'], cwd, envWithoutProjectDir({ GIT_CEILING_DIRECTORIES: dirname(cwd) }));
+		assert.notEqual(result.status, 0, result.output);
+		assert.match(result.output, /git work tree/);
+		assert.match(result.output, /CLAUDE_PROJECT_DIR/);
 	});
 });

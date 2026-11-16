@@ -242,7 +242,7 @@ From the changed paths, map to environments (a PR may touch several):
 | `apps/web/` | web |
 | `apps/mobile/` | mobile |
 | `packages/shared/`, `packages/ui/` | shared |
-| `harness/`, `scripts/harness/`, `.agents/skills/`, `.claude/routines/`, `docs/harness/`, `harness/skill-evals/` | harness |
+| `harness/`, `.agents/skills/` | harness |
 
 The `harness` row is exactly the harness path set of the leader's step 8. The generated harness output — `.claude/` outside `.claude/routines/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` — maps to no environment.
 

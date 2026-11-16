@@ -16,7 +16,7 @@ pnpm dlx github:fluxput/agent-factory#vX.Y.Z build
 | `check` | Fails if a committed output differs from a fresh build, or if the core names something project-specific |
 | `test` | Runs the skill routing evals |
 
-Options: `--project <dir>` (default: current directory) and, for `build`, `--out <dir>`.
+Options: `--project <dir>` (default: the project root, the git top level of the current directory, else `CLAUDE_PROJECT_DIR`) and, for `build`, `--out <dir>`.
 
 Never add the package to the project's `package.json`: it only runs where the harness is rebuilt or checked.
 
@@ -37,7 +37,7 @@ A project never edits core files. It changes the core only through `harness/over
 
 | File | Changes |
 |---|---|
-| `roles.yaml` | Per core role, only `skills` (replaces the role's list), `model_tier`, `effort_tier` and `hooks` (extra hooks, each a file under `hooks/`, run after the role's core hooks) |
+| `roles.yaml` | Per core role, only `skills` (replaces the role's list), `model_tier` and `effort_tier` (a key of every core provider's `tiers` and `effort`), and `hooks` (extra hooks, each a file under `hooks/`, vendored executable and run after the role's core hooks) |
 | `providers/<provider>.yaml` | `roles: { <role>: { description } }`: replaces that role's description for one provider (`claude` or `codex`) |
 | `slots/<slot>.md` | Text for a `{{slot:<name>}}` line in a core role, mode, skill or the instructions; with no file the line is removed |
 | `hooks/<name>.sh` | Extra hooks, vendored under `.agent-factory/hooks/` and registered for the roles that list them on every provider |

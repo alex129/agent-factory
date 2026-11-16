@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { mappingSequenceItemScalars, PROJECT_BINDING_FILE } from '../../scripts/binding-text-reader.mjs';
@@ -306,28 +306,40 @@ function firstSegmentRule(rules, argvs, context) {
 
 const firstCommandRule = (rules, command, argvs) => rules.find((rule) => rule.matchCommand?.(command, argvs) === true) ?? null;
 
-function compiledPattern(pattern) {
+const IGNORED_RULES_NOTICE = 'danger-guard: guard.rules of';
+
+function noticeIgnored(subject, reason) {
+	process.stderr.write(`${IGNORED_RULES_NOTICE} ${subject} ignored: ${reason}\n`);
+}
+
+function bindingRule(file, { id, pattern, reason }) {
+	let regex;
 	try {
-		return new RegExp(pattern);
+		regex = new RegExp(pattern);
+	} catch (error) {
+		noticeIgnored(`${file}, rule ${id},`, error.message);
+		return null;
+	}
+	return { id, why: reason, alternative: BINDING_RULE_ALTERNATIVE, match: () => (argv) => regex.test(argv.join(' ')) };
+}
+
+function bindingFile(cwd, env) {
+	try {
+		return join(resolveProjectRoot({ cwd, env }), PROJECT_BINDING_FILE);
 	} catch {
 		return null;
 	}
 }
 
-function bindingRule({ id, pattern, reason }) {
-	const regex = compiledPattern(pattern);
-	if (regex === null) return null;
-	return { id, why: reason, alternative: BINDING_RULE_ALTERNATIVE, match: () => (argv) => regex.test(argv.join(' ')) };
-}
-
 function bindingRules(cwd, env) {
+	const file = bindingFile(cwd, env);
+	if (file === null || !existsSync(file)) return [];
 	try {
-		const root = resolveProjectRoot({ cwd, env });
-		const text = readFileSync(join(root, PROJECT_BINDING_FILE), 'utf8');
-		return mappingSequenceItemScalars(text, GUARD_SECTION, GUARD_RULES_FIELD, GUARD_RULE_FIELDS)
-			.map(bindingRule)
+		return mappingSequenceItemScalars(readFileSync(file, 'utf8'), GUARD_SECTION, GUARD_RULES_FIELD, GUARD_RULE_FIELDS)
+			.map((rule) => bindingRule(file, rule))
 			.filter((rule) => rule !== null);
-	} catch {
+	} catch (error) {
+		noticeIgnored(file, error.message);
 		return [];
 	}
 }

@@ -26,7 +26,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { approvalLogPath, projectRoot, recordAsk, recordDone, repositoryRoot } from '../hooks/lib/approval-log.mjs';
 import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { buildClaudeManifest, buildCodexManifest, buildManifest, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS } from './build.mjs';
-import { loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
+import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 const { createReceiver, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } = await import('./otel-receiver.mjs');
 
@@ -43,7 +43,7 @@ const STACK_GUARD_RULES = [
 		reason: 'drops or empties a database object, losing its data',
 	},
 ];
-const SANDBOX_ROOT_HOOKS = new Set(['block-verification.sh', 'block-unscoped-verification.sh', 'block-unscoped-test-runs.sh']);
+const SCOPED_CHECKS_PROJECT_HOOKS = new Set(['block-verification.sh', 'block-unscoped-verification.sh', 'block-unscoped-test-runs.sh']);
 const STACK_CODE_ROOTS = ['apps/', 'packages/', 'src/', 'tests/'];
 const STACK_GRAPH = {
 	unpack: 'pnpm graph:unpack',
@@ -131,7 +131,11 @@ function patchBody(path) {
 const BLOCK = 2;
 const ALLOW = 0;
 
-function assertExit(hook, payload, expected, label, cwd = SANDBOX_ROOT_HOOKS.has(hook) ? hookSandbox : undefined) {
+function assertExit(hook, payload, expected, label, cwd) {
+	if (cwd === undefined && SCOPED_CHECKS_PROJECT_HOOKS.has(hook)) {
+		assertExitAtProject(scopedChecksProject, hook, payload.tool_input.command, expected, label);
+		return;
+	}
 	const { code, stderr } = runHook(hook, payload, undefined, cwd);
 	assert.equal(code, expected, `${hook}: ${label}`);
 	if (expected === BLOCK) {
@@ -268,14 +272,14 @@ test('verification hooks block yarn workspace test/e2e runs', () => {
 
 test('verification hooks exempt only a real biome --write command', () => {
 	const allowed = [
-		['pnpm biome write', 'pnpm biome check --write apps/web'],
-		['npx biome write', 'npx biome check --write x'],
-		['pnpm exec biome write', 'pnpm exec biome format --write x'],
-		['bare biome write', 'biome check --write x'],
-		['env-prefixed biome write', 'CI=1 pnpm biome check --write x'],
-		['npx biome format write', 'npx biome format --write x'],
-		['node_modules biome write', 'node_modules/.bin/biome check --write x'],
-		['dot node_modules biome write', './node_modules/.bin/biome check --write x'],
+		['pnpm biome write', 'pnpm biome check --write apps/web', 'pnpm biome check --write <file> <file> …'],
+		['npx biome write', 'npx biome check --write x', 'npx biome check --write <file>…'],
+		['pnpm exec biome write', 'pnpm exec biome format --write x', 'pnpm exec biome format --write <file>…'],
+		['bare biome write', 'biome check --write x', 'biome check --write <file>…'],
+		['env-prefixed biome write', 'CI=1 pnpm biome check --write x', 'CI=1 pnpm biome check --write <file>…'],
+		['npx biome format write', 'npx biome format --write x', 'npx biome format --write <file>…'],
+		['node_modules biome write', 'node_modules/.bin/biome check --write x', 'node_modules/.bin/biome check --write <file>…'],
+		['dot node_modules biome write', './node_modules/.bin/biome check --write x', './node_modules/.bin/biome check --write <file>…'],
 	];
 	const blocked = [
 		['path-qualified other biome', '/tmp/biome --write vitest run x'],
@@ -288,12 +292,13 @@ test('verification hooks exempt only a real biome --write command', () => {
 		['biome as an argument', 'pnpm --filter web test biome --write'],
 		['read-only biome', 'npx biome check x'],
 	];
-	for (const hook of VERIFICATION_HOOKS) {
-		for (const [label, command] of allowed) {
-			assertExit(hook, bash(command), ALLOW, label);
-		}
-		for (const [label, command] of blocked) {
-			assertExit(hook, bash(command), BLOCK, label);
+	for (const [allowedLabel, allowedCommand, formatFiles] of allowed) {
+		const project = templateBindingProject({ formatFiles });
+		for (const hook of VERIFICATION_HOOKS) {
+			assertExitAtProject(project, hook, allowedCommand, ALLOW, allowedLabel);
+			for (const [label, command] of blocked) {
+				assertExitAtProject(project, hook, command, BLOCK, `${label} when ci.format_files is ${formatFiles}`);
+			}
 		}
 	}
 });
@@ -564,6 +569,191 @@ test('block-unscoped-test-runs blocks suites, directories, shards, scripts and c
 	}
 });
 
+const BURN_IN_TEMPLATE_BINDING = join(repoRoot, 'fixtures', 'second-project', 'harness', 'project.yaml');
+const BURN_IN_INTEGRATION_TEMPLATE = 'api';
+const BURN_IN_E2E_TEMPLATE = 'site';
+const BURN_IN_STACK_ENVIRONMENTS = [
+	['backend', BURN_IN_INTEGRATION_TEMPLATE],
+	['web', BURN_IN_E2E_TEMPLATE],
+	['mobile', BURN_IN_E2E_TEMPLATE],
+];
+const burnInProjects = [];
+
+after(() => {
+	for (const root of burnInProjects) rmSync(root, { recursive: true, force: true });
+});
+
+function burnInEnvironmentFrom(template, id, rank) {
+	const renamed = parseYaml(
+		stringifyYaml(template, { lineWidth: 0 })
+			.replaceAll(`environments.${template.id}.`, `environments.${id}.`)
+			.replaceAll(`services/${template.id}`, `services/${id}`),
+	);
+	return { ...renamed, id, label: `Zz ${id}`, tasks_rank: rank, rules_app: rank };
+}
+
+function withDeclaredChecks(environment, checks) {
+	if (checks === undefined) return environment;
+	return {
+		...environment,
+		scoped_checks: checks.scopedChecks,
+		tests: { ...environment.tests, unit_projects: checks.unitProjects },
+		verification: { unit: environment.verification.unit, ...checks.verification },
+	};
+}
+
+function templateBindingProject({ environments, formatFiles, lintFiles } = {}) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'hook-template-binding-project-')));
+	burnInProjects.push(root);
+	const binding = parseYaml(readFileSync(BURN_IN_TEMPLATE_BINDING, 'utf8'));
+	if (formatFiles !== undefined) binding.ci.format_files = formatFiles;
+	if (lintFiles !== undefined) binding.ci.lint_files = lintFiles;
+	if (environments !== undefined) {
+		const templates = new Map(binding.environments.map((environment) => [environment.id, environment]));
+		binding.environments = environments.map(([id, templateId, checks], rank) =>
+			withDeclaredChecks(burnInEnvironmentFrom(templates.get(templateId), id, rank), checks),
+		);
+		binding.test_commands = binding.environments.map(({ id, label }) => ({ label, command: `{{project:environments.${id}.test_command}}` }));
+	}
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	mkdirSync(join(root, 'openspec', 'progress'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+	assert.deepEqual(
+		loadProjectBinding(root).environments.map(({ id }) => id),
+		binding.environments.map(({ id }) => id),
+	);
+	return root;
+}
+
+const burnInStackProject = templateBindingProject({ environments: BURN_IN_STACK_ENVIRONMENTS });
+const burnInSecondProject = templateBindingProject();
+
+const FLUXPUT_BINDING = parseYaml(readFileSync(join(repoRoot, 'acceptance', 'fluxput', 'project-layer', 'harness', 'project.yaml'), 'utf8'));
+const FILE_RUN_FIELDS = ['integration', 'e2e', 'burn_in'];
+
+function fluxputChecksOf(id, extraScopedChecks = []) {
+	const environment = FLUXPUT_BINDING.environments.find((candidate) => candidate.id === id);
+	const verification = Object.fromEntries(FILE_RUN_FIELDS.filter((field) => field in environment.verification).map((field) => [field, environment.verification[field]]));
+	return {
+		scopedChecks: [...environment.scoped_checks, ...extraScopedChecks],
+		unitProjects: environment.tests.unit_projects,
+		verification,
+	};
+}
+
+const DECLARED_SPELLING_VARIANTS = {
+	backend: [
+		'pnpm --filter backend exec vitest run <test-file-path>',
+		'pnpm -F backend exec vitest run --project unit-fast <test-file-path>',
+		'pnpm --filter=backend ts-check',
+	],
+	web: [
+		'pnpm --filter web exec vitest run <test-file-path>',
+		'pnpm --filter web exec vitest run --project unit <test-file-path>',
+		'pnpm -F web exec vitest run <test-file-path>',
+		'pnpm -F web exec vitest run --project=unit <test-file-path>',
+		'pnpm -F web ts-check',
+	],
+};
+
+const DECLARED_FILE_RUN_VARIANTS = [
+	[
+		'zz-integration-spellings',
+		BURN_IN_INTEGRATION_TEMPLATE,
+		{
+			scopedChecks: [],
+			unitProjects: [],
+			verification: {
+				integration: 'pnpm --filter backend exec vitest run --config vitest.config.integration.mts <file>',
+				burn_in: 'pnpm --filter=backend exec vitest run --config vitest.config.integration.mts --retry=0 <file>',
+			},
+		},
+	],
+	[
+		'zz-e2e-spellings',
+		BURN_IN_E2E_TEMPLATE,
+		{
+			scopedChecks: [],
+			unitProjects: [],
+			verification: {
+				e2e: 'pnpm --filter web exec playwright test <file>…',
+				burn_in: 'pnpm -F mobile exec playwright test --retries=0 <file>…',
+			},
+		},
+	],
+];
+
+const scopedChecksProject = templateBindingProject({
+	environments: [
+		['backend', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('backend', DECLARED_SPELLING_VARIANTS.backend)],
+		['web', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('web', DECLARED_SPELLING_VARIANTS.web)],
+		['mobile', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('mobile')],
+		['shared', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('shared')],
+		...DECLARED_FILE_RUN_VARIANTS,
+	],
+	formatFiles: FLUXPUT_BINDING.ci.format_files,
+	lintFiles: FLUXPUT_BINDING.ci.lint_files,
+});
+
+const fluxputChecksProject = templateBindingProject({
+	environments: [
+		['backend', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('backend')],
+		['web', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('web')],
+		['mobile', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('mobile')],
+		['shared', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('shared')],
+	],
+	formatFiles: FLUXPUT_BINDING.ci.format_files,
+	lintFiles: FLUXPUT_BINDING.ci.lint_files,
+});
+
+function runHookAtProject(root, hook, command) {
+	const env = { ...process.env, CLAUDE_PROJECT_DIR: root, GIT_CEILING_DIRECTORIES: dirname(root) };
+	const result = spawnSync('bash', [join(hooksDir, hook)], {
+		cwd: root,
+		input: JSON.stringify({ tool_input: { command }, cwd: root }),
+		encoding: 'utf8',
+		env,
+	});
+	return { code: result.status, stderr: result.stderr };
+}
+
+function assertExitAtProject(root, hook, command, expected, label) {
+	const { code, stderr } = runHookAtProject(root, hook, command);
+	assert.equal(code, expected, `${hook}: ${label}: ${stderr}`);
+	if (expected === BLOCK) {
+		assert.match(stderr, /^Blocked:/, `${hook}: ${label} is denied by the hook, not by a crash`);
+	}
+}
+
+function assertBurnInExit(command, expected, label, root = burnInStackProject) {
+	assertExitAtProject(root, 'block-unscoped-test-runs.sh', command, expected, label);
+}
+
+const BURN_IN_BINDING_DECLARED = [
+	['api integration file', 'node .agent-factory/scripts/burn-in.mjs api tests/integration/a.integration.test.ts'],
+	['api integration file in a feature folder', 'node .agent-factory/scripts/burn-in.mjs api tests/integration/a/b.integration.test.ts'],
+	['site e2e file', 'node .agent-factory/scripts/burn-in.mjs site e2e/flows/x.integration.test.ts'],
+];
+
+for (const [label, command] of BURN_IN_BINDING_DECLARED) {
+	test(`block-unscoped-test-runs allows the burn-in runner on one ${label} when the binding declares that environment`, () => {
+		assertBurnInExit(command, ALLOW, `burn-in ${label}`, burnInSecondProject);
+	});
+}
+
+const BURN_IN_BINDING_UNDECLARED = [
+	['web e2e file', 'node .agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts'],
+	['backend integration file', 'node .agent-factory/scripts/burn-in.mjs backend tests/integration/a/b.integration.test.ts'],
+	['api e2e file', 'node .agent-factory/scripts/burn-in.mjs api e2e/flows/x.integration.test.ts'],
+	['site integration file', 'node .agent-factory/scripts/burn-in.mjs site tests/integration/a/b.integration.test.ts'],
+];
+
+for (const [label, command] of BURN_IN_BINDING_UNDECLARED) {
+	test(`block-unscoped-test-runs blocks the burn-in runner on a ${label} when the binding declares no such environment and file kind`, () => {
+		assertBurnInExit(command, BLOCK, `burn-in ${label}`, burnInSecondProject);
+	});
+}
+
 const BURN_IN_ALLOWED = [
 	['web e2e file', 'node .agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts'],
 	['mobile e2e file', 'node .agent-factory/scripts/burn-in.mjs mobile e2e/x.integration.test.ts'],
@@ -572,7 +762,7 @@ const BURN_IN_ALLOWED = [
 
 for (const [label, command] of BURN_IN_ALLOWED) {
 	test(`block-unscoped-test-runs allows the burn-in runner on one ${label}`, () => {
-		assertExit('block-unscoped-test-runs.sh', bash(command), ALLOW, `burn-in ${label}`);
+		assertBurnInExit(command, ALLOW, `burn-in ${label}`);
 	});
 }
 
@@ -587,7 +777,7 @@ const BURN_IN_BLOCKED = [
 
 for (const [label, command] of BURN_IN_BLOCKED) {
 	test(`block-unscoped-test-runs blocks the burn-in runner on ${label}`, () => {
-		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in ${label}`);
+		assertBurnInExit(command, BLOCK, `burn-in ${label}`);
 	});
 }
 
@@ -602,7 +792,7 @@ const BURN_IN_NON_CANONICAL = [
 
 for (const [label, command] of BURN_IN_NON_CANONICAL) {
 	test(`block-unscoped-test-runs blocks a non-canonical burn-in runner spelling: ${label}`, () => {
-		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in ${label}`);
+		assertBurnInExit(command, BLOCK, `burn-in ${label}`);
 	});
 }
 
@@ -617,38 +807,28 @@ const BURN_IN_WRAPPED = [
 
 for (const [label, command] of BURN_IN_WRAPPED) {
 	test(`block-unscoped-test-runs blocks the burn-in runner wrapped by ${label}`, () => {
-		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in wrapped by ${label}`);
+		assertBurnInExit(command, BLOCK, `burn-in wrapped by ${label}`);
 	});
 }
 
 test('block-unscoped-test-runs allows a command that only mentions burn-in.mjs inside a node_modules path', () => {
-	assertExit('block-unscoped-test-runs.sh', bash('ls node_modules/burn-in.mjs'), ALLOW, 'ls node_modules burn-in.mjs');
+	assertBurnInExit('ls node_modules/burn-in.mjs', ALLOW, 'ls node_modules burn-in.mjs');
 });
 
 test('block-unscoped-test-runs blocks a command holding a node word and the burn-in runner for another purpose', () => {
-	assertExit('block-unscoped-test-runs.sh', bash('grep node .agent-factory/scripts/burn-in.mjs'), BLOCK, 'grep node in the runner');
+	assertBurnInExit('grep node .agent-factory/scripts/burn-in.mjs', BLOCK, 'grep node in the runner');
 });
 
 test('block-unscoped-test-runs blocks the burn-in runner started by a node binary given by path', () => {
-	assertExit(
-		'block-unscoped-test-runs.sh',
-		bash('/usr/bin/node .agent-factory/scripts/burn-in.mjs web e2e/x.integration.test.ts'),
-		BLOCK,
-		'burn-in node by path',
-	);
+	assertBurnInExit('/usr/bin/node .agent-factory/scripts/burn-in.mjs web e2e/x.integration.test.ts', BLOCK, 'burn-in node by path');
 });
 
 test('block-unscoped-test-runs allows a command that only mentions the burn-in runner', () => {
-	assertExit('block-unscoped-test-runs.sh', bash('grep -n burn-in.mjs docs/harness/README.md'), ALLOW, 'grep for burn-in.mjs');
+	assertBurnInExit('grep -n burn-in.mjs docs/harness/README.md', ALLOW, 'grep for burn-in.mjs');
 });
 
 test('block-unscoped-test-runs allows the dot-slash spelling of the burn-in runner on one file', () => {
-	assertExit(
-		'block-unscoped-test-runs.sh',
-		bash('node ./.agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts'),
-		ALLOW,
-		'burn-in dot-slash',
-	);
+	assertBurnInExit('node ./.agent-factory/scripts/burn-in.mjs web e2e/flows/x.integration.test.ts', ALLOW, 'burn-in dot-slash');
 });
 
 test('block-unscoped-test-runs blocks the burn-in runner on a file of the wrong environment or an unsafe shape', () => {
@@ -664,8 +844,67 @@ test('block-unscoped-test-runs blocks the burn-in runner on a file of the wrong 
 		['extra flag', 'node .agent-factory/scripts/burn-in.mjs web --retries=2 e2e/flows/x.integration.test.ts'],
 	];
 	for (const [label, command] of blocked) {
-		assertExit('block-unscoped-test-runs.sh', bash(command), BLOCK, `burn-in ${label}`);
+		assertBurnInExit(command, BLOCK, `burn-in ${label}`);
 	}
+});
+
+const BINDING_FORMATTER = 'pnpm exec prettier --write <file>…';
+const BINDING_FORMATTER_RUN = 'pnpm exec prettier --write src/a.ts';
+const FORMATTER_HOOKS = ['block-unscoped-verification.sh', 'block-unscoped-test-runs.sh'];
+const formatterProject = templateBindingProject({ formatFiles: BINDING_FORMATTER });
+
+for (const hook of FORMATTER_HOOKS) {
+	test(`${hook} allows the formatter the binding declares as ci.format_files on one file`, () => {
+		assertExitAtProject(formatterProject, hook, BINDING_FORMATTER_RUN, ALLOW, 'binding formatter on one file');
+	});
+
+	test(`${hook} blocks a formatter the binding does not declare as ci.format_files`, () => {
+		assertExitAtProject(burnInSecondProject, hook, BINDING_FORMATTER_RUN, BLOCK, 'undeclared formatter');
+	});
+}
+
+const BINDING_LINTER = 'pnpm biome check <file> <file> …';
+const linterProject = templateBindingProject({ lintFiles: BINDING_LINTER });
+
+function runTestRunsHookAtLinterProject(command) {
+	return runHookIn(linterProject, 'block-unscoped-test-runs.sh', command, {
+		...process.env,
+		CLAUDE_PROJECT_DIR: linterProject,
+		GIT_CEILING_DIRECTORIES: dirname(linterProject),
+	});
+}
+
+test('block-unscoped-test-runs blocks the lint template the binding declares as ci.lint_files when given a directory with a trailing slash', () => {
+	const result = runTestRunsHookAtLinterProject('pnpm biome check apps/web/');
+	assert.equal(result.code, BLOCK, result.stderr);
+	assert.match(result.stderr, /^Blocked:/);
+});
+
+test('block-unscoped-test-runs allows the lint template the binding declares as ci.lint_files when given an absolute file path and a dot-slash file path', () => {
+	const result = runTestRunsHookAtLinterProject('pnpm biome check /x/a.ts ./src/b.json');
+	assert.equal(result.code, ALLOW, result.stderr);
+});
+
+test('block-unscoped-test-runs blocks the lint template the binding declares as ci.lint_files when given a file without an extension', () => {
+	const result = runTestRunsHookAtLinterProject('pnpm biome check Makefile');
+	assert.equal(result.code, BLOCK, result.stderr);
+	assert.match(result.stderr, /^Blocked:/);
+});
+
+test('block-unscoped-verification allows the scoped check spelled exactly as the Fluxput binding declares it and blocks the same run without its unit project selector', () => {
+	const hook = 'block-unscoped-verification.sh';
+	assertExitAtProject(fluxputChecksProject, hook, 'pnpm --filter web exec vitest run --project=unit src/a.test.ts', ALLOW, 'declared spelling');
+	assertExitAtProject(fluxputChecksProject, hook, 'pnpm --filter web exec vitest run src/a.test.ts', BLOCK, 'no unit project selector');
+});
+
+test('block-unscoped-verification allows a scoped check template with a single placeholder filled with several unit test files', () => {
+	assertExitAtProject(
+		fluxputChecksProject,
+		'block-unscoped-verification.sh',
+		`pnpm --filter web exec vitest run --project=unit src/a.test.ts 'src/[x]/b.test.tsx'`,
+		ALLOW,
+		'one placeholder, two files',
+	);
 });
 
 const QUEUE = 'openspec/learnings/pending';
@@ -1226,9 +1465,9 @@ test('block-non-docs-writes parses writer options against an allow-list', () => 
 	}
 });
 
-function pathWithout(excluded) {
+function pathWithout(excluded, extraTools = []) {
 	const directory = mkdtempSync(join(tmpdir(), 'hooks-path-'));
-	const tools = ['bash', 'cat', 'dirname', 'grep', 'sed', 'tr', 'jq'].filter((tool) => !excluded.includes(tool));
+	const tools = ['bash', 'cat', 'dirname', 'grep', 'sed', 'tr', 'jq', ...extraTools].filter((tool) => !excluded.includes(tool));
 	for (const tool of tools) {
 		const located = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
 		if (located) {
@@ -1978,6 +2217,24 @@ test('danger-guard fails open on malformed stdin', () => {
 	assert.equal(result.stderr, '', 'malformed stdin stderr');
 });
 
+test('danger-guard lets a command through and names the ignored binding rules on stderr when the binding has no guard section', () => {
+	const root = realpathSync(mkdtempSync(join(guardTmp, 'no-guard-section-')));
+	const binding = parseYaml(readFileSync(join(repoRoot, 'harness', 'project.yaml'), 'utf8'));
+	delete binding.guard;
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+
+	const result = runHook(GUARD_HOOK, guardPayload('git status', root), guardEnv({ CLAUDE_PROJECT_DIR: root, GIT_CEILING_DIRECTORIES: guardTmp }), root);
+
+	assert.equal(result.code, ALLOW, result.stderr);
+	assert.equal(result.stdout, '');
+	assert.ok(
+		result.stderr.startsWith(`danger-guard: guard.rules of ${root}/harness/project.yaml ignored:`),
+		`stderr does not start with the ignored-rules notice: ${result.stderr}`,
+	);
+	assert.equal(result.stderr.trimEnd().split('\n').length, 1, result.stderr);
+});
+
 test('danger-guard fails open when node is missing from PATH', () => {
 	const result = spawnSync('/bin/bash', [join(hooksDir, GUARD_HOOK)], {
 		input: JSON.stringify(guardPayload('git reset --hard', guardRepo)),
@@ -2488,8 +2745,11 @@ test('record-approval-wait exits 0 silently on garbage stdin and when node is mi
 	}
 });
 
-function runApprovalShimWithNodeStub(env, { hook = APPROVAL_HOOK, payload = toolPayload('git reset --hard', { cwd: hookSandbox }) } = {}) {
-	const directory = pathWithout([]);
+function runApprovalShimWithNodeStub(
+	env,
+	{ hook = APPROVAL_HOOK, payload = toolPayload('git reset --hard', { cwd: hookSandbox }), cwd = hookSandbox, extraTools = [] } = {},
+) {
+	const directory = pathWithout([], extraTools);
 	const marker = join(directory, 'node-started');
 	writeFileSync(join(directory, 'node'), `#!/bin/sh\nprintf started > '${marker}'\nexit 0\n`);
 	chmodSync(join(directory, 'node'), 0o755);
@@ -2497,7 +2757,7 @@ function runApprovalShimWithNodeStub(env, { hook = APPROVAL_HOOK, payload = tool
 		const result = spawnSync(join(directory, 'bash'), [join(hooksDir, hook)], {
 			input: JSON.stringify(payload),
 			encoding: 'utf8',
-			cwd: hookSandbox,
+			cwd,
 			env: { PATH: directory, HOME: guardHome, ...env },
 		});
 		return { code: result.status, stdout: result.stdout, stderr: result.stderr, nodeStarted: existsSync(marker) };
@@ -2528,6 +2788,32 @@ test('record-approval-wait starts node when CLAUDE_PROJECT_DIR has an approvals 
 	assert.equal(withLog.nodeStarted, true, 'log present: node is started');
 	assertSilentExit(unset, 'CLAUDE_PROJECT_DIR unset');
 	assert.equal(unset.nodeStarted, true, 'CLAUDE_PROJECT_DIR unset: node is started');
+});
+
+function runApprovalShimInRepositorySubdirectory({ repositoryHoldsLog }) {
+	const repository = approvalProject({ git: true });
+	if (repositoryHoldsLog) writeFileSync(approvalFile(repository), askLine());
+	const subdirectory = join(repository, 'zz', 'nested');
+	mkdirSync(subdirectory, { recursive: true });
+	const withoutLog = approvalProject();
+	return runApprovalShimWithNodeStub(
+		{ CLAUDE_PROJECT_DIR: withoutLog, GIT_CEILING_DIRECTORIES: approvalTmp },
+		{ cwd: subdirectory, extraTools: ['git'], payload: toolPayload('git reset --hard', { cwd: subdirectory }) },
+	);
+}
+
+test('record-approval-wait starts node when CLAUDE_PROJECT_DIR has no approvals log and the git top level of its working directory holds one', () => {
+	const result = runApprovalShimInRepositorySubdirectory({ repositoryHoldsLog: true });
+
+	assertSilentExit(result, 'log at the git top level');
+	assert.equal(result.nodeStarted, true, 'log at the git top level: node is started');
+});
+
+test('record-approval-wait exits before starting node when neither CLAUDE_PROJECT_DIR nor the git top level of its working directory holds an approvals log', () => {
+	const result = runApprovalShimInRepositorySubdirectory({ repositoryHoldsLog: false });
+
+	assertSilentExit(result, 'no log anywhere');
+	assert.equal(result.nodeStarted, false, 'no log anywhere: node is not started');
 });
 
 test('codex-dispatch records its ask in the disposable project and never in the real repository approvals log', () => {
@@ -4036,7 +4322,7 @@ test('start-otel-receiver gives up on a listener that accepts and never answers,
 	}
 });
 
-test('start-otel-receiver starts exactly the receiver script with no --port when FLUXPUT_OTEL_RECEIVER_PORT is unset or invalid', async () => {
+test('start-otel-receiver starts exactly the receiver script with no --port when AGENT_FACTORY_OTEL_RECEIVER_PORT is unset or invalid', async () => {
 	const root = receiverProject();
 	try {
 		for (const value of [undefined, '', '0', '01', '-1', '1.5', 'abc', '65536']) {
@@ -4064,7 +4350,7 @@ test('start-otel-receiver starts exactly the receiver script with no --port when
 	}
 });
 
-test('receiver-health port prints a valid FLUXPUT_OTEL_RECEIVER_PORT exactly and prints nothing for an unset or invalid one', async () => {
+test('receiver-health port prints a valid AGENT_FACTORY_OTEL_RECEIVER_PORT exactly and prints nothing for an unset or invalid one', async () => {
 	for (const value of ['1', '8080', '65535']) {
 		assert.deepEqual(await runReceiverHealth(['port'], { env: guardEnv({ [RECEIVER_PORT_VARIABLE]: value }) }), { code: 0, stdout: value }, value);
 	}
@@ -4105,7 +4391,7 @@ function portEnv(port) {
 	return guardEnv({ [RECEIVER_PORT_VARIABLE]: String(port) });
 }
 
-test('receiver-health answers probes the port of FLUXPUT_OTEL_RECEIVER_PORT: exit 0 when the receiver of the root answers there and 1 when it answers with another receiver id', async () => {
+test('receiver-health answers probes the port of AGENT_FACTORY_OTEL_RECEIVER_PORT: exit 0 when the receiver of the root answers there and 1 when it answers with another receiver id', async () => {
 	const root = receiverProject();
 	const receiver = await answeringReceiver(join(root, 'otel-events.jsonl'));
 	try {
@@ -4120,7 +4406,7 @@ test('receiver-health answers probes the port of FLUXPUT_OTEL_RECEIVER_PORT: exi
 	}
 });
 
-test('receiver-health answers exits 1 when the project receiver answers on another port than FLUXPUT_OTEL_RECEIVER_PORT', async () => {
+test('receiver-health answers exits 1 when the project receiver answers on another port than AGENT_FACTORY_OTEL_RECEIVER_PORT', async () => {
 	const root = receiverProject();
 	const receiver = await answeringReceiver(join(root, 'otel-events.jsonl'));
 	try {

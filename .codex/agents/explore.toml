@@ -37,7 +37,7 @@ You are a read-only exploration agent. The leader hands you a focused question a
 
 ## Project skills (load on demand)
 
-None registered for this role in `roles.yaml`.
+None registered for this role in `harness/overrides/roles.yaml`.
 
 ## Platform notes (Codex)
 

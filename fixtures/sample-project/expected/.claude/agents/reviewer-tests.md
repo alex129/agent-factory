@@ -287,4 +287,4 @@ When your lens template says the block changes what a user sees, check that the 
 
 ## Project skills (load on demand)
 
-None registered for this role in `roles.yaml`.
+None registered for this role in `harness/overrides/roles.yaml`.

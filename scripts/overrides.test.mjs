@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -19,6 +19,9 @@ const CORE_ROLE_HOOK = 'block-unscoped-verification';
 const DOMAIN_SKILL = 'zz-domain-skill';
 const EXTRA_HOOK = 'check-locale';
 const EXTRA_HOOK_TEXT = '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n';
+const REJECTED_COMMAND = 'LC_ALL=C sort zz.txt';
+const REJECTING_HOOK_TEXT = '#!/usr/bin/env bash\ncase "$(cat)" in\n  *LC_ALL=C*) echo "Blocked: run the command with the project locale." >&2; exit 2 ;;\nesac\nexit 0\n';
+const NON_EXECUTABLE_MODE = 0o644;
 const OVERLAY_TIER = 'support';
 const OVERLAY_EFFORT = 'swift';
 const CLAUDE_ROLE = `.claude/agents/${ROLE}.md`;
@@ -33,6 +36,9 @@ const SLOT_AFTER = 'ZZ-SLOT-AFTER';
 const SLOT_TEXT = 'Zz project rule from the slot.';
 const INSTRUCTION_OUTPUTS = ['CLAUDE.md', 'AGENTS.md'];
 const GENERATED_OUTPUTS = ['CLAUDE.md', 'AGENTS.md', '.claude', '.codex', '.agent-factory', 'openspec/config.yaml'];
+const MANAGED_BEGIN_PREFIX = '# BEGIN harness-generated';
+const LEGACY_MANAGED_BEGIN = `${MANAGED_BEGIN_PREFIX} (managed by x)`;
+const MANAGED_END = '# END harness-generated';
 
 const roots = [];
 
@@ -173,6 +179,26 @@ describe('roles overlay', () => {
 		);
 	});
 
+	test('should vendor a project hook committed without the executable bit so its Claude hook command runs and blocks a payload the hook rejects', () => {
+		const project = packageBindingProject();
+		writeProjectFile(project, OVERLAY_FILE, `${ROLE}:\n  hooks:\n    - ${EXTRA_HOOK}\n`);
+		writeProjectFile(project, `${PROJECT_HOOKS_DIR}/${EXTRA_HOOK}.sh`, REJECTING_HOOK_TEXT);
+		chmodSync(join(project, PROJECT_HOOKS_DIR, `${EXTRA_HOOK}.sh`), NON_EXECUTABLE_MODE);
+		const out = tempDir('overrides-out-');
+		const build = runBuild(['--project', project, '--out', out]);
+		assert.equal(build.status, 0, build.output);
+		const command = `${CLAUDE_HOOK_COMMAND_PREFIX}/${EXTRA_HOOK}.sh`;
+		assert.ok(frontmatterOf(readFileSync(join(out, CLAUDE_ROLE), 'utf8')).includes(`command: "${command}"`), `${CLAUDE_ROLE} does not register ${command}`);
+		const run = spawnSync('sh', ['-c', command], {
+			cwd: out,
+			input: JSON.stringify({ tool_input: { command: REJECTED_COMMAND } }),
+			env: { ...process.env, CLAUDE_PROJECT_DIR: out },
+			encoding: 'utf8',
+		});
+		assert.equal(run.status, 2, `${command} exited ${run.status}: ${run.stderr}`);
+		assert.match(run.stderr, /^Blocked:/);
+	});
+
 	test("should register a leader overlay hook in the codex dispatch fallback arm next to the leader's core hooks", () => {
 		const project = packageBindingProject();
 		writeProjectFile(project, OVERLAY_FILE, `leader:\n  hooks:\n    - ${EXTRA_HOOK}\n`);
@@ -285,5 +311,26 @@ describe('extension slots', () => {
 			[],
 			texts.get('error') ?? 'the empty slot left a line',
 		);
+	});
+});
+
+describe('overlay tiers and legacy managed blocks', () => {
+	test('should fail the build naming the overlay key, the value, the provider file and its allowed tiers when the overlay sets a model tier that provider has no tier for', () => {
+		const project = packageBindingProject();
+		writeProjectFile(project, OVERLAY_FILE, `${ROLE}:\n  model_tier: zz\n`);
+		const allowed = Object.keys(providerConfig('claude').tiers).join(', ');
+		assertBuildFailsNaming(project, [`harness/overrides/roles.yaml: "${ROLE}.model_tier" is "zz", not a key of tiers in providers/claude.yaml (allowed: ${allowed})`]);
+		assert.equal(allowed, 'prime, orchestrator, builder, support');
+	});
+
+	test('should replace a legacy managed block of .gitignore in place so the output holds exactly one begin line', () => {
+		const project = packageBindingProject();
+		writeProjectFile(project, '.gitignore', `node_modules/\n${LEGACY_MANAGED_BEGIN}\nlegacy-entry/\n${MANAGED_END}\n`);
+		const gitignore = buildOut(project)('.gitignore');
+		assert.deepEqual(
+			gitignore.split('\n').filter((line) => line.startsWith(MANAGED_BEGIN_PREFIX)),
+			['# BEGIN harness-generated (managed by agent-factory build)'],
+		);
+		assert.doesNotMatch(gitignore, /legacy-entry/);
 	});
 });

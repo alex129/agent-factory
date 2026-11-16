@@ -387,7 +387,7 @@ The design skills the digest may list from the imported third-party guides (`doc
 
 ## Project skills (load on demand)
 
-None registered for this role in `roles.yaml`.
+None registered for this role in `harness/overrides/roles.yaml`.
 
 ## Platform notes (Codex)
 

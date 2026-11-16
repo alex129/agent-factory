@@ -492,6 +492,43 @@ reports:
     ready_to_merge: Lista para mergear.
     proposal_audit_fresh: 'La auditoría de la propuesta ya cubre este PR: `review.md` está al día con los artefactos del head y su veredicto es APPROVED, así que no se repite la revisión.'
     sealed_review: 'Sellada: revisada en el flujo de implementación (Review-Seal en <commit>).'
+    metrics:
+      phases_header: "| fase | inicio | fin | duración (min) | inactivo (min) |"
+      rounds_header: "| ronda | tipo | inicio | fin | duración (min) | critical | warning | confirmed | refuted | por lente |"
+      resumed_round: (reanudada)
+      "yes": sí
+      counters: Contadores
+      diff_files: ficheros
+      resumed: Reanudada
+      verdict: Veredicto
+      approvals: Aprobaciones
+      approvals_wait: espera
+      quality_signals: Señales de calidad
+      post_merge_bugs: Bugs tras el merge
+      budget_exceeded: "Presupuesto: excedido — coste <cost>, umbral <threshold> (tamaño <size>)"
+      ctx_options: Opciones de ctx
+      no_ctx_options: ninguna
+      tokens_by_role: Tokens por rol
+      tokens_by_phase: Tokens por fase
+      role: rol
+      phase: fase
+      token_columns: "entrada | salida | lectura caché | escritura caché | % caché | total | coste"
+      no_phase: sin fase
+      unknown: desconocido
+      no_price: sin precio
+      partial: (parcial)
+      not_measured: no medido
+      not_recorded: no registrado
+      idle_not_measured: tokens no medidos
+      no_receiver: receptor no disponible
+      no_sessions: sin sesiones
+      telemetry_off: telemetría no activada
+      not_observed: no observado
+      post_merge_pending: reservado para una rutina posterior al merge
+      no_size: sin tamaño
+      no_verdict: sin veredicto
+      unreadable_events_log: registro de eventos no legible
+      no_agent_requests: el agente no tiene peticiones en el registro de eventos
   notifications:
     tool: Slack
     unattended: Slack DM

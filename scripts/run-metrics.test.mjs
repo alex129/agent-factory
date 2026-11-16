@@ -808,7 +808,7 @@ describe('main', () => {
 			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
 			assert.equal(stdout, '');
 			assert.match(stderr, /^run-metrics: unknown argument /);
-			assert.match(stderr, /usage: node scripts\/harness\/run-metrics\.mjs \[--json\]/);
+			assert.match(stderr, /usage: node \.agent-factory\/scripts\/run-metrics\.mjs \[--json\]/);
 		}
 	});
 
@@ -1046,7 +1046,7 @@ describe('main', () => {
 
 			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
 			assert.equal(stdout, '');
-			assert.match(stderr, /usage: node scripts\/harness\/run-metrics\.mjs/);
+			assert.match(stderr, /usage: node \.agent-factory\/scripts\/run-metrics\.mjs/);
 			assert.match(stderr, /approvals <file>/);
 		}
 	});
@@ -1076,6 +1076,20 @@ describe('main', () => {
 });
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.mjs');
+const SPANISH_SECTION_LABELS = [
+	'| fase |',
+	'duración (min)',
+	'inactivo (min)',
+	'| ronda |',
+	'por lente',
+	'- Contadores:',
+	'- Reanudada:',
+	'- Veredicto:',
+	'- Aprobaciones:',
+	'- Señales de calidad:',
+	'Tokens por rol',
+	'telemetría no activada',
+];
 
 const opus = 'claude-opus-5-5';
 
@@ -5422,6 +5436,30 @@ describe('section texts of the project binding', () => {
 		assert.deepEqual(
 			{ heading: parts[0], tokens: parts.includes('Tokens: zz unmeasured [telemetría no activada]') },
 			{ heading: '## Zz Run Figures', tokens: true },
+			result.stdout,
+		);
+	});
+
+	test('should render the tables, bullets and token labels with no Spanish label when the project binding reports in English', () => {
+		const englishBinding = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'second-project', 'harness', 'project.yaml'), 'utf8');
+		assert.equal(parseYaml(englishBinding).reports.language, 'en');
+
+		const result = withTokensRun({ events: [] }, ({ log, metricsFile }) => {
+			const project = dirname(dirname(metricsFile));
+			mkdirSync(join(project, 'harness'));
+			writeFileSync(join(project, 'harness', 'project.yaml'), englishBinding);
+			return spawnSync(process.execPath, [scriptPath, 'section', log, metricsFile], {
+				cwd: project,
+				env: { ...process.env, CLAUDE_PROJECT_DIR: project, GIT_CEILING_DIRECTORIES: dirname(project) },
+				encoding: 'utf8',
+			});
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(result.stdout.startsWith('## Metrics\n'), result.stdout);
+		assert.deepEqual(
+			SPANISH_SECTION_LABELS.filter((label) => result.stdout.includes(label)),
+			[],
 			result.stdout,
 		);
 	});

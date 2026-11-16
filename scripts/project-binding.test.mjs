@@ -44,6 +44,7 @@ import {
 	resolveProjectKey,
 	validateProjectBinding,
 } from './project-binding.mjs';
+import { DEFAULT_METRICS_LABELS } from './run-metrics-labels.mjs';
 
 const OPENSPEC_CONFIG = 'openspec/config.yaml';
 const CLAUDE_LEADER = '.claude/agents/leader.md';
@@ -1906,7 +1907,7 @@ describe('Environment Config columns', () => {
 		const cells = configRow(loadProjectBinding(REPO_ROOT), 'harness');
 		assert.deepEqual(
 			{
-				sources: ['harness/', 'scripts/harness/', '.agents/skills/', '.claude/routines/', 'docs/harness/'].filter(
+				sources: ['harness/', '.agents/skills/'].filter(
 					(path) => !cells[5].split(', ').includes(`\`${path}\``),
 				),
 				paths: cells[5],
@@ -2422,14 +2423,7 @@ describe('environment paths read by the dependency-free reader', () => {
 
 	test('should give the build harness environment the paths of HARNESS_ENVIRONMENT_PATHS when the build defines the harness row', () => {
 		assert.equal(HARNESS_ENVIRONMENT.paths, HARNESS_ENVIRONMENT_PATHS);
-		assert.deepEqual(HARNESS_ENVIRONMENT_PATHS, [
-			'harness/',
-			'scripts/harness/',
-			'.agents/skills/',
-			'.claude/routines/',
-			'docs/harness/',
-			'harness/skill-evals/',
-		]);
+		assert.deepEqual(HARNESS_ENVIRONMENT_PATHS, ['harness/', '.agents/skills/']);
 	});
 
 	test('should read a block list and a flow list of quoted and plain scalars when each sequence item holds the field', () => {
@@ -2577,4 +2571,21 @@ describe('environment-named verification keys', () => {
 			assert.match(rest, entry, `failure "${message}" does not name the entry key`);
 		});
 	}
+});
+
+describe('guard patterns and metrics labels of the binding', () => {
+	test('should reject a binding whose guard rule pattern does not compile naming the rule pattern key and the regular expression error', () => {
+		const regExpError = failureMessage(() => new RegExp('('));
+		const message = parsedBindingFailure((binding) => {
+			binding.guard.rules = [{ id: 'zz', pattern: '(', reason: 'r' }];
+		});
+		assert.equal(message, `harness/project.yaml: guard.rules[zz].pattern is not a valid regular expression: ${regExpError}`);
+	});
+
+	test('should reject a binding whose metrics labels hold an unknown key naming the key and every metrics label', () => {
+		const message = parsedBindingFailure((binding) => {
+			binding.reports.texts.metrics = { zz: 'x' };
+		});
+		assert.equal(message, `harness/project.yaml: reports.texts.metrics.zz is not a metrics label (labels: ${Object.keys(DEFAULT_METRICS_LABELS).join(', ')})`);
+	});
 });

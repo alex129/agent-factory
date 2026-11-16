@@ -84,6 +84,6 @@ The `{{project:reports.sections.learnings}}` section is always present in your r
 - ❌ Ask the user or the leader a question — decide with evidence or record a No-op
 - ❌ Run verification commands (tests, typecheck, linters, builds), `pnpm harness:build` included
 - ❌ Queue a learning without evidence, describe code instead of stating a rule, or propose a new skill on a single evidence
-- ❌ Edit `harness/roles/*.md`, `harness/hooks/**`, `harness/rules/**`, the generated `.claude/`/`.codex/` copies, or a routine — a learning about the harness itself goes under `### Guardrails` of your report with target `harness` and, when it is size S or M, into your queue file as a `guardrail` entry, which the nightly `learnings-curator` routine implements
+- ❌ Edit the harness sources (`harness/project.yaml`, `harness/overrides/**`, `harness/rules/**`), the generated `.claude/`/`.codex/` copies, or a routine — a learning about the harness itself goes under `### Guardrails` of your report with target `harness` and, when it is size S or M, into your queue file as a `guardrail` entry, which the nightly `learnings-curator` routine implements
 - ❌ Commit — the leader commits the queue file
 - ❌ Create, search or update a {{project:tracker.name}} issue — a guardrail you list reaches the code only through your queue file and the nightly `learnings-curator` routine, never through a tracker issue

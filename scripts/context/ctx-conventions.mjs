@@ -28,7 +28,8 @@ export function environmentOf(root, id) {
 }
 
 function conventionsFileOf(environment) {
-	return path.posix.join(environment.docs.path, environment.docs.conventions ?? environment.docs.read_in_full[0]);
+	const name = environment.docs.conventions ?? environment.docs.read_in_full[0];
+	return name === undefined ? null : path.posix.join(environment.docs.path, name);
 }
 
 function stemOf(word) {
@@ -72,6 +73,7 @@ function documentSections(lines) {
 
 export function conventionsSections(root, environment, file) {
 	const docFile = conventionsFileOf(environment);
+	if (docFile === null) return [section(`## conventions ${environment.id}`, [`${environment.id} names no conventions doc`])];
 	const keywords = pathKeywords(file, environment);
 	const matching = documentSections(readConventions(root, docFile)).filter(({ title }) => keywordsOf(title).some((word) => keywords.has(word)));
 	if (matching.length === 0) return [section(`## conventions ${environment.id}`, [`${docFile}: no section matches ${file}`])];
@@ -94,6 +96,7 @@ function addedTextByConventions(environments, codeLines) {
 	for (const [file, lines] of codeLines) {
 		for (const environment of environments.filter(({ paths }) => paths.some((prefix) => file.startsWith(prefix)))) {
 			const docFile = conventionsFileOf(environment);
+			if (docFile === null) continue;
 			byConventions.set(docFile, [...(byConventions.get(docFile) ?? []), ...lines]);
 		}
 	}

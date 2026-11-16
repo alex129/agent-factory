@@ -227,7 +227,7 @@ The `json verdict` block holds exactly one object with exactly the fields `id`, 
 
 ## Project skills (load on demand)
 
-None registered for this role in `roles.yaml`.
+None registered for this role in `harness/overrides/roles.yaml`.
 
 ## Platform notes (Codex)
 

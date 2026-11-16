@@ -23,6 +23,13 @@ const FIXTURE_MARKERS = {
 	},
 };
 const FIXTURES = Object.keys(FIXTURE_MARKERS);
+const CONSUMER_FIXTURE = 'second-project';
+const LEADER_OUTPUTS = ['.claude/agents/leader.md', '.codex/agents/leader.md'];
+const PACKAGE_HARNESS_GATE = 'pnpm harness:build && pnpm harness:check && pnpm harness:test';
+const PINNED_CLI = 'pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version)';
+const PINNED_CLI_HARNESS_GATE = `${PINNED_CLI} build && ${PINNED_CLI} check && ${PINNED_CLI} test`;
+const HARNESS_ROW_PREFIX = '| harness |';
+const ENVIRONMENT_CONFIG_HEADING = '## Environment Config';
 
 const roots = [];
 const builds = new Map();
@@ -92,4 +99,28 @@ describe('fixture projects stay apart', () => {
 			assert.deepEqual(leaks, []);
 		});
 	}
+});
+
+describe('leader gate of a consumer project', () => {
+	test(`should name no package-only harness script gate in the leader of ${CONSUMER_FIXTURE}, which declares no harness environment`, () => {
+		const out = builtFixture(CONSUMER_FIXTURE);
+		assert.deepEqual(
+			LEADER_OUTPUTS.filter((relative) => readFileSync(join(out, relative), 'utf8').includes(PACKAGE_HARNESS_GATE)),
+			[],
+		);
+	});
+
+	test(`should give the harness row of the leader of ${CONSUMER_FIXTURE} the gate that runs the pinned package CLI build, check and test`, () => {
+		const out = builtFixture(CONSUMER_FIXTURE);
+		const harnessRows = (relative) => {
+			const lines = readFileSync(join(out, relative), 'utf8').split('\n');
+			const start = lines.indexOf(ENVIRONMENT_CONFIG_HEADING);
+			const end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+			return lines.slice(start, end).filter((line) => line.startsWith(HARNESS_ROW_PREFIX));
+		};
+		assert.deepEqual(
+			LEADER_OUTPUTS.map((relative) => [relative, harnessRows(relative).map((row) => row.includes(`\`${PINNED_CLI_HARNESS_GATE}\``))]),
+			LEADER_OUTPUTS.map((relative) => [relative, [true]]),
+		);
+	});
 });

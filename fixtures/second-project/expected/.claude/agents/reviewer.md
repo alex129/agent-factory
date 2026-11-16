@@ -288,4 +288,4 @@ The `Artifact` cell is the path relative to the change folder (`design.md`, `spe
 
 ## Project skills (load on demand)
 
-None registered for this role in `roles.yaml`.
+None registered for this role in `harness/overrides/roles.yaml`.

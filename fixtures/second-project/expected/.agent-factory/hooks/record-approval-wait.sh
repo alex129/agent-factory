@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 
-if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ ! -f "$CLAUDE_PROJECT_DIR/openspec/progress/approvals.md" ]; then
-	exit 0
+log='openspec/progress/approvals.md'
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ ! -f "$CLAUDE_PROJECT_DIR/$log" ]; then
+	top=$(git rev-parse --show-toplevel 2>/dev/null)
+	if [ -z "$top" ] || [ ! -f "$top/$log" ]; then
+		exit 0
+	fi
 fi
 
 command -v node >/dev/null 2>&1 || exit 0

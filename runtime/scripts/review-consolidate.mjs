@@ -7522,9 +7522,17 @@ function sequenceItemScalarLists(text, key, field) {
 
 // scripts/project-root.mjs
 import { execFileSync } from "node:child_process";
+var GIT_ROOT_TIMEOUT_MS = 2e3;
 function gitTopLevel(cwd) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ROOT_TIMEOUT_MS
+    }).trim();
   } catch {
     return "";
   }
@@ -7550,14 +7558,7 @@ var parseYaml = await Promise.resolve().then(() => __toESM(require_dist(), 1)).t
   }
 );
 var HARNESS_ENVIRONMENT_ID = "harness";
-var HARNESS_ENVIRONMENT_PATHS = [
-  "harness/",
-  "scripts/harness/",
-  ".agents/skills/",
-  ".claude/routines/",
-  "docs/harness/",
-  "harness/skill-evals/"
-];
+var HARNESS_ENVIRONMENT_PATHS = ["harness/", ".agents/skills/"];
 var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
 var ENVIRONMENT_PATHS_FIELD = "paths";
 var STRING = { type: "string" };

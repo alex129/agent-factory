@@ -7367,16 +7367,45 @@ var require_dist = __commonJS({
 });
 
 // scripts/run-metrics.mjs
-import { execFileSync as execFileSync5 } from "node:child_process";
+import { execFileSync as execFileSync4 } from "node:child_process";
 import { readFileSync as readFileSync5 } from "node:fs";
 import { dirname, join as join5 } from "node:path";
 import { fileURLToPath as fileURLToPath2, pathToFileURL as pathToFileURL3 } from "node:url";
 
 // hooks/lib/approval-log.mjs
-import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
+// scripts/project-root.mjs
+import { execFileSync } from "node:child_process";
+var GIT_ROOT_TIMEOUT_MS = 2e3;
+function gitTopLevel(cwd) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  try {
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ROOT_TIMEOUT_MS
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+function resolveProjectRoot({ cwd = process.cwd(), env = process.env } = {}) {
+  const topLevel = gitTopLevel(cwd);
+  if (topLevel !== "") return topLevel;
+  const projectDir = env.CLAUDE_PROJECT_DIR;
+  if (typeof projectDir === "string" && projectDir !== "") return projectDir;
+  throw new Error(`cannot resolve the project root: ${cwd} is not inside a git work tree and CLAUDE_PROJECT_DIR is not set`);
+}
+var cachedRoot = null;
+function projectRoot() {
+  if (cachedRoot === null) cachedRoot = resolveProjectRoot();
+  return cachedRoot;
+}
 
 // hooks/lib/json-lines.mjs
 function parseJsonLines(text) {
@@ -7396,32 +7425,18 @@ var DONE_MODE = "done";
 var ASK_EVENT = "ask";
 var DONE_EVENT = "done";
 var APPROVALS_LOG_NAME = "approvals.md";
-var GIT_ROOT_TIMEOUT_MS = 2e3;
 var progressDirectory = (root) => join(root, "openspec", "progress");
 function approvalLogPath(root) {
   return join(progressDirectory(root), APPROVALS_LOG_NAME);
 }
-function gitTopLevel(cwd) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
-  try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: GIT_ROOT_TIMEOUT_MS
-    }).trim();
-  } catch {
-    return "";
-  }
-}
 var isNonEmptyString = (value) => typeof value === "string" && value !== "";
 var resolvedCwd = (cwd) => resolve(isNonEmptyString(cwd) ? cwd : process.cwd());
-function projectRoot(payload, env) {
-  const topLevel = gitTopLevel(resolvedCwd(payload?.cwd));
-  if (topLevel !== "") return topLevel;
-  if (isNonEmptyString(env.CLAUDE_PROJECT_DIR)) return env.CLAUDE_PROJECT_DIR;
-  return null;
+function projectRoot2(payload, env) {
+  try {
+    return resolveProjectRoot({ cwd: resolvedCwd(payload?.cwd), env });
+  } catch {
+    return null;
+  }
 }
 var toolCallOf = (payload) => ({
   id: payload?.tool_use_id ?? null,
@@ -7450,7 +7465,7 @@ function recordDone(payload, { root, now }) {
 }
 function runDone() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
-  recordDone(payload, { root: projectRoot(payload, process.env), now: /* @__PURE__ */ new Date() });
+  recordDone(payload, { root: projectRoot2(payload, process.env), now: /* @__PURE__ */ new Date() });
 }
 if (process.argv[1] && basename(process.argv[1]) === MODULE_FILE && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === DONE_MODE) {
   try {
@@ -7501,7 +7516,7 @@ function recordSession(payload, { root }) {
 }
 function runRecord() {
   const payload = JSON.parse(readFileSync2(0, "utf8"));
-  const root = projectRoot(payload, process.env);
+  const root = projectRoot2(payload, process.env);
   if (root !== null) recordSession(payload, { root });
 }
 if (process.argv[1] && basename2(process.argv[1]) === MODULE_FILE2 && import.meta.url === pathToFileURL2(process.argv[1]).href && process.argv[2] === RECORD_MODE) {
@@ -7568,26 +7583,50 @@ import path from "node:path";
 // scripts/binding-text-reader.mjs
 var PROJECT_BINDING_FILE = "harness/project.yaml";
 
-// scripts/project-root.mjs
-import { execFileSync as execFileSync3 } from "node:child_process";
-function gitTopLevel2(cwd) {
-  try {
-    return execFileSync3("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    return "";
-  }
-}
-function resolveProjectRoot({ cwd = process.cwd(), env = process.env } = {}) {
-  const topLevel = gitTopLevel2(cwd);
-  if (topLevel !== "") return topLevel;
-  const projectDir = env.CLAUDE_PROJECT_DIR;
-  if (typeof projectDir === "string" && projectDir !== "") return projectDir;
-  throw new Error(`cannot resolve the project root: ${cwd} is not inside a git work tree and CLAUDE_PROJECT_DIR is not set`);
-}
-var cachedRoot = null;
-function projectRoot2() {
-  if (cachedRoot === null) cachedRoot = resolveProjectRoot();
-  return cachedRoot;
+// scripts/run-metrics-labels.mjs
+var METRICS_LABELS_KEY = "reports.texts.metrics";
+var DEFAULT_METRICS_LABELS = {
+  phases_header: "| phase | start | end | duration (min) | idle (min) |",
+  rounds_header: "| round | kind | start | end | duration (min) | critical | warning | confirmed | refuted | by lens |",
+  resumed_round: "(resumed)",
+  yes: "yes",
+  no: "no",
+  counters: "Counters",
+  diff: "Diff",
+  diff_files: "files",
+  resumed: "Resumed",
+  verdict: "Verdict",
+  approvals: "Approvals",
+  approvals_wait: "wait",
+  quality_signals: "Quality signals",
+  post_merge_bugs: "Bugs after the merge",
+  budget_exceeded: "Budget: exceeded \u2014 cost <cost>, threshold <threshold> (size <size>)",
+  ctx_options: "ctx options",
+  no_ctx_options: "none",
+  tokens_by_role: "Tokens by role",
+  tokens_by_phase: "Tokens by phase",
+  role: "role",
+  phase: "phase",
+  token_columns: "input | output | cache read | cache write | % cache | total | cost",
+  no_phase: "no phase",
+  unknown: "unknown",
+  no_price: "no price",
+  partial: "(partial)",
+  not_measured: "not measured",
+  not_recorded: "not recorded",
+  idle_not_measured: "tokens not measured",
+  no_receiver: "receiver not available",
+  no_sessions: "no sessions",
+  telemetry_off: "telemetry not enabled",
+  not_observed: "not observed",
+  post_merge_pending: "reserved for a routine after the merge",
+  no_size: "no size",
+  no_verdict: "no verdict",
+  unreadable_events_log: "events log not readable",
+  no_agent_requests: "the agent has no requests in the events log"
+};
+function metricsLabelsOf(binding) {
+  return { ...DEFAULT_METRICS_LABELS, ...binding?.reports?.texts?.metrics ?? {} };
 }
 
 // scripts/project-binding.mjs
@@ -7604,6 +7643,8 @@ var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
 var LITERAL_TELEMETRY_FIELDS = ["receiver_id", "events_log"];
 var LITERAL_GRAPH_FIELDS = ["unpack", "install", "install_fallback"];
 var LITERAL_GUARD_RULE_FIELDS = ["id", "pattern", "reason"];
+var LITERAL_VERIFICATION_FIELDS = ["integration", "e2e", "burn_in"];
+var LITERAL_CI_FIELDS = ["format_files", "lint_files"];
 var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
@@ -7844,10 +7885,19 @@ function assertLiteralValues(binding) {
         value
       ])
     ),
-    ...(Array.isArray(binding?.environments) ? binding.environments : []).map((environment, index) => [
-      `${itemPath("environments", environment, index, "id")}.verification.integration`,
-      environment?.verification?.integration
-    ]),
+    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
+      (environment, index) => LITERAL_VERIFICATION_FIELDS.map((field) => [
+        `${itemPath("environments", environment, index, "id")}.verification.${field}`,
+        environment?.verification?.[field]
+      ])
+    ),
+    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
+      (environment, index) => (Array.isArray(environment?.scoped_checks) ? environment.scoped_checks : []).map((value, checkIndex) => [
+        `${itemPath("environments", environment, index, "id")}.scoped_checks[${checkIndex}]`,
+        value
+      ])
+    ),
+    ...LITERAL_CI_FIELDS.map((field) => [`ci.${field}`, binding?.ci?.[field]]),
     ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
     ...LITERAL_GRAPH_FIELDS.map((field) => [`graph.${field}`, binding?.graph?.[field]]),
     ...(Array.isArray(binding?.code?.roots) ? binding.code.roots : []).map((value, index) => [`code.roots[${index}]`, value]),
@@ -7892,6 +7942,26 @@ function resolveBindingReferences(binding) {
   };
   return resolveValue(binding, "");
 }
+function assertMetricsLabels(binding) {
+  const labels = binding.reports.texts.metrics;
+  if (labels === void 0) return;
+  if (!isPlainObject(labels)) throw bindingError(METRICS_LABELS_KEY, "must be a mapping of metrics label keys to strings");
+  for (const [key, value] of Object.entries(labels)) {
+    if (!(key in DEFAULT_METRICS_LABELS)) {
+      throw bindingError(`${METRICS_LABELS_KEY}.${key}`, `is not a metrics label (labels: ${Object.keys(DEFAULT_METRICS_LABELS).join(", ")})`);
+    }
+    if (typeof value !== "string") throw bindingError(`${METRICS_LABELS_KEY}.${key}`, "must be a string");
+  }
+}
+function assertGuardPatternsCompile(binding) {
+  binding.guard.rules.forEach((rule, index) => {
+    try {
+      new RegExp(rule.pattern);
+    } catch (error) {
+      throw bindingError(`${itemPath("guard.rules", rule, index, "id")}.pattern`, `is not a valid regular expression: ${error.message}`);
+    }
+  });
+}
 function parseProjectBinding(text) {
   const raw = parseYamlText(text);
   if (!isPlainObject(raw)) throw bindingError("the binding", "must be a mapping");
@@ -7899,6 +7969,8 @@ function parseProjectBinding(text) {
   assertLiteralValues(raw);
   const binding = resolveBindingReferences(raw);
   validateProjectBinding(binding);
+  assertGuardPatternsCompile(binding);
+  assertMetricsLabels(binding);
   return binding;
 }
 function loadProjectBinding(repoRoot) {
@@ -7908,7 +7980,7 @@ function loadProjectBinding(repoRoot) {
 }
 var repositoryBindingCache = /* @__PURE__ */ new Map();
 function loadRepositoryBinding() {
-  const root = projectRoot2();
+  const root = projectRoot();
   if (!repositoryBindingCache.has(root)) repositoryBindingCache.set(root, loadProjectBinding(root));
   return repositoryBindingCache.get(root);
 }
@@ -7996,7 +8068,7 @@ function summarizeApprovals(text) {
 }
 
 // scripts/run-metrics-block.mjs
-import { execFileSync as execFileSync4 } from "node:child_process";
+import { execFileSync as execFileSync3 } from "node:child_process";
 import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:fs";
 import { join as join4 } from "node:path";
 
@@ -8008,6 +8080,7 @@ import { fileURLToPath } from "node:url";
 var PACKAGE_ROOT = path2.resolve(path2.dirname(fileURLToPath(import.meta.url)), "..");
 var RUNTIME_DIR = ".agent-factory";
 var RUNTIME_VERSION_FILE = `${RUNTIME_DIR}/version`;
+var RELEASE_TAG_PREFIX = "v";
 var PROJECT_RULES_ROOT = "harness/rules";
 var OVERRIDES_ROOT = "harness/overrides";
 var PROJECT_SKILL_ROOT = ".agents/skills";
@@ -8037,29 +8110,22 @@ var EMPTY_CELL = "\u2014";
 var TOKEN_FIELDS = ["input", "output", "cacheRead", "cacheCreation"];
 var LEADER_ROLE = "leader";
 var AUXILIARY_ROLE = "auxiliary";
-var UNKNOWN_LABEL = "desconocido";
 var AUXILIARY_QUERY_SOURCE = "auxiliary";
 var NOT_MEASURED_CODEX = "Codex";
-var NOT_MEASURED_NO_RECEIVER = "receptor no disponible";
-var NOT_MEASURED_NO_SESSIONS = "sin sesiones";
-var NOT_MEASURED_TELEMETRY_OFF = "telemetr\xEDa no activada";
 var NOT_MEASURED_TEXT_KEY = "reports.texts.not_measured";
 var NOT_MEASURED_REASON_PLACEHOLDER = "<reason>";
 var CACHE_RATIO_FACTOR = 1e3;
 var PERCENT = 100;
 var MILESTONE_LINE = new RegExp(`^(${PHASES.join("|")}) (start|end) (\\S+)$`);
 var MILESTONE_START = "start";
-var TOKEN_TABLE_COLUMNS = ["entrada", "salida", "lectura cach\xE9", "escritura cach\xE9", "% cach\xE9", "total", "coste"];
 var TOKEN_TABLE_HEADER_RULE = "|---|---|---|---|---|---|---|---|";
-var ROLE_TABLE = { caption: "**Tokens por rol**", label: "rol" };
-var PHASE_TABLE = { caption: "**Tokens por fase**", label: "fase" };
 var TOTAL_LABEL = "total";
-var UNPHASED_LABEL = "sin fase";
-var NO_PRICE = "sin precio";
-var PARTIAL_COST_SUFFIX = " (parcial)";
 var BLANK_LINE_BREAK = "\n\n";
 var TOKENS_PER_PRICE_UNIT = 1e6;
 var COST_PRICE_FIELDS = { input: "input", output: "output", cacheRead: "cacheRead", cacheCreation: "cacheWrite" };
+function repositoryMetricsLabels() {
+  return metricsLabelsOf(loadRepositoryBinding());
+}
 function numberOrZero(value) {
   return Number.isFinite(value) ? value : 0;
 }
@@ -8153,34 +8219,34 @@ function isAuxiliaryQuery(event) {
 function agentKeyOf(event) {
   return agentKey(event.sessionId, event.agentId);
 }
-function roleOf(event, agentTypes) {
+function roleOf(event, agentTypes, unknownLabel = repositoryMetricsLabels().unknown) {
   if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
   if (!hasAgentId(event)) return LEADER_ROLE;
-  return agentTypes.get(agentKeyOf(event)) ?? UNKNOWN_LABEL;
+  return agentTypes.get(agentKeyOf(event)) ?? unknownLabel;
 }
-function modelOf(event) {
-  return typeof event.model === "string" && event.model !== "" ? event.model : UNKNOWN_LABEL;
+function modelOf(event, unknownLabel) {
+  return typeof event.model === "string" && event.model !== "" ? event.model : unknownLabel;
 }
-function collectRunEvents({ events, sessionLog, metricsText, codex }) {
+function collectRunEvents({ events, sessionLog, metricsText, codex }, labels = repositoryMetricsLabels()) {
   if (codex === true) return { unmeasuredReason: NOT_MEASURED_CODEX };
-  if (!Array.isArray(events)) return { unmeasuredReason: NOT_MEASURED_NO_RECEIVER };
+  if (!Array.isArray(events)) return { unmeasuredReason: labels.no_receiver };
   const records = parseJsonLines(sessionLog ?? "");
   const sessions = new Set(records.filter((record) => record.event === SESSION_EVENT).map((record) => record.session));
-  if (sessions.size === 0) return { unmeasuredReason: NOT_MEASURED_NO_SESSIONS };
+  if (sessions.size === 0) return { unmeasuredReason: labels.no_sessions };
   const milestones = parseMilestones(metricsText);
   const runEvents = events.filter(
     (event) => event !== null && typeof event === "object" && sessions.has(event.sessionId) && !isBeforeFirstMilestone(event, milestones)
   );
-  if (runEvents.length === 0) return { unmeasuredReason: NOT_MEASURED_TELEMETRY_OFF };
-  return { unmeasuredReason: null, runEvents, milestones, agentTypes: agentTypesOf(records) };
+  if (runEvents.length === 0) return { unmeasuredReason: labels.telemetry_off };
+  return { unmeasuredReason: null, runEvents, milestones, agentTypes: agentTypesOf(records), unknownLabel: labels.unknown };
 }
-function summarizeCollectedRun({ unmeasuredReason, runEvents, milestones, agentTypes }) {
+function summarizeCollectedRun({ unmeasuredReason, runEvents, milestones, agentTypes, unknownLabel }) {
   if (unmeasuredReason !== null) return unmeasuredTokens(unmeasuredReason);
   return {
     total: bucketOf(runEvents),
-    byRole: bucketsBy(runEvents, (event) => roleOf(event, agentTypes)),
+    byRole: bucketsBy(runEvents, (event) => roleOf(event, agentTypes, unknownLabel)),
     byPhase: bucketsBy(runEvents, (event) => phaseOf(event, milestones)),
-    byModel: bucketsBy(runEvents, modelOf),
+    byModel: bucketsBy(runEvents, (event) => modelOf(event, unknownLabel)),
     unmeasuredReason: null
   };
 }
@@ -8199,8 +8265,8 @@ function bucketCost(bucket, price) {
 function formatDollars(dollars) {
   return dollars === null ? EMPTY_CELL : `$${dollars.toFixed(2)}`;
 }
-function pricedModelsOf(events, prices) {
-  return Object.entries(bucketsBy(events, modelOf)).map(([model, bucket]) => ({ bucket, price: priceOf(model, prices) }));
+function pricedModelsOf(events, prices, unknownLabel) {
+  return Object.entries(bucketsBy(events, (event) => modelOf(event, unknownLabel))).map(([model, bucket]) => ({ bucket, price: priceOf(model, prices) }));
 }
 function dollarsOf(pricedModels) {
   return pricedModels.reduce((sum, { bucket, price }) => sum + bucketCost(bucket, price), 0);
@@ -8208,38 +8274,38 @@ function dollarsOf(pricedModels) {
 function isPriced({ price }) {
   return price !== null;
 }
-function rowCost(events, prices) {
-  const models = pricedModelsOf(events, prices);
+function rowCost(events, prices, unknownLabel) {
+  const models = pricedModelsOf(events, prices, unknownLabel);
   return models.every(isPriced) ? dollarsOf(models) : null;
 }
-function totalCost(events, prices) {
-  const models = pricedModelsOf(events, prices);
+function totalCost(events, prices, unknownLabel) {
+  const models = pricedModelsOf(events, prices, unknownLabel);
   const priced = models.filter(isPriced);
   return { dollars: priced.length === 0 ? null : dollarsOf(priced), partial: priced.length < models.length };
 }
-function rowCostsBy(events, labelOf, prices) {
-  return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, rowCost(group, prices)]));
+function rowCostsBy(events, labelOf, prices, unknownLabel) {
+  return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, rowCost(group, prices, unknownLabel)]));
 }
 function costsOfRun(run, prices) {
   if (run.unmeasuredReason !== null) return null;
-  const { runEvents, milestones, agentTypes } = run;
+  const { runEvents, milestones, agentTypes, unknownLabel } = run;
   const unphasedEvents = runEvents.filter((event) => phaseOf(event, milestones) === null);
   return {
-    byRole: rowCostsBy(runEvents, (event) => roleOf(event, agentTypes), prices),
-    byPhase: rowCostsBy(runEvents, (event) => phaseOf(event, milestones), prices),
-    unphased: unphasedEvents.length === 0 ? null : rowCost(unphasedEvents, prices),
-    total: totalCost(runEvents, prices)
+    byRole: rowCostsBy(runEvents, (event) => roleOf(event, agentTypes, unknownLabel), prices, unknownLabel),
+    byPhase: rowCostsBy(runEvents, (event) => phaseOf(event, milestones), prices, unknownLabel),
+    unphased: unphasedEvents.length === 0 ? null : rowCost(unphasedEvents, prices, unknownLabel),
+    total: totalCost(runEvents, prices, unknownLabel)
   };
 }
-function costCell(dollars) {
-  return dollars === null || dollars === void 0 ? NO_PRICE : formatDollars(dollars);
+function costCell(dollars, labels) {
+  return dollars === null || dollars === void 0 ? labels.no_price : formatDollars(dollars);
 }
-function formatTotalDollars(total) {
-  return total.partial ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
+function formatTotalDollars(total, labels = repositoryMetricsLabels()) {
+  return total.partial ? `${formatDollars(total.dollars)} ${labels.partial}` : formatDollars(total.dollars);
 }
-function totalCostCell(total) {
-  if (total === null || total === void 0 || total.dollars === null) return NO_PRICE;
-  return formatTotalDollars(total);
+function totalCostCell(total, labels) {
+  if (total === null || total === void 0 || total.dollars === null) return labels.no_price;
+  return formatTotalDollars(total, labels);
 }
 function unphasedBucket(tokens) {
   const phaseBuckets = Object.values(tokens.byPhase ?? {}).filter(isTokenBucket);
@@ -8261,25 +8327,28 @@ function tokenRow(label, bucket, cost) {
   ];
   return `| ${cells.join(" | ")} |`;
 }
-function captionedTable({ caption, label }, rows) {
-  const header = `| ${[label, ...TOKEN_TABLE_COLUMNS].join(" | ")} |`;
-  return `${caption}${BLANK_LINE_BREAK}${[header, TOKEN_TABLE_HEADER_RULE, ...rows].join("\n")}`;
+function captionedTable(caption, label, rows, labels) {
+  const header = `| ${label} | ${labels.token_columns} |`;
+  return `**${caption}**${BLANK_LINE_BREAK}${[header, TOKEN_TABLE_HEADER_RULE, ...rows].join("\n")}`;
 }
-function phaseRowsOf(tokens, costs) {
+function phaseRowsOf(tokens, costs, labels) {
   const phaseRows = PHASES.filter((phase) => isTokenBucket(tokens.byPhase?.[phase])).map(
-    (phase) => tokenRow(phase, tokens.byPhase[phase], costCell(costs?.byPhase?.[phase]))
+    (phase) => tokenRow(phase, tokens.byPhase[phase], costCell(costs?.byPhase?.[phase], labels))
   );
   const unphased = unphasedBucket(tokens);
-  return bucketTotal(unphased) === 0 ? phaseRows : [...phaseRows, tokenRow(UNPHASED_LABEL, unphased, costCell(costs?.unphased))];
+  return bucketTotal(unphased) === 0 ? phaseRows : [...phaseRows, tokenRow(labels.no_phase, unphased, costCell(costs?.unphased, labels))];
 }
-function renderTokensTable(tokens, costs = null, notMeasured = resolveProjectKey(loadRepositoryBinding(), NOT_MEASURED_TEXT_KEY)) {
+function renderTokensTable(tokens, costs = null, notMeasured = resolveProjectKey(loadRepositoryBinding(), NOT_MEASURED_TEXT_KEY), labels = repositoryMetricsLabels()) {
   if (!isTokenBucket(tokens?.total)) {
-    return `Tokens: ${notMeasured.replace(NOT_MEASURED_REASON_PLACEHOLDER, tokens?.unmeasuredReason ?? NOT_MEASURED_TELEMETRY_OFF)}
+    return `Tokens: ${notMeasured.replace(NOT_MEASURED_REASON_PLACEHOLDER, tokens?.unmeasuredReason ?? labels.telemetry_off)}
 `;
   }
-  const totalRow = tokenRow(TOTAL_LABEL, tokens.total, totalCostCell(costs?.total));
-  const roleRows = Object.entries(tokens.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket, costCell(costs?.byRole?.[role])));
-  const tables = [captionedTable(ROLE_TABLE, [...roleRows, totalRow]), captionedTable(PHASE_TABLE, [...phaseRowsOf(tokens, costs), totalRow])];
+  const totalRow = tokenRow(TOTAL_LABEL, tokens.total, totalCostCell(costs?.total, labels));
+  const roleRows = Object.entries(tokens.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket, costCell(costs?.byRole?.[role], labels)));
+  const tables = [
+    captionedTable(labels.tokens_by_role, labels.role, [...roleRows, totalRow], labels),
+    captionedTable(labels.tokens_by_phase, labels.phase, [...phaseRowsOf(tokens, costs, labels), totalRow], labels)
+  ];
   return `${tables.join(BLANK_LINE_BREAK)}
 `;
 }
@@ -8315,23 +8384,16 @@ var AGENT_ROW_LIMIT = 60;
 var IDLE_GAP_MS = 10 * MINUTE_MS;
 var COMMENT_CLOSE_CHARACTER = ">";
 var ESCAPED_COMMENT_CLOSE_CHARACTER = "\\u003e";
-var NOT_OBSERVED_REASON = "no observado";
-var NOT_RECORDED_REASON = "no registrado";
-var NOT_MEASURED_REASON = "no medido";
-var POST_MERGE_REASON = "reservado para una rutina posterior al merge";
 var POST_MERGE_REASON_KEY = "quality.postMerge";
-var IDLE_UNMEASURED_REASON = "tokens no medidos";
-var UNREADABLE_EVENTS_LOG_REASON = "registro de eventos no legible";
-var NO_AGENT_REQUEST_REASON = "el agente no tiene peticiones en el registro de eventos";
-var NULL_FIELD_REASONS = {
-  issue: NOT_RECORDED_REASON,
-  change: NOT_RECORDED_REASON,
-  lane: NOT_RECORDED_REASON,
-  size: "sin tama\xF1o",
-  environments: NOT_RECORDED_REASON,
-  context: NOT_RECORDED_REASON,
-  harnessVersion: NOT_RECORDED_REASON,
-  verdict: "sin veredicto"
+var NULL_FIELD_REASON_LABELS = {
+  issue: "not_recorded",
+  change: "not_recorded",
+  lane: "not_recorded",
+  size: "no_size",
+  environments: "not_recorded",
+  context: "not_recorded",
+  harnessVersion: "not_recorded",
+  verdict: "no_verdict"
 };
 var METRICS_LINE_READERS = [readMilestoneLine, readRoundLine, readResumedLine, readKeyValueLine];
 function emptyMetrics() {
@@ -8489,10 +8551,10 @@ function contextSize(event) {
 function unmeasuredAgentContext(agentId, threshold, reason) {
   return { agentId, requests: 0, lastContext: null, peakContext: null, threshold, overThreshold: null, reason };
 }
-function agentContextUsage({ events, agentId, threshold }) {
-  if (events === null) return unmeasuredAgentContext(agentId, threshold, UNREADABLE_EVENTS_LOG_REASON);
+function agentContextUsage({ events, agentId, threshold }, labels = repositoryMetricsLabels()) {
+  if (events === null) return unmeasuredAgentContext(agentId, threshold, labels.unreadable_events_log);
   const requests = chronological(events.filter((event) => event?.agentId === agentId && !isAuxiliaryQuery(event)));
-  if (requests.length === 0) return unmeasuredAgentContext(agentId, threshold, NO_AGENT_REQUEST_REASON);
+  if (requests.length === 0) return unmeasuredAgentContext(agentId, threshold, labels.no_agent_requests);
   const lastContext = contextSize(requests.at(-1));
   return {
     agentId,
@@ -8503,13 +8565,13 @@ function agentContextUsage({ events, agentId, threshold }) {
     overThreshold: lastContext > threshold
   };
 }
-function launchedAgentOf(events, { agentTypes, milestones, windows }) {
+function launchedAgentOf(events, { agentTypes, unknownLabel, milestones, windows }) {
   const [first] = events;
   const { input, output, cacheRead, cacheCreation } = bucketOf(events);
   return {
     events,
     row: {
-      role: roleOf(first, agentTypes),
+      role: roleOf(first, agentTypes, unknownLabel),
       phase: phaseOf(first, milestones),
       round: roundNumberAt(timeOf(first), windows),
       requests: events.length,
@@ -8528,10 +8590,10 @@ function roundSides(round, agents, windows) {
   const eventsOf = (isPanel) => agents.filter((agent) => PANEL_ROLES.has(agent.row.role) === isPanel).flatMap((agent) => agent.events.filter((event) => roundNumberAt(timeOf(event), windows) === round.n));
   return { n: round.n, panel: bucketOrNull(eventsOf(true)), fix: bucketOrNull(eventsOf(false)) };
 }
-function bucketsByRoleAndPhase(runEvents, { agentTypes, milestones }) {
+function bucketsByRoleAndPhase(runEvents, { agentTypes, unknownLabel, milestones }) {
   const byRole = /* @__PURE__ */ new Map();
   for (const event of runEvents) {
-    const role = roleOf(event, agentTypes);
+    const role = roleOf(event, agentTypes, unknownLabel);
     byRole.set(role, [...byRole.get(role) ?? [], event]);
   }
   return Object.fromEntries(
@@ -8571,20 +8633,19 @@ function blockTokens(run, metrics) {
     unmeasuredReason: null
   };
 }
-function nullReasonsOf(block, diffError) {
-  const reasons = { [POST_MERGE_REASON_KEY]: POST_MERGE_REASON };
-  for (const [key, reason] of Object.entries(NULL_FIELD_REASONS)) {
-    if (block[key] === null) reasons[key] = reason;
+function nullReasonsOf(block, diffError, labels) {
+  const reasons = { [POST_MERGE_REASON_KEY]: labels.post_merge_pending };
+  for (const [key, label] of Object.entries(NULL_FIELD_REASON_LABELS)) {
+    if (block[key] === null) reasons[key] = labels[label];
   }
   for (const phase of PHASES) {
     const { start, end, idleMinutes } = block.phases[phase];
-    if (start === null || end === null) reasons[`phases.${phase}`] = NOT_OBSERVED_REASON;
-    else if (idleMinutes === null) reasons[`phases.${phase}.idleMinutes`] = IDLE_UNMEASURED_REASON;
+    if (start === null || end === null) reasons[`phases.${phase}`] = labels.not_observed;
+    else if (idleMinutes === null) reasons[`phases.${phase}.idleMinutes`] = labels.idle_not_measured;
   }
-  if (block.diff === null) reasons.diff = diffError ?? NOT_MEASURED_REASON;
+  if (block.diff === null) reasons.diff = diffError ?? labels.not_measured;
   return reasons;
 }
-var RELEASE_TAG_PREFIX = "v";
 function packageVersionAt(root) {
   const file = join4(root, RUNTIME_VERSION_FILE);
   if (!existsSync3(file)) return "";
@@ -8593,7 +8654,7 @@ function packageVersionAt(root) {
 }
 function projectLayerCommitAt(root, planStart) {
   const before = planStart === null || planStart === void 0 ? [] : [`--before=${planStart}`];
-  const output = execFileSync4("git", ["log", "-1", "--format=%h", ...before, "--", ...projectLayerPaths(root)], {
+  const output = execFileSync3("git", ["log", "-1", "--format=%h", ...before, "--", ...projectLayerPaths(root)], {
     cwd: root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"]
@@ -8630,9 +8691,9 @@ function ctxUsageOf(sessionLog) {
   }
   return { calls: calls.length, byOption };
 }
-function buildRunMetricsBlock({ metricsText, events, sessionLog, approvalsText, diff, diffError, codex, harnessVersionAt }) {
+function buildRunMetricsBlock({ metricsText, events, sessionLog, approvalsText, diff, diffError, codex, harnessVersionAt }, labels = repositoryMetricsLabels()) {
   const metrics = parseMetricsFile(metricsText);
-  const run = collectRunEvents({ events, sessionLog, metricsText, codex });
+  const run = collectRunEvents({ events, sessionLog, metricsText, codex }, labels);
   const block = {
     v: SCHEMA_VERSION,
     issue: metrics.issue,
@@ -8653,7 +8714,7 @@ function buildRunMetricsBlock({ metricsText, events, sessionLog, approvalsText, 
     tokens: blockTokens(run, metrics),
     ctx: ctxUsageOf(sessionLog)
   };
-  return { ...block, nullReasons: nullReasonsOf(block, diffError ?? null) };
+  return { ...block, nullReasons: nullReasonsOf(block, diffError ?? null, labels) };
 }
 function renderRunMetricsComment(block) {
   return `<!-- run-metrics ${JSON.stringify(block).replaceAll(COMMENT_CLOSE_CHARACTER, ESCAPED_COMMENT_CLOSE_CHARACTER)} -->`;
@@ -8679,26 +8740,25 @@ function repositoryCostBudget(loadBinding = loadRepositoryBinding) {
 // scripts/run-metrics-section.mjs
 var SECTION_HEADING_KEY = "reports.sections.metrics";
 var BLOCK_SEPARATOR = "\n\n";
-var PHASES_HEADER = ["| fase | inicio | fin | duraci\xF3n (min) | inactivo (min) |", "|---|---|---|---|---|"];
-var ROUNDS_HEADER = [
-  "| ronda | tipo | inicio | fin | duraci\xF3n (min) | critical | warning | confirmed | refuted | por lente |",
-  "|---|---|---|---|---|---|---|---|---|---|"
-];
+var PHASES_HEADER_RULE = "|---|---|---|---|---|";
+var ROUNDS_HEADER_RULE = "|---|---|---|---|---|---|---|---|---|---|";
 var ISO_TIME_START = 11;
 var ISO_TIME_END = 19;
 var UTC_SUFFIX = "Z";
-var RESUMED_ROUND_SUFFIX = " (reanudada)";
 var LENS_SEPARATOR = ", ";
 var COUNTER_SEPARATOR = ", ";
-var RESUMED_YES = "s\xED";
-var RESUMED_NO = "no";
-var NO_CTX_OPTIONS = "ninguna";
 var CTX_OPTION_SEPARATOR = " \xB7 ";
 var TRAILING_NEWLINE = /\n$/;
 var LINE_BREAKS = /\s*[\r\n]+\s*/g;
 var BUG_ID_SEPARATOR = ", ";
-var POST_MERGE_BUGS_PREFIX = "- Bugs tras el merge:";
-var QUALITY_SIGNALS_PREFIX = "- Se\xF1ales de calidad:";
+var BUDGET_PLACEHOLDERS = { cost: "<cost>", threshold: "<threshold>", size: "<size>" };
+var bulletPrefix = (label) => `- ${label}:`;
+function postMergeBugsPrefix(labels = repositoryMetricsLabels()) {
+  return bulletPrefix(labels.post_merge_bugs);
+}
+function qualitySignalsPrefix(labels = repositoryMetricsLabels()) {
+  return bulletPrefix(labels.quality_signals);
+}
 function timeCell(at) {
   const time = Date.parse(at ?? "");
   if (!Number.isFinite(time)) return EMPTY_CELL;
@@ -8714,26 +8774,26 @@ function numberCell(value) {
 function tableRow(cells) {
   return `| ${cells.join(" | ")} |`;
 }
-function phasesTable(phases) {
+function phasesTable(phases, labels) {
   const rows = PHASES.map((phase) => {
     const span = phases?.[phase] ?? {};
     return tableRow([phase, timeCell(span.start), timeCell(span.end), durationCell(span), numberCell(span.idleMinutes)]);
   });
-  return [...PHASES_HEADER, ...rows].join("\n");
+  return [labels.phases_header, PHASES_HEADER_RULE, ...rows].join("\n");
 }
 function lensesCell(byLens) {
   const lenses = Object.entries(byLens ?? {}).map(([lens, { critical, warning }]) => `${lens} ${critical}/${warning}`);
   return lenses.length === 0 ? EMPTY_CELL : lenses.join(LENS_SEPARATOR);
 }
-function roundKindCell(round) {
+function roundKindCell(round, labels) {
   const kind = round.kind ?? EMPTY_CELL;
-  return round.resumed === true ? `${kind}${RESUMED_ROUND_SUFFIX}` : kind;
+  return round.resumed === true ? `${kind} ${labels.resumed_round}` : kind;
 }
-function roundsTable(rounds) {
+function roundsTable(rounds, labels) {
   const rows = rounds.map(
     (round) => tableRow([
       String(round.n),
-      roundKindCell(round),
+      roundKindCell(round, labels),
       timeCell(round.start),
       timeCell(round.end),
       durationCell(round),
@@ -8744,7 +8804,7 @@ function roundsTable(rounds) {
       lensesCell(round.byLens)
     ])
   );
-  return [...ROUNDS_HEADER, ...rows].join("\n");
+  return [labels.rounds_header, ROUNDS_HEADER_RULE, ...rows].join("\n");
 }
 function keyValues(entries) {
   return entries.map(([key, value]) => `${key}=${value}`).join(COUNTER_SEPARATOR);
@@ -8752,56 +8812,57 @@ function keyValues(entries) {
 function absentValue(reason) {
   return `${EMPTY_CELL} (${String(reason).replace(LINE_BREAKS, " ").trim()})`;
 }
-function diffLine(block) {
-  if (block.diff === null) return `- Diff: ${absentValue(block.nullReasons.diff)}`;
+function diffLine(block, labels) {
+  if (block.diff === null) return `${bulletPrefix(labels.diff)} ${absentValue(block.nullReasons.diff)}`;
   const { files, added, removed } = block.diff;
-  return `- Diff: ${files} ficheros, +${added} / -${removed}`;
+  return `${bulletPrefix(labels.diff)} ${files} ${labels.diff_files}, +${added} / -${removed}`;
 }
-function verdictLine(block) {
-  return block.verdict === null ? `- Veredicto: ${absentValue(block.nullReasons.verdict)}` : `- Veredicto: ${block.verdict}`;
+function verdictLine(block, labels) {
+  const verdict = block.verdict === null ? absentValue(block.nullReasons.verdict) : block.verdict;
+  return `${bulletPrefix(labels.verdict)} ${verdict}`;
 }
 function byCountThenName([leftOption, leftCount], [rightOption, rightCount]) {
   return rightCount - leftCount || leftOption.localeCompare(rightOption);
 }
-function ctxOptionsLine(block) {
+function ctxOptionsLine(block, labels) {
   const options = Object.entries(block.ctx?.byOption ?? {}).sort(byCountThenName);
-  if (options.length === 0) return `- Opciones de ctx: ${NO_CTX_OPTIONS}`;
-  return `- Opciones de ctx: ${options.map(([option, count]) => `${option} ${count}`).join(CTX_OPTION_SEPARATOR)}`;
+  const value = options.length === 0 ? labels.no_ctx_options : options.map(([option, count]) => `${option} ${count}`).join(CTX_OPTION_SEPARATOR);
+  return `${bulletPrefix(labels.ctx_options)} ${value}`;
 }
-function postMergeBugsLine(bugs) {
+function postMergeBugsLine(bugs, labels = repositoryMetricsLabels()) {
   const ids = bugs.length === 0 ? "" : ` (${bugs.join(BUG_ID_SEPARATOR)})`;
-  return `${POST_MERGE_BUGS_PREFIX} ${bugs.length}${ids}`;
+  return `${postMergeBugsPrefix(labels)} ${bugs.length}${ids}`;
 }
-function postMergeLines(block) {
+function postMergeLines(block, labels) {
   const bugs = block.quality?.postMerge?.bugs;
-  return Array.isArray(bugs) ? [postMergeBugsLine(bugs)] : [];
+  return Array.isArray(bugs) ? [postMergeBugsLine(bugs, labels)] : [];
 }
-function budgetLines(block, costs, budget) {
+function budgetLines(block, costs, budget, labels) {
   const total = costs?.total;
   if (!isOverBudget(block.size, total?.dollars, budget)) return [];
-  const threshold = formatDollars(budgetThreshold(budget, block.size));
-  return [`- Presupuesto: excedido \u2014 coste ${formatTotalDollars(total)}, umbral ${threshold} (tama\xF1o ${block.size})`];
+  const line = labels.budget_exceeded.replace(BUDGET_PLACEHOLDERS.cost, formatTotalDollars(total, labels)).replace(BUDGET_PLACEHOLDERS.threshold, formatDollars(budgetThreshold(budget, block.size))).replace(BUDGET_PLACEHOLDERS.size, block.size);
+  return [`- ${line}`];
 }
-function bulletLines(block, costs, budget) {
+function bulletLines(block, costs, budget, labels) {
   return [
-    `- Contadores: ${keyValues(Object.entries(block.counts))}`,
-    diffLine(block),
-    `- Reanudada: ${block.resumed === true ? RESUMED_YES : RESUMED_NO}`,
-    verdictLine(block),
-    `- Aprobaciones: ${block.approvals.count} (espera ${block.approvals.waitMinutes} min)`,
-    `${QUALITY_SIGNALS_PREFIX} ${keyValues(QUALITY_KEYS.map((key) => [key, block.quality[key]]))}`,
-    ...postMergeLines(block),
-    ...budgetLines(block, costs, budget),
-    ctxOptionsLine(block)
+    `${bulletPrefix(labels.counters)} ${keyValues(Object.entries(block.counts))}`,
+    diffLine(block, labels),
+    `${bulletPrefix(labels.resumed)} ${block.resumed === true ? labels.yes : labels.no}`,
+    verdictLine(block, labels),
+    `${bulletPrefix(labels.approvals)} ${block.approvals.count} (${labels.approvals_wait} ${block.approvals.waitMinutes} min)`,
+    `${qualitySignalsPrefix(labels)} ${keyValues(QUALITY_KEYS.map((key) => [key, block.quality[key]]))}`,
+    ...postMergeLines(block, labels),
+    ...budgetLines(block, costs, budget, labels),
+    ctxOptionsLine(block, labels)
   ].join("\n");
 }
-function renderMetricsSection(block, costs = null, budget = null, heading = resolveProjectKey(loadRepositoryBinding(), SECTION_HEADING_KEY)) {
+function renderMetricsSection(block, costs = null, budget = null, heading = resolveProjectKey(loadRepositoryBinding(), SECTION_HEADING_KEY), labels = repositoryMetricsLabels()) {
   const parts = [
     `## ${heading}`,
-    phasesTable(block.phases),
-    ...block.rounds.length === 0 ? [] : [roundsTable(block.rounds)],
-    bulletLines(block, costs, budget),
-    renderTokensTable(block.tokens, costs).replace(TRAILING_NEWLINE, ""),
+    phasesTable(block.phases, labels),
+    ...block.rounds.length === 0 ? [] : [roundsTable(block.rounds, labels)],
+    bulletLines(block, costs, budget, labels),
+    renderTokensTable(block.tokens, costs, void 0, labels).replace(TRAILING_NEWLINE, ""),
     renderRunMetricsComment(block)
   ];
   return `${parts.join(BLOCK_SEPARATOR)}
@@ -8871,14 +8932,14 @@ var ISSUE_ID = /^[A-Z]+-\d+$/;
 var ISSUE_NUMBER_SEPARATOR = "-";
 var NO_RUN_OVER_BUDGET = "No run over budget.";
 var USAGE = [
-  "usage: node scripts/harness/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]",
-  "       node scripts/harness/run-metrics.mjs approvals <file>",
-  "       node scripts/harness/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]",
-  "       node scripts/harness/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
-  "       node scripts/harness/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
-  "       node scripts/harness/run-metrics.mjs diff --base <ref> | --worktree",
-  "       node scripts/harness/run-metrics.mjs context <events log> <agent id> [--threshold <n>]",
-  "       node scripts/harness/run-metrics.mjs post-merge <body file> [<issue id>\u2026]"
+  "usage: node .agent-factory/scripts/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]",
+  "       node .agent-factory/scripts/run-metrics.mjs approvals <file>",
+  "       node .agent-factory/scripts/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]",
+  "       node .agent-factory/scripts/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
+  "       node .agent-factory/scripts/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
+  "       node .agent-factory/scripts/run-metrics.mjs diff --base <ref> | --worktree",
+  "       node .agent-factory/scripts/run-metrics.mjs context <events log> <agent id> [--threshold <n>]",
+  "       node .agent-factory/scripts/run-metrics.mjs post-merge <body file> [<issue id>\u2026]"
 ].join("\n");
 var PULLS_PER_PAGE = 100;
 var FIRST_PAGE = 1;
@@ -9038,7 +9099,7 @@ function qualityStats(roundRuns) {
   );
 }
 function ghJsonLines(endpoint, jqFilter) {
-  const output = execFileSync5("gh", ["api", endpoint, "--jq", jqFilter], {
+  const output = execFileSync4("gh", ["api", endpoint, "--jq", jqFilter], {
     encoding: "utf8",
     maxBuffer: COMMAND_MAX_BUFFER,
     stdio: ["ignore", "pipe", "pipe"]
@@ -9483,11 +9544,12 @@ function withReplacedComment(body, match, run) {
   return `${body.slice(0, match.index)}${renderRunMetricsComment(run)}${body.slice(match.index + match[0].length)}`;
 }
 function withPostMergeLine(body, bugs) {
+  const labels = repositoryMetricsLabels();
   const lines = body.split("\n");
-  const existing = lines.findIndex((line) => line.startsWith(POST_MERGE_BUGS_PREFIX));
-  if (existing >= 0) return lines.toSpliced(existing, 1, postMergeBugsLine(bugs)).join("\n");
-  const signals = lines.findIndex((line) => line.startsWith(QUALITY_SIGNALS_PREFIX));
-  if (signals >= 0) return lines.toSpliced(signals + 1, 0, postMergeBugsLine(bugs)).join("\n");
+  const existing = lines.findIndex((line) => line.startsWith(postMergeBugsPrefix(labels)));
+  if (existing >= 0) return lines.toSpliced(existing, 1, postMergeBugsLine(bugs, labels)).join("\n");
+  const signals = lines.findIndex((line) => line.startsWith(qualitySignalsPrefix(labels)));
+  if (signals >= 0) return lines.toSpliced(signals + 1, 0, postMergeBugsLine(bugs, labels)).join("\n");
   return body;
 }
 function parsePostMergeArgs(args) {

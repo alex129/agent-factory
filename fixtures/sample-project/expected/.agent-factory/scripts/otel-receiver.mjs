@@ -88,9 +88,17 @@ function mappingScalars(text, key, fields) {
 
 // scripts/project-root.mjs
 import { execFileSync } from "node:child_process";
+var GIT_ROOT_TIMEOUT_MS = 2e3;
 function gitTopLevel(cwd) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ROOT_TIMEOUT_MS
+    }).trim();
   } catch {
     return "";
   }
@@ -111,7 +119,7 @@ function projectRoot() {
 // scripts/otel-receiver.mjs
 var RECEIVER_HOST = "localhost";
 var RECEIVER_PORT = 4318;
-var RECEIVER_PORT_VARIABLE = "FLUXPUT_OTEL_RECEIVER_PORT";
+var RECEIVER_PORT_VARIABLE = "AGENT_FACTORY_OTEL_RECEIVER_PORT";
 var HEALTH_ROUTE = "/health";
 var PORT_DIGITS = /^[1-9]\d*$/;
 var EVENTS_RETENTION_MS = 30 * 24 * 60 * 60 * 1e3;
@@ -127,7 +135,7 @@ var LOG_OPTION = "--log";
 var MIN_PORT = 1;
 var MAX_PORT = 65535;
 var EXIT_USAGE = 2;
-var USAGE = `usage: node scripts/harness/otel-receiver.mjs [${PORT_OPTION} <n>] [${LOG_OPTION} <path>]`;
+var USAGE = `usage: node .agent-factory/scripts/otel-receiver.mjs [${PORT_OPTION} <n>] [${LOG_OPTION} <path>]`;
 var UsageError = class extends Error {
 };
 var API_REQUEST_BODY = "claude_code.api_request";

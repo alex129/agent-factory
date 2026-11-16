@@ -9,6 +9,7 @@ import {
 	sequenceItemScalars,
 } from './binding-text-reader.mjs';
 import { projectRoot } from './project-root.mjs';
+import { DEFAULT_METRICS_LABELS, METRICS_LABELS_KEY } from './run-metrics-labels.mjs';
 
 export { PROJECT_BINDING_FILE };
 
@@ -19,14 +20,7 @@ const parseYaml = await import('yaml').then(
 	},
 );
 export const HARNESS_ENVIRONMENT_ID = 'harness';
-export const HARNESS_ENVIRONMENT_PATHS = [
-	'harness/',
-	'scripts/harness/',
-	'.agents/skills/',
-	'.claude/routines/',
-	'docs/harness/',
-	'harness/skill-evals/',
-];
+export const HARNESS_ENVIRONMENT_PATHS = ['harness/', '.agents/skills/'];
 
 const RANK_SEPARATOR = ' → ';
 const SAME_RANK_SEPARATOR = ' / ';
@@ -43,6 +37,8 @@ const GROUP_SHAPE_SINCE_FIELD = 'group_shape_since';
 const LITERAL_TELEMETRY_FIELDS = ['receiver_id', 'events_log'];
 const LITERAL_GRAPH_FIELDS = ['unpack', 'install', 'install_fallback'];
 const LITERAL_GUARD_RULE_FIELDS = ['id', 'pattern', 'reason'];
+const LITERAL_VERIFICATION_FIELDS = ['integration', 'e2e', 'burn_in'];
+const LITERAL_CI_FIELDS = ['format_files', 'lint_files'];
 const LITERAL_ONLY_PROBLEM = 'must be a literal value, not a {{project:…}} reference: a dependency-free reader reads it';
 
 const STRING = { type: 'string' };
@@ -310,10 +306,19 @@ function assertLiteralValues(binding) {
 				value,
 			]),
 		),
-		...(Array.isArray(binding?.environments) ? binding.environments : []).map((environment, index) => [
-			`${itemPath('environments', environment, index, 'id')}.verification.integration`,
-			environment?.verification?.integration,
-		]),
+		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
+			LITERAL_VERIFICATION_FIELDS.map((field) => [
+				`${itemPath('environments', environment, index, 'id')}.verification.${field}`,
+				environment?.verification?.[field],
+			]),
+		),
+		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
+			(Array.isArray(environment?.scoped_checks) ? environment.scoped_checks : []).map((value, checkIndex) => [
+				`${itemPath('environments', environment, index, 'id')}.scoped_checks[${checkIndex}]`,
+				value,
+			]),
+		),
+		...LITERAL_CI_FIELDS.map((field) => [`ci.${field}`, binding?.ci?.[field]]),
 		...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
 		...LITERAL_GRAPH_FIELDS.map((field) => [`graph.${field}`, binding?.graph?.[field]]),
 		...(Array.isArray(binding?.code?.roots) ? binding.code.roots : []).map((value, index) => [`code.roots[${index}]`, value]),
@@ -361,6 +366,28 @@ export function resolveBindingReferences(binding) {
 	return resolveValue(binding, '');
 }
 
+function assertMetricsLabels(binding) {
+	const labels = binding.reports.texts.metrics;
+	if (labels === undefined) return;
+	if (!isPlainObject(labels)) throw bindingError(METRICS_LABELS_KEY, 'must be a mapping of metrics label keys to strings');
+	for (const [key, value] of Object.entries(labels)) {
+		if (!(key in DEFAULT_METRICS_LABELS)) {
+			throw bindingError(`${METRICS_LABELS_KEY}.${key}`, `is not a metrics label (labels: ${Object.keys(DEFAULT_METRICS_LABELS).join(', ')})`);
+		}
+		if (typeof value !== 'string') throw bindingError(`${METRICS_LABELS_KEY}.${key}`, 'must be a string');
+	}
+}
+
+function assertGuardPatternsCompile(binding) {
+	binding.guard.rules.forEach((rule, index) => {
+		try {
+			new RegExp(rule.pattern);
+		} catch (error) {
+			throw bindingError(`${itemPath('guard.rules', rule, index, 'id')}.pattern`, `is not a valid regular expression: ${error.message}`);
+		}
+	});
+}
+
 export function parseProjectBinding(text) {
 	const raw = parseYamlText(text);
 	if (!isPlainObject(raw)) throw bindingError('the binding', 'must be a mapping');
@@ -368,6 +395,8 @@ export function parseProjectBinding(text) {
 	assertLiteralValues(raw);
 	const binding = resolveBindingReferences(raw);
 	validateProjectBinding(binding);
+	assertGuardPatternsCompile(binding);
+	assertMetricsLabels(binding);
 	return binding;
 }
 

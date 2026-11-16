@@ -8,7 +8,7 @@ import { projectRoot } from './project-root.mjs';
 
 export const RECEIVER_HOST = 'localhost';
 export const RECEIVER_PORT = 4318;
-export const RECEIVER_PORT_VARIABLE = 'FLUXPUT_OTEL_RECEIVER_PORT';
+export const RECEIVER_PORT_VARIABLE = 'AGENT_FACTORY_OTEL_RECEIVER_PORT';
 export const HEALTH_ROUTE = '/health';
 const PORT_DIGITS = /^[1-9]\d*$/;
 const EVENTS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -26,7 +26,7 @@ const LOG_OPTION = '--log';
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
 const EXIT_USAGE = 2;
-const USAGE = `usage: node scripts/harness/otel-receiver.mjs [${PORT_OPTION} <n>] [${LOG_OPTION} <path>]`;
+const USAGE = `usage: node .agent-factory/scripts/otel-receiver.mjs [${PORT_OPTION} <n>] [${LOG_OPTION} <path>]`;
 
 class UsageError extends Error {}
 

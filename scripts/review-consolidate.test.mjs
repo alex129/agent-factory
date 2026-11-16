@@ -1438,7 +1438,7 @@ describe('polish round reviewed by the correctness lens', () => {
 
 	test('should resolve a block-level tests warning in a harness file from the harness correctness lens when merge and finalize run with --polish', () => {
 		const root = createEnv();
-		const harnessFile = 'scripts/harness/e.test.mjs';
+		const harnessFile = 'harness/e.test.mjs';
 		const ids = playWarningRoundOne(root, harnessFile);
 		writeLens(
 			root,

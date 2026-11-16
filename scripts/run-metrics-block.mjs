@@ -6,7 +6,7 @@ import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { CTX_EVENT } from '../hooks/lib/usage-log.mjs';
 import { summarizeApprovals } from './run-metrics-approvals.mjs';
 import { MINUTE_MS, roundToOneDecimal } from './run-metrics-time.mjs';
-import { projectLayerPaths, RUNTIME_VERSION_FILE } from './source-roots.mjs';
+import { projectLayerPaths, RELEASE_TAG_PREFIX, RUNTIME_VERSION_FILE } from './source-roots.mjs';
 import {
 	agentKeyOf,
 	bucketOf,
@@ -19,6 +19,7 @@ import {
 	PHASES,
 	parseMilestoneLine,
 	phaseOf,
+	repositoryMetricsLabels,
 	roleOf,
 	spanAt,
 	summarizeCollectedRun,
@@ -54,23 +55,16 @@ const AGENT_ROW_LIMIT = 60;
 const IDLE_GAP_MS = 10 * MINUTE_MS;
 const COMMENT_CLOSE_CHARACTER = '>';
 const ESCAPED_COMMENT_CLOSE_CHARACTER = '\\u003e';
-const NOT_OBSERVED_REASON = 'no observado';
-const NOT_RECORDED_REASON = 'no registrado';
-const NOT_MEASURED_REASON = 'no medido';
-const POST_MERGE_REASON = 'reservado para una rutina posterior al merge';
 export const POST_MERGE_REASON_KEY = 'quality.postMerge';
-const IDLE_UNMEASURED_REASON = 'tokens no medidos';
-const UNREADABLE_EVENTS_LOG_REASON = 'registro de eventos no legible';
-const NO_AGENT_REQUEST_REASON = 'el agente no tiene peticiones en el registro de eventos';
-const NULL_FIELD_REASONS = {
-	issue: NOT_RECORDED_REASON,
-	change: NOT_RECORDED_REASON,
-	lane: NOT_RECORDED_REASON,
-	size: 'sin tamaño',
-	environments: NOT_RECORDED_REASON,
-	context: NOT_RECORDED_REASON,
-	harnessVersion: NOT_RECORDED_REASON,
-	verdict: 'sin veredicto',
+const NULL_FIELD_REASON_LABELS = {
+	issue: 'not_recorded',
+	change: 'not_recorded',
+	lane: 'not_recorded',
+	size: 'no_size',
+	environments: 'not_recorded',
+	context: 'not_recorded',
+	harnessVersion: 'not_recorded',
+	verdict: 'no_verdict',
 };
 const METRICS_LINE_READERS = [readMilestoneLine, readRoundLine, readResumedLine, readKeyValueLine];
 
@@ -249,10 +243,10 @@ function unmeasuredAgentContext(agentId, threshold, reason) {
 	return { agentId, requests: 0, lastContext: null, peakContext: null, threshold, overThreshold: null, reason };
 }
 
-export function agentContextUsage({ events, agentId, threshold }) {
-	if (events === null) return unmeasuredAgentContext(agentId, threshold, UNREADABLE_EVENTS_LOG_REASON);
+export function agentContextUsage({ events, agentId, threshold }, labels = repositoryMetricsLabels()) {
+	if (events === null) return unmeasuredAgentContext(agentId, threshold, labels.unreadable_events_log);
 	const requests = chronological(events.filter((event) => event?.agentId === agentId && !isAuxiliaryQuery(event)));
-	if (requests.length === 0) return unmeasuredAgentContext(agentId, threshold, NO_AGENT_REQUEST_REASON);
+	if (requests.length === 0) return unmeasuredAgentContext(agentId, threshold, labels.no_agent_requests);
 	const lastContext = contextSize(requests.at(-1));
 	return {
 		agentId,
@@ -264,13 +258,13 @@ export function agentContextUsage({ events, agentId, threshold }) {
 	};
 }
 
-function launchedAgentOf(events, { agentTypes, milestones, windows }) {
+function launchedAgentOf(events, { agentTypes, unknownLabel, milestones, windows }) {
 	const [first] = events;
 	const { input, output, cacheRead, cacheCreation } = bucketOf(events);
 	return {
 		events,
 		row: {
-			role: roleOf(first, agentTypes),
+			role: roleOf(first, agentTypes, unknownLabel),
 			phase: phaseOf(first, milestones),
 			round: roundNumberAt(timeOf(first), windows),
 			requests: events.length,
@@ -295,10 +289,10 @@ function roundSides(round, agents, windows) {
 	return { n: round.n, panel: bucketOrNull(eventsOf(true)), fix: bucketOrNull(eventsOf(false)) };
 }
 
-function bucketsByRoleAndPhase(runEvents, { agentTypes, milestones }) {
+function bucketsByRoleAndPhase(runEvents, { agentTypes, unknownLabel, milestones }) {
 	const byRole = new Map();
 	for (const event of runEvents) {
-		const role = roleOf(event, agentTypes);
+		const role = roleOf(event, agentTypes, unknownLabel);
 		byRole.set(role, [...(byRole.get(role) ?? []), event]);
 	}
 	return Object.fromEntries(
@@ -344,21 +338,19 @@ function blockTokens(run, metrics) {
 	};
 }
 
-function nullReasonsOf(block, diffError) {
-	const reasons = { [POST_MERGE_REASON_KEY]: POST_MERGE_REASON };
-	for (const [key, reason] of Object.entries(NULL_FIELD_REASONS)) {
-		if (block[key] === null) reasons[key] = reason;
+function nullReasonsOf(block, diffError, labels) {
+	const reasons = { [POST_MERGE_REASON_KEY]: labels.post_merge_pending };
+	for (const [key, label] of Object.entries(NULL_FIELD_REASON_LABELS)) {
+		if (block[key] === null) reasons[key] = labels[label];
 	}
 	for (const phase of PHASES) {
 		const { start, end, idleMinutes } = block.phases[phase];
-		if (start === null || end === null) reasons[`phases.${phase}`] = NOT_OBSERVED_REASON;
-		else if (idleMinutes === null) reasons[`phases.${phase}.idleMinutes`] = IDLE_UNMEASURED_REASON;
+		if (start === null || end === null) reasons[`phases.${phase}`] = labels.not_observed;
+		else if (idleMinutes === null) reasons[`phases.${phase}.idleMinutes`] = labels.idle_not_measured;
 	}
-	if (block.diff === null) reasons.diff = diffError ?? NOT_MEASURED_REASON;
+	if (block.diff === null) reasons.diff = diffError ?? labels.not_measured;
 	return reasons;
 }
-
-const RELEASE_TAG_PREFIX = 'v';
 
 function packageVersionAt(root) {
 	const file = join(root, RUNTIME_VERSION_FILE);
@@ -412,9 +404,12 @@ function ctxUsageOf(sessionLog) {
 	return { calls: calls.length, byOption };
 }
 
-export function buildRunMetricsBlock({ metricsText, events, sessionLog, approvalsText, diff, diffError, codex, harnessVersionAt }) {
+export function buildRunMetricsBlock(
+	{ metricsText, events, sessionLog, approvalsText, diff, diffError, codex, harnessVersionAt },
+	labels = repositoryMetricsLabels(),
+) {
 	const metrics = parseMetricsFile(metricsText);
-	const run = collectRunEvents({ events, sessionLog, metricsText, codex });
+	const run = collectRunEvents({ events, sessionLog, metricsText, codex }, labels);
 	const block = {
 		v: SCHEMA_VERSION,
 		issue: metrics.issue,
@@ -435,7 +430,7 @@ export function buildRunMetricsBlock({ metricsText, events, sessionLog, approval
 		tokens: blockTokens(run, metrics),
 		ctx: ctxUsageOf(sessionLog),
 	};
-	return { ...block, nullReasons: nullReasonsOf(block, diffError ?? null) };
+	return { ...block, nullReasons: nullReasonsOf(block, diffError ?? null, labels) };
 }
 
 export function renderRunMetricsComment(block) {

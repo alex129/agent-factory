@@ -21,6 +21,8 @@ import {
 	listSkills,
 	PACKAGE_ROOT,
 	PROJECT_RULES_ROOT,
+	projectLayerPaths,
+	RELEASE_TAG_PREFIX,
 	RUNTIME_DIR,
 	RUNTIME_VERSION_FILE,
 	SOURCE_FOLDERS,
@@ -58,7 +60,6 @@ export const RUNTIME_SCRIPTS = [
 ];
 export const RUNTIME_BUNDLES_DIR = 'runtime/scripts';
 const MODEL_PRICES_FILE = 'model-prices.json';
-const RELEASE_TAG_PREFIX = 'v';
 const MIT_NOTICE_FILE = 'LICENSE.rsc-harness';
 
 const CLAUDE_ROLE_TOKENS = {
@@ -149,7 +150,18 @@ export function renderUnitProjects(binding) {
 	return rows.length === 0 ? NO_UNIT_PROJECTS : rows.join(', ');
 }
 
+const NO_SCOPED_CHECKS = 'none declared in the binding';
+const SCOPED_CHECKS_SEPARATOR = '; ';
+
+export function renderScopedChecks(binding) {
+	const rows = environmentsByTasksRank(binding)
+		.filter((environment) => environment.scoped_checks.length > 0)
+		.map((environment) => `${environment.id} ${environment.scoped_checks.map((check) => `\`${check}\``).join(', ')}`);
+	return rows.length === 0 ? NO_SCOPED_CHECKS : rows.join(SCOPED_CHECKS_SEPARATOR);
+}
+
 const ENVIRONMENTS_TOKEN_RENDERERS = {
+	'scoped-checks': renderScopedChecks,
 	'ui-sources': renderUiSources,
 	'unit-projects': renderUnitProjects,
 };
@@ -273,19 +285,30 @@ export const PROCESS_SKILLS = [
 	'test-impact',
 ];
 
+const HARNESS_GATE_COMMANDS = ['build', 'check', 'test'];
+
+function pinnedCliGate() {
+	const { repository } = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
+	const cli = `pnpm dlx ${repository}#$(cat ${RUNTIME_VERSION_FILE})`;
+	return HARNESS_GATE_COMMANDS.map((command) => `${cli} ${command}`).join(' && ');
+}
+const PROJECT_LAYER_ROOT = 'harness/';
+
 export const HARNESS_ENVIRONMENT = {
 	id: HARNESS_ENVIRONMENT_ID,
 	label: 'Harness',
-	docs: { path: 'docs/harness/', read_in_full: ['README.md'] },
+	docs: { path: PROJECT_LAYER_ROOT, read_in_full: [] },
 	skills: [
 		{ topic: 'artifact work (proposal, design, specs, tasks)', names: ['openspec-propose', 'openspec-explore'] },
 		{ topic: 'light proposal audit of the spec flow (leader only)', names: ['openspec-audit-proposal'] },
 	],
-	test_command: 'pnpm harness:build && pnpm harness:check && pnpm harness:test',
+	get test_command() {
+		return pinnedCliGate();
+	},
 	batch: {
 		green_batches: 'one per coherent area',
 		strategy:
-			"Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `scripts/harness/*.test.mjs` → one batch per `## N. Harness: <area>` area → close",
+			"Harness prose: green batches → review panel (no red rows, no close); harness code (the project's own hooks under `harness/overrides/hooks/`): red rows in that code's tests → one batch per `## N. Harness: <area>` area → close",
 		parallel: 'No (sequential)',
 	},
 	paths: HARNESS_ENVIRONMENT_PATHS,
@@ -559,14 +582,14 @@ function buildAgentFrontmatter(role, neutral, claude) {
 
 const PROJECT_SKILLS_HEADING = '## Project skills (load on demand)';
 const PROJECT_SKILLS_INTRO =
-	'Registered for your role in `roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
-const PROJECT_SKILLS_NONE = 'None registered for this role in `roles.yaml`.';
+	'Registered for your role in `harness/overrides/roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
+const PROJECT_SKILLS_NONE = 'None registered for this role in `harness/overrides/roles.yaml`.';
 
 function findSkillFile(roots, name) {
 	const found = listSkills(roots).find((skill) => skill.name === name && fs.existsSync(path.join(skill.dir, 'SKILL.md')));
 	if (found === undefined) {
 		const candidates = [`${SOURCE_FOLDERS.core.skills}/${name}/SKILL.md`, `${skillRootOf(roots, 'project')}/${name}/SKILL.md`];
-		throw new Error(`roles.yaml registers skill "${name}" but neither ${candidates.join(' nor ')} exists`);
+		throw new Error(`harness/overrides/roles.yaml registers skill "${name}" but neither ${candidates.join(' nor ')} exists`);
 	}
 	return { skillFile: path.join(found.dir, 'SKILL.md'), relPath: `${found.relDir}/SKILL.md` };
 }
@@ -716,8 +739,14 @@ function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, sta
 	return `${JSON.stringify(settings, null, '\t')}\n`;
 }
 
+const MANAGED_BLOCK_BEGIN_PREFIX = '# BEGIN harness-generated';
+
+function managedBlockPattern(end) {
+	return new RegExp(`\\n?${escapeRegExp(MANAGED_BLOCK_BEGIN_PREFIX)}[^\\n]*\\n[\\s\\S]*?${escapeRegExp(end)}\\n?`);
+}
+
 function applyGitattributes(current, agentFiles) {
-	const marker = new RegExp(`\\n?${escapeRegExp(GITATTRIBUTES_BEGIN)}[\\s\\S]*?${escapeRegExp(GITATTRIBUTES_END)}\\n?`);
+	const marker = managedBlockPattern(GITATTRIBUTES_END);
 	let base = current.replace(marker, '');
 	if (!base.endsWith('\n')) base += '\n';
 	const block = `${[GITATTRIBUTES_BEGIN, ...gitattributesEntries(agentFiles), GITATTRIBUTES_END].join('\n')}\n`;
@@ -725,7 +754,7 @@ function applyGitattributes(current, agentFiles) {
 }
 
 function applyGitignore(current) {
-	const marker = new RegExp(`\\n?${escapeRegExp(GITIGNORE_BEGIN)}[\\s\\S]*?${escapeRegExp(GITIGNORE_END)}\\n?`);
+	const marker = managedBlockPattern(GITIGNORE_END);
 	let base = current.replace(marker, '');
 	if (!base.endsWith('\n')) base += '\n';
 	const block = `${[GITIGNORE_BEGIN, ...GITIGNORE_ENTRIES, GITIGNORE_END].join('\n')}\n`;
@@ -809,8 +838,8 @@ export function renderCodexRoleAppendices(binding) {
 - ${connectorsNote(binding)}`,
 		implementer: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only two scoped checks, each with exactly one \`--filter <pkg>\`: \`pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…\`, where every path is a \`.test.*\`/\`.spec.*\` file (not a directory, not under \`integration/\` or \`e2e/\`), and \`pnpm --filter <pkg> ts-check\`. It blocks every other verification command: the root \`${binding.tests.verification.root_typecheck}\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate. In a \`## N. Harness: <area>\` batch you may also run \`pnpm harness:build\`, \`pnpm harness:check\` and \`pnpm harness:test\`: a harness red row runs only through \`pnpm harness:test\`, so that is how a harness green batch runs its red rows. In a green batch the scoped vitest paths are the red files the leader lists: run them, never edit them.
-- In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\`: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; \`pnpm --filter <pkg> ts-check\` must pass before you reply.
+- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only the scoped checks of the binding (${renderScopedChecks(binding)}), each placeholder filled with explicit \`.test.*\`/\`.spec.*\` files (not a directory, not an integration or e2e file), and the formatter \`${binding.ci.format_files}\` on explicit files. It blocks every other verification command: the root \`${binding.tests.verification.root_typecheck}\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate. In a \`## N. Harness: <area>\` batch you may also run \`pnpm harness:build\`, \`pnpm harness:check\` and \`pnpm harness:test\`: a harness red row runs only through \`pnpm harness:test\`, so that is how a harness green batch runs its red rows. In a green batch the scoped test paths are the red files the leader lists: run them, never edit them.
+- In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\`: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; the scoped checks that take no test file must pass before you reply.
 - On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - In an artifact batch (the leader's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/implementer/artifact.md\`: write with \`apply_patch\` only under \`openspec/changes/<change>/\` and your report under \`openspec/progress/\`, never code, tests or any other path. There you may also run \`openspec status --change <change> --json\`, \`openspec instructions <artifact> --change <change> --json\` and \`openspec validate <change> --strict\`, and you run \`openspec validate <change> --strict\` before replying \`done -> <path>\` or \`blocked -> <path>\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
@@ -818,7 +847,7 @@ export function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
 		'test-writer': `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them), restore or fix round. Write files with \`apply_patch\`; in restore mode read each recorded red file with \`git cat-file -p <blob-id>\` and check it with \`git hash-object <file>\`. A PreToolUse hook allows only scoped runs of explicit test files, each with exactly one \`--filter <pkg>\` and no chaining: \`pnpm --filter <pkg> exec playwright test [--retries=0] e2e/…/<flow>.integration.test.ts…\`, \`pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…/<name>.integration.test.ts…\`, the implementer's unit shapes and \`pnpm --filter <pkg> ts-check\`. Whole suites, directories, shards and package test/e2e scripts are blocked. On a harness test task you may also run \`pnpm harness:test\`.
+- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them), restore or fix round. Write files with \`apply_patch\`; in restore mode read each recorded red file with \`git cat-file -p <blob-id>\` and check it with \`git hash-object <file>\`. A PreToolUse hook allows only the commands the binding declares, as single commands with no chaining and each placeholder filled with explicit files: the scoped checks, the environments' integration, e2e and burn-in commands, the burn-in runner on one file, \`${binding.ci.format_files}\` and \`${binding.ci.lint_files}\`. Whole suites, directories, shards and package test/e2e scripts are blocked. On a harness test task you may also run \`pnpm harness:test\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
@@ -1127,13 +1156,15 @@ export function buildClaudeManifest(projectRoot, binding = loadProjectBinding(pr
 	};
 }
 
+const VENDORED_HOOK_MODE = 0o755;
+
 function projectHookFiles(roots) {
 	return listHooks(roots)
 		.filter((hook) => hook.origin === 'project')
 		.map((hook) => ({
 			path: `${RUNTIME_HOOKS_DIR}/${hook.name}.sh`,
 			content: fs.readFileSync(hook.file),
-			mode: fs.statSync(hook.file).mode & 0o777,
+			mode: VENDORED_HOOK_MODE,
 		}));
 }
 

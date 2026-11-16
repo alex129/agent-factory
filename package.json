@@ -2,6 +2,7 @@
 	"name": "@fluxput/agent-factory",
 	"version": "0.0.0-development",
 	"private": true,
+	"repository": "github:fluxput/agent-factory",
 	"type": "module",
 	"bin": {
 		"agent-factory": "bin/agent-factory.mjs"
@@ -32,7 +33,8 @@
 		"harness:build": "node bin/agent-factory.mjs build",
 		"harness:check": "node bin/agent-factory.mjs check",
 		"harness:test": "node --test scripts/*.test.mjs scripts/context/*.test.mjs",
-		"harness:metrics": "node scripts/run-metrics.mjs"
+		"harness:metrics": "node scripts/run-metrics.mjs",
+		"version": "node bin/agent-factory.mjs build --project . && node bin/agent-factory.mjs build --project fixtures/sample-project --out fixtures/sample-project/expected && node bin/agent-factory.mjs build --project fixtures/second-project --out fixtures/second-project/expected"
 	},
 	"dependencies": {
 		"yaml": "^2.9.0"

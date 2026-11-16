@@ -14,7 +14,7 @@ You are the `/task` skill. You bootstrap the pipeline: gather context from Zztra
 
 ## Input
 
-Receive `LINEAR_TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., `ZZ-450`, `ZZ-450 --no-pr` or `ZZ-450 --all`). `--all` matters only on an epic of independent subtasks (Step 1.5): it runs the whole epic in one block and one pull request instead of listing its subtasks; on any other issue it changes nothing. Without `--no-pr` the run delivers automatically after its final result (leader Protocol step 13, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result, commits only on the user's explicit order, and makes no push, pull request, archive or Zztracker In Review move. Both flags are the user's choice per call and are never persisted: a resumed run takes them from the call that resumes it.
+Receive `ISSUE_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., `ZZ-450`, `ZZ-450 --no-pr` or `ZZ-450 --all`). `--all` matters only on an epic of independent subtasks (Step 1.5): it runs the whole epic in one block and one pull request instead of listing its subtasks; on any other issue it changes nothing. Without `--no-pr` the run delivers automatically after its final result (leader Protocol step 13, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result, commits only on the user's explicit order, and makes no push, pull request, archive or Zztracker In Review move. Both flags are the user's choice per call and are never persisted: a resumed run takes them from the call that resumes it.
 
 ## Workflow
 

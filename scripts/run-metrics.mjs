@@ -19,7 +19,7 @@ import {
 	renderRunMetricsComment,
 } from './run-metrics-block.mjs';
 import { budgetThreshold, isOverBudget, repositoryCostBudget } from './run-metrics-budget.mjs';
-import { POST_MERGE_BUGS_PREFIX, postMergeBugsLine, QUALITY_SIGNALS_PREFIX, renderMetricsSection } from './run-metrics-section.mjs';
+import { postMergeBugsLine, postMergeBugsPrefix, qualitySignalsPrefix, renderMetricsSection } from './run-metrics-section.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import {
 	bucketCost,
@@ -34,6 +34,7 @@ import {
 	PHASES,
 	priceOf,
 	renderTokensTable,
+	repositoryMetricsLabels,
 	summarizeCollectedRun,
 } from './run-metrics-tokens.mjs';
 
@@ -99,14 +100,14 @@ const ISSUE_ID = /^[A-Z]+-\d+$/;
 const ISSUE_NUMBER_SEPARATOR = '-';
 const NO_RUN_OVER_BUDGET = 'No run over budget.';
 const USAGE = [
-	'usage: node scripts/harness/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]',
-	'       node scripts/harness/run-metrics.mjs approvals <file>',
-	'       node scripts/harness/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
-	'       node scripts/harness/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
-	'       node scripts/harness/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
-	'       node scripts/harness/run-metrics.mjs diff --base <ref> | --worktree',
-	'       node scripts/harness/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
-	'       node scripts/harness/run-metrics.mjs post-merge <body file> [<issue id>…]',
+	'usage: node .agent-factory/scripts/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]',
+	'       node .agent-factory/scripts/run-metrics.mjs approvals <file>',
+	'       node .agent-factory/scripts/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
+	'       node .agent-factory/scripts/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
+	'       node .agent-factory/scripts/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
+	'       node .agent-factory/scripts/run-metrics.mjs diff --base <ref> | --worktree',
+	'       node .agent-factory/scripts/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
+	'       node .agent-factory/scripts/run-metrics.mjs post-merge <body file> [<issue id>…]',
 ].join('\n');
 const PULLS_PER_PAGE = 100;
 const FIRST_PAGE = 1;
@@ -777,11 +778,12 @@ function withReplacedComment(body, match, run) {
 }
 
 function withPostMergeLine(body, bugs) {
+	const labels = repositoryMetricsLabels();
 	const lines = body.split('\n');
-	const existing = lines.findIndex((line) => line.startsWith(POST_MERGE_BUGS_PREFIX));
-	if (existing >= 0) return lines.toSpliced(existing, 1, postMergeBugsLine(bugs)).join('\n');
-	const signals = lines.findIndex((line) => line.startsWith(QUALITY_SIGNALS_PREFIX));
-	if (signals >= 0) return lines.toSpliced(signals + 1, 0, postMergeBugsLine(bugs)).join('\n');
+	const existing = lines.findIndex((line) => line.startsWith(postMergeBugsPrefix(labels)));
+	if (existing >= 0) return lines.toSpliced(existing, 1, postMergeBugsLine(bugs, labels)).join('\n');
+	const signals = lines.findIndex((line) => line.startsWith(qualitySignalsPrefix(labels)));
+	if (signals >= 0) return lines.toSpliced(signals + 1, 0, postMergeBugsLine(bugs, labels)).join('\n');
 	return body;
 }
 

@@ -235,4 +235,4 @@ State each finding with the concrete request or state that exploits it and what 
 
 ## Project skills (load on demand)
 
-None registered for this role in `roles.yaml`.
+None registered for this role in `harness/overrides/roles.yaml`.

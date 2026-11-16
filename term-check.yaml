@@ -6,7 +6,6 @@ allow:
   - openspec/learnings
   - 'pnpm harness:'
   - pnpm openspec:check
-  - scripts/harness/
   - Follow-ups
   - Rollback
   - architecture.md
@@ -21,3 +20,4 @@ allow:
   - term-check.yaml
   - scripts/context/
   - https://github.com/alex129/harnest
+  - GITHUB_TOKEN

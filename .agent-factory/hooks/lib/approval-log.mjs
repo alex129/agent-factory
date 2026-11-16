@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { gitTopLevel, resolveProjectRoot } from '../../scripts/project-root.mjs';
 import { parseJsonLines } from './json-lines.mjs';
 
 const MODULE_FILE = 'approval-log.mjs';
@@ -9,27 +9,11 @@ const DONE_MODE = 'done';
 export const ASK_EVENT = 'ask';
 export const DONE_EVENT = 'done';
 export const APPROVALS_LOG_NAME = 'approvals.md';
-const GIT_ROOT_TIMEOUT_MS = 2000;
 
 const progressDirectory = (root) => join(root, 'openspec', 'progress');
 
 export function approvalLogPath(root) {
 	return join(progressDirectory(root), APPROVALS_LOG_NAME);
-}
-
-function gitTopLevel(cwd) {
-	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-	try {
-		return execFileSync('git', ['rev-parse', '--show-toplevel'], {
-			cwd,
-			env,
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'ignore'],
-			timeout: GIT_ROOT_TIMEOUT_MS,
-		}).trim();
-	} catch {
-		return '';
-	}
 }
 
 export const isNonEmptyString = (value) => typeof value === 'string' && value !== '';
@@ -42,10 +26,11 @@ export function repositoryRoot(cwd) {
 }
 
 export function projectRoot(payload, env) {
-	const topLevel = gitTopLevel(resolvedCwd(payload?.cwd));
-	if (topLevel !== '') return topLevel;
-	if (isNonEmptyString(env.CLAUDE_PROJECT_DIR)) return env.CLAUDE_PROJECT_DIR;
-	return null;
+	try {
+		return resolveProjectRoot({ cwd: resolvedCwd(payload?.cwd), env });
+	} catch {
+		return null;
+	}
 }
 
 const toolCallOf = (payload) => ({

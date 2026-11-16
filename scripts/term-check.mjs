@@ -25,6 +25,7 @@ const PACKAGE_NAME = /@[a-z0-9-]+\/[a-z0-9-]+/g;
 const FILE_NAME = /^[\w.-]+\.[a-z]+$/;
 const URL_PREFIX = /^[a-z]+:\/\//;
 const WORD_CHAR = /\w/;
+const CAPITALS_WORD_CHAR = /[A-Za-z0-9]/;
 const PATH_CHAR = /[\w./@~-]/;
 const MIN_TERM_LENGTH = 3;
 const FILTER_SPELLINGS = ['--filter ', '--filter=', '-F '];
@@ -179,14 +180,27 @@ function covers(spans, span) {
 	return spans.some((other) => other.start <= span.start && span.end <= other.end);
 }
 
+function isCapitalsEdge(line, index) {
+	return index < 0 || index >= line.length || !CAPITALS_WORD_CHAR.test(line[index]);
+}
+
+function capitalsSpans(line, term) {
+	const capitals = term.toUpperCase();
+	if (isPathTerm(term) || capitals === term) return [];
+	return occurrences(line, capitals).filter((span) => isCapitalsEdge(line, span.start - 1) && isCapitalsEdge(line, span.end));
+}
+
+function termSpans(line, term) {
+	const spans = occurrences(line, term).filter((span) => startsCleanly(line, span.start, term) && endsCleanly(line, span.end, term));
+	return [...spans, ...capitalsSpans(line, term)];
+}
+
 function lineFindings(line, terms, allow) {
 	const allowedSpans = allow.flatMap((entry) => occurrences(line, entry));
 	const reported = [];
 	const found = [];
 	for (const term of terms) {
-		const spans = occurrences(line, term).filter(
-			(span) => startsCleanly(line, span.start, term) && endsCleanly(line, span.end, term) && !covers(allowedSpans, span) && !covers(reported, span),
-		);
+		const spans = termSpans(line, term).filter((span) => !covers(allowedSpans, span) && !covers(reported, span));
 		if (spans.length === 0) continue;
 		reported.push(...spans);
 		found.push(term);

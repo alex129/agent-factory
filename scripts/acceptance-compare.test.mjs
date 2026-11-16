@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -14,6 +14,7 @@ const REVIEWED_OUTPUT = 'CLAUDE.md';
 const REVIEWED_LINE = 'ZZ reviewed committed-only line';
 const UNREVIEWED_OUTPUT = '.claude/agents/leader.md';
 const UNREVIEWED_LINE = 'ZZ unreviewed committed-only line';
+const CHANGED_LINE = 'ZZ changed reviewed line';
 const MISSING_MODULE = /ERR_MODULE_NOT_FOUND|Cannot find module/;
 const GIT_ENV = {
 	...process.env,
@@ -65,13 +66,39 @@ function syntheticCheckout() {
 
 function runCompare({ checkout, golden }) {
 	const result = spawnSync(process.execPath, [COMPARE, '--checkout', checkout, '--golden', golden], { cwd: PACKAGE_ROOT, encoding: 'utf8', timeout: 120_000 });
-	return { status: result.status, output: `${result.stdout}\n${result.stderr}` };
+	return { status: result.status, stdout: result.stdout, stderr: result.stderr, output: `${result.stdout}\n${result.stderr}` };
+}
+
+function replaceInOutput(checkout, relativePath, from, to) {
+	const file = join(checkout, relativePath);
+	const text = readFileSync(file, 'utf8');
+	assert.ok(text.includes(from), `${relativePath} does not hold ${from}`);
+	writeFileSync(file, text.replace(from, to));
+}
+
+function assertFailedWith(run, counts) {
+	assert.notEqual(run.status, 0, run.output);
+	assert.doesNotMatch(run.output, MISSING_MODULE);
+	assert.ok(
+		run.stderr.includes(`acceptance comparison failed: ${counts.unreviewed} unreviewed hunk(s), ${counts.stale} stale golden hunk(s)`),
+		`the failure does not count ${counts.unreviewed} unreviewed and ${counts.stale} stale hunks: ${run.output}`,
+	);
+}
+
+function hunkMessages(run, kind) {
+	const prefix = kind === 'unreviewed' ? 'unreviewed difference in ' : 'golden diff hunk no longer produced in ';
+	return run.stderr.split('\n\n').filter((message) => message.startsWith(prefix));
 }
 
 describe('Fluxput acceptance comparison', () => {
 	test("should exit zero when the build's difference from the committed outputs equals the golden diff", () => {
 		const run = runCompare(syntheticCheckout());
 		assert.equal(run.status, 0, run.output);
+		assert.ok(
+			run.stdout.includes('acceptance comparison ok: the build differs from the committed outputs exactly by the 1 hunk(s) of the golden diff'),
+			`the comparison does not report the one reviewed hunk: ${run.output}`,
+		);
+		assert.equal(run.stderr, '', run.output);
 	});
 
 	test('should fail naming the output file and the hunk when the build gains a difference the golden diff does not hold', () => {
@@ -79,9 +106,39 @@ describe('Fluxput acceptance comparison', () => {
 		appendFileSync(join(project.checkout, UNREVIEWED_OUTPUT), `\n${UNREVIEWED_LINE}\n`);
 		commitAll(project.checkout, 'committed outputs with an unreviewed difference');
 		const run = runCompare(project);
-		assert.notEqual(run.status, 0, run.output);
-		assert.doesNotMatch(run.output, MISSING_MODULE);
-		assert.ok(run.output.includes(UNREVIEWED_OUTPUT), `the failure does not name ${UNREVIEWED_OUTPUT}: ${run.output}`);
-		assert.ok(run.output.includes(UNREVIEWED_LINE), `the failure does not show the hunk: ${run.output}`);
+		assertFailedWith(run, { unreviewed: 1, stale: 0 });
+		const [unreviewed] = hunkMessages(run, 'unreviewed');
+		assert.ok(unreviewed?.startsWith(`unreviewed difference in ${UNREVIEWED_OUTPUT} `), `no unreviewed hunk named ${UNREVIEWED_OUTPUT}: ${run.output}`);
+		assert.ok(unreviewed.includes(`-${UNREVIEWED_LINE}`), `the unreviewed hunk does not show the removed line: ${run.output}`);
+		assert.ok(!unreviewed.includes(REVIEWED_LINE), `the reviewed hunk is reported as unreviewed: ${run.output}`);
+	});
+
+	test('should fail naming the output file and the golden hunk when the golden diff holds a hunk the build no longer produces', () => {
+		const project = syntheticCheckout();
+		replaceInOutput(project.checkout, REVIEWED_OUTPUT, `\n${REVIEWED_LINE}\n`, '');
+		commitAll(project.checkout, 'committed outputs back to what the package builds');
+		const run = runCompare(project);
+		assertFailedWith(run, { unreviewed: 0, stale: 1 });
+		const [stale] = hunkMessages(run, 'stale');
+		assert.ok(stale?.startsWith(`golden diff hunk no longer produced in ${REVIEWED_OUTPUT} `), `no stale hunk named ${REVIEWED_OUTPUT}: ${run.output}`);
+		assert.ok(stale.includes(`-${REVIEWED_LINE}`), `the stale hunk does not show the golden line: ${run.output}`);
+	});
+
+	test('should fail reporting the build hunk as unreviewed and the golden hunk as stale when a reviewed hunk changes', () => {
+		const project = syntheticCheckout();
+		replaceInOutput(project.checkout, REVIEWED_OUTPUT, REVIEWED_LINE, CHANGED_LINE);
+		commitAll(project.checkout, 'committed outputs with a changed reviewed difference');
+		const run = runCompare(project);
+		assertFailedWith(run, { unreviewed: 1, stale: 1 });
+		const [unreviewed] = hunkMessages(run, 'unreviewed');
+		const [stale] = hunkMessages(run, 'stale');
+		assert.deepEqual(
+			{
+				unreviewed: unreviewed?.startsWith(`unreviewed difference in ${REVIEWED_OUTPUT} `) && unreviewed.includes(`-${CHANGED_LINE}`),
+				stale: stale?.startsWith(`golden diff hunk no longer produced in ${REVIEWED_OUTPUT} `) && stale.includes(`-${REVIEWED_LINE}`),
+			},
+			{ unreviewed: true, stale: true },
+			run.output,
+		);
 	});
 });

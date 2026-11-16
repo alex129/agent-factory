@@ -255,4 +255,4 @@ Trace the realistic end-to-end flow, not just the happy path the test asserts. W
 
 ## Project skills (load on demand)
 
-None registered for this role in `roles.yaml`.
+None registered for this role in `harness/overrides/roles.yaml`.

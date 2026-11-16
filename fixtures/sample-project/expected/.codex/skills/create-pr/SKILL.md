@@ -43,7 +43,7 @@ Determine the scope from the changed files: the environment whose path prefix ho
 | `apps/web/` | web |
 | `apps/mobile/` | mobile |
 | `packages/shared/`, `packages/ui/` | shared |
-| `harness/`, `scripts/harness/`, `.agents/skills/`, `.claude/routines/`, `docs/harness/`, `harness/skill-evals/` | harness |
+| `harness/`, `.agents/skills/` | harness |
 
 - Multiple areas → use the primary one, or omit scope if truly mixed
 

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { RUNTIME_SCRIPTS } from './build.mjs';
+import { resolveProjectRoot } from './project-root.mjs';
 import { harnessVersionAtGit } from './run-metrics-block.mjs';
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,7 +30,8 @@ const RUNTIME_TOKEN = '{{runtime-dir}}';
 const OLD_SCRIPT_CALL = 'scripts/harness/';
 const VENDORED_SCRIPT_CALL = `node ${RUNTIME_SCRIPTS_DIR}/`;
 const UNDECLARED_ENVIRONMENT = 'zz-undeclared-env';
-const DECLARED_ENVIRONMENT = 'harness';
+const DECLARED_ENVIRONMENT = 'zz-top-level-env';
+const TEMPLATE_ENVIRONMENT = 'harness';
 const E2E_FILE = 'e2e/zz/flow.integration.test.ts';
 const GIT_ENV = {
 	...process.env,
@@ -88,6 +91,22 @@ function filesUnder(root, relativeDir) {
 		});
 }
 
+function bindingWithTopLevelEnvironment() {
+	const binding = parseYaml(readFileSync(join(PACKAGE_ROOT, BINDING_FILE), 'utf8'));
+	const template = binding.environments.find(({ id }) => id === TEMPLATE_ENVIRONMENT);
+	assert.ok(template, `${BINDING_FILE} declares no ${TEMPLATE_ENVIRONMENT} environment`);
+	const topLevel = parseYaml(stringifyYaml(template, { lineWidth: 0 }).replaceAll(`environments.${TEMPLATE_ENVIRONMENT}.`, `environments.${DECLARED_ENVIRONMENT}.`));
+	binding.environments.push({
+		...topLevel,
+		id: DECLARED_ENVIRONMENT,
+		label: 'Zz Top Level',
+		tasks_rank: binding.environments.length,
+		paths: ['zz-top-level/'],
+		docs: { ...topLevel.docs, path: 'zz-top-level/docs/' },
+	});
+	return binding;
+}
+
 function assertBuilt() {
 	assert.equal(build.status, 0, `the build of the temporary project failed: ${build.output}`);
 }
@@ -95,7 +114,7 @@ function assertBuilt() {
 before(() => {
 	project = tempDir('runtime-project-');
 	mkdirSync(join(project, 'harness'), { recursive: true });
-	copyFileSync(join(PACKAGE_ROOT, BINDING_FILE), join(project, BINDING_FILE));
+	writeProjectFile(project, BINDING_FILE, stringifyYaml(bindingWithTopLevelEnvironment(), { lineWidth: 0 }));
 	writeProjectFile(project, 'package.json', PROJECT_MANIFEST);
 	git(project, 'init', '-q', '-b', 'main');
 	git(project, 'add', '-A');
@@ -218,6 +237,19 @@ describe('project root of the vendored scripts', () => {
 		const run = runVendoredBurnIn(cwd, envWithoutProjectDir({ CLAUDE_PROJECT_DIR: project, GIT_CEILING_DIRECTORIES: dirname(cwd) }));
 		assert.notEqual(run.status, 0);
 		assert.ok(run.output.includes(DECLARED_ENVIRONMENT), `the failure does not name the declared environment: ${run.output}`);
+	});
+
+	test('should resolve the git work tree top level over CLAUDE_PROJECT_DIR when resolveProjectRoot runs from a subdirectory', () => {
+		assertBuilt();
+		const subdirectory = join(project, 'zz-sub', 'resolve');
+		mkdirSync(subdirectory, { recursive: true });
+		assert.equal(resolveProjectRoot({ cwd: subdirectory, env: { CLAUDE_PROJECT_DIR: outsideWorkTree() } }), project);
+	});
+
+	test('should resolve CLAUDE_PROJECT_DIR when resolveProjectRoot runs outside a git work tree', () => {
+		const cwd = outsideWorkTree();
+		const projectDir = outsideWorkTree();
+		assert.equal(resolveProjectRoot({ cwd, env: { CLAUDE_PROJECT_DIR: projectDir } }), projectDir);
 	});
 
 	test('should fail naming the git work tree and CLAUDE_PROJECT_DIR when a vendored script has neither', () => {

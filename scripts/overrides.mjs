@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { SOURCE_FOLDERS } from './source-roots.mjs';
+import { filesWithExtension, SOURCE_FOLDERS } from './source-roots.mjs';
 
 const OVERRIDES_DIR = 'harness/overrides';
 const ROLES_OVERLAY_FILE = `${OVERRIDES_DIR}/roles.yaml`;
@@ -23,16 +23,6 @@ function readYamlMapping(projectRoot, relPath) {
 	const data = parseYaml(fs.readFileSync(file, 'utf8')) ?? {};
 	if (typeof data !== 'object' || Array.isArray(data)) throw new Error(`${relPath} must be a mapping`);
 	return data;
-}
-
-function filesWithExtension(projectRoot, relDir, extension) {
-	const absDir = path.join(projectRoot, relDir);
-	if (!fs.existsSync(absDir)) return [];
-	return fs
-		.readdirSync(absDir)
-		.filter((name) => name.endsWith(extension))
-		.sort()
-		.map((name) => ({ name: name.slice(0, -extension.length), relPath: `${relDir}/${name}`, file: path.join(absDir, name) }));
 }
 
 function assertFields(relPath, owner, entry, fields) {
@@ -59,13 +49,34 @@ function assertOverlayHooks(projectRoot, role, hooks) {
 	}
 }
 
-function loadRolesOverlay(projectRoot, coreRoles) {
-	const entries = roleEntries(ROLES_OVERLAY_FILE, readYamlMapping(projectRoot, ROLES_OVERLAY_FILE), coreRoles, ROLE_OVERLAY_FIELDS);
+function coreProviderTables(coreRoot) {
+	return fs
+		.readdirSync(path.join(coreRoot, CORE_PROVIDERS_DIR))
+		.filter((name) => name.endsWith(YAML_EXTENSION))
+		.sort()
+		.map((name) => ({ relPath: `${CORE_PROVIDERS_DIR}/${name}`, provider: parseYaml(fs.readFileSync(path.join(coreRoot, CORE_PROVIDERS_DIR, name), 'utf8')) ?? {} }));
+}
+
+function assertOverlayTier(role, field, value, tableKey, providers) {
+	if (value === undefined) return;
+	for (const { relPath, provider } of providers) {
+		const allowed = Object.keys(provider[tableKey] ?? {});
+		if (!allowed.includes(value)) {
+			throw new Error(`${ROLES_OVERLAY_FILE}: "${role}.${field}" is "${value}", not a key of ${tableKey} in ${relPath} (allowed: ${allowed.join(', ')})`);
+		}
+	}
+}
+
+function loadRolesOverlay(roots, coreRoles) {
+	const entries = roleEntries(ROLES_OVERLAY_FILE, readYamlMapping(roots.project, ROLES_OVERLAY_FILE), coreRoles, ROLE_OVERLAY_FIELDS);
+	const providers = entries.length === 0 ? [] : coreProviderTables(roots.core);
 	for (const [role, entry] of entries) {
 		for (const field of ROLE_OVERLAY_LIST_FIELDS) {
 			if (entry[field] !== undefined && !Array.isArray(entry[field])) throw new Error(`${ROLES_OVERLAY_FILE}: "${role}.${field}" must be a list`);
 		}
-		assertOverlayHooks(projectRoot, role, entry.hooks ?? []);
+		assertOverlayHooks(roots.project, role, entry.hooks ?? []);
+		assertOverlayTier(role, 'model_tier', entry.model_tier, 'tiers', providers);
+		assertOverlayTier(role, 'effort_tier', entry.effort_tier, 'effort', providers);
 	}
 	return Object.fromEntries(entries);
 }
@@ -132,7 +143,7 @@ function loadSlots(roots) {
 
 export function loadOverrides(roots, coreRoles) {
 	return {
-		roles: loadRolesOverlay(roots.project, coreRoles),
+		roles: loadRolesOverlay(roots, coreRoles),
 		descriptions: loadProviderDescriptions(roots, coreRoles),
 		slots: loadSlots(roots),
 	};

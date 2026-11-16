@@ -177,7 +177,7 @@ Then classify the change's size from the confirmed environments and the related 
 | M | Neither S nor L | ONE Explore subagent covering the affected environments plus OpenSpec prior art |
 | L | Three or more environments, or a new capability | One Explore subagent per affected environment plus one for OpenSpec history, in parallel |
 
-A harness change (sources under `harness/`, `.agents/skills/`, `scripts/` or the hand-maintained routines) counts as one environment for sizing.
+A harness change (the harness sources: `harness/project.yaml`, `harness/overrides/`, `harness/rules/`, the project skills and their eval cases) counts as one environment for sizing.
 
 Record the size as `size: S|M|L` in the `exploration.md` frontmatter.
 

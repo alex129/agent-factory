@@ -1,35 +1,30 @@
 import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { AGENT_EVENT, SESSION_EVENT } from '../hooks/lib/usage-log.mjs';
 import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
+import { metricsLabelsOf } from './run-metrics-labels.mjs';
 
 export const PHASES = ['plan', 'implement', 'verify', 'review', 'curate', 'deliver', 'ci'];
 export const EMPTY_CELL = '—';
 const TOKEN_FIELDS = ['input', 'output', 'cacheRead', 'cacheCreation'];
 const LEADER_ROLE = 'leader';
 const AUXILIARY_ROLE = 'auxiliary';
-const UNKNOWN_LABEL = 'desconocido';
 const AUXILIARY_QUERY_SOURCE = 'auxiliary';
 const NOT_MEASURED_CODEX = 'Codex';
-const NOT_MEASURED_NO_RECEIVER = 'receptor no disponible';
-const NOT_MEASURED_NO_SESSIONS = 'sin sesiones';
-const NOT_MEASURED_TELEMETRY_OFF = 'telemetría no activada';
 const NOT_MEASURED_TEXT_KEY = 'reports.texts.not_measured';
 const NOT_MEASURED_REASON_PLACEHOLDER = '<reason>';
 const CACHE_RATIO_FACTOR = 1000;
 const PERCENT = 100;
 const MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
 export const MILESTONE_START = 'start';
-const TOKEN_TABLE_COLUMNS = ['entrada', 'salida', 'lectura caché', 'escritura caché', '% caché', 'total', 'coste'];
 const TOKEN_TABLE_HEADER_RULE = '|---|---|---|---|---|---|---|---|';
-const ROLE_TABLE = { caption: '**Tokens por rol**', label: 'rol' };
-const PHASE_TABLE = { caption: '**Tokens por fase**', label: 'fase' };
 const TOTAL_LABEL = 'total';
-const UNPHASED_LABEL = 'sin fase';
-const NO_PRICE = 'sin precio';
-const PARTIAL_COST_SUFFIX = ' (parcial)';
 const BLANK_LINE_BREAK = '\n\n';
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
 const COST_PRICE_FIELDS = { input: 'input', output: 'output', cacheRead: 'cacheRead', cacheCreation: 'cacheWrite' };
+
+export function repositoryMetricsLabels() {
+	return metricsLabelsOf(loadRepositoryBinding());
+}
 
 export function numberOrZero(value) {
 	return Number.isFinite(value) ? value : 0;
@@ -145,37 +140,37 @@ export function agentKeyOf(event) {
 	return agentKey(event.sessionId, event.agentId);
 }
 
-export function roleOf(event, agentTypes) {
+export function roleOf(event, agentTypes, unknownLabel = repositoryMetricsLabels().unknown) {
 	if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
 	if (!hasAgentId(event)) return LEADER_ROLE;
-	return agentTypes.get(agentKeyOf(event)) ?? UNKNOWN_LABEL;
+	return agentTypes.get(agentKeyOf(event)) ?? unknownLabel;
 }
 
-function modelOf(event) {
-	return typeof event.model === 'string' && event.model !== '' ? event.model : UNKNOWN_LABEL;
+function modelOf(event, unknownLabel) {
+	return typeof event.model === 'string' && event.model !== '' ? event.model : unknownLabel;
 }
 
-export function collectRunEvents({ events, sessionLog, metricsText, codex }) {
+export function collectRunEvents({ events, sessionLog, metricsText, codex }, labels = repositoryMetricsLabels()) {
 	if (codex === true) return { unmeasuredReason: NOT_MEASURED_CODEX };
-	if (!Array.isArray(events)) return { unmeasuredReason: NOT_MEASURED_NO_RECEIVER };
+	if (!Array.isArray(events)) return { unmeasuredReason: labels.no_receiver };
 	const records = parseJsonLines(sessionLog ?? '');
 	const sessions = new Set(records.filter((record) => record.event === SESSION_EVENT).map((record) => record.session));
-	if (sessions.size === 0) return { unmeasuredReason: NOT_MEASURED_NO_SESSIONS };
+	if (sessions.size === 0) return { unmeasuredReason: labels.no_sessions };
 	const milestones = parseMilestones(metricsText);
 	const runEvents = events.filter(
 		(event) => event !== null && typeof event === 'object' && sessions.has(event.sessionId) && !isBeforeFirstMilestone(event, milestones),
 	);
-	if (runEvents.length === 0) return { unmeasuredReason: NOT_MEASURED_TELEMETRY_OFF };
-	return { unmeasuredReason: null, runEvents, milestones, agentTypes: agentTypesOf(records) };
+	if (runEvents.length === 0) return { unmeasuredReason: labels.telemetry_off };
+	return { unmeasuredReason: null, runEvents, milestones, agentTypes: agentTypesOf(records), unknownLabel: labels.unknown };
 }
 
-export function summarizeCollectedRun({ unmeasuredReason, runEvents, milestones, agentTypes }) {
+export function summarizeCollectedRun({ unmeasuredReason, runEvents, milestones, agentTypes, unknownLabel }) {
 	if (unmeasuredReason !== null) return unmeasuredTokens(unmeasuredReason);
 	return {
 		total: bucketOf(runEvents),
-		byRole: bucketsBy(runEvents, (event) => roleOf(event, agentTypes)),
+		byRole: bucketsBy(runEvents, (event) => roleOf(event, agentTypes, unknownLabel)),
 		byPhase: bucketsBy(runEvents, (event) => phaseOf(event, milestones)),
-		byModel: bucketsBy(runEvents, modelOf),
+		byModel: bucketsBy(runEvents, (event) => modelOf(event, unknownLabel)),
 		unmeasuredReason: null,
 	};
 }
@@ -204,8 +199,8 @@ export function formatDollars(dollars) {
 	return dollars === null ? EMPTY_CELL : `$${dollars.toFixed(2)}`;
 }
 
-function pricedModelsOf(events, prices) {
-	return Object.entries(bucketsBy(events, modelOf)).map(([model, bucket]) => ({ bucket, price: priceOf(model, prices) }));
+function pricedModelsOf(events, prices, unknownLabel) {
+	return Object.entries(bucketsBy(events, (event) => modelOf(event, unknownLabel))).map(([model, bucket]) => ({ bucket, price: priceOf(model, prices) }));
 }
 
 function dollarsOf(pricedModels) {
@@ -216,44 +211,44 @@ function isPriced({ price }) {
 	return price !== null;
 }
 
-function rowCost(events, prices) {
-	const models = pricedModelsOf(events, prices);
+function rowCost(events, prices, unknownLabel) {
+	const models = pricedModelsOf(events, prices, unknownLabel);
 	return models.every(isPriced) ? dollarsOf(models) : null;
 }
 
-function totalCost(events, prices) {
-	const models = pricedModelsOf(events, prices);
+function totalCost(events, prices, unknownLabel) {
+	const models = pricedModelsOf(events, prices, unknownLabel);
 	const priced = models.filter(isPriced);
 	return { dollars: priced.length === 0 ? null : dollarsOf(priced), partial: priced.length < models.length };
 }
 
-function rowCostsBy(events, labelOf, prices) {
-	return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, rowCost(group, prices)]));
+function rowCostsBy(events, labelOf, prices, unknownLabel) {
+	return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, rowCost(group, prices, unknownLabel)]));
 }
 
 export function costsOfRun(run, prices) {
 	if (run.unmeasuredReason !== null) return null;
-	const { runEvents, milestones, agentTypes } = run;
+	const { runEvents, milestones, agentTypes, unknownLabel } = run;
 	const unphasedEvents = runEvents.filter((event) => phaseOf(event, milestones) === null);
 	return {
-		byRole: rowCostsBy(runEvents, (event) => roleOf(event, agentTypes), prices),
-		byPhase: rowCostsBy(runEvents, (event) => phaseOf(event, milestones), prices),
-		unphased: unphasedEvents.length === 0 ? null : rowCost(unphasedEvents, prices),
-		total: totalCost(runEvents, prices),
+		byRole: rowCostsBy(runEvents, (event) => roleOf(event, agentTypes, unknownLabel), prices, unknownLabel),
+		byPhase: rowCostsBy(runEvents, (event) => phaseOf(event, milestones), prices, unknownLabel),
+		unphased: unphasedEvents.length === 0 ? null : rowCost(unphasedEvents, prices, unknownLabel),
+		total: totalCost(runEvents, prices, unknownLabel),
 	};
 }
 
-function costCell(dollars) {
-	return dollars === null || dollars === undefined ? NO_PRICE : formatDollars(dollars);
+function costCell(dollars, labels) {
+	return dollars === null || dollars === undefined ? labels.no_price : formatDollars(dollars);
 }
 
-export function formatTotalDollars(total) {
-	return total.partial ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
+export function formatTotalDollars(total, labels = repositoryMetricsLabels()) {
+	return total.partial ? `${formatDollars(total.dollars)} ${labels.partial}` : formatDollars(total.dollars);
 }
 
-function totalCostCell(total) {
-	if (total === null || total === undefined || total.dollars === null) return NO_PRICE;
-	return formatTotalDollars(total);
+function totalCostCell(total, labels) {
+	if (total === null || total === undefined || total.dollars === null) return labels.no_price;
+	return formatTotalDollars(total, labels);
 }
 
 function unphasedBucket(tokens) {
@@ -278,25 +273,33 @@ function tokenRow(label, bucket, cost) {
 	return `| ${cells.join(' | ')} |`;
 }
 
-function captionedTable({ caption, label }, rows) {
-	const header = `| ${[label, ...TOKEN_TABLE_COLUMNS].join(' | ')} |`;
-	return `${caption}${BLANK_LINE_BREAK}${[header, TOKEN_TABLE_HEADER_RULE, ...rows].join('\n')}`;
+function captionedTable(caption, label, rows, labels) {
+	const header = `| ${label} | ${labels.token_columns} |`;
+	return `**${caption}**${BLANK_LINE_BREAK}${[header, TOKEN_TABLE_HEADER_RULE, ...rows].join('\n')}`;
 }
 
-function phaseRowsOf(tokens, costs) {
+function phaseRowsOf(tokens, costs, labels) {
 	const phaseRows = PHASES.filter((phase) => isTokenBucket(tokens.byPhase?.[phase])).map((phase) =>
-		tokenRow(phase, tokens.byPhase[phase], costCell(costs?.byPhase?.[phase])),
+		tokenRow(phase, tokens.byPhase[phase], costCell(costs?.byPhase?.[phase], labels)),
 	);
 	const unphased = unphasedBucket(tokens);
-	return bucketTotal(unphased) === 0 ? phaseRows : [...phaseRows, tokenRow(UNPHASED_LABEL, unphased, costCell(costs?.unphased))];
+	return bucketTotal(unphased) === 0 ? phaseRows : [...phaseRows, tokenRow(labels.no_phase, unphased, costCell(costs?.unphased, labels))];
 }
 
-export function renderTokensTable(tokens, costs = null, notMeasured = resolveProjectKey(loadRepositoryBinding(), NOT_MEASURED_TEXT_KEY)) {
+export function renderTokensTable(
+	tokens,
+	costs = null,
+	notMeasured = resolveProjectKey(loadRepositoryBinding(), NOT_MEASURED_TEXT_KEY),
+	labels = repositoryMetricsLabels(),
+) {
 	if (!isTokenBucket(tokens?.total)) {
-		return `Tokens: ${notMeasured.replace(NOT_MEASURED_REASON_PLACEHOLDER, tokens?.unmeasuredReason ?? NOT_MEASURED_TELEMETRY_OFF)}\n`;
+		return `Tokens: ${notMeasured.replace(NOT_MEASURED_REASON_PLACEHOLDER, tokens?.unmeasuredReason ?? labels.telemetry_off)}\n`;
 	}
-	const totalRow = tokenRow(TOTAL_LABEL, tokens.total, totalCostCell(costs?.total));
-	const roleRows = Object.entries(tokens.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket, costCell(costs?.byRole?.[role])));
-	const tables = [captionedTable(ROLE_TABLE, [...roleRows, totalRow]), captionedTable(PHASE_TABLE, [...phaseRowsOf(tokens, costs), totalRow])];
+	const totalRow = tokenRow(TOTAL_LABEL, tokens.total, totalCostCell(costs?.total, labels));
+	const roleRows = Object.entries(tokens.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket, costCell(costs?.byRole?.[role], labels)));
+	const tables = [
+		captionedTable(labels.tokens_by_role, labels.role, [...roleRows, totalRow], labels),
+		captionedTable(labels.tokens_by_phase, labels.phase, [...phaseRowsOf(tokens, costs, labels), totalRow], labels),
+	];
 	return `${tables.join(BLANK_LINE_BREAK)}\n`;
 }

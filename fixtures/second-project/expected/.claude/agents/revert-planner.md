@@ -108,4 +108,4 @@ The `### Rollback` section is written in English, ready to paste: the leader cop
 
 ## Project skills (load on demand)
 
-None registered for this role in `roles.yaml`.
+None registered for this role in `harness/overrides/roles.yaml`.

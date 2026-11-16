@@ -817,6 +817,9 @@ const CORE_SKILL_NAME = 'openspec-to-linear';
 const CORE_SKILL_SOURCE = `${PROCESS_SKILL_SOURCES_DIR}/openspec-propose/SKILL.md`;
 const STACK_ROLE_SOURCE = `${ROLE_SOURCES_DIR}/leader.md`;
 const STACK_HOOK_SOURCE = 'hooks/block-source-writes.sh';
+const STACK_SCRIPT_SOURCE = 'scripts/burn-in.mjs';
+const PRODUCT_TERM = 'Fluxput';
+const PRODUCT_IDENTIFIER_LINE = "export const ZZ_PORT_VARIABLE = 'FLUXPUT_ZZ_PORT';";
 
 function stackTermsProject() {
 	const root = tempDir('term-check-stack-project-');
@@ -868,6 +871,29 @@ describe("Fluxput's stack terms over the core", () => {
 			findings.map(formatTermFinding).includes(`${STACK_ROLE_SOURCE}:${line} pnpm --filter backend test`),
 			`no finding ${STACK_ROLE_SOURCE}:${line} pnpm --filter backend test in ${JSON.stringify(findings)}`,
 		);
+	});
+
+	test('should report the file, the line and the product term when a core script gains an upper-case identifier named after the product', () => {
+		const core = stackTermsCore();
+		const line = appendedLineNumber(core, STACK_SCRIPT_SOURCE, PRODUCT_IDENTIFIER_LINE);
+		const findings = findingsIn(runStackTermCheck(stackTermsProject(), core), STACK_SCRIPT_SOURCE);
+		assert.ok(
+			findings.some((finding) => finding.line === line && finding.term.toLowerCase() === PRODUCT_TERM.toLowerCase()),
+			`no finding ${STACK_SCRIPT_SOURCE}:${line} ${PRODUCT_TERM} in ${JSON.stringify(findings)}`,
+		);
+	});
+
+	test('should name the product in no core runtime source in any letter case', () => {
+		assert.ok(parseYaml(readFileSync(STACK_TERMS_FILE, 'utf8')).terms.includes(PRODUCT_TERM), `${STACK_TERMS_FILE} does not list ${PRODUCT_TERM}`);
+		const product = PRODUCT_TERM.toLowerCase();
+		const named = termCheck
+			.listScannedSources(PACKAGE_ROOT)
+			.flatMap((file) =>
+				readFileSync(join(PACKAGE_ROOT, file), 'utf8')
+					.split('\n')
+					.flatMap((text, index) => (text.toLowerCase().includes(product) ? [`${file}:${index + 1}`] : [])),
+			);
+		assert.deepEqual(named, []);
 	});
 
 	test('should report the file, the line and the term when a core hook gains prisma migrate reset', () => {

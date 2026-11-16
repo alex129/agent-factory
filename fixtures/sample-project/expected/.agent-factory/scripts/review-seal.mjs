@@ -87,9 +87,17 @@ function runGit(cwd, args) {
 
 // scripts/project-root.mjs
 import { execFileSync as execFileSync2 } from "node:child_process";
+var GIT_ROOT_TIMEOUT_MS = 2e3;
 function gitTopLevel(cwd) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   try {
-    return execFileSync2("git", ["rev-parse", "--show-toplevel"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync2("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ROOT_TIMEOUT_MS
+    }).trim();
   } catch {
     return "";
   }
