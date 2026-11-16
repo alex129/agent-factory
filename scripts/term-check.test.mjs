@@ -692,9 +692,12 @@ function filesUnder(root, dir) {
 		.filter((path) => statSync(join(root, path)).isFile());
 }
 
-function harnessSourcesNamingOldReviewSkill(root, oldName = OLD_REVIEW_SKILL) {
+function harnessSourcesNamingOldReviewSkill(root) {
 	return OLD_NAME_SWEEP_ROOTS.flatMap((dir) => filesUnder(root, dir))
-		.filter((path) => path.includes(oldName) || readFileSync(join(root, path), 'utf8').includes(oldName))
+		.filter(
+			(path) =>
+				path.includes(OLD_REVIEW_SKILL) || readFileSync(join(root, path), 'utf8').includes(OLD_REVIEW_SKILL),
+		)
 		.sort();
 }
 

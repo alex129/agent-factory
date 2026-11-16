@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { readBindingText } from './binding-text-reader.mjs';
 import { environmentsWithHarness, PROCESS_SKILLS } from './build.mjs';
 import { HARNESS_ENVIRONMENT_ID, PROJECT_BINDING_FILE, renderProjectTokens, resolveBindingReferences } from './project-binding.mjs';
 import { listEvalCases, listSkills, SOURCE_FOLDERS, sourceRoots } from './source-roots.mjs';
@@ -272,9 +273,7 @@ export function environmentRowsFromBinding(binding, skillNames) {
 }
 
 function readUnvalidatedProjectBinding(repoRoot) {
-	const bindingPath = path.join(repoRoot, PROJECT_BINDING_FILE);
-	if (!fs.existsSync(bindingPath)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-	const binding = parseYaml(fs.readFileSync(bindingPath, 'utf8'));
+	const binding = parseYaml(readBindingText(repoRoot));
 	if (!Array.isArray(binding?.environments)) throw new Error(`${PROJECT_BINDING_FILE}: environments must be a list`);
 	return resolveBindingReferences(binding);
 }
