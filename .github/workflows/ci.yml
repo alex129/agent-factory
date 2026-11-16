@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: pnpm/action-setup@v4.1.0
-      - uses: actions/setup-node@v4.4.0
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -69,7 +69,7 @@ jobs:
           ref: ${{ github.base_ref }}
           path: base-checker
           sparse-checkout: .agent-factory/scripts
-      - uses: actions/setup-node@v4.4.0
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version-file: pull-request/.nvmrc
       - name: Verify the review seal of the pull request head
