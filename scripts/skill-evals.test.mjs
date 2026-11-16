@@ -669,6 +669,20 @@ describe('skill routing evals: process skill descriptions rendered from the bind
 	});
 });
 
+describe('skill routing evals: core cases rendered from the project binding', () => {
+	test('should render the tracker issue prefix of a core cases file from the project binding when the project is not the package', () => {
+		const project = mkdtempSync(join(tmpdir(), 'skill-evals-project-'));
+		roots.push(project);
+		const binding = structuredClone(loadProjectBinding(BINDING_REPOSITORY_ROOT));
+		binding.tracker.issue_prefix = 'ZZQ-';
+		writeFixtureFile(project, 'harness/project.yaml', `${JSON.stringify(binding, null, 2)}\n`);
+
+		const casesFile = loadSkillEvalsContext(project, BINDING_REPOSITORY_ROOT).casesFiles.find((candidate) => candidate.baseName === 'create-branch');
+
+		assert.equal(casesFile?.data?.should_trigger?.[0]?.prompt, 'Create a git branch for ZZQ-2533.');
+	});
+});
+
 describe('skill routing evals: ranking', () => {
 	test('a skill whose prompts all miss the top 3 fails while the global share stays above the floor', () => {
 		const result = runFixture((spec) => {
@@ -794,7 +808,7 @@ describe('skill routing evals: repository run', () => {
 });
 
 const REVIEW_SKILL = 'code-review-pr';
-const OLD_REVIEW_SKILL = ['code-review', 'fluxput'].join('-');
+const OLD_REVIEW_SKILL = 'code-review-old';
 
 describe('skill routing evals: the renamed pull request review skill', () => {
 	test('should load skill-evals/code-review-pr.yaml as the only cases file of the skill when the repository cases are read', () => {
@@ -806,10 +820,8 @@ describe('skill routing evals: the renamed pull request review skill', () => {
 			[{ file: casesPath(REVIEW_SKILL), baseName: REVIEW_SKILL }],
 		);
 		assert.deepEqual(
-			casesFiles
-				.filter((casesFile) => casesFile.file.includes(OLD_REVIEW_SKILL) || casesFile.data?.skill === OLD_REVIEW_SKILL)
-				.map((casesFile) => casesFile.file),
-			[],
+			casesFiles.filter((casesFile) => casesFile.baseName.startsWith('code-review-')).map((casesFile) => casesFile.file),
+			[casesPath(REVIEW_SKILL)],
 		);
 	});
 

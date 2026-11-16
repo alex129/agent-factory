@@ -9,7 +9,7 @@ import { gitGrep } from './ctx-git.mjs';
 import { fileStem, isFile, nulFields, orNone, uniqueSorted, withoutExtension } from './ctx-text.mjs';
 import { nearestTsconfigPaths, tsconfigPathsTargets } from './ctx-tsconfig.mjs';
 
-const GRAPH_BINARY_VARIABLE = 'FLUXPUT_GRAPHIFY_BIN';
+const GRAPH_BINARY_VARIABLE = 'AGENT_FACTORY_GRAPHIFY_BIN';
 const DEFAULT_GRAPH_BINARY = 'graphify';
 const GRAPH_TIMEOUT_MS = 120_000;
 const GRAPH_FALLBACK_LINE = 'graph unavailable — git grep fallback';

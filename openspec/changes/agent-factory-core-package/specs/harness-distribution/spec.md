@@ -122,8 +122,8 @@ The MIT license notice of the code ported from `rsc-harness` SHALL ship in the p
 - **WHEN** a project runs `agent-factory build`
 - **THEN** its `.agent-factory/` folder holds the `rsc-harness` MIT notice next to the vendored guard and consolidation code
 
-### Requirement: Core is generic, proven on fixture projects and a golden diff
-The package SHALL hold no project specific in its core text. Its tests SHALL prove it on two synthetic fixture projects that differ in environment ids, report language and tracker: each builds without error and reproduces its committed expected outputs byte for byte. The term check SHALL run over all core text (roles, modes, process skills, core hooks, the scripts other than their tests, and the core instructions) with a term list of Fluxput's stack terms and report no term. Building Fluxput's project layer, with its binding migrated to the package's schema, SHALL reproduce Fluxput's committed outputs except for a recorded golden diff, reviewed by a person, that holds only the paths moved to `.agent-factory/` and the generalized wording. The package's CI SHALL run an acceptance comparison that rebuilds those outputs and fails on any difference the golden diff does not hold.
+### Requirement: Core is generic, proven on fixture projects
+The package SHALL hold no project specific in its core text. Its tests SHALL prove it on two synthetic fixture projects that differ in environment ids, report language and tracker: each builds without error and reproduces its committed expected outputs byte for byte. The term check SHALL run over all core text (roles, modes, process skills, core hooks, the scripts other than their tests, and the core instructions) with a term list built from the stack terms of the two synthetic fixture projects and report no term. The package's tests and CI SHALL NOT depend on a specific consuming project: no checkout of its repository, no comparison with its outputs and no list of its terms.
 
 #### Scenario: Second fixture with other environments
 - **WHEN** the package's tests build the fixture project whose environments are `api` and `site`, whose report language is English and whose tracker is GitHub Issues
@@ -131,8 +131,4 @@ The package SHALL hold no project specific in its core text. Its tests SHALL pro
 
 #### Scenario: Stack term in core text
 - **WHEN** a core role gains the text `pnpm --filter backend test`
-- **THEN** the package's term check with Fluxput's stack terms fails, naming the file, the line and the term
-
-#### Scenario: Unreviewed output difference
-- **WHEN** Fluxput's outputs built from the package differ from its committed outputs at a place the reviewed golden diff does not hold
-- **THEN** the acceptance comparison fails, naming the output and the difference
+- **THEN** the package's term check with the synthetic fixtures' stack terms fails, naming the file, the line and the term

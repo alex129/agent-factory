@@ -7,12 +7,11 @@ import { BurnInUsageError, burnInCommand, formatBurnInReport, main, parseBurnInA
 const WEB_FILE = 'e2e/a/b.integration.test.ts';
 
 const binding = {
-	tests: {
-		verification: {
-			burn_in_web: 'pnpm --filter web exec playwright test --retries=0 <file>…',
-			burn_in_backend: 'pnpm test:backend:integration:debug <file>…',
-		},
-	},
+	schema_version: '1.0',
+	environments: [
+		{ id: 'web', verification: { burn_in: 'pnpm --filter web exec playwright test --retries=0 <file>…' } },
+		{ id: 'backend', verification: { burn_in: 'pnpm test:backend:integration:debug <file>…' } },
+	],
 };
 
 function settle(fn) {
@@ -67,17 +66,23 @@ function stream() {
 
 describe('parseBurnInArgs', () => {
 	test('should return the env and the files when given an env and one file', () => {
-		const result = settle(() => parseBurnInArgs(['web', WEB_FILE]));
+		const result = settle(() => parseBurnInArgs(['web', WEB_FILE], ['web', 'backend']));
 		assert.deepEqual(result.value, { env: 'web', files: [WEB_FILE] });
 	});
 
 	test('should throw BurnInUsageError when the env is unknown', () => {
-		const result = settle(() => parseBurnInArgs(['desktop', WEB_FILE]));
+		const result = settle(() => parseBurnInArgs(['desktop', WEB_FILE], ['integrations', 'api']));
 		assert.ok(result.error instanceof BurnInUsageError, `expected BurnInUsageError, received ${result.error?.constructor?.name}`);
+		const message = String(result.error?.message);
+		assert.deepEqual(
+			['desktop', 'integrations', 'api'].filter((name) => !message.includes(name)),
+			[],
+			`the usage error does not name the id and the declared environments: ${message}`,
+		);
 	});
 
 	test('should throw BurnInUsageError when no file is given', () => {
-		const result = settle(() => parseBurnInArgs(['web']));
+		const result = settle(() => parseBurnInArgs(['web'], ['web', 'backend']));
 		assert.ok(result.error instanceof BurnInUsageError, `expected BurnInUsageError, received ${result.error?.constructor?.name}`);
 	});
 });
@@ -228,7 +233,10 @@ describe('main', () => {
 
 describe('burnInCommand without a files placeholder', () => {
 	test('should throw naming the placeholder when the template has no files placeholder', () => {
-		const noPlaceholder = { tests: { verification: { burn_in_web: 'pnpm --filter web exec playwright test --retries=0' } } };
+		const noPlaceholder = {
+			schema_version: '1.0',
+			environments: [{ id: 'web', verification: { burn_in: 'pnpm --filter web exec playwright test --retries=0' } }],
+		};
 		assert.throws(() => burnInCommand(noPlaceholder, 'web', [WEB_FILE]), /<file>…/);
 	});
 });
@@ -431,7 +439,7 @@ describe('main streamed output', () => {
 
 describe('main default executor', () => {
 	function bindingRunning(template) {
-		return { tests: { verification: { burn_in_web: `${template} <file>…` } } };
+		return { schema_version: '1.0', environments: [{ id: 'web', verification: { burn_in: `${template} <file>…` } }] };
 	}
 
 	async function runWithDefaultExecutor(template) {
@@ -478,10 +486,51 @@ describe('main default executor', () => {
 	});
 
 	test('should fail the run with the spawn error in its log when the command does not exist', async () => {
-		const result = await runWithDefaultExecutor('fluxput-burn-in-missing-command');
+		const result = await runWithDefaultExecutor('zz-burn-in-missing-command');
 		assert.equal(result.code, 1);
 		assert.equal(result.logs.length, 1);
 		assert.match(result.logs[0].output, /ENOENT/);
 		assert.equal(result.lines.at(-1), 'burn-in web: FAIL at run 1/3');
+	});
+});
+
+describe('environments declared by the binding', () => {
+	const INTEGRATIONS_FILE = 'tests/integration/sync/push.integration.test.ts';
+	const declaredBinding = {
+		environments: [
+			{ id: 'integrations', verification: { burn_in: 'pnpm --filter integrations exec vitest run --retry=0 <file>…' } },
+			{ id: 'api', verification: { burn_in: 'npm --prefix services/api run test:integration -- <file>…' } },
+		],
+	};
+
+	function declaredDeps(results) {
+		const script = scriptedRuns(results);
+		const stdout = stream();
+		const stderr = stream();
+		return { script, stdout, stderr, deps: { execute: script.execute, writeLog: script.writeLog, now: script.now, loadBinding: () => declaredBinding, stdout, stderr } };
+	}
+
+	test('should run the burn-in command of an environment the binding declares when the id is not a built-in one', async () => {
+		const run = declaredDeps([
+			{ code: 0, output: 'a', ms: 10_000 },
+			{ code: 0, output: 'b', ms: 10_000 },
+			{ code: 0, output: 'c', ms: 10_000 },
+		]);
+		const result = await settleAsync(() => main(['integrations', INTEGRATIONS_FILE], run.deps));
+		assert.equal(result.value, 0, `${run.stderr.text()}${result.error?.message ?? ''}`);
+		assert.deepEqual(run.script.calls[0], ['pnpm', '--filter', 'integrations', 'exec', 'vitest', 'run', '--retry=0', INTEGRATIONS_FILE]);
+	});
+
+	test('should fail naming the id and the declared environments without running anything when the binding does not declare the id', async () => {
+		const run = declaredDeps([]);
+		const result = await settleAsync(() => main(['desktop', INTEGRATIONS_FILE], run.deps));
+		const message = `${run.stderr.text()}${result.error?.message ?? ''}`;
+		assert.notEqual(result.value, 0);
+		assert.equal(run.script.calls.length, 0);
+		assert.deepEqual(
+			['desktop', 'integrations', 'api'].filter((name) => !message.includes(name)),
+			[],
+			message,
+		);
 	});
 });

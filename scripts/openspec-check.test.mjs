@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, afterEach, beforeEach, describe, test } from 'node:test';
@@ -20,30 +20,69 @@ import {
 	verifyCommandRejection,
 } from './openspec-check.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
+import { projectRoot, resolveProjectRoot } from './project-root.mjs';
+import { asOwnWorkTree } from './test-support/git-work-tree.mjs';
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SYNTHETIC_ENVIRONMENTS = [
-	{ id: 'shared', label: 'Shared', tasks_rank: 0, paths: ['packages/shared/', 'packages/ui/'] },
-	{ id: 'backend', label: 'Backend', tasks_rank: 1, paths: ['apps/backend/'] },
-	{ id: 'web', label: 'Web', tasks_rank: 2, paths: ['apps/web/'] },
-	{ id: 'mobile', label: 'Mobile', tasks_rank: 2, paths: ['apps/mobile/'] },
+	{
+		id: 'shared',
+		label: 'Shared',
+		tasks_rank: 0,
+		paths: ['packages/shared/', 'packages/ui/'],
+		scoped_checks: ['pnpm --filter @packages/shared exec vitest run <test-file-path>', 'pnpm --filter @packages/shared ts-check'],
+		tests: { unit_projects: [] },
+	},
+	{
+		id: 'backend',
+		label: 'Backend',
+		tasks_rank: 1,
+		paths: ['apps/backend/'],
+		scoped_checks: [
+			'pnpm --filter backend exec vitest run --project=unit-fast <test-file-path>',
+			'pnpm --filter backend exec vitest run --project unit-isolated <test-file-path>',
+			'pnpm --filter backend exec vitest run <test-file-path>',
+			'pnpm --filter backend ts-check',
+		],
+		tests: { unit_projects: [], integration_files: ['tests/integration/**'] },
+	},
+	{
+		id: 'web',
+		label: 'Web',
+		tasks_rank: 2,
+		paths: ['apps/web/'],
+		scoped_checks: ['pnpm --filter web exec vitest run --project=unit <test-file-path>', 'pnpm --filter web ts-check', 'pnpm -F web ts-check'],
+		tests: { unit_projects: [], e2e_files: ['e2e/**'] },
+	},
+	{
+		id: 'mobile',
+		label: 'Mobile',
+		tasks_rank: 2,
+		paths: ['apps/mobile/'],
+		scoped_checks: ['pnpm --filter mobile exec vitest run <test-file-path>', 'pnpm --filter=mobile ts-check'],
+		tests: { unit_projects: [], e2e_files: ['e2e/**'] },
+	},
 ];
+const PINNED_CLI = 'pnpm dlx github:example/agent-factory#$(cat .agent-factory/version)';
+const HARNESS_BUILD = `${PINNED_CLI} build`;
+const HARNESS_CHECK = `${PINNED_CLI} check`;
+const HARNESS_TEST = `${PINNED_CLI} test`;
 const SYNTHETIC_REGISTRY_FILES = ['apps/web/src/messages/**', 'apps/mobile/src/locales/**', 'packages/shared/src/i18n/*/**'];
 
 function syntheticBinding() {
 	const text = readFileSync(join(PACKAGE_ROOT, 'harness', 'project.yaml'), 'utf8').split('environments.harness.').join('environments.backend.');
 	const binding = parseYaml(text);
-	const [template] = binding.environments;
-	binding.environments = SYNTHETIC_ENVIRONMENTS.map((environment) => ({ ...structuredClone(template), ...environment }));
+	const [{ harness_commands: _packageHarnessCommands, ...template }] = binding.environments;
+	binding.environments = SYNTHETIC_ENVIRONMENTS.map((environment) => ({ ...structuredClone(template), ...structuredClone(environment) }));
 	binding.openspec.registry_files = SYNTHETIC_REGISTRY_FILES;
 	return binding;
 }
 
 function writeProject(binding) {
-	const root = mkdtempSync(join(tmpdir(), 'openspec-check-project-'));
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'openspec-check-project-')));
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
-	return root;
+	return asOwnWorkTree(root);
 }
 
 const SYNTHETIC_ROOT = writeProject(syntheticBinding());
@@ -51,6 +90,15 @@ mkdirSync(join(SYNTHETIC_ROOT, 'apps', 'web', 'src', 'messages'), { recursive: t
 process.env.CLAUDE_PROJECT_DIR = SYNTHETIC_ROOT;
 process.chdir(SYNTHETIC_ROOT);
 after(() => rmSync(SYNTHETIC_ROOT, { recursive: true, force: true }));
+
+describe('the synthetic project root', () => {
+	test('should resolve the project root to the synthetic project as its own git work tree whatever CLAUDE_PROJECT_DIR holds', () => {
+		assert.deepEqual(
+			{ cached: projectRoot(), withoutProjectDir: resolveProjectRoot({ cwd: SYNTHETIC_ROOT, env: {} }) },
+			{ cached: SYNTHETIC_ROOT, withoutProjectDir: SYNTHETIC_ROOT },
+		);
+	});
+});
 
 function projectEnv(root) {
 	return { ...process.env, CLAUDE_PROJECT_DIR: root };
@@ -112,15 +160,19 @@ describe('environment order from the project binding', () => {
 		const root = mkdtempSync(join(tmpdir(), 'openspec-check-cli-'));
 		try {
 			const changeDir = join(root, 'openspec', 'changes', 'order');
+			const subdirectory = join(root, 'apps', 'mobile');
 			mkdirSync(changeDir, { recursive: true });
+			mkdirSync(subdirectory, { recursive: true });
+			cpSync(join(SYNTHETIC_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
+			spawnSync('git', ['init', '-q', root], { encoding: 'utf8' });
 			writeFileSync(join(changeDir, 'tasks.md'), '## 1. Mobile [FLUX-1]\n\n- [ ] 1.1 Screen\n\n## 2. Shared [FLUX-2]\n\n- [ ] 2.1 Schema\n');
 			const result = spawnSync(process.execPath, [join(PACKAGE_ROOT, 'scripts', 'openspec-check.mjs'), 'order'], {
-				cwd: root,
-				env: projectEnv(SYNTHETIC_ROOT),
+				cwd: subdirectory,
+				env: projectEnv(root),
 				encoding: 'utf8',
 			});
 			assert.deepEqual(
-				{ status: result.status, binding: existsSync(join(root, 'harness', 'project.yaml')), stdout: result.stdout, stderr: result.stderr },
+				{ status: result.status, binding: existsSync(join(subdirectory, 'harness', 'project.yaml')), stdout: result.stdout, stderr: result.stderr },
 				{
 					status: 1,
 					binding: false,
@@ -157,7 +209,7 @@ function harnessScriptsCopy({ installed, binding = repositoryBinding() }) {
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	writeFileSync(join(root, BINDING_FILE), stringifyYaml(binding, { lineWidth: 0 }));
 	if (installed) symlinkSync(join(PACKAGE_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
-	return root;
+	return asOwnWorkTree(root);
 }
 
 function withoutGlobalModules(root) {
@@ -414,8 +466,8 @@ describe('checkTasks', () => {
 		const text = [
 			'## 1. Harness: proposal audit [FLUX-5]',
 			'',
-			'- [ ] 1.1 Rewrite the skill. Verify with: `pnpm harness:build` then `pnpm harness:check`',
-			'- [ ] 1.2 (test-writer) Add the script tests. Verify with: `pnpm harness:test`',
+			'- [ ] 1.1 Rewrite the skill. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
+			'- [ ] 1.2 (test-writer) Add the script tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 			'',
 		].join('\n');
 		assert.deepEqual(checkTasks(text), []);
@@ -425,20 +477,20 @@ describe('checkTasks', () => {
 		const text = [
 			'## 1. Harness: reviewer wording [FLUX-6]',
 			'',
-			'- [ ] 1.1 Reword the reviewer role. Verify with: `pnpm harness:build` then `pnpm harness:check`',
-			'- [ ] 1.2 Reword the leader step. Verify with: `pnpm harness:build`',
+			'- [ ] 1.1 Reword the reviewer role. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
+			'- [ ] 1.2 Reword the leader step. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build`',
 			'',
 		].join('\n');
 		assert.deepEqual(checkTasks(text), []);
 	});
 
 	test('should report harness:test on a harness production task', () => {
-		const findings = checkTasks('## 1. Harness: area\n- [ ] 1.1 Rewrite. Verify with: `pnpm harness:test`\n');
+		const findings = checkTasks('## 1. Harness: area\n- [ ] 1.1 Rewrite. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`\n');
 		assert.deepEqual(lines(findings), [2]);
 	});
 
 	test('should report harness commands outside a Harness section', () => {
-		const findings = checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm harness:build`\n');
+		const findings = checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build`\n');
 		assert.deepEqual(lines(findings), [2]);
 	});
 
@@ -508,7 +560,7 @@ describe('checkTasks', () => {
 
 	test('should ignore a prose code span after Verify with that is not a command', () => {
 		const text =
-			'## 1. Harness: area\n- [ ] 1.1 Rewrite. Verify with: `pnpm harness:build` (fails if a registered skill has no `SKILL.md`) then `pnpm harness:check`\n';
+			'## 1. Harness: area\n- [ ] 1.1 Rewrite. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` (fails if a registered skill has no `SKILL.md`) then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`\n';
 		assert.deepEqual(checkTasks(text), []);
 	});
 
@@ -518,18 +570,18 @@ describe('checkTasks', () => {
 	});
 
 	test('should read a trailing test-writer marker as a test-writer task', () => {
-		const text = '## 1. Harness: area\n- [ ] 1.1 Rewrite\n- [ ] 1.2 Add the script tests (test-writer). Verify with: `pnpm harness:test`\n';
+		const text = '## 1. Harness: area\n- [ ] 1.1 Rewrite\n- [ ] 1.2 Add the script tests (test-writer). Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`\n';
 		assert.deepEqual(checkTasks(text), []);
 	});
 
 	test('should read the bold test-writer marker as a test-writer task', () => {
-		const text = '## 1. Harness: area\n- [ ] 1.1 Rewrite\n- [ ] 1.2 **(test-writer)** Add tests. Verify with: `pnpm harness:test`\n';
+		const text = '## 1. Harness: area\n- [ ] 1.1 Rewrite\n- [ ] 1.2 **(test-writer)** Add tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`\n';
 		assert.deepEqual(checkTasks(text), []);
 	});
 
 	test('should not read a marker only inside backticks as a test-writer task', () => {
 		assert.deepEqual(
-			lines(checkTasks('## 1. Harness: area\n- [ ] 1.1 Add tests with a `(test-writer)` marker. Verify with: `pnpm harness:test`\n')),
+			lines(checkTasks('## 1. Harness: area\n- [ ] 1.1 Add tests with a `(test-writer)` marker. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`\n')),
 			[2],
 		);
 		assert.deepEqual(checkLegacyTasks('## 1. Backend\n- [ ] 1.1 Mention the `(test-writer)` marker\n- [ ] 1.2 Use case\n'), []);
@@ -539,6 +591,20 @@ describe('checkTasks', () => {
 		const findings = checkLegacyTasks('## 1. Backend\n- [ ] 1.1 **(test-writer) Tests**\n- [ ] 1.2 Use case\n');
 		assert.deepEqual(lines(findings), [3]);
 		assert.match(findings[0].message, /production task after a \(test-writer\) task/);
+	});
+
+	test('should report a Backend production task whose Verify with names a scoped check of Web, naming the Backend environment', () => {
+		const findings = checkLegacyTasks('## 1. Backend\n\n- [ ] 1.1 Use case. Verify with: `pnpm --filter web ts-check`\n');
+		assert.deepEqual(lines(findings), [3]);
+		assert.match(findings[0].message, /`pnpm --filter web ts-check`/);
+		assert.match(findings[0].message, /\bBackend\b/);
+	});
+
+	test('should report nothing when a (test-writer) task of a Backend section names a scoped check of Web in its Verify with', () => {
+		assert.deepEqual(
+			checkLegacyTasks('## 1. Backend\n\n- [ ] 1.1 Use case\n- [ ] 1.2 (test-writer) Unit tests. Verify with: `pnpm --filter web ts-check`\n'),
+			[],
+		);
 	});
 
 	test('should end a disallowed command finding with the reason and never print a slash', () => {
@@ -636,12 +702,12 @@ function tagged(content) {
 const harnessTasks = [
 	'## 1. Harness: spec flow',
 	'',
-	'- [ ] 1.1 Rewrite `.agents/skills/openspec-propose/SKILL.md`. Verify with: `pnpm harness:build` then `pnpm harness:check`',
-	'- [ ] 1.2 (test-writer) Add the checker tests in `scripts/harness/openspec-check.test.mjs`. Verify with: `pnpm harness:test`',
+	'- [ ] 1.1 Rewrite `.agents/skills/openspec-propose/SKILL.md`. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
+	'- [ ] 1.2 (test-writer) Add the checker tests in `scripts/harness/openspec-check.test.mjs`. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 	'',
 	'## 2. Harness: delivery',
 	'',
-	'- [ ] 2.1 Rewrite `.agents/skills/deliver-pr/SKILL.md`. Verify with: `pnpm harness:build` then `pnpm harness:check`',
+	'- [ ] 2.1 Rewrite `.agents/skills/deliver-pr/SKILL.md`. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
 	'',
 ].join('\n');
 
@@ -656,6 +722,48 @@ describe('checkTasks on a group-shape change', () => {
 		assert.match(findings[0].message, /section/i);
 		assert.match(findings[0].message, /\b1\b/);
 		assert.match(findings[0].message, /\b2\b/);
+	});
+
+	test('should report a production task naming a Backend file whose Verify with names a scoped check of Web, naming the Backend environment', () => {
+		const content = [
+			'## 1. Order export',
+			'',
+			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`. Verify with: `pnpm --filter web ts-check`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, { binding: groupShapeBinding(), created: GROUP_SHAPE_SINCE });
+		assert.deepEqual(lines(findings), [3]);
+		assert.match(findings[0].message, /`pnpm --filter web ts-check`/);
+		assert.match(findings[0].message, /\bBackend\b/);
+	});
+
+	test('should report a production task naming its Backend file on a continuation line before its Verify with names a scoped check of Web, naming the Backend environment', () => {
+		const content = [
+			'## 1. Order export',
+			'',
+			'- [ ] 1.1 Add the use case',
+			'  in `apps/backend/src/application/order/ExportOrders.ts`.',
+			'  Verify with: `pnpm --filter web ts-check`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, { binding: groupShapeBinding(), created: GROUP_SHAPE_SINCE });
+		assert.deepEqual(lines(findings), [5]);
+		assert.match(findings[0].message, /`pnpm --filter web ts-check`/);
+		assert.match(findings[0].message, /\bBackend\b/);
+	});
+
+	test('should report a production task naming its Backend file on a continuation line after its Verify with names a scoped check of Web, naming the Backend environment', () => {
+		const content = [
+			'## 1. Order export',
+			'',
+			'- [ ] 1.1 Add the use case. Verify with: `pnpm --filter web ts-check`',
+			'  The use case lives in `apps/backend/src/application/order/ExportOrders.ts`.',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, { binding: groupShapeBinding(), created: GROUP_SHAPE_SINCE });
+		assert.deepEqual(lines(findings), [3]);
+		assert.match(findings[0].message, /`pnpm --filter web ts-check`/);
+		assert.match(findings[0].message, /\bBackend\b/);
 	});
 
 	test('should name the first and the third section when the third section names a file of the first', () => {
@@ -890,6 +998,21 @@ describe('checkTasks on a legacy-shape change', () => {
 
 	test('should report the Backend header line when a tagged change has Web before Backend', () => {
 		const findings = checkTasks(tagged('## 1. Web\n\n- [ ] 1.1 Page\n\n## 2. Backend\n\n- [ ] 2.1 Use case\n'), {
+			binding: groupShapeBinding(),
+			created: GROUP_SHAPE_SINCE,
+		});
+		assert.deepEqual(lines(findings), [5]);
+		assert.match(findings[0].message, /Backend section after Web/);
+	});
+
+	test('should report no environment-section, shared-file or section-count finding for a change tagged with another tracker prefix created on the cut-off date', () => {
+		const ghTagged = tagged(legacyEnvironmentTasks).replaceAll('[FLUX-', '[GH-1');
+		assert.ok(ghTagged.includes('[GH-12]'), ghTagged);
+		assert.deepEqual(checkTasks(ghTagged, { binding: groupShapeBinding(), created: GROUP_SHAPE_SINCE }), []);
+	});
+
+	test('should report the Backend header line when a change tagged [GH-12] has Web before Backend', () => {
+		const findings = checkTasks('## 1. Web [GH-12]\n\n- [ ] 1.1 Page\n\n## 2. Backend [GH-13]\n\n- [ ] 2.1 Use case\n', {
 			binding: groupShapeBinding(),
 			created: GROUP_SHAPE_SINCE,
 		});
@@ -1180,16 +1303,16 @@ describe('verifyCommandRejection', () => {
 	const rejections = [
 		['pnpm test', {}, 'not an allowed command'],
 		['pnpm --filter backend exec vitest watch a.test.ts', {}, 'not an allowed command'],
-		['pnpm --filter backend exec vitest run --coverage tests/application/a/A.test.ts', {}, 'flag not allowed'],
-		['pnpm --filter backend exec vitest run --project=storybook src/A.test.tsx', {}, 'not a unit project'],
-		['pnpm --filter backend exec vitest run --project storybook src/A.test.tsx', {}, 'not a unit project'],
+		['pnpm --filter backend exec vitest run --coverage tests/application/a/A.test.ts', {}, 'not a unit test file'],
+		['pnpm --filter backend exec vitest run --project=storybook src/A.test.tsx', {}, 'not a unit test file'],
+		['pnpm --filter backend exec vitest run --project storybook src/A.test.tsx', {}, 'not a unit test file'],
 		['pnpm --filter backend exec vitest run', {}, 'no test file'],
 		['pnpm --filter backend exec vitest run --project=unit-fast', {}, 'no test file'],
 		['pnpm --filter backend exec vitest run src/A.ts', {}, 'not a unit test file'],
 		['pnpm --filter backend exec vitest run tests/integration/a/a.integration.test.ts', {}, 'not a unit test file'],
-		['pnpm harness:build', {}, 'harness command outside a Harness section'],
-		['pnpm harness:test', { testWriter: true }, 'harness command outside a Harness section'],
-		['pnpm harness:test', { harness: true }, 'only a harness (test-writer) task may name it'],
+		[HARNESS_BUILD, {}, 'harness command outside a Harness section'],
+		[HARNESS_TEST, { testWriter: true }, 'harness command outside a Harness section'],
+		[HARNESS_TEST, { harness: true }, 'only a harness (test-writer) task may name it'],
 	];
 	for (const [command, options, reason] of rejections) {
 		test(`should return "${reason}" for ${command} ${JSON.stringify(options)}`, () => {
@@ -1200,9 +1323,9 @@ describe('verifyCommandRejection', () => {
 	const accepted = [
 		['pnpm --filter backend ts-check', {}],
 		['pnpm --filter backend exec vitest run --project=unit-fast tests/application/a/CreateA.test.ts', {}],
-		['pnpm harness:build', { harness: true }],
-		['pnpm harness:check', { harness: true }],
-		['pnpm harness:test', { harness: true, testWriter: true }],
+		[HARNESS_BUILD, { harness: true }],
+		[HARNESS_CHECK, { harness: true }],
+		[HARNESS_TEST, { harness: true, testWriter: true }],
 	];
 	for (const [command, options] of accepted) {
 		test(`should return null for ${command} ${JSON.stringify(options)}`, () => {
@@ -1210,9 +1333,30 @@ describe('verifyCommandRejection', () => {
 		});
 	}
 
+	test('should accept the pinned CLI build in a Harness section when the binding declares no harness commands', () => {
+		assert.equal(verifyCommandRejection('pnpm dlx github:x/y#$(cat .agent-factory/version) build', { harness: true, binding: { environments: [] } }), null);
+	});
+
+	test('should return "no test file" and "not a unit test file" against the scoped check and the integration globs of the given binding', () => {
+		const scopedCheck = { id: 'backend', scoped_checks: ['pnpm --filter backend exec vitest run --project=unit-fast <test-file-path>'] };
+		const withIntegrationGlob = { ...scopedCheck, tests: { integration_files: ['tests/integration/**/*.integration.test.ts'] } };
+		assert.deepEqual(
+			[
+				verifyCommandRejection('pnpm --filter backend exec vitest run --project=unit-fast', { binding: { environments: [scopedCheck] } }),
+				verifyCommandRejection('pnpm --filter backend exec vitest run --project=unit-fast tests/integration/a/a.integration.test.ts', {
+					binding: { environments: [withIntegrationGlob] },
+				}),
+				verifyCommandRejection('pnpm --filter backend exec vitest run --project=unit-fast tests/integration/a/a.integration.test.ts', {
+					binding: { environments: [scopedCheck] },
+				}),
+			],
+			['no test file', 'not a unit test file', null],
+		);
+	});
+
 	test('should default to no options', () => {
 		assert.equal(verifyCommandRejection('pnpm --filter web ts-check'), null);
-		assert.equal(verifyCommandRejection('pnpm harness:check'), 'harness command outside a Harness section');
+		assert.equal(verifyCommandRejection(HARNESS_CHECK), 'harness command outside a Harness section');
 	});
 });
 
@@ -1272,8 +1416,8 @@ describe('isAllowedVerifyCommand', () => {
 		'pnpm --filter web exec vitest run src/A.ts',
 		'pnpm --filter exec vitest run a.test.ts',
 		'npm test',
-		'pnpm harness:build',
-		'pnpm harness:test',
+		HARNESS_BUILD,
+		HARNESS_TEST,
 	];
 	for (const command of disallowed) {
 		test(`should reject ${command}`, () => {
@@ -1282,15 +1426,15 @@ describe('isAllowedVerifyCommand', () => {
 	}
 
 	test('should allow harness:build and harness:check only in a harness section', () => {
-		assert.equal(isAllowedVerifyCommand('pnpm harness:build', { harness: true }), true);
-		assert.equal(isAllowedVerifyCommand('pnpm harness:check', { harness: true }), true);
-		assert.equal(isAllowedVerifyCommand('pnpm harness:check'), false);
+		assert.equal(isAllowedVerifyCommand(HARNESS_BUILD, { harness: true }), true);
+		assert.equal(isAllowedVerifyCommand(HARNESS_CHECK, { harness: true }), true);
+		assert.equal(isAllowedVerifyCommand(HARNESS_CHECK), false);
 	});
 
 	test('should allow harness:test only on a harness test-writer task', () => {
-		assert.equal(isAllowedVerifyCommand('pnpm harness:test', { harness: true, testWriter: true }), true);
-		assert.equal(isAllowedVerifyCommand('pnpm harness:test', { harness: true }), false);
-		assert.equal(isAllowedVerifyCommand('pnpm harness:test', { testWriter: true }), false);
+		assert.equal(isAllowedVerifyCommand(HARNESS_TEST, { harness: true, testWriter: true }), true);
+		assert.equal(isAllowedVerifyCommand(HARNESS_TEST, { harness: true }), false);
+		assert.equal(isAllowedVerifyCommand(HARNESS_TEST, { testWriter: true }), false);
 	});
 });
 
@@ -1468,8 +1612,8 @@ describe('checkChange and main', () => {
 		const tasks = [
 			'## 1. Harness: spec flow [FLUX-1]',
 			'',
-			'- [ ] 1.1 Rewrite the skill. Verify with: `pnpm harness:build` then `pnpm harness:check`',
-			'- [ ] 1.2 (test-writer) Add tests. Verify with: `pnpm harness:test`',
+			'- [ ] 1.1 Rewrite the skill. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
+			'- [ ] 1.2 (test-writer) Add tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 			'',
 		].join('\n');
 		writeChange('harness', { tasks });
@@ -1511,18 +1655,18 @@ describe('checkChange and main', () => {
 		const tasks = [
 			'## 1. Harness: explore and propose',
 			'',
-			'- [x] 1.1 Rewrite `.agents/skills/openspec-explore/SKILL.md` for size tiers. Verify with: `pnpm harness:build` (fails if a registered skill has no `SKILL.md`) then `pnpm harness:check`',
+			'- [x] 1.1 Rewrite `.agents/skills/openspec-explore/SKILL.md` for size tiers. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) build` (fails if a registered skill has no `SKILL.md`) then `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
 			'',
 			'## 2. Harness: proposal audit and reviewer',
 			'',
-			'- [x] 2.1 Create the script; production tasks after a `(test-writer)` task are reported. Verify with: `pnpm harness:check`',
+			'- [x] 2.1 Create the script; production tasks after a `(test-writer)` task are reported. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) check`',
 			'- [x] 2.2 Rewrite the audit skill',
-			'- [x] 2.3 (test-writer) Create the script tests. Verify with: `pnpm harness:test`',
+			'- [x] 2.3 (test-writer) Create the script tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 			'',
 			'## 3. Harness: qa-report routine',
 			'',
 			'- [x] 3.1 Mirror the flow in the routines',
-			'- [x] 3.2 (test-writer) Update the rule tests. Verify with: `pnpm harness:test`',
+			'- [x] 3.2 (test-writer) Update the rule tests. Verify with: `pnpm dlx github:example/agent-factory#$(cat .agent-factory/version) test`',
 			'',
 		].join('\n');
 		const spec = [

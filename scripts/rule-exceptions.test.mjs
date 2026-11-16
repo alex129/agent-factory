@@ -6,7 +6,14 @@ import { dirname, join, matchesGlob } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { environmentsWithHarness, HARNESS_ENVIRONMENT, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS, renderEnvironmentConfigBlock } from './build.mjs';
+import {
+	environmentsWithHarness,
+	HARNESS_ENVIRONMENT,
+	PROCESS_SKILLS,
+	PROJECT_BLOCK_RENDERERS,
+	renderEnvironmentConfigBlock,
+	renderHarnessCommand,
+} from './build.mjs';
 import { loadProjectBinding, PROJECT_BINDING_FILE, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 import { aggregate } from './run-metrics.mjs';
 import { parseMetricsFile } from './run-metrics-block.mjs';
@@ -1045,10 +1052,16 @@ function preCommitMutations() {
 		.map((line) => (line.startsWith('git add ') ? '`git add`' : `\`${line}\``));
 }
 
+const harnessCommandToken = /\{\{environments:harness-(build|check|test)\}\}/g;
+
+function withHarnessCommands(text) {
+	return text.replace(harnessCommandToken, (_, command) => renderHarnessCommand(bindingFor(repoRoot), command));
+}
+
 test('should name every mutation of the pre-commit hook in hook order when leader step 11a replays them before the seal', () => {
 	const mutations = preCommitMutations();
 	assert.ok(mutations.length > 0, `${preCommitHookPath} runs no pnpm or git command`);
-	const seal = leaderRole()
+	const seal = withHarnessCommands(leaderRole())
 		.split('\n')
 		.find((line) => line.trimStart().startsWith('**Review seal.**'));
 	assert.ok(seal, 'leader step 11a lost its Review seal paragraph');
@@ -1830,10 +1843,10 @@ test('every step-3.6 bullet the task skill quotes exists in leader step 3.6', ()
 
 test('the deliver-pr skill exists and is listed in the leader skills of roles.yaml', () => {
 	deliverPrSkill();
-	const roles = readSourceText(join(repoRoot, 'roles.yaml'), 'utf8');
-	const leaderStart = roles.indexOf('\n  leader:');
-	assert.notEqual(leaderStart, -1, 'roles.yaml lost its leader role');
-	const leaderEnd = roles.indexOf('\n  implementer:', leaderStart);
+	const roles = `\n${readSourceText(join(repoRoot, 'harness', 'overrides', 'roles.yaml'), 'utf8')}`;
+	const leaderStart = roles.indexOf('\nleader:');
+	assert.notEqual(leaderStart, -1, 'harness/overrides/roles.yaml lost its leader role');
+	const leaderEnd = roles.indexOf('\nimplementer:', leaderStart);
 	const leaderRoleEntry = roles.slice(leaderStart, leaderEnd === -1 ? undefined : leaderEnd);
 	assert.match(leaderRoleEntry, /^\s+- deliver-pr$/m, 'the leader skills do not list deliver-pr');
 });

@@ -7,6 +7,7 @@ import {
 	loadRepositoryEnvironmentBinding,
 	loadRepositoryEnvironmentPaths,
 } from './project-binding.mjs';
+import { projectRoot } from './project-root.mjs';
 
 export const PROGRESS_DIR = path.join('openspec', 'progress');
 export const LENS_ORDER = ['correctness', 'security', 'tests', 'conventions'];
@@ -1118,7 +1119,8 @@ function isEntryPoint() {
 
 if (isEntryPoint()) {
 	try {
-		process.stdout.write(main(process.argv.slice(2), process.cwd()));
+		const argv = process.argv.slice(2);
+		process.stdout.write(main(argv, argv[0] === CHECK_COMMAND ? process.cwd() : projectRoot()));
 	} catch (error) {
 		process.stderr.write(`review-consolidate: ${error.message}\n`);
 		process.exitCode = 1;

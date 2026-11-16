@@ -153,7 +153,7 @@ test('the receiver records a null agentId for a main-thread request without agen
 
 test('the receiver creates the missing directory of its log file', async () => {
 	const dir = tempDir();
-	const logPath = join(dir, 'state', 'fluxput', 'otel-events.jsonl');
+	const logPath = join(dir, 'state', 'zzproduct', 'otel-events.jsonl');
 	try {
 		await withReceiver(logPath, async (url) => {
 			const response = await postLogs(url, otlpBody([apiRequest()]));
@@ -417,7 +417,7 @@ test('the receiver reports a failed write on stderr and still answers 200', asyn
 	}
 });
 
-const CLI_USAGE = 'usage: node scripts/harness/otel-receiver.mjs [--port <n>] [--log <path>]';
+const CLI_USAGE = 'usage: node .agent-factory/scripts/otel-receiver.mjs [--port <n>] [--log <path>]';
 const CLI_TEST_TIMEOUT_MS = 30000;
 const CLI_EXIT_DEADLINE_MS = 20000;
 
@@ -927,7 +927,7 @@ function isDocumentationText(source, match) {
 	const before = source.slice(lineStart, match.index);
 	const after = source.slice(match.index + match[0].length, lineEnd === -1 ? source.length : lineEnd);
 	const markdownCode = /['"][^'"]*`scripts\/harness\/otel-$/.test(before) && /^`/.test(after);
-	const usageMessage = /['"]usage: node scripts\/harness\/otel-$/.test(before) && /^ \[/.test(after);
+	const usageMessage = /['"]usage: node \.agent-factory\/scripts\/otel-$/.test(before) && /^ \[/.test(after);
 	return markdownCode || usageMessage;
 }
 
@@ -1098,9 +1098,9 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 		"test('ok', async () => {",
 		"\tawait import('./otel-receiver.mjs');",
 		"\tawait import(pathToFileURL(join(root, 'scripts', 'harness', 'otel-receiver.mjs')).href);",
-		"\tassert.equal(stderr, 'usage: node scripts/harness/otel-receiver.mjs [--port <n>]');",
+		"\tassert.equal(stderr, 'usage: node .agent-factory/scripts/otel-receiver.mjs [--port <n>]');",
 		"\tassert.ok(text.includes('`scripts/harness/otel-receiver.mjs`'));",
-		"\tassert.equal(id, 'fluxput-otel-receiver');",
+		"\tassert.equal(id, 'zzproduct-otel-receiver');",
 		"\tawait runReceiverCli(['--port', '9']);",
 		'});',
 	].join('\n');
@@ -1110,7 +1110,7 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-test('receiverPort returns the FLUXPUT_OTEL_RECEIVER_PORT value from 1 to 65535 and the default port for any other value', () => {
+test('receiverPort returns the AGENT_FACTORY_OTEL_RECEIVER_PORT value from 1 to 65535 and the default port for any other value', () => {
 	for (const [value, expected] of [
 		['1', 1],
 		['8080', 8080],
@@ -1132,7 +1132,7 @@ test('receiverPort returns the FLUXPUT_OTEL_RECEIVER_PORT value from 1 to 65535 
 
 		assert.equal(receiverPort(env), expected, `${JSON.stringify(value)}`);
 	}
-	assert.equal(RECEIVER_PORT_VARIABLE, 'FLUXPUT_OTEL_RECEIVER_PORT');
+	assert.equal(RECEIVER_PORT_VARIABLE, 'AGENT_FACTORY_OTEL_RECEIVER_PORT');
 });
 
 function eventLine(timestamp, sessionId) {
@@ -1149,7 +1149,7 @@ async function refusesConnections(port) {
 	}
 }
 
-test('the receiver CLI ignores FLUXPUT_OTEL_RECEIVER_PORT and listens only on the --port it was given', {
+test('the receiver CLI ignores AGENT_FACTORY_OTEL_RECEIVER_PORT and listens only on the --port it was given', {
 	timeout: CLI_TEST_TIMEOUT_MS,
 }, async () => {
 	const dir = tempDir();

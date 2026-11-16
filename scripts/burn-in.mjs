@@ -6,32 +6,36 @@ import { pathToFileURL } from 'node:url';
 import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
 import { projectRoot } from './project-root.mjs';
 
-const ENVIRONMENTS = ['backend', 'web', 'mobile'];
-const VERIFICATION_KEY_PREFIX = 'tests.verification.burn_in_';
 const FILES_PLACEHOLDER = '<file>…';
 const RUN_COUNT = 3;
 const TAIL_LINES = 80;
-const LOG_DIRECTORY = join(tmpdir(), 'fluxput-burn-in');
+const LOG_DIRECTORY = join(tmpdir(), 'agent-factory-burn-in');
 const MS_PER_SECOND = 1000;
 const SPAWN_FAILURE_CODE = 127;
 const EXIT_PASS = 0;
 const EXIT_FAIL = 1;
 const EXIT_USAGE = 2;
-const USAGE = 'Usage: burn-in.mjs <backend|web|mobile> <package-relative test file>…';
+const USAGE = 'Usage: burn-in.mjs <environment id> <package-relative test file>…';
 
 export class BurnInUsageError extends Error {}
 
-export function parseBurnInArgs(argv) {
+export function parseBurnInArgs(argv, environmentIds) {
 	const [env, ...files] = argv;
-	if (!ENVIRONMENTS.includes(env)) throw new BurnInUsageError(`unknown env: ${env ?? '(none)'}`);
+	if (!environmentIds.includes(env)) {
+		throw new BurnInUsageError(`unknown env: ${env ?? '(none)'} (the binding declares: ${environmentIds.join(', ')})`);
+	}
 	if (files.length === 0) throw new BurnInUsageError(`${env} needs at least one test file`);
 	return { env, files };
 }
 
+function burnInKey(env) {
+	return `environments.${env}.verification.burn_in`;
+}
+
 export function burnInCommand(binding, env, files) {
-	const template = resolveProjectKey(binding, `${VERIFICATION_KEY_PREFIX}${env}`);
+	const template = resolveProjectKey(binding, burnInKey(env));
 	const words = template.split(/\s+/).filter((word) => word !== '');
-	if (!words.includes(FILES_PLACEHOLDER)) throw new Error(`${VERIFICATION_KEY_PREFIX}${env} has no ${FILES_PLACEHOLDER} placeholder`);
+	if (!words.includes(FILES_PLACEHOLDER)) throw new Error(`${burnInKey(env)} has no ${FILES_PLACEHOLDER} placeholder`);
 	return words.flatMap((word) => (word === FILES_PLACEHOLDER ? files : [word]));
 }
 
@@ -124,15 +128,16 @@ export async function main(
 		stderr = process.stderr,
 	} = {},
 ) {
+	const binding = loadBinding();
 	let options;
 	try {
-		options = parseBurnInArgs(argv);
+		options = parseBurnInArgs(argv, binding.environments.map(({ id }) => id));
 	} catch (error) {
 		if (!(error instanceof BurnInUsageError)) throw error;
 		stderr.write(`burn-in: ${error.message}\n${USAGE}\n`);
 		return EXIT_USAGE;
 	}
-	const command = burnInCommand(loadBinding(), options.env, options.files);
+	const command = burnInCommand(binding, options.env, options.files);
 	const summary = await runBurnIn({
 		command,
 		runs: RUN_COUNT,

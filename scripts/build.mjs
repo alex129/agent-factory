@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
 	assertTokensResolved,
@@ -15,12 +14,23 @@ import {
 	renderProjectTokens,
 	resolveProjectKey,
 } from './project-binding.mjs';
+import { applyRolesOverlay, fillSlots, loadOverrides, withRoleDescriptions } from './overrides.mjs';
+import {
+	assertNoNameCollisions,
+	listHooks,
+	listSkills,
+	PACKAGE_ROOT,
+	PROJECT_RULES_ROOT,
+	projectLayerPaths,
+	RELEASE_TAG_PREFIX,
+	RUNTIME_DIR,
+	RUNTIME_VERSION_FILE,
+	SOURCE_FOLDERS,
+	skillRootOf,
+	sourceRoots,
+} from './source-roots.mjs';
 
-const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-
-export const PACKAGE_ROOT = path.resolve(SCRIPT_DIR, '..');
-
-const EXTERNAL_SKILLS = ['terraform-specialist', 'vercel-react-best-practices'];
+export { PACKAGE_ROOT, RUNTIME_DIR };
 
 const REVIEW_PANEL_ROLES = ['reviewer-correctness', 'reviewer-conventions', 'reviewer-security', 'reviewer-tests', 'finding-verifier'];
 
@@ -32,33 +42,24 @@ const CLAUDE_MODES_DIR = '.claude/agent-modes';
 const CODEX_MODES_DIR = '.codex/agent-modes';
 const MODE_SOURCES_DIR = 'modes';
 const ROLE_SOURCES_DIR = 'roles';
-const CORE_SKILLS_DIR = 'skills';
-const PROJECT_SKILLS_DIR = '.agents/skills';
-const PROJECT_RULES_DIR = 'harness/rules';
-export const RUNTIME_DIR = '.agent-factory';
 const RUNTIME_HOOKS_DIR = `${RUNTIME_DIR}/hooks`;
 const RUNTIME_SCRIPTS_DIR = `${RUNTIME_DIR}/scripts`;
 export const RUNTIME_SCRIPTS = [
 	'binding-text-reader.mjs',
 	'burn-in.mjs',
+	'ctx.mjs',
 	'diff-size.mjs',
-	'model-prices.json',
 	'openspec-check.mjs',
 	'otel-receiver.mjs',
-	'project-binding.mjs',
 	'project-root.mjs',
 	'red-evidence.mjs',
 	'review-consolidate.mjs',
 	'review-seal.mjs',
-	'run-metrics-approvals.mjs',
-	'run-metrics-block.mjs',
-	'run-metrics-budget.mjs',
-	'run-metrics-section.mjs',
-	'run-metrics-time.mjs',
-	'run-metrics-tokens.mjs',
 	'run-metrics.mjs',
 	'watch-run.mjs',
 ];
+export const RUNTIME_BUNDLES_DIR = 'runtime/scripts';
+const MODEL_PRICES_FILE = 'model-prices.json';
 const MIT_NOTICE_FILE = 'LICENSE.rsc-harness';
 
 const CLAUDE_ROLE_TOKENS = {
@@ -149,7 +150,22 @@ export function renderUnitProjects(binding) {
 	return rows.length === 0 ? NO_UNIT_PROJECTS : rows.join(', ');
 }
 
+const NO_SCOPED_CHECKS = 'none declared in the binding';
+const SCOPED_CHECKS_SEPARATOR = '; ';
+
+export function renderScopedChecks(binding) {
+	const rows = environmentsByTasksRank(binding)
+		.filter((environment) => environment.scoped_checks.length > 0)
+		.map((environment) => `${environment.id} ${environment.scoped_checks.map((check) => `\`${check}\``).join(', ')}`);
+	return rows.length === 0 ? NO_SCOPED_CHECKS : rows.join(SCOPED_CHECKS_SEPARATOR);
+}
+
 const ENVIRONMENTS_TOKEN_RENDERERS = {
+	'harness-build': (binding) => renderHarnessCommand(binding, 'build'),
+	'harness-check': (binding) => renderHarnessCommand(binding, 'check'),
+	'harness-test': (binding) => renderHarnessCommand(binding, 'test'),
+	'harness-docs': renderHarnessDocs,
+	'scoped-checks': renderScopedChecks,
 	'ui-sources': renderUiSources,
 	'unit-projects': renderUnitProjects,
 };
@@ -168,20 +184,20 @@ function renderProjectText(text, binding, file) {
 
 const INLINE_INCLUDE_TOKEN = /\{\{include:[a-z0-9-]+\}\}/g;
 
-function renderRole(coreRoot, file, binding, providerTokens) {
-	const rendered = renderRoleBody(renderProjectText(readRoleBody(coreRoot, file), binding, file), providerTokens);
+function renderRole(coreRoot, file, binding, providerTokens, slots) {
+	const rendered = renderRoleBody(renderProjectText(fillSlots(readRoleBody(coreRoot, file), slots), binding, file), providerTokens);
 	assertTokensResolved(rendered.replace(INLINE_INCLUDE_TOKEN, ''), file);
 	return rendered;
 }
 
-function buildModeFiles(coreRoot, binding, providerTokens, modesDir) {
+function buildModeFiles(coreRoot, binding, providerTokens, modesDir, slots) {
 	const sourcesDir = path.join(coreRoot, MODE_SOURCES_DIR);
 	if (!fs.existsSync(sourcesDir)) return [];
 	return readDirFiles(sourcesDir, MODE_SOURCES_DIR)
 		.filter((entry) => entry.path.endsWith('.md'))
 		.map((entry) => ({
 			path: `${modesDir}${entry.path.slice(MODE_SOURCES_DIR.length)}`,
-			content: Buffer.from(renderRole(coreRoot, entry.path, binding, providerTokens), 'utf8'),
+			content: Buffer.from(renderRole(coreRoot, entry.path, binding, providerTokens, slots), 'utf8'),
 		}));
 }
 
@@ -193,42 +209,33 @@ function skillTokens(provider, roleTokens) {
 	return { skill, process: { ...roleTokens, ...skill } };
 }
 
-function renderSkillText(entry, name, tokens, binding) {
-	const text = entry.content.toString('utf8');
-	if (!PROCESS_SKILLS.includes(name)) return renderRoleBody(text, tokens.skill);
+function renderSkillText(entry, skill, tokens, binding, slots) {
+	const source = entry.content.toString('utf8');
+	const text = skill.origin === 'core' ? fillSlots(source, slots) : source;
+	if (!PROCESS_SKILLS.includes(skill.name)) return renderRoleBody(text, tokens.skill);
 	const rendered = renderRoleBody(renderProjectText(text, binding, entry.path), tokens.process);
 	assertTokensResolved(rendered, entry.path);
 	return rendered;
 }
 
-function buildSkillFiles(skill, outputDir, tokens, binding) {
-	const sourceDir = `${skill.sourceRoot}/${skill.name}`;
-	return readDirFiles(skill.dir, sourceDir).map((entry) => ({
-		path: `${outputDir}/${skill.name}${entry.path.slice(sourceDir.length)}`,
-		content: Buffer.from(renderSkillText(entry, skill.name, tokens, binding), 'utf8'),
+function buildSkillFiles(skill, outputDir, tokens, binding, slots) {
+	return readDirFiles(skill.dir, skill.relDir).map((entry) => ({
+		path: `${outputDir}/${skill.name}${entry.path.slice(skill.relDir.length)}`,
+		content: Buffer.from(renderSkillText(entry, skill, tokens, binding, slots), 'utf8'),
 	}));
 }
 
-function listSkillsUnder(root, sourceRoot) {
-	const absRoot = path.join(root, sourceRoot);
-	if (!fs.existsSync(absRoot)) return [];
-	return fs
-		.readdirSync(absRoot)
-		.filter((name) => fs.statSync(path.join(absRoot, name)).isDirectory() && !EXTERNAL_SKILLS.includes(name))
-		.sort()
-		.map((name) => ({ name, sourceRoot, dir: path.join(absRoot, name) }));
+function listGeneratedSkills(roots, binding) {
+	return listSkills(roots).filter((skill) => !binding.skills.external.includes(skill.name));
 }
 
-function listGeneratedSkills(roots) {
-	return [...listSkillsUnder(roots.core, CORE_SKILLS_DIR), ...listSkillsUnder(roots.project, PROJECT_SKILLS_DIR)];
-}
-
-function renderInstructions(coreRoot, binding) {
-	return renderProjectText(readText(path.join(coreRoot, 'instructions.md')), binding, 'instructions.md');
+function renderInstructions(coreRoot, binding, slots) {
+	const text = renderRoleBody(fillSlots(readText(path.join(coreRoot, 'instructions.md')), slots).replace(/^\n+/, ''), { '{{runtime-dir}}': RUNTIME_DIR });
+	return renderProjectText(text, binding, 'instructions.md');
 }
 
 function renderRule(projectRoot, app, binding) {
-	const file = `${PROJECT_RULES_DIR}/${app}.md`;
+	const file = `${PROJECT_RULES_ROOT}/${app}.md`;
 	return renderProjectText(readText(path.join(projectRoot, file)), binding, file);
 }
 
@@ -244,11 +251,16 @@ export function renderClaudeInstructionsAppendix(binding) {
 
 ${productLine(binding)}
 
-## Rol obligatorio: leader
-
-En este repositorio actúas siempre como el agente \`leader\`.
+${binding.instructions.main_thread_appendix.replace(/\s+$/, '')}
 
 `;
+}
+
+function agentsFiles(binding) {
+	return ruleAppsFromBinding(binding)
+		.map((id) => binding.environments.find((environment) => environment.id === id))
+		.filter((environment) => environment.agents_file !== undefined)
+		.map((environment) => ({ id: environment.id, file: environment.agents_file }));
 }
 
 export function ruleAppsFromBinding(binding) {
@@ -270,21 +282,55 @@ export const PROCESS_SKILLS = [
 	'openspec-propose',
 	'openspec-review-proposal',
 	'openspec-to-linear',
+	'create-branch',
+	'create-pr',
+	'create-issue',
+	'enrich-issue',
+	'test-impact',
 ];
+
+const HARNESS_GATE_COMMANDS = ['build', 'check', 'test'];
+
+function pinnedCliCommand(command) {
+	const { repository } = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
+	return `pnpm dlx ${repository}#$(cat ${RUNTIME_VERSION_FILE}) ${command}`;
+}
+
+function pinnedCliGate() {
+	return HARNESS_GATE_COMMANDS.map(pinnedCliCommand).join(' && ');
+}
+
+const PACKAGE_DOCS_REFERENCE = 'the agent-factory documentation (`docs/README.md` of the package)';
+
+function harnessEnvironmentOf(binding) {
+	return environmentsWithHarness(binding).find((environment) => environment.id === HARNESS_ENVIRONMENT_ID);
+}
+
+export function renderHarnessCommand(binding, command) {
+	return harnessEnvironmentOf(binding)?.harness_commands?.[command] ?? pinnedCliCommand(command);
+}
+
+export function renderHarnessDocs(binding) {
+	const docs = harnessEnvironmentOf(binding)?.docs;
+	return typeof docs?.conventions === 'string' ? `\`${docs.path}${docs.conventions}\`` : PACKAGE_DOCS_REFERENCE;
+}
+const PROJECT_LAYER_ROOT = 'harness/';
 
 export const HARNESS_ENVIRONMENT = {
 	id: HARNESS_ENVIRONMENT_ID,
 	label: 'Harness',
-	docs: { path: 'docs/harness/', read_in_full: ['README.md'] },
+	docs: { path: PROJECT_LAYER_ROOT, read_in_full: [] },
 	skills: [
 		{ topic: 'artifact work (proposal, design, specs, tasks)', names: ['openspec-propose', 'openspec-explore'] },
 		{ topic: 'light proposal audit of the spec flow (leader only)', names: ['openspec-audit-proposal'] },
 	],
-	test_command: 'pnpm harness:build && pnpm harness:check && pnpm harness:test',
+	get test_command() {
+		return pinnedCliGate();
+	},
 	batch: {
 		green_batches: 'one per coherent area',
 		strategy:
-			"Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `scripts/harness/*.test.mjs` → one batch per `## N. Harness: <area>` area → close",
+			"Harness prose: green batches → review panel (no red rows, no close); harness code (the project's own hooks under `harness/overrides/hooks/`): red rows in that code's tests → one batch per `## N. Harness: <area>` area → close",
 		parallel: 'No (sequential)',
 	},
 	paths: HARNESS_ENVIRONMENT_PATHS,
@@ -390,10 +436,47 @@ export function renderTestCommandsBlock(binding) {
 	return [...TEST_COMMANDS_HEADER, ...rows].join('\n');
 }
 
+const ENVIRONMENT_VERIFICATION_HEADER = [
+	'| Env | Unit | Integration | Typecheck + lint | E2E | E2E full suite (min) | E2E port | Burn-in |',
+	'|-----|------|-------------|------------------|-----|----------------------|----------|---------|',
+];
+const COMMAND_VERIFICATION_KEYS = ['unit', 'integration', 'typecheck_lint', 'e2e'];
+const NUMBER_VERIFICATION_KEYS = ['e2e_full_suite_minutes', 'e2e_port'];
+const NO_BURN_IN_COMMAND = '- None: no environment of the binding declares a burn-in command';
+
+function commandCell(value) {
+	return value === undefined ? EMPTY_CELL : `\`${value}\``;
+}
+
+function numberCell(value) {
+	return value === undefined ? EMPTY_CELL : String(value);
+}
+
+export function renderEnvironmentVerificationBlock(binding) {
+	const rows = environmentsByTasksRank(binding).map(({ id, verification }) => {
+		const cells = [
+			...COMMAND_VERIFICATION_KEYS.map((key) => commandCell(verification[key])),
+			...NUMBER_VERIFICATION_KEYS.map((key) => numberCell(verification[key])),
+			commandCell(verification.burn_in),
+		];
+		return `| ${id} | ${cells.join(' | ')} |`;
+	});
+	return [...ENVIRONMENT_VERIFICATION_HEADER, ...rows].join('\n');
+}
+
+export function renderEnvironmentBurnInBlock(binding) {
+	const lines = environmentsByTasksRank(binding)
+		.filter(({ verification }) => verification.burn_in !== undefined)
+		.map(({ label, verification }) => `- ${label}: \`${verification.burn_in}\``);
+	return lines.length === 0 ? NO_BURN_IN_COMMAND : lines.join('\n');
+}
+
 export const PROJECT_BLOCK_RENDERERS = {
 	'environment-config': renderEnvironmentConfigBlock,
 	'batch-strategies': renderBatchStrategiesBlock,
 	'test-commands': renderTestCommandsBlock,
+	'environment-verification': renderEnvironmentVerificationBlock,
+	'environment-burn-in': renderEnvironmentBurnInBlock,
 	'report-summary-template': bindingTextBlock('reports.templates.summary'),
 	'report-follow-up-template': bindingTextBlock('reports.templates.follow_up'),
 	'openspec-environments': renderOpenspecEnvironmentsBlock,
@@ -436,7 +519,7 @@ export function renderOpenspecConfig(binding) {
 const GITATTRIBUTES_BEGIN = '# BEGIN harness-generated (managed by agent-factory build)';
 const GITATTRIBUTES_END = '# END harness-generated';
 
-function gitattributesEntries(ruleApps) {
+function gitattributesEntries(agentFiles) {
 	return [
 		'.claude/agents/** linguist-generated=true',
 		`${CLAUDE_MODES_DIR}/** linguist-generated=true`,
@@ -451,7 +534,7 @@ function gitattributesEntries(ruleApps) {
 		'.codex/config.toml linguist-generated=true',
 		'.codex/hooks.json linguist-generated=true',
 		'AGENTS.md linguist-generated=true',
-		...ruleApps.map((app) => `apps/${app}/AGENTS.md linguist-generated=true`),
+		...agentFiles.map(({ file }) => `${file} linguist-generated=true`),
 		`${OPENSPEC_CONFIG_OUTPUT} linguist-generated=true`,
 		`${RUNTIME_DIR}/** linguist-generated=true`,
 	];
@@ -481,7 +564,7 @@ export function escapeRegExp(value) {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function readDirFiles(absDir, relBase) {
+export function readDirFiles(absDir, relBase) {
 	const entries = [];
 	for (const name of fs.readdirSync(absDir).sort()) {
 		const abs = path.join(absDir, name);
@@ -521,19 +604,16 @@ function buildAgentFrontmatter(role, neutral, claude) {
 
 const PROJECT_SKILLS_HEADING = '## Project skills (load on demand)';
 const PROJECT_SKILLS_INTRO =
-	'Registered for your role in `roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
-const PROJECT_SKILLS_NONE = 'None registered for this role in `roles.yaml`.';
+	'Registered for your role in `harness/overrides/roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
+const PROJECT_SKILLS_NONE = 'None registered for this role in `harness/overrides/roles.yaml`.';
 
 function findSkillFile(roots, name) {
-	const candidates = [
-		{ root: roots.core, relPath: `${CORE_SKILLS_DIR}/${name}/SKILL.md` },
-		{ root: roots.project, relPath: `${PROJECT_SKILLS_DIR}/${name}/SKILL.md` },
-	];
-	const found = candidates.find(({ root, relPath }) => fs.existsSync(path.join(root, relPath)));
+	const found = listSkills(roots).find((skill) => skill.name === name && fs.existsSync(path.join(skill.dir, 'SKILL.md')));
 	if (found === undefined) {
-		throw new Error(`roles.yaml registers skill "${name}" but neither ${candidates.map(({ relPath }) => relPath).join(' nor ')} exists`);
+		const candidates = [`${SOURCE_FOLDERS.core.skills}/${name}/SKILL.md`, `${skillRootOf(roots, 'project')}/${name}/SKILL.md`];
+		throw new Error(`harness/overrides/roles.yaml registers skill "${name}" but neither ${candidates.join(' nor ')} exists`);
 	}
-	return { skillFile: path.join(found.root, found.relPath), relPath: found.relPath };
+	return { skillFile: path.join(found.dir, 'SKILL.md'), relPath: `${found.relDir}/SKILL.md` };
 }
 
 function readSkillDescription(roots, name, binding) {
@@ -591,6 +671,25 @@ function codexDispatchRunsHook(dispatch, name) {
 	const beforeCase = caseStart < 0 ? dispatch : dispatch.slice(0, caseStart);
 	const hookLine = new RegExp(`^\\s*(?:[A-Za-z_]\\w*=\\S*\\s+)*run_hook\\s+${escapeRegExp(name)}\\.sh\\s*$`, 'm');
 	return hookLine.test(beforeCase);
+}
+
+function codexDispatchArmLabel(role) {
+	return role === CODEX_MAIN_AGENT ? '*' : role;
+}
+
+function dispatchWithRoleHooks(dispatch, rolesOverlay) {
+	let rendered = dispatch;
+	for (const [role, entry] of Object.entries(rolesOverlay)) {
+		const hooks = entry.hooks ?? [];
+		if (hooks.length === 0) continue;
+		const armStart = rendered.search(new RegExp(`^\\s*${escapeRegExp(codexDispatchArmLabel(role))}\\)\\s*$`, 'm'));
+		const armEnd = armStart === -1 ? -1 : rendered.indexOf(';;', armStart);
+		if (armEnd === -1) throw new Error(`${CODEX_DISPATCH_SOURCE} has no case arm for role "${role}", so its overlay hooks cannot run on Codex`);
+		const insertAt = rendered.lastIndexOf('\n', armEnd) + 1;
+		const hookLines = hooks.map((hook) => `    run_hook ${hook}.sh\n`).join('');
+		rendered = `${rendered.slice(0, insertAt)}${hookLines}${rendered.slice(insertAt)}`;
+	}
+	return rendered;
 }
 
 function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
@@ -662,16 +761,22 @@ function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, sta
 	return `${JSON.stringify(settings, null, '\t')}\n`;
 }
 
-function applyGitattributes(current, ruleApps) {
-	const marker = new RegExp(`\\n?${escapeRegExp(GITATTRIBUTES_BEGIN)}[\\s\\S]*?${escapeRegExp(GITATTRIBUTES_END)}\\n?`);
+const MANAGED_BLOCK_BEGIN_PREFIX = '# BEGIN harness-generated';
+
+function managedBlockPattern(end) {
+	return new RegExp(`\\n?${escapeRegExp(MANAGED_BLOCK_BEGIN_PREFIX)}[^\\n]*\\n[\\s\\S]*?${escapeRegExp(end)}\\n?`);
+}
+
+function applyGitattributes(current, agentFiles) {
+	const marker = managedBlockPattern(GITATTRIBUTES_END);
 	let base = current.replace(marker, '');
 	if (!base.endsWith('\n')) base += '\n';
-	const block = `${[GITATTRIBUTES_BEGIN, ...gitattributesEntries(ruleApps), GITATTRIBUTES_END].join('\n')}\n`;
+	const block = `${[GITATTRIBUTES_BEGIN, ...gitattributesEntries(agentFiles), GITATTRIBUTES_END].join('\n')}\n`;
 	return `${base}\n${block}`;
 }
 
 function applyGitignore(current) {
-	const marker = new RegExp(`\\n?${escapeRegExp(GITIGNORE_BEGIN)}[\\s\\S]*?${escapeRegExp(GITIGNORE_END)}\\n?`);
+	const marker = managedBlockPattern(GITIGNORE_END);
 	let base = current.replace(marker, '');
 	if (!base.endsWith('\n')) base += '\n';
 	const block = `${[GITIGNORE_BEGIN, ...GITIGNORE_ENTRIES, GITIGNORE_END].join('\n')}\n`;
@@ -690,7 +795,7 @@ const CODEX_EXECUTABLE_MODE = 0o755;
 
 const CODEX_ROLE_DESCRIPTIONS = {
 	leader:
-		'Orchestrator. Reads the Linear task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.',
+		'Orchestrator. Reads the tracker task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.',
 	implementer:
 		"Implements exactly one batch of tasks from the leader's context digest — a contract batch before the test-writer's red unit tests, or a green batch that makes them pass without ever editing them — and reports to openspec/progress/.",
 	'test-writer':
@@ -702,7 +807,7 @@ const CODEX_ROLE_DESCRIPTIONS = {
 	'reviewer-conventions':
 		"Conventions lens of the review panel: checks one environment's diff against its conventions and skills, code smells, accessibility and domain design; never edits code, never runs verification.",
 	'reviewer-security':
-		"Security lens of the review panel: reviews every block that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification.",
+		"Security lens of the review panel: reviews every block that touches an environment with the security lens on, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification.",
 	'reviewer-tests':
 		'Tests lens of the review panel: maps criteria to tests across every touched environment and flags missing coverage, tests that cannot fail, test smells, unstable tests and missing UI evidence; never edits code, never runs verification.',
 	'finding-verifier':
@@ -710,13 +815,13 @@ const CODEX_ROLE_DESCRIPTIONS = {
 	curator:
 		'Queues the generalizable learnings of an APPROVED block as openspec/learnings/pending/<issue>.md with their proposed destination (conventions or skill); the nightly learnings-curator routine applies them. Launched by the leader once per APPROVED round. NEVER edits docs or skills, NEVER writes code, NEVER asks questions, NEVER runs verification.',
 	'revert-planner':
-		'Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only openspec/progress/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks.',
+		'Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Rollback section, in the project\'s report language, the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only openspec/progress/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks.',
 	explore:
 		'Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.',
 };
 
 function sourceRootsList(binding) {
-	return binding.code_roots.map((root) => `\`${root}\``).join(', ');
+	return binding.code.roots.map((root) => `\`${root}\``).join(', ');
 }
 
 function namedConnectors(binding) {
@@ -755,8 +860,8 @@ export function renderCodexRoleAppendices(binding) {
 - ${connectorsNote(binding)}`,
 		implementer: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only two scoped checks, each with exactly one \`--filter <pkg>\`: \`pnpm --filter <pkg> exec vitest run [--project=unit] <test-file-path>…\`, where every path is a \`.test.*\`/\`.spec.*\` file (not a directory, not under \`integration/\` or \`e2e/\`), and \`pnpm --filter <pkg> ts-check\`. It blocks every other verification command: the root \`pnpm ts-check\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate. In a \`## N. Harness: <area>\` batch you may also run \`pnpm harness:build\`, \`pnpm harness:check\` and \`pnpm harness:test\`: a harness red row runs only through \`pnpm harness:test\`, so that is how a harness green batch runs its red rows. In a green batch the scoped vitest paths are the red files the leader lists: run them, never edit them.
-- In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\`: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; \`pnpm --filter <pkg> ts-check\` must pass before you reply.
+- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only the scoped checks of the binding (${renderScopedChecks(binding)}), each placeholder filled with explicit \`.test.*\`/\`.spec.*\` files (not a directory, not an integration or e2e file), and the formatter \`${binding.ci.format_files}\` on explicit files. It blocks every other verification command: the root \`${binding.tests.verification.root_typecheck}\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate. In a \`## N. Harness: <area>\` batch you may also run \`${renderHarnessCommand(binding, 'build')}\`, \`${renderHarnessCommand(binding, 'check')}\` and \`${renderHarnessCommand(binding, 'test')}\`: a harness red row runs only through \`${renderHarnessCommand(binding, 'test')}\`, so that is how a harness green batch runs its red rows. In a green batch the scoped test paths are the red files the leader lists: run them, never edit them.
+- In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\`: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; the scoped checks that take no test file must pass before you reply.
 - On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - In an artifact batch (the leader's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/implementer/artifact.md\`: write with \`apply_patch\` only under \`openspec/changes/<change>/\` and your report under \`openspec/progress/\`, never code, tests or any other path. There you may also run \`openspec status --change <change> --json\`, \`openspec instructions <artifact> --change <change> --json\` and \`openspec validate <change> --strict\`, and you run \`openspec validate <change> --strict\` before replying \`done -> <path>\` or \`blocked -> <path>\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
@@ -764,7 +869,7 @@ export function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
 		'test-writer': `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them), restore or fix round. Write files with \`apply_patch\`; in restore mode read each recorded red file with \`git cat-file -p <blob-id>\` and check it with \`git hash-object <file>\`. A PreToolUse hook allows only scoped runs of explicit test files, each with exactly one \`--filter <pkg>\` and no chaining: \`pnpm --filter <pkg> exec playwright test [--retries=0] e2e/…/<flow>.integration.test.ts…\`, \`pnpm --filter <pkg> exec vitest run --config vitest.config.integration.mts [--retry=0] tests/integration/…/<name>.integration.test.ts…\`, the implementer's unit shapes and \`pnpm --filter <pkg> ts-check\`. Whole suites, directories, shards and package test/e2e scripts are blocked. On a harness test task you may also run \`pnpm harness:test\`.
+- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them), restore or fix round. Write files with \`apply_patch\`; in restore mode read each recorded red file with \`git cat-file -p <blob-id>\` and check it with \`git hash-object <file>\`. A PreToolUse hook allows only the commands the binding declares, as single commands with no chaining and each placeholder filled with explicit files: the scoped checks, the environments' integration, e2e and burn-in commands, the burn-in runner on one file, \`${binding.ci.format_files}\` and \`${binding.ci.lint_files}\`. Whole suites, directories, shards and package test/e2e scripts are blocked. On a harness test task you may also run \`${renderHarnessCommand(binding, 'test')}\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
@@ -787,12 +892,12 @@ export function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
 		curator: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only your learnings queue file \`openspec/learnings/pending/<issue>.md\` and your report under \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path (docs, skills and \`harness/roles.yaml\` included), and blocks every verification command, \`pnpm harness:build\` included.
+- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only your learnings queue file \`openspec/learnings/pending/<issue>.md\` and your report under \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path (docs, skills and \`harness/roles.yaml\` included), and blocks every verification command, \`${renderHarnessCommand(binding, 'build')}\` included.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`,
 		'revert-planner': `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders under \`${binding.migrations.folder}\`. Write with \`apply_patch\` only your report \`openspec/progress/revert_<change>.md\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path, and blocks every verification command, \`pnpm harness:build\` included.
+- You are spawned by the leader with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders under \`${binding.migrations.folder}\`. Write with \`apply_patch\` only your report \`openspec/progress/revert_<change>.md\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path, and blocks every verification command, \`${renderHarnessCommand(binding, 'build')}\` included.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`show\`/\`ls-tree\`/\`merge-base\` are fine.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
@@ -870,6 +975,21 @@ function tomlMultiline(value) {
 	return `'''\n${value}'''`;
 }
 
+function codexRoleDescription(codex, role) {
+	return codex.roles?.[role]?.description ?? CODEX_ROLE_DESCRIPTIONS[role];
+}
+
+function loadRegistry(roots) {
+	const coreRegistry = parseYaml(readText(path.join(roots.core, 'roles.yaml')));
+	const overrides = loadOverrides(roots, Object.keys(coreRegistry.roles));
+	return { neutral: applyRolesOverlay(coreRegistry, overrides.roles), overrides };
+}
+
+function readProvider(roots, name, overrides) {
+	const providerConfig = parseYaml(readText(path.join(roots.core, 'providers', `${name}.yaml`)));
+	return withRoleDescriptions(providerConfig, overrides.descriptions[name] ?? {});
+}
+
 function buildCodexConfig(neutral, codex) {
 	const lines = [];
 	lines.push(`model = ${tomlString(codex.tiers[neutral.roles[CODEX_MAIN_AGENT].tier])}`);
@@ -880,7 +1000,7 @@ function buildCodexConfig(neutral, codex) {
 	for (const role of CODEX_AGENT_ROLES) {
 		lines.push('');
 		lines.push(`[agents.${role}]`);
-		lines.push(`description = ${tomlString(CODEX_ROLE_DESCRIPTIONS[role])}`);
+		lines.push(`description = ${tomlString(codexRoleDescription(codex, role))}`);
 		lines.push(`model = ${tomlString(codex.tiers[neutral.roles[role].tier])}`);
 		lines.push(`model_reasoning_effort = ${tomlString(codex.effort[neutral.roles[role].effort])}`);
 		lines.push(`config_file = "./agents/${role}.toml"`);
@@ -899,37 +1019,33 @@ function renderCodexAppendix(role, neutral, appendices) {
 	return renderRoleBody(appendices[role], { '{{role-skills}}': listSkillsAsAlternatives(skills) });
 }
 
-function buildCodexRoleBody(role, neutral, roots, binding) {
-	const body = renderRole(roots.core, `${ROLE_SOURCES_DIR}/${role}.md`, binding, CODEX_ROLE_TOKENS);
+function buildCodexRoleBody(role, neutral, roots, binding, slots) {
+	const body = renderRole(roots.core, `${ROLE_SOURCES_DIR}/${role}.md`, binding, CODEX_ROLE_TOKENS, slots);
 	const skills = neutral.roles[role].skills ?? [];
 	return appendProjectSkills(body, renderProjectSkillsSection(roots, skills, CODEX_SKILLS_DIR, binding));
 }
 
-function buildCodexAgentToml(role, neutral, codex, roots, binding, appendices) {
+function buildCodexAgentToml(role, neutral, codex, roots, binding, appendices, slots) {
 	const model = codex.tiers[neutral.roles[role].tier];
 	const effort = codex.effort[neutral.roles[role].effort];
 	const lines = [];
 	const sandboxMode = CODEX_READ_ONLY_ROLES.includes(role) ? CODEX_READ_ONLY_SANDBOX_MODE : CODEX_SANDBOX_MODE;
-	lines.push(`description = ${tomlString(CODEX_ROLE_DESCRIPTIONS[role])}`);
+	lines.push(`description = ${tomlString(codexRoleDescription(codex, role))}`);
 	lines.push(`model = ${tomlString(model)}`);
 	lines.push(`model_reasoning_effort = ${tomlString(effort)}`);
 	lines.push(`sandbox_mode = ${tomlString(sandboxMode)}`);
 	if (role !== CODEX_MAIN_AGENT) {
-		const body = buildCodexRoleBody(role, neutral, roots, binding);
+		const body = buildCodexRoleBody(role, neutral, roots, binding, slots);
 		const instructions = composeRoleInstructions(body, renderCodexAppendix(role, neutral, appendices));
 		lines.push(`developer_instructions = ${tomlMultiline(instructions)}`);
 	}
 	return `${lines.join('\n')}\n`;
 }
 
-function projectRoots(projectRoot, coreRoot) {
-	return { core: coreRoot, project: projectRoot };
-}
-
 export function buildCodexManifest(projectRoot, binding = loadProjectBinding(projectRoot), coreRoot = PACKAGE_ROOT) {
-	const roots = projectRoots(projectRoot, coreRoot);
-	const neutral = parseYaml(readText(path.join(coreRoot, 'roles.yaml')));
-	const codex = parseYaml(readText(path.join(coreRoot, 'providers', 'codex.yaml')));
+	const roots = sourceRoots(projectRoot, coreRoot);
+	const { neutral, overrides } = loadRegistry(roots);
+	const codex = readProvider(roots, 'codex', overrides);
 	const appendices = renderCodexRoleAppendices(binding);
 	const files = [];
 
@@ -941,17 +1057,17 @@ export function buildCodexManifest(projectRoot, binding = loadProjectBinding(pro
 	for (const role of CODEX_AGENT_ROLES) {
 		files.push({
 			path: `.codex/agents/${role}.toml`,
-			content: Buffer.from(buildCodexAgentToml(role, neutral, codex, roots, binding, appendices), 'utf8'),
+			content: Buffer.from(buildCodexAgentToml(role, neutral, codex, roots, binding, appendices, overrides.slots), 'utf8'),
 		});
 	}
 
-	const leaderBody = buildCodexRoleBody(CODEX_MAIN_AGENT, neutral, roots, binding);
+	const leaderBody = buildCodexRoleBody(CODEX_MAIN_AGENT, neutral, roots, binding, overrides.slots);
 	files.push({
 		path: '.codex/agents/leader.md',
 		content: Buffer.from(composeRoleInstructions(leaderBody, appendices.leader), 'utf8'),
 	});
 
-	files.push(...buildModeFiles(coreRoot, binding, CODEX_ROLE_TOKENS, CODEX_MODES_DIR));
+	files.push(...buildModeFiles(coreRoot, binding, CODEX_ROLE_TOKENS, CODEX_MODES_DIR, overrides.slots));
 
 	files.push({
 		path: '.codex/hooks.json',
@@ -962,24 +1078,24 @@ export function buildCodexManifest(projectRoot, binding = loadProjectBinding(pro
 	assertCodexDispatchRunsGlobalHooks(readGlobalHooks(neutral, coreRoot), dispatch);
 	files.push({
 		path: '.codex/hooks/dispatch.sh',
-		content: Buffer.from(dispatch, 'utf8'),
+		content: Buffer.from(dispatchWithRoleHooks(dispatch, overrides.roles), 'utf8'),
 		mode: CODEX_EXECUTABLE_MODE,
 	});
 
 	const codexSkillTokens = skillTokens(codex, CODEX_ROLE_TOKENS);
-	for (const skill of listGeneratedSkills(roots)) {
-		files.push(...buildSkillFiles(skill, CODEX_SKILLS_DIR, codexSkillTokens, binding));
+	for (const skill of listGeneratedSkills(roots, binding)) {
+		files.push(...buildSkillFiles(skill, CODEX_SKILLS_DIR, codexSkillTokens, binding, overrides.slots));
 	}
 
 	files.push({
 		path: 'AGENTS.md',
-		content: Buffer.from(renderCodexAgentsAppendix(binding) + renderInstructions(coreRoot, binding), 'utf8'),
+		content: Buffer.from(renderCodexAgentsAppendix(binding) + renderInstructions(coreRoot, binding, overrides.slots), 'utf8'),
 	});
 
-	for (const app of ruleAppsFromBinding(binding)) {
+	for (const { id, file } of agentsFiles(binding)) {
 		files.push({
-			path: `apps/${app}/AGENTS.md`,
-			content: Buffer.from(stripFrontmatter(renderRule(projectRoot, app, binding)), 'utf8'),
+			path: file,
+			content: Buffer.from(stripFrontmatter(renderRule(projectRoot, id, binding)), 'utf8'),
 		});
 	}
 
@@ -996,9 +1112,9 @@ export function buildCodexManifest(projectRoot, binding = loadProjectBinding(pro
 }
 
 export function buildClaudeManifest(projectRoot, binding = loadProjectBinding(projectRoot), coreRoot = PACKAGE_ROOT) {
-	const roots = projectRoots(projectRoot, coreRoot);
-	const neutral = parseYaml(readText(path.join(coreRoot, 'roles.yaml')));
-	const claude = parseYaml(readText(path.join(coreRoot, 'providers', 'claude.yaml')));
+	const roots = sourceRoots(projectRoot, coreRoot);
+	const { neutral, overrides } = loadRegistry(roots);
+	const claude = readProvider(roots, 'claude', overrides);
 	const ruleApps = ruleAppsFromBinding(binding);
 	const files = [];
 
@@ -1006,7 +1122,7 @@ export function buildClaudeManifest(projectRoot, binding = loadProjectBinding(pr
 	for (const role of AGENT_ROLES) {
 		if (builtinRoles.includes(role)) continue;
 		const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude);
-		const body = renderRole(coreRoot, `${ROLE_SOURCES_DIR}/${role}.md`, binding, CLAUDE_ROLE_TOKENS);
+		const body = renderRole(coreRoot, `${ROLE_SOURCES_DIR}/${role}.md`, binding, CLAUDE_ROLE_TOKENS, overrides.slots);
 		const skillsSection = renderProjectSkillsSection(roots, neutral.roles[role].skills ?? [], CLAUDE_SKILLS_DIR, binding);
 		files.push({
 			path: `.claude/agents/${role}.md`,
@@ -1014,11 +1130,11 @@ export function buildClaudeManifest(projectRoot, binding = loadProjectBinding(pr
 		});
 	}
 
-	files.push(...buildModeFiles(coreRoot, binding, CLAUDE_ROLE_TOKENS, CLAUDE_MODES_DIR));
+	files.push(...buildModeFiles(coreRoot, binding, CLAUDE_ROLE_TOKENS, CLAUDE_MODES_DIR, overrides.slots));
 
 	const claudeSkillTokens = skillTokens(claude, CLAUDE_ROLE_TOKENS);
-	for (const skill of listGeneratedSkills(roots)) {
-		files.push(...buildSkillFiles(skill, CLAUDE_SKILLS_DIR, claudeSkillTokens, binding));
+	for (const skill of listGeneratedSkills(roots, binding)) {
+		files.push(...buildSkillFiles(skill, CLAUDE_SKILLS_DIR, claudeSkillTokens, binding, overrides.slots));
 	}
 
 	for (const app of ruleApps) {
@@ -1047,12 +1163,12 @@ export function buildClaudeManifest(projectRoot, binding = loadProjectBinding(pr
 
 	files.push({
 		path: 'CLAUDE.md',
-		content: Buffer.from(renderClaudeInstructionsAppendix(binding) + renderInstructions(coreRoot, binding), 'utf8'),
+		content: Buffer.from(renderClaudeInstructionsAppendix(binding) + renderInstructions(coreRoot, binding, overrides.slots), 'utf8'),
 	});
 
 	files.push({
 		path: '.gitattributes',
-		content: Buffer.from(applyGitattributes(readOptionalText(path.join(projectRoot, '.gitattributes')), ruleApps), 'utf8'),
+		content: Buffer.from(applyGitattributes(readOptionalText(path.join(projectRoot, '.gitattributes')), agentsFiles(binding)), 'utf8'),
 	});
 
 	return {
@@ -1062,22 +1178,44 @@ export function buildClaudeManifest(projectRoot, binding = loadProjectBinding(pr
 	};
 }
 
-export function buildRuntimeManifest(coreRoot = PACKAGE_ROOT) {
-	const hooks = readDirFiles(path.join(coreRoot, 'hooks'), RUNTIME_HOOKS_DIR);
-	const scripts = [...RUNTIME_SCRIPTS, MIT_NOTICE_FILE].map((name) => {
-		const source = name === MIT_NOTICE_FILE ? path.join(coreRoot, name) : path.join(coreRoot, 'scripts', name);
-		return { path: `${RUNTIME_SCRIPTS_DIR}/${name}`, content: fs.readFileSync(source) };
-	});
-	return { files: [...hooks, ...scripts], deletions: [], managedDirs: [RUNTIME_DIR] };
+const VENDORED_HOOK_MODE = 0o755;
+
+function projectHookFiles(roots) {
+	return listHooks(roots)
+		.filter((hook) => hook.origin === 'project')
+		.map((hook) => ({
+			path: `${RUNTIME_HOOKS_DIR}/${hook.name}.sh`,
+			content: fs.readFileSync(hook.file),
+			mode: VENDORED_HOOK_MODE,
+		}));
+}
+
+function releaseTagOf(coreRoot) {
+	const manifest = JSON.parse(fs.readFileSync(path.join(coreRoot, 'package.json'), 'utf8'));
+	return `${RELEASE_TAG_PREFIX}${manifest.version}`;
+}
+
+export function buildRuntimeManifest(roots) {
+	const hooks = readDirFiles(path.join(roots.core, 'hooks'), RUNTIME_HOOKS_DIR);
+	const sources = [
+		...RUNTIME_SCRIPTS.map((name) => [name, path.join(roots.core, RUNTIME_BUNDLES_DIR, name)]),
+		[MODEL_PRICES_FILE, path.join(roots.core, 'scripts', MODEL_PRICES_FILE)],
+		[MIT_NOTICE_FILE, path.join(roots.core, MIT_NOTICE_FILE)],
+	];
+	const scripts = sources.map(([name, source]) => ({ path: `${RUNTIME_SCRIPTS_DIR}/${name}`, content: fs.readFileSync(source) }));
+	const version = { path: RUNTIME_VERSION_FILE, content: Buffer.from(`${releaseTagOf(roots.core)}\n`, 'utf8') };
+	return { files: [...hooks, ...projectHookFiles(roots), ...scripts, version], deletions: [], managedDirs: [RUNTIME_DIR] };
 }
 
 const OPENSPEC_CONFIG_OUTPUT = 'openspec/config.yaml';
 
 export function buildManifest(projectRoot, coreRoot = PACKAGE_ROOT) {
+	const roots = sourceRoots(projectRoot, coreRoot);
+	assertNoNameCollisions(roots);
 	const binding = loadProjectBinding(projectRoot);
 	const claude = buildClaudeManifest(projectRoot, binding, coreRoot);
 	const codex = buildCodexManifest(projectRoot, binding, coreRoot);
-	const runtime = buildRuntimeManifest(coreRoot);
+	const runtime = buildRuntimeManifest(roots);
 	const openspecConfig = { path: OPENSPEC_CONFIG_OUTPUT, content: Buffer.from(renderOpenspecConfig(binding), 'utf8') };
 	return {
 		files: [...claude.files, ...codex.files, ...runtime.files, openspecConfig],

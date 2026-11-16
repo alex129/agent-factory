@@ -5,11 +5,16 @@ import { PROCESS_SKILLS } from './build.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 
 export const TERM_CHECK_CONFIG_FILE = 'term-check.yaml';
+const PROJECT_TERMS_FILE = 'harness/term-check.yaml';
 export const ROLE_SOURCES_DIR = 'roles';
 export const PROCESS_SKILL_SOURCES_DIR = 'skills';
 
 const ROLE_SOURCE_EXTENSION = '.md';
 const ROLE_MODE_SOURCES_DIR = 'modes';
+const CORE_HOOK_SOURCES_DIR = 'hooks';
+const CORE_SCRIPT_SOURCES_DIR = 'scripts';
+const SCRIPT_TEST_SUFFIX = '.test.mjs';
+const CORE_INSTRUCTIONS_FILE = 'instructions.md';
 const BINDING_TOKEN = /\{\{project(?:-block)?:[^{}]*\}\}/g;
 const PATH_CUT = /[*{<[…]/;
 const COMMAND_CUT = /[<{…]/;
@@ -20,6 +25,7 @@ const PACKAGE_NAME = /@[a-z0-9-]+\/[a-z0-9-]+/g;
 const FILE_NAME = /^[\w.-]+\.[a-z]+$/;
 const URL_PREFIX = /^[a-z]+:\/\//;
 const WORD_CHAR = /\w/;
+const CAPITALS_WORD_CHAR = /[A-Za-z0-9]/;
 const PATH_CHAR = /[\w./@~-]/;
 const MIN_TERM_LENGTH = 3;
 const FILTER_SPELLINGS = ['--filter ', '--filter=', '-F '];
@@ -174,14 +180,27 @@ function covers(spans, span) {
 	return spans.some((other) => other.start <= span.start && span.end <= other.end);
 }
 
+function isCapitalsEdge(line, index) {
+	return index < 0 || index >= line.length || !CAPITALS_WORD_CHAR.test(line[index]);
+}
+
+function capitalsSpans(line, term) {
+	const capitals = term.toUpperCase();
+	if (isPathTerm(term) || capitals === term) return [];
+	return occurrences(line, capitals).filter((span) => isCapitalsEdge(line, span.start - 1) && isCapitalsEdge(line, span.end));
+}
+
+function termSpans(line, term) {
+	const spans = occurrences(line, term).filter((span) => startsCleanly(line, span.start, term) && endsCleanly(line, span.end, term));
+	return [...spans, ...capitalsSpans(line, term)];
+}
+
 function lineFindings(line, terms, allow) {
 	const allowedSpans = allow.flatMap((entry) => occurrences(line, entry));
 	const reported = [];
 	const found = [];
 	for (const term of terms) {
-		const spans = occurrences(line, term).filter(
-			(span) => startsCleanly(line, span.start, term) && endsCleanly(line, span.end, term) && !covers(allowedSpans, span) && !covers(reported, span),
-		);
+		const spans = termSpans(line, term).filter((span) => !covers(allowedSpans, span) && !covers(reported, span));
 		if (spans.length === 0) continue;
 		reported.push(...spans);
 		found.push(term);
@@ -223,12 +242,21 @@ function roleSources(repoRoot) {
 
 export function listScannedSources(repoRoot) {
 	const skills = PROCESS_SKILLS.flatMap((skill) => filesUnder(repoRoot, `${PROCESS_SKILL_SOURCES_DIR}/${skill}`));
-	return [...roleSources(repoRoot), ...skills];
+	const hooks = filesUnder(repoRoot, CORE_HOOK_SOURCES_DIR);
+	const scripts = filesUnder(repoRoot, CORE_SCRIPT_SOURCES_DIR).filter((file) => !file.endsWith(SCRIPT_TEST_SUFFIX));
+	const instructions = fs.existsSync(path.join(repoRoot, CORE_INSTRUCTIONS_FILE)) ? [CORE_INSTRUCTIONS_FILE] : [];
+	return [...roleSources(repoRoot), ...skills, ...hooks, ...scripts, ...instructions];
+}
+
+function loadProjectTerms(projectRoot) {
+	const file = path.join(projectRoot, PROJECT_TERMS_FILE);
+	if (!fs.existsSync(file)) return [];
+	return parseTermCheckConfig(fs.readFileSync(file, 'utf8')).terms;
 }
 
 export function runTermCheck(projectRoot, coreRoot = projectRoot) {
 	const config = loadTermCheckConfig(coreRoot);
-	const terms = deriveTerms(loadProjectBinding(projectRoot), config);
+	const terms = deriveTerms(loadProjectBinding(projectRoot), { ...config, terms: [...config.terms, ...loadProjectTerms(projectRoot)] });
 	return listScannedSources(coreRoot).flatMap((file) => {
 		const text = fs.readFileSync(path.join(coreRoot, file), 'utf8');
 		return scanText(text, file, terms, config.allow);

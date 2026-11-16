@@ -238,7 +238,7 @@ From the changed paths, map to environments (a PR may touch several):
 
 | Path prefix | Environment |
 |---|---|
-| `roles/`, `modes/`, `hooks/`, `providers/`, `skills/`, `skill-evals/`, `scripts/`, `bin/`, `runtime/`, `fixtures/`, `acceptance/`, `harness/`, `docs/`, `.github/`, `roles.yaml`, `instructions.md`, `term-check.yaml`, `package.json` | harness |
+| `roles/`, `modes/`, `hooks/`, `providers/`, `skills/`, `skill-evals/`, `scripts/`, `bin/`, `runtime/`, `fixtures/`, `harness/`, `docs/`, `.github/`, `roles.yaml`, `instructions.md`, `term-check.yaml`, `package.json` | harness |
 
 The `harness` row is exactly the harness path set of the leader's step 8. The generated harness output — `.claude/` outside `.claude/routines/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` — maps to no environment.
 
@@ -378,7 +378,7 @@ A code PR only: a proposal-only PR took step 4b and never reaches this step. The
 
 - *Architecture* ← `architecture.md`, else the environment's other docs read in full (the Harness Docs column of the leader's Environment Config); **name the substitution in the digest** so each lens knows what it is reading.
 - *Conventions* ← the full content of `conventions.md` — the only doc you paste in full besides the architecture.
-- *Skills* ← **per lens**: the one section of the digest that varies per lens. Each lens gets the project skills registered for that lens (its `skills:` list in `harness/roles.yaml`) whose frontmatter `description` matches the PR's changed files — every skill whose topic the diff touches, with no cap; the environment's testing skills whenever the PR changes tests; its `domain_design_skills` whenever the diff touches its domain design paths (the Domain design column of the leader's Environment Config) — each only when that lens registers it. The correctness and conventions lenses draw from their own environment's changed files; the security and tests lenses from every touched environment's. The digest of each environment whose Security lens is on, as the security lens receives it, always lists that environment's security review skill (the security review topic of its Skills column). The candidates of each environment are the Skills column of the leader's Environment Config table (`harness/roles/leader.md`), narrowed to the lens's registry; read each candidate's `description`, never its body. The design skills `emil-design-eng`, `review-animations`, `animation-performance` and `mobile-native-feel` are registered for `reviewer-conventions` only: list them in the conventions lens's digest, and only when the diff touches motion, visual polish or touch interaction. Never list `animate`, `pick-ui-library` or `break-ui`, which are implementer and test-writer guides.
+- *Skills* ← **per lens**: the one section of the digest that varies per lens. Each lens gets the project skills registered for that lens (its `skills:` list in `harness/overrides/roles.yaml`) whose frontmatter `description` matches the PR's changed files — every skill whose topic the diff touches, with no cap; the environment's testing skills whenever the PR changes tests; its `domain_design_skills` whenever the diff touches its domain design paths (the Domain design column of the leader's Environment Config) — each only when that lens registers it. The correctness and conventions lenses draw from their own environment's changed files; the security and tests lenses from every touched environment's. The digest of each environment whose Security lens is on, as the security lens receives it, always lists that environment's security review skill (the security review topic of its Skills column). The candidates of each environment are the Skills column of the leader's Environment Config table (`harness/roles/leader.md`), narrowed to the lens's registry; read each candidate's `description`, never its body. The design skills `emil-design-eng`, `review-animations`, `animation-performance` and `mobile-native-feel` are registered for `reviewer-conventions` only: list them in the conventions lens's digest, and only when the diff touches motion, visual polish or touch interaction. Never list `animate`, `pick-ui-library` or `break-ui`, which are implementer and test-writer guides.
 - Nothing maps → write `N/A — no such document in this environment's docs/`. Never leave a section silently empty, and never invent a file.
 
 ```
@@ -408,7 +408,7 @@ Environment: harness
 Test command: N/A — verification ran in GitHub Actions (see TEST RESULTS)
 
 ## Conventions
-Authoritative text: `docs/harness/README.md` — read it in full. Repo-wide rules: the unbreakable rules of
+Authoritative text: `docs/README.md` — read it in full. Repo-wide rules: the unbreakable rules of
 the project instructions (CLAUDE.md)
 
 ## Skills
@@ -462,7 +462,7 @@ N/A — no environment touched.
 {full content of AGENTS.md}
 {full content of CLAUDE.md}
 {if the PR touches generated harness output (`.claude/` outside `.claude/routines/`, `.codex/`,
- `CLAUDE.md`, `AGENTS.md`): also "Authoritative text: `docs/harness/README.md` — read it in full",
+ `CLAUDE.md`, `AGENTS.md`): also "Authoritative text: `docs/README.md` — read it in full",
  since those files are generated from the harness sources}
 
 ## Skills

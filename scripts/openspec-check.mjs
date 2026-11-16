@@ -1,19 +1,25 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, matchesGlob, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryTasksBinding } from './project-binding.mjs';
+import {
+	environmentSectionOrder,
+	environmentsByTasksRank,
+	HARNESS_ENVIRONMENT_ID,
+	loadRepositoryTasksBinding,
+	loadRepositoryVerifyBinding,
+} from './project-binding.mjs';
 import { projectRoot } from './project-root.mjs';
 
 const ORDER_HINT_PREFIX = 'sections go ';
 const TASK_ORDER_HINT_PREFIX = 'tasks go ';
-const LEGACY_TAG = /\[FLUX-\d+\]\s*$/;
+const LEGACY_TAG = /\[[A-Z][A-Z0-9]*-\d+\]\s*$/;
 const SECTION_LIMIT = 4;
 const CHANGE_METADATA_FILE = '.openspec.yaml';
 const CREATED_LINE = /^created:\s*['"]?(\d{4}-\d{2}-\d{2})['"]?\s*(?:#.*)?$/m;
 const URL_SCHEME = '://';
 const WHITESPACE = /\s/;
 const GLOB_CHARACTER = /[*?[{]/;
-const SECTION_HEADER = /^## (\d+)\. (.+?)(?: \[FLUX-\d+\])?\s*$/;
+const SECTION_HEADER = /^## (\d+)\. (.+?)(?: \[[A-Z][A-Z0-9]*-\d+\])?\s*$/;
 const ANY_SECTION_HEADER = /^## /;
 const DESCRIPTION_SEPARATOR = ' — ';
 const HARNESS_SECTION = /^Harness: \S/;
@@ -26,11 +32,11 @@ const VERIFY_WITH = /Verify with:?\s+(?=`)/gi;
 const BACKTICK_SPAN = /`([^`]+)`/g;
 const COMMAND_WORDS = new Set(['pnpm', 'npm', 'npx', 'node', 'cd']);
 const FENCE = /^\s*```/;
-const UNIT_PROJECTS = new Set(['unit', 'unit-fast', 'unit-isolated']);
 const UNIT_TEST_FILE = /\.(?:test|spec)\.(?:ts|tsx|js|jsx|mjs|mts)$/;
-const NON_UNIT_TEST_PATH = /(?:^|\/)(?:integration|e2e)\/|\.integration\.test\./;
-const HARNESS_COMMANDS = new Set(['pnpm harness:build', 'pnpm harness:check']);
-const HARNESS_TEST_COMMAND = 'pnpm harness:test';
+const HARNESS_TEST_COMMAND_NAME = 'test';
+const PINNED_CLI_COMMAND = /^pnpm dlx \S+#\$\(cat \S+\) (build|check|test)$/;
+const PLACEHOLDER_WORD = /^(?:<[^>]+>(?:…)?|…)$/;
+const NOT_ALLOWED = 'not an allowed command';
 const COMMAND_HEAD_LENGTH = 6;
 const DELTA_HEADER = /^## (ADDED|MODIFIED|REMOVED|RENAMED) Requirements\b/;
 const REQUIREMENT_HEADER = /^### Requirement:/;
@@ -67,56 +73,64 @@ function sectionEnvironment(name) {
 	return (separatorIndex === -1 ? name : name.slice(0, separatorIndex)).trim();
 }
 
-function splitFilter(tokens) {
-	if (tokens[0] !== 'pnpm') return null;
-	const [, flag, next] = tokens;
-	if (flag === '--filter' || flag === '-F') return next ? tokens.slice(3) : null;
-	if (flag?.startsWith('--filter=') && flag.length > '--filter='.length) return tokens.slice(2);
-	return null;
+function declaredTestFileGlobs(binding) {
+	return binding.environments.flatMap((environment) => [...(environment.tests?.integration_files ?? []), ...(environment.tests?.e2e_files ?? [])]);
 }
 
-function isUnitTestFile(file) {
-	return UNIT_TEST_FILE.test(file) && !NON_UNIT_TEST_PATH.test(file);
+function isUnitTestFile(file, binding) {
+	return UNIT_TEST_FILE.test(file) && !declaredTestFileGlobs(binding).some((glob) => matchesGlob(file, glob));
 }
 
-function scopedUnitRunRejection(args) {
-	const files = [];
-	for (let index = 0; index < args.length; index++) {
-		const arg = args[index];
-		if (arg.startsWith('--project=')) {
-			if (!UNIT_PROJECTS.has(arg.slice('--project='.length))) return 'not a unit project';
-		} else if (arg === '--project') {
-			index++;
-			if (!UNIT_PROJECTS.has(args[index])) return 'not a unit project';
-		} else if (arg.startsWith('-')) {
-			return 'flag not allowed';
-		} else {
-			files.push(arg);
-		}
-	}
-	if (files.length === 0) return 'no test file';
-	return files.every(isUnitTestFile) ? null : 'not a unit test file';
+function harnessCommandNameOf(normalized, binding) {
+	const declared = binding.environments.find((environment) => environment.id === HARNESS_ENVIRONMENT_ID)?.harness_commands;
+	if (declared !== undefined) return Object.keys(declared).find((name) => declared[name] === normalized) ?? null;
+	return PINNED_CLI_COMMAND.exec(normalized)?.[1] ?? null;
 }
 
-function isHarnessCommand(normalized) {
-	return HARNESS_COMMANDS.has(normalized) || normalized === HARNESS_TEST_COMMAND;
-}
-
-function harnessCommandRejection(normalized, { harness, testWriter }) {
+function harnessCommandRejection(name, { harness, testWriter }) {
 	if (!harness) return 'harness command outside a Harness section';
-	if (normalized === HARNESS_TEST_COMMAND && !testWriter) return 'only a harness (test-writer) task may name it';
+	if (name === HARNESS_TEST_COMMAND_NAME && !testWriter) return 'only a harness (test-writer) task may name it';
 	return null;
 }
 
-export function verifyCommandRejection(command, { harness = false, testWriter = false } = {}) {
+function scopedCheckRejection(words, template, binding) {
+	const parts = template.split(/\s+/);
+	const placeholderIndex = parts.findIndex((part) => PLACEHOLDER_WORD.test(part));
+	const prefix = placeholderIndex === -1 ? parts : parts.slice(0, placeholderIndex);
+	if (words.length < prefix.length || prefix.some((part, index) => words[index] !== part)) return NOT_ALLOWED;
+	const files = words.slice(prefix.length);
+	if (placeholderIndex === -1) return files.length === 0 ? null : NOT_ALLOWED;
+	if (!parts.slice(placeholderIndex).every((part) => PLACEHOLDER_WORD.test(part))) return NOT_ALLOWED;
+	if (files.length === 0) return 'no test file';
+	return files.every((file) => isUnitTestFile(file, binding)) ? null : 'not a unit test file';
+}
+
+function scopedCheckRejections(words, environments, binding) {
+	return environments
+		.flatMap((environment) => environment.scoped_checks ?? [])
+		.map((template) => scopedCheckRejection(words, template, binding));
+}
+
+function scopedChecksRejection(normalized, binding, environmentIds) {
+	const words = normalized.split(' ');
+	const ownEnvironments =
+		environmentIds === null ? binding.environments : binding.environments.filter((environment) => environmentIds.includes(environment.id));
+	const rejections = scopedCheckRejections(words, ownEnvironments, binding);
+	if (rejections.includes(null)) return null;
+	if (environmentIds !== null && scopedCheckRejections(words, binding.environments, binding).includes(null)) {
+		return `not a scoped check of ${ownEnvironments.map((environment) => environment.label).join(' or ')}`;
+	}
+	return rejections.find((reason) => reason !== NOT_ALLOWED) ?? NOT_ALLOWED;
+}
+
+export function verifyCommandRejection(
+	command,
+	{ harness = false, testWriter = false, environmentIds = null, binding = loadRepositoryVerifyBinding() } = {},
+) {
 	const normalized = command.trim().split(/\s+/).join(' ');
-	if (isHarnessCommand(normalized)) return harnessCommandRejection(normalized, { harness, testWriter });
-	const rest = splitFilter(normalized.split(' '));
-	if (rest === null) return 'not an allowed command';
-	if (rest.length === 1 && rest[0] === 'ts-check') return null;
-	const [exec, vitest, run, ...args] = rest;
-	if (exec !== 'exec' || vitest !== 'vitest' || run !== 'run') return 'not an allowed command';
-	return scopedUnitRunRejection(args);
+	const harnessCommand = harnessCommandNameOf(normalized, binding);
+	if (harnessCommand !== null) return harnessCommandRejection(harnessCommand, { harness, testWriter });
+	return scopedChecksRejection(normalized, binding, environmentIds);
 }
 
 export function isAllowedVerifyCommand(command, options = {}) {
@@ -180,13 +194,28 @@ export function isTestWriterTask(taskText) {
 	return taskText.replace(BACKTICK_SPAN, '').includes(TEST_WRITER_MARKER);
 }
 
-function openSection(harness) {
-	return { harness, testWriterSeen: false, currentTaskIsTestWriter: false };
+function openSection(harness, headerEnvironmentIds = []) {
+	return {
+		harness,
+		headerEnvironmentIds,
+		testWriterSeen: false,
+		currentTaskIsTestWriter: false,
+		currentTaskPaths: new Set(),
+		pendingVerifyLines: [],
+	};
+}
+
+function headerEnvironmentIdsOf(header, binding) {
+	return binding.environments.filter((environment) => environment.label === header.environment).map((environment) => environment.id);
 }
 
 function trackTask(section, text) {
 	const task = TASK_LINE.exec(text);
-	if (task === null) return null;
+	if (task === null) {
+		for (const file of namedPaths(text)) section.currentTaskPaths.add(file);
+		return null;
+	}
+	section.currentTaskPaths = new Set(namedPaths(text));
 	section.currentTaskIsTestWriter = isTestWriterTask(task[1]);
 	if (section.currentTaskIsTestWriter) {
 		section.testWriterSeen = true;
@@ -195,11 +224,28 @@ function trackTask(section, text) {
 	return section.testWriterSeen ? PRODUCTION_AFTER_TEST_WRITER : null;
 }
 
-function verifyFindings(text, { harness, currentTaskIsTestWriter }) {
-	return verifyCommands(text).flatMap((command) => {
-		const reason = verifyCommandRejection(command, { harness, testWriter: currentTaskIsTestWriter });
-		return reason === null ? [] : [`disallowed Verify with command \`${commandHead(command)}\`: ${reason}`];
-	});
+function expectedEnvironmentIds(section, binding) {
+	if (section.currentTaskIsTestWriter) return null;
+	if (section.headerEnvironmentIds.length > 0) return section.headerEnvironmentIds;
+	const ids = taskEnvironments({ paths: section.currentTaskPaths }, binding.environments).map((environment) => environment.id);
+	return ids.length === 0 ? null : ids;
+}
+
+function deferVerifyCommands(section, text, number) {
+	const commands = verifyCommands(text);
+	if (commands.length > 0) section.pendingVerifyLines.push({ number, commands });
+}
+
+function taskVerifyFindings(section, binding) {
+	const environmentIds = expectedEnvironmentIds(section, binding);
+	const findings = section.pendingVerifyLines.flatMap(({ number, commands }) =>
+		commands.flatMap((command) => {
+			const reason = verifyCommandRejection(command, { harness: section.harness, testWriter: section.currentTaskIsTestWriter, environmentIds });
+			return reason === null ? [] : [{ line: number, message: `disallowed Verify with command \`${commandHead(command)}\`: ${reason}` }];
+		}),
+	);
+	section.pendingVerifyLines = [];
+	return findings;
 }
 
 function isSectionHeaderLine({ text, fenced }) {
@@ -354,19 +400,25 @@ export function checkTasks(content, { artifact = 'tasks.md', binding = loadRepos
 	const report = (line, message) => findings.push({ artifact, line, message });
 	const sectionFindings = legacy ? legacySectionFindings(binding) : groupSectionFindings(binding);
 	let section = openSection(false);
+	const reportTaskVerify = () => {
+		for (const { line, message } of taskVerifyFindings(section, binding)) report(line, message);
+	};
 
 	for (const { text, number, fenced } of lines) {
 		if (fenced) continue;
 		if (ANY_SECTION_HEADER.test(text)) {
+			reportTaskVerify();
 			const header = checkSectionHeader(text);
-			section = openSection(header.harness);
+			section = openSection(header.harness, headerEnvironmentIdsOf(header, binding));
 			for (const message of sectionFindings(header)) report(number, message);
 			continue;
 		}
+		if (TASK_LINE.test(text)) reportTaskVerify();
 		const taskFinding = trackTask(section, text);
 		if (taskFinding !== null) report(number, taskFinding);
-		for (const message of verifyFindings(text, section)) report(number, message);
+		deferVerifyCommands(section, text, number);
 	}
+	reportTaskVerify();
 	if (!legacy) for (const { line, message } of groupTaskFindings(lines, binding)) report(line, message);
 	return findings.sort((first, second) => first.line - second.line);
 }
@@ -438,7 +490,7 @@ export function checkChange(changeDir, binding = loadRepositoryTasksBinding()) {
 	return findings;
 }
 
-export function main(argv, root = process.cwd()) {
+export function main(argv, root = projectRoot()) {
 	const [change] = argv;
 	if (!change) {
 		process.stderr.write('usage: pnpm openspec:check <change>\n');

@@ -195,7 +195,7 @@ You are block-level by design. Your prompt carries one `--- CONTEXT DIGEST ---` 
 
    **Check the red evidence.** For every red report your lens template lists (`tests_{change}[_{issue-id}]_red[_{env}].md` and `tests_{change}[_{issue-id}]_red-fix[_{env}].md`), read its `### Red evidence` table and judge every row as the Red evidence section below says, without running anything. In Delta Re-Review mode the core's Delta protocol scopes this check to the red reports the fix round changed.
 4. **Review changes via git diff.**
-   - **Gather the diff's context in one call** before you read files one by one: `node scripts/harness/context/ctx.mjs --diff <base> --siblings --rules`, with `<base>` the base of the diff command below (`HEAD`, or `HEAD~{N}` with a commit count N). It prints the changed files, the other files that share a class string the diff adds, and the conventions lines whose backticked tokens the added lines mention. Put independent reads in one turn, and read a line range instead of a whole file when the range is enough. The output is a starting point, not evidence: every finding still needs the evidence the Evidence Standard requires, and the docs and skills the digest names stay mandatory.
+   - **Gather the diff's context in one call** before you read files one by one: `node .agent-factory/scripts/ctx.mjs --diff <base> --siblings --rules`, with `<base>` the base of the diff command below (`HEAD`, or `HEAD~{N}` with a commit count N). It prints the changed files, the other files that share a class string the diff adds, and the conventions lines whose backticked tokens the added lines mention. Put independent reads in one turn, and read a line range instead of a whole file when the range is enough. The output is a starting point, not evidence: every finding still needs the evidence the Evidence Standard requires, and the docs and skills the digest names stay mandatory.
    - `git status --short` first, to detect uncommitted or untracked changes. Untracked (newly created) files do NOT appear in the diff: list them and read each one.
    - Use the diff command the leader specifies over the whole block: normally `git diff HEAD --stat` then `git diff HEAD`; with a commit count N, `git diff HEAD~{N}`.
 
@@ -287,4 +287,4 @@ When your lens template says the block changes what a user sees, check that the 
 
 ## Project skills (load on demand)
 
-None registered for this role in `roles.yaml`.
+None registered for this role in `harness/overrides/roles.yaml`.

@@ -29,11 +29,29 @@ function sampleEnvironment(id, label, rank, paths) {
 		domain_design_skills: [],
 		ui: { evidence: false },
 		tests: { unit_projects: [] },
+		verification: { unit: `{{project:environments.${id}.test_command}}` },
 	};
 }
 
+const ENVIRONMENT_NAMED_VERIFICATION_KEYS = [
+	'backend_unit',
+	'backend_integration',
+	'web_typecheck_lint',
+	'web_unit',
+	'web_e2e',
+	'web_e2e_full_suite_minutes',
+	'e2e_backend_port',
+	'e2e_web_port',
+	'mobile',
+	'shared',
+	'burn_in_backend',
+	'burn_in_web',
+	'burn_in_mobile',
+];
+
 function sampleProjectYaml() {
 	const binding = parseYaml(readFileSync(PACKAGE_PROJECT_YAML, 'utf8'));
+	binding.schema_version = '1.0';
 	binding.environments = [
 		sampleEnvironment('shared', 'Shared', 0, ['packages/shared/']),
 		sampleEnvironment('backend', 'Backend', 1, ['apps/backend/']),
@@ -41,12 +59,9 @@ function sampleProjectYaml() {
 		sampleEnvironment('mobile', 'Mobile', 2, ['apps/mobile/']),
 	];
 	binding.test_commands = [{ label: 'Backend unit', command: '{{project:environments.backend.test_command}}' }];
-	Object.assign(binding.tests.verification, {
-		backend_unit: '{{project:environments.backend.test_command}}',
-		web_unit: '{{project:environments.web.test_command}}',
-		mobile: '{{project:environments.mobile.test_command}}',
-		shared: '{{project:environments.shared.test_command}}',
-	});
+	for (const key of ENVIRONMENT_NAMED_VERIFICATION_KEYS) delete binding.tests.verification[key];
+	binding.code = { ...binding.code, roots: binding.code?.roots ?? binding.code_roots };
+	delete binding.code_roots;
 	return stringifyYaml(binding, { lineWidth: 0 });
 }
 
@@ -179,7 +194,7 @@ function runCtx(repo, args, graphBinary) {
 	const result = spawnSync(process.execPath, [SCRIPT_PATH, ...args], {
 		cwd: repo,
 		encoding: 'utf8',
-		env: { ...gitEnv, FLUXPUT_GRAPHIFY_BIN: graphBinary },
+		env: { ...gitEnv, AGENT_FACTORY_GRAPHIFY_BIN: graphBinary },
 	});
 	return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
 }
@@ -436,7 +451,7 @@ describe('ctx more usage errors', () => {
 		for (const { args, status, stdout, stderr } of results) {
 			assert.equal(status, 2, `ctx ${args.join(' ')} exits ${status}: ${stderr}`);
 			assert.ok(stderr.startsWith('ctx: '), `ctx ${args.join(' ')} stderr: ${stderr}`);
-			assert.ok(stderr.includes('usage: node scripts/harness/context/ctx.mjs'), `ctx ${args.join(' ')} stderr lacks the usage line: ${stderr}`);
+			assert.ok(stderr.includes('usage: node .agent-factory/scripts/ctx.mjs'), `ctx ${args.join(' ')} stderr lacks the usage line: ${stderr}`);
 			assert.equal(stdout, '', `ctx ${args.join(' ')} stdout: ${stdout}`);
 		}
 	});
@@ -687,29 +702,28 @@ describe('ctx harness environment', () => {
 		'- Routines run in the cloud.',
 		'',
 	].join('\n');
-	const hookRule = `${harnessReadme}:5: - Hooks log each call to \`tokens.md\`.`;
+	const bindingFile = 'harness/project.yaml';
 
-	test('should print the matching section of the harness README when given --conventions harness on a harness path', () => {
-		const hook = 'harness/hooks/guard.sh';
+	test('should print that the harness environment names no conventions doc when given --conventions harness on the binding of a consumer project', () => {
 		const result = withFixtureRepo(({ repo, graph }) => {
-			commitFiles(repo, { [harnessReadme]: harnessReadmeText, [hook]: 'echo guard\n' });
-			return runCtx(repo, ['--file', hook, '--conventions', 'harness'], graph);
+			commitFiles(repo, { [harnessReadme]: harnessReadmeText });
+			return runCtx(repo, ['--file', bindingFile, '--conventions', 'harness'], graph);
 		});
 
 		assert.equal(result.status, 0, result.stderr);
-		assert.deepEqual(headingsOf(result.stdout), [`## file ${hook}`, '## conventions harness › Hooks'], result.stdout);
-		assert.deepEqual(sectionOf(result.stdout, '## conventions harness › Hooks')?.lines, [hookRule], result.stdout);
+		assert.deepEqual(headingsOf(result.stdout), [`## file ${bindingFile}`, '## conventions harness'], result.stdout);
+		assert.deepEqual(sectionOf(result.stdout, '## conventions harness')?.lines, ['harness names no conventions doc'], result.stdout);
 	});
 
-	test('should print the harness README line whose token the added harness code mentions when given --rules', () => {
+	test('should print no rule from a harness README when added harness code mentions its token and the harness environment names no conventions doc', () => {
 		const result = withFixtureRepo(({ repo, graph }) => {
 			commitFiles(repo, { [harnessReadme]: harnessReadmeText });
-			branchWith(repo, 'scripts/harness/guard.mjs', "export const LOG = 'tokens.md';\n");
+			branchWith(repo, 'harness/hooks/guard.mjs', "export const LOG = 'tokens.md';\n");
 			return runCtx(repo, ['--diff', 'main', '--rules'], graph);
 		});
 
 		assert.equal(result.status, 0, result.stderr);
-		assert.deepEqual(sectionOf(result.stdout, '## rules')?.lines, [hookRule], result.stdout);
+		assert.deepEqual(sectionOf(result.stdout, '## rules')?.lines, ['none'], result.stdout);
 	});
 });
 

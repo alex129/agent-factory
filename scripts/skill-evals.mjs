@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { readBindingText } from './binding-text-reader.mjs';
 import { environmentsWithHarness, PROCESS_SKILLS } from './build.mjs';
 import { HARNESS_ENVIRONMENT_ID, PROJECT_BINDING_FILE, renderProjectTokens, resolveBindingReferences } from './project-binding.mjs';
+import { listEvalCases, listSkills, SOURCE_FOLDERS, sourceRoots } from './source-roots.mjs';
 
 export const COLLISION_REPORT_THRESHOLD = 0.45;
 export const MIN_SHOULD_TRIGGER = 5;
@@ -271,9 +273,7 @@ export function environmentRowsFromBinding(binding, skillNames) {
 }
 
 function readUnvalidatedProjectBinding(repoRoot) {
-	const bindingPath = path.join(repoRoot, PROJECT_BINDING_FILE);
-	if (!fs.existsSync(bindingPath)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-	const binding = parseYaml(fs.readFileSync(bindingPath, 'utf8'));
+	const binding = parseYaml(readBindingText(repoRoot));
 	if (!Array.isArray(binding?.environments)) throw new Error(`${PROJECT_BINDING_FILE}: environments must be a list`);
 	return resolveBindingReferences(binding);
 }
@@ -322,18 +322,40 @@ export function buildSkillEvalsContext({ skills, lockedSkillNames, environmentRo
 
 function withRenderedDescription(skill, binding) {
 	if (!PROCESS_SKILLS.includes(skill.name)) return skill;
-	return { ...skill, description: renderProjectTokens(skill.description, binding, `${SKILLS_DIR}/${skill.name}/${SKILL_FILE}`) };
+	return { ...skill, description: renderProjectTokens(skill.description, binding, skill.relPath) };
+}
+
+function loadSourceSkills(roots) {
+	return listSkills(roots)
+		.filter((skill) => fs.existsSync(path.join(skill.dir, SKILL_FILE)))
+		.map((skill) => {
+			const relPath = `${skill.relDir}/${SKILL_FILE}`;
+			const markdown = fs.readFileSync(path.join(skill.dir, SKILL_FILE), 'utf8');
+			return { name: skill.name, relPath, casesDir: SOURCE_FOLDERS[skill.origin].cases, ...parseSkillFrontmatter(markdown, relPath) };
+		});
+}
+
+function loadSourceCasesFiles(roots, binding) {
+	return listEvalCases(roots).map((casesFile) => {
+		const text = fs.readFileSync(casesFile.file, 'utf8');
+		return {
+			file: casesFile.relPath,
+			baseName: casesFile.name,
+			...parseCasesText(casesFile.origin === 'core' ? renderProjectTokens(text, binding, casesFile.relPath) : text),
+		};
+	});
 }
 
 export function loadSkillEvalsContext(projectRoot, coreRoot = projectRoot) {
+	const roots = sourceRoots(projectRoot, coreRoot);
 	const binding = readUnvalidatedProjectBinding(projectRoot);
-	const skills = loadSkills(coreRoot).map((skill) => withRenderedDescription(skill, binding));
+	const skills = loadSourceSkills(roots).map((skill) => withRenderedDescription(skill, binding));
 	const skillNames = skills.map((skill) => skill.name);
 	return buildSkillEvalsContext({
 		skills,
 		lockedSkillNames: loadLockedSkillNames(projectRoot),
 		environmentRows: loadEnvironmentRows(projectRoot, skillNames),
-		casesFiles: loadCasesFiles(coreRoot),
+		casesFiles: loadSourceCasesFiles(roots, binding),
 	});
 }
 
@@ -365,7 +387,9 @@ function validateSkillField({ file, baseName, data }) {
 
 function validateSkillScope({ file, baseName }, context) {
 	const skill = context.skillsByName.get(baseName);
-	if (skill === undefined) return [violation(file, `orphan cases file: no skill folder ${SKILLS_DIR}/${baseName}`)];
+	if (skill === undefined) {
+		return [violation(file, `orphan cases file: no skill folder ${SOURCE_FOLDERS.core.skills}/${baseName} or ${SOURCE_FOLDERS.project.skills}/${baseName}`)];
+	}
 	const reason = notOwnedReason(skill, context.lockedSkillNames);
 	if (reason === null) return [];
 	return [violation(file, `out of scope: ${baseName} is not owned (${reason}) and must not have a cases file`)];
@@ -534,7 +558,7 @@ function missingCasesFileViolations(context) {
 	const coveredSkills = new Set(context.casesFiles.map((casesFile) => casesFile.baseName));
 	return context.skills
 		.filter((skill) => needsCasesFile(skill, context.lockedSkillNames) && !coveredSkills.has(skill.name))
-		.map((skill) => violation(`${CASES_DIR}/${skill.name}${CASES_EXTENSION}`, `missing cases file for owned, model-invocable skill ${skill.name}`));
+		.map((skill) => violation(`${skill.casesDir}/${skill.name}${CASES_EXTENSION}`, `missing cases file for owned, model-invocable skill ${skill.name}`));
 }
 
 function staleLockViolations(context) {
@@ -546,9 +570,8 @@ function staleLockViolations(context) {
 function truncatedDescriptionViolations(context) {
 	return context.skills
 		.filter((skill) => skill.descriptionTruncatedByComment === true && isOwnedSkill(skill, context.lockedSkillNames))
-		.map((skill) => skill.name)
-		.sort(compareNames)
-		.map((name) => violation(`${SKILLS_DIR}/${name}/${SKILL_FILE}`, DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE));
+		.sort((left, right) => compareNames(left.name, right.name))
+		.map((skill) => violation(skill.relPath, DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE));
 }
 
 export function validateSkillEvals(context) {

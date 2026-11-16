@@ -7,6 +7,7 @@ import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { USAGE_LOG_NAME } from '../hooks/lib/usage-log.mjs';
 import { branchDiffSize, COMMAND_MAX_BUFFER, worktreeDiffSize } from './diff-size.mjs';
 import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
+import { resolveProjectRoot } from './project-root.mjs';
 import { summarizeApprovals } from './run-metrics-approvals.mjs';
 import {
 	agentContextUsage,
@@ -18,7 +19,7 @@ import {
 	renderRunMetricsComment,
 } from './run-metrics-block.mjs';
 import { budgetThreshold, isOverBudget, repositoryCostBudget } from './run-metrics-budget.mjs';
-import { POST_MERGE_BUGS_PREFIX, postMergeBugsLine, QUALITY_SIGNALS_PREFIX, renderMetricsSection } from './run-metrics-section.mjs';
+import { postMergeBugsLine, postMergeBugsPrefix, qualitySignalsPrefix, renderMetricsSection } from './run-metrics-section.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
 import {
 	bucketCost,
@@ -33,6 +34,7 @@ import {
 	PHASES,
 	priceOf,
 	renderTokensTable,
+	repositoryMetricsLabels,
 	summarizeCollectedRun,
 } from './run-metrics-tokens.mjs';
 
@@ -98,14 +100,14 @@ const ISSUE_ID = /^[A-Z]+-\d+$/;
 const ISSUE_NUMBER_SEPARATOR = '-';
 const NO_RUN_OVER_BUDGET = 'No run over budget.';
 const USAGE = [
-	'usage: node scripts/harness/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]',
-	'       node scripts/harness/run-metrics.mjs approvals <file>',
-	'       node scripts/harness/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
-	'       node scripts/harness/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
-	'       node scripts/harness/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
-	'       node scripts/harness/run-metrics.mjs diff --base <ref> | --worktree',
-	'       node scripts/harness/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
-	'       node scripts/harness/run-metrics.mjs post-merge <body file> [<issue id>…]',
+	'usage: node .agent-factory/scripts/run-metrics.mjs [--json] [--prices <file>] [--compare <versionA> <versionB>]',
+	'       node .agent-factory/scripts/run-metrics.mjs approvals <file>',
+	'       node .agent-factory/scripts/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
+	'       node .agent-factory/scripts/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
+	'       node .agent-factory/scripts/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
+	'       node .agent-factory/scripts/run-metrics.mjs diff --base <ref> | --worktree',
+	'       node .agent-factory/scripts/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
+	'       node .agent-factory/scripts/run-metrics.mjs post-merge <body file> [<issue id>…]',
 ].join('\n');
 const PULLS_PER_PAGE = 100;
 const FIRST_PAGE = 1;
@@ -170,7 +172,7 @@ function harnessVersionOf(run, harnessVersionAt = null) {
 }
 
 function harnessVersionAtRepository(planStart) {
-	return harnessVersionAtGit({ planStart, cwd: process.cwd() });
+	return harnessVersionAtGit({ planStart, cwd: resolveProjectRoot() });
 }
 
 function withResolvedHarnessVersions(measured, harnessVersionAt) {
@@ -396,7 +398,7 @@ function qualityTable(group) {
 	return ['| signal | total | median per run |', '|---|---|---|', ...rows].join('\n');
 }
 
-function tokenAggregateTable(group) {
+function tokenAggregateTable(group, labels) {
 	const { measured, unmeasured, total, cacheRatio: ratio, perChangedLine } = group.tokens;
 	const cells = [
 		measured,
@@ -407,18 +409,18 @@ function tokenAggregateTable(group) {
 		formatNumber(perChangedLine.median),
 	];
 	return [
-		'| tokens measured | unmeasured | median tokens | p90 tokens | median % caché | median tokens per changed line |',
+		`| tokens measured | unmeasured | median tokens | p90 tokens | ${labels.median_cache_percent} | median tokens per changed line |`,
 		'|---|---|---|---|---|---|',
 		`| ${cells.join(' | ')} |`,
 	].join('\n');
 }
 
-function groupTable(title, group) {
+function groupTable(title, group, labels) {
 	return [
 		`## ${title} — ${group.runs} runs, ${group.resumed} resumed\n${phaseTable(group)}`,
 		roundKindTable(group),
 		qualityTable(group),
-		tokenAggregateTable(group),
+		tokenAggregateTable(group, labels),
 	].join('\n\n');
 }
 
@@ -555,13 +557,13 @@ function workflowTable(workflowRuns) {
 	return ['## workflow runs', '| workflow | runs | stalled | median queue | median run |', '|---|---|---|---|---|', ...rows].join('\n');
 }
 
-function formatTables(measured, { prices, compare, workflowRuns, budget }) {
+function formatTables(measured, { prices, compare, workflowRuns, budget, labels }) {
 	const runs = measured.map(({ run }) => run);
 	const summary = aggregate(runs);
 	const sections = [
-		groupTable('total', summary.total),
-		...Object.entries(summary.byLane).map(([lane, group]) => groupTable(`lane ${lane}`, group)),
-		...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group)),
+		groupTable('total', summary.total, labels),
+		...Object.entries(summary.byLane).map(([lane, group]) => groupTable(`lane ${lane}`, group, labels)),
+		...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group, labels)),
 		perRunTable(measured, prices),
 		overBudgetTable(measured, prices, budget),
 		harnessComparisonTable(runs, prices, compare),
@@ -648,7 +650,7 @@ function runDiff(args, { stdout, stderr }) {
 		return EXIT_USAGE;
 	}
 	try {
-		stdout.write(`${JSON.stringify(measure(process.cwd()))}\n`);
+		stdout.write(`${JSON.stringify(measure(resolveProjectRoot()))}\n`);
 		return EXIT_OK;
 	} catch (error) {
 		stderr.write(`run-metrics: could not measure the diff: ${errorDetail(error)}\n`);
@@ -704,7 +706,7 @@ function parseBlockArgs(args) {
 function measuredDiff(diffArgs) {
 	if (diffArgs.length === 0) return { diff: null, diffError: null };
 	try {
-		return { diff: diffMeasurement(diffArgs)(process.cwd()), diffError: null };
+		return { diff: diffMeasurement(diffArgs)(resolveProjectRoot()), diffError: null };
 	} catch (error) {
 		return { diff: null, diffError: `error: ${errorDetail(error)}` };
 	}
@@ -719,6 +721,7 @@ function runInputsOf({ operands, codex }) {
 		sessionLog: readOptionalText(join(directory, USAGE_LOG_NAME)),
 		approvalsText: readOptionalText(join(directory, APPROVALS_LOG_NAME)) ?? '',
 		codex,
+		labels: repositoryMetricsLabels(),
 	};
 }
 
@@ -731,6 +734,7 @@ function blockOfRun(inputs, diffArgs) {
 		...measuredDiff(diffArgs),
 		codex: inputs.codex,
 		harnessVersionAt: harnessVersionAtRepository,
+		labels: inputs.labels,
 	});
 }
 
@@ -776,11 +780,12 @@ function withReplacedComment(body, match, run) {
 }
 
 function withPostMergeLine(body, bugs) {
+	const labels = repositoryMetricsLabels();
 	const lines = body.split('\n');
-	const existing = lines.findIndex((line) => line.startsWith(POST_MERGE_BUGS_PREFIX));
-	if (existing >= 0) return lines.toSpliced(existing, 1, postMergeBugsLine(bugs)).join('\n');
-	const signals = lines.findIndex((line) => line.startsWith(QUALITY_SIGNALS_PREFIX));
-	if (signals >= 0) return lines.toSpliced(signals + 1, 0, postMergeBugsLine(bugs)).join('\n');
+	const existing = lines.findIndex((line) => line.startsWith(postMergeBugsPrefix(labels)));
+	if (existing >= 0) return lines.toSpliced(existing, 1, postMergeBugsLine(bugs, labels)).join('\n');
+	const signals = lines.findIndex((line) => line.startsWith(qualitySignalsPrefix(labels)));
+	if (signals >= 0) return lines.toSpliced(signals + 1, 0, postMergeBugsLine(bugs, labels)).join('\n');
 	return body;
 }
 
@@ -819,7 +824,7 @@ function postMergeInputOf(bodyFile) {
 function runPostMerge(args, { stdout, stderr }) {
 	const parsed = parsePostMergeArgs(args);
 	if (parsed === null) {
-		stderr.write(`run-metrics: ${POST_MERGE_COMMAND} takes a body file and issue ids like FLUX-123\n${USAGE}\n`);
+		stderr.write(`run-metrics: ${POST_MERGE_COMMAND} takes a body file and issue ids like ABC-123\n${USAGE}\n`);
 		return EXIT_USAGE;
 	}
 	const { body, match, run, failure } = postMergeInputOf(parsed.bodyFile);
@@ -898,6 +903,7 @@ function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersi
 			compare: options.compare,
 			workflowRuns,
 			budget,
+			labels: repositoryMetricsLabels(),
 		}),
 	);
 	return EXIT_OK;

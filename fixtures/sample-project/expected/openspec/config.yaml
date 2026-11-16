@@ -1,0 +1,25 @@
+schema: spec-driven
+
+context: |
+  Zzproduct is a field operations platform for zz teams.
+
+  Layout:
+    apps/backend/  - the API
+    apps/web/      - the web app
+    apps/mobile/   - the mobile app
+    packages/      - shared contracts and UI
+
+  Conventions:
+    - Conventional commits (versioning via semantic-release)
+    - Never use non-null assertions (!) — handle null/undefined explicitly
+    - Never use barrel files: import the declaring file
+    - Never write comments or JSDoc: the code explains itself
+
+rules:
+  proposal:
+    - Extract intent from the exploration and the source request
+  design:
+    - Name every module a decision changes by its path
+  tasks:
+    - Sections follow the environment order Shared → Backend → Web / Mobile
+    - Each production task must specify exact file paths and what to create/modify

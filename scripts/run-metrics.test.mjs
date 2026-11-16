@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { approvalLogPath, recordAsk, recordDone } from '../hooks/lib/approval-log.mjs';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
 import { loadRepositoryBinding } from './project-binding.mjs';
@@ -807,7 +808,7 @@ describe('main', () => {
 			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
 			assert.equal(stdout, '');
 			assert.match(stderr, /^run-metrics: unknown argument /);
-			assert.match(stderr, /usage: node scripts\/harness\/run-metrics\.mjs \[--json\]/);
+			assert.match(stderr, /usage: node \.agent-factory\/scripts\/run-metrics\.mjs \[--json\]/);
 		}
 	});
 
@@ -1045,7 +1046,7 @@ describe('main', () => {
 
 			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
 			assert.equal(stdout, '');
-			assert.match(stderr, /usage: node scripts\/harness\/run-metrics\.mjs/);
+			assert.match(stderr, /usage: node \.agent-factory\/scripts\/run-metrics\.mjs/);
 			assert.match(stderr, /approvals <file>/);
 		}
 	});
@@ -1075,6 +1076,20 @@ describe('main', () => {
 });
 
 const scriptPath = join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.mjs');
+const SPANISH_SECTION_LABELS = [
+	'| fase |',
+	'duración (min)',
+	'inactivo (min)',
+	'| ronda |',
+	'por lente',
+	'- Contadores:',
+	'- Reanudada:',
+	'- Veredicto:',
+	'- Aprobaciones:',
+	'- Señales de calidad:',
+	'Tokens por rol',
+	'telemetría no activada',
+];
 
 const opus = 'claude-opus-5-5';
 
@@ -2001,6 +2016,35 @@ describe('schema version 3', () => {
 		const header = lines.indexOf('| tokens measured | unmeasured | median tokens | p90 tokens | median % caché | median tokens per changed line |');
 		assert.ok(header >= 0, stdout);
 		assert.equal(lines[header + 2], '| 0 | 0 | — | — | — | — |');
+	});
+
+	test('should name the cache column median % cache in the tokens table when the project binding sets no median_cache_percent label', () => {
+		const englishBinding = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'second-project', 'harness', 'project.yaml'), 'utf8');
+		assert.equal(parseYaml(englishBinding).reports?.texts?.metrics?.median_cache_percent, undefined);
+		const project = mkdtempSync(join(tmpdir(), 'run-metrics-cache-label-'));
+		try {
+			mkdirSync(join(project, 'harness'));
+			writeFileSync(join(project, 'harness', 'project.yaml'), englishBinding);
+			writeFileSync(join(project, '.git'), `gitdir: ${join(project, 'zz-no-git-dir')}\n`);
+			const aggregator = [
+				`import { main } from ${JSON.stringify(pathToFileURL(scriptPath).href)};`,
+				'const body = process.env.ZZ_PULL_REQUEST_BODY;',
+				'process.exitCode = main([], { fetchPullRequests: () => [{ number: 1, body }], fetchWorkflowRuns: () => [], harnessVersionAt: () => null, stdout: process.stdout, stderr: process.stderr });',
+			].join('\n');
+			const result = spawnSync(process.execPath, ['--input-type=module', '-e', aggregator], {
+				cwd: project,
+				env: { ...process.env, CLAUDE_PROJECT_DIR: project, ZZ_PULL_REQUEST_BODY: metricsBody(v2RunOf({ phases: { plan: span(12) } })) },
+				encoding: 'utf8',
+			});
+
+			assert.equal(result.status, 0, result.stderr);
+			assert.ok(
+				result.stdout.split('\n').includes('| tokens measured | unmeasured | median tokens | p90 tokens | median % cache | median tokens per changed line |'),
+				result.stdout,
+			);
+		} finally {
+			rmSync(project, { recursive: true, force: true });
+		}
 	});
 
 	test('should count the v3 rounds in the round-kind and quality stats and sum their refuted findings per round kind', () => {
@@ -3884,11 +3928,16 @@ describe('preflight stalls', () => {
 });
 
 const harnessHistory = [
-	{ path: 'harness/roles/leader.md', at: '2026-11-01T10:00:00Z' },
+	{ path: 'harness/overrides/roles.yaml', at: '2026-11-01T10:00:00Z' },
 	{ path: 'apps/backend/src/app.ts', at: '2026-11-02T10:00:00Z' },
-	{ path: 'scripts/harness/run-metrics.mjs', at: '2026-11-03T10:00:00Z' },
+	{ path: 'harness/project.yaml', at: '2026-11-03T10:00:00Z' },
 	{ path: 'apps/web/src/main.tsx', at: '2026-11-04T10:00:00Z' },
 ];
+const HISTORY_PACKAGE_VERSION = '1.4.0';
+
+function historyHarnessVersion(hash) {
+	return `${HISTORY_PACKAGE_VERSION}+${hash}`;
+}
 
 function commitAt(cwd, path, at) {
 	mkdirSync(dirname(join(cwd, path)), { recursive: true });
@@ -3906,6 +3955,8 @@ function withHarnessHistoryRepo(use) {
 	const cwd = mkdtempSync(join(tmpdir(), 'run-metrics-harness-version-'));
 	try {
 		git(cwd, ['init', '-q', '-b', 'main']);
+		mkdirSync(join(cwd, '.agent-factory'), { recursive: true });
+		writeFileSync(join(cwd, '.agent-factory', 'version'), `v${HISTORY_PACKAGE_VERSION}\n`);
 		const hashes = harnessHistory.map(({ path, at }) => commitAt(cwd, path, at));
 		return use({ cwd, hashes });
 	} finally {
@@ -3985,9 +4036,9 @@ describe('harness version fallback', () => {
 		}));
 
 		assert.equal(result.type, 'function');
-		assert.equal(result.beforeSecond, result.hashes[0]);
-		assert.equal(result.afterAll, result.hashes[2]);
-		assert.equal(result.unbounded, result.hashes[2]);
+		assert.equal(result.beforeSecond, historyHarnessVersion(result.hashes[0]));
+		assert.equal(result.afterAll, historyHarnessVersion(result.hashes[2]));
+		assert.equal(result.unbounded, historyHarnessVersion(result.hashes[2]));
 	});
 
 	test('should write the harness version of the repository history into the block when the block subcommand reads a metrics file without one', () => {
@@ -4006,7 +4057,7 @@ describe('harness version fallback', () => {
 		});
 
 		assert.equal(result.run.code, 0, result.run.stderr);
-		assert.equal(parseRunMetrics(result.run.stdout).harnessVersion, result.hashes[2]);
+		assert.equal(parseRunMetrics(result.run.stdout).harnessVersion, historyHarnessVersion(result.hashes[2]));
 	});
 
 	const pullRequestsOf = (runs) => runs.map(([number, run]) => ({ number, head: `b-${number}`, body: metricsBody(run) }));
@@ -4160,7 +4211,7 @@ describe('harness version fallback', () => {
 
 		assert.equal(result.run.code, 0, result.run.stderr);
 		assert.notEqual(result.hashes[0], result.hashes[2]);
-		assert.equal(tableRows(result.run.stdout).find((cells) => cells[0] === '#607')?.[2], result.hashes[0]);
+		assert.equal(tableRows(result.run.stdout).find((cells) => cells[0] === '#607')?.[2], historyHarnessVersion(result.hashes[0]));
 	});
 });
 
@@ -5388,6 +5439,57 @@ describe('repositoryCostBudget', () => {
 		assert.deepEqual(
 			repositoryCostBudget(() => ({ telemetry: { cost_budget: { S: 1, M: 2, L: 3 } } })),
 			{ S: 1, M: 2, L: 3 },
+		);
+	});
+});
+
+describe('section texts of the project binding', () => {
+	test('should open the section with the binding metrics heading and say the binding not-measured text when the project binding carries other report texts', () => {
+		const binding = parseYaml(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'harness', 'project.yaml'), 'utf8'));
+		binding.reports.sections.metrics = 'Zz Run Figures';
+		binding.reports.texts.not_measured = 'zz unmeasured [<reason>]';
+
+		const result = withTokensRun({ events: [] }, ({ log, metricsFile }) => {
+			const project = dirname(dirname(metricsFile));
+			mkdirSync(join(project, 'harness'));
+			writeFileSync(join(project, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+			return spawnSync(process.execPath, [scriptPath, 'section', log, metricsFile], {
+				cwd: project,
+				env: { ...process.env, CLAUDE_PROJECT_DIR: project, GIT_CEILING_DIRECTORIES: dirname(project) },
+				encoding: 'utf8',
+			});
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		const parts = result.stdout.split('\n\n');
+		assert.deepEqual(
+			{ heading: parts[0], tokens: parts.includes('Tokens: zz unmeasured [telemetría no activada]') },
+			{ heading: '## Zz Run Figures', tokens: true },
+			result.stdout,
+		);
+	});
+
+	test('should render the tables, bullets and token labels with no Spanish label when the project binding reports in English', () => {
+		const englishBinding = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'second-project', 'harness', 'project.yaml'), 'utf8');
+		assert.equal(parseYaml(englishBinding).reports.language, 'en');
+
+		const result = withTokensRun({ events: [] }, ({ log, metricsFile }) => {
+			const project = dirname(dirname(metricsFile));
+			mkdirSync(join(project, 'harness'));
+			writeFileSync(join(project, 'harness', 'project.yaml'), englishBinding);
+			return spawnSync(process.execPath, [scriptPath, 'section', log, metricsFile], {
+				cwd: project,
+				env: { ...process.env, CLAUDE_PROJECT_DIR: project, GIT_CEILING_DIRECTORIES: dirname(project) },
+				encoding: 'utf8',
+			});
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(result.stdout.startsWith('## Metrics\n'), result.stdout);
+		assert.deepEqual(
+			SPANISH_SECTION_LABELS.filter((label) => result.stdout.includes(label)),
+			[],
+			result.stdout,
 		);
 	});
 });

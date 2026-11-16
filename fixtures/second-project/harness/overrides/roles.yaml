@@ -1,0 +1,5 @@
+implementer:
+  skills:
+    - api-contracts
+  hooks:
+    - check-locale

@@ -96,18 +96,18 @@ The `Aprendizajes en cola` section is always present in your report: the leader 
 ## Hard Boundaries
 
 - ❌ Write or edit any file other than `openspec/learnings/pending/{issue}.md` and your report under `openspec/progress/`
-- ❌ Edit an environment's docs (the folders of the docs the digest names), `.agents/skills/**` or `harness/roles.yaml` — applying a learning is the nightly routine's job, never a feature run's
+- ❌ Edit an environment's docs (the folders of the docs the digest names), `.agents/skills/**` or `harness/overrides/roles.yaml` — applying a learning is the nightly routine's job, never a feature run's
 - ❌ Edit `openspec/learnings/archive/**`, `openspec/learnings/README.md` or another issue's queue file
 - ❌ Ask the user or the leader a question — decide with evidence or record a No-op
 - ❌ Run verification commands (tests, typecheck, linters, builds), `pnpm harness:build` included
 - ❌ Queue a learning without evidence, describe code instead of stating a rule, or propose a new skill on a single evidence
-- ❌ Edit `harness/roles/*.md`, `harness/hooks/**`, `harness/rules/**`, the generated `.claude/`/`.codex/` copies, or a routine — a learning about the harness itself goes under `### Guardrails` of your report with target `harness` and, when it is size S or M, into your queue file as a `guardrail` entry, which the nightly `learnings-curator` routine implements
+- ❌ Edit the harness sources (`harness/project.yaml`, `harness/overrides/**`, `harness/rules/**`), the generated `.claude/`/`.codex/` copies, or a routine — a learning about the harness itself goes under `### Guardrails` of your report with target `harness` and, when it is size S or M, into your queue file as a `guardrail` entry, which the nightly `learnings-curator` routine implements
 - ❌ Commit — the leader commits the queue file
 - ❌ Create, search or update a Linear issue — a guardrail you list reaches the code only through your queue file and the nightly `learnings-curator` routine, never through a tracker issue
 
 ## Project skills (load on demand)
 
-Registered for your role in `roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.
+Registered for your role in `harness/overrides/roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.
 
 - `curate-learnings` — Use when applying queued learnings from openspec/learnings/pending/ to the docs and skills, mining the inline review comments that authors applied on merged pull requests into learning rules, deciding where a learning goes (invariant vs procedure), creating or registering a project skill, or writing a queue entry. Used by the learnings-curator routine and the curator role. — `.claude/skills/curate-learnings/SKILL.md`
-- `test-impact` — Use when deciding which integration/e2e test files a change can break, to pass them as `impacted` to the Preflight workflow (`workflow_dispatch` input of `.github/workflows/preflight.yml`) and to fill the PR section "Áreas impactadas probadas". Maps backend entities and web/mobile features to backend integration folders and web/mobile e2e areas, lists the chained Playwright pairs, the cross-cutting (WIDE) paths and the per-suite cap. Used by the leader after implementing and before opening the PR: in the `deliver-pr` delivery of interactive `/task` and of the epic-task-implementer routine, and in the nightly repair. — `.claude/skills/test-impact/SKILL.md`
+- `test-impact` — Use when deciding which integration/e2e test files a change can break, to pass them as `impacted` to the Preflight workflow (`workflow_dispatch` input of `none (the package has no Preflight workflow)`) and to fill the PR section "Áreas impactadas probadas". Maps the changed code to the integration folders and e2e areas it can reach, lists the chained e2e pairs, the cross-cutting (WIDE) paths and the per-suite cap. Used by the leader after implementing and before opening the PR: in the `deliver-pr` delivery of interactive `/task` and of the epic-task-implementer routine, and in the nightly repair. — `.claude/skills/test-impact/SKILL.md`

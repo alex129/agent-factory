@@ -160,9 +160,9 @@ Confirm each candidate — **code graph first, grep second**:
 
 0. Run the idempotent `{{project:graph.unpack}}` to restore `{{project:graph.local}}` from the committed artifact. Ensure the `graphify` CLI is available (`command -v graphify`); if missing, install it: `{{project:graph.install}}` (or `{{project:graph.install_fallback}}`). If unpack or the install fails, say so explicitly and fall back to grep/Explore — never invent what the graph would have answered.
 1. Identify the idea's 2–4 central entities (symbols, features, endpoints) and run `graphify explain <name>` on each (a bare symbol name works; an ambiguous name lists candidates with exact IDs — pick one and re-query). Use `graphify path "A" "B"` to trace how two entities connect. NEVER use `graphify query "<natural language>"` — it seeds on config keys and headings and returns noise. The graph answers what exists, where it lives, who depends on it, and — uniquely — proves absences ("nothing mutates X") that no grep can. If the graph predates HEAD and the idea touches recently merged files, treat those answers as provisional and confirm by reading.
-2. Grep the idea's keywords across `{{project:code_roots}}` to complement the graph — a grep proves presence, never absence or coverage.
+2. Grep the idea's keywords across `{{project:code.roots}}` to complement the graph — a grep proves presence, never absence or coverage.
 3. Read the related capability spec(s) under `openspec/specs/<capability>/spec.md` — their requirements reveal which surfaces exist.
-4. If a shared type/schema would change, every app importing it is affected — grep the type name across `{{project:code_roots}}`.
+4. If a shared type/schema would change, every app importing it is affected — grep the type name across `{{project:code.roots}}`.
 
 Then classify the change's size from the confirmed environments and the related specs:
 
@@ -172,7 +172,7 @@ Then classify the change's size from the confirmed environments and the related 
 | M | Neither S nor L | ONE Explore subagent covering the affected environments plus OpenSpec prior art |
 | L | Three or more environments, or a new capability | One Explore subagent per affected environment plus one for OpenSpec history, in parallel |
 
-A harness change (sources under `harness/`, `.agents/skills/`, `scripts/harness/` or the hand-maintained routines) counts as one environment for sizing.
+A harness change (the harness sources: `harness/project.yaml`, `harness/overrides/`, `harness/rules/`, the project skills and their eval cases) counts as one environment for sizing.
 
 Record the size as `size: S|M|L` in the `exploration.md` frontmatter.
 
@@ -587,4 +587,4 @@ But this summary is optional. Sometimes the thinking IS the value.
 - **Do visualize** - A good diagram is worth many paragraphs
 - **Do explore the codebase** - Ground discussions in reality
 - **Do question assumptions** - Including the user's and your own
-- **Do choose the simplest approach** - The Decisions follow the `## Simplicidad` rule of the project instructions and name the standard tool when one covers the need
+- **Do choose the simplest approach** - The Decisions follow the `## Simplicity` rule of the project instructions and name the standard tool when one covers the need

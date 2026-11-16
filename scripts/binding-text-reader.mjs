@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
 export const PROJECT_BINDING_FILE = 'harness/project.yaml';
 
 const BYTE_ORDER_MARK = '﻿';
@@ -12,6 +15,12 @@ const ITEM_DASH = /^(\s*)-/;
 const FLOW_SEQUENCE = /^\[(.*)\]$/;
 
 export class BindingShapeError extends Error {}
+
+export function readBindingText(repoRoot) {
+	const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+	if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+	return readFileSync(file, 'utf8');
+}
 
 export function bindingLines(text) {
 	return text.replace(BYTE_ORDER_MARK, '').split(/\r?\n/);
@@ -126,21 +135,50 @@ export function sequenceItemScalars(text, key, fields) {
 	return sequenceItems(section).map((item) => scalarFieldsAt(item, fields, item[0].number));
 }
 
-function scalarListAt(lines, field, ownerLine) {
+function fieldLineAt(lines, field) {
 	const keyLines = lines.filter((line) => !isSkippedLine(line.text));
-	if (keyLines.length === 0) throw new BindingShapeError(`line ${ownerLine}`);
+	if (keyLines.length === 0) return null;
 	const keyIndentation = indentationOf(keyLines[0].text);
 	const keyIndex = lines.findIndex((line) => {
 		const key = line.text.match(KEY_LINE);
 		return key !== null && key[1].length === keyIndentation && key[2] === field;
 	});
-	if (keyIndex === -1) throw new BindingShapeError(`${field} missing, line ${ownerLine}`);
-	const keyLine = lines[keyIndex];
-	const value = withoutTrailingComment(keyLine.text.match(KEY_LINE)[3] ?? '');
+	if (keyIndex === -1) return null;
+	const raw = lines[keyIndex].text.match(KEY_LINE)[3];
+	return { keyIndex, keyIndentation, keyLine: lines[keyIndex], raw, value: withoutTrailingComment(raw ?? '') };
+}
+
+function requiredFieldLineAt(lines, field, ownerLine) {
+	if (lines.every((line) => isSkippedLine(line.text))) throw new BindingShapeError(`line ${ownerLine}`);
+	const fieldLine = fieldLineAt(lines, field);
+	if (fieldLine === null) throw new BindingShapeError(`${field} missing, line ${ownerLine}`);
+	return fieldLine;
+}
+
+function scalarListAt(lines, field, ownerLine) {
+	const { keyIndex, keyIndentation, keyLine, value } = requiredFieldLineAt(lines, field, ownerLine);
 	if (value === '') return blockSequenceAfter(lines, keyIndex, keyIndentation);
 	const flow = value.match(FLOW_SEQUENCE);
 	if (flow === null) throw new BindingShapeError(`${field}, line ${keyLine.number}`);
 	return parseFlowSequence(flow[1], keyLine.number);
+}
+
+function blockAfter(lines, keyIndex, keyIndentation) {
+	const block = [];
+	for (const line of lines.slice(keyIndex + 1)) {
+		const indentation = indentationOf(line.text);
+		const sameIndentationItem = indentation === keyIndentation && ITEM_DASH.test(line.text);
+		if (!isSkippedLine(line.text) && indentation <= keyIndentation && !sameIndentationItem) break;
+		block.push(line);
+	}
+	return block;
+}
+
+function nestedScalarAt(lines, [field, ...rest]) {
+	const fieldLine = fieldLineAt(lines, field);
+	if (fieldLine === null) return null;
+	if (rest.length === 0) return fieldLine.value === '' ? null : parseScalar(fieldLine.raw, fieldLine.keyLine.number);
+	return nestedScalarAt(blockAfter(lines, fieldLine.keyIndex, fieldLine.keyIndentation), rest);
 }
 
 export function sequenceItemScalarLists(text, key, field) {
@@ -164,4 +202,34 @@ export function mappingScalars(text, key, fields) {
 export function mappingScalarList(text, key, field) {
 	const { section, ownerLine } = mappingSection(text, key);
 	return scalarListAt(section, field, ownerLine);
+}
+
+export function sequenceItemNestedScalars(text, key, path) {
+	const section = topLevelSectionLines(bindingLines(text), key);
+	if (section === null) throw new BindingShapeError(`no ${key} section`);
+	return sequenceItems(section).map((item) => nestedScalarAt(item, path));
+}
+
+function nestedScalarListAt(lines, [field, ...rest]) {
+	const fieldLine = fieldLineAt(lines, field);
+	if (fieldLine === null) return [];
+	if (rest.length === 0) return scalarListAt(lines, field, fieldLine.keyLine.number);
+	return nestedScalarListAt(blockAfter(lines, fieldLine.keyIndex, fieldLine.keyIndentation), rest);
+}
+
+export function sequenceItemNestedScalarLists(text, key, path) {
+	const section = topLevelSectionLines(bindingLines(text), key);
+	if (section === null) throw new BindingShapeError(`no ${key} section`);
+	return sequenceItems(section).map((item) => nestedScalarListAt(item, path));
+}
+
+export function mappingSequenceItemScalars(text, key, field, fields) {
+	const { section, ownerLine } = mappingSection(text, key);
+	const { keyIndex, keyIndentation, keyLine, value } = requiredFieldLineAt(section, field, ownerLine);
+	if (value !== '') {
+		const flow = value.match(FLOW_SEQUENCE);
+		if (flow === null || flow[1].trim() !== '') throw new BindingShapeError(`${field}, line ${keyLine.number}`);
+		return [];
+	}
+	return sequenceItems(blockAfter(section, keyIndex, keyIndentation)).map((item) => scalarFieldsAt(item, fields, item[0].number));
 }

@@ -17,8 +17,7 @@ fi
 
 NORMALIZED=$(normalize_command "$CMD")
 
-# The Biome auto-formatter in WRITE mode FIXES formatting; it is not a gate.
-if is_biome_write "$CMD"; then
+if is_binding_formatter_run "$CMD"; then
   exit 0
 fi
 

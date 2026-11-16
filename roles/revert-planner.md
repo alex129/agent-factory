@@ -48,7 +48,7 @@ The pull request's level is the **worst** level of its folders.
 
 `{{project:graph.artifact}}` and `{{project:graph.manifest}}` are committed to the repo. The graph links schema models, repositories, mappers, codecs and contracts, so "what reads or writes this column?" is a question it answers. Query it before searching the code.
 
-**Availability, before your first query.** Run `{{project:graph.unpack}}` to restore `{{project:graph.local}}` from the committed artifact; it is idempotent. The `graphify` CLI is not committed. If `graphify` is not on PATH, install it: `{{project:graph.install}}`, or `{{project:graph.install_fallback}}` when the first installer is unavailable. The pinned install's extras are not optional. If the install fails or a hook denies it, **say so once in the report and fall back to your own search** (Grep) for the column, table and enum names across `{{project:code_roots}}`, reading every hit. Never present a graph you could not query as having answered.
+**Availability, before your first query.** Run `{{project:graph.unpack}}` to restore `{{project:graph.local}}` from the committed artifact; it is idempotent. The `graphify` CLI is not committed. If `graphify` is not on PATH, install it: `{{project:graph.install}}`, or `{{project:graph.install_fallback}}` when the first installer is unavailable. The pinned install's extras are not optional. If the install fails or a hook denies it, **say so once in the report and fall back to your own search** (Grep) for the column, table and enum names across `{{project:code.roots}}`, reading every hit. Never present a graph you could not query as having answered.
 
 Query it with exactly two commands:
 
@@ -82,7 +82,7 @@ The `### Rollback` section is written in {{project:reports.language_name}}, read
 
 - ❌ Write or edit any file other than `openspec/progress/revert_{change}.md`
 - ❌ Edit code, migrations, `{{project:migrations.schema}}`, tests, docs, skills, the learnings queue, `harness/**` or a routine
-- ❌ Run verification commands (tests, typecheck, linters, builds, `{{project:migrations.migrate_command}}`), `pnpm harness:build` included
+- ❌ Run verification commands (tests, typecheck, linters, builds, `{{project:migrations.migrate_command}}`), `{{environments:harness-build}}` included
 - ❌ Ask the user or the leader a question — decide with evidence, or take the highest plausible level and say why
 - ❌ Block, gate or recommend holding the merge, or propose a fix round — the assessment is informative
 - ❌ Restate the rubric's level definitions — point to the rollback classes of the `{{project:migrations.skill}}` skill

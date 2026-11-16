@@ -1,9 +1,22 @@
-import { buildManifest, checkManifest, PACKAGE_ROOT } from './build.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildManifest, checkManifest, PACKAGE_ROOT, readDirFiles, writeManifest } from './build.mjs';
 import { formatTermFinding, runTermCheck, TERM_CHECK_CONFIG_FILE } from './term-check.mjs';
+
+function regeneratedFiles(manifest) {
+	const regenerated = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-factory-check-'));
+	try {
+		writeManifest(regenerated, manifest);
+		return readDirFiles(regenerated, '');
+	} finally {
+		fs.rmSync(regenerated, { recursive: true, force: true });
+	}
+}
 
 export function runCheck(projectRoot, coreRoot = PACKAGE_ROOT) {
 	const manifest = buildManifest(projectRoot, coreRoot);
-	const problems = checkManifest(projectRoot, manifest);
+	const problems = checkManifest(projectRoot, { ...manifest, files: regeneratedFiles(manifest) });
 	if (problems.length > 0) {
 		throw new Error(
 			[

@@ -1,14 +1,4 @@
-terms:
-  - Next.js
-  - Capacitor
-  - Fastify
-  - TanStack
-  - Tailwind
-  - next-intl
-  - Better Auth
-  - PostgreSQL
-  - Playwright
-  - shadcn
+terms: []
 allow:
   - openspec/progress
   - openspec/changes
@@ -16,7 +6,6 @@ allow:
   - openspec/learnings
   - 'pnpm harness:'
   - pnpm openspec:check
-  - scripts/harness/
   - Follow-ups
   - Rollback
   - architecture.md
@@ -25,3 +14,10 @@ allow:
   - README.md
   - package.json
   - pnpm harness:test
+  - openspec-to-linear
+  - agent-factory
+  - instructions.md
+  - term-check.yaml
+  - scripts/context/
+  - https://github.com/alex129/harnest
+  - GITHUB_TOKEN

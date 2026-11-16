@@ -70,7 +70,7 @@ In the `agent-factory` package the same rule SHALL cover the mode sources, the c
 ### Requirement: Term check stops project specifics in process text
 `pnpm harness:check` SHALL fail when a role source or a process skill source names a project specific outside a binding token, naming the file, the line and the term. The terms SHALL be derived from the binding (paths, packages, tools, commands, tracker details and product terms it declares) plus a curated list kept in the harness, and an explicit allowlist SHALL hold the harness's own vocabulary (such as `openspec/progress`, `pnpm harness:*` and the role names). A generic environment word SHALL count only inside a path or a command, never as a plain word. The check SHALL NOT read hooks, routines, domain skills or generated outputs.
 
-In the `agent-factory` package the curated term list SHALL belong to the project, the allowlist to the core (which holds the process skill name `openspec-to-linear`, kept unchanged), and the check SHALL also read the core mode sources, the core instructions, the core hooks and their library and the harness scripts other than their tests; `agent-factory check` SHALL run it over the core with the project's terms, and the package's own tests SHALL run it with Fluxput's stack terms. It SHALL still not read the project's own hooks, routines, domain skills or generated outputs.
+In the `agent-factory` package the curated term list SHALL belong to the project, the allowlist to the core (which holds the process skill name `openspec-to-linear`, kept unchanged), and the check SHALL also read the core mode sources, the core instructions, the core hooks and their library and the harness scripts other than their tests; `agent-factory check` SHALL run it over the core with the project's terms, and the package's own tests SHALL run it with the stack terms of its two synthetic fixture projects. It SHALL still not read the project's own hooks, routines, domain skills or generated outputs.
 
 #### Scenario: Product path in a role
 - **WHEN** a role source gains the text `apps/web/e2e/domain/`
@@ -89,9 +89,9 @@ In the `agent-factory` package the curated term list SHALL belong to the project
 - **THEN** the term check does not report it and no requirement of this capability is broken, because routines may name the stack
 
 #### Scenario: Stack command in a core hook
-- **WHEN** a core hook of the package names `prisma migrate reset` outside a binding read
-- **THEN** the package's term check with Fluxput's stack terms fails, naming the hook file, the line and the term
+- **WHEN** a core hook of the package names `pnpm test:backend:integration:debug`, a command of a synthetic fixture's binding, outside a binding read
+- **THEN** the package's term check with the synthetic fixtures' stack terms fails, naming the hook file, the line and the term
 
 #### Scenario: Core skill name allowed
-- **WHEN** a core role or process skill of the package names the skill `openspec-to-linear` and the term check runs with Fluxput's stack terms, which hold the tracker name
+- **WHEN** a core role or process skill of the package names the skill `openspec-to-linear` and the term check runs with a term list that holds the tracker name `linear`
 - **THEN** the term check does not report it, because the core allowlist holds the skill name

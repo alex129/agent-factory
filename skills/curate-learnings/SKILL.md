@@ -70,7 +70,7 @@ Read every pending file before deciding anything.
 | **New topic, no owning skill, ≥ 2 independent evidences** | A new skill `.agents/skills/<env>-<topic>/SKILL.md` | Create it and register it (Creating and Registering a Skill) |
 | **New topic, no owning skill, 1 evidence** | One line in `## Pitfalls` of the closest owned skill (add the section at the end when missing) | Never create a skill on one evidence |
 
-Never a destination: an environment doc that only points at skills (an index of pointers), the generated `.claude/`/`.codex/` copies, `curate-learnings`, and every skill outside the `skills:` list of the `curator` role in `harness/roles.yaml` — the workflow skills and the imported third-party guides (`docs/harness/README.md` › Third-party skills) among them. The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
+Never a destination: an environment doc that only points at skills (an index of pointers), the generated `.claude/`/`.codex/` copies, `curate-learnings`, and every skill outside the `skills:` list of the `curator` role in `harness/overrides/roles.yaml` — the workflow skills and the imported third-party guides among them. The owned skills are the ones listed in the `skills:` list of the `curator` role in `harness/overrides/roles.yaml`; pick the one whose frontmatter `description` covers the topic.
 
 ## Guardrail Entries
 
@@ -105,8 +105,8 @@ Entorno: web
 
 A new skill has frontmatter `name` equal to its folder name and a `description` that starts `Use when …`, states its topic and trigger phrases, and overlaps no existing skill's description. It is at most 150 lines. An unregistered skill is a failed curation; register it in the same change:
 
-1. `harness/roles.yaml`: add it to the `skills:` list of `curator` and `reviewer` (they list every project skill), of every review lens whose topic it covers — `reviewer-correctness`, `reviewer-conventions` and `finding-verifier` for a production-code or testing procedure, `reviewer-tests` for a testing procedure, `reviewer-security` for a security procedure or a backend production-code procedure — and of the role that writes that kind of file — `implementer` for a production-code procedure, `test-writer` for a testing procedure. Touch nothing else in that file.
-2. `harness/project.yaml`, the `skills` list (`{topic, names}`) of its environment's entry in `environments`: add it to the `names` of its topic, or add a `{topic, names}` entry for a new topic. The build renders that list into the Skills column of the leader's Environment Config table, and a testing skill goes under the environment's tests topic, which the Test-Writer Red and Close templates read. Never edit `harness/roles/leader.md` for a registration (`docs/harness/README.md` › How to change X › A skill).
+1. `harness/overrides/roles.yaml`: add it to the `skills:` list of `curator` and `reviewer` (they list every project skill), of every review lens whose topic it covers — `reviewer-correctness`, `reviewer-conventions` and `finding-verifier` for a production-code or testing procedure, `reviewer-tests` for a testing procedure, `reviewer-security` for a security procedure or a backend production-code procedure — and of the role that writes that kind of file — `implementer` for a production-code procedure, `test-writer` for a testing procedure. Touch nothing else in that file.
+2. `harness/project.yaml`, the `skills` list (`{topic, names}`) of its environment's entry in `environments`: add it to the `names` of its topic, or add a `{topic, names}` entry for a new topic. The build renders that list into the Skills column of the leader's Environment Config table, and a testing skill goes under the environment's tests topic, which the Test-Writer Red and Close templates read. Never edit `harness/roles/leader.md` for a registration ({{environments:harness-docs}} › How to change X › A skill).
 3. `harness/skill-evals/<name>.yaml`, in the same change: its `column` is the environment of `harness/project.yaml` where the skill was registered; when that environment is `shared` and another environment also names the skill, the `column` is that other environment, because the `shared` column is too small for a meaningful top 3. The file has at least 5 `should_trigger` and at least 4 `should_not_trigger` entries, each `route_to` a sibling of that column or `none`.
 
 Curation never edits or deletes the cases file of an existing skill: those files are the routing regression net.
@@ -131,9 +131,9 @@ Every `### Guardrails` entry of a curation report carries the field `Target: har
 
 After the edits, run from the repository root, in order:
 
-1. `pnpm harness:build` — regenerates `.claude/` and `.codex/` from `harness/` and `.agents/skills/`.
-2. `pnpm harness:check` — must report no drift and no error.
-3. `pnpm harness:test` — must pass. It also runs the routing check over `harness/skill-evals/`; a description edit that fails it is reverted like any gate failure.
+1. `{{environments:harness-build}}` — regenerates `.claude/` and `.codex/` from `harness/` and `.agents/skills/`.
+2. `{{environments:harness-check}}` — must report no drift and no error.
+3. `{{environments:harness-test}}` — must pass. It also runs the routing check over `harness/skill-evals/`; a description edit that fails it is reverted like any gate failure.
 
 Then the static checks the build does not cover:
 
@@ -141,7 +141,7 @@ Then the static checks the build does not cover:
 - **Budgets.** `wc -l` of every `conventions.md` touched, before and after: at or under 250, or not grown when it was already over. Every new skill at or under 150 lines.
 - **Frontmatter.** Every new `SKILL.md` starts with `---`, `name:` equal to the folder, `description:` starting `Use when`.
 
-An edit whose gate step fails is reverted (`git checkout -- <file>`), not reported as applied; the entry is archived as `Descartado: rechazado por el gate (<paso>)`. That rule restores a tracked file but cannot remove an untracked folder, so a rejected skill creation is reverted by running exactly `rm -rf .agents/skills/<name> harness/skill-evals/<name>.yaml` and reverting its registration edits in `harness/roles.yaml` and `harness/project.yaml` with `git checkout -- <file>`. Never `git clean -f`.
+An edit whose gate step fails is reverted (`git checkout -- <file>`), not reported as applied; the entry is archived as `Descartado: rechazado por el gate (<paso>)`. That rule restores a tracked file but cannot remove an untracked folder, so a rejected skill creation is reverted by running exactly `rm -rf .agents/skills/<name> harness/skill-evals/<name>.yaml` and reverting its registration edits in `harness/overrides/roles.yaml` and `harness/project.yaml` with `git checkout -- <file>`. Never `git clean -f`.
 
 ## Archive
 
@@ -158,6 +158,6 @@ Every entry other than a `guardrail` entry gets one of the three. A `guardrail` 
 - Pending files moved or rewritten by a curation PR that is still open, and the `guardrail` entries a guardrail PR that is still open implements or archives, stay on `{{project:ci.base_branch}}` until it merges: exclude them, or the next curation applies or implements them twice.
 - A candidates file `openspec/learnings/review-comments.md` rewritten by a curation PR that is still open is not mined again until it merges: mining the copy on `{{project:ci.base_branch}}` counts the same comments twice.
 - A conventions file over budget cannot take a new rule by appending: fold or move a situational rule out to its skill in the same edit.
-- Editing the generated `.claude/skills/**` copy instead of `.agents/skills/**`: the next `pnpm harness:build` erases it and `harness:check` reports drift.
+- Editing the generated `.claude/skills/**` copy instead of `.agents/skills/**`: the next `{{environments:harness-build}}` erases it and `{{environments:harness-check}}` reports drift.
 - A skill created without its `roles.yaml` and `harness/project.yaml` (environment `skills`) registration is invisible to every agent.
 - A pointer to a heading that was renamed in the same change: resolve pointers after all edits, not per entry.

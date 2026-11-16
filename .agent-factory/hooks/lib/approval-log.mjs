@@ -1,14 +1,14 @@
-import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { gitTopLevel, resolveProjectRoot } from '../../scripts/project-root.mjs';
 import { parseJsonLines } from './json-lines.mjs';
 
+const MODULE_FILE = 'approval-log.mjs';
 const DONE_MODE = 'done';
 export const ASK_EVENT = 'ask';
 export const DONE_EVENT = 'done';
 export const APPROVALS_LOG_NAME = 'approvals.md';
-const GIT_ROOT_TIMEOUT_MS = 2000;
 
 const progressDirectory = (root) => join(root, 'openspec', 'progress');
 
@@ -16,31 +16,21 @@ export function approvalLogPath(root) {
 	return join(progressDirectory(root), APPROVALS_LOG_NAME);
 }
 
-function gitTopLevel(cwd) {
-	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-	try {
-		const root = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-			cwd,
-			env,
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'ignore'],
-			timeout: GIT_ROOT_TIMEOUT_MS,
-		}).trim();
-		return root || cwd;
-	} catch {
-		return cwd;
-	}
-}
-
 export const isNonEmptyString = (value) => typeof value === 'string' && value !== '';
 
+const resolvedCwd = (cwd) => resolve(isNonEmptyString(cwd) ? cwd : process.cwd());
+
 export function repositoryRoot(cwd) {
-	return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
+	const directory = resolvedCwd(cwd);
+	return gitTopLevel(directory) || directory;
 }
 
 export function projectRoot(payload, env) {
-	if (isNonEmptyString(env.CLAUDE_PROJECT_DIR)) return env.CLAUDE_PROJECT_DIR;
-	return repositoryRoot(payload?.cwd);
+	try {
+		return resolveProjectRoot({ cwd: resolvedCwd(payload?.cwd), env });
+	} catch {
+		return null;
+	}
 }
 
 const toolCallOf = (payload) => ({
@@ -52,7 +42,7 @@ const toolCallOf = (payload) => ({
 const appendRecord = (root, record) => appendFileSync(approvalLogPath(root), `${JSON.stringify(record)}\n`);
 
 export function recordAsk(payload, { root, now, rule }) {
-	if (!existsSync(progressDirectory(root))) return;
+	if (root === null || !existsSync(progressDirectory(root))) return;
 	const { id, session, command } = toolCallOf(payload);
 	appendRecord(root, { event: ASK_EVENT, id, session, command, rule, at: now.toISOString() });
 }
@@ -69,6 +59,7 @@ function hasOpenAsk(records, call) {
 }
 
 export function recordDone(payload, { root, now }) {
+	if (root === null) return;
 	const log = approvalLogPath(root);
 	if (!existsSync(log)) return;
 	const call = toolCallOf(payload);
@@ -82,7 +73,7 @@ function runDone() {
 	recordDone(payload, { root: projectRoot(payload, process.env), now: new Date() });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === DONE_MODE) {
+if (process.argv[1] && basename(process.argv[1]) === MODULE_FILE && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === DONE_MODE) {
 	try {
 		runDone();
 	} catch {

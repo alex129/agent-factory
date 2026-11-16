@@ -1,9 +1,10 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isNonEmptyString, projectRoot } from './approval-log.mjs';
 import { parseJsonLines } from './json-lines.mjs';
 
+const MODULE_FILE = 'usage-log.mjs';
 const RECORD_MODE = 'record';
 export const SESSION_EVENT = 'session';
 export const AGENT_EVENT = 'agent';
@@ -52,10 +53,11 @@ export function recordContextCall(options, { root, at }) {
 
 function runRecord() {
 	const payload = JSON.parse(readFileSync(0, 'utf8'));
-	recordSession(payload, { root: projectRoot(payload, process.env) });
+	const root = projectRoot(payload, process.env);
+	if (root !== null) recordSession(payload, { root });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === RECORD_MODE) {
+if (process.argv[1] && basename(process.argv[1]) === MODULE_FILE && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === RECORD_MODE) {
 	try {
 		runRecord();
 	} catch {

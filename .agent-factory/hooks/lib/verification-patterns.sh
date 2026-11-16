@@ -5,6 +5,11 @@
 # block-unscoped-verification.sh (implementer) and block-unscoped-test-runs.sh
 # (test-writer).
 
+shopt -s extglob
+
+source "$(dirname "${BASH_SOURCE[0]}")/project-root.sh" || return 1
+source "$(dirname "${BASH_SOURCE[0]}")/project-binding.sh" || return 1
+
 # Fail closed: without jq the hook cannot read the command, so it denies.
 require_jq() {
   if ! command -v jq >/dev/null 2>&1; then
@@ -14,7 +19,7 @@ require_jq() {
 }
 
 # Strip wrappers that would hide the real command from the pattern matchers:
-# quote characters and backslashes (so p''npm or bash -c "pnpm test" are seen
+# quote characters and backslashes (so p''npm or bash -c "pnpm exec vitest" are seen
 # as plain words), a leading "cd ... && ", leading "FOO=bar " env assignments,
 # and normalize the "--filter=<pkg>" and "-F <pkg>" spellings to "--filter <pkg>".
 normalize_command() {
@@ -35,65 +40,29 @@ is_single_simple_command() {
   return 0
 }
 
-# The Biome auto-formatter in WRITE mode FIXES files, it is not a pass/fail gate,
-# so every role that may edit files may run it, as a single simple command that
-# carries a standalone --write token and whose command word is exactly biome,
-# node_modules/.bin/biome or ./node_modules/.bin/biome, or exactly biome after
-# pnpm, npx or pnpm exec ("npx exec" runs the package exec, not Biome).
-# Another executable that only happens to be named biome, a read-only biome,
-# or a chained biome write stays blocked.
-is_biome_write() {
-  is_single_simple_command "$1" || return 1
-  local -a words
-  read -ra words <<< "$1"
-  while [ "${#words[@]}" -gt 0 ] && [[ "${words[0]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; do
-    words=("${words[@]:1}")
-  done
-  case "${words[0]}" in
-    pnpm)
-      words=("${words[@]:1}")
-      [ "${words[0]}" = "exec" ] && words=("${words[@]:1}")
-      [ "${words[0]}" = "biome" ] || return 1
-      ;;
-    npx)
-      words=("${words[@]:1}")
-      [ "${words[0]}" = "biome" ] || return 1
-      ;;
-    biome | node_modules/.bin/biome | ./node_modules/.bin/biome) ;;
-    *) return 1 ;;
-  esac
-  local word
-  for word in "${words[@]:1}"; do
-    [ "$word" = "--write" ] && return 0
-  done
+SCOPED_UNIT_TEST_FILE='^[A-Za-z0-9_@/][]A-Za-z0-9_@/.+()[-]*\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
+ANY_DECLARED='*'
+
+is_scoped_unit_test_file() {
+  [[ "$1" =~ $SCOPED_UNIT_TEST_FILE ]] && [[ "$1" != *..* ]] && ! is_declared_test_file "$ANY_DECLARED" "$ANY_DECLARED" "$1"
+}
+
+declared_test_file_globs() {
+  binding_templates environments.test_files
+}
+
+is_declared_test_file() {
+  local environment="$1" kind="$2" file="$3" declared_environment declared_kind
+  while read -r declared_environment declared_kind; do
+    [ -n "$declared_kind" ] || continue
+    [ "$environment" = "$ANY_DECLARED" ] || [ "$declared_environment" = "$environment" ] || continue
+    [ "$kind" = "$ANY_DECLARED" ] || [ "$declared_kind" = "$kind" ] || continue
+    return 0
+  done < <(binding_templates environments.test_file_kinds "$file")
   return 1
 }
 
-# A vitest unit-project selector placed right after "vitest run": the
-# --project=<name> or --project <name> spelling, where <name> is a unit
-# project (web "unit", backend "unit-fast"/"unit-isolated"). Prints how many
-# leading words form the selector (0, 1 or 2) so the caller can skip them.
-# Any other project (storybook, ...) is not a selector and stays blocked.
-UNIT_PROJECT_NAME='^unit(-[A-Za-z0-9]+)*$'
-
-unit_project_selector_width() {
-  if [[ "$1" == --project=* ]] && [[ "${1#--project=}" =~ $UNIT_PROJECT_NAME ]]; then
-    echo 1
-  elif [ "$1" = "--project" ] && [[ "$2" =~ $UNIT_PROJECT_NAME ]]; then
-    echo 2
-  else
-    echo 0
-  fi
-}
-
-SCOPED_UNIT_TEST_FILE='^[A-Za-z0-9_@/][]A-Za-z0-9_@/.+()[-]*\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
-NON_UNIT_SEGMENT='(^|/)(integration|e2e)(/|$)'
-
-is_scoped_unit_test_file() {
-  [[ "$1" =~ $SCOPED_UNIT_TEST_FILE ]] && [[ "$1" != *..* ]] && ! [[ "$1" =~ $NON_UNIT_SEGMENT ]]
-}
-
-SAFE_WORD_CHARS='A-Za-z0-9@/._=+-'
+SAFE_WORD_CHARS='A-Za-z0-9@/._=+:-'
 PLAIN_WORD="^[${SAFE_WORD_CHARS}]+\$"
 PLAIN_WORDS="^[ ${SAFE_WORD_CHARS}]+\$"
 SCOPED_COMMAND_CHARSET="^[]()['\" ${SAFE_WORD_CHARS}]+\$"
@@ -130,6 +99,81 @@ split_scoped_words() {
       SCOPED_WORDS+=("$file")
     fi
   done
+}
+
+PLACEHOLDER_WORD='^<[^>]+>(…)?$'
+
+is_placeholder_word() {
+  [[ "$1" =~ $PLACEHOLDER_WORD ]] || [ "$1" = "…" ]
+}
+
+matches_template() {
+  local template="$1" predicate="$2" command="$3"
+  split_scoped_words "$command" || return 1
+  local -a words=("${SCOPED_WORDS[@]}") parts prefix=()
+  read -ra parts <<< "$template"
+  local index=0
+  while [ "$index" -lt "${#parts[@]}" ] && ! is_placeholder_word "${parts[index]}"; do
+    prefix+=("${parts[index]}")
+    index=$((index + 1))
+  done
+  local -a placeholders=("${parts[@]:index}")
+  [ "${#words[@]}" -ge "${#prefix[@]}" ] || return 1
+  local position
+  for position in "${!prefix[@]}"; do
+    [ "${words[position]}" = "${prefix[position]}" ] || return 1
+  done
+  local -a files=("${words[@]:${#prefix[@]}}")
+  if [ "${#placeholders[@]}" -eq 0 ]; then
+    [ "${#files[@]}" -eq 0 ]
+    return
+  fi
+  local placeholder
+  for placeholder in "${placeholders[@]}"; do
+    is_placeholder_word "$placeholder" || return 1
+  done
+  [ "${#files[@]}" -ge 1 ] || return 1
+  local -a predicate_words
+  read -ra predicate_words <<< "$predicate"
+  local file
+  for file in "${files[@]}"; do
+    "${predicate_words[@]}" "$file" || return 1
+  done
+}
+
+PLAIN_FILE_PATH='^[A-Za-z0-9_@./][A-Za-z0-9_@/.+-]*$'
+
+is_plain_file_path() {
+  [[ "$1" =~ $PLAIN_FILE_PATH ]] && [[ "$1" != *..* ]]
+}
+
+FILE_NAME_EXTENSION='[^/]\.[A-Za-z0-9]+$'
+
+is_explicit_file_path() {
+  is_plain_file_path "$1" && [[ "$1" =~ $FILE_NAME_EXTENSION ]]
+}
+
+binding_templates() {
+  local root
+  root=$(project_root 2>/dev/null) || return 0
+  binding_values "$root" "$@" 2>/dev/null
+}
+
+matches_binding_template() {
+  local key="$1" predicate="$2" command="$3" template
+  while IFS= read -r template; do
+    [ -n "$template" ] || continue
+    matches_template "$template" "$predicate" "$command" && return 0
+  done < <(binding_templates "$key")
+  return 1
+}
+
+is_binding_formatter_run() {
+  matches_binding_template ci.format_files is_plain_file_path "$1"
+}
+
+is_binding_scoped_check() {
+  matches_binding_template environments.scoped_checks is_scoped_unit_test_file "$1"
 }
 
 # A package-manager invocation followed by any global options (--filter X

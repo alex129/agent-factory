@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { buildManifest, PACKAGE_ROOT, writeManifest } from '../scripts/build.mjs';
 import { runCheck } from '../scripts/check.mjs';
+import { resolveProjectRoot } from '../scripts/project-root.mjs';
 import { runSkillEvals } from '../scripts/skill-evals.mjs';
 
 const USAGE = 'usage: agent-factory <build|check|test> [--project <dir>] [--out <dir>]';
@@ -18,7 +19,7 @@ export function parseArguments(argv) {
 		if (value === undefined || value.startsWith('--')) throw new Error(`${name} needs a directory`);
 		options[name.slice(2)] = path.resolve(value);
 	}
-	return { command, project: options.project ?? process.cwd(), out: options.out ?? null };
+	return { command, project: options.project ?? resolveProjectRoot(), out: options.out ?? null };
 }
 
 function runBuild({ project, out }) {

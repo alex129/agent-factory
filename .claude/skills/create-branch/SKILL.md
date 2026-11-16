@@ -5,39 +5,38 @@ description: Create a git branch from a Linear task ID following the project's b
 
 # /create-branch
 
-Crear una rama de git basada en el sistema de versionado del proyecto.
+Create a git branch based on the project's versioning system.
 
-## Uso
+## Usage
 
 ```
 /create-branch <TASK_ID>
 ```
 
-Ejemplo: `/create-branch FLUX-108`
+Example: `/create-branch FLUX-108`
 
-## Instrucciones
+## Instructions
 
-1. Leer la sección `## Development Workflow` de `docs/onboarding/DEVELOPMENT.md` para obtener las convenciones de nombrado de ramas y tipos de commit
-2. Extraer el identificador de la tarea proporcionada (ej: `FLUX-108`)
-3. Determinar el tipo de rama según la naturaleza de la tarea:
-   - `feat/` para nuevas funcionalidades
-   - `fix/` para corrección de bugs
-   - `refactor/` para refactorizaciones
-   - `docs/` para documentación
-   - `chore/` para mantenimiento
-   - Otros tipos según los definidos en `docs/onboarding/DEVELOPMENT.md`
-4. Proponer el nombre de rama al usuario con formato `{type}/flux-{number}-{kebab-description}`
-5. **Esperar aprobación del usuario** antes de crear la rama
+1. Extract the identifier of the given task (e.g. `FLUX-108`)
+2. Determine the branch type from the nature of the task:
+   - `feat/` for new features
+   - `fix/` for bug fixes
+   - `refactor/` for refactorings
+   - `docs/` for documentation
+   - `chore/` for maintenance
+   - Other types as the project's conventions define them
+3. Propose the branch name to the user in the format `{type}/flux-{number}-{kebab-description}`
+4. **Wait for the user's approval** before creating the branch
 
-## Proceso
+## Process
 
-1. **Validar entrada**: Verificar que se proporcionó un ID de tarea válido
-2. **Leer convenciones**: Consultar `docs/onboarding/DEVELOPMENT.md` para el formato de ramas
-3. **Proponer nombre**: Mostrar al usuario el nombre de rama propuesto y pedir confirmación
-4. **Crear rama**: Ejecutar `git checkout -b <nombre-rama>` desde el HEAD actual
-5. **Confirmar**: Mostrar la rama creada y su estado
+1. **Validate input**: Check that a valid task ID was given
+2. **Read conventions**: Check the project's branch format
+3. **Propose name**: Show the user the proposed branch name and ask for confirmation
+4. **Create branch**: Run `git checkout -b <branch-name>` from the current HEAD
+5. **Confirm**: Show the created branch and its state
 
-## Notas
+## Notes
 
-- SIEMPRE crear la rama desde el HEAD actual. NUNCA cambiar a main, develop, ni ninguna otra rama antes de crear la nueva rama
-- Los tipos de rama siguen los mismos tipos que conventional commits definidos en `docs/onboarding/DEVELOPMENT.md`
+- ALWAYS create the branch from the current HEAD. NEVER switch to main, develop or any other branch before creating the new branch
+- The branch types follow the same types as the project's conventional commits

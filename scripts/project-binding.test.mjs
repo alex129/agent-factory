@@ -44,6 +44,7 @@ import {
 	resolveProjectKey,
 	validateProjectBinding,
 } from './project-binding.mjs';
+import { DEFAULT_METRICS_LABELS } from './run-metrics-labels.mjs';
 
 const OPENSPEC_CONFIG = 'openspec/config.yaml';
 const CLAUDE_LEADER = '.claude/agents/leader.md';
@@ -125,7 +126,7 @@ const GIT_ENV = {
 const HARNESS_CI_WORKFLOW = '.github/workflows/tests.yml';
 const PRE_COMMIT_HOOK = '.husky/pre-commit';
 
-const CORE_ENTRIES = ['roles', 'modes', 'providers', 'hooks', 'skills', 'scripts', 'bin', 'roles.yaml', 'instructions.md', 'term-check.yaml', 'LICENSE.rsc-harness'];
+const CORE_ENTRIES = ['roles', 'modes', 'providers', 'hooks', 'skills', 'scripts', 'bin', 'runtime', 'roles.yaml', 'instructions.md', 'term-check.yaml', 'LICENSE.rsc-harness', 'package.json'];
 const PROJECT_SOURCE_ENTRIES = ['harness', '.agents', '.gitignore', '.gitattributes', OPENSPEC_CONFIG];
 const SAMPLE_ENVIRONMENTS = [
 	{
@@ -148,6 +149,8 @@ const SAMPLE_ENVIRONMENTS = [
 		domain_design_skills: ['backend-use-cases', 'backend-domain-model'],
 		ui: { evidence: false },
 		tests: { unit_projects: ['unit-fast', 'unit-isolated'] },
+		verification: { unit: '{{project:environments.backend.test_command}}' },
+		agents_file: 'apps/backend/AGENTS.md',
 	},
 	{
 		id: 'web',
@@ -166,6 +169,8 @@ const SAMPLE_ENVIRONMENTS = [
 		domain_design_skills: [],
 		ui: { evidence: true, source: 'apps/web/src' },
 		tests: { unit_projects: ['unit'] },
+		verification: { unit: 'pnpm --filter web test:unit' },
+		agents_file: 'apps/web/AGENTS.md',
 	},
 	{
 		id: 'mobile',
@@ -184,6 +189,8 @@ const SAMPLE_ENVIRONMENTS = [
 		domain_design_skills: [],
 		ui: { evidence: true, source: 'apps/mobile/src' },
 		tests: { unit_projects: [] },
+		verification: { unit: '{{project:environments.mobile.test_command}}' },
+		agents_file: 'apps/mobile/AGENTS.md',
 	},
 	{
 		id: 'shared',
@@ -202,6 +209,7 @@ const SAMPLE_ENVIRONMENTS = [
 		domain_design_skills: [],
 		ui: { evidence: false },
 		tests: { unit_projects: [] },
+		verification: { unit: '{{project:environments.shared.test_command}}' },
 	},
 ];
 const SAMPLE_TEST_COMMANDS = [
@@ -214,12 +222,21 @@ const SAMPLE_TEST_COMMANDS = [
 	{ label: 'Shared', command: '{{project:environments.shared.test_command}}' },
 	{ label: 'Integration contract', command: 'pnpm --filter @packages/integration-contract test' },
 ];
-const SAMPLE_VERIFICATION = {
-	backend_unit: '{{project:environments.backend.test_command}}',
-	web_unit: 'pnpm --filter web test:unit',
-	mobile: '{{project:environments.mobile.test_command}}',
-	shared: '{{project:environments.shared.test_command}}',
-};
+const ENVIRONMENT_NAMED_VERIFICATION_KEYS = [
+	'backend_unit',
+	'backend_integration',
+	'web_typecheck_lint',
+	'web_unit',
+	'web_e2e',
+	'web_e2e_full_suite_minutes',
+	'e2e_backend_port',
+	'e2e_web_port',
+	'mobile',
+	'shared',
+	'burn_in_backend',
+	'burn_in_web',
+	'burn_in_mobile',
+];
 const SAMPLE_SCOPE_LABELS = [
 	{ section: '"Backend"', labels: '"Backend"' },
 	{ section: '"Web"', labels: '"Frontend"' },
@@ -240,6 +257,8 @@ const SAMPLE_PRE_COMMIT = [
 	'git add .claude/agents .claude/agent-modes .claude/skills .claude/rules .claude/settings.json CLAUDE.md .codex AGENTS.md apps/web/AGENTS.md apps/mobile/AGENTS.md apps/backend/AGENTS.md openspec/config.yaml .gitattributes .gitignore .agent-factory',
 	'',
 ].join('\n');
+const SAMPLE_ROLES_OVERLAY_FILE = 'harness/overrides/roles.yaml';
+const SAMPLE_ROLES_OVERLAY = ['leader:', '  skills:', '    - test-impact', '    - deliver-pr', ''].join('\n');
 const SAMPLE_TESTS_WORKFLOW = {
 	name: 'Tests',
 	on: { pull_request: {} },
@@ -278,9 +297,12 @@ const SAMPLE_TESTS_WORKFLOW = {
 
 function sampleBinding() {
 	const binding = parseYaml(readFileSync(join(PACKAGE_ROOT, PROJECT_BINDING_FILE), 'utf8'));
+	binding.schema_version = '1.0';
 	binding.environments = structuredClone(SAMPLE_ENVIRONMENTS);
 	binding.test_commands = structuredClone(SAMPLE_TEST_COMMANDS);
-	Object.assign(binding.tests.verification, SAMPLE_VERIFICATION);
+	for (const key of ENVIRONMENT_NAMED_VERIFICATION_KEYS) delete binding.tests.verification[key];
+	binding.code = { ...binding.code, roots: binding.code?.roots ?? binding.code_roots };
+	delete binding.code_roots;
 	binding.tracker.scope_labels = structuredClone(SAMPLE_SCOPE_LABELS);
 	binding.openspec.registry_files = [...SAMPLE_REGISTRY_FILES];
 	binding.review_seal.excluded_paths = [...SAMPLE_EXCLUDED_PATHS];
@@ -307,8 +329,9 @@ function createSampleProject() {
 	writeSampleFile(root, '.gitignore', 'node_modules/\n');
 	writeSampleFile(root, '.gitattributes', '* text=auto\n');
 	writeSampleFile(root, PRE_COMMIT_HOOK, SAMPLE_PRE_COMMIT);
+	writeSampleFile(root, SAMPLE_ROLES_OVERLAY_FILE, SAMPLE_ROLES_OVERLAY);
 	writeSampleFile(root, HARNESS_CI_WORKFLOW, stringifyYaml(SAMPLE_TESTS_WORKFLOW));
-	writeManifest(root, buildManifestFrom(root, root));
+	outcome(() => writeManifest(root, buildManifestFrom(root, root)));
 	return root;
 }
 
@@ -362,7 +385,9 @@ function tempDir(prefix) {
 
 function createRepoCopy() {
 	const root = tempDir('project-binding-repo-');
-	for (const entry of [...CORE_ENTRIES, ...PROJECT_SOURCE_ENTRIES]) cpSync(join(REPO_ROOT, entry), join(root, entry), { recursive: true });
+	for (const entry of [...CORE_ENTRIES, ...PROJECT_SOURCE_ENTRIES].filter((name) => existsSync(join(REPO_ROOT, name)))) {
+		cpSync(join(REPO_ROOT, entry), join(root, entry), { recursive: true });
+	}
 	return root;
 }
 
@@ -411,6 +436,7 @@ function addIntegrationsEnvironment(binding) {
 	const clone = structuredClone(environmentById(binding, 'web'));
 	clone.id = NEW_ENVIRONMENT;
 	clone.label = NEW_ENVIRONMENT_LABEL;
+	clone.agents_file = `apps/${NEW_ENVIRONMENT}/AGENTS.md`;
 	clone.tasks_rank = ranks.length === 0 ? 0 : Math.max(...ranks) + 1;
 	binding.environments.push(clone);
 	return binding;
@@ -527,7 +553,7 @@ function git(repo, ...args) {
 	return result.stdout.trim();
 }
 
-const PACKAGE_MANAGER_STUB = ['#!/bin/sh', 'if [ "$1" = "harness:build" ]; then exec node bin/agent-factory.mjs build; fi', 'exit 0', ''].join('\n');
+const PACKAGE_MANAGER_STUB = ['#!/bin/sh', 'if [ "$1" = "harness:build" ]; then exec node bin/agent-factory.mjs build --project "$PWD"; fi', 'exit 0', ''].join('\n');
 
 function packageManagerStubDir() {
 	const bin = tempDir('project-binding-bin-');
@@ -543,7 +569,7 @@ function runHook(root, hook) {
 function createCommittedRunnableRepoCopy() {
 	const root = createRunnableRepoCopy();
 	cpSync(join(REPO_ROOT, '.husky'), join(root, '.husky'), { recursive: true });
-	const build = spawnSync(process.execPath, [cliPath(root), 'build'], { cwd: root, encoding: 'utf8' });
+	const build = spawnSync(process.execPath, [cliPath(root), 'build', '--project', root], { cwd: root, encoding: 'utf8' });
 	assert.equal(build.status, 0, `build failed: ${build.stderr}`);
 	git(root, 'init', '-q', '-b', 'main');
 	git(root, 'add', '-A');
@@ -695,7 +721,7 @@ describe('binding validation', () => {
 		editBindingAt(root, (binding) => {
 			delete environmentsOf(binding)[0].paths;
 		});
-		const result = spawnSync(process.execPath, [cliPath(root), 'build'], { cwd: root, encoding: 'utf8' });
+		const result = spawnSync(process.execPath, [cliPath(root), 'build', '--project', root], { cwd: root, encoding: 'utf8' });
 		assert.notEqual(result.status, 0, `build succeeded: ${result.stdout}`);
 		assert.ok(result.stderr.includes('paths'), result.stderr);
 		assert.deepEqual(
@@ -1881,7 +1907,7 @@ describe('Environment Config columns', () => {
 		const cells = configRow(loadProjectBinding(REPO_ROOT), 'harness');
 		assert.deepEqual(
 			{
-				sources: ['harness/', 'scripts/harness/', '.agents/skills/', '.claude/routines/', 'docs/harness/'].filter(
+				sources: ['harness/', '.agents/skills/'].filter(
 					(path) => !cells[5].split(', ').includes(`\`${path}\``),
 				),
 				paths: cells[5],
@@ -2041,7 +2067,7 @@ describe('a project value changed once', () => {
 describe('binding change not regenerated', () => {
 	test('should report every output the binding change alters as differing when the binding is edited without regenerating', () => {
 		const root = createRunnableRepoCopy();
-		const build = spawnSync(process.execPath, [cliPath(root), 'build'], { cwd: root, encoding: 'utf8' });
+		const build = spawnSync(process.execPath, [cliPath(root), 'build', '--project', root], { cwd: root, encoding: 'utf8' });
 		assert.equal(build.status, 0, `build failed: ${build.stderr}`);
 		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
 		const regeneratedBefore = manifestTexts(buildManifest(root));
@@ -2059,7 +2085,7 @@ describe('binding change not regenerated', () => {
 			[...checkManifest(root, buildManifest(root))].sort(),
 			altered.map((path) => `differs: ${path}`),
 		);
-		const check = spawnSync(process.execPath, [cliPath(root), 'check'], { cwd: root, encoding: 'utf8' });
+		const check = spawnSync(process.execPath, [cliPath(root), 'check', '--project', root], { cwd: root, encoding: 'utf8' });
 		const output = `${check.stdout}\n${check.stderr}`;
 		assert.notEqual(check.status, 0, `harness:check passed on a binding change that was not regenerated: ${output}`);
 		assert.deepEqual(
@@ -2121,8 +2147,8 @@ describe('Codex appendices and instruction headers follow the binding values', (
 		const root = createRepoCopy();
 		let previous = [];
 		editBindingAt(root, (binding) => {
-			previous = binding.code_roots;
-			binding.code_roots = CHANGED_CODE_ROOTS;
+			previous = binding.code.roots;
+			binding.code.roots = CHANGED_CODE_ROOTS;
 		});
 		const texts = manifestTexts(buildManifest(root));
 		const changed = CHANGED_CODE_ROOTS.map(backticked).join(', ');
@@ -2255,7 +2281,7 @@ const DEPENDENCY_FREE_KEYS = [
 	{
 		key: 'environments[backend].tasks_rank',
 		edit: (binding) => {
-			environmentById(binding, 'backend').tasks_rank = '{{project:tests.verification.e2e_web_port}}';
+			environmentById(binding, 'backend').tasks_rank = '{{project:environments.web.verification.e2e_port}}';
 		},
 	},
 	{
@@ -2279,7 +2305,7 @@ const DEPENDENCY_FREE_KEYS = [
 ];
 
 function runBuildAt(root) {
-	const build = spawnSync(process.execPath, [cliPath(root), 'build'], { cwd: root, encoding: 'utf8' });
+	const build = spawnSync(process.execPath, [cliPath(root), 'build', '--project', root], { cwd: root, encoding: 'utf8' });
 	return { status: build.status, stderr: build.stderr };
 }
 
@@ -2320,13 +2346,13 @@ describe('in-binding references that cannot resolve', () => {
 	test('should fail the build naming the referencing key when an in-binding reference names an unknown key', () => {
 		const root = createRunnableRepoCopy();
 		editBindingAt(root, (binding) => {
-			binding.tests.verification.backend_unit = '{{project:nope.key}}';
+			environmentById(binding, 'backend').verification.unit = '{{project:nope.key}}';
 		});
 		const build = runBuildAt(root);
 		assert.notEqual(build.status, 0, 'the build passed on an unknown in-binding reference');
 		assert.ok(
 			build.stderr.includes(
-				'harness/project.yaml: tests.verification.backend_unit cannot resolve {{project:nope.key}}: unknown project key "nope.key"',
+				'harness/project.yaml: environments[backend].verification.unit cannot resolve {{project:nope.key}}: unknown project key "nope.key"',
 			),
 			build.stderr,
 		);
@@ -2335,11 +2361,14 @@ describe('in-binding references that cannot resolve', () => {
 	test('should fail the build naming the chain when an in-binding reference forms a cycle', () => {
 		const root = createRunnableRepoCopy();
 		editBindingAt(root, (binding) => {
-			binding.tests.verification.backend_unit = '{{project:tests.verification.backend_unit}}';
+			environmentById(binding, 'backend').verification.unit = '{{project:environments.backend.verification.unit}}';
 		});
 		const build = runBuildAt(root);
 		assert.notEqual(build.status, 0, 'the build passed on a reference cycle');
-		assert.ok(build.stderr.includes('in a cycle: tests.verification.backend_unit → tests.verification.backend_unit'), build.stderr);
+		assert.ok(
+			build.stderr.includes('in a cycle: environments.backend.verification.unit → environments.backend.verification.unit'),
+			build.stderr,
+		);
 	});
 
 	for (const { key, edit } of DEPENDENCY_FREE_KEYS) {
@@ -2349,6 +2378,71 @@ describe('in-binding references that cannot resolve', () => {
 			const build = runBuildAt(root);
 			assert.notEqual(build.status, 0, `the build passed on a reference in ${key}`);
 			assert.ok(build.stderr.includes(`harness/project.yaml: ${key} ${LITERAL_ONLY_FAILURE}`), build.stderr);
+		});
+	}
+});
+
+describe('test file globs of an environment', () => {
+	const consumerBindingFile = join(PACKAGE_ROOT, 'fixtures', 'second-project', 'harness', 'project.yaml');
+	const invalidGlobs = [
+		{
+			label: 'a scalar integration_files',
+			edit: (binding) => {
+				environmentById(binding, 'api').tests.integration_files = 'x';
+			},
+			failures: ['harness/project.yaml: environments[api].tests.integration_files must be a list'],
+		},
+		{
+			label: 'a referenced e2e_files entry',
+			edit: (binding) => {
+				environmentById(binding, 'site').tests.e2e_files = ['{{project:product.name}}'];
+			},
+			failures: ['environments[site].tests.e2e_files[0]', 'must be a literal value'],
+		},
+	];
+
+	for (const { label, edit, failures } of invalidGlobs) {
+		test(`should fail naming the key when an environment declares ${label}`, () => {
+			const root = mkdtempSync(join(tmpdir(), 'binding-test-globs-'));
+			try {
+				const binding = parseYaml(readFileSync(consumerBindingFile, 'utf8'));
+				edit(binding);
+				mkdirSync(join(root, 'harness'));
+				writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+				assert.throws(
+					() => loadProjectBinding(root),
+					(error) => failures.every((failure) => String(error?.message).includes(failure)),
+				);
+			} finally {
+				rmSync(root, { recursive: true, force: true });
+			}
+		});
+	}
+});
+
+describe('harness commands of an environment', () => {
+	const consumerBindingFile = join(PACKAGE_ROOT, 'fixtures', 'second-project', 'harness', 'project.yaml');
+
+	for (const name of ['build', 'check', 'test']) {
+		test(`should fail naming environments[api].harness_commands.${name} when that dependency-free key holds an in-binding reference`, () => {
+			const root = mkdtempSync(join(tmpdir(), 'binding-test-harness-commands-'));
+			try {
+				const binding = parseYaml(readFileSync(consumerBindingFile, 'utf8'));
+				environmentById(binding, 'api').harness_commands = {
+					build: 'pnpm harness:build',
+					check: 'pnpm harness:check',
+					test: 'pnpm harness:test',
+					[name]: '{{project:product.name}}',
+				};
+				mkdirSync(join(root, 'harness'));
+				writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+				assert.throws(
+					() => loadProjectBinding(root),
+					(error) => String(error?.message).includes(`harness/project.yaml: environments[api].harness_commands.${name} ${LITERAL_ONLY_FAILURE}`),
+				);
+			} finally {
+				rmSync(root, { recursive: true, force: true });
+			}
 		});
 	}
 });
@@ -2394,14 +2488,7 @@ describe('environment paths read by the dependency-free reader', () => {
 
 	test('should give the build harness environment the paths of HARNESS_ENVIRONMENT_PATHS when the build defines the harness row', () => {
 		assert.equal(HARNESS_ENVIRONMENT.paths, HARNESS_ENVIRONMENT_PATHS);
-		assert.deepEqual(HARNESS_ENVIRONMENT_PATHS, [
-			'harness/',
-			'scripts/harness/',
-			'.agents/skills/',
-			'.claude/routines/',
-			'docs/harness/',
-			'harness/skill-evals/',
-		]);
+		assert.deepEqual(HARNESS_ENVIRONMENT_PATHS, ['harness/', '.agents/skills/']);
 	});
 
 	test('should read a block list and a flow list of quoted and plain scalars when each sequence item holds the field', () => {
@@ -2477,5 +2564,93 @@ describe('telemetry cost budget of the binding', () => {
 
 	test('should expose a cost budget of 50, 125 and 250 dollars for S, M and L in the repository binding', () => {
 		assert.deepEqual(loadRepositoryBinding().telemetry.cost_budget, { S: 50, M: 125, L: 250 });
+	});
+});
+
+const SCHEMA_VERSION_KEY = 'schema_version';
+const SUPPORTED_SCHEMA_MAJOR = /(^|[^\d.])1(\.\d+)?([^\d.]|$)/;
+const MIGRATION_WORD = /migrat/i;
+
+function parsedBindingFailure(edit) {
+	return failureMessage(() => {
+		const binding = rawRealBinding();
+		edit(binding);
+		parseProjectBinding(stringifyYaml(binding, { lineWidth: 0 }));
+	});
+}
+
+function assertNamesSupportedMajorAndMigration(message, bindingVersion) {
+	assert.match(message.split(bindingVersion).join(''), SUPPORTED_SCHEMA_MAJOR, `failure "${message}" does not name the supported major version 1`);
+	assert.match(message, MIGRATION_WORD, `failure "${message}" does not name the migration`);
+}
+
+describe('binding schema version', () => {
+	for (const version of ['0.9', '2.0']) {
+		test(`should fail naming ${version}, the supported major version and the migration when the binding declares schema ${version}`, () => {
+			const message = parsedBindingFailure((binding) => {
+				binding[SCHEMA_VERSION_KEY] = version;
+			});
+			assertFailureNames(message, [version]);
+			assertNamesSupportedMajorAndMigration(message, version);
+		});
+	}
+
+	test('should fail naming schema_version, the supported major version and the migration when the binding has no schema_version', () => {
+		const message = parsedBindingFailure((binding) => {
+			delete binding[SCHEMA_VERSION_KEY];
+		});
+		assertFailureNames(message, [SCHEMA_VERSION_KEY]);
+		assertNamesSupportedMajorAndMigration(message, SCHEMA_VERSION_KEY);
+	});
+
+	test('should exit non-zero naming 0.9 and write no output when the build runs on a binding of schema 0.9', () => {
+		const root = createRunnableRepoCopy();
+		editBindingAt(root, (binding) => {
+			binding[SCHEMA_VERSION_KEY] = '0.9';
+		});
+		const result = spawnSync(process.execPath, [cliPath(root), 'build', '--project', root], { cwd: root, encoding: 'utf8' });
+		assert.notEqual(result.status, 0, `build succeeded on a schema 0.9 binding: ${result.stdout}`);
+		assert.ok(result.stderr.includes('0.9'), result.stderr);
+		assert.deepEqual(
+			['CLAUDE.md', 'AGENTS.md', '.claude/agents', '.codex/agents', '.claude/skills', '.agent-factory'].filter((path) => existsSync(join(root, path))),
+			[],
+		);
+	});
+});
+
+describe('environment-named verification keys', () => {
+	const MOVED_KEYS = [
+		{ key: 'backend_unit', value: 'pnpm --filter backend test', entry: /verification\.unit\b/ },
+		{ key: 'e2e_backend_port', value: 3001, entry: /verification\.e2e_port\b/ },
+	];
+
+	for (const { key, value, entry } of MOVED_KEYS) {
+		test(`should fail naming ${key} and the backend environment entry where it belongs when the binding holds a top-level ${key}`, () => {
+			const message = parsedBindingFailure((binding) => {
+				binding[SCHEMA_VERSION_KEY] = '1.0';
+				binding.tests.verification[key] = value;
+			});
+			assertFailureNames(message, [key]);
+			const rest = message.split(key).join('');
+			assert.ok(rest.includes('backend'), `failure "${message}" does not name the backend environment entry`);
+			assert.match(rest, entry, `failure "${message}" does not name the entry key`);
+		});
+	}
+});
+
+describe('guard patterns and metrics labels of the binding', () => {
+	test('should reject a binding whose guard rule pattern does not compile naming the rule pattern key and the regular expression error', () => {
+		const regExpError = failureMessage(() => new RegExp('('));
+		const message = parsedBindingFailure((binding) => {
+			binding.guard.rules = [{ id: 'zz', pattern: '(', reason: 'r' }];
+		});
+		assert.equal(message, `harness/project.yaml: guard.rules[zz].pattern is not a valid regular expression: ${regExpError}`);
+	});
+
+	test('should reject a binding whose metrics labels hold an unknown key naming the key and every metrics label', () => {
+		const message = parsedBindingFailure((binding) => {
+			binding.reports.texts.metrics = { zz: 'x' };
+		});
+		assert.equal(message, `harness/project.yaml: reports.texts.metrics.zz is not a metrics label (labels: ${Object.keys(DEFAULT_METRICS_LABELS).join(', ')})`);
 	});
 });

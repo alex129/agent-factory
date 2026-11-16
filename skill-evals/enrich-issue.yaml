@@ -2,27 +2,27 @@ skill: enrich-issue
 column: session
 
 should_trigger:
-  - prompt: "Enrich FLUX-2540 with the Figma designs and the user flow, then update it in Linear."
-    why: "Reading a Linear issue, enriching it with Figma and flow context and updating it is the description."
-  - prompt: "Read Linear issue FLUX-2551 and add the missing context: the flow and the Figma frames."
-    why: "Reading an existing Linear issue and adding context (Figma, flow)."
-  - prompt: "FLUX-2566 is too vague. Enrich the issue with additional context from Figma."
+  - prompt: "Enrich {{project:tracker.issue_prefix}}2540 with the Figma designs and the user flow, then update it in {{project:tracker.name}}."
+    why: "Reading a {{project:tracker.name}} issue, enriching it with Figma and flow context and updating it is the description."
+  - prompt: "Read {{project:tracker.name}} issue {{project:tracker.issue_prefix}}2551 and add the missing context: the flow and the Figma frames."
+    why: "Reading an existing {{project:tracker.name}} issue and adding context (Figma, flow)."
+  - prompt: "{{project:tracker.issue_prefix}}2566 is too vague. Enrich the issue with additional context from Figma."
     why: "Enriching an issue with additional context is the skill's name and purpose."
-  - prompt: "Add the screen flow and the edge cases as additional context to the existing Linear issue FLUX-2570."
-    why: "Additional context (flow, etc.) added to an existing Linear issue."
-  - prompt: "Update the Linear issue for the signature step with the context from this Figma file."
-    why: "The skill ends by updating the issue in Linear with the new context."
+  - prompt: "Add the screen flow and the edge cases as additional context to the existing {{project:tracker.name}} issue {{project:tracker.issue_prefix}}2570."
+    why: "Additional context (flow, etc.) added to an existing {{project:tracker.name}} issue."
+  - prompt: "Update the {{project:tracker.name}} issue for the signature step with the context from this Figma file."
+    why: "The skill ends by updating the issue in {{project:tracker.name}} with the new context."
 
 should_not_trigger:
-  - prompt: "Create a new Linear issue from this Figma frame for the calendar view."
+  - prompt: "Create a new {{project:tracker.name}} issue from this Figma frame for the calendar view."
     route_to: create-issue
     why: "A new issue is create-issue; enrich-issue works on an issue that already exists."
-  - prompt: "Implement FLUX-2540."
+  - prompt: "Implement {{project:tracker.issue_prefix}}2540."
     route_to: task
-    why: "Implementing a Linear task goes through the task bootstrap, not enrichment."
-  - prompt: "Create Linear issues for every task group in the openspec change notifications-digest."
+    why: "Implementing a {{project:tracker.name}} task goes through the task bootstrap, not enrichment."
+  - prompt: "Create {{project:tracker.name}} issues for every task group in the openspec change notifications-digest."
     route_to: openspec-to-linear
     why: "Issues generated from an OpenSpec change are openspec-to-linear."
   - prompt: "Let's explore how the signature flow should behave before we write anything."
     route_to: openspec-explore
-    why: "Thinking a requirement through is openspec-explore; enrich-issue edits a Linear issue."
+    why: "Thinking a requirement through is openspec-explore; enrich-issue edits a {{project:tracker.name}} issue."

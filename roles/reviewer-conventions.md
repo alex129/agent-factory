@@ -92,7 +92,7 @@ Hunt for these smell families in the changed code:
 
 - **Bloaters** — long methods/functions, large classes, long parameter lists (4+), primitive obsession, data clumps (the same group of fields threaded around repeatedly).
 - **Change-preventers** — divergent change (one class edited for many unrelated reasons), shotgun surgery (one logical change forcing edits across many files), parallel modification.
-- **Dispensables** — dead or unreachable code, unused vars/imports/exports, duplicated logic inside the new code (rule of three; a re-implementation of a symbol that already exists is a reuse miss, reported by the Reuse Audit), speculative generality (unused abstractions or params "for the future"), unrequested complexity (whatever the `## Simplicidad` rule of the project instructions excludes, reported as "Smell (unrequested complexity)" with the simpler alternative named as its fix), single-use indirection helpers, comments or JSDoc where the conventions forbid them.
+- **Dispensables** — dead or unreachable code, unused vars/imports/exports, duplicated logic inside the new code (rule of three; a re-implementation of a symbol that already exists is a reuse miss, reported by the Reuse Audit), speculative generality (unused abstractions or params "for the future"), unrequested complexity (whatever the `## Simplicity` rule of the project instructions excludes, reported as "Smell (unrequested complexity)" with the simpler alternative named as its fix), single-use indirection helpers, comments or JSDoc where the conventions forbid them.
 - **Couplers** — feature envy (a method more interested in another object's data than its own), inappropriate intimacy, message chains (`a.b().c().d()`), middle-man (a class that only forwards calls).
 - **Abstraction / OO** — leaky abstraction, missing polymorphism (switch/if-chains on a type discriminator), non-exhaustive enum handling. On the environments where the Domain Design Review runs, misplaced responsibility (domain logic in a use case, controller or mapper, anemic models, aggregate or persistence violations) is that review's authority: report it under `Domain Design`, not here.
 - **Error handling** — overly broad catch, swallowed or absorbed errors, control flow by exception, fragile string coupling to `error.name` or error messages.
@@ -158,7 +158,7 @@ Every finding of this audit is a normal row of the `### Findings` table and a no
 
 ### Third-party design skills
 
-The design skills `emil-design-eng`, `review-animations`, `animation-performance` and `mobile-native-feel` are imported third-party guides (Emil Kowalski). Their rules enter the step-4 checklist like any skill's, but never their `Initial Response`, their "default to flagging" posture, their Before/After or Block/Approve output formats, or their requests for a device recording: this protocol, the core's Rules, the Severity Guide and the Report Format win, and a motion finding is one more row under `### Findings`.
+The design skills the digest may list from the imported third-party guides are not owned by this project. Their rules enter the step-4 checklist like any skill's, but never their `Initial Response`, their "default to flagging" posture, their Before/After or Block/Approve output formats, or their requests for a device recording: this protocol, the core's Rules, the Severity Guide and the Report Format win, and a motion finding is one more row under `### Findings`.
 
 ### Report Format
 

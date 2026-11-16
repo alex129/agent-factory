@@ -22,16 +22,16 @@ SOFTWARE.
 
 ---
 
-harness/hooks/lib/danger-guard.mjs and harness/hooks/lib/shell-unwrap.mjs are ported from
+hooks/lib/danger-guard.mjs and hooks/lib/shell-unwrap.mjs are ported from
 the files targets/danger-guard.mjs and targets/shell-unwrap.mjs of rsc-harness
 (https://github.com/alex129/harnest, commit cb9e051d2fd4bafb3919dd0b9fb4a3ae5f0b5955),
 distributed under the MIT License above.
 
-scripts/harness/skill-evals.mjs is ported from the files scripts/eval-lint.sh,
+scripts/skill-evals.mjs is ported from the files scripts/eval-lint.sh,
 scripts/routing-audit.js and scripts/lib/text-rank.js of rsc-harness
 (https://github.com/alex129/harnest, commit cb9e051d2fd4bafb3919dd0b9fb4a3ae5f0b5955),
 distributed under the MIT License above.
 
-The finding merge rule of scripts/harness/review-consolidate.mjs is ported from the
+The finding merge rule of scripts/review-consolidate.mjs is ported from the
 file scripts/lib/review-findings.js of rsc-harness (https://github.com/alex129/harnest),
 distributed under the MIT License above.

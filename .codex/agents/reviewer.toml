@@ -275,7 +275,7 @@ The `Artifact` cell is the path relative to the change folder (`design.md`, `spe
 
 ## Project skills (load on demand)
 
-Registered for your role in `roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.
+Registered for your role in `harness/overrides/roles.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.
 
 - `openspec-propose` — Propose a new change with all artifacts generated in one step. Use when the user wants to quickly describe what they want to build and get a complete proposal with design, specs, and tasks ready for implementation. — `.codex/skills/openspec-propose/SKILL.md`
 

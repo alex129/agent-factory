@@ -1,0 +1,94 @@
+name: Tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  harness-check:
+    name: Harness Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: pnpm/action-setup@v4.1.0
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: agent-factory check over the package's own harness
+        run: node bin/agent-factory.mjs check
+      - name: Runtime bundles match a fresh bundle run
+        run: |
+          node scripts/bundle-runtime.mjs
+          git diff --exit-code -- runtime/
+          untracked="$(git ls-files --others --exclude-standard -- runtime/)"
+          if [ -n "$untracked" ]; then
+            echo "Bundled files missing from the committed runtime/:"
+            echo "$untracked"
+            exit 1
+          fi
+      - name: Term check over the core with the synthetic stack terms
+        run: |
+          node --input-type=module -e '
+          import { cpSync, mkdirSync, mkdtempSync } from "node:fs";
+          import { tmpdir } from "node:os";
+          import { join } from "node:path";
+          import { formatTermFinding, runTermCheck } from "./scripts/term-check.mjs";
+          const project = mkdtempSync(join(tmpdir(), "stack-terms-"));
+          mkdirSync(join(project, "harness"));
+          cpSync("fixtures/sample-project/harness/project.yaml", join(project, "harness", "project.yaml"));
+          cpSync("fixtures/stack-terms/synthetic.yaml", join(project, "harness", "term-check.yaml"));
+          const findings = runTermCheck(project, process.cwd());
+          for (const finding of findings) console.log(formatTermFinding(finding));
+          console.log(`term check: ${findings.length} finding(s)`);
+          process.exit(findings.length === 0 ? 0 : 1);
+          '
+      - name: Fixture builds match their expected outputs
+        run: |
+          for fixture in sample-project second-project; do
+            node bin/agent-factory.mjs build --project "fixtures/$fixture" --out "$RUNNER_TEMP/$fixture"
+            diff -r "fixtures/$fixture/expected" "$RUNNER_TEMP/$fixture"
+          done
+
+  review-seal:
+    name: Review Seal
+    if: github.event.pull_request.draft == false && startsWith(github.head_ref, 'claude/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+          path: pull-request
+      - name: Checker from the base branch
+        uses: actions/checkout@v4.2.2
+        with:
+          ref: ${{ github.base_ref }}
+          path: base-checker
+          sparse-checkout: .agent-factory/scripts
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version-file: pull-request/.nvmrc
+      - name: Verify the review seal of the pull request head
+        run: |
+          if [ ! -f base-checker/.agent-factory/scripts/review-seal.mjs ]; then
+            echo "::notice::The base branch has no review seal checker yet: the seal is not verified."
+            exit 0
+          fi
+          node base-checker/.agent-factory/scripts/review-seal.mjs verify --base "origin/$BASE_REF" --head "$HEAD_SHA" --repo pull-request
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+  ci-gate:
+    name: CI
+    if: always()
+    needs: [harness-check, review-seal]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when a job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

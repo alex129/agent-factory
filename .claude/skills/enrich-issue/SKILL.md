@@ -124,5 +124,5 @@ If cancelled (option 3):
 ## Notes
 
 - This command ONLY enriches/rewrites issues. It does NOT start implementation.
-- If the user wants to implement after enriching, suggest: `/task-frontend $ARGUMENTS.issue_id` or `/task-backend $ARGUMENTS.issue_id`
+- If the user wants to implement after enriching, suggest: `/task $ARGUMENTS.issue_id`
 - Always preserve the original issue's labels, priority, and assignee — only update description (and optionally title)
