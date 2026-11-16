@@ -11,7 +11,7 @@ jobs:
     name: Harness Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@v4.4.0
       - uses: pnpm/action-setup@v4.1.0
       - uses: actions/setup-node@v4.4.0
         with:
@@ -59,12 +59,12 @@ jobs:
     if: github.event.pull_request.draft == false && startsWith(github.head_ref, 'claude/')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@v4.4.0
         with:
           fetch-depth: 0
           path: pull-request
       - name: Checker from the base branch
-        uses: actions/checkout@v4.2.2
+        uses: actions/checkout@v4.4.0
         with:
           ref: ${{ github.base_ref }}
           path: base-checker
