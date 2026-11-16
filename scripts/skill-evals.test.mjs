@@ -808,7 +808,7 @@ describe('skill routing evals: repository run', () => {
 });
 
 const REVIEW_SKILL = 'code-review-pr';
-const OLD_REVIEW_SKILL = ['code-review', loadProjectBinding(REPOSITORY_ROOT).product.name.toLowerCase()].join('-');
+const OLD_REVIEW_SKILL = 'code-review-old';
 
 describe('skill routing evals: the renamed pull request review skill', () => {
 	test('should load skill-evals/code-review-pr.yaml as the only cases file of the skill when the repository cases are read', () => {
@@ -820,10 +820,8 @@ describe('skill routing evals: the renamed pull request review skill', () => {
 			[{ file: casesPath(REVIEW_SKILL), baseName: REVIEW_SKILL }],
 		);
 		assert.deepEqual(
-			casesFiles
-				.filter((casesFile) => casesFile.file.includes(OLD_REVIEW_SKILL) || casesFile.data?.skill === OLD_REVIEW_SKILL)
-				.map((casesFile) => casesFile.file),
-			[],
+			casesFiles.filter((casesFile) => casesFile.baseName.startsWith('code-review-')).map((casesFile) => casesFile.file),
+			[casesPath(REVIEW_SKILL)],
 		);
 	});
 

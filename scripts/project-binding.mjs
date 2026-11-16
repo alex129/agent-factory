@@ -1,10 +1,9 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import {
 	BindingShapeError,
 	mappingScalarList,
 	mappingScalars,
 	PROJECT_BINDING_FILE,
+	readBindingText,
 	sequenceItemNestedScalarLists,
 	sequenceItemNestedScalars,
 	sequenceItemScalarLists,
@@ -417,12 +416,6 @@ export function parseProjectBinding(text) {
 	assertGuardPatternsCompile(binding);
 	assertMetricsLabels(binding);
 	return binding;
-}
-
-function readBindingText(repoRoot) {
-	const file = path.join(repoRoot, PROJECT_BINDING_FILE);
-	if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-	return fs.readFileSync(file, 'utf8');
 }
 
 function readRepositoryBindingOnce(cache, readText) {

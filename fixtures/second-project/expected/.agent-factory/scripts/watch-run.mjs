@@ -6917,14 +6917,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs2 = this.flowScalar(this.type);
+              const fs = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs2, sep: [] });
+                map.items.push({ start, key: fs, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs2);
+                this.stack.push(fs);
               } else {
-                Object.assign(it, { key: fs2, sep: [] });
+                Object.assign(it, { key: fs, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7052,13 +7052,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs2 = this.flowScalar(this.type);
+              const fs = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs2, sep: [] });
+                fc.items.push({ start: [], key: fs, sep: [] });
               else if (it.sep)
-                this.stack.push(fs2);
+                this.stack.push(fs);
               else
-                Object.assign(it, { key: fs2, sep: [] });
+                Object.assign(it, { key: fs, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7373,12 +7373,15 @@ import { pathToFileURL } from "node:url";
 // scripts/diff-size.mjs
 var COMMAND_MAX_BUFFER = 256 * 1024 * 1024;
 
-// scripts/project-binding.mjs
-import fs from "node:fs";
-import path from "node:path";
-
 // scripts/binding-text-reader.mjs
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 var PROJECT_BINDING_FILE = "harness/project.yaml";
+function readBindingText(repoRoot) {
+  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  return readFileSync(file, "utf8");
+}
 
 // scripts/project-root.mjs
 import { execFileSync } from "node:child_process";
@@ -7814,11 +7817,6 @@ function parseProjectBinding(text) {
   assertGuardPatternsCompile(binding);
   assertMetricsLabels(binding);
   return binding;
-}
-function readBindingText(repoRoot) {
-  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
-  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-  return fs.readFileSync(file, "utf8");
 }
 function readRepositoryBindingOnce(cache, readText) {
   const root = projectRoot();

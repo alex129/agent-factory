@@ -6917,14 +6917,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs3 = this.flowScalar(this.type);
+              const fs2 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs3, sep: [] });
+                map.items.push({ start, key: fs2, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs3);
+                this.stack.push(fs2);
               } else {
-                Object.assign(it, { key: fs3, sep: [] });
+                Object.assign(it, { key: fs2, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7052,13 +7052,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs3 = this.flowScalar(this.type);
+              const fs2 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs3, sep: [] });
+                fc.items.push({ start: [], key: fs2, sep: [] });
               else if (it.sep)
-                this.stack.push(fs3);
+                this.stack.push(fs2);
               else
-                Object.assign(it, { key: fs3, sep: [] });
+                Object.assign(it, { key: fs2, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7367,15 +7367,13 @@ var require_dist = __commonJS({
 });
 
 // scripts/review-consolidate.mjs
-import fs2 from "node:fs";
+import fs from "node:fs";
 import path2 from "node:path";
 import { pathToFileURL } from "node:url";
 
-// scripts/project-binding.mjs
-import fs from "node:fs";
-import path from "node:path";
-
 // scripts/binding-text-reader.mjs
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 var PROJECT_BINDING_FILE = "harness/project.yaml";
 var BYTE_ORDER_MARK = "\uFEFF";
 var INDENTATION = /^\s*/;
@@ -7389,6 +7387,11 @@ var ITEM_DASH = /^(\s*)-/;
 var FLOW_SEQUENCE = /^\[(.*)\]$/;
 var BindingShapeError = class extends Error {
 };
+function readBindingText(repoRoot) {
+  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  return readFileSync(file, "utf8");
+}
 function bindingLines(text) {
   return text.replace(BYTE_ORDER_MARK, "").split(/\r?\n/);
 }
@@ -7667,11 +7670,6 @@ var BINDING_SCHEMA = shape({
     rules: shape({ proposal: STRINGS, design: STRINGS, tasks: STRINGS })
   })
 });
-function readBindingText(repoRoot) {
-  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
-  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-  return fs.readFileSync(file, "utf8");
-}
 function readRepositoryBindingOnce(cache, readText) {
   const root = projectRoot();
   if (!cache.has(root)) cache.set(root, readText(readBindingText(root)));
@@ -8391,13 +8389,13 @@ function progressPaths(cwd, name) {
   return { absolute: path2.join(cwd, PROGRESS_DIR, name), display: path2.join(PROGRESS_DIR, name) };
 }
 function readTextFile(absolutePath, display) {
-  if (!fs2.existsSync(absolutePath)) fail(`${display}: file not found`);
-  return fs2.readFileSync(absolutePath, "utf8");
+  if (!fs.existsSync(absolutePath)) fail(`${display}: file not found`);
+  return fs.readFileSync(absolutePath, "utf8");
 }
 function listProgressDir(cwd) {
   const directory = path2.join(cwd, PROGRESS_DIR);
-  if (!fs2.existsSync(directory)) fail(`${PROGRESS_DIR}: directory not found`);
-  return fs2.readdirSync(directory).sort(compareText);
+  if (!fs.existsSync(directory)) fail(`${PROGRESS_DIR}: directory not found`);
+  return fs.readdirSync(directory).sort(compareText);
 }
 function readLensReports(cwd, change) {
   const pattern = lensReportPattern(change);
@@ -8476,7 +8474,7 @@ function readPreviousReport(cwd, change, previousPath) {
 }
 function writeProgressFile(cwd, name, content) {
   const { absolute, display } = progressPaths(cwd, name);
-  fs2.writeFileSync(absolute, content);
+  fs.writeFileSync(absolute, content);
   return display;
 }
 function runMerge({ cwd, change, previous, polish = false }) {
@@ -8537,11 +8535,11 @@ function readUnverifiedVerifierReport(text, display, id) {
 }
 function readVerdict(cwd, change, id, isUnverified) {
   const { absolute, display } = progressPaths(cwd, verifierReportName(change, id));
-  if (!fs2.existsSync(absolute)) {
+  if (!fs.existsSync(absolute)) {
     if (isUnverified) return unverifiedOutcome(id);
     return fail(`${id}: verifier report ${display} not found (pass --unverified ${id} if its verifier failed twice)`);
   }
-  const text = fs2.readFileSync(absolute, "utf8");
+  const text = fs.readFileSync(absolute, "utf8");
   return isUnverified ? readUnverifiedVerifierReport(text, display, id) : readFinishedVerifierReport(text, display, id);
 }
 function readVerdicts(cwd, change, neededIds, unverified) {

@@ -6917,14 +6917,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs3 = this.flowScalar(this.type);
+              const fs2 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs3, sep: [] });
+                map.items.push({ start, key: fs2, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs3);
+                this.stack.push(fs2);
               } else {
-                Object.assign(it, { key: fs3, sep: [] });
+                Object.assign(it, { key: fs2, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7052,13 +7052,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs3 = this.flowScalar(this.type);
+              const fs2 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs3, sep: [] });
+                fc.items.push({ start: [], key: fs2, sep: [] });
               else if (it.sep)
-                this.stack.push(fs3);
+                this.stack.push(fs2);
               else
-                Object.assign(it, { key: fs3, sep: [] });
+                Object.assign(it, { key: fs2, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7368,7 +7368,7 @@ var require_dist = __commonJS({
 
 // scripts/run-metrics.mjs
 import { execFileSync as execFileSync4 } from "node:child_process";
-import { readFileSync as readFileSync5 } from "node:fs";
+import { readFileSync as readFileSync6 } from "node:fs";
 import { dirname, join as join5 } from "node:path";
 import { fileURLToPath as fileURLToPath2, pathToFileURL as pathToFileURL3 } from "node:url";
 
@@ -7576,12 +7576,15 @@ function worktreeDiffSize({ cwd }) {
   return addSizes(numstatSize(runGit(cwd, ["diff", "--numstat", "HEAD"])), untrackedSize(cwd));
 }
 
-// scripts/project-binding.mjs
-import fs from "node:fs";
-import path from "node:path";
-
 // scripts/binding-text-reader.mjs
+import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:fs";
+import path from "node:path";
 var PROJECT_BINDING_FILE = "harness/project.yaml";
+function readBindingText(repoRoot) {
+  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!existsSync3(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  return readFileSync4(file, "utf8");
+}
 
 // scripts/run-metrics-labels.mjs
 var METRICS_LABELS_KEY = "reports.texts.metrics";
@@ -7991,11 +7994,6 @@ function parseProjectBinding(text) {
   assertMetricsLabels(binding);
   return binding;
 }
-function readBindingText(repoRoot) {
-  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
-  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-  return fs.readFileSync(file, "utf8");
-}
 function readRepositoryBindingOnce(cache, readText) {
   const root = projectRoot();
   if (!cache.has(root)) cache.set(root, readText(readBindingText(root)));
@@ -8090,12 +8088,12 @@ function summarizeApprovals(text) {
 
 // scripts/run-metrics-block.mjs
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:fs";
+import { existsSync as existsSync4, readFileSync as readFileSync5 } from "node:fs";
 import { join as join4 } from "node:path";
 
 // scripts/source-roots.mjs
 var import_yaml = __toESM(require_dist(), 1);
-import fs2 from "node:fs";
+import fs from "node:fs";
 import path2 from "node:path";
 import { fileURLToPath } from "node:url";
 var PACKAGE_ROOT = path2.resolve(path2.dirname(fileURLToPath(import.meta.url)), "..");
@@ -8110,8 +8108,8 @@ var LAYER_FILE = "harness/overrides/layer.yaml";
 var LAYER_FIELDS = ["skill_root"];
 function readProjectSkillRoot(projectRoot3) {
   const file = path2.join(projectRoot3, LAYER_FILE);
-  if (!fs2.existsSync(file)) return PROJECT_SKILL_ROOT;
-  const layer = (0, import_yaml.parse)(fs2.readFileSync(file, "utf8")) ?? {};
+  if (!fs.existsSync(file)) return PROJECT_SKILL_ROOT;
+  const layer = (0, import_yaml.parse)(fs.readFileSync(file, "utf8")) ?? {};
   for (const key of Object.keys(layer)) {
     if (!LAYER_FIELDS.includes(key)) throw new Error(`${LAYER_FILE}: "${key}" is not a layer field (allowed: ${LAYER_FIELDS.join(", ")})`);
   }
@@ -8672,8 +8670,8 @@ function nullReasonsOf(block, diffError, labels) {
 }
 function packageVersionAt(root) {
   const file = join4(root, RUNTIME_VERSION_FILE);
-  if (!existsSync3(file)) return "";
-  const tag = readFileSync4(file, "utf8").trim();
+  if (!existsSync4(file)) return "";
+  const tag = readFileSync5(file, "utf8").trim();
   return tag.startsWith(RELEASE_TAG_PREFIX) ? tag.slice(RELEASE_TAG_PREFIX.length) : tag;
 }
 function projectLayerCommitAt(root, planStart) {
@@ -9386,7 +9384,7 @@ function formatTables(measured, { prices, compare, workflowRuns, budget, labels 
 }
 function readApprovalsLog(file) {
   try {
-    return readFileSync5(file, "utf8");
+    return readFileSync6(file, "utf8");
   } catch (error) {
     if (error?.code === MISSING_FILE_CODE) return "";
     throw error;
@@ -9413,7 +9411,7 @@ ${USAGE}
 }
 function readOptionalText(file) {
   try {
-    return readFileSync5(file, "utf8");
+    return readFileSync6(file, "utf8");
   } catch {
     return null;
   }
@@ -9604,7 +9602,7 @@ function withPostMergeBugsRecorded(body, match, run, ids) {
 }
 function readBodyFile(bodyFile) {
   try {
-    return { body: readFileSync5(bodyFile, "utf8") };
+    return { body: readFileSync6(bodyFile, "utf8") };
   } catch (error) {
     return { failure: `could not read the body: ${String(error?.message ?? error)}` };
   }
@@ -9662,7 +9660,7 @@ function parseAggregatorArgs(argv) {
 }
 function readPriceTable(file) {
   try {
-    return { prices: JSON.parse(readFileSync5(file, "utf8")), error: null };
+    return { prices: JSON.parse(readFileSync6(file, "utf8")), error: null };
   } catch (error) {
     return { prices: null, error: errorDetail(error) };
   }

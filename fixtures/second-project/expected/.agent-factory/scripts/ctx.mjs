@@ -6917,14 +6917,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs3 = this.flowScalar(this.type);
+              const fs2 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs3, sep: [] });
+                map.items.push({ start, key: fs2, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs3);
+                this.stack.push(fs2);
               } else {
-                Object.assign(it, { key: fs3, sep: [] });
+                Object.assign(it, { key: fs2, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7052,13 +7052,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs3 = this.flowScalar(this.type);
+              const fs2 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs3, sep: [] });
+                fc.items.push({ start: [], key: fs2, sep: [] });
               else if (it.sep)
-                this.stack.push(fs3);
+                this.stack.push(fs2);
               else
-                Object.assign(it, { key: fs3, sep: [] });
+                Object.assign(it, { key: fs2, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7527,7 +7527,7 @@ if (process.argv[1] && basename2(process.argv[1]) === MODULE_FILE2 && import.met
 }
 
 // scripts/context/ctx-diff.mjs
-import { readFileSync as readFileSync4, statSync as statSync2 } from "node:fs";
+import { readFileSync as readFileSync5, statSync as statSync2 } from "node:fs";
 import path6 from "node:path";
 
 // scripts/diff-size.mjs
@@ -7538,20 +7538,23 @@ function runGit(cwd, args) {
 }
 
 // scripts/context/ctx-conventions.mjs
-import { readFileSync as readFileSync3 } from "node:fs";
+import { readFileSync as readFileSync4 } from "node:fs";
 import path5 from "node:path";
 
 // scripts/build.mjs
 var import_yaml3 = __toESM(require_dist(), 1);
-import fs2 from "node:fs";
+import fs from "node:fs";
 import path3 from "node:path";
 
-// scripts/project-binding.mjs
-import fs from "node:fs";
-import path from "node:path";
-
 // scripts/binding-text-reader.mjs
+import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
+import path from "node:path";
 var PROJECT_BINDING_FILE = "harness/project.yaml";
+function readBindingText(repoRoot) {
+  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!existsSync3(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  return readFileSync3(file, "utf8");
+}
 
 // scripts/run-metrics-labels.mjs
 var METRICS_LABELS_KEY = "reports.texts.metrics";
@@ -7960,11 +7963,6 @@ function parseProjectBinding(text) {
   assertMetricsLabels(binding);
   return binding;
 }
-function readBindingText(repoRoot) {
-  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
-  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-  return fs.readFileSync(file, "utf8");
-}
 function loadProjectBinding(repoRoot) {
   return parseProjectBinding(readBindingText(repoRoot));
 }
@@ -8021,7 +8019,7 @@ var RUNTIME_HOOKS_DIR = `${RUNTIME_DIR}/hooks`;
 var RUNTIME_SCRIPTS_DIR = `${RUNTIME_DIR}/scripts`;
 var HARNESS_GATE_COMMANDS = ["build", "check", "test"];
 function pinnedCliCommand(command) {
-  const { repository } = JSON.parse(fs2.readFileSync(path3.join(PACKAGE_ROOT, "package.json"), "utf8"));
+  const { repository } = JSON.parse(fs.readFileSync(path3.join(PACKAGE_ROOT, "package.json"), "utf8"));
   return `pnpm dlx ${repository}#$(cat ${RUNTIME_VERSION_FILE}) ${command}`;
 }
 function pinnedCliGate() {
@@ -8318,7 +8316,7 @@ function pathKeywords(file, environment) {
 function readConventions(root, docFile) {
   const absolute = path5.join(root, docFile);
   if (!isFile(absolute)) throw new UsageError(`${docFile} does not exist`);
-  return textLines(readFileSync3(absolute, "utf8"));
+  return textLines(readFileSync4(absolute, "utf8"));
 }
 function documentSections(lines) {
   const sections = [];
@@ -8441,7 +8439,7 @@ function addedLinesOfDiff(root, mergeBase) {
 function untrackedText(root, file) {
   const absolute = path6.join(root, file);
   if (!isFile(absolute) || statSync2(absolute).size > MAX_UNTRACKED_BYTES) return null;
-  const text = readFileSync4(absolute, "utf8");
+  const text = readFileSync5(absolute, "utf8");
   return text.includes(NUL_CHARACTER) ? null : text;
 }
 function addedLinesOf(root, mergeBase, untracked) {
@@ -8496,16 +8494,16 @@ function diffContext(root, values) {
 }
 
 // scripts/context/ctx-file.mjs
-import { readFileSync as readFileSync7 } from "node:fs";
+import { readFileSync as readFileSync8 } from "node:fs";
 import path9 from "node:path";
 
 // scripts/context/ctx-consumers.mjs
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { readFileSync as readFileSync6 } from "node:fs";
+import { readFileSync as readFileSync7 } from "node:fs";
 import path8 from "node:path";
 
 // scripts/context/ctx-tsconfig.mjs
-import { readFileSync as readFileSync5 } from "node:fs";
+import { readFileSync as readFileSync6 } from "node:fs";
 import path7 from "node:path";
 var TSCONFIG_FILE = "tsconfig.json";
 var REPOSITORY_FOLDER = ".";
@@ -8521,7 +8519,7 @@ function readTsconfigPaths(root, folder) {
   const tsconfig = path7.join(root, folder, TSCONFIG_FILE);
   if (!isFile(tsconfig)) return null;
   try {
-    const options = JSON.parse(jsonWithoutCommentsAndTrailingCommas(readFileSync5(tsconfig, "utf8"))).compilerOptions;
+    const options = JSON.parse(jsonWithoutCommentsAndTrailingCommas(readFileSync6(tsconfig, "utf8"))).compilerOptions;
     const patterns = options?.paths;
     if (patterns === null || typeof patterns !== "object") return null;
     return { base: path7.posix.join(folder, typeof options.baseUrl === "string" ? options.baseUrl : REPOSITORY_FOLDER), patterns };
@@ -8622,7 +8620,7 @@ function resolvesTo(resolution, importer, specifier, file) {
 function importsFile(resolution, importer, file) {
   const absolute = path8.join(resolution.root, importer);
   if (!isFile(absolute)) return false;
-  const specifiers = [...readFileSync6(absolute, "utf8").matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
+  const specifiers = [...readFileSync7(absolute, "utf8").matchAll(IMPORT_SPECIFIER)].map((match) => match[1]);
   return specifiers.some((specifier) => resolvesTo(resolution, importer, specifier, file));
 }
 function importingFiles(root, file) {
@@ -8659,7 +8657,7 @@ function lineRangeOf(value) {
   return { start, end };
 }
 function fileSection(root, file, range) {
-  const numbered = textLines(readFileSync7(path9.join(root, file), "utf8")).map((text, index) => ({ number: index + 1, text }));
+  const numbered = textLines(readFileSync8(path9.join(root, file), "utf8")).map((text, index) => ({ number: index + 1, text }));
   const shown = range === null ? numbered : numbered.filter(({ number }) => number >= range.start && number <= range.end);
   return section(
     `## file ${file}`,

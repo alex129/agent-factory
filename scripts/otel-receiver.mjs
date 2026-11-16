@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BindingShapeError, mappingScalars, PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
+import { BindingShapeError, mappingScalars, PROJECT_BINDING_FILE, readBindingText } from './binding-text-reader.mjs';
 import { projectRoot } from './project-root.mjs';
 
 export const RECEIVER_HOST = 'localhost';
@@ -64,11 +64,9 @@ let telemetry = null;
 
 function bindingTelemetry() {
 	if (telemetry !== null) return telemetry;
-	const root = projectRoot();
-	const file = path.join(root, PROJECT_BINDING_FILE);
-	if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
+	const text = readBindingText(projectRoot());
 	try {
-		const values = mappingScalars(readFileSync(file, 'utf8'), TELEMETRY_KEY, TELEMETRY_FIELDS);
+		const values = mappingScalars(text, TELEMETRY_KEY, TELEMETRY_FIELDS);
 		telemetry = { receiverId: values.receiver_id, eventsLog: underHome(values.events_log) };
 		return telemetry;
 	} catch (error) {

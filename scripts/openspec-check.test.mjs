@@ -21,6 +21,7 @@ import {
 } from './openspec-check.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 import { projectRoot, resolveProjectRoot } from './project-root.mjs';
+import { asOwnWorkTree } from './test-support/git-work-tree.mjs';
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SYNTHETIC_ENVIRONMENTS = [
@@ -82,13 +83,6 @@ function writeProject(binding) {
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
 	return asOwnWorkTree(root);
-}
-
-function asOwnWorkTree(root) {
-	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-	const init = spawnSync('git', ['init', '-q', root], { encoding: 'utf8', env });
-	assert.equal(init.status, 0, init.stderr);
-	return root;
 }
 
 const SYNTHETIC_ROOT = writeProject(syntheticBinding());
@@ -606,6 +600,13 @@ describe('checkTasks', () => {
 		assert.match(findings[0].message, /\bBackend\b/);
 	});
 
+	test('should report nothing when a (test-writer) task of a Backend section names a scoped check of Web in its Verify with', () => {
+		assert.deepEqual(
+			checkLegacyTasks('## 1. Backend\n\n- [ ] 1.1 Use case\n- [ ] 1.2 (test-writer) Unit tests. Verify with: `pnpm --filter web ts-check`\n'),
+			[],
+		);
+	});
+
 	test('should end a disallowed command finding with the reason and never print a slash', () => {
 		const [finding] = checkLegacyTasks(
 			'## 1. Backend\n- [ ] 1.1 Use case. Verify with: `pnpm --filter backend exec vitest run tests/integration/a/a.integration.test.ts`\n',
@@ -728,6 +729,35 @@ describe('checkTasks on a group-shape change', () => {
 			'## 1. Order export',
 			'',
 			'- [ ] 1.1 Add the use case in `apps/backend/src/application/order/ExportOrders.ts`. Verify with: `pnpm --filter web ts-check`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, { binding: groupShapeBinding(), created: GROUP_SHAPE_SINCE });
+		assert.deepEqual(lines(findings), [3]);
+		assert.match(findings[0].message, /`pnpm --filter web ts-check`/);
+		assert.match(findings[0].message, /\bBackend\b/);
+	});
+
+	test('should report a production task naming its Backend file on a continuation line before its Verify with names a scoped check of Web, naming the Backend environment', () => {
+		const content = [
+			'## 1. Order export',
+			'',
+			'- [ ] 1.1 Add the use case',
+			'  in `apps/backend/src/application/order/ExportOrders.ts`.',
+			'  Verify with: `pnpm --filter web ts-check`',
+			'',
+		].join('\n');
+		const findings = checkTasks(content, { binding: groupShapeBinding(), created: GROUP_SHAPE_SINCE });
+		assert.deepEqual(lines(findings), [5]);
+		assert.match(findings[0].message, /`pnpm --filter web ts-check`/);
+		assert.match(findings[0].message, /\bBackend\b/);
+	});
+
+	test('should report a production task naming its Backend file on a continuation line after its Verify with names a scoped check of Web, naming the Backend environment', () => {
+		const content = [
+			'## 1. Order export',
+			'',
+			'- [ ] 1.1 Add the use case. Verify with: `pnpm --filter web ts-check`',
+			'  The use case lives in `apps/backend/src/application/order/ExportOrders.ts`.',
 			'',
 		].join('\n');
 		const findings = checkTasks(content, { binding: groupShapeBinding(), created: GROUP_SHAPE_SINCE });

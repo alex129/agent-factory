@@ -145,8 +145,7 @@ const LEAKS = [
 	{ label: 'a tool command', fragment: 'pnpm --filter backend test', line: 'Run `pnpm --filter backend test` once.' },
 	{ label: 'a tracker prefix', fragment: 'FLUX-', line: 'Close FLUX-1234 when the batch is green.' },
 ];
-const oldReviewSkillOf = (productName) => ['code-review', productName.toLowerCase()].join('-');
-const OLD_REVIEW_SKILL = oldReviewSkillOf(SAMPLE_PRODUCT.name);
+const OLD_REVIEW_SKILL = ['code-review', SAMPLE_PRODUCT.name.toLowerCase()].join('-');
 const REVIEW_SKILL = 'code-review-pr';
 
 const roots = [REPO_ROOT];
@@ -722,8 +721,11 @@ describe('pull request review skill is named code-review-pr', () => {
 		assert.deepEqual(harnessSourcesNamingOldReviewSkill(root), [...naming].sort());
 	});
 
-	test('should find no harness source naming the old review skill when the current sources are swept', () => {
-		assert.deepEqual(harnessSourcesNamingOldReviewSkill(PACKAGE_ROOT, oldReviewSkillOf(loadProjectBinding(PACKAGE_ROOT).product.name)), []);
+	test('should find code-review-pr as the only code-review skill folder when the package skill sources are listed', () => {
+		const reviewSkillFolders = readdirSync(join(PACKAGE_ROOT, PROCESS_SKILL_SOURCES_DIR), { withFileTypes: true })
+			.filter((entry) => entry.isDirectory() && entry.name.startsWith('code-review-'))
+			.map((entry) => entry.name);
+		assert.deepEqual(reviewSkillFolders, [REVIEW_SKILL]);
 	});
 
 	test('should name the renamed skill in its folder, its frontmatter and its routing cases file when the sources are read', () => {

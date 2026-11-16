@@ -27,6 +27,7 @@ import { approvalLogPath, projectRoot, recordAsk, recordDone, repositoryRoot } f
 import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { buildClaudeManifest, buildCodexManifest, buildManifest, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS } from './build.mjs';
 import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
+import { asOwnWorkTree, gitFreeEnv } from './test-support/git-work-tree.mjs';
 
 const { createReceiver, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } = await import('./otel-receiver.mjs');
 
@@ -1704,13 +1705,13 @@ function pathWithout(excluded, extraTools = []) {
 }
 
 test('verification and docs hooks fail closed without jq', () => {
-	const directory = pathWithout(['jq'], ['git']);
+	const directory = pathWithout(['jq']);
 	try {
 		for (const hook of ['block-verification.sh', 'block-unscoped-verification.sh', 'block-non-docs-writes.sh']) {
 			const result = spawnSync(join(directory, 'bash'), [join(hooksDir, hook)], {
 				input: JSON.stringify(bash('git status')),
 				encoding: 'utf8',
-				env: { PATH: directory },
+				env: { PATH: directory, CLAUDE_PROJECT_DIR: hookSandbox },
 			});
 			assert.equal(result.status, BLOCK, `${hook}: missing jq`);
 			assert.match(result.stderr, /jq/, `${hook}: names jq`);
@@ -1722,7 +1723,8 @@ test('verification and docs hooks fail closed without jq', () => {
 
 test('write-fence hooks fail closed when the project root cannot be resolved', () => {
 	const directory = realpathSync(mkdtempSync(join(tmpdir(), 'hooks-no-root-')));
-	const { CLAUDE_PROJECT_DIR, ...envWithoutProjectDir } = process.env;
+	const { CLAUDE_PROJECT_DIR, ...gitFreeEnvWithoutProjectDir } = gitFreeEnv();
+	const envWithoutProjectDir = { ...gitFreeEnvWithoutProjectDir, GIT_CEILING_DIRECTORIES: dirname(directory) };
 	try {
 		for (const [hook, command] of [
 			['block-non-docs-writes.sh', 'echo x > openspec/progress/report.md'],
@@ -2679,12 +2681,8 @@ after(() => {
 function approvalProject({ progress = true, git = false } = {}) {
 	const root = mkdtempSync(join(approvalTmp, 'project-'));
 	if (progress) mkdirSync(join(root, 'openspec', 'progress'), { recursive: true });
-	if (git) spawnSync('git', ['init', '--quiet', root], { encoding: 'utf8', env: gitFreeEnv() });
+	if (git) asOwnWorkTree(root);
 	return root;
-}
-
-function gitFreeEnv() {
-	return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
 }
 
 function approvalFile(root) {

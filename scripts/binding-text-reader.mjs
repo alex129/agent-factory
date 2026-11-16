@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
 export const PROJECT_BINDING_FILE = 'harness/project.yaml';
 
 const BYTE_ORDER_MARK = '﻿';
@@ -12,6 +15,12 @@ const ITEM_DASH = /^(\s*)-/;
 const FLOW_SEQUENCE = /^\[(.*)\]$/;
 
 export class BindingShapeError extends Error {}
+
+export function readBindingText(repoRoot) {
+	const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+	if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+	return readFileSync(file, 'utf8');
+}
 
 export function bindingLines(text) {
 	return text.replace(BYTE_ORDER_MARK, '').split(/\r?\n/);

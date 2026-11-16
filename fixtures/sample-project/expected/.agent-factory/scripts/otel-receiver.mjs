@@ -2,13 +2,15 @@ import { createRequire as createRuntimeRequire } from 'node:module';
 const require = createRuntimeRequire(import.meta.url);
 
 // scripts/otel-receiver.mjs
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync as existsSync2, mkdirSync, readFileSync as readFileSync2, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
-import path from "node:path";
+import path2 from "node:path";
 import { pathToFileURL } from "node:url";
 
 // scripts/binding-text-reader.mjs
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 var PROJECT_BINDING_FILE = "harness/project.yaml";
 var BYTE_ORDER_MARK = "\uFEFF";
 var INDENTATION = /^\s*/;
@@ -19,6 +21,11 @@ var DOUBLE_QUOTED = /^"(?:[^"\\]|\\.)*"$/;
 var KEY_LINE = /^(\s*)([A-Za-z_][\w-]*):(?:\s+(.*))?$/;
 var BindingShapeError = class extends Error {
 };
+function readBindingText(repoRoot) {
+  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  return readFileSync(file, "utf8");
+}
 function bindingLines(text) {
   return text.replace(BYTE_ORDER_MARK, "").split(/\r?\n/);
 }
@@ -158,16 +165,14 @@ var ATTRIBUTE_VALUE_KINDS = ["stringValue", "intValue", "doubleValue", "boolValu
 var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var listOf = (value) => Array.isArray(value) ? value : [];
 function underHome(file) {
-  return file.startsWith(HOME_PREFIX) ? path.join(homedir(), file.slice(HOME_PREFIX.length)) : file;
+  return file.startsWith(HOME_PREFIX) ? path2.join(homedir(), file.slice(HOME_PREFIX.length)) : file;
 }
 var telemetry = null;
 function bindingTelemetry() {
   if (telemetry !== null) return telemetry;
-  const root = projectRoot();
-  const file = path.join(root, PROJECT_BINDING_FILE);
-  if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
+  const text = readBindingText(projectRoot());
   try {
-    const values = mappingScalars(readFileSync(file, "utf8"), TELEMETRY_KEY, TELEMETRY_FIELDS);
+    const values = mappingScalars(text, TELEMETRY_KEY, TELEMETRY_FIELDS);
     telemetry = { receiverId: values.receiver_id, eventsLog: underHome(values.events_log) };
     return telemetry;
   } catch (error) {
@@ -211,7 +216,7 @@ function parsePayload(body) {
 function appendEvents(receiverId, logPath, events) {
   if (events.length === 0) return;
   try {
-    mkdirSync(path.dirname(logPath), { recursive: true });
+    mkdirSync(path2.dirname(logPath), { recursive: true });
     appendFileSync(logPath, events.map((event) => `${JSON.stringify(event)}
 `).join(""));
   } catch (error) {
@@ -221,7 +226,7 @@ function appendEvents(receiverId, logPath, events) {
 }
 function createEventsLog(receiverId, logPath) {
   try {
-    mkdirSync(path.dirname(logPath), { recursive: true });
+    mkdirSync(path2.dirname(logPath), { recursive: true });
     appendFileSync(logPath, "");
   } catch (error) {
     process.stderr.write(`${receiverId}: cannot create ${logPath}: ${error.message}
@@ -287,7 +292,7 @@ function parseCliOptions(args) {
   for (let index = 0; index < args.length; index += 2) {
     const option = args[index];
     if (option === PORT_OPTION) options.port = parsePort(optionValue(args, index));
-    else if (option === LOG_OPTION) options.logPath = path.resolve(underHome(optionValue(args, index)));
+    else if (option === LOG_OPTION) options.logPath = path2.resolve(underHome(optionValue(args, index)));
     else throw new UsageError(`unknown argument: ${option}`);
   }
   return options;
@@ -303,8 +308,8 @@ function isRetainedEvent(event, oldestKept) {
 }
 function pruneEventsLog(logPath, now) {
   try {
-    if (!existsSync(logPath)) return;
-    const text = readFileSync(logPath, "utf8");
+    if (!existsSync2(logPath)) return;
+    const text = readFileSync2(logPath, "utf8");
     const oldestKept = now.getTime() - EVENTS_RETENTION_MS;
     const kept = text.split("\n").map(parsePayload).filter((event) => isRetainedEvent(event, oldestKept));
     const content = kept.map((event) => `${JSON.stringify(event)}

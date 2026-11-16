@@ -6917,14 +6917,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs2 = this.flowScalar(this.type);
+              const fs = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs2, sep: [] });
+                map.items.push({ start, key: fs, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs2);
+                this.stack.push(fs);
               } else {
-                Object.assign(it, { key: fs2, sep: [] });
+                Object.assign(it, { key: fs, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7052,13 +7052,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs2 = this.flowScalar(this.type);
+              const fs = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs2, sep: [] });
+                fc.items.push({ start: [], key: fs, sep: [] });
               else if (it.sep)
-                this.stack.push(fs2);
+                this.stack.push(fs);
               else
-                Object.assign(it, { key: fs2, sep: [] });
+                Object.assign(it, { key: fs, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7367,15 +7367,13 @@ var require_dist = __commonJS({
 });
 
 // scripts/openspec-check.mjs
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2, statSync } from "node:fs";
 import { basename, extname, join, matchesGlob, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
-// scripts/project-binding.mjs
-import fs from "node:fs";
-import path from "node:path";
-
 // scripts/binding-text-reader.mjs
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 var PROJECT_BINDING_FILE = "harness/project.yaml";
 var BYTE_ORDER_MARK = "\uFEFF";
 var INDENTATION = /^\s*/;
@@ -7389,6 +7387,11 @@ var ITEM_DASH = /^(\s*)-/;
 var FLOW_SEQUENCE = /^\[(.*)\]$/;
 var BindingShapeError = class extends Error {
 };
+function readBindingText(repoRoot) {
+  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  return readFileSync(file, "utf8");
+}
 function bindingLines(text) {
   return text.replace(BYTE_ORDER_MARK, "").split(/\r?\n/);
 }
@@ -7717,11 +7720,6 @@ var BINDING_SCHEMA = shape({
     rules: shape({ proposal: STRINGS, design: STRINGS, tasks: STRINGS })
   })
 });
-function readBindingText(repoRoot) {
-  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
-  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-  return fs.readFileSync(file, "utf8");
-}
 function readRepositoryBindingOnce(cache, readText) {
   const root = projectRoot();
   if (!cache.has(root)) cache.set(root, readText(readBindingText(root)));
@@ -7958,7 +7956,14 @@ function isTestWriterTask(taskText) {
   return taskText.replace(BACKTICK_SPAN, "").includes(TEST_WRITER_MARKER);
 }
 function openSection(harness, headerEnvironmentIds = []) {
-  return { harness, headerEnvironmentIds, testWriterSeen: false, currentTaskIsTestWriter: false, currentTaskPaths: /* @__PURE__ */ new Set() };
+  return {
+    harness,
+    headerEnvironmentIds,
+    testWriterSeen: false,
+    currentTaskIsTestWriter: false,
+    currentTaskPaths: /* @__PURE__ */ new Set(),
+    pendingVerifyLines: []
+  };
 }
 function headerEnvironmentIdsOf(header, binding) {
   return binding.environments.filter((environment) => environment.label === header.environment).map((environment) => environment.id);
@@ -7983,12 +7988,20 @@ function expectedEnvironmentIds(section, binding) {
   const ids = taskEnvironments({ paths: section.currentTaskPaths }, binding.environments).map((environment) => environment.id);
   return ids.length === 0 ? null : ids;
 }
-function verifyFindings(text, section, binding) {
+function deferVerifyCommands(section, text, number) {
+  const commands = verifyCommands(text);
+  if (commands.length > 0) section.pendingVerifyLines.push({ number, commands });
+}
+function taskVerifyFindings(section, binding) {
   const environmentIds = expectedEnvironmentIds(section, binding);
-  return verifyCommands(text).flatMap((command) => {
-    const reason = verifyCommandRejection(command, { harness: section.harness, testWriter: section.currentTaskIsTestWriter, environmentIds });
-    return reason === null ? [] : [`disallowed Verify with command \`${commandHead(command)}\`: ${reason}`];
-  });
+  const findings = section.pendingVerifyLines.flatMap(
+    ({ number, commands }) => commands.flatMap((command) => {
+      const reason = verifyCommandRejection(command, { harness: section.harness, testWriter: section.currentTaskIsTestWriter, environmentIds });
+      return reason === null ? [] : [{ line: number, message: `disallowed Verify with command \`${commandHead(command)}\`: ${reason}` }];
+    })
+  );
+  section.pendingVerifyLines = [];
+  return findings;
 }
 function isSectionHeaderLine({ text, fenced }) {
   return !fenced && ANY_SECTION_HEADER.test(text);
@@ -8120,18 +8133,24 @@ function checkTasks(content, { artifact = "tasks.md", binding = loadRepositoryTa
   const report = (line, message) => findings.push({ artifact, line, message });
   const sectionFindings = legacy ? legacySectionFindings(binding) : groupSectionFindings(binding);
   let section = openSection(false);
+  const reportTaskVerify = () => {
+    for (const { line, message } of taskVerifyFindings(section, binding)) report(line, message);
+  };
   for (const { text, number, fenced } of lines) {
     if (fenced) continue;
     if (ANY_SECTION_HEADER.test(text)) {
+      reportTaskVerify();
       const header = checkSectionHeader(text);
       section = openSection(header.harness, headerEnvironmentIdsOf(header, binding));
       for (const message of sectionFindings(header)) report(number, message);
       continue;
     }
+    if (TASK_LINE.test(text)) reportTaskVerify();
     const taskFinding = trackTask(section, text);
     if (taskFinding !== null) report(number, taskFinding);
-    for (const message of verifyFindings(text, section, binding)) report(number, message);
+    deferVerifyCommands(section, text, number);
   }
+  reportTaskVerify();
   if (!legacy) for (const { line, message } of groupTaskFindings(lines, binding)) report(line, message);
   return findings.sort((first, second) => first.line - second.line);
 }
@@ -8168,7 +8187,7 @@ function checkSpecDelta(content, artifact) {
   return findings;
 }
 function specDeltaFiles(directory) {
-  if (!existsSync(directory)) return [];
+  if (!existsSync2(directory)) return [];
   const files = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path2 = join(directory, entry.name);
@@ -8182,15 +8201,15 @@ function artifactPath(changeDir, file) {
 }
 function changeCreatedDate(changeDir) {
   const metadataPath = join(changeDir, CHANGE_METADATA_FILE);
-  if (!existsSync(metadataPath)) return null;
-  const created = CREATED_LINE.exec(readFileSync(metadataPath, "utf8"));
+  if (!existsSync2(metadataPath)) return null;
+  const created = CREATED_LINE.exec(readFileSync2(metadataPath, "utf8"));
   return created === null ? null : created[1];
 }
 function checkChange(changeDir, binding = loadRepositoryTasksBinding()) {
   const tasksPath = join(changeDir, "tasks.md");
-  const findings = existsSync(tasksPath) ? checkTasks(readFileSync(tasksPath, "utf8"), { binding, created: changeCreatedDate(changeDir) }) : [{ artifact: "tasks.md", line: 1, message: "tasks.md is missing" }];
+  const findings = existsSync2(tasksPath) ? checkTasks(readFileSync2(tasksPath, "utf8"), { binding, created: changeCreatedDate(changeDir) }) : [{ artifact: "tasks.md", line: 1, message: "tasks.md is missing" }];
   for (const file of specDeltaFiles(join(changeDir, "specs"))) {
-    findings.push(...checkSpecDelta(readFileSync(file, "utf8"), artifactPath(changeDir, file)));
+    findings.push(...checkSpecDelta(readFileSync2(file, "utf8"), artifactPath(changeDir, file)));
   }
   return findings;
 }
@@ -8201,7 +8220,7 @@ function main(argv, root = projectRoot()) {
     return 2;
   }
   const changeDir = join(root, "openspec", "changes", change);
-  if (!existsSync(changeDir)) {
+  if (!existsSync2(changeDir)) {
     process.stderr.write(`openspec/changes/${change}/ does not exist
 `);
     return 2;

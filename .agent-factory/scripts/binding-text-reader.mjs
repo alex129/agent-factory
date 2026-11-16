@@ -2,6 +2,8 @@ import { createRequire as createRuntimeRequire } from 'node:module';
 const require = createRuntimeRequire(import.meta.url);
 
 // scripts/binding-text-reader.mjs
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 var PROJECT_BINDING_FILE = "harness/project.yaml";
 var BYTE_ORDER_MARK = "\uFEFF";
 var INDENTATION = /^\s*/;
@@ -15,6 +17,11 @@ var ITEM_DASH = /^(\s*)-/;
 var FLOW_SEQUENCE = /^\[(.*)\]$/;
 var BindingShapeError = class extends Error {
 };
+function readBindingText(repoRoot) {
+  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  return readFileSync(file, "utf8");
+}
 function bindingLines(text) {
   return text.replace(BYTE_ORDER_MARK, "").split(/\r?\n/);
 }
@@ -175,10 +182,10 @@ function mappingScalarList(text, key, field) {
   const { section, ownerLine } = mappingSection(text, key);
   return scalarListAt(section, field, ownerLine);
 }
-function sequenceItemNestedScalars(text, key, path) {
+function sequenceItemNestedScalars(text, key, path2) {
   const section = topLevelSectionLines(bindingLines(text), key);
   if (section === null) throw new BindingShapeError(`no ${key} section`);
-  return sequenceItems(section).map((item) => nestedScalarAt(item, path));
+  return sequenceItems(section).map((item) => nestedScalarAt(item, path2));
 }
 function nestedScalarListAt(lines, [field, ...rest]) {
   const fieldLine = fieldLineAt(lines, field);
@@ -186,10 +193,10 @@ function nestedScalarListAt(lines, [field, ...rest]) {
   if (rest.length === 0) return scalarListAt(lines, field, fieldLine.keyLine.number);
   return nestedScalarListAt(blockAfter(lines, fieldLine.keyIndex, fieldLine.keyIndentation), rest);
 }
-function sequenceItemNestedScalarLists(text, key, path) {
+function sequenceItemNestedScalarLists(text, key, path2) {
   const section = topLevelSectionLines(bindingLines(text), key);
   if (section === null) throw new BindingShapeError(`no ${key} section`);
-  return sequenceItems(section).map((item) => nestedScalarListAt(item, path));
+  return sequenceItems(section).map((item) => nestedScalarListAt(item, path2));
 }
 function mappingSequenceItemScalars(text, key, field, fields) {
   const { section, ownerLine } = mappingSection(text, key);
@@ -212,6 +219,7 @@ export {
   mappingScalars,
   mappingSequenceItemScalars,
   parseFlowSequence,
+  readBindingText,
   sequenceItemNestedScalarLists,
   sequenceItemNestedScalars,
   sequenceItemScalarLists,

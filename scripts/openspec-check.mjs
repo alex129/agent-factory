@@ -195,7 +195,14 @@ export function isTestWriterTask(taskText) {
 }
 
 function openSection(harness, headerEnvironmentIds = []) {
-	return { harness, headerEnvironmentIds, testWriterSeen: false, currentTaskIsTestWriter: false, currentTaskPaths: new Set() };
+	return {
+		harness,
+		headerEnvironmentIds,
+		testWriterSeen: false,
+		currentTaskIsTestWriter: false,
+		currentTaskPaths: new Set(),
+		pendingVerifyLines: [],
+	};
 }
 
 function headerEnvironmentIdsOf(header, binding) {
@@ -224,12 +231,21 @@ function expectedEnvironmentIds(section, binding) {
 	return ids.length === 0 ? null : ids;
 }
 
-function verifyFindings(text, section, binding) {
+function deferVerifyCommands(section, text, number) {
+	const commands = verifyCommands(text);
+	if (commands.length > 0) section.pendingVerifyLines.push({ number, commands });
+}
+
+function taskVerifyFindings(section, binding) {
 	const environmentIds = expectedEnvironmentIds(section, binding);
-	return verifyCommands(text).flatMap((command) => {
-		const reason = verifyCommandRejection(command, { harness: section.harness, testWriter: section.currentTaskIsTestWriter, environmentIds });
-		return reason === null ? [] : [`disallowed Verify with command \`${commandHead(command)}\`: ${reason}`];
-	});
+	const findings = section.pendingVerifyLines.flatMap(({ number, commands }) =>
+		commands.flatMap((command) => {
+			const reason = verifyCommandRejection(command, { harness: section.harness, testWriter: section.currentTaskIsTestWriter, environmentIds });
+			return reason === null ? [] : [{ line: number, message: `disallowed Verify with command \`${commandHead(command)}\`: ${reason}` }];
+		}),
+	);
+	section.pendingVerifyLines = [];
+	return findings;
 }
 
 function isSectionHeaderLine({ text, fenced }) {
@@ -384,19 +400,25 @@ export function checkTasks(content, { artifact = 'tasks.md', binding = loadRepos
 	const report = (line, message) => findings.push({ artifact, line, message });
 	const sectionFindings = legacy ? legacySectionFindings(binding) : groupSectionFindings(binding);
 	let section = openSection(false);
+	const reportTaskVerify = () => {
+		for (const { line, message } of taskVerifyFindings(section, binding)) report(line, message);
+	};
 
 	for (const { text, number, fenced } of lines) {
 		if (fenced) continue;
 		if (ANY_SECTION_HEADER.test(text)) {
+			reportTaskVerify();
 			const header = checkSectionHeader(text);
 			section = openSection(header.harness, headerEnvironmentIdsOf(header, binding));
 			for (const message of sectionFindings(header)) report(number, message);
 			continue;
 		}
+		if (TASK_LINE.test(text)) reportTaskVerify();
 		const taskFinding = trackTask(section, text);
 		if (taskFinding !== null) report(number, taskFinding);
-		for (const message of verifyFindings(text, section, binding)) report(number, message);
+		deferVerifyCommands(section, text, number);
 	}
+	reportTaskVerify();
 	if (!legacy) for (const { line, message } of groupTaskFindings(lines, binding)) report(line, message);
 	return findings.sort((first, second) => first.line - second.line);
 }
