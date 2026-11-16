@@ -180,6 +180,17 @@ function sequenceItemNestedScalars(text, key, path) {
   if (section === null) throw new BindingShapeError(`no ${key} section`);
   return sequenceItems(section).map((item) => nestedScalarAt(item, path));
 }
+function nestedScalarListAt(lines, [field, ...rest]) {
+  const fieldLine = fieldLineAt(lines, field);
+  if (fieldLine === null) return [];
+  if (rest.length === 0) return scalarListAt(lines, field, fieldLine.keyLine.number);
+  return nestedScalarListAt(blockAfter(lines, fieldLine.keyIndex, fieldLine.keyIndentation), rest);
+}
+function sequenceItemNestedScalarLists(text, key, path) {
+  const section = topLevelSectionLines(bindingLines(text), key);
+  if (section === null) throw new BindingShapeError(`no ${key} section`);
+  return sequenceItems(section).map((item) => nestedScalarListAt(item, path));
+}
 function mappingSequenceItemScalars(text, key, field, fields) {
   const { section, ownerLine } = mappingSection(text, key);
   const { keyIndex, keyIndentation, keyLine, value } = requiredFieldLineAt(section, field, ownerLine);
@@ -201,6 +212,7 @@ export {
   mappingScalars,
   mappingSequenceItemScalars,
   parseFlowSequence,
+  sequenceItemNestedScalarLists,
   sequenceItemNestedScalars,
   sequenceItemScalarLists,
   sequenceItemScalars,

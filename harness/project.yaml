@@ -52,6 +52,10 @@ environments:
     test_command: pnpm test
     scoped_checks:
       - pnpm harness:test
+    harness_commands:
+      build: pnpm harness:build
+      check: pnpm harness:check
+      test: pnpm harness:test
     batch:
       green_batches: one per coherent area
       strategy: "Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `scripts/*.test.mjs` → one batch per `## N. Harness: <area>` area → close"
@@ -277,6 +281,7 @@ reports:
       role: rol
       phase: fase
       token_columns: "entrada | salida | lectura caché | escritura caché | % caché | total | coste"
+      median_cache_percent: median % caché
       no_phase: sin fase
       unknown: desconocido
       no_price: sin precio

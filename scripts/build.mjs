@@ -161,6 +161,10 @@ export function renderScopedChecks(binding) {
 }
 
 const ENVIRONMENTS_TOKEN_RENDERERS = {
+	'harness-build': (binding) => renderHarnessCommand(binding, 'build'),
+	'harness-check': (binding) => renderHarnessCommand(binding, 'check'),
+	'harness-test': (binding) => renderHarnessCommand(binding, 'test'),
+	'harness-docs': renderHarnessDocs,
 	'scoped-checks': renderScopedChecks,
 	'ui-sources': renderUiSources,
 	'unit-projects': renderUnitProjects,
@@ -287,10 +291,28 @@ export const PROCESS_SKILLS = [
 
 const HARNESS_GATE_COMMANDS = ['build', 'check', 'test'];
 
-function pinnedCliGate() {
+function pinnedCliCommand(command) {
 	const { repository } = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
-	const cli = `pnpm dlx ${repository}#$(cat ${RUNTIME_VERSION_FILE})`;
-	return HARNESS_GATE_COMMANDS.map((command) => `${cli} ${command}`).join(' && ');
+	return `pnpm dlx ${repository}#$(cat ${RUNTIME_VERSION_FILE}) ${command}`;
+}
+
+function pinnedCliGate() {
+	return HARNESS_GATE_COMMANDS.map(pinnedCliCommand).join(' && ');
+}
+
+const PACKAGE_DOCS_REFERENCE = 'the agent-factory documentation (`docs/README.md` of the package)';
+
+function harnessEnvironmentOf(binding) {
+	return environmentsWithHarness(binding).find((environment) => environment.id === HARNESS_ENVIRONMENT_ID);
+}
+
+export function renderHarnessCommand(binding, command) {
+	return harnessEnvironmentOf(binding)?.harness_commands?.[command] ?? pinnedCliCommand(command);
+}
+
+export function renderHarnessDocs(binding) {
+	const docs = harnessEnvironmentOf(binding)?.docs;
+	return typeof docs?.conventions === 'string' ? `\`${docs.path}${docs.conventions}\`` : PACKAGE_DOCS_REFERENCE;
 }
 const PROJECT_LAYER_ROOT = 'harness/';
 
@@ -838,7 +860,7 @@ export function renderCodexRoleAppendices(binding) {
 - ${connectorsNote(binding)}`,
 		implementer: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only the scoped checks of the binding (${renderScopedChecks(binding)}), each placeholder filled with explicit \`.test.*\`/\`.spec.*\` files (not a directory, not an integration or e2e file), and the formatter \`${binding.ci.format_files}\` on explicit files. It blocks every other verification command: the root \`${binding.tests.verification.root_typecheck}\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate. In a \`## N. Harness: <area>\` batch you may also run \`pnpm harness:build\`, \`pnpm harness:check\` and \`pnpm harness:test\`: a harness red row runs only through \`pnpm harness:test\`, so that is how a harness green batch runs its red rows. In a green batch the scoped test paths are the red files the leader lists: run them, never edit them.
+- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only the scoped checks of the binding (${renderScopedChecks(binding)}), each placeholder filled with explicit \`.test.*\`/\`.spec.*\` files (not a directory, not an integration or e2e file), and the formatter \`${binding.ci.format_files}\` on explicit files. It blocks every other verification command: the root \`${binding.tests.verification.root_typecheck}\`, package \`test\`/\`test:*\` scripts in any spelling, integration suites, \`e2e\`, \`node_modules/.bin/*\` runners and any unscoped run. Scoped checks are feedback for you; the leader runs the full verification gate. In a \`## N. Harness: <area>\` batch you may also run \`${renderHarnessCommand(binding, 'build')}\`, \`${renderHarnessCommand(binding, 'check')}\` and \`${renderHarnessCommand(binding, 'test')}\`: a harness red row runs only through \`${renderHarnessCommand(binding, 'test')}\`, so that is how a harness green batch runs its red rows. In a green batch the scoped test paths are the red files the leader lists: run them, never edit them.
 - In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\`: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; the scoped checks that take no test file must pass before you reply.
 - On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - In an artifact batch (the leader's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/implementer/artifact.md\`: write with \`apply_patch\` only under \`openspec/changes/<change>/\` and your report under \`openspec/progress/\`, never code, tests or any other path. There you may also run \`openspec status --change <change> --json\`, \`openspec instructions <artifact> --change <change> --json\` and \`openspec validate <change> --strict\`, and you run \`openspec validate <change> --strict\` before replying \`done -> <path>\` or \`blocked -> <path>\`.
@@ -847,7 +869,7 @@ export function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
 		'test-writer': `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them), restore or fix round. Write files with \`apply_patch\`; in restore mode read each recorded red file with \`git cat-file -p <blob-id>\` and check it with \`git hash-object <file>\`. A PreToolUse hook allows only the commands the binding declares, as single commands with no chaining and each placeholder filled with explicit files: the scoped checks, the environments' integration, e2e and burn-in commands, the burn-in runner on one file, \`${binding.ci.format_files}\` and \`${binding.ci.lint_files}\`. Whole suites, directories, shards and package test/e2e scripts are blocked. On a harness test task you may also run \`pnpm harness:test\`.
+- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them), restore or fix round. Write files with \`apply_patch\`; in restore mode read each recorded red file with \`git cat-file -p <blob-id>\` and check it with \`git hash-object <file>\`. A PreToolUse hook allows only the commands the binding declares, as single commands with no chaining and each placeholder filled with explicit files: the scoped checks, the environments' integration, e2e and burn-in commands, the burn-in runner on one file, \`${binding.ci.format_files}\` and \`${binding.ci.lint_files}\`. Whole suites, directories, shards and package test/e2e scripts are blocked. On a harness test task you may also run \`${renderHarnessCommand(binding, 'test')}\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
@@ -870,12 +892,12 @@ export function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
 		curator: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only your learnings queue file \`openspec/learnings/pending/<issue>.md\` and your report under \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path (docs, skills and \`harness/roles.yaml\` included), and blocks every verification command, \`pnpm harness:build\` included.
+- You are spawned by the leader with \`agent_type = "curator"\`, once per \`APPROVED\` block. Write with \`apply_patch\` only your learnings queue file \`openspec/learnings/pending/<issue>.md\` and your report under \`openspec/progress/\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path (docs, skills and \`harness/roles.yaml\` included), and blocks every verification command, \`${renderHarnessCommand(binding, 'build')}\` included.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`,
 		'revert-planner': `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders under \`${binding.migrations.folder}\`. Write with \`apply_patch\` only your report \`openspec/progress/revert_<change>.md\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path, and blocks every verification command, \`pnpm harness:build\` included.
+- You are spawned by the leader with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders under \`${binding.migrations.folder}\`. Write with \`apply_patch\` only your report \`openspec/progress/revert_<change>.md\`: a PreToolUse hook blocks \`apply_patch\` and shell writes to every other path, and blocks every verification command, \`${renderHarnessCommand(binding, 'build')}\` included.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`show\`/\`ls-tree\`/\`merge-base\` are fine.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,

@@ -398,7 +398,7 @@ function qualityTable(group) {
 	return ['| signal | total | median per run |', '|---|---|---|', ...rows].join('\n');
 }
 
-function tokenAggregateTable(group) {
+function tokenAggregateTable(group, labels) {
 	const { measured, unmeasured, total, cacheRatio: ratio, perChangedLine } = group.tokens;
 	const cells = [
 		measured,
@@ -409,18 +409,18 @@ function tokenAggregateTable(group) {
 		formatNumber(perChangedLine.median),
 	];
 	return [
-		'| tokens measured | unmeasured | median tokens | p90 tokens | median % caché | median tokens per changed line |',
+		`| tokens measured | unmeasured | median tokens | p90 tokens | ${labels.median_cache_percent} | median tokens per changed line |`,
 		'|---|---|---|---|---|---|',
 		`| ${cells.join(' | ')} |`,
 	].join('\n');
 }
 
-function groupTable(title, group) {
+function groupTable(title, group, labels) {
 	return [
 		`## ${title} — ${group.runs} runs, ${group.resumed} resumed\n${phaseTable(group)}`,
 		roundKindTable(group),
 		qualityTable(group),
-		tokenAggregateTable(group),
+		tokenAggregateTable(group, labels),
 	].join('\n\n');
 }
 
@@ -557,13 +557,13 @@ function workflowTable(workflowRuns) {
 	return ['## workflow runs', '| workflow | runs | stalled | median queue | median run |', '|---|---|---|---|---|', ...rows].join('\n');
 }
 
-function formatTables(measured, { prices, compare, workflowRuns, budget }) {
+function formatTables(measured, { prices, compare, workflowRuns, budget, labels }) {
 	const runs = measured.map(({ run }) => run);
 	const summary = aggregate(runs);
 	const sections = [
-		groupTable('total', summary.total),
-		...Object.entries(summary.byLane).map(([lane, group]) => groupTable(`lane ${lane}`, group)),
-		...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group)),
+		groupTable('total', summary.total, labels),
+		...Object.entries(summary.byLane).map(([lane, group]) => groupTable(`lane ${lane}`, group, labels)),
+		...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group, labels)),
 		perRunTable(measured, prices),
 		overBudgetTable(measured, prices, budget),
 		harnessComparisonTable(runs, prices, compare),
@@ -721,6 +721,7 @@ function runInputsOf({ operands, codex }) {
 		sessionLog: readOptionalText(join(directory, USAGE_LOG_NAME)),
 		approvalsText: readOptionalText(join(directory, APPROVALS_LOG_NAME)) ?? '',
 		codex,
+		labels: repositoryMetricsLabels(),
 	};
 }
 
@@ -733,6 +734,7 @@ function blockOfRun(inputs, diffArgs) {
 		...measuredDiff(diffArgs),
 		codex: inputs.codex,
 		harnessVersionAt: harnessVersionAtRepository,
+		labels: inputs.labels,
 	});
 }
 
@@ -901,6 +903,7 @@ function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, harnessVersi
 			compare: options.compare,
 			workflowRuns,
 			budget,
+			labels: repositoryMetricsLabels(),
 		}),
 	);
 	return EXIT_OK;

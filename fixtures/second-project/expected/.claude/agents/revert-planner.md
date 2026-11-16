@@ -99,7 +99,7 @@ The `### Rollback` section is written in English, ready to paste: the leader cop
 
 - ❌ Write or edit any file other than `openspec/progress/revert_{change}.md`
 - ❌ Edit code, migrations, `none (the project has no migrations)`, tests, docs, skills, the learnings queue, `harness/**` or a routine
-- ❌ Run verification commands (tests, typecheck, linters, builds, `none (the project has no migrations)`), `pnpm harness:build` included
+- ❌ Run verification commands (tests, typecheck, linters, builds, `none (the project has no migrations)`), `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` included
 - ❌ Ask the user or the leader a question — decide with evidence, or take the highest plausible level and say why
 - ❌ Block, gate or recommend holding the merge, or propose a fix round — the assessment is informative
 - ❌ Restate the rubric's level definitions — point to the rollback classes of the `none (the project has no migrations)` skill

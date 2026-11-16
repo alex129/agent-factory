@@ -26,6 +26,10 @@ export function repositoryMetricsLabels() {
 	return metricsLabelsOf(loadRepositoryBinding());
 }
 
+export function tokenTextsOf(binding) {
+	return { notMeasured: resolveProjectKey(binding, NOT_MEASURED_TEXT_KEY), labels: metricsLabelsOf(binding) };
+}
+
 export function numberOrZero(value) {
 	return Number.isFinite(value) ? value : 0;
 }
@@ -140,7 +144,7 @@ export function agentKeyOf(event) {
 	return agentKey(event.sessionId, event.agentId);
 }
 
-export function roleOf(event, agentTypes, unknownLabel = repositoryMetricsLabels().unknown) {
+export function roleOf(event, agentTypes, unknownLabel) {
 	if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
 	if (!hasAgentId(event)) return LEADER_ROLE;
 	return agentTypes.get(agentKeyOf(event)) ?? unknownLabel;
@@ -150,7 +154,7 @@ function modelOf(event, unknownLabel) {
 	return typeof event.model === 'string' && event.model !== '' ? event.model : unknownLabel;
 }
 
-export function collectRunEvents({ events, sessionLog, metricsText, codex }, labels = repositoryMetricsLabels()) {
+export function collectRunEvents({ events, sessionLog, metricsText, codex, labels = repositoryMetricsLabels() }) {
 	if (codex === true) return { unmeasuredReason: NOT_MEASURED_CODEX };
 	if (!Array.isArray(events)) return { unmeasuredReason: labels.no_receiver };
 	const records = parseJsonLines(sessionLog ?? '');
@@ -242,7 +246,7 @@ function costCell(dollars, labels) {
 	return dollars === null || dollars === undefined ? labels.no_price : formatDollars(dollars);
 }
 
-export function formatTotalDollars(total, labels = repositoryMetricsLabels()) {
+export function formatTotalDollars(total, labels) {
 	return total.partial ? `${formatDollars(total.dollars)} ${labels.partial}` : formatDollars(total.dollars);
 }
 
@@ -286,12 +290,7 @@ function phaseRowsOf(tokens, costs, labels) {
 	return bucketTotal(unphased) === 0 ? phaseRows : [...phaseRows, tokenRow(labels.no_phase, unphased, costCell(costs?.unphased, labels))];
 }
 
-export function renderTokensTable(
-	tokens,
-	costs = null,
-	notMeasured = resolveProjectKey(loadRepositoryBinding(), NOT_MEASURED_TEXT_KEY),
-	labels = repositoryMetricsLabels(),
-) {
+export function renderTokensTable(tokens, costs = null, { notMeasured, labels } = tokenTextsOf(loadRepositoryBinding())) {
 	if (!isTokenBucket(tokens?.total)) {
 		return `Tokens: ${notMeasured.replace(NOT_MEASURED_REASON_PLACEHOLDER, tokens?.unmeasuredReason ?? labels.telemetry_off)}\n`;
 	}

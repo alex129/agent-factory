@@ -4,6 +4,7 @@ import {
 	mappingScalarList,
 	mappingScalars,
 	PROJECT_BINDING_FILE,
+	sequenceItemNestedScalarLists,
 	sequenceItemNestedScalars,
 	sequenceItemScalarLists,
 	sequenceItemScalars,
@@ -22,7 +23,7 @@ function burnInKindOf(integration, burnIn) {
 }
 
 function burnInKinds(text) {
-	const ids = sequenceItemScalars(text, 'environments', ['id']).map(({ id }) => id);
+	const ids = environmentIds(text);
 	const integration = sequenceItemNestedScalars(text, 'environments', ['verification', 'integration']);
 	const burnIn = sequenceItemNestedScalars(text, 'environments', ['verification', 'burn_in']);
 	return ids.flatMap((id, index) => {
@@ -31,18 +32,34 @@ function burnInKinds(text) {
 	});
 }
 
+function environmentIds(text) {
+	return sequenceItemScalars(text, 'environments', ['id']).map(({ id }) => id);
+}
+
 function fileRuns(text) {
+	const ids = environmentIds(text);
 	const integration = sequenceItemNestedScalars(text, 'environments', ['verification', 'integration']);
 	const e2e = sequenceItemNestedScalars(text, 'environments', ['verification', 'e2e']);
 	const burnIn = sequenceItemNestedScalars(text, 'environments', ['verification', 'burn_in']);
-	return [
-		...declared(integration).map((template) => `${INTEGRATION_KIND} ${template}`),
-		...declared(e2e).map((template) => `${E2E_KIND} ${template}`),
-		...burnIn.flatMap((template, index) => {
-			const kind = burnInKindOf(integration[index], template);
-			return kind === null ? [] : [`${kind} ${template}`];
-		}),
-	];
+	return ids.flatMap((id, index) => {
+		const burnInKind = burnInKindOf(integration[index], burnIn[index]);
+		return [
+			...(integration[index] === null ? [] : [`${id} ${INTEGRATION_KIND} ${integration[index]}`]),
+			...(e2e[index] === null ? [] : [`${id} ${E2E_KIND} ${e2e[index]}`]),
+			...(burnInKind === null ? [] : [`${id} ${burnInKind} ${burnIn[index]}`]),
+		];
+	});
+}
+
+function testFiles(text) {
+	const ids = environmentIds(text);
+	const globsOf = (kind) => sequenceItemNestedScalarLists(text, 'environments', ['tests', `${kind}_files`]);
+	const integration = globsOf(INTEGRATION_KIND);
+	const e2e = globsOf(E2E_KIND);
+	return ids.flatMap((id, index) => [
+		...integration[index].map((glob) => `${id} ${INTEGRATION_KIND} ${glob}`),
+		...e2e[index].map((glob) => `${id} ${E2E_KIND} ${glob}`),
+	]);
 }
 
 const KEY_READERS = {
@@ -54,6 +71,7 @@ const KEY_READERS = {
 	'environments.scoped_checks': (text) => sequenceItemScalarLists(text, 'environments', 'scoped_checks').flat(),
 	'environments.burn_in_kinds': burnInKinds,
 	'environments.file_runs': fileRuns,
+	'environments.test_files': testFiles,
 	'ci.format_files': (text) => [mappingScalars(text, 'ci', ['format_files']).format_files],
 	'ci.lint_files': (text) => [mappingScalars(text, 'ci', ['lint_files']).lint_files],
 };

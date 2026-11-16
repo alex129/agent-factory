@@ -23,6 +23,7 @@ export const DEFAULT_METRICS_LABELS = {
 	role: 'role',
 	phase: 'phase',
 	token_columns: 'input | output | cache read | cache write | % cache | total | cost',
+	median_cache_percent: 'median % cache',
 	no_phase: 'no phase',
 	unknown: 'unknown',
 	no_price: 'no price',

@@ -1,19 +1,5 @@
 #!/bin/bash
 # harness/hooks/block-unscoped-test-runs.sh
-# Test-writer-only. Allows, as single simple commands, only the commands the
-# project binding declares, each placeholder filled with explicit files:
-#   each environments[].scoped_checks template (unit test files),
-#   ci.format_files and ci.lint_files (any explicit files),
-#   each environments[].verification.integration, .e2e and .burn_in template
-#   (integration files for an environment that declares an integration
-#   command, e2e flows for the others),
-#   node [./].agent-factory/scripts/burn-in.mjs <env> <one file>, where <env>
-#   declares verification.burn_in and the file is of its kind
-# (any other command holding both a node word and a burn-in.mjs word is
-# blocked). Whole-suite, directory, glob, shard and other package-script runs
-# stay blocked; so does everything block-verification.sh blocks. Fails closed:
-# a missing helper library, a missing jq or an unreadable binding allows none
-# of the declared commands.
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/verification-patterns.sh" || exit 2
 require_jq
@@ -27,33 +13,17 @@ fi
 
 NORMALIZED=$(normalize_command "$CMD")
 
-E2E_TEST_FILE='^e2e/[A-Za-z0-9_@/.+-]+\.integration\.test\.ts$'
-INTEGRATION_TEST_FILE='^tests/integration/[A-Za-z0-9_@/.+-]+\.integration\.test\.ts$'
-INTEGRATION_KIND='integration'
-E2E_KIND='e2e'
+TEST_FILE_PATH='^[A-Za-z0-9_@/.+-]+$'
 
-is_e2e_test_file() {
-  [[ "$1" =~ $E2E_TEST_FILE ]] && [[ "$1" != *..* ]]
-}
-
-is_integration_test_file() {
-  [[ "$1" =~ $INTEGRATION_TEST_FILE ]] && [[ "$1" != *..* ]]
-}
-
-test_file_predicate_of() {
-  case "$1" in
-    "$INTEGRATION_KIND") printf '%s' is_integration_test_file ;;
-    "$E2E_KIND") printf '%s' is_e2e_test_file ;;
-    *) return 1 ;;
-  esac
+is_environment_test_file() {
+  [[ "$3" =~ $TEST_FILE_PATH ]] && [[ "$3" != *..* ]] && is_declared_test_file "$1" "$2" "$3"
 }
 
 is_binding_file_run() {
-  local kind template predicate
-  while read -r kind template; do
+  local environment kind template
+  while read -r environment kind template; do
     [ -n "$template" ] || continue
-    predicate=$(test_file_predicate_of "$kind") || continue
-    matches_template "$template" "$predicate" "$1" && return 0
+    matches_template "$template" "is_environment_test_file $environment $kind" "$1" && return 0
   done < <(binding_templates environments.file_runs)
   return 1
 }
@@ -71,11 +41,10 @@ is_burn_in_invocation() {
 }
 
 is_burn_in_test_file_for() {
-  local env kind predicate
+  local env kind
   while read -r env kind; do
     [ "$env" = "$1" ] || continue
-    predicate=$(test_file_predicate_of "$kind") || continue
-    "$predicate" "$2" && return 0
+    is_environment_test_file "$env" "$kind" "$2" && return 0
   done < <(binding_templates environments.burn_in_kinds)
   return 1
 }
@@ -96,14 +65,17 @@ if is_burn_in_invocation "$NORMALIZED"; then
     exit 0
   fi
   BURN_IN_ENVIRONMENTS=$(binding_templates environments.burn_in_kinds | sed 's/^/  /')
+  BURN_IN_FILE_GLOBS=$(declared_test_file_globs | sed -e '/^$/d' -e 's/^/  /')
   cat >&2 <<MSG
 Blocked: the burn-in runner takes one env and exactly one file, as a single
 command with no chaining, pipes, redirects or substitutions:
   node $BURN_IN_RUNNER <env> <file>
 <env> is an environment of the binding that declares verification.burn_in, and
-<file> is a package-relative file of its kind (tests/integration/…/<name>.integration.test.ts
-for an integration environment, e2e/…/<flow>.integration.test.ts for an e2e one):
+<file> is a package-relative file of its kind, matching a glob the environment
+declares (environments[].tests.integration_files for an integration
+environment, environments[].tests.e2e_files for an e2e one):
 ${BURN_IN_ENVIRONMENTS:-  (the project binding declares none or cannot be read)}
+${BURN_IN_FILE_GLOBS:-  (the project binding declares no test file globs)}
 
 Command rejected: $CMD
 
@@ -121,7 +93,7 @@ if is_blocked_verification "$NORMALIZED"; then
   DECLARED_RUNS=$(
     {
       binding_templates environments.scoped_checks
-      binding_templates environments.file_runs | cut -d' ' -f2-
+      binding_templates environments.file_runs | cut -d' ' -f3-
       binding_templates ci.format_files
       binding_templates ci.lint_files
     } | sed -e '/^none (/d' -e 's/^/  /'

@@ -907,6 +907,104 @@ test('block-unscoped-verification allows a scoped check template with a single p
 	);
 });
 
+const FAIL_CLOSED_DECLARED_RUNS = {
+	'block-unscoped-verification.sh': [
+		['declared scoped check', 'pnpm --filter web exec vitest run --project=unit src/a.test.ts'],
+		['declared formatter', 'pnpm biome check --write src/a.ts'],
+	],
+	'block-unscoped-test-runs.sh': [
+		['declared scoped check', 'pnpm --filter web exec vitest run --project=unit src/a.test.ts'],
+		['declared formatter', 'pnpm biome check --write src/a.ts'],
+		['declared linter', 'pnpm biome check src/a.ts'],
+		['declared burn-in file run', 'pnpm test:backend:integration:debug tests/integration/a.integration.test.ts'],
+		['burn-in runner on a declared environment', 'node .agent-factory/scripts/burn-in.mjs backend tests/integration/a.integration.test.ts'],
+	],
+};
+const BROKEN_BINDINGS = [
+	['missing', (bindingFile) => rmSync(bindingFile)],
+	['unreadable', (bindingFile) => {
+		rmSync(bindingFile);
+		mkdirSync(bindingFile);
+	}],
+];
+
+for (const [state, breakBinding] of BROKEN_BINDINGS) {
+	test(`verification hooks allow none of the commands the binding declares when the binding is ${state}`, () => {
+		const root = templateBindingProject({
+			environments: [
+				['backend', BURN_IN_INTEGRATION_TEMPLATE, fluxputChecksOf('backend')],
+				['web', BURN_IN_E2E_TEMPLATE, fluxputChecksOf('web')],
+			],
+			formatFiles: FLUXPUT_BINDING.ci.format_files,
+			lintFiles: FLUXPUT_BINDING.ci.lint_files,
+		});
+		for (const [hook, runs] of Object.entries(FAIL_CLOSED_DECLARED_RUNS)) {
+			for (const [label, command] of runs) assertExitAtProject(root, hook, command, ALLOW, `${label} with a readable binding`);
+		}
+
+		breakBinding(join(root, 'harness', 'project.yaml'));
+
+		for (const [hook, runs] of Object.entries(FAIL_CLOSED_DECLARED_RUNS)) {
+			for (const [label, command] of runs) {
+				const { code, stderr } = runHookAtProject(root, hook, command);
+				assert.equal(code, BLOCK, `${hook}: ${label} with a ${state} binding: ${stderr}`);
+				assert.match(stderr, /^Blocked:/, `${hook}: ${label} with a ${state} binding is denied by the hook, not by a crash`);
+				assert.match(stderr, /\(the project binding declares none or cannot be read\)/, `${hook}: ${label} with a ${state} binding`);
+			}
+		}
+	});
+}
+
+function fluxputBindingProject() {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'hook-fluxput-binding-project-')));
+	burnInProjects.push(root);
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	mkdirSync(join(root, 'openspec', 'progress'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'project.yaml'), readFileSync(join(repoRoot, 'acceptance', 'fluxput', 'project-layer', 'harness', 'project.yaml')));
+	return root;
+}
+
+test('block-unscoped-test-runs takes for the burn-in runner and a file run only a file of the kind the environment declares by its own test file globs', () => {
+	const root = fluxputBindingProject();
+	assertExitAtProject(root, 'block-unscoped-test-runs.sh', 'node .agent-factory/scripts/burn-in.mjs backend tests/integration/a.integration.test.ts', ALLOW, 'declared integration file');
+	assertExitAtProject(root, 'block-unscoped-test-runs.sh', 'node .agent-factory/scripts/burn-in.mjs backend e2e/flows/x.integration.test.ts', BLOCK, 'e2e file on an integration environment');
+	assertExitAtProject(
+		root,
+		'block-unscoped-test-runs.sh',
+		'pnpm --filter web exec playwright test --retries=0 tests/integration/a.integration.test.ts',
+		BLOCK,
+		'integration file outside the web e2e globs',
+	);
+});
+
+test('block-unscoped-verification refuses in a unit scoped check a file an environment declares as an e2e file', () => {
+	assertExitAtProject(
+		fluxputBindingProject(),
+		'block-unscoped-verification.sh',
+		'pnpm --filter web exec vitest run --project=unit e2e/x.integration.test.ts',
+		BLOCK,
+		'declared e2e file in a unit check',
+	);
+});
+
+test('block-unscoped-test-runs accepts no integration file for an environment that declares an integration command and no integration_files', () => {
+	const command = 'npm --prefix services/api run test:integration -- tests/integration/a.integration.test.ts';
+	assertExitAtProject(burnInSecondProject, 'block-unscoped-test-runs.sh', command, ALLOW, 'api declares integration_files');
+	const root = templateBindingProject();
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	const api = binding.environments.find((environment) => environment.id === 'api');
+	assert.ok(api?.verification?.integration, 'the api template declares no integration command');
+	delete api.tests.integration_files;
+	writeFileSync(bindingFile, stringifyYaml(binding, { lineWidth: 0 }));
+	assertExitAtProject(root, 'block-unscoped-test-runs.sh', command, BLOCK, 'api declares no integration_files');
+});
+
+test('block-unscoped-test-runs allows the lint template on a dotfile with an extension', () => {
+	const result = runTestRunsHookAtLinterProject('pnpm biome check .eslintrc.json');
+	assert.equal(result.code, ALLOW, result.stderr);
+});
+
 const QUEUE = 'openspec/learnings/pending';
 const QUEUE_FILE = `${QUEUE}/FLUX-2301.md`;
 
@@ -2790,15 +2888,20 @@ test('record-approval-wait starts node when CLAUDE_PROJECT_DIR has an approvals 
 	assert.equal(unset.nodeStarted, true, 'CLAUDE_PROJECT_DIR unset: node is started');
 });
 
-function runApprovalShimInRepositorySubdirectory({ repositoryHoldsLog }) {
+function runApprovalShimInRepositorySubdirectory({
+	repositoryHoldsLog,
+	hook = APPROVAL_HOOK,
+	writeLog = (root) => writeFileSync(approvalFile(root), askLine()),
+	payloadAt = (cwd) => toolPayload('git reset --hard', { cwd }),
+}) {
 	const repository = approvalProject({ git: true });
-	if (repositoryHoldsLog) writeFileSync(approvalFile(repository), askLine());
+	if (repositoryHoldsLog) writeLog(repository);
 	const subdirectory = join(repository, 'zz', 'nested');
 	mkdirSync(subdirectory, { recursive: true });
 	const withoutLog = approvalProject();
 	return runApprovalShimWithNodeStub(
 		{ CLAUDE_PROJECT_DIR: withoutLog, GIT_CEILING_DIRECTORIES: approvalTmp },
-		{ cwd: subdirectory, extraTools: ['git'], payload: toolPayload('git reset --hard', { cwd: subdirectory }) },
+		{ hook, cwd: subdirectory, extraTools: ['git'], payload: payloadAt(subdirectory) },
 	);
 }
 
@@ -3502,6 +3605,30 @@ test('record-agent-session exits before starting node when CLAUDE_PROJECT_DIR ha
 	assert.equal(skipped.nodeStarted, false, 'no tokens log: node is not started');
 	assertSilentExit(started, 'tokens log present');
 	assert.equal(started.nodeStarted, true, 'tokens log present: node is started');
+});
+
+function runSessionShimInRepositorySubdirectory({ repositoryHoldsLog }) {
+	assertSessionHookExists();
+	return runApprovalShimInRepositorySubdirectory({
+		repositoryHoldsLog,
+		hook: SESSION_HOOK,
+		writeLog: (root) => writeFileSync(tokensFile(root), ''),
+		payloadAt: (cwd) => stopPayload('session-a', cwd),
+	});
+}
+
+test('record-agent-session starts node when CLAUDE_PROJECT_DIR has no tokens log and the git top level of its working directory holds one', () => {
+	const result = runSessionShimInRepositorySubdirectory({ repositoryHoldsLog: true });
+
+	assertSilentExit(result, 'tokens log at the git top level');
+	assert.equal(result.nodeStarted, true, 'tokens log at the git top level: node is started');
+});
+
+test('record-agent-session exits before starting node when neither CLAUDE_PROJECT_DIR nor the git top level of its working directory holds a tokens log', () => {
+	const result = runSessionShimInRepositorySubdirectory({ repositoryHoldsLog: false });
+
+	assertSilentExit(result, 'no tokens log anywhere');
+	assert.equal(result.nodeStarted, false, 'no tokens log anywhere: node is not started');
 });
 
 test('record-agent-session records a Stop session once even when the payload is sent twice', () => {
@@ -4545,6 +4672,7 @@ function bindingProject() {
 	const binding = parseYaml(readFileSync(join(repoRoot, 'harness', 'project.yaml'), 'utf8'));
 	const [environment] = binding.environments;
 	environment.verification = { ...(environment.verification ?? {}), integration: BINDING_INTEGRATION_COMMAND };
+	environment.tests = { ...(environment.tests ?? {}), integration_files: ['tests/integration/**/*.integration.test.ts'] };
 	binding.guard = { ...(binding.guard ?? {}), rules: [BINDING_GUARD_RULE] };
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	mkdirSync(join(root, 'openspec', 'progress'), { recursive: true });

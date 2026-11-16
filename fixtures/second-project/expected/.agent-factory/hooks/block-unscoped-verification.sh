@@ -1,15 +1,5 @@
 #!/bin/bash
 # harness/hooks/block-unscoped-verification.sh
-# Implementer-only (Design 1). The implementer may run scoped checks as feedback
-# but never the block-level gate. Allows, as single simple commands, only the
-# commands the project binding declares:
-#   each environments[].scoped_checks template, its placeholders filled with
-#   explicit unit test file paths (a template with no placeholder as it is),
-#   ci.format_files, its placeholders filled with explicit file paths.
-# Everything block-verification.sh blocks stays blocked, plus the root type
-# check, the package test/test:* scripts in any spelling, integration and e2e.
-# Fails closed: a missing helper library, a missing jq or an unreadable binding
-# allows none of the declared commands.
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/verification-patterns.sh" || exit 2
 require_jq

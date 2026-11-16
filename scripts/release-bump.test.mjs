@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -12,9 +13,12 @@ const COPY_EXCLUDED = new Set(['.git', 'node_modules']);
 const FIXTURES = ['sample-project', 'second-project'];
 const EXPECTED_DIR = 'expected';
 const PROJECT_DIR_VARIABLE = 'CLAUDE_PROJECT_DIR';
+const RELEASE_CONFIG = '.releaserc.json';
+const GIT_PLUGIN = '@semantic-release/git';
 
 const roots = [];
 let released = '';
+let digestsBeforeVersion = new Map();
 
 function tempDir(prefix) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -49,6 +53,22 @@ function filesUnder(root, relativeDir = '') {
 		});
 }
 
+function fileDigests(root) {
+	return new Map(
+		readdirSync(root)
+			.filter((name) => !COPY_EXCLUDED.has(name))
+			.flatMap((name) => (statSync(join(root, name)).isDirectory() ? filesUnder(root, name) : [name]))
+			.map((relative) => [relative, createHash('sha256').update(readFileSync(join(root, relative))).digest('hex')]),
+	);
+}
+
+function gitPluginAssets() {
+	const { plugins } = JSON.parse(readFileSync(join(released, RELEASE_CONFIG), 'utf8'));
+	const gitPlugin = plugins.find((plugin) => Array.isArray(plugin) && plugin[0] === GIT_PLUGIN);
+	assert.ok(gitPlugin, `${RELEASE_CONFIG} configures no ${GIT_PLUGIN} plugin with options`);
+	return gitPlugin[1].assets;
+}
+
 function differingFiles(out, expected) {
 	const built = filesUnder(out);
 	const listed = filesUnder(expected);
@@ -69,6 +89,7 @@ before(() => {
 	symlinkSync(join(PACKAGE_ROOT, 'node_modules'), join(released, 'node_modules'), 'dir');
 	const manifest = JSON.parse(readFileSync(join(released, 'package.json'), 'utf8'));
 	assert.notEqual(manifest.version, RELEASED_VERSION);
+	digestsBeforeVersion = fileDigests(released);
 	const prepare = spawnSync('npm', ['version', RELEASED_VERSION, '--no-git-tag-version'], {
 		cwd: released,
 		env: { ...envWithoutProjectDir(), GIT_CEILING_DIRECTORIES: dirname(released) },
@@ -90,6 +111,19 @@ describe('the package after the release prepare step runs npm version with no gi
 			versionFiles.map((relative) => [relative, `v${RELEASED_VERSION}\n`]),
 		);
 		assert.equal(JSON.parse(readFileSync(join(released, 'package.json'), 'utf8')).version, RELEASED_VERSION);
+	});
+
+	test(`should list every file the version script rewrites in the ${GIT_PLUGIN} assets of ${RELEASE_CONFIG} when npm version runs it`, () => {
+		const digestsAfterVersion = fileDigests(released);
+		const rewritten = [...new Set([...digestsBeforeVersion.keys(), ...digestsAfterVersion.keys()])].filter(
+			(relative) => digestsBeforeVersion.get(relative) !== digestsAfterVersion.get(relative),
+		);
+		const assets = gitPluginAssets();
+		assert.ok(rewritten.includes('package.json'), `npm version rewrote no package.json: ${rewritten.join(', ')}`);
+		assert.deepEqual(
+			rewritten.filter((relative) => !assets.some((pattern) => matchesGlob(relative, pattern))),
+			[],
+		);
 	});
 
 	test('should exit zero when check runs on the package', () => {

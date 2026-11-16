@@ -2,10 +2,8 @@
 
 log='openspec/progress/tokens.md'
 if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ ! -f "$CLAUDE_PROJECT_DIR/$log" ]; then
-	top=$(git rev-parse --show-toplevel 2>/dev/null)
-	if [ -z "$top" ] || [ ! -f "$top/$log" ]; then
-		exit 0
-	fi
+	source "${BASH_SOURCE[0]%/*}/lib/project-root.sh" || exit 0
+	[ -f "$(project_root 2>/dev/null)/$log" ] || exit 0
 fi
 
 command -v node >/dev/null 2>&1 || exit 0

@@ -7435,6 +7435,7 @@ var DEFAULT_METRICS_LABELS = {
   role: "role",
   phase: "phase",
   token_columns: "input | output | cache read | cache write | % cache | total | cost",
+  median_cache_percent: "median % cache",
   no_phase: "no phase",
   unknown: "unknown",
   no_price: "no price",
@@ -7469,6 +7470,7 @@ var LITERAL_GRAPH_FIELDS = ["unpack", "install", "install_fallback"];
 var LITERAL_GUARD_RULE_FIELDS = ["id", "pattern", "reason"];
 var LITERAL_VERIFICATION_FIELDS = ["integration", "e2e", "burn_in"];
 var LITERAL_CI_FIELDS = ["format_files", "lint_files"];
+var LITERAL_TEST_FILE_FIELDS = ["integration_files", "e2e_files"];
 var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
@@ -7532,9 +7534,10 @@ var ENVIRONMENT_SCHEMA = shape({
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
   ui: OBJECT,
-  tests: OBJECT,
+  tests: shape({ unit_projects: optional(STRINGS), integration_files: optional(STRINGS), e2e_files: optional(STRINGS) }),
   verification: ENVIRONMENT_VERIFICATION_SCHEMA,
-  agents_file: optional(STRING)
+  agents_file: optional(STRING),
+  harness_commands: optional(shape({ build: STRING, check: STRING, test: STRING }))
 });
 var VERIFICATION_SCHEMA = shape({
   e2e_timeout_ms: NUMBER,
@@ -7720,6 +7723,14 @@ function assertLiteralValues(binding) {
         `${itemPath("environments", environment, index, "id")}.scoped_checks[${checkIndex}]`,
         value
       ])
+    ),
+    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
+      (environment, index) => LITERAL_TEST_FILE_FIELDS.flatMap(
+        (field) => (Array.isArray(environment?.tests?.[field]) ? environment.tests[field] : []).map((value, globIndex) => [
+          `${itemPath("environments", environment, index, "id")}.tests.${field}[${globIndex}]`,
+          value
+        ])
+      )
     ),
     ...LITERAL_CI_FIELDS.map((field) => [`ci.${field}`, binding?.ci?.[field]]),
     ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),

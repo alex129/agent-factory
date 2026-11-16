@@ -1,7 +1,13 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, matchesGlob, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentSectionOrder, environmentsByTasksRank, loadRepositoryTasksBinding } from './project-binding.mjs';
+import {
+	environmentSectionOrder,
+	environmentsByTasksRank,
+	HARNESS_ENVIRONMENT_ID,
+	loadRepositoryTasksBinding,
+	loadRepositoryVerifyBinding,
+} from './project-binding.mjs';
 import { projectRoot } from './project-root.mjs';
 
 const ORDER_HINT_PREFIX = 'sections go ';
@@ -26,11 +32,11 @@ const VERIFY_WITH = /Verify with:?\s+(?=`)/gi;
 const BACKTICK_SPAN = /`([^`]+)`/g;
 const COMMAND_WORDS = new Set(['pnpm', 'npm', 'npx', 'node', 'cd']);
 const FENCE = /^\s*```/;
-const UNIT_PROJECTS = new Set(['unit', 'unit-fast', 'unit-isolated']);
 const UNIT_TEST_FILE = /\.(?:test|spec)\.(?:ts|tsx|js|jsx|mjs|mts)$/;
-const NON_UNIT_TEST_PATH = /(?:^|\/)(?:integration|e2e)\/|\.integration\.test\./;
-const HARNESS_COMMANDS = new Set(['pnpm harness:build', 'pnpm harness:check']);
-const HARNESS_TEST_COMMAND = 'pnpm harness:test';
+const HARNESS_TEST_COMMAND_NAME = 'test';
+const PINNED_CLI_COMMAND = /^pnpm dlx \S+#\$\(cat \S+\) (build|check|test)$/;
+const PLACEHOLDER_WORD = /^(?:<[^>]+>(?:…)?|…)$/;
+const NOT_ALLOWED = 'not an allowed command';
 const COMMAND_HEAD_LENGTH = 6;
 const DELTA_HEADER = /^## (ADDED|MODIFIED|REMOVED|RENAMED) Requirements\b/;
 const REQUIREMENT_HEADER = /^### Requirement:/;
@@ -67,56 +73,52 @@ function sectionEnvironment(name) {
 	return (separatorIndex === -1 ? name : name.slice(0, separatorIndex)).trim();
 }
 
-function splitFilter(tokens) {
-	if (tokens[0] !== 'pnpm') return null;
-	const [, flag, next] = tokens;
-	if (flag === '--filter' || flag === '-F') return next ? tokens.slice(3) : null;
-	if (flag?.startsWith('--filter=') && flag.length > '--filter='.length) return tokens.slice(2);
-	return null;
+function declaredTestFileGlobs(binding) {
+	return binding.environments.flatMap((environment) => [...(environment.tests?.integration_files ?? []), ...(environment.tests?.e2e_files ?? [])]);
 }
 
-function isUnitTestFile(file) {
-	return UNIT_TEST_FILE.test(file) && !NON_UNIT_TEST_PATH.test(file);
+function isUnitTestFile(file, binding) {
+	return UNIT_TEST_FILE.test(file) && !declaredTestFileGlobs(binding).some((glob) => matchesGlob(file, glob));
 }
 
-function scopedUnitRunRejection(args) {
-	const files = [];
-	for (let index = 0; index < args.length; index++) {
-		const arg = args[index];
-		if (arg.startsWith('--project=')) {
-			if (!UNIT_PROJECTS.has(arg.slice('--project='.length))) return 'not a unit project';
-		} else if (arg === '--project') {
-			index++;
-			if (!UNIT_PROJECTS.has(args[index])) return 'not a unit project';
-		} else if (arg.startsWith('-')) {
-			return 'flag not allowed';
-		} else {
-			files.push(arg);
-		}
-	}
-	if (files.length === 0) return 'no test file';
-	return files.every(isUnitTestFile) ? null : 'not a unit test file';
+function harnessCommandNameOf(normalized, binding) {
+	const declared = binding.environments.find((environment) => environment.id === HARNESS_ENVIRONMENT_ID)?.harness_commands;
+	if (declared !== undefined) return Object.keys(declared).find((name) => declared[name] === normalized) ?? null;
+	return PINNED_CLI_COMMAND.exec(normalized)?.[1] ?? null;
 }
 
-function isHarnessCommand(normalized) {
-	return HARNESS_COMMANDS.has(normalized) || normalized === HARNESS_TEST_COMMAND;
-}
-
-function harnessCommandRejection(normalized, { harness, testWriter }) {
+function harnessCommandRejection(name, { harness, testWriter }) {
 	if (!harness) return 'harness command outside a Harness section';
-	if (normalized === HARNESS_TEST_COMMAND && !testWriter) return 'only a harness (test-writer) task may name it';
+	if (name === HARNESS_TEST_COMMAND_NAME && !testWriter) return 'only a harness (test-writer) task may name it';
 	return null;
 }
 
-export function verifyCommandRejection(command, { harness = false, testWriter = false } = {}) {
+function scopedCheckRejection(words, template, binding) {
+	const parts = template.split(/\s+/);
+	const placeholderIndex = parts.findIndex((part) => PLACEHOLDER_WORD.test(part));
+	const prefix = placeholderIndex === -1 ? parts : parts.slice(0, placeholderIndex);
+	if (words.length < prefix.length || prefix.some((part, index) => words[index] !== part)) return NOT_ALLOWED;
+	const files = words.slice(prefix.length);
+	if (placeholderIndex === -1) return files.length === 0 ? null : NOT_ALLOWED;
+	if (!parts.slice(placeholderIndex).every((part) => PLACEHOLDER_WORD.test(part))) return NOT_ALLOWED;
+	if (files.length === 0) return 'no test file';
+	return files.every((file) => isUnitTestFile(file, binding)) ? null : 'not a unit test file';
+}
+
+function scopedChecksRejection(normalized, binding) {
+	const words = normalized.split(' ');
+	const rejections = binding.environments
+		.flatMap((environment) => environment.scoped_checks ?? [])
+		.map((template) => scopedCheckRejection(words, template, binding));
+	if (rejections.includes(null)) return null;
+	return rejections.find((reason) => reason !== NOT_ALLOWED) ?? NOT_ALLOWED;
+}
+
+export function verifyCommandRejection(command, { harness = false, testWriter = false, binding = loadRepositoryVerifyBinding() } = {}) {
 	const normalized = command.trim().split(/\s+/).join(' ');
-	if (isHarnessCommand(normalized)) return harnessCommandRejection(normalized, { harness, testWriter });
-	const rest = splitFilter(normalized.split(' '));
-	if (rest === null) return 'not an allowed command';
-	if (rest.length === 1 && rest[0] === 'ts-check') return null;
-	const [exec, vitest, run, ...args] = rest;
-	if (exec !== 'exec' || vitest !== 'vitest' || run !== 'run') return 'not an allowed command';
-	return scopedUnitRunRejection(args);
+	const harnessCommand = harnessCommandNameOf(normalized, binding);
+	if (harnessCommand !== null) return harnessCommandRejection(harnessCommand, { harness, testWriter });
+	return scopedChecksRejection(normalized, binding);
 }
 
 export function isAllowedVerifyCommand(command, options = {}) {

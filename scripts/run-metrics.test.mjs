@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { approvalLogPath, recordAsk, recordDone } from '../hooks/lib/approval-log.mjs';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
@@ -2016,6 +2016,35 @@ describe('schema version 3', () => {
 		const header = lines.indexOf('| tokens measured | unmeasured | median tokens | p90 tokens | median % caché | median tokens per changed line |');
 		assert.ok(header >= 0, stdout);
 		assert.equal(lines[header + 2], '| 0 | 0 | — | — | — | — |');
+	});
+
+	test('should name the cache column median % cache in the tokens table when the project binding sets no median_cache_percent label', () => {
+		const englishBinding = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'second-project', 'harness', 'project.yaml'), 'utf8');
+		assert.equal(parseYaml(englishBinding).reports?.texts?.metrics?.median_cache_percent, undefined);
+		const project = mkdtempSync(join(tmpdir(), 'run-metrics-cache-label-'));
+		try {
+			mkdirSync(join(project, 'harness'));
+			writeFileSync(join(project, 'harness', 'project.yaml'), englishBinding);
+			writeFileSync(join(project, '.git'), `gitdir: ${join(project, 'zz-no-git-dir')}\n`);
+			const aggregator = [
+				`import { main } from ${JSON.stringify(pathToFileURL(scriptPath).href)};`,
+				'const body = process.env.ZZ_PULL_REQUEST_BODY;',
+				'process.exitCode = main([], { fetchPullRequests: () => [{ number: 1, body }], fetchWorkflowRuns: () => [], harnessVersionAt: () => null, stdout: process.stdout, stderr: process.stderr });',
+			].join('\n');
+			const result = spawnSync(process.execPath, ['--input-type=module', '-e', aggregator], {
+				cwd: project,
+				env: { ...process.env, CLAUDE_PROJECT_DIR: project, ZZ_PULL_REQUEST_BODY: metricsBody(v2RunOf({ phases: { plan: span(12) } })) },
+				encoding: 'utf8',
+			});
+
+			assert.equal(result.status, 0, result.stderr);
+			assert.ok(
+				result.stdout.split('\n').includes('| tokens measured | unmeasured | median tokens | p90 tokens | median % cache | median tokens per changed line |'),
+				result.stdout,
+			);
+		} finally {
+			rmSync(project, { recursive: true, force: true });
+		}
 	});
 
 	test('should count the v3 rounds in the round-kind and quality stats and sum their refuted findings per round kind', () => {

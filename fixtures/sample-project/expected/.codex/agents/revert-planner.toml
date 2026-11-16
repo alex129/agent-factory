@@ -90,7 +90,7 @@ The `### Rollback` section is written in Spanish, ready to paste: the leader cop
 
 - ❌ Write or edit any file other than `openspec/progress/revert_{change}.md`
 - ❌ Edit code, migrations, `db/schema.zz`, tests, docs, skills, the learnings queue, `harness/**` or a routine
-- ❌ Run verification commands (tests, typecheck, linters, builds, `pnpm --filter backend exec zzmigrate deploy`), `pnpm harness:build` included
+- ❌ Run verification commands (tests, typecheck, linters, builds, `pnpm --filter backend exec zzmigrate deploy`), `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` included
 - ❌ Ask the user or the leader a question — decide with evidence, or take the highest plausible level and say why
 - ❌ Block, gate or recommend holding the merge, or propose a fix round — the assessment is informative
 - ❌ Restate the rubric's level definitions — point to the rollback classes of the `backend-domain-model` skill
@@ -103,7 +103,7 @@ None registered for this role in `harness/overrides/roles.yaml`.
 
 ## Platform notes (Codex)
 
-- You are spawned by the leader with `agent_type = "revert-planner"`, only when the block or pull request adds or modifies migration folders under `db/zz-migrations/`. Write with `apply_patch` only your report `openspec/progress/revert_<change>.md`: a PreToolUse hook blocks `apply_patch` and shell writes to every other path, and blocks every verification command, `pnpm harness:build` included.
+- You are spawned by the leader with `agent_type = "revert-planner"`, only when the block or pull request adds or modifies migration folders under `db/zz-migrations/`. Write with `apply_patch` only your report `openspec/progress/revert_<change>.md`: a PreToolUse hook blocks `apply_patch` and shell writes to every other path, and blocks every verification command, `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` included.
 - File inspection with `rg`, `cat`, `ls`, `find` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell `grep`/`cat`/`ls` does not apply here. Read-only `git diff`/`show`/`ls-tree`/`merge-base` are fine.
 - The repository root is `$(git rev-parse --show-toplevel)`; `$CLAUDE_PROJECT_DIR` does not exist on Codex.
 - Skills live under `.codex/skills/`; read directly the `SKILL.md` of each skill your digest's `## Skills` section names — .

@@ -243,7 +243,7 @@ function unmeasuredAgentContext(agentId, threshold, reason) {
 	return { agentId, requests: 0, lastContext: null, peakContext: null, threshold, overThreshold: null, reason };
 }
 
-export function agentContextUsage({ events, agentId, threshold }, labels = repositoryMetricsLabels()) {
+export function agentContextUsage({ events, agentId, threshold, labels = repositoryMetricsLabels() }) {
 	if (events === null) return unmeasuredAgentContext(agentId, threshold, labels.unreadable_events_log);
 	const requests = chronological(events.filter((event) => event?.agentId === agentId && !isAuxiliaryQuery(event)));
 	if (requests.length === 0) return unmeasuredAgentContext(agentId, threshold, labels.no_agent_requests);
@@ -404,12 +404,19 @@ function ctxUsageOf(sessionLog) {
 	return { calls: calls.length, byOption };
 }
 
-export function buildRunMetricsBlock(
-	{ metricsText, events, sessionLog, approvalsText, diff, diffError, codex, harnessVersionAt },
+export function buildRunMetricsBlock({
+	metricsText,
+	events,
+	sessionLog,
+	approvalsText,
+	diff,
+	diffError,
+	codex,
+	harnessVersionAt,
 	labels = repositoryMetricsLabels(),
-) {
+}) {
 	const metrics = parseMetricsFile(metricsText);
-	const run = collectRunEvents({ events, sessionLog, metricsText, codex }, labels);
+	const run = collectRunEvents({ events, sessionLog, metricsText, codex, labels });
 	const block = {
 		v: SCHEMA_VERSION,
 		issue: metrics.issue,

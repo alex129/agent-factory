@@ -30,6 +30,8 @@ const PINNED_CLI = 'pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/v
 const PINNED_CLI_HARNESS_GATE = `${PINNED_CLI} build && ${PINNED_CLI} check && ${PINNED_CLI} test`;
 const HARNESS_ROW_PREFIX = '| harness |';
 const ENVIRONMENT_CONFIG_HEADING = '## Environment Config';
+const ROLE_MODE_SKILL_DIRS = ['.claude/agents', '.claude/agent-modes', '.claude/skills', '.codex/agents', '.codex/agent-modes', '.codex/skills'];
+const PACKAGE_HARNESS_SCRIPT = /pnpm harness:(?:build|check|test)\b/g;
 
 const roots = [];
 const builds = new Map();
@@ -49,6 +51,12 @@ function filesUnder(root, relativeDir = '') {
 			const relative = relativeDir === '' ? name : `${relativeDir}/${name}`;
 			return statSync(join(root, relative)).isDirectory() ? filesUnder(root, relative) : [relative];
 		});
+}
+
+function packageHarnessScriptInstructions(out) {
+	return ROLE_MODE_SKILL_DIRS.flatMap((dir) => filesUnder(out, dir)).flatMap((relative) =>
+		[...new Set(readFileSync(join(out, relative), 'utf8').match(PACKAGE_HARNESS_SCRIPT) ?? [])].map((script) => `${relative}: ${script}`),
+	);
 }
 
 function builtFixture(name) {
@@ -121,6 +129,48 @@ describe('leader gate of a consumer project', () => {
 		assert.deepEqual(
 			LEADER_OUTPUTS.map((relative) => [relative, harnessRows(relative).map((row) => row.includes(`\`${PINNED_CLI_HARNESS_GATE}\``))]),
 			LEADER_OUTPUTS.map((relative) => [relative, [true]]),
+		);
+	});
+});
+
+describe('harness commands of a consumer project', () => {
+	let packageOut = '';
+	let packageBuild = null;
+
+	before(() => {
+		packageOut = tempDir('fixture-package-');
+		packageBuild = spawnSync(process.execPath, [CLI, 'build', '--project', PACKAGE_ROOT, '--out', packageOut], { cwd: PACKAGE_ROOT, encoding: 'utf8' });
+	});
+
+	test(`should instruct the package-only pnpm harness:build, harness:check or harness:test script in no generated role, mode or skill of ${CONSUMER_FIXTURE}`, () => {
+		const out = builtFixture(CONSUMER_FIXTURE);
+		assert.equal(existsSync(join(FIXTURES_DIR, CONSUMER_FIXTURE, 'package.json')), false, `fixtures/${CONSUMER_FIXTURE} declares a package.json`);
+		assert.deepEqual(packageHarnessScriptInstructions(out), []);
+	});
+
+	test('should still let the generated roles, modes or skills of the package itself instruct its own pnpm harness scripts', () => {
+		assert.equal(packageBuild?.status, 0, `the build of the package failed: ${packageBuild?.stdout}\n${packageBuild?.stderr}`);
+		assert.notDeepEqual(packageHarnessScriptInstructions(packageOut), []);
+	});
+
+	test(`should name the pinned package CLI build in the implementer of ${CONSUMER_FIXTURE}`, () => {
+		const out = builtFixture(CONSUMER_FIXTURE);
+		assert.ok(readFileSync(join(out, '.claude/agents/implementer.md'), 'utf8').includes(`\`${PINNED_CLI} build\``));
+	});
+
+	test('should keep the pnpm harness:test script of the package in the test-writer of the package itself', () => {
+		assert.equal(packageBuild?.status, 0, `the build of the package failed: ${packageBuild?.stdout}\n${packageBuild?.stderr}`);
+		assert.ok(readFileSync(join(packageOut, '.claude/agents/test-writer.md'), 'utf8').includes('`pnpm harness:test`'));
+	});
+
+	test(`should point the leader of ${CONSUMER_FIXTURE} at the package documentation and never at docs/harness/README.md`, () => {
+		const leader = readFileSync(join(builtFixture(CONSUMER_FIXTURE), '.claude/agents/leader.md'), 'utf8');
+		assert.deepEqual(
+			{
+				packageDocs: leader.includes('the agent-factory documentation (`docs/README.md` of the package) › Third-party skills'),
+				harnessReadme: leader.includes('docs/harness/README.md'),
+			},
+			{ packageDocs: true, harnessReadme: false },
 		);
 	});
 });

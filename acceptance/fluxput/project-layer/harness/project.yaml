@@ -67,6 +67,8 @@ environments:
       evidence: false
     tests:
       unit_projects: [unit-fast, unit-isolated]
+      integration_files:
+        - tests/integration/**/*.integration.test.ts
     verification:
       unit: '{{project:environments.backend.test_command}}'
       integration: pnpm test:backend:integration:debug tests/integration/{feature}/
@@ -124,6 +126,8 @@ environments:
       source: apps/web/src
     tests:
       unit_projects: [unit]
+      e2e_files:
+        - e2e/**/*.integration.test.ts
     verification:
       unit: pnpm --filter web test:unit
       typecheck_lint: '{{project:tests.verification.root_typecheck}} && pnpm biome check apps/web'
@@ -183,6 +187,8 @@ environments:
       source: apps/mobile/src
     tests:
       unit_projects: []
+      e2e_files:
+        - e2e/**/*.integration.test.ts
     verification:
       unit: '{{project:environments.mobile.test_command}}'
       burn_in: pnpm --filter mobile exec playwright test --retries=0 <file>…
@@ -513,6 +519,7 @@ reports:
       role: rol
       phase: fase
       token_columns: "entrada | salida | lectura caché | escritura caché | % caché | total | coste"
+      median_cache_percent: median % caché
       no_phase: sin fase
       unknown: desconocido
       no_price: sin precio

@@ -7578,6 +7578,7 @@ var DEFAULT_METRICS_LABELS = {
   role: "role",
   phase: "phase",
   token_columns: "input | output | cache read | cache write | % cache | total | cost",
+  median_cache_percent: "median % cache",
   no_phase: "no phase",
   unknown: "unknown",
   no_price: "no price",
@@ -7614,6 +7615,7 @@ var LITERAL_GRAPH_FIELDS = ["unpack", "install", "install_fallback"];
 var LITERAL_GUARD_RULE_FIELDS = ["id", "pattern", "reason"];
 var LITERAL_VERIFICATION_FIELDS = ["integration", "e2e", "burn_in"];
 var LITERAL_CI_FIELDS = ["format_files", "lint_files"];
+var LITERAL_TEST_FILE_FIELDS = ["integration_files", "e2e_files"];
 var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
@@ -7677,9 +7679,10 @@ var ENVIRONMENT_SCHEMA = shape({
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
   ui: OBJECT,
-  tests: OBJECT,
+  tests: shape({ unit_projects: optional(STRINGS), integration_files: optional(STRINGS), e2e_files: optional(STRINGS) }),
   verification: ENVIRONMENT_VERIFICATION_SCHEMA,
-  agents_file: optional(STRING)
+  agents_file: optional(STRING),
+  harness_commands: optional(shape({ build: STRING, check: STRING, test: STRING }))
 });
 var VERIFICATION_SCHEMA = shape({
   e2e_timeout_ms: NUMBER,
@@ -7866,6 +7869,14 @@ function assertLiteralValues(binding) {
         value
       ])
     ),
+    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
+      (environment, index) => LITERAL_TEST_FILE_FIELDS.flatMap(
+        (field) => (Array.isArray(environment?.tests?.[field]) ? environment.tests[field] : []).map((value, globIndex) => [
+          `${itemPath("environments", environment, index, "id")}.tests.${field}[${globIndex}]`,
+          value
+        ])
+      )
+    ),
     ...LITERAL_CI_FIELDS.map((field) => [`ci.${field}`, binding?.ci?.[field]]),
     ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
     ...LITERAL_GRAPH_FIELDS.map((field) => [`graph.${field}`, binding?.graph?.[field]]),
@@ -7999,10 +8010,12 @@ var AGENT_ROLES = ["leader", "implementer", "test-writer", "reviewer", ...REVIEW
 var RUNTIME_HOOKS_DIR = `${RUNTIME_DIR}/hooks`;
 var RUNTIME_SCRIPTS_DIR = `${RUNTIME_DIR}/scripts`;
 var HARNESS_GATE_COMMANDS = ["build", "check", "test"];
-function pinnedCliGate() {
+function pinnedCliCommand(command) {
   const { repository } = JSON.parse(fs2.readFileSync(path3.join(PACKAGE_ROOT, "package.json"), "utf8"));
-  const cli = `pnpm dlx ${repository}#$(cat ${RUNTIME_VERSION_FILE})`;
-  return HARNESS_GATE_COMMANDS.map((command) => `${cli} ${command}`).join(" && ");
+  return `pnpm dlx ${repository}#$(cat ${RUNTIME_VERSION_FILE}) ${command}`;
+}
+function pinnedCliGate() {
+  return HARNESS_GATE_COMMANDS.map(pinnedCliCommand).join(" && ");
 }
 var PROJECT_LAYER_ROOT = "harness/";
 var HARNESS_ENVIRONMENT = {

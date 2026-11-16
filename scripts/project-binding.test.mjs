@@ -2382,6 +2382,44 @@ describe('in-binding references that cannot resolve', () => {
 	}
 });
 
+describe('test file globs of an environment', () => {
+	const consumerBindingFile = join(PACKAGE_ROOT, 'fixtures', 'second-project', 'harness', 'project.yaml');
+	const invalidGlobs = [
+		{
+			label: 'a scalar integration_files',
+			edit: (binding) => {
+				environmentById(binding, 'api').tests.integration_files = 'x';
+			},
+			failures: ['harness/project.yaml: environments[api].tests.integration_files must be a list'],
+		},
+		{
+			label: 'a referenced e2e_files entry',
+			edit: (binding) => {
+				environmentById(binding, 'site').tests.e2e_files = ['{{project:product.name}}'];
+			},
+			failures: ['environments[site].tests.e2e_files[0]', 'must be a literal value'],
+		},
+	];
+
+	for (const { label, edit, failures } of invalidGlobs) {
+		test(`should fail naming the key when an environment declares ${label}`, () => {
+			const root = mkdtempSync(join(tmpdir(), 'binding-test-globs-'));
+			try {
+				const binding = parseYaml(readFileSync(consumerBindingFile, 'utf8'));
+				edit(binding);
+				mkdirSync(join(root, 'harness'));
+				writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
+				assert.throws(
+					() => loadProjectBinding(root),
+					(error) => failures.every((failure) => String(error?.message).includes(failure)),
+				);
+			} finally {
+				rmSync(root, { recursive: true, force: true });
+			}
+		});
+	}
+});
+
 describe('process-skill descriptions in the generated roles', () => {
 	test('should render the deliver-pr line of the Project skills of the regenerated leader with Linear and Preflight and no project token', () => {
 		for (const leader of [CLAUDE_LEADER, CODEX_LEADER]) {

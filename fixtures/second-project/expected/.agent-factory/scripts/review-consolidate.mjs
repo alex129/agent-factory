@@ -7605,9 +7605,10 @@ var ENVIRONMENT_SCHEMA = shape({
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
   ui: OBJECT,
-  tests: OBJECT,
+  tests: shape({ unit_projects: optional(STRINGS), integration_files: optional(STRINGS), e2e_files: optional(STRINGS) }),
   verification: ENVIRONMENT_VERIFICATION_SCHEMA,
-  agents_file: optional(STRING)
+  agents_file: optional(STRING),
+  harness_commands: optional(shape({ build: STRING, check: STRING, test: STRING }))
 });
 var VERIFICATION_SCHEMA = shape({
   e2e_timeout_ms: NUMBER,

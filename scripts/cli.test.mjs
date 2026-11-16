@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gitTopLevel } from './project-root.mjs';
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(PACKAGE_ROOT, 'bin', 'agent-factory.mjs');
@@ -51,6 +52,15 @@ function tempDir(prefix) {
 	const root = mkdtempSync(join(tmpdir(), prefix));
 	roots.push(root);
 	return root;
+}
+
+function outsideWorkTreeDir(prefix) {
+	const fence = realpathSync(tempDir(prefix));
+	writeFileSync(join(fence, '.git'), `gitdir: ${join(fence, 'zz-no-git-dir')}\n`);
+	const cwd = join(fence, 'cwd');
+	mkdirSync(cwd);
+	assert.equal(gitTopLevel(cwd), '', `${cwd} resolves a git top level`);
+	return cwd;
 }
 
 function writeProjectFile(root, relativePath, content) {
@@ -222,15 +232,15 @@ describe('default project root', () => {
 
 	test('should build into CLAUDE_PROJECT_DIR when the CLI runs outside a git work tree without --project', () => {
 		const project = realpathSync(packageBindingProject());
-		const cwd = realpathSync(tempDir('cli-outside-'));
-		const result = runCliFrom(['build'], cwd, envWithoutProjectDir({ [PROJECT_DIR_VARIABLE]: project, GIT_CEILING_DIRECTORIES: dirname(cwd) }));
+		const cwd = outsideWorkTreeDir('cli-outside-');
+		const result = runCliFrom(['build'], cwd, envWithoutProjectDir({ [PROJECT_DIR_VARIABLE]: project }));
 		assert.equal(result.status, 0, result.output);
 		assert.deepEqual({ atProjectDir: existsSync(join(project, GENERATED_FILE)), inCwd: readdirSync(cwd) }, { atProjectDir: true, inCwd: [] });
 	});
 
 	test('should exit non-zero naming the git work tree and CLAUDE_PROJECT_DIR when the CLI runs outside both without --project', () => {
-		const cwd = realpathSync(tempDir('cli-nowhere-'));
-		const result = runCliFrom(['check'], cwd, envWithoutProjectDir({ GIT_CEILING_DIRECTORIES: dirname(cwd) }));
+		const cwd = outsideWorkTreeDir('cli-nowhere-');
+		const result = runCliFrom(['check'], cwd, envWithoutProjectDir());
 		assert.notEqual(result.status, 0, result.output);
 		assert.match(result.output, /git work tree/);
 		assert.match(result.output, /CLAUDE_PROJECT_DIR/);

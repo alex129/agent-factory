@@ -7514,6 +7514,22 @@ function scalarListAt(lines, field, ownerLine) {
   if (flow === null) throw new BindingShapeError(`${field}, line ${keyLine.number}`);
   return parseFlowSequence(flow[1], keyLine.number);
 }
+function blockAfter(lines, keyIndex, keyIndentation) {
+  const block = [];
+  for (const line of lines.slice(keyIndex + 1)) {
+    const indentation = indentationOf(line.text);
+    const sameIndentationItem = indentation === keyIndentation && ITEM_DASH.test(line.text);
+    if (!isSkippedLine(line.text) && indentation <= keyIndentation && !sameIndentationItem) break;
+    block.push(line);
+  }
+  return block;
+}
+function nestedScalarAt(lines, [field, ...rest]) {
+  const fieldLine = fieldLineAt(lines, field);
+  if (fieldLine === null) return null;
+  if (rest.length === 0) return fieldLine.value === "" ? null : parseScalar(fieldLine.raw, fieldLine.keyLine.number);
+  return nestedScalarAt(blockAfter(lines, fieldLine.keyIndex, fieldLine.keyIndentation), rest);
+}
 function sequenceItemScalarLists(text, key, field) {
   const section = topLevelSectionLines(bindingLines(text), key);
   if (section === null) throw new BindingShapeError(`no ${key} section`);
@@ -7532,6 +7548,22 @@ function mappingScalars(text, key, fields) {
 function mappingScalarList(text, key, field) {
   const { section, ownerLine } = mappingSection(text, key);
   return scalarListAt(section, field, ownerLine);
+}
+function sequenceItemNestedScalars(text, key, path2) {
+  const section = topLevelSectionLines(bindingLines(text), key);
+  if (section === null) throw new BindingShapeError(`no ${key} section`);
+  return sequenceItems(section).map((item) => nestedScalarAt(item, path2));
+}
+function nestedScalarListAt(lines, [field, ...rest]) {
+  const fieldLine = fieldLineAt(lines, field);
+  if (fieldLine === null) return [];
+  if (rest.length === 0) return scalarListAt(lines, field, fieldLine.keyLine.number);
+  return nestedScalarListAt(blockAfter(lines, fieldLine.keyIndex, fieldLine.keyIndentation), rest);
+}
+function sequenceItemNestedScalarLists(text, key, path2) {
+  const section = topLevelSectionLines(bindingLines(text), key);
+  if (section === null) throw new BindingShapeError(`no ${key} section`);
+  return sequenceItems(section).map((item) => nestedScalarListAt(item, path2));
 }
 
 // scripts/project-root.mjs
@@ -7571,6 +7603,7 @@ var parseYaml = await Promise.resolve().then(() => __toESM(require_dist(), 1)).t
     throw error;
   }
 );
+var HARNESS_ENVIRONMENT_ID = "harness";
 var RANK_SEPARATOR = " \u2192 ";
 var SAME_RANK_SEPARATOR = " / ";
 var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
@@ -7621,9 +7654,10 @@ var ENVIRONMENT_SCHEMA = shape({
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
   ui: OBJECT,
-  tests: OBJECT,
+  tests: shape({ unit_projects: optional(STRINGS), integration_files: optional(STRINGS), e2e_files: optional(STRINGS) }),
   verification: ENVIRONMENT_VERIFICATION_SCHEMA,
-  agents_file: optional(STRING)
+  agents_file: optional(STRING),
+  harness_commands: optional(shape({ build: STRING, check: STRING, test: STRING }))
 });
 var VERIFICATION_SCHEMA = shape({
   e2e_timeout_ms: NUMBER,
@@ -7726,6 +7760,29 @@ function readGroupShapeKeys(text) {
     throw new Error(`${PROJECT_BINDING_FILE}: openspec has no ${REGISTRY_FILES_FIELD} list and ${GROUP_SHAPE_SINCE_FIELD} date (${error.message})`);
   }
 }
+var HARNESS_COMMAND_NAMES = ["build", "check", "test"];
+function harnessCommandsAt(commandsByName, index) {
+  const commands = commandsByName.filter(([, values]) => values[index] !== null).map(([name, values]) => [name, values[index]]);
+  return commands.length === 0 ? {} : { harness_commands: Object.fromEntries(commands) };
+}
+function readEnvironmentVerifyKeys(text) {
+  const environments = readEnvironmentPaths(text);
+  try {
+    const scopedChecks = sequenceItemScalarLists(text, "environments", "scoped_checks");
+    const integrationFiles = sequenceItemNestedScalarLists(text, "environments", ["tests", "integration_files"]);
+    const e2eFiles = sequenceItemNestedScalarLists(text, "environments", ["tests", "e2e_files"]);
+    const commandsByName = HARNESS_COMMAND_NAMES.map((name) => [name, sequenceItemNestedScalars(text, "environments", ["harness_commands", name])]);
+    return environments.map((environment, index) => ({
+      ...environment,
+      scoped_checks: scopedChecks[index],
+      tests: { integration_files: integrationFiles[index], e2e_files: e2eFiles[index] },
+      ...harnessCommandsAt(commandsByName, index)
+    }));
+  } catch (error) {
+    if (!(error instanceof BindingShapeError)) throw error;
+    throw new Error(`${PROJECT_BINDING_FILE}: environments is not a list of entries with scoped_checks (${error.message})`);
+  }
+}
 var repositoryTasksBindingCache = /* @__PURE__ */ new Map();
 function loadRepositoryTasksBinding() {
   const root = projectRoot();
@@ -7736,6 +7793,16 @@ function loadRepositoryTasksBinding() {
     repositoryTasksBindingCache.set(root, { environments: readEnvironmentPaths(text), openspec: readGroupShapeKeys(text) });
   }
   return repositoryTasksBindingCache.get(root);
+}
+var repositoryVerifyBindingCache = /* @__PURE__ */ new Map();
+function loadRepositoryVerifyBinding() {
+  const root = projectRoot();
+  if (!repositoryVerifyBindingCache.has(root)) {
+    const file = path.join(root, PROJECT_BINDING_FILE);
+    if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
+    repositoryVerifyBindingCache.set(root, { environments: readEnvironmentVerifyKeys(fs.readFileSync(file, "utf8")) });
+  }
+  return repositoryVerifyBindingCache.get(root);
 }
 
 // scripts/openspec-check.mjs
@@ -7761,11 +7828,11 @@ var VERIFY_WITH = /Verify with:?\s+(?=`)/gi;
 var BACKTICK_SPAN = /`([^`]+)`/g;
 var COMMAND_WORDS = /* @__PURE__ */ new Set(["pnpm", "npm", "npx", "node", "cd"]);
 var FENCE = /^\s*```/;
-var UNIT_PROJECTS = /* @__PURE__ */ new Set(["unit", "unit-fast", "unit-isolated"]);
 var UNIT_TEST_FILE = /\.(?:test|spec)\.(?:ts|tsx|js|jsx|mjs|mts)$/;
-var NON_UNIT_TEST_PATH = /(?:^|\/)(?:integration|e2e)\/|\.integration\.test\./;
-var HARNESS_COMMANDS = /* @__PURE__ */ new Set(["pnpm harness:build", "pnpm harness:check"]);
-var HARNESS_TEST_COMMAND = "pnpm harness:test";
+var HARNESS_TEST_COMMAND_NAME = "test";
+var PINNED_CLI_COMMAND = /^pnpm dlx \S+#\$\(cat \S+\) (build|check|test)$/;
+var PLACEHOLDER_WORD = /^(?:<[^>]+>(?:…)?|…)$/;
+var NOT_ALLOWED = "not an allowed command";
 var COMMAND_HEAD_LENGTH = 6;
 var DELTA_HEADER = /^## (ADDED|MODIFIED|REMOVED|RENAMED) Requirements\b/;
 var REQUIREMENT_HEADER = /^### Requirement:/;
@@ -7796,51 +7863,44 @@ function sectionEnvironment(name) {
   const separatorIndex = name.indexOf(DESCRIPTION_SEPARATOR);
   return (separatorIndex === -1 ? name : name.slice(0, separatorIndex)).trim();
 }
-function splitFilter(tokens) {
-  if (tokens[0] !== "pnpm") return null;
-  const [, flag, next] = tokens;
-  if (flag === "--filter" || flag === "-F") return next ? tokens.slice(3) : null;
-  if (flag?.startsWith("--filter=") && flag.length > "--filter=".length) return tokens.slice(2);
-  return null;
+function declaredTestFileGlobs(binding) {
+  return binding.environments.flatMap((environment) => [...environment.tests?.integration_files ?? [], ...environment.tests?.e2e_files ?? []]);
 }
-function isUnitTestFile(file) {
-  return UNIT_TEST_FILE.test(file) && !NON_UNIT_TEST_PATH.test(file);
+function isUnitTestFile(file, binding) {
+  return UNIT_TEST_FILE.test(file) && !declaredTestFileGlobs(binding).some((glob) => matchesGlob(file, glob));
 }
-function scopedUnitRunRejection(args) {
-  const files = [];
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index];
-    if (arg.startsWith("--project=")) {
-      if (!UNIT_PROJECTS.has(arg.slice("--project=".length))) return "not a unit project";
-    } else if (arg === "--project") {
-      index++;
-      if (!UNIT_PROJECTS.has(args[index])) return "not a unit project";
-    } else if (arg.startsWith("-")) {
-      return "flag not allowed";
-    } else {
-      files.push(arg);
-    }
-  }
-  if (files.length === 0) return "no test file";
-  return files.every(isUnitTestFile) ? null : "not a unit test file";
+function harnessCommandNameOf(normalized, binding) {
+  const declared = binding.environments.find((environment) => environment.id === HARNESS_ENVIRONMENT_ID)?.harness_commands;
+  if (declared !== void 0) return Object.keys(declared).find((name) => declared[name] === normalized) ?? null;
+  return PINNED_CLI_COMMAND.exec(normalized)?.[1] ?? null;
 }
-function isHarnessCommand(normalized) {
-  return HARNESS_COMMANDS.has(normalized) || normalized === HARNESS_TEST_COMMAND;
-}
-function harnessCommandRejection(normalized, { harness, testWriter }) {
+function harnessCommandRejection(name, { harness, testWriter }) {
   if (!harness) return "harness command outside a Harness section";
-  if (normalized === HARNESS_TEST_COMMAND && !testWriter) return "only a harness (test-writer) task may name it";
+  if (name === HARNESS_TEST_COMMAND_NAME && !testWriter) return "only a harness (test-writer) task may name it";
   return null;
 }
-function verifyCommandRejection(command, { harness = false, testWriter = false } = {}) {
+function scopedCheckRejection(words, template, binding) {
+  const parts = template.split(/\s+/);
+  const placeholderIndex = parts.findIndex((part) => PLACEHOLDER_WORD.test(part));
+  const prefix = placeholderIndex === -1 ? parts : parts.slice(0, placeholderIndex);
+  if (words.length < prefix.length || prefix.some((part, index) => words[index] !== part)) return NOT_ALLOWED;
+  const files = words.slice(prefix.length);
+  if (placeholderIndex === -1) return files.length === 0 ? null : NOT_ALLOWED;
+  if (!parts.slice(placeholderIndex).every((part) => PLACEHOLDER_WORD.test(part))) return NOT_ALLOWED;
+  if (files.length === 0) return "no test file";
+  return files.every((file) => isUnitTestFile(file, binding)) ? null : "not a unit test file";
+}
+function scopedChecksRejection(normalized, binding) {
+  const words = normalized.split(" ");
+  const rejections = binding.environments.flatMap((environment) => environment.scoped_checks ?? []).map((template) => scopedCheckRejection(words, template, binding));
+  if (rejections.includes(null)) return null;
+  return rejections.find((reason) => reason !== NOT_ALLOWED) ?? NOT_ALLOWED;
+}
+function verifyCommandRejection(command, { harness = false, testWriter = false, binding = loadRepositoryVerifyBinding() } = {}) {
   const normalized = command.trim().split(/\s+/).join(" ");
-  if (isHarnessCommand(normalized)) return harnessCommandRejection(normalized, { harness, testWriter });
-  const rest = splitFilter(normalized.split(" "));
-  if (rest === null) return "not an allowed command";
-  if (rest.length === 1 && rest[0] === "ts-check") return null;
-  const [exec, vitest, run, ...args] = rest;
-  if (exec !== "exec" || vitest !== "vitest" || run !== "run") return "not an allowed command";
-  return scopedUnitRunRejection(args);
+  const harnessCommand = harnessCommandNameOf(normalized, binding);
+  if (harnessCommand !== null) return harnessCommandRejection(harnessCommand, { harness, testWriter });
+  return scopedChecksRejection(normalized, binding);
 }
 function isAllowedVerifyCommand(command, options = {}) {
   return verifyCommandRejection(command, options) === null;

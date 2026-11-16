@@ -43,6 +43,8 @@ environments:
       evidence: false
     tests:
       unit_projects: []
+      integration_files:
+        - tests/integration/**/*.test.ts
     verification:
       unit: "{{project:environments.api.test_command}}"
       integration: npm --prefix services/api run test:integration -- <file>…
@@ -76,6 +78,8 @@ environments:
       source: services/site/src
     tests:
       unit_projects: []
+      e2e_files:
+        - e2e/**/*.test.ts
     verification:
       unit: "{{project:environments.site.test_command}}"
       e2e: npm --prefix services/site run e2e -- <file>…

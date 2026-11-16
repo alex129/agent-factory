@@ -5,6 +5,8 @@ import {
 	mappingScalarList,
 	mappingScalars,
 	PROJECT_BINDING_FILE,
+	sequenceItemNestedScalarLists,
+	sequenceItemNestedScalars,
 	sequenceItemScalarLists,
 	sequenceItemScalars,
 } from './binding-text-reader.mjs';
@@ -39,6 +41,7 @@ const LITERAL_GRAPH_FIELDS = ['unpack', 'install', 'install_fallback'];
 const LITERAL_GUARD_RULE_FIELDS = ['id', 'pattern', 'reason'];
 const LITERAL_VERIFICATION_FIELDS = ['integration', 'e2e', 'burn_in'];
 const LITERAL_CI_FIELDS = ['format_files', 'lint_files'];
+const LITERAL_TEST_FILE_FIELDS = ['integration_files', 'e2e_files'];
 const LITERAL_ONLY_PROBLEM = 'must be a literal value, not a {{project:…}} reference: a dependency-free reader reads it';
 
 const STRING = { type: 'string' };
@@ -110,9 +113,10 @@ const ENVIRONMENT_SCHEMA = shape({
 	domain_design_paths: STRINGS,
 	domain_design_skills: STRINGS,
 	ui: OBJECT,
-	tests: OBJECT,
+	tests: shape({ unit_projects: optional(STRINGS), integration_files: optional(STRINGS), e2e_files: optional(STRINGS) }),
 	verification: ENVIRONMENT_VERIFICATION_SCHEMA,
 	agents_file: optional(STRING),
+	harness_commands: optional(shape({ build: STRING, check: STRING, test: STRING })),
 });
 
 const VERIFICATION_SCHEMA = shape({
@@ -318,6 +322,14 @@ function assertLiteralValues(binding) {
 				value,
 			]),
 		),
+		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
+			LITERAL_TEST_FILE_FIELDS.flatMap((field) =>
+				(Array.isArray(environment?.tests?.[field]) ? environment.tests[field] : []).map((value, globIndex) => [
+					`${itemPath('environments', environment, index, 'id')}.tests.${field}[${globIndex}]`,
+					value,
+				]),
+			),
+		),
 		...LITERAL_CI_FIELDS.map((field) => [`ci.${field}`, binding?.ci?.[field]]),
 		...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
 		...LITERAL_GRAPH_FIELDS.map((field) => [`graph.${field}`, binding?.graph?.[field]]),
@@ -497,6 +509,32 @@ function readGroupShapeKeys(text) {
 	}
 }
 
+const HARNESS_COMMAND_NAMES = ['build', 'check', 'test'];
+
+function harnessCommandsAt(commandsByName, index) {
+	const commands = commandsByName.filter(([, values]) => values[index] !== null).map(([name, values]) => [name, values[index]]);
+	return commands.length === 0 ? {} : { harness_commands: Object.fromEntries(commands) };
+}
+
+function readEnvironmentVerifyKeys(text) {
+	const environments = readEnvironmentPaths(text);
+	try {
+		const scopedChecks = sequenceItemScalarLists(text, 'environments', 'scoped_checks');
+		const integrationFiles = sequenceItemNestedScalarLists(text, 'environments', ['tests', 'integration_files']);
+		const e2eFiles = sequenceItemNestedScalarLists(text, 'environments', ['tests', 'e2e_files']);
+		const commandsByName = HARNESS_COMMAND_NAMES.map((name) => [name, sequenceItemNestedScalars(text, 'environments', ['harness_commands', name])]);
+		return environments.map((environment, index) => ({
+			...environment,
+			scoped_checks: scopedChecks[index],
+			tests: { integration_files: integrationFiles[index], e2e_files: e2eFiles[index] },
+			...harnessCommandsAt(commandsByName, index),
+		}));
+	} catch (error) {
+		if (!(error instanceof BindingShapeError)) throw error;
+		throw new Error(`${PROJECT_BINDING_FILE}: environments is not a list of entries with scoped_checks (${error.message})`);
+	}
+}
+
 const repositoryTasksBindingCache = new Map();
 
 export function loadRepositoryTasksBinding() {
@@ -508,6 +546,18 @@ export function loadRepositoryTasksBinding() {
 		repositoryTasksBindingCache.set(root, { environments: readEnvironmentPaths(text), openspec: readGroupShapeKeys(text) });
 	}
 	return repositoryTasksBindingCache.get(root);
+}
+
+const repositoryVerifyBindingCache = new Map();
+
+export function loadRepositoryVerifyBinding() {
+	const root = projectRoot();
+	if (!repositoryVerifyBindingCache.has(root)) {
+		const file = path.join(root, PROJECT_BINDING_FILE);
+		if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${root}`);
+		repositoryVerifyBindingCache.set(root, { environments: readEnvironmentVerifyKeys(fs.readFileSync(file, 'utf8')) });
+	}
+	return repositoryVerifyBindingCache.get(root);
 }
 
 function isScalar(value) {

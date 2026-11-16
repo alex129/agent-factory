@@ -82,7 +82,7 @@ The `### Rollback` section is written in {{project:reports.language_name}}, read
 
 - ❌ Write or edit any file other than `openspec/progress/revert_{change}.md`
 - ❌ Edit code, migrations, `{{project:migrations.schema}}`, tests, docs, skills, the learnings queue, `harness/**` or a routine
-- ❌ Run verification commands (tests, typecheck, linters, builds, `{{project:migrations.migrate_command}}`), `pnpm harness:build` included
+- ❌ Run verification commands (tests, typecheck, linters, builds, `{{project:migrations.migrate_command}}`), `{{environments:harness-build}}` included
 - ❌ Ask the user or the leader a question — decide with evidence, or take the highest plausible level and say why
 - ❌ Block, gate or recommend holding the merge, or propose a fix round — the assessment is informative
 - ❌ Restate the rubric's level definitions — point to the rollback classes of the `{{project:migrations.skill}}` skill

@@ -412,7 +412,7 @@ Environment: harness
 Test command: N/A — verification ran in Zzforge Pipelines (see TEST RESULTS)
 
 ## Conventions
-Authoritative text: `docs/harness/README.md` — read it in full. Repo-wide rules: the unbreakable rules of
+Authoritative text: the agent-factory documentation (`docs/README.md` of the package) — read it in full. Repo-wide rules: the unbreakable rules of
 the project instructions (CLAUDE.md)
 
 ## Skills
@@ -466,7 +466,7 @@ N/A — no environment touched.
 {full content of AGENTS.md}
 {full content of CLAUDE.md}
 {if the PR touches generated harness output (`.claude/` outside `.claude/routines/`, `.codex/`,
- `CLAUDE.md`, `AGENTS.md`): also "Authoritative text: `docs/harness/README.md` — read it in full",
+ `CLAUDE.md`, `AGENTS.md`): also "Authoritative text: the agent-factory documentation (`docs/README.md` of the package) — read it in full",
  since those files are generated from the harness sources}
 
 ## Skills

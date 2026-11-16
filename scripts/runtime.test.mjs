@@ -7,7 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { RUNTIME_SCRIPTS } from './build.mjs';
-import { resolveProjectRoot } from './project-root.mjs';
+import { gitTopLevel, resolveProjectRoot } from './project-root.mjs';
 import { harnessVersionAtGit } from './run-metrics-block.mjs';
 
 const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -219,7 +219,12 @@ describe('project root of the vendored scripts', () => {
 	}
 
 	function outsideWorkTree() {
-		return tempDir('runtime-outside-');
+		const fence = realpathSync(tempDir('runtime-outside-'));
+		writeFileSync(join(fence, '.git'), `gitdir: ${join(fence, 'zz-no-git-dir')}\n`);
+		const cwd = join(fence, 'cwd');
+		mkdirSync(cwd);
+		assert.equal(gitTopLevel(cwd), '', `${cwd} resolves a git top level`);
+		return cwd;
 	}
 
 	test('should read the binding at the work tree top level when a vendored script runs from a subdirectory', () => {
@@ -234,7 +239,7 @@ describe('project root of the vendored scripts', () => {
 	test('should fall back to CLAUDE_PROJECT_DIR when a vendored script runs outside a git work tree', () => {
 		assertBuilt();
 		const cwd = outsideWorkTree();
-		const run = runVendoredBurnIn(cwd, envWithoutProjectDir({ CLAUDE_PROJECT_DIR: project, GIT_CEILING_DIRECTORIES: dirname(cwd) }));
+		const run = runVendoredBurnIn(cwd, envWithoutProjectDir({ CLAUDE_PROJECT_DIR: project }));
 		assert.notEqual(run.status, 0);
 		assert.ok(run.output.includes(DECLARED_ENVIRONMENT), `the failure does not name the declared environment: ${run.output}`);
 	});
@@ -255,7 +260,7 @@ describe('project root of the vendored scripts', () => {
 	test('should fail naming the git work tree and CLAUDE_PROJECT_DIR when a vendored script has neither', () => {
 		assertBuilt();
 		const cwd = outsideWorkTree();
-		const run = runVendoredBurnIn(cwd, envWithoutProjectDir({ GIT_CEILING_DIRECTORIES: dirname(cwd) }));
+		const run = runVendoredBurnIn(cwd, envWithoutProjectDir());
 		assert.notEqual(run.status, 0);
 		assert.match(run.output, /git work tree/);
 		assert.match(run.output, /CLAUDE_PROJECT_DIR/);

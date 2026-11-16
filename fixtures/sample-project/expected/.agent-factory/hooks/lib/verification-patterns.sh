@@ -3,8 +3,9 @@
 # Shared matching logic for the verification hooks. Sourced, never executed.
 # Used by block-verification.sh (reviewer, explore, curator, revert-planner),
 # block-unscoped-verification.sh (implementer) and block-unscoped-test-runs.sh
-# (test-writer). Sources the project-root and binding readers, so a hook that
-# sources it fails closed when one of them is missing.
+# (test-writer).
+
+shopt -s extglob
 
 source "$(dirname "${BASH_SOURCE[0]}")/project-root.sh" || return 1
 source "$(dirname "${BASH_SOURCE[0]}")/project-binding.sh" || return 1
@@ -40,10 +41,34 @@ is_single_simple_command() {
 }
 
 SCOPED_UNIT_TEST_FILE='^[A-Za-z0-9_@/][]A-Za-z0-9_@/.+()[-]*\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
-NON_UNIT_SEGMENT='(^|/)(integration|e2e)(/|$)'
+ANY_DECLARED='*'
 
 is_scoped_unit_test_file() {
-  [[ "$1" =~ $SCOPED_UNIT_TEST_FILE ]] && [[ "$1" != *..* ]] && ! [[ "$1" =~ $NON_UNIT_SEGMENT ]]
+  [[ "$1" =~ $SCOPED_UNIT_TEST_FILE ]] && [[ "$1" != *..* ]] && ! is_declared_test_file "$ANY_DECLARED" "$ANY_DECLARED" "$1"
+}
+
+matches_test_file_glob() {
+  local pattern="${2//\*\*\//@(*/|)}"
+  [[ "$1" == $pattern ]]
+}
+
+declared_test_file_globs() {
+  if [ -z "${DECLARED_TEST_FILE_GLOBS_READ:-}" ]; then
+    DECLARED_TEST_FILE_GLOBS=$(binding_templates environments.test_files)
+    DECLARED_TEST_FILE_GLOBS_READ=1
+  fi
+  printf '%s\n' "$DECLARED_TEST_FILE_GLOBS"
+}
+
+is_declared_test_file() {
+  local environment="$1" kind="$2" file="$3" declared_environment declared_kind glob
+  while read -r declared_environment declared_kind glob; do
+    [ -n "$glob" ] || continue
+    [ "$environment" = "$ANY_DECLARED" ] || [ "$declared_environment" = "$environment" ] || continue
+    [ "$kind" = "$ANY_DECLARED" ] || [ "$declared_kind" = "$kind" ] || continue
+    matches_test_file_glob "$file" "$glob" && return 0
+  done < <(declared_test_file_globs)
+  return 1
 }
 
 SAFE_WORD_CHARS='A-Za-z0-9@/._=+:-'
@@ -85,13 +110,6 @@ split_scoped_words() {
   done
 }
 
-# The binding's command templates (environments[].scoped_checks, ci.format_files,
-# ci.lint_files, the verification commands): the words before the first
-# <placeholder> word are fixed; the placeholder words that follow (<file>,
-# <test-file-path>, …) are filled with explicit file words, each accepted by
-# the given predicate, one or more of them; a template with no placeholder
-# matches only itself. Any other word after a placeholder, or a
-# command that is not a single simple command, never matches.
 PLACEHOLDER_WORD='^<[^>]+>(…)?$'
 
 is_placeholder_word() {
@@ -124,9 +142,11 @@ matches_template() {
     is_placeholder_word "$placeholder" || return 1
   done
   [ "${#files[@]}" -ge 1 ] || return 1
+  local -a predicate_words
+  read -ra predicate_words <<< "$predicate"
   local file
   for file in "${files[@]}"; do
-    "$predicate" "$file" || return 1
+    "${predicate_words[@]}" "$file" || return 1
   done
 }
 
@@ -136,14 +156,12 @@ is_plain_file_path() {
   [[ "$1" =~ $PLAIN_FILE_PATH ]] && [[ "$1" != *..* ]]
 }
 
-EXPLICIT_FILE_PATH='^/?([A-Za-z0-9_@.][A-Za-z0-9_@.+-]*/)*[A-Za-z0-9_@+-][A-Za-z0-9_@.+-]*\.[A-Za-z0-9]+$'
+FILE_NAME_EXTENSION='[^/]\.[A-Za-z0-9]+$'
 
 is_explicit_file_path() {
-  [[ "$1" =~ $EXPLICIT_FILE_PATH ]] && [[ "$1" != *..* ]]
+  is_plain_file_path "$1" && [[ "$1" =~ $FILE_NAME_EXTENSION ]]
 }
 
-# One binding key's templates, one per line; nothing when the root or the
-# binding cannot be read, so the command is not allowed (fail closed).
 binding_templates() {
   local root
   root=$(project_root 2>/dev/null) || return 0
@@ -159,9 +177,6 @@ matches_binding_template() {
   return 1
 }
 
-# The binding's formatter in write mode (ci.format_files) FIXES files, it is
-# not a pass/fail gate, so every role that may edit files may run it on
-# explicit files.
 is_binding_formatter_run() {
   matches_binding_template ci.format_files is_plain_file_path "$1"
 }

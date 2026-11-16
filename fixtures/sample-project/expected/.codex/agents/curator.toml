@@ -86,7 +86,7 @@ The `Aprendizajes en cola` section is always present in your report: the leader 
 - ❌ Edit an environment's docs (the folders of the docs the digest names), `.agents/skills/**` or `harness/overrides/roles.yaml` — applying a learning is the nightly routine's job, never a feature run's
 - ❌ Edit `openspec/learnings/archive/**`, `openspec/learnings/README.md` or another issue's queue file
 - ❌ Ask the user or the leader a question — decide with evidence or record a No-op
-- ❌ Run verification commands (tests, typecheck, linters, builds), `pnpm harness:build` included
+- ❌ Run verification commands (tests, typecheck, linters, builds), `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` included
 - ❌ Queue a learning without evidence, describe code instead of stating a rule, or propose a new skill on a single evidence
 - ❌ Edit the harness sources (`harness/project.yaml`, `harness/overrides/**`, `harness/rules/**`), the generated `.claude/`/`.codex/` copies, or a routine — a learning about the harness itself goes under `### Guardrails` of your report with target `harness` and, when it is size S or M, into your queue file as a `guardrail` entry, which the nightly `learnings-curator` routine implements
 - ❌ Commit — the leader commits the queue file
@@ -98,7 +98,7 @@ None registered for this role in `harness/overrides/roles.yaml`.
 
 ## Platform notes (Codex)
 
-- You are spawned by the leader with `agent_type = "curator"`, once per `APPROVED` block. Write with `apply_patch` only your learnings queue file `openspec/learnings/pending/<issue>.md` and your report under `openspec/progress/`: a PreToolUse hook blocks `apply_patch` and shell writes to every other path (docs, skills and `harness/roles.yaml` included), and blocks every verification command, `pnpm harness:build` included.
+- You are spawned by the leader with `agent_type = "curator"`, once per `APPROVED` block. Write with `apply_patch` only your learnings queue file `openspec/learnings/pending/<issue>.md` and your report under `openspec/progress/`: a PreToolUse hook blocks `apply_patch` and shell writes to every other path (docs, skills and `harness/roles.yaml` included), and blocks every verification command, `pnpm dlx github:fluxput/agent-factory#$(cat .agent-factory/version) build` included.
 - File inspection with `rg`, `cat`, `ls`, `find` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell `grep`/`cat`/`ls` does not apply here.
 - The repository root is `$(git rev-parse --show-toplevel)`; `$CLAUDE_PROJECT_DIR` does not exist on Codex.
 '''

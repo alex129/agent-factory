@@ -7608,6 +7608,7 @@ var DEFAULT_METRICS_LABELS = {
   role: "role",
   phase: "phase",
   token_columns: "input | output | cache read | cache write | % cache | total | cost",
+  median_cache_percent: "median % cache",
   no_phase: "no phase",
   unknown: "unknown",
   no_price: "no price",
@@ -7645,6 +7646,7 @@ var LITERAL_GRAPH_FIELDS = ["unpack", "install", "install_fallback"];
 var LITERAL_GUARD_RULE_FIELDS = ["id", "pattern", "reason"];
 var LITERAL_VERIFICATION_FIELDS = ["integration", "e2e", "burn_in"];
 var LITERAL_CI_FIELDS = ["format_files", "lint_files"];
+var LITERAL_TEST_FILE_FIELDS = ["integration_files", "e2e_files"];
 var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
@@ -7708,9 +7710,10 @@ var ENVIRONMENT_SCHEMA = shape({
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
   ui: OBJECT,
-  tests: OBJECT,
+  tests: shape({ unit_projects: optional(STRINGS), integration_files: optional(STRINGS), e2e_files: optional(STRINGS) }),
   verification: ENVIRONMENT_VERIFICATION_SCHEMA,
-  agents_file: optional(STRING)
+  agents_file: optional(STRING),
+  harness_commands: optional(shape({ build: STRING, check: STRING, test: STRING }))
 });
 var VERIFICATION_SCHEMA = shape({
   e2e_timeout_ms: NUMBER,
@@ -7896,6 +7899,14 @@ function assertLiteralValues(binding) {
         `${itemPath("environments", environment, index, "id")}.scoped_checks[${checkIndex}]`,
         value
       ])
+    ),
+    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
+      (environment, index) => LITERAL_TEST_FILE_FIELDS.flatMap(
+        (field) => (Array.isArray(environment?.tests?.[field]) ? environment.tests[field] : []).map((value, globIndex) => [
+          `${itemPath("environments", environment, index, "id")}.tests.${field}[${globIndex}]`,
+          value
+        ])
+      )
     ),
     ...LITERAL_CI_FIELDS.map((field) => [`ci.${field}`, binding?.ci?.[field]]),
     ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
@@ -8126,6 +8137,9 @@ var COST_PRICE_FIELDS = { input: "input", output: "output", cacheRead: "cacheRea
 function repositoryMetricsLabels() {
   return metricsLabelsOf(loadRepositoryBinding());
 }
+function tokenTextsOf(binding) {
+  return { notMeasured: resolveProjectKey(binding, NOT_MEASURED_TEXT_KEY), labels: metricsLabelsOf(binding) };
+}
 function numberOrZero(value) {
   return Number.isFinite(value) ? value : 0;
 }
@@ -8219,7 +8233,7 @@ function isAuxiliaryQuery(event) {
 function agentKeyOf(event) {
   return agentKey(event.sessionId, event.agentId);
 }
-function roleOf(event, agentTypes, unknownLabel = repositoryMetricsLabels().unknown) {
+function roleOf(event, agentTypes, unknownLabel) {
   if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
   if (!hasAgentId(event)) return LEADER_ROLE;
   return agentTypes.get(agentKeyOf(event)) ?? unknownLabel;
@@ -8227,7 +8241,7 @@ function roleOf(event, agentTypes, unknownLabel = repositoryMetricsLabels().unkn
 function modelOf(event, unknownLabel) {
   return typeof event.model === "string" && event.model !== "" ? event.model : unknownLabel;
 }
-function collectRunEvents({ events, sessionLog, metricsText, codex }, labels = repositoryMetricsLabels()) {
+function collectRunEvents({ events, sessionLog, metricsText, codex, labels = repositoryMetricsLabels() }) {
   if (codex === true) return { unmeasuredReason: NOT_MEASURED_CODEX };
   if (!Array.isArray(events)) return { unmeasuredReason: labels.no_receiver };
   const records = parseJsonLines(sessionLog ?? "");
@@ -8300,7 +8314,7 @@ function costsOfRun(run, prices) {
 function costCell(dollars, labels) {
   return dollars === null || dollars === void 0 ? labels.no_price : formatDollars(dollars);
 }
-function formatTotalDollars(total, labels = repositoryMetricsLabels()) {
+function formatTotalDollars(total, labels) {
   return total.partial ? `${formatDollars(total.dollars)} ${labels.partial}` : formatDollars(total.dollars);
 }
 function totalCostCell(total, labels) {
@@ -8338,7 +8352,7 @@ function phaseRowsOf(tokens, costs, labels) {
   const unphased = unphasedBucket(tokens);
   return bucketTotal(unphased) === 0 ? phaseRows : [...phaseRows, tokenRow(labels.no_phase, unphased, costCell(costs?.unphased, labels))];
 }
-function renderTokensTable(tokens, costs = null, notMeasured = resolveProjectKey(loadRepositoryBinding(), NOT_MEASURED_TEXT_KEY), labels = repositoryMetricsLabels()) {
+function renderTokensTable(tokens, costs = null, { notMeasured, labels } = tokenTextsOf(loadRepositoryBinding())) {
   if (!isTokenBucket(tokens?.total)) {
     return `Tokens: ${notMeasured.replace(NOT_MEASURED_REASON_PLACEHOLDER, tokens?.unmeasuredReason ?? labels.telemetry_off)}
 `;
@@ -8551,7 +8565,7 @@ function contextSize(event) {
 function unmeasuredAgentContext(agentId, threshold, reason) {
   return { agentId, requests: 0, lastContext: null, peakContext: null, threshold, overThreshold: null, reason };
 }
-function agentContextUsage({ events, agentId, threshold }, labels = repositoryMetricsLabels()) {
+function agentContextUsage({ events, agentId, threshold, labels = repositoryMetricsLabels() }) {
   if (events === null) return unmeasuredAgentContext(agentId, threshold, labels.unreadable_events_log);
   const requests = chronological(events.filter((event) => event?.agentId === agentId && !isAuxiliaryQuery(event)));
   if (requests.length === 0) return unmeasuredAgentContext(agentId, threshold, labels.no_agent_requests);
@@ -8691,9 +8705,19 @@ function ctxUsageOf(sessionLog) {
   }
   return { calls: calls.length, byOption };
 }
-function buildRunMetricsBlock({ metricsText, events, sessionLog, approvalsText, diff, diffError, codex, harnessVersionAt }, labels = repositoryMetricsLabels()) {
+function buildRunMetricsBlock({
+  metricsText,
+  events,
+  sessionLog,
+  approvalsText,
+  diff,
+  diffError,
+  codex,
+  harnessVersionAt,
+  labels = repositoryMetricsLabels()
+}) {
   const metrics = parseMetricsFile(metricsText);
-  const run = collectRunEvents({ events, sessionLog, metricsText, codex }, labels);
+  const run = collectRunEvents({ events, sessionLog, metricsText, codex, labels });
   const block = {
     v: SCHEMA_VERSION,
     issue: metrics.issue,
@@ -8753,10 +8777,10 @@ var LINE_BREAKS = /\s*[\r\n]+\s*/g;
 var BUG_ID_SEPARATOR = ", ";
 var BUDGET_PLACEHOLDERS = { cost: "<cost>", threshold: "<threshold>", size: "<size>" };
 var bulletPrefix = (label) => `- ${label}:`;
-function postMergeBugsPrefix(labels = repositoryMetricsLabels()) {
+function postMergeBugsPrefix(labels) {
   return bulletPrefix(labels.post_merge_bugs);
 }
-function qualitySignalsPrefix(labels = repositoryMetricsLabels()) {
+function qualitySignalsPrefix(labels) {
   return bulletPrefix(labels.quality_signals);
 }
 function timeCell(at) {
@@ -8856,13 +8880,18 @@ function bulletLines(block, costs, budget, labels) {
     ctxOptionsLine(block, labels)
   ].join("\n");
 }
-function renderMetricsSection(block, costs = null, budget = null, heading = resolveProjectKey(loadRepositoryBinding(), SECTION_HEADING_KEY), labels = repositoryMetricsLabels()) {
+function repositorySectionTexts() {
+  const binding = loadRepositoryBinding();
+  return { ...tokenTextsOf(binding), heading: resolveProjectKey(binding, SECTION_HEADING_KEY) };
+}
+function renderMetricsSection(block, costs = null, budget = null, texts = repositorySectionTexts()) {
+  const { heading, labels } = texts;
   const parts = [
     `## ${heading}`,
     phasesTable(block.phases, labels),
     ...block.rounds.length === 0 ? [] : [roundsTable(block.rounds, labels)],
     bulletLines(block, costs, budget, labels),
-    renderTokensTable(block.tokens, costs, void 0, labels).replace(TRAILING_NEWLINE, ""),
+    renderTokensTable(block.tokens, costs, texts).replace(TRAILING_NEWLINE, ""),
     renderRunMetricsComment(block)
   ];
   return `${parts.join(BLOCK_SEPARATOR)}
@@ -9186,7 +9215,7 @@ function qualityTable(group) {
   });
   return ["| signal | total | median per run |", "|---|---|---|", ...rows].join("\n");
 }
-function tokenAggregateTable(group) {
+function tokenAggregateTable(group, labels) {
   const { measured, unmeasured, total, cacheRatio: ratio, perChangedLine } = group.tokens;
   const cells = [
     measured,
@@ -9197,18 +9226,18 @@ function tokenAggregateTable(group) {
     formatNumber(perChangedLine.median)
   ];
   return [
-    "| tokens measured | unmeasured | median tokens | p90 tokens | median % cach\xE9 | median tokens per changed line |",
+    `| tokens measured | unmeasured | median tokens | p90 tokens | ${labels.median_cache_percent} | median tokens per changed line |`,
     "|---|---|---|---|---|---|",
     `| ${cells.join(" | ")} |`
   ].join("\n");
 }
-function groupTable(title, group) {
+function groupTable(title, group, labels) {
   return [
     `## ${title} \u2014 ${group.runs} runs, ${group.resumed} resumed
 ${phaseTable(group)}`,
     roundKindTable(group),
     qualityTable(group),
-    tokenAggregateTable(group)
+    tokenAggregateTable(group, labels)
   ].join("\n\n");
 }
 function totalTokensOf(run) {
@@ -9329,13 +9358,13 @@ function workflowTable(workflowRuns) {
   });
   return ["## workflow runs", "| workflow | runs | stalled | median queue | median run |", "|---|---|---|---|---|", ...rows].join("\n");
 }
-function formatTables(measured, { prices, compare, workflowRuns, budget }) {
+function formatTables(measured, { prices, compare, workflowRuns, budget, labels }) {
   const runs = measured.map(({ run }) => run);
   const summary = aggregate(runs);
   const sections = [
-    groupTable("total", summary.total),
-    ...Object.entries(summary.byLane).map(([lane, group]) => groupTable(`lane ${lane}`, group)),
-    ...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group)),
+    groupTable("total", summary.total, labels),
+    ...Object.entries(summary.byLane).map(([lane, group]) => groupTable(`lane ${lane}`, group, labels)),
+    ...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group, labels)),
     perRunTable(measured, prices),
     overBudgetTable(measured, prices, budget),
     harnessComparisonTable(runs, prices, compare),
@@ -9493,7 +9522,8 @@ function runInputsOf({ operands, codex }) {
     events: codex ? null : readEventsLog(log),
     sessionLog: readOptionalText(join5(directory, USAGE_LOG_NAME)),
     approvalsText: readOptionalText(join5(directory, APPROVALS_LOG_NAME)) ?? "",
-    codex
+    codex,
+    labels: repositoryMetricsLabels()
   };
 }
 function blockOfRun(inputs, diffArgs) {
@@ -9504,7 +9534,8 @@ function blockOfRun(inputs, diffArgs) {
     approvalsText: inputs.approvalsText,
     ...measuredDiff(diffArgs),
     codex: inputs.codex,
-    harnessVersionAt: harnessVersionAtRepository
+    harnessVersionAt: harnessVersionAtRepository,
+    labels: inputs.labels
   });
 }
 function runWithBlock(command, render) {
@@ -9665,7 +9696,8 @@ ${USAGE}
       prices: priceTable.prices,
       compare: options.compare,
       workflowRuns,
-      budget
+      budget,
+      labels: repositoryMetricsLabels()
     })
   );
   return EXIT_OK;

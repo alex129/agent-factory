@@ -2,7 +2,7 @@ import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs'
 import { QUALITY_KEYS, renderRunMetricsComment } from './run-metrics-block.mjs';
 import { budgetThreshold, isOverBudget } from './run-metrics-budget.mjs';
 import { MINUTE_MS, roundToOneDecimal, spanDuration } from './run-metrics-time.mjs';
-import { EMPTY_CELL, formatDollars, formatTotalDollars, PHASES, renderTokensTable, repositoryMetricsLabels } from './run-metrics-tokens.mjs';
+import { EMPTY_CELL, formatDollars, formatTotalDollars, PHASES, renderTokensTable, repositoryMetricsLabels, tokenTextsOf } from './run-metrics-tokens.mjs';
 
 const SECTION_HEADING_KEY = 'reports.sections.metrics';
 const BLOCK_SEPARATOR = '\n\n';
@@ -21,11 +21,11 @@ const BUDGET_PLACEHOLDERS = { cost: '<cost>', threshold: '<threshold>', size: '<
 
 const bulletPrefix = (label) => `- ${label}:`;
 
-export function postMergeBugsPrefix(labels = repositoryMetricsLabels()) {
+export function postMergeBugsPrefix(labels) {
 	return bulletPrefix(labels.post_merge_bugs);
 }
 
-export function qualitySignalsPrefix(labels = repositoryMetricsLabels()) {
+export function qualitySignalsPrefix(labels) {
 	return bulletPrefix(labels.quality_signals);
 }
 
@@ -147,19 +147,19 @@ function bulletLines(block, costs, budget, labels) {
 	].join('\n');
 }
 
-export function renderMetricsSection(
-	block,
-	costs = null,
-	budget = null,
-	heading = resolveProjectKey(loadRepositoryBinding(), SECTION_HEADING_KEY),
-	labels = repositoryMetricsLabels(),
-) {
+export function repositorySectionTexts() {
+	const binding = loadRepositoryBinding();
+	return { ...tokenTextsOf(binding), heading: resolveProjectKey(binding, SECTION_HEADING_KEY) };
+}
+
+export function renderMetricsSection(block, costs = null, budget = null, texts = repositorySectionTexts()) {
+	const { heading, labels } = texts;
 	const parts = [
 		`## ${heading}`,
 		phasesTable(block.phases, labels),
 		...(block.rounds.length === 0 ? [] : [roundsTable(block.rounds, labels)]),
 		bulletLines(block, costs, budget, labels),
-		renderTokensTable(block.tokens, costs, undefined, labels).replace(TRAILING_NEWLINE, ''),
+		renderTokensTable(block.tokens, costs, texts).replace(TRAILING_NEWLINE, ''),
 		renderRunMetricsComment(block),
 	];
 	return `${parts.join(BLOCK_SEPARATOR)}\n`;
