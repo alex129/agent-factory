@@ -14,7 +14,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, matchesGlob } from 'node:path';
+import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
@@ -110,15 +110,6 @@ const BLOCK_PLACEMENTS = [
 		outputs: ['.claude/skills/explore/SKILL.md', '.codex/skills/explore/SKILL.md'],
 	},
 ];
-const GIT_ENV = {
-	...process.env,
-	GIT_CONFIG_GLOBAL: '/dev/null',
-	GIT_CONFIG_NOSYSTEM: '1',
-	GIT_AUTHOR_NAME: 'Binding Test',
-	GIT_AUTHOR_EMAIL: 'binding@test.invalid',
-	GIT_COMMITTER_NAME: 'Binding Test',
-	GIT_COMMITTER_EMAIL: 'binding@test.invalid',
-};
 
 const roots = [];
 
@@ -316,55 +307,6 @@ function indentedBlock(block, indentation) {
 		.split('\n')
 		.map((line) => (line === '' ? '' : `${indentation}${line}`))
 		.join('\n');
-}
-
-function git(repo, ...args) {
-	const result = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], {
-		cwd: repo,
-		env: GIT_ENV,
-		encoding: 'utf8',
-	});
-	assert.equal(result.status, 0, `git ${args.join(' ')} failed: ${result.stderr}`);
-	return result.stdout.trim();
-}
-
-const PACKAGE_MANAGER_STUB = ['#!/bin/sh', 'if [ "$1" = "harness:build" ]; then exec node agent-factory/scripts/build.mjs; fi', 'exit 0', ''].join(
-	'\n',
-);
-
-function packageManagerStubDir() {
-	const bin = tempDir('project-binding-bin-');
-	writeFileSync(join(bin, 'pnpm'), PACKAGE_MANAGER_STUB, { mode: 0o755 });
-	return bin;
-}
-
-function runHook(root, hook) {
-	const env = { ...GIT_ENV, PATH: `${packageManagerStubDir()}:${process.env.PATH ?? ''}` };
-	return spawnSync('sh', ['-e', hook], { cwd: root, env, encoding: 'utf8' });
-}
-
-function createCommittedRunnableRepoCopy() {
-	const root = createRunnableRepoCopy();
-	cpSync(join(REPO_ROOT, '.husky'), join(root, '.husky'), { recursive: true });
-	const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
-	assert.equal(build.status, 0, `build failed: ${build.stderr}`);
-	git(root, 'init', '-q', '-b', 'main');
-	git(root, 'add', '-A');
-	git(root, 'commit', '-q', '-m', 'base');
-	return root;
-}
-
-function workflowFilters(workflowFile) {
-	const workflow = parseYaml(committed(workflowFile));
-	const step = Object.values(workflow.jobs)
-		.flatMap((job) => job.steps ?? [])
-		.find((candidate) => candidate.id === 'filter');
-	assert.ok(step, `${workflowFile} has no paths filter step`);
-	return parseYaml(step.with.filters);
-}
-
-function filterMatches(patterns, file) {
-	return patterns.some((pattern) => typeof pattern === 'string' && matchesGlob(file, pattern));
 }
 
 function snapshotFiles(root, relativeDir) {
@@ -1987,8 +1929,6 @@ describe('harness issues section of the reports', () => {
 
 const CHANGED_BACKEND_TEST_COMMAND = 'zzrun backend-suite --changed-once';
 const SOURCE_DIRS = ['agent-factory/roles', 'agent-factory/skills', '.agents/skills'];
-const HARNESS_CI_WORKFLOW = '.github/workflows/tests.yml';
-const PRE_COMMIT_HOOK = '.husky/pre-commit';
 const RULE_APP_GITATTRIBUTE = /^apps\/(.+)\/AGENTS\.md linguist-generated=true$/;
 const CHANGED_PRODUCT = { name: 'Zzproduct', description: 'field operations platform for zz teams.', agents_title: 'Zzproduct Workspace' };
 const CHANGED_CODE_ROOTS = ['zzsrc/', 'zzlib/'];
