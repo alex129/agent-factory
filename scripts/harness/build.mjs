@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -9,8 +10,10 @@ import {
 	HARNESS_ENVIRONMENT_PATHS,
 	loadProjectBinding,
 	renderProjectBlocks,
+	renderProjectSlots,
 	renderProjectTokens,
 	resolveProjectKey,
+	resolveProjectRoot,
 } from './project-binding.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -20,24 +23,56 @@ export function getRepoRoot() {
 }
 
 export const CORE_DIR_NAME = 'agent-factory';
+export const INSTALLED_CORE_DIR = '.agent-factory/core';
+export const CORE_MANIFEST_FILE = '.agent-factory/core.sha256';
 const PROJECT_HOOKS_DIR = path.join('harness', 'hooks');
 const PROJECT_SKILLS_DIR = path.join('.agents', 'skills');
+const PROJECT_SLOTS_DIR = path.join('harness', 'slots');
 const PROJECT_HOOK_PATH = '$CLAUDE_PROJECT_DIR/harness/hooks';
+const PROJECT_HOOKS_ORIGIN = 'harness/project.yaml › hooks';
+const HOOK_EXTENSION = '.sh';
 
 export function coreDirOf(repoRoot) {
-	return path.join(repoRoot, CORE_DIR_NAME);
-}
-
-export function resolveSourceRoots(projectRoot) {
-	throw new Error(`resolveSourceRoots(${projectRoot}) is not implemented`);
+	const installed = path.join(repoRoot, INSTALLED_CORE_DIR);
+	return fs.existsSync(installed) ? installed : path.join(repoRoot, CORE_DIR_NAME);
 }
 
 export function assertNoSourceCollision(kind, coreNames, projectNames) {
-	throw new Error(`assertNoSourceCollision(${kind}, ${coreNames.length}, ${projectNames.length}) is not implemented`);
+	const shared = coreNames.filter((name) => projectNames.includes(name));
+	if (shared.length > 0) {
+		throw new Error(`${kind} name collision: ${shared.join(', ')} exists in both the core and the project; rename the project ${kind}`);
+	}
+}
+
+function hookNamesIn(dir) {
+	if (!fs.existsSync(dir)) return [];
+	return fs
+		.readdirSync(dir)
+		.filter((file) => file.endsWith(HOOK_EXTENSION))
+		.map((file) => file.slice(0, -HOOK_EXTENSION.length));
+}
+
+function skillNamesIn(dir) {
+	if (!fs.existsSync(dir)) return [];
+	return fs.readdirSync(dir).filter((name) => fs.statSync(path.join(dir, name)).isDirectory());
+}
+
+function assertSourceRootsDisjoint(repoRoot) {
+	const coreDir = coreDirOf(repoRoot);
+	assertNoSourceCollision('skill', skillNamesIn(path.join(coreDir, 'skills')), skillNamesIn(path.join(repoRoot, PROJECT_SKILLS_DIR)));
+	assertNoSourceCollision('hook', hookNamesIn(path.join(coreDir, 'hooks')), hookNamesIn(path.join(repoRoot, PROJECT_HOOKS_DIR)));
+}
+
+export function readCoreHashes(projectRoot) {
+	const entries = readDirFiles(path.join(projectRoot, INSTALLED_CORE_DIR), '')
+		.map((entry) => [entry.path, createHash('sha256').update(entry.content).digest('hex')])
+		.sort(([first], [second]) => (first < second ? -1 : 1));
+	return new Map(entries);
 }
 
 export function writeCoreManifest(projectRoot) {
-	throw new Error(`writeCoreManifest(${projectRoot}) is not implemented`);
+	const lines = [...readCoreHashes(projectRoot)].map(([file, hash]) => `${hash}  ${file}`);
+	fs.writeFileSync(path.join(projectRoot, CORE_MANIFEST_FILE), `${lines.join('\n')}\n`);
 }
 
 function skillRoots(repoRoot) {
@@ -53,23 +88,50 @@ function findSkillFile(repoRoot, name) {
 	return root === undefined ? path.join(repoRoot, PROJECT_SKILLS_DIR, name, 'SKILL.md') : path.join(root, name, 'SKILL.md');
 }
 
-function findHookFile(repoRoot, name) {
-	return [path.join(coreDirOf(repoRoot), 'hooks'), path.join(repoRoot, PROJECT_HOOKS_DIR)].find((dir) => fs.existsSync(path.join(dir, `${name}.sh`)));
+function hookNameOf(hook) {
+	return hook.trim().split(/\s+/)[0];
 }
 
-function projectHookNames(repoRoot, coreHooksDir) {
-	const projectDir = path.join(repoRoot, PROJECT_HOOKS_DIR);
-	if (!fs.existsSync(projectDir)) return new Set();
-	return new Set(
-		fs
-			.readdirSync(projectDir)
-			.filter((file) => file.endsWith('.sh') && !fs.existsSync(path.join(coreHooksDir, file)))
-			.map((file) => file.slice(0, -'.sh'.length)),
-	);
+function hookFileOf(repoRoot, projectHooks, name) {
+	const dir = projectHooks.has(name) ? path.join(repoRoot, PROJECT_HOOKS_DIR) : path.join(coreDirOf(repoRoot), 'hooks');
+	const file = path.join(dir, `${name}${HOOK_EXTENSION}`);
+	return fs.existsSync(file) ? file : undefined;
+}
+
+function hookOrigin(projectHooks, name) {
+	return projectHooks.has(name) ? PROJECT_HOOKS_ORIGIN : 'harness/roles.yaml';
+}
+
+function hookDirLabel(projectHooks, name) {
+	return projectHooks.has(name) ? 'harness/hooks' : `${INSTALLED_CORE_DIR}/hooks`;
 }
 
 function hookCommandPath(name, claude) {
 	return claude.project_hooks?.has(name) ? PROJECT_HOOK_PATH : claude.hook_path;
+}
+
+function withProjectHooks(neutral, binding) {
+	const declared = binding.hooks ?? {};
+	const roleHooks = declared.roles ?? {};
+	for (const role of Object.keys(roleHooks)) {
+		if (neutral.roles[role] === undefined) throw new Error(`${PROJECT_HOOKS_ORIGIN} › roles names role "${role}", which roles.yaml does not declare`);
+	}
+	const projectHooks = new Set(
+		[...(declared.global ?? []), ...(declared.session_start ?? []), ...(declared.stop ?? []), ...Object.values(roleHooks).flat()].map(hookNameOf),
+	);
+	const roles = Object.fromEntries(
+		Object.entries(neutral.roles).map(([role, config]) => [role, { ...config, hooks: [...(config.hooks ?? []), ...(roleHooks[role] ?? [])] }]),
+	);
+	return {
+		...neutral,
+		roles,
+		global_hooks: [...(neutral.global_hooks ?? []), ...(declared.global ?? [])],
+		global_start_hooks: [...(neutral.global_start_hooks ?? []), ...(declared.session_start ?? [])],
+		project_stop_hooks: declared.stop ?? [],
+		project_global_hooks: declared.global ?? [],
+		project_role_hooks: roleHooks,
+		project_hooks: projectHooks,
+	};
 }
 
 const REVIEW_PANEL_ROLES = ['reviewer', 'reviewer-security', 'design-reviewer', 'finding-verifier'];
@@ -196,15 +258,19 @@ function readRoleBody(coreDir, role) {
 	return resolveRoleIncludes(fs.readFileSync(path.join(rolesDir, `${role}.md`), 'utf8'), roleIncludeReader(rolesDir));
 }
 
-function renderProjectText(text, binding, file) {
-	return renderProjectTokens(renderProjectBlocks(text, binding, PROJECT_BLOCK_RENDERERS, file), binding, file);
+function renderProjectText(text, binding, file, slotsDir) {
+	const withSlots = slotsDir === undefined ? text : renderProjectSlots(text, slotsDir);
+	return renderProjectTokens(renderProjectBlocks(withSlots, binding, PROJECT_BLOCK_RENDERERS, file), binding, file);
 }
 
 const INLINE_INCLUDE_TOKEN = /\{\{include:[a-z0-9-]+\}\}/g;
 
 function renderRole(coreDir, role, binding, providerTokens, batch) {
 	const file = `harness/roles/${role}.md`;
-	const rendered = renderBatchText(renderRoleBody(renderProjectText(readRoleBody(coreDir, role), binding, file), providerTokens), batch);
+	const rendered = renderBatchText(
+		renderRoleBody(renderProjectText(readRoleBody(coreDir, role), binding, file, batch.slotsDir), providerTokens),
+		batch,
+	);
 	assertTokensResolved(rendered.replace(INLINE_INCLUDE_TOKEN, ''), file);
 	return rendered;
 }
@@ -231,7 +297,7 @@ function skillTokens(provider, roleTokens) {
 function renderSkillText(entry, name, tokens, binding, batch) {
 	const text = entry.content.toString('utf8');
 	if (!PROCESS_SKILLS.includes(name)) return renderRoleBody(text, tokens.skill);
-	const rendered = renderBatchText(renderRoleBody(renderProjectText(text, binding, entry.path), tokens.process), batch);
+	const rendered = renderBatchText(renderRoleBody(renderProjectText(text, binding, entry.path, batch.slotsDir), tokens.process), batch);
 	assertTokensResolved(rendered, entry.path);
 	return rendered;
 }
@@ -339,7 +405,7 @@ function withProjectRoleSkills(neutral, binding, repoRoot) {
 	return { ...neutral, roles };
 }
 
-export const PROCESS_SKILLS = ['task', 'deliver-pr', 'code-review-pr', 'proposer-routine-procedure', 'plan-audit', 'explore'];
+export const PROCESS_SKILLS = ['task', 'deliver-pr', 'code-review-pr', 'proposer-routine-procedure', 'plan-audit', 'explore', 'setup'];
 
 export const HARNESS_ENVIRONMENT = {
 	id: HARNESS_ENVIRONMENT_ID,
@@ -501,6 +567,10 @@ function gitattributesEntries(ruleApps) {
 		'.claude/rules/** linguist-generated=true',
 		'.claude/settings.json linguist-generated=true',
 		'.agent-factory/binding.json linguist-generated=true',
+		'.agent-factory/core/** linguist-generated=true',
+		'.agent-factory/bin/** linguist-generated=true',
+		'.agent-factory/core.sha256 linguist-generated=true',
+		'.agent-factory/version linguist-generated=true',
 		'CLAUDE.md linguist-generated=true',
 		'.codex/agents/** linguist-generated=true',
 		`${CODEX_MODES_DIR}/** linguist-generated=true`,
@@ -516,6 +586,7 @@ function gitattributesEntries(ruleApps) {
 const GITIGNORE_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
 const GITIGNORE_END = '# END harness-generated';
 const GITIGNORE_ENTRIES = [
+	'.agent-factory/previous/',
 	'.codex/sessions/',
 	'.codex/history/',
 	'.codex/history.jsonl',
@@ -549,8 +620,10 @@ function readDirFiles(absDir, relBase) {
 
 function roleHookCommand(hook, claude, repoRoot) {
 	const [name, ...args] = hook.trim().split(/\s+/);
-	if (findHookFile(repoRoot, name) === undefined) {
-		throw new Error(`harness/roles.yaml lists role hook "${name}" but harness/hooks/${name}.sh does not exist`);
+	if (hookFileOf(repoRoot, claude.project_hooks, name) === undefined) {
+		throw new Error(
+			`${hookOrigin(claude.project_hooks, name)} lists role hook "${name}" but ${hookDirLabel(claude.project_hooks, name)}/${name}.sh does not exist`,
+		);
 	}
 	return [`${hookCommandPath(name, claude)}/${name}.sh`, ...args].join(' ');
 }
@@ -615,6 +688,7 @@ function renderProjectSkillsSection(repoRoot, skills, skillsDir, binding) {
 	return `${PROJECT_SKILLS_HEADING}\n\n${PROJECT_SKILLS_INTRO}\n\n${lines.join('\n')}\n`;
 }
 
+const NO_BATCH_SKILLS = 'None';
 const BATCH_SKILLS_TOKEN = /\{\{batch-skills:([^.{}]*)\.([^{}]*)\}\}/g;
 
 function isPlainMapping(value) {
@@ -630,7 +704,6 @@ function readRoleBatchSkills(role, roleConfig, skillsSourceDirs) {
 		if (!Array.isArray(skills) || skills.some((name) => typeof name !== 'string' || name.trim() === '')) {
 			throw new Error(`harness/roles.yaml role "${role}" batch_skills "${batch}" must be a list of skill names`);
 		}
-		if (skills.length === 0) throw new Error(`harness/roles.yaml role "${role}" batch_skills "${batch}" names no skill path`);
 		for (const name of skills) {
 			if (!registered.includes(name)) {
 				throw new Error(`harness/roles.yaml role "${role}" batch_skills "${batch}" names skill "${name}", which is not in the role's \`skills:\``);
@@ -664,7 +737,9 @@ export function renderBatchSkillsTokens(text, batchSkills, skillsDir, referenced
 			throw new Error(`${token} names batch "${batch}", which role "${role}" does not declare in its batch_skills`);
 		}
 		referencedBatches.add(`${role}.${batch}`);
-		return batchSkills[role][batch].map((name) => `\`${skillsDir}/${name}/SKILL.md\``).join(`\n${lineIndentBefore(text, offset)}`);
+		const names = batchSkills[role][batch];
+		if (names.length === 0) return NO_BATCH_SKILLS;
+		return names.map((name) => `\`${skillsDir}/${name}/SKILL.md\``).join(`\n${lineIndentBefore(text, offset)}`);
 	});
 }
 
@@ -681,7 +756,12 @@ function assertBatchesReferenced(batchSkills, referencedBatches) {
 }
 
 function batchSkillsContext(neutral, repoRoot, skillsDir) {
-	return { skills: readBatchSkills(neutral, skillRoots(repoRoot)), skillsDir, referenced: new Set() };
+	return {
+		skills: readBatchSkills(neutral, skillRoots(repoRoot)),
+		skillsDir,
+		referenced: new Set(),
+		slotsDir: path.join(repoRoot, PROJECT_SLOTS_DIR),
+	};
 }
 
 function renderBatchText(text, batch) {
@@ -698,8 +778,10 @@ function readHookList(neutral, repoRoot, key, label) {
 		throw new Error(`harness/roles.yaml \`${key}\` must be a list of hook names`);
 	}
 	for (const name of hooks) {
-		if (findHookFile(repoRoot, name) === undefined) {
-			throw new Error(`harness/roles.yaml lists ${label} "${name}" but harness/hooks/${name}.sh does not exist`);
+		if (hookFileOf(repoRoot, neutral.project_hooks, name) === undefined) {
+			throw new Error(
+				`${hookOrigin(neutral.project_hooks, name)} lists ${label} "${name}" but ${hookDirLabel(neutral.project_hooks, name)}/${name}.sh does not exist`,
+			);
 		}
 	}
 	return hooks;
@@ -709,8 +791,36 @@ const readGlobalHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, '
 
 const readGlobalPostHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_post_hooks', 'global post hook');
 
-const CODEX_DISPATCH_SOURCE = 'harness/hooks/codex-dispatch.sh';
+const CODEX_DISPATCH_SOURCE = `${INSTALLED_CORE_DIR}/hooks/codex-dispatch.sh`;
 const CODEX_DISPATCH_CASE = /^\s*case\s/m;
+const CODEX_DISPATCH_GLOBAL_MARKER = '# project-global-hooks\n';
+const CODEX_DISPATCH_ROLE_MARKER = '# project-role-hooks\n';
+
+function dispatchProjectHookLine(hook) {
+	const [name, ...args] = hook.trim().split(/\s+/);
+	return ['run_project_hook', `${name}${HOOK_EXTENSION}`, ...args].join(' ');
+}
+
+function dispatchRoleArms(roleHooks) {
+	const arms = Object.entries(roleHooks)
+		.filter(([, hooks]) => hooks.length > 0)
+		.map(([role, hooks]) => [`  ${role})`, ...hooks.map((hook) => `    ${dispatchProjectHookLine(hook)}`), '    ;;'].join('\n'));
+	return arms.length === 0 ? '' : `case "$agent_type" in\n${arms.join('\n')}\nesac\n`;
+}
+
+function renderCodexDispatch(dispatch, neutral) {
+	const globalLines = neutral.project_global_hooks.map((hook) => `${dispatchProjectHookLine(hook)}\n`).join('');
+	const roleArms = dispatchRoleArms(neutral.project_role_hooks);
+	for (const [marker, content] of [
+		[CODEX_DISPATCH_GLOBAL_MARKER, globalLines],
+		[CODEX_DISPATCH_ROLE_MARKER, roleArms],
+	]) {
+		if (content !== '' && !dispatch.includes(marker)) {
+			throw new Error(`${CODEX_DISPATCH_SOURCE} has no \`${marker.trim()}\` line where the project hooks of ${PROJECT_HOOKS_ORIGIN} are dispatched`);
+		}
+	}
+	return dispatch.replace(CODEX_DISPATCH_GLOBAL_MARKER, () => globalLines).replace(CODEX_DISPATCH_ROLE_MARKER, () => roleArms);
+}
 
 function codexDispatchRunsHook(dispatch, name) {
 	const caseStart = dispatch.search(CODEX_DISPATCH_CASE);
@@ -733,11 +843,14 @@ const readGlobalSessionHooks = (neutral, repoRoot) => readHookList(neutral, repo
 
 const readGlobalStartHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_start_hooks', 'global start hook');
 
+const readProjectStopHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'project_stop_hooks', 'stop hook');
+
 const readGlobalHandbackHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, 'global_handback_hooks', 'global handback hook');
 
 const SETTINGS_HANDBACK_MATCHER = 'SubagentHandback';
 const SETTINGS_SESSION_EVENTS = ['UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop'];
 const SETTINGS_START_EVENT = 'SessionStart';
+const SETTINGS_STOP_EVENT = 'Stop';
 
 function commandHooks(hookNames, claude) {
 	return hookNames.map((hook) => ({
@@ -787,21 +900,27 @@ function readSettingsPermissionsAllow(claude) {
 	return allow;
 }
 
-function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, handbackHooks = [], startHooks }, claude) {
+function withStopHooks(events, stopHooks, claude) {
+	if (stopHooks.length === 0) return events;
+	return { ...events, [SETTINGS_STOP_EVENT]: [...(events[SETTINGS_STOP_EVENT] ?? []), { hooks: commandHooks(stopHooks, claude) }] };
+}
+
+function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, handbackHooks = [], startHooks, stopHooks = [] }, claude) {
 	const preToolHooks = [...globalHooks, ...(neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
 	const env = readSettingsEnv(claude);
 	const allow = readSettingsPermissionsAllow(claude);
+	const events = {
+		PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
+		...postToolHookEvent([...postHooks, ...sessionHooks], claude),
+		...sessionHookEvents(sessionHooks, claude),
+		...startHookEvent(startHooks, claude),
+	};
 	const settings = {
 		plansDirectory: SETTINGS_PLANS_DIRECTORY,
 		agent: SETTINGS_MAIN_AGENT,
 		...(Object.keys(env).length > 0 ? { env } : {}),
 		...(allow.length > 0 ? { permissions: { allow } } : {}),
-		hooks: {
-			PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
-			...postToolHookEvent([...postHooks, ...sessionHooks], claude),
-			...sessionHookEvents(sessionHooks, claude),
-			...startHookEvent(startHooks, claude),
-		},
+		hooks: withStopHooks(events, stopHooks, claude),
 	};
 	return `${JSON.stringify(settings, null, '\t')}\n`;
 }
@@ -1098,10 +1217,20 @@ function buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices
 	return `${lines.join('\n')}\n`;
 }
 
+function readTextOrEmpty(absPath) {
+	return fs.existsSync(absPath) ? readText(absPath) : '';
+}
+
+function loadNeutralRoles(repoRoot, binding) {
+	assertSourceRootsDisjoint(repoRoot);
+	const core = parseYaml(readText(path.join(coreDirOf(repoRoot), 'roles.yaml')));
+	return withProjectHooks(withProjectRoleSkills(core, binding, repoRoot), binding);
+}
+
 export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
 	const harnessDir = path.join(repoRoot, 'harness');
 	const coreDir = coreDirOf(repoRoot);
-	const neutral = withProjectRoleSkills(parseYaml(readText(path.join(coreDir, 'roles.yaml'))), binding, repoRoot);
+	const neutral = loadNeutralRoles(repoRoot, binding);
 	const codex = parseYaml(readText(path.join(coreDir, 'providers', 'codex.yaml')));
 	const appendices = renderCodexRoleAppendices(binding);
 	const batch = batchSkillsContext(neutral, repoRoot, CODEX_SKILLS_DIR);
@@ -1133,10 +1262,13 @@ export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRo
 	});
 
 	const dispatch = readText(path.join(coreDir, 'hooks', 'codex-dispatch.sh'));
-	assertCodexDispatchRunsGlobalHooks(readGlobalHooks(neutral, repoRoot), dispatch);
+	assertCodexDispatchRunsGlobalHooks(
+		readGlobalHooks(neutral, repoRoot).filter((name) => !neutral.project_hooks.has(name)),
+		dispatch,
+	);
 	files.push({
 		path: '.codex/hooks/dispatch.sh',
-		content: Buffer.from(dispatch, 'utf8'),
+		content: Buffer.from(renderCodexDispatch(dispatch, neutral), 'utf8'),
 		mode: CODEX_EXECUTABLE_MODE,
 	});
 
@@ -1161,7 +1293,7 @@ export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRo
 
 	files.push({
 		path: '.gitignore',
-		content: Buffer.from(applyGitignore(readText(path.join(repoRoot, '.gitignore'))), 'utf8'),
+		content: Buffer.from(applyGitignore(readTextOrEmpty(path.join(repoRoot, '.gitignore'))), 'utf8'),
 	});
 
 	return {
@@ -1174,10 +1306,10 @@ export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRo
 export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
 	const harnessDir = path.join(repoRoot, 'harness');
 	const coreDir = coreDirOf(repoRoot);
-	const neutral = withProjectRoleSkills(parseYaml(readText(path.join(coreDir, 'roles.yaml'))), binding, repoRoot);
+	const neutral = loadNeutralRoles(repoRoot, binding);
 	const claude = {
 		...parseYaml(readText(path.join(coreDir, 'providers', 'claude.yaml'))),
-		project_hooks: projectHookNames(repoRoot, path.join(coreDir, 'hooks')),
+		project_hooks: neutral.project_hooks,
 	};
 	const ruleApps = ruleAppsFromBinding(binding);
 	const batch = batchSkillsContext(neutral, repoRoot, CLAUDE_SKILLS_DIR);
@@ -1223,6 +1355,7 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 					sessionHooks: readGlobalSessionHooks(neutral, repoRoot),
 					handbackHooks: readGlobalHandbackHooks(neutral, repoRoot),
 					startHooks: readGlobalStartHooks(neutral, repoRoot),
+					stopHooks: readProjectStopHooks(neutral, repoRoot),
 				},
 				claude,
 			),
@@ -1237,7 +1370,7 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 
 	files.push({
 		path: '.gitattributes',
-		content: Buffer.from(applyGitattributes(readText(path.join(repoRoot, '.gitattributes')), ruleApps), 'utf8'),
+		content: Buffer.from(applyGitattributes(readTextOrEmpty(path.join(repoRoot, '.gitattributes')), ruleApps), 'utf8'),
 	});
 
 	return {
@@ -1329,12 +1462,16 @@ export function checkManifest(repoRoot, manifest) {
 	return problems;
 }
 
+const ENTRY_FILE_NAME = 'build.mjs';
+
 function isMain() {
-	return process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+	return (
+		process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href && path.basename(process.argv[1]) === ENTRY_FILE_NAME
+	);
 }
 
 if (isMain()) {
-	const repoRoot = getRepoRoot();
+	const repoRoot = resolveProjectRoot(process.cwd());
 	const manifest = buildManifest(repoRoot);
 	writeManifest(repoRoot, manifest);
 	console.log(`harness:build -> ${manifest.files.length} files written, retired ${manifest.deletions.join(', ')}`);

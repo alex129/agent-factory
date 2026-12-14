@@ -2,7 +2,7 @@ global_hooks: [danger-guard]
 global_post_hooks: []
 global_session_hooks: [record-agent-session]
 global_handback_hooks: [require-report]
-global_start_hooks: [start-otel-receiver, start-docker]
+global_start_hooks: [start-otel-receiver]
 roles:
   leader:
     tier: orchestrator
@@ -23,13 +23,6 @@ roles:
     can-verify: false
     skills:
       - explore
-      - emil-design-eng
-      - animate
-      - pick-ui-library
-      - mobile-native-feel
-      - choreograph
-      - gestures
-      - impeccable
     batch_skills:
       artifact: [explore]
   test-writer:
@@ -39,8 +32,7 @@ roles:
     session_hooks: []
     can-edit-source: true
     can-verify: false
-    skills:
-      - break-ui
+    skills: []
   reviewer:
     tier: prime
     effort: rigorous
@@ -48,12 +40,7 @@ roles:
     session_hooks: []
     can-edit-source: false
     can-verify: false
-    skills:
-      - emil-design-eng
-      - review-animations
-      - animation-performance
-      - mobile-native-feel
-      - impeccable
+    skills: []
   design-reviewer:
     tier: support
     effort: rigorous
@@ -61,8 +48,7 @@ roles:
     session_hooks: []
     can-edit-source: false
     can-verify: false
-    skills:
-      - review-animations
+    skills: []
   proposal-reviewer:
     tier: prime
     effort: rigorous

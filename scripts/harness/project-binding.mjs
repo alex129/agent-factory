@@ -1,19 +1,21 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { parse as parseYamlText } from 'yaml';
+import { repositoryRoot } from '../../hooks/lib/project-root.mjs';
 import { PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
 
 export { PROJECT_BINDING_FILE };
 export const HARNESS_ENVIRONMENT_ID = 'harness';
 export const HARNESS_ENVIRONMENT_PATHS = ['harness/', 'agent-factory/', '.agents/skills/', '.claude/routines/', 'docs/harness/'];
 
-export const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+export const resolveProjectRoot = repositoryRoot;
 
 const TOML_BREAKING_SEQUENCE = "'''";
 const PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
 const PROJECT_BLOCK_LINE = /^\{\{project-block:(.*)\}\}$/;
 const PROJECT_IF_LINE = /^(\s*)\{\{project-if:([^}]*)\}\} (.*)$/;
+const PROJECT_SLOT_TOKEN = /\{\{project-slot:([a-z0-9-]+)\}\}/g;
+const PROJECT_SLOT_LINE = /^\s*\{\{project-slot:([a-z0-9-]+)\}\}\s*$/;
 const ANY_TOKEN = /\{\{[^{}]*\}\}/g;
 const LIST_SEPARATOR = ', ';
 const LITERAL_ENVIRONMENT_FIELDS = ['id', 'label', 'tasks_rank'];
@@ -110,7 +112,17 @@ const MIGRATIONS_SCHEMA = shape({
 	rollback_runbook_url: STRING,
 });
 
+export const HOOKS_BINDING_SCHEMA = optional(
+	strictShape({
+		session_start: optional(STRINGS),
+		stop: optional(STRINGS),
+		global: optional(STRINGS),
+		roles: optional({ type: 'map', of: STRINGS }),
+	}),
+);
+
 const BINDING_SCHEMA = shape({
+	hooks: HOOKS_BINDING_SCHEMA,
 	product: shape({ name: STRING, description: STRING, agents_title: STRING, per_developer_connectors: STRINGS }),
 	toolchain: shape({ package_manager: STRING, unit_test_runner: STRING }),
 	environments: listOf(ENVIRONMENT_SCHEMA, 'id'),
@@ -222,11 +234,6 @@ export function validateProjectBinding(binding) {
 	assertNoTomlBreakingValue(binding, '');
 }
 
-function parseYamlText(text) {
-	const { parse } = createRequire(import.meta.url)('yaml');
-	return parse(text);
-}
-
 function holdsReference(value) {
 	return typeof value === 'string' && new RegExp(PROJECT_TOKEN.source).test(value);
 }
@@ -293,8 +300,9 @@ export function loadProjectBinding(repoRoot) {
 const repositoryBindingCache = new Map();
 
 export function loadRepositoryBinding() {
-	if (!repositoryBindingCache.has(REPOSITORY_ROOT)) repositoryBindingCache.set(REPOSITORY_ROOT, loadProjectBinding(REPOSITORY_ROOT));
-	return repositoryBindingCache.get(REPOSITORY_ROOT);
+	const root = resolveProjectRoot(process.cwd());
+	if (!repositoryBindingCache.has(root)) repositoryBindingCache.set(root, loadProjectBinding(root));
+	return repositoryBindingCache.get(root);
 }
 
 export function environmentsByTasksRank(binding) {
@@ -413,23 +421,25 @@ export function assertTokensResolved(text, file) {
 	if (tokens.length > 0) throw new Error(`${file}: unresolved token(s) ${[...new Set(tokens)].join(', ')}`);
 }
 
-export const HOOKS_BINDING_SCHEMA = optional(
-	strictShape({
-		session_start: optional(STRINGS),
-		stop: optional(STRINGS),
-		global: optional(STRINGS),
-		roles: optional({ type: 'map', of: STRINGS }),
-	}),
-);
-
 export function validateHooksSection(hooks) {
-	throw new Error(`validateHooksSection(${JSON.stringify(hooks)}) is not implemented`);
+	validateAgainst(hooks, HOOKS_BINDING_SCHEMA, 'hooks');
 }
 
-export function renderProjectSlots(text, slotsDir, file) {
-	throw new Error(`renderProjectSlots(${text.length}, ${slotsDir}, ${file}) is not implemented`);
+function readProjectSlot(slotsDir, name) {
+	const file = path.join(slotsDir, `${name}.md`);
+	return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\s+$/, '') : '';
 }
 
-export function resolveProjectRoot(cwd) {
-	throw new Error(`resolveProjectRoot(${cwd}) is not implemented`);
+export function renderProjectSlots(text, slotsDir) {
+	return text
+		.split('\n')
+		.flatMap((line) => {
+			const own = line.match(PROJECT_SLOT_LINE);
+			if (own !== null) {
+				const slot = readProjectSlot(slotsDir, own[1]);
+				return slot === '' ? [] : [slot];
+			}
+			return [line.replace(PROJECT_SLOT_TOKEN, (_token, name) => readProjectSlot(slotsDir, name))];
+		})
+		.join('\n');
 }

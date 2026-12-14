@@ -1,15 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { buildManifest, CORE_DIR_NAME, checkManifest, getRepoRoot, PROCESS_SKILLS } from './build.mjs';
-import { loadProjectBinding } from './project-binding.mjs';
+import { buildManifest, CORE_MANIFEST_FILE, checkManifest, coreDirOf, INSTALLED_CORE_DIR, PROCESS_SKILLS, readCoreHashes } from './build.mjs';
+import { loadProjectBinding, resolveProjectRoot } from './project-binding.mjs';
 
 const SKILLS_DIR = '.agents/skills';
-const CORE_SKILLS_DIR = `${CORE_DIR_NAME}/skills`;
-const GENERIC_ROLES_DIR = `${CORE_DIR_NAME}/roles`;
 const MARKDOWN_EXTENSION = '.md';
-const PROVIDERS_DIR = `${CORE_DIR_NAME}/providers`;
 const YAML_EXTENSION = '.yaml';
+const MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
 const PATH_SEPARATOR = '/';
 const SKILL_FILE = 'SKILL.md';
 const FRONTMATTER_BLOCK = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
@@ -21,8 +19,33 @@ const LEADING_NODE_PROPERTIES = /^(?:[!&]\S*[ \t]+)+/;
 const DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE =
 	'description is an unquoted plain scalar containing " #"; YAML drops the rest as a comment — quote it or use a ">" block scalar';
 
+function readManifestHashes(manifestFile) {
+	return new Map(
+		fs
+			.readFileSync(manifestFile, 'utf8')
+			.split('\n')
+			.map((line) => line.match(MANIFEST_LINE))
+			.filter((match) => match !== null)
+			.map((match) => [match[2], match[1]]),
+	);
+}
+
 export function checkCoreManifest(projectRoot) {
-	throw new Error(`checkCoreManifest(${projectRoot}) is not implemented`);
+	const installedDir = path.join(projectRoot, INSTALLED_CORE_DIR);
+	if (!fs.existsSync(installedDir)) return [];
+	const manifestFile = path.join(projectRoot, CORE_MANIFEST_FILE);
+	if (!fs.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
+	const expected = readManifestHashes(manifestFile);
+	const actual = readCoreHashes(projectRoot);
+	const problems = [];
+	for (const [file, hash] of expected) {
+		if (!actual.has(file)) problems.push(`${INSTALLED_CORE_DIR}/${file} is missing but ${CORE_MANIFEST_FILE} lists it`);
+		else if (actual.get(file) !== hash) problems.push(`${INSTALLED_CORE_DIR}/${file} differs from ${CORE_MANIFEST_FILE}`);
+	}
+	for (const file of actual.keys()) {
+		if (!expected.has(file)) problems.push(`${INSTALLED_CORE_DIR}/${file} is not listed in ${CORE_MANIFEST_FILE}`);
+	}
+	return problems;
 }
 
 function isIndentedOrBlank(line) {
@@ -72,6 +95,7 @@ function hasTruncatedDescription(skillFile) {
 }
 
 export function findSkillDescriptionProblems(skillsDir) {
+	if (!fs.existsSync(skillsDir)) return [];
 	return fs
 		.readdirSync(skillsDir, { withFileTypes: true })
 		.filter((entry) => entry.isDirectory())
@@ -99,21 +123,30 @@ function markdownFilesUnder(repoRoot, relativeDir) {
 		.map((entry) => path.posix.join(relativeDir, entry.split(path.sep).join('/')));
 }
 
-function providerFiles(repoRoot) {
-	const dir = path.join(repoRoot, PROVIDERS_DIR);
+function coreLayout(repoRoot) {
+	const coreDir = path.relative(repoRoot, coreDirOf(repoRoot)).split(path.sep).join(PATH_SEPARATOR);
+	return {
+		skills: path.posix.join(coreDir, 'skills'),
+		roles: path.posix.join(coreDir, 'roles'),
+		providers: path.posix.join(coreDir, 'providers'),
+	};
+}
+
+function providerFiles(repoRoot, providersDir) {
+	const dir = path.join(repoRoot, providersDir);
 	if (!fs.existsSync(dir)) return [];
 	return fs
 		.readdirSync(dir)
 		.filter((entry) => entry.endsWith(YAML_EXTENSION))
 		.sort()
-		.map((entry) => path.posix.join(PROVIDERS_DIR, entry));
+		.map((entry) => path.posix.join(providersDir, entry));
 }
 
-function genericTextFiles(repoRoot) {
-	const markdownFiles = [GENERIC_ROLES_DIR, ...PROCESS_SKILLS.map((name) => path.posix.join(CORE_SKILLS_DIR, name))].flatMap((dir) =>
+function genericTextFiles(repoRoot, layout) {
+	const markdownFiles = [layout.roles, ...PROCESS_SKILLS.map((name) => path.posix.join(layout.skills, name))].flatMap((dir) =>
 		markdownFilesUnder(repoRoot, dir),
 	);
-	return [...markdownFiles, ...providerFiles(repoRoot)];
+	return [...markdownFiles, ...providerFiles(repoRoot, layout.providers)];
 }
 
 function escapeRegExp(text) {
@@ -137,15 +170,12 @@ function wholeWordMatcher(term) {
 	return (line) => wordPattern.test(line);
 }
 
-function isRoleFile(file) {
-	return file.startsWith(`${GENERIC_ROLES_DIR}${PATH_SEPARATOR}`);
-}
-
 export function findGenericTextProblems(repoRoot, binding) {
+	const layout = coreLayout(repoRoot);
 	const projectMatchers = projectTermsOf(binding).map((term) => ({ kind: 'project', term, matches: termMatcher(term, binding.product.name) }));
 	const toolchainMatchers = toolchainTermsOf(binding).map((term) => ({ kind: 'toolchain', term, matches: wholeWordMatcher(term) }));
-	return genericTextFiles(repoRoot).flatMap((file) => {
-		const matchers = isRoleFile(file) ? [...projectMatchers, ...toolchainMatchers] : projectMatchers;
+	return genericTextFiles(repoRoot, layout).flatMap((file) => {
+		const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...projectMatchers, ...toolchainMatchers] : projectMatchers;
 		return fs
 			.readFileSync(path.join(repoRoot, file), 'utf8')
 			.split(/\r?\n/)
@@ -155,44 +185,56 @@ export function findGenericTextProblems(repoRoot, binding) {
 	});
 }
 
-function main() {
-	const repoRoot = getRepoRoot();
+export function runChecks(repoRoot, { log = console.log, error = console.error } = {}) {
+	const layout = coreLayout(repoRoot);
+	const coreProblems = checkCoreManifest(repoRoot);
+
+	if (coreProblems.length > 0) {
+		error(`harness:check found ${INSTALLED_CORE_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
+		for (const problem of coreProblems) error(`  - ${problem}`);
+		error('Run `node .agent-factory/bin/agent-factory.mjs update` to restore the core.');
+		return false;
+	}
+
 	const manifest = buildManifest(repoRoot);
 	const problems = checkManifest(repoRoot, manifest);
 
 	if (problems.length > 0) {
-		console.error('harness:check found drift between harness/ source and generated files:');
-		for (const problem of problems) console.error(`  - ${problem}`);
-		console.error('Run `pnpm harness:build` and commit the regenerated files.');
-		process.exit(1);
+		error('harness:check found drift between harness/ source and generated files:');
+		for (const problem of problems) error(`  - ${problem}`);
+		error('Run `pnpm harness:build` and commit the regenerated files.');
+		return false;
 	}
 
-	console.log(`harness:check ok -> ${manifest.files.length} generated files match harness/ source`);
+	log(`harness:check ok -> ${manifest.files.length} generated files match harness/ source`);
 
-	const descriptionProblems = [CORE_SKILLS_DIR, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path.join(repoRoot, dir)));
+	const descriptionProblems = [layout.skills, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path.join(repoRoot, dir)));
 
 	if (descriptionProblems.length > 0) {
-		console.error(`harness:check found skill descriptions YAML truncates under ${SKILLS_DIR}/:`);
-		for (const problem of descriptionProblems) console.error(`  - ${problem}`);
-		process.exit(1);
+		error(`harness:check found skill descriptions YAML truncates under ${SKILLS_DIR}/:`);
+		for (const problem of descriptionProblems) error(`  - ${problem}`);
+		return false;
 	}
 
-	console.log(`harness:check ok -> no skill description under ${SKILLS_DIR}/ is truncated by " #"`);
+	log(`harness:check ok -> no skill description under ${SKILLS_DIR}/ is truncated by " #"`);
 
 	const genericTextProblems = findGenericTextProblems(repoRoot, loadProjectBinding(repoRoot));
 
 	if (genericTextProblems.length > 0) {
-		console.error(
-			`harness:check found project terms in generic text under ${GENERIC_ROLES_DIR}/, the process skills and ${PROVIDERS_DIR}/, or toolchain terms under ${GENERIC_ROLES_DIR}/:`,
+		error(
+			`harness:check found project terms in generic text under ${layout.roles}/, the process skills and ${layout.providers}/, or toolchain terms under ${layout.roles}/:`,
 		);
-		for (const problem of genericTextProblems) console.error(`  - ${problem}`);
-		console.error('Name each value with a `{{project:<key>}}` token resolved from harness/project.yaml.');
-		process.exit(1);
+		for (const problem of genericTextProblems) error(`  - ${problem}`);
+		error('Name each value with a `{{project:<key>}}` token resolved from harness/project.yaml.');
+		return false;
 	}
 
-	console.log(
-		`harness:check ok -> no generic text under ${GENERIC_ROLES_DIR}/, the process skills or ${PROVIDERS_DIR}/ names a project term, and none under ${GENERIC_ROLES_DIR}/ names a toolchain term`,
+	log(
+		`harness:check ok -> no generic text under ${layout.roles}/, the process skills or ${layout.providers}/ names a project term, and none under ${layout.roles}/ names a toolchain term`,
 	);
+	return true;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	if (!runChecks(resolveProjectRoot(process.cwd()))) process.exit(1);
+}
