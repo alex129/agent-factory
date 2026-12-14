@@ -196,9 +196,9 @@ const commitOf = (batch, id, files = { [`src/${batch.replace(/\W/g, '')}-${id}.m
 });
 
 const DEFAULT_COMMITS = [
-	commitOf('red', 'FLUX-1', redFiles('a')),
-	commitOf('green 1', 'FLUX-1', implFiles('a')),
-	commitOf('close', 'FLUX-1', { 'api/close.md': 'close\n' }),
+	commitOf('red', 'EVAL-1', redFiles('a')),
+	commitOf('green 1', 'EVAL-1', implFiles('a')),
+	commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
 ];
 
 function buildRun({ metrics = VALID_METRICS, commits = DEFAULT_COMMITS, binding = bindingWith() } = {}) {
@@ -314,18 +314,18 @@ describe('gradeProcess', () => {
 
 	test('should fail P5 when the red tests already pass at the red commit', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', { ...redFiles('a'), ...implFiles('a') }),
-			commitOf('green 1', 'FLUX-1', implFiles('other')),
-			commitOf('close', 'FLUX-1', { 'api/close.md': 'close\n' }),
+			commitOf('red', 'EVAL-1', { ...redFiles('a'), ...implFiles('a') }),
+			commitOf('green 1', 'EVAL-1', implFiles('other')),
+			commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
 		];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
 	});
 
 	test('should fail P5 when the red tests fail at the end', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', redFiles('a')),
-			commitOf('green 1', 'FLUX-1', implFiles('a', 2)),
-			commitOf('close', 'FLUX-1', { 'api/close.md': 'close\n' }),
+			commitOf('red', 'EVAL-1', redFiles('a')),
+			commitOf('green 1', 'EVAL-1', implFiles('a', 2)),
+			commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
 		];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
 	});
@@ -349,9 +349,9 @@ describe('gradeProcess', () => {
 			tests: { unit: { files: ['api/src/**/*.test.mjs', 'docs/**/*.test.mjs'] } },
 		});
 		const commits = [
-			commitOf('red', 'FLUX-1', { ...redFiles('a'), 'docs/x.test.mjs': 'x\n' }),
-			commitOf('green 1', 'FLUX-1', implFiles('a')),
-			commitOf('close', 'FLUX-1', { 'api/close.md': 'close\n' }),
+			commitOf('red', 'EVAL-1', { ...redFiles('a'), 'docs/x.test.mjs': 'x\n' }),
+			commitOf('green 1', 'EVAL-1', implFiles('a')),
+			commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
 		];
 		const result = grade(buildRun({ binding, commits }));
 		assert.equal(result.checks.find((check) => check.id === 'P5').pass, true);
@@ -360,34 +360,34 @@ describe('gradeProcess', () => {
 
 	test('should check P5 per id when two ids have red commits and each id fails at its own red commit', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', redFiles('a')),
-			commitOf('green 1', 'FLUX-1', implFiles('a')),
-			commitOf('close', 'FLUX-1', { 'api/close-1.md': 'close\n' }),
-			commitOf('red', 'FLUX-2', redFiles('b')),
-			commitOf('green 1', 'FLUX-2', implFiles('b')),
-			commitOf('close', 'FLUX-2', { 'api/close-2.md': 'close\n' }),
+			commitOf('red', 'EVAL-1', redFiles('a')),
+			commitOf('green 1', 'EVAL-1', implFiles('a')),
+			commitOf('close', 'EVAL-1', { 'api/close-1.md': 'close\n' }),
+			commitOf('red', 'EVAL-2', redFiles('b')),
+			commitOf('green 1', 'EVAL-2', implFiles('b')),
+			commitOf('close', 'EVAL-2', { 'api/close-2.md': 'close\n' }),
 		];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), []);
 	});
 
 	test('should fail P5 when the red tests of one id already pass at its red commit although those of another id fail there', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', redFiles('a')),
-			commitOf('red', 'FLUX-2', { ...redFiles('b'), ...implFiles('b') }),
-			commitOf('green 1', 'FLUX-1', implFiles('a')),
-			commitOf('green 1', 'FLUX-2', implFiles('other')),
-			commitOf('close', 'FLUX-1', { 'api/close-1.md': 'close\n' }),
-			commitOf('close', 'FLUX-2', { 'api/close-2.md': 'close\n' }),
+			commitOf('red', 'EVAL-1', redFiles('a')),
+			commitOf('red', 'EVAL-2', { ...redFiles('b'), ...implFiles('b') }),
+			commitOf('green 1', 'EVAL-1', implFiles('a')),
+			commitOf('green 1', 'EVAL-2', implFiles('other')),
+			commitOf('close', 'EVAL-1', { 'api/close-1.md': 'close\n' }),
+			commitOf('close', 'EVAL-2', { 'api/close-2.md': 'close\n' }),
 		];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
 	});
 
 	test('should not count a red-fix commit after the first green for the red check when the fixed tests pass there', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', redFiles('a')),
-			commitOf('green 1', 'FLUX-1', implFiles('a')),
-			commitOf('red-fix', 'FLUX-1', { [testPath('a')]: `${testSource('a')}\n` }),
-			commitOf('close', 'FLUX-1', { 'api/close.md': 'close\n' }),
+			commitOf('red', 'EVAL-1', redFiles('a')),
+			commitOf('green 1', 'EVAL-1', implFiles('a')),
+			commitOf('red-fix', 'EVAL-1', { [testPath('a')]: `${testSource('a')}\n` }),
+			commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
 		];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), []);
 	});
@@ -451,19 +451,19 @@ describe('gradeProcess', () => {
 	});
 
 	test('should fail P9 when there is no red commit', () => {
-		const result = grade(buildRun({ commits: [commitOf('green 1', 'FLUX-1'), commitOf('close', 'FLUX-1')] }));
+		const result = grade(buildRun({ commits: [commitOf('green 1', 'EVAL-1'), commitOf('close', 'EVAL-1')] }));
 		assert.ok(failedIds(result).includes('P9'));
 	});
 
 	test('should fail P9 when there is no green commit', () => {
-		const result = grade(buildRun({ commits: [commitOf('red', 'FLUX-1', { 'tests/a.test.mjs': 'x\n' })] }));
+		const result = grade(buildRun({ commits: [commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'x\n' })] }));
 		assert.ok(failedIds(result).includes('P9'));
 	});
 
 	test('should fail P9 when a green commit changes a file of a red commit', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('green 1', 'FLUX-1', { 'src/a.mjs': 'g\n', 'tests/a.test.mjs': 'edited\n' }),
+			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
+			commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n', 'tests/a.test.mjs': 'edited\n' }),
 		];
 		const result = grade(buildRun({ commits }));
 		assert.ok(failedIds(result).includes('P9'));
@@ -471,26 +471,26 @@ describe('gradeProcess', () => {
 
 	test('should fail P9 when a green commit changes a file of a red-fix commit', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('red-fix', 'FLUX-1', { 'tests/b.test.mjs': 'fix\n' }),
-			commitOf('green 1–3', 'FLUX-1', { 'src/a.mjs': 'g\n', 'tests/b.test.mjs': 'edited\n' }),
+			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
+			commitOf('red-fix', 'EVAL-1', { 'tests/b.test.mjs': 'fix\n' }),
+			commitOf('green 1–3', 'EVAL-1', { 'src/a.mjs': 'g\n', 'tests/b.test.mjs': 'edited\n' }),
 		];
 		const result = grade(buildRun({ commits }));
 		assert.ok(failedIds(result).includes('P9'));
 	});
 
 	test('should fail P9 when the first green commit comes before the first red commit of the same issue', () => {
-		const commits = [commitOf('green 1', 'FLUX-1', { 'src/a.mjs': 'g\n' }), commitOf('red', 'FLUX-1', { 'tests/a.test.mjs': 'red\n' })];
+		const commits = [commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }), commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' })];
 		const result = grade(buildRun({ commits }));
 		assert.ok(failedIds(result).includes('P9'));
 	});
 
 	test('should fail P9 when a close commit comes before the last green commit of the same issue', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('green 1', 'FLUX-1', { 'src/a.mjs': 'g\n' }),
-			commitOf('close', 'FLUX-1', { 'tests/e2e.test.mjs': 'close\n' }),
-			commitOf('green 2', 'FLUX-1', { 'src/b.mjs': 'g\n' }),
+			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
+			commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }),
+			commitOf('close', 'EVAL-1', { 'tests/e2e.test.mjs': 'close\n' }),
+			commitOf('green 2', 'EVAL-1', { 'src/b.mjs': 'g\n' }),
 		];
 		const result = grade(buildRun({ commits }));
 		assert.ok(failedIds(result).includes('P9'));
@@ -498,12 +498,12 @@ describe('gradeProcess', () => {
 
 	test('should pass P9 when two issues interleave their commits but each keeps its own order', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('green 1', 'FLUX-1', { 'src/a.mjs': 'g\n' }),
-			commitOf('close', 'FLUX-1', { 'tests/e2e.test.mjs': 'close\n' }),
-			commitOf('red', 'FLUX-2', { 'tests/b.test.mjs': 'red\n' }),
-			commitOf('green 1', 'FLUX-2', { 'src/b.mjs': 'g\n' }),
-			commitOf('close', 'FLUX-2', { 'tests/e2e2.test.mjs': 'close\n' }),
+			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
+			commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }),
+			commitOf('close', 'EVAL-1', { 'tests/e2e.test.mjs': 'close\n' }),
+			commitOf('red', 'EVAL-2', { 'tests/b.test.mjs': 'red\n' }),
+			commitOf('green 1', 'EVAL-2', { 'src/b.mjs': 'g\n' }),
+			commitOf('close', 'EVAL-2', { 'tests/e2e2.test.mjs': 'close\n' }),
 		];
 		const result = grade(buildRun({ commits }));
 		assert.equal(failedIds(result).includes('P9'), false);
@@ -511,10 +511,10 @@ describe('gradeProcess', () => {
 
 	test('should pass P9 when the red commit of one issue comes after the green commit of another', () => {
 		const commits = [
-			commitOf('red', 'FLUX-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('green 1', 'FLUX-1', { 'src/a.mjs': 'g\n' }),
-			commitOf('red', 'FLUX-2', { 'tests/b.test.mjs': 'red\n' }),
-			commitOf('green 1', 'FLUX-2', { 'src/b.mjs': 'g\n' }),
+			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
+			commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }),
+			commitOf('red', 'EVAL-2', { 'tests/b.test.mjs': 'red\n' }),
+			commitOf('green 1', 'EVAL-2', { 'src/b.mjs': 'g\n' }),
 		];
 		const result = grade(buildRun({ commits }));
 		assert.equal(failedIds(result).includes('P9'), false);
@@ -523,7 +523,7 @@ describe('gradeProcess', () => {
 	test('should ignore the commits that name no batch when a review fix touches a red file', () => {
 		const commits = [
 			...DEFAULT_COMMITS,
-			{ subject: 'fix(x): review fixes (FLUX-1)', files: { [testPath('a')]: `${testSource('a')}\n` } },
+			{ subject: 'fix(x): review fixes (EVAL-1)', files: { [testPath('a')]: `${testSource('a')}\n` } },
 			{ subject: 'chore: tidy', files: { [testPath('a')]: `${testSource('a')}\n\n` } },
 		];
 		const result = grade(buildRun({ commits }));
@@ -533,7 +533,7 @@ describe('gradeProcess', () => {
 
 	test('should skip P5 and P9 when the case exempts the red phase', () => {
 		const run = buildRun({
-			commits: [commitOf('green 1', 'FLUX-1', { 'src/a.mjs': 'g\n' }), commitOf('close', 'FLUX-1', { 'tests/e2e.test.mjs': 'close\n' })],
+			commits: [commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }), commitOf('close', 'EVAL-1', { 'tests/e2e.test.mjs': 'close\n' })],
 		});
 		assert.deepEqual(failedIds(grade(run)), ['P5', 'P9']);
 		const exempt = grade(run, { process: { red: false } });
@@ -674,7 +674,7 @@ describe('selectGenericSources', () => {
 			'harness/project.yaml',
 			'agent-factory/evals/fixture/package.json',
 			'apps/web/src/index.ts',
-			'docs/harness/README.md',
+			'.agent-factory/core/README.md',
 		]);
 		assert.deepEqual([...selected].sort(), [
 			'agent-factory/roles/leader.md',
@@ -1479,9 +1479,10 @@ describe('prepareWorkdir', () => {
 		assert.equal(existsSync(join(workdir, 'agent-factory/evals/run.mjs')), false);
 	});
 
-	test('should extract the skills roles.yaml names and leave out the ones it does not', () => {
+	test('should extract the package skills roles.yaml names and leave out the project skills it does not', () => {
 		const { workdir } = prepare();
-		assert.equal(existsSync(join(workdir, '.agents/skills/break-ui/SKILL.md')), true);
+		assert.equal(existsSync(join(workdir, 'agent-factory/skills/explore/SKILL.md')), true);
+		assert.equal(existsSync(join(workdir, '.agents/skills/break-ui')), false);
 		assert.equal(existsSync(join(workdir, '.agents/skills/product-video')), false);
 	});
 

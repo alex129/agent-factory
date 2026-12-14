@@ -34,7 +34,7 @@ function span(minutes) {
 function runOf({ lane = 'change', size = 'M', resumed = false, phases = {} } = {}) {
 	return {
 		v: 1,
-		issue: 'FLUX-1234',
+		issue: 'EVAL-1234',
 		change: lane === 'change' ? 'some-change' : 'none',
 		lane,
 		size,
@@ -285,7 +285,7 @@ describe('main', () => {
 			assert.equal(code, 2, `${argv.join(' ')} is accepted`);
 			assert.equal(stdout, '');
 			assert.match(stderr, /^run-metrics: unknown argument /);
-			assert.match(stderr, /usage: node scripts\/harness\/run-metrics\.mjs \[--json\]/);
+			assert.match(stderr, /usage: node \.agent-factory\/bin\/run-metrics\.mjs \[--json\]/);
 		}
 	});
 
@@ -541,7 +541,7 @@ function captionedTableOf(stdout, captionLine = roleModelCaption) {
 }
 
 function metricsTextOf(milestones) {
-	return ['issue FLUX-1234', 'change some-change', 'lane change', 'size M', 'environments harness', 'context interactive', ...milestones, ''].join(
+	return ['issue EVAL-1234', 'change some-change', 'lane change', 'size M', 'environments harness', 'context interactive', ...milestones, ''].join(
 		'\n',
 	);
 }
@@ -1672,7 +1672,7 @@ function unobservedPhases(observed) {
 }
 
 const fullMetricsText = [
-	'issue FLUX-2709',
+	'issue EVAL-2709',
 	'change none',
 	'lane small-product',
 	'size M',
@@ -1702,7 +1702,7 @@ const fullMetricsText = [
 ].join('\n');
 
 const bareMetricsText = [
-	'issue FLUX-2709',
+	'issue EVAL-2709',
 	'change none',
 	'lane small-product',
 	'environments harness',
@@ -1730,7 +1730,7 @@ describe('parseMetricsFile', () => {
 		const { rounds, ...parsed } = parseMetricsFile(fullMetricsText);
 
 		assert.deepEqual(parsed, {
-			issue: 'FLUX-2709',
+			issue: 'EVAL-2709',
 			change: 'none',
 			lane: 'small-product',
 			size: 'M',
@@ -2968,7 +2968,7 @@ describe('schema version 4', () => {
 		assert.equal(code, 0, stderr);
 		const row = tableRows(stdout).find((cells) => /^#?501$/.test(cells[0]));
 		assert.ok(row, `no per-run row for PR 501:\n${stdout}`);
-		for (const cell of ['FLUX-1234', 'change', 'M', 'APPROVED', '3500000']) {
+		for (const cell of ['EVAL-1234', 'change', 'M', 'APPROVED', '3500000']) {
 			assert.ok(row.includes(cell), `the PR 501 row lacks ${cell}: ${row.join(' | ')}`);
 		}
 		assert.ok(

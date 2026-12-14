@@ -24,6 +24,7 @@ import {
 	checkManifest,
 	getRepoRoot,
 	HARNESS_ENVIRONMENT,
+	harnessEnvironmentOf,
 	PROCESS_SKILLS,
 	PROJECT_BLOCK_RENDERERS,
 	renderBatchStrategiesBlock,
@@ -1147,7 +1148,7 @@ describe('generated roles, instructions and rules', () => {
 describe('environment and test-command blocks', () => {
 	test('should give the Environment Config table of the regenerated leader one row per binding environment, then the harness row, with each value of the binding', () => {
 		const binding = loadProjectBinding(REPO_ROOT);
-		const harnessRow = { ...HARNESS_ENVIRONMENT, test_command: binding.tests.verification.harness };
+		const harnessRow = { ...harnessEnvironmentOf(binding), test_command: binding.tests.verification.harness };
 		const expected = [...environmentsOf(binding), harnessRow].map((environment) => ({
 			id: environment.id,
 			docsPath: backticked(environment.docs.path),
@@ -1157,7 +1158,7 @@ describe('environment and test-command blocks', () => {
 			paths: environment.paths.map(backticked).join(', '),
 		}));
 		for (const leader of [CLAUDE_LEADER, CODEX_LEADER]) {
-			const environments = [...environmentsOf(binding), HARNESS_ENVIRONMENT];
+			const environments = [...environmentsOf(binding), harnessEnvironmentOf(binding)];
 			const rows = generatedRows(regenerated(leader), ENVIRONMENT_CONFIG_HEADING).map((cells, index) => ({
 				id: cells[0],
 				docsPath: cells[1],
@@ -1497,7 +1498,7 @@ describe('values derived from the binding', () => {
 		assert.ok(roles['proposal-reviewer'].batch_skills.proposal.includes('explore'), 'proposal-reviewer proposal batch lacks explore');
 	});
 
-	test('should register the design-reviewer as a read-only support role with the reviewer hooks and only the review-animations skill', () => {
+	test('should register the design-reviewer as a read-only support role with the reviewer hooks and no skill in roles.yaml, the review-animations skill coming from the binding role_skills', () => {
 		const { roles } = parseYaml(readFileSync(join(REPO_ROOT, 'agent-factory', 'roles.yaml'), 'utf8'));
 		const design = roles['design-reviewer'];
 		assert.deepEqual(
@@ -1509,9 +1510,10 @@ describe('values derived from the binding', () => {
 				hooks: roles.reviewer.hooks,
 				canEdit: false,
 				canVerify: false,
-				skills: ['review-animations'],
+				skills: [],
 			},
 		);
+		assert.deepEqual(rawRealBinding().role_skills['design-reviewer'], ['review-animations']);
 	});
 
 	test('should register no openspec skill in any role of roles.yaml', () => {
@@ -1982,7 +1984,7 @@ describe('Environment Config columns', () => {
 		const cells = configRow(loadProjectBinding(REPO_ROOT), 'harness');
 		assert.deepEqual(
 			{
-				sources: ['harness/', 'agent-factory/', '.agents/skills/', '.claude/routines/', 'docs/harness/'].filter(
+				sources: ['harness/', 'agent-factory/', '.agent-factory/', '.agents/skills/', '.claude/routines/'].filter(
 					(path) => !cells[5].split(', ').includes(`\`${path}\``),
 				),
 				paths: cells[5],
@@ -2464,7 +2466,7 @@ describe('process-skill descriptions in the generated roles', () => {
 describe('environment paths read by the dependency-free reader', () => {
 	test('should give the build harness environment the paths of HARNESS_ENVIRONMENT_PATHS when the build defines the harness row', () => {
 		assert.equal(HARNESS_ENVIRONMENT.paths, HARNESS_ENVIRONMENT_PATHS);
-		assert.deepEqual(HARNESS_ENVIRONMENT_PATHS, ['harness/', 'agent-factory/', '.agents/skills/', '.claude/routines/', 'docs/harness/']);
+		assert.deepEqual(HARNESS_ENVIRONMENT_PATHS, ['harness/', 'agent-factory/', '.agent-factory/', '.agents/skills/', '.claude/routines/']);
 	});
 
 	test('should give the built-in harness environment the plan-audit skill and no openspec skill', () => {
@@ -2527,14 +2529,13 @@ describe('generated outputs after the OpenSpec removal', () => {
 		);
 	});
 
-	test('should list in harness:test only test files that exist', () => {
-		const script = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts['harness:test'];
-		const files = script.split(/\s+/).filter((token) => token.endsWith('.test.mjs'));
-		assert.ok(files.length > 0);
+	test('should keep no harness:test or harness:eval script in package.json and run the core tests through the agent-factory test script', () => {
+		const scripts = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts;
 		assert.deepEqual(
-			files.filter((file) => !existsSync(join(REPO_ROOT, file))),
+			['harness:test', 'harness:eval'].filter((name) => scripts[name] !== undefined),
 			[],
 		);
+		assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'agent-factory', 'package.json'), 'utf8')).scripts.test, 'node --test');
 	});
 
 	test('should target .agent-runs in the progress:clean scripts', () => {

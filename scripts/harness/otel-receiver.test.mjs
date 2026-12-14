@@ -417,7 +417,7 @@ test('the receiver reports a failed write on stderr and still answers 200', asyn
 	}
 });
 
-const CLI_USAGE = 'usage: node scripts/harness/otel-receiver.mjs [--port <n>] [--log <path>]';
+const CLI_USAGE = 'usage: node .agent-factory/bin/otel-receiver.mjs [--port <n>] [--log <path>]';
 const CLI_TEST_TIMEOUT_MS = 30000;
 const CLI_EXIT_DEADLINE_MS = 20000;
 
@@ -905,7 +905,7 @@ function isDocumentationText(source, match) {
 	const before = source.slice(lineStart, match.index);
 	const after = source.slice(match.index + match[0].length, lineEnd === -1 ? source.length : lineEnd);
 	const markdownCode = /['"][^'"]*`scripts\/harness\/otel-$/.test(before) && /^`/.test(after);
-	const usageMessage = /['"]usage: node scripts\/harness\/otel-$/.test(before) && /^ \[/.test(after);
+	const usageMessage = /['"]usage: node \.agent-factory\/bin\/otel-$/.test(before) && /^ \[/.test(after);
 	return markdownCode || usageMessage;
 }
 
@@ -1077,7 +1077,7 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 		"test('ok', async () => {",
 		"\tawait import('./otel-receiver.mjs');",
 		"\tawait import(pathToFileURL(join(root, 'scripts', 'harness', 'otel-receiver.mjs')).href);",
-		"\tassert.equal(stderr, 'usage: node scripts/harness/otel-receiver.mjs [--port <n>]');",
+		"\tassert.equal(stderr, 'usage: node .agent-factory/bin/otel-receiver.mjs [--port <n>]');",
 		"\tassert.ok(text.includes('`scripts/harness/otel-receiver.mjs`'));",
 		"\tassert.equal(id, 'fluxput-otel-receiver');",
 		"\tawait runReceiverCli(['--port', '9']);",

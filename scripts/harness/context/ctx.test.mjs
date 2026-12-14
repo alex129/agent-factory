@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT_PATH = join(HERE, 'ctx.mjs');
-const REAL_PROJECT_YAML = join(HERE, '..', '..', '..', '..', 'harness', 'project.yaml');
+const FIXTURE_PROJECT_YAML = join(HERE, '..', '..', '..', 'evals', 'fixture', 'harness', 'project.yaml');
+const HARNESS_DOCS_BINDING = '\nharness:\n  docs:\n    path: .agent-factory/core/\n    read_in_full: [README.md]\n';
 
 const COMPONENT = 'apps/web/src/components/StatusBadge/StatusBadge.tsx';
 const COMPONENT_TEST = 'apps/web/src/components/StatusBadge/StatusBadge.test.tsx';
@@ -62,7 +63,7 @@ const siblingText = (name) =>
 	);
 
 const fixtureFiles = {
-	'docs/harness/README.md': '# Harness\n\n## Gotchas\n\n- Restart the session after a hook change.\n',
+	'.agent-factory/core/README.md': '# Harness\n\n## Gotchas\n\n- Restart the session after a hook change.\n',
 	[WEB_CONVENTIONS]: webConventionsText,
 	[COMPONENT]: componentText,
 	[COMPONENT_TEST]: "import { StatusBadge } from './StatusBadge';\n\ntest('renders', () => StatusBadge);\n",
@@ -121,7 +122,10 @@ function withFixtureRepo(use) {
 		mkdirSync(bin);
 		git(repo, ['init', '-q', '-b', 'main']);
 		mkdirSync(join(repo, 'harness'));
-		copyFileSync(REAL_PROJECT_YAML, join(repo, 'harness', 'project.yaml'));
+		writeFileSync(
+			join(repo, 'harness', 'project.yaml'),
+			`${readFileSync(FIXTURE_PROJECT_YAML, 'utf8').replace(/\s+$/, '')}\n${HARNESS_DOCS_BINDING}`,
+		);
 		for (const [path, text] of Object.entries(fixtureFiles)) writeRepoFile(repo, path, text);
 		git(repo, ['add', '-A']);
 		git(repo, ['commit', '-q', '-m', 'base']);
@@ -351,7 +355,7 @@ describe('ctx more usage errors', () => {
 		for (const { args, status, stdout, stderr } of results) {
 			assert.equal(status, 2, `ctx ${args.join(' ')} exits ${status}: ${stderr}`);
 			assert.ok(stderr.startsWith('ctx: '), `ctx ${args.join(' ')} stderr: ${stderr}`);
-			assert.ok(stderr.includes('usage: node scripts/harness/context/ctx.mjs'), `ctx ${args.join(' ')} stderr lacks the usage line: ${stderr}`);
+			assert.ok(stderr.includes('usage: node .agent-factory/bin/ctx.mjs'), `ctx ${args.join(' ')} stderr lacks the usage line: ${stderr}`);
 			assert.equal(stdout, '', `ctx ${args.join(' ')} stdout: ${stdout}`);
 		}
 	});
@@ -575,7 +579,7 @@ describe('ctx siblings caps', () => {
 });
 
 describe('ctx harness environment', () => {
-	const harnessReadme = 'docs/harness/README.md';
+	const harnessReadme = '.agent-factory/core/README.md';
 	const harnessReadmeText = [
 		'# Harness',
 		'',

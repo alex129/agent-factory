@@ -25,6 +25,7 @@ import {
 import { loadProjectBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 const REPO_ROOT = getRepoRoot();
+const FIXTURE_ROOT = join(REPO_ROOT, 'agent-factory', 'evals', 'fixture');
 const REVIEW_CORE_SOURCE = 'agent-factory/roles/review-core.md';
 const REVIEW_ROLES = ['reviewer', 'reviewer-security', 'design-reviewer'];
 const DELETED_REVIEW_ROLES = ['reviewer-correctness', 'reviewer-conventions', 'reviewer-tests'];
@@ -64,13 +65,13 @@ function createSkillsDir(names) {
 	return root;
 }
 
-function declareBatchSkills(root, role, batches) {
+function declareBatchSkills(root, role, batches, registered = Object.values(batches).flat()) {
 	const rolesPath = join(root, 'agent-factory', 'roles.yaml');
-	const roles = readFileSync(rolesPath, 'utf8');
-	const roleLine = `\n  ${role}:\n`;
-	assert.ok(roles.includes(roleLine), `fixture roles.yaml declares ${role}`);
-	const lines = Object.entries(batches).map(([batch, skills]) => `      ${batch}: [${skills.join(', ')}]\n`);
-	writeFileSync(rolesPath, roles.replace(roleLine, `${roleLine}    batch_skills:\n${lines.join('')}`));
+	const roles = parseYaml(readFileSync(rolesPath, 'utf8'));
+	assert.ok(roles.roles[role] !== undefined, `fixture roles.yaml declares ${role}`);
+	roles.roles[role].batch_skills = batches;
+	roles.roles[role].skills = [...new Set([...(roles.roles[role].skills ?? []), ...registered])];
+	writeFileSync(rolesPath, stringifyYaml(roles, { lineWidth: 0 }));
 }
 
 function appendToSource(root, relativePath, text) {
@@ -113,11 +114,11 @@ function createRolesDir(files) {
 function createRepoCopy() {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-include-repo-')));
 	roots.push(root);
-	cpSync(join(REPO_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
+	cpSync(join(FIXTURE_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
 	cpSync(join(REPO_ROOT, 'agent-factory'), join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
-	cpSync(join(REPO_ROOT, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
-	cpSync(join(REPO_ROOT, '.gitignore'), join(root, '.gitignore'));
-	cpSync(join(REPO_ROOT, '.gitattributes'), join(root, '.gitattributes'));
+	cpSync(join(FIXTURE_ROOT, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
+	cpSync(join(FIXTURE_ROOT, '.gitignore'), join(root, '.gitignore'));
+	cpSync(join(FIXTURE_ROOT, '.gitattributes'), join(root, '.gitattributes'));
 	return root;
 }
 
@@ -591,8 +592,8 @@ describe('generated mode files', () => {
 	test('should fail the build naming the mode source when it holds an unresolved token', () => {
 		const root = createRepoCopy();
 		writeHarnessRole(root, 'modes/test-writer/red', 'Red rules {{no-such-token}}\n');
-		assert.throws(() => buildClaudeManifest(root), /harness\/roles\/modes\/test-writer\/red\.md/);
-		assert.throws(() => buildCodexManifest(root), /harness\/roles\/modes\/test-writer\/red\.md/);
+		assert.throws(() => buildClaudeManifest(root), /\.agent-factory\/core\/roles\/modes\/test-writer\/red\.md/);
+		assert.throws(() => buildCodexManifest(root), /\.agent-factory\/core\/roles\/modes\/test-writer\/red\.md/);
 	});
 
 	test('should report a hand-edited or stale mode file when the drift check runs', () => {
@@ -894,12 +895,12 @@ describe('status block and verify-runner', () => {
 
 describe('project.yaml verification and CI bindings', () => {
 	function projectYaml() {
-		return parseYaml(readFileSync(join(REPO_ROOT, 'harness', 'project.yaml'), 'utf8'));
+		return parseYaml(readFileSync(join(FIXTURE_ROOT, 'harness', 'project.yaml'), 'utf8'));
 	}
 
-	test('should end the web checks with biome lint on apps/web when the project binds the session verification', () => {
+	test('should list the biome check on apps/web among the web checks when the project binds the session verification', () => {
 		const web = projectYaml().environments.find((environment) => environment.id === 'web');
-		assert.ok((web?.checks ?? []).includes('pnpm ts-check && pnpm biome lint apps/web'));
+		assert.ok((web?.checks ?? []).includes('pnpm biome check apps/web'));
 	});
 
 	test('should lint explicit files with biome lint when the project binds ci.lint_files', () => {
@@ -912,7 +913,8 @@ describe('project.yaml verification and CI bindings', () => {
 });
 
 describe('environment-checks and test-kinds blocks', () => {
-	const HARNESS_CHECKS = ['pnpm harness:build && pnpm harness:check && pnpm harness:test', 'pnpm biome lint harness scripts'];
+	const HARNESS_COMMAND = 'zz-build && zz-check';
+	const HARNESS_CHECKS = [HARNESS_COMMAND, 'pnpm biome lint harness scripts'];
 	const FLUXPUT_KIND_IDS = ['backend-integration', 'integrations-integration', 'web-e2e', 'web-evidence', 'mobile-e2e', 'mobile-evidence'];
 
 	function rowOf(block, id) {
@@ -982,7 +984,9 @@ describe('environment-checks and test-kinds blocks', () => {
 	});
 
 	test('should give the harness row the harness command and the explicit-file lint of harness scripts when the binding has tests.verification.harness', () => {
-		const block = renderEnvironmentChecksBlock(loadProjectBinding(REPO_ROOT));
+		const binding = structuredClone(loadProjectBinding(REPO_ROOT));
+		binding.tests.verification.harness = HARNESS_COMMAND;
+		const block = renderEnvironmentChecksBlock(binding);
 		const row = rowOf(block, 'harness');
 		assert.ok(row !== undefined, 'the block has no harness row');
 		assert.deepEqual(
@@ -1463,12 +1467,11 @@ describe('readBatchSkills', () => {
 		assert.deepEqual(missingNames(message, ['alpha-skill']), ['alpha-skill'], `message names the registered skill: ${message}`);
 	});
 
-	test('should throw naming the role and batch when a batch is declared with an empty list', () => {
+	test('should accept a batch declared with an empty list when the role declares other batches', () => {
 		const skillsDir = createSkillsDir(['alpha-skill', 'beta-skill']);
 		const neutral = neutralWith({ batch_skills: { close: ['alpha-skill'], artifact: [] } });
-		const message = thrownMessage(() => readBatchSkills(neutral, skillsDir));
-		assert.notEqual(message, '', 'readBatchSkills accepted an empty batch');
-		assert.deepEqual(missingNames(message, ['test-writer', 'artifact']), [], `message: ${message}`);
+		const result = contentOrError(() => readBatchSkills(neutral, skillsDir));
+		assert.deepEqual(result?.['test-writer'], { close: ['alpha-skill'], artifact: [] });
 	});
 
 	test('should throw naming the role, batch and skill when the batch skill has no SKILL.md source', () => {
@@ -1598,7 +1601,7 @@ describe('renderBatchSkillsTokens', () => {
 
 describe('batch skills in the generated harness', () => {
 	const batchToken = '{{batch-skills:test-writer.close}}';
-	const batchNames = ['backend-unit-tests', 'web-unit-tests'];
+	const batchNames = ['api-handlers', 'web-views'];
 
 	test('should render the batch skill paths in a role body, a mode file and a process skill on both providers when sources use the token', () => {
 		const root = createRepoCopy();
@@ -1635,11 +1638,11 @@ describe('batch skills in the generated harness', () => {
 
 	test('should fail the build naming the role, batch and skill when a batch skill is not in the role skills list', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'test-writer', { close: ['backend-unit-tests', 'backend-use-cases'] });
+		declareBatchSkills(root, 'test-writer', { close: ['api-handlers', 'test-impact'] }, ['api-handlers']);
 		appendToSource(root, 'agent-factory/roles/modes/test-writer/close.md', batchToken);
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
-			assert.deepEqual(missingNames(message, ['test-writer', 'close', 'backend-use-cases']), [], `${build.name} message: ${message}`);
+			assert.deepEqual(missingNames(message, ['test-writer', 'close', 'test-impact']), [], `${build.name} message: ${message}`);
 		}
 	});
 
@@ -1660,7 +1663,7 @@ describe('batch skills in the generated harness', () => {
 		const rolesPath = join(root, 'agent-factory', 'roles.yaml');
 		const roles = readFileSync(rolesPath, 'utf8');
 		assert.ok(roles.includes('\n  test-writer:\n'), 'fixture roles.yaml declares test-writer');
-		writeFileSync(rolesPath, roles.replace('\n  test-writer:\n', '\n  test-writer:\n    batch_skills:\n      close: backend-unit-tests\n'));
+		writeFileSync(rolesPath, roles.replace('\n  test-writer:\n', '\n  test-writer:\n    batch_skills:\n      close: api-handlers\n'));
 		appendToSource(root, 'agent-factory/roles/modes/test-writer/close.md', batchToken);
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
@@ -1685,7 +1688,7 @@ describe('batch skills in the generated harness', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should fail the build naming the role and batch when a referenced batch is declared with an empty list', () => {
+	test('should render None in the mode files of both providers when a referenced batch is declared with an empty list', () => {
 		const root = createRepoCopy();
 		const rolesPath = join(root, 'agent-factory', 'roles.yaml');
 		const roles = readFileSync(rolesPath, 'utf8');
@@ -1694,10 +1697,13 @@ describe('batch skills in the generated harness', () => {
 		writeFileSync(rolesPath, roles.replace(artifactLine, '\n      artifact: []\n'));
 		const artifactMode = readFileSync(join(root, 'agent-factory/roles/modes/implementer/artifact.md'), 'utf8');
 		assert.ok(artifactMode.includes('{{batch-skills:implementer.artifact}}'), 'fixture artifact.md keeps the token');
-		for (const build of [buildClaudeManifest, buildCodexManifest]) {
-			const message = thrownMessage(() => build(root));
-			assert.notEqual(message, '', `${build.name} built without error`);
-			assert.deepEqual(missingNames(message, ['implementer', 'artifact']), [], `${build.name} message: ${message}`);
+		for (const [build, modesDir] of [
+			[buildClaudeManifest, CLAUDE_MODES_DIR],
+			[buildCodexManifest, CODEX_MODES_DIR],
+		]) {
+			const content = contentOrError(() => fileOf(build(root), `${modesDir}/implementer/artifact.md`));
+			assert.ok(content.includes('Skills` lists every skill an artifact batch needs'), `${build.name} mode file: ${content.slice(0, 200)}`);
+			assert.match(content, /below[^\n]*:\nNone\n/, `${build.name} lists None for the empty batch`);
 		}
 	});
 });
@@ -1707,15 +1713,21 @@ describe('agent-factory binding', () => {
 	const KIND_KEYS = ['id', 'files', 'dir', 'run', 'in_session', 'captures'];
 
 	function projectYaml() {
-		return parseYaml(readFileSync(join(REPO_ROOT, 'harness', 'project.yaml'), 'utf8'));
+		return parseYaml(readFileSync(join(FIXTURE_ROOT, 'harness', 'project.yaml'), 'utf8'));
 	}
 
 	function asObject(built) {
 		return typeof built === 'string' || Buffer.isBuffer(built) ? JSON.parse(built.toString('utf8')) : built;
 	}
 
+	let fixtureCopy;
+	const fixtureRoot = () => {
+		fixtureCopy ??= createRepoCopy();
+		return fixtureCopy;
+	};
+
 	test('should write the binding with exactly the keys the hooks read when the manifest is built', () => {
-		const manifest = buildManifest(REPO_ROOT);
+		const manifest = buildManifest(fixtureRoot());
 		const written = JSON.parse(fileOf(manifest, BINDING_PATH));
 		assert.deepEqual(Object.keys(written).sort(), ['ci', 'code_roots', 'environments', 'tests']);
 		assert.deepEqual(Object.keys(written.tests).sort(), ['kinds', 'support', 'ui_evidence_dir', 'unit', 'verification']);
@@ -1738,7 +1750,7 @@ describe('agent-factory binding', () => {
 
 	test('should copy the values of harness/project.yaml when the binding is built', () => {
 		const yaml = projectYaml();
-		const written = JSON.parse(fileOf(buildManifest(REPO_ROOT), BINDING_PATH));
+		const written = JSON.parse(fileOf(buildManifest(fixtureRoot()), BINDING_PATH));
 		assert.deepEqual(written.code_roots, yaml.code_roots);
 		assert.deepEqual(written.tests.unit, { files: yaml.tests.unit.files, run_file: yaml.tests.unit.run_file });
 		assert.deepEqual(written.tests.support, yaml.tests.support);
@@ -1757,15 +1769,18 @@ describe('agent-factory binding', () => {
 	});
 
 	test('should return from buildAgentFactoryBinding what the manifest writes when the same project binding is given', () => {
-		const built = asObject(buildAgentFactoryBinding(loadProjectBinding(REPO_ROOT)));
-		assert.deepEqual(built, JSON.parse(fileOf(buildManifest(REPO_ROOT), BINDING_PATH)));
+		const built = asObject(buildAgentFactoryBinding(loadProjectBinding(fixtureRoot())));
+		assert.deepEqual(built, JSON.parse(fileOf(buildManifest(fixtureRoot()), BINDING_PATH)));
 	});
 
-	test('should mark the binding as generated and keep Biome away from it', () => {
-		const attributes = fileOf(buildManifest(REPO_ROOT), '.gitattributes');
+	test('should mark the binding as generated when the manifest is built', () => {
+		const attributes = fileOf(buildManifest(fixtureRoot()), '.gitattributes');
 		assert.ok(attributes.split('\n').includes(`${BINDING_PATH} linguist-generated=true`), 'gitattributes marks the binding generated');
+	});
+
+	test('should keep Biome away from the whole .agent-factory folder in the Fluxput biome.json (consumer check: the Fluxput root config)', () => {
 		const biome = readFileSync(join(REPO_ROOT, 'biome.json'), 'utf8');
-		assert.ok(biome.includes(`"!${BINDING_PATH}"`), 'biome.json excludes the binding');
+		assert.ok(biome.includes('"!.agent-factory"'), 'biome.json excludes .agent-factory');
 	});
 
 	test('should report the binding when it is missing or hand-edited and when the drift check runs', () => {

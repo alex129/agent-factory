@@ -1274,7 +1274,7 @@ test('block-test-writes should protect the support paths, the kind files and the
 		'apps/api/testkit/Mother.ts',
 		'e2e-suite/flows/a.e2e.ts',
 		'checks/a.check.ts',
-		'shots/FLUX-1/a.png',
+		'shots/EVAL-1/a.png',
 		'hidden-tests/shots/a.shot.ts',
 	];
 	for (const path of blocked) {
@@ -1286,7 +1286,7 @@ test('block-test-writes should protect the support paths, the kind files and the
 		'apps/api/src/application/Foo.ts',
 		'apps/backend/tests/mocks/x/FooMother.ts',
 		'apps/web/e2e/setup/seed.ts',
-		'ui-evidence/FLUX-1/web-01.png',
+		'ui-evidence/EVAL-1/web-01.png',
 		'.agent-runs/impl_none_batch1.md',
 	];
 	for (const path of allowed) {
@@ -1679,14 +1679,14 @@ const DELIVERER_COMMANDS = [
 	['git status', 'git status --short'],
 	['current branch', 'git rev-parse --abbrev-ref HEAD'],
 	['head sha', 'git rev-parse HEAD'],
-	['remote head of the push target', 'git ls-remote origin feature/FLUX-2764-deliverer'],
+	['remote head of the push target', 'git ls-remote origin feature/EVAL-2764-deliverer'],
 	['fetch the base', 'git fetch --no-tags origin develop'],
 	['base ancestor check', 'git merge-base --is-ancestor origin/develop HEAD'],
 	['base merge', 'git merge --no-commit --no-edit origin/develop'],
 	['staged merge paths', 'git diff --name-only --cached'],
 	['client generation after a base merge', 'pnpm --filter backend prisma:generate'],
 	['diff stat of the block', 'git diff --stat origin/develop...HEAD'],
-	['git push setting upstream', 'git push -u origin feature/FLUX-2764-deliverer'],
+	['git push setting upstream', 'git push -u origin feature/EVAL-2764-deliverer'],
 	['git push to the harness-wired branch', 'git push origin HEAD:claude/deliver-x'],
 	['watch-run tests', 'node scripts/harness/watch-run.mjs tests --repo acme/app --sha abc1234 --deadline-minutes 9'],
 	['run jobs listing', `gh api "repos/{owner}/{repo}/actions/runs/123/jobs?per_page=100" --jq '.jobs[] | {name,conclusion,id}'`],
@@ -1700,7 +1700,7 @@ const DELIVERER_COMMANDS = [
 	],
 	[
 		'pull request create',
-		`gh api -X POST repos/{owner}/{repo}/pulls -f title='feat(web): deliver x (FLUX-2764)' -f head=feature/FLUX-2764-deliverer -f base=develop -f body='Summary'`,
+		`gh api -X POST repos/{owner}/{repo}/pulls -f title='feat(web): deliver x (EVAL-2764)' -f head=feature/EVAL-2764-deliverer -f base=develop -f body='Summary'`,
 	],
 	['pull request body update', `gh api -X PATCH repos/{owner}/{repo}/pulls/42 -f body='Summary'`],
 	['pull request state', `gh api repos/{owner}/{repo}/pulls/42 --jq '{draft, head: .head.sha, mergeable_state}'`],
@@ -1748,7 +1748,7 @@ test('the claude build renders the deliverer agent on the light tier model with 
 	assert.match(agent, /^effort: medium$/m, 'deliverer effort is balanced');
 	assert.deepEqual(
 		frontmatterHookCommands(agent),
-		DELIVERER_HOOKS.map((hook) => `$CLAUDE_PROJECT_DIR/agent-factory/hooks/${hook}`),
+		DELIVERER_HOOKS.map((hook) => `$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/${hook}`),
 	);
 });
 
@@ -1768,10 +1768,13 @@ test('should render the verify-runner agent on the light tier model with the sou
 	const agent = builtAgent(repoRoot, 'verify-runner');
 	assert.match(agent, new RegExp(`^model: ${claudeTierModel('light')}$`, 'm'), 'verify-runner model is the light tier model');
 	const commands = frontmatterHookCommands(agent);
-	assert.ok(commands.includes('$CLAUDE_PROJECT_DIR/agent-factory/hooks/block-source-writes.sh'), `verify-runner hooks: ${commands.join(', ')}`);
-	assert.ok(commands.includes('$CLAUDE_PROJECT_DIR/agent-factory/hooks/block-non-progress-writes.sh'), `verify-runner hooks: ${commands.join(', ')}`);
+	assert.ok(commands.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh'), `verify-runner hooks: ${commands.join(', ')}`);
+	assert.ok(
+		commands.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-non-progress-writes.sh'),
+		`verify-runner hooks: ${commands.join(', ')}`,
+	);
 	assert.equal(
-		commands.includes('$CLAUDE_PROJECT_DIR/agent-factory/hooks/block-verification.sh'),
+		commands.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-verification.sh'),
 		false,
 		`verify-runner hooks: ${commands.join(', ')}`,
 	);
@@ -1906,7 +1909,7 @@ const NON_SOURCE_OUTSIDE_PROGRESS = 'docs/learnings/cursor.md';
 test('the claude build wires block-non-progress-writes into the reviewer, the proposal reviewer, the security reviewer and the finding-verifier', () => {
 	for (const role of PROGRESS_FENCED_CLAUDE_AGENTS) {
 		assert.ok(
-			frontmatterHookCommands(builtAgent(repoRoot, role)).includes('$CLAUDE_PROJECT_DIR/agent-factory/hooks/block-non-progress-writes.sh'),
+			frontmatterHookCommands(builtAgent(repoRoot, role)).includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-non-progress-writes.sh'),
 			`${role}: block-non-progress-writes is not among its hook commands`,
 		);
 	}
@@ -2704,18 +2707,18 @@ function builtSettings(root) {
 test('the claude build renders global_post_hooks as one PostToolUse entry and keeps the PreToolUse list', () => {
 	const root = harnessFixture('global-post-hooks-');
 	try {
-		writeFileSync(join(root, 'harness', 'hooks', 'post-hook-probe.sh'), '#!/bin/bash\nexit 0\n');
+		writeFileSync(join(root, 'agent-factory', 'hooks', 'post-hook-probe.sh'), '#!/bin/bash\nexit 0\n');
 		withPostHooks(root, 'global_post_hooks: [post-hook-probe]');
 		withSessionHooks(root, null);
 
 		const settings = builtSettings(root);
 
 		assert.deepEqual(settings.hooks.PostToolUse, [
-			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/post-hook-probe.sh' }] },
+			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/post-hook-probe.sh' }] },
 		]);
 		assert.deepEqual(
 			settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command),
-			['$CLAUDE_PROJECT_DIR/agent-factory/hooks/danger-guard.sh'],
+			['$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/danger-guard.sh'],
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -2741,7 +2744,7 @@ test('the claude build renders no PostToolUse key when global_post_hooks and glo
 test('the claude build appends the global_session_hooks to the PostToolUse Bash entry after the global_post_hooks', () => {
 	const root = harnessFixture('global-post-session-hooks-');
 	try {
-		writeFileSync(join(root, 'harness', 'hooks', 'post-hook-probe.sh'), '#!/bin/bash\nexit 0\n');
+		writeFileSync(join(root, 'agent-factory', 'hooks', 'post-hook-probe.sh'), '#!/bin/bash\nexit 0\n');
 		withPostHooks(root, 'global_post_hooks: [post-hook-probe]');
 		withSessionHooks(root, 'global_session_hooks: [record-agent-session]');
 
@@ -2749,7 +2752,7 @@ test('the claude build appends the global_session_hooks to the PostToolUse Bash 
 			{
 				matcher: 'Bash',
 				hooks: [
-					{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/post-hook-probe.sh' },
+					{ type: 'command', command: '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/post-hook-probe.sh' },
 					{ type: 'command', command: SESSION_HOOK_COMMAND },
 				],
 			},
@@ -2795,7 +2798,7 @@ test('the claude build throws when global_post_hooks names a hook with no script
 		withPostHooks(root, 'global_post_hooks: [no-such-hook]');
 		assert.throws(
 			() => buildClaudeManifest(root),
-			(error) => /no-such-hook/.test(error.message) && /harness\/hooks\/no-such-hook\.sh/.test(error.message),
+			(error) => /no-such-hook/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-hook\.sh/.test(error.message),
 		);
 
 		withPostHooks(root, 'global_post_hooks: post-hook-probe');
@@ -2839,7 +2842,7 @@ test('the claude build names a missing global post hook as a global post hook an
 test('the build does not require the codex dispatch to run a global post hook', () => {
 	const root = harnessFixture('global-post-hooks-codex-');
 	try {
-		writeFileSync(join(root, 'harness', 'hooks', 'post-hook-probe.sh'), '#!/bin/bash\nexit 0\n');
+		writeFileSync(join(root, 'agent-factory', 'hooks', 'post-hook-probe.sh'), '#!/bin/bash\nexit 0\n');
 		withPostHooks(root, 'global_post_hooks: [post-hook-probe]');
 
 		assert.doesNotThrow(() => buildManifest(root));
@@ -2899,7 +2902,7 @@ test('the claude build keeps the PreToolUse and PostToolUse entries next to the 
 		assert.deepEqual(settings.hooks.PostToolUse, BASH_POST_TOOL_ENTRIES);
 		assert.deepEqual(
 			settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command),
-			['$CLAUDE_PROJECT_DIR/agent-factory/hooks/danger-guard.sh'],
+			['$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/danger-guard.sh'],
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -2958,7 +2961,7 @@ test('the claude build throws naming env when env is not a mapping of string val
 
 			assert.throws(
 				() => buildClaudeManifest(root),
-				/harness\/providers\/claude\.yaml `env` must be a mapping of variable names to string values/,
+				/\.agent-factory\/core\/providers\/claude\.yaml `env` must be a mapping of variable names to string values/,
 				`${block}: accepted`,
 			);
 		}
@@ -3020,8 +3023,8 @@ test('the claude build renders a role hook entry with arguments as the script pa
 		);
 
 		assert.deepEqual(frontmatterHookCommands(builtAgent(root, 'test-writer')), [
-			'$CLAUDE_PROJECT_DIR/agent-factory/hooks/block-unscoped-runs.sh test-writer',
-			'$CLAUDE_PROJECT_DIR/agent-factory/hooks/block-verification.sh extra second',
+			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-unscoped-runs.sh test-writer',
+			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-verification.sh extra second',
 		]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -3039,7 +3042,7 @@ test('the claude build throws naming the script when a role hook entry with argu
 
 		assert.throws(
 			() => buildClaudeManifest(root),
-			(error) => /"no-such-role-hook"/.test(error.message) && /harness\/hooks\/no-such-role-hook\.sh/.test(error.message),
+			(error) => /"no-such-role-hook"/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-role-hook\.sh/.test(error.message),
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -3153,7 +3156,7 @@ test('should read the tools line from the per-role tools key of claude.yaml when
 });
 
 const TEST_WRITES_HOOK = 'block-test-writes.sh';
-const TEST_WRITES_HOOK_COMMAND_SUFFIX = 'agent-factory/hooks/block-test-writes.sh';
+const TEST_WRITES_HOOK_COMMAND_SUFFIX = '.agent-factory/core/hooks/block-test-writes.sh';
 const TEST_FILE_PATHS = [
 	'apps/web/src/features/x/Foo.test.tsx',
 	'apps/backend/tests/application/x/Foo.test.ts',
@@ -3161,7 +3164,7 @@ const TEST_FILE_PATHS = [
 	'packages/shared/tests/mocks/x/FooMother.ts',
 	'apps/web/e2e/domain/x/foo.integration.test.ts',
 	'apps/mobile/tests/x.test.tsx',
-	'ui-evidence/FLUX-1/web-01.png',
+	'ui-evidence/EVAL-1/web-01.png',
 	'scripts/harness/hooks.test.mjs',
 	join(hookSandbox, 'apps', 'web', 'src', 'features', 'x', 'Foo.test.tsx'),
 ];
@@ -3260,8 +3263,8 @@ test('block-test-writes should block a Bash write when its redirect is glued, ap
 		['glued append redirect', 'echo x >>packages/shared/tests/mocks/x/FooMother.ts'],
 		['numbered redirect', 'echo x 2> apps/web/e2e/setup/log.txt'],
 		['glued numbered redirect', 'echo x 2>apps/web/e2e/setup/log.txt'],
-		['ampersand redirect', 'echo x &> ui-evidence/FLUX-1/out.txt'],
-		['glued ampersand redirect', 'echo x &>ui-evidence/FLUX-1/out.txt'],
+		['ampersand redirect', 'echo x &> ui-evidence/EVAL-1/out.txt'],
+		['glued ampersand redirect', 'echo x &>ui-evidence/EVAL-1/out.txt'],
 	];
 	for (const [label, command] of blocked) {
 		assertExit(TEST_WRITES_HOOK, bash(command), BLOCK, label);
@@ -3359,7 +3362,7 @@ test('block-test-writes should fail closed when node is missing or the payload c
 	assert.equal(unreadable.status, BLOCK, 'unreadable payload');
 });
 
-const FRONTMATTER_HOOK_SCRIPT = /^\$CLAUDE_PROJECT_DIR\/(agent-factory\/hooks\/[^ ]+\.sh)(?: |$)/;
+const FRONTMATTER_HOOK_SCRIPT = /^\$CLAUDE_PROJECT_DIR\/(\.agent-factory\/core\/hooks\/[^ ]+\.sh)(?: |$)/;
 
 function assertTargetRejected(payload, target, label) {
 	const { code, stderr } = runHook(TEST_WRITES_HOOK, payload);
@@ -3733,7 +3736,7 @@ test('the claude build throws naming permissions_allow when it is not a list of 
 
 			assert.throws(
 				() => buildClaudeManifest(root),
-				/harness\/providers\/claude\.yaml `permissions_allow` must be a list of permission rules/,
+				/\.agent-factory\/core\/providers\/claude\.yaml `permissions_allow` must be a list of permission rules/,
 				`${block}: accepted`,
 			);
 		}
@@ -3790,7 +3793,7 @@ test('progress:clean keeps .gitkeep, the proposal-audit files and the run metric
 });
 
 const SESSION_HOOK = 'record-agent-session.sh';
-const SESSION_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/agent-factory/hooks/record-agent-session.sh';
+const SESSION_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh';
 
 function tokensFile(root) {
 	return join(root, '.agent-runs', 'tokens.md');
@@ -3959,7 +3962,7 @@ const SESSION_HOOK_ENTRIES = [{ hooks: [{ type: 'command', command: SESSION_HOOK
 
 const BASH_POST_TOOL_ENTRIES = [{ matcher: 'Bash', hooks: [{ type: 'command', command: SESSION_HOOK_COMMAND }] }];
 
-const REQUIRE_REPORT_COMMAND = '$CLAUDE_PROJECT_DIR/agent-factory/hooks/require-report.sh';
+const REQUIRE_REPORT_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-report.sh';
 
 const REQUIRE_REPORT_ENTRIES = [{ matcher: 'SubagentHandback', hooks: [{ type: 'command', command: REQUIRE_REPORT_COMMAND }] }];
 
@@ -4020,7 +4023,7 @@ test('record-agent-session records the session of a UserPromptSubmit payload onc
 		transcript_path: join(root, 'session-a.jsonl'),
 		cwd: root,
 		hook_event_name: 'UserPromptSubmit',
-		prompt: '/task FLUX-1234',
+		prompt: '/task EVAL-1234',
 	};
 
 	assertSilentExit(runSessionHook(payload, root), 'first UserPromptSubmit');
@@ -4124,7 +4127,8 @@ test('the claude build throws when global_session_hooks names a hook with no scr
 		withSessionHooks(root, 'global_session_hooks: [no-such-hook]');
 		assert.throws(
 			() => buildClaudeManifest(root),
-			(error) => /lists global session hook "no-such-hook"/.test(error.message) && /harness\/hooks\/no-such-hook\.sh/.test(error.message),
+			(error) =>
+				/lists global session hook "no-such-hook"/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-hook\.sh/.test(error.message),
 		);
 
 		for (const line of ['global_session_hooks: record-agent-session', "global_session_hooks: ['']", 'global_session_hooks: [1]']) {
@@ -4132,7 +4136,7 @@ test('the claude build throws when global_session_hooks names a hook with no scr
 
 			assert.throws(
 				() => buildClaudeManifest(root),
-				(error) => error.message.includes('harness/roles.yaml `global_session_hooks` must be a list of hook names'),
+				(error) => error.message.includes('.agent-factory/core/roles.yaml `global_session_hooks` must be a list of hook names'),
 				`${line}: accepted`,
 			);
 		}
@@ -4179,7 +4183,7 @@ test('the codex build carries no record-agent-session wiring and no Stop events'
 });
 
 const START_HOOK = 'start-otel-receiver.sh';
-const START_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/agent-factory/hooks/start-otel-receiver.sh';
+const START_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/start-otel-receiver.sh';
 const DOCKER_HOOK = 'start-docker.sh';
 const DOCKER_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/harness/hooks/start-docker.sh';
 const START_HOOK_ENTRIES = [{ hooks: [{ type: 'command', command: START_HOOK_COMMAND }] }];
@@ -4216,9 +4220,19 @@ function withStartHooks(root, line) {
 	writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]\n', `global_hooks: [danger-guard]\n${line === null ? '' : `${line}\n`}`));
 }
 
+const PROJECT_HOOKS_BLOCK = 'hooks:\n  session_start: [start-docker]\n';
+
+function withoutProjectHooks(root) {
+	const bindingPath = join(root, 'harness', 'project.yaml');
+	const binding = readFileSync(bindingPath, 'utf8');
+	assert.ok(binding.includes(PROJECT_HOOKS_BLOCK), 'fixture binding declares the start-docker session hook');
+	writeFileSync(bindingPath, binding.replace(PROJECT_HOOKS_BLOCK, ''));
+}
+
 test('the claude build renders global_start_hooks as one SessionStart entry with no matcher', () => {
 	const root = harnessFixture('global-start-hooks-');
 	try {
+		withoutProjectHooks(root);
 		withStartHooks(root, 'global_start_hooks: [start-otel-receiver]');
 
 		assert.deepEqual(builtSettings(root).hooks.SessionStart, START_HOOK_ENTRIES);
@@ -4230,6 +4244,7 @@ test('the claude build renders global_start_hooks as one SessionStart entry with
 test('the claude build renders no SessionStart key when global_start_hooks is empty or missing', () => {
 	const root = harnessFixture('global-start-hooks-empty-');
 	try {
+		withoutProjectHooks(root);
 		for (const line of ['global_start_hooks: []', null]) {
 			withStartHooks(root, line);
 
@@ -4249,7 +4264,7 @@ test('the claude build throws when global_start_hooks names a hook with no scrip
 		withStartHooks(root, 'global_start_hooks: [no-such-hook]');
 		assert.throws(
 			() => buildClaudeManifest(root),
-			(error) => /no-such-hook/.test(error.message) && /harness\/hooks\/no-such-hook\.sh/.test(error.message),
+			(error) => /no-such-hook/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-hook\.sh/.test(error.message),
 		);
 
 		withStartHooks(root, 'global_start_hooks: start-otel-receiver');
@@ -4297,7 +4312,26 @@ test('generated claude settings run start-otel-receiver then start-docker on Ses
 test('the claude build renders several global_start_hooks in order in one SessionStart entry', () => {
 	const root = harnessFixture('global-start-hooks-two-');
 	try {
-		withStartHooks(root, 'global_start_hooks: [start-otel-receiver, start-docker]');
+		withoutProjectHooks(root);
+		withStartHooks(root, 'global_start_hooks: [start-otel-receiver, record-agent-session]');
+
+		assert.deepEqual(builtSettings(root).hooks.SessionStart, [
+			{
+				hooks: [
+					{ type: 'command', command: START_HOOK_COMMAND },
+					{ type: 'command', command: SESSION_HOOK_COMMAND },
+				],
+			},
+		]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build renders the binding session_start hooks after the global_start_hooks in one SessionStart entry', () => {
+	const root = harnessFixture('project-start-hooks-');
+	try {
+		withStartHooks(root, 'global_start_hooks: [start-otel-receiver]');
 
 		assert.deepEqual(builtSettings(root).hooks.SessionStart, ALL_START_HOOK_ENTRIES);
 	} finally {

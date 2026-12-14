@@ -1087,7 +1087,7 @@ describe('design reports', () => {
 
 	test('should keep two different design findings on one capture as two findings when check runs', () => {
 		const root = createEnv();
-		const capture = 'ui-evidence/FLUX-1/web-01-list-390.png';
+		const capture = 'ui-evidence/EVAL-1/web-01-list-390.png';
 		const artboard = 'design/artboards/list-390.png';
 		const design = { severity: 'CRITICAL', category: 'Design', file: capture, line: 1, rule: null };
 		writeProgress(
@@ -1303,7 +1303,7 @@ describe('outside an installed repository', () => {
 		const root = createEnv();
 		cpSync(SCRIPT_DIR, join(root, 'scripts', 'harness'), { recursive: true });
 		mkdirSync(join(root, 'harness'), { recursive: true });
-		copyFileSync(join(REPOSITORY_ROOT, 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
+		copyFileSync(join(REPOSITORY_ROOT, 'agent-factory', 'evals', 'fixture', 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
 		writeProgress(root, reviewerName(1, 'web'), report([finding()]));
 		const env = { ...process.env };
 		delete env.NODE_PATH;
