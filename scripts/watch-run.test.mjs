@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { after, describe, test } from 'node:test';
+import { createProjectWithoutCore, disposeFixtureProjects } from './fixture-project.mjs';
 import { ghApiWithRetry, main, parseWatchArgs, testsRunState, WatchUsageError, watchUntil } from './watch-run.mjs';
+
+process.chdir(createProjectWithoutCore());
+after(disposeFixtureProjects);
 
 function settle(fn) {
 	try {

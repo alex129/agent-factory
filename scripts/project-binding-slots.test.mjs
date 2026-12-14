@@ -2,37 +2,52 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { renderProjectSlots, resolveProjectRoot, validateHooksSection } from './project-binding.mjs';
-import { createTempDir, disposeFixtureProjects, gitInit } from './fixture-project.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { createTempDir, disposeFixtureProjects, FIXTURE_DIR, gitInit } from './fixture-project.mjs';
+import { loadProjectBinding, renderProjectSlots, validateProjectBinding } from './project-binding.mjs';
 
 after(disposeFixtureProjects);
 
-describe('validateHooksSection', () => {
+describe('binding hooks section', () => {
+	function bindingWithHooks(hooks) {
+		const binding = structuredClone(loadProjectBinding(FIXTURE_DIR));
+		binding.hooks = hooks;
+		return binding;
+	}
+
 	test('should accept session_start, stop, global and per-role hook lists', () => {
 		assert.doesNotThrow(() =>
-			validateHooksSection({
-				session_start: ['start-docker'],
-				stop: ['stop-probe'],
-				global: ['global-probe'],
-				roles: { reviewer: ['role-probe'], implementer: [] },
-			}),
+			validateProjectBinding(
+				bindingWithHooks({
+					session_start: ['start-docker'],
+					stop: ['stop-probe'],
+					global: ['global-probe'],
+					roles: { reviewer: ['role-probe'], implementer: [] },
+				}),
+			),
 		);
 	});
 
 	test('should accept an empty hooks section', () => {
-		assert.doesNotThrow(() => validateHooksSection({}));
+		assert.doesNotThrow(() => validateProjectBinding(bindingWithHooks({})));
+	});
+
+	test('should accept a binding without a hooks section', () => {
+		const binding = structuredClone(loadProjectBinding(FIXTURE_DIR));
+		delete binding.hooks;
+		assert.doesNotThrow(() => validateProjectBinding(binding));
 	});
 
 	test('should reject an unknown key naming it', () => {
 		assert.throws(
-			() => validateHooksSection({ bogus: ['x'] }),
+			() => validateProjectBinding(bindingWithHooks({ bogus: ['x'] })),
 			(error) => /bogus/.test(error.message) && !/not implemented/.test(error.message),
 		);
 	});
 
 	test('should reject a list holding a non-string hook name', () => {
 		assert.throws(
-			() => validateHooksSection({ global: [42] }),
+			() => validateProjectBinding(bindingWithHooks({ global: [42] })),
 			(error) => !/not implemented/.test(error.message),
 		);
 	});
@@ -74,11 +89,11 @@ describe('renderProjectSlots', () => {
 	});
 });
 
-describe('resolveProjectRoot', () => {
+describe('repositoryRoot', () => {
 	test('should return the git top level from the repository root', () => {
 		const root = createTempDir('af-root');
 		gitInit(root);
-		assert.equal(resolveProjectRoot(root), root);
+		assert.equal(repositoryRoot(root), root);
 	});
 
 	test('should return the git top level from a subdirectory', () => {
@@ -86,6 +101,6 @@ describe('resolveProjectRoot', () => {
 		gitInit(root);
 		const nested = join(root, 'apps', 'web');
 		mkdirSync(nested, { recursive: true });
-		assert.equal(resolveProjectRoot(nested), root);
+		assert.equal(repositoryRoot(nested), root);
 	});
 });

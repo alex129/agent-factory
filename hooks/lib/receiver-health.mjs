@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mappingScalars, PROJECT_BINDING_FILE } from '../../scripts/harness/binding-text-reader.mjs';
-import { HEALTH_ROUTE, portFrom, RECEIVER_HOST, RECEIVER_PORT_VARIABLE, receiverPort } from '../../scripts/harness/otel-receiver.mjs';
+import { mappingScalars, PROJECT_BINDING_FILE } from '../../scripts/binding-text-reader.mjs';
+import { HEALTH_ROUTE, portFrom, RECEIVER_HOST, RECEIVER_PORT_VARIABLE, receiverPort } from '../../scripts/otel-receiver.mjs';
 import { projectRoot } from './project-root.mjs';
 
 const ROOT_MODE = 'root';

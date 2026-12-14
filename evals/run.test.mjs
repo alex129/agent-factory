@@ -1252,12 +1252,12 @@ describe('selectGenericSources project sources', () => {
 
 	test('should take agent-factory sources except agent-factory/evals when the list holds both', () => {
 		const selected = selectGenericSources([
-			'agent-factory/scripts/harness/build.mjs',
-			'agent-factory/scripts/harness/context/ctx.mjs',
+			'agent-factory/scripts/build.mjs',
+			'agent-factory/scripts/context/ctx.mjs',
 			'agent-factory/evals/run.mjs',
 			'agent-factory/evals/run.test.mjs',
 		]);
-		assert.deepEqual([...selected].sort(), ['agent-factory/scripts/harness/build.mjs', 'agent-factory/scripts/harness/context/ctx.mjs']);
+		assert.deepEqual([...selected].sort(), ['agent-factory/scripts/build.mjs', 'agent-factory/scripts/context/ctx.mjs']);
 	});
 
 	test('should select only the skills named when skillNames is given', () => {
@@ -1469,7 +1469,7 @@ describe('prepareWorkdir', () => {
 
 	test('should extract the generic harness sources and scripts when the commit holds them', () => {
 		const { workdir } = prepare();
-		for (const file of ['agent-factory/roles.yaml', 'agent-factory/scripts/harness/build.mjs', 'agent-factory/skills/task/SKILL.md']) {
+		for (const file of ['agent-factory/roles.yaml', 'agent-factory/scripts/build.mjs', 'agent-factory/skills/task/SKILL.md']) {
 			assert.equal(existsSync(join(workdir, file)), true, file);
 		}
 	});
@@ -1520,6 +1520,14 @@ describe('prepareWorkdir', () => {
 			['install', prepared.workdir],
 			['build', prepared.workdir],
 		]);
+	});
+
+	test('should give the workdir the generated hooks and the review script when the default build runs', () => {
+		const caseDir = createCaseDir('node hidden-tests/check.mjs');
+		const prepared = runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C1', caseDir, install: noop });
+		roots.push(prepared.workdir, prepared.origin);
+		assert.equal(existsSync(join(prepared.workdir, '.agent-factory/core/hooks')), true);
+		assert.equal(existsSync(join(prepared.workdir, '.agent-factory/bin/review-consolidate.mjs')), true);
 	});
 
 	test('should return a workdir and an origin without symlink components when the temp dir is a symlink', () => {
@@ -1587,7 +1595,7 @@ describe('readMetricsSection', () => {
 		write(home, '.cache/harness-evals/otel-events.jsonl', '');
 		const workdir = tempDir('eval-metrics-');
 		write(workdir, '.agent-runs/metrics_x.md', 'round 1 review start 2026-01-01T00:00:00Z\n');
-		write(workdir, 'agent-factory/scripts/harness/run-metrics.mjs', 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
+		write(workdir, '.agent-factory/bin/run-metrics.mjs', 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
 		const previous = process.env.HOME;
 		process.env.HOME = home;
 		try {

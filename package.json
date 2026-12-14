@@ -7,7 +7,7 @@
 		"agent-factory": "bin/agent-factory.mjs"
 	},
 	"scripts": {
-		"test": "node --test",
+		"test": "node --test scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs",
 		"fixture:build": "sh evals/build-fixture.sh"
 	},
 	"engines": {
@@ -16,5 +16,9 @@
 	"dependencies": {
 		"esbuild": "0.28.2",
 		"yaml": "2.9.1"
+	},
+	"devDependencies": {
+		"@semantic-release/git": "^11.0.1",
+		"semantic-release": "^25.0.2"
 	}
 }

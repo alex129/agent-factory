@@ -8,10 +8,27 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 
-const { pruneEventsLog, RECEIVER_HOST, RECEIVER_PORT, RECEIVER_PORT_VARIABLE, receiverPort } = await import('./otel-receiver.mjs');
+const FIXTURE_BINDING_TEXT = readFileSync(join(FIXTURE_DIR, 'harness', 'project.yaml'), 'utf8');
+const FIXTURE_TELEMETRY = parseYaml(FIXTURE_BINDING_TEXT).telemetry;
 
-const RECEIVER_ID = 'fluxput-otel-receiver';
+function createBindingProject() {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'otel-receiver-project-')));
+	cpSync(join(PACKAGE_DIR, 'scripts'), join(root, 'agent-factory', 'scripts'), { recursive: true });
+	mkdirSync(join(root, 'harness'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'project.yaml'), FIXTURE_BINDING_TEXT);
+	return root;
+}
+
+const PROJECT_ROOT = createBindingProject();
+const PROJECT_SCRIPTS = join(PROJECT_ROOT, 'agent-factory', 'scripts');
+
+const { pruneEventsLog, RECEIVER_HOST, RECEIVER_PORT, RECEIVER_PORT_VARIABLE, receiverPort } = await import(
+	pathToFileURL(join(PROJECT_SCRIPTS, 'otel-receiver.mjs')).href
+);
+
+const RECEIVER_ID = FIXTURE_TELEMETRY.receiver_id;
 
 const EXISTING_LINE = '{"timestamp":"2026-11-05T09:00:00.000Z","sessionId":"session-old"}\n';
 
@@ -67,7 +84,7 @@ function otlpBody(records) {
 
 async function loadReceiver() {
 	try {
-		return await import('./otel-receiver.mjs');
+		return await import(pathToFileURL(join(PROJECT_SCRIPTS, 'otel-receiver.mjs')).href);
 	} catch (error) {
 		return { loadError: error };
 	}
@@ -429,10 +446,10 @@ async function freePort() {
 	return port;
 }
 
-const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const REPOSITORY_ROOT = PROJECT_ROOT;
 
 async function runReceiverCli(args, { cwd, root = REPOSITORY_ROOT, exitDeadlineMs = CLI_EXIT_DEADLINE_MS, seedHome = () => {} } = {}) {
-	const script = join(root, 'agent-factory', 'scripts', 'harness', 'otel-receiver.mjs');
+	const script = join(root, 'agent-factory', 'scripts', 'otel-receiver.mjs');
 	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(readFileSync(script, 'utf8'));
 	assert.notEqual(declared, null, `${script} no longer declares RECEIVER_PORT`);
 	const productionPort = Number(declared[1]);
@@ -553,12 +570,11 @@ const COPY_EVENTS_LOG = ['.cache', 'zz-telemetry', 'zz-events.jsonl'];
 
 function harnessCopy(editBinding) {
 	const root = tempDir();
-	cpSync(join(REPOSITORY_ROOT, 'agent-factory', 'scripts', 'harness'), join(root, 'agent-factory', 'scripts', 'harness'), { recursive: true });
+	cpSync(join(PACKAGE_DIR, 'scripts'), join(root, 'agent-factory', 'scripts'), { recursive: true });
 	mkdirSync(join(root, 'harness'), { recursive: true });
-	const binding = parseYaml(readFileSync(join(REPOSITORY_ROOT, 'harness', 'project.yaml'), 'utf8'));
+	const binding = parseYaml(FIXTURE_BINDING_TEXT);
 	editBinding(binding);
 	writeFileSync(join(root, 'harness', 'project.yaml'), stringifyYaml(binding, { lineWidth: 0 }));
-	symlinkSync(join(REPOSITORY_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
 	return root;
 }
 
@@ -590,7 +606,7 @@ test('the receiver CLI exits 1 naming telemetry on stderr when the project bindi
 });
 
 async function probeCopy(root, options) {
-	const receiver = await import(pathToFileURL(join(root, 'agent-factory', 'scripts', 'harness', 'otel-receiver.mjs')).href);
+	const receiver = await import(pathToFileURL(join(root, 'agent-factory', 'scripts', 'otel-receiver.mjs')).href);
 	const server = receiver.createReceiver(options);
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 	try {
@@ -626,7 +642,7 @@ const CLI_READY_DEADLINE_MS = 10000;
 const CLI_POLL_INTERVAL_MS = 50;
 
 function bindingEventsLog(home) {
-	const binding = parseYaml(readFileSync(join(REPOSITORY_ROOT, 'harness', 'project.yaml'), 'utf8'));
+	const binding = parseYaml(FIXTURE_BINDING_TEXT);
 	return join(home, binding.telemetry.events_log.replace(/^~\//, ''));
 }
 
@@ -904,7 +920,7 @@ function isDocumentationText(source, match) {
 	const lineEnd = source.indexOf('\n', match.index);
 	const before = source.slice(lineStart, match.index);
 	const after = source.slice(match.index + match[0].length, lineEnd === -1 ? source.length : lineEnd);
-	const markdownCode = /['"][^'"]*`scripts\/harness\/otel-$/.test(before) && /^`/.test(after);
+	const markdownCode = /['"][^'"]*`scripts\/otel-$/.test(before) && /^`/.test(after);
 	const usageMessage = /['"]usage: node \.agent-factory\/bin\/otel-$/.test(before) && /^ \[/.test(after);
 	return markdownCode || usageMessage;
 }
@@ -930,16 +946,16 @@ function receiverScriptViolations(file, source, { holdsHelper, productionPort })
 test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 	const receiverSource = readFileSync(fileURLToPath(new URL('./otel-receiver.mjs', import.meta.url)), 'utf8');
 	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(receiverSource);
-	assert.notEqual(declared, null, 'scripts/harness/otel-receiver.mjs no longer declares RECEIVER_PORT');
+	assert.notEqual(declared, null, 'scripts/otel-receiver.mjs no longer declares RECEIVER_PORT');
 	const port = declared[1];
 	const scan = (file, source, holdsHelper = false) => receiverScriptViolations(file, source, { holdsHelper, productionPort: port });
 	const outside = (file, lines) => lines.map((line) => `${file}:${line}: names the receiver script outside ${RECEIVER_HELPER}`);
 
-	const harnessDir = join(REPOSITORY_ROOT, 'agent-factory', 'scripts', 'harness');
+	const harnessDir = join(PACKAGE_DIR, 'scripts');
 	const testFiles = readdirSync(harnessDir).filter((name) => name.endsWith('.test.mjs'));
 	assert.ok(testFiles.includes(HELPER_FILE), `${HELPER_FILE} is not among the harness tests`);
 	assert.deepEqual(
-		testFiles.flatMap((name) => scan(`scripts/harness/${name}`, readFileSync(join(harnessDir, name), 'utf8'), name === HELPER_FILE)),
+		testFiles.flatMap((name) => scan(`scripts/${name}`, readFileSync(join(harnessDir, name), 'utf8'), name === HELPER_FILE)),
 		[],
 	);
 
@@ -979,7 +995,7 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 	assert.deepEqual(
 		scan(
 			HELPER_FILE,
-			`${ownSource}\ntest('direct', () => {\n\tspawnSync(process.execPath, [join(REPOSITORY_ROOT, 'scripts', 'harness', 'otel-receiver.mjs')]);\n});\n`,
+			`${ownSource}\ntest('direct', () => {\n\tspawnSync(process.execPath, [join(REPOSITORY_ROOT, 'scripts', 'otel-receiver.mjs')]);\n});\n`,
 			true,
 		),
 		outside(HELPER_FILE, [directLine]),
@@ -1037,21 +1053,17 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 		],
 		[
 			'f1-let.test.mjs',
-			['let script;', "script = join('scripts', 'harness', 'otel-receiver.mjs');", "test('a', () => spawn(process.execPath, [script]));"],
+			['let script;', "script = join('scripts', 'otel-receiver.mjs');", "test('a', () => spawn(process.execPath, [script]));"],
 			[2],
 		],
-		[
-			'f1-var-split.test.mjs',
-			["var script = 'scripts/harness/otel-' + 'receiver.mjs';", "var other = 'scripts/harness/' + 'otel-receiver' + '.mjs';"],
-			[1, 2],
-		],
+		['f1-var-split.test.mjs', ["var script = 'scripts/otel-' + 'receiver.mjs';", "var other = 'scripts/' + 'otel-receiver' + '.mjs';"], [1, 2]],
 		[
 			'f1-exec.test.mjs',
 			[
 				"test('a', () => {",
-				"\texecSync('node scripts/harness/otel-receiver.mjs --port 9', { env: { ...process.env, HOME: home } });",
+				"\texecSync('node scripts/otel-receiver.mjs --port 9', { env: { ...process.env, HOME: home } });",
 				"\texec('node ' + dir + '/otel-receiver.mjs');",
-				"\texecSync('usage: node x; node scripts/harness/otel-receiver.mjs');",
+				"\texecSync('usage: node x; node scripts/otel-receiver.mjs');",
 				'});',
 			],
 			[2, 3, 4],
@@ -1071,14 +1083,14 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 
 	const allowed = [
 		'async function runReceiverCli(args) {',
-		"\tconst script = join(root, 'scripts', 'harness', 'otel-receiver.mjs');",
+		"\tconst script = join(root, 'scripts', 'otel-receiver.mjs');",
 		'\treturn spawn(process.execPath, [script, ...args]);',
 		'}',
 		"test('ok', async () => {",
 		"\tawait import('./otel-receiver.mjs');",
-		"\tawait import(pathToFileURL(join(root, 'scripts', 'harness', 'otel-receiver.mjs')).href);",
+		"\tawait import(pathToFileURL(join(root, 'scripts', 'otel-receiver.mjs')).href);",
 		"\tassert.equal(stderr, 'usage: node .agent-factory/bin/otel-receiver.mjs [--port <n>]');",
-		"\tassert.ok(text.includes('`scripts/harness/otel-receiver.mjs`'));",
+		"\tassert.ok(text.includes('`scripts/otel-receiver.mjs`'));",
 		"\tassert.equal(id, 'fluxput-otel-receiver');",
 		"\tawait runReceiverCli(['--port', '9']);",
 		'});',

@@ -7,7 +7,7 @@ const ENTRY_POINTS = ['build', 'check', 'context/ctx', 'run-metrics', 'watch-run
 	(entry) => `${entry}.mjs`,
 );
 const DATA_FILES = ['model-prices.json'];
-const SCRIPTS_DIR = path.join('scripts', 'harness');
+const SCRIPTS_DIR = 'scripts';
 const NODE_TARGET = 'node22';
 
 function dependenciesDir() {

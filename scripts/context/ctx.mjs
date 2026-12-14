@@ -1,4 +1,4 @@
-import { repositoryRoot } from '../../../hooks/lib/project-root.mjs';
+import { repositoryRoot } from '../../hooks/lib/project-root.mjs';
 import { diffContext } from './ctx-diff.mjs';
 import { fileContext } from './ctx-file.mjs';
 import { assertOneMode, FILE_OPTION, parseArguments, USAGE, UsageError } from './ctx-options.mjs';

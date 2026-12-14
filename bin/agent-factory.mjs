@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { buildManifest, INSTALLED_CORE_DIR, writeCoreManifest, writeManifest } from '../scripts/harness/build.mjs';
-import { runChecks } from '../scripts/harness/check.mjs';
-import { resolveProjectRoot } from '../scripts/harness/project-binding.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { buildManifest, INSTALLED_CORE_DIR, writeCoreManifest, writeManifest } from '../scripts/build.mjs';
+import { runChecks } from '../scripts/check.mjs';
 
 export const COMMANDS = ['init', 'update', 'build', 'check'];
 
@@ -127,14 +127,14 @@ export async function init({ projectRoot, from, version }) {
 
 export async function main(argv, cwd = process.cwd()) {
 	const { command, from, version } = parseArguments(argv);
-	const projectRoot = resolveProjectRoot(cwd);
+	const projectRoot = repositoryRoot(cwd);
 	if (command === 'init') return init({ projectRoot, from, version });
 	if (command === 'update') return update({ projectRoot, from, version });
 	if (command === 'build') return build({ projectRoot });
 	return check({ projectRoot });
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
 	try {
 		await main(process.argv.slice(2));
 	} catch (error) {

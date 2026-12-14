@@ -3,9 +3,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { describe, test } from 'node:test';
+import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
+import { createProjectWithoutCore, disposeFixtureProjects } from './fixture-project.mjs';
 import { aggregate, estimateCost, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';
 import * as blockModule from './run-metrics-block.mjs';
 import { renderMetricsSection, renderUnavailableSection } from './run-metrics-section.mjs';
@@ -20,6 +21,9 @@ import {
 } from './run-metrics-tokens.mjs';
 
 const { buildRunMetricsBlock, parseMetricsFile, renderRunMetricsComment } = blockModule;
+
+process.chdir(createProjectWithoutCore());
+after(disposeFixtureProjects);
 
 const phaseNames = ['plan', 'implement', 'verify', 'review', 'curate', 'deliver', 'ci'];
 
@@ -2927,7 +2931,7 @@ describe('schema version 4', () => {
 	test('should ship a default price table in USD per million tokens with four finite prices per model', () => {
 		const file = join(dirname(fileURLToPath(import.meta.url)), 'model-prices.json');
 
-		assert.ok(existsSync(file), 'scripts/harness/model-prices.json does not exist');
+		assert.ok(existsSync(file), 'scripts/model-prices.json does not exist');
 		const table = JSON.parse(readFileSync(file, 'utf8'));
 		assert.equal(table.unit, 'USD per million tokens');
 		assert.ok(Object.keys(table.models).length > 0);

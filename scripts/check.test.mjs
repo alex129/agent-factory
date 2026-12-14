@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, test } from 'node:test';
 import { buildManifest, PROCESS_SKILLS, writeManifest } from './build.mjs';
 import { findGenericTextProblems, findSkillDescriptionProblems, projectTermsOf, toolchainTermsOf } from './check.mjs';
+import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 
 const DESCRIPTION_ROWS = [
@@ -59,7 +60,6 @@ describe('findSkillDescriptionProblems description shapes', () => {
 });
 
 const CHECK_SCRIPT = fileURLToPath(new URL('./check.mjs', import.meta.url));
-const REPO_ROOT = join(dirname(CHECK_SCRIPT), '..', '..', '..');
 
 describe('check.mjs module', () => {
 	test('should print nothing and exit 0 when the module is only imported', () => {
@@ -75,12 +75,12 @@ describe('check.mjs module', () => {
 
 function checkFixture() {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'check-cli-')));
-	cpSync(join(REPO_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
-	cpSync(join(REPO_ROOT, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
-	cpSync(join(REPO_ROOT, '.gitignore'), join(root, '.gitignore'));
-	cpSync(join(REPO_ROOT, '.gitattributes'), join(root, '.gitattributes'));
-	cpSync(join(REPO_ROOT, 'agent-factory'), join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
-	symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'));
+	cpSync(join(FIXTURE_DIR, 'harness'), join(root, 'harness'), { recursive: true });
+	cpSync(join(FIXTURE_DIR, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
+	cpSync(join(FIXTURE_DIR, '.gitignore'), join(root, '.gitignore'));
+	cpSync(join(FIXTURE_DIR, '.gitattributes'), join(root, '.gitattributes'));
+	cpSync(PACKAGE_DIR, join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
+	symlinkSync(join(PACKAGE_DIR, 'node_modules'), join(root, 'agent-factory', 'node_modules'));
 	return root;
 }
 
@@ -101,7 +101,7 @@ function truncateDescription(root, name) {
 
 function runFixtureCheck(root) {
 	writeManifest(root, buildManifest(root));
-	return spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'harness', 'check.mjs')], { encoding: 'utf8', cwd: root });
+	return spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.mjs')], { encoding: 'utf8', cwd: root });
 }
 
 describe('harness:check command line', () => {

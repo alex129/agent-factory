@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse as parseYaml } from 'yaml';
+import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import {
 	assertTokensResolved,
 	environmentsByTasksRank,
@@ -13,13 +14,12 @@ import {
 	renderProjectSlots,
 	renderProjectTokens,
 	resolveProjectKey,
-	resolveProjectRoot,
 } from './project-binding.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 export function getRepoRoot() {
-	return path.resolve(SCRIPT_DIR, '..', '..', '..');
+	return path.resolve(SCRIPT_DIR, '..', '..');
 }
 
 export const CORE_DIR_NAME = 'agent-factory';
@@ -1509,7 +1509,7 @@ function isMain() {
 }
 
 if (isMain()) {
-	const repoRoot = resolveProjectRoot(process.cwd());
+	const repoRoot = repositoryRoot(process.cwd());
 	const manifest = buildManifest(repoRoot);
 	writeManifest(repoRoot, manifest);
 	console.log(`harness:build -> ${manifest.files.length} files written, retired ${manifest.deletions.join(', ')}`);

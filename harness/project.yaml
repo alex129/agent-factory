@@ -30,7 +30,7 @@ tests:
       - evals/*.test.mjs
     run_file: node --test <file>
   support:
-    - scripts/harness/fixture-project.mjs
+    - scripts/fixture-project.mjs
   ui_evidence_dir: ui-evidence/
   kinds: []
   verification:

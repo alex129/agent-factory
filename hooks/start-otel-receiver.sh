@@ -8,7 +8,7 @@ root=$(node "$dir/lib/receiver-health.mjs" root 2>/dev/null) || exit 0
 [ -n "$root" ] || exit 0
 
 receiver="$root/.agent-factory/bin/otel-receiver.mjs"
-[ -f "$receiver" ] || receiver="$root/agent-factory/scripts/harness/otel-receiver.mjs"
+[ -f "$receiver" ] || receiver="$root/agent-factory/scripts/otel-receiver.mjs"
 [ -f "$receiver" ] || exit 0
 
 node "$dir/lib/receiver-health.mjs" answers "$root" </dev/null >/dev/null 2>&1 && exit 0

@@ -3,9 +3,9 @@ import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { update } from '../../bin/agent-factory.mjs';
+import { update } from '../bin/agent-factory.mjs';
 
-export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const CLI_FILE = join(PACKAGE_DIR, 'bin', 'agent-factory.mjs');
 export const FIXTURE_DIR = join(PACKAGE_DIR, 'evals', 'fixture');
 

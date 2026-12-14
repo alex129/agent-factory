@@ -19,20 +19,179 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
-import { projectRoot, repositoryRoot } from '../../hooks/lib/project-root.mjs';
-import { parseJsonLines } from '../../hooks/lib/json-lines.mjs';
-import { allowedFormsMessage, decideScopedRun, loadAgentFactoryBinding } from '../../hooks/lib/scoped-runs.mjs';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { projectRoot, repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
+import { allowedFormsMessage, decideScopedRun, loadAgentFactoryBinding } from '../hooks/lib/scoped-runs.mjs';
 import { buildClaudeManifest, buildCodexManifest, buildManifest, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS } from './build.mjs';
+import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import { loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
-const { createReceiver, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } = await import('./otel-receiver.mjs');
+const SANDBOX_ENVIRONMENT_OVERLAY = {
+	backend: { paths: ['apps/backend/'], unit_projects: ['unit-fast', 'unit-isolated'] },
+	integrations: { paths: ['apps/integrations/'], unit_projects: ['unit'] },
+	web: { paths: ['apps/web/'], unit_projects: ['unit'] },
+	mobile: { paths: ['apps/mobile/'], unit_projects: [] },
+	shared: { paths: ['packages/shared/', 'packages/ui/'], unit_projects: [] },
+};
+const SANDBOX_BUILD_PREREQUISITE = 'pnpm --filter @packages/shared --filter @packages/integration-contract --filter @packages/ui build';
+const SANDBOX_TEST_KINDS = [
+	{
+		id: 'backend-integration',
+		environment: 'backend',
+		files: ['apps/backend/tests/integration/**/*.integration.test.ts'],
+		skill: 'api-handlers',
+		run: 'pnpm --filter backend exec vitest run --config vitest.config.integration.mts --retry=0 <file>…',
+		dir: 'apps/backend',
+		captures: false,
+		in_session: false,
+	},
+	{
+		id: 'integrations-integration',
+		environment: 'integrations',
+		files: ['apps/integrations/tests/integration/**/*.integration.test.ts'],
+		skill: 'api-handlers',
+		before: ['pnpm --filter integrations prisma:generate'],
+		run: 'pnpm --filter integrations exec vitest run --config vitest.config.integration.mts --retry=0 <file>…',
+		captures: false,
+		in_session: false,
+	},
+	{
+		id: 'web-e2e',
+		environment: 'web',
+		files: ['apps/web/e2e/**/*.integration.test.ts'],
+		skill: 'web-views',
+		before: [SANDBOX_BUILD_PREREQUISITE],
+		checks: ['pnpm lint:e2e-stability --files <files>'],
+		run: 'pnpm --filter web exec playwright test --retries=0 <file>…',
+		captures: false,
+		in_session: false,
+	},
+	{
+		id: 'web-evidence',
+		environment: 'web',
+		files: ['apps/web/e2e/**/*.evidence.test.ts'],
+		skill: 'web-views',
+		before: [SANDBOX_BUILD_PREREQUISITE],
+		checks: [
+			'pnpm lint:e2e-stability --files <files>',
+			'node scripts/ci/check-ui-evidence-coverage.mjs --spec-root apps/web/e2e --evidence-dir apps/web/ui-evidence --specs "<files>"',
+		],
+		run: "pnpm --filter web e2e:evidence [--retries=0] <file>… [-g '<title>']",
+		dir: 'apps/web',
+		captures: true,
+		in_session: true,
+	},
+	{
+		id: 'mobile-e2e',
+		environment: 'mobile',
+		files: ['apps/mobile/e2e/**/*.integration.test.ts'],
+		skill: 'web-views',
+		before: [SANDBOX_BUILD_PREREQUISITE],
+		checks: ['pnpm lint:e2e-stability --files <files>'],
+		run: 'pnpm --filter mobile exec playwright test --retries=0 <file>…',
+		captures: false,
+		in_session: false,
+	},
+	{
+		id: 'mobile-evidence',
+		environment: 'mobile',
+		files: ['apps/mobile/e2e/**/*.evidence.test.ts'],
+		skill: 'web-views',
+		before: [SANDBOX_BUILD_PREREQUISITE],
+		checks: [
+			'pnpm lint:e2e-stability --files <files>',
+			'node scripts/ci/check-ui-evidence-coverage.mjs --spec-root apps/mobile/e2e --evidence-dir apps/mobile/ui-evidence --specs "<files>"',
+		],
+		run: "pnpm --filter mobile e2e:evidence [--retries=0] <file>… [-g '<title>']",
+		dir: 'apps/mobile',
+		captures: true,
+		in_session: true,
+	},
+];
+const SANDBOX_TESTS_OVERLAY = {
+	unit: {
+		files: [
+			'apps/backend/tests/{domain,application,infrastructure}/**',
+			'apps/web/**/*.test.{ts,tsx}',
+			'apps/mobile/**/*.test.{ts,tsx}',
+			'packages/shared/tests/**',
+			'apps/integrations/tests/unit/**',
+			'packages/integration-contract/tests/**',
+		],
+		run_file: 'pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>',
+	},
+	support: [
+		'packages/shared/tests/**',
+		'packages/integration-contract/tests/**',
+		'apps/backend/tests/**',
+		'apps/integrations/tests/**',
+		'apps/web/e2e/**',
+		'apps/web/e2e/setup/**',
+		'apps/web/src/test-utils/**',
+		'apps/web/src/i18n/test/**',
+		'apps/web/vitest.setup.ts',
+		'apps/mobile/e2e/**',
+		'apps/mobile/e2e/setup/**',
+		'apps/mobile/tests/**',
+		'apps/mobile/vitest.setup.ts',
+		'ui-evidence/**',
+	],
+	ui_evidence_dir: 'ui-evidence/',
+	services_check: 'docker info',
+	kinds: SANDBOX_TEST_KINDS,
+};
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+function overlaySandboxBinding(root) {
+	const file = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(file, 'utf8'));
+	for (const environment of binding.environments) {
+		const overlay = SANDBOX_ENVIRONMENT_OVERLAY[environment.id];
+		environment.paths = overlay.paths;
+		environment.tests = { ...environment.tests, unit_projects: overlay.unit_projects };
+	}
+	binding.tests = {
+		...binding.tests,
+		...SANDBOX_TESTS_OVERLAY,
+		verification: { ...binding.tests.verification, package_typecheck: 'pnpm --filter <pkg> ts-check' },
+	};
+	binding.code_roots = ['apps/', 'packages/', 'src/', 'tests/'];
+	binding.hooks = { session_start: ['start-docker'] };
+	mkdirSync(join(root, 'harness', 'hooks'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'hooks', 'start-docker.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+	writeFileSync(file, stringifyYaml(binding, { lineWidth: 0 }));
+}
+
+function createSandboxProject() {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'hooks-project-')));
+	cpSync(join(FIXTURE_DIR, 'harness'), join(root, 'harness'), { recursive: true });
+	overlaySandboxBinding(root);
+	cpSync(join(FIXTURE_DIR, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
+	cpSync(join(FIXTURE_DIR, '.gitignore'), join(root, '.gitignore'));
+	cpSync(join(FIXTURE_DIR, '.gitattributes'), join(root, '.gitattributes'));
+	cpSync(PACKAGE_DIR, join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
+	symlinkSync(join(PACKAGE_DIR, 'node_modules'), join(root, 'agent-factory', 'node_modules'), 'dir');
+	spawnSync('git', ['init', '--quiet'], { cwd: root });
+	const updated = spawnSync(process.execPath, [join(root, 'agent-factory', 'bin', 'agent-factory.mjs'), 'update', '--from', 'agent-factory'], {
+		cwd: root,
+		encoding: 'utf8',
+	});
+	if (updated.status !== 0) throw new Error(`sandbox project update failed: ${updated.stderr}`);
+	const built = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+	if (built.status !== 0) throw new Error(`sandbox project build failed: ${built.stderr}`);
+	return root;
+}
+
+const repoRoot = createSandboxProject();
 const hooksDir = join(repoRoot, 'agent-factory', 'hooks');
 const realRepoRoot = realpathSync(repoRoot);
+
+const { createReceiver, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } = await import(
+	pathToFileURL(join(repoRoot, 'agent-factory', 'scripts', 'otel-receiver.mjs')).href
+);
 
 const hookSandbox = realpathSync(mkdtempSync(join(tmpdir(), 'hook-sandbox-')));
 mkdirSync(join(hookSandbox, '.agent-runs'), { recursive: true });
@@ -45,6 +204,7 @@ if (existsSync(generatedBindingPath)) {
 
 after(() => {
 	rmSync(hookSandbox, { recursive: true, force: true });
+	rmSync(repoRoot, { recursive: true, force: true });
 });
 
 function isInsideRepository(path) {
@@ -795,8 +955,8 @@ test('block-unscoped-runs denies every run when no known role is given as its fi
 test('block-unscoped-runs decides the removed burn-in runner with several files exactly like any other node script', () => {
 	const files = 'e2e/a.integration.test.ts e2e/b.integration.test.ts';
 	for (const hook of [IMPLEMENTER_RUNS, TEST_WRITER_RUNS]) {
-		const burnIn = runHook(hook, bash(`node scripts/harness/burn-in.mjs web ${files}`));
-		const other = runHook(hook, bash(`node scripts/harness/other-script.mjs web ${files}`));
+		const burnIn = runHook(hook, bash(`node .agent-factory/bin/burn-in.mjs web ${files}`));
+		const other = runHook(hook, bash(`node .agent-factory/bin/other-script.mjs web ${files}`));
 		assert.equal(burnIn.code, other.code, `${hook}: burn-in decision equals another node script's`);
 		assert.equal(burnIn.stderr, other.stderr, `${hook}: burn-in message equals another node script's`);
 		assert.equal(burnIn.code, ALLOW, `${hook}: node scripts are not verification runs`);
@@ -1058,7 +1218,7 @@ test('block-unscoped-runs should keep allowing reads, the file checks and the ha
 		['ls', 'ls'],
 		['rg', 'rg -n foo apps/web/src'],
 		['cat', 'cat apps/web/src/a.ts'],
-		['ctx.mjs', 'node scripts/harness/context/ctx.mjs --file apps/web/src/a.ts --tests'],
+		['ctx.mjs', 'node .agent-factory/bin/ctx.mjs --file apps/web/src/a.ts --tests'],
 		['e2e stability lint', 'pnpm lint:e2e-stability --files apps/web/e2e/a.integration.test.ts'],
 		['ui evidence testids lint', 'pnpm lint:ui-evidence-testids --base origin/develop'],
 		['harness test', 'pnpm harness:test'],
@@ -1688,7 +1848,7 @@ const DELIVERER_COMMANDS = [
 	['diff stat of the block', 'git diff --stat origin/develop...HEAD'],
 	['git push setting upstream', 'git push -u origin feature/EVAL-2764-deliverer'],
 	['git push to the harness-wired branch', 'git push origin HEAD:claude/deliver-x'],
-	['watch-run tests', 'node scripts/harness/watch-run.mjs tests --repo acme/app --sha abc1234 --deadline-minutes 9'],
+	['watch-run tests', 'node .agent-factory/bin/watch-run.mjs tests --repo acme/app --sha abc1234 --deadline-minutes 9'],
 	['run jobs listing', `gh api "repos/{owner}/{repo}/actions/runs/123/jobs?per_page=100" --jq '.jobs[] | {name,conclusion,id}'`],
 	[
 		'nightly runs listing',
@@ -1717,7 +1877,7 @@ const DELIVERER_COMMANDS = [
 	],
 	[
 		'run metrics section',
-		'node scripts/harness/run-metrics.mjs section ~/.cache/fluxput/otel-events.jsonl .agent-runs/metrics_none.md --base origin/develop',
+		'node .agent-factory/bin/run-metrics.mjs section ~/.cache/fluxput/otel-events.jsonl .agent-runs/metrics_none.md --base origin/develop',
 	],
 	['progress cleanup', 'pnpm progress:clean'],
 ];
@@ -2278,7 +2438,7 @@ function prescribedCommands() {
 		...markdownFiles(join(repoRoot, 'agent-factory', 'roles')),
 		...markdownFiles(join(repoRoot, 'agent-factory', 'skills')),
 		...markdownFiles(join(repoRoot, '.agents', 'skills')),
-		...markdownFiles(join(repoRoot, '.claude', 'routines')),
+		...(existsSync(join(repoRoot, '.claude', 'routines')) ? markdownFiles(join(repoRoot, '.claude', 'routines')) : []),
 	];
 	const commands = [];
 	for (const file of files) {
@@ -2427,8 +2587,8 @@ test('codex-dispatch gives an unknown agent type the leader policy', () => {
 });
 
 const CONSOLIDATE_COMMANDS = [
-	'node scripts/harness/review-consolidate.mjs check --change x --round 1',
-	'node scripts/harness/review-consolidate.mjs finalize --change x --round 1',
+	'node .agent-factory/bin/review-consolidate.mjs check --change x --round 1',
+	'node .agent-factory/bin/review-consolidate.mjs finalize --change x --round 1',
 ];
 
 test('the leader claude hooks allow the review-consolidate check and finalize commands', () => {
@@ -2609,7 +2769,8 @@ test('runHook throws before spawning when the project root of the hook would be 
 			],
 			[
 				'guardEnvWithoutProjectDir with a relative payload cwd',
-				(command) => runHook(GUARD_HOOK, toolPayload(command, { cwd: 'apps' }), guardEnvWithoutProjectDir({})),
+				(command) =>
+					runHook(GUARD_HOOK, toolPayload(command, { cwd: relative(process.cwd(), join(repoRoot, 'apps')) }), guardEnvWithoutProjectDir({})),
 			],
 			['a wrapper passing the repository as its root', (command) => runGuardInProject(command, repoRoot)],
 		];
@@ -3165,13 +3326,13 @@ const TEST_FILE_PATHS = [
 	'apps/web/e2e/domain/x/foo.integration.test.ts',
 	'apps/mobile/tests/x.test.tsx',
 	'ui-evidence/EVAL-1/web-01.png',
-	'scripts/harness/hooks.test.mjs',
+	'scripts/hooks.test.mjs',
 	join(hookSandbox, 'apps', 'web', 'src', 'features', 'x', 'Foo.test.tsx'),
 ];
 const PRODUCTION_FILE_PATHS = [
 	'apps/web/src/features/x/Foo.tsx',
 	'apps/backend/src/application/x/Foo.ts',
-	'scripts/harness/run-metrics.mjs',
+	'scripts/run-metrics.mjs',
 	'.agent-runs/impl_none_batch1.md',
 	'harness/roles/leader.md',
 ];
@@ -3202,7 +3363,7 @@ test('block-test-writes should block a Bash write when it redirects, edits, tees
 	const blocked = [
 		['redirect', 'echo x > apps/web/src/a.test.ts'],
 		['sed -i', 'sed -i s/a/b/ apps/backend/tests/x.test.ts'],
-		['tee', 'tee scripts/harness/x.test.mjs'],
+		['tee', 'tee scripts/x.test.mjs'],
 		['rm', 'rm apps/web/e2e/a.integration.test.ts'],
 		['mv onto a spec', 'mv a.ts apps/web/src/a.spec.ts'],
 	];
@@ -3451,6 +3612,10 @@ test('block-test-writes should block a Bash write onto test support when a cd th
 });
 
 test('block-test-writes should block a git checkout or restore when -C, a folder holding tracked tests or a glob reaches a test path', () => {
+	const trackedTest = join(realRepoRoot, 'apps', 'web', 'src', 'features', 'operations', 'a.test.tsx');
+	mkdirSync(dirname(trackedTest), { recursive: true });
+	writeFileSync(trackedTest, 'export default 1;\n');
+	spawnSync('git', ['add', '-f', trackedTest], { cwd: realRepoRoot });
 	const fromRoot = (command) => ({ ...bash(command), cwd: realRepoRoot });
 	const fromWeb = (command) => ({ ...bash(command), cwd: join(realRepoRoot, 'apps', 'web') });
 	const blocked = [
@@ -3538,7 +3703,7 @@ test('block-test-writes should allow a production write and a read-only Bash com
 	const pairs = [
 		[fileToolPayload('Write', 'apps/web/src/features/x/Foo.tsx'), fileToolPayload('Write', 'apps/web/src/features/x/Foo.test.tsx'), 'Write'],
 		[fileToolPayload('Edit', 'apps/backend/src/application/x/Foo.ts'), fileToolPayload('Edit', 'apps/backend/tests/application/x/Foo.ts'), 'Edit'],
-		[patchBody('harness/roles/leader.md'), patchBody('scripts/harness/hooks.test.mjs'), 'patch'],
+		[patchBody('harness/roles/leader.md'), patchBody('scripts/hooks.test.mjs'), 'patch'],
 		[bash('cat apps/web/src/a.test.ts'), bash('cat a.ts > apps/web/src/a.test.ts'), 'Bash read vs redirect'],
 		[bash('pnpm --filter web exec vitest run src/a.test.ts'), bash('tee apps/web/src/a.test.ts'), 'Bash run vs tee'],
 	];
@@ -3597,6 +3762,10 @@ test('block-test-writes should allow a git checkout or restore of an existing pr
 	const fromRoot = (command) => ({ ...bash(command), cwd: realRepoRoot });
 	const bracketedPage = 'apps/web/src/app/[locale]/(dashboard)/account/page.tsx';
 	const bracketedTest = 'apps/web/src/app/[locale]/(dashboard)/account/page.test.tsx';
+	mkdirSync(dirname(join(realRepoRoot, bracketedPage)), { recursive: true });
+	writeFileSync(join(realRepoRoot, bracketedPage), 'export default 1;\n');
+	writeFileSync(join(realRepoRoot, bracketedTest), 'export default 1;\n');
+	writeFileSync(join(realRepoRoot, 'package.json'), '{}\n');
 	assert.equal(statSync(join(realRepoRoot, bracketedPage)).isFile(), true, `${bracketedPage} exists`);
 	assert.equal(statSync(join(realRepoRoot, bracketedTest)).isFile(), true, `${bracketedTest} exists`);
 	assertExit(TEST_WRITES_HOOK, fromRoot('git checkout -- package.json'), ALLOW, 'git checkout of package.json');
@@ -3746,50 +3915,12 @@ test('the claude build throws naming permissions_allow when it is not a list of 
 });
 
 const SETTINGS_ALLOW = ['Bash(pnpm progress:clean)'];
-const PROGRESS_CLEANUP_FIXTURE = [
-	'.gitkeep',
-	'impl_x_batch1.md',
-	'review_x.md',
-	'metrics_x.md',
-	'tokens.md',
-	'proposal-review_y.md',
-	'impl_y_proposal-fix.md',
-];
-
-function runProgressCleanScript(script) {
-	const command = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).scripts[script];
-	assert.equal(typeof command, 'string', `package.json has no ${script} script`);
-	const root = realpathSync(mkdtempSync(join(tmpdir(), 'progress-clean-')));
-	try {
-		const progress = join(root, '.agent-runs');
-		mkdirSync(progress, { recursive: true });
-		for (const name of PROGRESS_CLEANUP_FIXTURE) {
-			writeFileSync(join(progress, name), '');
-		}
-		const result = spawnSync('sh', ['-c', command], { cwd: root, encoding: 'utf8' });
-		assert.equal(result.status, 0, result.stderr);
-		return readdirSync(progress).sort();
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-}
-
 test('the built claude settings allow exactly the progress cleanup commands', () => {
 	const committed = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
 	const built = builtSettings(repoRoot);
 
 	assert.deepEqual(committed.permissions.allow, SETTINGS_ALLOW);
 	assert.deepEqual(built.permissions.allow, SETTINGS_ALLOW);
-});
-
-test('progress:clean keeps .gitkeep, the proposal-audit files and the run metrics files and deletes every other markdown file of the progress folder', () => {
-	assert.deepEqual(runProgressCleanScript('progress:clean'), [
-		'.gitkeep',
-		'impl_y_proposal-fix.md',
-		'metrics_x.md',
-		'proposal-review_y.md',
-		'tokens.md',
-	]);
 });
 
 const SESSION_HOOK = 'record-agent-session.sh';
@@ -4184,7 +4315,6 @@ test('the codex build carries no record-agent-session wiring and no Stop events'
 
 const START_HOOK = 'start-otel-receiver.sh';
 const START_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/start-otel-receiver.sh';
-const DOCKER_HOOK = 'start-docker.sh';
 const DOCKER_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/harness/hooks/start-docker.sh';
 const START_HOOK_ENTRIES = [{ hooks: [{ type: 'command', command: START_HOOK_COMMAND }] }];
 const ALL_START_HOOK_ENTRIES = [
@@ -4195,14 +4325,8 @@ const ALL_START_HOOK_ENTRIES = [
 		],
 	},
 ];
-const CONTAINERD_PID_VARIABLE = 'FLUXPUT_CONTAINERD_PID';
-const DOCKERD_LOG_VARIABLE = 'FLUXPUT_DOCKERD_LOG';
-const STALE_PID_CONTENT = '4242\n';
-const DOCKERD_OUTPUT_LINE = 'dockerd-fake-output';
-const DOCKERD_ERROR_LINE = 'dockerd-fake-error';
 const START_HOOKS_LINE = /^global_start_hooks:.*\n/m;
-const HARNESS_SCRIPTS = ['agent-factory', 'scripts', 'harness'];
-const projectHooksDir = join(repoRoot, 'harness', 'hooks');
+const HARNESS_SCRIPTS = ['agent-factory', 'scripts'];
 const RECEIVER_EXPORT = 'export function createReceiver(';
 const RECEIVER_ID_LINE = /^\s+receiver_id:\s*(\S+)\s*$/m;
 const START_HOOK_RETURN_MS = 5000;
@@ -4220,7 +4344,7 @@ function withStartHooks(root, line) {
 	writeFileSync(rolesPath, roles.replace('global_hooks: [danger-guard]\n', `global_hooks: [danger-guard]\n${line === null ? '' : `${line}\n`}`));
 }
 
-const PROJECT_HOOKS_BLOCK = 'hooks:\n  session_start: [start-docker]\n';
+const PROJECT_HOOKS_BLOCK = 'hooks:\n  session_start:\n    - start-docker\n';
 
 function withoutProjectHooks(root) {
 	const bindingPath = join(root, 'harness', 'project.yaml');
@@ -4339,11 +4463,6 @@ test('the claude build renders the binding session_start hooks after the global_
 	}
 });
 
-test('the start-docker hook is executable', () => {
-	assert.equal(existsSync(join(projectHooksDir, DOCKER_HOOK)), true, `harness/hooks/${DOCKER_HOOK} exists`);
-	assert.notEqual(statSync(join(projectHooksDir, DOCKER_HOOK)).mode & 0o111, 0);
-});
-
 test('the start-otel-receiver hook is executable', () => {
 	assert.equal(existsSync(join(hooksDir, START_HOOK)), true, `harness/hooks/${START_HOOK} exists`);
 	assert.notEqual(statSync(join(hooksDir, START_HOOK)).mode & 0o111, 0);
@@ -4398,10 +4517,10 @@ function installFakeNode(directory, { probeAnswers = true, rootExit = null } = {
 	return record;
 }
 
-function runStartHook({ shell, env, payload, cwd, input = JSON.stringify(payload), hook = START_HOOK }) {
+function runStartHook({ shell, env, payload, cwd, input = JSON.stringify(payload) }) {
 	return new Promise((resolveRun) => {
 		const startedAt = Date.now();
-		const child = spawn(shell, [join(hook === DOCKER_HOOK ? projectHooksDir : hooksDir, hook)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+		const child = spawn(shell, [join(hooksDir, START_HOOK)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 		let stdout = '';
 		let stderr = '';
 		child.stdout.on('data', (chunk) => {
@@ -4810,589 +4929,6 @@ test('start-otel-receiver starts exactly the receiver script with no --port when
 		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-function installFakeDocker(directory, infoExit) {
-	writeFileSync(join(directory, 'docker'), `#!/bin/sh\nexit ${infoExit}\n`);
-	chmodSync(join(directory, 'docker'), 0o755);
-}
-
-function installFakeDockerd(directory, { exitCode = null } = {}) {
-	const record = join(directory, 'dockerd-started');
-	const script = [
-		'#!/bin/sh',
-		`echo '${DOCKERD_OUTPUT_LINE}'`,
-		`echo '${DOCKERD_ERROR_LINE}' >&2`,
-		`printf '%s\\n' "$$" "$@" > '${record}.tmp'`,
-		`'${locatedTool('mv')}' '${record}.tmp' '${record}'`,
-		...(exitCode === null ? [`exec '${locatedTool('sleep')}' ${FAKE_RECEIVER_LIFETIME_SECONDS}`] : [`exit ${exitCode}`]),
-	];
-	writeFileSync(join(directory, 'dockerd'), `${script.join('\n')}\n`);
-	chmodSync(join(directory, 'dockerd'), 0o755);
-	return record;
-}
-
-function installRealRm(directory) {
-	const real = ['/usr/bin/rm', '/bin/rm'].find((candidate) => existsSync(candidate));
-	if (!real) return;
-	rmSync(join(directory, 'rm'), { force: true });
-	symlinkSync(real, join(directory, 'rm'));
-}
-
-function dockerHookSandbox(excluded = ['docker', 'dockerd']) {
-	const directory = pathWithoutNode(excluded);
-	installRealRm(directory);
-	const state = realpathSync(mkdtempSync(join(tmpdir(), 'start-docker-state-')));
-	const pidFile = join(state, 'containerd.pid');
-	const logFile = join(state, 'dockerd.log');
-	writeFileSync(pidFile, STALE_PID_CONTENT);
-	const env = { PATH: directory, HOME: guardHome, [CONTAINERD_PID_VARIABLE]: pidFile, [DOCKERD_LOG_VARIABLE]: logFile };
-	const dispose = (record) => {
-		if (record && existsSync(record)) {
-			try {
-				process.kill(startedReceiver(record).pid, 'SIGKILL');
-			} catch (error) {
-				if (error.code !== 'ESRCH') throw error;
-			}
-		}
-		rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-		rmSync(state, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-	};
-	return { directory, pidFile, logFile, env, dispose };
-}
-
-function runDockerHook(sandbox, input = JSON.stringify(sessionStartPayload(sandbox.directory))) {
-	return runStartHook({ shell: join(sandbox.directory, 'bash'), env: sandbox.env, cwd: sandbox.directory, input, hook: DOCKER_HOOK });
-}
-
-test('start-docker starts nothing, prints nothing and keeps the containerd pid file when dockerd is not on PATH', async () => {
-	const sandbox = dockerHookSandbox();
-	installFakeDocker(sandbox.directory, 1);
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'no dockerd');
-		assert.equal(readFileSync(sandbox.pidFile, 'utf8'), STALE_PID_CONTENT);
-		assert.equal(existsSync(sandbox.logFile), false, 'no dockerd log is created');
-	} finally {
-		sandbox.dispose();
-	}
-});
-
-test('start-docker starts nothing, prints nothing and keeps the containerd pid file when docker info answers', async () => {
-	const sandbox = dockerHookSandbox();
-	installFakeDocker(sandbox.directory, 0);
-	const record = installFakeDockerd(sandbox.directory);
-	try {
-		const result = await runDockerHook(sandbox);
-
-		await assertNoReceiverStarted(result, record, 'daemon alive');
-		assert.equal(readFileSync(sandbox.pidFile, 'utf8'), STALE_PID_CONTENT);
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker deletes the stale pid file and starts dockerd detached with its output in the log when docker is missing or docker info fails', async () => {
-	for (const dockerState of ['missing', 'failing']) {
-		const sandbox = dockerHookSandbox();
-		if (dockerState === 'failing') installFakeDocker(sandbox.directory, 1);
-		const record = installFakeDockerd(sandbox.directory);
-		try {
-			const result = await runDockerHook(sandbox);
-
-			assertSilentExit(result, dockerState);
-			assert.ok(result.elapsed < START_HOOK_RETURN_MS, `${dockerState}: hook returned after ${result.elapsed}ms`);
-			assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, `${dockerState}: dockerd started`);
-			const dockerd = startedReceiver(record);
-			assert.equal(isAlive(dockerd.pid), true, `${dockerState}: dockerd outlives the hook`);
-			assert.equal(sessionOf(dockerd.pid), dockerd.pid, `${dockerState}: dockerd leads its own session`);
-			assert.equal(existsSync(sandbox.pidFile), false, `${dockerState}: stale pid file deleted`);
-			const log = readFileSync(sandbox.logFile, 'utf8');
-			assert.ok(log.includes(DOCKERD_OUTPUT_LINE), `${dockerState}: stdout in the log`);
-			assert.ok(log.includes(DOCKERD_ERROR_LINE), `${dockerState}: stderr in the log`);
-		} finally {
-			sandbox.dispose(record);
-		}
-	}
-});
-
-test('start-docker starts dockerd through nohup, ignoring SIGHUP, when setsid is not on PATH', async () => {
-	const sandbox = dockerHookSandbox(['docker', 'dockerd', 'setsid']);
-	const record = installFakeDockerd(sandbox.directory);
-	try {
-		assert.equal(existsSync(join(sandbox.directory, 'setsid')), false, 'setsid is off PATH');
-		assert.equal(existsSync(join(sandbox.directory, 'nohup')), true, 'nohup is on PATH');
-
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'nohup fallback');
-		assert.ok(result.elapsed < START_HOOK_RETURN_MS, `hook returned after ${result.elapsed}ms`);
-		assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, 'dockerd started');
-		const dockerd = startedReceiver(record);
-		assert.equal(isAlive(dockerd.pid), true, 'dockerd outlives the hook');
-		assert.equal(ignoresHangup(dockerd.pid), true, 'dockerd ignores SIGHUP');
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker keeps the containerd pid file when it holds the pid of a live containerd process', async () => {
-	const sandbox = dockerHookSandbox();
-	installFakeDocker(sandbox.directory, 1);
-	const record = installFakeDockerd(sandbox.directory);
-	rmSync(join(sandbox.directory, 'containerd'), { force: true });
-	symlinkSync(locatedTool('sleep'), join(sandbox.directory, 'containerd'));
-	const containerd = spawn(join(sandbox.directory, 'containerd'), [String(FAKE_RECEIVER_LIFETIME_SECONDS)], { stdio: 'ignore' });
-	try {
-		writeFileSync(sandbox.pidFile, `${containerd.pid}\n`);
-
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'live containerd');
-		assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, 'dockerd started');
-		assert.equal(existsSync(sandbox.pidFile), true, 'pid file of a live containerd is kept');
-		assert.equal(readFileSync(sandbox.pidFile, 'utf8'), `${containerd.pid}\n`);
-	} finally {
-		containerd.kill('SIGKILL');
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker deletes the containerd pid file when it holds the pid of a live process that is not containerd', async () => {
-	const sandbox = dockerHookSandbox();
-	installFakeDocker(sandbox.directory, 1);
-	const record = installFakeDockerd(sandbox.directory);
-	const other = spawn(locatedTool('sleep'), [String(FAKE_RECEIVER_LIFETIME_SECONDS)], { stdio: 'ignore' });
-	try {
-		writeFileSync(sandbox.pidFile, `${other.pid}\n`);
-
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'foreign pid');
-		assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, 'dockerd started');
-		assert.equal(existsSync(sandbox.pidFile), false, 'pid file of a non-containerd process is deleted');
-	} finally {
-		other.kill('SIGKILL');
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker prints nothing and exits 0 when the pid file cannot be deleted', async () => {
-	const sandbox = dockerHookSandbox();
-	rmSync(sandbox.pidFile);
-	mkdirSync(sandbox.pidFile);
-	const record = installFakeDockerd(sandbox.directory);
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'undeletable pid path');
-		assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, 'dockerd still started');
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker prints nothing and exits 0 when dockerd fails to launch', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory, { exitCode: 1 });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'failing dockerd');
-		assert.equal(existsSync(sandbox.pidFile), false, 'stale pid file deleted');
-		assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, 'dockerd launched');
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker prints nothing, exits 0 and still starts dockerd on malformed or empty stdin', async () => {
-	for (const input of ['', 'not json', '{"cwd":']) {
-		const sandbox = dockerHookSandbox();
-		const record = installFakeDockerd(sandbox.directory);
-		try {
-			const result = await runDockerHook(sandbox, input);
-
-			assertSilentExit(result, JSON.stringify(input));
-			assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, `${JSON.stringify(input)}: dockerd started`);
-		} finally {
-			sandbox.dispose(record);
-		}
-	}
-});
-
-const DOCKER_MIRROR_FLAG = '--registry-mirror=https://mirror.gcr.io';
-const DOCKER_INFO_WAIT_VARIABLE = 'FLUXPUT_DOCKER_INFO_WAIT';
-const DOCKER_PULL_DELAY_VARIABLE = 'FLUXPUT_DOCKER_PULL_DELAY';
-const PREPULL_IMAGES = ['pgvector/pgvector:pg16', 'redis:7-alpine', 'postgres:16-alpine'];
-const PREPULL_LAST_IMAGE = PREPULL_IMAGES[2];
-const PREPULL_MAX_ATTEMPTS = 3;
-const PREPULL_DELAY_SECONDS = 3;
-const mirrorRefOf = (image) => `mirror.gcr.io/${image.includes('/') ? '' : 'library/'}${image}`;
-const PREPULL_MIRROR_REFS = PREPULL_IMAGES.map(mirrorRefOf);
-const PREPULL_DONE_WAIT_MS = 30000;
-const INFO_LATE_CALL = 6;
-const LATE_INFO_WINDOW_MS = 6000;
-
-function installRecordingDocker(directory, { dockerdRecord, infoAnswers, present = [], failing = {}, failingTags = [] }) {
-	const pulls = join(directory, 'docker-pulls');
-	const tags = join(directory, 'docker-tags');
-	const inspects = join(directory, 'docker-inspects');
-	const done = join(directory, 'docker-pulls-done');
-	const infoCalls = join(directory, 'docker-info-calls');
-	const pullers = join(directory, 'docker-pull-parents');
-	const script = [
-		'#!/bin/sh',
-		'case "$1" in',
-		'info)',
-		infoAnswers === 'after-dockerd'
-			? `\t[ -f '${dockerdRecord}' ] && exit 0`
-			: infoAnswers === 'never'
-				? '\t:'
-				: infoAnswers === 'late'
-					? `\techo x >> '${infoCalls}'; calls=0; while read -r line; do calls=$((calls + 1)); done < '${infoCalls}'; [ "$calls" -ge ${INFO_LATE_CALL} ] && exit 0`
-					: '\texit 0',
-		'\texit 1',
-		'\t;;',
-		'pull)',
-		`\tstarted=no; [ -f '${dockerdRecord}' ] && started=yes`,
-		`\techo "$PPID" >> '${pullers}'`,
-		`\techo "$2 $started $('${locatedTool('date')}' +%s)" >> '${pulls}'`,
-		'\tattempts=0; total=0',
-		'\twhile read -r image state; do',
-		'\t\ttotal=$((total + 1))',
-		'\t\t[ "$image" = "$2" ] && attempts=$((attempts + 1))',
-		`\tdone < '${pulls}'`,
-		...Object.entries(failing).map(([ref, mode]) =>
-			mode === 'always' ? `\t[ "$2" = '${ref}' ] && exit 1` : `\t[ "$2" = '${ref}' ] && [ "$attempts" -lt 2 ] && exit 1`,
-		),
-		`\t[ "$2" = '${PREPULL_LAST_IMAGE}' ] && : > '${done}'`,
-		'\texit 0',
-		'\t;;',
-		'tag)',
-		`\techo "$2 $3" >> '${tags}'`,
-		...failingTags.map((name) => `\t[ "$3" = '${name}' ] && exit 1`),
-		`\t[ "$3" = '${PREPULL_LAST_IMAGE}' ] && : > '${done}'`,
-		'\texit 0',
-		'\t;;',
-		'image)',
-		'\t[ "$2" = inspect ] || exit 0',
-		`\techo "$3" >> '${inspects}'`,
-		`\t[ "$3" = '${PREPULL_LAST_IMAGE}' ] && [ '${present.includes(PREPULL_LAST_IMAGE)}' = true ] && : > '${done}'`,
-		...present.map((name) => `\t[ "$3" = '${name}' ] && exit 0`),
-		'\texit 1',
-		'\t;;',
-		'esac',
-		'exit 0',
-	];
-	writeFileSync(join(directory, 'docker'), `${script.join('\n')}\n`);
-	chmodSync(join(directory, 'docker'), 0o755);
-	return { pulls, tags, inspects, done, pullers };
-}
-
-function recordedTags(file) {
-	if (!existsSync(file)) return [];
-	return readFileSync(file, 'utf8')
-		.split('\n')
-		.filter((line) => line !== '')
-		.map((line) => {
-			const [source, target] = line.split(' ');
-			return { source, target };
-		});
-}
-
-function pullerPid(file) {
-	return Number(readFileSync(file, 'utf8').split('\n')[0]);
-}
-
-async function settlePrepull(docker) {
-	assert.equal(await fileAppears(docker.done, PREPULL_DONE_WAIT_MS), true, 'pre-pull finished');
-	try {
-		process.kill(pullerPid(docker.pullers), 'SIGKILL');
-	} catch (error) {
-		if (error.code !== 'ESRCH') throw error;
-	}
-}
-
-function recordedPulls(file) {
-	return readFileSync(file, 'utf8')
-		.split('\n')
-		.filter((line) => line !== '')
-		.map((line) => {
-			const [image, started, at] = line.split(' ');
-			return { image, started, at: Number(at) };
-		});
-}
-
-test('start-docker starts dockerd with the registry mirror flag', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'mirror');
-		assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, 'dockerd started');
-		assert.ok(startedReceiver(record).argv.includes(DOCKER_MIRROR_FLAG), `dockerd args carry ${DOCKER_MIRROR_FLAG}`);
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker starts dockerd with the registry mirror flag through nohup when setsid is not on PATH', async () => {
-	const sandbox = dockerHookSandbox(['docker', 'dockerd', 'setsid']);
-	const record = installFakeDockerd(sandbox.directory);
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'nohup mirror');
-		assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, 'dockerd started');
-		assert.ok(startedReceiver(record).argv.includes(DOCKER_MIRROR_FLAG), `dockerd args carry ${DOCKER_MIRROR_FLAG}`);
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker pre-pulls the three integration images from the mirror and tags them with their Docker Hub names, without Docker Hub pulls, once docker info answers after starting dockerd', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	const docker = installRecordingDocker(sandbox.directory, { dockerdRecord: record, infoAnswers: 'after-dockerd' });
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '20', [DOCKER_PULL_DELAY_VARIABLE]: String(PREPULL_DELAY_SECONDS) });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'prepull mirror');
-		assert.ok(result.elapsed < START_HOOK_RETURN_MS, `hook returned after ${result.elapsed}ms`);
-		assert.equal(await fileAppears(docker.done, PREPULL_DONE_WAIT_MS), true, 'pre-pull finished');
-		const pulls = recordedPulls(docker.pulls);
-		assert.deepEqual(
-			pulls.map((pull) => pull.image),
-			PREPULL_MIRROR_REFS,
-			'exactly one pull per mirror ref, no Docker Hub pull',
-		);
-		assert.ok(
-			pulls.every((pull) => pull.started === 'yes'),
-			'every pull runs after dockerd started',
-		);
-		assert.deepEqual(
-			recordedTags(docker.tags),
-			PREPULL_IMAGES.map((image) => ({ source: mirrorRefOf(image), target: image })),
-			'each mirror image is tagged with its Docker Hub name',
-		);
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker falls back to the Docker Hub pull when the mirror pull of an image fails, retrying it up to 3 attempts with the configured delay, and returns without waiting', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	const [alwaysFailing, failingOnce, mirrored] = PREPULL_IMAGES;
-	const docker = installRecordingDocker(sandbox.directory, {
-		dockerdRecord: record,
-		infoAnswers: 'after-dockerd',
-		failing: {
-			[mirrorRefOf(alwaysFailing)]: 'always',
-			[alwaysFailing]: 'always',
-			[mirrorRefOf(failingOnce)]: 'always',
-			[failingOnce]: 'once',
-		},
-	});
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '20', [DOCKER_PULL_DELAY_VARIABLE]: String(PREPULL_DELAY_SECONDS) });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'prepull');
-		assert.ok(result.elapsed < START_HOOK_RETURN_MS, `hook returned after ${result.elapsed}ms`);
-		assert.equal(await fileAppears(docker.done, PREPULL_DONE_WAIT_MS), true, 'pre-pull finished');
-		const pulls = recordedPulls(docker.pulls);
-		assert.ok(
-			pulls.every((pull) => pull.started === 'yes'),
-			'every pull runs after dockerd started',
-		);
-		const attemptsOf = (image) => pulls.filter((pull) => pull.image === image).length;
-		assert.equal(attemptsOf(alwaysFailing), PREPULL_MAX_ATTEMPTS, 'a failing Docker Hub pull stops after 3 attempts');
-		assert.equal(attemptsOf(failingOnce), 2, 'a Docker Hub pull that succeeds on the second attempt is not retried again');
-		assert.equal(attemptsOf(mirrored), 0, 'a successful mirror pull leads to no Docker Hub pull');
-		assert.ok(attemptsOf(mirrorRefOf(mirrored)) >= 1, 'the mirror is tried first');
-		assert.deepEqual(
-			recordedTags(docker.tags).map((tag) => tag.target),
-			[mirrored],
-			'only the mirror-pulled image is tagged',
-		);
-		const failing = pulls.filter((pull) => pull.image === alwaysFailing);
-		for (let index = 1; index < failing.length; index++) {
-			assert.ok(
-				failing[index].at - failing[index - 1].at >= PREPULL_DELAY_SECONDS,
-				`attempt ${index + 1} waits ${PREPULL_DELAY_SECONDS}s after the previous one`,
-			);
-		}
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker falls back to the Docker Hub pull when the mirror pull succeeds but tagging the image fails', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	const [untagged, tagged] = PREPULL_IMAGES;
-	const docker = installRecordingDocker(sandbox.directory, {
-		dockerdRecord: record,
-		infoAnswers: 'after-dockerd',
-		failingTags: [untagged],
-	});
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '20', [DOCKER_PULL_DELAY_VARIABLE]: String(PREPULL_DELAY_SECONDS) });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'prepull');
-		assert.equal(await fileAppears(docker.done, PREPULL_DONE_WAIT_MS), true, 'pre-pull finished');
-		const pulls = recordedPulls(docker.pulls);
-		const attemptsOf = (image) => pulls.filter((pull) => pull.image === image).length;
-		assert.equal(attemptsOf(mirrorRefOf(untagged)), 1, 'the mirror pull of the image whose tagging fails ran once');
-		assert.equal(attemptsOf(untagged), 1, 'the image whose tagging fails is pulled from Docker Hub');
-		assert.equal(attemptsOf(tagged), 0, 'an image tagged successfully is not pulled from Docker Hub');
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker runs the pre-pull in its own session that outlives the hook', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	const docker = installRecordingDocker(sandbox.directory, { dockerdRecord: record, infoAnswers: 'after-dockerd' });
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '20', [DOCKER_PULL_DELAY_VARIABLE]: String(PREPULL_DELAY_SECONDS) });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'prepull session');
-		assert.equal(await fileAppears(docker.pulls, PREPULL_DONE_WAIT_MS), true, 'first pull ran');
-		const puller = pullerPid(docker.pullers);
-		assert.equal(isAlive(puller), true, 'pre-pull outlives the hook');
-		assert.equal(sessionOf(puller), puller, 'pre-pull leads its own session');
-		await settlePrepull(docker);
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker runs the pre-pull ignoring SIGHUP when setsid is not on PATH', async () => {
-	const sandbox = dockerHookSandbox(['docker', 'dockerd', 'setsid']);
-	const record = installFakeDockerd(sandbox.directory);
-	const docker = installRecordingDocker(sandbox.directory, { dockerdRecord: record, infoAnswers: 'after-dockerd' });
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '20', [DOCKER_PULL_DELAY_VARIABLE]: String(PREPULL_DELAY_SECONDS) });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'prepull nohup');
-		assert.equal(await fileAppears(docker.pulls, PREPULL_DONE_WAIT_MS), true, 'first pull ran');
-		const puller = pullerPid(docker.pullers);
-		assert.equal(isAlive(puller), true, 'pre-pull outlives the hook');
-		assert.equal(ignoresHangup(puller), true, 'pre-pull ignores SIGHUP');
-		await settlePrepull(docker);
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker pulls nothing when docker info never answers within the bounded wait', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	const docker = installRecordingDocker(sandbox.directory, { dockerdRecord: record, infoAnswers: 'never' });
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '1', [DOCKER_PULL_DELAY_VARIABLE]: '0' });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'info never answers');
-		assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, 'dockerd started');
-		assert.equal(await fileAppears(docker.pulls, NO_START_WINDOW_MS), false, 'no pull attempted');
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker stops waiting and pulls nothing when docker info only answers after the bounded wait has elapsed', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	const docker = installRecordingDocker(sandbox.directory, { dockerdRecord: record, infoAnswers: 'late' });
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '1', [DOCKER_PULL_DELAY_VARIABLE]: '0' });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'info answers late');
-		assert.equal(await fileAppears(docker.pulls, LATE_INFO_WINDOW_MS), false, 'no pull attempted after the wait elapsed');
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker starts no dockerd and keeps the pid file but still pre-pulls the missing images from the mirror and tags them when docker info already answers', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	const docker = installRecordingDocker(sandbox.directory, { dockerdRecord: record, infoAnswers: 'always' });
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '1', [DOCKER_PULL_DELAY_VARIABLE]: '0' });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		await assertNoReceiverStarted(result, record, 'daemon alive');
-		assert.equal(readFileSync(sandbox.pidFile, 'utf8'), STALE_PID_CONTENT);
-		assert.equal(await fileAppears(docker.done, PREPULL_DONE_WAIT_MS), true, 'pre-pull finished');
-		assert.deepEqual(
-			recordedPulls(docker.pulls).map((pull) => pull.image),
-			PREPULL_MIRROR_REFS,
-			'one mirror pull per image, no Docker Hub pull',
-		);
-		assert.deepEqual(
-			recordedTags(docker.tags),
-			PREPULL_IMAGES.map((image) => ({ source: mirrorRefOf(image), target: image })),
-			'each mirror image is tagged with its Docker Hub name',
-		);
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker neither pulls nor tags an image that docker image inspect finds, and pre-pulls only the missing ones', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	const [present, ...missing] = PREPULL_IMAGES;
-	const docker = installRecordingDocker(sandbox.directory, { dockerdRecord: record, infoAnswers: 'always', present: [present] });
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '1', [DOCKER_PULL_DELAY_VARIABLE]: '0' });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'one image present');
-		assert.equal(await fileAppears(docker.done, PREPULL_DONE_WAIT_MS), true, 'pre-pull finished');
-		assert.deepEqual(
-			recordedPulls(docker.pulls).map((pull) => pull.image),
-			missing.map(mirrorRefOf),
-			'only the missing images are pulled',
-		);
-		assert.deepEqual(
-			recordedTags(docker.tags).map((tag) => tag.target),
-			missing,
-			'only the missing images are tagged',
-		);
-	} finally {
-		sandbox.dispose(record);
-	}
-});
-
-test('start-docker pulls and tags nothing when docker image inspect finds all three images', async () => {
-	const sandbox = dockerHookSandbox();
-	const record = installFakeDockerd(sandbox.directory);
-	const docker = installRecordingDocker(sandbox.directory, { dockerdRecord: record, infoAnswers: 'always', present: PREPULL_IMAGES });
-	Object.assign(sandbox.env, { [DOCKER_INFO_WAIT_VARIABLE]: '1', [DOCKER_PULL_DELAY_VARIABLE]: '0' });
-	try {
-		const result = await runDockerHook(sandbox);
-
-		assertSilentExit(result, 'all images present');
-		assert.equal(await fileAppears(docker.done, PREPULL_DONE_WAIT_MS), true, 'all images were inspected');
-		assert.equal(await fileAppears(docker.pulls, NO_START_WINDOW_MS), false, 'no pull attempted');
-		assert.equal(existsSync(docker.tags), false, 'no tag attempted');
-	} finally {
-		sandbox.dispose(record);
 	}
 });
 

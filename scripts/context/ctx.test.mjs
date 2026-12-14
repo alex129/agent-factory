@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT_PATH = join(HERE, 'ctx.mjs');
-const FIXTURE_PROJECT_YAML = join(HERE, '..', '..', '..', 'evals', 'fixture', 'harness', 'project.yaml');
+const FIXTURE_PROJECT_YAML = join(HERE, '..', '..', 'evals', 'fixture', 'harness', 'project.yaml');
 const HARNESS_DOCS_BINDING = '\nharness:\n  docs:\n    path: .agent-factory/core/\n    read_in_full: [README.md]\n';
 
 const COMPONENT = 'apps/web/src/components/StatusBadge/StatusBadge.tsx';
@@ -609,7 +609,7 @@ describe('ctx harness environment', () => {
 	test('should print the harness README line whose token the added harness code mentions when given --rules', () => {
 		const result = withFixtureRepo(({ repo, graph }) => {
 			commitFiles(repo, { [harnessReadme]: harnessReadmeText });
-			branchWith(repo, 'agent-factory/scripts/harness/guard.mjs', "export const LOG = 'tokens.md';\n");
+			branchWith(repo, 'agent-factory/scripts/guard.mjs', "export const LOG = 'tokens.md';\n");
 			return runCtx(repo, ['--diff', 'main', '--rules'], graph);
 		});
 

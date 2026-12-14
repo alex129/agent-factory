@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(SCRIPT_DIR, 'review-consolidate.mjs');
-const REPOSITORY_ROOT = join(SCRIPT_DIR, '..', '..', '..');
+const FIXTURE_ROOT = join(SCRIPT_DIR, '..', 'evals', 'fixture');
 const CHANGE = 'c';
 const PROGRESS = '.agent-runs';
 const UNKNOWN_OR_USAGE = /unknown|usage/i;
@@ -1301,13 +1301,13 @@ describe('deleted surface', () => {
 describe('outside an installed repository', () => {
 	test('should check and finalize a round when it runs from a copy of the harness scripts with no installed dependencies', () => {
 		const root = createEnv();
-		cpSync(SCRIPT_DIR, join(root, 'scripts', 'harness'), { recursive: true });
+		cpSync(SCRIPT_DIR, join(root, 'scripts'), { recursive: true });
 		mkdirSync(join(root, 'harness'), { recursive: true });
-		copyFileSync(join(REPOSITORY_ROOT, 'agent-factory', 'evals', 'fixture', 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
+		copyFileSync(join(FIXTURE_ROOT, 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
 		writeProgress(root, reviewerName(1, 'web'), report([finding()]));
 		const env = { ...process.env };
 		delete env.NODE_PATH;
-		const copy = join(root, 'scripts', 'harness', 'review-consolidate.mjs');
+		const copy = join(root, 'scripts', 'review-consolidate.mjs');
 
 		const statuses = ['check', 'finalize'].map(
 			(command) => spawnSync(process.execPath, [copy, ...roundArgs(command, 1)], { cwd: root, env, encoding: 'utf8' }).status,

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { bundleEntryPoints } from './bundle.mjs';
-import { createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './harness/fixture-project.mjs';
+import { createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
 
 after(disposeFixtureProjects);
 

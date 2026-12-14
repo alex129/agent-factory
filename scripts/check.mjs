@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { buildManifest, CORE_MANIFEST_FILE, checkManifest, coreDirOf, INSTALLED_CORE_DIR, PROCESS_SKILLS, readCoreHashes } from './build.mjs';
-import { loadProjectBinding, resolveProjectRoot } from './project-binding.mjs';
+import { loadProjectBinding } from './project-binding.mjs';
 
 const SKILLS_DIR = '.agents/skills';
 const MARKDOWN_EXTENSION = '.md';
@@ -236,5 +237,5 @@ export function runChecks(repoRoot, { log = console.log, error = console.error }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	if (!runChecks(resolveProjectRoot(process.cwd()))) process.exit(1);
+	if (!runChecks(repositoryRoot(process.cwd()))) process.exit(1);
 }

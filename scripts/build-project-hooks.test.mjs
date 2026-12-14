@@ -135,7 +135,7 @@ describe('managed directories of the build manifests', () => {
 
 describe('Codex harness run notes', () => {
 	function bindingWith(verification) {
-		const binding = structuredClone(loadProjectBinding(join(import.meta.dirname, '..', '..', 'evals', 'fixture')));
+		const binding = structuredClone(loadProjectBinding(join(import.meta.dirname, '..', 'evals', 'fixture')));
 		binding.tests.verification = { ...binding.tests.verification, ...verification };
 		return binding;
 	}
@@ -175,7 +175,7 @@ describe('Codex harness run notes', () => {
 });
 
 describe('the harness environment of the binding', () => {
-	const fixtureRoot = join(import.meta.dirname, '..', '..', 'evals', 'fixture');
+	const fixtureRoot = join(import.meta.dirname, '..', 'evals', 'fixture');
 	const HARNESS_SECTION = 'harness:\n  docs:\n    path: .agent-factory/core/\n    read_in_full:\n      - README.md\n';
 
 	function bindingText() {
@@ -220,8 +220,8 @@ describe('the harness environment of the binding', () => {
 
 describe('the shared-only batch line of the leader plan mode', () => {
 	const SHARED_ONLY = 'Shared only';
-	const fixtureRoot = join(import.meta.dirname, '..', '..', 'evals', 'fixture');
-	const planSource = readFileSync(join(import.meta.dirname, '..', '..', 'roles', 'modes', 'leader', 'plan.md'), 'utf8');
+	const fixtureRoot = join(import.meta.dirname, '..', 'evals', 'fixture');
+	const planSource = readFileSync(join(import.meta.dirname, '..', 'roles', 'modes', 'leader', 'plan.md'), 'utf8');
 
 	const renderLines = (binding) => renderProjectBlocks(planSource, binding, PROJECT_BLOCK_RENDERERS, 'plan.md');
 

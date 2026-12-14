@@ -5,12 +5,12 @@ import { dirname, join, matchesGlob, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parse as parseYaml } from 'yaml';
-import { PROCESS_SKILLS } from '../scripts/harness/build.mjs';
-import { mappingScalars, PROJECT_BINDING_FILE } from '../scripts/harness/binding-text-reader.mjs';
-import { loadProjectBinding, resolveBindingReferences } from '../scripts/harness/project-binding.mjs';
-import { HEALTH_ROUTE, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } from '../scripts/harness/otel-receiver.mjs';
-import { median as sortedMedian } from '../scripts/harness/run-metrics.mjs';
-import { parseMetricsFile } from '../scripts/harness/run-metrics-block.mjs';
+import { mappingScalars, PROJECT_BINDING_FILE } from '../scripts/binding-text-reader.mjs';
+import { PROCESS_SKILLS } from '../scripts/build.mjs';
+import { HEALTH_ROUTE, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } from '../scripts/otel-receiver.mjs';
+import { loadProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
+import { parseMetricsFile } from '../scripts/run-metrics-block.mjs';
+import { median as sortedMedian } from '../scripts/run-metrics.mjs';
 
 export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt'];
 
@@ -18,6 +18,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const FIXTURE_DIR = join(REPO_ROOT, 'agent-factory/evals/fixture');
 const CASES_DIR = join(REPO_ROOT, 'agent-factory/evals/cases');
 const RESULTS_DIR = join(REPO_ROOT, 'agent-factory/evals/results');
+const CLI_FILE = join(REPO_ROOT, 'agent-factory/bin/agent-factory.mjs');
 const RECEIVER_PORT = 4319;
 const RECEIVER_WAIT_MS = 5000;
 const RECEIVER_POLL_MS = 250;
@@ -483,7 +484,8 @@ function installDependencies(workdir) {
 }
 
 function buildHarness(workdir) {
-	execFileSync('node', ['agent-factory/scripts/harness/build.mjs'], { cwd: workdir, stdio: 'ignore' });
+	execFileSync('node', [CLI_FILE, 'update', '--from', 'agent-factory'], { cwd: workdir, stdio: 'ignore' });
+	execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: workdir, stdio: 'ignore' });
 }
 
 export function prepareWorkdir({ commit, caseId, caseDir, install = installDependencies, build = buildHarness }) {
@@ -558,15 +560,11 @@ export function readMetricsSection(workdir) {
 	const reviewRounds = parseMetricsFile(readFileSync(metricsPath, 'utf8')).rounds.length;
 	const eventsLog = fixtureEventsLog();
 	if (!existsSync(eventsLog)) return { metricsSection: undefined, reviewRounds };
-	const section = spawnSync(
-		'node',
-		['agent-factory/scripts/harness/run-metrics.mjs', 'section', eventsLog, metricsPath, '--base', `origin/${BASE_BRANCH}`],
-		{
-			cwd: workdir,
-			encoding: 'utf8',
-			maxBuffer: MAX_BUFFER,
-		},
-	);
+	const section = spawnSync('node', ['.agent-factory/bin/run-metrics.mjs', 'section', eventsLog, metricsPath, '--base', `origin/${BASE_BRANCH}`], {
+		cwd: workdir,
+		encoding: 'utf8',
+		maxBuffer: MAX_BUFFER,
+	});
 	return { metricsSection: section.status === 0 ? section.stdout : section.stderr, reviewRounds };
 }
 

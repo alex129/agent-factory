@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml } from 'yaml';
@@ -7,13 +8,14 @@ import {
 	createPackageCopy,
 	createProject,
 	createProjectWithoutCore,
+	CLI_FILE,
 	createTempDir,
 	disposeFixtureProjects,
 	FIXTURE_DIR,
 	gitInit,
 	PACKAGE_DIR,
 	runCli,
-} from '../scripts/harness/fixture-project.mjs';
+} from '../scripts/fixture-project.mjs';
 import { build, check, main, update } from './agent-factory.mjs';
 
 after(disposeFixtureProjects);
@@ -66,6 +68,19 @@ describe('update --from', () => {
 		assert.equal(result.status, 0, result.stderr);
 		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
 		assert.ok(!existsSync(join(nested, '.agent-factory')));
+	});
+
+	test('should write the core and the version when the command line runs through a symlinked bin', () => {
+		const root = createTempDir('af-update-symlink');
+		gitInit(root);
+		const binDir = join(root, 'node_modules', '.bin');
+		mkdirSync(binDir, { recursive: true });
+		const link = join(binDir, 'agent-factory');
+		symlinkSync(CLI_FILE, link);
+		const result = spawnSync(process.execPath, [link, 'update', '--from', PACKAGE_DIR], { cwd: root, encoding: 'utf8' });
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
+		assert.equal(readText(root, '.agent-factory/version').trim(), 'local');
 	});
 });
 

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { isNonEmptyString } from '../../../hooks/lib/project-root.mjs';
+import { isNonEmptyString } from '../../hooks/lib/project-root.mjs';
 import { escapeRegExp } from '../build.mjs';
 import { COMMAND_MAX_BUFFER } from '../diff-size.mjs';
 import { environmentsOf } from './ctx-conventions.mjs';

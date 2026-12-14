@@ -1,5 +1,5 @@
-import { parseJsonLines } from '../../hooks/lib/json-lines.mjs';
-import { AGENT_EVENT, SESSION_EVENT } from '../../hooks/lib/usage-log.mjs';
+import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
+import { AGENT_EVENT, SESSION_EVENT } from '../hooks/lib/usage-log.mjs';
 
 export const PHASES = ['plan', 'implement', 'verify', 'review', 'deliver'];
 export const EMPTY_CELL = '—';

@@ -1,14 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYamlText } from 'yaml';
-import { repositoryRoot } from '../../hooks/lib/project-root.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
 
 export { PROJECT_BINDING_FILE };
 export const HARNESS_ENVIRONMENT_ID = 'harness';
 export const HARNESS_ENVIRONMENT_PATHS = ['harness/', 'agent-factory/', '.agent-factory/', '.agents/skills/', '.claude/routines/'];
-
-export const resolveProjectRoot = repositoryRoot;
 
 const TOML_BREAKING_SEQUENCE = "'''";
 const PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
@@ -301,7 +299,7 @@ export function loadProjectBinding(repoRoot) {
 const repositoryBindingCache = new Map();
 
 export function loadRepositoryBinding() {
-	const root = resolveProjectRoot(process.cwd());
+	const root = repositoryRoot(process.cwd());
 	if (!repositoryBindingCache.has(root)) repositoryBindingCache.set(root, loadProjectBinding(root));
 	return repositoryBindingCache.get(root);
 }
@@ -420,10 +418,6 @@ export function findUnresolvedTokens(text) {
 export function assertTokensResolved(text, file) {
 	const tokens = findUnresolvedTokens(text);
 	if (tokens.length > 0) throw new Error(`${file}: unresolved token(s) ${[...new Set(tokens)].join(', ')}`);
-}
-
-export function validateHooksSection(hooks) {
-	validateAgainst(hooks, HOOKS_BINDING_SCHEMA, 'hooks');
 }
 
 function readProjectSlot(slotsDir, name) {

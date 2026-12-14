@@ -10,7 +10,6 @@ import {
 	buildCodexManifest,
 	buildManifest,
 	checkManifest,
-	getRepoRoot,
 	mergeRoleSkills,
 	PROJECT_BLOCK_RENDERERS,
 	readBatchSkills,
@@ -22,10 +21,10 @@ import {
 	roleIncludeReader,
 	writeManifest,
 } from './build.mjs';
+import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import { loadProjectBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
-const REPO_ROOT = getRepoRoot();
-const FIXTURE_ROOT = join(REPO_ROOT, 'agent-factory', 'evals', 'fixture');
+const FIXTURE_ROOT = FIXTURE_DIR;
 const REVIEW_CORE_SOURCE = 'agent-factory/roles/review-core.md';
 const REVIEW_ROLES = ['reviewer', 'reviewer-security', 'design-reviewer'];
 const DELETED_REVIEW_ROLES = ['reviewer-correctness', 'reviewer-conventions', 'reviewer-tests'];
@@ -115,12 +114,68 @@ function createRepoCopy() {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'build-include-repo-')));
 	roots.push(root);
 	cpSync(join(FIXTURE_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
-	cpSync(join(REPO_ROOT, 'agent-factory'), join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
+	cpSync(PACKAGE_DIR, join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
 	cpSync(join(FIXTURE_ROOT, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
 	cpSync(join(FIXTURE_ROOT, '.gitignore'), join(root, '.gitignore'));
 	cpSync(join(FIXTURE_ROOT, '.gitattributes'), join(root, '.gitattributes'));
 	return root;
 }
+
+const REPO_ROOT = createRepoCopy();
+
+const STOCKROOM_KINDS = [
+	{
+		id: 'api-integration',
+		environment: 'backend',
+		files: ['apps/api/tests/integration/**/*.integration.test.ts'],
+		skill: 'api-handlers',
+		run: 'pnpm exec vitest run --config vitest.config.integration.mts <file>',
+		captures: false,
+		in_session: false,
+	},
+	{
+		id: 'web-e2e',
+		environment: 'web',
+		files: ['apps/web/e2e/**/*.e2e.test.ts'],
+		skill: 'web-views',
+		before: ['pnpm build'],
+		checks: ['pnpm biome lint <files>'],
+		run: 'pnpm exec playwright test <file>',
+		captures: false,
+		in_session: false,
+	},
+	{
+		id: 'web-evidence',
+		environment: 'web',
+		files: ['apps/web/e2e/**/*.evidence.test.ts'],
+		skill: 'web-views',
+		run: 'pnpm e2e:evidence <file>',
+		dir: 'apps/web',
+		captures: true,
+		in_session: true,
+	},
+	{
+		id: 'mobile-e2e',
+		environment: 'mobile',
+		files: ['apps/mobile/e2e/**/*.e2e.test.ts'],
+		skill: 'web-views',
+		run: 'pnpm exec playwright test <file>',
+		captures: false,
+		in_session: false,
+	},
+];
+const STOCKROOM_KIND_IDS = STOCKROOM_KINDS.map((kind) => kind.id);
+
+function createRepoCopyWithKinds() {
+	const root = createRepoCopy();
+	const file = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(file, 'utf8'));
+	binding.tests.kinds = STOCKROOM_KINDS;
+	writeFileSync(file, stringifyYaml(binding, { lineWidth: 0 }));
+	return root;
+}
+
+const KINDS_ROOT = createRepoCopyWithKinds();
 
 function writeHarnessRole(root, name, content) {
 	const file = join(root, 'agent-factory', 'roles', `${name}.md`);
@@ -761,7 +816,7 @@ describe('status block and verify-runner', () => {
 	];
 
 	function statusBlockLines() {
-		const fragment = readFileSync(join(REPO_ROOT, 'agent-factory', 'roles', 'status-block.md'), 'utf8');
+		const fragment = readFileSync(join(PACKAGE_DIR, 'roles', 'status-block.md'), 'utf8');
 		const lines = fragment.split('\n').filter((line) => /^(?:Files|Tests|Problems): /.test(line));
 		assert.equal(lines.length, 3, 'agent-factory/roles/status-block.md lacks its Files, Tests and Problems lines');
 		return lines;
@@ -824,21 +879,19 @@ describe('status block and verify-runner', () => {
 	});
 
 	test('should render the test-kinds table with its UI column and define the UI kind by that column in every rendered leader mode when the harness builds on both providers', () => {
-		const binding = loadProjectBinding(REPO_ROOT);
+		const binding = loadProjectBinding(KINDS_ROOT);
 		const table = renderTestKindsBlock(binding);
 		const flat = (body) => body.replace(/\s+/g, ' ');
 		const uiExpected = {
+			'api-integration': 'no',
 			'web-e2e': 'yes',
 			'web-evidence': 'yes',
 			'mobile-e2e': 'yes',
-			'mobile-evidence': 'yes',
-			'backend-integration': 'no',
-			'integrations-integration': 'no',
 		};
 		const problems = [];
 		for (const [provider, manifest, modesDir] of [
-			['Claude', buildClaudeManifest(REPO_ROOT), CLAUDE_MODES_DIR],
-			['Codex', buildCodexManifest(REPO_ROOT), CODEX_MODES_DIR],
+			['Claude', buildClaudeManifest(KINDS_ROOT), CLAUDE_MODES_DIR],
+			['Codex', buildCodexManifest(KINDS_ROOT), CODEX_MODES_DIR],
 		]) {
 			const deliver = fileOf(manifest, `${modesDir}/leader/deliver.md`);
 			if (!deliver.includes(table)) problems.push(`${provider} deliver.md does not render the test-kinds table`);
@@ -915,14 +968,13 @@ describe('project.yaml verification and CI bindings', () => {
 describe('environment-checks and test-kinds blocks', () => {
 	const HARNESS_COMMAND = 'zz-build && zz-check';
 	const HARNESS_CHECKS = [HARNESS_COMMAND, 'pnpm biome lint harness scripts'];
-	const FLUXPUT_KIND_IDS = ['backend-integration', 'integrations-integration', 'web-e2e', 'web-evidence', 'mobile-e2e', 'mobile-evidence'];
 
 	function rowOf(block, id) {
 		return block.split('\n').find((line) => line.startsWith(`| ${id} |`));
 	}
 
 	function bindingWithoutHarness() {
-		const binding = structuredClone(loadProjectBinding(REPO_ROOT));
+		const binding = structuredClone(loadProjectBinding(KINDS_ROOT));
 		delete binding.tests.verification.harness;
 		return binding;
 	}
@@ -935,7 +987,7 @@ describe('environment-checks and test-kinds blocks', () => {
 	});
 
 	test('should give each environment of the binding a row with its unit projects, its ui root and every check when the block renders the repository binding', () => {
-		const binding = loadProjectBinding(REPO_ROOT);
+		const binding = loadProjectBinding(KINDS_ROOT);
 		const block = renderEnvironmentChecksBlock(binding);
 		const problems = [];
 		for (const environment of binding.environments) {
@@ -947,45 +999,17 @@ describe('environment-checks and test-kinds blocks', () => {
 			const expected = [
 				...(environment.tests?.unit_projects ?? []),
 				...(environment.ui?.source === undefined ? [] : [environment.ui.source]),
-				...environment.checks,
+				...(environment.checks ?? []),
 			];
 			for (const value of expected) if (!row.includes(value)) problems.push(`${environment.id} row lacks ${value}`);
 		}
 		assert.deepEqual(problems, []);
 	});
 
-	test('should give the five environments of the repository binding the checks of today when the block renders it', () => {
-		const binding = loadProjectBinding(REPO_ROOT);
-		const environmentOf = (id) => binding.environments.find((environment) => environment.id === id);
-		const checksAfterTestCommand = (id) => (environmentOf(id)?.checks ?? []).slice(1);
-		assert.deepEqual(Object.fromEntries(['backend', 'integrations', 'web', 'mobile', 'shared'].map((id) => [id, checksAfterTestCommand(id)])), {
-			backend: ['pnpm biome lint apps/backend/', 'pnpm lint:sql-timestamps', 'pnpm lint:no-comments', 'pnpm codemod:check-subpaths'],
-			integrations: ['pnpm biome lint apps/integrations/', 'pnpm lint:no-comments', 'pnpm codemod:check-subpaths'],
-			web: [
-				'pnpm --filter web test:unit',
-				'pnpm lint:ui-evidence-testids --base origin/<base>',
-				'pnpm lint:design-tokens',
-				'pnpm lint:no-comments',
-				'pnpm codemod:check-subpaths',
-			],
-			mobile: [
-				'pnpm lint:ui-evidence-testids --base origin/<base>',
-				'pnpm lint:design-tokens',
-				'pnpm biome lint apps/mobile/',
-				'pnpm lint:no-comments',
-				'pnpm codemod:check-subpaths',
-			],
-			shared: ['pnpm biome lint packages/shared/ packages/ui/', 'pnpm lint:no-comments', 'pnpm codemod:check-subpaths'],
-		});
-		assert.equal(environmentOf('web')?.checks[0], 'pnpm ts-check && pnpm biome lint apps/web');
-		for (const id of ['backend', 'integrations', 'mobile', 'shared']) {
-			assert.equal(environmentOf(id)?.checks[0], environmentOf(id)?.test_command, `${id} first check is its test command`);
-		}
-	});
-
 	test('should give the harness row the harness command and the explicit-file lint of harness scripts when the binding has tests.verification.harness', () => {
-		const binding = structuredClone(loadProjectBinding(REPO_ROOT));
+		const binding = structuredClone(loadProjectBinding(KINDS_ROOT));
 		binding.tests.verification.harness = HARNESS_COMMAND;
+		binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
 		const block = renderEnvironmentChecksBlock(binding);
 		const row = rowOf(block, 'harness');
 		assert.ok(row !== undefined, 'the block has no harness row');
@@ -1000,12 +1024,12 @@ describe('environment-checks and test-kinds blocks', () => {
 		assert.equal(rowOf(block, 'harness'), undefined);
 	});
 
-	test('should render the six Fluxput test kinds with their environment, files, skill, before, checks, run and dir when the block renders the repository binding', () => {
-		const binding = loadProjectBinding(REPO_ROOT);
+	test('should render the Stockroom test kinds with their environment, files, skill, before, checks, run and dir when the block renders the repository binding', () => {
+		const binding = loadProjectBinding(KINDS_ROOT);
 		const block = renderTestKindsBlock(binding);
 		assert.deepEqual(
 			binding.tests.kinds.map((kind) => kind.id),
-			FLUXPUT_KIND_IDS,
+			STOCKROOM_KIND_IDS,
 		);
 		const problems = [];
 		for (const kind of binding.tests.kinds) {
@@ -1028,16 +1052,16 @@ describe('environment-checks and test-kinds blocks', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should mark in session and captures only on the two evidence kinds when the binding declares the six Fluxput kinds', () => {
-		const binding = loadProjectBinding(REPO_ROOT);
+	test('should mark in session and captures only on the evidence kind when the binding declares the Stockroom kinds', () => {
+		const binding = loadProjectBinding(KINDS_ROOT);
 		assert.deepEqual(
 			binding.tests.kinds.filter((kind) => kind.in_session === true || kind.captures === true).map((kind) => kind.id),
-			['web-evidence', 'mobile-evidence'],
+			['web-evidence'],
 		);
 	});
 
 	test('should render a UI column that is yes only for the kinds whose environment declares ui.source when the block renders the repository binding', () => {
-		const binding = loadProjectBinding(REPO_ROOT);
+		const binding = loadProjectBinding(KINDS_ROOT);
 		const block = renderTestKindsBlock(binding);
 		const lines = block.split('\n');
 		const cells = (line) =>
@@ -1059,7 +1083,7 @@ describe('environment-checks and test-kinds blocks', () => {
 	});
 
 	test('should render no in the UI column for a kind whose environment has no ui when the binding drops the ui of that environment', () => {
-		const binding = structuredClone(loadProjectBinding(REPO_ROOT));
+		const binding = structuredClone(loadProjectBinding(KINDS_ROOT));
 		const web = binding.environments.find((environment) => environment.id === 'web');
 		delete web.ui;
 		const block = renderTestKindsBlock(binding);
@@ -1081,12 +1105,12 @@ describe('environment-checks and test-kinds blocks', () => {
 	});
 
 	test('should state that there is no test kind when the binding declares kinds: []', () => {
-		const binding = structuredClone(loadProjectBinding(REPO_ROOT));
+		const binding = structuredClone(loadProjectBinding(KINDS_ROOT));
 		binding.tests.kinds = [];
 		const block = renderTestKindsBlock(binding);
 		assert.match(block, /no test kind/i);
 		assert.equal(
-			FLUXPUT_KIND_IDS.some((id) => block.includes(id)),
+			STOCKROOM_KIND_IDS.some((id) => block.includes(id)),
 			false,
 		);
 	});
@@ -1778,11 +1802,6 @@ describe('agent-factory binding', () => {
 		assert.ok(attributes.split('\n').includes(`${BINDING_PATH} linguist-generated=true`), 'gitattributes marks the binding generated');
 	});
 
-	test('should keep Biome away from the whole .agent-factory folder in the Fluxput biome.json (consumer check: the Fluxput root config)', () => {
-		const biome = readFileSync(join(REPO_ROOT, 'biome.json'), 'utf8');
-		assert.ok(biome.includes('"!.agent-factory"'), 'biome.json excludes .agent-factory');
-	});
-
 	test('should report the binding when it is missing or hand-edited and when the drift check runs', () => {
 		const root = createRepoCopy();
 		writeManifest(root, buildManifest(root));
@@ -1849,13 +1868,13 @@ describe('agent-factory binding', () => {
 			}
 		});
 
-		test('should render the Fluxput binding values in both notes when the repository binding is given', () => {
-			const binding = loadProjectBinding(REPO_ROOT);
+		test('should render the binding values in both notes when the binding declares the Stockroom kinds', () => {
+			const binding = loadProjectBinding(KINDS_ROOT);
 			const notes = renderCodexRoleAppendices(binding);
 			for (const role of ['implementer', 'test-writer']) {
 				assert.ok(notes[role].includes(binding.tests.unit.run_file), `${role} note lists run_file`);
 				assert.ok(notes[role].includes(binding.tests.verification.package_typecheck), `${role} note lists the typecheck`);
-				assert.ok(notes[role].includes('pnpm --filter web e2e:evidence'), `${role} note lists the evidence run`);
+				assert.ok(notes[role].includes('pnpm e2e:evidence'), `${role} note lists the evidence run`);
 			}
 			assert.ok(notes['test-writer'].includes(binding.ci.lint_files));
 			assert.equal(notes['test-writer'].includes('vitest.config.integration.mts'), false);

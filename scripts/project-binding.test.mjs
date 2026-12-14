@@ -22,7 +22,6 @@ import {
 	buildCodexManifest,
 	buildManifest,
 	checkManifest,
-	getRepoRoot,
 	HARNESS_ENVIRONMENT,
 	harnessEnvironmentOf,
 	PROCESS_SKILLS,
@@ -37,6 +36,7 @@ import {
 	ruleAppsFromBinding,
 } from './build.mjs';
 import * as buildModule from './build.mjs';
+import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import * as projectBindingModule from './project-binding.mjs';
 import {
 	assertTokensResolved,
@@ -51,13 +51,12 @@ import {
 	validateProjectBinding,
 } from './project-binding.mjs';
 
-const REPO_ROOT = getRepoRoot();
 const CLAUDE_LEADER = '.claude/agents/leader.md';
 const CODEX_LEADER = '.codex/agents/leader.md';
 const ENVIRONMENT_CONFIG_HEADING = '## Environment Config';
 const BATCH_STRATEGIES_HEADING = '## Batch Strategies';
 const TEST_COMMANDS_HEADING = '### Test commands';
-const ISSUE_PREFIX = 'FLUX-';
+const ISSUE_PREFIX = 'EVAL-';
 const NO_FAILURE = 'no failure';
 const NEW_ENVIRONMENT = 'desktop';
 const NEW_ENVIRONMENT_LABEL = 'Desktop';
@@ -78,18 +77,10 @@ const CODEX_APPENDIX_ROLES = [
 ];
 const GITATTRIBUTES = '.gitattributes';
 const BATCH_STRATEGIES_HEADER_ROW = /^\| Env \|/;
-const DOMAIN_DESIGN_SKILLS = { backend: ['backend-use-cases', 'backend-domain-model'] };
 const EMPTY_CELL = '—';
 const DISTINCT_HARNESS_COMMAND = 'make harness-verify';
 const NEW_ENVIRONMENT_PATH = 'apps/desktop/';
 const NEW_ENVIRONMENT_SIGNAL = 'Desktop shell windows and native menus';
-const INTEGRATIONS_ENVIRONMENT = {
-	id: 'integrations',
-	label: 'Integrations hub',
-	tasks_rank: 1,
-	security_review: true,
-	paths: ['apps/integrations/'],
-};
 const BINDING_TEXT_BLOCKS = [
 	{ block: 'report-summary-template', key: ['reports', 'templates', 'summary'] },
 	{ block: 'report-follow-up-template', key: ['reports', 'templates', 'follow_up'] },
@@ -165,17 +156,24 @@ function tempDir(prefix) {
 
 function createRepoCopy() {
 	const root = tempDir('project-binding-repo-');
-	cpSync(join(REPO_ROOT, 'harness'), join(root, 'harness'), { recursive: true });
-	cpSync(join(REPO_ROOT, 'agent-factory'), join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
-	cpSync(join(REPO_ROOT, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
-	cpSync(join(REPO_ROOT, '.gitignore'), join(root, '.gitignore'));
-	cpSync(join(REPO_ROOT, '.gitattributes'), join(root, '.gitattributes'));
+	cpSync(join(FIXTURE_DIR, 'harness'), join(root, 'harness'), { recursive: true });
+	cpSync(PACKAGE_DIR, join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
+	cpSync(join(FIXTURE_DIR, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
+	cpSync(join(FIXTURE_DIR, '.gitignore'), join(root, '.gitignore'));
+	cpSync(join(FIXTURE_DIR, '.gitattributes'), join(root, '.gitattributes'));
+	const file = join(root, PROJECT_BINDING_FILE);
+	const binding = parseYaml(readFileSync(file, 'utf8'));
+	binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
+	binding.tests.verification.harness = 'zz-harness-build && zz-harness-check';
+	writeFileSync(file, stringifyYaml(binding, { lineWidth: 0 }));
 	return root;
 }
 
+const REPO_ROOT = createRepoCopy();
+
 function createRunnableRepoCopy() {
 	const root = createRepoCopy();
-	symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+	symlinkSync(join(PACKAGE_DIR, 'node_modules'), join(root, 'agent-factory', 'node_modules'), 'dir');
 	return root;
 }
 
@@ -330,12 +328,9 @@ function git(repo, ...args) {
 	return result.stdout.trim();
 }
 
-const PACKAGE_MANAGER_STUB = [
-	'#!/bin/sh',
-	'if [ "$1" = "harness:build" ]; then exec node agent-factory/scripts/harness/build.mjs; fi',
-	'exit 0',
-	'',
-].join('\n');
+const PACKAGE_MANAGER_STUB = ['#!/bin/sh', 'if [ "$1" = "harness:build" ]; then exec node agent-factory/scripts/build.mjs; fi', 'exit 0', ''].join(
+	'\n',
+);
 
 function packageManagerStubDir() {
 	const bin = tempDir('project-binding-bin-');
@@ -351,7 +346,7 @@ function runHook(root, hook) {
 function createCommittedRunnableRepoCopy() {
 	const root = createRunnableRepoCopy();
 	cpSync(join(REPO_ROOT, '.husky'), join(root, '.husky'), { recursive: true });
-	const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'harness', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+	const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
 	assert.equal(build.status, 0, `build failed: ${build.stderr}`);
 	git(root, 'init', '-q', '-b', 'main');
 	git(root, 'add', '-A');
@@ -523,7 +518,7 @@ describe('binding validation', () => {
 		editBindingAt(root, (binding) => {
 			delete environmentsOf(binding)[0].paths;
 		});
-		const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'harness', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
 		assert.notEqual(result.status, 0, `build succeeded: ${result.stdout}`);
 		assert.ok(result.stderr.includes('paths'), result.stderr);
 		assert.deepEqual(
@@ -536,7 +531,7 @@ describe('binding validation', () => {
 function declaredTests() {
 	return {
 		unit: {
-			files: ['apps/web/**/*.test.{ts,tsx}', 'scripts/harness/*.test.mjs'],
+			files: ['apps/web/**/*.test.{ts,tsx}', 'scripts/*.test.mjs'],
 			run_file: 'pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>',
 		},
 		support: ['apps/web/e2e/setup/**'],
@@ -665,7 +660,7 @@ describe('declared tests and environment checks', () => {
 			Object.assign(binding, declaredBinding());
 			binding.tests.verification.burn_in_web = 'x';
 		});
-		const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'harness', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
 		assert.notEqual(build.status, 0, 'the build passed on an unknown tests key');
 		assert.ok(build.stderr.includes('harness/project.yaml: tests.verification.burn_in_web'), build.stderr);
 	});
@@ -890,7 +885,7 @@ describe('scalar project tokens', () => {
 		);
 	});
 
-	test('should resolve tracker.issue_prefix to FLUX- in the repository binding', () => {
+	test('should resolve tracker.issue_prefix to EVAL- in the fixture binding', () => {
 		assert.deepEqual(
 			outcome(() => resolveProjectKey(loadProjectBinding(REPO_ROOT), 'tracker.issue_prefix')),
 			{ value: ISSUE_PREFIX },
@@ -988,9 +983,9 @@ describe('generated roles, instructions and rules', () => {
 
 	test('should render a scalar token of a rule into its Claude rule and its app AGENTS.md', () => {
 		const root = createRepoCopy();
-		appendToFile(root, 'harness/rules/web.md', 'Issue prefix: {{project:tracker.issue_prefix}}');
-		assert.ok(fileOf(buildClaudeManifest(root), '.claude/rules/web.md').includes(`Issue prefix: ${ISSUE_PREFIX}\n`));
-		assert.ok(fileOf(buildCodexManifest(root), 'apps/web/AGENTS.md').includes(`Issue prefix: ${ISSUE_PREFIX}\n`));
+		appendToFile(root, 'harness/rules/backend.md', 'Issue prefix: {{project:tracker.issue_prefix}}');
+		assert.ok(fileOf(buildClaudeManifest(root), '.claude/rules/backend.md').includes(`Issue prefix: ${ISSUE_PREFIX}\n`));
+		assert.ok(fileOf(buildCodexManifest(root), 'apps/backend/AGENTS.md').includes(`Issue prefix: ${ISSUE_PREFIX}\n`));
 	});
 
 	test('should render a scalar token of a process skill for every provider', () => {
@@ -1097,13 +1092,6 @@ describe('generated roles, instructions and rules', () => {
 				['task/SKILL.md', '{{include:review-core}}'],
 			);
 		}
-	});
-
-	test('should copy the literal {{asset}} of the mobile-ui-components domain skill unchanged for every provider', () => {
-		const source = committed('.agents/skills/mobile-ui-components/SKILL.md');
-		assert.ok(source.includes('{{asset}}'));
-		assert.equal(fileOf(buildClaudeManifest(REPO_ROOT), '.claude/skills/mobile-ui-components/SKILL.md'), source);
-		assert.equal(fileOf(buildCodexManifest(REPO_ROOT), '.codex/skills/mobile-ui-components/SKILL.md'), source);
 	});
 
 	test('should copy a domain skill carrying an unknown literal token unchanged without failing', () => {
@@ -1214,93 +1202,6 @@ describe('environment and test-command blocks', () => {
 		}
 	});
 
-	test('should hold the test-command rows of the instructions as label and command in their order', () => {
-		assert.deepEqual(
-			outcome(() => loadProjectBinding(REPO_ROOT).test_commands.map((row) => row.label)),
-			{
-				value: [
-					'Backend unit',
-					'Backend integration',
-					'Web',
-					'Mobile',
-					'Web/Mobile e2e lint',
-					'Integrations hub unit',
-					'Integrations hub integration',
-					'Shared',
-					'Integration contract',
-				],
-			},
-		);
-	});
-
-	test('should hold the package directory of the web and mobile evidence kinds when the binding declares package-relative evidence runs', () => {
-		const { kinds } = loadProjectBinding(REPO_ROOT).tests;
-		const kindOf = (id) => kinds.find((kind) => kind.id === id);
-		assert.deepEqual({ web: kindOf('web-evidence')?.dir, mobile: kindOf('mobile-evidence')?.dir }, { web: 'apps/web', mobile: 'apps/mobile' });
-	});
-
-	test('should hold explicit-file run commands with no retries for each test kind and the packages prebuild in the kinds of the binding', () => {
-		const { kinds } = loadProjectBinding(REPO_ROOT).tests;
-		const kindOf = (id) => kinds.find((kind) => kind.id === id);
-		assert.deepEqual(
-			{
-				backend: kindOf('backend-integration')?.run,
-				backendDir: kindOf('backend-integration')?.dir,
-				integrationsBefore: kindOf('integrations-integration')?.before,
-				integrations: kindOf('integrations-integration')?.run,
-				web: kindOf('web-e2e')?.run,
-				mobile: kindOf('mobile-e2e')?.run,
-				prebuild: ['@packages/shared', '@packages/integration-contract', '@packages/ui'].every((name) =>
-					kindOf('web-e2e')?.before?.some((command) => command.includes(name)),
-				),
-			},
-			{
-				backend: 'pnpm --filter backend exec vitest run --config vitest.config.integration.mts --retry=0 <file>…',
-				backendDir: 'apps/backend',
-				integrationsBefore: ['pnpm --filter integrations prisma:generate'],
-				integrations: 'pnpm --filter integrations exec vitest run --config vitest.config.integration.mts --retry=0 <file>…',
-				web: 'pnpm --filter web exec playwright test --retries=0 <file>…',
-				mobile: 'pnpm --filter mobile exec playwright test --retries=0 <file>…',
-				prebuild: true,
-			},
-		);
-	});
-
-	test('should keep the package type check and hold no local ui evidence lint command in the verification commands when CI runs the ui evidence checks', () => {
-		const { verification } = loadProjectBinding(REPO_ROOT).tests;
-		assert.deepEqual(
-			{ packageTypecheck: verification.package_typecheck, uiEvidenceLint: Object.hasOwn(verification, 'ui_evidence_lint') },
-			{ packageTypecheck: 'pnpm --filter <pkg> ts-check', uiEvidenceLint: false },
-		);
-	});
-
-	test('should carry the integrations environment with its label, tasks rank, security review and paths in the repository binding', () => {
-		const binding = loadProjectBinding(REPO_ROOT);
-		const integrations = environmentsOf(binding).find((entry) => entry.id === INTEGRATIONS_ENVIRONMENT.id);
-		assert.deepEqual(
-			integrations && {
-				id: integrations.id,
-				label: integrations.label,
-				tasks_rank: integrations.tasks_rank,
-				security_review: integrations.security_review,
-				paths: integrations.paths,
-			},
-			INTEGRATIONS_ENVIRONMENT,
-		);
-	});
-
-	test('should list the integrations environment in both committed leader tables and an Integrations row in the committed test commands table', () => {
-		const leader = committed(CLAUDE_LEADER);
-		assert.deepEqual(
-			{
-				environmentConfig: rowIndex(sectionLines(leader, ENVIRONMENT_CONFIG_HEADING), INTEGRATIONS_ENVIRONMENT.id) !== -1,
-				batchStrategies: rowIndex(sectionLines(leader, BATCH_STRATEGIES_HEADING), INTEGRATIONS_ENVIRONMENT.id) !== -1,
-				testCommands: tableLines(sectionLines(committed('CLAUDE.md'), TEST_COMMANDS_HEADING)).some((line) => line.startsWith('| Integrations')),
-			},
-			{ environmentConfig: true, batchStrategies: true, testCommands: true },
-		);
-	});
-
 	test('should place a new environment row before the harness row in both leader tables for every provider', () => {
 		const root = createRepoCopy();
 		cpSync(join(root, 'harness', 'rules', 'web.md'), join(root, 'harness', 'rules', `${NEW_ENVIRONMENT}.md`));
@@ -1349,7 +1250,7 @@ describe('values derived from the binding', () => {
 	test('should derive the rule apps in their current order', () => {
 		assert.deepEqual(
 			outcome(() => ruleAppsFromBinding(loadProjectBinding(REPO_ROOT))),
-			{ value: ['web', 'mobile', 'backend'] },
+			{ value: ['web', 'backend'] },
 		);
 	});
 
@@ -1498,7 +1399,7 @@ describe('values derived from the binding', () => {
 		assert.ok(roles['proposal-reviewer'].batch_skills.proposal.includes('explore'), 'proposal-reviewer proposal batch lacks explore');
 	});
 
-	test('should register the design-reviewer as a read-only support role with the reviewer hooks and no skill in roles.yaml, the review-animations skill coming from the binding role_skills', () => {
+	test('should register the design-reviewer as a read-only support role with the reviewer hooks and no skill in roles.yaml', () => {
 		const { roles } = parseYaml(readFileSync(join(REPO_ROOT, 'agent-factory', 'roles.yaml'), 'utf8'));
 		const design = roles['design-reviewer'];
 		assert.deepEqual(
@@ -1513,7 +1414,6 @@ describe('values derived from the binding', () => {
 				skills: [],
 			},
 		);
-		assert.deepEqual(rawRealBinding().role_skills['design-reviewer'], ['review-animations']);
 	});
 
 	test('should register no openspec skill in any role of roles.yaml', () => {
@@ -1533,23 +1433,22 @@ describe('values derived from the binding', () => {
 			'git',
 			[
 				'grep',
+				'--no-index',
+				'--exclude-standard',
 				'-n',
 				'-F',
 				...patterns.flatMap((pattern) => ['-e', pattern]),
 				'--',
-				'harness',
-				'.agents/skills',
-				'.claude/routines',
-				'agent-factory',
-				'docs/harness',
-				':(exclude)agent-factory/*.test.mjs',
+				'.',
+				':(exclude)*.test.mjs',
+				':(exclude)node_modules',
+				':(exclude)evals/results',
 			],
-			{ cwd: REPO_ROOT, encoding: 'utf8' },
+			{ cwd: PACKAGE_DIR, encoding: 'utf8' },
 		);
 		assert.deepEqual(result.stdout.split('\n').filter(Boolean), []);
 		assert.equal(result.error, undefined);
 		assert.equal(result.status, 1);
-		assert.equal(existsSync(join(REPO_ROOT, 'openspec', 'specs')), false);
 	});
 });
 
@@ -1563,8 +1462,12 @@ describe('generated outputs without the OpenSpec configuration', () => {
 		);
 	});
 
-	test('should name the Integrations hub environment in the generated explore skill environments table', () => {
-		assert.equal(fileOf(buildClaudeManifest(REPO_ROOT), '.claude/skills/explore/SKILL.md').includes(INTEGRATIONS_ENVIRONMENT.label), true);
+	test('should name every environment label of the binding in the generated explore skill environments table', () => {
+		const explore = fileOf(buildClaudeManifest(REPO_ROOT), '.claude/skills/explore/SKILL.md');
+		assert.deepEqual(
+			environmentsOf(loadProjectBinding(REPO_ROOT)).filter((environment) => !explore.includes(environment.label)),
+			[],
+		);
 	});
 });
 
@@ -1578,22 +1481,10 @@ describe('generated .gitattributes', () => {
 		);
 	});
 
-	test('should mark no openspec path as generated in the committed .gitattributes', () => {
-		assert.deepEqual(
-			committed(GITATTRIBUTES)
-				.split('\n')
-				.filter((line) => line.includes('openspec')),
-			[],
-		);
-	});
-
-	test('should mark both provider mode directories as generated in the regenerated and the committed .gitattributes', () => {
+	test('should mark both provider mode directories as generated in the regenerated .gitattributes', () => {
 		const entries = ['.claude/agent-modes/** linguist-generated=true', '.codex/agent-modes/** linguist-generated=true'];
 		const problems = [];
-		for (const [label, text] of [
-			['regenerated', regenerated(GITATTRIBUTES)],
-			['committed', committed(GITATTRIBUTES)],
-		]) {
+		for (const [label, text] of [['regenerated', regenerated(GITATTRIBUTES)]]) {
 			const lines = text.split('\n');
 			for (const entry of entries) if (!lines.includes(entry)) problems.push(`the ${label} ${GITATTRIBUTES} lacks "${entry}"`);
 		}
@@ -1602,13 +1493,6 @@ describe('generated .gitattributes', () => {
 });
 
 describe('domain design skills of the binding', () => {
-	test('should list the backend domain design skills', () => {
-		assert.deepEqual(
-			outcome(() => environmentById(rawRealBinding(), 'backend').domain_design_skills),
-			{ value: DOMAIN_DESIGN_SKILLS.backend },
-		);
-	});
-
 	test('should give every environment with domain design paths registered domain design skills that exist', () => {
 		const problems = [];
 		for (const environment of environmentsOf(rawRealBinding())) {
@@ -1744,7 +1628,7 @@ describe('blocks rendered from binding values', () => {
 	test('should hold the widened follow-up template heading in the binding', () => {
 		assert.deepEqual(
 			outcome(() => PROJECT_BLOCK_RENDERERS['report-follow-up-template'](loadProjectBinding(REPO_ROOT)).split('\n')[0]),
-			{ value: '### N. <título corto> (<report y hallazgo, o fichero:línea y evidencia>)' },
+			{ value: '### N. <short title> (<report and finding, or file:line and evidence>)' },
 		);
 	});
 
@@ -1946,7 +1830,10 @@ describe('Environment Config columns', () => {
 	});
 
 	test('should render the backend skills, paths, domain design and security lens from the binding', () => {
-		const binding = loadProjectBinding(REPO_ROOT);
+		const binding = structuredClone(loadProjectBinding(REPO_ROOT));
+		binding.environments.find((environment) => environment.id === 'backend').domain_design_paths = ['apps/api/src/domain/'];
+		binding.environments.find((environment) => environment.id === 'backend').domain_design_skills = ['api-handlers'];
+		binding.environments.find((environment) => environment.id === 'backend').security_review = true;
 		const backend = environmentById(binding, 'backend');
 		const cells = configRow(binding, 'backend');
 		assert.deepEqual(
@@ -2056,14 +1943,14 @@ describe('explore signal of an environment', () => {
 });
 
 describe('harness issues section of the reports', () => {
-	test('should carry the binding harness issues section in the committed leader and deliver-pr of every provider', () => {
+	test('should carry the binding harness issues section in the regenerated leader and deliver-pr of every provider', () => {
 		const section = resolveProjectKey(rawRealBinding(), 'reports.sections.harness_issues');
 		for (const leader of [CLAUDE_LEADER, CODEX_LEADER]) {
-			assert.ok(committed(leader).includes(`    - **${section}** — `), `${leader} has no step 10 **${section}** section`);
+			assert.ok(regenerated(leader).includes(`    - **${section}** — `), `${leader} has no step 10 **${section}** section`);
 		}
 		for (const skill of ['.claude/skills/deliver-pr/SKILL.md', '.codex/skills/deliver-pr/SKILL.md']) {
-			assert.ok(committed(skill).includes(`under the heading \`## ${section}\``), `${skill} does not render the ## ${section} body section`);
-			assert.ok(!committed(skill).includes('{{project:reports.sections.harness_issues}}'), `${skill} keeps the harness issues token unresolved`);
+			assert.ok(regenerated(skill).includes(`under the heading \`## ${section}\``), `${skill} does not render the ## ${section} body section`);
+			assert.ok(!regenerated(skill).includes('{{project:reports.sections.harness_issues}}'), `${skill} keeps the harness issues token unresolved`);
 		}
 	});
 
@@ -2118,6 +2005,9 @@ const CODE_ROOT_APPENDIX_OUTPUTS = [
 describe('a project value changed once', () => {
 	test('should show a changed environment test command in every generated output that showed it, with no role or skill source edited', () => {
 		const root = createRepoCopy();
+		editBindingAt(root, (binding) => {
+			environmentById(binding, 'backend').test_command = 'zzrun backend-suite --original';
+		});
 		const sourcesBefore = SOURCE_DIRS.flatMap((dir) => snapshotFiles(root, dir));
 		const regeneratedBefore = manifestTexts(buildManifest(root));
 		let previous = '';
@@ -2147,7 +2037,7 @@ describe('a project value changed once', () => {
 describe('binding change not regenerated', () => {
 	test('should report every output the binding change alters as differing when the binding is edited without regenerating', () => {
 		const root = createRunnableRepoCopy();
-		const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'harness', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
 		assert.equal(build.status, 0, `build failed: ${build.stderr}`);
 		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
 		const regeneratedBefore = manifestTexts(buildManifest(root));
@@ -2164,7 +2054,7 @@ describe('binding change not regenerated', () => {
 			[...checkManifest(root, buildManifest(root))].sort(),
 			altered.map((path) => `differs: ${path}`),
 		);
-		const check = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'harness', 'check.mjs')], { cwd: root, encoding: 'utf8' });
+		const check = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.mjs')], { cwd: root, encoding: 'utf8' });
 		const output = `${check.stdout}\n${check.stderr}`;
 		assert.notEqual(check.status, 0, `harness:check passed on a binding change that was not regenerated: ${output}`);
 		assert.deepEqual(
@@ -2186,7 +2076,7 @@ describe('rule outputs follow the binding rule apps', () => {
 				claudeRule: texts.has('.claude/rules/web.md'),
 				codexRule: texts.has('apps/web/AGENTS.md'),
 				gitattribute: (texts.get(GITATTRIBUTES) ?? '').split('\n').includes('apps/web/AGENTS.md linguist-generated=true'),
-				otherApps: ['mobile', 'backend'].flatMap((app) => [`.claude/rules/${app}.md`, `apps/${app}/AGENTS.md`]).filter((path) => !texts.has(path)),
+				otherApps: ['backend'].flatMap((app) => [`.claude/rules/${app}.md`, `apps/${app}/AGENTS.md`]).filter((path) => !texts.has(path)),
 			},
 			{ claudeRule: false, codexRule: false, gitattribute: false, otherApps: [] },
 		);
@@ -2201,7 +2091,7 @@ describe('rule outputs follow the binding rule apps', () => {
 			.split('\n')
 			.map((line) => line.match(RULE_APP_GITATTRIBUTE)?.[1])
 			.filter((app) => app !== undefined);
-		assert.deepEqual(apps, ['mobile', 'backend', 'web']);
+		assert.deepEqual(apps, ['backend', 'web']);
 	});
 });
 
@@ -2256,6 +2146,9 @@ describe('Codex appendices and instruction headers follow the binding values', (
 
 	test('should name the binding connectors in the Codex leader, implementer and AGENTS.md', () => {
 		const root = createRepoCopy();
+		editBindingAt(root, (binding) => {
+			binding.product.per_developer_connectors = ['Zzprevious'];
+		});
 		let previousPerDeveloper = '';
 		editBindingAt(root, (binding) => {
 			previousPerDeveloper = binding.product.per_developer_connectors.join(', ');
@@ -2287,43 +2180,6 @@ describe('Codex appendices and instruction headers follow the binding values', (
 	});
 });
 
-describe('generated outputs reach the commit and the CI', () => {
-	test('should stage the regenerated leader of both providers when the pre-commit hook runs on a staged binding change alone', () => {
-		const root = createCommittedRunnableRepoCopy();
-		editBindingAt(root, (binding) => {
-			environmentById(binding, 'web').test_command = 'pnpm --filter web test:zz-hook';
-		});
-		git(root, 'add', PROJECT_BINDING_FILE);
-		const hook = runHook(root, PRE_COMMIT_HOOK);
-		const staged = git(root, 'diff', '--cached', '--name-only').split('\n');
-		assert.deepEqual(
-			[CLAUDE_LEADER, CODEX_LEADER].filter((path) => !staged.includes(path)),
-			[],
-			`the pre-commit hook left a generated leader unstaged (exit ${hook.status}): ${hook.stderr}`,
-		);
-	});
-
-	test('should turn the harness output of the CI paths filter true for a diff touching only the binding', () => {
-		assert.ok(filterMatches(workflowFilters(HARNESS_CI_WORKFLOW).harness, PROJECT_BINDING_FILE));
-	});
-});
-
-describe('generated mode files reach the commit', () => {
-	test('should stage the regenerated mode file of both providers when the pre-commit hook runs on a staged mode source change alone', () => {
-		const root = createCommittedRunnableRepoCopy();
-		appendToFile(root, 'agent-factory/roles/modes/test-writer/fix.md', 'A rule the hook carries into the generated mode files.');
-		git(root, 'add', 'agent-factory/roles/modes/test-writer/fix.md');
-		const hook = runHook(root, PRE_COMMIT_HOOK);
-		const staged = git(root, 'diff', '--cached', '--name-only').split('\n');
-		assert.deepEqual(
-			['.claude/agent-modes/test-writer/fix.md', '.codex/agent-modes/test-writer/fix.md'].filter((file) => !staged.includes(file)),
-			[],
-			`the pre-commit hook left a regenerated mode file unstaged (exit ${hook.status}): ${hook.stderr}`,
-		);
-	});
-});
-
-const PRE_COMMIT_STAGE_COMMAND = 'git add ';
 const PROJECT_SKILLS_HEADING = '## Project skills (load on demand)';
 const DELIVER_PR_SKILL_LINE = '- `deliver-pr` — ';
 const UNRESOLVED_PROJECT_TOKEN = '{{project:';
@@ -2350,48 +2206,11 @@ const DEPENDENCY_FREE_KEYS = [
 ];
 
 function runBuildAt(root) {
-	const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'harness', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+	const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
 	return { status: build.status, stderr: build.stderr };
 }
 
-function ruleAppInstructionFiles() {
-	const files = ruleAppsFromBinding(loadProjectBinding(REPO_ROOT)).map((app) => `apps/${app}/AGENTS.md`);
-	assert.ok(files.length > 0, 'the binding has no rule app');
-	return files;
-}
-
-function preCommitStagedPaths() {
-	const line = committed(PRE_COMMIT_HOOK)
-		.split('\n')
-		.find((candidate) => candidate.startsWith(PRE_COMMIT_STAGE_COMMAND));
-	assert.ok(line !== undefined, `${PRE_COMMIT_HOOK} has no ${PRE_COMMIT_STAGE_COMMAND.trim()} line`);
-	return line.slice(PRE_COMMIT_STAGE_COMMAND.length).trim().split(/\s+/);
-}
-
-describe('rule-app instructions reach the commit and the CI', () => {
-	test('should stage every rule-app AGENTS.md of the binding in the git add line of the pre-commit hook', () => {
-		const staged = preCommitStagedPaths();
-		assert.deepEqual(
-			ruleAppInstructionFiles().filter((file) => !staged.includes(file)),
-			[],
-		);
-	});
-
-	test('should turn the harness output of the CI paths filter true for a diff touching only a rule-app AGENTS.md of the binding', () => {
-		const patterns = workflowFilters(HARNESS_CI_WORKFLOW).harness;
-		assert.ok(Array.isArray(patterns), `${HARNESS_CI_WORKFLOW} has no harness paths filter`);
-		assert.deepEqual(
-			ruleAppInstructionFiles().filter((file) => !filterMatches(patterns, file)),
-			[],
-		);
-	});
-});
-
 describe('the generated agent-factory binding reaches the commit and the fixture formatter leaves it alone', () => {
-	test('should stage the generated agent-factory binding in the git add line of the pre-commit hook when the project binding changes', () => {
-		assert.ok(preCommitStagedPaths().includes('.agent-factory/binding.json'), 'the pre-commit hook does not stage .agent-factory/binding.json');
-	});
-
 	test('should exclude the generated agent-factory binding from the evals fixture biome files when the fixture formats its tree', () => {
 		const biome = JSON.parse(readFileSync(join(REPO_ROOT, 'agent-factory', 'evals', 'fixture', 'biome.json'), 'utf8'));
 		const excluded = biome.files.includes.some((glob) => glob === '!.agent-factory' || glob === '!.agent-factory/binding.json');
@@ -2437,12 +2256,12 @@ describe('in-binding references that cannot resolve', () => {
 });
 
 describe('process-skill descriptions in the generated roles', () => {
-	test('should render the deliver-pr line of the Project skills of the regenerated leader with Linear and no project token', () => {
+	test('should render the deliver-pr line of the Project skills of the regenerated leader with the binding tracker name and no project token', () => {
 		for (const leader of [CLAUDE_LEADER, CODEX_LEADER]) {
 			const line = sectionLines(regenerated(leader), PROJECT_SKILLS_HEADING).find((candidate) => candidate.startsWith(DELIVER_PR_SKILL_LINE));
 			assert.ok(line !== undefined, `${leader} has no deliver-pr line under ${PROJECT_SKILLS_HEADING}`);
 			assert.deepEqual(
-				{ tracker: line.includes('Linear'), unresolved: line.includes(UNRESOLVED_PROJECT_TOKEN) },
+				{ tracker: line.includes(loadProjectBinding(REPO_ROOT).tracker.name), unresolved: line.includes(UNRESOLVED_PROJECT_TOKEN) },
 				{ tracker: true, unresolved: false },
 				`${leader}: ${line}`,
 			);
@@ -2482,19 +2301,6 @@ describe('generated outputs after the OpenSpec removal', () => {
 		assert.deepEqual(offenders, []);
 	});
 
-	test('should ignore .agent-runs contents except .gitkeep and name no openspec in .gitignore', () => {
-		const lines = readFileSync(join(REPO_ROOT, '.gitignore'), 'utf8').split('\n');
-		assert.deepEqual(
-			[lines.includes('.agent-runs/*'), lines.includes('!.agent-runs/.gitkeep'), lines.some((line) => line.includes('openspec'))],
-			[true, true, false],
-		);
-	});
-
-	test('should keep .agent-runs/.gitkeep and track nothing under openspec/', () => {
-		const tracked = spawnSync('git', ['-C', REPO_ROOT, 'ls-files', 'openspec'], { encoding: 'utf8' }).stdout.trim();
-		assert.deepEqual([existsSync(join(REPO_ROOT, '.agent-runs', '.gitkeep')), tracked], [true, '']);
-	});
-
 	test('should write no output under openspec/ in the manifest', () => {
 		const paths = buildManifest(REPO_ROOT).files.map((file) => file.path);
 		assert.deepEqual(
@@ -2526,33 +2332,6 @@ describe('generated outputs after the OpenSpec removal', () => {
 		assertFailureNames(
 			failureMessage(() => validateProjectBinding(binding)),
 			['role_batch_skills'],
-		);
-	});
-
-	test('should keep no harness:test or harness:eval script in package.json and run the core tests through the agent-factory test script', () => {
-		const scripts = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts;
-		assert.deepEqual(
-			['harness:test', 'harness:eval'].filter((name) => scripts[name] !== undefined),
-			[],
-		);
-		assert.equal(JSON.parse(readFileSync(join(REPO_ROOT, 'agent-factory', 'package.json'), 'utf8')).scripts.test, 'node --test');
-	});
-
-	test('should target .agent-runs in the progress:clean scripts', () => {
-		const scripts = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts;
-		assert.deepEqual(
-			['progress:clean'].map((name) => scripts[name]?.includes('.agent-runs') ?? false),
-			[true],
-		);
-	});
-
-	test('should keep no openspec script in package.json', () => {
-		const scripts = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts;
-		assert.deepEqual(
-			Object.entries(scripts)
-				.filter(([name, command]) => name.startsWith('openspec') || /openspec/.test(command))
-				.map(([name]) => name),
-			[],
 		);
 	});
 });
