@@ -10,7 +10,7 @@
 			"**",
 			"!**/node_modules",
 			"!harness/hooks",
-			"!scripts/harness",
+			"!agent-factory",
 			"!.claude",
 			"!.codex",
 			"!.agent-factory",

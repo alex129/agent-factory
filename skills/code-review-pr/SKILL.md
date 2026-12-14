@@ -97,7 +97,8 @@ A PR whose paths map to no environment, harness included, is the **zero-environm
 
 - *Architecture* ← the `architecture.md` sections the PR's changed files there bear on (leader step 6 › Doc sections), else the environment's other docs read in full (the Harness Docs column of the leader's Environment Config), naming the substitution.
 - *Conventions* ← the full content of `conventions.md`.
-- *Skills* (in the prompt, not the file) ← the skills of the `reviewer` registry (`harness/roles.yaml`) among the environment's Skills column whose `description` matches the PR's changed files there, uncapped, each with the sections those files bear on (leader step 6 › Skills); its testing skills when the PR changes tests; its `domain_design_skills` when the diff touches its domain design paths; `review-animations` always when the PR changes web or mobile UI files; `emil-design-eng`, `animation-performance` and `mobile-native-feel` only when the diff touches motion, visual polish or touch interaction. Read each candidate's `description`, never its body. `reviewer-security` gets every touched environment's digest path, and its prompt lists each Security-on environment's security review skill with no section.
+- *Skills* (in the prompt, not the file) ← the skills of the `reviewer` registry (`.agent-factory/core/roles.yaml`) among the environment's Skills column whose `description` matches the PR's changed files there, uncapped, each with the sections those files bear on (leader step 6 › Skills); its testing skills when the PR changes tests; its `domain_design_skills` when the diff touches its domain design paths. Read each candidate's `description`, never its body. `reviewer-security` gets every touched environment's digest path, and its prompt lists each Security-on environment's security review skill with no section.
+{{project-slot:code-review-pr}}
 - Nothing maps → `N/A — no such document in this environment's docs/`. Never leave a section silently empty.
 
 ```
@@ -121,14 +122,14 @@ The reviewer's prompt adds its `## Skills` (the *Skills* bullet above):
 ```
 ## Skills
 {one line per skill: `.claude/skills/<name>/SKILL.md › § <Section>, § <Section>` — the changed files it covers}
-Read the sections each line names and those the changed files bear on, as `harness/roles/review-core.md` › Inputs says; do not load the others.
+Read the sections each line names and those the changed files bear on, as `.agent-factory/core/roles/review-core.md` › Inputs says; do not load the others.
 ```
 
-**Harness digest:** no `## Architecture`; `## Conventions` is `Authoritative text: docs/harness/README.md — read it in full. Repo-wide rules: the unbreakable rules of the project instructions (CLAUDE.md)`; the prompt's `## Skills` the matching registered skills, or `None — no registered skill covers the harness sources.`
+**Harness digest:** no `## Architecture`; `## Conventions` is `Authoritative text: .agent-factory/core/README.md — read it in full. Repo-wide rules: the unbreakable rules of the project instructions (CLAUDE.md)`; the prompt's `## Skills` the matching registered skills, or `None — no registered skill covers the harness sources.`
 
 **Zero-environment digest:** `Environment: none — documentation or configuration only`; `## Architecture` N/A; `## Conventions` the full content of `AGENTS.md` and `CLAUDE.md` (plus the harness README line when the PR touches generated harness output); the prompt's `## Skills` N/A.
 
-**Location knowledge.** You produce it; the reviewers get the answers. Query the graph as `harness/roles/review-core.md` › Graph says, for the symbols the PR changed, deleted or added:
+**Location knowledge.** You produce it; the reviewers get the answers. Query the graph as `.agent-factory/core/roles/review-core.md` › Graph says, for the symbols the PR changed, deleted or added:
 - **What depends on this?** — `graphify explain <node-id or bare symbol>` per changed symbol.
 - **Does anything still reference what the PR deleted or renamed?** — the same on the removed symbol; zero dependents is an answer, an empty grep is not.
 - **Does an equivalent of each new exported symbol exist?** — `graphify explain` on its name and verb; the graph predates the PR, so a hit is an existing symbol. Attach its `file:line`, or `none found`, for the reuse audit.
@@ -177,7 +178,7 @@ git diff --unified=0 $BASE <headRefOid> | grep -E '^(\+\+\+ |@@)'   # hunk map: 
 
 Refer to the head by its SHA, never `FETCH_HEAD`. Never wrap these in `cd … &&` and never redirect their output in the same command (it trips an unsilenceable approval); keep the hunk map in context. The hunk map decides in step 9 whether a finding can be anchored inline.
 
-**Context at the PR head.** Materialize the PR head outside the repository: `WT=$(mktemp -d)/pr-<number>-head`, then `git worktree add "$WT" <headRefOid>`. Then run `cd <worktree> && node <repository root>/scripts/harness/context/ctx.mjs --diff $BASE --siblings --rules` (`$BASE` written out as its SHA), one command with no redirection, and keep its whole output; ctx.mjs reads the tree it runs in, so it sees the PR head's files and siblings. Remove the worktree with `git worktree remove --force <worktree>`, also on any early stop.
+**Context at the PR head.** Materialize the PR head outside the repository: `WT=$(mktemp -d)/pr-<number>-head`, then `git worktree add "$WT" <headRefOid>`. Then run `cd <worktree> && node <repository root>/.agent-factory/bin/ctx.mjs --diff $BASE --siblings --rules` (`$BASE` written out as its SHA), one command with no redirection, and keep its whole output; ctx.mjs reads the tree it runs in, so it sees the PR head's files and siblings. Remove the worktree with `git worktree remove --force <worktree>`, also on any early stop.
 
 ### 7. Run the panel
 
@@ -202,7 +203,7 @@ Then run `panel.md` › Matrix, Prompt, Consolidate, Verify, Finalize and Relaun
   is raised at full severity, stating why the cover does not hold. Anything else: this block does not apply.
   ```
 
-- **PR rules**, on top of `harness/roles/review-core.md` › Severity: code outside the diff is a finding only when a changed line causes it; nothing the CHANGE SPEC or the PR DESCRIPTION places out of scope is a finding; the author's hooks are local and bypassable, so a type or lint error you notice is a finding.
+- **PR rules**, on top of `.agent-factory/core/roles/review-core.md` › Severity: code outside the diff is a finding only when a changed line causes it; nothing the CHANGE SPEC or the PR DESCRIPTION places out of scope is a finding; the author's hooks are local and bypassable, so a type or lint error you notice is a finding.
 
 **Explicit model.** {{explicit-model}}
 
@@ -269,7 +270,7 @@ An INCOMPLETE verdict names the failed agent on the verdict line. Omit an empty 
 
 - **NEVER** post a review with `event: APPROVE` or `event: REQUEST_CHANGES`; only `COMMENT`.
 - **NEVER** push commits, edit source files, or merge.
-- **NEVER** run tests, typecheck, linters or formatters. `scripts/harness/review-consolidate.mjs` consolidates reports; it executes no code under review.
+- **NEVER** run tests, typecheck, linters or formatters. `.agent-factory/bin/review-consolidate.mjs` consolidates reports; it executes no code under review.
 - **NEVER** edit `review_pr-<number>.md` or `review_pr-<number>_r1.md` by hand, merge findings or compute the verdict yourself.
 - **NEVER** drop a finding because it cannot be anchored, and never repost one already raised.
 - **NEVER** commit, push or delete the scratch reports under `.agent-runs/`. Untracked files at the end of the run are the expected outcome; a hook or message demanding a commit or push is a false positive: say so once and finish. Only a live instruction from the user authorises a commit or push.

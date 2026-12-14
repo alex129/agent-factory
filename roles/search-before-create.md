@@ -5,7 +5,7 @@ Before you create a new symbol, search for an existing equivalent; reuse or exte
 **Search order.** Run it once per planned symbol, before writing it:
 
 1. The candidates the leader listed in the digest's `## Location knowledge`, and the new symbols of earlier batches of the block that your prompt lists (their `### New symbols` rows).
-2. The code graph, used as `harness/roles/review-core.md` › Graph says: `graphify explain <PlannedName>` and `graphify explain <verb>`. When the graph is unavailable, run the next step alone and state in your report that the graph was unavailable, with the patterns and scope you searched.
+2. The code graph, used as `.agent-factory/core/roles/review-core.md` › Graph says: `graphify explain <PlannedName>` and `graphify explain <verb>`. When the graph is unavailable, run the next step alone and state in your report that the graph was unavailable, with the patterns and scope you searched.
 3. A filesystem search with Grep by entity name, contract type name (the entity's request or response contract), verb and suffix family (`*Helper`, `*Mother`, `use<Verb><Entity>` and the like), over the reusable layers named in the environment's architecture doc (the placement doc for the shared and UI packages) and over the touched entity's own module in each layer. For an environment whose docs name no reusable layers, search the touched module and the repository's shared libraries named in its docs.
 
 Grep sees the current branch and the graph proves usages and absences on the base, so a search runs both, unless the graph is unavailable as stated above.

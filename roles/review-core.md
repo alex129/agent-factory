@@ -74,5 +74,5 @@ The project instructions' code-graph section names the `graph` branch the graph 
 - Never edit code. `Write` targets only your report under `.agent-runs/`; hooks block every other write and every verification command.
 - Inspect with `Read`, `Grep` and `Glob`, never shell `grep`/`ls`/`cat`/`find`. Bash only for single read-only commands: `git diff`/`log`/`show`/`status`, the context command, the graph restore, `graphify explain`/`graphify path`/`graphify affected`, the pinned install and the report check below. Never combine `cd` with an output redirection.
 - Review the diff in your scope, not the whole codebase.
-- Your last step before replying is `node scripts/harness/review-consolidate.mjs check <report path>`, run as a single command. On an error line (`review-consolidate: <path>: json findings entry 2: line: …`) fix that entry and run it again; reply only once it prints `ok <report path>`.
+- Your last step before replying is `node .agent-factory/bin/review-consolidate.mjs check <report path>`, run as a single command. On an error line (`review-consolidate: <path>: json findings entry 2: line: …`) fix that entry and run it again; reply only once it prints `ok <report path>`.
 - Reply with the status block of your role body: `done`, or `blocked` when an input is missing; `Files` is `None` and `Tests` is `not run`.

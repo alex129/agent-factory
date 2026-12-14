@@ -6,10 +6,14 @@
 	"bin": {
 		"agent-factory": "bin/agent-factory.mjs"
 	},
+	"scripts": {
+		"test": "node --test",
+		"fixture:build": "sh evals/build-fixture.sh"
+	},
 	"engines": {
 		"node": ">=22"
 	},
-	"devDependencies": {
+	"dependencies": {
 		"esbuild": "0.28.2",
 		"yaml": "2.9.1"
 	}

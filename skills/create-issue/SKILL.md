@@ -1,11 +1,11 @@
 ---
 name: create-issue
-description: Create a new well-structured Linear issue from context provided by the user (Figma, descriptions, screenshots).
+description: Create a new well-structured {{project:tracker.name}} issue from context provided by the user (Figma, descriptions, screenshots).
 ---
 
-# Create Linear Issue
+# Create {{project:tracker.name}} Issue
 
-You help the user create a new, well-structured Linear issue from scratch. This is a standalone command — it does NOT start any implementation or SDD flow.
+You help the user create a new, well-structured {{project:tracker.name}} issue from scratch. This is a standalone command — it does NOT start any implementation or SDD flow.
 
 ## Step 1: Gather Context
 
@@ -103,7 +103,7 @@ The problem and why it is worth solving now.
 
 +++ Agent notes
 
-Environment: <harness | backend | web | mobile | shared> · Size: <S | M | L>
+Environment: <an environment id of the Environment Config table, or harness> · Size: <S | M | L>
 
 ### Design
 - <decision> — <why> — <alternative rejected>; facts as `file:line`
@@ -116,7 +116,8 @@ Environment: <harness | backend | web | mobile | shared> · Size: <S | M | L>
 - Design: <copied from the exploration's group; design groups only>
 
 ### Verify
-- <commands that prove it, e.g. `pnpm harness:build && pnpm harness:check && pnpm harness:test`>
+- <commands that prove it, e.g. the quick checks of the environment's row of Environment Config>
+{{project-if:tests.verification.harness}} - <for a harness change, `{{project:tests.verification.harness}}`>
 
 ### Evidence
 - <graph commands and searches the design rests on>
@@ -134,7 +135,7 @@ The business-language rule below does not apply to a technical issue, and it nee
 - `## Technical Notes` must come from real prior investigation — never speculate to fill it. No investigation → no section, so the implementer knows to investigate from scratch.
 - `## Acceptance Criteria` is mandatory for an issue that changes user-visible behaviour: one Gherkin `Scenario` per behaviour, each with `Given` / `When` / `Then`, in business language, a decision with an observable effect (billing, permissions, state, limit) included. For any other issue (a dependency bump, a refactor) it is optional.
 - Focus on **WHAT and WHY**, not HOW
-- Ask for the minimum, per the `## Simplicidad` rule of the project instructions; when a standard tool covers the idea, name it in the issue
+- Ask for the minimum, per the `## Simplicity` rule of the project instructions; when a standard tool covers the idea, name it in the issue
 - Keep it concise but complete
 - Include ALL context the user provided
 - If user shared Figma screenshots, describe the visual elements you see
@@ -146,20 +147,14 @@ Based on the scope argument and issue content, determine labels:
 **Type label** (pick one):
 | Label | When |
 |-------|------|
-| Feature | New functionality |
-| Improvement | Enhancement to existing feature |
-| Bug | Fix for broken behavior |
-| Refactor | Code restructuring |
+| {{project:tracker.labels.feature}} | New functionality |
+| {{project:tracker.labels.improvement}} | Enhancement to existing feature |
+| {{project:tracker.labels.bug}} | Fix for broken behavior |
+| {{project:tracker.labels.refactor}} | Code restructuring |
 
-**Scope label** (from argument):
-| Scope | Labels |
-|-------|--------|
-| frontend | Frontend |
-| backend | Backend |
-| both | Frontend + Backend |
-| harness | harness |
+**Scope label** (from argument): the label of each environment the issue touches, as the {{project:tracker.name}} team names it (an environment of the Environment Config table), or `{{project:tracker.labels.harness}}` for a harness change.
 
-**Context label**: Derive from the issue domain (e.g., "Contact", "Work Order", "Asset", "Protocol").
+**Context label**: derive it from the issue domain when the team has a matching label; otherwise omit it.
 
 ## Step 4: Present & Confirm
 
@@ -182,17 +177,17 @@ Present the complete issue to the user:
 
 ---
 
-Create this issue in Linear?
+Create this issue in {{project:tracker.name}}?
   1. Yes, create it
   2. Let me edit first (tell me what to change)
   3. Cancel
 ```
 
-## Step 5: Create in Linear
+## Step 5: Create in {{project:tracker.name}}
 
 If the user approves (option 1):
-- Use `mcp__linear-server__save_issue` with:
-  - `team`: "Fluxput"
+- Create it by {{project:tracker.create}}, with:
+  - `team`: "{{project:tracker.team}}"
   - `title`: the title (original or improved)
   - `description`: the written description
   - `labels`: the determined labels
@@ -200,10 +195,10 @@ If the user approves (option 1):
 - Confirm the creation:
 
 ```
-Issue {FLUX-XXX} created in Linear: {url}
+Issue {{{project:tracker.issue_prefix}}XXX} created in {{project:tracker.name}}: {url}
 
 Want to start implementing it?
-  - /task {FLUX-XXX}
+  - /task {{{project:tracker.issue_prefix}}XXX}
 ```
 
 Create subtasks only for independent groups (`explore` › Gate Before Issue): one sub-issue per group, with `parentId` the main issue ID and the group's scope label. Work whose parts depend on each other (a backend and the frontend that consumes it) stays one issue. The one dependency allowed is the base issue of an epic with several screen groups: create it first as a standalone issue (no `parentId`), then create each screen issue with `blockedBy` set to it. It counts within the maximum of 4 groups. A single-screen plan has no base issue: its shared component change or creation goes in its own batch of the same issue, before the screens.
@@ -219,5 +214,5 @@ If cancelled (option 3):
 ## Notes
 
 - This command ONLY creates issues. It does NOT start implementation.
-- After creating, suggest `/task {FLUX-XXX}`
+- After creating, suggest `/task {{{project:tracker.issue_prefix}}XXX}`
 - If the user provides very little context, still write the best issue you can and flag what's missing

@@ -16,7 +16,7 @@ Every caller names one of two contexts:
 | Context | Callers | Product-decision finding | CRITICAL left after the fix batch |
 |---|---|---|---|
 | `propose` | `explore` › Gate Before Issue › 2, before the readiness summary | Ask the user before the fix batch; the answer joins the fix list | Stop and show the findings; the user decides whether to edit the note (and run a new review) or to override |
-| `unattended` | `qa-bug-proposer`, `backlog-dev-proposer` | Never asked: the fix batch records it as an Open Item with the conservative option applied (`harness/roles/proposal-reviewer.md` › Verdict counts it as resolved) | The non-APPROVED verdict goes to the caller, which records it on the issue |
+| `unattended` | `qa-bug-proposer`, `backlog-dev-proposer` | Never asked: the fix batch records it as an Open Item with the conservative option applied (`.agent-factory/core/roles/proposal-reviewer.md` › Verdict counts it as resolved) | The non-APPROVED verdict goes to the caller, which records it on the issue |
 
 An artifact batch that needs a user input replies `blocked`. Only in the `propose` context does the leader ask the user and relaunch the batch with the answer; in `unattended` the blocked item becomes an Open Item with its conservative option applied.
 
@@ -45,7 +45,7 @@ Build one context digest for the reviewer:
 
 - `## Intent` — from the note's Problem & Goal and the source request (the user's ask, the backlog row or the {{project:tracker.name}} issue), never from the plan under review. No line left empty: write `None` when a source has nothing for it.
 - `## Conventions` — `None`. The reviewer does not check environment conventions: the implementation flow applies them.
-- `## Skills` — exactly these, the proposal batch skills of `harness/roles.yaml`:
+- `## Skills` — exactly these, the proposal batch skills of `.agent-factory/core/roles.yaml`:
   {{batch-skills:proposal-reviewer.proposal}}
 - `## Location knowledge` — the graph queries and reads already done for this plan, reduced to paths and edges, or `N/A`.
 
@@ -62,9 +62,9 @@ Report: .agent-runs/proposal-review_{slug}.md
 --- END PROPOSAL REVIEW ---
 ```
 
-The review rejects a plan with a design that breaks the two design rules (a screen group clearly above ~15 boards; in an epic with several screen groups, shared-component changes or creations outside a base group) or a UI group whose `Motion:` line leaves unmarked a visible interaction of its artboards or an element that depends on data or user activity: `harness/roles/proposal-reviewer.md` › Plan checklist c. It also rejects a plan whose research misses a surface the change would break (› Plan checklist e) and a design with a `Pantallas:` line that no capture can reproduce or that no test task captures (› Plan checklist f).
+The review rejects a plan with a design that breaks the two design rules (a screen group clearly above ~15 boards; in an epic with several screen groups, shared-component changes or creations outside a base group) or a UI group whose `Motion:` line leaves unmarked a visible interaction of its artboards or an element that depends on data or user activity: `.agent-factory/core/roles/proposal-reviewer.md` › Plan checklist c. It also rejects a plan whose research misses a surface the change would break (› Plan checklist e) and a design with a `Pantallas:` line that no capture can reproduce or that no test task captures (› Plan checklist f).
 
-Expected reply: a status block whose first line is `APPROVED -> <report path>` or `CHANGES_REQUESTED -> <report path>`, decided by `harness/roles/proposal-reviewer.md` › Verdict. The reviewer runs once per review: there is no second pass and no re-review of a fix.
+Expected reply: a status block whose first line is `APPROVED -> <report path>` or `CHANGES_REQUESTED -> <report path>`, decided by `.agent-factory/core/roles/proposal-reviewer.md` › Verdict. The reviewer runs once per review: there is no second pass and no re-review of a fix.
 
 ### 3. One fix batch
 
@@ -75,7 +75,7 @@ Sort every finding of step 2, WARNINGs included:
 
 When the fix list is empty, skip to step 4.
 
-Otherwise launch one `implementer` whose prompt says `artifact batch`, with a digest: the same `## Intent`; `## Conventions` `None`; `## Skills` listing every one of these, the artifact batch skills of `harness/roles.yaml`:
+Otherwise launch one `implementer` whose prompt says `artifact batch`, with a digest: the same `## Intent`; `## Conventions` `None`; `## Skills` listing every one of these, the artifact batch skills of `.agent-factory/core/roles.yaml`:
 {{batch-skills:implementer.artifact}}
 
 The prompt also carries the note path, the fix list (each item: finding, `exploration.md:line`, suggested fix or the user's answer, and in `unattended` the Open Items to record with their conservative option) and the report path `.agent-runs/impl_{slug}_proposal-fix.md`. The batch writes only the note, and replies with a status block whose first line is `done -> <path>` or `blocked -> <path>`.

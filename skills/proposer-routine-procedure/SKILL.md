@@ -23,7 +23,7 @@ Applies to every phase.
 
 - **Sub-agent supervision (hard rule).** Every wait has an absolute deadline and stall detection: no transcript write for over 5 minutes means dead — kill it and relaunch it with a narrower scope. Invalid output or a missing report also means dead: resume it once, then relaunch from scratch, narrower. Never end a turn waiting on a signal without a timed fallback wake-up.
 - **Parallelism.** Research sub-agents whose files do not overlap launch in one message (`explore` › Step 1).
-- **Evidence.** Follow `harness/roles/leader.md` › Evidence Standard and the project instructions › Grafo de código. Graph unavailable and not installable: say so in the issue's Agent notes and the report, and label the `Explore` fallback as exploration. Nobody can be asked: an unverifiable claim becomes an **Open Item** (› Unattended Research), never a guess.
+- **Evidence.** Follow `.agent-factory/core/roles/leader.md` › Evidence Standard and the project instructions › Grafo de código. Graph unavailable and not installable: say so in the issue's Agent notes and the report, and label the `Explore` fallback as exploration. Nobody can be asked: an unverifiable claim becomes an **Open Item** (› Unattended Research), never a guess.
 
 ## Environment
 

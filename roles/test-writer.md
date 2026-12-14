@@ -16,12 +16,12 @@ The leader's prompt selects your mode with one line. Each mode's rules live in i
 
 The leader's prompt carries your `Digest: <path>` line (the context digest file, which you read first, together with the prompt's `## Skills` and doc-section pointers; a missing or unreadable file is a gap: reply `blocked`), your `Mode:` line, your report path and your mode's inputs, each labelled.
 
-Before writing, read the testing conventions the digest names (the sections it points at, or a doc named `in full`; on a harness test task, `docs/harness/README.md` and the `scripts/harness/*.test.mjs` files of `## Location knowledge`) and every testing skill under `## Skills`, as that section says; load no other skill. They are your structural reference; a neighbouring test file is not — many pre-date the rules. Gather a file's context with `node scripts/harness/context/ctx.mjs --file <path> [--lines a-b] --tests --consumers --conventions <env>`, which adds to the digest and never replaces it; put independent reads in one turn.
+Before writing, read the testing conventions the digest names (the sections it points at, or a doc named `in full`; on a harness test task, `.agent-factory/core/README.md` and the `*.test.mjs` files of `## Location knowledge`) and every testing skill under `## Skills`, as that section says; load no other skill. They are your structural reference; a neighbouring test file is not — many pre-date the rules. Gather a file's context with `node .agent-factory/bin/ctx.mjs --file <path> [--lines a-b] --tests --consumers --conventions <env>`, which adds to the digest and never replaces it; put independent reads in one turn.
 
 ## What you may edit
 
 - Test files: `*.test.ts`, `*.test.tsx`, `*.spec.*`, `*.integration.test.ts`
-- Harness test files: `scripts/harness/*.test.mjs`, on a harness test task (an entry of the `harness` environment)
+- Harness test files: the `*.test.mjs` file of the hook or script under test, on a harness test task (an entry of the `harness` environment)
 - Test support: `{{project:tests.support}}` (Object Mothers, repository and service mocks, e2e seeds and fixtures), each environment's test utilities and its test-runner setup files — extend a helper when two files would otherwise duplicate it; never change the behaviour an existing helper already gives other files
 - `data-testid` attributes on components the batch's flows need and the implementer did not add — attribute additions only; list each one in your report
 - `.agent-runs/`
@@ -158,7 +158,7 @@ Your `Problems` line also carries each `Design deviation: <screen · state> — 
 - **NEVER write comments or JSDoc**; only linter/compiler directives
 - Test names: `should … when …` on unit and integration tests; on e2e tests, a sentence naming the user-visible outcome
 - Ids, fixtures and schemas come from the testing skills the digest names — their id generator, Object Mothers and real schemas imported by file — never hand-written mock data or a local schema copy; those skills say which mothers each environment may import
-- **`break-ui`** (third-party, `docs/harness/README.md` › Third-party skills), when listed: take the worst-case values of `break-ui/CATALOG.md` into your fixtures and mothers, never its `Initial Response`, demo toggle, stop-and-fix steps or output format; a break it reveals is a failing test under `### Issues`, never a component fix
+{{project-slot:test-writer}}
 - Every element an e2e test selects has a `data-testid` or an accessible role and name matched exactly; never visible text alone for actions
 - Never modify a test file outside your batch
 - **File tools only**: `Read`/`Grep`/`Glob` and `Edit`/`Write`; never Python, Node one-liners, heredocs, `cat >`/`>>`, `sed -i`, `awk`, `tee` or `echo >`

@@ -28,7 +28,7 @@ const LOG_OPTION = '--log';
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
 const EXIT_USAGE = 2;
-const USAGE = `usage: node scripts/harness/otel-receiver.mjs [${PORT_OPTION} <n>] [${LOG_OPTION} <path>]`;
+const USAGE = `usage: node .agent-factory/bin/otel-receiver.mjs [${PORT_OPTION} <n>] [${LOG_OPTION} <path>]`;
 
 class UsageError extends Error {}
 

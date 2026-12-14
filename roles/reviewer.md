@@ -66,9 +66,9 @@ Trace the realistic flow, not only the tested happy path. A defect finding names
 - Every always/never rule of the project instructions holds in every changed file.
 - Layers point inward: no domain import of application or infrastructure, no use case importing infrastructure, no barrel file.
 - When the diff deletes or renames a pattern (a schema, a path, an API, a convention), a stale snippet left in `.agents/skills/**` or `**/docs/**` is a finding.
-- Unrequested complexity — whatever the `## Simplicidad` rule of the project instructions excludes — is a `Smell` whose fix is the simpler alternative.
+- Unrequested complexity — whatever the `## Simplicity` rule of the project instructions excludes — is a `Smell` whose fix is the simpler alternative.
 - Smells worth a finding: a misleading or vague name, a function doing two jobs, 4+ parameters, a boolean parameter switching behaviour, nesting deeper than 2, a type-switch that grows with each type, dead code, a single-use indirection helper, a middle man, a broad catch, needless sequential awaits or N+1 loops. Most are WARNING; one that hides a defect or breaks a hard rule is CRITICAL. Anything idiomatic here or mandated by the spec is not a smell.
-- The third-party design skills (`emil-design-eng`, `review-animations`, `animation-performance`, `mobile-native-feel`, `impeccable`) add their rules to your checklist, never their output formats, their "default to flagging" posture or their requests for a device recording.
+{{project-slot:reviewer}}
 
 **Sibling check.** The `## siblings` section of the context command lists, for each class-like string literal the diff adds, the unchanged files that hold the same literal. When the diff fixes or replaces a pattern and a listed sibling keeps the old one, report a WARNING at the changed line with the sibling `file:line` in `rule`.
 
@@ -122,7 +122,7 @@ A defective row is a `Tests` finding citing the row and the test's `file:line`: 
 
 **Test smells**, judged against the testing rules of the digest: a collaborator mocked where the conventions require it real, hardcoded ids or data where object mothers and generated ids are required, a fixture built the way the testing conventions forbid, assertions on implementation detail, a missing edge case, `any` in mocks. Category `Smell`; a broken hard testing rule is CRITICAL.
 
-**Stability**, for each new or changed integration or e2e test file, against the test-writer's Test Stability Contract (`harness/roles/test-writer.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
+**Stability**, for each new or changed integration or e2e test file, against the test-writer's Test Stability Contract (`.agent-factory/core/roles/test-writer.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
 
 - data the test reads or asserts on was created by this file with names that cannot collide across workers; no count, order or emptiness assertion over a shared listing;
 - created data removed in an after hook through the cleanup helpers; no cleanup or setup written as a test;

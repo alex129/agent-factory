@@ -9,8 +9,8 @@ disable-model-invocation: true
 The delivery of one block, from its commit list to a watched pull request. The `deliverer` reads this file, then the leader's result file, and runs the sections in order from the first stage Resume finds not done. Everywhere below:
 
 - The leader is cited as `leader.md` (its role body) or `deliver.md`, `review.md`, `verify.md` (its modules under `{{modes-dir}}/leader/`), by section.
-- **The summary** is the deliverer report's `### Delivery summary`, whose contents `harness/roles/deliverer.md` › Report Format defines. Every outcome to report goes into it.
-- Every fix of code or tests and every conflicted merge is a Handback (`harness/roles/deliverer.md` › Handback).
+- **The summary** is the deliverer report's `### Delivery summary`, whose contents `.agent-factory/core/roles/deliverer.md` › Report Format defines. Every outcome to report goes into it.
+- Every fix of code or tests and every conflicted merge is a Handback (`.agent-factory/core/roles/deliverer.md` › Handback).
 - On every relaunch the body follows the result file: its {{project:reports.sections.summary}} and Rollback replace, add or remove the body's, in the same push.
 
 ## Inputs
@@ -31,7 +31,7 @@ A resumed run starts at the first stage whose done-test fails and never repeats 
 
 | Stage | Done when |
 |-------|-----------|
-| Commits | every entry of the commit list is done (`harness/roles/deliverer.md` › Commit list), and `git status --short` lists nothing outside the review-excluded paths ({{project:ci.review_excluded_paths}}) |
+| Commits | every entry of the commit list is done (`.agent-factory/core/roles/deliverer.md` › Commit list), and `git status --short` lists nothing outside the review-excluded paths ({{project:ci.review_excluded_paths}}) |
 | {{project:tracker.name}} | every sub-issue is {{project:tracker.states.done}} and the issue {{project:tracker.states.in_review}}; for a subtask delivery, the state point 0 gives (a stated deferral is done) |
 | Base sync | with no pull request open, the ancestor check of Base sync holds; with one open, its `mergeable_state` is not `dirty`. A clean merge is concluded at once, so none is left in progress |
 | Push | `git ls-remote origin <push target>` equals `git rev-parse HEAD` |
@@ -49,7 +49,7 @@ The leader commits and pushes each accepted batch (`{{modes-dir}}/leader/impleme
 
 ## Commits
 
-Make the commits still pending in the result file's commit list (`harness/roles/deliverer.md` › Commit list), which the leader built per `deliver.md` › Commit phase, without waiting for an order. Normally none is pending: the leader committed and pushed each batch (`{{modes-dir}}/leader/implement.md` › c2 Commit point). On an unapproved end, commit what exists and continue with every later stage.
+Make the commits still pending in the result file's commit list (`.agent-factory/core/roles/deliverer.md` › Commit list), which the leader built per `deliver.md` › Commit phase, without waiting for an order. Normally none is pending: the leader committed and pushed each batch (`{{modes-dir}}/leader/implement.md` › c2 Commit point). On an unapproved end, commit what exists and continue with every later stage.
 
 ## {{project:tracker.name}}
 
@@ -93,7 +93,7 @@ The body, in this order:
 2. The review line: `**{{project:reports.texts.review_label}}:** {{project:reports.texts.review_approved}}` for an `APPROVED` block (`<sha>` the short SHA of the last commit the panel covered, `<n>` its panel rounds), or `**{{project:reports.texts.review_label}}:** {{project:reports.texts.review_unapproved}}` for an unapproved block. `<sha>` moves forward over each next commit that touches only review-excluded paths or is a clean merge of the base, and to every commit-list entry marked ` (review line)`; it is updated in the same push.
 3. The result file's final result, in the order and shape of `leader.md` › Orchestration Protocol › Present final result (its changed files from `git diff --stat origin/<base>...HEAD`, its `## {{project:reports.sections.metrics}}` section re-printed right before the body is written as that section states, with `--base origin/<base>`; the harness issues under the heading `## {{project:reports.sections.harness_issues}}`, never a Follow-up). Doubts and Follow-ups are comments, not body sections. "Test status" and "{{project:reports.sections.impacted_areas}}" report what the in-session run ran (areas chosen and why, files per suite) and its result, as the result file records them.
 
-**{{project:reports.sections.metrics}}.** The body's `## {{project:reports.sections.metrics}}` section is the stdout of `node scripts/harness/run-metrics.mjs section {{project:telemetry.events_log}} .agent-runs/metrics_{change}.md --base origin/<base>` (plus `--codex` on a Codex run), pasted unchanged, heading included. Read the command's whole stdout: never pipe it through `head`, `tail` or any filter, never truncate, summarise or reorder it, and never write or recompute a figure, a cost or a table by hand. Run it right before the body is written, and again once `deliver end` is written (`harness/roles/deliverer.md` › Protocol), replacing the section with the new stdout: from the line that is exactly `## {{project:reports.sections.metrics}}` through the first following line that starts with `<!-- run-metrics`, its last line, never at an inline mention of the heading; the rest of the body stays byte-identical.
+**{{project:reports.sections.metrics}}.** The body's `## {{project:reports.sections.metrics}}` section is the stdout of `node .agent-factory/bin/run-metrics.mjs section {{project:telemetry.events_log}} .agent-runs/metrics_{change}.md --base origin/<base>` (plus `--codex` on a Codex run), pasted unchanged, heading included. Read the command's whole stdout: never pipe it through `head`, `tail` or any filter, never truncate, summarise or reorder it, and never write or recompute a figure, a cost or a table by hand. Run it right before the body is written, and again once `deliver end` is written (`.agent-factory/core/roles/deliverer.md` › Protocol), replacing the section with the new stdout: from the line that is exactly `## {{project:reports.sections.metrics}}` through the first following line that starts with `<!-- run-metrics`, its last line, never at an inline mention of the heading; the rest of the body stays byte-identical.
 
 Once the pull request exists, for each test the result file's final run lists as `blocked by known {{project:ci.base_branch}} failure`, post once the known-failure comment (Comments) with the repair PR the result file names (or `({{project:reports.texts.no_open_repair_pr}})`), skipping a test whose comment exists (matched by its test name); it never fixes the test or spends a round.
 

@@ -24,7 +24,7 @@ For each finding, independently:
    - `CONFIRMED` — your refutation failed, and you traced the trigger to the predicted effect, or found the named breach, hop by hop.
    - `UNPROVEN` — the code does not settle it: the outcome depends on runtime behaviour, data or an external system, or a runtime claim names no concrete trigger or effect, or your trace cannot show both.
 
-   The `reason` cites the deciding code by `file:line`, or proves an absence with a graph query or a stated-breadth search, as `harness/roles/review-core.md` › Evidence Standard for Findings defines; query the graph only as its › Graph section allows. "It looks safe" is no reason: a verdict you cannot back that way is `UNPROVEN`.
+   The `reason` cites the deciding code by `file:line`, or proves an absence with a graph query or a stated-breadth search, as `.agent-factory/core/roles/review-core.md` › Evidence Standard for Findings defines; query the graph only as its › Graph section allows. "It looks safe" is no reason: a verdict you cannot back that way is `UNPROVEN`.
 
 ## Report
 

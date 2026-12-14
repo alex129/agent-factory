@@ -1,5 +1,5 @@
 #!/bin/bash
-# harness/hooks/block-source-writes.sh
+# .agent-factory/core/hooks/block-source-writes.sh
 # Blocks any Bash command or apply_patch payload that writes to a code root of .agent-factory/binding.json (code_roots).
 # Without that file or with it unreadable, it blocks every write-shaped command and patch; reads pass.
 # The Bash fence of the leader and of every read-only role; never source.

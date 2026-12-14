@@ -39,7 +39,7 @@ Determine affected environments with evidence, not guesses:
 
 {{project-block:explore-environments}}
 
-Confirm each candidate, following the project instructions › Grafo de código and the leader's Evidence Standard (`harness/roles/leader.md` › Evidence Standard) for how the graph is restored, queried and replaced when unavailable:
+Confirm each candidate, following the project instructions › Grafo de código and the leader's Evidence Standard (`.agent-factory/core/roles/leader.md` › Evidence Standard) for how the graph is restored, queried and replaced when unavailable:
 
 1. Run `graphify explain <name>` on the idea's 2–4 central entities (symbols, features, endpoints), `graphify path "A" "B"` to trace how two connect, and `graphify affected <name> --depth <N>` to size the reach. The graph answers what exists, where it lives, who depends on it, and proves absences no grep can.
 2. Grep the idea's keywords across `{{project:code_roots}}` — a grep proves presence, never absence or coverage.
@@ -53,13 +53,13 @@ Then size the work from the confirmed environments and record `size: S|M|L` in t
 | M | Two environments | ONE Explore subagent covering the affected environments |
 | L | Three or more environments | One Explore subagent per affected environment, in parallel |
 
-A harness change (sources under `harness/`, `.agents/skills/`, `scripts/harness/` or the hand-maintained routines) counts as one environment.
+A harness change (sources under `harness/`, `.agents/skills/`, `.agent-factory/` or the hand-maintained routines) counts as one environment.
 
 Output: the affected environments, each backed by at least one file path; the size; and the graph findings reduced to the file paths, dependents and absences that bear on the idea, with the commands they came from — this reduction feeds Step 1.
 
 ### Step 1: Research by size
 
-Research is product-focused at every size: what the product does today in the affected area, where it lives (files, endpoints, screens) and what the work must not break. Nobody reads environment README, architecture or conventions docs or skills in full — the implementation flow's digest applies conventions later. Non-product work is the exception: its research reads the docs of the area it changes (`docs/harness/README.md` for the harness), and its prompts drop the line that forbids them.
+Research is product-focused at every size: what the product does today in the affected area, where it lives (files, endpoints, screens) and what the work must not break. Nobody reads environment README, architecture or conventions docs or skills in full — the implementation flow's digest applies conventions later. Non-product work is the exception: its research reads the docs of the area it changes (`.agent-factory/core/README.md` for the harness), and its prompts drop the line that forbids them.
 
 - **S** — no subagent. List the affected surfaces from the Step 0 findings.
 - **M** — exactly ONE Explore (read-only) subagent: the header and the environment part over all affected environments.
@@ -201,7 +201,7 @@ environments: [shared, backend, web, mobile]  # only the affected ones
 <!-- Copy the completed checklist here -->
 ```
 
-Decisions follow the project instructions › Simplicidad and name the standard tool when one covers the need.
+Decisions follow the project instructions › Simplicity and name the standard tool when one covers the need.
 
 ### Research Checklist (gate condition)
 
@@ -256,7 +256,7 @@ The issue text (scope, acceptance criteria, Agent notes) leaves no decision to i
 **Design groups.** When the plan has a `## Visual Reference`, two more rules apply:
 - Count the boards of each screen group (the `Pantallas:` lines of its Visual Reference). A screen group above ~15 boards is split by zone (listado, detalle, modales…) into subtasks of the epic, each with at most ~15 boards in its Visual Reference. ~15 is guidance, not a hard check: a fix round must stay small enough to converge.
 - Build the shared components list as a procedure, never by eye:
-  1. Inventory by imports: for each screen of the `Pantallas:` lines, the components it renders from the shared UI package and from its app's shared features folder, following its local (feature) imports transitively down to those shared components, not only its own import block: read each import block (`node scripts/harness/context/ctx.mjs --file <file> --lines <range>`) or the code graph (`graphify explain <screen>`). A new screen with no file yet: the imports of the most similar existing screen; with no equivalent, the design-system components the board draws.
+  1. Inventory by imports: for each screen of the `Pantallas:` lines, the components it renders from the shared UI package and from its app's shared features folder, following its local (feature) imports transitively down to those shared components, not only its own import block: read each import block (`node .agent-factory/bin/ctx.mjs --file <file> --lines <range>`) or the code graph (`graphify explain <screen>`). A new screen with no file yet: the imports of the most similar existing screen; with no equivalent, the design-system components the board draws.
   2. Compare each component with the SCREEN boards that use it, never the system boards.
   3. Comparison source, in order: an existing capture (UI evidence: the `{{project:ci.ui_evidence.branch}}` branch or a local `{{project:tests.ui_evidence_dir}}`), else the existing evidence spec (`*.evidence.test.ts`) of the screen that renders the component, else the code against the board, marked «sin captura». Mobile boards without a PNG: compare with the board's HTML (`.dc.html`) or the code, and record the source. `/explore` writes no new specs.
   4. Record the result as the `## Shared components` table of `exploration.md` (one row per component: component · screens and screen boards · igual / cambia (qué) / en parte (qué) / nuevo (qué) · source captura / spec / código). A single-screen plan builds the table the same way.

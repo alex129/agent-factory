@@ -59,12 +59,12 @@ const THRESHOLD_FLAG = '--threshold';
 const DEFAULT_CONTEXT_THRESHOLD = 100_000;
 const INTEGER_ARGUMENT = /^\d+$/;
 const USAGE = [
-	'usage: node scripts/harness/run-metrics.mjs [--json] [--prices <file>]',
-	'       node scripts/harness/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
-	'       node scripts/harness/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
-	'       node scripts/harness/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
-	'       node scripts/harness/run-metrics.mjs diff --base <ref> | --worktree',
-	'       node scripts/harness/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
+	'usage: node .agent-factory/bin/run-metrics.mjs [--json] [--prices <file>]',
+	'       node .agent-factory/bin/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
+	'       node .agent-factory/bin/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
+	'       node .agent-factory/bin/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
+	'       node .agent-factory/bin/run-metrics.mjs diff --base <ref> | --worktree',
+	'       node .agent-factory/bin/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
 ].join('\n');
 const PULLS_PER_PAGE = 100;
 const FIRST_PAGE = 1;

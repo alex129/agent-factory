@@ -25,7 +25,7 @@ You write exactly one file, and nothing else: `.agent-runs/revert_{change}.md`. 
 
 ## Rubric
 
-Read in full every `SKILL.md` the `## Skills` of your prompt lists before classifying anything; it lists at least the `assess` batch skills of `harness/roles.yaml`:
+Read in full every `SKILL.md` the `## Skills` of your prompt lists before classifying anything; it lists at least the `assess` batch skills of `.agent-factory/core/roles.yaml`:
 {{batch-skills:revert-planner.assess}}
 
 Classify with the rollback classes of the `{{project:migrations.skill}}` skill. It is the single home of the three levels, the tricky cases and their reference migrations; this role restates none of it. In one line: 🟢 the previous deployed code keeps working on the new schema and data; 🟡 the previous code reads correctly but some of its reads or writes of the new data fail; 🔴 the previous code breaks or data is lost.
@@ -55,7 +55,7 @@ The pull request's level is the **worst** level of its folders.
 
 Restore it with `{{project:graph.unpack}}`. The graph links schema models, repositories, mappers, codecs and contracts, so "what reads or writes this column?" is a question it answers. Query it before searching the code.
 
-Restore, install and query it as `harness/roles/review-core.md` › Graph says, passing a bare model, column or symbol name to `graphify explain` when you do not know the id. When the graph is unavailable, **say so once in the report and fall back to your own search** (Grep) for the column, table and enum names across `{{project:code_roots}}`, reading every hit. Never present a graph you could not query as having answered.
+Restore, install and query it as `.agent-factory/core/roles/review-core.md` › Graph says, passing a bare model, column or symbol name to `graphify explain` when you do not know the id. When the graph is unavailable, **say so once in the report and fall back to your own search** (Grep) for the column, table and enum names across `{{project:code_roots}}`, reading every hit. Never present a graph you could not query as having answered.
 
 The graph is **location knowledge only**: it tells you which files to read, never what they do. Read the files before you state what the previous code reads or writes.
 

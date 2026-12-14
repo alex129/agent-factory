@@ -99,7 +99,7 @@ function hookFileOf(repoRoot, projectHooks, name) {
 }
 
 function hookOrigin(projectHooks, name) {
-	return projectHooks.has(name) ? PROJECT_HOOKS_ORIGIN : 'harness/roles.yaml';
+	return projectHooks.has(name) ? PROJECT_HOOKS_ORIGIN : '.agent-factory/core/roles.yaml';
 }
 
 function hookDirLabel(projectHooks, name) {
@@ -162,7 +162,8 @@ const LAUNCHED_ROLES = [...AGENT_ROLES.filter((role) => role !== 'leader'), 'exp
 function claudeModelAlias(neutral, claude, role) {
 	const slug = claude.tiers[neutral.roles[role].tier];
 	const alias = slug?.match(CLAUDE_MODEL_ALIAS)?.[1];
-	if (alias === undefined) throw new Error(`harness/providers/claude.yaml maps the ${role} tier to "${slug}", which names no Agent model alias`);
+	if (alias === undefined)
+		throw new Error(`.agent-factory/core/providers/claude.yaml maps the ${role} tier to "${slug}", which names no Agent model alias`);
 	return alias;
 }
 
@@ -175,7 +176,7 @@ const claudeExploreLaunch = (exploreModel) =>
 
 function claudeLaunchModelRule(launchModels) {
 	const lines = LAUNCHED_ROLES.map((role) => `  - \`${role === 'explore' ? CLAUDE_EXPLORE : role}\`: \`model: "${launchModels[role]}"\``);
-	const rule = `ALWAYS pass the \`Agent\` tool's \`model\` on every sub-agent launch, set to the launched role's alias below (its \`roles.yaml\` tier mapped through \`harness/providers/claude.yaml\` › \`tiers\`), and NEVER pass an effort override. \`${CLAUDE_EXPLORE}\` is launched with ${claudeExploreLaunch(launchModels.explore)}.`;
+	const rule = `ALWAYS pass the \`Agent\` tool's \`model\` on every sub-agent launch, set to the launched role's alias below (its \`roles.yaml\` tier mapped through \`.agent-factory/core/providers/claude.yaml\` › \`tiers\`), and NEVER pass an effort override. \`${CLAUDE_EXPLORE}\` is launched with ${claudeExploreLaunch(launchModels.explore)}.`;
 	return [rule, ...lines].join('\n');
 }
 
@@ -239,7 +240,7 @@ export function resolveRoleIncludes(body, readInclude) {
 			if (name === null) return line;
 			if (!INCLUDE_NAME.test(name)) throw new Error(`invalid role include name "${name}"`);
 			const included = readInclude(name);
-			if (hasIncludeLine(included)) throw new Error(`nested include: harness/roles/${name}.md contains an include line`);
+			if (hasIncludeLine(included)) throw new Error(`nested include: .agent-factory/core/roles/${name}.md contains an include line`);
 			return included.replace(/^\n+/, '').replace(/\s+$/, '');
 		})
 		.join('\n');
@@ -248,7 +249,7 @@ export function resolveRoleIncludes(body, readInclude) {
 export function roleIncludeReader(rolesDir) {
 	return (name) => {
 		const file = path.join(rolesDir, `${name}.md`);
-		if (!fs.existsSync(file)) throw new Error(`unknown include "${name}": harness/roles/${name}.md does not exist`);
+		if (!fs.existsSync(file)) throw new Error(`unknown include "${name}": .agent-factory/core/roles/${name}.md does not exist`);
 		return fs.readFileSync(file, 'utf8');
 	};
 }
@@ -266,7 +267,7 @@ function renderProjectText(text, binding, file, slotsDir) {
 const INLINE_INCLUDE_TOKEN = /\{\{include:[a-z0-9-]+\}\}/g;
 
 function renderRole(coreDir, role, binding, providerTokens, batch) {
-	const file = `harness/roles/${role}.md`;
+	const file = `.agent-factory/core/roles/${role}.md`;
 	const rendered = renderBatchText(
 		renderRoleBody(renderProjectText(readRoleBody(coreDir, role), binding, file, batch.slotsDir), providerTokens),
 		batch,
@@ -352,7 +353,7 @@ export function ruleAppsFromBinding(binding) {
 		.map((environment) => environment.id);
 }
 
-const ROLES_ORIGIN = 'harness/roles.yaml';
+const ROLES_ORIGIN = '.agent-factory/core/roles.yaml';
 const PROJECT_SKILLS_ORIGIN = 'harness/project.yaml › role_skills';
 const PROJECT_BATCH_SKILLS_ORIGIN = 'harness/project.yaml › role_batch_skills';
 
@@ -386,7 +387,7 @@ function withProjectRoleSkills(neutral, binding, repoRoot) {
 		[PROJECT_BATCH_SKILLS_ORIGIN, binding.role_batch_skills],
 	]) {
 		for (const role of Object.keys(declared ?? {})) {
-			if (neutral.roles[role] === undefined) throw new Error(`${origin} names role "${role}", which harness/roles.yaml does not declare`);
+			if (neutral.roles[role] === undefined) throw new Error(`${origin} names role "${role}", which .agent-factory/core/roles.yaml does not declare`);
 		}
 	}
 	for (const [role, names] of Object.entries(binding.role_skills ?? {})) {
@@ -405,17 +406,26 @@ function withProjectRoleSkills(neutral, binding, repoRoot) {
 	return { ...neutral, roles };
 }
 
-export const PROCESS_SKILLS = ['task', 'deliver-pr', 'code-review-pr', 'proposer-routine-procedure', 'plan-audit', 'explore', 'setup'];
+export const PROCESS_SKILLS = [
+	'task',
+	'deliver-pr',
+	'code-review-pr',
+	'proposer-routine-procedure',
+	'plan-audit',
+	'explore',
+	'create-issue',
+	'setup',
+];
 
 export const HARNESS_ENVIRONMENT = {
 	id: HARNESS_ENVIRONMENT_ID,
 	label: 'Harness',
-	docs: { path: 'docs/harness/', read_in_full: ['README.md'] },
+	docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] },
 	skills: [{ topic: 'plan review of the exploration note (leader only)', names: ['plan-audit'] }],
 	batch: {
 		green_batches: 'one per coherent area',
 		strategy:
-			"Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `scripts/harness/*.test.mjs` → one batch per harness area → close",
+			"Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `*.test.mjs` → one batch per harness area → close",
 		parallel: 'No (sequential)',
 	},
 	paths: HARNESS_ENVIRONMENT_PATHS,
@@ -556,7 +566,7 @@ export const PROJECT_BLOCK_RENDERERS = {
 	'ci-local-hook-coverage': bindingTextBlock('ci.templates.local_hook_coverage'),
 };
 
-const GITATTRIBUTES_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
+const GITATTRIBUTES_BEGIN = '# BEGIN harness-generated (managed by .agent-factory/bin/build.mjs)';
 const GITATTRIBUTES_END = '# END harness-generated';
 
 function gitattributesEntries(ruleApps) {
@@ -583,7 +593,7 @@ function gitattributesEntries(ruleApps) {
 	];
 }
 
-const GITIGNORE_BEGIN = '# BEGIN harness-generated (managed by scripts/harness/build.mjs)';
+const GITIGNORE_BEGIN = '# BEGIN harness-generated (managed by .agent-factory/bin/build.mjs)';
 const GITIGNORE_END = '# END harness-generated';
 const GITIGNORE_ENTRIES = [
 	'.agent-factory/previous/',
@@ -655,13 +665,13 @@ function buildAgentFrontmatter(role, neutral, claude, repoRoot) {
 
 const PROJECT_SKILLS_HEADING = '## Project skills (load on demand)';
 const PROJECT_SKILLS_INTRO =
-	'Registered for your role in `harness/roles.yaml` and `harness/project.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
-const PROJECT_SKILLS_NONE = 'None registered for this role in `harness/roles.yaml` or `harness/project.yaml`.';
+	'Registered for your role in `.agent-factory/core/roles.yaml` and `harness/project.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.';
+const PROJECT_SKILLS_NONE = 'None registered for this role in `.agent-factory/core/roles.yaml` or `harness/project.yaml`.';
 
 function readSkillDescription(repoRoot, name, binding) {
 	const skillFile = findSkillFile(repoRoot, name);
 	if (!fs.existsSync(skillFile)) {
-		throw new Error(`harness/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
+		throw new Error(`.agent-factory/core/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
 	}
 	const relPath = `.agents/skills/${name}/SKILL.md`;
 	const frontmatter = readText(skillFile).match(/^---\n([\s\S]*?)\n---\n/);
@@ -697,20 +707,23 @@ function isPlainMapping(value) {
 
 function readRoleBatchSkills(role, roleConfig, skillsSourceDirs) {
 	const declared = roleConfig.batch_skills ?? {};
-	if (!isPlainMapping(declared)) throw new Error(`harness/roles.yaml role "${role}" \`batch_skills\` must map each batch to a list of skill names`);
+	if (!isPlainMapping(declared))
+		throw new Error(`.agent-factory/core/roles.yaml role "${role}" \`batch_skills\` must map each batch to a list of skill names`);
 	const registered = roleConfig.skills ?? [];
 	const batches = {};
 	for (const [batch, skills] of Object.entries(declared)) {
 		if (!Array.isArray(skills) || skills.some((name) => typeof name !== 'string' || name.trim() === '')) {
-			throw new Error(`harness/roles.yaml role "${role}" batch_skills "${batch}" must be a list of skill names`);
+			throw new Error(`.agent-factory/core/roles.yaml role "${role}" batch_skills "${batch}" must be a list of skill names`);
 		}
 		for (const name of skills) {
 			if (!registered.includes(name)) {
-				throw new Error(`harness/roles.yaml role "${role}" batch_skills "${batch}" names skill "${name}", which is not in the role's \`skills:\``);
+				throw new Error(
+					`.agent-factory/core/roles.yaml role "${role}" batch_skills "${batch}" names skill "${name}", which is not in the role's \`skills:\``,
+				);
 			}
 			if (findSkillDir(skillsSourceDirs, name) === undefined) {
 				throw new Error(
-					`harness/roles.yaml role "${role}" batch_skills "${batch}" names skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`,
+					`.agent-factory/core/roles.yaml role "${role}" batch_skills "${batch}" names skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`,
 				);
 			}
 		}
@@ -732,7 +745,7 @@ function lineIndentBefore(text, offset) {
 
 export function renderBatchSkillsTokens(text, batchSkills, skillsDir, referencedBatches) {
 	return text.replace(BATCH_SKILLS_TOKEN, (token, role, batch, offset) => {
-		if (!Object.hasOwn(batchSkills, role)) throw new Error(`${token} names role "${role}", which harness/roles.yaml does not declare`);
+		if (!Object.hasOwn(batchSkills, role)) throw new Error(`${token} names role "${role}", which .agent-factory/core/roles.yaml does not declare`);
 		if (!Object.hasOwn(batchSkills[role], batch)) {
 			throw new Error(`${token} names batch "${batch}", which role "${role}" does not declare in its batch_skills`);
 		}
@@ -748,7 +761,7 @@ function assertBatchesReferenced(batchSkills, referencedBatches) {
 		for (const batch of Object.keys(batches)) {
 			if (!referencedBatches.has(`${role}.${batch}`)) {
 				throw new Error(
-					`harness/roles.yaml role "${role}" declares batch_skills "${batch}" but no source references {{batch-skills:${role}.${batch}}}`,
+					`.agent-factory/core/roles.yaml role "${role}" declares batch_skills "${batch}" but no source references {{batch-skills:${role}.${batch}}}`,
 				);
 			}
 		}
@@ -775,7 +788,7 @@ function appendProjectSkills(body, section) {
 function readHookList(neutral, repoRoot, key, label) {
 	const hooks = neutral[key] ?? [];
 	if (!Array.isArray(hooks) || hooks.some((name) => typeof name !== 'string' || name.trim() === '')) {
-		throw new Error(`harness/roles.yaml \`${key}\` must be a list of hook names`);
+		throw new Error(`.agent-factory/core/roles.yaml \`${key}\` must be a list of hook names`);
 	}
 	for (const name of hooks) {
 		if (hookFileOf(repoRoot, neutral.project_hooks, name) === undefined) {
@@ -833,7 +846,7 @@ function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
 	for (const name of globalHooks) {
 		if (!codexDispatchRunsHook(dispatch, name)) {
 			throw new Error(
-				`harness/roles.yaml lists global hook "${name}" but ${CODEX_DISPATCH_SOURCE} (codex-dispatch) does not run \`run_hook ${name}.sh\` before its \`case\``,
+				`.agent-factory/core/roles.yaml lists global hook "${name}" but ${CODEX_DISPATCH_SOURCE} (codex-dispatch) does not run \`run_hook ${name}.sh\` before its \`case\``,
 			);
 		}
 	}
@@ -887,7 +900,7 @@ function readSettingsEnv(claude) {
 	const env = claude.env ?? {};
 	const isMapping = typeof env === 'object' && env !== null && !Array.isArray(env);
 	if (!isMapping || Object.values(env).some((value) => typeof value !== 'string')) {
-		throw new Error('harness/providers/claude.yaml `env` must be a mapping of variable names to string values');
+		throw new Error('.agent-factory/core/providers/claude.yaml `env` must be a mapping of variable names to string values');
 	}
 	return env;
 }
@@ -895,7 +908,7 @@ function readSettingsEnv(claude) {
 function readSettingsPermissionsAllow(claude) {
 	const allow = claude.permissions_allow ?? [];
 	if (!Array.isArray(allow) || allow.some((rule) => typeof rule !== 'string' || rule.trim() === '')) {
-		throw new Error('harness/providers/claude.yaml `permissions_allow` must be a list of permission rules');
+		throw new Error('.agent-factory/core/providers/claude.yaml `permissions_allow` must be a list of permission rules');
 	}
 	return allow;
 }
@@ -1023,6 +1036,21 @@ function sessionKindRuns(binding) {
 	return binding.tests.kinds.filter((kind) => kind.in_session === true || kind.captures === true).map((kind) => kind.run);
 }
 
+function implementerHarnessRunsNote(binding) {
+	const { harness_build: build, harness_check: check, harness_test: test } = binding.tests.verification;
+	const commands = [build, check, test].filter((command) => command !== undefined).map((command) => `\`${command}\``);
+	if (commands.length === 0) return '';
+	const list = commands.length === 1 ? commands[0] : `${commands.slice(0, -1).join(', ')} and ${commands.at(-1)}`;
+	const redRows =
+		test === undefined ? '' : `: a harness red row runs only through \`${test}\`, so that is how a harness green batch runs its red rows`;
+	return ` In a batch of the \`harness\` environment you may also run ${list}${redRows}.`;
+}
+
+function testWriterHarnessRunNote(binding) {
+	const { harness_test: test } = binding.tests.verification;
+	return test === undefined ? '' : ` On a harness test task you may also run \`${test}\`.`;
+}
+
 function allowedRunsList(runFile, packageTypecheck, kindRuns, extra = []) {
 	return [runFile, packageTypecheck, ...kindRuns, ...extra].map((form) => `\`${form}\``).join(', ');
 }
@@ -1040,7 +1068,7 @@ export function renderCodexRoleAppendices(binding) {
 - ${connectorsNote(binding)}`,
 		implementer: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(binding.tests.unit.run_file, binding.tests.verification.package_typecheck, capturingKindRuns(binding))}; the \`<file>\` paths are explicit test files that match the binding, never directories. It blocks every other verification command. Scoped checks are feedback for you; the leader runs the full verification gate. In a batch of the \`harness\` environment you may also run \`pnpm harness:build\`, \`pnpm harness:check\` and \`pnpm harness:test\`: a harness red row runs only through \`pnpm harness:test\`, so that is how a harness green batch runs its red rows. In a green batch the scoped vitest paths are the red files the leader lists: run them, never edit them.
+- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(binding.tests.unit.run_file, binding.tests.verification.package_typecheck, capturingKindRuns(binding))}; the \`<file>\` paths are explicit test files that match the binding, never directories. It blocks every other verification command. Scoped checks are feedback for you; the leader runs the full verification gate.${implementerHarnessRunsNote(binding)} In a green batch the scoped vitest paths are the red files the leader lists: run them, never edit them.
 - In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\`: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; \`pnpm --filter <pkg> ts-check\` must pass before you reply.
 - On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - In an artifact batch (the leader's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/implementer/artifact.md\`: write with \`apply_patch\` only the exploration note \`.agent-runs/explorations/<slug>.md\` and your report under \`.agent-runs/\`, never code, tests or any other path.
@@ -1049,7 +1077,7 @@ export function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
 		'test-writer': `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them) or fix round. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(binding.tests.unit.run_file, binding.tests.verification.package_typecheck, sessionKindRuns(binding), [binding.ci.lint_files, binding.ci.format_files])}. Whole suites, directories, shards and package test/e2e scripts are blocked. On a harness test task you may also run \`pnpm harness:test\`.
+- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them) or fix round. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(binding.tests.unit.run_file, binding.tests.verification.package_typecheck, sessionKindRuns(binding), [binding.ci.lint_files, binding.ci.format_files])}. Whole suites, directories, shards and package test/e2e scripts are blocked.${testWriterHarnessRunNote(binding)}
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,

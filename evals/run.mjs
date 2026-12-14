@@ -706,7 +706,7 @@ export async function main(argv, launcher = claudeLauncher, prepare = prepareWor
 		baseline = resolveCommit(values.baseline);
 		const baselineCases = aggregateCommit(baseline, caseIds, Number(values.reps), values.model);
 		if (Object.keys(baselineCases).length === 0)
-			throw new Error(`no stored results for baseline ${baseline}: run pnpm harness:eval --commit ${baseline} first`);
+			throw new Error(`no stored results for baseline ${baseline}: run node agent-factory/evals/run.mjs --commit ${baseline} first`);
 		comparison = compareToBaseline(cases, baselineCases);
 	}
 	const summary = buildSummary({ commit, baseline, model: values.model, cases, comparison });

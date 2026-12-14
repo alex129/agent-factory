@@ -47,5 +47,5 @@ For each artboard of your scope (your group's, or the whole index) and each widt
 - A plate of your scope with no capture at a width it lists is a CRITICAL `Design` finding: `file` is the path where the capture is expected, the claim names the artboard path.
 - Tolerated, never a finding: real data in place of the artboard's sample data, a part the index marks as approximate and a deviation the index lists as decided.
 - A finding that rests on an image is verified by the images themselves: it skips the `finding-verifier`.
-- Motion is judged only with the `review-animations` skill, read when the digest lists it, and only for what the artboard states.
+{{project-slot:design-reviewer}}
 - You never edit code and never run a test, a build or the app: your only evidence is the images, the index and the artboard sources.

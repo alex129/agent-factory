@@ -1,5 +1,5 @@
 export const USAGE =
-	'usage: node scripts/harness/context/ctx.mjs --file <path> [--lines a-b] [--tests] [--consumers] [--conventions <env>] | --diff <base> [--siblings] [--rules]';
+	'usage: node .agent-factory/bin/ctx.mjs --file <path> [--lines a-b] [--tests] [--consumers] [--conventions <env>] | --diff <base> [--siblings] [--rules]';
 export const FILE_OPTION = '--file';
 export const LINES_OPTION = '--lines';
 export const TESTS_OPTION = '--tests';

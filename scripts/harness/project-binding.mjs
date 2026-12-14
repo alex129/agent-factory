@@ -6,7 +6,7 @@ import { PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
 
 export { PROJECT_BINDING_FILE };
 export const HARNESS_ENVIRONMENT_ID = 'harness';
-export const HARNESS_ENVIRONMENT_PATHS = ['harness/', 'agent-factory/', '.agents/skills/', '.claude/routines/', 'docs/harness/'];
+export const HARNESS_ENVIRONMENT_PATHS = ['harness/', 'agent-factory/', '.agent-factory/', '.agents/skills/', '.claude/routines/'];
 
 export const resolveProjectRoot = repositoryRoot;
 
