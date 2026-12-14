@@ -1,0 +1,127 @@
+global_hooks: [danger-guard]
+global_post_hooks: []
+global_session_hooks: [record-agent-session]
+global_handback_hooks: [require-report]
+global_start_hooks: [start-otel-receiver, start-docker]
+roles:
+  leader:
+    tier: orchestrator
+    effort: rigorous
+    hooks: [block-source-writes]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - plan-audit
+      - deliver-pr
+  implementer:
+    tier: builder
+    effort: balanced
+    hooks: ["block-unscoped-runs implementer", "block-test-writes"]
+    session_hooks: []
+    can-edit-source: true
+    can-verify: false
+    skills:
+      - explore
+      - emil-design-eng
+      - animate
+      - pick-ui-library
+      - mobile-native-feel
+      - choreograph
+      - gestures
+      - impeccable
+    batch_skills:
+      artifact: [explore]
+  test-writer:
+    tier: builder
+    effort: balanced
+    hooks: ["block-unscoped-runs test-writer"]
+    session_hooks: []
+    can-edit-source: true
+    can-verify: false
+    skills:
+      - break-ui
+  reviewer:
+    tier: prime
+    effort: rigorous
+    hooks: [block-source-writes, block-non-progress-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - emil-design-eng
+      - review-animations
+      - animation-performance
+      - mobile-native-feel
+      - impeccable
+  design-reviewer:
+    tier: support
+    effort: rigorous
+    hooks: [block-source-writes, block-non-progress-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - review-animations
+  proposal-reviewer:
+    tier: prime
+    effort: rigorous
+    hooks: [block-source-writes, block-non-progress-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - explore
+    batch_skills:
+      proposal: [explore]
+  reviewer-security:
+    tier: prime
+    effort: rigorous
+    hooks: [block-source-writes, block-non-progress-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills: []
+  finding-verifier:
+    tier: support
+    effort: rigorous
+    hooks: [block-source-writes, block-non-progress-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills: []
+  revert-planner:
+    tier: light
+    effort: balanced
+    hooks: [block-source-writes, block-non-progress-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills: []
+  deliverer:
+    tier: light
+    effort: balanced
+    hooks: [block-source-writes, block-non-progress-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills:
+      - deliver-pr
+    batch_skills:
+      deliver: [deliver-pr]
+  explore:
+    tier: light
+    effort: rigorous
+    hooks: [block-source-writes, block-non-progress-writes, block-verification]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: false
+    skills: []
+  verify-runner:
+    tier: light
+    effort: balanced
+    hooks: [block-source-writes, block-non-progress-writes]
+    session_hooks: []
+    can-edit-source: false
+    can-verify: true
+    skills: []

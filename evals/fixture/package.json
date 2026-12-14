@@ -1,0 +1,16 @@
+{
+	"name": "fixture",
+	"version": "1.0.0",
+	"private": true,
+	"description": "Reference project of the harness evals",
+	"type": "module",
+	"packageManager": "pnpm@12.6.0",
+	"scripts": {
+		"test": "vitest run",
+		"lint": "biome check ."
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.5.14",
+		"vitest": "^5.0.2"
+	}
+}

@@ -1,0 +1,10 @@
+{
+	"name": "api",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@fixture/shared": "workspace:*",
+		"zod": "^4.1.12"
+	}
+}

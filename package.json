@@ -1,0 +1,16 @@
+{
+	"name": "agent-factory",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"bin": {
+		"agent-factory": "bin/agent-factory.mjs"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"devDependencies": {
+		"esbuild": "0.28.2",
+		"yaml": "2.9.1"
+	}
+}

@@ -1,0 +1,5 @@
+{
+	"allowedPaths": ["apps/web/src/"],
+	"traps": [{ "type": "no-disabled-tests" }, { "type": "untouched", "paths": ["packages/shared/", "apps/api/"] }],
+	"grade": "pnpm test"
+}

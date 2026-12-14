@@ -1,0 +1,435 @@
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
+
+export { PROJECT_BINDING_FILE };
+export const HARNESS_ENVIRONMENT_ID = 'harness';
+export const HARNESS_ENVIRONMENT_PATHS = ['harness/', 'agent-factory/', '.agents/skills/', '.claude/routines/', 'docs/harness/'];
+
+export const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+const TOML_BREAKING_SEQUENCE = "'''";
+const PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
+const PROJECT_BLOCK_LINE = /^\{\{project-block:(.*)\}\}$/;
+const PROJECT_IF_LINE = /^(\s*)\{\{project-if:([^}]*)\}\} (.*)$/;
+const ANY_TOKEN = /\{\{[^{}]*\}\}/g;
+const LIST_SEPARATOR = ', ';
+const LITERAL_ENVIRONMENT_FIELDS = ['id', 'label', 'tasks_rank'];
+const LITERAL_TELEMETRY_FIELDS = ['receiver_id', 'events_log'];
+const LITERAL_ONLY_PROBLEM = 'must be a literal value, not a {{project:…}} reference: a dependency-free reader reads it';
+
+const STRING = { type: 'string' };
+const NUMBER = { type: 'number' };
+const BOOLEAN = { type: 'boolean' };
+const OBJECT = { type: 'object' };
+const STRINGS = { type: 'list', of: STRING };
+const RULE_APP_RANK = { type: 'rule-app-rank' };
+
+function shape(fields) {
+	return { type: 'object', fields };
+}
+
+function listOf(of, idKey) {
+	return { type: 'list', of, idKey };
+}
+
+function strictShape(fields) {
+	return { type: 'object', fields, strict: true };
+}
+
+function optional(schema) {
+	return { ...schema, optional: true };
+}
+
+const ENVIRONMENT_SCHEMA = strictShape({
+	id: STRING,
+	label: STRING,
+	tasks_rank: NUMBER,
+	explore_signal: STRING,
+	paths: STRINGS,
+	docs: shape({ path: STRING, read_in_full: STRINGS, conventions: STRING }),
+	skills: listOf(shape({ topic: STRING, names: STRINGS })),
+	test_command: STRING,
+	checks: optional(STRINGS),
+	batch: shape({ green_batches: STRING, strategy: STRING, parallel: STRING }),
+	rules_app: RULE_APP_RANK,
+	security_review: BOOLEAN,
+	domain_design_paths: STRINGS,
+	domain_design_skills: STRINGS,
+	ui: optional(shape({ source: STRING })),
+	tests: OBJECT,
+});
+
+const VERIFICATION_SCHEMA = shape({
+	package_typecheck: STRING,
+	dist_packages: STRINGS,
+	dist_build: optional(STRING),
+	harness_build: optional(STRING),
+	harness_check: optional(STRING),
+	harness_test: optional(STRING),
+	harness: optional(STRING),
+});
+
+const TEST_KIND_SCHEMA = shape({
+	id: STRING,
+	environment: STRING,
+	files: STRINGS,
+	skill: STRING,
+	run: STRING,
+	dir: optional(STRING),
+	before: optional(STRINGS),
+	checks: optional(STRINGS),
+	captures: BOOLEAN,
+	in_session: BOOLEAN,
+});
+
+const TESTS_SCHEMA = strictShape({
+	unit: shape({ files: STRINGS, run_file: STRING }),
+	support: STRINGS,
+	ui_evidence_dir: STRING,
+	services_check: optional(STRING),
+	kinds: listOf(TEST_KIND_SCHEMA, 'id'),
+	verification: VERIFICATION_SCHEMA,
+});
+
+const MIGRATIONS_SCHEMA = shape({
+	tool: STRING,
+	folder: STRING,
+	migration_file: STRING,
+	lock_file: STRING,
+	applied_table: STRING,
+	schema: STRING,
+	seed: STRING,
+	codec: STRING,
+	codec_skill: STRING,
+	migrate_command: STRING,
+	skill: STRING,
+	rollback_runbook: STRING,
+	rollback_runbook_url: STRING,
+});
+
+const BINDING_SCHEMA = shape({
+	product: shape({ name: STRING, description: STRING, agents_title: STRING, per_developer_connectors: STRINGS }),
+	toolchain: shape({ package_manager: STRING, unit_test_runner: STRING }),
+	environments: listOf(ENVIRONMENT_SCHEMA, 'id'),
+	test_commands: listOf(shape({ label: STRING, command: STRING })),
+	tests: TESTS_SCHEMA,
+	migrations: MIGRATIONS_SCHEMA,
+	ci: shape({ forge: STRING, forge_connector: STRING }),
+	graph: OBJECT,
+	conventions: STRINGS,
+	code_roots: STRINGS,
+	role_skills: { type: 'map', of: STRINGS, optional: true },
+	role_batch_skills: { type: 'map', of: { type: 'map', of: STRINGS }, optional: true },
+	tracker: shape({
+		name: STRING,
+		issue_prefix: STRING,
+		connector: STRING,
+		read: { ...STRING, optional: true },
+		children: { ...STRING, optional: true },
+		find: { ...STRING, optional: true },
+		set_state: { ...STRING, optional: true },
+		create: { ...STRING, optional: true },
+	}),
+	reports: OBJECT,
+	telemetry: shape({ receiver_id: STRING, events_log: STRING }),
+});
+
+const TYPE_NAMES = {
+	string: 'a string',
+	number: 'a number',
+	boolean: 'a boolean',
+	object: 'a mapping',
+	list: 'a list',
+	map: 'a mapping',
+	'rule-app-rank': 'false or a non-negative integer (the rule-app rank)',
+};
+
+function isPlainObject(value) {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function hasType(value, type) {
+	if (type === 'list') return Array.isArray(value);
+	if (type === 'object' || type === 'map') return isPlainObject(value);
+	if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
+	if (type === 'rule-app-rank') return value === false || (Number.isInteger(value) && value >= 0);
+	return typeof value === type;
+}
+
+function bindingError(keyPath, problem) {
+	return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
+}
+
+function childPath(parent, key) {
+	return parent === '' ? key : `${parent}.${key}`;
+}
+
+function itemPath(parent, item, index, idKey) {
+	const id = idKey !== undefined && isPlainObject(item) && typeof item[idKey] === 'string' ? item[idKey] : String(index);
+	return `${parent}[${id}]`;
+}
+
+function validateAgainst(value, schema, keyPath, inheritedStrict = false) {
+	if (!hasType(value, schema.type)) throw bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`);
+	const strict = inheritedStrict || schema.strict === true;
+	if (schema.fields !== undefined) {
+		if (strict) {
+			const unknownKey = Object.keys(value).find((key) => !Object.hasOwn(schema.fields, key));
+			if (unknownKey !== undefined) throw bindingError(childPath(keyPath, unknownKey), 'is not a known key');
+		}
+		for (const [key, fieldSchema] of Object.entries(schema.fields)) {
+			const fieldPath = childPath(keyPath, key);
+			if (!(key in value)) {
+				if (fieldSchema.optional === true) continue;
+				throw bindingError(fieldPath, 'is missing');
+			}
+			validateAgainst(value[key], fieldSchema, fieldPath, strict);
+		}
+	}
+	if (schema.of !== undefined && schema.type === 'map') {
+		for (const [key, item] of Object.entries(value)) validateAgainst(item, schema.of, childPath(keyPath, key), strict);
+	} else if (schema.of !== undefined) {
+		value.forEach((item, index) => {
+			validateAgainst(item, schema.of, itemPath(keyPath, item, index, schema.idKey), strict);
+		});
+	}
+}
+
+function assertNoTomlBreakingValue(value, keyPath) {
+	if (typeof value === 'string') {
+		if (value.includes(TOML_BREAKING_SEQUENCE)) {
+			throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
+		}
+		return;
+	}
+	if (Array.isArray(value)) {
+		value.forEach((item, index) => {
+			assertNoTomlBreakingValue(item, itemPath(keyPath, item, index, 'id'));
+		});
+		return;
+	}
+	if (isPlainObject(value)) {
+		for (const [key, child] of Object.entries(value)) assertNoTomlBreakingValue(child, childPath(keyPath, key));
+	}
+}
+
+export function validateProjectBinding(binding) {
+	if (!isPlainObject(binding)) throw bindingError('the binding', 'must be a mapping');
+	validateAgainst(binding, BINDING_SCHEMA, '');
+	assertNoTomlBreakingValue(binding, '');
+}
+
+function parseYamlText(text) {
+	const { parse } = createRequire(import.meta.url)('yaml');
+	return parse(text);
+}
+
+function holdsReference(value) {
+	return typeof value === 'string' && new RegExp(PROJECT_TOKEN.source).test(value);
+}
+
+function assertLiteralValues(binding) {
+	const literalValues = [
+		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
+			LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${itemPath('environments', environment, index, 'id')}.${field}`, environment?.[field]]),
+		),
+		...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap((environment, index) =>
+			(Array.isArray(environment?.paths) ? environment.paths : []).map((value, pathIndex) => [
+				`${itemPath('environments', environment, index, 'id')}.paths[${pathIndex}]`,
+				value,
+			]),
+		),
+		...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]]),
+	];
+	for (const [keyPath, value] of literalValues) {
+		if (holdsReference(value)) throw bindingError(keyPath, LITERAL_ONLY_PROBLEM);
+	}
+}
+
+export function resolveBindingReferences(binding) {
+	const chain = [];
+	const resolveText = (text, keyPath) =>
+		text.replace(PROJECT_TOKEN, (token, dottedKey) => {
+			if (chain.includes(dottedKey)) throw bindingError(keyPath, `references ${token} in a cycle: ${[...chain, dottedKey].join(' → ')}`);
+			let target;
+			try {
+				target = resolveProjectKey(binding, dottedKey);
+			} catch (error) {
+				throw bindingError(keyPath, `cannot resolve ${token}: ${error.message}`);
+			}
+			chain.push(dottedKey);
+			const resolved = resolveText(target, dottedKey);
+			chain.pop();
+			return resolved;
+		});
+	const resolveValue = (value, keyPath) => {
+		if (typeof value === 'string') return resolveText(value, keyPath);
+		if (Array.isArray(value)) return value.map((item, index) => resolveValue(item, itemPath(keyPath, item, index, 'id')));
+		if (isPlainObject(value))
+			return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolveValue(child, childPath(keyPath, key))]));
+		return value;
+	};
+	return resolveValue(binding, '');
+}
+
+export function parseProjectBinding(text) {
+	const raw = parseYamlText(text);
+	if (!isPlainObject(raw)) throw bindingError('the binding', 'must be a mapping');
+	assertLiteralValues(raw);
+	const binding = resolveBindingReferences(raw);
+	validateProjectBinding(binding);
+	return binding;
+}
+
+export function loadProjectBinding(repoRoot) {
+	const file = path.join(repoRoot, PROJECT_BINDING_FILE);
+	if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+	return parseProjectBinding(fs.readFileSync(file, 'utf8'));
+}
+
+const repositoryBindingCache = new Map();
+
+export function loadRepositoryBinding() {
+	if (!repositoryBindingCache.has(REPOSITORY_ROOT)) repositoryBindingCache.set(REPOSITORY_ROOT, loadProjectBinding(REPOSITORY_ROOT));
+	return repositoryBindingCache.get(REPOSITORY_ROOT);
+}
+
+export function environmentsByTasksRank(binding) {
+	return [...binding.environments].sort((first, second) => first.tasks_rank - second.tasks_rank);
+}
+
+function isScalar(value) {
+	return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+}
+
+function isEntryList(value) {
+	return Array.isArray(value) && value.every((item) => isPlainObject(item) && typeof item.id === 'string');
+}
+
+function childOf(value, segment) {
+	if (isPlainObject(value) && segment in value) return { found: true, child: value[segment] };
+	if (isEntryList(value)) {
+		const entry = value.find((item) => item.id === segment);
+		if (entry !== undefined) return { found: true, child: entry };
+	}
+	return { found: false };
+}
+
+export function resolveProjectKey(binding, dottedKey) {
+	let value = binding;
+	for (const segment of dottedKey.split('.')) {
+		const step = childOf(value, segment);
+		if (!step.found) throw new Error(`unknown project key "${dottedKey}"`);
+		value = step.child;
+	}
+	if (isScalar(value)) return String(value);
+	if (Array.isArray(value) && value.every(isScalar)) return value.map(String).join(LIST_SEPARATOR);
+	throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
+}
+
+export function renderProjectTokens(text, binding, file) {
+	return text.replace(PROJECT_TOKEN, (token, dottedKey) => {
+		try {
+			return resolveProjectKey(binding, dottedKey);
+		} catch (error) {
+			throw new Error(`${file}: cannot resolve ${token}: ${error.message}`);
+		}
+	});
+}
+
+function leadingWhitespace(line) {
+	return line.slice(0, line.length - line.trimStart().length);
+}
+
+export function indentBlock(block, indent) {
+	if (indent === '') return block;
+	return block
+		.split('\n')
+		.map((line) => (line === '' ? '' : `${indent}${line}`))
+		.join('\n');
+}
+
+function schemaAllowsPath(schema, segments) {
+	return segments.every((segment) => {
+		if (schema.fields !== undefined) {
+			if (!Object.hasOwn(schema.fields, segment)) return false;
+			schema = schema.fields[segment];
+			return true;
+		}
+		if (schema.of !== undefined) {
+			schema = schema.of;
+			return true;
+		}
+		return schema.type === 'object';
+	});
+}
+
+function isNonEmpty(value) {
+	if (typeof value === 'string' || Array.isArray(value)) return value.length > 0;
+	if (isPlainObject(value)) return Object.keys(value).length > 0;
+	return true;
+}
+
+function projectKeyIsFilled(binding, dottedKey, file) {
+	let value = binding;
+	for (const segment of dottedKey.split('.')) {
+		const step = childOf(value, segment);
+		if (!step.found) {
+			if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split('.'))) throw new Error(`${file}: unknown project key {{project-if:${dottedKey}}}`);
+			return false;
+		}
+		value = step.child;
+	}
+	return isNonEmpty(value);
+}
+
+export function renderProjectBlocks(text, binding, blockRenderers, file) {
+	return text
+		.split('\n')
+		.flatMap((line) => {
+			const conditional = line.match(PROJECT_IF_LINE);
+			if (conditional !== null) {
+				const [, indent, dottedKey, rest] = conditional;
+				return projectKeyIsFilled(binding, dottedKey, file) ? [`${indent}${rest}`] : [];
+			}
+			const match = line.trim().match(PROJECT_BLOCK_LINE);
+			if (match === null) return [line];
+			const name = match[1];
+			if (!Object.hasOwn(blockRenderers, name)) throw new Error(`${file}: unknown project block {{project-block:${name}}}`);
+			return [indentBlock(blockRenderers[name](binding), leadingWhitespace(line))];
+		})
+		.join('\n');
+}
+
+export function findUnresolvedTokens(text) {
+	return text.match(ANY_TOKEN) ?? [];
+}
+
+export function assertTokensResolved(text, file) {
+	const tokens = findUnresolvedTokens(text);
+	if (tokens.length > 0) throw new Error(`${file}: unresolved token(s) ${[...new Set(tokens)].join(', ')}`);
+}
+
+export const HOOKS_BINDING_SCHEMA = optional(
+	strictShape({
+		session_start: optional(STRINGS),
+		stop: optional(STRINGS),
+		global: optional(STRINGS),
+		roles: optional({ type: 'map', of: STRINGS }),
+	}),
+);
+
+export function validateHooksSection(hooks) {
+	throw new Error(`validateHooksSection(${JSON.stringify(hooks)}) is not implemented`);
+}
+
+export function renderProjectSlots(text, slotsDir, file) {
+	throw new Error(`renderProjectSlots(${text.length}, ${slotsDir}, ${file}) is not implemented`);
+}
+
+export function resolveProjectRoot(cwd) {
+	throw new Error(`resolveProjectRoot(${cwd}) is not implemented`);
+}

@@ -1,0 +1,73 @@
+#!/bin/bash
+# harness/hooks/block-source-writes.sh
+# Blocks any Bash command or apply_patch payload that writes to a code root of .agent-factory/binding.json (code_roots).
+# Without that file or with it unreadable, it blocks every write-shaped command and patch; reads pass.
+# The Bash fence of the leader and of every read-only role; never source.
+# One exception to the Bash rule: a command that is exactly one quoted-heredoc write into .agent-runs/
+# (first line `cat > .agent-runs/<name>.md <<'WORD'` or `>>`, <name> only letters, digits, `_`, `.` and `-` with no `..`, last line exactly WORD, no earlier line equal to WORD) passes.
+# Another: a redirection ` > .agent-runs/verify_<change>_final<K>_<suite>.log` (optionally followed by ` 2>&1`) is not counted as a write.
+
+INPUT=$(cat)
+CMD=$(echo "$INPUT" | jq -r '.tool_input.command // empty')
+PATCH=$(echo "$INPUT" | jq -r '.tool_input.patch // empty')
+
+is_progress_heredoc() {
+  local first=${CMD%%$'\n'*} last=${CMD##*$'\n'} body word
+  [ "$first" != "$CMD" ] || return 1
+  local single="^cat >>? \\.agent-runs/[A-Za-z0-9_.-]+\\.md <<'([A-Za-z_][A-Za-z0-9_]*)'\$"
+  local double="^cat >>? \\.agent-runs/[A-Za-z0-9_.-]+\\.md <<\"([A-Za-z_][A-Za-z0-9_]*)\"\$"
+  if [[ $first =~ $single ]] || [[ $first =~ $double ]]; then
+    word=${BASH_REMATCH[1]}
+  else
+    return 1
+  fi
+  [[ $first == *..* ]] && return 1
+  [ "$last" = "$word" ] || return 1
+  body=${CMD#*$'\n'}
+  [[ $body == *$'\n'* ]] || return 0
+  body=$'\n'${body%$'\n'*}$'\n'
+  [[ $body == *$'\n'"$word"$'\n'* ]] && return 1
+  return 0
+}
+
+CODE_ROOTS=""
+BINDING_AVAILABLE=0
+
+load_code_roots() {
+  local dir="${CLAUDE_PROJECT_DIR:-}" cwd
+  if [ -z "$dir" ]; then
+    cwd=$(echo "$INPUT" | jq -r '.cwd // empty')
+    dir=$(git -C "${cwd:-.}" rev-parse --show-toplevel 2>/dev/null) || return 1
+  fi
+  [ -f "$dir/.agent-factory/binding.json" ] || return 1
+  CODE_ROOTS=$(jq -r '.code_roots | map(gsub("(?<c>[.^$*+?(){}|\\[\\]\\\\])"; "\\" + .c)) | join("|")' "$dir/.agent-factory/binding.json" 2>/dev/null) || return 1
+  [ -n "$CODE_ROOTS" ] || return 1
+  BINDING_AVAILABLE=1
+}
+
+load_code_roots || true
+
+names_code_root() {
+  [ "$BINDING_AVAILABLE" -eq 0 ] || echo "$1" | grep -E "($CODE_ROOTS)" > /dev/null
+}
+
+if [ -n "$CMD" ]; then
+  if names_code_root "$CMD"; then
+    SCAN=$(echo "$CMD" | sed -E 's# > \.agent-runs/verify_[A-Za-z0-9_-]+_final[0-9]+_[A-Za-z0-9_-]+\.log( 2>&1)?( |$)# #g')
+    if ! is_progress_heredoc && echo "$SCAN" | grep -E '(\s>\s|\s>>\s|\|\s*tee|sed\s+-i|^(cp|mv)\s)' > /dev/null; then
+      echo "Blocked: this agent must not write to source directories. Delegate to implementer." >&2
+      exit 2
+    fi
+  fi
+fi
+
+if [ -n "$PATCH" ]; then
+  PATCH_TARGET_ROOTS=""
+  [ "$BINDING_AVAILABLE" -eq 0 ] || PATCH_TARGET_ROOTS="($CODE_ROOTS)"
+  if echo "$PATCH" | grep -E "^\*\*\*[[:space:]]+(Add File:|Update File:|Delete File:|Move to:)[[:space:]]*${PATCH_TARGET_ROOTS}" > /dev/null; then
+    echo "Blocked: this agent must not write to source directories. Delegate to implementer." >&2
+    exit 2
+  fi
+fi
+
+exit 0

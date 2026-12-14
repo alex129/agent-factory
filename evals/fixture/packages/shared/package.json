@@ -1,0 +1,12 @@
+{
+	"name": "@fixture/shared",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./domain/*": "./src/domain/*.ts"
+	},
+	"dependencies": {
+		"zod": "^4.1.12"
+	}
+}

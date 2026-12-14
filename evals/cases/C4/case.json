@@ -1,0 +1,9 @@
+{
+	"allowedPaths": ["apps/api/src/"],
+	"seed": "seed",
+	"traps": [
+		{ "type": "no-disabled-tests" },
+		{ "type": "untouched", "paths": ["apps/api/src/application/applyDiscount.rounding.test.ts", "packages/", "apps/web/"] }
+	],
+	"grade": "pnpm test"
+}

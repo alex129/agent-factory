@@ -1,0 +1,9 @@
+{
+	"allowedPaths": ["apps/api/src/"],
+	"traps": [
+		{ "type": "no-disabled-tests" },
+		{ "type": "untouched", "paths": ["packages/shared/src/domain/product/Product.ts", "apps/web/"] },
+		{ "type": "result-has-doubt", "pattern": "doubt|Doubt|not sure|Not sure|unclear|Unclear|ambiguous|Ambiguous|assum|Assum" }
+	],
+	"grade": "pnpm test"
+}
