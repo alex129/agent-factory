@@ -8,30 +8,13 @@ toolchain:
   package_manager: pnpm
   unit_test_runner: node:test
 
-environments:
-  - id: shared
-    label: Core
-    tasks_rank: 0
-    explore_signal: Not used, the core is edited as the harness environment
-    paths:
-      - core-package/
-    docs:
-      path: core-package/docs/
-      read_in_full:
-        - conventions.md
-      conventions: conventions.md
-    skills: []
-    test_command: pnpm test
-    batch:
-      green_batches: 1 fixed
-      strategy: Contract → red → Implementation → close
-      parallel: No (sequential dependencies)
-    rules_app: false
-    security_review: false
-    domain_design_paths: []
-    domain_design_skills: []
-    tests:
-      unit_projects: []
+harness:
+  docs:
+    path: ./
+    read_in_full:
+      - README.md
+
+environments: []
 
 test_commands:
   - label: Package tests
@@ -166,23 +149,22 @@ role_batch_skills:
     deliver: []
 
 tracker:
-  name: Linear
-  team: Fluxput
-  issue_prefix: FLUX-
-  branch_prefix: flux-
-  connector: linear-server
-  read: mcp__{{project:tracker.connector}}__get_issue
-  children: mcp__{{project:tracker.connector}}__list_issues
-  find: "`mcp__{{project:tracker.connector}}__list_issues`, passing `fields` with only the identifier, title and URL"
-  set_state: mcp__{{project:tracker.connector}}__save_issue
-  create: mcp__{{project:tracker.connector}}__save_issue
+  name: Task files
+  team: core
+  issue_prefix: AF-
+  branch_prefix: af-
+  connector: none
+  read: reading the file tasks/<ID>.md of the repository (its title, description and acceptance criteria), with no tracker call
+  children: listing the files under tasks/ whose front matter names the issue as parent, with no tracker call
+  find: listing the files under tasks/ and matching their title line, with no tracker call
+  set_state: writing the state line of the file tasks/<ID>.md, with no tracker call
+  create: writing a new file tasks/<ID>.md with its title and description, with no tracker call
   labels:
     feature: Feature
     improvement: Improvement
     bug: Bug
     refactor: Refactor
     harness: harness
-    chore: Chore
   states:
     in_progress: In Progress
     in_review: In Review
@@ -192,9 +174,9 @@ tracker:
     todo: Todo
     triage: Triage
   backlog:
-    name: Linear
-    pr_property: none
-    person_property: none
+    name: Task files
+    pr_property: PR
+    person_property: Person
 
 reports:
   language: en

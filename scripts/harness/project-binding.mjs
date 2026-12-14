@@ -123,6 +123,7 @@ export const HOOKS_BINDING_SCHEMA = optional(
 
 const BINDING_SCHEMA = shape({
 	hooks: HOOKS_BINDING_SCHEMA,
+	harness: optional(shape({ docs: shape({ path: STRING, read_in_full: STRINGS }) })),
 	product: shape({ name: STRING, description: STRING, agents_title: STRING, per_developer_connectors: STRINGS }),
 	toolchain: shape({ package_manager: STRING, unit_test_runner: STRING }),
 	environments: listOf(ENVIRONMENT_SCHEMA, 'id'),

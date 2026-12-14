@@ -420,7 +420,6 @@ export const PROCESS_SKILLS = [
 export const HARNESS_ENVIRONMENT = {
 	id: HARNESS_ENVIRONMENT_ID,
 	label: 'Harness',
-	docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] },
 	skills: [{ topic: 'plan review of the exploration note (leader only)', names: ['plan-audit'] }],
 	batch: {
 		green_batches: 'one per coherent area',
@@ -454,11 +453,18 @@ const TEST_COMMANDS_HEADER = ['| Entorno | Comando |', '|---------|---------|'];
 const CELL_ITEM_SEPARATOR = ' · ';
 const LINT_FILES_PLACEHOLDER = '<file> <file> …';
 
+export function harnessEnvironmentOf(binding) {
+	if (binding.harness === undefined) return undefined;
+	return { ...HARNESS_ENVIRONMENT, docs: binding.harness.docs };
+}
+
 function environmentsWithHarness(binding) {
 	const { harness } = binding.tests.verification;
 	if (harness === undefined) return binding.environments;
+	const environment = harnessEnvironmentOf(binding);
+	if (environment === undefined) throw new Error('project binding: harness.docs is missing, required when tests.verification.harness is set');
 	const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, 'harness scripts');
-	return [...binding.environments, { ...HARNESS_ENVIRONMENT, test_command: harness, checks: [harness, lint] }];
+	return [...binding.environments, { ...environment, test_command: harness, checks: [harness, lint] }];
 }
 
 function skillsCell(skills) {

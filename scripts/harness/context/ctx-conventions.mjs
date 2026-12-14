@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { escapeRegExp, HARNESS_ENVIRONMENT } from '../build.mjs';
+import { escapeRegExp, harnessEnvironmentOf } from '../build.mjs';
 import { loadProjectBinding } from '../project-binding.mjs';
 import { UsageError } from './ctx-options.mjs';
 import { isFile, section, textLines, withoutExtension } from './ctx-text.mjs';
@@ -15,7 +15,9 @@ const STOP_WORDS = new Set(['and', 'the', 'for', 'with', 'not', 'its', 'src']);
 const MAX_RULE_LINES = 60;
 
 export function environmentsOf(root) {
-	return [...loadProjectBinding(root).environments, HARNESS_ENVIRONMENT];
+	const binding = loadProjectBinding(root);
+	const harness = harnessEnvironmentOf(binding);
+	return harness === undefined ? binding.environments : [...binding.environments, harness];
 }
 
 export function environmentOf(root, id) {
