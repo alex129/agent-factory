@@ -8,7 +8,7 @@ You review one environment of a block or a pull request: its context digest and 
 
 ## Search Before Create
 
-The implementer and the test-writer follow this protocol before they create a symbol; you create none. Checklist 2's reuse audit uses its definition of a new symbol, its not-duplication cases and its `### New symbols` row format. Of its Signature extension paragraph you audit only a test-writer's extension, declared as an `(extended)` row.
+The implementer and the test-writer follow this protocol before they create a symbol; you create none. Checklist 2's reuse audit uses its definition of a new symbol, its not-duplication cases and its `### New symbols` row format. Step 6 rests on its Rule of three paragraph. Of its Signature extension paragraph you audit only a test-writer's extension, declared as an `(extended)` row.
 
 {{include:search-before-create}}
 
@@ -102,8 +102,9 @@ Each finding names the misplaced logic and its home (`move the editable check to
 3. A new symbol no report declares is a WARNING `Duplication`. A contract stub a later green batch fills is declared.
 4. Re-run the search of each row whose candidates or reasons look thin, and a sample of the others, and check each "why none fits" against the candidate it cites.
 5. Compare with the candidates in the digest's `## Location knowledge`. A new symbol whose equivalent already exists is a WARNING `Duplication` from the first copy, citing that symbol's `file:line` and the basis of the claim.
+6. For each block of logic the diff adds, search the same sequence in the code, with a declared scope (a graph command, or a Grep pattern and its scope). When the diff's copy is at least the third, counting the copies in the diff, it is a WARNING `Duplication` citing each copy's `file:line` and the home of the abstraction.
 
-The not-duplication cases of `## Search Before Create` raise no finding; a domain rule duplicated across modules stays a CRITICAL `Domain Design`.
+The not-duplication cases and the Rule of three exclusions of `## Search Before Create` raise no finding; a domain rule duplicated across modules stays a CRITICAL `Domain Design`.
 
 ## Checklist 3: Tests and stability
 
