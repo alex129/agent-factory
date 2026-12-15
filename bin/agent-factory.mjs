@@ -112,10 +112,11 @@ function keepPreviousFiles(projectRoot) {
 		: [];
 	for (const relative of [...PREVIOUS_FILES, ...appRules]) {
 		const origin = path.join(projectRoot, relative);
-		if (existsSync(origin))
-			cpSync(origin, path.join(projectRoot, PREVIOUS_DIR, relative), {
-				recursive: true,
-			});
+		if (!existsSync(origin)) continue;
+		cpSync(origin, path.join(projectRoot, PREVIOUS_DIR, relative), {
+			recursive: true,
+		});
+		console.log(`${relative} -> ${PREVIOUS_DIR}/${relative}`);
 	}
 }
 
@@ -140,6 +141,7 @@ function moveHarnessToPrevious(projectRoot) {
 	mkdirSync(path.dirname(previous), { recursive: true });
 	cpSync(path.join(projectRoot, "harness"), previous, { recursive: true });
 	rmSync(path.join(projectRoot, "harness"), { recursive: true, force: true });
+	console.log(`harness -> ${PREVIOUS_DIR}/harness`);
 }
 
 function moveCoreSkillsToPrevious(projectRoot) {

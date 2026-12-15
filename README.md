@@ -153,7 +153,7 @@ Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.
 
 | Command | What it does |
 |---|---|
-| `agent-factory init [--from <dir>] [<tag>]` | `update`, then, without `harness/project.yaml` or with one that fails validation (printed, and moved to `.agent-factory/previous/harness/`), the previous files copy and the neutral template binding; core-skill copies in `.agents/skills/` move to `.agent-factory/previous/.agents/skills/`; build; prints the `/setup` line. Installs `<tag>`, or the latest release |
+| `agent-factory init [--from <dir>] [<tag>]` | `update`, then, without `harness/project.yaml` or with one that fails validation (printed, and moved to `.agent-factory/previous/harness/`), the previous files copy and the neutral template binding; core-skill copies in `.agents/skills/` move to `.agent-factory/previous/.agents/skills/`; each path set aside prints a `<path> -> .agent-factory/previous/<path>` line; build; prints the `/setup` line. Installs `<tag>`, or the latest release |
 | `agent-factory update [--from <dir>] [<tag>]` | Rewrites `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version` from the release `<tag>` (the latest one without it) or from a local folder (`--from`, version `local`), then runs `build` and `check` |
 | `agent-factory build` | Regenerates every output (the same as `node .agent-factory/bin/build.mjs`) |
 | `agent-factory check` | Fails on drift of the generated outputs, on a core that does not match `core.sha256`, on a truncated skill description and on project or toolchain terms in the generic text (the same as `node .agent-factory/bin/check.mjs`) |

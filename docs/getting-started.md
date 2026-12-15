@@ -26,7 +26,7 @@ npx github:alex129/agent-factory init
 Add `<tag>` (from the [releases page](https://github.com/alex129/agent-factory/releases)) to pin a version; without it the latest release is installed. `init`:
 
 1. copies the core into `.agent-factory/core/` and the bundled scripts into `.agent-factory/bin/`, and writes `.agent-factory/core.sha256` and `.agent-factory/version`;
-2. when `harness/project.yaml` does not exist yet, or fails validation (the errors are printed and `harness/` moves to `.agent-factory/previous/harness/`), copies your previous agent files (`CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/`, `.codex/`) to `.agent-factory/previous/` and writes a neutral template binding and instructions in `harness/`; copies of core skills in `.agents/skills/` move to `.agent-factory/previous/.agents/skills/`;
+2. when `harness/project.yaml` does not exist yet, or fails validation (the errors are printed and `harness/` moves to `.agent-factory/previous/harness/`), copies your previous agent files (`CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/`, `.codex/`) to `.agent-factory/previous/` (printing one `<path> -> .agent-factory/previous/<path>` line for each path it sets aside) and writes a neutral template binding and instructions in `harness/`; copies of core skills in `.agents/skills/` move to `.agent-factory/previous/.agents/skills/`;
 3. builds every generated output and prints `agent-factory init -> open Claude and run /setup`.
 
 The template binding has one placeholder environment. It builds, but it is not yours yet.
