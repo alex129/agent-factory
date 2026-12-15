@@ -208,7 +208,7 @@ The core is edited in the agent-factory repository, then copied into each projec
 
 ## Project binding
 
-`harness/project.yaml` holds the project facts; the roles, modes, process skills and the hooks read it, and `.agent-factory/core/scripts/` validates it (the build fails, listing every problem at once, one line per key, on a missing required key, an unknown key, a value of the wrong type or a value containing `'''`).
+`harness/project.yaml` holds the project facts; the roles, modes, process skills and the hooks read it, and `.agent-factory/core/scripts/` validates it (the build fails on a missing required key, an unknown key, a value of the wrong type or a value containing `'''`; the schema problems (missing, unknown, wrong type) are listed all at once, one line per key, and the other checks, `'''` included, run once those are fixed).
 
 Top-level keys: `product`, `toolchain` (`package_manager`, `unit_test_runner`: the toolchain words `check` keeps out of the core roles), `environments`, `test_commands`, `tests`, `migrations`, `ci`, `graph`, `conventions`, `code_roots`, `hooks`, `role_skills`, `role_batch_skills`, `tracker`, `reports`, `telemetry` and `design` (unvalidated).
 
@@ -241,7 +241,7 @@ Add `<tag>` to pin a version; without it the latest release is installed. `updat
 
 ## Templates
 
-`update` copies `templates/` into `.agent-factory/core/templates/`; `/setup` offers them per environment (step d) and copies only what the user accepts.
+`update` copies `templates/` into `.agent-factory/core/templates/`; `/setup` offers them per environment (step d) and copies only what the user accepts. `templates/project/harness` is not one of them: it is the neutral binding `init` writes, never offered by `/setup`.
 
 | Template | Ships |
 |---|---|
@@ -250,6 +250,7 @@ Add `<tag>` to pin a version; without it the latest release is installed. `updat
 | `ts-web` | `docs/architecture.md`, `docs/conventions.md`, a `biome.json` and 13 GritQL rules |
 | `ts-mobile` | `docs/architecture.md`, `docs/conventions.md`, a `biome.json` and 11 GritQL rules |
 | `ts-shared` | `docs/conventions.md`, a `biome.json` and 4 GritQL rules |
+| `project` | `harness/project.yaml` and `harness/instructions.md`: the neutral binding `init` writes, never offered by `/setup` |
 
 Each TS template also has `rule-tests/` (a failing and a passing sample per rule), which the package tests run and `/setup` never copies. The docs mark each convention a rule enforces with `Enforced by: Biome · <rule>`; the `.grit` messages carry the `@@DOCS@@` marker, which `/setup` replaces with the environment's docs path.
 

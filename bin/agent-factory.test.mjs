@@ -550,6 +550,22 @@ describe("init with a binding", () => {
 		assert.deepEqual(snapshot(), before);
 		assert.ok(!existsSync(join(root, ".agent-factory", "previous", "harness")));
 	});
+
+	test("should keep a binding valid in shape and report the key when the build fails on a missing key a token reads", () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, "harness", "project.yaml");
+		const binding = parseYaml(readFileSync(file, "utf8"));
+		delete binding.ci.names.burn_in;
+		writeFileSync(file, stringifyYaml(binding));
+		const before = readFileSync(file, "utf8");
+		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		assert.notEqual(result.status, 0, result.stdout);
+		const output = `${result.stdout}${result.stderr}`;
+		assert.match(output, /unknown project key/);
+		assert.match(output, /ci\.names\.burn_in/);
+		assert.equal(readFileSync(file, "utf8"), before);
+		assert.ok(!existsSync(join(root, ".agent-factory", "previous", "harness")));
+	});
 });
 
 describe("init with a binding that fails validation", () => {
