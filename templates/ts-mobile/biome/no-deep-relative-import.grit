@@ -1,0 +1,6 @@
+language js
+
+JsImport() as $import where {
+	$import <: r"[\s\S]*from\s*[\"']\.\./\.\./[\s\S]*",
+	register_diagnostic(span=$import, message="Do not import with '../../' or deeper: use the '@/' alias (a single '../' is fine within the same feature). Convention: @@DOCS@@/conventions.md › Imports.", severity="error")
+}

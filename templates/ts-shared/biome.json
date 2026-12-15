@@ -1,0 +1,58 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended",
+			"style": {
+				"useImportType": "off",
+				"noNonNullAssertion": "error"
+			},
+			"complexity": {
+				"noStaticOnlyClass": "off"
+			},
+			"correctness": {
+				"noUnusedPrivateClassMembers": "off"
+			},
+			"performance": {
+				"noBarrelFile": "error",
+				"noReExportAll": "error"
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["src/domain/**", "!**/*.test.ts", "!**/*.test.tsx"],
+			"plugins": ["./biome/no-date-in-contract.grit"]
+		},
+		{
+			"includes": ["src/**", "tests/mocks/**"],
+			"plugins": ["./biome/no-alias-import.grit"]
+		},
+		{
+			"includes": ["**"],
+			"plugins": ["./biome/no-zod-native-enum.grit"]
+		},
+		{
+			"includes": ["src/**"],
+			"plugins": ["./biome/no-exported-helper-function.grit"]
+		},
+		{
+			"includes": ["src/**", "!**/*.test.ts", "!**/*.spec.ts"],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noUndeclaredDependencies": {
+							"level": "error",
+							"options": {
+								"devDependencies": false,
+								"peerDependencies": false,
+								"optionalDependencies": false
+							}
+						}
+					}
+				}
+			}
+		}
+	]
+}

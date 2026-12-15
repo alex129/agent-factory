@@ -1,0 +1,6 @@
+language js
+
+JsxAttribute() as $attribute where {
+	$attribute <: r"onMouseDown\b[\s\S]*",
+	register_diagnostic(span=$attribute, message="Do not use onMouseDown: use onClick. Convention: @@DOCS@@/conventions.md › Accessibility.", severity="error")
+}
