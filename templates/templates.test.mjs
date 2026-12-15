@@ -10,6 +10,14 @@ import { fileURLToPath } from 'node:url';
 const TEMPLATES_DIR = dirname(fileURLToPath(import.meta.url));
 const BIOME_BIN = createRequire(import.meta.url).resolve('@biomejs/biome/bin/biome');
 
+const ENV_RULES = {
+	'ts-backend': [
+		['correctness', 'noUndeclaredDependencies'],
+		['suspicious', 'noConsole'],
+	],
+	'ts-shared': [['correctness', 'noUndeclaredDependencies']],
+};
+
 const RULES = {
 	'ts-backend': [
 		'enum-value-uppercase',
@@ -307,7 +315,19 @@ describe('template biome.json', () => {
 				assert.ok(Array.isArray(overrides[0].includes) && overrides[0].includes.length > 0, `${rule} override has no includes`);
 				assert.equal(overrides[0].plugins.length, 1, `${rule} override must carry only its own plugin`);
 			}
-			assert.equal(config.overrides.length, rules.length);
+			const pluginOverrides = config.overrides.filter((override) => (override.plugins ?? []).length > 0);
+			assert.equal(pluginOverrides.length, rules.length);
+		});
+
+		const envRules = ENV_RULES[template] ?? [];
+		test(`should enable the environment rules of ${template} in overrides without plugins`, { skip: envRules.length === 0 }, () => {
+			const config = readJson(templatePath(template, 'biome.json'));
+			for (const [group, name] of envRules) {
+				const enabling = (config.overrides ?? []).filter(
+					(override) => (override.plugins ?? []).length === 0 && override.linter?.rules?.[group]?.[name] !== undefined,
+				);
+				assert.ok(enabling.length >= 1, `${template} must have an override enabling ${group}.${name}`);
+			}
 		});
 	}
 });
