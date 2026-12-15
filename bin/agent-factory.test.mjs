@@ -640,6 +640,18 @@ describe("init with a binding that fails validation", () => {
 		);
 	});
 
+	test("should print a set-aside line for the harness and each previous agent file", () => {
+		const { result } = initInvalidProject();
+		const lines = result.stdout.split("\n");
+		for (const line of [
+			"harness -> .agent-factory/previous/harness",
+			"CLAUDE.md -> .agent-factory/previous/CLAUDE.md",
+			".claude -> .agent-factory/previous/.claude",
+		]) {
+			assert.ok(lines.includes(line), `${line}\n${result.stdout}`);
+		}
+	});
+
 	test("should write the neutral template, build and print the setup hint", () => {
 		const { root, broken, result } = initInvalidProject();
 		const written = readText(root, "harness/project.yaml");
