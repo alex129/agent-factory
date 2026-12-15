@@ -1,12 +1,45 @@
 {
 	"name": "agent-factory",
 	"version": "2.0.0",
+	"description": "The core of an agent harness for Claude Code and Codex: specialised agent roles, guard-rail hooks and one flow from an idea to a reviewed pull request.",
+	"keywords": [
+		"agents",
+		"ai",
+		"claude-code",
+		"codex",
+		"coding-agents",
+		"harness",
+		"llm",
+		"code-review",
+		"tdd",
+		"automation"
+	],
+	"homepage": "https://github.com/alex129/agent-factory#readme",
+	"bugs": {
+		"url": "https://github.com/alex129/agent-factory/issues"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/alex129/agent-factory.git"
+	},
+	"author": "Alejandro Pérez",
 	"private": true,
 	"license": "MIT",
 	"type": "module",
 	"bin": {
 		"agent-factory": "bin/agent-factory.mjs"
 	},
+	"files": [
+		"bin/",
+		"roles/",
+		"providers/",
+		"hooks/",
+		"skills/",
+		"scripts/",
+		"templates/",
+		"roles.yaml",
+		"evals/fixture/harness/"
+	],
 	"scripts": {
 		"test": "node --test scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs templates/*.test.mjs",
 		"fixture:build": "sh evals/build-fixture.sh"

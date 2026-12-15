@@ -1,0 +1,82 @@
+# Contributing
+
+Thanks for helping improve Agent Factory. This guide covers the local setup, the tests, the commit conventions and how releases work.
+
+## Local setup
+
+Requirements: Node `>=22`, pnpm (the version pinned in `package.json` › `packageManager`, for instance through Corepack), git, bash and `jq`.
+
+```bash
+git clone https://github.com/alex129/agent-factory.git
+cd agent-factory
+pnpm install --frozen-lockfile
+```
+
+## Repository layout
+
+| Path | Holds |
+|---|---|
+| `roles/`, `roles/modes/` | The core roles and their modes |
+| `providers/` | Tier, effort, tool and hook mappings for Claude Code and Codex |
+| `hooks/` | The core hooks and their libraries |
+| `skills/` | The process skills |
+| `scripts/` | Build, check, metrics, review consolidation, context command and their tests |
+| `templates/` | The convention templates `/setup` offers |
+| `bin/` | The `agent-factory` CLI |
+| `evals/` | The reference project, the cases and the eval runner |
+| `docs/` | The user guides |
+| `harness/` | This repository's own binding: the package consumes itself |
+| `.agent-factory/`, `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` | Generated from the two rows above; never edit them by hand |
+
+## Making a change
+
+1. Branch from `main`.
+2. Change the sources. The core stays generic: no project name, tracker, path or toolchain command in `roles/`, the process skills or `providers/`; a project fact is a `{{project:<key>}}` token (`check` enforces it).
+3. Refresh the self-consumed copy and the generated outputs, and commit them with the change:
+
+   ```bash
+   node bin/agent-factory.mjs update --from .
+   node .agent-factory/bin/build.mjs
+   node .agent-factory/bin/check.mjs
+   ```
+
+4. Run the tests:
+
+   ```bash
+   pnpm test             # package tests (node:test), including the template rule samples
+   pnpm fixture:build    # builds and checks the evals fixture against the core
+   ```
+
+5. For a change to the flow itself (roles, modes, process skills), consider running the [evals](docs/evals.md) against the previous commit as a baseline. They run real agent sessions and cost tokens, so CI does not run them.
+6. Open a pull request against `main`. CI (`.github/workflows/tests.yml`) runs the harness check, the package tests and the fixture build.
+
+The README is copied into every project as `.agent-factory/core/README.md`, and core text cites some of its sections by title (`README.md` › Source vs generated, Design sources, What a project provides, Project binding). Keep those titles when you edit it, and search for `README` in `roles/`, `skills/`, `scripts/` and `hooks/` before renaming any section.
+
+## Commit messages
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org): `<type>(<optional scope>): <summary>`, for example `fix(hooks): allow biome format in write mode`. The type decides the release:
+
+| Commit | Release |
+|---|---|
+| `fix: …` | patch |
+| `feat: …` | minor |
+| `feat!: …`, `fix!: …` or a `BREAKING CHANGE:` footer | major |
+| `docs:`, `test:`, `chore:`, `refactor:`, `ci:` … | none |
+
+A change is breaking when existing projects must change their binding, their layout or how they call the CLI after updating.
+
+## How releases work
+
+Every push to `main` runs `.github/workflows/release.yml`, which runs [semantic-release](https://semantic-release.gitbook.io) with `GITHUB_TOKEN` only (no other secret). It reads the commits since the last tag, and when one of them triggers a release it:
+
+1. computes the next version and tags `v<version>`;
+2. writes the version to `package.json` and pushes `chore(release): <version> [skip ci]`;
+3. publishes a GitHub release with the generated notes and comments on the released issues and pull requests.
+
+Nothing is published to npm (`npmPublish: false`, `"private": true`). Projects install a tag with `npx github:alex129/agent-factory#v<version>`.
+
+Merge pull requests with a merge commit, or keep the conventional title (and any `BREAKING CHANGE` footer) in the squash message, so the release sees the right commit type.
+
+## Code of conduct
+
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md). By participating you agree to uphold it.

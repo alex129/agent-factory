@@ -1,0 +1,22 @@
+name: Feature request
+description: Propose a change to the flow, a role, a hook, the CLI or the templates.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or impossible today, with a concrete example.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What you would like to happen. Keep the core generic; project-specific needs usually belong in a binding, a slot or a project skill.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

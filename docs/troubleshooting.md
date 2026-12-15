@@ -1,0 +1,56 @@
+# Troubleshooting and FAQ
+
+## Build and check errors
+
+| Message | Cause | Fix |
+|---|---|---|
+| `harness:check found drift between harness/ source and generated files: - differs: <file>` | A generated file was edited by hand, or a source changed without a build | Move the change to its source (see the README's [Source vs generated](../README.md#source-vs-generated)), run `node .agent-factory/bin/build.mjs` and commit the regenerated files |
+| `harness:check found .agent-factory/core/ out of step with .agent-factory/core.sha256` | A file under `.agent-factory/core/` was edited, added or removed | Re-run `npx github:alex129/agent-factory#<tag> update` with the installed tag, then build; to change the core, contribute to this repository |
+| `harness/project.yaml: <key> is missing` | A required binding key is absent | Add it; see [Configuration](configuration.md) |
+| `harness/project.yaml: <key> is not a known key` | A typo or an unknown key inside `tests` or an `environments[]` item, which are strict | Fix or remove the key |
+| `harness/project.yaml: <key> must be <type>` | A value of the wrong type | Use the type the [Configuration](configuration.md) tables give |
+| `harness/project.yaml: <key> must be a literal value, not a {{project:…}} reference` | A reference in a literal-only key (`environments[].id`, `label`, `tasks_rank`, `paths`, `telemetry.*`) | Write the value itself |
+| `unknown project key "<key>"` | Core text names a binding key your binding lacks | Add the key; the template binding (`evals/fixture/harness/project.yaml` in this repository) carries every key the core reads |
+| `… unresolved token(s) {{…}}` | A source still contains a token after rendering | Fix the token name in the source the message names |
+| `… names batch "<batch>", which role "<role>" does not declare in its batch_skills` | `role_batch_skills` lacks a batch type the core uses | Add the role and batch with a list (empty is fine), as the template does |
+| `ENOENT … harness/rules/<env>.md` | An environment has `rules_app` set to a rank but no rules file | Write `harness/rules/<env>.md`, or set `rules_app: false` |
+| `skill descriptions YAML truncates` | A plain YAML `description:` contains ` #` | Quote the description |
+| `agent-factory: unknown command <x>` | A command other than `init`, `update`, `build`, `check` | See [CLI](cli.md) |
+
+## Hook messages
+
+| Message | Meaning |
+|---|---|
+| `Blocked: jq is not available…` / `node is not available…` | The hook needs that tool to inspect the call and refuses it rather than guess. Install it |
+| `Blocked: this agent must not write to source directories. Delegate to implementer.` | `block-source-writes`: a leader or read-only role tried to write a code root |
+| `Blocked: this role may write only under .agent-runs/` | `block-non-progress-writes` |
+| `Blocked: verification commands belong to the verify-runner, not this agent.` | `block-verification` |
+| `Blocked: this is not a scoped run; …` | `block-unscoped-runs`: the implementer or test-writer ran a verification command outside the allowed scoped shapes |
+| `Blocked: the implementer never writes tests or test support…` | `block-test-writes` |
+| `cd-with-redirection: …` | `danger-guard`: drop the `cd` and use absolute paths, `git -C`, `pnpm --dir` or `npm --prefix` |
+| `recursive-delete-unprovable: …` | `danger-guard`: write the literal path instead of a variable |
+
+[Hooks](hooks.md) explains every rule.
+
+## FAQ
+
+**Do I need both Claude Code and Codex?**
+No. The build always generates both sets of files; use either provider.
+
+**Can I edit `CLAUDE.md`, `AGENTS.md` or anything under `.claude/` or `.codex/`?**
+No: they are generated. Edit `harness/instructions.md`, `harness/rules/`, `.agents/skills/` or the binding and rebuild. `check` fails on any hand edit.
+
+**Can I change a role's model?**
+Models come from the tiers in `.agent-factory/core/providers/*.yaml`, which is core: a change there is overwritten by the next `update` and fails `check` until then. Change it in this repository.
+
+**Where do the agents write their reports?**
+Under `.agent-runs/` in the project. Those are working files; the agents never commit them.
+
+**`npx github:alex129/agent-factory#<tag>` fails to fetch.**
+`npx` clones the repository with your git credentials: check that your account can read it and that the tag exists on the [releases page](https://github.com/alex129/agent-factory/releases).
+
+**What does `init` do to my existing `CLAUDE.md` and `.claude/`?**
+When the project has no `harness/project.yaml`, it copies them to `.agent-factory/previous/` (git-ignored) before writing its own, so `/setup` can read what you had.
+
+**How do I go back to a previous version?**
+Run `update` from the older tag, build and commit; the core and the outputs are regenerated from that version.
