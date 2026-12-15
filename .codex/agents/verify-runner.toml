@@ -31,6 +31,7 @@ Run the commands of every environment you were given, and only those. Independen
 
 | Env | Unit projects | UI root | Checks |
 |-----|---------------|---------|--------|
+| core | — | — | `node bin/agent-factory.mjs build` · `node bin/agent-factory.mjs check` · `pnpm test` · `pnpm fixture:build` |
 | harness | — | — | `node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test` · `pnpm biome lint harness scripts` |
 
 - **Checks of a test kind**: when the block created or modified files of a kind of the `test-kinds` table (its `Files` column), run the kind's `Checks` once, with `<files>` the block's created or modified files of that kind, as repo-relative paths, committed or not. They are static and need no container; a check that reads UI captures reads those the evidence run left.

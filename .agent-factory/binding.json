@@ -5,7 +5,35 @@
 		"hooks/",
 		"evals/"
 	],
-	"environments": [],
+	"environments": [
+		{
+			"id": "core",
+			"paths": [
+				"./bin/",
+				"./scripts/",
+				"./roles/",
+				"./skills/",
+				"./hooks/",
+				"./providers/",
+				"./templates/",
+				"./evals/",
+				"./docs/",
+				"./tasks/",
+				"./.github/",
+				"./README.md",
+				"./CONTRIBUTING.md",
+				"./SECURITY.md",
+				"./CODE_OF_CONDUCT.md",
+				"./LICENSE",
+				"./package.json",
+				"./pnpm-lock.yaml",
+				"./pnpm-workspace.yaml",
+				"./roles.yaml",
+				"./.releaserc.json"
+			],
+			"unit_projects": []
+		}
+	],
 	"tests": {
 		"unit": {
 			"files": [

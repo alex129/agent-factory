@@ -125,6 +125,7 @@ After reading the Task files task: (1) its labels name an environment id of Envi
 
 | Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Paths | Domain design (paths → skills) | Security lens |
 |-----|-------------|-------------|--------------|--------------|-------|--------------|---------------|
+| core | `./docs/` | ../README.md, ../CONTRIBUTING.md |  | `pnpm test` | `./bin/`, `./scripts/`, `./roles/`, `./skills/`, `./hooks/`, `./providers/`, `./templates/`, `./evals/`, `./docs/`, `./tasks/`, `./.github/`, `./README.md`, `./CONTRIBUTING.md`, `./SECURITY.md`, `./CODE_OF_CONDUCT.md`, `./LICENSE`, `./package.json`, `./pnpm-lock.yaml`, `./pnpm-workspace.yaml`, `./roles.yaml`, `./.releaserc.json` | — | — |
 | harness | `./` | README.md | plan review of the exploration note (leader only): plan-audit | `node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test` | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | — | — |
 
 An environment doc its Harness Docs column does not list, which only points to skills or to another environment's conventions, is an index: never read it as a source or cite it in a digest. Skills are generated into `.codex/skills/` from the harness skills source (`.agent-factory/core/README.md` › Source vs generated).
@@ -138,6 +139,7 @@ The green batches of each environment, framed by the entry's contract and red ph
 
 | Env | Green batches | Strategy | Parallel? |
 |-----|---------|----------|-----------|
+| core | 1 dynamic | Contract → red (node:test files next to the code) → Implementation → close | No (sequential dependencies) |
 | harness | one per coherent area | Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `*.test.mjs` → one batch per harness area → close | No (sequential) |
 
 A `(test-writer)` task is never an implementer batch: it goes to the red or close test-writer by the paths it names (step 4). A `Parallel?` yes is permission, not an instruction: it yields to the same-subsystem rule of step 7b.

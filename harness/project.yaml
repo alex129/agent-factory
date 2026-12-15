@@ -14,7 +14,56 @@ harness:
     read_in_full:
       - README.md
 
-environments: []
+environments:
+  - id: core
+    label: Core
+    tasks_rank: 1
+    explore_signal: The package itself — the CLI, the build, check and metrics scripts, the hooks, the roles, modes and process skills, the providers, the templates, the evals, the docs and the CI workflows
+    paths:
+      - ./bin/
+      - ./scripts/
+      - ./roles/
+      - ./skills/
+      - ./hooks/
+      - ./providers/
+      - ./templates/
+      - ./evals/
+      - ./docs/
+      - ./tasks/
+      - ./.github/
+      - ./README.md
+      - ./CONTRIBUTING.md
+      - ./SECURITY.md
+      - ./CODE_OF_CONDUCT.md
+      - ./LICENSE
+      - ./package.json
+      - ./pnpm-lock.yaml
+      - ./pnpm-workspace.yaml
+      - ./roles.yaml
+      - ./.releaserc.json
+    docs:
+      path: ./docs/
+      read_in_full:
+        - ../README.md
+        - ../CONTRIBUTING.md
+      conventions: ../CONTRIBUTING.md
+    skills: []
+    test_command: pnpm test
+    checks:
+      - node bin/agent-factory.mjs build
+      - node bin/agent-factory.mjs check
+      - pnpm test
+      - pnpm fixture:build
+    batch:
+      green_batches: 1 dynamic
+      strategy: Contract → red (node:test files next to the code) → Implementation → close
+      parallel: No (sequential dependencies)
+    rules_app: false
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    tests:
+      unit_projects: []
 
 test_commands:
   - label: Package tests
