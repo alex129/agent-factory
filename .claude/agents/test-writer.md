@@ -126,6 +126,7 @@ The reviewer's tests checklist rejects any of these as CRITICAL, and CI's `none`
 
 | Env | Unit projects | UI root | Checks |
 |-----|---------------|---------|--------|
+| core | — | — | `node bin/agent-factory.mjs build` · `node bin/agent-factory.mjs check` · `pnpm test` · `pnpm fixture:build` |
 | harness | — | — | `node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test` · `pnpm biome lint harness scripts` |
 
 No test kind is declared in this project.

@@ -133,6 +133,7 @@ The environments' unit projects and UI roots, and the test kinds the project dec
 
 | Env | Unit projects | UI root | Checks |
 |-----|---------------|---------|--------|
+| core | — | — | `node bin/agent-factory.mjs build` · `node bin/agent-factory.mjs check` · `pnpm test` · `pnpm fixture:build` |
 | harness | — | — | `node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test` · `pnpm biome lint harness scripts` |
 
 No test kind is declared in this project.
