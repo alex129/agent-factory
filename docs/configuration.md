@@ -1,0 +1,241 @@
+# Configuration: `harness/project.yaml`
+
+The binding holds every fact of the project that the generic flow reads. The build parses it with [`scripts/project-binding.mjs`](../scripts/project-binding.mjs) in three steps:
+
+1. **Literal check.** `environments[].id`, `.label`, `.tasks_rank`, every `environments[].paths` entry and `telemetry.receiver_id` / `telemetry.events_log` must be literal values, because dependency-free readers (the hooks, the telemetry receiver) read them.
+2. **Reference resolution.** Any string may name another value with `{{project:<dotted.key>}}`, resolved recursively. An unknown key or a cycle fails, naming it.
+3. **Validation** against the schema below. A missing required key, a value of the wrong type, or a string containing `'''` (it would break the Codex TOML output) fails the build with `harness/project.yaml: <key path> <problem>`, for example `harness/project.yaml: tests.unit.run_file is missing`.
+
+`tests` and each `environments[]` item are **strict**: an unknown key in them fails the build. Everywhere else, extra keys are allowed, and the core reads many of them through tokens (see [Keys the core reads beyond the schema](#keys-the-core-reads-beyond-the-schema)).
+
+> The validator checks the shape; the build also needs every key that a `{{project:…}}` token in the core names. Start from the template binding `init` writes (a copy of [`evals/fixture/harness/project.yaml`](../evals/fixture/harness/project.yaml)) and let `/setup` replace its values, rather than writing one from scratch.
+
+## Types
+
+| Type | Meaning |
+|---|---|
+| string, number, boolean | A YAML scalar of that type |
+| list | A YAML sequence; `list of string` holds only strings |
+| mapping | A YAML mapping with any keys |
+| rank | `false`, or a non-negative integer |
+
+## Top-level keys
+
+| Key | Type | Required | Holds |
+|---|---|---|---|
+| `product` | mapping | yes | `name`, `description`, `agents_title` (strings), `per_developer_connectors` (list of string) |
+| `toolchain` | mapping | yes | `package_manager`, `unit_test_runner` (strings): the toolchain words `check` keeps out of the core roles |
+| `environments` | list | yes | One entry per environment, see [`environments[]`](#environments) |
+| `test_commands` | list | yes | `{label, command}` strings: the project's full test commands |
+| `tests` | mapping (strict) | yes | See [`tests`](#tests) |
+| `migrations` | mapping | yes | See [`migrations`](#migrations) |
+| `ci` | mapping | yes | `forge`, `forge_connector` (strings) are validated; see [the other `ci` keys](#keys-the-core-reads-beyond-the-schema) |
+| `graph` | mapping | yes | Code-graph commands (any shape) |
+| `conventions` | list of string | yes | Repository-wide convention docs |
+| `code_roots` | list of string | yes | Path prefixes that hold source code; the write guards protect them |
+| `tracker` | mapping | yes | `name`, `issue_prefix`, `connector` (strings) required; `read`, `children`, `find`, `set_state`, `create` (strings) optional |
+| `reports` | mapping | yes | Language, section titles, fixed sentences and templates of the final result and the pull request (any shape) |
+| `telemetry` | mapping | yes | `receiver_id`, `events_log` (literal strings) |
+| `hooks` | mapping (strict) | no | See [`hooks`](#hooks) |
+| `harness` | mapping | no | `docs: {path, read_in_full}`: the docs of the built-in `harness` environment |
+| `role_skills` | mapping of list of string | no | Project skills per role, merged after the role's process skills |
+| `role_batch_skills` | mapping of mapping of list of string | no | Project skills per role and batch type (`deliverer.deliver`, `revert-planner.assess`) |
+
+## `environments[]`
+
+Every key is required unless marked optional; an unknown key fails the build.
+
+| Key | Type | Holds |
+|---|---|---|
+| `id` | string (literal) | The environment id, unique in the list |
+| `label` | string (literal) | Display name |
+| `tasks_rank` | number (literal) | Order of the environment in task plans |
+| `explore_signal` | string | What in a request points at this environment |
+| `paths` | list of string (literal) | Path prefixes of the environment |
+| `docs` | mapping | `path` (string), `read_in_full` (list of string), `conventions` (string): the docs folder, the docs agents read in full, the conventions doc |
+| `skills` | list | `{topic: string, names: list of string}`: project skills by topic |
+| `test_command` | string | The environment's test command |
+| `checks` | list of string, optional | Extra verification commands of the environment (listed in the generated environment-checks table) |
+| `batch` | mapping | `green_batches`, `strategy`, `parallel` (strings): how the leader splits the green phase |
+| `rules_app` | rank | `false` for no path rules, or the rank of `harness/rules/<id>.md` among the rendered rules |
+| `security_review` | boolean | Whether a diff here launches `reviewer-security` |
+| `domain_design_paths` | list of string | Paths whose design the domain skills govern |
+| `domain_design_skills` | list of string | Those skills |
+| `ui` | mapping, optional | `source` (string): the UI source folder, for environments with screens |
+| `tests` | mapping | Environment test settings, for instance `unit_projects` |
+
+When `tests.verification.harness` exists, the build adds a built-in `harness` environment whose paths are the harness sources and whose docs are `harness.docs`, which is then required (usually `path: .agent-factory/core/`, `read_in_full: [README.md]`).
+
+## `tests`
+
+| Key | Type | Required | Holds |
+|---|---|---|---|
+| `unit` | mapping | yes | `files` (list of string: globs of unit test files), `run_file` (string: the command for one file, with `<file>`) |
+| `support` | list of string | yes | Test support paths (mothers, mocks, fixtures) only the test-writer writes |
+| `ui_evidence_dir` | string | yes | Where UI evidence captures go |
+| `services_check` | string | no | Command that checks the services the integration tests need |
+| `kinds` | list | yes | The project's test kinds, see below; `[]` declares none |
+| `verification` | mapping | yes | See below |
+
+**`tests.kinds[]`**, each:
+
+| Key | Type | Required | Holds |
+|---|---|---|---|
+| `id` | string | yes | Kind id |
+| `environment` | string | yes | Environment id |
+| `files` | list of string | yes | Globs of the kind's test files |
+| `skill` | string | yes | Skill that explains how to write them |
+| `run` | string | yes | Command, run from the repository root, with `<file>…` |
+| `dir` | string | no | Directory the file paths are relative to |
+| `before` | list of string | no | Commands run once before the first `run` that names them |
+| `checks` | list of string | no | Static commands run when the block touched files of the kind (with `<files>`) |
+| `captures` | boolean | yes | The kind produces UI captures |
+| `in_session` | boolean | yes | The test-writer runs it when it writes it; otherwise only the final run does |
+
+**`tests.verification`**:
+
+| Key | Type | Required | Holds |
+|---|---|---|---|
+| `package_typecheck` | string | yes | Type-check command for one package |
+| `dist_packages` | list of string | yes | Packages whose change requires a build before the evidence runs |
+| `dist_build` | string | no | The command that builds them, run once before the first evidence run |
+| `harness_build`, `harness_check`, `harness_test` | string | no | Commands of the harness verification |
+| `harness` | string | no | The full harness verification; its presence adds the `harness` environment |
+
+A key left out means «not configured»: the step that would use it does not run.
+
+## `migrations`
+
+All strings, all required (use `none` when the project has no migrations): `tool`, `folder`, `migration_file`, `lock_file`, `applied_table`, `schema`, `seed`, `codec`, `codec_skill`, `migrate_command`, `skill`, `rollback_runbook`, `rollback_runbook_url`.
+
+## `hooks`
+
+Optional and strict. Each value lists hook names; each name is the script `harness/hooks/<name>.sh`.
+
+| Key | Runs |
+|---|---|
+| `session_start` | On SessionStart |
+| `stop` | On Stop, after any core Stop entry |
+| `global` | Before every tool call of every agent (PreToolUse), and in the Codex dispatcher |
+| `roles` | Mapping of role → hook names, for that role only |
+
+A name that exists both in the core and in `harness/hooks/` fails the build.
+
+## Keys the core reads beyond the schema
+
+These are not type-checked, but the build fails with `unknown project key "<key>"` when a core token names one that is missing. The template binding carries all of them.
+
+| Key | Holds |
+|---|---|
+| `ci` | `forge_cli`, `forge_url`, `service`, `contributing_doc`, `install`, `workflows`, `workflow_files`, `jobs`, `names`, `labels`, `watch_runner`, `base_branch`, `main_branch`, `pre_commit`, `format_files`, `lint_files`, `review_excluded_paths`, and the templates and texts the delivery posts |
+| `tracker` | `team`, `branch_prefix`, `labels` (`harness`, `feature`, `improvement`, `bug`, `refactor`, `chore`), `states` (`in_progress`, `in_review`, `done`, `canceled`, `backlog`, `todo`, `triage`), `backlog` (`name`, `pr_property`, `person_property`) |
+| `reports` | `language`, `language_name`, `sections`, `texts`, `templates` (`summary`, `follow_up`, `rollback`) |
+| `graph` | `unpack`, `install`, `install_fallback`, `branch`, `local`, `covers` |
+| `design` | `system`, `tokens`, `conventions`, `components`, `styles` |
+
+## Tokens in the sources
+
+| Token | Effect |
+|---|---|
+| `{{project:<dotted.key>}}` | The value: a scalar, or a list of scalars joined with `, `; a segment after a list of entries with an `id` selects the entry (`environments.web.paths`) |
+| `{{project-block:<name>}}` on its own line | A generated block (`environment-config`, `batch-strategies`, `test-commands`, `test-kinds`, …) |
+| `{{project-if:<dotted.key>}} <text>` | Keeps `<text>` only when the key exists and is not empty |
+| `{{project-slot:<name>}}` | The content of `harness/slots/<name>.md`, or nothing |
+
+## Minimal shape
+
+The smallest binding the validator accepts. It is useful to read the required keys at a glance; to build, add the keys of the previous section (or start from the template).
+
+```yaml
+product:
+  name: Acme
+  description: an example project
+  agents_title: Acme
+  per_developer_connectors: []
+toolchain:
+  package_manager: pnpm
+  unit_test_runner: vitest
+environments: []
+test_commands: []
+tests:
+  unit:
+    files: []
+    run_file: pnpm vitest run <file>
+  support: []
+  ui_evidence_dir: ui-evidence/
+  kinds: []
+  verification:
+    package_typecheck: pnpm tsc --noEmit
+    dist_packages: []
+migrations:
+  tool: none
+  folder: none
+  migration_file: none
+  lock_file: none
+  applied_table: none
+  schema: none
+  seed: none
+  codec: none
+  codec_skill: none
+  migrate_command: none
+  skill: none
+  rollback_runbook: none
+  rollback_runbook_url: none
+ci:
+  forge: GitHub
+  forge_connector: github
+graph: {}
+conventions: []
+code_roots:
+  - src/
+tracker:
+  name: GitHub Issues
+  issue_prefix: '#'
+  connector: github
+reports: {}
+telemetry:
+  receiver_id: acme
+  events_log: ~/.cache/acme/otel-events.jsonl
+```
+
+## Complete example
+
+The template binding [`evals/fixture/harness/project.yaml`](../evals/fixture/harness/project.yaml) is a complete binding of a small pnpm monorepo with five environments; `init` copies it into a new project. One environment from it:
+
+```yaml
+environments:
+  - id: web
+    label: Web
+    tasks_rank: 2
+    explore_signal: Web views and the texts they render
+    paths:
+      - apps/web/
+    docs:
+      path: apps/web/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills:
+      - topic: views
+        names:
+          - web-views
+      - topic: HTTP contracts
+        names:
+          - shared-schemas
+    test_command: pnpm test
+    checks:
+      - pnpm biome check apps/web
+      - pnpm test
+    batch:
+      green_batches: 1 fixed
+      strategy: Contract → red → Implementation → close
+      parallel: No (sequential dependencies)
+    rules_app: 0
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    ui:
+      source: apps/web/src
+    tests:
+      unit_projects: []
+```

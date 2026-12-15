@@ -1,0 +1,90 @@
+# Getting started
+
+This guide installs Agent Factory into an existing repository and takes it to a first reviewed pull request.
+
+## 1. Check the requirements
+
+| Requirement | Why |
+|---|---|
+| Node `>=22` | Runs the CLI (`init`, `update`, `build`, `check`) and the bundled scripts in `.agent-factory/bin/` |
+| git | The project root is `git rev-parse --show-toplevel` of the working directory |
+| bash and `jq` | The hooks are bash scripts; the write and verification guards read the tool input with `jq` and block when it is missing |
+| Claude Code and/or Codex | They run the agents |
+| Read access to `alex129/agent-factory` | `npx github:alex129/agent-factory#<tag>` fetches the package from GitHub |
+| A tracker and a forge reachable by the agents | The binding names the tools that read and move issues and the forge CLI (for instance `gh`) the delivery uses |
+
+The project itself needs no dependency for the harness: the scripts are bundled with their dependencies.
+
+## 2. Install the core
+
+From the repository root, on a clean working tree:
+
+```bash
+npx github:alex129/agent-factory#v2.0.0 init
+```
+
+Use the latest tag from the [releases page](https://github.com/alex129/agent-factory/releases). `init`:
+
+1. copies the core into `.agent-factory/core/` and the bundled scripts into `.agent-factory/bin/`, and writes `.agent-factory/core.sha256` and `.agent-factory/version`;
+2. when `harness/project.yaml` does not exist yet, copies your previous agent files (`CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/`, `.codex/`) to `.agent-factory/previous/` and writes a template binding and instructions in `harness/`;
+3. builds every generated output and prints `agent-factory init -> abre Claude y ejecuta /setup`.
+
+The template binding describes a made-up project (environments `backend`, `web`, `mobile`, `integrations`, `shared`). It builds, but it is not yours yet.
+
+## 3. Run `/setup`
+
+Open Claude Code in the repository and run `/setup`. It runs only when you call it (`disable-model-invocation: true`) and works in six steps:
+
+1. **Read the project**: environments, paths, commands, CI, docs, dependencies.
+2. **Ask** for what it could not read: the issue tracker, the per-developer connectors, the convention template per environment.
+3. **Write** `harness/project.yaml`, `harness/instructions.md` and `harness/rules/<env>.md` with the facts it found.
+4. **Offer the convention templates** (see [Templates](templates.md)) and copy only what you accept.
+5. **Register** skills, hooks and slots.
+6. **Build and check**.
+
+Review the result as you would any configuration change: every value of `harness/project.yaml` is described in [Configuration](configuration.md).
+
+## 4. Commit
+
+Commit the sources and the generated outputs together:
+
+- sources: `harness/`, `.agents/skills/` (if any);
+- core copy: `.agent-factory/` (`previous/` is git-ignored);
+- generated: `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, `apps/<env>/AGENTS.md`, `.gitattributes`, `.gitignore`.
+
+Add the drift check to CI so a hand edit or a forgotten build fails the pipeline:
+
+```bash
+node .agent-factory/bin/check.mjs
+```
+
+## 5. Explore an idea
+
+```text
+/explore add a CSV export to the orders list
+```
+
+`/explore` is a thinking partner. It researches what the product does today, writes an exploration note under `.agent-runs/explorations/` (never committed), has the `proposal-reviewer` review the plan, and ends by creating the tracker issue: acceptance criteria and the plan in the issue's agent notes, or an epic with up to four independent sub-issues.
+
+## 6. Implement the issue
+
+```text
+/task <ISSUE-ID>
+```
+
+The `leader` creates the task branch, plans the batches, runs the test-first cycle, the verification and the review panel, and delivers a pull request. Useful flags:
+
+| Flag | Effect |
+|---|---|
+| `--no-pr` | Stop at the final result: commits only when you ask, no push, no pull request |
+| `--all` | On an epic of independent sub-issues, implement the whole epic in one block and one pull request instead of listing the sub-issues |
+
+## 7. Keep it up to date
+
+```bash
+npx github:alex129/agent-factory#<new tag> update
+node .agent-factory/bin/build.mjs
+node .agent-factory/bin/check.mjs
+```
+
+Review the regenerated diff and commit it. See [CLI](cli.md) and [Troubleshooting](troubleshooting.md).

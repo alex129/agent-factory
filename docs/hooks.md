@@ -1,0 +1,78 @@
+# Hooks
+
+Hooks are what make the roles' limits real: a prompt asks an agent to stay in its lane, a hook refuses the tool call when it does not. The core hooks live in [`hooks/`](../hooks) and are wired from [`roles.yaml`](../roles.yaml); the build writes them into `.claude/settings.json` (Claude Code) and into the dispatcher `.codex/hooks/dispatch.sh` (Codex). The guards refuse a call with exit code `2` and a `Blocked: …` message that tells the agent what to do instead (on Claude Code, `danger-guard` answers with a permission decision instead).
+
+Most hooks need `bash` and `jq`; those that inspect a write or a command block it when `jq` (or `node`, for the ones written in Node) is missing, instead of letting it through. The hooks that read project facts read the generated `.agent-factory/binding.json`.
+
+## Which hooks run where
+
+| Hook | Event | Runs for |
+|---|---|---|
+| `danger-guard` | before a tool call | every agent |
+| `record-agent-session` | prompt submit, stop, sub-agent start and stop | every session |
+| `start-otel-receiver` | session start | every session |
+| `require-report` | sub-agent handback | every sub-agent except `Explore` |
+| `block-source-writes` | before a tool call | `leader` and every read-only role |
+| `block-non-progress-writes` | before a tool call | the read-only roles: `reviewer`, `reviewer-security`, `design-reviewer`, `finding-verifier`, `proposal-reviewer`, `revert-planner`, `deliverer`, `explore`, `verify-runner` |
+| `block-verification` | before a tool call | the read-only roles except `verify-runner` |
+| `block-unscoped-runs` | before a tool call | `implementer`, `test-writer` |
+| `block-test-writes` | before a tool call | `implementer` |
+
+## What each hook blocks, and why
+
+### `danger-guard`
+
+Irreversible shell commands. It unwraps the command (quotes, `bash -c`, chained segments) and matches each segment against these rules:
+
+| Rule | Blocks | Why |
+|---|---|---|
+| `git-reset-hard` | `git reset --hard` | Throws away uncommitted work and moves the branch with no undo |
+| `git-push-force` | `git push --force` (and `--force-with-lease`) | Overwrites shared remote history |
+| `git-push-delete` | Deleting a remote branch | Deletes a branch on the remote |
+| `git-clean` | `git clean` that deletes | Permanently deletes untracked files |
+| `git-discard-all` | Discarding every change in the working tree | No way back for uncommitted work |
+| `git-branch-force-delete` | `git branch -D` | Deletes a branch even when its work was never merged |
+| `recursive-delete-dangerous` | `rm -r` of the home directory, the repository or an ancestor, a `.git` directory, or an unprovable glob | Unrecoverable deletion outside the work |
+| `recursive-delete-unprovable` | `rm -r` of a target held in a variable or command substitution | It cannot be proven safe before it runs |
+| `cd-with-redirection` | `cd` plus an output redirection in one command | A shape that triggers a manual approval prompt no setting can silence |
+| `prisma-reset` | `prisma migrate reset`, `prisma db push --force-reset` or `--accept-data-loss` | Drops and recreates the database |
+| `sql-drop` | `DROP DATABASE/SCHEMA/TABLE` or `TRUNCATE` through `psql` / `mysql` | Drops or empties data |
+| `infra-destroy` | `terraform destroy`, removing Docker volumes, `docker compose down -v` | Destroys infrastructure or data volumes |
+
+Each message names a safe alternative. `recursive-delete-unprovable` and `cd-with-redirection` are always denied. On Claude Code the others ask for confirmation in an attended session and are denied in an unattended one (a cloud session without a person watching). On Codex, whose hooks can only deny, they are denied with a message telling the agent to ask the person in chat to run the command. When a command is denied, the leader records a Doubt and continues without it.
+
+### `block-source-writes`
+
+Writes to a code root (`code_roots` of the binding) from the shell: redirections, `tee`, `sed -i`, `cp`/`mv`, and `apply_patch` targets. The leader orchestrates and reviewers review; code changes go to the implementer. Two exceptions pass: a single quoted heredoc that writes one report under `.agent-runs/`, and the log redirection of the final verification run. Without a readable binding, every write-shaped command is blocked.
+
+### `block-non-progress-writes`
+
+Any file write (Write, Edit, notebook edit, `apply_patch`) outside `.agent-runs/`. The read-only roles write only their reports.
+
+### `block-verification`
+
+Test, type-check and lint commands (`pnpm test`, `tsc`, `vitest`, `jest`, `playwright test`, `eslint`, `biome check`, `pytest`, `cargo test`, `go test`, `ruff check` and more). Verification belongs to the `verify-runner`, which the leader launches once the batches are done; the others read its report. The Biome formatter in write mode passes: it fixes formatting, it is not a gate.
+
+### `block-unscoped-runs <role>`
+
+For the implementer and the test-writer, the same verification commands are allowed only in the scoped shapes the binding defines (one unit test file with `tests.unit.run_file`, one evidence title on one evidence file). Unscoped runs, directories or globs, extra flags, package selectors, the root type-check, package test scripts and integration or e2e suites are refused: scoped checks are feedback, and the block-level verification is the leader's.
+
+### `block-test-writes`
+
+Implementer writes to test files or test support (`tests.support`, the unit and kind test files of the binding), including writes through redirections, `cp`, and `git` commands that restore paths. The implementer makes the red tests pass without editing them; tests are the test-writer's job.
+
+### `require-report`
+
+A sub-agent handback that does not follow the reply contract: the first line must be `<done|blocked|intent|APPROVED|CHANGES_REQUESTED> -> <path>`, the path a `.md` report under `.agent-runs/` that exists and is no longer `Status: in progress`, and the message at most five lines. This keeps the leader reading reports, not chat.
+
+### `record-agent-session` and `start-otel-receiver`
+
+They block nothing. `record-agent-session` records the session for the token metrics, and only while `.agent-runs/tokens.md` exists. `start-otel-receiver` starts the local OpenTelemetry receiver (`.agent-factory/bin/otel-receiver.mjs`) in the background when it is not already answering. Both exit quietly when `node` is missing.
+
+## Project hooks
+
+A project adds its own hooks as `harness/hooks/<name>.sh` and declares them in the binding (`hooks.session_start`, `hooks.stop`, `hooks.global`, `hooks.roles.<role>`; see [Configuration › `hooks`](configuration.md#hooks)). Claude Code runs core hooks from `$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks` and project hooks from `$CLAUDE_PROJECT_DIR/harness/hooks`; the Codex dispatcher does the same. A name in both places fails the build.
+
+## Third-party code
+
+`hooks/lib/danger-guard.mjs` and `hooks/lib/shell-unwrap.mjs` are ported from `rsc-harness` (MIT); see [`hooks/lib/LICENSE.rsc-harness`](../hooks/lib/LICENSE.rsc-harness) and the README's [Third-party code in the guard](../README.md#third-party-code-in-the-guard).

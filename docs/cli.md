@@ -1,0 +1,75 @@
+# CLI
+
+```text
+usage: agent-factory <init|update|build|check> [--from <dir>] [<tag>]
+```
+
+Run it with `npx` from GitHub, pinned to a release tag:
+
+```bash
+npx github:alex129/agent-factory#v2.0.0 <command>
+```
+
+Inside a project that already has the core, `build` and `check` also run from the bundled copies, without `npx`:
+
+```bash
+node .agent-factory/bin/build.mjs
+node .agent-factory/bin/check.mjs
+```
+
+The project root is `git rev-parse --show-toplevel` of the working directory, or the working directory itself outside a git repository.
+
+## Options
+
+| Option | Commands | Effect |
+|---|---|---|
+| `--from <dir>` | `init`, `update` | Copy the core from a local folder (a checkout of this repository) instead of the package `npx` ran; the recorded version is `local` |
+| `<tag>` | `init`, `update` | Sets the version written to `.agent-factory/version`. It does not choose what is copied: the core always comes from the package that runs (pick it with `#<tag>` in the `npx` call) or from `--from` |
+
+## `init`
+
+Installs the core into a project.
+
+1. Runs `update`.
+2. Only when `harness/project.yaml` does not exist: copies `CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/` and `.codex/` to `.agent-factory/previous/`, then writes the template binding and instructions into `harness/` (the template's environments get `rules_app: false`, its `role_skills` is dropped and its `role_batch_skills` lists are emptied).
+3. Runs `build`.
+4. Only when it wrote the template: prints `agent-factory init -> abre Claude y ejecuta /setup`.
+
+In a project that already has a binding, `init` is `update` plus `build`.
+
+## `update`
+
+Replaces the installed core:
+
+- `.agent-factory/core/`: `roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `templates/`, `roles.yaml` and `README.md` of the source, without test files (`*.test.mjs`);
+- `.agent-factory/bin/`: the bundled entry points `build.mjs`, `check.mjs`, `ctx.mjs`, `run-metrics.mjs`, `watch-run.mjs`, `review-consolidate.mjs`, `otel-receiver.mjs`, `diff-size.mjs` (esbuild bundles, `yaml` included);
+- `.agent-factory/core.sha256`: the manifest `check` verifies the core against;
+- `.agent-factory/version`: the `<tag>` argument, else the package version, else `local` with `--from`.
+
+It prints `agent-factory update -> .agent-factory/core at <version>`. It never touches `harness/`, `.agents/skills/` or the generated outputs: run `build` next.
+
+## `build`
+
+Regenerates every output from `.agent-factory/core/`, `harness/` and `.agents/skills/` (see [Concepts › Generated outputs](concepts.md#generated-outputs)), overwriting the generated files and deleting generated files that no longer have a source. It prints `agent-factory build -> <n> files written` (`harness:build -> …` from `node .agent-factory/bin/build.mjs`).
+
+It fails, naming the file and the key or token, on an invalid binding, an unknown `{{project:…}}` key, an unknown project block or slot, any `{{…}}` left after rendering, an unknown skill, a batch skill outside its role's skills, or a skill or hook name that exists in both the core and the project.
+
+## `check`
+
+Verifies, in order, and stops at the first group that fails:
+
+1. the installed core matches `.agent-factory/core.sha256`;
+2. a fresh build in memory matches every committed generated file byte for byte (drift);
+3. no skill description is truncated by YAML (a plain scalar containing ` #`);
+4. no generic text (core roles, process skills, providers) names a project term of the binding (product, tracker, issue prefix, an environment or docs path), and no core role names a toolchain term (package manager, unit test runner).
+
+On success it prints three `harness:check ok -> …` lines.
+
+## Exit codes
+
+| Code | When |
+|---|---|
+| `0` | The command succeeded |
+| `1` | Any failure: unknown or missing command (the message repeats the usage line), invalid binding, build error, or a failed check. The error is printed to stderr as `agent-factory: <message>` |
+
+`node .agent-factory/bin/check.mjs` exits `1` on a failed check; `node .agent-factory/bin/build.mjs` exits non-zero on an uncaught build error.
