@@ -112,14 +112,14 @@ pnpm harness:build
 | Template | Ships |
 |---|---|
 | `base` | `instructions.md`: a `## Simplicity` section, no code comments, conventional commits; appended to `harness/instructions.md`, for any language |
-| `ts-backend` | `docs/architecture.md`, `docs/conventions.md`, a `biome.json` and 12 GritQL rules in `biome/` |
+| `ts-backend` | `docs/architecture.md`, `docs/conventions.md`, a `biome.json` and 14 GritQL rules in `biome/` |
 | `ts-web` | `docs/architecture.md`, `docs/conventions.md`, a `biome.json` and 13 GritQL rules |
 | `ts-mobile` | `docs/architecture.md`, `docs/conventions.md`, a `biome.json` and 11 GritQL rules |
 | `ts-shared` | `docs/conventions.md`, a `biome.json` and 4 GritQL rules |
 
 Each TS template also has `rule-tests/` (a failing and a passing sample per rule), which the package tests run and `/setup` never copies. The docs mark each convention a rule enforces with `Enforced by: Biome · <rule>`; the `.grit` messages carry the `@@DOCS@@` marker, which `/setup` replaces with the environment's docs path.
 
-`/setup` picks the stack from the dependencies (`fastify` or `@prisma/client` → `ts-backend`, `next` → `ts-web`, `@capacitor/core` → `ts-mobile`, a package with only `zod` → `ts-shared`; otherwise only `base`). It copies the docs and sets `docs.read_in_full` and `docs.conventions`. Where Biome 2.x is a devDependency it merges the `biome.json` into the one governing the environment and copies the rules; otherwise it copies only the docs without their `Enforced by` lines. A half-built environment that already has conventions docs gets nothing.
+`/setup` picks the stack from the dependencies (`fastify` or `@prisma/client` → `ts-backend`, `next` → `ts-web`, `@capacitor/core` → `ts-mobile`, a package with only `zod` → `ts-shared`; otherwise only `base`). It copies the docs and sets `docs.read_in_full` and `docs.conventions`. Where Biome 2.x is a devDependency it merges the `biome.json` into the one governing the environment and copies the rules; otherwise it copies only the docs without their `Enforced by` lines. A half-built environment that already has conventions docs gets nothing. Accepting `ts-backend` also adds `query-criteria@0.1.1` and `named-di@0.1.1` to the environment's `dependencies` with the detected package manager (nothing when already present).
 
 `/setup` installs the skills `deterministify` and `create-rule` from [CodelyTV/agent-harness](https://github.com/CodelyTV/agent-harness) (MIT) with the `skills` CLI (`npx -y skills@latest add codelytv/agent-harness -s deterministify -s create-rule -p -y -a codex --copy`), recorded in `skills-lock.json`; they update with `npx -y skills@latest update -p -y`. It ends by listing `/deterministify docs <paths>` for new environments and `/deterministify <paths>` for half-built ones, and never runs it.
 
