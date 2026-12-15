@@ -1,0 +1,6 @@
+language js
+
+TsEnumMember(initializer=JsInitializerClause(expression=JsStringLiteralExpression() as $value)) as $member where {
+	not $value <: r"^['\"][A-Z0-9_]+['\"]$",
+	register_diagnostic(span=$value, message="A domain enum value is UPPERCASE: `ACTIVE = 'ACTIVE'` (@@DOCS@@/conventions.md › Enums).", severity="error")
+}

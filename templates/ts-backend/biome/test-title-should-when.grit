@@ -1,0 +1,31 @@
+language js
+
+or {
+	`$fn($title, $...)` where {
+		$fn <: or {
+			`it`,
+			`test`,
+			`it.only`,
+			`it.skip`,
+			`test.only`,
+			`test.skip`
+		}
+	},
+	`$each($table)($title, $...)` where {
+		$each <: or {
+			`it.each`,
+			`test.each`,
+			`it.only.each`,
+			`it.skip.each`,
+			`test.only.each`,
+			`test.skip.each`
+		}
+	}
+} where {
+	$title <: or {
+		JsStringLiteralExpression(),
+		JsTemplateExpression()
+	},
+	not $title <: r"^['\"`]should .+ when .+['\"`]$",
+	register_diagnostic(span=$title, message="Test title must follow `should...when...` (@@DOCS@@/conventions.md, Testing rule 4).", severity="error")
+}
