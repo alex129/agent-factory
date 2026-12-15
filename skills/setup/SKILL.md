@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Set up the agent harness
 
-`agent-factory init` copied the core into `.agent-factory/core/`, wrote a template binding in `harness/` and built it. The template describes a made-up project: this procedure replaces it with the facts of this one. The core reference is `.agent-factory/core/README.md` (read › What a project provides and › Project binding before step b).
+`agent-factory init` copied the core into `.agent-factory/core/`, wrote a neutral template binding in `harness/` and built it. The template has placeholder values: this procedure replaces them with the facts of this project. The core reference is `.agent-factory/core/README.md` (read › What a project provides and › Project binding before step b).
 
 Never edit `.agent-factory/` or a generated file (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, `apps/*/AGENTS.md`). The sources are `harness/` and `.agents/skills/`.
 
@@ -15,6 +15,7 @@ Never edit `.agent-factory/` or a generated file (`CLAUDE.md`, `AGENTS.md`, `.cl
 Read what the project already says about itself, before asking anything:
 
 - `.agent-factory/previous/` (the agent files the project had: `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`), for its rules, commands and conventions.
+- `.agent-factory/previous/harness/` (the harness the project had when it was invalid and `init` set it aside) and `.agent-factory/previous/.agents/skills/` (the copies of core skills `init` moved out of `.agents/skills/`), for the facts and the project skills they carry.
 - The package manifests, the lockfile and the workspace layout (the environments are the deployable apps and packages), the test configuration (the unit test runner, its project names, the integration and e2e suites), the CI workflows (the forge, the jobs, the base branch) and the contributing docs.
 - Each environment's docs folder, if any (its architecture and conventions docs become `docs.read_in_full` and `docs.conventions`).
 - Each environment's dependencies (its `package.json` and the root one) and the versioned code files under its paths, to choose its template in step d.
@@ -26,7 +27,7 @@ Write down each fact with the file it came from. A fact you cannot find is a que
 Ask the user, in one message, for only the missing facts, each with your best reading as the default so they can answer «ok»:
 
 - the product name and a one-line description, and the language of the final reports;
-- the issue tracker (its name, team, issue prefix, branch prefix, the labels `harness`, `feature`, `improvement`, `bug`, `refactor` and `chore`, the states, and the tools that read, list, find, create and move an issue) or «none»;
+- the issue tracker (its name, team, issue prefix, the project new issues go to (optional, `tracker.project`), branch prefix, the labels `harness`, `feature`, `improvement`, `bug`, `refactor` and `chore`, the states, and the tools that read, list, find, create and move an issue) or «none»;
 - the environments, each with its paths, the command that runs its tests, its quick checks, and whether it has a UI (`ui.source`);
 - per environment, the convention template of step d (the stack you detected, or only `base`) and its state, new or half-built, each with your reading as the default;
 - the commands that run an integration, e2e or UI-evidence suite, if any (the test kinds);
@@ -35,6 +36,8 @@ Ask the user, in one message, for only the missing facts, each with your best re
 Do not ask what the repository answers, and do not ask for anything the flow does not read.
 
 ## c. Write the binding, the instructions and the rules
+
+You, the leader, have no `Write` or `Edit`: you write the full content of each file below as a draft `.agent-runs/setup_<n>.md` (one draft per destination file) with a quoted-heredoc `cat > .agent-runs/setup_<n>.md <<'EOF'`. Steps c to e end in one `implementer` launched with an inline `--- CONTEXT DIGEST ---` (Intent, Conventions: None, Skills: None) whose tasks are the list `draft -> destination` and the copies of step d; it copies each draft to its destination and writes its report to `.agent-runs/setup_impl.md`. Never write a destination file yourself.
 
 - `harness/project.yaml`: replace every value of the template with the project's. Keep the keys the template has; fill what step a and b found, and leave `role_skills` and `role_batch_skills` empty until step e. Follow › Project binding of the core README for the keys, the tokens and the literal-only keys.
 - `harness/instructions.md`: the repo-wide rules the project already states (move them from the previous `CLAUDE.md` or `AGENTS.md`), including a `## Simplicity` section: the smallest change that meets the goal, the standard tool used as it is, and no scripts, checks, conditions, configuration or abstractions of its own unless the task declares a concrete need. The roles and the `explore` and `create-issue` skills cite that rule by name. Step d appends the `base` template to this file and its `## Simplicity` satisfies this requirement: keep one section, reconciling the two bullets when the project already had its own.
@@ -55,6 +58,8 @@ The templates live in `.agent-factory/core/templates/`: `base` (an `instructions
 - Append `templates/base/instructions.md` to `harness/instructions.md`; its `## Simplicity` is the one of step c, with no duplicate section.
 - Install the CodelyTV skills `deterministify` and `create-rule` with `npx -y skills@latest add codelytv/agent-harness -s deterministify -s create-rule -p -y -a codex --copy`, unless both already exist in `.agents/skills/`. With no network, say so and leave the command for the user. They update with `npx -y skills@latest update -p -y`.
 
+The copies and the commands of this step that write files are tasks of the same implementer batch: the `add` of `query-criteria` and `named-di` into `package.json` and the lockfile, and the `npx -y skills@latest add ...` into `.agents/skills/`.
+
 Never install Biome or any linter, and never run `deterministify`: it is `disable-model-invocation: true`, so you only list it in step f.
 
 ## e. Register skills, hooks and slots
@@ -65,6 +70,6 @@ Never install Biome or any linter, and never run `deterministify`: it is `disabl
 
 ## f. Build and check
 
-Run `node .agent-factory/bin/build.mjs`, then `node .agent-factory/bin/check.mjs`. A build error names the file and the key: fix the source and run both again until they pass. Then show the user the list of files you wrote and the questions you had to answer with a default, and tell them to review `harness/project.yaml` and commit the generated outputs together with `harness/` and `.agent-factory/`.
+Run `node .agent-factory/bin/build.mjs`, then `node .agent-factory/bin/check.mjs`. A build or check error names the file and the key: send it to an implementer batch (report `.agent-runs/setup_impl.md`, the same implementer or a new one) to fix the source, and run both again until they pass. Then show the user the list of files you wrote and the questions you had to answer with a default, and tell them to review `harness/project.yaml` and commit the generated outputs together with `harness/` and `.agent-factory/`.
 
 End by listing the commands the user runs next, never running them: `/deterministify docs <docs paths>` for each new environment, and `/deterministify <paths>` for each half-built one (its code paths), so that the conventions become deterministic rules.

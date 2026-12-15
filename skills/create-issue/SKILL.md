@@ -192,6 +192,7 @@ If the user approves (option 1):
   - `description`: the written description
   - `labels`: the determined labels
   - `priority`: the suggested priority
+  {{project-if:tracker.project}} - `project`: "{{project:tracker.project}}"
 - Confirm the creation:
 
 ```
