@@ -1,0 +1,9 @@
+language js
+
+or {
+	TsAsExpression(ty=$target),
+	TsTypeAssertionExpression(ty=$target)
+} as $cast where {
+	$target <: r"^ReturnType\s*<\s*typeof\s+(?:[A-Za-z_$][\w$]*\.)*use[A-Z][\w$]*(?:\s*<.*>)?\s*>$",
+	register_diagnostic(span=$cast, message="Do not cast a partial mock to `ReturnType<typeof useX>`; mock the hook with a typed factory or typed hoisted state instead (@@DOCS@@/conventions.md › Testing 1).", severity="error")
+}

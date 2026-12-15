@@ -1,0 +1,6 @@
+language js
+
+`$client.clear()` as $call where {
+	$client <: r"(?:^|\.)queryClient$",
+	register_diagnostic(span=$call, message="Do not call queryClient.clear() in web code: invalidate or remove the specific query keys (@@DOCS@@/conventions.md › Hooks).", severity="error")
+}

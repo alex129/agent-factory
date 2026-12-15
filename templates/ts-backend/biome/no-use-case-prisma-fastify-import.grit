@@ -1,0 +1,6 @@
+language js
+
+JsModuleSource() as $source where {
+	$source <: r"^['\"](?:@prisma/client|fastify|@fastify/)[^'\"]*['\"]$",
+	register_diagnostic(span=$source, message="A use case never imports @prisma/client or fastify: depend on a domain contract and let the infrastructure layer own the framework (@@DOCS@@/architecture.md › Hexagonal Boundaries).", severity="error")
+}

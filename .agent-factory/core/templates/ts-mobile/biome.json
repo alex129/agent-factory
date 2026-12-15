@@ -1,0 +1,69 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended",
+			"style": {
+				"useImportType": "off",
+				"noNonNullAssertion": "error"
+			},
+			"complexity": {
+				"noStaticOnlyClass": "off"
+			},
+			"correctness": {
+				"noUnusedPrivateClassMembers": "off"
+			},
+			"performance": {
+				"noBarrelFile": "error",
+				"noReExportAll": "error"
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["**"],
+			"plugins": ["./biome/no-zod-native-enum.grit"]
+		},
+		{
+			"includes": ["src/**", "tests/**"],
+			"plugins": ["./biome/no-hardcoded-query-key.grit"]
+		},
+		{
+			"includes": ["src/**", "!**/*.test.ts", "!**/*.test.tsx"],
+			"plugins": ["./biome/no-client-response-parse.grit"]
+		},
+		{
+			"includes": ["src/**"],
+			"plugins": ["./biome/no-deep-relative-import.grit"]
+		},
+		{
+			"includes": ["src/**"],
+			"plugins": ["./biome/no-on-mouse-down.grit"]
+		},
+		{
+			"includes": ["src/features/*/helpers/**"],
+			"plugins": ["./biome/no-exported-helper-function.grit"]
+		},
+		{
+			"includes": ["**"],
+			"plugins": ["./biome/no-stub-global.grit"]
+		},
+		{
+			"includes": ["e2e/**/*.integration.test.ts"],
+			"plugins": ["./biome/no-file-level-serial.grit"]
+		},
+		{
+			"includes": ["e2e/**/*.integration.test.ts"],
+			"plugins": ["./biome/no-e2e-skip-or-retries.grit"]
+		},
+		{
+			"includes": ["e2e/**/*.integration.test.ts"],
+			"plugins": ["./biome/no-e2e-time-waits.grit"]
+		},
+		{
+			"includes": ["e2e/**/*.integration.test.ts"],
+			"plugins": ["./biome/no-e2e-string-locator.grit"]
+		}
+	]
+}

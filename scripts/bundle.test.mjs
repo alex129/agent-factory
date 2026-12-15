@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { bundleEntryPoints } from './bundle.mjs';
+import { createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
+
+after(disposeFixtureProjects);
+
+const ENTRY_POINTS = ['ctx.mjs', 'run-metrics.mjs'];
+const MISSING_DEPENDENCY = /ERR_MODULE_NOT_FOUND|Cannot find (package|module)/;
+
+describe('bundleEntryPoints', () => {
+	function bundle() {
+		const outDir = createTempDir('af-bundle');
+		bundleEntryPoints({ coreDir: PACKAGE_DIR, outDir });
+		return outDir;
+	}
+
+	test('should write each entry point as a file of the output directory', async () => {
+		const outDir = bundle();
+		for (const entry of ENTRY_POINTS) assert.ok(existsSync(join(outDir, entry)), `${entry} was not bundled`);
+	});
+
+	test('should inline yaml so no bundled entry point imports it', async () => {
+		const outDir = bundle();
+		for (const entry of ENTRY_POINTS) {
+			assert.doesNotMatch(readFileSync(join(outDir, entry), 'utf8'), /from\s*['"]yaml['"]|require\(['"]yaml['"]\)/, `${entry} imports yaml`);
+		}
+	});
+
+	for (const entry of ENTRY_POINTS) {
+		test(`should run ${entry} with node from a directory with no node_modules`, async () => {
+			const outDir = bundle();
+			const isolated = createTempDir('af-isolated');
+			const result = spawnSync(process.execPath, [join(outDir, entry), '--help'], { cwd: isolated, encoding: 'utf8' });
+			assert.doesNotMatch(`${result.stderr}${result.stdout}`, MISSING_DEPENDENCY);
+			assert.equal(result.error, undefined);
+		});
+	}
+});

@@ -1,0 +1,6 @@
+language js
+
+`$receiver.$method($args)` as $call where {
+	$method <: r"^\$transaction$",
+	register_diagnostic(span=$call, message="Do not call $transaction in a repository: a transaction spans aggregates and belongs to the use case's transactional write (@@DOCS@@/conventions.md › Transactional Writes).", severity="error")
+}

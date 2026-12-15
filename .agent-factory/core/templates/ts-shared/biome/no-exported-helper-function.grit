@@ -1,0 +1,5 @@
+language js
+
+JsExport(export_clause=JsFunctionDeclaration()) as $export where {
+	register_diagnostic(span=$export, message="Do not export a function from a helper: write a static class with a private constructor (@@DOCS@@/conventions.md › Static Helper Classes).", severity="error")
+}

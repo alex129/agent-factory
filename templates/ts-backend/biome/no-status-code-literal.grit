@@ -1,0 +1,18 @@
+language js
+
+or {
+	`$_.code($status)` where { $status <: JsNumberLiteralExpression() },
+	`$_.status($status)` where { $status <: JsNumberLiteralExpression() },
+	JsPropertyObjectMember(name=$key, value=$status) where {
+		$key <: `statusCode`,
+		$status <: JsNumberLiteralExpression()
+	},
+	JsPropertyObjectMember(name=$key, value=JsObjectExpression(members=$members)) where {
+		$key <: `response`,
+		$members <: some JsPropertyObjectMember(name=$status) where {
+			$status <: r"^[0-9]+$"
+		}
+	}
+} where {
+	register_diagnostic(span=$status, message="Do not write a numeric HTTP status in backend HTTP code: use `StatusCodes.X` from `http-status-codes` (@@DOCS@@/conventions.md, HTTP Status Codes rule 1).", severity="error")
+}

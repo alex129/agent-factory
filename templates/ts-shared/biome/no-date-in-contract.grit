@@ -1,0 +1,14 @@
+language js
+
+or {
+	`z.date($args)` as $call,
+	`$schema.transform($fn)` as $call where {
+		$fn <: contains or {
+			`new Date($_)`,
+			`Date.parse($_)`,
+			`Date.UTC($_)`
+		}
+	}
+} where {
+	register_diagnostic(span=$call, message="HTTP contracts carry dates as ISO strings: use z.iso.datetime() / z.iso.date() and no z.date() nor .transform() that builds a Date; the backend converts inside the use case. Convention: @@DOCS@@/conventions.md › HTTP Contracts (Dates are ISO strings).", severity="error")
+}

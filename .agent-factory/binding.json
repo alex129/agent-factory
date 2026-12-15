@@ -1,0 +1,31 @@
+{
+	"code_roots": [
+		"bin/",
+		"scripts/",
+		"hooks/",
+		"evals/"
+	],
+	"environments": [],
+	"tests": {
+		"unit": {
+			"files": [
+				"bin/*.test.mjs",
+				"scripts/**/*.test.mjs",
+				"evals/*.test.mjs"
+			],
+			"run_file": "node --test <file>"
+		},
+		"support": [
+			"scripts/fixture-project.mjs"
+		],
+		"ui_evidence_dir": "ui-evidence/",
+		"kinds": [],
+		"verification": {
+			"package_typecheck": "node --check <file>"
+		}
+	},
+	"ci": {
+		"lint_files": "pnpm biome lint <file> <file> …",
+		"format_files": "pnpm biome check --write --files-ignore-unknown=true --no-errors-on-unmatched <file> <file> …"
+	}
+}

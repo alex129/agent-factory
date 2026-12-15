@@ -1,0 +1,11 @@
+language js
+
+`test.describe.configure($args)` as $call where {
+	$args <: contains `mode: 'serial'`,
+	$call <: not within or {
+		JsArrowFunctionExpression(),
+		JsFunctionExpression(),
+		JsFunctionDeclaration()
+	} ,
+	register_diagnostic(span=$call, message="Do not configure serial mode for the whole file: declare it per describe with test.describe.serial and only for steps that consume what the previous step created in the UI. Convention: @@DOCS@@/conventions.md › E2E rule 6.", severity="error")
+}

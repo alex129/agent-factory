@@ -1,0 +1,12 @@
+language js
+
+or {
+	`$page.waitForTimeout($args)` as $call,
+	`setTimeout($args)` as $call,
+	`$page.waitForLoadState($state)` as $call where {
+		$state <: r"[\s\S]*networkidle[\s\S]*"
+	},
+	`await $request.response()` as $call
+} where {
+	register_diagnostic(span=$call, message="Do not wait by time or on the network in an e2e spec: use web-first assertions, waitForURL or waitForResponse, never waitForTimeout, setTimeout, waitForLoadState('networkidle') or await request.response(). Convention: @@DOCS@@/conventions.md › E2E rule 4.", severity="error")
+}

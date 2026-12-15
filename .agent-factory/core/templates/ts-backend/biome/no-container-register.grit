@@ -1,0 +1,5 @@
+language js
+
+`container.register($...)` as $call where {
+	register_diagnostic(span=$call, message="Register a use case with container.registerByName(NAME, Class, deps), not container.register(Class, deps) (@@DOCS@@/conventions.md, Use Case Registration).", severity="error")
+}

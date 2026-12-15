@@ -1,0 +1,13 @@
+evals/results/
+node_modules/
+
+# BEGIN harness-generated (managed by .agent-factory/bin/build.mjs)
+.agent-factory/previous/
+.codex/sessions/
+.codex/history/
+.codex/history.jsonl
+.codex/log/
+.codex/logs/
+.codex/*.log
+.codex/trust.json
+# END harness-generated

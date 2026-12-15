@@ -1,0 +1,6 @@
+language js
+
+`queryKey: $key` as $member where {
+	$key <: JsArrayExpression(),
+	register_diagnostic(span=$member, message="Do not hardcode a queryKey array: take it from the {entity}Keys factory, tests included. Convention: @@DOCS@@/conventions.md › Hooks.", severity="error")
+}

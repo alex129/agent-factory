@@ -1,0 +1,6 @@
+language js
+
+JsModuleSource() as $source where {
+	$source <: r"^['\"][.][.]/[^'\"]*['\"]$",
+	register_diagnostic(span=$source, message="Import from outside the use case's folder with the @/ alias (`@/domain/...`), not a ../ path (@@DOCS@@/conventions.md › Clean Code 7).", severity="error")
+}

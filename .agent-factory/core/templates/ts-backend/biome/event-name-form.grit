@@ -1,0 +1,7 @@
+language js
+
+JsPropertyClassMember(name=JsLiteralMemberName(), value=JsInitializerClause(expression=JsStringLiteralExpression() as $value)) as $member where {
+	$member <: contains `EVENT_NAME`,
+	not $value <: r"^['\"][a-z0-9]+(?:-[a-z0-9]+)*[.][a-z0-9]+(?:-[a-z0-9]+)*['\"]$",
+	register_diagnostic(span=$value, message="EVENT_NAME has the form {entity}.{action}: exactly two dot-separated lowercase kebab-case segments, like order-line.added (Convention: @@DOCS@@/conventions.md › Domain Events).", severity="error")
+}

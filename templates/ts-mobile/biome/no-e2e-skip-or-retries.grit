@@ -1,0 +1,15 @@
+language js
+
+or {
+	`$object.$method($args)` as $call where {
+		$object <: or {
+			`test`,
+			`test.describe`
+		},
+		$method <: r"^(?:fixme|skip|slow)$",
+		register_diagnostic(span=$call, message="Do not hide flakiness with test.fixme, test.skip or test.slow: fix the test at its cause. Convention: @@DOCS@@/conventions.md › E2E rule 8.", severity="error")
+	},
+	`retries: $value` as $property where {
+		register_diagnostic(span=$property, message="Do not set retries in an e2e spec: fix the flakiness at its cause. Convention: @@DOCS@@/conventions.md › E2E rule 8.", severity="error")
+	}
+}

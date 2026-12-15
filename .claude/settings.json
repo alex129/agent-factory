@@ -1,0 +1,96 @@
+{
+	"plansDirectory": ".claude/plans",
+	"agent": "leader",
+	"env": {
+		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+		"TESTCONTAINERS_RYUK_DISABLED": "true"
+	},
+	"permissions": {
+		"allow": [
+			"Bash(pnpm progress:clean)"
+		]
+	},
+	"hooks": {
+		"PreToolUse": [
+			{
+				"matcher": "Bash",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/danger-guard.sh"
+					}
+				]
+			},
+			{
+				"matcher": "SubagentHandback",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-report.sh"
+					}
+				]
+			}
+		],
+		"PostToolUse": [
+			{
+				"matcher": "Bash",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+					}
+				]
+			}
+		],
+		"UserPromptSubmit": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+					}
+				]
+			}
+		],
+		"Stop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+					}
+				]
+			}
+		],
+		"SubagentStart": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+					}
+				]
+			}
+		],
+		"SubagentStop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+					}
+				]
+			}
+		],
+		"SessionStart": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/start-otel-receiver.sh"
+					}
+				]
+			}
+		]
+	}
+}

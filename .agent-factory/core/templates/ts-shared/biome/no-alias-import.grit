@@ -1,0 +1,6 @@
+language js
+
+`import $_ from $source` where {
+	$source <: r"['\"]@/.*['\"]",
+	register_diagnostic(span=$source, message="The package's src and tests/mocks import each other by relative path, never the @/ alias. Convention: @@DOCS@@/conventions.md › Package Surface: Imports by File Subpath (Relative imports inside the package).", severity="error")
+}

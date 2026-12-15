@@ -1,0 +1,93 @@
+provider: claude
+attribution: "Generated with [Claude Code](https://claude.com/claude-code)"
+agent_name: "Claude Code"
+hook_path: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks"
+hook_matchers: [Bash, Write, Edit, MultiEdit, NotebookEdit]
+permissions_allow:
+  - "Bash(pnpm progress:clean)"
+env:
+  CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
+  TESTCONTAINERS_RYUK_DISABLED: "true"
+tiers:
+  prime: claude-opus-5-5
+  orchestrator: claude-opus-5-5
+  builder: claude-sonnet-5-5
+  support: claude-sonnet-5-5
+  light: claude-haiku-5-5
+effort:
+  swift: low
+  balanced: medium
+  rigorous: high
+tools:
+  shell: Bash
+  file_write: Write
+  file_edit: Edit
+builtin_roles: [explore]
+roles:
+  leader:
+    description: '"Orchestrator. Reads the task, detects environment, decomposes work, and delegates to implementer/reviewer sub-agents. NEVER writes code directly.\n\nExamples:\n\n- user: \"/task PROJ-123\"\n  assistant: \"I''ll orchestrate the implementation of PROJ-123.\"\n\n- user: \"Implement the new catalog feature\"\n  assistant: \"This sounds like a task. Let me orchestrate the implementation.\""'
+    color: purple
+    max_turns: 120
+    disallowed_tools: "Write, Edit"
+    notes: ""
+  implementer:
+    description: '"Implements one batch of a block: a contract batch (signatures, stubs, DI, routes, empty components) before the test-writer writes the red unit tests, then green batches that make those red tests pass without ever editing them. Invoked by the leader with a context digest. May run scoped checks on the files it touches; the leader runs the full verification gate."'
+    color: blue
+    max_turns: 150
+    permission_mode: acceptEdits
+    tools: "Read, Grep, Glob, Bash, Edit, Write"
+    notes: ""
+  test-writer:
+    description: '"Writes the tests of one queue entry around the implementer: the red unit tests before its green batches (each failing for the right reason, with a Red evidence table) and the backend and integrations hub integration, web and mobile e2e and UI evidence tests plus remaining coverage after them, with their support (Object Mothers, mocks, seeds); also writes fix-round Repro tests. Runs what it writes (integration/e2e three times with retries off) and never changes application code beyond data-testid attributes."'
+    color: cyan
+    max_turns: 150
+    permission_mode: acceptEdits
+    tools: "Read, Grep, Glob, Bash, Edit, Write"
+    notes: ""
+  reviewer:
+    description: '"Reviews one environment''s diff of a block or pull request with three checklists: correctness and requirements; conventions, accessibility, domain and reuse; tests and stability. Writes a json findings report. NEVER edits code, NEVER runs tests."'
+    color: green
+    max_turns: 80
+    tools: "Read, Grep, Glob, Bash, Write"
+    notes: ""
+  proposal-reviewer:
+    description: '"Reviews the plan of one exploration note before its issue is created. Approves or rejects. NEVER edits artifacts or code, NEVER runs tests."'
+    color: cyan
+    max_turns: 80
+    tools: "Read, Grep, Glob, Bash, Write"
+    notes: ""
+  reviewer-security:
+    description: '"Security reviewer of the review panel: reviews every block or pull request that touches backend, with every touched environment''s digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data. NEVER edits code, NEVER runs tests."'
+    color: red
+    max_turns: 80
+    tools: "Read, Grep, Glob, Bash, Write"
+    notes: ""
+  design-reviewer:
+    description: '"Design reviewer of the review panel: compares each close capture with its design artboard at every width of the design index and records the differences a user notices as CRITICAL Design findings, minor ones as WARNING, and every missing capture as CRITICAL. Writes a json findings report. NEVER edits code, NEVER runs tests."'
+    color: purple
+    max_turns: 80
+    tools: "Read, Grep, Glob, Bash, Write"
+    notes: ""
+  finding-verifier:
+    description: '"Read-only verifier of one review round: takes every finding the consolidation lists for verification, assumes each is false, traces the code and records CONFIRMED, REFUTED or UNPROVEN with a file:line reason. NEVER edits code, NEVER runs anything."'
+    color: orange
+    max_turns: 40
+    tools: "Read, Grep, Glob, Bash, Write"
+    notes: ""
+  revert-planner:
+    description: '"Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."'
+    color: orange
+    max_turns: 40
+    tools: "Read, Grep, Glob, Bash, Write"
+    notes: ""
+  deliverer:
+    description: '"Delivers a block the leader has finished: runs deliver-pr from the commits to a watched pull request (tracker, base sync, push, pull request, CI loop, UI evidence, comments, watch) from the leader''s result file. Hands back every failure that needs a code change. Writes only .agent-runs/; NEVER edits code, tests or artifacts, NEVER runs verification."'
+    color: yellow
+    max_turns: 150
+    notes: ""
+  verify-runner:
+    description: '"Runs the verification commands of the environments the leader names for one block (the surviving-stub search, then each environment''s commands, scoped integration and e2e runs) and writes per command its PASS/FAIL and output tail. Replies with the report path and a short PASS/FAIL block with the first failures. NEVER edits code, tests or artifacts, NEVER fixes a failure, NEVER asks."'
+    color: yellow
+    max_turns: 60
+    tools: "Read, Grep, Glob, Bash, Write"
+    notes: ""

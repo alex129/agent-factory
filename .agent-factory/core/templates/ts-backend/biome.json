@@ -1,0 +1,114 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended",
+			"style": {
+				"useImportType": "off",
+				"noNonNullAssertion": "error"
+			},
+			"complexity": {
+				"noStaticOnlyClass": "off"
+			},
+			"correctness": {
+				"noUnusedPrivateClassMembers": "off"
+			},
+			"performance": {
+				"noBarrelFile": "error",
+				"noReExportAll": "error"
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["src/application/**"],
+			"plugins": ["./biome/no-bare-catch.grit"]
+		},
+		{
+			"includes": ["src/application/**", "src/domain/**", "!src/domain/**/*Builder.ts"],
+			"plugins": ["./biome/no-throw-plain-error.grit"]
+		},
+		{
+			"includes": [
+				"src/infrastructure/controllers/**",
+				"src/infrastructure/routes/**",
+				"src/infrastructure/middlewares/**",
+				"src/infrastructure/plugins/**",
+				"src/infrastructure/auth/**"
+			],
+			"plugins": ["./biome/no-status-code-literal.grit"]
+		},
+		{
+			"includes": ["src/infrastructure/repositories/**"],
+			"plugins": ["./biome/no-repository-transaction.grit"]
+		},
+		{
+			"includes": ["tests/integration/**/*.integration.test.ts"],
+			"plugins": ["./biome/no-integration-test-sleep.grit"]
+		},
+		{
+			"includes": ["tests/**"],
+			"plugins": ["./biome/test-title-should-when.grit"]
+		},
+		{
+			"includes": ["**"],
+			"plugins": ["./biome/no-zod-native-enum.grit"]
+		},
+		{
+			"includes": ["tests/application/**", "tests/domain/**"],
+			"plugins": ["./biome/no-stub-global.grit"]
+		},
+		{
+			"includes": ["src/application/**"],
+			"plugins": ["./biome/no-use-case-prisma-fastify-import.grit"]
+		},
+		{
+			"includes": ["src/domain/**/events/**"],
+			"plugins": ["./biome/event-name-form.grit"]
+		},
+		{
+			"includes": ["src/domain/**"],
+			"plugins": ["./biome/enum-value-uppercase.grit"]
+		},
+		{
+			"includes": ["src/application/**"],
+			"plugins": ["./biome/no-application-parent-relative-import.grit"]
+		},
+		{
+			"includes": ["src/**"],
+			"plugins": ["./biome/criteria-builders-typed.grit"]
+		},
+		{
+			"includes": ["src/infrastructure/di/**"],
+			"plugins": ["./biome/no-container-register.grit"]
+		},
+		{
+			"includes": ["src/**", "!**/*.test.ts", "!**/*.spec.ts"],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noUndeclaredDependencies": {
+							"level": "error",
+							"options": {
+								"devDependencies": false,
+								"peerDependencies": false,
+								"optionalDependencies": false
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/application/**"],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noConsole": "error"
+					}
+				}
+			}
+		}
+	]
+}

@@ -1,0 +1,7 @@
+language js
+
+`$schema.$method($args)` as $call where {
+	$method <: r"^(?:parse|safeParse)$",
+	$schema <: r"^[A-Za-z0-9_$]*ResponseSchema$",
+	register_diagnostic(span=$call, message="Do not parse a response schema on the client: type the API function with the XResponse contract type (@@DOCS@@/conventions.md › API).", severity="error")
+}

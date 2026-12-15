@@ -1,0 +1,9 @@
+language js
+
+`throw new Error($args)` as $throw where {
+	not $args <: or {
+		r"^'not implemented[:][^'\\]*'$",
+		r"^\"not implemented[:][^\"\\]*\"$"
+	},
+	register_diagnostic(span=$throw, message="Do not `throw new Error(...)` in a use case or domain code (builders and contract stubs excepted): throw a named error from `src/domain/{entity}/errors/` (@@DOCS@@/conventions.md, Errors rule 1).", severity="error")
+}
