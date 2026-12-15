@@ -13,7 +13,6 @@ import {
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { repositoryRoot } from "../hooks/lib/project-root.mjs";
 import {
 	buildManifest,
@@ -22,6 +21,7 @@ import {
 	writeManifest,
 } from "../scripts/build.mjs";
 import { runChecks } from "../scripts/check.mjs";
+import { loadProjectBinding } from "../scripts/project-binding.mjs";
 
 export const COMMANDS = ["init", "update", "build", "check"];
 
@@ -47,11 +47,10 @@ const CORE_ENTRIES = [
 const CORE_README = "README.md";
 const NOT_CORE_FILES = ["bundle.mjs", "fixture-project.mjs", "node_modules"];
 const TEST_FILE_SUFFIX = ".test.mjs";
-const TEMPLATE_DIR = path.join("evals", "fixture", "harness");
-const TEMPLATE_EXCLUDED_DIR = "rules";
+const TEMPLATE_DIR = path.join("templates", "project", "harness");
 const BINDING_FILE = path.join("harness", "project.yaml");
 const PREVIOUS_FILES = ["CLAUDE.md", "AGENTS.md", ".claude", ".codex"];
-const SETUP_HINT = "agent-factory init -> abre Claude y ejecuta /setup";
+const SETUP_HINT = "agent-factory init -> open Claude and run /setup";
 
 export function parseArguments(argv) {
 	const { values, positionals } = parseArgs({
@@ -120,38 +119,52 @@ function keepPreviousFiles(projectRoot) {
 	}
 }
 
-function emptyBatchSkills(roleBatchSkills) {
-	return Object.fromEntries(
-		Object.entries(roleBatchSkills).map(([role, batches]) => [
-			role,
-			Object.fromEntries(Object.keys(batches).map((batch) => [batch, []])),
-		]),
-	);
-}
-
-function writeTemplateBinding(projectRoot) {
-	const file = path.join(projectRoot, BINDING_FILE);
-	const binding = parseYaml(readFileSync(file, "utf8"));
-	const { role_skills: _roleSkills, ...rest } = binding;
-	const template = {
-		...rest,
-		environments: binding.environments.map((environment) => ({
-			...environment,
-			rules_app: false,
-		})),
-		...(binding.role_batch_skills === undefined
-			? {}
-			: { role_batch_skills: emptyBatchSkills(binding.role_batch_skills) }),
-	};
-	writeFileSync(file, stringifyYaml(template, { lineWidth: 0 }));
-}
-
 function writeTemplate(source, projectRoot) {
 	cpSync(path.join(source, TEMPLATE_DIR), path.join(projectRoot, "harness"), {
 		recursive: true,
-		filter: (origin) => path.basename(origin) !== TEMPLATE_EXCLUDED_DIR,
 	});
-	writeTemplateBinding(projectRoot);
+}
+
+function bindingProblem(projectRoot) {
+	try {
+		loadProjectBinding(projectRoot);
+	} catch (error) {
+		return error;
+	}
+	return undefined;
+}
+
+function moveHarnessToPrevious(projectRoot) {
+	const previous = path.join(projectRoot, PREVIOUS_DIR, "harness");
+	rmSync(previous, { recursive: true, force: true });
+	mkdirSync(path.dirname(previous), { recursive: true });
+	cpSync(path.join(projectRoot, "harness"), previous, { recursive: true });
+	rmSync(path.join(projectRoot, "harness"), { recursive: true, force: true });
+}
+
+function moveCoreSkillsToPrevious(projectRoot) {
+	const projectSkills = path.join(projectRoot, ".agents", "skills");
+	if (!existsSync(projectSkills)) return;
+	const coreSkills = readdirSync(
+		path.join(projectRoot, INSTALLED_CORE_DIR, "skills"),
+	);
+	for (const name of readdirSync(projectSkills)) {
+		if (!coreSkills.includes(name)) continue;
+		const target = path.join(
+			projectRoot,
+			PREVIOUS_DIR,
+			".agents",
+			"skills",
+			name,
+		);
+		rmSync(target, { recursive: true, force: true });
+		mkdirSync(path.dirname(target), { recursive: true });
+		cpSync(path.join(projectSkills, name), target, { recursive: true });
+		rmSync(path.join(projectSkills, name), { recursive: true, force: true });
+		console.log(
+			`.agents/skills/${name} -> ${PREVIOUS_DIR}/.agents/skills/${name}`,
+		);
+	}
 }
 
 export function build({ projectRoot }) {
@@ -167,15 +180,24 @@ export function check({ projectRoot }) {
 }
 
 export async function init({ projectRoot, from, version }) {
-	const hasBinding = existsSync(path.join(projectRoot, BINDING_FILE));
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
 	await update({ projectRoot, from, version });
-	if (!hasBinding) {
+	let writesTemplate = !existsSync(path.join(projectRoot, BINDING_FILE));
+	if (!writesTemplate) {
+		const error = bindingProblem(projectRoot);
+		if (error !== undefined) {
+			console.log(error.message);
+			moveHarnessToPrevious(projectRoot);
+			writesTemplate = true;
+		}
+	}
+	if (writesTemplate) {
 		keepPreviousFiles(projectRoot);
 		writeTemplate(source, projectRoot);
 	}
+	moveCoreSkillsToPrevious(projectRoot);
 	build({ projectRoot });
-	if (!hasBinding) console.log(SETUP_HINT);
+	if (writesTemplate) console.log(SETUP_HINT);
 }
 
 export function repositoryUrl() {
