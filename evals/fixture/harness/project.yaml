@@ -334,10 +334,6 @@ tracker:
     backlog: Backlog
     todo: Todo
     triage: Triage
-  backlog:
-    name: Task files
-    pr_property: PR
-    person_property: Person
 
 reports:
   language: en

@@ -180,10 +180,6 @@ tracker:
     backlog: Backlog
     todo: Todo
     triage: Triage
-  backlog:
-    name: My Tracker
-    pr_property: PR
-    person_property: Person
 
 reports:
   language: en

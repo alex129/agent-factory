@@ -8120,7 +8120,6 @@ var PROCESS_SKILLS = [
   "task",
   "deliver-pr",
   "code-review-pr",
-  "proposer-routine-procedure",
   "plan-audit",
   "explore",
   "create-issue",

@@ -223,10 +223,6 @@ tracker:
     backlog: Backlog
     todo: Todo
     triage: Backlog
-  backlog:
-    name: none
-    pr_property: none
-    person_property: none
 
 reports:
   language: en

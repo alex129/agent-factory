@@ -1,6 +1,6 @@
 ---
 name: plan-audit
-description: "Use when the plan of an exploration note (`.agent-runs/explorations/<slug>.md`) must be reviewed before its Linear issue is created — the `explore` gate before its readiness summary, and every proposer routine run (`unattended`). Owns the plan review: size lookup from the note, one `proposal-reviewer` pass at every size, at most one implementer artifact fix batch that edits the note, the contexts `propose` and `unattended`, and the verdict reported to the caller. No implementation flow runs it."
+description: "Use when the plan of an exploration note (`.agent-runs/explorations/<slug>.md`) must be reviewed before its Linear issue is created — the `explore` gate before its readiness summary, and every run of a routine that runs unattended (`unattended`). Owns the plan review: size lookup from the note, one `proposal-reviewer` pass at every size, at most one implementer artifact fix batch that edits the note, the contexts `propose` and `unattended`, and the verdict reported to the caller. No implementation flow runs it."
 ---
 
 # Plan Audit
@@ -16,7 +16,7 @@ Every caller names one of two contexts:
 | Context | Callers | Product-decision finding | CRITICAL left after the fix batch |
 |---|---|---|---|
 | `propose` | `explore` › Gate Before Issue › 2, before the readiness summary | Ask the user before the fix batch; the answer joins the fix list | Stop and show the findings; the user decides whether to edit the note (and run a new review) or to override |
-| `unattended` | `qa-bug-proposer`, `backlog-dev-proposer` | Never asked: the fix batch records it as an Open Item with the conservative option applied (`.agent-factory/core/roles/proposal-reviewer.md` › Verdict counts it as resolved) | The non-APPROVED verdict goes to the caller, which records it on the issue |
+| `unattended` | A routine that runs unattended, with nobody present | Never asked: the fix batch records it as an Open Item with the conservative option applied (`.agent-factory/core/roles/proposal-reviewer.md` › Verdict counts it as resolved) | The non-APPROVED verdict goes to the caller, which records it on the issue |
 
 An artifact batch that needs a user input replies `blocked`. Only in the `propose` context does the leader ask the user and relaunch the batch with the answer; in `unattended` the blocked item becomes an Open Item with its conservative option applied.
 
@@ -43,7 +43,7 @@ Read the `size:` field of the frontmatter of `.agent-runs/explorations/<slug>.md
 
 Build one context digest for the reviewer:
 
-- `## Intent` — from the note's Problem & Goal and the source request (the user's ask, the backlog row or the Linear issue), never from the plan under review. No line left empty: write `None` when a source has nothing for it.
+- `## Intent` — from the note's Problem & Goal and the source request (the user's ask or the Linear issue), never from the plan under review. No line left empty: write `None` when a source has nothing for it.
 - `## Conventions` — `None`. The reviewer does not check environment conventions: the implementation flow applies them.
 - `## Skills` — exactly these, the proposal batch skills of `.agent-factory/core/roles.yaml`:
   `.codex/skills/explore/SKILL.md`
@@ -90,7 +90,7 @@ This is the last action on the note: never a second fix batch, never a second re
 
 ### 5. Report the verdict
 
-Hand back to the caller the verdict, the size, whether the reviewer pass ran, the findings fixed and the unresolved findings with their destination per context (user override, user edit and new review, Open Item). No file records it: in `propose` the caller acts on it in the session; in `unattended` the proposer routine records it on the issue it creates.
+Hand back to the caller the verdict, the size, whether the reviewer pass ran, the findings fixed and the unresolved findings with their destination per context (user override, user edit and new review, Open Item). No file records it: in `propose` the caller acts on it in the session; in `unattended` the caller records it on the issue it creates.
 
 ### 6. Clean up
 
