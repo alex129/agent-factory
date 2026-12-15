@@ -8036,9 +8036,9 @@ function renderClaudeInstructionsAppendix(binding) {
 
 ${productLine(binding)}
 
-## Rol obligatorio: leader
+## Mandatory role: leader
 
-En este repositorio act\xFAas siempre como el agente \`leader\`.
+In this repository you always act as the \`leader\` agent.
 
 `;
 }
