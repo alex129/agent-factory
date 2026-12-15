@@ -244,6 +244,26 @@ describe('template docs mention only the shipped rules', () => {
 	}
 });
 
+describe('ts-backend docs use query-criteria and named-di', () => {
+	const docsText = () =>
+		DOCS['ts-backend'].map((doc) => readFileSync(templatePath('ts-backend', 'docs', doc), 'utf8')).join('\n');
+
+	test('should name query-criteria and named-di and not the in-project criteria folder in the docs of ts-backend', () => {
+		const text = docsText();
+		assert.match(text, /query-criteria/);
+		assert.match(text, /query-criteria\/prisma/);
+		assert.match(text, /named-di/);
+		assert.doesNotMatch(text, /domain\/shared\/criteria/);
+	});
+
+	test('should state an Enforced by line in the conventions of ts-backend for each of its two new rules', () => {
+		const lines = readFileSync(templatePath('ts-backend', 'docs', 'conventions.md'), 'utf8').split('\n');
+		for (const rule of ['criteria-builders-typed', 'no-container-register']) {
+			assert.ok(lines.includes(`Enforced by: Biome · ${rule}`), `conventions.md lacks the Enforced by line of ${rule}`);
+		}
+	});
+});
+
 describe('template rule sets', () => {
 	for (const [template, rules] of Object.entries(RULES)) {
 		test(`should ship exactly the expected grit files in ${template}`, () => {
