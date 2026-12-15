@@ -74,6 +74,33 @@
 		{
 			"includes": ["src/application/**"],
 			"plugins": ["./biome/no-application-parent-relative-import.grit"]
+		},
+		{
+			"includes": ["src/**", "!**/*.test.ts", "!**/*.spec.ts"],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noUndeclaredDependencies": {
+							"level": "error",
+							"options": {
+								"devDependencies": false,
+								"peerDependencies": false,
+								"optionalDependencies": false
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/application/**"],
+			"linter": {
+				"rules": {
+					"suspicious": {
+						"noConsole": "error"
+					}
+				}
+			}
 		}
 	]
 }

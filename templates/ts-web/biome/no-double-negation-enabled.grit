@@ -1,0 +1,7 @@
+language js
+
+JsPropertyObjectMember(name=$key, value=$value) as $member where {
+	$key <: `enabled`,
+	$value <: `!!$_`,
+	register_diagnostic(span=$member, message="Do not enable a detail query with !!id: take id as `id: string | null` and write `enabled: id !== null` (@@DOCS@@/conventions.md › Hooks).", severity="error")
+}
