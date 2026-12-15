@@ -319,6 +319,17 @@ describe('template biome.json', () => {
 			assert.equal(pluginOverrides.length, rules.length);
 		});
 
+		test(`should reference only files under its own biome folder and no sample or test in ${template}`, () => {
+			const config = readJson(templatePath(template, 'biome.json'));
+			for (const reference of gritReferencesOf(config)) {
+				assert.match(reference, /^\.\/biome\/[a-z0-9-]+\.grit$/, `${template}: ${reference} is outside ./biome/`);
+			}
+			const text = JSON.stringify(config);
+			assert.ok(!text.includes('rule-tests'), `${template}/biome.json references rule-tests`);
+			assert.ok(!text.includes('.test.mjs'), `${template}/biome.json references a test file`);
+			assert.ok(!text.includes('../'), `${template}/biome.json climbs out of the template`);
+		});
+
 		const envRules = ENV_RULES[template] ?? [];
 		test(`should enable the environment rules of ${template} in overrides without plugins`, { skip: envRules.length === 0 }, () => {
 			const config = readJson(templatePath(template, 'biome.json'));
