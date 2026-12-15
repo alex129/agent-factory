@@ -87,7 +87,7 @@ From the changed paths of step 6, map to environments (a PR may touch several):
 
 | Path prefix | Environment |
 |---|---|
-| `./bin/`, `./scripts/`, `./roles/`, `./skills/`, `./hooks/`, `./providers/`, `./templates/`, `./evals/`, `./docs/`, `./tasks/`, `./.github/`, `./README.md`, `./CONTRIBUTING.md`, `./SECURITY.md`, `./CODE_OF_CONDUCT.md`, `./LICENSE`, `./package.json`, `./pnpm-lock.yaml`, `./pnpm-workspace.yaml`, `./roles.yaml`, `./.releaserc.json` | core |
+| `./bin/`, `./scripts/`, `./roles/`, `./skills/`, `./hooks/`, `./providers/`, `./templates/`, `./evals/`, `./docs/`, `./.github/`, `./README.md`, `./CONTRIBUTING.md`, `./SECURITY.md`, `./CODE_OF_CONDUCT.md`, `./LICENSE`, `./package.json`, `./pnpm-lock.yaml`, `./pnpm-workspace.yaml`, `./roles.yaml`, `./.releaserc.json` | core |
 | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | harness |
 
 The `harness` row is the harness sources of `panel.md` › Matrix. Generated harness output — `.claude/` outside `.claude/routines/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` — map to no environment.
@@ -151,10 +151,10 @@ Caveat: the committed graph predates this PR; it describes the pre-change state.
 
 Without a spec the reviewers substitute their own expectations, the largest source of noise in a published review.
 
-**Locate the issue**: the `[AF-XXXX]` tag of the PR title or description. Read the issue's text and its acceptance criteria, and decide which of them the PR implements (a slice PR leaves the rest to sibling PRs).
+**Locate the issue**: the `[FRE-XXXX]` tag of the PR title or description. Read the issue's text and its acceptance criteria, and decide which of them the PR implements (a slice PR leaves the rest to sibling PRs).
 
 ```
---- CHANGE SPEC (AF-XXXX) ---
+--- CHANGE SPEC (FRE-XXXX) ---
 Criteria in scope for this PR: <the criteria this PR implements>
 Criteria explicitly OUT of scope, owned by sibling PRs: <the rest, with their tickets>
 
@@ -190,7 +190,7 @@ Then run `panel.md` › Matrix, Prompt, Consolidate, Verify, Finalize and Relaun
 
 - `--- TEST RESULTS ---` is step 3's block; there is no `--- LEADER CLAIMS ---` block and no implementer or test-writer report: the reviewer derives removed behaviour and new symbols from the diff.
 - **Diff.** The commands of step 6, scoped with `-- <its paths>` (security and the verifier as `panel.md` scopes them), replace the reviewer's "Get the diff" step. The working tree is `origin/main`, not the PR head: read a changed file with `git show <headRefOid>:<path>`, never `Read` on the working tree; untracked files play no part. The step-6 context output goes into every reviewer prompt as `--- CONTEXT (ctx.mjs at the PR head) ---` … `--- END CONTEXT ---`: it is the context command's output the reviewer would otherwise gather, and its `## siblings` section feeds the sibling check.
-- **UI line:** "This environment ({env}) {is / is not} a UI environment; the PR {changes / does not change} what a user sees here", with the UI states it introduces or changes and `ui-evidence/AF-XXXX/` when it does.
+- **UI line:** "This environment ({env}) {is / is not} a UI environment; the PR {changes / does not change} what a user sees here", with the UI states it introduces or changes and `ui-evidence/FRE-XXXX/` when it does.
 - **PR metadata**: number, title, author, branches, head SHA.
 - **The PR description**, verbatim, with its rule:
 
@@ -247,7 +247,7 @@ Rules:
 
 **Verdict:** CHANGES_REQUESTED — 🔴 2 critical · 🟡 3 warnings (+7 further warnings not listed) · Already raised: 1
 
-Reviewed: backend, shared (20 files in the diff) · issue `AF-1662`, criteria 1-3 · panel: reviewer ×2, security · verified: 3 (2 confirmed, 1 refuted, 0 unproven)
+Reviewed: backend, shared (20 files in the diff) · issue `FRE-1662`, criteria 1-3 · panel: reviewer ×2, security · verified: 3 (2 confirmed, 1 refuted, 0 unproven)
 
 <the reviewers' `Checked:` lines, condensed, one per environment and checklist>
 

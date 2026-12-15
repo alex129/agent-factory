@@ -1,11 +1,11 @@
 ---
 name: create-issue
-description: Create a new well-structured Task files issue from context provided by the user (Figma, descriptions, screenshots).
+description: Create a new well-structured Linear issue from context provided by the user (Figma, descriptions, screenshots).
 ---
 
-# Create Task files Issue
+# Create Linear Issue
 
-You help the user create a new, well-structured Task files issue from scratch. This is a standalone command — it does NOT start any implementation or SDD flow.
+You help the user create a new, well-structured Linear issue from scratch. This is a standalone command — it does NOT start any implementation or SDD flow.
 
 ## Step 1: Gather Context
 
@@ -152,7 +152,7 @@ Based on the scope argument and issue content, determine labels:
 | Bug | Fix for broken behavior |
 | Refactor | Code restructuring |
 
-**Scope label** (from argument): the label of each environment the issue touches, as the Task files team names it (an environment of the Environment Config table), or `harness` for a harness change.
+**Scope label** (from argument): the label of each environment the issue touches, as the Linear team names it (an environment of the Environment Config table), or `harness` for a harness change.
 
 **Context label**: derive it from the issue domain when the team has a matching label; otherwise omit it.
 
@@ -177,17 +177,17 @@ Present the complete issue to the user:
 
 ---
 
-Create this issue in Task files?
+Create this issue in Linear?
   1. Yes, create it
   2. Let me edit first (tell me what to change)
   3. Cancel
 ```
 
-## Step 5: Create in Task files
+## Step 5: Create in Linear
 
 If the user approves (option 1):
-- Create it by writing a new file tasks/<ID>.md with its title and description, with no tracker call, with:
-  - `team`: "core"
+- Create it by `mcp__Linear__save_issue`, with `project` "Agent Factory", with:
+  - `team`: "Freelance"
   - `title`: the title (original or improved)
   - `description`: the written description
   - `labels`: the determined labels
@@ -195,10 +195,10 @@ If the user approves (option 1):
 - Confirm the creation:
 
 ```
-Issue {AF-XXX} created in Task files: {url}
+Issue {FRE-XXX} created in Linear: {url}
 
 Want to start implementing it?
-  - /task {AF-XXX}
+  - /task {FRE-XXX}
 ```
 
 Create subtasks only for independent groups (`explore` › Gate Before Issue): one sub-issue per group, with `parentId` the main issue ID and the group's scope label. Work whose parts depend on each other (a backend and the frontend that consumes it) stays one issue. The one dependency allowed is the base issue of an epic with several screen groups: create it first as a standalone issue (no `parentId`), then create each screen issue with `blockedBy` set to it. It counts within the maximum of 4 groups. A single-screen plan has no base issue: its shared component change or creation goes in its own batch of the same issue, before the screens.
@@ -214,5 +214,5 @@ If cancelled (option 3):
 ## Notes
 
 - This command ONLY creates issues. It does NOT start implementation.
-- After creating, suggest `/task {AF-XXX}`
+- After creating, suggest `/task {FRE-XXX}`
 - If the user provides very little context, still write the best issue you can and flag what's missing

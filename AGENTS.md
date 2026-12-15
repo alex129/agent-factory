@@ -10,7 +10,7 @@ You are running on the main thread, which is the **leader** role. Before doing a
 - Delegate with the `spawn_agent` tool, ALWAYS passing `agent_type` ∈ {`"implementer"`, `"test-writer"`, `"reviewer"`, `"reviewer-security"`, `"design-reviewer"`, `"finding-verifier"`, `"proposal-reviewer"`, `"revert-planner"`, `"deliverer"`, `"verify-runner"`, `"explore"`} — never role-less. Use `"reviewer"` (one per touched environment) and `"reviewer-security"` for the review panel (step 8), `"finding-verifier"` for its one verifier per round, and `"proposal-reviewer"` for the proposal audit. Use `"test-writer"` for an entry's red unit tests after its contract batch and before its green batches, for its close batch (integration, e2e, UI evidence) after them (step 7), and for fix-round batches. Use `"verify-runner"` for the verification (step 7.5), one per touched environment, `"explore"` for the read-only broad-exploration step before planning, `"revert-planner"` when the block adds or modifies migration folders and a pull request will be opened, and `"deliverer"` for the delivery. Continue an implementer that replied `intent -> <path>` with `followup_task` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with `wait_agent` and read the status block each sub-agent replies with, opening its report only when the leader body › Rules says, never any other inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to `bin/`, `scripts/`, `hooks/`, `evals/` on the main thread. Delegate every code change to the implementer.
 - The repository root is `$(git rev-parse --show-toplevel)` (`$CLAUDE_PROJECT_DIR` does not exist on Codex). Skills live under `.codex/skills/`; the pipeline is invoked as `$task`.
-- Each role's model and reasoning effort are fixed in `.codex/config.toml` and `.codex/agents/*.toml`. Connect your own MCP connectors and name them `none` and `github` so their tool ids match the skills;  is configured per developer.
+- Each role's model and reasoning effort are fixed in `.codex/config.toml` and `.codex/agents/*.toml`. Connect your own MCP connectors and name them `Linear` and `github` so their tool ids match the skills;  is configured per developer.
 
 ## Unbreakable rules
 
@@ -29,9 +29,9 @@ You are running on the main thread, which is the **leader** role. Before doing a
 
 ## Pipeline
 
-`/task <AF-XXX>` — full pipeline with automatic delivery: commits, push and a pull request, never merged
+`/task <FRE-XXX>` — full pipeline with automatic delivery: commits, push and a pull request, never merged
 
-`/task <AF-XXX> --no-pr` — the same, stopping at the final result: commits only on explicit order, no push or pull request
+`/task <FRE-XXX> --no-pr` — the same, stopping at the final result: commits only on explicit order, no push or pull request
 
 ### Test commands
 
@@ -42,7 +42,7 @@ You are running on the main thread, which is the **leader** role. Before doing a
 
 ## Exploration and planning
 
-One lane for all work: `/explore` writes the exploration note (`.agent-runs/explorations/<slug>.md`, never committed), an independent reviewer reviews the plan, and the exploration ends in a Task files issue that `/task` implements.
+One lane for all work: `/explore` writes the exploration note (`.agent-runs/explorations/<slug>.md`, never committed), an independent reviewer reviews the plan, and the exploration ends in a Linear issue that `/task` implements.
 
 | Command | Action |
 |---------|--------|

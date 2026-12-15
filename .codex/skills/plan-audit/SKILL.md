@@ -1,11 +1,11 @@
 ---
 name: plan-audit
-description: "Use when the plan of an exploration note (`.agent-runs/explorations/<slug>.md`) must be reviewed before its Task files issue is created — the `explore` gate before its readiness summary, and every proposer routine run (`unattended`). Owns the plan review: size lookup from the note, one `proposal-reviewer` pass at every size, at most one implementer artifact fix batch that edits the note, the contexts `propose` and `unattended`, and the verdict reported to the caller. No implementation flow runs it."
+description: "Use when the plan of an exploration note (`.agent-runs/explorations/<slug>.md`) must be reviewed before its Linear issue is created — the `explore` gate before its readiness summary, and every proposer routine run (`unattended`). Owns the plan review: size lookup from the note, one `proposal-reviewer` pass at every size, at most one implementer artifact fix batch that edits the note, the contexts `propose` and `unattended`, and the verdict reported to the caller. No implementation flow runs it."
 ---
 
 # Plan Audit
 
-The leader session runs this plan review over one exploration note, `.agent-runs/explorations/<slug>.md` (a working note, never committed), before its Task files issue is created: one reviewer pass, at most one artifact fix batch, and the verdict reported to the caller (step 5). The exploring session wrote the note; during this review the reviewer never edits it and the session applies no finding itself: the one fix batch (an implementer `artifact batch`) does. The reviewer has no Task files tools, so it reviews the note before the issue exists.
+The leader session runs this plan review over one exploration note, `.agent-runs/explorations/<slug>.md` (a working note, never committed), before its Linear issue is created: one reviewer pass, at most one artifact fix batch, and the verdict reported to the caller (step 5). The exploring session wrote the note; during this review the reviewer never edits it and the session applies no finding itself: the one fix batch (an implementer `artifact batch`) does. The reviewer has no Linear tools, so it reviews the note before the issue exists.
 
 The review belongs to the planning flow only. Implementation (`/task`, `task-runner`) never runs it: `.codex/agent-modes/leader/plan.md` › Query the graph, then explore before planning re-verifies the plan's facts against HEAD on its own.
 
@@ -22,7 +22,7 @@ An artifact batch that needs a user input replies `blocked`. Only in the `propos
 
 A user override in the `propose` context is the caller's decision; the reported verdict stays the review's.
 
-In the `propose` context only an APPROVED verdict of a review of the note's current plan, or the user's explicit override, lets the Task files issue be created. In `unattended` the issue is created with whatever verdict the review gave, and its unresolved findings are recorded on it.
+In the `propose` context only an APPROVED verdict of a review of the note's current plan, or the user's explicit override, lets the Linear issue be created. In `unattended` the issue is created with whatever verdict the review gave, and its unresolved findings are recorded on it.
 
 ## Files
 
@@ -43,7 +43,7 @@ Read the `size:` field of the frontmatter of `.agent-runs/explorations/<slug>.md
 
 Build one context digest for the reviewer:
 
-- `## Intent` — from the note's Problem & Goal and the source request (the user's ask, the backlog row or the Task files issue), never from the plan under review. No line left empty: write `None` when a source has nothing for it.
+- `## Intent` — from the note's Problem & Goal and the source request (the user's ask, the backlog row or the Linear issue), never from the plan under review. No line left empty: write `None` when a source has nothing for it.
 - `## Conventions` — `None`. The reviewer does not check environment conventions: the implementation flow applies them.
 - `## Skills` — exactly these, the proposal batch skills of `.agent-factory/core/roles.yaml`:
   `.codex/skills/explore/SKILL.md`

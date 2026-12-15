@@ -29,7 +29,6 @@ environments:
       - ./templates/
       - ./evals/
       - ./docs/
-      - ./tasks/
       - ./.github/
       - ./README.md
       - ./CONTRIBUTING.md
@@ -198,21 +197,22 @@ role_batch_skills:
     deliver: []
 
 tracker:
-  name: Task files
-  team: core
-  issue_prefix: AF-
-  branch_prefix: af-
-  connector: none
-  read: reading the file tasks/<ID>.md of the repository (its title, description and acceptance criteria), with no tracker call
-  children: listing the files under tasks/ whose front matter names the issue as parent, with no tracker call
-  find: listing the files under tasks/ and matching their title line, with no tracker call
-  set_state: writing the state line of the file tasks/<ID>.md, with no tracker call
-  create: writing a new file tasks/<ID>.md with its title and description, with no tracker call
+  name: Linear
+  team: Freelance
+  issue_prefix: FRE-
+  branch_prefix: fre-
+  connector: Linear
+  read: '`mcp__{{project:tracker.connector}}__get_issue`'
+  children: '`mcp__{{project:tracker.connector}}__list_issues`'
+  find: '`mcp__{{project:tracker.connector}}__list_issues`, passing `fields` with only the identifier, title and URL'
+  set_state: '`mcp__{{project:tracker.connector}}__save_issue`'
+  create: '`mcp__{{project:tracker.connector}}__save_issue`, with `project` "Agent Factory"'
   labels:
     feature: Feature
     improvement: Improvement
     bug: Bug
     refactor: Refactor
+    chore: Chore
     harness: harness
   states:
     in_progress: In Progress
@@ -221,11 +221,11 @@ tracker:
     canceled: Canceled
     backlog: Backlog
     todo: Todo
-    triage: Triage
+    triage: Backlog
   backlog:
-    name: Task files
-    pr_property: PR
-    person_property: Person
+    name: none
+    pr_property: none
+    person_property: none
 
 reports:
   language: en

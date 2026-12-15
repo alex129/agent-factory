@@ -102,7 +102,7 @@ The `### Delivery summary` holds, in this order:
 1. On an unapproved end, first `Run ended unapproved — <reason>`, with each unresolved finding in one line and the unapproved-end comment link when one was posted.
 2. The pull request link, or why none was opened; its draft state (`draft — CI and UI evidence skipped`, with the reason when the in-session run was `not run`, or `ready`), and when a draft or ready conversion was needed and no mechanism worked, that it was left as it was.
 3. The in-session run, CI and UI-evidence rows as their stages record them.
-4. The Task files outcome (sub-issues Done, issue or epic state).
+4. The Linear outcome (sub-issues Done, issue or epic state).
 5. The review outcome: the body's review line.
 6. The Follow-ups as `N — <comment url>` or `none`; the Harness issues when the run has any; the Rollback line when the result file has a Rollback section.
 7. `Doubts (N)`: per Doubt its Title, Context, Options, Did and Recommendation, one line each, and its comment link; or `no doubts`.
@@ -115,4 +115,4 @@ Write `None` under `### Handback` when there is nothing to hand back. The leader
 
 Registered for your role in `.agent-factory/core/roles.yaml` and `harness/project.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.
 
-- `deliver-pr` — Use when a leader run delivers a block once its review loop has ended: the commits the leader left, the Task files update, the base sync, the push, a pull request (ready for review, or a draft for an unapproved block), the CI loop, the UI evidence, the pull request comments and the watch of the pull request. Run by the `deliverer` sub-agent, which the leader launches at delivery with context `interactive`, or `unattended` when a routine started the run, and which reads it by path. Never loaded on its own. — `.claude/skills/deliver-pr/SKILL.md`
+- `deliver-pr` — Use when a leader run delivers a block once its review loop has ended: the commits the leader left, the Linear update, the base sync, the push, a pull request (ready for review, or a draft for an unapproved block), the CI loop, the UI evidence, the pull request comments and the watch of the pull request. Run by the `deliverer` sub-agent, which the leader launches at delivery with context `interactive`, or `unattended` when a routine started the run, and which reads it by path. Never loaded on its own. — `.claude/skills/deliver-pr/SKILL.md`

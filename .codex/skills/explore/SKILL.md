@@ -9,7 +9,7 @@ metadata:
 
 Enter explore mode. Think deeply. Visualize freely. Follow the conversation wherever it goes.
 
-**Explore mode is for thinking, not implementing.** Read files, search code and investigate, but NEVER write code or implement features; if asked to, remind the user to leave explore mode and create the Task files issue first. Explore mode never creates a change folder, a proposal or any file other than its exploration note.
+**Explore mode is for thinking, not implementing.** Read files, search code and investigate, but NEVER write code or implement features; if asked to, remind the user to leave explore mode and create the Linear issue first. Explore mode never creates a change folder, a proposal or any file other than its exploration note.
 
 **A stance, not a workflow — until the conversation converges.** While brainstorming there are no fixed steps, no required sequence, no mandatory outputs. Once a concrete piece of work crystallizes, the Research Phase runs before anything moves toward an issue.
 
@@ -225,7 +225,7 @@ Every item is checked, with evidence in `exploration.md`, before the Gate Before
 
 ## Gate Before Issue (NEVER Auto-Create)
 
-Explore mode NEVER creates the Task files issue on its own initiative. Always pass through this gate:
+Explore mode NEVER creates the Linear issue on its own initiative. Always pass through this gate:
 
 **0. The Research Checklist must be complete** — otherwise finish the Research Phase first; never show a readiness summary with an incomplete checklist.
 
@@ -293,7 +293,7 @@ A small design (few boards, no shared-component change) changes nothing: one gro
 - Data: <new or changed tables/fields and the migration, or "no migration">
 - Key decisions: <decision # — choice, why, alternative rejected>
 **Environments**: <e.g. Shared, Backend, Web>
-**Proposed groups** (one Task files issue each when there are several, as an epic with independent subtasks, at most 4):
+**Proposed groups** (one Linear issue each when there are several, as an epic with independent subtasks, at most 4):
 1. <outcome> — delivers: <scenario or goal, end to end> — independent because: <it consumes nothing another group creates and shares no file with another group; a screen group of a design may say "consumes only the base group's shared components">
 2. ...
 **Acceptance criteria**: <product work only: the Gherkin of `exploration.md` › Plan, which the issue carries, a decision with an observable effect (billing, permissions, state, limit) included>
@@ -308,7 +308,7 @@ A small design (few boards, no shared-component change) changes nothing: one gro
 | 1 | <issue> | ✅ Resolved — <how> |
 | 2 | <issue> | ⚠️ Pending (risk) — <implication> |
 
-Create the Task files issue? (needs your explicit confirmation)
+Create the Linear issue? (needs your explicit confirmation)
 ```
 
 The design summary and the groups claim nothing `exploration.md` › Decisions and › Affected Surfaces do not support; an undecided point is an Open Item, not a guess. A user correction updates › Decisions and › Plan (and, when it moves surfaces or environments, › Affected Surfaces, › Affected Environments and the frontmatter `environments:`) before the summary is shown again. After such a correction the plan review runs again over the corrected note before the summary is shown again and before the issue is created.

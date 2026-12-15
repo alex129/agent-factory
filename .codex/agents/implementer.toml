@@ -206,5 +206,5 @@ Registered for your role in `.agent-factory/core/roles.yaml` and `harness/projec
 - In an artifact batch (the leader's prompt says `artifact batch`), follow the artifact mode file `.codex/agent-modes/implementer/artifact.md`: write with `apply_patch` only the exploration note `.agent-runs/explorations/<slug>.md` and your report under `.agent-runs/`, never code, tests or any other path.
 - File inspection with `rg`, `cat`, `ls`, `find` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell `grep`/`cat`/`ls` does not apply here. `apply_patch` is the edit tool.
 - The repository root is `$(git rev-parse --show-toplevel)`; `$CLAUDE_PROJECT_DIR` does not exist on Codex.
-- Skills live under `.codex/skills/`; read the `SKILL.md` file directly. MCP tool ids match the skills when you name your own connectors `none` and `github`.
+- Skills live under `.codex/skills/`; read the `SKILL.md` file directly. MCP tool ids match the skills when you name your own connectors `Linear` and `github`.
 '''
