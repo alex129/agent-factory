@@ -7,7 +7,7 @@
 		"agent-factory": "bin/agent-factory.mjs"
 	},
 	"scripts": {
-		"test": "node --test scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs",
+		"test": "node --test scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs templates/*.test.mjs",
 		"fixture:build": "sh evals/build-fixture.sh"
 	},
 	"engines": {
@@ -18,6 +18,7 @@
 		"yaml": "2.9.1"
 	},
 	"devDependencies": {
+		"@biomejs/biome": "2.5.14",
 		"@semantic-release/git": "^11.0.1",
 		"semantic-release": "^25.0.2"
 	}
