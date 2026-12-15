@@ -4,9 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, matchesGlob, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { parse as parseYaml } from 'yaml';
 import { mappingScalars, PROJECT_BINDING_FILE } from '../scripts/binding-text-reader.mjs';
-import { PROCESS_SKILLS } from '../scripts/build.mjs';
 import { HEALTH_ROUTE, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } from '../scripts/otel-receiver.mjs';
 import { loadProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
 import { parseMetricsFile } from '../scripts/run-metrics-block.mjs';
@@ -14,20 +12,19 @@ import { median as sortedMedian } from '../scripts/run-metrics.mjs';
 
 export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt'];
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const FIXTURE_DIR = join(REPO_ROOT, 'agent-factory/evals/fixture');
-const CASES_DIR = join(REPO_ROOT, 'agent-factory/evals/cases');
-const RESULTS_DIR = join(REPO_ROOT, 'agent-factory/evals/results');
-const CLI_FILE = join(REPO_ROOT, 'agent-factory/bin/agent-factory.mjs');
+const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const FIXTURE_DIR = join(PACKAGE_ROOT, 'evals/fixture');
+const CASES_DIR = join(PACKAGE_ROOT, 'evals/cases');
+const RESULTS_DIR = join(PACKAGE_ROOT, 'evals/results');
+const CLI_FILE = join(PACKAGE_ROOT, 'bin/agent-factory.mjs');
 const RECEIVER_PORT = 4319;
 const RECEIVER_WAIT_MS = 5000;
 const RECEIVER_POLL_MS = 250;
 const MINUTE_MS = 60_000;
 const MAX_BUFFER = 512 * 1024 * 1024;
 const BASE_BRANCH = 'main';
-const GENERIC_HARNESS_EXCLUDED = ['harness/project.yaml', 'harness/instructions.md', 'harness/rules/'];
 const CORE_DIR_PREFIX = 'agent-factory/';
-const CORE_EVALS_PREFIX = 'agent-factory/evals/';
+const PACKAGE_EXCLUDED = ['evals/', 'harness/', '.agent-factory/', '.claude/', '.codex/', '.github/', 'CLAUDE.md', 'AGENTS.md'];
 const OUTSIDE_CHANGES = ['tasks/', '.agent-runs/'];
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
 const ORDERED_PHASES = ['plan', 'implement', 'verify', 'review'];
@@ -48,17 +45,8 @@ function fixtureEventsLog() {
 	return eventsLog.startsWith('~/') ? join(homedir(), eventsLog.slice(2)) : eventsLog;
 }
 
-function skillNameOf(file) {
-	return file.match(/^\.agents\/skills\/([^/]+)\//)?.[1] ?? null;
-}
-
-export function selectGenericSources(fileList, skillNames = PROCESS_SKILLS) {
-	return fileList.filter((file) => {
-		if (file.startsWith('harness/')) return !GENERIC_HARNESS_EXCLUDED.some((excluded) => file === excluded || file.startsWith(excluded));
-		if (file.startsWith(CORE_DIR_PREFIX)) return !file.startsWith(CORE_EVALS_PREFIX);
-		const skill = skillNameOf(file);
-		return skill !== null && skillNames.includes(skill);
-	});
+export function selectGenericSources(fileList) {
+	return fileList.filter((file) => !PACKAGE_EXCLUDED.some((excluded) => file === excluded || file.startsWith(excluded)));
 }
 
 export function gradeHiddenTests({ workdir, command }) {
@@ -473,14 +461,9 @@ function taskIdOf(caseId) {
 	return `EVAL-${caseId.replace(/\D/g, '')}`;
 }
 
-function rolesYamlSkills(rolesYaml) {
-	const roles = Object.values(parseYaml(rolesYaml).roles ?? {});
-	return roles.flatMap((role) => [...(role.skills ?? []), ...Object.values(role.batch_skills ?? {}).flat()]);
-}
-
 function installDependencies(workdir) {
 	execFileSync('pnpm', ['install', '--frozen-lockfile'], { cwd: workdir, stdio: 'ignore' });
-	symlinkSync(realpathSync(join(REPO_ROOT, 'node_modules/yaml')), join(workdir, 'node_modules/yaml'));
+	symlinkSync(realpathSync(join(PACKAGE_ROOT, 'node_modules/yaml')), join(workdir, 'node_modules/yaml'));
 }
 
 function buildHarness(workdir) {
@@ -491,12 +474,14 @@ function buildHarness(workdir) {
 export function prepareWorkdir({ commit, caseId, caseDir, install = installDependencies, build = buildHarness }) {
 	const workdir = realpathSync(mkdtempSync(join(tmpdir(), `harness-eval-${caseId}-`)));
 	cpSync(FIXTURE_DIR, workdir, { recursive: true, filter: (source) => !source.includes('node_modules') });
-	const files = git(REPO_ROOT, ['ls-tree', '-r', '--name-only', commit])
+	const files = git(PACKAGE_ROOT, ['ls-tree', '-r', '--name-only', commit])
 		.split('\n')
 		.filter((file) => file !== '');
-	const skillNames = [...new Set([...PROCESS_SKILLS, ...rolesYamlSkills(git(REPO_ROOT, ['show', `${commit}:agent-factory/roles.yaml`]))])];
-	const selected = selectGenericSources(files, skillNames);
-	const archive = execFileSync('git', ['archive', '--format=tar', commit, '--', ...selected], { cwd: REPO_ROOT, maxBuffer: MAX_BUFFER });
+	const selected = selectGenericSources(files);
+	const archive = execFileSync('git', ['archive', '--format=tar', `--prefix=${CORE_DIR_PREFIX}`, commit, '--', ...selected], {
+		cwd: PACKAGE_ROOT,
+		maxBuffer: MAX_BUFFER,
+	});
 	execFileSync('tar', ['-x', '-C', workdir], { input: archive, maxBuffer: MAX_BUFFER });
 	mkdirSync(join(workdir, 'tasks'), { recursive: true });
 	writeFileSync(join(workdir, 'tasks', `${taskIdOf(caseId)}.md`), readFileSync(join(caseDir, 'task.md'), 'utf8'));
@@ -689,7 +674,7 @@ export async function main(argv, launcher = claudeLauncher, prepare = prepareWor
 		},
 	});
 	if (values.commit === undefined) throw new Error('--commit <sha> is required');
-	const resolveCommit = (ref) => git(REPO_ROOT, ['rev-parse', '--short=12', ref]).trim();
+	const resolveCommit = (ref) => git(PACKAGE_ROOT, ['rev-parse', '--short=12', ref]).trim();
 	const commit = resolveCommit(values.commit);
 	const caseIds = values.cases === undefined ? readdirSync(CASES_DIR).sort() : values.cases.split(',');
 	for (const caseId of caseIds) {
@@ -704,7 +689,7 @@ export async function main(argv, launcher = claudeLauncher, prepare = prepareWor
 		baseline = resolveCommit(values.baseline);
 		const baselineCases = aggregateCommit(baseline, caseIds, Number(values.reps), values.model);
 		if (Object.keys(baselineCases).length === 0)
-			throw new Error(`no stored results for baseline ${baseline}: run node agent-factory/evals/run.mjs --commit ${baseline} first`);
+			throw new Error(`no stored results for baseline ${baseline}: run node evals/run.mjs --commit ${baseline} first`);
 		comparison = compareToBaseline(cases, baselineCases);
 	}
 	const summary = buildSummary({ commit, baseline, model: values.model, cases, comparison });

@@ -1,16 +1,47 @@
 # Agent Factory
 
-A provider-agnostic agent harness: the roles, modes, process skills, hooks and scripts of a plan → implement → review → deliver flow, generated for Claude Code and Codex. The core is generic. A project supplies its own facts (the binding, the instructions, the rules, the skills, the project hooks, the slots), and the factory compiles both into committed, per-provider outputs (`CLAUDE.md`, `AGENTS.md`, `.claude/*`, `.codex/*`, `apps/<env>/AGENTS.md`). You always edit a source and regenerate; you never hand-edit a generated file, because the next regeneration overwrites it.
+The core of an agent harness for [Claude Code](https://code.claude.com) and Codex. It gives a repository a team of specialised agents (a leader that plans and orchestrates, implementers, a test-writer, reviewers, a deliverer) and one flow from an idea to a reviewed pull request:
 
-Node (`>=22`) is the only requirement: the CLI and the scripts the agents run are bundled and need no `node_modules`.
+```
+/explore <idea>  →  tracker issue (plan, acceptance criteria)  →  /task <issue>  →  reviewed pull request
+```
+
+The core (roles, modes, process skills, hooks and scripts) is generic. A project supplies its own facts (the binding, the instructions, the rules, the skills, the project hooks, the slots), and the factory compiles both into committed, per-provider outputs (`CLAUDE.md`, `AGENTS.md`, `.claude/*`, `.codex/*`, `apps/<env>/AGENTS.md`). You always edit a source and regenerate; you never hand-edit a generated file, because the next regeneration overwrites it.
+
+## How it works
+
+- **`/explore <topic>`** is a thinking partner: it researches the product, writes an exploration note with a plan, has an independent `proposal-reviewer` audit the plan (`plan-audit`), and ends in a tracker issue with acceptance criteria and the plan in its agent notes (or an epic of independent sub-issues).
+- **`/task <issue>`** runs the `leader`, which never writes code itself. It detects the environments the issue touches, splits the work into batches and drives a test-first cycle per batch: a contract batch, failing unit tests from the `test-writer`, green batches from the `implementer`, then integration, e2e and UI-evidence tests. A `verify-runner` runs the verification, a review panel (`reviewer` per environment, `reviewer-security`, `design-reviewer` against the design, a `finding-verifier` that tries to refute every finding) reviews the block, and fix rounds repeat until the panel approves or stalls.
+- **Delivery.** The `deliverer` commits, pushes, opens the pull request (ready for review when approved, a draft otherwise), follows CI and answers its failures. With `--no-pr` the run stops at the final result.
+
+| Role | Does |
+|---|---|
+| `leader` | Plans, delegates every file change, runs verification and the review panel, delivers |
+| `implementer` | One batch of production code: the contract, then the green batches |
+| `test-writer` | The failing unit tests before the code, the integration, e2e and evidence tests after it |
+| `verify-runner` | Runs the verification commands and reports PASS/FAIL |
+| `reviewer`, `reviewer-security`, `design-reviewer` | The review panel: correctness, conventions and tests; security; fidelity to the design |
+| `finding-verifier` | Tries to refute each finding of a review round |
+| `proposal-reviewer` | Reviews the plan of an exploration before its issue exists |
+| `revert-planner` | Rates how reversible the database migrations of a block are |
+| `deliverer` | Commits, pull request, CI loop and tracker update |
+
+Each role has a model tier and an effort in `roles.yaml`; `providers/{claude,codex}.yaml` maps them to concrete models per provider.
+
+## Requirements
+
+- Node `>=22`. The CLI and the scripts the agents run are bundled and need no `node_modules` in the project.
+- git: the project root is the repository root.
+- Read access to this repository, for `init` and `update` (they run through `npx github:alex129/agent-factory#<tag>`).
+- Claude Code and/or Codex to run the agents. The flow reads an issue tracker and a code forge through the tools the binding names (for instance an MCP connector and the `gh` CLI).
 
 ## Install
 
 ```bash
-npx github:alex129/agent-factory#vX.Y.Z init
+npx github:alex129/agent-factory#v2.0.0 init
 ```
 
-`init` copies the core into the project, builds, and ends with «abre Claude y ejecuta /setup». The `/setup` skill (`.agent-factory/core/skills/setup/SKILL.md`) then interviews the project and writes its binding, instructions, rules and skills. In a project that already has `harness/project.yaml`, `init` is `update` plus a build.
+`init` copies the core into the project, builds, and ends with «abre Claude y ejecuta /setup». Open Claude Code in the project and run `/setup`: the `setup` skill (`.agent-factory/core/skills/setup/SKILL.md`) interviews the project and writes its binding, instructions, rules and skills, offers the convention templates (see Templates) and rebuilds. In a project that already has `harness/project.yaml`, `init` is `update` plus a build.
 
 Before it writes a binding, `init` copies the project's previous agent files (`CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/**`, `.codex/**`) to `.agent-factory/previous/` (git-ignored) so `/setup` can read what the project had; it then copies the template binding (a minimal project with no role skills, no batch skills and no path rules).
 
@@ -51,7 +82,7 @@ A skill or a hook with the same name in both roots is a build error.
 | `.agents/skills/*` | `.claude/skills/*`, `.codex/skills/*` |
 | the core: `roles/<role>.md` and the fragments pulled in by `{{include:<name>}}` lines, `roles/modes/<role>/<mode>.md`, `roles.yaml`, `providers/{claude,codex}.yaml`, `hooks/`, `skills/` | `.claude/agents/*`, `.claude/agent-modes/*`, `.codex/agents/*`, `.codex/agent-modes/*`, `.codex/config.toml`, `.codex/hooks.json` |
 
-The core is edited in the agent-factory repository (while it lives inside a project, in its `agent-factory/` folder), then copied with `update`. Hand-maintained files that are not generated stay with the project (routines, learnings).
+The core is edited in the agent-factory repository, then copied into each project with `update`. Hand-maintained files that are not generated stay with the project (routines, learnings).
 
 ## What a project provides
 
@@ -100,10 +131,10 @@ Everything configurable is in the binding, the instructions, the rules, the skil
 
 ```bash
 npx github:alex129/agent-factory#vX.Y.Z update
-pnpm harness:build
+node .agent-factory/bin/build.mjs
 ```
 
-`update` replaces `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version`; it never touches `harness/`, `.agents/skills/` or the generated outputs, and the build never deletes `.agent-factory/`. After it, rebuild and review the generated diff. `check` fails when the core copy was edited by hand.
+`update` copies the core of the package `npx` ran (the tag after `#`; its version is recorded in `.agent-factory/version`) and replaces `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version`; it never touches `harness/`, `.agents/skills/` or the generated outputs, and the build never deletes `.agent-factory/`. After it, rebuild and review the generated diff. `check` fails when the core copy was edited by hand.
 
 ## Templates
 
@@ -154,8 +185,29 @@ Fidelity is that the screen is the same as its artboard (layout, components, dat
 
 ## Evals
 
-The package carries a reference project (`evals/fixture/`, a small pnpm monorepo with its own binding, instructions, rules and skills) and fixed cases (`evals/cases/<id>/` with `task.md`, `expected.md`, `hidden-tests/` and `case.json`). `node evals/run.mjs --commit <sha> [--baseline <sha>] [--cases C1,C3] [--reps 3] [--model <id>] [--timeout 60] [--resume]` copies the fixture into a temporary folder, extracts the commit's core over it, builds, runs the leader on the case with `claude -p`, grades the result (hidden tests, scope, traps, and a deterministic process grader) and writes `evals/results/<commit>/summary.md` (git-ignored). The fixture build alone (`pnpm fixture:build` in the package) renders every role, mode and process skill of the core against the fixture binding and fails on an unresolved token.
+Evals measure the core against real agent runs. The package carries a reference project (`evals/fixture/`, a small pnpm monorepo with its own binding, instructions, rules and skills) and fixed cases (`evals/cases/<id>/` with `task.md`, `expected.md`, `hidden-tests/` and `case.json`). `node evals/run.mjs --commit <sha> [--baseline <sha>] [--cases C1,C3] [--reps 3] [--model <id>] [--timeout 60] [--resume]` copies the fixture into a temporary folder, extracts the commit's core over it, builds, runs the leader on the case with `claude -p`, grades the result (hidden tests, scope, traps, and a deterministic process grader) and writes `evals/results/<commit>/summary.md` (git-ignored). The fixture build alone (`pnpm fixture:build` in the package) renders every role, mode and process skill of the core against the fixture binding and fails on an unresolved token.
 
 ## Third-party code in the guard
 
 `hooks/lib/danger-guard.mjs` and `hooks/lib/shell-unwrap.mjs` are ported from `targets/danger-guard.mjs` and `targets/shell-unwrap.mjs` of `rsc-harness` (MIT, © 2026 Eric Risco; `https://github.com/alex129/harnest` at commit `cb9e051d2fd4bafb3919dd0b9fb4a3ae5f0b5955`), with deliberate deviations (segment-scoped SQL rules, git global options skipped, token-based unwrapping). The copyright and permission notice lives in `hooks/lib/LICENSE.rsc-harness`, not in a file header, because the ported files carry no comments; keep that file next to them.
+
+## Development
+
+This repository is the package itself, and it consumes itself: its own binding lives in `harness/`, and `.agent-factory/`, `CLAUDE.md`, `AGENTS.md`, `.claude/` and `.codex/` are its generated, committed outputs, so agents working on the package follow the same flow.
+
+```bash
+pnpm install
+pnpm test                                   # package tests (node:test)
+pnpm fixture:build                          # build and check the evals fixture against the core
+node bin/agent-factory.mjs update --from .  # refresh the self-consumed core copy
+node .agent-factory/bin/build.mjs           # regenerate the outputs
+node .agent-factory/bin/check.mjs           # drift, core hash and generic-text checks
+```
+
+A change to the core (`roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `templates/`, `roles.yaml`, this README) is followed by the `update --from .`, build and check above, and the regenerated files go in the same commit. CI (`.github/workflows/tests.yml`) runs the check, the package tests and the fixture build on every pull request.
+
+Releases are automatic: on every push to `main`, semantic-release reads the conventional commits since the last tag, tags `v<version>`, writes the version to `package.json` and publishes a GitHub release (nothing goes to npm). Projects pin a tag with `npx github:alex129/agent-factory#<tag>`.
+
+## License
+
+[MIT](LICENSE) © 2026 Alejandro Pérez. `hooks/lib/` carries ported third-party code under its own MIT notice (see Third-party code in the guard).

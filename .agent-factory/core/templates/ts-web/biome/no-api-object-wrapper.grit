@@ -1,0 +1,6 @@
+language js
+
+`export const $name = $value` as $export where {
+	$value <: JsObjectExpression(),
+	register_diagnostic(span=$export, message="Write API functions as standalone exported async functions, never an exported object wrapper. Convention: @@DOCS@@/conventions.md › API.", severity="error")
+}

@@ -1,0 +1,6 @@
+language js
+
+`$scope.locator($selector)` as $call where {
+	$selector <: r"^[\"'`][\s\S]*",
+	register_diagnostic(span=$call, message="Do not locate by a CSS or text selector string: use getByTestId, or getByRole / getByLabel / getByText with exact: true, scoped to the row or dialog acted on (a toast is located by its text, never [data-sonner-toast] alone). Convention: @@DOCS@@/conventions.md › E2E rule 5.", severity="error")
+}

@@ -668,23 +668,20 @@ describe('processChecksFromRecords fixed runs', () => {
 describe('selectGenericSources', () => {
 	test('should keep generic harness sources when the list also holds project files', () => {
 		const selected = selectGenericSources([
-			'agent-factory/roles/leader.md',
-			'agent-factory/roles/modes/leader/plan.md',
-			'agent-factory/skills/task/SKILL.md',
+			'roles/leader.md',
+			'roles/modes/leader/plan.md',
+			'skills/task/SKILL.md',
 			'harness/project.yaml',
-			'agent-factory/evals/fixture/package.json',
-			'apps/web/src/index.ts',
+			'evals/fixture/package.json',
 			'.agent-factory/core/README.md',
+			'.claude/settings.json',
+			'CLAUDE.md',
 		]);
-		assert.deepEqual([...selected].sort(), [
-			'agent-factory/roles/leader.md',
-			'agent-factory/roles/modes/leader/plan.md',
-			'agent-factory/skills/task/SKILL.md',
-		]);
+		assert.deepEqual([...selected].sort(), ['roles/leader.md', 'roles/modes/leader/plan.md', 'skills/task/SKILL.md']);
 	});
 
 	test('should return an empty list when no source is generic', () => {
-		assert.deepEqual(selectGenericSources(['harness/project.yaml', 'apps/web/src/index.ts']), []);
+		assert.deepEqual(selectGenericSources(['harness/project.yaml', '.codex/config.toml', 'AGENTS.md']), []);
 	});
 });
 
@@ -1245,24 +1242,14 @@ function runWithCase(caseDir, launcher) {
 }
 
 describe('selectGenericSources project sources', () => {
-	test('should exclude the project instructions and rules when the list holds them', () => {
-		const selected = selectGenericSources(['harness/instructions.md', 'harness/rules/style.md', 'agent-factory/roles/leader.md']);
-		assert.deepEqual(selected, ['agent-factory/roles/leader.md']);
+	test('should exclude the package binding and instructions when the list holds them', () => {
+		const selected = selectGenericSources(['harness/instructions.md', 'harness/project.yaml', 'roles/leader.md']);
+		assert.deepEqual(selected, ['roles/leader.md']);
 	});
 
-	test('should take agent-factory sources except agent-factory/evals when the list holds both', () => {
-		const selected = selectGenericSources([
-			'agent-factory/scripts/build.mjs',
-			'agent-factory/scripts/context/ctx.mjs',
-			'agent-factory/evals/run.mjs',
-			'agent-factory/evals/run.test.mjs',
-		]);
-		assert.deepEqual([...selected].sort(), ['agent-factory/scripts/build.mjs', 'agent-factory/scripts/context/ctx.mjs']);
-	});
-
-	test('should select only the skills named when skillNames is given', () => {
-		const selected = selectGenericSources(['.agents/skills/foo/SKILL.md', '.agents/skills/foo/extra.md', '.agents/skills/bar/SKILL.md'], ['foo']);
-		assert.deepEqual([...selected].sort(), ['.agents/skills/foo/SKILL.md', '.agents/skills/foo/extra.md']);
+	test('should take the package sources except evals when the list holds both', () => {
+		const selected = selectGenericSources(['scripts/build.mjs', 'scripts/context/ctx.mjs', 'evals/run.mjs', 'evals/run.test.mjs']);
+		assert.deepEqual([...selected].sort(), ['scripts/build.mjs', 'scripts/context/ctx.mjs']);
 	});
 });
 
@@ -1479,11 +1466,11 @@ describe('prepareWorkdir', () => {
 		assert.equal(existsSync(join(workdir, 'agent-factory/evals/run.mjs')), false);
 	});
 
-	test('should extract the package skills roles.yaml names and leave out the project skills it does not', () => {
+	test('should extract the package skills and leave out the package binding and its generated outputs', () => {
 		const { workdir } = prepare();
 		assert.equal(existsSync(join(workdir, 'agent-factory/skills/explore/SKILL.md')), true);
-		assert.equal(existsSync(join(workdir, '.agents/skills/break-ui')), false);
-		assert.equal(existsSync(join(workdir, '.agents/skills/product-video')), false);
+		assert.equal(existsSync(join(workdir, 'agent-factory/harness')), false);
+		assert.equal(existsSync(join(workdir, 'agent-factory/.agent-factory')), false);
 	});
 
 	test('should write the case task to tasks/EVAL-<n>.md when the case id has a number', () => {
@@ -1768,8 +1755,8 @@ describe('claudeLauncher failure path', () => {
 
 describe('main orchestration', () => {
 	const RESULTS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), 'results');
-	const commit = git(resolve(dirname(fileURLToPath(import.meta.url)), '../..'), 'rev-parse', '--short=12', 'HEAD').trim();
-	const baseline = git(resolve(dirname(fileURLToPath(import.meta.url)), '../..'), 'rev-parse', '--short=12', 'HEAD^{tree}').trim();
+	const commit = git(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'rev-parse', '--short=12', 'HEAD').trim();
+	const baseline = git(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'rev-parse', '--short=12', 'HEAD^{tree}').trim();
 
 	function result(caseId, rep, fields = {}) {
 		return {

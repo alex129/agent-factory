@@ -1,0 +1,71 @@
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+
+[agents]
+max_depth = 1
+
+[agents.implementer]
+description = "Implements exactly one batch of tasks from the leader's context digest — a contract batch before the test-writer's red unit tests, or a green batch that makes them pass without ever editing them — and reports to .agent-runs/."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+config_file = "./agents/implementer.toml"
+
+[agents.test-writer]
+description = "Writes the red unit tests of an entry before the implementer's green batches and its integration, e2e and UI evidence tests after them, with their support; writes fix-round Repro tests; runs what it writes and reports to .agent-runs/."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+config_file = "./agents/test-writer.toml"
+
+[agents.reviewer]
+description = "Reviews one environment's diff of a block or pull request with three checklists: correctness and requirements; conventions, accessibility, domain and reuse; tests and stability; never edits code, never runs verification."
+model = "gpt-5.6-sol"
+model_reasoning_effort = "high"
+config_file = "./agents/reviewer.toml"
+
+[agents.reviewer-security]
+description = "Security reviewer of the review panel: reviews every block that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification."
+model = "gpt-5.6-sol"
+model_reasoning_effort = "high"
+config_file = "./agents/reviewer-security.toml"
+
+[agents.design-reviewer]
+description = "Design reviewer of the review panel: compares each close capture with its design artboard at every width of the design index and records the differences a user notices as CRITICAL Design findings, minor ones as WARNING, and every missing capture as CRITICAL; never edits code, never runs verification."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+config_file = "./agents/design-reviewer.toml"
+
+[agents.finding-verifier]
+description = "Read-only verifier of one review round: takes every finding the consolidation lists for verification, assumes each is false, traces the code and records CONFIRMED, REFUTED or UNPROVEN with a file:line reason; never edits code, never runs anything."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+config_file = "./agents/finding-verifier.toml"
+
+[agents.proposal-reviewer]
+description = "Reviews the plan of one exploration note before any issue or code depends on it; never edits the note or code, never runs verification."
+model = "gpt-5.6-sol"
+model_reasoning_effort = "high"
+config_file = "./agents/proposal-reviewer.toml"
+
+[agents.revert-planner]
+description = "Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+config_file = "./agents/revert-planner.toml"
+
+[agents.deliverer]
+description = "Delivers a block the leader has finished: runs deliver-pr from the commits to a watched pull request from the leader's result file, and hands back every failure that needs a code change. Writes only .agent-runs/; never edits code, tests or artifacts, never runs verification."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+config_file = "./agents/deliverer.toml"
+
+[agents.explore]
+description = "Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+config_file = "./agents/explore.toml"
+
+[agents.verify-runner]
+description = "Runs the verification commands of the environments the leader names for one block and writes per command its PASS/FAIL and output tail to .agent-runs/; replies with the report path and a short PASS/FAIL block with the first failures. Never edits code, tests or artifacts, never fixes a failure, never asks."
+model = "gpt-5.6-terra"
+model_reasoning_effort = "high"
+config_file = "./agents/verify-runner.toml"

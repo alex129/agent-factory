@@ -805,27 +805,6 @@ test('block-unscoped-runs implementer and test-writer block the evidence grep ou
 	}
 });
 
-function mobileEvidenceKind() {
-	const kind = loadRepositoryBinding().tests.kinds?.find((candidate) => candidate.id === 'mobile-evidence');
-	assert.ok(kind, 'the project binding has no mobile-evidence test kind');
-	return kind;
-}
-
-test('the project binding names the mobile evidence run and the mobile evidence specs in the mobile-evidence test kind', () => {
-	const kind = mobileEvidenceKind();
-
-	assert.equal(kind.run, "pnpm --filter mobile e2e:evidence [--retries=0] <file>… [-g '<title>']");
-	assert.deepEqual(kind.files, ['apps/mobile/e2e/**/*.evidence.test.ts']);
-});
-
-test('the project binding names the ui evidence coverage check of mobile as a check of the mobile-evidence test kind', () => {
-	assert.ok(
-		mobileEvidenceKind().checks?.includes(
-			'node scripts/ci/check-ui-evidence-coverage.mjs --spec-root apps/mobile/e2e --evidence-dir apps/mobile/ui-evidence --specs "<files>"',
-		),
-	);
-});
-
 test('block-unscoped-runs implementer still blocks playwright on any e2e file', () => {
 	const blocked = [
 		['web integration file', 'pnpm --filter web exec playwright test --retries=0 e2e/domain/a.integration.test.ts'],

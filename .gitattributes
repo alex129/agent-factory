@@ -1,0 +1,22 @@
+
+
+# BEGIN harness-generated (managed by .agent-factory/bin/build.mjs)
+.claude/agents/** linguist-generated=true
+.claude/agent-modes/** linguist-generated=true
+.claude/skills/** linguist-generated=true
+.claude/rules/** linguist-generated=true
+.claude/settings.json linguist-generated=true
+.agent-factory/binding.json linguist-generated=true
+.agent-factory/core/** linguist-generated=true
+.agent-factory/bin/** linguist-generated=true
+.agent-factory/core.sha256 linguist-generated=true
+.agent-factory/version linguist-generated=true
+CLAUDE.md linguist-generated=true
+.codex/agents/** linguist-generated=true
+.codex/agent-modes/** linguist-generated=true
+.codex/hooks/** linguist-generated=true
+.codex/skills/** linguist-generated=true
+.codex/config.toml linguist-generated=true
+.codex/hooks.json linguist-generated=true
+AGENTS.md linguist-generated=true
+# END harness-generated

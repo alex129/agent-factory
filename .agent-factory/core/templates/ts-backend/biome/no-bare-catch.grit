@@ -1,0 +1,5 @@
+language js
+
+JsCatchClause(declaration=.) as $clause where {
+	register_diagnostic(span=$clause, message="Bare catch in application code: catch only named domain errors with instanceof and rethrow the rest (@@DOCS@@/conventions.md, Errors rule 3).", severity="error")
+}
