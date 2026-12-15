@@ -1,4 +1,4 @@
-6c5c47b7be508a57ab3ca9492f7a7ceb8918357f4459cd31d50e446324ff4b1a  README.md
+1f0226fdd5c7ac65a97faed3bf26dc5f16d80445da1f75b4e886760cad467178  README.md
 1cea7324454e15ce3ede95475f18d6d284b329736160581d9d61b68936b200d9  hooks/block-non-progress-writes.sh
 716dd3682fccffb71bfe2d2ad97bd69627f28b904ef68ab2de0ccfd822f3022a  hooks/block-source-writes.sh
 386a4463acbdca37bc6342ab17b4ee5a09717fc20b8a1a600640979a96f7037a  hooks/block-test-writes.sh

@@ -208,7 +208,7 @@ The core is edited in the agent-factory repository, then copied into each projec
 
 ## Project binding
 
-`harness/project.yaml` holds the project facts; the roles, modes, process skills and the hooks read it, and `.agent-factory/core/scripts/` validates it (the build fails on a missing required key, an unknown key, a value of the wrong type or a value containing `'''`; the schema problems (missing, unknown, wrong type) are listed all at once, one line per key, and the other checks, `'''` included, run once those are fixed).
+`harness/project.yaml` holds the project facts; the roles, modes, process skills and the hooks read it, and `.agent-factory/core/scripts/` validates it (the build fails on a missing required key, an unknown key, a value of the wrong type or a value containing `'''`). The checks run in order: the literal-only check and the reference resolution each stop at their first problem; the schema validation then lists every missing key, unknown key and wrong type at once, one line per key in schema order; the `'''` check, first hit only, runs once those are fixed.
 
 Top-level keys: `product`, `toolchain` (`package_manager`, `unit_test_runner`: the toolchain words `check` keeps out of the core roles), `environments`, `test_commands`, `tests`, `migrations`, `ci`, `graph`, `conventions`, `code_roots`, `hooks`, `role_skills`, `role_batch_skills`, `tracker`, `reports`, `telemetry` and `design` (unvalidated).
 

@@ -1,10 +1,11 @@
 # Configuration: `harness/project.yaml`
 
-The binding holds every fact of the project that the generic flow reads. The build parses it with [`scripts/project-binding.mjs`](../scripts/project-binding.mjs) in three steps:
+The binding holds every fact of the project that the generic flow reads. The build parses it with [`scripts/project-binding.mjs`](../scripts/project-binding.mjs) in four steps, each of the first two stopping at its first problem:
 
 1. **Literal check.** `environments[].id`, `.label`, `.tasks_rank`, every `environments[].paths` entry and `telemetry.receiver_id` / `telemetry.events_log` must be literal values, because dependency-free readers (the hooks, the telemetry receiver) read them.
 2. **Reference resolution.** Any string may name another value with `{{project:<dotted.key>}}`, resolved recursively. An unknown key or a cycle fails, naming it.
-3. **Validation** against the schema below. A missing required key, a value of the wrong type, or a string containing `'''` (it would break the Codex TOML output) fails the build. The validator reports every problem in one message, one per line in schema order, each as `harness/project.yaml: <key path> <problem>`, for example `harness/project.yaml: tests.unit.run_file is missing`. A value of the wrong type is reported once, without walking its children.
+3. **Validation** against the schema below. A missing required key, an unknown key in a strict object or a value of the wrong type fails the build. The validator reports every such problem in one message, one per line in schema order, each as `harness/project.yaml: <key path> <problem>`, for example `harness/project.yaml: tests.unit.run_file is missing`. A value of the wrong type is reported once, without walking its children.
+4. **`'''` check.** Once the schema problems are fixed, a string containing `'''` (it would break the Codex TOML output) fails the build; only the first hit is reported.
 
 `tests` and each `environments[]` item are **strict**: an unknown key in them fails the build; a renamed or removed key names its replacement (`environments[].scoped_checks` is renamed to `checks`; `environments[].ui.evidence`, `tests.red` and `tests.close` are removed in favour of `tests.kinds`). Everywhere else, extra keys are allowed, and the core reads many of them through tokens (see [Keys the core reads beyond the schema](#keys-the-core-reads-beyond-the-schema)).
 
