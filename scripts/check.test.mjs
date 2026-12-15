@@ -528,3 +528,62 @@ describe('findGenericTextProblems toolchain terms', () => {
 		]);
 	});
 });
+
+const CORE_LAYOUT_PATHS = ['roles/', 'skills/', 'hooks/', 'scripts/', 'providers/', 'templates/', 'bin/', 'docs/', 'roles.yaml', 'README.md', 'package.json'];
+
+const PROJECT_PATHS = ['backend/', 'src/', 'api/', 'apps/web/'];
+
+function layoutBinding(environmentPaths, docsPath) {
+	return {
+		product: { name: 'Orbitra' },
+		tracker: { issue_prefix: 'ORB-', name: 'Skyboard' },
+		toolchain: { package_manager: 'yarn', unit_test_runner: 'jest' },
+		environments: [{ id: 'app', paths: environmentPaths, docs: { path: docsPath } }],
+	};
+}
+
+describe('projectTermsOf core layout paths', () => {
+	test('should drop the core layout paths without a ./ prefix when the environment paths name them', () => {
+		const terms = outcomeOf(() => projectTermsOf(layoutBinding([...CORE_LAYOUT_PATHS, ...PROJECT_PATHS], 'handbook/')));
+
+		assert.deepEqual(terms, ['ORB-', 'Orbitra', 'Skyboard', 'api/', 'apps/web/', 'backend/', 'handbook/', 'src/']);
+	});
+
+	test('should drop the core layout paths with a ./ prefix when the environment paths name them', () => {
+		const terms = outcomeOf(() => projectTermsOf(layoutBinding([...CORE_LAYOUT_PATHS.map((entry) => `./${entry}`), ...PROJECT_PATHS], 'handbook/')));
+
+		assert.deepEqual(terms, ['ORB-', 'Orbitra', 'Skyboard', 'api/', 'apps/web/', 'backend/', 'handbook/', 'src/']);
+	});
+
+	test('should drop a core layout docs path when the docs path is docs/', () => {
+		const terms = outcomeOf(() => projectTermsOf(layoutBinding(['backend/'], 'docs/')));
+
+		assert.deepEqual(terms, ['ORB-', 'Orbitra', 'Skyboard', 'backend/']);
+	});
+
+	test('should drop a core layout docs path with a ./ prefix when the docs path is ./docs/', () => {
+		const terms = outcomeOf(() => projectTermsOf(layoutBinding(['backend/'], './docs/')));
+
+		assert.deepEqual(terms, ['ORB-', 'Orbitra', 'Skyboard', 'backend/']);
+	});
+});
+
+describe('findGenericTextProblems core layout paths', () => {
+	const layoutProblemsOf = (files) => withRepoTree(files, (root) => outcomeOf(() => findGenericTextProblems(root, layoutBinding(['bin/', 'backend/'], 'docs/'))));
+
+	test('should report no problem when a role names the installed bin folder and the docs folder of the repository', () => {
+		const problems = layoutProblemsOf({
+			'agent-factory/roles/leader.md': "Run `node .agent-factory/bin/ctx.mjs` first.\nRead the repository's `docs/` before the run.\n",
+		});
+
+		assert.deepEqual(problems, []);
+	});
+
+	test('should still report the role line when a role names the backend path', () => {
+		const problems = layoutProblemsOf({
+			'agent-factory/roles/leader.md': 'Edit backend/ only.\n',
+		});
+
+		assert.deepEqual(problems, ['agent-factory/roles/leader.md:1: names project term "backend/"']);
+	});
+});
