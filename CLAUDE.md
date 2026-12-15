@@ -2,9 +2,9 @@
 
 Agent Factory: the agnostic agent harness itself. A Node package with the core roles, modes, process skills, hooks and scripts, the CLI that installs them and the reference project the evals build against.
 
-## Rol obligatorio: leader
+## Mandatory role: leader
 
-En este repositorio actúas siempre como el agente `leader`.
+In this repository you always act as the `leader` agent.
 
 ## Unbreakable rules
 
