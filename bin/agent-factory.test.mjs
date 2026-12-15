@@ -378,6 +378,28 @@ describe("latestTag", () => {
 		);
 	});
 
+	test("should query the url without the git+ prefix and disable the credential prompt when it lists the tags", () => {
+		const { calls, run } = recordingRun({
+			status: 0,
+			stdout: "sha\trefs/tags/v1.0.0\n",
+		});
+		assert.equal(latestTag("git+https://example/x.git", run), "v1.0.0");
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0].command, "git");
+		assert.ok(calls[0].args.includes("https://example/x.git"));
+		assert.ok(!calls[0].args.some((arg) => arg.startsWith("git+")));
+		assert.equal(calls[0].options.env.GIT_TERMINAL_PROMPT, "0");
+	});
+
+	test("should name the url without the git+ prefix when the listing fails", () => {
+		const { run } = recordingRun({ status: 128, stdout: "" });
+		assert.throws(
+			() => latestTag("git+https://example/x.git", run),
+			(error) =>
+				error.message === "cannot read release tags from https://example/x.git",
+		);
+	});
+
 	test("should throw cannot read release tags when the repository does not exist", () => {
 		const url = `file://${join(createTempDir("af-missing"), "absent")}`;
 		assert.throws(
@@ -426,6 +448,9 @@ describe("main install of a release tag", () => {
 			"v2.0.1",
 		]);
 		assert.equal(relaunches[0].options.env.AGENT_FACTORY_TAG, "v2.0.1");
+		assert.ok(
+			calls[0].args.includes("https://github.com/alex129/agent-factory.git"),
+		);
 	});
 
 	test("should relaunch npx with init when init gets a tag", async () => {
@@ -479,6 +504,19 @@ describe("update command line", () => {
 		assert.ok(existsSync(join(root, ".agent-factory", "core", "roles.yaml")));
 		assert.ok(existsSync(join(root, "CLAUDE.md")));
 		assert.ok(existsSync(join(root, ".claude", "settings.json")));
+	});
+
+	test("should exit 1 and report the check problems when the installed core fails the check after update --from", () => {
+		const from = createPackageCopy();
+		const leader = join(from, "roles", "leader.md");
+		writeFileSync(
+			leader,
+			`${readFileSync(leader, "utf8")}\nStockroom is named here.\n`,
+		);
+		const root = createProjectWithoutCore();
+		const result = runCli(["update", "--from", from], root);
+		assert.equal(result.status, 1, result.stdout);
+		assert.match(result.stderr, /Stockroom|project term/);
 	});
 });
 

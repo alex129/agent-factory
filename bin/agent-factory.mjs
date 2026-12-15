@@ -199,7 +199,7 @@ export function latestTag(url, run) {
 					.find(Boolean)
 			: undefined;
 	if (tag === undefined)
-		throw new Error(`cannot read release tags from ${url}`);
+		throw new Error(`cannot read release tags from ${remote}`);
 	return tag;
 }
 
