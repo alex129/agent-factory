@@ -75,8 +75,7 @@ describe("update --from", () => {
 	});
 
 	test("should run through the command line from a subdirectory of the project", () => {
-		const root = createTempDir("af-update-cli");
-		gitInit(root);
+		const root = createProjectWithoutCore();
 		const nested = join(root, "apps", "web");
 		mkdirSync(nested, { recursive: true });
 		const result = runCli(["update", "--from", PACKAGE_DIR], nested);
@@ -86,8 +85,7 @@ describe("update --from", () => {
 	});
 
 	test("should write the core and the version when the command line runs through a symlinked bin", () => {
-		const root = createTempDir("af-update-symlink");
-		gitInit(root);
+		const root = createProjectWithoutCore();
 		const binDir = join(root, "node_modules", ".bin");
 		mkdirSync(binDir, { recursive: true });
 		const link = join(binDir, "agent-factory");
@@ -404,6 +402,30 @@ describe("main install of a release tag", () => {
 		]);
 		assert.equal(calls[0].options.env.AGENT_FACTORY_TAG, "v9.9.9");
 		assert.ok(!existsSync(join(root, ".agent-factory")));
+	});
+
+	test("should relaunch npx with the latest tag when update gets no tag", async () => {
+		const root = createProjectWithoutCore();
+		const calls = [];
+		const run = (command, args, options) => {
+			calls.push({ command, args, options });
+			if (command === "git")
+				return {
+					status: 0,
+					stdout: "sha1\trefs/tags/v2.0.1\nsha2\trefs/tags/v2.0.0\n",
+				};
+			return { status: 0 };
+		};
+		await main(["update"], root, { env: {}, run });
+		const relaunches = calls.filter((call) => call.command === "npx");
+		assert.equal(relaunches.length, 1);
+		assert.deepEqual(relaunches[0].args, [
+			"--yes",
+			`${REPOSITORY_URL}#v2.0.1`,
+			"update",
+			"v2.0.1",
+		]);
+		assert.equal(relaunches[0].options.env.AGENT_FACTORY_TAG, "v2.0.1");
 	});
 
 	test("should relaunch npx with init when init gets a tag", async () => {
