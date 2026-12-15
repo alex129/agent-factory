@@ -154,6 +154,20 @@ const UNKNOWN_KEY_HINTS = {
 	'environments[].ui.evidence': 'removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`',
 	'tests.red': "removed: declare the project's test runs in `tests.kinds`",
 	'tests.close': "removed: declare the project's test runs in `tests.kinds`",
+	'tests.verification.backend_unit': "removed: declare the run in `tests.kinds` or the environment's `checks`",
+	'tests.verification.web_unit': "removed: declare the run in `tests.kinds` or the environment's `checks`",
+	'tests.verification.shared': "removed: declare the run in `tests.kinds` or the environment's `checks`",
+	'tests.verification.web_typecheck_lint': "removed: declare the run in `tests.kinds` or the environment's `checks`",
+	'tests.verification.unit_file_run': 'renamed to `tests.unit.run_file`',
+	'tests.verification.stub_search_roots': 'removed: the stub search reads `code_roots`',
+	'tests.verification.root_typecheck': 'removed: delete it',
+	'tests.verification.package_filter_aliases': 'removed: delete it',
+	'tests.verification.unit_project_alias': 'removed: delete it',
+};
+
+const MISSING_KEY_HINTS = {
+	'environments[].ui.source':
+		"the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
 };
 
 const TYPE_NAMES = {
@@ -196,6 +210,11 @@ function unknownKeyProblem(keyPath) {
 	return hint === undefined ? 'is not a known key' : `is not a known key — ${hint}`;
 }
 
+function missingKeyProblem(keyPath) {
+	const hint = MISSING_KEY_HINTS[keyPath.replace(/\[[^\]]*\]/g, '[]')];
+	return hint === undefined ? 'is missing' : `is missing — ${hint}`;
+}
+
 function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
 	if (!hasType(value, schema.type)) {
 		problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
@@ -215,7 +234,7 @@ function validateAgainst(value, schema, keyPath, problems, inheritedStrict = fal
 		for (const [key, fieldSchema] of Object.entries(schema.fields)) {
 			const fieldPath = childPath(keyPath, key);
 			if (!(key in value)) {
-				if (fieldSchema.optional !== true) problems.push(bindingError(fieldPath, 'is missing').message);
+				if (fieldSchema.optional !== true) problems.push(bindingError(fieldPath, missingKeyProblem(fieldPath)).message);
 				continue;
 			}
 			validateAgainst(value[key], fieldSchema, fieldPath, problems, strict);
