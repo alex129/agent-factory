@@ -32,6 +32,8 @@ const RULES = {
 		'test-title-should-when',
 		'no-zod-native-enum',
 		'no-stub-global',
+		'criteria-builders-typed',
+		'no-container-register',
 	],
 	'ts-web': [
 		'no-api-object-wrapper',
@@ -190,8 +192,8 @@ describe('template files', () => {
 		});
 	}
 
-	test('should list 27 unique rules across the TypeScript templates', () => {
-		assert.equal(new Set(Object.values(RULES).flat()).size, 27);
+	test('should list 29 unique rules across the TypeScript templates', () => {
+		assert.equal(new Set(Object.values(RULES).flat()).size, 29);
 	});
 
 	test('should state a Simplicity section in the base instructions', () => {
