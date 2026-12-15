@@ -73,7 +73,7 @@ Every push to `main` runs `.github/workflows/release.yml`, which runs [semantic-
 2. writes the version to `package.json` and pushes `chore(release): <version> [skip ci]`;
 3. publishes a GitHub release with the generated notes and comments on the released issues and pull requests.
 
-Nothing is published to npm (`npmPublish: false`, `"private": true`). Projects install a tag with `npx github:alex129/agent-factory#v<version>`.
+Nothing is published to npm (`npmPublish: false`, `"private": true`). Projects install the latest tag, or the one they pin, with `npx github:alex129/agent-factory update [<tag>]`.
 
 Merge pull requests with a merge commit, or keep the conventional title (and any `BREAKING CHANGE` footer) in the squash message, so the release sees the right commit type.
 

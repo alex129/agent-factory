@@ -4,11 +4,13 @@
 usage: agent-factory <init|update|build|check> [--from <dir>] [<tag>]
 ```
 
-Run it with `npx` from GitHub, pinned to a release tag:
+Run it with `npx` from GitHub:
 
 ```bash
-npx github:alex129/agent-factory#v2.0.0 <command>
+npx github:alex129/agent-factory <command>
 ```
+
+Add `<tag>` to pin a version; without it the latest release is installed.
 
 Inside a project that already has the core, `build` and `check` also run from the bundled copies, without `npx`:
 
@@ -23,8 +25,10 @@ The project root is `git rev-parse --show-toplevel` of the working directory, or
 
 | Option | Commands | Effect |
 |---|---|---|
-| `--from <dir>` | `init`, `update` | Copy the core from a local folder (a checkout of this repository) instead of the package `npx` ran; the recorded version is `local` |
-| `<tag>` | `init`, `update` | Sets the version written to `.agent-factory/version`. It does not choose what is copied: the core always comes from the package that runs (pick it with `#<tag>` in the `npx` call) or from `--from` |
+| `--from <dir>` | `init`, `update` | Copy the core from a local folder (a checkout of this repository) instead of a release; the recorded version is `local`, and nothing is relaunched |
+| `<tag>` | `init`, `update` | The release to install, and the version written to `.agent-factory/version`. Without it, the latest `vX.Y.Z` release is installed |
+
+Without `--from`, `init` and `update` resolve the tag (the one given, or the latest release read with `git ls-remote --tags` without prompting for credentials) and relaunch themselves as `npx --yes <repository url>#<tag> <command> <tag>` with `AGENT_FACTORY_TAG=<tag>`, so exactly that tag is installed. The process whose `AGENT_FACTORY_TAG` equals the tag runs locally and does not relaunch again. Without read access to the tags, the no-tag form fails with `agent-factory: cannot read release tags from <url>` and exit code `1`. The no-tag form needs https read access to the repository; with SSH only, pass the tag (`update <tag>`), which needs no tag lookup.
 
 ## `init`
 
@@ -35,7 +39,7 @@ Installs the core into a project.
 3. Runs `build`.
 4. Only when it wrote the template: prints `agent-factory init -> abre Claude y ejecuta /setup`.
 
-In a project that already has a binding, `init` is `update` plus `build`.
+In a project that already has a binding, `init` is the core replacement of `update` plus `build`.
 
 ## `update`
 
@@ -44,9 +48,9 @@ Replaces the installed core:
 - `.agent-factory/core/`: `roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `templates/`, `roles.yaml` and `README.md` of the source, without test files (`*.test.mjs`);
 - `.agent-factory/bin/`: the bundled entry points `build.mjs`, `check.mjs`, `ctx.mjs`, `run-metrics.mjs`, `watch-run.mjs`, `review-consolidate.mjs`, `otel-receiver.mjs`, `diff-size.mjs` (esbuild bundles, `yaml` included);
 - `.agent-factory/core.sha256`: the manifest `check` verifies the core against;
-- `.agent-factory/version`: the `<tag>` argument, else the package version, else `local` with `--from`.
+- `.agent-factory/version`: the installed tag, or `local` with `--from`.
 
-It prints `agent-factory update -> .agent-factory/core at <version>`. It never touches `harness/`, `.agents/skills/` or the generated outputs: run `build` next.
+It prints `agent-factory update -> .agent-factory/core at <version>`, then runs `build` and `check`. It never touches `harness/` or `.agents/skills/`.
 
 ## `build`
 

@@ -9223,7 +9223,7 @@ function runChecks(repoRoot, { log = console.log, error = console.error } = {}) 
   if (coreProblems.length > 0) {
     error(`harness:check found ${INSTALLED_CORE_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
     for (const problem of coreProblems) error(`  - ${problem}`);
-    error("Run `node .agent-factory/bin/agent-factory.mjs update` to restore the core.");
+    error("Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core.");
     return false;
   }
   const manifest = buildManifest(repoRoot);

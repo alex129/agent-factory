@@ -179,11 +179,43 @@ export async function init({ projectRoot, from, version }) {
 }
 
 export function repositoryUrl() {
-	throw new Error("not implemented: repositoryUrl");
+	return JSON.parse(
+		readFileSync(path.join(PACKAGE_DIR, "package.json"), "utf8"),
+	).repository.url;
 }
 
-export function latestTag(_url, _run) {
-	throw new Error("not implemented: latestTag");
+export function latestTag(url, run) {
+	const remote = url.replace(/^git\+/, "");
+	const result = run(
+		"git",
+		["ls-remote", "--tags", "--refs", "--sort=-v:refname", remote, "v*"],
+		{ encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
+	);
+	const tag =
+		result.status === 0
+			? result.stdout
+					.split("\n")
+					.map((line) => line.match(/refs\/tags\/(v\d+\.\d+\.\d+)$/)?.[1])
+					.find(Boolean)
+			: undefined;
+	if (tag === undefined)
+		throw new Error(`cannot read release tags from ${url}`);
+	return tag;
+}
+
+function relaunch({ command, tag, cwd, env, run }) {
+	const result = run(
+		"npx",
+		["--yes", `${repositoryUrl()}#${tag}`, command, tag],
+		{
+			cwd,
+			stdio: "inherit",
+			env: { ...env, AGENT_FACTORY_TAG: tag },
+			shell: process.platform === "win32",
+		},
+	);
+	process.exitCode =
+		result.error !== undefined || result.status === null ? 1 : result.status;
 }
 
 export async function main(
@@ -193,8 +225,18 @@ export async function main(
 ) {
 	const { command, from, version } = parseArguments(argv);
 	const projectRoot = repositoryRoot(cwd);
-	if (command === "init") return init({ projectRoot, from, version });
-	if (command === "update") return update({ projectRoot, from, version });
+	let tag = version;
+	if ((command === "init" || command === "update") && from === undefined) {
+		tag ??= latestTag(repositoryUrl(), run);
+		if (env.AGENT_FACTORY_TAG !== tag)
+			return relaunch({ command, tag, cwd: projectRoot, env, run });
+	}
+	if (command === "init") return init({ projectRoot, from, version: tag });
+	if (command === "update") {
+		await update({ projectRoot, from, version: tag });
+		build({ projectRoot });
+		return check({ projectRoot });
+	}
 	if (command === "build") return build({ projectRoot });
 	return check({ projectRoot });
 }

@@ -10,7 +10,7 @@ This guide installs Agent Factory into an existing repository and takes it to a 
 | git | The project root is `git rev-parse --show-toplevel` of the working directory |
 | bash and `jq` | The hooks are bash scripts; the write and verification guards read the tool input with `jq` and block when it is missing |
 | Claude Code and/or Codex | They run the agents |
-| Read access to `alex129/agent-factory` | `npx github:alex129/agent-factory#<tag>` fetches the package from GitHub |
+| Read access to `alex129/agent-factory` | `npx github:alex129/agent-factory` fetches the package from GitHub |
 | A tracker and a forge reachable by the agents | The binding names the tools that read and move issues and the forge CLI (for instance `gh`) the delivery uses |
 
 The project itself needs no dependency for the harness: the scripts are bundled with their dependencies.
@@ -20,10 +20,10 @@ The project itself needs no dependency for the harness: the scripts are bundled 
 From the repository root, on a clean working tree:
 
 ```bash
-npx github:alex129/agent-factory#v2.0.0 init
+npx github:alex129/agent-factory init
 ```
 
-Use the latest tag from the [releases page](https://github.com/alex129/agent-factory/releases). `init`:
+Add `<tag>` (from the [releases page](https://github.com/alex129/agent-factory/releases)) to pin a version; without it the latest release is installed. `init`:
 
 1. copies the core into `.agent-factory/core/` and the bundled scripts into `.agent-factory/bin/`, and writes `.agent-factory/core.sha256` and `.agent-factory/version`;
 2. when `harness/project.yaml` does not exist yet, copies your previous agent files (`CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/`, `.codex/`) to `.agent-factory/previous/` and writes a template binding and instructions in `harness/`;
@@ -82,9 +82,7 @@ The `leader` creates the task branch, plans the batches, runs the test-first cyc
 ## 7. Keep it up to date
 
 ```bash
-npx github:alex129/agent-factory#<new tag> update
-node .agent-factory/bin/build.mjs
-node .agent-factory/bin/check.mjs
+npx github:alex129/agent-factory update
 ```
 
-Review the regenerated diff and commit it. See [CLI](cli.md) and [Troubleshooting](troubleshooting.md).
+Add `<tag>` to pin a version; without it the latest release is installed. `update` also runs `build` and `check`. Review the regenerated diff and commit it. See [CLI](cli.md) and [Troubleshooting](troubleshooting.md).

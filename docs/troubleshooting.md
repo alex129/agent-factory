@@ -5,7 +5,7 @@
 | Message | Cause | Fix |
 |---|---|---|
 | `harness:check found drift between harness/ source and generated files: - differs: <file>` | A generated file was edited by hand, or a source changed without a build | Move the change to its source (see the README's [Source vs generated](../README.md#source-vs-generated)), run `node .agent-factory/bin/build.mjs` and commit the regenerated files |
-| `harness:check found .agent-factory/core/ out of step with .agent-factory/core.sha256` | A file under `.agent-factory/core/` was edited, added or removed | Re-run `npx github:alex129/agent-factory#<tag> update` with the installed tag, then build; to change the core, contribute to this repository |
+| `harness:check found .agent-factory/core/ out of step with .agent-factory/core.sha256` | A file under `.agent-factory/core/` was edited, added or removed | Re-run `npx github:alex129/agent-factory update <tag>` with the installed tag; to change the core, contribute to this repository |
 | `harness/project.yaml: <key> is missing` | A required binding key is absent | Add it; see [Configuration](configuration.md) |
 | `harness/project.yaml: <key> is not a known key` | A typo or an unknown key inside `tests` or an `environments[]` item, which are strict | Fix or remove the key |
 | `harness/project.yaml: <key> must be <type>` | A value of the wrong type | Use the type the [Configuration](configuration.md) tables give |
@@ -46,11 +46,11 @@ Models come from the tiers in `.agent-factory/core/providers/*.yaml`, which is c
 **Where do the agents write their reports?**
 Under `.agent-runs/` in the project. Those are working files; the agents never commit them.
 
-**`npx github:alex129/agent-factory#<tag>` fails to fetch.**
-`npx` clones the repository with your git credentials: check that your account can read it and that the tag exists on the [releases page](https://github.com/alex129/agent-factory/releases).
+**`npx github:alex129/agent-factory` fails to fetch, or prints `cannot read release tags`.**
+`npx` and `git ls-remote` use your git credentials: check that your account can read the repository over https and that the tag exists on the [releases page](https://github.com/alex129/agent-factory/releases). With SSH only, pass the tag (`update <tag>`).
 
 **What does `init` do to my existing `CLAUDE.md` and `.claude/`?**
 When the project has no `harness/project.yaml`, it copies them to `.agent-factory/previous/` (git-ignored) before writing its own, so `/setup` can read what you had.
 
 **How do I go back to a previous version?**
-Run `update` from the older tag, build and commit; the core and the outputs are regenerated from that version.
+Run `update <older tag>` and commit; the core and the outputs are regenerated from that version.
