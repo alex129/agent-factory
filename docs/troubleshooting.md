@@ -7,10 +7,10 @@
 | `harness:check found drift between harness/ source and generated files: - differs: <file>` | A generated file was edited by hand, or a source changed without a build | Move the change to its source (see the README's [Source vs generated](../README.md#source-vs-generated)), run `node .agent-factory/bin/build.mjs` and commit the regenerated files |
 | `harness:check found .agent-factory/core/ out of step with .agent-factory/core.sha256` | A file under `.agent-factory/core/` was edited, added or removed | Re-run `npx github:alex129/agent-factory update <tag>` with the installed tag; to change the core, contribute to this repository |
 | `harness/project.yaml: <key> is missing` | A required binding key is absent | Add it; see [Configuration](configuration.md) |
-| `harness/project.yaml: <key> is not a known key` | A typo or an unknown key inside `tests` or an `environments[]` item, which are strict | Fix or remove the key |
+| `harness/project.yaml: <key> is not a known key` | A typo or an unknown key inside `tests` or an `environments[]` item, which are strict. A renamed or removed key names its replacement (`scoped_checks` is renamed to `checks`; `ui.evidence`, `tests.red` and `tests.close` are removed in favour of `tests.kinds`) | Fix or remove the key, or use the replacement the message names. The validator lists every problem at once, one per line |
 | `harness/project.yaml: <key> must be <type>` | A value of the wrong type | Use the type the [Configuration](configuration.md) tables give |
 | `harness/project.yaml: <key> must be a literal value, not a {{project:…}} reference` | A reference in a literal-only key (`environments[].id`, `label`, `tasks_rank`, `paths`, `telemetry.*`) | Write the value itself |
-| `unknown project key "<key>"` | Core text names a binding key your binding lacks | Add the key; the template binding (`evals/fixture/harness/project.yaml` in this repository) carries every key the core reads |
+| `unknown project key "<key>"` | Core text names a binding key your binding lacks | Add the key; the reference binding (`evals/fixture/harness/project.yaml` in this repository) carries every key the core reads. `init` keeps a binding that is valid in shape, so its build fails with this message until the key is added |
 | `… unresolved token(s) {{…}}` | A source still contains a token after rendering | Fix the token name in the source the message names |
 | `… names batch "<batch>", which role "<role>" does not declare in its batch_skills` | `role_batch_skills` lacks a batch type the core uses | Add the role and batch with a list (empty is fine), as the template does |
 | `ENOENT … harness/rules/<env>.md` | An environment has `rules_app` set to a rank but no rules file | Write `harness/rules/<env>.md`, or set `rules_app: false` |
@@ -50,7 +50,7 @@ Under `.agent-runs/` in the project. Those are working files; the agents never c
 `npx` and `git ls-remote` use your git credentials: check that your account can read the repository over https and that the tag exists on the [releases page](https://github.com/alex129/agent-factory/releases). With SSH only, pass the tag (`update <tag>`).
 
 **What does `init` do to my existing `CLAUDE.md` and `.claude/`?**
-When the project has no `harness/project.yaml`, it copies them to `.agent-factory/previous/` (git-ignored) before writing its own, so `/setup` can read what you had.
+When the project has no `harness/project.yaml`, or its binding fails validation, it copies them to `.agent-factory/previous/` (git-ignored) before writing its own, together with the invalid `harness/` and the copies of core skills in `.agents/skills/`, so `/setup` can read what you had. A valid binding is left untouched.
 
 **How do I go back to a previous version?**
 Run `update <older tag>` and commit; the core and the outputs are regenerated from that version.
