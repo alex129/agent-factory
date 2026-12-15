@@ -220,7 +220,7 @@ Enforced by: Biome · no-stub-global
 
 ## E2E
 
-Playwright specs `e2e/domain/{feature}/*.integration.test.ts`, run against one shared database, one shared admin and one shared technician. A violation of any rule below is rejected in review.
+Playwright specs `e2e/domain/{feature}/*.integration.test.ts`, run against one shared database and one shared set of seeded users. A violation of any rule below is rejected in review.
 
 1. **Isolated company**: a spec that creates data runs in an isolated company created in `beforeAll` and disposed in `afterAll`, and seeds through its API client; the shared authenticated page only for read-only specs over the shared seed.
 2. **Own data**: every row a test reads or asserts on is created by its file with a per-file suffix. Never edit or delete global-setup rows nor depend on rows other files mutate; never assert the count, order or emptiness of a listing other files write to without filtering by own data.
