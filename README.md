@@ -66,7 +66,7 @@ See [Concepts](docs/concepts.md) for the details.
 npx github:alex129/agent-factory init
 ```
 
-Add `<tag>` (from [Releases](https://github.com/alex129/agent-factory/releases)) to pin a version; without it the latest release is installed. `init` copies the core into `.agent-factory/`, writes a template binding in `harness/`, builds the outputs and prints `agent-factory init -> abre Claude y ejecuta /setup`.
+Add `<tag>` (from [Releases](https://github.com/alex129/agent-factory/releases)) to pin a version; without it the latest release is installed. `init` copies the core into `.agent-factory/`, writes a neutral template binding in `harness/` (one placeholder environment), builds the outputs and prints `agent-factory init -> open Claude and run /setup`. A binding that fails validation is printed, then set aside with the copies of core skills in `.agents/skills/` under `.agent-factory/previous/`, and replaced by the template.
 
 Then open Claude Code in the repository and run:
 
@@ -153,7 +153,7 @@ Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.
 
 | Command | What it does |
 |---|---|
-| `agent-factory init [--from <dir>] [<tag>]` | `update`, then, only without `harness/project.yaml`, the previous files copy and the template binding; build; prints the `/setup` line. Installs `<tag>`, or the latest release |
+| `agent-factory init [--from <dir>] [<tag>]` | `update`, then, without `harness/project.yaml` or with one that fails validation (printed, and moved to `.agent-factory/previous/harness/`), the previous files copy and the neutral template binding; core-skill copies in `.agents/skills/` move to `.agent-factory/previous/.agents/skills/`; build; prints the `/setup` line. Installs `<tag>`, or the latest release |
 | `agent-factory update [--from <dir>] [<tag>]` | Rewrites `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version` from the release `<tag>` (the latest one without it) or from a local folder (`--from`, version `local`), then runs `build` and `check` |
 | `agent-factory build` | Regenerates every output (the same as `node .agent-factory/bin/build.mjs`) |
 | `agent-factory check` | Fails on drift of the generated outputs, on a core that does not match `core.sha256`, on a truncated skill description and on project or toolchain terms in the generic text (the same as `node .agent-factory/bin/check.mjs`) |
@@ -208,13 +208,13 @@ The core is edited in the agent-factory repository, then copied into each projec
 
 ## Project binding
 
-`harness/project.yaml` holds the project facts; the roles, modes, process skills and the hooks read it, and `.agent-factory/core/scripts/` validates it (the build fails, naming the key, on a missing required key, a value of the wrong type or a value containing `'''`).
+`harness/project.yaml` holds the project facts; the roles, modes, process skills and the hooks read it, and `.agent-factory/core/scripts/` validates it (the build fails on a missing required key, an unknown key, a value of the wrong type or a value containing `'''`). The checks run in order: the literal-only check and the reference resolution each stop at their first problem; the schema validation then lists every missing key, unknown key and wrong type at once, one line per key in schema order; the `'''` check, first hit only, runs once those are fixed.
 
 Top-level keys: `product`, `toolchain` (`package_manager`, `unit_test_runner`: the toolchain words `check` keeps out of the core roles), `environments`, `test_commands`, `tests`, `migrations`, `ci`, `graph`, `conventions`, `code_roots`, `hooks`, `role_skills`, `role_batch_skills`, `tracker`, `reports`, `telemetry` and `design` (unvalidated).
 
 - **`environments[]`**: `id`, `label`, `tasks_rank`, `explore_signal`, `paths`, `docs` (`path`, `read_in_full`, `conventions`), `skills` (a list of `{topic, names}`), `test_command`, `checks`, `batch` (`green_batches`, `strategy`, `parallel`), `rules_app`, `security_review`, `domain_design_paths`, `domain_design_skills`, `ui` (`{source}`), `tests` (`unit_projects`). `id`, `label`, `tasks_rank` and `paths` must be literal. The built-in `harness` environment is added by the build when `tests.verification.harness` exists; its docs are `.agent-factory/core/README.md` (this page) and its paths the harness sources.
 - **`tests`**: `unit` (`files`, `run_file`), `support`, `ui_evidence_dir`, `services_check`, `kinds`, and `verification` (`package_typecheck`, `dist_packages`, `dist_build` and the optional `harness_build`, `harness_check`, `harness_test`, `harness`). A key left out means «not configured»: the step that uses it does not run. An unknown key in `tests` or in an `environments[]` item fails the build; the rest of the binding is not that strict.
-- **`tracker`**: `name`, `team`, `issue_prefix`, `branch_prefix`, `connector`, the operations the flow calls (`read`, `children`, `find`, `set_state`, `create`), `labels` (`harness`, `feature`, `improvement`, `bug`, `refactor`, `chore`), `states` (`in_progress`, `in_review`, `done`, `canceled`, `backlog`, `todo`, `triage`) and `backlog` (`name`, `pr_property`, `person_property`).
+- **`tracker`**: `name`, `team`, `issue_prefix`, `branch_prefix`, `connector`, `project` (optional), the operations the flow calls (`read`, `children`, `find`, `set_state`, `create`), `labels` (`harness`, `feature`, `improvement`, `bug`, `refactor`, `chore`), `states` (`in_progress`, `in_review`, `done`, `canceled`, `backlog`, `todo`, `triage`) and `backlog` (`name`, `pr_property`, `person_property`).
 - **`ci`**: `forge`, `forge_cli`, `forge_url`, `service`, `contributing_doc`, `install`, `workflows`, `workflow_files`, `jobs`, `names`, `labels`, `watch_runner`, `base_branch`, `main_branch`, `pre_commit`, `format_files`, `lint_files`, `review_excluded_paths` and the templates and texts the delivery posts.
 - **`reports`**: the language, section titles, fixed sentences and the templates (`summary`, `follow_up`, `rollback`) of the final result and the pull request.
 - **`telemetry`**: `receiver_id` and `events_log`; they must be literal, because the dependency-free reader of the OTel receiver reads them.
@@ -241,7 +241,7 @@ Add `<tag>` to pin a version; without it the latest release is installed. `updat
 
 ## Templates
 
-`update` copies `templates/` into `.agent-factory/core/templates/`; `/setup` offers them per environment (step d) and copies only what the user accepts.
+`update` copies `templates/` into `.agent-factory/core/templates/`; `/setup` offers them per environment (step d) and copies only what the user accepts. `templates/project/harness` is not one of them: it is the neutral binding `init` writes, never offered by `/setup`.
 
 | Template | Ships |
 |---|---|
@@ -250,6 +250,7 @@ Add `<tag>` to pin a version; without it the latest release is installed. `updat
 | `ts-web` | `docs/architecture.md`, `docs/conventions.md`, a `biome.json` and 13 GritQL rules |
 | `ts-mobile` | `docs/architecture.md`, `docs/conventions.md`, a `biome.json` and 11 GritQL rules |
 | `ts-shared` | `docs/conventions.md`, a `biome.json` and 4 GritQL rules |
+| `project` | `harness/project.yaml` and `harness/instructions.md`: the neutral binding `init` writes, never offered by `/setup` |
 
 Each TS template also has `rule-tests/` (a failing and a passing sample per rule), which the package tests run and `/setup` never copies. The docs mark each convention a rule enforces with `Enforced by: Biome · <rule>`; the `.grit` messages carry the `@@DOCS@@` marker, which `/setup` replaces with the environment's docs path.
 
@@ -260,7 +261,7 @@ Each TS template also has `rule-tests/` (a failing and a passing sample per rule
 ## Build, check & drift
 
 - `build` regenerates every provider output from the sources and overwrites the generated files in place; `.husky/pre-commit` (or the project's equivalent) runs it and stages the regenerated paths.
-- `check` regenerates into a scratch tree and byte-diffs it against the committed outputs, then verifies the core against `core.sha256`, the skill descriptions (a plain scalar containing ` #` is truncated by YAML: quote it) and the generic text: every `*.md` of the core roles and of the process skills fails with `<path>:<line>: names project term "<term>"` when it names the product, the tracker, the issue prefix, an environment path or docs path of the binding, and every core role fails with `names toolchain term "<term>"` when it names the package manager or the unit test runner. Name such a value with a `{{project:<key>}}` token instead. CI runs it as a drift check.
+- `check` regenerates into a scratch tree and byte-diffs it against the committed outputs, then verifies the core against `core.sha256`, the skill descriptions (a plain scalar containing ` #` is truncated by YAML: quote it) and the generic text: every `*.md` of the core roles and of the process skills fails with `<path>:<line>: names project term "<term>"` when it names the product, the tracker, the issue prefix, an environment path or docs path of the binding (paths that are core folders or files, such as `roles/`, `skills/`, `hooks/`, `scripts/`, `providers/`, `templates/`, `bin/`, `docs/`, `roles.yaml`, `README.md` and `package.json`, are not terms), and every core role fails with `names toolchain term "<term>"` when it names the package manager or the unit test runner. Name such a value with a `{{project:<key>}}` token instead. CI runs it as a drift check.
 - A hand-edit to any generated file is invisible until someone regenerates, and is then overwritten.
 
 ## Context command

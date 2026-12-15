@@ -37,8 +37,7 @@
 		"skills/",
 		"scripts/",
 		"templates/",
-		"roles.yaml",
-		"evals/fixture/harness/"
+		"roles.yaml"
 	],
 	"scripts": {
 		"test": "node --test scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs templates/*.test.mjs",

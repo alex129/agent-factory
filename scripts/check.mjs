@@ -106,8 +106,28 @@ export function findSkillDescriptionProblems(skillsDir) {
 		.map((name) => `${name}/${SKILL_FILE}: ${DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE}`);
 }
 
+const CORE_LAYOUT_PATHS = new Set([
+	'roles/',
+	'skills/',
+	'hooks/',
+	'scripts/',
+	'providers/',
+	'templates/',
+	'bin/',
+	'docs/',
+	'roles.yaml',
+	'README.md',
+	'package.json',
+]);
+
+function isCoreLayoutPath(term) {
+	return CORE_LAYOUT_PATHS.has(term.startsWith('./') ? term.slice(2) : term);
+}
+
 export function projectTermsOf(binding) {
-	const environmentTerms = binding.environments.flatMap((environment) => [...environment.paths, environment.docs.path]);
+	const environmentTerms = binding.environments
+		.flatMap((environment) => [...environment.paths, environment.docs.path])
+		.filter((term) => !isCoreLayoutPath(term));
 	return [...new Set([binding.product.name, binding.tracker.issue_prefix, binding.tracker.name, ...environmentTerms])];
 }
 

@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import {
 	CLI_FILE,
 	createPackageCopy,
@@ -18,7 +18,6 @@ import {
 	createProjectWithoutCore,
 	createTempDir,
 	disposeFixtureProjects,
-	FIXTURE_DIR,
 	gitInit,
 	PACKAGE_DIR,
 	runCli,
@@ -229,41 +228,21 @@ describe("init without a binding", () => {
 		writeFileSync(join(root, ".codex", "config.toml"), "previous = true\n");
 	}
 
-	test("should copy the fixture harness template with role_skills removed", async () => {
-		const { root, result } = await initProject();
+	test("should write a neutral template naming none of the fixture project", async () => {
+		const { root } = await initProject();
+		const written = ["harness/project.yaml", "harness/instructions.md"]
+			.map((file) => readText(root, file))
+			.join("\n");
+		for (const term of ["Stockroom", "EVAL-", "fixture", "harness-evals"])
+			assert.ok(!written.includes(term), `the template names ${term}`);
+		const binding = parseYaml(readText(root, "harness/project.yaml"));
+		assert.equal(binding.environments.length, 1);
+	});
+
+	test("should pass the check after writing the template and building", async () => {
+		const { root } = await initProject();
+		const result = runCli(["check"], root);
 		assert.equal(result.status, 0, result.stderr);
-		const binding = parseYaml(readText(root, "harness/project.yaml"));
-		assert.equal(binding.role_skills, undefined);
-		assert.equal(binding.product.name, "Stockroom");
-		assert.ok(existsSync(join(root, "harness", "instructions.md")));
-	});
-
-	test("should empty every role_batch_skills list keeping its keys", async () => {
-		const { root } = await initProject();
-		const fixture = parseYaml(
-			readFileSync(join(FIXTURE_DIR, "harness", "project.yaml"), "utf8"),
-		);
-		const binding = parseYaml(readText(root, "harness/project.yaml"));
-		assert.deepEqual(
-			Object.keys(binding.role_batch_skills),
-			Object.keys(fixture.role_batch_skills),
-		);
-		for (const [role, batches] of Object.entries(binding.role_batch_skills)) {
-			assert.deepEqual(
-				Object.keys(batches),
-				Object.keys(fixture.role_batch_skills[role]),
-			);
-			for (const [batch, skills] of Object.entries(batches))
-				assert.deepEqual(skills, [], `${role}.${batch}`);
-		}
-	});
-
-	test("should set rules_app to false in every environment", async () => {
-		const { root } = await initProject();
-		const binding = parseYaml(readText(root, "harness/project.yaml"));
-		assert.ok(binding.environments.length > 0);
-		for (const environment of binding.environments)
-			assert.equal(environment.rules_app, false, environment.id);
 	});
 
 	test("should copy none of the fixture skills", async () => {
@@ -285,9 +264,14 @@ describe("init without a binding", () => {
 		assert.ok(!existsSync(join(root, "apps")));
 	});
 
-	test("should print a line telling to run /setup", async () => {
+	test("should print the line telling to open Claude and run /setup", async () => {
 		const { result } = await initProject();
-		assert.match(result.stdout, /\/setup/);
+		assert.ok(
+			result.stdout
+				.split("\n")
+				.includes("agent-factory init -> open Claude and run /setup"),
+			result.stdout,
+		);
 	});
 
 	test("should copy the pre-existing instructions and provider folders into .agent-factory/previous with their paths", async () => {
@@ -550,6 +534,182 @@ describe("init with a binding", () => {
 		const { root } = await initWithBinding();
 		assert.ok(
 			existsSync(join(root, ".agents", "skills", "api-handlers", "SKILL.md")),
+		);
+	});
+
+	test("should change nothing in harness when the binding is valid", async () => {
+		const root = createProjectWithoutCore();
+		const harness = join(root, "harness");
+		const snapshot = () =>
+			Object.fromEntries(
+				filesUnder(harness).map((file) => [file, readFileSync(file, "utf8")]),
+			);
+		const before = snapshot();
+		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(snapshot(), before);
+		assert.ok(!existsSync(join(root, ".agent-factory", "previous", "harness")));
+	});
+
+	test("should keep a binding valid in shape and report the key when the build fails on a missing key a token reads", () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, "harness", "project.yaml");
+		const binding = parseYaml(readFileSync(file, "utf8"));
+		delete binding.ci.names.burn_in;
+		writeFileSync(file, stringifyYaml(binding));
+		const before = readFileSync(file, "utf8");
+		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		assert.notEqual(result.status, 0, result.stdout);
+		const output = `${result.stdout}${result.stderr}`;
+		assert.match(output, /unknown project key/);
+		assert.match(output, /ci\.names\.burn_in/);
+		assert.equal(readFileSync(file, "utf8"), before);
+		assert.ok(!existsSync(join(root, ".agent-factory", "previous", "harness")));
+	});
+});
+
+describe("init with a binding that fails validation", () => {
+	const OLD_COPY_MARKER = "old-copy-marker.txt";
+
+	function createInvalidProject() {
+		const root = createProjectWithoutCore();
+		const file = join(root, "harness", "project.yaml");
+		const binding = parseYaml(readFileSync(file, "utf8"));
+		delete binding.toolchain;
+		writeFileSync(file, stringifyYaml(binding));
+		return { root, broken: readFileSync(file, "utf8") };
+	}
+
+	function initInvalidProject() {
+		const { root, broken } = createInvalidProject();
+		writeFileSync(join(root, "CLAUDE.md"), "previous claude instructions\n");
+		mkdirSync(join(root, ".claude"), { recursive: true });
+		writeFileSync(
+			join(root, ".claude", "settings.json"),
+			'{"previous":true}\n',
+		);
+		mkdirSync(join(root, ".agent-factory", "previous", "harness"), {
+			recursive: true,
+		});
+		writeFileSync(
+			join(root, ".agent-factory", "previous", "harness", OLD_COPY_MARKER),
+			"older copy\n",
+		);
+		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		return { root, broken, result };
+	}
+
+	test("should print the validation error naming the failing key", () => {
+		const { result } = initInvalidProject();
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(
+			`${result.stdout}${result.stderr}`.includes(
+				"harness/project.yaml: toolchain is missing",
+			),
+			`${result.stdout}${result.stderr}`,
+		);
+	});
+
+	test("should move harness to .agent-factory/previous/harness replacing an older copy", () => {
+		const { root, broken } = initInvalidProject();
+		assert.equal(
+			readText(root, ".agent-factory/previous/harness/project.yaml"),
+			broken,
+		);
+		assert.ok(
+			existsSync(
+				join(root, ".agent-factory", "previous", "harness", "instructions.md"),
+			),
+		);
+		assert.ok(
+			!existsSync(
+				join(root, ".agent-factory", "previous", "harness", OLD_COPY_MARKER),
+			),
+		);
+	});
+
+	test("should copy the previous agent files into .agent-factory/previous", () => {
+		const { root } = initInvalidProject();
+		assert.equal(
+			readText(root, ".agent-factory/previous/CLAUDE.md"),
+			"previous claude instructions\n",
+		);
+		assert.equal(
+			readText(root, ".agent-factory/previous/.claude/settings.json"),
+			'{"previous":true}\n',
+		);
+	});
+
+	test("should write the neutral template, build and print the setup hint", () => {
+		const { root, broken, result } = initInvalidProject();
+		const written = readText(root, "harness/project.yaml");
+		assert.notEqual(written, broken);
+		assert.ok(!written.includes("Stockroom"));
+		assert.ok(existsSync(join(root, "harness", "instructions.md")));
+		assert.notEqual(
+			readText(root, "CLAUDE.md"),
+			"previous claude instructions\n",
+		);
+		assert.ok(
+			result.stdout
+				.split("\n")
+				.includes("agent-factory init -> open Claude and run /setup"),
+			result.stdout,
+		);
+	});
+});
+
+describe("init with project skills named like core skills", () => {
+	function initWithSkills() {
+		const root = createProjectWithoutCore();
+		for (const name of ["task", "my-skill"]) {
+			mkdirSync(join(root, ".agents", "skills", name), { recursive: true });
+			writeFileSync(
+				join(root, ".agents", "skills", name, "SKILL.md"),
+				`---\nname: ${name}\ndescription: Use when testing ${name}\n---\n\n# ${name}\n`,
+			);
+		}
+		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		return { root, result };
+	}
+
+	test("should move a core skill name to .agent-factory/previous/.agents/skills and print it", () => {
+		const { root, result } = initWithSkills();
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(
+			existsSync(
+				join(
+					root,
+					".agent-factory",
+					"previous",
+					".agents",
+					"skills",
+					"task",
+					"SKILL.md",
+				),
+			),
+		);
+		assert.ok(!existsSync(join(root, ".agents", "skills", "task")));
+		assert.ok(result.stdout.includes(".agents/skills/task"), result.stdout);
+	});
+
+	test("should keep a project skill that no core skill shares its name with", () => {
+		const { root, result } = initWithSkills();
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(
+			existsSync(join(root, ".agents", "skills", "my-skill", "SKILL.md")),
+		);
+		assert.ok(
+			!existsSync(
+				join(
+					root,
+					".agent-factory",
+					"previous",
+					".agents",
+					"skills",
+					"my-skill",
+				),
+			),
 		);
 	});
 });

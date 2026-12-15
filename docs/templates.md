@@ -1,6 +1,6 @@
 # Templates
 
-`update` copies [`templates/`](../templates) into `.agent-factory/core/templates/`. `/setup` (step d) offers them per environment and copies only what you accept. Nothing is installed without your answer.
+`update` copies [`templates/`](../templates) into `.agent-factory/core/templates/`. `/setup` (step d) offers them per environment and copies only what you accept. Nothing is installed without your answer. `templates/project/harness` is not one of them: it is the neutral binding `init` writes, and `/setup` never offers it.
 
 | Template | Ships | For |
 |---|---|---|

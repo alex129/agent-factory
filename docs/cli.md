@@ -35,11 +35,12 @@ Without `--from`, `init` and `update` resolve the tag (the one given, or the lat
 Installs the core into a project.
 
 1. Runs `update`.
-2. Only when `harness/project.yaml` does not exist: copies `CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/` and `.codex/` to `.agent-factory/previous/`, then writes the template binding and instructions into `harness/` (the template's environments get `rules_app: false`, its `role_skills` is dropped and its `role_batch_skills` lists are emptied).
-3. Runs `build`.
-4. Only when it wrote the template: prints `agent-factory init -> abre Claude y ejecuta /setup`.
+2. When `harness/project.yaml` does not exist, or exists and fails validation: for an invalid binding, prints the validation error (every problem, one per line) and moves `harness/` to `.agent-factory/previous/harness/`, replacing an older copy. Then copies `CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/` and `.codex/` to `.agent-factory/previous/` and writes the neutral template (`templates/project/harness`: `project.yaml` with one placeholder environment, and `instructions.md`) into `harness/`.
+3. Always: moves each copy of a core skill in `.agents/skills/` (same name as a core skill) to `.agent-factory/previous/.agents/skills/<name>` and prints `.agents/skills/<name> -> .agent-factory/previous/.agents/skills/<name>`; other project skills stay.
+4. Runs `build`.
+5. Only when it wrote the template: prints `agent-factory init -> open Claude and run /setup`.
 
-In a project that already has a binding, `init` is the core replacement of `update` plus `build`.
+In a project whose binding is valid, `init` is the core replacement of `update` plus `build`, and leaves `harness/` untouched. A binding that is valid in shape but lacks a key a core token reads is kept: the build fails naming the key.
 
 ## `update`
 
@@ -65,7 +66,7 @@ Verifies, in order, and stops at the first group that fails:
 1. the installed core matches `.agent-factory/core.sha256`;
 2. a fresh build in memory matches every committed generated file byte for byte (drift);
 3. no skill description is truncated by YAML (a plain scalar containing ` #`);
-4. no generic text (core roles, process skills, providers) names a project term of the binding (product, tracker, issue prefix, an environment or docs path), and no core role names a toolchain term (package manager, unit test runner).
+4. no generic text (core roles, process skills, providers) names a project term of the binding (product, tracker, issue prefix, an environment or docs path; paths that are core folders or files, such as `bin/`, `docs/`, `roles/`, `skills/`, `hooks/`, `scripts/`, `providers/`, `templates/`, `roles.yaml`, `README.md` and `package.json`, are not terms), and no core role names a toolchain term (package manager, unit test runner).
 
 On success it prints three `harness:check ok -> …` lines.
 

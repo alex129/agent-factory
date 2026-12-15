@@ -596,6 +596,79 @@ describe('declared tests and environment checks', () => {
 		});
 	}
 
+	test('should fail with one message naming every problem one per line in schema order when the binding holds several independent problems', () => {
+		const binding = declaredBinding();
+		delete binding.toolchain.unit_test_runner;
+		environmentById(binding, 'web').scoped_checks = ['x'];
+		binding.tests.red = ['x'];
+		binding.tests.burn_in_workflow = 'x';
+		const message = failureMessage(() => validateProjectBinding(binding));
+		const lines = message.split('\n');
+		assert.equal(lines.length, 4, message);
+		for (const line of lines) assert.ok(line.startsWith('harness/project.yaml: '), line);
+		const keyPaths = ['toolchain.unit_test_runner', 'environments[web].scoped_checks', 'tests.burn_in_workflow', 'tests.red'];
+		keyPaths.forEach((keyPath, index) => {
+			assert.ok(lines[index].includes(keyPath), `line ${index} "${lines[index]}" does not name ${keyPath}`);
+		});
+	});
+
+	test('should report a value of the wrong type once and not walk its children when the section is not a mapping', () => {
+		const binding = declaredBinding();
+		binding.toolchain = 'pnpm';
+		const message = failureMessage(() => validateProjectBinding(binding));
+		assert.equal(message.split('\n').length, 1, message);
+		assertFailureNames(message, ['harness/project.yaml: toolchain must be a mapping']);
+		assert.ok(!message.includes('toolchain.package_manager'), message);
+	});
+
+	test('should name the missing key and every unknown key in one message in schema order when both are present', () => {
+		const binding = declaredBinding();
+		delete binding.tracker.issue_prefix;
+		binding.tests.burn_in_workflow = 'x';
+		environmentById(binding, 'backend').bogus_key = 'x';
+		const lines = failureMessage(() => validateProjectBinding(binding)).split('\n');
+		assert.equal(lines.length, 3, lines.join('\n'));
+		assert.ok(lines[0].includes('environments[backend].bogus_key'), lines[0]);
+		assert.ok(lines[1].includes('tests.burn_in_workflow'), lines[1]);
+		assert.ok(lines[2].includes('tracker.issue_prefix') && lines[2].includes('is missing'), lines[2]);
+	});
+
+	test('should say scoped_checks was renamed to checks when an environment holds scoped_checks', () => {
+		const binding = declaredBinding();
+		environmentById(binding, 'web').scoped_checks = ['x'];
+		const message = failureMessage(() => validateProjectBinding(binding));
+		assert.ok(message.includes('environments[web].scoped_checks is not a known key'), message);
+		assert.ok(message.includes('renamed to `checks`'), message);
+	});
+
+	for (const [keyPath, edit] of [
+		['environments[web].ui.evidence', (binding) => (environmentById(binding, 'web').ui.evidence = 'x')],
+		['tests.red', (binding) => (binding.tests.red = ['x'])],
+		['tests.close', (binding) => (binding.tests.close = ['x'])],
+	]) {
+		test(`should append a removal hint after is not a known key when the binding holds ${keyPath}`, () => {
+			const binding = declaredBinding();
+			edit(binding);
+			const message = failureMessage(() => validateProjectBinding(binding));
+			assert.match(message, new RegExp(`${keyPath.replace(/[[\].]/g, '\\$&')} is not a known key — \\S`));
+		});
+	}
+
+	test('should accept a string tracker.project', () => {
+		const binding = declaredBinding();
+		binding.tracker.project = 'Acme Platform';
+		assert.deepEqual(
+			outcome(() => validateProjectBinding(binding)),
+			{ value: undefined },
+		);
+	});
+
+	test('should fail naming tracker.project when it is not a string', () => {
+		const binding = declaredBinding();
+		binding.tracker.project = 42;
+		assertFailureNames(failureMessage(() => validateProjectBinding(binding)), ['tracker.project', 'must be a string']);
+	});
+
 	test('should fail the build naming the unknown tests key when the binding file holds one', () => {
 		const root = createRunnableRepoCopy();
 		editBindingAt(root, (binding) => {
@@ -698,6 +771,26 @@ describe('conditional project lines', () => {
 		assert.deepEqual(
 			outcome(() => render('{{project-if:tests.verification.dist_build}} Build it.', declaredBinding())),
 			{ value: 'Build it.' },
+		);
+	});
+
+	test('should render a project-if line on tracker.project with the key when the binding has it', () => {
+		const target = declaredBinding();
+		target.tracker.project = 'Acme Platform';
+		const text = 'Head\n{{project-if:tracker.project}} In the project {{project:tracker.project}}.\nTail';
+		assert.deepEqual(
+			outcome(() => renderProjectTokens(render(text, target), target, 'agent-factory/roles/demo.md')),
+			{ value: 'Head\nIn the project Acme Platform.\nTail' },
+		);
+	});
+
+	test('should drop a project-if line on tracker.project when the binding has no project', () => {
+		const target = declaredBinding();
+		delete target.tracker.project;
+		const text = 'Head\n{{project-if:tracker.project}} In the project {{project:tracker.project}}.\nTail';
+		assert.deepEqual(
+			outcome(() => renderProjectTokens(render(text, target), target, 'agent-factory/roles/demo.md')),
+			{ value: 'Head\nTail' },
 		);
 	});
 
