@@ -186,12 +186,13 @@ Create this issue in Linear?
 ## Step 5: Create in Linear
 
 If the user approves (option 1):
-- Create it by `mcp__Linear__save_issue`, with `project` "Agent Factory", with:
+- Create it by `mcp__Linear__save_issue`, with:
   - `team`: "Freelance"
   - `title`: the title (original or improved)
   - `description`: the written description
   - `labels`: the determined labels
   - `priority`: the suggested priority
+  - `project`: "Agent Factory"
 - Confirm the creation:
 
 ```

@@ -206,7 +206,8 @@ tracker:
   children: '`mcp__{{project:tracker.connector}}__list_issues`'
   find: '`mcp__{{project:tracker.connector}}__list_issues`, passing `fields` with only the identifier, title and URL'
   set_state: '`mcp__{{project:tracker.connector}}__save_issue`'
-  create: '`mcp__{{project:tracker.connector}}__save_issue`, with `project` "Agent Factory"'
+  project: Agent Factory
+  create: '`mcp__{{project:tracker.connector}}__save_issue`'
   labels:
     feature: Feature
     improvement: Improvement

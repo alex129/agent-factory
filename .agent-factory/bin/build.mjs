@@ -7526,6 +7526,7 @@ var BINDING_SCHEMA = shape({
     name: STRING,
     issue_prefix: STRING,
     connector: STRING,
+    project: { ...STRING, optional: true },
     read: { ...STRING, optional: true },
     children: { ...STRING, optional: true },
     find: { ...STRING, optional: true },
@@ -7535,6 +7536,12 @@ var BINDING_SCHEMA = shape({
   reports: OBJECT,
   telemetry: shape({ receiver_id: STRING, events_log: STRING })
 });
+var UNKNOWN_KEY_HINTS = {
+  "environments[].scoped_checks": "renamed to `checks`",
+  "environments[].ui.evidence": "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`",
+  "tests.red": "removed: declare the project's test runs in `tests.kinds`",
+  "tests.close": "removed: declare the project's test runs in `tests.kinds`"
+};
 var TYPE_NAMES = {
   string: "a string",
   number: "a number",
@@ -7564,28 +7571,38 @@ function itemPath(parent, item, index, idKey) {
   const id = idKey !== void 0 && isPlainObject(item) && typeof item[idKey] === "string" ? item[idKey] : String(index);
   return `${parent}[${id}]`;
 }
-function validateAgainst(value, schema, keyPath, inheritedStrict = false) {
-  if (!hasType(value, schema.type)) throw bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`);
+function unknownKeyProblem(keyPath) {
+  const hint = UNKNOWN_KEY_HINTS[keyPath.replace(/\[[^\]]*\]/g, "[]")];
+  return hint === void 0 ? "is not a known key" : `is not a known key \u2014 ${hint}`;
+}
+function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
+  if (!hasType(value, schema.type)) {
+    problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
+    return;
+  }
   const strict = inheritedStrict || schema.strict === true;
   if (schema.fields !== void 0) {
     if (strict) {
-      const unknownKey = Object.keys(value).find((key) => !Object.hasOwn(schema.fields, key));
-      if (unknownKey !== void 0) throw bindingError(childPath(keyPath, unknownKey), "is not a known key");
+      const unknownKeys = Object.keys(value).filter((key) => !Object.hasOwn(schema.fields, key)).sort();
+      for (const key of unknownKeys) {
+        const unknownPath = childPath(keyPath, key);
+        problems.push(bindingError(unknownPath, unknownKeyProblem(unknownPath)).message);
+      }
     }
     for (const [key, fieldSchema] of Object.entries(schema.fields)) {
       const fieldPath = childPath(keyPath, key);
       if (!(key in value)) {
-        if (fieldSchema.optional === true) continue;
-        throw bindingError(fieldPath, "is missing");
+        if (fieldSchema.optional !== true) problems.push(bindingError(fieldPath, "is missing").message);
+        continue;
       }
-      validateAgainst(value[key], fieldSchema, fieldPath, strict);
+      validateAgainst(value[key], fieldSchema, fieldPath, problems, strict);
     }
   }
   if (schema.of !== void 0 && schema.type === "map") {
-    for (const [key, item] of Object.entries(value)) validateAgainst(item, schema.of, childPath(keyPath, key), strict);
+    for (const [key, item] of Object.entries(value)) validateAgainst(item, schema.of, childPath(keyPath, key), problems, strict);
   } else if (schema.of !== void 0) {
     value.forEach((item, index) => {
-      validateAgainst(item, schema.of, itemPath(keyPath, item, index, schema.idKey), strict);
+      validateAgainst(item, schema.of, itemPath(keyPath, item, index, schema.idKey), problems, strict);
     });
   }
 }
@@ -7608,7 +7625,9 @@ function assertNoTomlBreakingValue(value, keyPath) {
 }
 function validateProjectBinding(binding) {
   if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
-  validateAgainst(binding, BINDING_SCHEMA, "");
+  const problems = [];
+  validateAgainst(binding, BINDING_SCHEMA, "", problems);
+  if (problems.length > 0) throw new Error(problems.join("\n"));
   assertNoTomlBreakingValue(binding, "");
 }
 function holdsReference(value) {
