@@ -12,7 +12,7 @@ The `block-test-writes` hook blocks the implementer's writes to the test paths i
 
 ### a. Epic child status
 
-Before the first batch of an Epic child, when the Child Issues table shows it in a pre-progress state, set it to "In Progress" with `writing the state line of the file tasks/<ID>.md, with no tracker call`.
+Before the first batch of an Epic child, when the Child Issues table shows it in a pre-progress state, set it to "In Progress" with ``mcp__Linear__save_issue``.
 
 ### b. Contract and green batches
 
@@ -49,7 +49,7 @@ The one place the batch commit is defined; every other step points here.
 - **When.** Right after you accept a `done` status block: contract, contract-fix, red, red-fix, each green batch, close; a fix-tests batch (`.claude/agent-modes/leader/verify.md` › On FAIL); a fix round once step 7.5 passes on it, before its re-review (`.claude/agent-modes/leader/review.md` › Fix round), after approval included (`.claude/agent-modes/leader/deliver.md` › 12). An `intent` reply and a `blocked` batch are no commit point.
 - **Block start.** `<start>` is `git merge-base origin/<base> HEAD`, taken before the first batch and kept for the run (a resume takes it the same way). Every block-scoped diff is `git diff <start>` plus the untracked files of `git status --short`: committed and uncommitted work alike.
 - **Staging.** `git add <path> …` with exactly the status block's `Files` paths, never `git add -A` or `git add .`, never `.agent-runs/*`. The pre-commit hook regenerates and stages the generated harness outputs and may reformat staged files: expected, no extra staging step.
-- **Commit.** ONE conventional commit per accepted batch, `{type}({scope}): {summary} — {batch} (AF-XXXX)`, with the entry's type and scope (as 11a) and the batch named (`contract`, `red`, `green 2`, `close`, `fix 1`, …); a size S green launch (› b) is one commit naming its steps (`green 1–3`). Pull requests merge with merge commits, so every batch commit reaches the base: a full message, never `wip` or `fixup!`. Never amend a commit to fold a later batch in.
+- **Commit.** ONE conventional commit per accepted batch, `{type}({scope}): {summary} — {batch} (FRE-XXXX)`, with the entry's type and scope (as 11a) and the batch named (`contract`, `red`, `green 2`, `close`, `fix 1`, …); a size S green launch (› b) is one commit naming its steps (`green 1–3`). Pull requests merge with merge commits, so every batch commit reaches the base: a full message, never `wip` or `fixup!`. Never amend a commit to fold a later batch in.
 - **Own call.** The `git add`, `git commit` and push run in one Bash call chained with `&&`, with no output redirection, separate from the transition's metrics append (`leader.md` step 1 › One command per transition): the leader's `block-source-writes` hook denies a command that names a source path and carries a redirection whose target leaves `.agent-runs/`.
 - **Rejected commit.** A commit the pre-commit hook rejects is never retried with `--no-verify`: relaunch the batch's agent with the hook output as a fix (Agent reuse), then commit again at this point. A commit the commit-msg hook rejects (its message) is retried with a valid message before anything else; its files never go on staged or pending into another batch's commit. The tree is clean before the next launch.
 - **Push (delivering run).** Push to the run's recorded `**Push target**:` line (the bootstrap summary), never an inferred branch and never a second remote branch: it is the task branch, a harness-wired `claude/*` push target included (`.claude/skills/task/SKILL.md` › Step 4), so the push is `git push -u origin <task branch>` (`deliver-pr` › Push). Retry a network error up to 4 times with backoff (2s, 4s, 8s, 16s). Never `--force`, never `--no-verify`, never to `main`/`main`. A push the pre-push hook rejects is neither forced nor bypassed: record a **Decision** and keep the commit local; the next commit point's push carries it.
@@ -68,7 +68,7 @@ Each template lists only what varies; the role's own body and mode hold the rest
 `subagent_type: 'implementer'`
 - The words `contract batch`
 - The environment's digest file: a `Digest: <path>` line (step 6), with this batch's `## Skills` and doc-section pointers
-- Task files task id and title; "none — issue `<AF-n>`; the tasks come from the issue description"
+- Linear task id and title; "none — issue `<FRE-n>`; the tasks come from the issue description"
 - The entry's production tasks of this environment (every layer, one batch); for a contract-fix, the missing symbol
 - `risk: normal` or `risk: high` (a contract that adds or changes a migration or changes a shared or public contract, step 4), and on `risk: high` its intent path (Replies › Report names, `{batch}` = `contract`)
 - Its report path (Replies › Report names, `{batch}` = `contract`, or `contract-fix` for the small batch)
@@ -104,5 +104,5 @@ Each template lists only what varies; the role's own body and mode hold the rest
 - The entry's implementer reports in this environment and their diff: `git diff <start> -- <the environment's paths>` (› c2 Block start) plus the untracked files under them
 - The red and red-fix reports and their red files, and any Decision naming a red test to correct
 - The close tasks, any red task the red phase left, every `Handed to test-writer:` item and every red task of a conventions-invariant gap (› b), or "no close task named"
-- When the issue touches UI: the UI states that need an evidence capture, under `ui-evidence/AF-XXXX/`
+- When the issue touches UI: the UI states that need an evidence capture, under `ui-evidence/FRE-XXXX/`
 - Its report path (Replies › Report names, `{batch}` = `close`)

@@ -13,7 +13,7 @@ Then fix every test finding of the list, WARNINGs included, and only these findi
 
 **Fix-tests batch.** Verification failed in a test or test support you own: fix the cause its `--- TEST FAILURE ---` block shows (an assertion, a fixture, a seed, a locator, a stability rule), never with retries, `skip`, `fixme` or wider timeouts. Run what you changed scoped; the leader re-runs verification.
 
-**UI evidence.** For each `Needs UI evidence: <id> — <state>` item of your prompt, add the assertion of that state (in a spec of the kind that captures, per the `test-kinds` table) and its capture under `ui-evidence/AF-XXXX/<env>-NN-<slug>.png` in this round, as UI evidence captures says.
+**UI evidence.** For each `Needs UI evidence: <id> — <state>` item of your prompt, add the assertion of that state (in a spec of the kind that captures, per the `test-kinds` table) and its capture under `ui-evidence/FRE-XXXX/<env>-NN-<slug>.png` in this round, as UI evidence captures says.
 
 **Design findings are never pinned.** A `Design` finding (its `repro` is `null`) gets no pinning test from you: no layout or geometry assertion and no pixel threshold. Its proof and its guard are the capture; your only work for it is a capture (a missing capture you must produce, or a `Needs UI evidence` item) or the spec change that capture needs (state setup, navigation), never an assertion or threshold that pins the difference.
 

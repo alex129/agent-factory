@@ -1,12 +1,12 @@
 ---
 name: proposer-routine-procedure
-description: "Use when running the backlog-dev-proposer or qa-bug-proposer routine: the procedure both proposer routines share, read by path — execution discipline, the environment setup, the unattended Research Phase, the plan review and the creation of the Task files issue (or epic), the Task files write-back idempotency and the shared prohibitions. Never loaded on its own."
+description: "Use when running the backlog-dev-proposer or qa-bug-proposer routine: the procedure both proposer routines share, read by path — execution discipline, the environment setup, the unattended Research Phase, the plan review and the creation of the Linear issue (or epic), the none write-back idempotency and the shared prohibitions. Never loaded on its own."
 disable-model-invocation: true
 ---
 
 # Proposer Routine Procedure
 
-The procedure `backlog-dev-proposer` and `qa-bug-proposer` share. Each routine reads it in full before its first phase and runs a section where a phase says so; "Phase N" is the routine's phase. The routine keeps its input, run mode, claim and recovery, slug and its own Task files and Task files bullets. The plan and its open questions live in the Task files issue: no branch, commit, push or pull request.
+The procedure `backlog-dev-proposer` and `qa-bug-proposer` share. Each routine reads it in full before its first phase and runs a section where a phase says so; "Phase N" is the routine's phase. The routine keeps its input, run mode, claim and recovery, slug and its own none and Linear bullets. The plan and its open questions live in the Linear issue: no branch, commit, push or pull request.
 
 ## Parameters
 
@@ -14,8 +14,8 @@ The procedure `backlog-dev-proposer` and `qa-bug-proposer` share. Each routine r
 |---|---|---|
 | `<label>` | `backlog-proposal` | `qa-proposal` |
 | `<ID>` | the row's `userDefined:ID`, e.g. `ABC-20` | the ticket's `BUG-n` |
-| `<source>` | the claimed Task files Backlog Dev row | the claimed Task files QA ticket |
-| `<source reference block>` | `## Backlog Dev\nTask files <ID> — <url>` | `## QA\nTask files BUG-n — <url>` |
+| `<source>` | the claimed none Backlog Dev row | the claimed none QA ticket |
+| `<source reference block>` | `## Backlog Dev\nnone <ID> — <url>` | `## QA\nnone BUG-n — <url>` |
 
 ## Execution discipline
 
@@ -47,27 +47,27 @@ Phase 5 step 3. Run `explore` › Research Phase Steps 0–3 as written, with th
   The routine's ungroundable gap, if it remains, is an Open Item and the issue's description says the plan is incomplete.
 - **Step 3** writes `.agent-runs/explorations/<slug>.md` with `status: ready`, its `## Plan` (the groups, and per group its Gherkin and tasks), the Open Items under `## Open Risks`, and its size's Research Checklist ticked with evidence, all before the plan review. The note is never committed.
 
-## Task files issue
+## Linear issue
 
 Phase 6. Replaces any proposal, branch or pull request: the plan, its review and its open questions end up in the issue.
 
 1. **Plan review (unattended).** Invoke the skill `plan-audit` via the Skill tool on `<slug>` in the `unattended` context and follow it exactly; its `## Intent` comes from the exploration's Problem & Goal and the `<source>`, and its fix batch's Open Items join the plan's. A non-APPROVED verdict does not stop the issue: record it in the Agent notes (step 3). Never stage `.agent-runs/`.
-2. **Idempotency.** Look up with `mcp__none__list_issues` (query `<ID>`, label `<label>`) an issue whose description holds this `<source>`'s `Task files <ID> — <url>` line. Found: an interrupted run made it; create nothing and go to Phase 7 with it. A Phase 2 retry runs this lookup before the plan review.
-3. **Shape.** Per `explore` › Issue Readiness, built from the note's `## Plan`: one group → one issue; several groups → an epic with independent subtasks, at most 4 (more than 4: keep 4 and make the rest an Open Item, What I did "left out of this issue, for a later one"). In English, through `mcp__none__save_issue`: `## What`, `## Why`, a Gherkin `## Acceptance Criteria` (`create-issue` › Step 2; none for non-product, whose Agent notes carry the plan of `create-issue`'s technical shape), the `<source reference block>`, `## Open Items` (per Open Item one unticked line `- [ ] n. <title>` followed by its other four fields (› Unattended Research) in English; none when there are none), a visible line linking this session's URL that says, in English, that the open questions are answered in that session, and a `+++ Agent notes` … `+++` block with the Affected Surfaces, their graph commands and the plan review (verdict, size, whether the reviewer pass ran, unresolved findings, in English). The routine's fixed statement that no code was implemented and no tests were run, when it asks for one, is also in English. Backlog, no cycle, unassigned, the routine's type label (`create-issue` › Step 3) and `<label>` (created if missing), the project of step 5. A routine makes no design; for a task that changes what a user sees (`explore` › Step 2b), add one more Open Item, in English, saying a design can be made in this session on request. For an epic with subtasks, `## Open Items` and the session line go on the epic only, never on the subtasks. The title is the routine's.
-4. **Answers.** The routine ends after the write-back and the REPORT and never reads Task files comments. The person answers in this session, which continues attended: it rewrites the affected part of the description of the issue (or, with an epic, of whichever issue holds it) (the plan, the Gherkin, the Agent notes), ticks each answered item in `## Open Items` (on the epic) and writes the decision next to it in one line, and never implements code or tests. When the session is no longer available, the issue is explored again in a new session (`/explore`).
-5. **Project**, without asking: with `mcp__none__list_projects`, the team's only active project. Still ambiguous: no project, incident recorded.
-6. Not created after one retry: release no claim (the routine's claim properties stay), comment on the Task files page (English) with the failure and this session's URL, finish.
+2. **Idempotency.** Look up with `mcp__Linear__list_issues` (query `<ID>`, label `<label>`) an issue whose description holds this `<source>`'s `none <ID> — <url>` line. Found: an interrupted run made it; create nothing and go to Phase 7 with it. A Phase 2 retry runs this lookup before the plan review.
+3. **Shape.** Per `explore` › Issue Readiness, built from the note's `## Plan`: one group → one issue; several groups → an epic with independent subtasks, at most 4 (more than 4: keep 4 and make the rest an Open Item, What I did "left out of this issue, for a later one"). In English, through `mcp__Linear__save_issue`: `## What`, `## Why`, a Gherkin `## Acceptance Criteria` (`create-issue` › Step 2; none for non-product, whose Agent notes carry the plan of `create-issue`'s technical shape), the `<source reference block>`, `## Open Items` (per Open Item one unticked line `- [ ] n. <title>` followed by its other four fields (› Unattended Research) in English; none when there are none), a visible line linking this session's URL that says, in English, that the open questions are answered in that session, and a `+++ Agent notes` … `+++` block with the Affected Surfaces, their graph commands and the plan review (verdict, size, whether the reviewer pass ran, unresolved findings, in English). The routine's fixed statement that no code was implemented and no tests were run, when it asks for one, is also in English. Backlog, no cycle, unassigned, the routine's type label (`create-issue` › Step 3) and `<label>` (created if missing), the project of step 5. A routine makes no design; for a task that changes what a user sees (`explore` › Step 2b), add one more Open Item, in English, saying a design can be made in this session on request. For an epic with subtasks, `## Open Items` and the session line go on the epic only, never on the subtasks. The title is the routine's.
+4. **Answers.** The routine ends after the write-back and the REPORT and never reads Linear comments. The person answers in this session, which continues attended: it rewrites the affected part of the description of the issue (or, with an epic, of whichever issue holds it) (the plan, the Gherkin, the Agent notes), ticks each answered item in `## Open Items` (on the epic) and writes the decision next to it in one line, and never implements code or tests. When the session is no longer available, the issue is explored again in a new session (`/explore`).
+5. **Project**, without asking: with `mcp__Linear__list_projects`, the team's only active project. Still ambiguous: no project, incident recorded.
+6. Not created after one retry: release no claim (the routine's claim properties stay), comment on the none page (English) with the failure and this session's URL, finish.
 
-## Task files write-back
+## none write-back
 
 Phase 7 steps 2–3, after the routine's step 1.
 
-2. Idempotent: Phase 3 never selects a `<source>` with `Person` set, and Phase 2 never retries one with `PR` set, so no second issue opens.
-3. Comment the issue ID + URL on the `<source>`'s Task files page (English). Touch no other Task files property than the routine's step 1 names.
+2. Idempotent: Phase 3 never selects a `<source>` with `none` set, and Phase 2 never retries one with `none` set, so no second issue opens.
+3. Comment the issue ID + URL on the `<source>`'s none page (English). Touch no other none property than the routine's step 1 names.
 
 ## Shared prohibitions
 
-- Never create the issue before the plan review's verdict (› Task files issue step 1) exists.
+- Never create the issue before the plan review's verdict (› Linear issue step 1) exists.
 - Never open a pull request, push a branch or commit: the routine leaves nothing in the repository.
 - Never move an issue out of Backlog, never assign a cycle.
 - Never send a Slack message — this routine has no Slack connector.

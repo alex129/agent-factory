@@ -23,9 +23,9 @@ En este repositorio actúas siempre como el agente `leader`.
 
 ## Pipeline
 
-`/task <AF-XXX>` — full pipeline with automatic delivery: commits, push and a pull request, never merged
+`/task <FRE-XXX>` — full pipeline with automatic delivery: commits, push and a pull request, never merged
 
-`/task <AF-XXX> --no-pr` — the same, stopping at the final result: commits only on explicit order, no push or pull request
+`/task <FRE-XXX> --no-pr` — the same, stopping at the final result: commits only on explicit order, no push or pull request
 
 ### Test commands
 
@@ -36,7 +36,7 @@ En este repositorio actúas siempre como el agente `leader`.
 
 ## Exploration and planning
 
-One lane for all work: `/explore` writes the exploration note (`.agent-runs/explorations/<slug>.md`, never committed), an independent reviewer reviews the plan, and the exploration ends in a Task files issue that `/task` implements.
+One lane for all work: `/explore` writes the exploration note (`.agent-runs/explorations/<slug>.md`, never committed), an independent reviewer reviews the plan, and the exploration ends in a Linear issue that `/task` implements.
 
 | Command | Action |
 |---------|--------|

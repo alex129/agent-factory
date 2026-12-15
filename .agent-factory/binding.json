@@ -18,7 +18,6 @@
 				"./templates/",
 				"./evals/",
 				"./docs/",
-				"./tasks/",
 				"./.github/",
 				"./README.md",
 				"./CONTRIBUTING.md",

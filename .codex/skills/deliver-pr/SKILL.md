@@ -1,6 +1,6 @@
 ---
 name: deliver-pr
-description: "Use when a leader run delivers a block once its review loop has ended: the commits the leader left, the Task files update, the base sync, the push, a pull request (ready for review, or a draft for an unapproved block), the CI loop, the UI evidence, the pull request comments and the watch of the pull request. Run by the `deliverer` sub-agent, which the leader launches at delivery with context `interactive`, or `unattended` when a routine started the run, and which reads it by path. Never loaded on its own."
+description: "Use when a leader run delivers a block once its review loop has ended: the commits the leader left, the Linear update, the base sync, the push, a pull request (ready for review, or a draft for an unapproved block), the CI loop, the UI evidence, the pull request comments and the watch of the pull request. Run by the `deliverer` sub-agent, which the leader launches at delivery with context `interactive`, or `unattended` when a routine started the run, and which reads it by path. Never loaded on its own."
 disable-model-invocation: true
 ---
 
@@ -32,7 +32,7 @@ A resumed run starts at the first stage whose done-test fails and never repeats 
 | Stage | Done when |
 |-------|-----------|
 | Commits | every entry of the commit list is done (`.agent-factory/core/roles/deliverer.md` › Commit list), and `git status --short` lists nothing outside the review-excluded paths (package.json) |
-| Task files | every sub-issue is Done and the issue In Review; for a subtask delivery, the state point 0 gives (a stated deferral is done) |
+| Linear | every sub-issue is Done and the issue In Review; for a subtask delivery, the state point 0 gives (a stated deferral is done) |
 | Base sync | with no pull request open, the ancestor check of Base sync holds; with one open, its `mergeable_state` is not `dirty`. A clean merge is concluded at once, so none is left in progress |
 | Push | `git ls-remote origin <push target>` equals `git rev-parse HEAD` |
 | Pull request | an open pull request's head is the push target, and it is a draft exactly when the block verdict is unapproved or the result file's in-session integration/e2e run is `not run` (not `running`, which stays ready until CI loop › Record resolves it, and not one a person's request later ran green: Pull request › Draft state) |
@@ -51,12 +51,12 @@ The leader commits and pushes each accepted batch (`.codex/agent-modes/leader/im
 
 Make the commits still pending in the result file's commit list (`.agent-factory/core/roles/deliverer.md` › Commit list), which the leader built per `deliver.md` › Commit phase, without waiting for an order. Normally none is pending: the leader committed and pushed each batch (`.codex/agent-modes/leader/implement.md` › c2 Commit point). On an unapproved end, commit what exists and continue with every later stage.
 
-## Task files
+## Linear
 
 As soon as the commits exist, without waiting for any confirmation:
 
-0. **Subtask delivery.** The delivered issue has a parent epic and the run is not an Epic run (`/task <epic> --all`, or an epic with a sibling blocker, which delivers the epic itself). It first moves its own issue to "In Review", then reads the epic's other subtasks (`mcp__none__list_issues` with the epic's ID as `parentId`): when every one of them is In Review, Done or Canceled (or the epic has no other subtask), it is the last pending group and runs point 1, moving the epic to "In Review"; otherwise the epic keeps its state, and the body and the summary state `Epic move deferred: waits for <subtask id> (<state>), …`, with one `<subtask id> (<state>)` per other subtask that is neither In Review, Done nor Canceled.
-1. In Task files: mark every sub-issue Done (verify none is left) and move the issue to "In Review". In a subtask delivery its siblings keep their states.
+0. **Subtask delivery.** The delivered issue has a parent epic and the run is not an Epic run (`/task <epic> --all`, or an epic with a sibling blocker, which delivers the epic itself). It first moves its own issue to "In Review", then reads the epic's other subtasks (`mcp__Linear__list_issues` with the epic's ID as `parentId`): when every one of them is In Review, Done or Canceled (or the epic has no other subtask), it is the last pending group and runs point 1, moving the epic to "In Review"; otherwise the epic keeps its state, and the body and the summary state `Epic move deferred: waits for <subtask id> (<state>), …`, with one `<subtask id> (<state>)` per other subtask that is neither In Review, Done nor Canceled.
+1. In Linear: mark every sub-issue Done (verify none is left) and move the issue to "In Review". In a subtask delivery its siblings keep their states.
 
 A run that leaves a sub-issue not Done is INCOMPLETE.
 
@@ -82,9 +82,9 @@ Open the pull request once the push is done: never against main, never merged by
 
 - **Draft state.** An existing pull request is a draft exactly when the verdict is unapproved or the in-session run is `not run` (a `running` run is neither: it stays as it is until CI loop › Record resolves it, and a run that resolves `not run` converts it to a draft there): such a one that is ready → convert it to a draft (`gh pr ready --undo <pr-number>`, or in a remote session `gh api -X POST repos/{owner}/{repo}/pulls/<pr-number>/ccr/convert_to_draft`); `APPROVED` and draft, its in-session run executed or a person's requested rerun green → mark it ready (`gh pr ready <pr-number>`, or in a remote session `gh api -X POST repos/{owner}/{repo}/pulls/<pr-number>/ccr/ready_for_review`), then run the CI loop and UI evidence as for any ready pull request. When no mechanism works, leave the pull request as it is and say so in the summary; never fail the delivery for it. While the pull request is a draft, skip the CI loop and UI evidence (no test job runs on a draft and `Tests` is skipped) and state `CI: skipped — draft pull request` and `UI evidence: skipped — draft pull request` in "Test status" and the summary; a draft whose run was `not run` states the reason and that the files run again only on a person's explicit request, made to the leader in a later turn.
 
-Use the repository's template with AF-XXX in the title and description. Create and update it with `create_pull_request` / `update_pull_request`, or `gh api -X POST repos/{owner}/{repo}/pulls -f body='<body>' …` / `-X PATCH …/pulls/<pr-number>` with an inline body, never a body file.
+Use the repository's template with FRE-XXX in the title and description. Create and update it with `create_pull_request` / `update_pull_request`, or `gh api -X POST repos/{owner}/{repo}/pulls -f body='<body>' …` / `-X PATCH …/pulls/<pr-number>` with an inline body, never a body file.
 
-- **Base.** `main`, or for a stacked issue the blocker's head branch while its pull request is still open (re-checked now; merged or deleted → `main`). State the base and why (`stacked on <blocker AF-XXX> PR #<n>`, or `main because that PR already merged`).
+- **Base.** `main`, or for a stacked issue the blocker's head branch while its pull request is still open (re-checked now; merged or deleted → `main`). State the base and why (`stacked on <blocker FRE-XXX> PR #<n>`, or `main because that PR already merged`).
 - **Base sync again** right before `create_pull_request`, against that base; when it merged anything, push first: the pull request's `Tests` covers that commit.
 
 The body, in this order:
@@ -97,7 +97,7 @@ The body, in this order:
 
 Once the pull request exists, for each test the result file's final run lists as `blocked by known main failure`, post once the known-failure comment (Comments) with the repair PR the result file names (or `(no open repair PR)`), skipping a test whose comment exists (matched by its test name); it never fixes the test or spends a round.
 
-Right after creating it, attach the pull request to each harness issue other than a `Flaky:` one (`mcp__none__create_attachment`, its URL, title `PR #<n>`) unless attached; a later harness issue is linked as soon as it exists.
+Right after creating it, attach the pull request to each harness issue other than a `Flaky:` one (`mcp__Linear__create_attachment`, its URL, title `PR #<n>`) unless attached; a later harness issue is linked as soon as it exists.
 
 ## CI loop
 
@@ -164,8 +164,8 @@ Subscribe to the pull request's activity when the provider offers it (`subscribe
 The events and the user's request reach the leader's session. **The leader**:
 
 1. Reads everything a human left: issue comments, review summaries, inline comments, answers to Doubts, verdicts on Follow-ups.
-2. **A reviewer's comment has the user's authority**: applied as asked, with no counter-question, even when it overturns a Decision, a Doubt or the panel. A Follow-up told to go in this pull request is in scope; one answered «crea la issue» gets its Task files issue created by the leader itself, with a reply carrying the link; one answered «no hacer nada» is closed with a reply. A request meeting the hard signals of `review.md` › Handle the panel verdict, or contradicting another reviewer, gets the case in its thread (files, behaviour, risk, options, recommendation) and waits for ONE confirmation from that reviewer or the user, listed meanwhile under "Pending confirmation" with its link. The requests run as one fix round of the block's review loop (`deliver.md` › Changes after approval), with tests and, for a visible change, e2e captures; no internal finding undoes a human's request.
-3. A person's comment that asks to remember or document something becomes a `[harness]` Task files issue, through the Harness issues rule of `review.md` › Handle the panel verdict.
+2. **A reviewer's comment has the user's authority**: applied as asked, with no counter-question, even when it overturns a Decision, a Doubt or the panel. A Follow-up told to go in this pull request is in scope; one answered «crea la issue» gets its Linear issue created by the leader itself, with a reply carrying the link; one answered «no hacer nada» is closed with a reply. A request meeting the hard signals of `review.md` › Handle the panel verdict, or contradicting another reviewer, gets the case in its thread (files, behaviour, risk, options, recommendation) and waits for ONE confirmation from that reviewer or the user, listed meanwhile under "Pending confirmation" with its link. The requests run as one fix round of the block's review loop (`deliver.md` › Changes after approval), with tests and, for a visible change, e2e captures; no internal finding undoes a human's request.
+3. A person's comment that asks to remember or document something becomes a `[harness]` Linear issue, through the Harness issues rule of `review.md` › Handle the panel verdict.
 4. For a stacked pull request whose blocker merged since the last turn: re-point the base to `main` (confirm the forge's automatic retarget) and note the retarget in a comment.
 5. Rewrites the result file and relaunches the deliverer.
 
