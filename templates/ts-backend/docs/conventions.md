@@ -114,7 +114,9 @@ Enforced by: Biome · no-application-parent-relative-import
 4. **Structural assignability.** When a value already satisfies the target shape or type, pass it directly instead of rebuilding an equivalent object field-by-field.
 
 ## Use Case Registration
-A use case is registered in the DI container under a named constant, in one place per module, never ad hoc at the call site. The container resolves every dependency by name; a use case never builds its own dependencies.
+A use case is registered in the DI container under a named constant, in one place per module, never ad hoc at the call site. The container (`DIContainer` and `DependencyContainer` from `named-di`) resolves every dependency by name; a use case never builds its own dependencies. Register with `container.registerByName(NAME, Class, deps)`, never `container.register(Class, deps)`.
+
+Enforced by: Biome · no-container-register
 
 ## Use Case Naming
 1. Class names describe the **semantic operation**, not the caller's perspective.
@@ -230,7 +232,7 @@ Every Postgres repository has a dedicated mapper at `src/infrastructure/reposito
 5. Compose by reference — large includes reuse smaller ones.
 
 ## Repository Contracts (Criteria-based)
-Repository interfaces expose only a Criteria-based surface, per aggregate root (`delete` omitted when the entity is never deleted):
+Repository interfaces expose only a Criteria-based surface, per aggregate root (`delete` omitted when the entity is never deleted). `Criteria`, `Filter`, `Filters`, `Operator`, `Order`, `OrderTypes`, `FilterBuilder`, `InvalidCriteriaError`, `PaginatedQueryOptions` and `PaginatedQueryOrder` are imported from `query-criteria`; the Prisma converter from `query-criteria/prisma`. The port `CriteriaRepository<T>` (`src/domain/shared/contracts/`) and the `PaginatedQueryExecutor` (`src/application/shared/`) are project code.
 
 ```typescript
 interface XxxRepository {
@@ -244,12 +246,14 @@ interface XxxRepository {
 
 `countByCriteria` is mandatory for any entity that could appear in a paginated list. When in doubt, include it. Composite-key entities may use multi-arg delete. Relation filters still go through `findByCriteria` (`relation` on the filter), never a dedicated `findByXxx` method. New and touched code passes the entity's `Props` interface as the generic of `Criteria.withFilters<T>()` and `FilterBuilder.create<T>()`.
 
+Enforced by: Biome · criteria-builders-typed
+
 **Conditional save (`saveIf…`).** The only sanctioned extension of the canonical surface is a conditional save such as `saveIfStatusIs(entity, expectedStatus)`. Use it only as a guard against a concurrent transition (for example a sweep racing the processor): it applies the write atomically only when the persisted row still matches the expectation read earlier, and returns `Promise<boolean>` telling whether it applied. The caller skips its side effects (refunds, events, counters) when it returns `false`. It writes the same columns as `save` (share one column set) and never replaces `save` for ordinary updates.
 
 ## Paginated Use Cases
 1. Every use case that returns a paginated response from a listing backed by a `CriteriaRepository` MUST go through one shared `PaginatedQueryExecutor` — never build page/count `Criteria`, `Promise.all` find+count, or compute `totalPages` by hand.
 2. Build the options from the query params with a shared options builder. Pass a literal options object with `orders` only when the order is fixed server-side or derived from the request.
-3. Fixed multi-column ordering (e.g. a tie-breaker on `id`) goes through `orders` (each `{ field, type }`), never a hand-made `Criteria`. When `orders` is present and non-empty it takes priority over `sortBy`/`sortOrder`; the count query carries no order.
+3. Fixed multi-column ordering (e.g. a tie-breaker on `id`) goes through `orders` (`readonly PaginatedQueryOrder[]`, each `{ field, type: OrderTypes }`), never a hand-made `Criteria`. When `orders` is present and non-empty it takes priority over `sortBy`/`sortOrder`; the count query carries no order.
 4. Post-processing of the page (enrichment, mapping) operates on `result.data` and reuses `result.pagination` as is.
 5. The return type is one shared `PaginatedResponse<T>` — no ad-hoc `{ data, pagination }` interfaces.
 6. Every field a listing route's query schema declares, inherited ones included, is applied by its use case; a filter that does not apply is `.omit`ted from the schema, never silently ignored.

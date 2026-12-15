@@ -67,15 +67,15 @@ Rule: `conventions.md` › Aggregates & Repositories 8.
 
 | Layer | Path | Contains |
 |-------|------|----------|
-| Domain | `src/domain/{entity}/` | Aggregate roots, entities, value objects (`value-objects/`), domain events (`events/`), builders (`builders/`), `Props` (`contracts/{Entity}Props.ts`), named errors in `errors/{Name}Error.ts`, contracts in `contracts/{Name}.ts` (repository ports, external-service ports such as messaging, crypto or formatters; command/DTO interfaces; trace/metadata types), specifications and domain services/policies. The kernel (aggregate root base class, domain event, event bus port, `Result`), the query primitives (`criteria/`) and cross-cutting errors live in `src/domain/shared/`. All pure: no I/O, no imports from `application/` or `infrastructure/`. |
+| Domain | `src/domain/{entity}/` | Aggregate roots, entities, value objects (`value-objects/`), domain events (`events/`), builders (`builders/`), `Props` (`contracts/{Entity}Props.ts`), named errors in `errors/{Name}Error.ts`, contracts in `contracts/{Name}.ts` (repository ports, external-service ports such as messaging, crypto or formatters; command/DTO interfaces; trace/metadata types), specifications and domain services/policies. The kernel (aggregate root base class, domain event, event bus port, `Result`), the shared repository port `CriteriaRepository<T>` (`contracts/`) and cross-cutting errors live in `src/domain/shared/`. All pure: no I/O, no imports from `application/` or `infrastructure/`. |
 | Application | `src/application/{entity}/` | Use cases, event subscribers and application services that orchestrate I/O. No interfaces/contracts — those live in the domain. |
 | Infrastructure | `src/infrastructure/` | `routes/`, `controllers/`, `repositories/` (Prisma implementations of the repository ports), `di/`, `mappers/`, config loading, `services/<service>/` (adapters implementing domain ports, and inbound payload parsers that translate external payloads into application commands) |
 
 ### Reusable layers
 
-- `src/domain/shared/` — kernel, query primitives (`criteria/`), cross-cutting errors (`errors/`) and value objects (`value-objects/`)
+- `src/domain/shared/` — kernel, the `CriteriaRepository<T>` port (`contracts/`), cross-cutting errors (`errors/`) and value objects (`value-objects/`)
 - `src/domain/{entity}/` — the touched entity's own value objects, policies, specifications and contracts
-- `src/application/shared/` — pagination, filter and search-term builders and cross-use-case guards
+- `src/application/shared/` — the `PaginatedQueryExecutor`, pagination, filter and search-term builders and cross-use-case guards
 - `src/infrastructure/services/` and `src/infrastructure/repositories/` (with `mappers/`) — existing adapters, repositories and mappers
 - `tests/mocks/` — class mothers and repository mocks
 
@@ -97,14 +97,14 @@ Every contract the backend consumes lives in `src/domain/{entity}/contracts/`: `
 
 ## Dependency Inversion
 
-Repository (port) interfaces live in the domain, implementations in infrastructure. The entities they reference live in `src/domain/{entity}/`; the query primitives they take (`Criteria`) live in `src/domain/shared/criteria/`:
+Repository (port) interfaces live in the domain, implementations in infrastructure. The entities they reference live in `src/domain/{entity}/`; the query primitives they take (`Criteria`, `Filter`, `Filters`, `Operator`, `Order`, `OrderTypes`, `FilterBuilder`, `InvalidCriteriaError`, `PaginatedQueryOptions`, `PaginatedQueryOrder`) come from the `query-criteria` package, and its Prisma converter from `query-criteria/prisma`. The port `CriteriaRepository<T>` (`src/domain/shared/contracts/`) and the `PaginatedQueryExecutor` (`src/application/shared/`) are project code:
 
 ```
 src/domain/order/contracts/OrderRepository.ts  ← interface (port)
 src/infrastructure/repositories/PostgresOrderRepository.ts  ← implementation
 ```
 
-DI wires them in `src/infrastructure/di/containers/`.
+DI wires them in `src/infrastructure/di/containers/` with `named-di` (`DIContainer`, `DependencyContainer`, `registerByName` with named constants).
 
 ## Request Flow
 

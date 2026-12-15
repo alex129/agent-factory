@@ -1,0 +1,8 @@
+language js
+
+or {
+	`Criteria.withFilters($args)`,
+	`FilterBuilder.create($args)`
+} as $call where {
+	register_diagnostic(span=$call, message="Pass the entity's Props interface as the type argument: Criteria.withFilters<XxxProps>() and FilterBuilder.create<XxxProps>() (@@DOCS@@/conventions.md, Repository Contracts (Criteria-based)).", severity="error")
+}

@@ -76,6 +76,14 @@
 			"plugins": ["./biome/no-application-parent-relative-import.grit"]
 		},
 		{
+			"includes": ["src/**"],
+			"plugins": ["./biome/criteria-builders-typed.grit"]
+		},
+		{
+			"includes": ["src/infrastructure/di/**"],
+			"plugins": ["./biome/no-container-register.grit"]
+		},
+		{
 			"includes": ["src/**", "!**/*.test.ts", "!**/*.spec.ts"],
 			"linter": {
 				"rules": {
