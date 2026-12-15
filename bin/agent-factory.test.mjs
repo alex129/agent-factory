@@ -84,6 +84,41 @@ describe('update --from', () => {
 	});
 });
 
+describe('update --from with templates', () => {
+	async function updateFromPackageWithTemplates() {
+		const from = createPackageCopy();
+		const template = join(from, 'templates', 'ts-demo');
+		mkdirSync(join(template, 'docs'), { recursive: true });
+		writeFileSync(join(template, 'docs', 'conventions.md'), '# Demo conventions\n');
+		writeFileSync(join(template, 'biome.json'), '{}\n');
+		writeFileSync(join(template, 'templates.test.mjs'), 'export {};\n');
+		const root = createTempDir('af-update-templates');
+		gitInit(root);
+		await update({ projectRoot: root, from });
+		return root;
+	}
+
+	test('should copy the templates into .agent-factory/core/templates when the source package has them', async () => {
+		const root = await updateFromPackageWithTemplates();
+		assert.equal(readText(root, '.agent-factory/core/templates/ts-demo/docs/conventions.md'), '# Demo conventions\n');
+		assert.equal(readText(root, '.agent-factory/core/templates/ts-demo/biome.json'), '{}\n');
+	});
+
+	test('should leave the test files under templates out of .agent-factory/core', async () => {
+		const root = await updateFromPackageWithTemplates();
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'templates', 'ts-demo')));
+		const copied = filesUnder(join(root, '.agent-factory', 'core')).filter((file) => file.endsWith('.test.mjs'));
+		assert.deepEqual(copied, []);
+	});
+
+	test('should list the copied templates in core.sha256', async () => {
+		const root = await updateFromPackageWithTemplates();
+		const manifest = readText(root, '.agent-factory/core.sha256');
+		assert.match(manifest, /^[0-9a-f]{64} {2}templates\/ts-demo\/docs\/conventions\.md$/m);
+		assert.doesNotMatch(manifest, /\.test\.mjs/);
+	});
+});
+
 describe('build', () => {
 	test('should keep .agent-factory/core, .agent-factory/bin and core.sha256', async () => {
 		const root = await createProject();
