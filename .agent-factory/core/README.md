@@ -63,10 +63,10 @@ See [Concepts](docs/concepts.md) for the details.
 
 ```bash
 # in the root of your git repository
-npx github:alex129/agent-factory#v2.0.0 init
+npx github:alex129/agent-factory init
 ```
 
-Use the latest tag from [Releases](https://github.com/alex129/agent-factory/releases). `init` copies the core into `.agent-factory/`, writes a template binding in `harness/`, builds the outputs and prints `agent-factory init -> abre Claude y ejecuta /setup`.
+Add `<tag>` (from [Releases](https://github.com/alex129/agent-factory/releases)) to pin a version; without it the latest release is installed. `init` copies the core into `.agent-factory/`, writes a template binding in `harness/`, builds the outputs and prints `agent-factory init -> abre Claude y ejecuta /setup`.
 
 Then open Claude Code in the repository and run:
 
@@ -112,14 +112,13 @@ Every role also passes through the destructive-command guard. [Hooks](docs/hooks
 
 ## Versioning and updates
 
-Releases follow [semantic versioning](https://semver.org) and are cut automatically from [conventional commits](https://www.conventionalcommits.org) on `main`. A project pins a tag:
+Releases follow [semantic versioning](https://semver.org) and are cut automatically from [conventional commits](https://www.conventionalcommits.org) on `main`. A project installs the latest release, or a pinned one:
 
 ```bash
-npx github:alex129/agent-factory#v2.0.0 update
-npx github:alex129/agent-factory#v2.0.0 build
+npx github:alex129/agent-factory update
 ```
 
-`update` replaces only `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version`; `build` regenerates the outputs, and you review the diff and commit it. The release policy: a change that requires projects to change their binding, their layout or how they call the CLI is released as a **major** version and says so in a `BREAKING CHANGE` footer; features are minor, fixes are patches. The [changelog](https://github.com/alex129/agent-factory/releases) is on the releases page.
+Add `<tag>` to pin a version; without it the latest release is installed. `update` replaces only `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version`, then runs `build` and `check`; you review the regenerated diff and commit it. The release policy: a change that requires projects to change their binding, their layout or how they call the CLI is released as a **major** version and says so in a `BREAKING CHANGE` footer; features are minor, fixes are patches. The [changelog](https://github.com/alex129/agent-factory/releases) is on the releases page.
 
 ## Documentation
 
@@ -154,8 +153,8 @@ Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.
 
 | Command | What it does |
 |---|---|
-| `agent-factory init [--from <dir>] [<tag>]` | `update`, then, only without `harness/project.yaml`, the previous files copy and the template binding; build; prints the `/setup` line |
-| `agent-factory update [--from <dir>] [<tag>]` | Rewrites `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version` from the package (`npx …#<tag>`) or from a local folder (`--from`, version `local`); a `<tag>` argument only sets the recorded version |
+| `agent-factory init [--from <dir>] [<tag>]` | `update`, then, only without `harness/project.yaml`, the previous files copy and the template binding; build; prints the `/setup` line. Installs `<tag>`, or the latest release |
+| `agent-factory update [--from <dir>] [<tag>]` | Rewrites `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version` from the release `<tag>` (the latest one without it) or from a local folder (`--from`, version `local`), then runs `build` and `check` |
 | `agent-factory build` | Regenerates every output (the same as `node .agent-factory/bin/build.mjs`) |
 | `agent-factory check` | Fails on drift of the generated outputs, on a core that does not match `core.sha256`, on a truncated skill description and on project or toolchain terms in the generic text (the same as `node .agent-factory/bin/check.mjs`) |
 
@@ -235,11 +234,10 @@ Everything configurable is in the binding, the instructions, the rules, the skil
 ## Update
 
 ```bash
-npx github:alex129/agent-factory#vX.Y.Z update
-node .agent-factory/bin/build.mjs
+npx github:alex129/agent-factory update
 ```
 
-`update` copies the core of the package `npx` ran (the tag after `#`; its version is recorded in `.agent-factory/version`) and replaces `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version`; it never touches `harness/`, `.agents/skills/` or the generated outputs, and the build never deletes `.agent-factory/`. After it, rebuild and review the generated diff. `check` fails when the core copy was edited by hand.
+Add `<tag>` to pin a version; without it the latest release is installed. `update` copies the core of that release (its tag is recorded in `.agent-factory/version`) and replaces `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version`, then runs `build` and `check`; it never touches `harness/` or `.agents/skills/`, and the build never deletes `.agent-factory/`. Review the generated diff. `check` fails when the core copy was edited by hand.
 
 ## Templates
 
