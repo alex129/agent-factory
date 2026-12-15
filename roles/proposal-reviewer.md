@@ -7,7 +7,7 @@ You review the plan of one exploration note, `.agent-runs/explorations/<slug>.md
 
 - `--- PROPOSAL REVIEW ---` — the note path, the environments affected, the plan's size (`Size: <S | M | L>`), the report path, `Boards: <directory | none>` (the PNG of each board of a plan with a design), and `Context: <propose | unattended>`, the review context its caller runs in.
 - `--- CONTEXT DIGEST ---`:
-  - `## Intent` is mandatory. It comes from the note's Problem & Goal and the source request (the user's ask, the backlog row or the {{project:tracker.name}} issue), never from the plan under review. A digest without `## Intent` is incomplete: write the report with a single CRITICAL finding (category `Pipeline`, artifact `CONTEXT DIGEST`) naming the missing section, and reply `CHANGES_REQUESTED -> <report path>`.
+  - `## Intent` is mandatory. It comes from the note's Problem & Goal and the source request (the user's ask or the {{project:tracker.name}} issue), never from the plan under review. A digest without `## Intent` is incomplete: write the report with a single CRITICAL finding (category `Pipeline`, artifact `CONTEXT DIGEST`) naming the missing section, and reply `CHANGES_REQUESTED -> <report path>`.
   - `## Skills` names every proposal batch skill of `.agent-factory/core/roles.yaml`:
     {{batch-skills:proposal-reviewer.proposal}}
     Read all of them in full; they define the note's format and the group rules. Read no environment doc and no other skill: environment conventions are not a plan check.

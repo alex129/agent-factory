@@ -468,6 +468,34 @@ describe('binding validation', () => {
 			[],
 		);
 	});
+
+	test('should build and generate no proposer-routine-procedure skill when the binding has no tracker.backlog', () => {
+		const root = createRunnableRepoCopy();
+		editBindingAt(root, (binding) => {
+			delete binding.tracker.backlog;
+		});
+		const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		assert.equal(result.status, 0, `build failed: ${result.stderr}`);
+		assert.equal(existsSync(join(root, '.claude', 'skills', 'proposer-routine-procedure')), false);
+		assert.equal(existsSync(join(root, '.codex', 'skills', 'proposer-routine-procedure')), false);
+	});
+
+	test('should not list proposer-routine-procedure among the process skills', () => {
+		assert.equal(PROCESS_SKILLS.includes('proposer-routine-procedure'), false);
+	});
+
+	test('should accept a binding that keeps a tracker.backlog block when it is validated', () => {
+		const binding = rawRealBinding();
+		binding.tracker.backlog = {
+			name: 'Backlog board',
+			pr_property: 'Pull request',
+			person_property: 'Owner',
+		};
+		assert.deepEqual(
+			outcome(() => validateProjectBinding(binding)),
+			{ value: undefined },
+		);
+	});
 });
 
 function declaredTests() {
