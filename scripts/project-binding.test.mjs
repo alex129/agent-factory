@@ -3355,3 +3355,19 @@ describe("generated outputs after the OpenSpec removal", () => {
 		);
 	});
 });
+
+describe("sources of the package repository", () => {
+	test("should declare no ./ prefix in the environment paths and docs files when the repository binding is read", () => {
+		const binding = parseYaml(
+			readFileSync(join(PACKAGE_DIR, PROJECT_BINDING_FILE), "utf8"),
+		);
+		const paths = [
+			...binding.environments.flatMap((environment) => environment.paths),
+			...binding.harness.docs.read_in_full,
+		];
+		assert.deepEqual(
+			paths.filter((path) => path.startsWith("./")),
+			[],
+		);
+	});
+});
