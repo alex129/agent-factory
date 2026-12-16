@@ -318,7 +318,10 @@ export async function init({
 	});
 	reportMoves(reporter, collisions.moves, setAside);
 	if (reporter.interactive) reportSetAside(reporter, setAside);
-	for (const line of collisions.removed) reporter.warn(line);
+	for (const line of collisions.removed) {
+		if (reporter.interactive) reporter.log(line);
+		else reporter.warn(line);
+	}
 	const manifest = await buildStep(projectRoot, reporter);
 	const details = closingDetails(manifest, started);
 	if (writesTemplate) reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : SETUP_HINT, details);
@@ -375,7 +378,10 @@ export async function main(argv, cwd = process.cwd(), { env = process.env, run =
 		});
 		reportMoves(reporter, collisions.moves, setAside);
 		if (reporter.interactive) reportSetAside(reporter, setAside);
-		for (const line of collisions.removed) reporter.warn(line);
+		for (const line of collisions.removed) {
+			if (reporter.interactive) reporter.log(line);
+			else reporter.warn(line);
+		}
 		const manifest = await buildStep(projectRoot, reporter);
 		await checkStep(projectRoot, reporter);
 		return reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : undefined, closingDetails(manifest, started));

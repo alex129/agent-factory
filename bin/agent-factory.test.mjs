@@ -1091,6 +1091,8 @@ describe('interactive console of init and update', () => {
 		assert.match(text, /1 file set aside in \.agent-factory\/previous\//);
 		assert.ok(text.includes('harness/hooks/require-report.sh'), text);
 		assert.equal(text.match(/removed hook require-report/g)?.length, 1, text);
+		const removedLine = text.split('\n').find((line) => line.includes('removed hook require-report'));
+		assert.ok(removedLine && !removedLine.includes('▲'), text);
 	});
 
 	test('should group the set-aside declared hook and print one removed hook line when init runs in a terminal', async () => {
@@ -1102,6 +1104,8 @@ describe('interactive console of init and update', () => {
 		assert.match(text, /1 file set aside in \.agent-factory\/previous\//);
 		assert.ok(text.includes('harness/hooks/require-report.sh'), text);
 		assert.equal(text.match(/removed hook require-report/g)?.length, 1, text);
+		const removedLine = text.split('\n').find((line) => line.includes('removed hook require-report'));
+		assert.ok(removedLine && !removedLine.includes('▲'), text);
 	});
 
 	test('should print the removed hook line and one warn line per move when update runs without a terminal', () => {
