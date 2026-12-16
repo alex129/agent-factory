@@ -727,7 +727,10 @@ describe('declared tests and environment checks', () => {
 	test('should fail naming tracker.project when it is not a string', () => {
 		const binding = declaredBinding();
 		binding.tracker.project = 42;
-		assertFailureNames(failureMessage(() => validateProjectBinding(binding)), ['tracker.project', 'must be a string']);
+		assertFailureNames(
+			failureMessage(() => validateProjectBinding(binding)),
+			['tracker.project', 'must be a string'],
+		);
 	});
 
 	test('should fail the build naming the unknown tests key when the binding file holds one', () => {
@@ -2501,7 +2504,10 @@ describe('generated outputs after the OpenSpec removal', () => {
 describe('sources of the package repository', () => {
 	test('should declare no ./ prefix in the environment paths and docs files when the repository binding is read', () => {
 		const binding = parseYaml(readFileSync(join(PACKAGE_DIR, PROJECT_BINDING_FILE), 'utf8'));
-		const paths = [...binding.environments.flatMap((environment) => [...environment.paths, environment.docs.path]), ...binding.harness.docs.read_in_full];
+		const paths = [
+			...binding.environments.flatMap((environment) => [...environment.paths, environment.docs.path]),
+			...binding.harness.docs.read_in_full,
+		];
 		assert.deepEqual(
 			paths.filter((path) => path.startsWith('./')),
 			[],
@@ -2608,7 +2614,10 @@ describe('migrateBindingText', () => {
 		const tests = parseYaml(text).tests;
 		assert.equal(tests.unit.run_file, 'node --test');
 		assert.equal(tests.verification.unit_file_run, undefined);
-		assert.ok(changes.some((line) => line.startsWith('renamed') && line.includes('unit_file_run')), JSON.stringify(changes));
+		assert.ok(
+			changes.some((line) => line.startsWith('renamed') && line.includes('unit_file_run')),
+			JSON.stringify(changes),
+		);
 	});
 
 	test('should return the text unchanged with no changes when the binding does not parse', () => {
