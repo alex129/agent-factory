@@ -2509,16 +2509,10 @@ describe('sources of the package repository', () => {
 	});
 });
 
-describe('FRE-27 report wording', () => {
+describe('review report wording of the core and the bindings', () => {
 	const BINDING_FILES = ['harness/project.yaml', 'templates/project/harness/project.yaml', 'evals/fixture/harness/project.yaml'];
 	const CORE_FOLDERS = ['roles', 'skills', 'templates'];
 	const FORBIDDEN_WORD = 'Recomendada';
-
-	function filesUnder(folder) {
-		return readdirSync(join(PACKAGE_DIR, folder), { recursive: true })
-			.map((entry) => join(folder, entry))
-			.filter((path) => statSync(join(PACKAGE_DIR, path)).isFile());
-	}
 
 	for (const file of BINDING_FILES) {
 		test(`should state the review rounds in the review_approved text of ${file}`, () => {
@@ -2531,7 +2525,9 @@ describe('FRE-27 report wording', () => {
 		const scripts = readdirSync(join(PACKAGE_DIR, 'scripts'))
 			.filter((name) => name.endsWith('.mjs') && !name.endsWith('.test.mjs'))
 			.map((name) => join('scripts', name));
-		const offenders = [...CORE_FOLDERS.flatMap(filesUnder), ...scripts].filter((path) => readFileSync(join(PACKAGE_DIR, path), 'utf8').includes(FORBIDDEN_WORD));
+		const folderFiles = CORE_FOLDERS.flatMap((folder) => snapshotFiles(PACKAGE_DIR, folder));
+		const scriptFiles = scripts.map((path) => [path, readFileSync(join(PACKAGE_DIR, path), 'utf8')]);
+		const offenders = [...folderFiles, ...scriptFiles].filter(([, content]) => content.includes(FORBIDDEN_WORD)).map(([path]) => path);
 		assert.deepEqual(offenders, []);
 	});
 });
