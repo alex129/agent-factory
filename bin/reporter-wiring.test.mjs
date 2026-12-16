@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import {
+	captureStream,
 	createPackageCopy,
 	createProject,
 	createProjectWithoutCore,
@@ -16,37 +17,6 @@ import { check, init, main, update } from './agent-factory.mjs';
 import { createReporter } from './reporter.mjs';
 
 after(disposeFixtureProjects);
-
-function captureStream(isTTY) {
-	const chunks = [];
-	return {
-		isTTY,
-		columns: 80,
-		rows: 24,
-		write(chunk) {
-			chunks.push(String(chunk));
-			return true;
-		},
-		on() {
-			return this;
-		},
-		once() {
-			return this;
-		},
-		off() {
-			return this;
-		},
-		removeListener() {
-			return this;
-		},
-		emit() {
-			return true;
-		},
-		text() {
-			return chunks.join('');
-		},
-	};
-}
 
 function recordingReporter() {
 	const events = [];
@@ -172,6 +142,89 @@ describe('steps of update and init', () => {
 	});
 });
 
+describe('grouped warnings', () => {
+	function lines(events, kind) {
+		return events.filter(([event]) => event === kind).map(([, line]) => line);
+	}
+
+	test('should warn each set-aside file and no log line when init sets aside CLAUDE.md and .claude', async () => {
+		const root = createTempDir('af-wiring-aside');
+		gitInit(root);
+		writeFileSync(join(root, 'CLAUDE.md'), 'old rules\n');
+		mkdirSync(join(root, '.claude'));
+		writeFileSync(join(root, '.claude', 'settings.json'), '{}\n');
+		const { reporter, events } = recordingReporter();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter });
+		const warnings = lines(events, 'warn');
+		assert.ok(warnings.includes('CLAUDE.md -> .agent-factory/previous/CLAUDE.md'), warnings.join('\n'));
+		assert.ok(warnings.includes('.claude -> .agent-factory/previous/.claude'), warnings.join('\n'));
+		assert.ok(!lines(events, 'log').some((line) => line.includes('.agent-factory/previous/')));
+	});
+
+	test('should warn the invalid binding message and the harness set aside when init finds an unreadable binding', async () => {
+		const root = createTempDir('af-wiring-invalid');
+		gitInit(root);
+		mkdirSync(join(root, 'harness'));
+		writeFileSync(join(root, 'harness', 'project.yaml'), 'product: [');
+		const { reporter, events } = recordingReporter();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter });
+		const warnings = lines(events, 'warn');
+		assert.ok(
+			warnings.some((line) => line.startsWith('harness/project.yaml: ')),
+			warnings.join('\n'),
+		);
+		assert.ok(warnings.includes('harness -> .agent-factory/previous/harness'), warnings.join('\n'));
+		assert.ok(!lines(events, 'log').some((line) => line.startsWith('harness -> ')));
+	});
+
+	test('should warn the set-aside core skill when init finds a project skill that the core also ships', async () => {
+		const root = createProjectWithoutCore();
+		mkdirSync(join(root, '.agents', 'skills', 'code-review-pr'), { recursive: true });
+		writeFileSync(join(root, '.agents', 'skills', 'code-review-pr', 'SKILL.md'), 'mine\n');
+		const { reporter, events } = recordingReporter();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter });
+		const expected = '.agents/skills/code-review-pr -> .agent-factory/previous/.agents/skills/code-review-pr';
+		assert.ok(lines(events, 'warn').includes(expected));
+		assert.ok(!lines(events, 'log').includes(expected));
+	});
+
+	test('should warn each migrated key when update adds a default key to the binding', async () => {
+		const from = createPackageCopy();
+		appendFileSync(join(from, 'defaults.yaml'), 'zzz_new_key: value\n');
+		const root = createProjectWithoutCore();
+		const { reporter, events } = recordingReporter();
+		await update({ projectRoot: root, from, reporter });
+		assert.ok(lines(events, 'warn').includes('harness/project.yaml: added zzz_new_key'));
+		assert.ok(!lines(events, 'log').some((line) => line.startsWith('harness/project.yaml: ')));
+	});
+
+	test('should warn the esbuild warnings after the scripts step when the bundle returns warnings', async () => {
+		const from = createPackageCopy();
+		appendFileSync(join(from, 'scripts', 'diff-size.mjs'), '\nexport const duplicated = { key: 1, key: 2 };\n');
+		const root = createProjectWithoutCore();
+		const { reporter, events } = recordingReporter();
+		await update({ projectRoot: root, from, reporter });
+		const warnings = lines(events, 'warn');
+		assert.ok(
+			warnings.some((line) => /duplicate key/i.test(line)),
+			warnings.join('\n'),
+		);
+		const stepIndex = events.findIndex(([kind, label]) => kind === 'step' && label === 'Preparing the scripts');
+		const warnIndex = events.findIndex(([kind, line]) => kind === 'warn' && /duplicate key/i.test(line));
+		assert.ok(warnIndex > stepIndex);
+	});
+
+	test('should print the esbuild warnings on stdout when update runs in plain mode', async () => {
+		const from = createPackageCopy();
+		appendFileSync(join(from, 'scripts', 'diff-size.mjs'), '\nexport const duplicated = { key: 1, key: 2 };\n');
+		const root = createProjectWithoutCore();
+		const { reporter, stream, errorStream } = plainSetup();
+		await update({ projectRoot: root, from, reporter });
+		assert.match(stream.text(), /duplicate key/i);
+		assert.equal(errorStream.text(), '');
+	});
+});
+
 describe('plain mode output', () => {
 	test('should print the update and build lines with no spinner glyphs when CI is set', async () => {
 		const root = createProjectWithoutCore();
@@ -240,11 +293,23 @@ describe('error output', () => {
 		assert.doesNotMatch(result.stderr, /\n\s+at .*\.mjs/);
 	});
 
-	test('should throw the check problems and write a cross with the reason when check fails in a step', async () => {
+	test('should end the checking step with the error marker and the problems when update runs a failing check interactively', async () => {
+		const from = createPackageCopy();
+		appendFileSync(join(from, 'roles', 'leader.md'), '\nStockroom\n');
 		const root = createProjectWithoutCore();
-		const { reporter } = ttySetup();
+		const { reporter, stream } = ttySetup();
+		await assert.rejects(main(['update', '--from', from], root, { env: {}, reporter }), /harness:check found/);
+		const output = stream.text();
+		assert.match(output, /✖ Checking the installation: .*harness:check found/s);
+		assert.match(output, /(▲|x) {2}✖ Checking/);
+		assert.doesNotMatch(output, /✔ Checking the installation/);
+	});
+
+	test('should throw the check problems and write nothing to the reporter log when standalone check fails', () => {
+		const root = createProjectWithoutCore();
+		const { reporter, events } = recordingReporter();
 		assert.throws(() => check({ projectRoot: root, reporter }), Error);
-		assert.ok(!existsSync(join(root, '.agent-factory')));
+		assert.deepEqual(events, []);
 	});
 
 	test('should write the error text to the error stream when an interactive reporter reports an error', () => {

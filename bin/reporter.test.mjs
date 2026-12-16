@@ -1,37 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { captureStream } from '../scripts/fixture-project.mjs';
 import { createReporter, isInteractive } from './reporter.mjs';
-
-function captureStream(isTTY) {
-	const chunks = [];
-	return {
-		isTTY,
-		columns: 80,
-		rows: 24,
-		write(chunk) {
-			chunks.push(String(chunk));
-			return true;
-		},
-		on() {
-			return this;
-		},
-		once() {
-			return this;
-		},
-		off() {
-			return this;
-		},
-		removeListener() {
-			return this;
-		},
-		emit() {
-			return true;
-		},
-		text() {
-			return chunks.join('');
-		},
-	};
-}
 
 function plainReporter() {
 	const stream = captureStream(false);
@@ -170,6 +140,77 @@ describe('createReporter in TTY mode', () => {
 		const output = stream.text() + errorStream.text();
 		assert.match(output, /✖/);
 		assert.match(output, /disk is full/);
+	});
+
+	it('should end the failed step with the error marker and not the success marker when the step fails', async () => {
+		const { reporter, stream } = ttyReporter();
+		await assert.rejects(
+			reporter.step('Copying the core', async () => {
+				throw new Error('disk is full');
+			}),
+			{ message: 'disk is full' },
+		);
+		assert.match(stream.text(), /(▲|x) {2}✖ Copying the core: disk is full/);
+		assert.doesNotMatch(stream.text(), /(◇|o) {2}✖/);
+	});
+
+	it('should end the successful step with the success marker when the step succeeds', async () => {
+		const { reporter, stream } = ttyReporter();
+		await reporter.step('Copying the core', async () => 'ok');
+		assert.match(stream.text(), /(◇|o) {2}✔ Copying the core/);
+		assert.doesNotMatch(stream.text(), /(▲|x) {2}✔/);
+	});
+
+	it('should set the exit code to 130 when the process exits with 0 during a step', async () => {
+		const { reporter } = ttyReporter();
+		const previous = process.exitCode;
+		const before = process.listeners('exit');
+		try {
+			await reporter.step('Copying the core', async () => {
+				const added = process.listeners('exit').filter((listener) => !before.includes(listener));
+				assert.ok(added.length >= 1);
+				for (const listener of added) listener(0);
+			});
+			assert.equal(process.exitCode, 130);
+		} finally {
+			process.exitCode = previous;
+		}
+	});
+
+	it('should keep the exit code when the process exits with a non-zero code during a step', async () => {
+		const { reporter } = ttyReporter();
+		const previous = process.exitCode;
+		const before = process.listeners('exit');
+		try {
+			await reporter.step('Copying the core', async () => {
+				const added = process.listeners('exit').filter((listener) => !before.includes(listener));
+				process.exitCode = undefined;
+				for (const listener of added) listener(1);
+			});
+			assert.equal(process.exitCode, undefined);
+		} finally {
+			process.exitCode = previous;
+		}
+	});
+
+	it('should remove the exit listener when the step ends, succeeded or failed', async () => {
+		const { reporter } = ttyReporter();
+		const before = process.listeners('exit').length;
+		await reporter.step('Copying the core', async () => 'ok');
+		assert.equal(process.listeners('exit').length, before);
+		await assert.rejects(
+			reporter.step('Copying the core', async () => {
+				throw new Error('boom');
+			}),
+		);
+		assert.equal(process.listeners('exit').length, before);
+	});
+
+	it('should write the error line as plain text with no decoration when error is called', () => {
+		const { reporter, stream, errorStream } = ttyReporter();
+		reporter.error('agent-factory: boom');
+		assert.equal(errorStream.text(), 'agent-factory: boom\n');
+		assert.equal(stream.text(), '');
 	});
 
 	it('should include the text when warn is called', () => {

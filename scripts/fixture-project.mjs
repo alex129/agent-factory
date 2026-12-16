@@ -48,6 +48,37 @@ export async function createProject({ from = PACKAGE_DIR } = {}) {
 	return root;
 }
 
+export function captureStream(isTTY) {
+	const chunks = [];
+	return {
+		isTTY,
+		columns: 80,
+		rows: 24,
+		write(chunk) {
+			chunks.push(String(chunk));
+			return true;
+		},
+		on() {
+			return this;
+		},
+		once() {
+			return this;
+		},
+		off() {
+			return this;
+		},
+		removeListener() {
+			return this;
+		},
+		emit() {
+			return true;
+		},
+		text() {
+			return chunks.join('');
+		},
+	};
+}
+
 export function runCli(args, cwd) {
 	return spawnSync(process.execPath, [CLI_FILE, ...args], { cwd, encoding: 'utf8' });
 }
