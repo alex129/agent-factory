@@ -77,11 +77,12 @@ export async function update({ projectRoot, from, version, reporter = createRepo
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
 	const binDir = path.join(projectRoot, BIN_DIR);
 	await reporter.step('Downloading the core', async () => writeCore(source, projectRoot));
-	await reporter.step('Preparing the scripts', async () => {
+	const bundleWarnings = await reporter.step('Preparing the scripts', async () => {
 		rmSync(binDir, { recursive: true, force: true });
 		const { bundleEntryPoints } = await import('../scripts/bundle.mjs');
-		bundleEntryPoints({ coreDir: source, outDir: binDir });
+		return bundleEntryPoints({ coreDir: source, outDir: binDir });
 	});
+	for (const warning of bundleWarnings) reporter.warn(warning.trimEnd());
 	const resolvedVersion = await reporter.step('Writing the manifest and version', async () => {
 		writeCoreManifest(projectRoot);
 		const resolved = resolveVersion(from, version);
