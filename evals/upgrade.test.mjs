@@ -131,6 +131,7 @@ test('should migrate, validate and build when the binding has a graph section wi
 	};
 	mkdirSync(join(project, 'harness'), { recursive: true });
 	writeFileSync(join(project, 'harness', 'project.yaml'), stringifyYaml(binding));
+	cpSync(join(CHECKOUT, 'templates', 'project', 'harness', 'instructions.md'), join(project, 'harness', 'instructions.md'));
 	cli('init', 'graph-without-unpack', project, CLI, ['init', '--from', CHECKOUT]);
 	cli('build', 'graph-without-unpack', project, CLI, ['build']);
 	cli('check', 'graph-without-unpack', project, CLI, ['check']);

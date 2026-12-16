@@ -6,7 +6,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { build } from '../bin/agent-factory.mjs';
 import { buildManifest, checkBindingPlaceholders } from './build.mjs';
 import { createProject, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
-import { loadProjectBinding, parseProjectBinding } from './project-binding.mjs';
+import { loadProjectBinding, validateProjectBinding } from './project-binding.mjs';
 
 after(disposeFixtureProjects);
 
@@ -19,34 +19,37 @@ function isObject(value) {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function validates(binding) {
+function isValid(binding, projectRoot) {
 	try {
-		parseProjectBinding(stringifyYaml(binding));
-		return true;
+		validateProjectBinding(binding);
 	} catch {
 		return false;
 	}
+	return checkBindingPlaceholders(projectRoot, binding).length === 0;
 }
 
-function pruneOptional(node, root) {
+function pruneOptional(node, binding, projectRoot) {
 	if (Array.isArray(node)) {
-		for (const item of node) pruneOptional(item, root);
+		for (const item of node) pruneOptional(item, binding, projectRoot);
 		return;
 	}
 	if (!isObject(node)) return;
 	for (const key of Object.keys(node)) {
 		const removed = node[key];
 		delete node[key];
-		if (!validates(root)) {
+		if (!isValid(binding, projectRoot)) {
 			node[key] = removed;
-			pruneOptional(removed, root);
+			pruneOptional(removed, binding, projectRoot);
 		}
 	}
 }
 
-function smallestBinding() {
+async function smallestBinding() {
+	const projectRoot = await createProject();
+	rmSync(join(projectRoot, 'harness', 'rules'), { recursive: true, force: true });
+	writeProjectFile(projectRoot, 'harness/instructions.md', readFileSync(TEMPLATE_INSTRUCTIONS, 'utf8'));
 	const binding = parseYaml(readFileSync(TEMPLATE, 'utf8'));
-	pruneOptional(binding, binding);
+	pruneOptional(binding, binding, projectRoot);
 	return binding;
 }
 
@@ -116,8 +119,15 @@ async function projectWith(binding) {
 
 describe('build with the smallest and the fullest valid binding', () => {
 	test('should build without errors when the binding holds only the required keys', async () => {
-		const root = await projectWith(smallestBinding());
+		const root = await projectWith(await smallestBinding());
 		assert.doesNotThrow(() => buildManifest(root));
+	});
+
+	test('should keep no key that only guarded core lines use when the binding holds only the required keys', async () => {
+		const binding = await smallestBinding();
+		assert.equal(binding.graph, undefined);
+		assert.equal(binding.tracker.project, undefined);
+		assert.equal(binding.tests.services_check, undefined);
 	});
 
 	test('should build without errors when the binding sets every optional key and section', async () => {
@@ -126,7 +136,7 @@ describe('build with the smallest and the fullest valid binding', () => {
 	});
 
 	test('should write the generated files when the binding holds only the required keys', async () => {
-		const root = await projectWith(smallestBinding());
+		const root = await projectWith(await smallestBinding());
 		assert.doesNotThrow(() => build({ projectRoot: root }));
 	});
 
