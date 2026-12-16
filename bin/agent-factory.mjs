@@ -253,15 +253,8 @@ async function checkStep(projectRoot, reporter) {
 const FORGE_NAMES = { github: 'GitHub', gitlab: 'GitLab' };
 
 function detectedLine({ binding }) {
-	const environments = binding.environments?.map((environment) => environment.id).join(', ');
 	const forge = binding.ci?.forge;
-	const values = [
-		binding.toolchain?.package_manager,
-		binding.toolchain?.unit_test_runner,
-		environments,
-		FORGE_NAMES[forge] ?? forge,
-		binding.ci?.base_branch,
-	];
+	const values = [binding.toolchain?.package_manager, FORGE_NAMES[forge] ?? forge, binding.ci?.base_branch];
 	return values.filter((value) => value !== undefined && value !== '').join(' · ');
 }
 
