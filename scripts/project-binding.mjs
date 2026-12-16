@@ -129,7 +129,7 @@ const BINDING_SCHEMA = shape({
 	tests: TESTS_SCHEMA,
 	migrations: MIGRATIONS_SCHEMA,
 	ci: shape({ forge: STRING, forge_connector: STRING }),
-	graph: OBJECT,
+	graph: optional(OBJECT),
 	conventions: STRINGS,
 	code_roots: STRINGS,
 	role_skills: { type: 'map', of: STRINGS, optional: true },
@@ -139,15 +139,32 @@ const BINDING_SCHEMA = shape({
 		issue_prefix: STRING,
 		connector: STRING,
 		project: { ...STRING, optional: true },
-		read: { ...STRING, optional: true },
-		children: { ...STRING, optional: true },
-		find: { ...STRING, optional: true },
-		set_state: { ...STRING, optional: true },
-		create: { ...STRING, optional: true },
+		read: STRING,
+		children: STRING,
+		find: STRING,
+		set_state: STRING,
+		create: STRING,
 	}),
 	reports: shape({ templates: shape({ doubt: STRING }) }),
 	telemetry: shape({ receiver_id: STRING, events_log: STRING }),
 });
+
+function collectOptionalKeys(schema, keyPath, keys) {
+	if (schema.fields !== undefined) {
+		for (const [key, fieldSchema] of Object.entries(schema.fields)) {
+			const fieldPath = childPath(keyPath, key);
+			if (fieldSchema.optional === true) keys.push(fieldPath);
+			collectOptionalKeys(fieldSchema, fieldPath, keys);
+		}
+	}
+	if (schema.type === 'list' && schema.of !== undefined) collectOptionalKeys(schema.of, `${keyPath}[]`, keys);
+}
+
+export function optionalBindingKeys() {
+	const keys = [];
+	collectOptionalKeys(BINDING_SCHEMA, '', keys);
+	return keys;
+}
 
 export const RETIRED_KEYS = [
 	{ key: 'environments[].scoped_checks', renamedTo: 'checks' },
@@ -562,11 +579,18 @@ function childOf(value, segment) {
 	return { found: false };
 }
 
+class MissingProjectKeyError extends Error {
+	constructor(key) {
+		super(`unknown project key "${key}"`);
+		this.key = key;
+	}
+}
+
 export function resolveProjectKey(binding, dottedKey) {
 	let value = binding;
 	for (const segment of dottedKey.split('.')) {
 		const step = childOf(value, segment);
-		if (!step.found) throw new Error(`unknown project key "${dottedKey}"`);
+		if (!step.found) throw new MissingProjectKeyError(dottedKey);
 		value = step.child;
 	}
 	if (isScalar(value)) return String(value);
@@ -646,6 +670,33 @@ export function renderProjectBlocks(text, binding, blockRenderers, file) {
 			return [indentBlock(blockRenderers[name](binding), leadingWhitespace(line))];
 		})
 		.join('\n');
+}
+
+function missingKeyOf(read, token, file) {
+	try {
+		read();
+		return [];
+	} catch (error) {
+		if (error instanceof MissingProjectKeyError) return [error.key];
+		throw new Error(`${file}: cannot resolve ${token}: ${error.message}`);
+	}
+}
+
+export function findMissingProjectKeys(text, binding, file, blockRenderers = {}) {
+	const lines = text.split('\n').flatMap((line) => {
+		const conditional = line.match(PROJECT_IF_LINE);
+		if (conditional === null) return [line];
+		return projectKeyIsFilled(binding, conditional[2], file) ? [conditional[3]] : [];
+	});
+	const tokenKeys = lines.flatMap((line) => [...line.matchAll(PROJECT_TOKEN)].map((match) => match[1]));
+	const blockKeys = lines.flatMap((line) => {
+		const name = line.trim().match(PROJECT_BLOCK_LINE)?.[1];
+		return name !== undefined && Object.hasOwn(blockRenderers, name)
+			? missingKeyOf(() => blockRenderers[name](binding), `{{project-block:${name}}}`, file)
+			: [];
+	});
+	const keys = [...tokenKeys.flatMap((key) => missingKeyOf(() => resolveProjectKey(binding, key), `{{project:${key}}}`, file)), ...blockKeys];
+	return [...new Set(keys)].map((key) => ({ file, key }));
 }
 
 export function findUnresolvedTokens(text) {

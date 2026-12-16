@@ -497,7 +497,7 @@ describe('init with a binding', () => {
 		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
 	});
 
-	test('should keep a binding valid in shape and report the key when the build fails on a missing key a token reads', () => {
+	test('should stop init with the key and its fix and change nothing when the binding lacks a key a token reads', () => {
 		const root = createProjectWithoutCore();
 		const file = join(root, 'harness', 'project.yaml');
 		const binding = parseYaml(readFileSync(file, 'utf8'));
@@ -507,10 +507,27 @@ describe('init with a binding', () => {
 		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.notEqual(result.status, 0, result.stdout);
 		const output = `${result.stdout}${result.stderr}`;
-		assert.match(output, /unknown project key/);
 		assert.match(output, /ci\.names\.burn_in/);
+		assert.ok(output.includes('add `ci.names.burn_in` to harness/project.yaml'), output);
 		assert.equal(readFileSync(file, 'utf8'), before);
 		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+	});
+
+	test('should keep a binding valid in shape and report the key when the build fails on a missing key a token reads', () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const installed = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(installed.status, 0, installed.stderr);
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		delete binding.ci.names.burn_in;
+		writeFileSync(file, stringifyYaml(binding));
+		const before = readFileSync(file, 'utf8');
+		const result = runCli(['build'], root);
+		assert.notEqual(result.status, 0, result.stdout);
+		const output = `${result.stdout}${result.stderr}`;
+		assert.match(output, /ci\.names\.burn_in/);
+		assert.match(output, /add `ci\.names\.burn_in` to harness\/project\.yaml/);
+		assert.equal(readFileSync(file, 'utf8'), before);
 	});
 });
 

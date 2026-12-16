@@ -5,7 +5,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { repositoryRoot } from '../hooks/lib/project-root.mjs';
-import { buildManifest, INSTALLED_CORE_DIR, sourceCollisions, writeCoreManifest, writeManifest } from '../scripts/build.mjs';
+import {
+	buildManifest,
+	checkBindingPlaceholders,
+	INSTALLED_CORE_DIR,
+	sourceCollisions,
+	writeCoreManifest,
+	writeManifest,
+} from '../scripts/build.mjs';
 import { runChecks } from '../scripts/check.mjs';
 import { dropDeclaredHooks, loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
 import { applyInitAnswers, askInitAnswers, createPrompter, defaultInitAnswers } from './init-answers.mjs';
@@ -194,6 +201,8 @@ function setAsideCoreCollisions(projectRoot) {
 }
 
 function generate(projectRoot) {
+	const unresolved = checkBindingPlaceholders(projectRoot, loadProjectBinding(projectRoot));
+	if (unresolved.length > 0) throw new Error(unresolved.join('\n'));
 	const manifest = buildManifest(projectRoot);
 	writeManifest(projectRoot, manifest);
 	return manifest;

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE = join(CHECKOUT, 'evals', 'upgrade-fixture');
@@ -115,6 +116,29 @@ test('should install fresh when running init on the fixture', () => {
 	cli('init', 'fresh', project, CLI, ['init', '--from', CHECKOUT]);
 	cli('build', 'fresh', project, CLI, ['build']);
 	cli('check', 'fresh', project, CLI, ['check']);
+});
+
+test('should migrate, validate and build when the binding has a graph section without unpack', () => {
+	const project = fixtureCopy('graph-without-unpack');
+	const binding = parseYaml(readFileSync(join(CHECKOUT, 'templates', 'project', 'harness', 'project.yaml'), 'utf8'));
+	binding.product.name = 'sample-app';
+	binding.product.agents_title = 'sample-app';
+	binding.graph = {
+		install: 'npm install -g sample-graph',
+		install_fallback: 'pip install sample-graph',
+		branch: 'graph',
+		local: 'graphify-out/graph.json',
+	};
+	mkdirSync(join(project, 'harness'), { recursive: true });
+	writeFileSync(join(project, 'harness', 'project.yaml'), stringifyYaml(binding));
+	cpSync(join(CHECKOUT, 'templates', 'project', 'harness', 'instructions.md'), join(project, 'harness', 'instructions.md'));
+	cli('init', 'graph-without-unpack', project, CLI, ['init', '--from', CHECKOUT]);
+	const kept = parseYaml(readFileSync(join(project, 'harness', 'project.yaml'), 'utf8'));
+	assert.equal(kept.graph.unpack, undefined);
+	assert.deepEqual(kept.graph, binding.graph);
+	assert.ok(!existsSync(join(project, '.agent-factory', 'previous', 'harness')));
+	cli('build', 'graph-without-unpack', project, CLI, ['build']);
+	cli('check', 'graph-without-unpack', project, CLI, ['check']);
 });
 
 test('should install fresh when running init on the single root environment project', () => {

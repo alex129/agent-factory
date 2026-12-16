@@ -31,10 +31,10 @@ The binding holds every fact of the project that the generic flow reads. The bui
 | `tests` | mapping (strict) | yes | See [`tests`](#tests) |
 | `migrations` | mapping | yes | See [`migrations`](#migrations) |
 | `ci` | mapping | yes | `forge`, `forge_connector` (strings) are validated; see [the other `ci` keys](#keys-the-core-reads-beyond-the-schema) |
-| `graph` | mapping | yes | Code-graph commands (any shape) |
+| `graph` | mapping | no | Code-graph commands (any shape) |
 | `conventions` | list of string | yes | Repository-wide convention docs |
 | `code_roots` | list of string | yes | Path prefixes that hold source code; the write guards protect them |
-| `tracker` | mapping | yes | `name`, `issue_prefix`, `connector` (strings) required; `project` (string, the tracker project new issues go to), `read`, `children`, `find`, `set_state`, `create` (strings) optional |
+| `tracker` | mapping | yes | `name`, `issue_prefix`, `connector`, `read`, `children`, `find`, `set_state`, `create` (strings) required; `project` (string, the tracker project new issues go to) optional |
 | `reports` | mapping | yes | Language, section titles, fixed sentences and templates of the final result and the pull request (`templates.doubt` is required and must be a string; other keys are free); the defaults come from `defaults.yaml`, see Defaults and retired keys |
 | `telemetry` | mapping | yes | `receiver_id`, `events_log` (literal strings) |
 | `hooks` | mapping (strict) | no | See [`hooks`](#hooks) |
@@ -124,14 +124,14 @@ A name that exists both in the core and in `harness/hooks/` fails the build.
 
 ## Keys the core reads beyond the schema
 
-These are not type-checked (except `reports.templates.doubt`, which is required and must be a string), but the build fails with `unknown project key "<key>"` when a core token names one that is missing. The template binding carries all of them except `reports`, which comes from `defaults.yaml` (see below).
+These are not type-checked (except `reports.templates.doubt`, which is required and must be a string), but `init`, `build` and `check` stop before the build with «cannot resolve {{project:<key>}}: add `<key>` to harness/project.yaml, or guard the line with {{project-if:<key>}}» when a core text or a project source names one that is missing and is not under a `{{project-if:<key>}}` guard. The template binding carries all of them except `reports`, which comes from `defaults.yaml` (see below).
 
 | Key | Holds |
 |---|---|
 | `ci` | `forge_cli`, `forge_url`, `service`, `contributing_doc`, `install`, `workflows`, `workflow_files`, `jobs`, `names`, `labels`, `watch_runner`, `base_branch`, `main_branch`, `pre_commit`, `format_files`, `lint_files`, `review_excluded_paths`, and the templates and texts the delivery posts |
 | `tracker` | `team`, `branch_prefix`, `labels` (`harness`, `feature`, `improvement`, `bug`, `refactor`, `chore`), `states` (`in_progress`, `in_review`, `done`, `canceled`, `backlog`, `todo`, `triage`); `done` is also the state the session moves the issue to when its delivered pull request is merged and the merged event reaches that session (one subscribed to its activity, e.g. a Claude Code remote session), otherwise nothing moves |
 | `reports` | `language`, `language_name`, `sections`, `texts`, `templates` (`summary`, `follow_up`, `doubt`, `rollback`); the core adds the ✅/❌ icon before `texts.review_approved` and `texts.review_unapproved`, which must not start with one |
-| `graph` | `unpack`, `install`, `install_fallback`, `branch`, `local`, `covers` |
+| `graph` | `unpack`, `install`, `install_fallback`, `branch`, `local`, `covers` (`unpack` and `covers` are guarded in the core text and optional; a `graph` lacking them builds and the text skips the step) |
 | `design` | `system`, `tokens`, `conventions`, `components`, `styles` |
 
 ## Tokens in the sources
@@ -191,7 +191,6 @@ migrations:
 ci:
   forge: GitHub
   forge_connector: github
-graph: {}
 conventions: []
 code_roots:
   - src/
@@ -199,6 +198,11 @@ tracker:
   name: GitHub Issues
   issue_prefix: '#'
   connector: github
+  read: get_issue
+  children: list_issues
+  find: list_issues
+  set_state: save_issue
+  create: save_issue
 reports:
   templates:
     doubt: '### Doubt: <title>'

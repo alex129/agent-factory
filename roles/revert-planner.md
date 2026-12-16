@@ -53,7 +53,8 @@ The pull request's level is the **worst** level of its folders.
 
 ## Graph Awareness
 
-Restore it with `{{project:graph.unpack}}`. The graph links schema models, repositories, mappers, codecs and contracts, so "what reads or writes this column?" is a question it answers. Query it before searching the code.
+{{project-if:graph.unpack}} Restore it with `{{project:graph.unpack}}`.
+The graph links schema models, repositories, mappers, codecs and contracts, so "what reads or writes this column?" is a question it answers. Query it before searching the code.
 
 Restore, install and query it as `.agent-factory/core/roles/review-core.md` › Graph says, passing a bare model, column or symbol name to `graphify explain` when you do not know the id. When the graph is unavailable, **say so once in the report and fall back to your own search** (Grep) for the column, table and enum names across `{{project:code_roots}}`, reading every hit. Never present a graph you could not query as having answered.
 

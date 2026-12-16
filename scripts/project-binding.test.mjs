@@ -3152,3 +3152,46 @@ describe('migration always leaves a valid binding', () => {
 		return projectBindingModule.migrateBindingText(bindingText, DEFAULTS_TEXT);
 	}
 });
+
+describe('findMissingProjectKeys', () => {
+	const FILE = 'roles/demo.md';
+	const binding = { graph: { install: 'npm i graph', branch: 'graph', unpack: '' }, tracker: { name: 'T' } };
+
+	test('should report the key and the file when an unguarded project token is missing from the binding', () => {
+		assert.deepEqual(projectBindingModule.findMissingProjectKeys('Run {{project:graph.covers}} now.', binding, FILE), [
+			{ file: FILE, key: 'graph.covers' },
+		]);
+	});
+
+	test('should report each missing key when several unguarded tokens are missing', () => {
+		const missing = projectBindingModule.findMissingProjectKeys('A {{project:graph.covers}}\nB {{project:tracker.team}}', binding, FILE);
+		assert.deepEqual(missing.map(({ key }) => key).sort(), ['graph.covers', 'tracker.team']);
+	});
+
+	test('should report nothing when the missing key sits on a project-if line guarded by the same absent key', () => {
+		assert.deepEqual(projectBindingModule.findMissingProjectKeys('{{project-if:graph.covers}} Run {{project:graph.covers}} now.', binding, FILE), []);
+	});
+
+	test('should report nothing when the guarded key holds an empty string', () => {
+		assert.deepEqual(projectBindingModule.findMissingProjectKeys('{{project-if:graph.unpack}} Run {{project:graph.unpack}} now.', binding, FILE), []);
+	});
+
+	test('should report nothing when every project token resolves against the binding', () => {
+		assert.deepEqual(projectBindingModule.findMissingProjectKeys('Use {{project:graph.install}} for {{project:tracker.name}}.', binding, FILE), []);
+	});
+
+	test('should rethrow the error when a block renderer fails with something other than a missing key', () => {
+		const renderers = {
+			broken: () => {
+				throw new Error('renderer exploded');
+			},
+		};
+		assert.throws(() => projectBindingModule.findMissingProjectKeys('{{project-block:broken}}', binding, FILE, renderers), /renderer exploded/);
+	});
+
+	test('should validate a binding without the graph section when graph is optional', () => {
+		const withoutGraph = parseYaml(readFileSync(join(PACKAGE_DIR, 'templates/project/harness/project.yaml'), 'utf8'));
+		delete withoutGraph.graph;
+		assert.doesNotThrow(() => validateProjectBinding(withoutGraph));
+	});
+});

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, test } from 'node:test';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { buildManifest, PROCESS_SKILLS, writeManifest } from './build.mjs';
 import { findGenericTextProblems, findSkillDescriptionProblems, projectTermsOf, toolchainTermsOf } from './check.mjs';
 import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
@@ -127,6 +128,26 @@ describe('harness:check command line', () => {
 			assert.equal(result.status, 1, result.stdout);
 			assert.ok(result.stderr.includes(`${name}/SKILL.md`), result.stderr);
 			assert.doesNotMatch(result.stderr, /drift/);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test('should exit 1 naming the missing key, the core file and the fix before any build error when the binding lacks an unguarded key the core uses', () => {
+		const root = checkFixture();
+		try {
+			const bindingFile = join(root, 'harness', 'project.yaml');
+			const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+			delete binding.ci.forge_cli;
+			writeFileSync(bindingFile, stringifyYaml(binding));
+
+			const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.mjs')], { encoding: 'utf8', cwd: root });
+
+			assert.equal(result.status, 1, result.stdout);
+			assert.ok(result.stderr.includes('ci.forge_cli'), result.stderr);
+			assert.match(result.stderr, /roles\/leader\.md/);
+			assert.ok(result.stderr.includes('add `ci.forge_cli` to harness/project.yaml'), result.stderr);
+			assert.doesNotMatch(result.stderr, /unknown project key/);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
