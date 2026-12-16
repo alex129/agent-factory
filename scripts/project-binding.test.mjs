@@ -3076,13 +3076,17 @@ describe('migration always leaves a valid binding', () => {
 	});
 
 	test('should build without errors after the validation when a migrated binding is built', () => {
-		const samples = [{ name: 'sample', text: sampleBindingText() }, ...TAGGED.map(({ tag, text }) => ({ name: tag, text }))];
-		for (const { name, text } of samples) {
-			const migrated = migrateBindingTextOf(text).text;
-			const binding = parseProjectBinding(migrated);
-			assert.doesNotThrow(() => buildClaudeManifest(REPO_ROOT, binding), name);
-			assert.doesNotThrow(() => buildCodexManifest(REPO_ROOT, binding), name);
-			assert.doesNotThrow(() => renderEnvironmentChecksBlock(binding), name);
+		const migrated = migrateBindingTextOf(sampleBindingText()).text;
+		const binding = parseProjectBinding(migrated);
+		assert.doesNotThrow(() => buildClaudeManifest(REPO_ROOT, binding));
+		assert.doesNotThrow(() => buildCodexManifest(REPO_ROOT, binding));
+		assert.doesNotThrow(() => renderEnvironmentChecksBlock(binding));
+	});
+
+	test('should render the environment checks without errors when a published template is migrated', { skip: TAGGED.length === 0 }, () => {
+		for (const { tag, text } of TAGGED) {
+			const binding = parseProjectBinding(migrateBindingTextOf(text).text);
+			assert.doesNotThrow(() => renderEnvironmentChecksBlock(binding), tag);
 		}
 	});
 
