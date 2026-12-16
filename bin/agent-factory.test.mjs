@@ -841,8 +841,54 @@ describe('interactive console of init and update', () => {
 	test('should group the migration in one line with the counts and no warning marker when update runs in a terminal', async () => {
 		const { reporter, output } = ttyConsole();
 		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
-		assert.match(output(), /migrate {2}\d+ changes · 1 renamed · 1 removed · \d+ added/);
+		assert.match(output(), /migrate {2}2 changes · 0 renamed · 1 removed · 0 added/);
 		assert.doesNotMatch(output(), /▲/);
+	});
+
+	test('should close init with the files written, the total time and the next step when it runs in a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		delete binding.toolchain;
+		writeFileSync(file, stringifyYaml(binding));
+		const { reporter, output } = ttyConsole();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
+		assert.match(output(), /\d+ files? written in \d+(ms|\.\d+s|s)/);
+		assert.match(output(), /Next: open Claude and run \/setup/);
+		assert.match(output(), /Done/);
+	});
+
+	test('should print the detect line with the detected values when init asks the basics in a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		delete binding.toolchain;
+		writeFileSync(file, stringifyYaml(binding));
+		writeFileSync(join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+		const { reporter, output } = ttyConsole();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
+		assert.match(output(), /detect {2}pnpm\b/);
+	});
+
+	test('should print plain output with no escape codes and no check marks when update runs with NO_COLOR', async () => {
+		const stream = captureStream(true);
+		const reporter = createReporter({ stream, errorStream: captureStream(true), env: { NO_COLOR: '1' } });
+		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
+		const text = stream.text();
+		assert.equal(text.includes('\u001b'), false);
+		assert.doesNotMatch(text, /✔/);
+		assert.match(text, /tests\.red/);
+	});
+
+	test('should keep one line per change and no grouped migration line when update runs without a terminal', async () => {
+		const stream = captureStream(false);
+		const reporter = createReporter({ stream, errorStream: captureStream(false), env: {} });
+		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
+		const text = stream.text();
+		assert.match(text, /harness\/project\.yaml: .*tests\.red/);
+		assert.doesNotMatch(text, /migrate {2}\d+ changes/);
+		assert.doesNotMatch(text, /✔/);
+		assert.equal(text.includes('\u001b'), false);
 	});
 
 	test('should send the migration to summary and not to warn when update runs with an interactive reporter', async () => {
@@ -867,7 +913,7 @@ describe('interactive console of init and update', () => {
 		};
 		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
 		assert.equal(summaries.length, 1, JSON.stringify(summaries));
-		assert.match(summaries[0].headline, /\d+ changes · 1 renamed · 1 removed · \d+ added/);
+		assert.match(summaries[0].headline, /2 changes · 0 renamed · 1 removed · 0 added/);
 		assert.ok(
 			summaries[0].details.some((line) => line.includes('tests.red')),
 			JSON.stringify(summaries[0].details),
