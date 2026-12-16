@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -22,7 +22,14 @@ import {
 	PACKAGE_DIR,
 	runCli,
 } from "../scripts/fixture-project.mjs";
-import { build, check, latestTag, main, update } from "./agent-factory.mjs";
+import {
+	build,
+	CORE_ENTRIES,
+	check,
+	latestTag,
+	main,
+	update,
+} from "./agent-factory.mjs";
 
 after(disposeFixtureProjects);
 
@@ -749,9 +756,9 @@ describe("update migration of the binding", () => {
 		const result = runCli(["update", "--from", PACKAGE_DIR], root);
 		assert.equal(result.status, 0, result.stderr);
 		assert.ok(
-			result.stdout.split("\n").includes(
-				"harness/project.yaml: added reports.templates.doubt",
-			),
+			result.stdout
+				.split("\n")
+				.includes("harness/project.yaml: added reports.templates.doubt"),
 			result.stdout,
 		);
 	});
@@ -775,7 +782,10 @@ describe("update migration of the binding", () => {
 			readText(root, ".agent-factory/previous/harness/project.yaml"),
 			"product: [unclosed\n",
 		);
-		assert.notEqual(readText(root, "harness/project.yaml"), "product: [unclosed\n");
+		assert.notEqual(
+			readText(root, "harness/project.yaml"),
+			"product: [unclosed\n",
+		);
 		assert.equal(runCli(["check"], root).status, 0);
 	});
 
@@ -784,7 +794,10 @@ describe("update migration of the binding", () => {
 		const file = join(root, "harness", "project.yaml");
 		writeFileSync(file, "product: [unclosed\n");
 		const result = runCli(["update", "--from", PACKAGE_DIR], root);
-		assert.equal(readText(root, "harness/project.yaml"), "product: [unclosed\n");
+		assert.equal(
+			readText(root, "harness/project.yaml"),
+			"product: [unclosed\n",
+		);
 		const output = `${result.stdout}${result.stderr}`;
 		assert.ok(output.includes("harness/project.yaml"), output);
 		assert.ok(!output.includes("    at "), output);
@@ -818,5 +831,27 @@ describe("update migration of the binding", () => {
 		const binding = parseYaml(readText(root, "harness/project.yaml"));
 		assert.equal(typeof binding.reports.templates.doubt, "string");
 		assert.equal(runCli(["check"], root).status, 0);
+	});
+});
+
+describe("npm package contents", () => {
+	test("should list every core entry when the package is packed", () => {
+		const output = execFileSync(
+			"npm",
+			["pack", "--dry-run", "--json", "--ignore-scripts"],
+			{
+				cwd: PACKAGE_DIR,
+				encoding: "utf8",
+				env: { ...process.env, npm_config_offline: "true" },
+			},
+		);
+		const packed = JSON.parse(output)[0].files.map((file) => file.path);
+		assert.ok(packed.includes("defaults.yaml"));
+		for (const entry of CORE_ENTRIES) {
+			const listed = packed.some(
+				(path) => path === entry || path.startsWith(`${entry}/`),
+			);
+			assert.ok(listed, `${entry} is missing from the package`);
+		}
 	});
 });
