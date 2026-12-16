@@ -203,6 +203,7 @@ describe('grouped warnings', () => {
 		appendFileSync(join(from, 'scripts', 'diff-size.mjs'), '\nexport const duplicated = { key: 1, key: 2 };\n');
 		const root = createProjectWithoutCore();
 		const { reporter, events } = recordingReporter();
+		reporter.interactive = true;
 		await update({ projectRoot: root, from, reporter });
 		const warnings = lines(events, 'warn');
 		assert.ok(
@@ -214,14 +215,23 @@ describe('grouped warnings', () => {
 		assert.ok(warnIndex > stepIndex);
 	});
 
-	test('should print the esbuild warnings on stdout when update runs in plain mode', async () => {
+	test('should print the esbuild warnings on stderr and not on stdout when update runs in plain mode', () => {
 		const from = createPackageCopy();
 		appendFileSync(join(from, 'scripts', 'diff-size.mjs'), '\nexport const duplicated = { key: 1, key: 2 };\n');
 		const root = createProjectWithoutCore();
-		const { reporter, stream, errorStream } = plainSetup();
-		await update({ projectRoot: root, from, reporter });
-		assert.match(stream.text(), /duplicate key/i);
-		assert.equal(errorStream.text(), '');
+		const result = runCli(['update', '--from', from], root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stderr, /duplicate key/i);
+		assert.doesNotMatch(result.stdout, /duplicate key/i);
+	});
+
+	test('should print the esbuild error block on stderr when update runs in plain mode with a syntax error entry point', () => {
+		const from = createPackageCopy();
+		appendFileSync(join(from, 'scripts', 'diff-size.mjs'), '\nexport const = ;\n');
+		const root = createProjectWithoutCore();
+		const result = runCli(['update', '--from', from], root);
+		assert.notEqual(result.status, 0);
+		assert.match(result.stderr, /\[ERROR\]/);
 	});
 });
 
