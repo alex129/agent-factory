@@ -30,6 +30,7 @@ import {
 	renderClaudeInstructionsAppendix,
 	renderCodexAgentsAppendix,
 	renderCodexRoleAppendices,
+	renderEnvironmentChecksBlock,
 	renderEnvironmentConfigBlock,
 	renderEnvironmentPathsBlock,
 	renderExploreEnvironmentsBlock,
@@ -388,6 +389,51 @@ describe('binding validation', () => {
 			validateProjectBinding(binding);
 		});
 		assertFailureNames(message, ['tracker']);
+	});
+
+	test('should fail naming harness.docs with its fix when tests.verification.harness is set and the binding has no harness section', () => {
+		const binding = rawRealBinding();
+		delete binding.harness;
+		binding.tests.verification.harness = 'zz-harness-build && zz-harness-check';
+		let thrown;
+		try {
+			validateProjectBinding(binding);
+		} catch (error) {
+			thrown = error;
+		}
+		assert.ok(thrown, 'expected the validation to fail');
+		assert.ok(thrown.message.includes('harness.docs'), thrown.message);
+		assert.ok(thrown.message.includes('tests.verification.harness'), thrown.message);
+		assert.equal(typeof thrown.fix, 'string', 'the error carries its fix');
+		assert.ok(thrown.fix.length > 0);
+	});
+
+	test('should fail the parse naming harness.docs when tests.verification.harness is set and the binding has no harness section', () => {
+		const binding = rawRealBinding();
+		delete binding.harness;
+		binding.tests.verification.harness = 'zz-harness-build && zz-harness-check';
+		const message = failureMessage(() => parseProjectBinding(stringifyYaml(binding)));
+		assertFailureNames(message, ['harness.docs']);
+	});
+
+	test('should accept the binding when tests.verification.harness is set and harness.docs is present', () => {
+		const binding = rawRealBinding();
+		binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
+		binding.tests.verification.harness = 'zz-harness-build && zz-harness-check';
+		assert.deepEqual(
+			outcome(() => validateProjectBinding(binding)),
+			{ value: undefined },
+		);
+	});
+
+	test('should accept the binding when neither tests.verification.harness nor the harness section is set', () => {
+		const binding = rawRealBinding();
+		delete binding.harness;
+		delete binding.tests.verification.harness;
+		assert.deepEqual(
+			outcome(() => validateProjectBinding(binding)),
+			{ value: undefined },
+		);
 	});
 
 	test('should fail naming the toolchain section when the binding has no toolchain section', () => {
@@ -2600,6 +2646,36 @@ describe('migrateBindingText', () => {
 		'',
 	].join('\n');
 
+	test('should add the generic harness.docs and report it when tests.verification.harness is set and the project has no harness section', () => {
+		const binding = ['tests:', '  verification:', '    harness: zz-build && zz-check', ''].join('\n');
+		const { text, changes } = migrate(binding, 'reports: {}\n');
+		assert.deepEqual(parseYaml(text).harness, { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } });
+		assert.ok(changes.includes('added harness.docs'), JSON.stringify(changes));
+	});
+
+	test('should leave the harness section untouched when the project already has one', () => {
+		const binding = [
+			'tests:',
+			'  verification:',
+			'    harness: zz-build && zz-check',
+			'harness:',
+			'  docs:',
+			'    path: own/docs/',
+			'    read_in_full:',
+			'      - own.md',
+			'',
+		].join('\n');
+		const { text, changes } = migrate(binding, 'reports: {}\n');
+		assert.deepEqual(parseYaml(text).harness, { docs: { path: 'own/docs/', read_in_full: ['own.md'] } });
+		assert.ok(!changes.some((line) => line.includes('harness.docs')), JSON.stringify(changes));
+	});
+
+	test('should not add harness.docs when tests.verification.harness is not set', () => {
+		const { text, changes } = migrate(PROJECT);
+		assert.equal(parseYaml(text).harness, undefined);
+		assert.ok(!changes.some((line) => line.includes('harness.docs')), JSON.stringify(changes));
+	});
+
 	test('should add a missing nested key and report it when the project lacks reports.templates.doubt', () => {
 		const { text, changes } = migrate(PROJECT);
 		assert.equal(parseYaml(text).reports.templates.doubt, 'D');
@@ -2882,21 +2958,64 @@ describe('migration always leaves a valid binding', () => {
 	const TEMPLATE = join(PACKAGE_DIR, TEMPLATE_PATH);
 	const DEFAULTS_TEXT = readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8');
 
-	function pansitoBindingText() {
+	const SAMPLE_CHANGES = [
+		'renamed environments[backend].scoped_checks -> checks',
+		'renamed environments[web].scoped_checks -> checks',
+		'renamed environments[shared].scoped_checks -> checks',
+		'removed environments[backend].ui.evidence',
+		'removed environments[web].ui.evidence',
+		'removed environments[shared].ui.evidence',
+		'removed tests.red',
+		'removed tests.close',
+		'removed tests.verification.backend_unit',
+		'removed tests.verification.web_unit',
+		'removed tests.verification.shared',
+		'removed tests.verification.web_typecheck_lint',
+		'removed tests.verification.stub_search_roots',
+		'removed tests.verification.root_typecheck',
+		'removed tests.verification.package_filter_aliases',
+		'removed tests.verification.unit_project_alias',
+		'rewrote environments[web].test_command: {{project:tests.verification.web_unit}} -> pnpm --filter web test',
+		'rewrote environments[web].test_command: {{project:tests.verification.web_typecheck_lint}} -> {{project:tests.verification.root_typecheck}} && pnpm biome lint apps/web',
+		'rewrote environments[web].test_command: {{project:tests.verification.root_typecheck}} -> pnpm ts-check',
+		'renamed tests.verification.unit_file_run -> tests.unit.run_file',
+		'removed environments[backend].ui',
+		'removed environments[shared].ui',
+		'added tests.unit.files',
+		'added tests.kinds',
+		'added reports.sections.impacted_areas',
+		'added reports.templates.doubt',
+	];
+
+	function sampleBindingText() {
 		const binding = parseYaml(readFileSync(TEMPLATE, 'utf8'));
 		const base = binding.environments[0];
 		const environment = (id, ui) => {
-			const item = { ...base, id, label: id, paths: [`apps/${id}/`], test_command: `pnpm --filter ${id} test`, checks: [`pnpm --filter ${id} test`] };
+			const item = {
+				...base,
+				id,
+				label: id,
+				paths: [`apps/${id}/`],
+				test_command: `pnpm --filter ${id} test`,
+				scoped_checks: [`pnpm --filter ${id} test`],
+			};
+			delete item.checks;
 			if (ui !== undefined) item.ui = ui;
 			return item;
 		};
+		binding.product.name = 'sample-app';
+		binding.product.agents_title = 'sample-app';
 		binding.environments = [
 			environment('backend', { evidence: 'pnpm --filter backend test:evidence' }),
-			environment('web', { source: 'apps/web/src' }),
+			environment('web', { source: 'apps/web/src', evidence: 'pnpm --filter web test:evidence' }),
 			environment('shared', { evidence: 'pnpm --filter shared test:evidence' }),
 		];
+		binding.environments[1].test_command = '{{project:tests.verification.web_unit}} && {{project:tests.verification.web_typecheck_lint}}';
 		binding.test_commands = [{ label: 'Unit tests', command: 'pnpm test' }];
 		binding.ci.templates.local_hook_coverage = '- Unit tests (pnpm test) — run in CI';
+		binding.tracker = { ...binding.tracker, name: 'Sample Tracker', issue_prefix: 'SMP-', branch_prefix: 'smp-', team: 'sample-team' };
+		delete binding.reports.sections.impacted_areas;
+		delete binding.reports.templates.doubt;
 		binding.tests = {
 			support: [],
 			ui_evidence_dir: 'ui-evidence/',
@@ -2908,11 +3027,16 @@ describe('migration always leaves a valid binding', () => {
 				backend_unit: 'pnpm --filter backend test',
 				web_unit: 'pnpm --filter web test',
 				shared: 'pnpm --filter shared test',
-				web_typecheck_lint: 'pnpm --filter web typecheck',
+				web_typecheck_lint: '{{project:tests.verification.root_typecheck}} && pnpm biome lint apps/web',
+				root_typecheck: 'pnpm ts-check',
 				unit_file_run: 'pnpm vitest run <file>',
 				stub_search_roots: ['apps/'],
+				package_filter_aliases: ['web'],
+				unit_project_alias: 'unit',
+				harness: 'zz-harness-build && zz-harness-check',
 			},
 		};
+		delete binding.harness;
 		return stringifyYaml(binding);
 	}
 
@@ -2929,8 +3053,8 @@ describe('migration always leaves a valid binding', () => {
 
 	const TAGGED = taggedTemplates();
 
-	test('should pass the validation with the unit files and the kinds filled when a Pansito-shaped binding is migrated', () => {
-		const { text, changes } = migrateBindingTextOf(pansitoBindingText());
+	test('should pass the validation with the unit files and the kinds filled when a sample binding is migrated', () => {
+		const { text, changes } = migrateBindingTextOf(sampleBindingText());
 		assert.doesNotThrow(() => parseProjectBinding(text), JSON.stringify(changes));
 		const binding = parseYaml(text);
 		assert.deepEqual(binding.tests.unit.files, []);
@@ -2938,8 +3062,29 @@ describe('migration always leaves a valid binding', () => {
 		assert.deepEqual(binding.tests.kinds, []);
 	});
 
+	test('should report exactly the retired-key changes and added harness.docs when the sample binding is migrated', () => {
+		const { changes } = migrateBindingTextOf(sampleBindingText());
+		assert.deepEqual([...changes].sort(), [...SAMPLE_CHANGES, 'added harness.docs'].sort());
+	});
+
+	test('should name no real project in the sample binding', () => {
+		const text = sampleBindingText();
+		assert.ok(text.includes('sample-app'));
+		assert.ok(!/pansito/i.test(text));
+	});
+
+	test('should build without errors after the validation when a migrated binding is built', () => {
+		const samples = [{ name: 'sample', text: sampleBindingText() }, ...TAGGED.map(({ tag, text }) => ({ name: tag, text }))];
+		for (const { name, text } of samples) {
+			const migrated = migrateBindingTextOf(text).text;
+			const binding = parseProjectBinding(migrated);
+			assert.doesNotThrow(() => buildClaudeManifest(REPO_ROOT, binding), name);
+			assert.doesNotThrow(() => renderEnvironmentChecksBlock(binding), name);
+		}
+	});
+
 	test('should drop ui from an environment when removing ui.evidence leaves it empty', () => {
-		const { text } = migrateBindingTextOf(pansitoBindingText());
+		const { text } = migrateBindingTextOf(sampleBindingText());
 		const environments = parseYaml(text).environments;
 		assert.equal('ui' in environments.find((item) => item.id === 'backend'), false);
 		assert.equal('ui' in environments.find((item) => item.id === 'shared'), false);
@@ -2947,12 +3092,12 @@ describe('migration always leaves a valid binding', () => {
 	});
 
 	test('should name the environment by id in the change line when removing its empty ui', () => {
-		const { changes } = migrateBindingTextOf(pansitoBindingText());
+		const { changes } = migrateBindingTextOf(sampleBindingText());
 		assert.ok(changes.includes('removed environments[backend].ui'), JSON.stringify(changes));
 	});
 
 	test('should name the environment by index in the change line when removing the empty ui of an environment without id', () => {
-		const binding = parseYaml(pansitoBindingText());
+		const binding = parseYaml(sampleBindingText());
 		delete binding.environments[0].id;
 		const { changes } = migrateBindingTextOf(stringifyYaml(binding));
 		assert.ok(changes.includes('removed environments[0].ui'), JSON.stringify(changes));
