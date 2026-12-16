@@ -15,7 +15,7 @@ import {
 	PACKAGE_DIR,
 	runCli,
 } from '../scripts/fixture-project.mjs';
-import { build, CORE_ENTRIES, check, latestTag, main, update } from './agent-factory.mjs';
+import { build, CORE_ENTRIES, check, init, latestTag, main, update } from './agent-factory.mjs';
 
 after(disposeFixtureProjects);
 
@@ -645,5 +645,97 @@ describe('npm package contents', () => {
 				assert.ok(packed.includes(path), `${path} is missing from the package`);
 			}
 		}
+	});
+});
+
+describe('init detecting the project', () => {
+	function createPnpmProject() {
+		const root = createTempDir('af-init-detect');
+		gitInit(root);
+		writeFileSync(join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+		writeFileSync(join(root, 'pnpm-workspace.yaml'), "packages:\n  - 'apps/*'\n");
+		writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'acme', private: true, devDependencies: { vitest: '^2.0.0' } }));
+		for (const app of ['web', 'api']) {
+			mkdirSync(join(root, 'apps', app), { recursive: true });
+			const scripts = { test: 'vitest run', lint: 'biome lint .', typecheck: 'tsc --noEmit' };
+			writeFileSync(join(root, 'apps', app, 'package.json'), JSON.stringify({ name: app, scripts }));
+		}
+		return root;
+	}
+
+	function interactiveReporterStub() {
+		return {
+			interactive: true,
+			intro() {},
+			async step(_label, run) {
+				return run();
+			},
+			log() {},
+			warn() {},
+			error() {},
+			outro() {},
+		};
+	}
+
+	function scriptedPrompter(script) {
+		const asked = [];
+		const answer = async (options) => {
+			asked.push(options.message);
+			const match = script.find(([pattern]) => pattern.test(options.message));
+			return match === undefined ? options.initialValue : match[1];
+		};
+		return { asked, text: answer, select: answer, confirm: answer };
+	}
+
+	test('should write the detected values into the binding when init runs without a terminal', () => {
+		const root = createPnpmProject();
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		const binding = parseYaml(readText(root, 'harness/project.yaml'));
+		assert.equal(binding.toolchain.package_manager, 'pnpm');
+		assert.equal(binding.toolchain.unit_test_runner, 'vitest');
+		assert.deepEqual(binding.environments.map((environment) => environment.id).sort(), ['api', 'web']);
+	});
+
+	test('should pass the check and keep the plain setup line when init runs without a terminal on a detected project', () => {
+		const root = createPnpmProject();
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /agent-factory init -> open Claude and run \/setup/);
+		const checked = runCli(['check'], root);
+		assert.equal(checked.status, 0, `${checked.stdout}${checked.stderr}`);
+	});
+
+	test('should ask nothing and change nothing in harness when init runs again on a valid binding', async () => {
+		const root = createPnpmProject();
+		const first = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(first.status, 0, first.stderr);
+		const snapshot = () => Object.fromEntries(filesUnder(join(root, 'harness')).map((file) => [file, readFileSync(file, 'utf8')]));
+		const before = snapshot();
+		const prompter = scriptedPrompter([]);
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter: interactiveReporterStub(), prompter });
+		assert.deepEqual(prompter.asked, []);
+		assert.deepEqual(snapshot(), before);
+	});
+
+	test('should ask the basics and write the answers when init runs with a prompter in an interactive reporter', async () => {
+		const root = createPnpmProject();
+		const prompter = scriptedPrompter([
+			[/description/i, 'Sells things online.'],
+			[/name/i, 'Acme Shop'],
+			[/tracker/i, 'linear'],
+			[/team/i, 'ACME'],
+			[/prefix/i, 'ACME-'],
+		]);
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter: interactiveReporterStub(), prompter });
+		assert.ok(prompter.asked.length > 0);
+		const binding = parseYaml(readText(root, 'harness/project.yaml'));
+		assert.equal(binding.product.name, 'Acme Shop');
+		assert.equal(binding.product.description, 'Sells things online.');
+		assert.equal(binding.tracker.team, 'ACME');
+		assert.equal(binding.tracker.issue_prefix, 'ACME-');
+		assert.equal(binding.toolchain.package_manager, 'pnpm');
+		const checked = runCli(['check'], root);
+		assert.equal(checked.status, 0, `${checked.stdout}${checked.stderr}`);
 	});
 });
