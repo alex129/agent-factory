@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { bundleEntryPoints } from './bundle.mjs';
-import { createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
+import { createPackageCopy, createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
 
 after(disposeFixtureProjects);
 
@@ -28,6 +28,20 @@ describe('bundleEntryPoints', () => {
 		for (const entry of ENTRY_POINTS) {
 			assert.doesNotMatch(readFileSync(join(outDir, entry), 'utf8'), /from\s*['"]yaml['"]|require\(['"]yaml['"]\)/, `${entry} imports yaml`);
 		}
+	});
+
+	test('should return no warnings when the entry points build cleanly', () => {
+		const outDir = createTempDir('af-bundle');
+		assert.deepEqual(bundleEntryPoints({ coreDir: PACKAGE_DIR, outDir }), []);
+	});
+
+	test('should return the esbuild warnings as text and print nothing when an entry point warns', () => {
+		const coreDir = createPackageCopy();
+		appendFileSync(join(coreDir, 'scripts', 'diff-size.mjs'), '\nexport const duplicated = { key: 1, key: 2 };\n');
+		const outDir = createTempDir('af-bundle');
+		const warnings = bundleEntryPoints({ coreDir, outDir });
+		assert.equal(warnings.length, 1);
+		assert.match(warnings[0], /duplicate key/i);
 	});
 
 	for (const entry of ENTRY_POINTS) {

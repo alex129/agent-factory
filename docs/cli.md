@@ -70,6 +70,14 @@ Verifies, in order, and stops at the first group that fails:
 
 On success it prints three `harness:check ok -> …` lines.
 
+## Terminal output
+
+In an interactive terminal, `init` and `update` print step by step: a banner with the version being installed, one spinner per phase (download the core, prepare the scripts, write the manifest and version, migrate the configuration, and for `init` set aside the previous files, write the template and set aside the core skills, then generate; `update` also generates and checks) that ends in `✔` or, on failure, `✖` with the reason, the warnings (migrated keys, files set aside) as they occur, and a closing summary with the next step (`Next: open Claude and run /setup` after an `init` that wrote the template). The banner is printed only by the process that does the work, not by the one that resolves the tag and relaunches through `npx`; the relaunch keeps the terminal.
+
+Plain mode applies when standard output is not a TTY, or when `CI` or `NO_COLOR` is set. It prints exactly the lines described above (`agent-factory update -> …`, `harness/project.yaml: <change>`, `<path> -> .agent-factory/previous/<path>`, `agent-factory build -> …`, `harness:check ok -> …`, `agent-factory init -> open Claude and run /setup`), with no banner, spinner or summary.
+
+Errors print as `agent-factory: <message>` on stderr with exit code `1`, with no stack trace, in both modes.
+
 ## Exit codes
 
 | Code | When |

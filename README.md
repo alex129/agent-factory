@@ -66,7 +66,7 @@ See [Concepts](docs/concepts.md) for the details.
 npx github:alex129/agent-factory init
 ```
 
-Add `<tag>` (from [Releases](https://github.com/alex129/agent-factory/releases)) to pin a version; without it the latest release is installed. `init` copies the core into `.agent-factory/`, writes a neutral template binding in `harness/` (one placeholder environment), builds the outputs and prints `agent-factory init -> open Claude and run /setup`. A binding that fails validation is printed, then set aside with the copies of core skills in `.agents/skills/` under `.agent-factory/previous/`, and replaced by the template.
+Add `<tag>` (from [Releases](https://github.com/alex129/agent-factory/releases)) to pin a version; without it the latest release is installed. `init` copies the core into `.agent-factory/`, writes a neutral template binding in `harness/` (one placeholder environment), builds the outputs and ends by telling you to open Claude and run `/setup` (in a terminal `Next: open Claude and run /setup`; with no TTY, or with `CI` or `NO_COLOR` set, the plain line `agent-factory init -> open Claude and run /setup`). A binding that fails validation is printed, then set aside with the copies of core skills in `.agents/skills/` under `.agent-factory/previous/`, and replaced by the template.
 
 Then open Claude Code in the repository and run:
 

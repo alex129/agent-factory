@@ -29,6 +29,8 @@ Add `<tag>` (from the [releases page](https://github.com/alex129/agent-factory/r
 2. when `harness/project.yaml` does not exist yet, or fails validation (the errors are printed and `harness/` moves to `.agent-factory/previous/harness/`), copies your previous agent files (`CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/`, `.codex/`) to `.agent-factory/previous/` (printing one `<path> -> .agent-factory/previous/<path>` line for each path it sets aside) and writes a neutral template binding and instructions in `harness/`; copies of core skills in `.agents/skills/` move to `.agent-factory/previous/.agents/skills/`;
 3. builds every generated output and prints `agent-factory init -> open Claude and run /setup`.
 
+In a terminal, `init` shows a banner with the version, a spinner with a check mark per step, the warnings grouped as they occur (migrated keys, files set aside) and a closing summary: `Next: open Claude and run /setup`. With no TTY, or with `CI` or `NO_COLOR` set, it prints the plain lines listed above and nothing else. See [CLI › Terminal output](cli.md#terminal-output).
+
 The template binding has one placeholder environment. It builds, but it is not yours yet.
 
 ## 3. Run `/setup`
