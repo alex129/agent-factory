@@ -1,5 +1,7 @@
-import { intro, log, outro, spinner } from '@clack/prompts';
+import { styleText } from 'node:util';
+import { intro, log, note, outro, spinner } from '@clack/prompts';
 
+const TAG_WIDTH = 7;
 const CANCEL_EXIT_CODE = 130;
 const FIRST_FRAME_MS = 90;
 
@@ -7,13 +9,18 @@ export function isInteractive({ stream = process.stdout, env = process.env } = {
 	return Boolean(stream.isTTY && !env.CI && !env.NO_COLOR);
 }
 
+function tagPrefix(tag) {
+	return tag === undefined ? '' : `${styleText('cyan', tag.padStart(TAG_WIDTH))}  `;
+}
+
 function plainReporter(stream, errorStream) {
 	return {
 		interactive: false,
 		intro() {},
-		async step(_label, run) {
+		async step(_label, run, _options) {
 			return run();
 		},
+		summary(_headline, _details) {},
 		log(line) {
 			stream.write(`${line}\n`);
 		},
@@ -30,22 +37,31 @@ function plainReporter(stream, errorStream) {
 }
 
 function interactiveReporter(stream, errorStream) {
+	const closingBox = (lines) => note(lines.join('\n'), undefined, { output: stream });
 	return {
 		interactive: true,
-		intro(version) {
-			intro(`agent-factory ${version}`, { output: stream });
+		intro(version, folder) {
+			const badge = styleText(['bold', 'inverse'], ` agent-factory ${version} `);
+			const where = folder === undefined ? '' : `  ${styleText('dim', folder)}`;
+			intro(`${badge}${where}`, { output: stream });
 		},
-		async step(label, run) {
+		summary(headline, details = [], { tag } = {}) {
+			const lines = [`${tagPrefix(tag)}${headline}`, ...details.map((detail) => styleText('dim', detail))];
+			log.message(lines.join('\n'), { output: stream });
+		},
+		async step(label, run, { tag } = {}) {
 			const indicator = spinner({ output: stream });
 			const onCancelExit = (code) => {
 				if (code === 0) process.exitCode = CANCEL_EXIT_CODE;
 			};
+			const prefix = tagPrefix(tag);
+			const started = Date.now();
 			process.on('exit', onCancelExit);
 			indicator.start(label);
 			try {
 				await new Promise((resolve) => setTimeout(resolve, FIRST_FRAME_MS));
 				const result = await run();
-				indicator.stop(`✔ ${label}`);
+				indicator.stop(`${prefix}✔ ${label} ${styleText('dim', `[${Date.now() - started}ms]`)}`);
 				return result;
 			} catch (error) {
 				indicator.error(`✖ ${label}: ${error.message}`);
@@ -54,8 +70,8 @@ function interactiveReporter(stream, errorStream) {
 				process.removeListener('exit', onCancelExit);
 			}
 		},
-		log(line) {
-			log.message(line, { output: stream });
+		log(line, { tag } = {}) {
+			log.message(`${tagPrefix(tag)}${line}`, { output: stream });
 		},
 		warn(line) {
 			log.warn(line, { output: stream });
@@ -63,8 +79,10 @@ function interactiveReporter(stream, errorStream) {
 		error(line) {
 			errorStream.write(`${line}\n`);
 		},
-		outro(next) {
-			outro(next ?? 'Done', { output: stream });
+		outro(next, details = []) {
+			if (details.length === 0) return outro(next ?? 'Done', { output: stream });
+			closingBox(next === undefined ? details : [...details, next]);
+			outro('Done', { output: stream });
 		},
 	};
 }

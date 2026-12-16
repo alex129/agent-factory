@@ -3,9 +3,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import { stripVTControlCharacters } from 'node:util';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
 	CLI_FILE,
+	captureStream,
 	createPackageCopy,
 	createProject,
 	createProjectWithoutCore,
@@ -15,7 +17,8 @@ import {
 	PACKAGE_DIR,
 	runCli,
 } from '../scripts/fixture-project.mjs';
-import { build, CORE_ENTRIES, check, init, latestTag, main, update } from './agent-factory.mjs';
+import { build, CORE_ENTRIES, check, init, latestTag, main, summarizeChanges, update } from './agent-factory.mjs';
+import { createReporter } from './reporter.mjs';
 
 after(disposeFixtureProjects);
 
@@ -780,5 +783,175 @@ describe('init detecting the project', () => {
 		assert.equal(binding.toolchain.package_manager, 'pnpm');
 		const checked = runCli(['check'], root);
 		assert.equal(checked.status, 0, `${checked.stdout}${checked.stderr}`);
+	});
+});
+
+describe('summarizeChanges', () => {
+	test('should count the renamed, removed and added changes and every change in the total', () => {
+		const counts = summarizeChanges(['renamed a -> b', 'removed c', 'removed d', 'added e', 'rewrote f', 'kept g (h already set)']);
+		assert.deepEqual(counts, { total: 6, renamed: 1, removed: 2, added: 1 });
+	});
+
+	test('should count nothing when there are no changes', () => {
+		assert.deepEqual(summarizeChanges([]), { total: 0, renamed: 0, removed: 0, added: 0 });
+	});
+});
+
+describe('interactive console of init and update', () => {
+	function ttyConsole() {
+		const stream = captureStream(true);
+		const reporter = createReporter({ stream, errorStream: captureStream(true), env: {} });
+		return { reporter, output: () => stripVTControlCharacters(stream.text()) };
+	}
+
+	function createProjectWithOldBinding() {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		binding.tests.red = 'yarn red';
+		binding.tests.verification.unit_file_run = 'yarn test <file>';
+		writeFileSync(file, stringifyYaml(binding));
+		return root;
+	}
+
+	function acceptingPrompter() {
+		const answer = async (options) => options.initialValue;
+		return { text: answer, select: answer, confirm: answer };
+	}
+
+	test('should print the step tags, the check marks and the durations when update runs in a terminal', async () => {
+		const { reporter, output } = ttyConsole();
+		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
+		const text = output();
+		assert.match(text, /^\S*\s+core {2}✔ Downloading the core .*\[\d+ms\]$/m);
+		assert.match(text, /^\S*\s+scripts {2}✔ Preparing the scripts .*\[\d+ms\]$/m);
+		assert.match(text, /^\S*\s+core {2}✔ Writing the manifest and version .*\[\d+ms\]$/m);
+		assert.match(text, /^\S*\s+migrate {2}✔ Migrating configuration .*\[\d+ms\]$/m);
+	});
+
+	test('should print the migrate tag column on the grouped migration line when update runs in a terminal', async () => {
+		const { reporter, output } = ttyConsole();
+		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
+		assert.match(output(), /^\S*\s+migrate {2}2 changes · 0 renamed · 1 removed · 0 added$/m);
+	});
+
+	test('should print the intro with the version and the folder and the closing box with the next step when main runs update in a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const { reporter, output } = ttyConsole();
+		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		const text = output();
+		assert.match(text, /agent-factory local/);
+		assert.ok(text.includes(root), text);
+		assert.match(text, /\d+ files? written in \d+(ms|\.\d+s|s)/);
+		assert.match(text, /Next: open Claude and run \/setup/);
+		assert.match(text, /Done/);
+	});
+
+	test('should print no intro and no next step when main runs update without a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const stream = captureStream(false);
+		const reporter = createReporter({ stream, errorStream: captureStream(false), env: {} });
+		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		assert.doesNotMatch(stream.text(), /Next:/);
+		assert.doesNotMatch(stream.text(), /agent-factory local/);
+	});
+
+	test('should group the migration in one line with the counts and no warning marker when update runs in a terminal', async () => {
+		const { reporter, output } = ttyConsole();
+		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
+		assert.match(output(), /migrate {2}2 changes · 0 renamed · 1 removed · 0 added/);
+		assert.doesNotMatch(output(), /▲/);
+	});
+
+	test('should close init with the files written, the total time and the next step when it runs in a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		delete binding.toolchain;
+		writeFileSync(file, stringifyYaml(binding));
+		const { reporter, output } = ttyConsole();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
+		assert.match(output(), /\d+ files? written in \d+(ms|\.\d+s|s)/);
+		assert.match(output(), /Next: open Claude and run \/setup/);
+		assert.match(output(), /Done/);
+	});
+
+	test('should print the detect line with the detected values when init asks the basics in a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		delete binding.toolchain;
+		writeFileSync(file, stringifyYaml(binding));
+		writeFileSync(join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+		const { reporter, output } = ttyConsole();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
+		assert.match(output(), /^\S*\s+detect {2}pnpm\b/m);
+	});
+
+	test('should print plain output with no escape codes and no check marks when update runs with NO_COLOR', async () => {
+		const stream = captureStream(true);
+		const reporter = createReporter({ stream, errorStream: captureStream(true), env: { NO_COLOR: '1' } });
+		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
+		const text = stream.text();
+		assert.equal(text.includes('\u001b'), false);
+		assert.doesNotMatch(text, /✔/);
+		assert.match(text, /tests\.red/);
+	});
+
+	test('should keep one line per change and no grouped migration line when update runs without a terminal', async () => {
+		const stream = captureStream(false);
+		const reporter = createReporter({ stream, errorStream: captureStream(false), env: {} });
+		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
+		const text = stream.text();
+		assert.match(text, /harness\/project\.yaml: .*tests\.red/);
+		assert.doesNotMatch(text, /migrate {2}\d+ changes/);
+		assert.doesNotMatch(text, /✔/);
+		assert.equal(text.includes('\u001b'), false);
+	});
+
+	test('should send the migration to summary and not to warn when update runs with an interactive reporter', async () => {
+		const summaries = [];
+		const warnings = [];
+		const reporter = {
+			interactive: true,
+			intro() {},
+			async step(_label, run) {
+				return run();
+			},
+			summary(headline, details) {
+				summaries.push({ headline, details });
+			},
+			log() {},
+			warn(line) {
+				warnings.push(line);
+			},
+			error() {},
+			outro() {},
+		};
+		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
+		assert.equal(summaries.length, 1, JSON.stringify(summaries));
+		assert.match(summaries[0].headline, /2 changes · 0 renamed · 1 removed · 0 added/);
+		assert.ok(
+			summaries[0].details.some((line) => line.includes('tests.red')),
+			JSON.stringify(summaries[0].details),
+		);
+		assert.deepEqual(
+			warnings.filter((line) => line.startsWith('harness/project.yaml:')),
+			[],
+		);
+	});
+
+	test('should group the set-aside files in one line and close with the next step when init runs in a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		delete binding.toolchain;
+		writeFileSync(file, stringifyYaml(binding));
+		writeFileSync(join(root, 'CLAUDE.md'), 'previous claude instructions\n');
+		const { reporter, output } = ttyConsole();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
+		assert.match(output(), /\d+ files set aside in \.agent-factory\/previous\//);
+		assert.match(output(), /^\S*\s+build {2}✔ Generating the files .*\[\d+ms\]$/m);
+		assert.match(output(), /open Claude and run \/setup/);
 	});
 });
