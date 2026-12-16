@@ -226,7 +226,7 @@ async function writeAnswers({ projectRoot, reporter, detected, answers }) {
 	try {
 		await reporter.step('Writing the answers', async () => applyInitAnswers(projectRoot, detected, answers));
 	} catch (error) {
-		rmSync(path.join(projectRoot, 'harness'), { recursive: true, force: true });
+		for (const file of ['project.yaml', 'instructions.md']) rmSync(path.join(projectRoot, 'harness', file), { force: true });
 		throw error;
 	}
 }

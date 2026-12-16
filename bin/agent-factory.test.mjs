@@ -741,6 +741,26 @@ describe('init detecting the project', () => {
 		assert.ok(prompter.asked.length > 0);
 	});
 
+	test('should keep a pre-existing harness file, leave no binding and ask again when writing the answers fails', async () => {
+		const root = createPnpmProject();
+		mkdirSync(join(root, 'harness'), { recursive: true });
+		writeFileSync(join(root, 'harness', 'notes.md'), 'keep me\n');
+		const failing = {
+			...interactiveReporterStub(),
+			async step(label, run) {
+				const value = await run();
+				if (label === 'Writing the answers') throw new Error('answers failed');
+				return value;
+			},
+		};
+		await assert.rejects(init({ projectRoot: root, from: PACKAGE_DIR, reporter: failing, prompter: scriptedPrompter([]) }), /answers failed/);
+		assert.equal(readText(root, 'harness/notes.md'), 'keep me\n');
+		assert.equal(existsSync(join(root, 'harness', 'project.yaml')), false);
+		const prompter = scriptedPrompter([]);
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter: interactiveReporterStub(), prompter });
+		assert.ok(prompter.asked.length > 0);
+	});
+
 	test('should ask the basics and write the answers when init runs with a prompter in an interactive reporter', async () => {
 		const root = createPnpmProject();
 		const prompter = scriptedPrompter([

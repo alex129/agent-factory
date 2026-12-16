@@ -108,7 +108,7 @@ describe('defaultInitAnswers', () => {
 	test('should produce answers that apply to the template and keep the binding valid', () => {
 		const root = createTemplateProject();
 		const detected = { binding: { toolchain: { package_manager: 'pnpm' } }, baseBranchCandidates: [] };
-		applyInitAnswers(root, detected, defaultInitAnswers(detected, root));
+		applyInitAnswers(root, detected, defaultInitAnswers());
 		const binding = readBinding(root);
 		assert.equal(binding.toolchain.package_manager, 'pnpm');
 		assert.doesNotThrow(() => loadProjectBinding(root));
@@ -117,7 +117,7 @@ describe('defaultInitAnswers', () => {
 	test('should default the report language to English', () => {
 		const root = createTemplateProject();
 		const detected = { binding: {}, baseBranchCandidates: [] };
-		applyInitAnswers(root, detected, defaultInitAnswers(detected, root));
+		applyInitAnswers(root, detected, defaultInitAnswers());
 		const binding = readBinding(root);
 		assert.equal(binding.reports.language, 'en');
 		assert.equal(binding.reports.language_name, 'English');
@@ -153,7 +153,7 @@ describe('applyInitAnswers', () => {
 			binding: { toolchain: { package_manager: 'pnpm', unit_test_runner: 'vitest' }, ci: { base_branch: 'develop' } },
 			baseBranchCandidates: ['develop'],
 		};
-		applyInitAnswers(root, detected, defaultInitAnswers(detected, root));
+		applyInitAnswers(root, detected, defaultInitAnswers());
 		const binding = readBinding(root);
 		assert.equal(binding.toolchain.package_manager, 'pnpm');
 		assert.equal(binding.toolchain.unit_test_runner, 'vitest');
@@ -184,6 +184,7 @@ describe('applyInitAnswers', () => {
 			baseBranchCandidates: ['main'],
 		};
 		const template = readBinding(root);
+		const instructions = readFileSync(join(root, 'harness', 'instructions.md'), 'utf8');
 		const prompter = scriptedPrompter([[/environment/i, false]]);
 		const answers = await askInitAnswers({ detected, prompter, projectRoot: root });
 		applyInitAnswers(root, detected, answers);
@@ -194,6 +195,9 @@ describe('applyInitAnswers', () => {
 		);
 		assert.deepEqual(binding.code_roots, ['my-app/']);
 		assert.deepEqual(binding.environments, template.environments);
+		const after = readFileSync(join(root, 'harness', 'instructions.md'), 'utf8');
+		assert.equal(after, instructions);
+		assert.doesNotMatch(after, /\{\{project:environments\.web/);
 	});
 
 	test('should keep the template run_file when the root package has no test script', () => {
