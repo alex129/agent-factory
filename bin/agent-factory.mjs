@@ -8,6 +8,7 @@ import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { buildManifest, INSTALLED_CORE_DIR, writeCoreManifest, writeManifest } from '../scripts/build.mjs';
 import { runChecks } from '../scripts/check.mjs';
 import { loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
+import { createReporter } from './reporter.mjs';
 
 export const COMMANDS = ['init', 'update', 'build', 'check'];
 
@@ -61,36 +62,49 @@ function writeCore(source, projectRoot) {
 	if (existsSync(path.join(source, CORE_README))) cpSync(path.join(source, CORE_README), path.join(coreDir, CORE_README));
 }
 
-function migrateBinding(source, projectRoot) {
-	if (!existsSync(path.join(projectRoot, BINDING_FILE))) return;
-	for (const change of migrateProjectBinding(projectRoot, path.join(source, DEFAULTS_FILE))) console.log(`${BINDING_FILE}: ${change}`);
+function resolveVersion(from, version) {
+	return version ?? (from === undefined ? packageVersion() : LOCAL_VERSION);
 }
 
-export async function update({ projectRoot, from, version }) {
+async function migrateBinding(source, projectRoot, reporter) {
+	const changes = await reporter.step('Migrating configuration', async () =>
+		existsSync(path.join(projectRoot, BINDING_FILE)) ? migrateProjectBinding(projectRoot, path.join(source, DEFAULTS_FILE)) : [],
+	);
+	for (const change of changes) reporter.warn(`${BINDING_FILE}: ${change}`);
+}
+
+export async function update({ projectRoot, from, version, reporter = createReporter() }) {
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
 	const binDir = path.join(projectRoot, BIN_DIR);
-	writeCore(source, projectRoot);
-	rmSync(binDir, { recursive: true, force: true });
-	const { bundleEntryPoints } = await import('../scripts/bundle.mjs');
-	bundleEntryPoints({ coreDir: source, outDir: binDir });
-	writeCoreManifest(projectRoot);
-	const resolvedVersion = version ?? (from === undefined ? packageVersion() : LOCAL_VERSION);
-	writeFileSync(path.join(projectRoot, VERSION_FILE), `${resolvedVersion}\n`);
-	console.log(`agent-factory update -> ${INSTALLED_CORE_DIR} at ${resolvedVersion}`);
-	migrateBinding(source, projectRoot);
+	await reporter.step('Downloading the core', async () => writeCore(source, projectRoot));
+	await reporter.step('Preparing the scripts', async () => {
+		rmSync(binDir, { recursive: true, force: true });
+		const { bundleEntryPoints } = await import('../scripts/bundle.mjs');
+		bundleEntryPoints({ coreDir: source, outDir: binDir });
+	});
+	const resolvedVersion = await reporter.step('Writing the manifest and version', async () => {
+		writeCoreManifest(projectRoot);
+		const resolved = resolveVersion(from, version);
+		writeFileSync(path.join(projectRoot, VERSION_FILE), `${resolved}\n`);
+		return resolved;
+	});
+	reporter.log(`agent-factory update -> ${INSTALLED_CORE_DIR} at ${resolvedVersion}`);
+	await migrateBinding(source, projectRoot, reporter);
 }
 
 function keepPreviousFiles(projectRoot) {
 	const appsDir = path.join(projectRoot, 'apps');
 	const appRules = existsSync(appsDir) ? readdirSync(appsDir).map((app) => path.join('apps', app, 'AGENTS.md')) : [];
+	const moved = [];
 	for (const relative of [...PREVIOUS_FILES, ...appRules]) {
 		const origin = path.join(projectRoot, relative);
 		if (!existsSync(origin)) continue;
 		cpSync(origin, path.join(projectRoot, PREVIOUS_DIR, relative), {
 			recursive: true,
 		});
-		console.log(`${relative} -> ${PREVIOUS_DIR}/${relative}`);
+		moved.push(`${relative} -> ${PREVIOUS_DIR}/${relative}`);
 	}
+	return moved;
 }
 
 function writeTemplate(source, projectRoot) {
@@ -114,12 +128,13 @@ function moveHarnessToPrevious(projectRoot) {
 	mkdirSync(path.dirname(previous), { recursive: true });
 	cpSync(path.join(projectRoot, 'harness'), previous, { recursive: true });
 	rmSync(path.join(projectRoot, 'harness'), { recursive: true, force: true });
-	console.log(`harness -> ${PREVIOUS_DIR}/harness`);
+	return [`harness -> ${PREVIOUS_DIR}/harness`];
 }
 
 function moveCoreSkillsToPrevious(projectRoot) {
 	const projectSkills = path.join(projectRoot, '.agents', 'skills');
-	if (!existsSync(projectSkills)) return;
+	if (!existsSync(projectSkills)) return [];
+	const moved = [];
 	const coreSkills = readdirSync(path.join(projectRoot, INSTALLED_CORE_DIR, 'skills'));
 	for (const name of readdirSync(projectSkills)) {
 		if (!coreSkills.includes(name)) continue;
@@ -128,42 +143,82 @@ function moveCoreSkillsToPrevious(projectRoot) {
 		mkdirSync(path.dirname(target), { recursive: true });
 		cpSync(path.join(projectSkills, name), target, { recursive: true });
 		rmSync(path.join(projectSkills, name), { recursive: true, force: true });
-		console.log(`.agents/skills/${name} -> ${PREVIOUS_DIR}/.agents/skills/${name}`);
+		moved.push(`.agents/skills/${name} -> ${PREVIOUS_DIR}/.agents/skills/${name}`);
 	}
+	return moved;
 }
 
-export function build({ projectRoot }) {
+function generate(projectRoot) {
 	const manifest = buildManifest(projectRoot);
 	writeManifest(projectRoot, manifest);
-	console.log(`agent-factory build -> ${manifest.files.length} files written`);
+	return manifest;
 }
 
-export function check({ projectRoot }) {
+function builtLine(manifest) {
+	return `agent-factory build -> ${manifest.files.length} files written`;
+}
+
+function verify(projectRoot) {
 	const errors = [];
-	const ok = runChecks(projectRoot, { error: (line) => errors.push(line) });
+	const lines = [];
+	const ok = runChecks(projectRoot, { log: (line) => lines.push(line), error: (line) => errors.push(line) });
+	return { ok, lines, errors };
+}
+
+function reportVerification({ ok, lines, errors }, reporter) {
+	for (const line of lines) reporter.log(line);
 	if (!ok) throw new Error(errors.join('\n'));
 }
 
-export async function init({ projectRoot, from, version }) {
+export function build({ projectRoot, reporter = createReporter() }) {
+	reporter.log(builtLine(generate(projectRoot)));
+}
+
+export function check({ projectRoot, reporter = createReporter() }) {
+	reportVerification(verify(projectRoot), reporter);
+}
+
+async function buildStep(projectRoot, reporter) {
+	reporter.log(builtLine(await reporter.step('Generating the files', async () => generate(projectRoot))));
+}
+
+async function checkStep(projectRoot, reporter) {
+	let result;
+	try {
+		await reporter.step('Checking the installation', async () => {
+			result = verify(projectRoot);
+			if (!result.ok) throw new Error(result.errors.join('\n'));
+		});
+	} catch (error) {
+		if (result === undefined) throw error;
+	}
+	reportVerification(result, reporter);
+}
+
+export async function init({ projectRoot, from, version, reporter = createReporter() }) {
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
-	await update({ projectRoot, from, version });
+	await update({ projectRoot, from, version, reporter });
 	let writesTemplate = !existsSync(path.join(projectRoot, BINDING_FILE));
 	if (!writesTemplate) {
 		const error = bindingProblem(projectRoot);
 		if (error !== undefined) {
-			console.log(error.message);
-			moveHarnessToPrevious(projectRoot);
+			reporter.warn(error.message);
+			const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot));
+			for (const line of moved) reporter.warn(line);
 			writesTemplate = true;
 		}
 	}
 	if (writesTemplate) {
-		keepPreviousFiles(projectRoot);
-		writeTemplate(source, projectRoot);
-		migrateBinding(source, projectRoot);
+		const kept = await reporter.step('Setting aside the previous files', async () => keepPreviousFiles(projectRoot));
+		for (const line of kept) reporter.warn(line);
+		await reporter.step('Writing the template', async () => writeTemplate(source, projectRoot));
+		await migrateBinding(source, projectRoot, reporter);
 	}
-	moveCoreSkillsToPrevious(projectRoot);
-	build({ projectRoot });
-	if (writesTemplate) console.log(SETUP_HINT);
+	const skills = await reporter.step('Setting aside the core skills', async () => moveCoreSkillsToPrevious(projectRoot));
+	for (const line of skills) reporter.warn(line);
+	await buildStep(projectRoot, reporter);
+	if (writesTemplate) reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : SETUP_HINT);
+	else reporter.outro();
 }
 
 export function repositoryUrl() {
@@ -197,7 +252,7 @@ function relaunch({ command, tag, cwd, env, run }) {
 	process.exitCode = result.error !== undefined || result.status === null ? 1 : result.status;
 }
 
-export async function main(argv, cwd = process.cwd(), { env = process.env, run = spawnSync } = {}) {
+export async function main(argv, cwd = process.cwd(), { env = process.env, run = spawnSync, reporter = createReporter({ env }) } = {}) {
 	const { command, from, version } = parseArguments(argv);
 	const projectRoot = repositoryRoot(cwd);
 	let tag = version;
@@ -205,21 +260,23 @@ export async function main(argv, cwd = process.cwd(), { env = process.env, run =
 		tag ??= latestTag(repositoryUrl(), run);
 		if (env.AGENT_FACTORY_TAG !== tag) return relaunch({ command, tag, cwd: projectRoot, env, run });
 	}
-	if (command === 'init') return init({ projectRoot, from, version: tag });
+	if (command === 'init' || command === 'update') reporter.intro(resolveVersion(from, tag));
+	if (command === 'init') return init({ projectRoot, from, version: tag, reporter });
 	if (command === 'update') {
-		await update({ projectRoot, from, version: tag });
-		build({ projectRoot });
-		return check({ projectRoot });
+		await update({ projectRoot, from, version: tag, reporter });
+		await buildStep(projectRoot, reporter);
+		await checkStep(projectRoot, reporter);
+		return reporter.outro();
 	}
-	if (command === 'build') return build({ projectRoot });
-	return check({ projectRoot });
+	if (command === 'build') return build({ projectRoot, reporter });
+	return check({ projectRoot, reporter });
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
 	try {
 		await main(process.argv.slice(2));
 	} catch (error) {
-		console.error(`agent-factory: ${error.message}`);
+		createReporter().error(`agent-factory: ${error.message}`);
 		process.exitCode = 1;
 	}
 }
