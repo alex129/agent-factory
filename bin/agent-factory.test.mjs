@@ -740,6 +740,56 @@ describe("update migration of the binding", () => {
 		assert.ok(migrated.reports.templates.doubt.length > 0);
 	});
 
+	test("should print harness/project.yaml: added reports.templates.doubt when the binding lacks it", () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, "harness", "project.yaml");
+		const binding = parseYaml(readFileSync(file, "utf8"));
+		delete binding.reports.templates.doubt;
+		writeFileSync(file, stringifyYaml(binding));
+		const result = runCli(["update", "--from", PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(
+			result.stdout.split("\n").includes(
+				"harness/project.yaml: added reports.templates.doubt",
+			),
+			result.stdout,
+		);
+	});
+
+	test("should print no harness/project.yaml migration line when nothing is missing", () => {
+		const root = createProjectWithoutCore();
+		const first = runCli(["update", "--from", PACKAGE_DIR], root);
+		assert.equal(first.status, 0, first.stderr);
+		const second = runCli(["update", "--from", PACKAGE_DIR], root);
+		assert.equal(second.status, 0, second.stderr);
+		assert.ok(!second.stdout.includes("harness/project.yaml: "), second.stdout);
+	});
+
+	test("should set the binding aside and write the template when init finds a project.yaml that does not parse", () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, "harness", "project.yaml");
+		writeFileSync(file, "product: [unclosed\n");
+		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+		assert.equal(
+			readText(root, ".agent-factory/previous/harness/project.yaml"),
+			"product: [unclosed\n",
+		);
+		assert.notEqual(readText(root, "harness/project.yaml"), "product: [unclosed\n");
+		assert.equal(runCli(["check"], root).status, 0);
+	});
+
+	test("should leave an unparseable binding untouched and name harness/project.yaml when update runs on it", () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, "harness", "project.yaml");
+		writeFileSync(file, "product: [unclosed\n");
+		const result = runCli(["update", "--from", PACKAGE_DIR], root);
+		assert.equal(readText(root, "harness/project.yaml"), "product: [unclosed\n");
+		const output = `${result.stdout}${result.stderr}`;
+		assert.ok(output.includes("harness/project.yaml"), output);
+		assert.ok(!output.includes("    at "), output);
+	});
+
 	test("should keep the binding byte-identical when nothing is missing", () => {
 		const root = createProjectWithoutCore();
 		const first = runCli(["update", "--from", PACKAGE_DIR], root);

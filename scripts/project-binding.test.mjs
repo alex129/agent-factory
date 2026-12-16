@@ -2602,6 +2602,22 @@ describe('migrateBindingText', () => {
 		assert.ok(changes.includes('renamed environments[web].scoped_checks -> checks'), JSON.stringify(changes));
 	});
 
+	test('should rename tests.verification.unit_file_run to tests.unit.run_file and report it when the project holds it', () => {
+		const binding = ['tests:', '  verification:', '    unit_file_run: node --test', ''].join('\n');
+		const { text, changes } = migrate(binding, 'reports: {}\n');
+		const tests = parseYaml(text).tests;
+		assert.equal(tests.unit.run_file, 'node --test');
+		assert.equal(tests.verification.unit_file_run, undefined);
+		assert.ok(changes.some((line) => line.startsWith('renamed') && line.includes('unit_file_run')), JSON.stringify(changes));
+	});
+
+	test('should return the text unchanged with no changes when the binding does not parse', () => {
+		const broken = 'product: [unclosed\n';
+		const { text, changes } = migrate(broken);
+		assert.equal(text, broken);
+		assert.deepEqual(changes, []);
+	});
+
 	test('should keep both keys and report it when the rename target already exists', () => {
 		const binding = ['environments:', '  - id: web', '    scoped_checks: old', '    checks: new', ''].join('\n');
 		const { text, changes } = migrate(binding, 'reports: {}\n');
