@@ -135,7 +135,12 @@ test('should migrate, validate and build when the binding has a graph section wi
 	cli('init', 'graph-without-unpack', project, CLI, ['init', '--from', CHECKOUT]);
 	const kept = parseYaml(readFileSync(join(project, 'harness', 'project.yaml'), 'utf8'));
 	assert.equal(kept.graph.unpack, undefined);
-	assert.deepEqual(kept.graph, binding.graph);
+	assert.deepEqual(kept.graph, {
+		install: 'npm install -g sample-graph',
+		install_fallback: 'pip install sample-graph',
+	});
+	assert.equal(kept.graph.branch, undefined);
+	assert.equal(kept.graph.local, undefined);
 	assert.ok(!existsSync(join(project, '.agent-factory', 'previous', 'harness')));
 	cli('build', 'graph-without-unpack', project, CLI, ['build']);
 	cli('check', 'graph-without-unpack', project, CLI, ['check']);
