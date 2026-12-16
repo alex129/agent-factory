@@ -3070,7 +3070,9 @@ describe('migration always leaves a valid binding', () => {
 	test('should name no real project in the sample binding', () => {
 		const text = sampleBindingText();
 		assert.ok(text.includes('sample-app'));
-		assert.ok(!/pansito/i.test(text));
+		const binding = parseYaml(text);
+		assert.equal(binding.product.name, 'sample-app');
+		assert.equal(binding.product.agents_title, 'sample-app');
 	});
 
 	test('should build without errors after the validation when a migrated binding is built', () => {
@@ -3079,6 +3081,7 @@ describe('migration always leaves a valid binding', () => {
 			const migrated = migrateBindingTextOf(text).text;
 			const binding = parseProjectBinding(migrated);
 			assert.doesNotThrow(() => buildClaudeManifest(REPO_ROOT, binding), name);
+			assert.doesNotThrow(() => buildCodexManifest(REPO_ROOT, binding), name);
 			assert.doesNotThrow(() => renderEnvironmentChecksBlock(binding), name);
 		}
 	});

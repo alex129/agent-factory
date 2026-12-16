@@ -175,7 +175,7 @@ const MISSING_KEY_HINTS = {
 };
 
 const HARNESS_DOCS_FIX =
-	'add harness.docs (path: .agent-factory/core/, read_in_full: [README.md]) to harness/project.yaml, or run `agent-factory update`';
+	'add harness.docs (path: .agent-factory/core/, read_in_full: [README.md]) to harness/project.yaml; `agent-factory update` adds it when the harness section is missing';
 
 const TYPE_NAMES = {
 	string: 'a string',
@@ -279,7 +279,7 @@ export function validateProjectBinding(binding) {
 	const problems = [];
 	validateAgainst(binding, BINDING_SCHEMA, '', problems);
 	const fixes = [];
-	if (binding.tests?.verification?.harness !== undefined && binding.harness?.docs === undefined) {
+	if (binding.tests?.verification?.harness !== undefined && binding.harness === undefined) {
 		problems.push(bindingError('harness.docs', 'is missing, required when tests.verification.harness is set').message);
 		fixes.push(HARNESS_DOCS_FIX);
 	}
