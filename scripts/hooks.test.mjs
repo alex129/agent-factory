@@ -1495,6 +1495,24 @@ test('block-source-writes should block writes anywhere when the binding code roo
 	assertWithEnv(rootEnv, 'block-source-writes.sh', bash('echo x > apps/web/src/a.ts'), BLOCK, 'redirect into a nested path');
 	assertWithEnv(rootEnv, 'block-source-writes.sh', patch(patchHeader('apps/web/src/a.ts')), BLOCK, 'patch into a nested path');
 	assertWithEnv(rootEnv, 'block-source-writes.sh', bash('cat apps/web/src/a.ts'), ALLOW, 'read of a nested path');
+	assertWithEnv(rootEnv, 'block-source-writes.sh', bash('echo x > docs/a.md'), BLOCK, 'redirect into docs');
+	assertWithEnv(
+		rootEnv,
+		'block-source-writes.sh',
+		bash('echo x > .agent-runs/a.md && echo y > src/b.ts'),
+		BLOCK,
+		'progress write chained with a source write',
+	);
+});
+
+test('block-source-writes should allow progress writes when the binding code root is the repository root', () => {
+	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
+	assertWithEnv(rootEnv, 'block-source-writes.sh', bash("printf '%s\\n' x >> .agent-runs/metrics_none.md"), ALLOW, 'shell append into .agent-runs');
+});
+
+test('block-source-writes should allow a patch into progress files when the binding code root is the repository root', () => {
+	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
+	assertWithEnv(rootEnv, 'block-source-writes.sh', patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch into .agent-runs');
 });
 
 test('block-source-writes should keep deciding from the generated binding in the Fluxput sandbox', () => {
