@@ -65,30 +65,46 @@ describe('main banner', () => {
 		assert.equal(events.filter(([kind]) => kind === 'intro').length, 1);
 	});
 
-	test('should show the banner with the tag when the working process runs after the relaunch', async () => {
-		const root = createProjectWithoutCore();
-		const { reporter, events } = recordingReporter();
-		const { calls, run } = relaunchRun();
-		await main(['update', 'v9.9.9'], root, { env: { AGENT_FACTORY_TAG: 'v9.9.9' }, run, reporter });
-		assert.equal(calls.length, 0);
-		assert.deepEqual(events[0], ['intro', 'v9.9.9']);
-	});
-
-	test('should show no banner and no step when main relaunches through npx', async () => {
+	test('should show the banner once and no step when main relaunches through npx', async () => {
 		const root = createProjectWithoutCore();
 		const { reporter, events } = recordingReporter();
 		const { calls, run } = relaunchRun();
 		await main(['update', 'v9.9.9'], root, { env: {}, run, reporter });
 		assert.equal(calls.length, 1);
-		assert.deepEqual(events, []);
+		assert.deepEqual(
+			events.map(([kind]) => kind),
+			['intro'],
+		);
 	});
 
-	test('should show no banner when init relaunches through npx', async () => {
+	test('should show the banner once when init relaunches through npx', async () => {
 		const root = createProjectWithoutCore();
 		const { reporter, events } = recordingReporter();
 		const { run } = relaunchRun();
 		await main(['init', 'v9.9.9'], root, { env: {}, run, reporter });
-		assert.deepEqual(events, []);
+		assert.equal(events.filter(([kind]) => kind === 'intro').length, 1);
+	});
+
+	test('should show the banner before reading the latest tag when main relaunches without a version', async () => {
+		const root = createProjectWithoutCore();
+		const { reporter, events } = recordingReporter();
+		const run = (command) => {
+			events.push(['run', command]);
+			return { status: 0, stdout: 'abc\trefs/tags/v9.9.9\n' };
+		};
+		await main(['update'], root, { env: {}, run, reporter });
+		assert.equal(events[0][0], 'intro');
+		assert.ok(events.findIndex(([kind]) => kind === 'run') > 0);
+		assert.equal(events.filter(([kind]) => kind === 'intro').length, 1);
+	});
+
+	test('should show no banner when the relaunched child runs with the tag in the environment', async () => {
+		const root = createProjectWithoutCore();
+		const { reporter, events } = recordingReporter();
+		const { calls, run } = relaunchRun();
+		await main(['update', 'v9.9.9'], root, { env: { AGENT_FACTORY_TAG: 'v9.9.9' }, run, reporter });
+		assert.equal(calls.length, 0);
+		assert.equal(events.filter(([kind]) => kind === 'intro').length, 0);
 	});
 
 	test('should show no banner when the command is build', async () => {

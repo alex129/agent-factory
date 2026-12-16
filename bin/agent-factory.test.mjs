@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
@@ -51,6 +51,39 @@ describe('update --from', () => {
 		for (const entry of ['ctx.mjs', 'run-metrics.mjs', 'build.mjs', 'check.mjs']) {
 			assert.ok(existsSync(join(root, '.agent-factory', 'bin', entry)), `${entry} missing`);
 		}
+	});
+
+	test('should copy the prebuilt dist of the source into .agent-factory/bin when the source has one', async () => {
+		const from = createPackageCopy();
+		const dist = join(from, 'dist');
+		rmSync(dist, { recursive: true, force: true });
+		mkdirSync(dist, { recursive: true });
+		const prebuilt = {
+			'build.mjs': 'export const prebuiltMarker = "build-5d1c";\n',
+			'check.mjs': 'export const prebuiltMarker = "check-5d1c";\n',
+			'model-prices.json': '{"prebuilt":"5d1c"}\n',
+		};
+		for (const [name, content] of Object.entries(prebuilt)) writeFileSync(join(dist, name), content);
+		const root = createTempDir('af-update-dist');
+		gitInit(root);
+		await update({ projectRoot: root, from });
+		const binDir = join(root, '.agent-factory', 'bin');
+		assert.deepEqual(readdirSync(binDir).sort(), Object.keys(prebuilt).sort());
+		for (const [name, content] of Object.entries(prebuilt)) {
+			assert.equal(readFileSync(join(binDir, name), 'utf8'), content);
+		}
+	});
+
+	test('should bundle the entry points with esbuild when the source has no dist', async () => {
+		const from = createPackageCopy();
+		rmSync(join(from, 'dist'), { recursive: true, force: true });
+		const root = createTempDir('af-update-nodist');
+		gitInit(root);
+		await update({ projectRoot: root, from });
+		for (const entry of ['ctx.mjs', 'run-metrics.mjs', 'build.mjs', 'check.mjs', 'model-prices.json']) {
+			assert.ok(existsSync(join(root, '.agent-factory', 'bin', entry)), `${entry} missing`);
+		}
+		assert.doesNotMatch(readText(root, '.agent-factory/bin/build.mjs'), /prebuiltMarker/);
 	});
 
 	test('should write core.sha256 and set the version to local', async () => {
@@ -729,6 +762,29 @@ describe('update migration of the binding', () => {
 		const binding = parseYaml(readText(root, 'harness/project.yaml'));
 		assert.equal(typeof binding.reports.templates.doubt, 'string');
 		assert.equal(runCli(['check'], root).status, 0);
+	});
+});
+
+describe('package.json runtime footprint', () => {
+	const manifest = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8'));
+
+	test('should keep esbuild out of dependencies and in devDependencies', () => {
+		assert.equal(manifest.dependencies.esbuild, undefined);
+		assert.ok(manifest.devDependencies.esbuild);
+	});
+
+	test('should list only yaml and @clack/prompts as dependencies', () => {
+		assert.deepEqual(Object.keys(manifest.dependencies).sort(), ['@clack/prompts', 'yaml']);
+	});
+
+	test('should declare no install-time script', () => {
+		for (const name of ['prepare', 'postinstall', 'install', 'preinstall']) {
+			assert.equal(manifest.scripts?.[name], undefined, `${name} must not exist`);
+		}
+	});
+
+	test('should ship dist in the files list', () => {
+		assert.ok(manifest.files.some((entry) => entry.replace(/\/$/, '') === 'dist'));
 	});
 });
 
