@@ -607,6 +607,19 @@ describe('init and update with project files named like core files', () => {
 		const result = runCli(['update', '--from', PACKAGE_DIR], root);
 		assert.equal(movedLines(result.stdout).length, 3, result.stdout);
 	});
+
+	test('should replace an older previous copy and set aside only the hooks when only hooks collide', () => {
+		const root = createProjectWithoutCore();
+		mkdirSync(join(root, 'harness', 'hooks'), { recursive: true });
+		writeFileSync(join(root, 'harness', 'hooks', 'danger-guard.sh'), '#!/usr/bin/env bash\n# new\nexit 0\n');
+		mkdirSync(join(root, '.agent-factory', 'previous', 'harness', 'hooks'), { recursive: true });
+		writeFileSync(join(root, '.agent-factory', 'previous', 'harness', 'hooks', 'danger-guard.sh'), '# old\n');
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(movedLines(result.stdout).length, 1, result.stdout);
+		assert.match(readFileSync(join(root, '.agent-factory', 'previous', 'harness', 'hooks', 'danger-guard.sh'), 'utf8'), /# new/);
+		assert.ok(!existsSync(join(root, 'harness', 'hooks', 'danger-guard.sh')));
+	});
 });
 
 describe('update migration of the binding', () => {
