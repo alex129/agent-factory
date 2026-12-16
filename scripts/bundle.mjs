@@ -14,7 +14,7 @@ function dependenciesDir() {
 	return path.dirname(path.dirname(createRequire(import.meta.url).resolve('yaml/package.json')));
 }
 
-export function bundleEntryPoints({ coreDir, outDir }) {
+export function bundleEntryPoints({ coreDir, outDir, logLevel = 'silent' }) {
 	const sourcesDir = path.join(coreDir, SCRIPTS_DIR);
 	mkdirSync(outDir, { recursive: true });
 	const result = buildSync({
@@ -28,7 +28,7 @@ export function bundleEntryPoints({ coreDir, outDir }) {
 		outExtension: { '.js': '.mjs' },
 		nodePaths: [dependenciesDir()],
 		banner: { js: "import { createRequire as __createRequire } from 'node:module';\nconst require = __createRequire(import.meta.url);" },
-		logLevel: 'silent',
+		logLevel,
 	});
 	for (const file of DATA_FILES) copyFileSync(path.join(sourcesDir, file), path.join(outDir, file));
 	return formatMessagesSync(result.warnings, { kind: 'warning' });

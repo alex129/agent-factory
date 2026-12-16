@@ -80,9 +80,9 @@ export async function update({ projectRoot, from, version, reporter = createRepo
 	const bundleWarnings = await reporter.step('Preparing the scripts', async () => {
 		rmSync(binDir, { recursive: true, force: true });
 		const { bundleEntryPoints } = await import('../scripts/bundle.mjs');
-		return bundleEntryPoints({ coreDir: source, outDir: binDir });
+		return bundleEntryPoints({ coreDir: source, outDir: binDir, logLevel: reporter.interactive ? 'silent' : 'warning' });
 	});
-	for (const warning of bundleWarnings) reporter.warn(warning.trimEnd());
+	if (reporter.interactive) for (const warning of bundleWarnings) reporter.warn(warning.trimEnd());
 	const resolvedVersion = await reporter.step('Writing the manifest and version', async () => {
 		writeCoreManifest(projectRoot);
 		const resolved = resolveVersion(from, version);
