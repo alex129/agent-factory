@@ -42,11 +42,14 @@ export function markdownFilesIn(dir) {
 	return fs.existsSync(dir) ? readDirFiles(dir, '').filter((entry) => entry.path.endsWith('.md')) : [];
 }
 
+export function coreTextDirectories(rolesDir, skillsDir, join = path.join) {
+	return [rolesDir, ...PROCESS_SKILLS.map((name) => join(skillsDir, name))];
+}
+
 function placeholderSources(repoRoot) {
 	const coreDir = coreDirOf(repoRoot);
 	const directories = [
-		path.join(coreDir, 'roles'),
-		...PROCESS_SKILLS.map((name) => path.join(coreDir, 'skills', name)),
+		...coreTextDirectories(path.join(coreDir, 'roles'), path.join(coreDir, 'skills')),
 		path.join(repoRoot, 'harness', 'rules'),
 		path.join(repoRoot, PROJECT_SLOTS_DIR),
 	];

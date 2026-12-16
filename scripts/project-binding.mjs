@@ -672,13 +672,13 @@ export function renderProjectBlocks(text, binding, blockRenderers, file) {
 		.join('\n');
 }
 
-function missingKeyOf(read) {
+function missingKeyOf(read, token, file) {
 	try {
 		read();
 		return [];
 	} catch (error) {
 		if (error instanceof MissingProjectKeyError) return [error.key];
-		throw error;
+		throw new Error(`${file}: cannot resolve ${token}: ${error.message}`);
 	}
 }
 
@@ -691,9 +691,11 @@ export function findMissingProjectKeys(text, binding, file, blockRenderers = {})
 	const tokenKeys = lines.flatMap((line) => [...line.matchAll(PROJECT_TOKEN)].map((match) => match[1]));
 	const blockKeys = lines.flatMap((line) => {
 		const name = line.trim().match(PROJECT_BLOCK_LINE)?.[1];
-		return name !== undefined && Object.hasOwn(blockRenderers, name) ? missingKeyOf(() => blockRenderers[name](binding)) : [];
+		return name !== undefined && Object.hasOwn(blockRenderers, name)
+			? missingKeyOf(() => blockRenderers[name](binding), `{{project-block:${name}}}`, file)
+			: [];
 	});
-	const keys = [...tokenKeys.flatMap((key) => missingKeyOf(() => resolveProjectKey(binding, key))), ...blockKeys];
+	const keys = [...tokenKeys.flatMap((key) => missingKeyOf(() => resolveProjectKey(binding, key), `{{project:${key}}}`, file)), ...blockKeys];
 	return [...new Set(keys)].map((key) => ({ file, key }));
 }
 

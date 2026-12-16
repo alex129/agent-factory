@@ -8,9 +8,9 @@ import {
 	checkBindingPlaceholders,
 	checkManifest,
 	coreDirOf,
+	coreTextDirectories,
 	INSTALLED_CORE_DIR,
 	markdownFilesIn,
-	PROCESS_SKILLS,
 	readCoreHashes,
 } from './build.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
@@ -172,9 +172,7 @@ function providerFiles(repoRoot, providersDir) {
 }
 
 function genericTextFiles(repoRoot, layout) {
-	const markdownFiles = [layout.roles, ...PROCESS_SKILLS.map((name) => path.posix.join(layout.skills, name))].flatMap((dir) =>
-		markdownFilesUnder(repoRoot, dir),
-	);
+	const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
 	return [...markdownFiles, ...providerFiles(repoRoot, layout.providers)];
 }
 

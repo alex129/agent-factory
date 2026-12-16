@@ -124,7 +124,7 @@ A name that exists both in the core and in `harness/hooks/` fails the build.
 
 ## Keys the core reads beyond the schema
 
-These are not type-checked (except `reports.templates.doubt`, which is required and must be a string), but `init`, `build` and `check` stop before the build with `cannot resolve {{project:<key>}}: add `<key>` to harness/project.yaml, or guard the line with {{project-if:<key>}}` when a core text or a project source names one that is missing and is not under a `{{project-if:<key>}}` guard. The template binding carries all of them except `reports`, which comes from `defaults.yaml` (see below).
+These are not type-checked (except `reports.templates.doubt`, which is required and must be a string), but `init`, `build` and `check` stop before the build with «cannot resolve {{project:<key>}}: add `<key>` to harness/project.yaml, or guard the line with {{project-if:<key>}}» when a core text or a project source names one that is missing and is not under a `{{project-if:<key>}}` guard. The template binding carries all of them except `reports`, which comes from `defaults.yaml` (see below).
 
 | Key | Holds |
 |---|---|
