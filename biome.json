@@ -1,0 +1,17 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
+	"files": {
+		"includes": ["**", "!**/node_modules", "!.agent-factory", "!.claude", "!.codex", "!.agent-runs", "!evals/results", "!evals/fixture", "!templates"]
+	},
+	"formatter": {
+		"indentStyle": "tab",
+		"lineWidth": 150
+	},
+	"javascript": {
+		"formatter": {
+			"quoteStyle": "single",
+			"semicolons": "always",
+			"trailingCommas": "all"
+		}
+	}
+}
