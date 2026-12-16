@@ -124,7 +124,7 @@ A name that exists both in the core and in `harness/hooks/` fails the build.
 
 ## Keys the core reads beyond the schema
 
-These are not type-checked (except `reports.templates.doubt`, which is required and must be a string), but the build fails with `unknown project key "<key>"` when a core token names one that is missing. The template binding carries all of them.
+These are not type-checked (except `reports.templates.doubt`, which is required and must be a string), but the build fails with `unknown project key "<key>"` when a core token names one that is missing. The template binding carries all of them except `reports`, which comes from `defaults.yaml` (see below).
 
 | Key | Holds |
 |---|---|

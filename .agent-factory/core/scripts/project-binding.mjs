@@ -339,7 +339,13 @@ export function parseProjectBinding(text) {
 export function loadProjectBinding(repoRoot) {
 	const file = path.join(repoRoot, PROJECT_BINDING_FILE);
 	if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-	return parseProjectBinding(fs.readFileSync(file, 'utf8'));
+	const text = fs.readFileSync(file, 'utf8');
+	try {
+		parseYamlText(text);
+	} catch (error) {
+		throw new Error(`${PROJECT_BINDING_FILE}: ${error.message}`);
+	}
+	return parseProjectBinding(text);
 }
 
 function addMissingDefaults(doc, defaultsMap, parentPath, changes) {
@@ -406,7 +412,7 @@ function applyRetiredKeys(doc, changes) {
 
 export function migrateBindingText(bindingText, defaultsText) {
 	const doc = parseDocument(bindingText);
-	if (doc.errors.length > 0) throw doc.errors[0];
+	if (doc.errors.length > 0) return { text: bindingText, changes: [] };
 	const changes = [];
 	let modified = applyRetiredKeys(doc, changes);
 	const defaults = parseDocument(defaultsText);

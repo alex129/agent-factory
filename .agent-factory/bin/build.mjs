@@ -7705,7 +7705,13 @@ function parseProjectBinding(text) {
 function loadProjectBinding(repoRoot) {
   const file = path.join(repoRoot, PROJECT_BINDING_FILE);
   if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-  return parseProjectBinding(fs.readFileSync(file, "utf8"));
+  const text = fs.readFileSync(file, "utf8");
+  try {
+    (0, import_yaml.parse)(text);
+  } catch (error) {
+    throw new Error(`${PROJECT_BINDING_FILE}: ${error.message}`);
+  }
+  return parseProjectBinding(text);
 }
 function environmentsByTasksRank(binding) {
   return [...binding.environments].sort((first, second) => first.tasks_rank - second.tasks_rank);
