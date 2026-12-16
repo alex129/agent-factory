@@ -7412,13 +7412,7 @@ var PROJECT_BINDING_FILE = "harness/project.yaml";
 
 // scripts/project-binding.mjs
 var HARNESS_ENVIRONMENT_ID = "harness";
-var HARNESS_ENVIRONMENT_PATHS = [
-  "harness/",
-  "agent-factory/",
-  ".agent-factory/",
-  ".agents/skills/",
-  ".claude/routines/"
-];
+var HARNESS_ENVIRONMENT_PATHS = ["harness/", "agent-factory/", ".agent-factory/", ".agents/skills/", ".claude/routines/"];
 var TOML_BREAKING_SEQUENCE = "'''";
 var PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
 var PROJECT_BLOCK_LINE = /^\{\{project-block:(.*)\}\}$/;
@@ -7520,15 +7514,8 @@ var HOOKS_BINDING_SCHEMA = optional(
 );
 var BINDING_SCHEMA = shape({
   hooks: HOOKS_BINDING_SCHEMA,
-  harness: optional(
-    shape({ docs: shape({ path: STRING, read_in_full: STRINGS }) })
-  ),
-  product: shape({
-    name: STRING,
-    description: STRING,
-    agents_title: STRING,
-    per_developer_connectors: STRINGS
-  }),
+  harness: optional(shape({ docs: shape({ path: STRING, read_in_full: STRINGS }) })),
+  product: shape({ name: STRING, description: STRING, agents_title: STRING, per_developer_connectors: STRINGS }),
   toolchain: shape({ package_manager: STRING, unit_test_runner: STRING }),
   environments: listOf(ENVIRONMENT_SCHEMA, "id"),
   test_commands: listOf(shape({ label: STRING, command: STRING })),
@@ -7539,11 +7526,7 @@ var BINDING_SCHEMA = shape({
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },
-  role_batch_skills: {
-    type: "map",
-    of: { type: "map", of: STRINGS },
-    optional: true
-  },
+  role_batch_skills: { type: "map", of: { type: "map", of: STRINGS }, optional: true },
   tracker: shape({
     name: STRING,
     issue_prefix: STRING,
@@ -7592,10 +7575,8 @@ function isPlainObject(value) {
 function hasType(value, type) {
   if (type === "list") return Array.isArray(value);
   if (type === "object" || type === "map") return isPlainObject(value);
-  if (type === "number")
-    return typeof value === "number" && Number.isFinite(value);
-  if (type === "rule-app-rank")
-    return value === false || Number.isInteger(value) && value >= 0;
+  if (type === "number") return typeof value === "number" && Number.isFinite(value);
+  if (type === "rule-app-rank") return value === false || Number.isInteger(value) && value >= 0;
   return typeof value === type;
 }
 function bindingError(keyPath, problem) {
@@ -7618,9 +7599,7 @@ function missingKeyProblem(keyPath) {
 }
 function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
   if (!hasType(value, schema.type)) {
-    problems.push(
-      bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message
-    );
+    problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
     return;
   }
   const strict = inheritedStrict || schema.strict === true;
@@ -7629,51 +7608,30 @@ function validateAgainst(value, schema, keyPath, problems, inheritedStrict = fal
       const unknownKeys = Object.keys(value).filter((key) => !Object.hasOwn(schema.fields, key)).sort();
       for (const key of unknownKeys) {
         const unknownPath = childPath(keyPath, key);
-        problems.push(
-          bindingError(unknownPath, unknownKeyProblem(unknownPath)).message
-        );
+        problems.push(bindingError(unknownPath, unknownKeyProblem(unknownPath)).message);
       }
     }
     for (const [key, fieldSchema] of Object.entries(schema.fields)) {
       const fieldPath = childPath(keyPath, key);
       if (!(key in value)) {
-        if (fieldSchema.optional !== true)
-          problems.push(
-            bindingError(fieldPath, missingKeyProblem(fieldPath)).message
-          );
+        if (fieldSchema.optional !== true) problems.push(bindingError(fieldPath, missingKeyProblem(fieldPath)).message);
         continue;
       }
       validateAgainst(value[key], fieldSchema, fieldPath, problems, strict);
     }
   }
   if (schema.of !== void 0 && schema.type === "map") {
-    for (const [key, item] of Object.entries(value))
-      validateAgainst(
-        item,
-        schema.of,
-        childPath(keyPath, key),
-        problems,
-        strict
-      );
+    for (const [key, item] of Object.entries(value)) validateAgainst(item, schema.of, childPath(keyPath, key), problems, strict);
   } else if (schema.of !== void 0) {
     value.forEach((item, index) => {
-      validateAgainst(
-        item,
-        schema.of,
-        itemPath(keyPath, item, index, schema.idKey),
-        problems,
-        strict
-      );
+      validateAgainst(item, schema.of, itemPath(keyPath, item, index, schema.idKey), problems, strict);
     });
   }
 }
 function assertNoTomlBreakingValue(value, keyPath) {
   if (typeof value === "string") {
     if (value.includes(TOML_BREAKING_SEQUENCE)) {
-      throw bindingError(
-        keyPath,
-        `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`
-      );
+      throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
     }
     return;
   }
@@ -7684,13 +7642,11 @@ function assertNoTomlBreakingValue(value, keyPath) {
     return;
   }
   if (isPlainObject(value)) {
-    for (const [key, child] of Object.entries(value))
-      assertNoTomlBreakingValue(child, childPath(keyPath, key));
+    for (const [key, child] of Object.entries(value)) assertNoTomlBreakingValue(child, childPath(keyPath, key));
   }
 }
 function validateProjectBinding(binding) {
-  if (!isPlainObject(binding))
-    throw bindingError("the binding", "must be a mapping");
+  if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
   const problems = [];
   validateAgainst(binding, BINDING_SCHEMA, "", problems);
   if (problems.length > 0) throw new Error(problems.join("\n"));
@@ -7702,45 +7658,29 @@ function holdsReference(value) {
 function assertLiteralValues(binding) {
   const literalValues = [
     ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment, index) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [
-        `${itemPath("environments", environment, index, "id")}.${field}`,
-        environment?.[field]
-      ])
+      (environment, index) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${itemPath("environments", environment, index, "id")}.${field}`, environment?.[field]])
     ),
     ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment, index) => (Array.isArray(environment?.paths) ? environment.paths : []).map(
-        (value, pathIndex) => [
-          `${itemPath("environments", environment, index, "id")}.paths[${pathIndex}]`,
-          value
-        ]
-      )
+      (environment, index) => (Array.isArray(environment?.paths) ? environment.paths : []).map((value, pathIndex) => [
+        `${itemPath("environments", environment, index, "id")}.paths[${pathIndex}]`,
+        value
+      ])
     ),
-    ...LITERAL_TELEMETRY_FIELDS.map((field) => [
-      `telemetry.${field}`,
-      binding?.telemetry?.[field]
-    ])
+    ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]])
   ];
   for (const [keyPath, value] of literalValues) {
-    if (holdsReference(value))
-      throw bindingError(keyPath, LITERAL_ONLY_PROBLEM);
+    if (holdsReference(value)) throw bindingError(keyPath, LITERAL_ONLY_PROBLEM);
   }
 }
 function resolveBindingReferences(binding) {
   const chain = [];
   const resolveText = (text, keyPath) => text.replace(PROJECT_TOKEN, (token, dottedKey) => {
-    if (chain.includes(dottedKey))
-      throw bindingError(
-        keyPath,
-        `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`
-      );
+    if (chain.includes(dottedKey)) throw bindingError(keyPath, `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`);
     let target;
     try {
       target = resolveProjectKey(binding, dottedKey);
     } catch (error) {
-      throw bindingError(
-        keyPath,
-        `cannot resolve ${token}: ${error.message}`
-      );
+      throw bindingError(keyPath, `cannot resolve ${token}: ${error.message}`);
     }
     chain.push(dottedKey);
     const resolved = resolveText(target, dottedKey);
@@ -7749,25 +7689,16 @@ function resolveBindingReferences(binding) {
   });
   const resolveValue = (value, keyPath) => {
     if (typeof value === "string") return resolveText(value, keyPath);
-    if (Array.isArray(value))
-      return value.map(
-        (item, index) => resolveValue(item, itemPath(keyPath, item, index, "id"))
-      );
+    if (Array.isArray(value)) return value.map((item, index) => resolveValue(item, itemPath(keyPath, item, index, "id")));
     if (isPlainObject(value))
-      return Object.fromEntries(
-        Object.entries(value).map(([key, child]) => [
-          key,
-          resolveValue(child, childPath(keyPath, key))
-        ])
-      );
+      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolveValue(child, childPath(keyPath, key))]));
     return value;
   };
   return resolveValue(binding, "");
 }
 function parseProjectBinding(text) {
   const raw = (0, import_yaml.parse)(text);
-  if (!isPlainObject(raw))
-    throw bindingError("the binding", "must be a mapping");
+  if (!isPlainObject(raw)) throw bindingError("the binding", "must be a mapping");
   assertLiteralValues(raw);
   const binding = resolveBindingReferences(raw);
   validateProjectBinding(binding);
@@ -7775,14 +7706,11 @@ function parseProjectBinding(text) {
 }
 function loadProjectBinding(repoRoot) {
   const file = path.join(repoRoot, PROJECT_BINDING_FILE);
-  if (!fs.existsSync(file))
-    throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
   return parseProjectBinding(fs.readFileSync(file, "utf8"));
 }
 function environmentsByTasksRank(binding) {
-  return [...binding.environments].sort(
-    (first, second) => first.tasks_rank - second.tasks_rank
-  );
+  return [...binding.environments].sort((first, second) => first.tasks_rank - second.tasks_rank);
 }
 function isScalar(value) {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
@@ -7791,8 +7719,7 @@ function isEntryList(value) {
   return Array.isArray(value) && value.every((item) => isPlainObject(item) && typeof item.id === "string");
 }
 function childOf(value, segment) {
-  if (isPlainObject(value) && segment in value)
-    return { found: true, child: value[segment] };
+  if (isPlainObject(value) && segment in value) return { found: true, child: value[segment] };
   if (isEntryList(value)) {
     const entry = value.find((item) => item.id === segment);
     if (entry !== void 0) return { found: true, child: entry };
@@ -7807,11 +7734,8 @@ function resolveProjectKey(binding, dottedKey) {
     value = step.child;
   }
   if (isScalar(value)) return String(value);
-  if (Array.isArray(value) && value.every(isScalar))
-    return value.map(String).join(LIST_SEPARATOR);
-  throw new Error(
-    `project key "${dottedKey}" is not a scalar or a list of scalars`
-  );
+  if (Array.isArray(value) && value.every(isScalar)) return value.map(String).join(LIST_SEPARATOR);
+  throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
 }
 function renderProjectTokens(text, binding, file) {
   return text.replace(PROJECT_TOKEN, (token, dottedKey) => {
@@ -7844,8 +7768,7 @@ function schemaAllowsPath(schema, segments) {
   });
 }
 function isNonEmpty(value) {
-  if (typeof value === "string" || Array.isArray(value))
-    return value.length > 0;
+  if (typeof value === "string" || Array.isArray(value)) return value.length > 0;
   if (isPlainObject(value)) return Object.keys(value).length > 0;
   return true;
 }
@@ -7854,10 +7777,7 @@ function projectKeyIsFilled(binding, dottedKey, file) {
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
     if (!step.found) {
-      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split(".")))
-        throw new Error(
-          `${file}: unknown project key {{project-if:${dottedKey}}}`
-        );
+      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw new Error(`${file}: unknown project key {{project-if:${dottedKey}}}`);
       return false;
     }
     value = step.child;
@@ -7874,13 +7794,8 @@ function renderProjectBlocks(text, binding, blockRenderers, file) {
     const match = line.trim().match(PROJECT_BLOCK_LINE);
     if (match === null) return [line];
     const name = match[1];
-    if (!Object.hasOwn(blockRenderers, name))
-      throw new Error(
-        `${file}: unknown project block {{project-block:${name}}}`
-      );
-    return [
-      indentBlock(blockRenderers[name](binding), leadingWhitespace(line))
-    ];
+    if (!Object.hasOwn(blockRenderers, name)) throw new Error(`${file}: unknown project block {{project-block:${name}}}`);
+    return [indentBlock(blockRenderers[name](binding), leadingWhitespace(line))];
   }).join("\n");
 }
 function findUnresolvedTokens(text) {
@@ -7888,10 +7803,7 @@ function findUnresolvedTokens(text) {
 }
 function assertTokensResolved(text, file) {
   const tokens = findUnresolvedTokens(text);
-  if (tokens.length > 0)
-    throw new Error(
-      `${file}: unresolved token(s) ${[...new Set(tokens)].join(", ")}`
-    );
+  if (tokens.length > 0) throw new Error(`${file}: unresolved token(s) ${[...new Set(tokens)].join(", ")}`);
 }
 function readProjectSlot(slotsDir, name) {
   const file = path.join(slotsDir, `${name}.md`);
@@ -7904,12 +7816,7 @@ function renderProjectSlots(text, slotsDir) {
       const slot = readProjectSlot(slotsDir, own[1]);
       return slot === "" ? [] : [slot];
     }
-    return [
-      line.replace(
-        PROJECT_SLOT_TOKEN,
-        (_token, name) => readProjectSlot(slotsDir, name)
-      )
-    ];
+    return [line.replace(PROJECT_SLOT_TOKEN, (_token, name) => readProjectSlot(slotsDir, name))];
   }).join("\n");
 }
 
@@ -7931,9 +7838,7 @@ function coreDirOf(repoRoot) {
 function assertNoSourceCollision(kind, coreNames, projectNames) {
   const shared = coreNames.filter((name) => projectNames.includes(name));
   if (shared.length > 0) {
-    throw new Error(
-      `${kind} name collision: ${shared.join(", ")} exists in both the core and the project; rename the project ${kind}`
-    );
+    throw new Error(`${kind} name collision: ${shared.join(", ")} exists in both the core and the project; rename the project ${kind}`);
   }
 }
 function hookNamesIn(dir) {
@@ -7946,29 +7851,15 @@ function skillNamesIn(dir) {
 }
 function assertSourceRootsDisjoint(repoRoot) {
   const coreDir = coreDirOf(repoRoot);
-  assertNoSourceCollision(
-    "skill",
-    skillNamesIn(path2.join(coreDir, "skills")),
-    skillNamesIn(path2.join(repoRoot, PROJECT_SKILLS_DIR))
-  );
-  assertNoSourceCollision(
-    "hook",
-    hookNamesIn(path2.join(coreDir, "hooks")),
-    hookNamesIn(path2.join(repoRoot, PROJECT_HOOKS_DIR))
-  );
+  assertNoSourceCollision("skill", skillNamesIn(path2.join(coreDir, "skills")), skillNamesIn(path2.join(repoRoot, PROJECT_SKILLS_DIR)));
+  assertNoSourceCollision("hook", hookNamesIn(path2.join(coreDir, "hooks")), hookNamesIn(path2.join(repoRoot, PROJECT_HOOKS_DIR)));
 }
 function readCoreHashes(projectRoot) {
-  const entries = readDirFiles(path2.join(projectRoot, INSTALLED_CORE_DIR), "").map((entry) => [
-    entry.path,
-    createHash("sha256").update(entry.content).digest("hex")
-  ]).sort(([first], [second]) => first < second ? -1 : 1);
+  const entries = readDirFiles(path2.join(projectRoot, INSTALLED_CORE_DIR), "").map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
   return new Map(entries);
 }
 function skillRoots(repoRoot) {
-  return [
-    path2.join(coreDirOf(repoRoot), "skills"),
-    path2.join(repoRoot, PROJECT_SKILLS_DIR)
-  ];
+  return [path2.join(coreDirOf(repoRoot), "skills"), path2.join(repoRoot, PROJECT_SKILLS_DIR)];
 }
 function findSkillDir(roots, name) {
   return [roots].flat().find((root) => fs2.existsSync(path2.join(root, name, "SKILL.md")));
@@ -8001,48 +7892,26 @@ function withProjectHooks(neutral, binding) {
   const declared = binding.hooks ?? {};
   const roleHooks = declared.roles ?? {};
   for (const role of Object.keys(roleHooks)) {
-    if (neutral.roles[role] === void 0)
-      throw new Error(
-        `${PROJECT_HOOKS_ORIGIN} \u203A roles names role "${role}", which roles.yaml does not declare`
-      );
+    if (neutral.roles[role] === void 0) throw new Error(`${PROJECT_HOOKS_ORIGIN} \u203A roles names role "${role}", which roles.yaml does not declare`);
   }
   const projectHooks = new Set(
-    [
-      ...declared.global ?? [],
-      ...declared.session_start ?? [],
-      ...declared.stop ?? [],
-      ...Object.values(roleHooks).flat()
-    ].map(hookNameOf)
+    [...declared.global ?? [], ...declared.session_start ?? [], ...declared.stop ?? [], ...Object.values(roleHooks).flat()].map(hookNameOf)
   );
   const roles = Object.fromEntries(
-    Object.entries(neutral.roles).map(([role, config]) => [
-      role,
-      {
-        ...config,
-        hooks: [...config.hooks ?? [], ...roleHooks[role] ?? []]
-      }
-    ])
+    Object.entries(neutral.roles).map(([role, config]) => [role, { ...config, hooks: [...config.hooks ?? [], ...roleHooks[role] ?? []] }])
   );
   return {
     ...neutral,
     roles,
     global_hooks: mergeHookList(neutral.global_hooks, declared.global),
-    global_start_hooks: mergeHookList(
-      neutral.global_start_hooks,
-      declared.session_start
-    ),
+    global_start_hooks: mergeHookList(neutral.global_start_hooks, declared.session_start),
     project_stop_hooks: declared.stop ?? [],
     project_global_hooks: declared.global ?? [],
     project_role_hooks: roleHooks,
     project_hooks: projectHooks
   };
 }
-var REVIEW_PANEL_ROLES = [
-  "reviewer",
-  "reviewer-security",
-  "design-reviewer",
-  "finding-verifier"
-];
+var REVIEW_PANEL_ROLES = ["reviewer", "reviewer-security", "design-reviewer", "finding-verifier"];
 var AGENT_ROLES = [
   "leader",
   "implementer",
@@ -8060,32 +7929,20 @@ var CODEX_MODES_DIR = ".codex/agent-modes";
 var MODE_SOURCES_DIR = "modes";
 var CLAUDE_MODEL_ALIAS = /^claude-([a-z]+)-/;
 var CLAUDE_EXPLORE = "Explore";
-var LAUNCHED_ROLES = [
-  ...AGENT_ROLES.filter((role) => role !== "leader"),
-  "explore"
-];
+var LAUNCHED_ROLES = [...AGENT_ROLES.filter((role) => role !== "leader"), "explore"];
 function claudeModelAlias(neutral, claude, role) {
   const slug = claude.tiers[neutral.roles[role].tier];
   const alias = slug?.match(CLAUDE_MODEL_ALIAS)?.[1];
   if (alias === void 0)
-    throw new Error(
-      `.agent-factory/core/providers/claude.yaml maps the ${role} tier to "${slug}", which names no Agent model alias`
-    );
+    throw new Error(`.agent-factory/core/providers/claude.yaml maps the ${role} tier to "${slug}", which names no Agent model alias`);
   return alias;
 }
 function claudeLaunchModels(neutral, claude) {
-  return Object.fromEntries(
-    LAUNCHED_ROLES.map((role) => [
-      role,
-      claudeModelAlias(neutral, claude, role)
-    ])
-  );
+  return Object.fromEntries(LAUNCHED_ROLES.map((role) => [role, claudeModelAlias(neutral, claude, role)]));
 }
 var claudeExploreLaunch = (exploreModel) => `an \`Agent\` call to the built-in \`${CLAUDE_EXPLORE}\` with \`model: "${exploreModel}"\` and \`run_in_background: false\`; that model is the explore role's \`roles.yaml\` tier (the built-in agent has no agent file and so no tier of its own: without that model it runs on the session model)`;
 function claudeLaunchModelRule(launchModels) {
-  const lines = LAUNCHED_ROLES.map(
-    (role) => `  - \`${role === "explore" ? CLAUDE_EXPLORE : role}\`: \`model: "${launchModels[role]}"\``
-  );
+  const lines = LAUNCHED_ROLES.map((role) => `  - \`${role === "explore" ? CLAUDE_EXPLORE : role}\`: \`model: "${launchModels[role]}"\``);
   const rule = `ALWAYS pass the \`Agent\` tool's \`model\` on every sub-agent launch, set to the launched role's alias below (its \`roles.yaml\` tier mapped through \`.agent-factory/core/providers/claude.yaml\` \u203A \`tiers\`), and NEVER pass an effort override. \`${CLAUDE_EXPLORE}\` is launched with ${claudeExploreLaunch(launchModels.explore)}.`;
   return [rule, ...lines].join("\n");
 }
@@ -8134,54 +7991,32 @@ function resolveRoleIncludes(body, readInclude) {
   return body.split("\n").map((line) => {
     const name = includeNameOf(line);
     if (name === null) return line;
-    if (!INCLUDE_NAME.test(name))
-      throw new Error(`invalid role include name "${name}"`);
+    if (!INCLUDE_NAME.test(name)) throw new Error(`invalid role include name "${name}"`);
     const included = readInclude(name);
-    if (hasIncludeLine(included))
-      throw new Error(
-        `nested include: .agent-factory/core/roles/${name}.md contains an include line`
-      );
+    if (hasIncludeLine(included)) throw new Error(`nested include: .agent-factory/core/roles/${name}.md contains an include line`);
     return included.replace(/^\n+/, "").replace(/\s+$/, "");
   }).join("\n");
 }
 function roleIncludeReader(rolesDir) {
   return (name) => {
     const file = path2.join(rolesDir, `${name}.md`);
-    if (!fs2.existsSync(file))
-      throw new Error(
-        `unknown include "${name}": .agent-factory/core/roles/${name}.md does not exist`
-      );
+    if (!fs2.existsSync(file)) throw new Error(`unknown include "${name}": .agent-factory/core/roles/${name}.md does not exist`);
     return fs2.readFileSync(file, "utf8");
   };
 }
 function readRoleBody(coreDir, role) {
   const rolesDir = path2.join(coreDir, "roles");
-  return resolveRoleIncludes(
-    fs2.readFileSync(path2.join(rolesDir, `${role}.md`), "utf8"),
-    roleIncludeReader(rolesDir)
-  );
+  return resolveRoleIncludes(fs2.readFileSync(path2.join(rolesDir, `${role}.md`), "utf8"), roleIncludeReader(rolesDir));
 }
 function renderProjectText(text, binding, file, slotsDir) {
   const withSlots = slotsDir === void 0 ? text : renderProjectSlots(text, slotsDir);
-  return renderProjectTokens(
-    renderProjectBlocks(withSlots, binding, PROJECT_BLOCK_RENDERERS, file),
-    binding,
-    file
-  );
+  return renderProjectTokens(renderProjectBlocks(withSlots, binding, PROJECT_BLOCK_RENDERERS, file), binding, file);
 }
 var INLINE_INCLUDE_TOKEN = /\{\{include:[a-z0-9-]+\}\}/g;
 function renderRole(coreDir, role, binding, providerTokens, batch) {
   const file = `.agent-factory/core/roles/${role}.md`;
   const rendered = renderBatchText(
-    renderRoleBody(
-      renderProjectText(
-        readRoleBody(coreDir, role),
-        binding,
-        file,
-        batch.slotsDir
-      ),
-      providerTokens
-    ),
+    renderRoleBody(renderProjectText(readRoleBody(coreDir, role), binding, file, batch.slotsDir), providerTokens),
     batch
   );
   assertTokensResolved(rendered.replace(INLINE_INCLUDE_TOKEN, ""), file);
@@ -8192,16 +8027,7 @@ function buildModeFiles(coreDir, binding, providerTokens, modesDir, batch) {
   if (!fs2.existsSync(sourcesDir)) return [];
   return readDirFiles(sourcesDir, MODE_SOURCES_DIR).filter((entry) => entry.path.endsWith(".md")).map((entry) => ({
     path: `${modesDir}${entry.path.slice(MODE_SOURCES_DIR.length)}`,
-    content: Buffer.from(
-      renderRole(
-        coreDir,
-        entry.path.slice(0, -".md".length),
-        binding,
-        providerTokens,
-        batch
-      ),
-      "utf8"
-    )
+    content: Buffer.from(renderRole(coreDir, entry.path.slice(0, -".md".length), binding, providerTokens, batch), "utf8")
   }));
 }
 function skillTokens(provider, roleTokens) {
@@ -8214,13 +8040,7 @@ function skillTokens(provider, roleTokens) {
 function renderSkillText(entry, name, tokens, binding, batch) {
   const text = entry.content.toString("utf8");
   if (!PROCESS_SKILLS.includes(name)) return renderRoleBody(text, tokens.skill);
-  const rendered = renderBatchText(
-    renderRoleBody(
-      renderProjectText(text, binding, entry.path, batch.slotsDir),
-      tokens.process
-    ),
-    batch
-  );
+  const rendered = renderBatchText(renderRoleBody(renderProjectText(text, binding, entry.path, batch.slotsDir), tokens.process), batch);
   assertTokensResolved(rendered, entry.path);
   return rendered;
 }
@@ -8229,33 +8049,18 @@ function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
   const skillsRoot = findSkillDir(skillsRoots, name) ?? skillsRoots[0];
   return readDirFiles(path2.join(skillsRoot, name), sourceDir).map((entry) => ({
     path: `${outputDir}/${name}${entry.path.slice(sourceDir.length)}`,
-    content: Buffer.from(
-      renderSkillText(entry, name, tokens, binding, batch),
-      "utf8"
-    )
+    content: Buffer.from(renderSkillText(entry, name, tokens, binding, batch), "utf8")
   }));
 }
 function listGeneratedSkills(skillsRoots) {
-  const names = skillsRoots.filter((skillsRoot) => fs2.existsSync(skillsRoot)).flatMap(
-    (skillsRoot) => fs2.readdirSync(skillsRoot).filter(
-      (name) => fs2.statSync(path2.join(skillsRoot, name)).isDirectory()
-    )
-  );
+  const names = skillsRoots.filter((skillsRoot) => fs2.existsSync(skillsRoot)).flatMap((skillsRoot) => fs2.readdirSync(skillsRoot).filter((name) => fs2.statSync(path2.join(skillsRoot, name)).isDirectory()));
   return [...new Set(names)].sort();
 }
 function renderInstructions(harnessDir, binding) {
-  return renderProjectText(
-    readText(path2.join(harnessDir, "instructions.md")),
-    binding,
-    "harness/instructions.md"
-  );
+  return renderProjectText(readText(path2.join(harnessDir, "instructions.md")), binding, "harness/instructions.md");
 }
 function renderRule(harnessDir, app, binding) {
-  return renderProjectText(
-    readText(path2.join(harnessDir, "rules", `${app}.md`)),
-    binding,
-    `harness/rules/${app}.md`
-  );
+  return renderProjectText(readText(path2.join(harnessDir, "rules", `${app}.md`)), binding, `harness/rules/${app}.md`);
 }
 var SETTINGS_PLANS_DIRECTORY = ".claude/plans";
 var SETTINGS_MAIN_AGENT = "leader";
@@ -8283,10 +8088,7 @@ function unionOf(...lists) {
   return [...new Set(lists.flat())];
 }
 function mergeRoleSkills(rolesYamlRole, binding, role) {
-  const skills = unionOf(
-    rolesYamlRole.skills ?? [],
-    binding.role_skills?.[role] ?? []
-  );
+  const skills = unionOf(rolesYamlRole.skills ?? [], binding.role_skills?.[role] ?? []);
   const batchSkills = {};
   const sources = [
     [ROLES_ORIGIN, rolesYamlRole.batch_skills ?? {}],
@@ -8296,9 +8098,7 @@ function mergeRoleSkills(rolesYamlRole, binding, role) {
     for (const [batch, names] of Object.entries(declared)) {
       for (const name of names) {
         if (!skills.includes(name)) {
-          throw new Error(
-            `${origin} role "${role}" batch "${batch}" names skill "${name}", which is not in the role's skills`
-          );
+          throw new Error(`${origin} role "${role}" batch "${batch}" names skill "${name}", which is not in the role's skills`);
         }
       }
       batchSkills[batch] = unionOf(batchSkills[batch] ?? [], names);
@@ -8312,18 +8112,13 @@ function withProjectRoleSkills(neutral, binding, repoRoot) {
     [PROJECT_BATCH_SKILLS_ORIGIN, binding.role_batch_skills]
   ]) {
     for (const role of Object.keys(declared ?? {})) {
-      if (neutral.roles[role] === void 0)
-        throw new Error(
-          `${origin} names role "${role}", which .agent-factory/core/roles.yaml does not declare`
-        );
+      if (neutral.roles[role] === void 0) throw new Error(`${origin} names role "${role}", which .agent-factory/core/roles.yaml does not declare`);
     }
   }
   for (const [role, names] of Object.entries(binding.role_skills ?? {})) {
     for (const name of names) {
       if (findSkillDir(skillRoots(repoRoot), name) === void 0) {
-        throw new Error(
-          `${PROJECT_SKILLS_ORIGIN} role "${role}" registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`
-        );
+        throw new Error(`${PROJECT_SKILLS_ORIGIN} role "${role}" registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
       }
     }
   }
@@ -8347,12 +8142,7 @@ var PROCESS_SKILLS = [
 var HARNESS_ENVIRONMENT = {
   id: HARNESS_ENVIRONMENT_ID,
   label: "Harness",
-  skills: [
-    {
-      topic: "plan review of the exploration note (leader only)",
-      names: ["plan-audit"]
-    }
-  ],
+  skills: [{ topic: "plan review of the exploration note (leader only)", names: ["plan-audit"] }],
   batch: {
     green_batches: "one per coherent area",
     strategy: "Harness prose: green batches \u2192 review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `*.test.mjs` \u2192 one batch per harness area \u2192 close",
@@ -8386,18 +8176,9 @@ function environmentsWithHarness(binding) {
   const { harness } = binding.tests.verification;
   if (harness === void 0) return binding.environments;
   const environment = harnessEnvironmentOf(binding);
-  if (environment === void 0)
-    throw new Error(
-      "project binding: harness.docs is missing, required when tests.verification.harness is set"
-    );
-  const lint = binding.ci.lint_files.replace(
-    LINT_FILES_PLACEHOLDER,
-    "harness scripts"
-  );
-  return [
-    ...binding.environments,
-    { ...environment, test_command: harness, checks: [harness, lint] }
-  ];
+  if (environment === void 0) throw new Error("project binding: harness.docs is missing, required when tests.verification.harness is set");
+  const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, "harness scripts");
+  return [...binding.environments, { ...environment, test_command: harness, checks: [harness, lint] }];
 }
 function skillsCell(skills) {
   return skills.map(({ topic, names }) => `${topic}: ${names.join(", ")}`).join(CELL_ITEM_SEPARATOR);
@@ -8421,10 +8202,7 @@ function renderEnvironmentConfigBlock(binding) {
 function bindingTextBlock(dottedKey) {
   return (binding) => resolveProjectKey(binding, dottedKey).replace(/\s+$/, "");
 }
-var EXPLORE_ENVIRONMENTS_HEADER = [
-  "| Signal in the idea | Environment |",
-  "|---|---|"
-];
+var EXPLORE_ENVIRONMENTS_HEADER = ["| Signal in the idea | Environment |", "|---|---|"];
 var ENVIRONMENT_PATHS_HEADER = ["| Path prefix | Environment |", "|---|---|"];
 function withoutTrailingSlash(value) {
   return value.replace(/\/$/, "");
@@ -8436,27 +8214,18 @@ function renderExploreEnvironmentsBlock(binding) {
   return [...EXPLORE_ENVIRONMENTS_HEADER, ...rows].join("\n");
 }
 function renderEnvironmentPathsBlock(binding) {
-  const rows = environmentsWithHarness(binding).map(
-    (environment) => `| ${codeList(environment.paths)} | ${environment.id} |`
-  );
+  const rows = environmentsWithHarness(binding).map((environment) => `| ${codeList(environment.paths)} | ${environment.id} |`);
   return [...ENVIRONMENT_PATHS_HEADER, ...rows].join("\n");
 }
 function renderBatchStrategiesBlock(binding) {
-  const rows = environmentsWithHarness(binding).map(
-    ({ id, batch }) => `| ${id} | ${batch.green_batches} | ${batch.strategy} | ${batch.parallel} |`
-  );
+  const rows = environmentsWithHarness(binding).map(({ id, batch }) => `| ${id} | ${batch.green_batches} | ${batch.strategy} | ${batch.parallel} |`);
   return [...BATCH_STRATEGIES_HEADER, ...rows].join("\n");
 }
 function renderTestCommandsBlock(binding) {
-  const rows = binding.test_commands.map(
-    ({ label, command }) => `| ${label} | \`${command}\` |`
-  );
+  const rows = binding.test_commands.map(({ label, command }) => `| ${label} | \`${command}\` |`);
   return [...TEST_COMMANDS_HEADER, ...rows].join("\n");
 }
-var ENVIRONMENT_CHECKS_HEADER = [
-  "| Env | Unit projects | UI root | Checks |",
-  "|-----|---------------|---------|--------|"
-];
+var ENVIRONMENT_CHECKS_HEADER = ["| Env | Unit projects | UI root | Checks |", "|-----|---------------|---------|--------|"];
 var TEST_KINDS_HEADER = [
   "| Kind | Environment | Files | Skill | Before | Checks | Run | Dir | In session | Captures | UI |",
   "|------|-------------|-------|-------|--------|--------|-----|-----|------------|----------|----|"
@@ -8495,9 +8264,7 @@ var PROJECT_BLOCK_RENDERERS = {
   "report-doubt-template": bindingTextBlock("reports.templates.doubt"),
   "explore-environments": renderExploreEnvironmentsBlock,
   "environment-paths": renderEnvironmentPathsBlock,
-  "ci-local-hook-coverage": bindingTextBlock(
-    "ci.templates.local_hook_coverage"
-  )
+  "ci-local-hook-coverage": bindingTextBlock("ci.templates.local_hook_coverage")
 };
 var GITATTRIBUTES_BEGIN = "# BEGIN harness-generated (managed by .agent-factory/bin/build.mjs)";
 var GITATTRIBUTES_END = "# END harness-generated";
@@ -8573,22 +8340,18 @@ function buildAgentFrontmatter(role, neutral, claude, repoRoot) {
   lines.push(`description: ${roleConfig.description}`);
   lines.push(`model: ${model}`);
   lines.push(`color: ${roleConfig.color}`);
-  if (roleConfig.permission_mode)
-    lines.push(`permissionMode: ${roleConfig.permission_mode}`);
+  if (roleConfig.permission_mode) lines.push(`permissionMode: ${roleConfig.permission_mode}`);
   lines.push(`maxTurns: ${roleConfig.max_turns}`);
   if (effortValue !== void 0) lines.push(`effort: ${effortValue}`);
   if (roleConfig.tools) lines.push(`tools: ${roleConfig.tools}`);
-  if (roleConfig.disallowed_tools)
-    lines.push(`disallowedTools: ${roleConfig.disallowed_tools}`);
+  if (roleConfig.disallowed_tools) lines.push(`disallowedTools: ${roleConfig.disallowed_tools}`);
   lines.push("hooks:");
   lines.push("  PreToolUse:");
   lines.push(`    - matcher: "${claude.hook_matchers.join("|")}"`);
   lines.push("      hooks:");
   for (const hook of neutral.hooks) {
     lines.push("        - type: command");
-    lines.push(
-      `          command: "${roleHookCommand(hook, claude, repoRoot)}"`
-    );
+    lines.push(`          command: "${roleHookCommand(hook, claude, repoRoot)}"`);
   }
   return `---
 ${lines.join("\n")}
@@ -8601,9 +8364,7 @@ var PROJECT_SKILLS_NONE = "None registered for this role in `.agent-factory/core
 function readSkillDescription(repoRoot, name, binding) {
   const skillFile = findSkillFile(repoRoot, name);
   if (!fs2.existsSync(skillFile)) {
-    throw new Error(
-      `.agent-factory/core/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`
-    );
+    throw new Error(`.agent-factory/core/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
   }
   const relPath = `.agents/skills/${name}/SKILL.md`;
   const frontmatter = readText(skillFile).match(/^---\n([\s\S]*?)\n---\n/);
@@ -8612,9 +8373,7 @@ function readSkillDescription(repoRoot, name, binding) {
   try {
     metadata = (0, import_yaml2.parse)(frontmatter[1]);
   } catch (error) {
-    throw new Error(
-      `${relPath} has invalid YAML frontmatter: ${error.message}`
-    );
+    throw new Error(`${relPath} has invalid YAML frontmatter: ${error.message}`);
   }
   for (const field of ["name", "description"]) {
     const value = metadata?.[field];
@@ -8626,14 +8385,11 @@ function readSkillDescription(repoRoot, name, binding) {
   return description.replace(/\s+/g, " ").trim();
 }
 function renderProjectSkillsSection(repoRoot, skills, skillsDir, binding) {
-  if (skills.length === 0)
-    return `${PROJECT_SKILLS_HEADING}
+  if (skills.length === 0) return `${PROJECT_SKILLS_HEADING}
 
 ${PROJECT_SKILLS_NONE}
 `;
-  const lines = skills.map(
-    (name) => `- \`${name}\` \u2014 ${readSkillDescription(repoRoot, name, binding)} \u2014 \`${skillsDir}/${name}/SKILL.md\``
-  );
+  const lines = skills.map((name) => `- \`${name}\` \u2014 ${readSkillDescription(repoRoot, name, binding)} \u2014 \`${skillsDir}/${name}/SKILL.md\``);
   return `${PROJECT_SKILLS_HEADING}
 
 ${PROJECT_SKILLS_INTRO}
@@ -8649,16 +8405,12 @@ function isPlainMapping(value) {
 function readRoleBatchSkills(role, roleConfig, skillsSourceDirs) {
   const declared = roleConfig.batch_skills ?? {};
   if (!isPlainMapping(declared))
-    throw new Error(
-      `.agent-factory/core/roles.yaml role "${role}" \`batch_skills\` must map each batch to a list of skill names`
-    );
+    throw new Error(`.agent-factory/core/roles.yaml role "${role}" \`batch_skills\` must map each batch to a list of skill names`);
   const registered = roleConfig.skills ?? [];
   const batches = {};
   for (const [batch, skills] of Object.entries(declared)) {
     if (!Array.isArray(skills) || skills.some((name) => typeof name !== "string" || name.trim() === "")) {
-      throw new Error(
-        `.agent-factory/core/roles.yaml role "${role}" batch_skills "${batch}" must be a list of skill names`
-      );
+      throw new Error(`.agent-factory/core/roles.yaml role "${role}" batch_skills "${batch}" must be a list of skill names`);
     }
     for (const name of skills) {
       if (!registered.includes(name)) {
@@ -8678,10 +8430,7 @@ function readRoleBatchSkills(role, roleConfig, skillsSourceDirs) {
 }
 function readBatchSkills(neutral, skillsSourceDirs) {
   return Object.fromEntries(
-    Object.entries(neutral.roles).map(([role, roleConfig]) => [
-      role,
-      readRoleBatchSkills(role, roleConfig, skillsSourceDirs)
-    ])
+    Object.entries(neutral.roles).map(([role, roleConfig]) => [role, readRoleBatchSkills(role, roleConfig, skillsSourceDirs)])
   );
 }
 function lineIndentBefore(text, offset) {
@@ -8690,14 +8439,9 @@ function lineIndentBefore(text, offset) {
 }
 function renderBatchSkillsTokens(text, batchSkills, skillsDir, referencedBatches) {
   return text.replace(BATCH_SKILLS_TOKEN, (token, role, batch, offset) => {
-    if (!Object.hasOwn(batchSkills, role))
-      throw new Error(
-        `${token} names role "${role}", which .agent-factory/core/roles.yaml does not declare`
-      );
+    if (!Object.hasOwn(batchSkills, role)) throw new Error(`${token} names role "${role}", which .agent-factory/core/roles.yaml does not declare`);
     if (!Object.hasOwn(batchSkills[role], batch)) {
-      throw new Error(
-        `${token} names batch "${batch}", which role "${role}" does not declare in its batch_skills`
-      );
+      throw new Error(`${token} names batch "${batch}", which role "${role}" does not declare in its batch_skills`);
     }
     referencedBatches.add(`${role}.${batch}`);
     const names = batchSkills[role][batch];
@@ -8726,12 +8470,7 @@ function batchSkillsContext(neutral, repoRoot, skillsDir) {
   };
 }
 function renderBatchText(text, batch) {
-  return renderBatchSkillsTokens(
-    text,
-    batch.skills,
-    batch.skillsDir,
-    batch.referenced
-  );
+  return renderBatchSkillsTokens(text, batch.skills, batch.skillsDir, batch.referenced);
 }
 function appendProjectSkills(body, section) {
   return `${body.replace(/\s+$/, "")}
@@ -8741,9 +8480,7 @@ ${section}`;
 function readHookList(neutral, repoRoot, key, label) {
   const hooks = neutral[key] ?? [];
   if (!Array.isArray(hooks) || hooks.some((name) => typeof name !== "string" || name.trim() === "")) {
-    throw new Error(
-      `.agent-factory/core/roles.yaml \`${key}\` must be a list of hook names`
-    );
+    throw new Error(`.agent-factory/core/roles.yaml \`${key}\` must be a list of hook names`);
   }
   for (const name of hooks) {
     if (hookFileOf(repoRoot, neutral.project_hooks, name) === void 0) {
@@ -8765,13 +8502,7 @@ function dispatchProjectHookLine(hook) {
   return ["run_project_hook", `${name}${HOOK_EXTENSION}`, ...args].join(" ");
 }
 function dispatchRoleArms(roleHooks) {
-  const arms = Object.entries(roleHooks).filter(([, hooks]) => hooks.length > 0).map(
-    ([role, hooks]) => [
-      `  ${role})`,
-      ...hooks.map((hook) => `    ${dispatchProjectHookLine(hook)}`),
-      "    ;;"
-    ].join("\n")
-  );
+  const arms = Object.entries(roleHooks).filter(([, hooks]) => hooks.length > 0).map(([role, hooks]) => [`  ${role})`, ...hooks.map((hook) => `    ${dispatchProjectHookLine(hook)}`), "    ;;"].join("\n"));
   return arms.length === 0 ? "" : `case "$agent_type" in
 ${arms.join("\n")}
 esac
@@ -8786,9 +8517,7 @@ function renderCodexDispatch(dispatch, neutral) {
     [CODEX_DISPATCH_ROLE_MARKER, roleArms]
   ]) {
     if (content !== "" && !dispatch.includes(marker)) {
-      throw new Error(
-        `${CODEX_DISPATCH_SOURCE} has no \`${marker.trim()}\` line where the project hooks of ${PROJECT_HOOKS_ORIGIN} are dispatched`
-      );
+      throw new Error(`${CODEX_DISPATCH_SOURCE} has no \`${marker.trim()}\` line where the project hooks of ${PROJECT_HOOKS_ORIGIN} are dispatched`);
     }
   }
   return dispatch.replace(CODEX_DISPATCH_GLOBAL_MARKER, () => globalLines).replace(CODEX_DISPATCH_ROLE_MARKER, () => roleArms);
@@ -8796,10 +8525,7 @@ function renderCodexDispatch(dispatch, neutral) {
 function codexDispatchRunsHook(dispatch, name) {
   const caseStart = dispatch.search(CODEX_DISPATCH_CASE);
   const beforeCase = caseStart < 0 ? dispatch : dispatch.slice(0, caseStart);
-  const hookLine = new RegExp(
-    `^\\s*(?:[A-Za-z_]\\w*=\\S*\\s+)*run_hook\\s+${escapeRegExp(name)}\\.sh\\s*$`,
-    "m"
-  );
+  const hookLine = new RegExp(`^\\s*(?:[A-Za-z_]\\w*=\\S*\\s+)*run_hook\\s+${escapeRegExp(name)}\\.sh\\s*$`, "m");
   return hookLine.test(beforeCase);
 }
 function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
@@ -8811,27 +8537,12 @@ function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
     }
   }
 }
-var readGlobalSessionHooks = (neutral, repoRoot) => readHookList(
-  neutral,
-  repoRoot,
-  "global_session_hooks",
-  "global session hook"
-);
+var readGlobalSessionHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_session_hooks", "global session hook");
 var readGlobalStartHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_start_hooks", "global start hook");
 var readProjectStopHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "project_stop_hooks", "stop hook");
-var readGlobalHandbackHooks = (neutral, repoRoot) => readHookList(
-  neutral,
-  repoRoot,
-  "global_handback_hooks",
-  "global handback hook"
-);
+var readGlobalHandbackHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_handback_hooks", "global handback hook");
 var SETTINGS_HANDBACK_MATCHER = "SubagentHandback";
-var SETTINGS_SESSION_EVENTS = [
-  "UserPromptSubmit",
-  "Stop",
-  "SubagentStart",
-  "SubagentStop"
-];
+var SETTINGS_SESSION_EVENTS = ["UserPromptSubmit", "Stop", "SubagentStart", "SubagentStop"];
 var SETTINGS_START_EVENT = "SessionStart";
 var SETTINGS_STOP_EVENT = "Stop";
 function commandHooks(hookNames, claude) {
@@ -8841,34 +8552,19 @@ function commandHooks(hookNames, claude) {
   }));
 }
 function settingsHookEntry(hookNames, claude) {
-  return {
-    matcher: claude.hook_matchers[0],
-    hooks: commandHooks(hookNames, claude)
-  };
+  return { matcher: claude.hook_matchers[0], hooks: commandHooks(hookNames, claude) };
 }
 function sessionHookEvents(sessionHooks, claude) {
   if (sessionHooks.length === 0) return {};
-  return Object.fromEntries(
-    SETTINGS_SESSION_EVENTS.map((event) => [
-      event,
-      [{ hooks: commandHooks(sessionHooks, claude) }]
-    ])
-  );
+  return Object.fromEntries(SETTINGS_SESSION_EVENTS.map((event) => [event, [{ hooks: commandHooks(sessionHooks, claude) }]]));
 }
 function handbackHookEntries(handbackHooks, claude) {
   if (handbackHooks.length === 0) return [];
-  return [
-    {
-      matcher: SETTINGS_HANDBACK_MATCHER,
-      hooks: commandHooks(handbackHooks, claude)
-    }
-  ];
+  return [{ matcher: SETTINGS_HANDBACK_MATCHER, hooks: commandHooks(handbackHooks, claude) }];
 }
 function startHookEvent(startHooks, claude) {
   if (startHooks.length === 0) return {};
-  return {
-    [SETTINGS_START_EVENT]: [{ hooks: commandHooks(startHooks, claude) }]
-  };
+  return { [SETTINGS_START_EVENT]: [{ hooks: commandHooks(startHooks, claude) }] };
 }
 function postToolHookEvent(postToolHooks, claude) {
   if (postToolHooks.length === 0) return {};
@@ -8878,50 +8574,27 @@ function readSettingsEnv(claude) {
   const env = claude.env ?? {};
   const isMapping = typeof env === "object" && env !== null && !Array.isArray(env);
   if (!isMapping || Object.values(env).some((value) => typeof value !== "string")) {
-    throw new Error(
-      ".agent-factory/core/providers/claude.yaml `env` must be a mapping of variable names to string values"
-    );
+    throw new Error(".agent-factory/core/providers/claude.yaml `env` must be a mapping of variable names to string values");
   }
   return env;
 }
 function readSettingsPermissionsAllow(claude) {
   const allow = claude.permissions_allow ?? [];
   if (!Array.isArray(allow) || allow.some((rule) => typeof rule !== "string" || rule.trim() === "")) {
-    throw new Error(
-      ".agent-factory/core/providers/claude.yaml `permissions_allow` must be a list of permission rules"
-    );
+    throw new Error(".agent-factory/core/providers/claude.yaml `permissions_allow` must be a list of permission rules");
   }
   return allow;
 }
 function withStopHooks(events, stopHooks, claude) {
   if (stopHooks.length === 0) return events;
-  return {
-    ...events,
-    [SETTINGS_STOP_EVENT]: [
-      ...events[SETTINGS_STOP_EVENT] ?? [],
-      { hooks: commandHooks(stopHooks, claude) }
-    ]
-  };
+  return { ...events, [SETTINGS_STOP_EVENT]: [...events[SETTINGS_STOP_EVENT] ?? [], { hooks: commandHooks(stopHooks, claude) }] };
 }
-function buildSettings(neutralRoles, {
-  globalHooks,
-  postHooks,
-  sessionHooks,
-  handbackHooks = [],
-  startHooks,
-  stopHooks = []
-}, claude) {
-  const preToolHooks = [
-    ...globalHooks,
-    ...neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? []
-  ];
+function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, handbackHooks = [], startHooks, stopHooks = [] }, claude) {
+  const preToolHooks = [...globalHooks, ...neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? []];
   const env = readSettingsEnv(claude);
   const allow = readSettingsPermissionsAllow(claude);
   const events = {
-    PreToolUse: [
-      settingsHookEntry(preToolHooks, claude),
-      ...handbackHookEntries(handbackHooks, claude)
-    ],
+    PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
     ...postToolHookEvent([...postHooks, ...sessionHooks], claude),
     ...sessionHookEvents(sessionHooks, claude),
     ...startHookEvent(startHooks, claude)
@@ -8937,9 +8610,7 @@ function buildSettings(neutralRoles, {
 `;
 }
 function applyGitattributes(current, ruleApps) {
-  const marker = new RegExp(
-    `\\n?${escapeRegExp(GITATTRIBUTES_BEGIN)}[\\s\\S]*?${escapeRegExp(GITATTRIBUTES_END)}\\n?`
-  );
+  const marker = new RegExp(`\\n?${escapeRegExp(GITATTRIBUTES_BEGIN)}[\\s\\S]*?${escapeRegExp(GITATTRIBUTES_END)}\\n?`);
   let base = current.replace(marker, "");
   if (!base.endsWith("\n")) base += "\n";
   const block = `${[GITATTRIBUTES_BEGIN, ...gitattributesEntries(ruleApps), GITATTRIBUTES_END].join("\n")}
@@ -8948,9 +8619,7 @@ function applyGitattributes(current, ruleApps) {
 ${block}`;
 }
 function applyGitignore(current) {
-  const marker = new RegExp(
-    `\\n?${escapeRegExp(GITIGNORE_BEGIN)}[\\s\\S]*?${escapeRegExp(GITIGNORE_END)}\\n?`
-  );
+  const marker = new RegExp(`\\n?${escapeRegExp(GITIGNORE_BEGIN)}[\\s\\S]*?${escapeRegExp(GITIGNORE_END)}\\n?`);
   let base = current.replace(marker, "");
   if (!base.endsWith("\n")) base += "\n";
   const block = `${[GITIGNORE_BEGIN, ...GITIGNORE_ENTRIES, GITIGNORE_END].join("\n")}
@@ -9002,11 +8671,7 @@ function perDeveloperConnectors(binding) {
 }
 function connectorsNote(binding) {
   const { tracker, ci } = binding;
-  const connectors = [
-    tracker.name,
-    ci.forge,
-    ...binding.product.per_developer_connectors
-  ].join(", ");
+  const connectors = [tracker.name, ci.forge, ...binding.product.per_developer_connectors].join(", ");
   return `Connect your own MCP connectors (${connectors}) in Codex \u2014 the harness declares none. Name the ${tracker.name} connector \`${tracker.connector}\` and the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (\`mcp__${tracker.connector}__\u2026\`, \`mcp__${ci.forge_connector}__\u2026\`); ${perDeveloperConnectors(binding)} is configured per developer.`;
 }
 function reviewPanelLensAppendix(role, binding) {
@@ -9024,11 +8689,7 @@ function sessionKindRuns(binding) {
   return binding.tests.kinds.filter((kind) => kind.in_session === true || kind.captures === true).map((kind) => kind.run);
 }
 function implementerHarnessRunsNote(binding) {
-  const {
-    harness_build: build,
-    harness_check: check,
-    harness_test: test
-  } = binding.tests.verification;
+  const { harness_build: build, harness_check: check, harness_test: test } = binding.tests.verification;
   const commands = [build, check, test].filter((command) => command !== void 0).map((command) => `\`${command}\``);
   if (commands.length === 0) return "";
   const list = commands.length === 1 ? commands[0] : `${commands.slice(0, -1).join(", ")} and ${commands.at(-1)}`;
@@ -9176,12 +8837,8 @@ ${value}'''`;
 }
 function buildCodexConfig(neutral, codex) {
   const lines = [];
-  lines.push(
-    `model = ${tomlString(codex.tiers[neutral.roles[CODEX_MAIN_AGENT].tier])}`
-  );
-  lines.push(
-    `model_reasoning_effort = ${tomlString(codex.effort[neutral.roles[CODEX_MAIN_AGENT].effort])}`
-  );
+  lines.push(`model = ${tomlString(codex.tiers[neutral.roles[CODEX_MAIN_AGENT].tier])}`);
+  lines.push(`model_reasoning_effort = ${tomlString(codex.effort[neutral.roles[CODEX_MAIN_AGENT].effort])}`);
   lines.push("");
   lines.push("[agents]");
   lines.push(`max_depth = ${CODEX_AGENTS_MAX_DEPTH}`);
@@ -9190,9 +8847,7 @@ function buildCodexConfig(neutral, codex) {
     lines.push(`[agents.${role}]`);
     lines.push(`description = ${tomlString(CODEX_ROLE_DESCRIPTIONS[role])}`);
     lines.push(`model = ${tomlString(codex.tiers[neutral.roles[role].tier])}`);
-    lines.push(
-      `model_reasoning_effort = ${tomlString(codex.effort[neutral.roles[role].effort])}`
-    );
+    lines.push(`model_reasoning_effort = ${tomlString(codex.effort[neutral.roles[role].effort])}`);
     lines.push(`config_file = "./agents/${role}.toml"`);
   }
   return `${lines.join("\n")}
@@ -9205,23 +8860,12 @@ function listSkillsAsAlternatives(skills) {
 }
 function renderCodexAppendix(role, neutral, appendices) {
   const skills = neutral.roles[role].skills ?? [];
-  return renderRoleBody(appendices[role], {
-    "{{role-skills}}": listSkillsAsAlternatives(skills)
-  });
+  return renderRoleBody(appendices[role], { "{{role-skills}}": listSkillsAsAlternatives(skills) });
 }
 function buildCodexRoleBody(role, neutral, repoRoot, binding, batch) {
-  const body = renderRole(
-    coreDirOf(repoRoot),
-    role,
-    binding,
-    CODEX_ROLE_TOKENS,
-    batch
-  );
+  const body = renderRole(coreDirOf(repoRoot), role, binding, CODEX_ROLE_TOKENS, batch);
   const skills = neutral.roles[role].skills ?? [];
-  return appendProjectSkills(
-    body,
-    renderProjectSkillsSection(repoRoot, skills, CODEX_SKILLS_DIR, binding)
-  );
+  return appendProjectSkills(body, renderProjectSkillsSection(repoRoot, skills, CODEX_SKILLS_DIR, binding));
 }
 function buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices, batch) {
   const model = codex.tiers[neutral.roles[role].tier];
@@ -9234,10 +8878,7 @@ function buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices
   lines.push(`sandbox_mode = ${tomlString(sandboxMode)}`);
   if (role !== CODEX_MAIN_AGENT) {
     const body = buildCodexRoleBody(role, neutral, repoRoot, binding, batch);
-    const instructions = composeRoleInstructions(
-      body,
-      renderCodexAppendix(role, neutral, appendices)
-    );
+    const instructions = composeRoleInstructions(body, renderCodexAppendix(role, neutral, appendices));
     lines.push(`developer_instructions = ${tomlMultiline(instructions)}`);
   }
   if (CODEX_NETWORK_ROLES.includes(role)) {
@@ -9251,21 +8892,14 @@ function readTextOrEmpty(absPath) {
 }
 function loadNeutralRoles(repoRoot, binding) {
   assertSourceRootsDisjoint(repoRoot);
-  const core = (0, import_yaml2.parse)(
-    readText(path2.join(coreDirOf(repoRoot), "roles.yaml"))
-  );
-  return withProjectHooks(
-    withProjectRoleSkills(core, binding, repoRoot),
-    binding
-  );
+  const core = (0, import_yaml2.parse)(readText(path2.join(coreDirOf(repoRoot), "roles.yaml")));
+  return withProjectHooks(withProjectRoleSkills(core, binding, repoRoot), binding);
 }
 function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
   const harnessDir = path2.join(repoRoot, "harness");
   const coreDir = coreDirOf(repoRoot);
   const neutral = loadNeutralRoles(repoRoot, binding);
-  const codex = (0, import_yaml2.parse)(
-    readText(path2.join(coreDir, "providers", "codex.yaml"))
-  );
+  const codex = (0, import_yaml2.parse)(readText(path2.join(coreDir, "providers", "codex.yaml")));
   const appendices = renderCodexRoleAppendices(binding);
   const batch = batchSkillsContext(neutral, repoRoot, CODEX_SKILLS_DIR);
   const files = [];
@@ -9276,52 +8910,22 @@ function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
   for (const role of CODEX_AGENT_ROLES) {
     files.push({
       path: `.codex/agents/${role}.toml`,
-      content: Buffer.from(
-        buildCodexAgentToml(
-          role,
-          neutral,
-          codex,
-          repoRoot,
-          binding,
-          appendices,
-          batch
-        ),
-        "utf8"
-      )
+      content: Buffer.from(buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices, batch), "utf8")
     });
   }
-  const leaderBody = buildCodexRoleBody(
-    CODEX_MAIN_AGENT,
-    neutral,
-    repoRoot,
-    binding,
-    batch
-  );
+  const leaderBody = buildCodexRoleBody(CODEX_MAIN_AGENT, neutral, repoRoot, binding, batch);
   files.push({
     path: ".codex/agents/leader.md",
-    content: Buffer.from(
-      composeRoleInstructions(leaderBody, appendices.leader),
-      "utf8"
-    )
+    content: Buffer.from(composeRoleInstructions(leaderBody, appendices.leader), "utf8")
   });
-  files.push(
-    ...buildModeFiles(
-      coreDir,
-      binding,
-      CODEX_ROLE_TOKENS,
-      CODEX_MODES_DIR,
-      batch
-    )
-  );
+  files.push(...buildModeFiles(coreDir, binding, CODEX_ROLE_TOKENS, CODEX_MODES_DIR, batch));
   files.push({
     path: ".codex/hooks.json",
     content: Buffer.from(CODEX_HOOKS_JSON, "utf8")
   });
   const dispatch = readText(path2.join(coreDir, "hooks", "codex-dispatch.sh"));
   assertCodexDispatchRunsGlobalHooks(
-    readGlobalHooks(neutral, repoRoot).filter(
-      (name) => !neutral.project_hooks.has(name)
-    ),
+    readGlobalHooks(neutral, repoRoot).filter((name) => !neutral.project_hooks.has(name)),
     dispatch
   );
   files.push({
@@ -9332,50 +8936,27 @@ function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
   const skillsRoots = skillRoots(repoRoot);
   const codexSkillTokens = skillTokens(codex, CODEX_ROLE_TOKENS);
   for (const name of listGeneratedSkills(skillsRoots)) {
-    files.push(
-      ...buildSkillFiles(
-        skillsRoots,
-        name,
-        CODEX_SKILLS_DIR,
-        codexSkillTokens,
-        binding,
-        batch
-      )
-    );
+    files.push(...buildSkillFiles(skillsRoots, name, CODEX_SKILLS_DIR, codexSkillTokens, binding, batch));
   }
   assertBatchesReferenced(batch.skills, batch.referenced);
   files.push({
     path: "AGENTS.md",
-    content: Buffer.from(
-      renderCodexAgentsAppendix(binding) + renderInstructions(harnessDir, binding),
-      "utf8"
-    )
+    content: Buffer.from(renderCodexAgentsAppendix(binding) + renderInstructions(harnessDir, binding), "utf8")
   });
   for (const app of ruleAppsFromBinding(binding)) {
     files.push({
       path: `apps/${app}/AGENTS.md`,
-      content: Buffer.from(
-        stripFrontmatter(renderRule(harnessDir, app, binding)),
-        "utf8"
-      )
+      content: Buffer.from(stripFrontmatter(renderRule(harnessDir, app, binding)), "utf8")
     });
   }
   files.push({
     path: ".gitignore",
-    content: Buffer.from(
-      applyGitignore(readTextOrEmpty(path2.join(repoRoot, ".gitignore"))),
-      "utf8"
-    )
+    content: Buffer.from(applyGitignore(readTextOrEmpty(path2.join(repoRoot, ".gitignore"))), "utf8")
   });
   return {
     files,
     deletions: [],
-    managedDirs: [
-      ".codex/agents",
-      CODEX_MODES_DIR,
-      ".codex/hooks",
-      ".codex/skills"
-    ]
+    managedDirs: [".codex/agents", CODEX_MODES_DIR, ".codex/hooks", ".codex/skills"]
   };
 }
 function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
@@ -9393,43 +8974,19 @@ function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
   const builtinRoles = claude.builtin_roles ?? [];
   for (const role of AGENT_ROLES) {
     if (builtinRoles.includes(role)) continue;
-    const frontmatter = buildAgentFrontmatter(
-      role,
-      neutral.roles[role],
-      claude,
-      repoRoot
-    );
+    const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude, repoRoot);
     const body = renderRole(coreDir, role, binding, roleTokens, batch);
-    const skillsSection = renderProjectSkillsSection(
-      repoRoot,
-      neutral.roles[role].skills ?? [],
-      CLAUDE_SKILLS_DIR,
-      binding
-    );
+    const skillsSection = renderProjectSkillsSection(repoRoot, neutral.roles[role].skills ?? [], CLAUDE_SKILLS_DIR, binding);
     files.push({
       path: `.claude/agents/${role}.md`,
-      content: Buffer.from(
-        frontmatter + appendProjectSkills(body, skillsSection),
-        "utf8"
-      )
+      content: Buffer.from(frontmatter + appendProjectSkills(body, skillsSection), "utf8")
     });
   }
-  files.push(
-    ...buildModeFiles(coreDir, binding, roleTokens, CLAUDE_MODES_DIR, batch)
-  );
+  files.push(...buildModeFiles(coreDir, binding, roleTokens, CLAUDE_MODES_DIR, batch));
   const skillsRoots = skillRoots(repoRoot);
   const claudeSkillTokens = skillTokens(claude, roleTokens);
   for (const name of listGeneratedSkills(skillsRoots)) {
-    files.push(
-      ...buildSkillFiles(
-        skillsRoots,
-        name,
-        CLAUDE_SKILLS_DIR,
-        claudeSkillTokens,
-        binding,
-        batch
-      )
-    );
+    files.push(...buildSkillFiles(skillsRoots, name, CLAUDE_SKILLS_DIR, claudeSkillTokens, binding, batch));
   }
   assertBatchesReferenced(batch.skills, batch.referenced);
   for (const app of ruleApps) {
@@ -9458,30 +9015,16 @@ function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
   });
   files.push({
     path: "CLAUDE.md",
-    content: Buffer.from(
-      renderClaudeInstructionsAppendix(binding) + renderInstructions(harnessDir, binding),
-      "utf8"
-    )
+    content: Buffer.from(renderClaudeInstructionsAppendix(binding) + renderInstructions(harnessDir, binding), "utf8")
   });
   files.push({
     path: ".gitattributes",
-    content: Buffer.from(
-      applyGitattributes(
-        readTextOrEmpty(path2.join(repoRoot, ".gitattributes")),
-        ruleApps
-      ),
-      "utf8"
-    )
+    content: Buffer.from(applyGitattributes(readTextOrEmpty(path2.join(repoRoot, ".gitattributes")), ruleApps), "utf8")
   });
   return {
     files,
     deletions: [".claude/commands", ".claude/hooks"],
-    managedDirs: [
-      ".claude/agents",
-      CLAUDE_MODES_DIR,
-      ".claude/skills",
-      ".claude/rules"
-    ]
+    managedDirs: [".claude/agents", CLAUDE_MODES_DIR, ".claude/skills", ".claude/rules"]
   };
 }
 function buildAgentFactoryBinding(binding) {
@@ -9493,10 +9036,7 @@ function buildAgentFactoryBinding(binding) {
       unit_projects: environment.tests.unit_projects
     })),
     tests: {
-      unit: {
-        files: binding.tests.unit.files,
-        run_file: binding.tests.unit.run_file
-      },
+      unit: { files: binding.tests.unit.files, run_file: binding.tests.unit.run_file },
       support: binding.tests.support,
       ui_evidence_dir: binding.tests.ui_evidence_dir,
       kinds: binding.tests.kinds.map((kind) => ({
@@ -9507,14 +9047,9 @@ function buildAgentFactoryBinding(binding) {
         in_session: kind.in_session,
         captures: kind.captures
       })),
-      verification: {
-        package_typecheck: binding.tests.verification.package_typecheck
-      }
+      verification: { package_typecheck: binding.tests.verification.package_typecheck }
     },
-    ci: {
-      lint_files: binding.ci.lint_files,
-      format_files: binding.ci.format_files
-    }
+    ci: { lint_files: binding.ci.lint_files, format_files: binding.ci.format_files }
   };
   return `${JSON.stringify(output, null, "	")}
 `;
@@ -9527,10 +9062,7 @@ function buildManifest(repoRoot) {
     files: [
       ...claude.files,
       ...codex.files,
-      {
-        path: ".agent-factory/binding.json",
-        content: Buffer.from(buildAgentFactoryBinding(binding), "utf8")
-      }
+      { path: ".agent-factory/binding.json", content: Buffer.from(buildAgentFactoryBinding(binding), "utf8") }
     ],
     deletions: [...claude.deletions, ...codex.deletions],
     managedDirs: [...claude.managedDirs, ...codex.managedDirs]
@@ -9582,9 +9114,7 @@ if (isMain()) {
   const repoRoot = repositoryRoot(process.cwd());
   const manifest = buildManifest(repoRoot);
   writeManifest(repoRoot, manifest);
-  console.log(
-    `harness:build -> ${manifest.files.length} files written, retired ${manifest.deletions.join(", ")}`
-  );
+  console.log(`harness:build -> ${manifest.files.length} files written, retired ${manifest.deletions.join(", ")}`);
 }
 
 // scripts/check.mjs

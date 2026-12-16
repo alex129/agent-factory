@@ -570,6 +570,7 @@ export const PROJECT_BLOCK_RENDERERS = {
 	'test-commands': renderTestCommandsBlock,
 	'report-summary-template': bindingTextBlock('reports.templates.summary'),
 	'report-follow-up-template': bindingTextBlock('reports.templates.follow_up'),
+	'report-doubt-template': bindingTextBlock('reports.templates.doubt'),
 	'explore-environments': renderExploreEnvironmentsBlock,
 	'environment-paths': renderEnvironmentPathsBlock,
 	'ci-local-hook-coverage': bindingTextBlock('ci.templates.local_hook_coverage'),

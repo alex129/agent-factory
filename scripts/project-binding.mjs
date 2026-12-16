@@ -145,7 +145,7 @@ const BINDING_SCHEMA = shape({
 		set_state: { ...STRING, optional: true },
 		create: { ...STRING, optional: true },
 	}),
-	reports: OBJECT,
+	reports: shape({ templates: shape({ doubt: STRING }) }),
 	telemetry: shape({ receiver_id: STRING, events_log: STRING }),
 });
 
@@ -167,6 +167,7 @@ const UNKNOWN_KEY_HINTS = {
 
 const MISSING_KEY_HINTS = {
 	'environments[].ui.source': "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
+	'reports.templates.doubt': 'add reports.templates.doubt; see the template project.yaml',
 };
 
 const TYPE_NAMES = {
