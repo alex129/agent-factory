@@ -8143,15 +8143,7 @@ function withProjectRoleSkills(neutral, binding, repoRoot) {
   );
   return { ...neutral, roles };
 }
-var PROCESS_SKILLS = [
-  "task",
-  "deliver-pr",
-  "code-review-pr",
-  "plan-audit",
-  "explore",
-  "create-issue",
-  "setup"
-];
+var PROCESS_SKILLS = ["task", "deliver-pr", "code-review-pr", "plan-audit", "explore", "create-issue", "setup"];
 var HARNESS_ENVIRONMENT = {
   id: HARNESS_ENVIRONMENT_ID,
   label: "Harness",

@@ -410,15 +410,7 @@ function withProjectRoleSkills(neutral, binding, repoRoot) {
 	return { ...neutral, roles };
 }
 
-export const PROCESS_SKILLS = [
-	'task',
-	'deliver-pr',
-	'code-review-pr',
-	'plan-audit',
-	'explore',
-	'create-issue',
-	'setup',
-];
+export const PROCESS_SKILLS = ['task', 'deliver-pr', 'code-review-pr', 'plan-audit', 'explore', 'create-issue', 'setup'];
 
 export const HARNESS_ENVIRONMENT = {
 	id: HARNESS_ENVIRONMENT_ID,

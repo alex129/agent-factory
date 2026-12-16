@@ -156,7 +156,7 @@ Every comment the delivery posts (Doubt, Follow-ups, unapproved end, known failu
 
 ## Watch
 
-Subscribe to the pull request's activity when the provider offers it (`subscribe_pr_activity` with owner, repo and number in a Claude Code remote session); Review comments in later turns handles the events. Without one (a local CLI session, Codex), the summary states that no subscription exists and that review comments are handled when the user asks in a later turn.
+Subscribe to the pull request's activity when the provider offers it (`subscribe_pr_activity` with owner, repo and number in a Claude Code remote session); Review comments in later turns handles the events, the merged one before the leader unsubscribes (step 5). Without one (a local CLI session, Codex), the summary states that no subscription exists and that review comments are handled when the user asks in a later turn.
 
 ## Review comments in later turns
 
@@ -167,7 +167,8 @@ The events and the user's request reach the leader's session. **The leader**:
    {{project-if:tracker.project}} The issue of a Follow-up answered «crea la issue» is created in project `{{project:tracker.project}}`.
 3. A person's comment that asks to remember or document something becomes a `[{{project:tracker.labels.harness}}]` {{project:tracker.name}} issue, through the Harness issues rule of `review.md` › Handle the panel verdict.
 4. For a stacked pull request whose blocker merged since the last turn: re-point the base to `{{project:ci.base_branch}}` (confirm the forge's automatic retarget) and note the retarget in a comment.
-5. Rewrites the result file and relaunches the deliverer.
+5. For a merged pull request (one closed without merge moves nothing), right before `unsubscribe_pr_activity`, and skipped when the project has no issue tracker («none»): for the issue, or each issue of a multi-entry block, read its state with {{project:tracker.read}}; when it is not already "{{project:tracker.states.done}}", move it there with {{project:tracker.set_state}} and note it in ONE chat line. One already in that state changes nothing.
+6. Rewrites the result file and relaunches the deliverer.
 
 **The relaunched deliverer** makes the pending commits of the list, runs Base sync, pushes, runs the CI loop and UI evidence until green again (only when the pull request is not a draft; one that stays a draft after an unapproved round skips them), updates the body from the result file, and replies to every human comment with what changed and the commit (a Follow-up done names its number). It reports the CI result in the summary.
 
