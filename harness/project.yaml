@@ -245,7 +245,7 @@ reports:
     not_measured: not measured (<reason>)
     session_label: Claude session
     review_label: Review
-    review_approved: Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel.
+    review_approved: "Approved by the panel at <sha> (rounds: <n>). Commits after <sha> were not reviewed by the panel."
     review_unapproved: Not approved — <reason>
     unapproved_comment_heading: Unapproved review — round <n>
     unapproved_comment_request: To ask for another round of fixes for these findings, write on this PR that the pending findings of the block are to be fixed.
@@ -266,13 +266,23 @@ reports:
       **What was touched:** <areas, one line>
       **Where to look first:** <1–2 key files and why>
     follow_up: |-
-      ### N. <short title> (<report and finding, or file:line and evidence>)
-      What: 1–2 lines and a concrete example.
-      Why not here: <the hard signal that applies>.
-      Options (best first):
-        a) <option> — Recommended. Size <S/M/L>.
-        b) <option>. Size <…>.
-      Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.
+      ### 🔧 N. <short title> (<report and finding, or file:line and evidence>)
+      - **What:** <1–2 lines> — today X; it should Y
+      - **Why not here:** <the hard signal that applies>
+      - **Options:**
+        - **a) <option> — Recommended** · Size <S/M/L>
+        - b) <option> · Size <…>
+
+      _Answer «implement follow-up N» to do it in this PR, «create the issue» to open it, or «do nothing» to drop it; without an answer nothing is created._
+    doubt: |-
+      ### ❓ Doubt: <title>
+      **Question:** <one line>
+      - **a)** <option> ← taken
+      - **b)** <option>
+
+      **Context:** <1–2 lines>
+      **Recommendation:** a) — <why>
+      _Answer «a» or «b» in this thread._
 
 telemetry:
   receiver_id: agent-factory-otel-receiver
