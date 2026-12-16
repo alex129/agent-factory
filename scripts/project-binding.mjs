@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { isMap, isSeq, parse as parseYamlText, parseDocument, YAMLMap } from 'yaml';
+import { isMap, isScalar as isYamlScalar, isSeq, parse as parseYamlText, parseDocument, YAMLMap } from 'yaml';
 import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
 
@@ -385,11 +385,57 @@ function findRetiredKey(doc, segments) {
 	return found;
 }
 
+function rewriteReferences(doc, replacementFor, changes) {
+	let rewritten = false;
+	const walk = (node, location) => {
+		if (isYamlScalar(node)) {
+			if (typeof node.value !== 'string') return;
+			const value = node.value.replace(PROJECT_TOKEN, (token, dottedKey) => {
+				const replacement = replacementFor(dottedKey);
+				if (replacement === undefined) return token;
+				changes.push(`rewrote ${location}: ${token} -> ${replacement}`);
+				return replacement;
+			});
+			if (value !== node.value) {
+				node.value = value;
+				rewritten = true;
+			}
+		} else if (isMap(node)) {
+			for (const pair of node.items) walk(pair.value, location === '' ? String(pair.key.value) : `${location}.${pair.key.value}`);
+		} else if (isSeq(node)) {
+			node.items.forEach((item, index) => {
+				walk(item, `${location}[${(isMap(item) ? item.get('id') : undefined) ?? index}]`);
+			});
+		}
+	};
+	walk(doc.contents, '');
+	return rewritten;
+}
+
+function dottedLabel(label) {
+	return label.replace(/\[([^\]]*)\]/g, '.$1');
+}
+
 function applyRetiredKeys(doc, changes) {
 	let modified = false;
 	for (const retired of RETIRED_KEYS) {
 		for (const { path: oldPath, holderPath, label } of findRetiredKey(doc, retired.key.split('.'))) {
+			const oldKey = dottedLabel(label);
 			if (retired.renamedTo === undefined) {
+				const before = doc.toJS();
+				modified =
+					rewriteReferences(
+						doc,
+						(dottedKey) => {
+							if (dottedKey !== oldKey) return undefined;
+							try {
+								return resolveProjectKey(before, dottedKey);
+							} catch {
+								return undefined;
+							}
+						},
+						changes,
+					) || modified;
 				doc.deleteIn(oldPath);
 				changes.push(`removed ${label}`);
 				modified = true;
@@ -404,6 +450,8 @@ function applyRetiredKeys(doc, changes) {
 			doc.setIn(newPath, doc.getIn(oldPath, true));
 			doc.deleteIn(oldPath);
 			changes.push(`renamed ${label} -> ${retired.renamedTo}`);
+			const newKey = [...oldKey.split('.').slice(0, base.length === 0 ? 0 : -1), retired.renamedTo].join('.');
+			rewriteReferences(doc, (dottedKey) => (dottedKey === oldKey ? `{{project:${newKey}}}` : undefined), changes);
 			modified = true;
 		}
 	}
