@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -15,7 +15,7 @@ import {
 	PACKAGE_DIR,
 	runCli,
 } from '../scripts/fixture-project.mjs';
-import { build, check, latestTag, main, update } from './agent-factory.mjs';
+import { build, CORE_ENTRIES, check, latestTag, main, update } from './agent-factory.mjs';
 
 after(disposeFixtureProjects);
 
@@ -620,5 +620,30 @@ describe('update migration of the binding', () => {
 		const binding = parseYaml(readText(root, 'harness/project.yaml'));
 		assert.equal(typeof binding.reports.templates.doubt, 'string');
 		assert.equal(runCli(['check'], root).status, 0);
+	});
+});
+
+describe('npm package contents', () => {
+	test('should list every core entry when the package is packed', () => {
+		const output = execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+			cwd: PACKAGE_DIR,
+			encoding: 'utf8',
+			env: { ...process.env, npm_config_offline: 'true' },
+		});
+		const packed = JSON.parse(output)[0].files.map((file) => file.path);
+		assert.ok(packed.includes('defaults.yaml'));
+		for (const entry of CORE_ENTRIES) {
+			const listed = packed.some((path) => path === entry || path.startsWith(`${entry}/`));
+			assert.ok(listed, `${entry} is missing from the package`);
+			const tracked = execFileSync('git', ['ls-files', entry], {
+				cwd: PACKAGE_DIR,
+				encoding: 'utf8',
+			})
+				.split('\n')
+				.filter((path) => path && !path.endsWith('.test.mjs'));
+			for (const path of tracked) {
+				assert.ok(packed.includes(path), `${path} is missing from the package`);
+			}
+		}
 	});
 });
