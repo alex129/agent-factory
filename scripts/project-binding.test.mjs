@@ -1915,6 +1915,30 @@ describe('environment tables of the process skills', () => {
 		);
 	});
 
+	test('should render the merged pull request issue-done step into the deliver-pr skill for every provider', () => {
+		const root = createRepoCopy();
+		const done = resolveProjectKey(rawRealBinding(), 'tracker.states.done');
+		const read = resolveProjectKey(rawRealBinding(), 'tracker.read');
+		const setState = resolveProjectKey(rawRealBinding(), 'tracker.set_state');
+		const expected = [
+			'For a merged pull request (one closed without merge moves nothing), right before `unsubscribe_pr_activity`',
+			'skipped when the project has no issue tracker («none»)',
+			`read its state with ${read}`,
+			`when it is not already "${done}", move it there with ${setState}`,
+		];
+		const skills = [
+			fileOf(buildClaudeManifest(root), '.claude/skills/deliver-pr/SKILL.md'),
+			fileOf(buildCodexManifest(root), '.codex/skills/deliver-pr/SKILL.md'),
+		];
+		assert.deepEqual(
+			skills.map((skill) => expected.map((phrase) => skill.includes(phrase))),
+			[
+				[true, true, true, true],
+				[true, true, true, true],
+			],
+		);
+	});
+
 	test('should render a new environment into the generated process skills with no source edit', () => {
 		const root = createRepoCopy();
 		cpSync(join(root, 'harness', 'rules', 'web.md'), join(root, 'harness', 'rules', `${NEW_ENVIRONMENT}.md`));
