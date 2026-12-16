@@ -7625,7 +7625,7 @@ var BINDING_SCHEMA = shape({
   tests: TESTS_SCHEMA,
   migrations: MIGRATIONS_SCHEMA,
   ci: shape({ forge: STRING, forge_connector: STRING }),
-  graph: OBJECT,
+  graph: optional(OBJECT),
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },
@@ -7635,11 +7635,11 @@ var BINDING_SCHEMA = shape({
     issue_prefix: STRING,
     connector: STRING,
     project: { ...STRING, optional: true },
-    read: { ...STRING, optional: true },
-    children: { ...STRING, optional: true },
-    find: { ...STRING, optional: true },
-    set_state: { ...STRING, optional: true },
-    create: { ...STRING, optional: true }
+    read: STRING,
+    children: STRING,
+    find: STRING,
+    set_state: STRING,
+    create: STRING
   }),
   reports: shape({ templates: shape({ doubt: STRING }) }),
   telemetry: shape({ receiver_id: STRING, events_log: STRING })
@@ -7851,11 +7851,17 @@ function childOf(value, segment) {
   }
   return { found: false };
 }
+var MissingProjectKeyError = class extends Error {
+  constructor(key) {
+    super(`unknown project key "${key}"`);
+    this.key = key;
+  }
+};
 function resolveProjectKey(binding, dottedKey) {
   let value = binding;
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
-    if (!step.found) throw new Error(`unknown project key "${dottedKey}"`);
+    if (!step.found) throw new MissingProjectKeyError(dottedKey);
     value = step.child;
   }
   if (isScalar(value)) return String(value);
