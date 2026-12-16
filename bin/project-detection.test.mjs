@@ -184,3 +184,48 @@ describe('deriveTelemetry', () => {
 		assert.equal(telemetry.events_log, '~/.cache/acme-shop/otel-events.jsonl');
 	});
 });
+
+describe('detectProject formatter and migrations', () => {
+	function createProject(label, files) {
+		const root = createTempDir(label);
+		gitInit(root);
+		writeText(root, 'package-lock.json', '{}\n');
+		writeJson(root, 'package.json', { name: 'solo' });
+		for (const file of files) writeText(root, file, '{}\n');
+		return root;
+	}
+
+	test('should detect prettier commands with the package manager runner when only a prettier config exists', () => {
+		const { binding } = detectProject(createProject('af-detect-prettier', ['.prettierrc']));
+		assert.equal(binding.ci.pre_commit_format, 'npx prettier --write');
+		assert.equal(binding.ci.format_files, 'npx prettier --write <file> <file> …');
+		assert.equal(binding.ci.lint_files, 'npx prettier --check <file> <file> …');
+	});
+
+	test('should format with prettier and lint with eslint when both configs exist', () => {
+		const { binding } = detectProject(createProject('af-detect-both', ['.prettierrc', 'eslint.config.js']));
+		assert.equal(binding.ci.format_files, 'npx prettier --write <file> <file> …');
+		assert.equal(binding.ci.lint_files, 'npx eslint <file> <file> …');
+	});
+
+	test('should detect no formatter commands when no formatter config exists', () => {
+		const { binding } = detectProject(createProject('af-detect-none', []));
+		assert.equal(binding.ci?.format_files, undefined);
+		assert.equal(binding.ci?.lint_files, undefined);
+	});
+
+	test('should detect prisma migrations when the prisma migrations folder exists', () => {
+		const { binding } = detectProject(createProject('af-detect-prisma', ['prisma/migrations/a.sql']));
+		assert.deepEqual(binding.migrations, { tool: 'prisma', folder: 'prisma/migrations/' });
+	});
+
+	test('should detect drizzle migrations when the drizzle folder exists', () => {
+		const { binding } = detectProject(createProject('af-detect-drizzle', ['drizzle/a.sql']));
+		assert.deepEqual(binding.migrations, { tool: 'drizzle', folder: 'drizzle/' });
+	});
+
+	test('should detect no migrations when no migrations folder exists', () => {
+		const { binding } = detectProject(createProject('af-detect-nomig', []));
+		assert.equal(binding.migrations, undefined);
+	});
+});

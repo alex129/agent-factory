@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -168,5 +169,14 @@ describe('applyInitAnswers', () => {
 		applyInitAnswers(root, RESOLVED, answers);
 		assert.doesNotThrow(() => loadProjectBinding(root));
 		assert.doesNotThrow(() => validateProjectBinding(readBinding(root)));
+	});
+});
+
+describe('createPrompter', () => {
+	test('should throw cancelled when the user cancels a prompt', () => {
+		const script =
+			"import('./bin/init-answers.mjs').then(async (m) => { try { await m.createPrompter().text({ message: 'x' }); } catch (error) { console.log('ERR:' + error.message); } })";
+		const result = spawnSync(process.execPath, ['-e', script], { cwd: PACKAGE_DIR, input: '\x03', encoding: 'utf8' });
+		assert.match(result.stdout, /ERR:init cancelled/);
 	});
 });
