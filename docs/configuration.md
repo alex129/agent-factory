@@ -31,7 +31,7 @@ The binding holds every fact of the project that the generic flow reads. The bui
 | `tests` | mapping (strict) | yes | See [`tests`](#tests) |
 | `migrations` | mapping | yes | See [`migrations`](#migrations) |
 | `ci` | mapping | yes | `forge`, `forge_connector` (strings) are validated; see [the other `ci` keys](#keys-the-core-reads-beyond-the-schema) |
-| `graph` | mapping | no | Code-graph commands (any shape) |
+| `graph` | mapping | no | Code-graph commands; absent means the project has no code graph and the generated texts never name one |
 | `conventions` | list of string | yes | Repository-wide convention docs |
 | `code_roots` | list of string | yes | Path prefixes that hold source code; the write guards protect them |
 | `tracker` | mapping | yes | `name`, `issue_prefix`, `connector`, `read`, `children`, `find`, `set_state`, `create` (strings) required; `project` (string, the tracker project new issues go to) optional |
@@ -131,7 +131,7 @@ These are not type-checked (except `reports.templates.doubt`, which is required 
 | `ci` | `forge_cli`, `forge_url`, `service`, `contributing_doc`, `install`, `workflows`, `workflow_files`, `jobs`, `names`, `labels`, `watch_runner`, `base_branch`, `main_branch`, `pre_commit`, `format_files`, `lint_files`, `review_excluded_paths`, and the templates and texts the delivery posts |
 | `tracker` | `team`, `branch_prefix`, `labels` (`harness`, `feature`, `improvement`, `bug`, `refactor`, `chore`), `states` (`in_progress`, `in_review`, `done`, `canceled`, `backlog`, `todo`, `triage`); `done` is also the state the session moves the issue to when its delivered pull request is merged and the merged event reaches that session (one subscribed to its activity, e.g. a Claude Code remote session), otherwise nothing moves |
 | `reports` | `language`, `language_name`, `sections`, `texts`, `templates` (`summary`, `follow_up`, `doubt`, `rollback`); the core adds the ✅/❌ icon before `texts.review_approved` and `texts.review_unapproved`, which must not start with one |
-| `graph` | `unpack`, `install`, `install_fallback`, `branch`, `local`, `covers` (`unpack` and `covers` are guarded in the core text and optional; a `graph` lacking them builds and the text skips the step) |
+| `graph` | `setup`, `install`, `install_fallback` (optional), `covers` (`setup` and `covers` are guarded in the core text and optional; a `graph` lacking them builds and the text skips the step) |
 | `design` | `system`, `tokens`, `conventions`, `components`, `styles` |
 
 ## Tokens in the sources
@@ -141,6 +141,7 @@ These are not type-checked (except `reports.templates.doubt`, which is required 
 | `{{project:<dotted.key>}}` | The value: a scalar, or a list of scalars joined with `, `; a segment after a list of entries with an `id` selects the entry (`environments.web.paths`) |
 | `{{project-block:<name>}}` on its own line | A generated block (`environment-config`, `batch-strategies`, `test-commands`, `test-kinds`, …) |
 | `{{project-if:<dotted.key>}} <text>` | Keeps `<text>` only when the key exists and is not empty |
+| `{{project-unless:<dotted.key>}} <text>` | Keeps `<text>` only when the key is missing or empty |
 | `{{project-slot:<name>}}` | The content of `harness/slots/<name>.md`, or nothing |
 
 ## Defaults and retired keys
