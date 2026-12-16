@@ -1,0 +1,59 @@
+reports:
+  language: en
+  language_name: English
+  progress_clean: none
+  sections:
+    summary: Summary
+    rollback: Rollback
+    follow_ups: Follow-ups
+    metrics: Metrics
+    impacted_areas: Impacted areas tested
+    follow_ups_comment: Follow-ups pending your review
+    harness_issues: Harness issues
+  texts:
+    known_failure: Blocked by a known failure of the base branch
+    repair_pr: Repair PR
+    no_open_repair_pr: no open repair PR
+    no_repair_pr: no repair PR
+    flaky_preexisting: pre-existing flaky test
+    not_measured: not measured (<reason>)
+    session_label: Claude session
+    review_label: Review
+    review_approved: "Approved by the panel at <sha> (rounds: <n>). Commits after <sha> were not reviewed by the panel."
+    review_unapproved: Not approved — <reason>
+    unapproved_comment_heading: Unapproved review — round <n>
+    unapproved_comment_request: To ask for another round of fixes for these findings, write on this PR that the pending findings of the block are to be fixed.
+    ready_to_merge: Ready to merge.
+  not_assessed: not assessed — <reason>
+  none: None
+  templates:
+    rollback: |-
+      **Level: none** — no migrations
+
+      Rollback procedure: revert the commit.
+    summary: |-
+      ## Summary
+      **What:** <1–2 lines: what now exists or changes, in product language>
+      **Why:** <1 line: the originating problem or request, with its id>
+      **For what:** <1 line: the benefit for the user or the team>
+
+      **What was touched:** <environments and areas, one line>
+      **Where to look first:** <1–2 key files and why>
+    follow_up: |-
+      ### 🔧 N. <short title> (<report and finding, or file:line and evidence>)
+      - **What:** <1–2 lines> — today X; it should Y
+      - **Why not here:** <the hard signal that applies>
+      - **Options:**
+        - **a) <option> — Recommended** · Size <S/M/L>
+        - b) <option> · Size <…>
+
+      _Answer «implement follow-up N» to do it in this PR, «create the issue» to open it, or «do nothing» to drop it; without an answer nothing is created._
+    doubt: |-
+      ### ❓ Doubt: <title>
+      **Question:** <one line>
+      - **a)** <option> ← taken
+      - **b)** <option>
+
+      **Context:** <1–2 lines>
+      **Recommendation:** a) — <why>
+      _Answer «a» or «b» in this thread._

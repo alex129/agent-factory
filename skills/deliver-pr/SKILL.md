@@ -140,12 +140,16 @@ Only when the issue touches UI and the pull request is not a draft, after the CI
 
 Four kinds of comment, the first three from the result file and the known-failure comment (`{{project:reports.texts.known_failure}}: <test> (...)`) from the result file's final run (Pull request) or the CI loop:
 
-- One comment per Doubt, as `leader.md` › Orchestration Protocol › Present final result defines it, starting with the question on one line, then the options `a)` and `b)` (the option taken marked), then the context (Title / Context / Possible solutions / What I did / Recommendation); Doubts also stay in Plan. A Decision is never a comment, except the unapproved-end comment's listing of the unresolved findings.
+- One comment per Doubt, as `leader.md` › Orchestration Protocol › Present final result defines it, in exactly this shape:
+  ```
+  {{project-block:report-doubt-template}}
+  ```
+  Doubts also stay in Plan. A Decision is never a comment, except the unapproved-end comment's listing of the unresolved findings.
 - The Follow-ups, if any, in ONE comment written in {{project:reports.language_name}}, starting with `## {{project:reports.sections.follow_ups_comment}}`, each entry in exactly this shape:
   ```
   {{project-block:report-follow-up-template}}
   ```
-  At least one option, the first marked Recomendada, ordered best to worst, the evidence in parentheses after the title. A Follow-up arising later goes in a new comment with the same heading, numbered after the last posted entry; a posted Follow-ups comment is never edited.
+  At least one option, the first option marked recommended, with the word of the project's template, ordered best to worst, the evidence in parentheses after the title. A Follow-up arising later goes in a new comment with the same heading, numbered after the last posted entry; a posted Follow-ups comment is never edited.
 - On an unapproved block verdict whose result file lists at least one unresolved finding (so a panel round exists), ONE comment written in {{project:reports.language_name}}, starting with `## {{project:reports.texts.unapproved_comment_heading}}` (`<n>` the last panel round, as the result file states it), then the verdict with its reason («no converge» when the metrics file has `end stalled`, «falta una decisión» when it has `end needs-decision`), each unresolved finding as one line `F<n> <severity> <file:line> — <claim>`, and the sentence `{{project:reports.texts.unapproved_comment_request}}`. It lists the result file's unresolved findings whatever their classification; a stalled finding stays a `Not fixed (stalled)` Decision, and a Follow-up or Doubt keeps its own comment too. An unapproved end with no unresolved finding posts none (its reason is in the review line). Never posted on an `APPROVED` delivery; a posted one is never edited. A later fix round that ends unapproved again is a new comment for its round, with the findings open then.
 
 Every comment the delivery posts (Doubt, Follow-ups, unapproved end, known failure, retarget note, later replies) ends with `<!-- claude-delivery -->` on its own line before the attribution footer, so the leader never reads it as a human answer.

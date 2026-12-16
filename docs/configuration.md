@@ -35,7 +35,7 @@ The binding holds every fact of the project that the generic flow reads. The bui
 | `conventions` | list of string | yes | Repository-wide convention docs |
 | `code_roots` | list of string | yes | Path prefixes that hold source code; the write guards protect them |
 | `tracker` | mapping | yes | `name`, `issue_prefix`, `connector` (strings) required; `project` (string, the tracker project new issues go to), `read`, `children`, `find`, `set_state`, `create` (strings) optional |
-| `reports` | mapping | yes | Language, section titles, fixed sentences and templates of the final result and the pull request (any shape) |
+| `reports` | mapping | yes | Language, section titles, fixed sentences and templates of the final result and the pull request (`templates.doubt` is required and must be a string; other keys are free); the defaults come from `defaults.yaml`, see Defaults and retired keys |
 | `telemetry` | mapping | yes | `receiver_id`, `events_log` (literal strings) |
 | `hooks` | mapping (strict) | no | See [`hooks`](#hooks) |
 | `harness` | mapping | no | `docs: {path, read_in_full}`: the docs of the built-in `harness` environment |
@@ -124,13 +124,13 @@ A name that exists both in the core and in `harness/hooks/` fails the build.
 
 ## Keys the core reads beyond the schema
 
-These are not type-checked, but the build fails with `unknown project key "<key>"` when a core token names one that is missing. The template binding carries all of them.
+These are not type-checked (except `reports.templates.doubt`, which is required and must be a string), but the build fails with `unknown project key "<key>"` when a core token names one that is missing. The template binding carries all of them except `reports`, which comes from `defaults.yaml` (see below).
 
 | Key | Holds |
 |---|---|
 | `ci` | `forge_cli`, `forge_url`, `service`, `contributing_doc`, `install`, `workflows`, `workflow_files`, `jobs`, `names`, `labels`, `watch_runner`, `base_branch`, `main_branch`, `pre_commit`, `format_files`, `lint_files`, `review_excluded_paths`, and the templates and texts the delivery posts |
 | `tracker` | `team`, `branch_prefix`, `labels` (`harness`, `feature`, `improvement`, `bug`, `refactor`, `chore`), `states` (`in_progress`, `in_review`, `done`, `canceled`, `backlog`, `todo`, `triage`) |
-| `reports` | `language`, `language_name`, `sections`, `texts`, `templates` (`summary`, `follow_up`, `rollback`); the core adds the ✅/❌ icon before `texts.review_approved` and `texts.review_unapproved`, which must not start with one |
+| `reports` | `language`, `language_name`, `sections`, `texts`, `templates` (`summary`, `follow_up`, `doubt`, `rollback`); the core adds the ✅/❌ icon before `texts.review_approved` and `texts.review_unapproved`, which must not start with one |
 | `graph` | `unpack`, `install`, `install_fallback`, `branch`, `local`, `covers` |
 | `design` | `system`, `tokens`, `conventions`, `components`, `styles` |
 
@@ -142,6 +142,12 @@ These are not type-checked, but the build fails with `unknown project key "<key>
 | `{{project-block:<name>}}` on its own line | A generated block (`environment-config`, `batch-strategies`, `test-commands`, `test-kinds`, …) |
 | `{{project-if:<dotted.key>}} <text>` | Keeps `<text>` only when the key exists and is not empty |
 | `{{project-slot:<name>}}` | The content of `harness/slots/<name>.md`, or nothing |
+
+## Defaults and retired keys
+
+`defaults.yaml` at the package root holds the keys that have a default; today the whole `reports` section. The template binding `init` writes does not carry them: `init` and `update` add every key of `defaults.yaml` the project lacks, deep through mappings, and never overwrite a value the project has (lists and scalars are never merged), so a binding always has `reports.templates.doubt` after them. Project facts never go in `defaults.yaml`.
+
+`RETIRED_KEYS` in `scripts/project-binding.mjs` is the one list of keys a release stopped using: a removed key (`{ key, hint }`) or a renamed one (`{ key, renamedTo }`; `[]` in a key matches every item of a list). `update` removes the removed keys and moves the value of a renamed key to its new name, unless the new key is already set (then it keeps both). The validator derives its «is not a known key» hints from the same list. A key that is neither in `defaults.yaml` nor retired is never touched. Each change prints as `harness/project.yaml: <change>`.
 
 ## Minimal shape
 
@@ -193,7 +199,9 @@ tracker:
   name: GitHub Issues
   issue_prefix: '#'
   connector: github
-reports: {}
+reports:
+  templates:
+    doubt: '### Doubt: <title>'
 telemetry:
   receiver_id: acme
   events_log: ~/.cache/acme/otel-events.jsonl

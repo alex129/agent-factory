@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse as parseYamlText } from 'yaml';
+import { isMap, isSeq, parse as parseYamlText, parseDocument, YAMLMap } from 'yaml';
 import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
 
@@ -145,28 +145,33 @@ const BINDING_SCHEMA = shape({
 		set_state: { ...STRING, optional: true },
 		create: { ...STRING, optional: true },
 	}),
-	reports: OBJECT,
+	reports: shape({ templates: shape({ doubt: STRING }) }),
 	telemetry: shape({ receiver_id: STRING, events_log: STRING }),
 });
 
-const UNKNOWN_KEY_HINTS = {
-	'environments[].scoped_checks': 'renamed to `checks`',
-	'environments[].ui.evidence': 'removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`',
-	'tests.red': "removed: declare the project's test runs in `tests.kinds`",
-	'tests.close': "removed: declare the project's test runs in `tests.kinds`",
-	'tests.verification.backend_unit': "removed: declare the run in `tests.kinds` or the environment's `checks`",
-	'tests.verification.web_unit': "removed: declare the run in `tests.kinds` or the environment's `checks`",
-	'tests.verification.shared': "removed: declare the run in `tests.kinds` or the environment's `checks`",
-	'tests.verification.web_typecheck_lint': "removed: declare the run in `tests.kinds` or the environment's `checks`",
-	'tests.verification.unit_file_run': 'renamed to `tests.unit.run_file`',
-	'tests.verification.stub_search_roots': 'removed: the stub search reads `code_roots`',
-	'tests.verification.root_typecheck': 'removed: delete it',
-	'tests.verification.package_filter_aliases': 'removed: delete it',
-	'tests.verification.unit_project_alias': 'removed: delete it',
-};
+export const RETIRED_KEYS = [
+	{ key: 'environments[].scoped_checks', renamedTo: 'checks' },
+	{ key: 'environments[].ui.evidence', hint: 'removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`' },
+	{ key: 'tests.red', hint: "removed: declare the project's test runs in `tests.kinds`" },
+	{ key: 'tests.close', hint: "removed: declare the project's test runs in `tests.kinds`" },
+	{ key: 'tests.verification.backend_unit', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
+	{ key: 'tests.verification.web_unit', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
+	{ key: 'tests.verification.shared', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
+	{ key: 'tests.verification.web_typecheck_lint', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
+	{ key: 'tests.verification.unit_file_run', renamedTo: 'tests.unit.run_file' },
+	{ key: 'tests.verification.stub_search_roots', hint: 'removed: the stub search reads `code_roots`' },
+	{ key: 'tests.verification.root_typecheck', hint: 'removed: delete it' },
+	{ key: 'tests.verification.package_filter_aliases', hint: 'removed: delete it' },
+	{ key: 'tests.verification.unit_project_alias', hint: 'removed: delete it' },
+];
+
+const UNKNOWN_KEY_HINTS = Object.fromEntries(
+	RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === undefined ? retired.hint : `renamed to \`${retired.renamedTo}\``]),
+);
 
 const MISSING_KEY_HINTS = {
 	'environments[].ui.source': "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
+	'reports.templates.doubt': 'add reports.templates.doubt; see the template project.yaml',
 };
 
 const TYPE_NAMES = {
@@ -334,7 +339,98 @@ export function parseProjectBinding(text) {
 export function loadProjectBinding(repoRoot) {
 	const file = path.join(repoRoot, PROJECT_BINDING_FILE);
 	if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-	return parseProjectBinding(fs.readFileSync(file, 'utf8'));
+	const text = fs.readFileSync(file, 'utf8');
+	try {
+		parseYamlText(text);
+	} catch (error) {
+		throw new Error(`${PROJECT_BINDING_FILE}: ${error.message}`);
+	}
+	return parseProjectBinding(text);
+}
+
+function addMissingDefaults(doc, defaultsMap, parentPath, changes) {
+	for (const pair of defaultsMap.items) {
+		const keyPath = [...parentPath, String(pair.key.value ?? pair.key)];
+		if (!doc.hasIn(keyPath)) {
+			doc.setIn(keyPath, pair.value);
+			changes.push(`added ${keyPath.join('.')}`);
+		} else if (isMap(pair.value) && isMap(doc.getIn(keyPath, true))) {
+			addMissingDefaults(doc, pair.value, keyPath, changes);
+		}
+	}
+}
+
+function findRetiredKey(doc, segments) {
+	const found = [];
+	const walk = (node, rest, nodePath, labels) => {
+		if (!isMap(node)) return;
+		const [segment, ...tail] = rest;
+		const isList = segment.endsWith('[]');
+		const name = isList ? segment.slice(0, -2) : segment;
+		if (!node.has(name)) return;
+		const child = node.get(name, true);
+		const childPath = [...nodePath, name];
+		if (isList) {
+			if (!isSeq(child)) return;
+			child.items.forEach((item, index) => {
+				const id = isMap(item) ? item.get('id') : undefined;
+				walk(item, tail, [...childPath, index], [...labels, `${name}[${id ?? index}]`]);
+			});
+			return;
+		}
+		if (tail.length === 0) found.push({ path: childPath, holderPath: nodePath, label: [...labels, name].join('.') });
+		else walk(child, tail, childPath, [...labels, name]);
+	};
+	walk(doc.contents, segments, [], []);
+	return found;
+}
+
+function applyRetiredKeys(doc, changes) {
+	let modified = false;
+	for (const retired of RETIRED_KEYS) {
+		for (const { path: oldPath, holderPath, label } of findRetiredKey(doc, retired.key.split('.'))) {
+			if (retired.renamedTo === undefined) {
+				doc.deleteIn(oldPath);
+				changes.push(`removed ${label}`);
+				modified = true;
+				continue;
+			}
+			const base = retired.key.includes('[]') ? holderPath : [];
+			const newPath = [...base, ...retired.renamedTo.split('.')];
+			if (doc.hasIn(newPath)) {
+				changes.push(`kept ${label} (${retired.renamedTo} already set)`);
+				continue;
+			}
+			doc.setIn(newPath, doc.getIn(oldPath, true));
+			doc.deleteIn(oldPath);
+			changes.push(`renamed ${label} -> ${retired.renamedTo}`);
+			modified = true;
+		}
+	}
+	return modified;
+}
+
+export function migrateBindingText(bindingText, defaultsText) {
+	const doc = parseDocument(bindingText);
+	if (doc.errors.length > 0) return { text: bindingText, changes: [] };
+	const changes = [];
+	let modified = applyRetiredKeys(doc, changes);
+	const defaults = parseDocument(defaultsText);
+	if (doc.contents === null) doc.contents = new YAMLMap();
+	if (isMap(doc.contents) && isMap(defaults.contents)) {
+		const before = changes.length;
+		addMissingDefaults(doc, defaults.contents, [], changes);
+		modified ||= changes.length > before;
+	}
+	return { text: modified ? String(doc) : bindingText, changes };
+}
+
+export function migrateProjectBinding(projectRoot, defaultsFile) {
+	const file = path.join(projectRoot, PROJECT_BINDING_FILE);
+	const original = fs.readFileSync(file, 'utf8');
+	const { text, changes } = migrateBindingText(original, fs.readFileSync(defaultsFile, 'utf8'));
+	if (text !== original) fs.writeFileSync(file, text);
+	return changes;
 }
 
 const repositoryBindingCache = new Map();

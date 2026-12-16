@@ -50,6 +50,8 @@ pnpm install --frozen-lockfile
 5. For a change to the flow itself (roles, modes, process skills), consider running the [evals](docs/evals.md) against the previous commit as a baseline. They run real agent sessions and cost tokens, so CI does not run them.
 6. Open a pull request against `main`. CI (`.github/workflows/tests.yml`) runs the harness check, the package tests and the fixture build.
 
+A new binding key that has a default goes in `defaults.yaml` (not in the template binding), so `update` adds it to the projects that lack it. A key a release stops using goes in `RETIRED_KEYS` in `scripts/project-binding.mjs` (`{ key, hint }` to remove it, `{ key, renamedTo }` to rename it), so `update` removes or renames it and the validator hints at it. A new key with no default is a project fact: it goes in the template binding and the change is breaking.
+
 The README is copied into every project as `.agent-factory/core/README.md`, and core text cites some of its sections by title (`README.md` › Source vs generated, Design sources, What a project provides, Project binding). Keep those titles when you edit it, and search for `README` in `roles/`, `skills/`, `scripts/` and `hooks/` before renaming any section.
 
 ## Commit messages

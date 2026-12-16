@@ -35,7 +35,7 @@ Without `--from`, `init` and `update` resolve the tag (the one given, or the lat
 Installs the core into a project.
 
 1. Runs `update`.
-2. When `harness/project.yaml` does not exist, or exists and fails validation: for an invalid binding, prints the validation error (every problem, one per line) and moves `harness/` to `.agent-factory/previous/harness/`, replacing an older copy, printing `harness -> .agent-factory/previous/harness`. Then copies `CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/` and `.codex/` to `.agent-factory/previous/`, printing `<path> -> .agent-factory/previous/<path>` for each, and writes the neutral template (`templates/project/harness`: `project.yaml` with one placeholder environment, and `instructions.md`) into `harness/`.
+2. When `harness/project.yaml` does not exist, or exists and fails validation: for an invalid binding, prints the validation error (every problem, one per line) and moves `harness/` to `.agent-factory/previous/harness/`, replacing an older copy, printing `harness -> .agent-factory/previous/harness`. Then copies `CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/` and `.codex/` to `.agent-factory/previous/`, printing `<path> -> .agent-factory/previous/<path>` for each, and writes the neutral template (`templates/project/harness`: `project.yaml` with one placeholder environment, and `instructions.md`) into `harness/`, then adds the default keys (`reports`) to its `project.yaml`.
 3. Always: moves each copy of a core skill in `.agents/skills/` (same name as a core skill) to `.agent-factory/previous/.agents/skills/<name>` and prints `.agents/skills/<name> -> .agent-factory/previous/.agents/skills/<name>`; other project skills stay.
 4. Runs `build`.
 5. Only when it wrote the template: prints `agent-factory init -> open Claude and run /setup`.
@@ -46,12 +46,12 @@ In a project whose binding is valid, `init` is the core replacement of `update` 
 
 Replaces the installed core:
 
-- `.agent-factory/core/`: `roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `templates/`, `roles.yaml` and `README.md` of the source, without test files (`*.test.mjs`);
+- `.agent-factory/core/`: `roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `templates/`, `roles.yaml`, `defaults.yaml` and `README.md` of the source, without test files (`*.test.mjs`);
 - `.agent-factory/bin/`: the bundled entry points `build.mjs`, `check.mjs`, `ctx.mjs`, `run-metrics.mjs`, `watch-run.mjs`, `review-consolidate.mjs`, `otel-receiver.mjs`, `diff-size.mjs` (esbuild bundles, `yaml` included);
 - `.agent-factory/core.sha256`: the manifest `check` verifies the core against;
 - `.agent-factory/version`: the installed tag, or `local` with `--from`.
 
-It prints `agent-factory update -> .agent-factory/core at <version>`, then runs `build` and `check`. It never touches `harness/` or `.agents/skills/`.
+It prints `agent-factory update -> .agent-factory/core at <version>`, then, when `harness/project.yaml` exists, migrates it with the source `defaults.yaml` (adds the missing default keys, removes or renames the keys of `RETIRED_KEYS`, never deletes an unknown key; see [configuration](configuration.md)) and prints `harness/project.yaml: <change>` per change, then runs `build` and `check`. It never touches `.agents/skills/` or any other file of `harness/`.
 
 ## `build`
 
