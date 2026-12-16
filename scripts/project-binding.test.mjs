@@ -2869,3 +2869,90 @@ describe('default bindings', () => {
 		validateProjectBinding(parseYaml(text));
 	});
 });
+
+describe('migration always leaves a valid binding', () => {
+	const TEMPLATE_PATH = 'templates/project/harness/project.yaml';
+	const TEMPLATE = join(PACKAGE_DIR, TEMPLATE_PATH);
+	const DEFAULTS_TEXT = readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8');
+
+	function pansitoBindingText() {
+		const binding = parseYaml(readFileSync(TEMPLATE, 'utf8'));
+		const base = binding.environments[0];
+		const environment = (id, ui) => {
+			const item = { ...base, id, label: id, paths: [`apps/${id}/`], test_command: `pnpm --filter ${id} test`, checks: [`pnpm --filter ${id} test`] };
+			if (ui !== undefined) item.ui = ui;
+			return item;
+		};
+		binding.environments = [
+			environment('backend', { evidence: 'pnpm --filter backend test:evidence' }),
+			environment('web', { source: 'apps/web/src' }),
+			environment('shared', { evidence: 'pnpm --filter shared test:evidence' }),
+		];
+		binding.test_commands = [{ label: 'Unit tests', command: 'pnpm test' }];
+		binding.ci.templates.local_hook_coverage = '- Unit tests (pnpm test) — run in CI';
+		binding.tests = {
+			support: [],
+			ui_evidence_dir: 'ui-evidence/',
+			red: 'pnpm test:red',
+			close: 'pnpm test:close',
+			verification: {
+				package_typecheck: 'pnpm typecheck',
+				dist_packages: [],
+				backend_unit: 'pnpm --filter backend test',
+				web_unit: 'pnpm --filter web test',
+				shared: 'pnpm --filter shared test',
+				web_typecheck_lint: 'pnpm --filter web typecheck',
+				unit_file_run: 'pnpm vitest run <file>',
+				stub_search_roots: ['apps/'],
+			},
+		};
+		return stringifyYaml(binding);
+	}
+
+	function taggedTemplates() {
+		const listed = spawnSync('git', ['tag', '--list'], { cwd: PACKAGE_DIR, encoding: 'utf8' });
+		if (listed.status !== 0) return [];
+		const templates = [];
+		for (const tag of listed.stdout.split('\n').filter(Boolean)) {
+			const shown = spawnSync('git', ['show', `${tag}:${TEMPLATE_PATH}`], { cwd: PACKAGE_DIR, encoding: 'utf8' });
+			if (shown.status === 0) templates.push({ tag, text: shown.stdout });
+		}
+		return templates;
+	}
+
+	const TAGGED = taggedTemplates();
+
+	test('should pass the validation with the unit files and the kinds filled when a Pansito-shaped binding is migrated', () => {
+		const { text, changes } = migrateBindingTextOf(pansitoBindingText());
+		assert.doesNotThrow(() => parseProjectBinding(text), JSON.stringify(changes));
+		const binding = parseYaml(text);
+		assert.deepEqual(binding.tests.unit.files, []);
+		assert.equal(binding.tests.unit.run_file, 'pnpm vitest run <file>');
+		assert.deepEqual(binding.tests.kinds, []);
+	});
+
+	test('should drop ui from an environment when removing ui.evidence leaves it empty', () => {
+		const { text } = migrateBindingTextOf(pansitoBindingText());
+		const environments = parseYaml(text).environments;
+		assert.equal('ui' in environments.find((item) => item.id === 'backend'), false);
+		assert.equal('ui' in environments.find((item) => item.id === 'shared'), false);
+		assert.deepEqual(environments.find((item) => item.id === 'web').ui, { source: 'apps/web/src' });
+	});
+
+	test('should pass the validation of every published template when it is migrated with defaults.yaml', { skip: TAGGED.length === 0 }, () => {
+		for (const { tag, text } of TAGGED) {
+			const migrated = migrateBindingTextOf(text).text;
+			assert.doesNotThrow(() => parseProjectBinding(migrated), tag);
+		}
+	});
+
+	test('should pass the validation of the current template without a migration', () => {
+		const text = readFileSync(TEMPLATE, 'utf8');
+		assert.doesNotThrow(() => parseProjectBinding(text));
+		assert.deepEqual(migrateBindingTextOf(text).changes, []);
+	});
+
+	function migrateBindingTextOf(bindingText) {
+		return projectBindingModule.migrateBindingText(bindingText, DEFAULTS_TEXT);
+	}
+});

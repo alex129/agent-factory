@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { stripVTControlCharacters } from 'node:util';
 import { captureStream } from '../scripts/fixture-project.mjs';
 import { createReporter, isInteractive } from './reporter.mjs';
+
+const stripAnsi = stripVTControlCharacters;
+
+function attempt(run) {
+	try {
+		return run();
+	} catch (error) {
+		return error;
+	}
+}
 
 function plainReporter() {
 	const stream = captureStream(false);
@@ -223,5 +234,59 @@ describe('createReporter in TTY mode', () => {
 		const { reporter, stream } = ttyReporter();
 		reporter.outro('Next: run /setup');
 		assert.match(stream.text(), /Next: run \/setup/);
+	});
+
+	it('should print the version and the folder when intro receives them', () => {
+		const { reporter, stream } = ttyReporter();
+		reporter.intro('9.8.7', '/work/acme');
+		const output = stripAnsi(stream.text());
+		assert.match(output, /agent-factory/);
+		assert.match(output, /9\.8\.7/);
+		assert.match(output, /\/work\/acme/);
+	});
+
+	it('should print the tag, a check mark and the duration in brackets when a step with a tag succeeds', async () => {
+		const { reporter, stream } = ttyReporter();
+		const result = await reporter.step('Doing the work', async () => 'ok', { tag: 'core' });
+		assert.equal(result, 'ok');
+		const output = stripAnsi(stream.text());
+		assert.match(output, /\bcore\b/);
+		assert.match(output, /✔/);
+		assert.match(output, /\[\d+ms\]/);
+	});
+
+	it('should print the tag of each step when several steps run', async () => {
+		const { reporter, stream } = ttyReporter();
+		for (const tag of ['core', 'scripts', 'migrate', 'build']) {
+			await reporter.step('Doing the work', async () => tag, { tag });
+		}
+		const output = stripAnsi(stream.text());
+		for (const tag of ['core', 'scripts', 'migrate', 'build']) assert.match(output, new RegExp(`\\b${tag}\\b`));
+	});
+
+	it('should print the headline and the details when summary is called', () => {
+		const { reporter, stream } = ttyReporter();
+		attempt(() => reporter.summary('migrate  3 changes · 1 renamed · 1 removed · 1 added', ['renamed a -> b', 'removed c', 'added d']));
+		const output = stripAnsi(stream.text());
+		assert.match(output, /migrate {2}3 changes · 1 renamed · 1 removed · 1 added/);
+		for (const detail of ['renamed a -> b', 'removed c', 'added d']) assert.match(output, new RegExp(detail));
+		assert.doesNotMatch(output, /▲/);
+	});
+
+	it('should print every line in a closing box when note is called', () => {
+		const { reporter, stream } = ttyReporter();
+		attempt(() => reporter.note(['3 files written in 1.2s', 'Next: open Claude and run /setup']));
+		const output = stripAnsi(stream.text());
+		assert.match(output, /3 files written in 1\.2s/);
+		assert.match(output, /Next: open Claude and run \/setup/);
+	});
+
+	it('should write nothing and keep the step result when a plain reporter receives summary, note and a tag', async () => {
+		const { reporter, stream, errorStream } = plainReporter();
+		reporter.summary('migrate  1 changes', ['added x']);
+		reporter.note(['Next']);
+		assert.equal(await reporter.step('Copying', async () => 'ok', { tag: 'core' }), 'ok');
+		assert.equal(stream.text(), '');
+		assert.equal(errorStream.text(), '');
 	});
 });
