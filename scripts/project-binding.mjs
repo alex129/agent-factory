@@ -139,15 +139,32 @@ const BINDING_SCHEMA = shape({
 		issue_prefix: STRING,
 		connector: STRING,
 		project: { ...STRING, optional: true },
-		read: { ...STRING, optional: true },
-		children: { ...STRING, optional: true },
-		find: { ...STRING, optional: true },
-		set_state: { ...STRING, optional: true },
-		create: { ...STRING, optional: true },
+		read: STRING,
+		children: STRING,
+		find: STRING,
+		set_state: STRING,
+		create: STRING,
 	}),
 	reports: shape({ templates: shape({ doubt: STRING }) }),
 	telemetry: shape({ receiver_id: STRING, events_log: STRING }),
 });
+
+function collectOptionalKeys(schema, keyPath, keys) {
+	if (schema.fields !== undefined) {
+		for (const [key, fieldSchema] of Object.entries(schema.fields)) {
+			const fieldPath = childPath(keyPath, key);
+			if (fieldSchema.optional === true) keys.push(fieldPath);
+			collectOptionalKeys(fieldSchema, fieldPath, keys);
+		}
+	}
+	if (schema.type === 'list' && schema.of !== undefined) collectOptionalKeys(schema.of, `${keyPath}[]`, keys);
+}
+
+export function optionalBindingKeys() {
+	const keys = [];
+	collectOptionalKeys(BINDING_SCHEMA, '', keys);
+	return keys;
+}
 
 export const RETIRED_KEYS = [
 	{ key: 'environments[].scoped_checks', renamedTo: 'checks' },
@@ -562,11 +579,18 @@ function childOf(value, segment) {
 	return { found: false };
 }
 
+class MissingProjectKeyError extends Error {
+	constructor(key) {
+		super(`unknown project key "${key}"`);
+		this.key = key;
+	}
+}
+
 export function resolveProjectKey(binding, dottedKey) {
 	let value = binding;
 	for (const segment of dottedKey.split('.')) {
 		const step = childOf(value, segment);
-		if (!step.found) throw new Error(`unknown project key "${dottedKey}"`);
+		if (!step.found) throw new MissingProjectKeyError(dottedKey);
 		value = step.child;
 	}
 	if (isScalar(value)) return String(value);
@@ -653,8 +677,8 @@ function missingKeyOf(read) {
 		read();
 		return [];
 	} catch (error) {
-		const missing = error.message.match(/^unknown project key "(.*)"$/);
-		return missing === null ? [] : [missing[1]];
+		if (error instanceof MissingProjectKeyError) return [error.key];
+		throw error;
 	}
 }
 

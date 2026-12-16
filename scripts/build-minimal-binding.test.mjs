@@ -6,7 +6,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { build } from '../bin/agent-factory.mjs';
 import { buildManifest, checkBindingPlaceholders } from './build.mjs';
 import { createProject, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
-import { loadProjectBinding, validateProjectBinding } from './project-binding.mjs';
+import { loadProjectBinding, optionalBindingKeys, validateProjectBinding } from './project-binding.mjs';
 
 after(disposeFixtureProjects);
 
@@ -19,13 +19,13 @@ function isObject(value) {
 	return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isValid(binding, projectRoot) {
+function isAcceptable(projectRoot, binding) {
 	try {
 		validateProjectBinding(binding);
+		return checkBindingPlaceholders(projectRoot, binding).length === 0;
 	} catch {
 		return false;
 	}
-	return checkBindingPlaceholders(projectRoot, binding).length === 0;
 }
 
 function pruneOptional(node, binding, projectRoot) {
@@ -37,7 +37,7 @@ function pruneOptional(node, binding, projectRoot) {
 	for (const key of Object.keys(node)) {
 		const removed = node[key];
 		delete node[key];
-		if (!isValid(binding, projectRoot)) {
+		if (!isAcceptable(projectRoot, binding)) {
 			node[key] = removed;
 			pruneOptional(removed, binding, projectRoot);
 		}
@@ -51,6 +51,23 @@ async function smallestBinding() {
 	const binding = parseYaml(readFileSync(TEMPLATE, 'utf8'));
 	pruneOptional(binding, binding, projectRoot);
 	return binding;
+}
+
+function removeKeyPath(binding, path) {
+	const segments = path.split('.');
+	const last = segments.pop();
+	let targets = [binding];
+	for (const segment of segments) {
+		const isList = segment.endsWith('[]');
+		const name = isList ? segment.slice(0, -2) : segment;
+		targets = targets.flatMap((target) => {
+			const child = target?.[name];
+			if (isList) return Array.isArray(child) ? child : [];
+			return child === undefined ? [] : [child];
+		});
+	}
+	const isList = last.endsWith('[]');
+	for (const target of targets) delete target[isList ? last.slice(0, -2) : last];
 }
 
 function fullBinding() {
@@ -175,6 +192,21 @@ describe('build with the smallest and the fullest valid binding', () => {
 		const root = await projectWith(binding);
 		assert.doesNotThrow(() => buildManifest(root));
 	});
+});
+
+const DEPENDENT_KEYS = { harness: ['tests.verification.harness'] };
+
+describe('build without one optional key of the binding', () => {
+	for (const path of optionalBindingKeys()) {
+		test(`should report no missing key and build when the full binding lacks ${path}`, async () => {
+			const binding = fullBinding();
+			removeKeyPath(binding, path);
+			for (const dependent of DEPENDENT_KEYS[path] ?? []) removeKeyPath(binding, dependent);
+			const root = await projectWith(binding);
+			assert.deepEqual(checkBindingPlaceholders(root, binding), []);
+			assert.doesNotThrow(() => buildManifest(root));
+		});
+	}
 });
 
 describe('checkBindingPlaceholders', () => {

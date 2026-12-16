@@ -3180,6 +3180,15 @@ describe('findMissingProjectKeys', () => {
 		assert.deepEqual(projectBindingModule.findMissingProjectKeys('Use {{project:graph.install}} for {{project:tracker.name}}.', binding, FILE), []);
 	});
 
+	test('should rethrow the error when a block renderer fails with something other than a missing key', () => {
+		const renderers = {
+			broken: () => {
+				throw new Error('renderer exploded');
+			},
+		};
+		assert.throws(() => projectBindingModule.findMissingProjectKeys('{{project-block:broken}}', binding, FILE, renderers), /renderer exploded/);
+	});
+
 	test('should validate a binding without the graph section when graph is optional', () => {
 		const withoutGraph = parseYaml(readFileSync(join(PACKAGE_DIR, 'templates/project/harness/project.yaml'), 'utf8'));
 		delete withoutGraph.graph;

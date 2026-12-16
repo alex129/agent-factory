@@ -38,7 +38,7 @@ export function coreDirOf(repoRoot) {
 	return fs.existsSync(installed) ? installed : path.join(repoRoot, CORE_DIR_NAME);
 }
 
-function markdownFilesIn(dir) {
+export function markdownFilesIn(dir) {
 	return fs.existsSync(dir) ? readDirFiles(dir, '').filter((entry) => entry.path.endsWith('.md')) : [];
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -133,6 +133,10 @@ test('should migrate, validate and build when the binding has a graph section wi
 	writeFileSync(join(project, 'harness', 'project.yaml'), stringifyYaml(binding));
 	cpSync(join(CHECKOUT, 'templates', 'project', 'harness', 'instructions.md'), join(project, 'harness', 'instructions.md'));
 	cli('init', 'graph-without-unpack', project, CLI, ['init', '--from', CHECKOUT]);
+	const kept = parseYaml(readFileSync(join(project, 'harness', 'project.yaml'), 'utf8'));
+	assert.equal(kept.graph.unpack, undefined);
+	assert.deepEqual(kept.graph, binding.graph);
+	assert.ok(!existsSync(join(project, '.agent-factory', 'previous', 'harness')));
 	cli('build', 'graph-without-unpack', project, CLI, ['build']);
 	cli('check', 'graph-without-unpack', project, CLI, ['check']);
 });

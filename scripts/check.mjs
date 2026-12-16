@@ -9,13 +9,13 @@ import {
 	checkManifest,
 	coreDirOf,
 	INSTALLED_CORE_DIR,
+	markdownFilesIn,
 	PROCESS_SKILLS,
 	readCoreHashes,
 } from './build.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 
 const SKILLS_DIR = '.agents/skills';
-const MARKDOWN_EXTENSION = '.md';
 const YAML_EXTENSION = '.yaml';
 const MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
 const PATH_SEPARATOR = '/';
@@ -149,12 +149,7 @@ export function toolchainTermsOf(binding) {
 }
 
 function markdownFilesUnder(repoRoot, relativeDir) {
-	const dir = path.join(repoRoot, relativeDir);
-	if (!fs.existsSync(dir)) return [];
-	return fs
-		.readdirSync(dir, { recursive: true })
-		.filter((entry) => entry.endsWith(MARKDOWN_EXTENSION))
-		.map((entry) => path.posix.join(relativeDir, entry.split(path.sep).join('/')));
+	return markdownFilesIn(path.join(repoRoot, relativeDir)).map((entry) => path.posix.join(relativeDir, entry.path));
 }
 
 function coreLayout(repoRoot) {
