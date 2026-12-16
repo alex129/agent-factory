@@ -852,6 +852,15 @@ describe("npm package contents", () => {
 				(path) => path === entry || path.startsWith(`${entry}/`),
 			);
 			assert.ok(listed, `${entry} is missing from the package`);
+			const tracked = execFileSync("git", ["ls-files", entry], {
+				cwd: PACKAGE_DIR,
+				encoding: "utf8",
+			})
+				.split("\n")
+				.filter((path) => path && !path.endsWith(".test.mjs"));
+			for (const path of tracked) {
+				assert.ok(packed.includes(path), `${path} is missing from the package`);
+			}
 		}
 	});
 });
