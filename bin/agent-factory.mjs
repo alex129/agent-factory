@@ -183,8 +183,8 @@ function setAsideCoreCollisions(projectRoot) {
 		return `${relative} -> ${PREVIOUS_DIR}/${relative}`;
 	});
 	const hookNames = collisions.filter(({ kind }) => kind === 'hook').map(({ name }) => name);
-	for (const name of dropDeclaredHooks(projectRoot, hookNames)) lines.push(`${BINDING_FILE}: removed hook ${name}`);
-	return lines;
+	const removed = dropDeclaredHooks(projectRoot, hookNames).map((name) => `${BINDING_FILE}: removed hook ${name}`);
+	return { moves: lines, removed };
 }
 
 function generate(projectRoot) {
@@ -316,8 +316,9 @@ export async function init({
 	const collisions = await reporter.step('Setting aside the files named like the core', async () => setAsideCoreCollisions(projectRoot), {
 		tag: 'write',
 	});
-	reportMoves(reporter, collisions, setAside);
+	reportMoves(reporter, collisions.moves, setAside);
 	if (reporter.interactive) reportSetAside(reporter, setAside);
+	for (const line of collisions.removed) reporter.warn(line);
 	const manifest = await buildStep(projectRoot, reporter);
 	const details = closingDetails(manifest, started);
 	if (writesTemplate) reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : SETUP_HINT, details);
@@ -372,8 +373,9 @@ export async function main(argv, cwd = process.cwd(), { env = process.env, run =
 		const collisions = await reporter.step('Setting aside the files named like the core', async () => setAsideCoreCollisions(projectRoot), {
 			tag: 'write',
 		});
-		reportMoves(reporter, collisions, setAside);
+		reportMoves(reporter, collisions.moves, setAside);
 		if (reporter.interactive) reportSetAside(reporter, setAside);
+		for (const line of collisions.removed) reporter.warn(line);
 		const manifest = await buildStep(projectRoot, reporter);
 		await checkStep(projectRoot, reporter);
 		return reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : undefined, closingDetails(manifest, started));

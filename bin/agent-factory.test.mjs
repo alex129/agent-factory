@@ -1081,4 +1081,35 @@ describe('interactive console of init and update', () => {
 		assert.match(text, /3 files set aside in \.agent-factory\/previous\//);
 		assertCollisionsSetAside(root);
 	});
+
+	test('should group the set-aside declared hook and print one removed hook line when main runs update in a terminal', async () => {
+		const root = projectWithDeclaredCollidingHook();
+		const { reporter, output } = ttyConsole();
+		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		const text = output();
+		assert.equal(text.match(/files? set aside in \.agent-factory\/previous\//g)?.length, 1, text);
+		assert.match(text, /1 file set aside in \.agent-factory\/previous\//);
+		assert.ok(text.includes('harness/hooks/require-report.sh'), text);
+		assert.equal(text.match(/removed hook require-report/g)?.length, 1, text);
+	});
+
+	test('should group the set-aside declared hook and print one removed hook line when init runs in a terminal', async () => {
+		const root = projectWithDeclaredCollidingHook();
+		const { reporter, output } = ttyConsole();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
+		const text = output();
+		assert.equal(text.match(/files? set aside in \.agent-factory\/previous\//g)?.length, 1, text);
+		assert.match(text, /1 file set aside in \.agent-factory\/previous\//);
+		assert.ok(text.includes('harness/hooks/require-report.sh'), text);
+		assert.equal(text.match(/removed hook require-report/g)?.length, 1, text);
+	});
+
+	test('should print the removed hook line and one warn line per move when update runs without a terminal', () => {
+		const root = projectWithDeclaredCollidingHook();
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+		const lines = result.stdout.split('\n');
+		assert.ok(lines.includes('harness/project.yaml: removed hook require-report'), result.stdout);
+		assert.equal(movedLines(result.stdout).length, 1, result.stdout);
+	});
 });
