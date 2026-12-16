@@ -41,7 +41,7 @@
 		"defaults.yaml"
 	],
 	"scripts": {
-		"test": "node --test scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs templates/*.test.mjs",
+		"test": "node --test scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs evals/upgrade.test.mjs templates/*.test.mjs",
 		"fixture:build": "sh evals/build-fixture.sh"
 	},
 	"engines": {
