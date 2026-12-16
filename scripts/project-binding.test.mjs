@@ -14,7 +14,7 @@ import {
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
@@ -2955,6 +2955,7 @@ describe('default bindings', () => {
 
 describe('migration always leaves a valid binding', () => {
 	const TEMPLATE_PATH = 'templates/project/harness/project.yaml';
+	const HARNESS_TEMPLATE_DIR = 'templates/project/harness';
 	const TEMPLATE = join(PACKAGE_DIR, TEMPLATE_PATH);
 	const DEFAULTS_TEXT = readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8');
 
@@ -3083,9 +3084,40 @@ describe('migration always leaves a valid binding', () => {
 		assert.doesNotThrow(() => renderEnvironmentChecksBlock(binding));
 	});
 
-	test('should render the environment checks without errors when a published template is migrated', { skip: TAGGED.length === 0 }, () => {
+	function taggedHarnessFiles(tag) {
+		const listed = spawnSync('git', ['ls-tree', '-r', '--name-only', tag, HARNESS_TEMPLATE_DIR], { cwd: PACKAGE_DIR, encoding: 'utf8' });
+		if (listed.status !== 0) return [];
+		const files = [];
+		for (const path of listed.stdout.split('\n').filter(Boolean)) {
+			const shown = spawnSync('git', ['show', `${tag}:${path}`], { cwd: PACKAGE_DIR, encoding: 'utf8' });
+			if (shown.status === 0) files.push({ relative: path.slice(HARNESS_TEMPLATE_DIR.length + 1), content: shown.stdout });
+		}
+		return files;
+	}
+
+	test('should build both manifests and render the environment checks without errors when a published template is migrated', {
+		skip: TAGGED.length === 0,
+	}, () => {
+		const root = createRepoCopy();
+		const skipped = [];
 		for (const { tag, text } of TAGGED) {
+			const files = taggedHarnessFiles(tag);
+			if (files.length === 0) {
+				skipped.push(tag);
+				continue;
+			}
+			rmSync(join(root, 'harness'), { recursive: true, force: true });
+			for (const { relative, content } of files) {
+				const target = join(root, 'harness', relative);
+				mkdirSync(dirname(target), { recursive: true });
+				writeFileSync(target, content);
+			}
 			const binding = parseProjectBinding(migrateBindingTextOf(text).text);
+			assert.doesNotThrow(
+				() => buildClaudeManifest(root, binding),
+				`${tag} claude (skipped for no template harness: ${skipped.join(', ') || 'none'})`,
+			);
+			assert.doesNotThrow(() => buildCodexManifest(root, binding), `${tag} codex (skipped for no template harness: ${skipped.join(', ') || 'none'})`);
 			assert.doesNotThrow(() => renderEnvironmentChecksBlock(binding), tag);
 		}
 	});
