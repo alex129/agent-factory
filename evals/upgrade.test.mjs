@@ -8,15 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE = join(CHECKOUT, 'evals', 'upgrade-fixture');
-const UPGRADE_TAG_PATTERN = 'v2.*';
+const UPGRADE_TAG_PATTERN = 'v*';
+const NO_INIT_TAG = 'v1.0.0';
 const CLI = join(CHECKOUT, 'bin', 'agent-factory.mjs');
-const GIT_ENV = {
-	...process.env,
-	GIT_AUTHOR_NAME: 'upgrade',
-	GIT_AUTHOR_EMAIL: 'upgrade@example.com',
-	GIT_COMMITTER_NAME: 'upgrade',
-	GIT_COMMITTER_EMAIL: 'upgrade@example.com',
-};
 
 const root = mkdtempSync(join(tmpdir(), 'upgrade-test-'));
 let counter = 0;
@@ -24,7 +18,7 @@ let counter = 0;
 after(() => rmSync(root, { recursive: true, force: true }));
 
 function run(command, args, cwd, options = {}) {
-	return spawnSync(command, args, { cwd, encoding: 'utf8', env: GIT_ENV, ...options });
+	return spawnSync(command, args, { cwd, encoding: 'utf8', ...options });
 }
 
 function freshDir(name) {
@@ -60,30 +54,33 @@ function extractTag(tag) {
 	return dir;
 }
 
+const oldInstalls = new Map();
+
 function oldInstall(tag) {
-	const tagDir = extractTag(tag);
-	const project = fixtureCopy(`old-${tag}`);
-	cli('old-init', tag, project, join(tagDir, 'bin', 'agent-factory.mjs'), ['init', '--from', tagDir]);
-	return project;
+	if (!oldInstalls.has(tag)) {
+		const tagDir = extractTag(tag);
+		const project = fixtureCopy(`old-${tag}`);
+		cli('old-init', tag, project, join(tagDir, 'bin', 'agent-factory.mjs'), ['init', '--from', tagDir]);
+		oldInstalls.set(tag, project);
+	}
+	return oldInstalls.get(tag);
 }
 
 function upgrade(tag, mode) {
-	const project = oldInstall(tag);
-	let target = project;
-	if (mode === 'update') {
-		target = freshDir(`copy-${tag}`);
-		cpSync(project, target, { recursive: true });
-	}
+	const target = freshDir(`${mode}-${tag}`);
+	cpSync(oldInstall(tag), target, { recursive: true });
 	cli(mode, tag, target, CLI, [mode, '--from', CHECKOUT]);
 	cli('build', tag, target, CLI, ['build']);
 	cli('check', tag, target, CLI, ['check']);
 }
 
-const tags = run('git', ['tag', '--list', UPGRADE_TAG_PATTERN, '--sort=v:refname'], CHECKOUT).stdout.split('\n').filter(Boolean);
+const tags = run('git', ['tag', '--list', UPGRADE_TAG_PATTERN, '--sort=v:refname'], CHECKOUT)
+	.stdout.split('\n')
+	.filter((tag) => tag && tag !== NO_INIT_TAG);
 
 if (tags.length === 0) {
-	test('should find v2 tags when upgrading', () => {
-		assert.fail('no v2.* tags found: run `git fetch --tags`');
+	test('should find release tags when upgrading', () => {
+		assert.fail('no release tags found: run `git fetch --tags`');
 	});
 }
 
