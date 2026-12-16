@@ -38,7 +38,7 @@ const BIN_DIR = `${FACTORY_DIR}/bin`;
 const VERSION_FILE = `${FACTORY_DIR}/version`;
 const PREVIOUS_DIR = `${FACTORY_DIR}/previous`;
 const LOCAL_VERSION = "local";
-const CORE_ENTRIES = [
+export const CORE_ENTRIES = [
 	"roles",
 	"providers",
 	"hooks",
