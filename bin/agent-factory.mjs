@@ -369,7 +369,7 @@ export async function main(argv, cwd = process.cwd(), { env = process.env, run =
 	const { command, from, version } = parseArguments(argv);
 	const installs = command === 'init' || command === 'update';
 	const isRelaunchedChild = version !== undefined && env.AGENT_FACTORY_TAG === version;
-	if (installs && !isRelaunchedChild) reporter.intro(resolveVersion(from, version), cwd);
+	if (installs && !isRelaunchedChild) reporter.intro(version === undefined && from === undefined ? undefined : resolveVersion(from, version), cwd);
 	const projectRoot = repositoryRoot(cwd);
 	let tag = version;
 	if (installs && from === undefined) {

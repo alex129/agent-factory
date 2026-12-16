@@ -1061,6 +1061,16 @@ describe('interactive console of init and update', () => {
 		assert.match(text, /Done/);
 	});
 
+	test('should print the intro without a version when main runs update in a terminal with no tag and no --from', async () => {
+		const root = createProjectWithoutCore();
+		const { reporter, output } = ttyConsole();
+		const run = () => ({ status: 0, stdout: 'abc\trefs/tags/v9.9.9\n' });
+		await main(['update'], root, { env: {}, run, reporter });
+		assert.doesNotMatch(output(), /undefined/);
+		assert.doesNotMatch(output(), /agent-factory \d/);
+		assert.match(output(), /agent-factory/);
+	});
+
 	test('should print no intro and no next step when main runs update without a terminal', async () => {
 		const root = createProjectWithoutCore();
 		const stream = captureStream(false);

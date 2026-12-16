@@ -85,6 +85,22 @@ describe('main banner', () => {
 		assert.equal(events.filter(([kind]) => kind === 'intro').length, 1);
 	});
 
+	test('should call intro with no version when main runs update with no tag and no --from', async () => {
+		const root = createProjectWithoutCore();
+		const { reporter, events } = recordingReporter();
+		const run = () => ({ status: 0, stdout: 'abc\trefs/tags/v9.9.9\n' });
+		await main(['update'], root, { env: {}, run, reporter });
+		assert.deepEqual(events[0], ['intro', undefined]);
+	});
+
+	test('should call intro with the tag when main runs update with a positional tag', async () => {
+		const root = createProjectWithoutCore();
+		const { reporter, events } = recordingReporter();
+		const { run } = relaunchRun();
+		await main(['update', 'v9.9.9'], root, { env: {}, run, reporter });
+		assert.deepEqual(events[0], ['intro', 'v9.9.9']);
+	});
+
 	test('should show the banner before reading the latest tag when main relaunches without a version', async () => {
 		const root = createProjectWithoutCore();
 		const { reporter, events } = recordingReporter();
