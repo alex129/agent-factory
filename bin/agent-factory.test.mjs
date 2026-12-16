@@ -786,25 +786,14 @@ describe('init detecting the project', () => {
 	});
 });
 
-function attempt(run) {
-	try {
-		return run();
-	} catch (error) {
-		return error;
-	}
-}
-
 describe('summarizeChanges', () => {
 	test('should count the renamed, removed and added changes and every change in the total', () => {
-		const counts = attempt(() => summarizeChanges(['renamed a -> b', 'removed c', 'removed d', 'added e', 'rewrote f', 'kept g (h already set)']));
+		const counts = summarizeChanges(['renamed a -> b', 'removed c', 'removed d', 'added e', 'rewrote f', 'kept g (h already set)']);
 		assert.deepEqual(counts, { total: 6, renamed: 1, removed: 2, added: 1 });
 	});
 
 	test('should count nothing when there are no changes', () => {
-		assert.deepEqual(
-			attempt(() => summarizeChanges([])),
-			{ total: 0, renamed: 0, removed: 0, added: 0 },
-		);
+		assert.deepEqual(summarizeChanges([]), { total: 0, renamed: 0, removed: 0, added: 0 });
 	});
 });
 
@@ -833,9 +822,38 @@ describe('interactive console of init and update', () => {
 	test('should print the step tags, the check marks and the durations when update runs in a terminal', async () => {
 		const { reporter, output } = ttyConsole();
 		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
-		for (const tag of ['core', 'scripts', 'migrate']) assert.match(output(), new RegExp(`\\b${tag}\\b`));
-		assert.match(output(), /✔/);
-		assert.match(output(), /\[\d+ms\]/);
+		const text = output();
+		assert.match(text, /^\S*\s+core {2}✔ Downloading the core .*\[\d+ms\]$/m);
+		assert.match(text, /^\S*\s+scripts {2}✔ Preparing the scripts .*\[\d+ms\]$/m);
+		assert.match(text, /^\S*\s+core {2}✔ Writing the manifest and version .*\[\d+ms\]$/m);
+		assert.match(text, /^\S*\s+migrate {2}✔ Migrating configuration .*\[\d+ms\]$/m);
+	});
+
+	test('should print the migrate tag column on the grouped migration line when update runs in a terminal', async () => {
+		const { reporter, output } = ttyConsole();
+		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
+		assert.match(output(), /^\S*\s+migrate {2}2 changes · 0 renamed · 1 removed · 0 added$/m);
+	});
+
+	test('should print the intro with the version and the folder and the closing box with the next step when main runs update in a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const { reporter, output } = ttyConsole();
+		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		const text = output();
+		assert.match(text, /agent-factory local/);
+		assert.ok(text.includes(root), text);
+		assert.match(text, /\d+ files? written in \d+(ms|\.\d+s|s)/);
+		assert.match(text, /Next: open Claude and run \/setup/);
+		assert.match(text, /Done/);
+	});
+
+	test('should print no intro and no next step when main runs update without a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const stream = captureStream(false);
+		const reporter = createReporter({ stream, errorStream: captureStream(false), env: {} });
+		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		assert.doesNotMatch(stream.text(), /Next:/);
+		assert.doesNotMatch(stream.text(), /agent-factory local/);
 	});
 
 	test('should group the migration in one line with the counts and no warning marker when update runs in a terminal', async () => {
@@ -867,7 +885,7 @@ describe('interactive console of init and update', () => {
 		writeFileSync(join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
 		const { reporter, output } = ttyConsole();
 		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
-		assert.match(output(), /detect {2}pnpm\b/);
+		assert.match(output(), /^\S*\s+detect {2}pnpm\b/m);
 	});
 
 	test('should print plain output with no escape codes and no check marks when update runs with NO_COLOR', async () => {
@@ -903,7 +921,6 @@ describe('interactive console of init and update', () => {
 			summary(headline, details) {
 				summaries.push({ headline, details });
 			},
-			note() {},
 			log() {},
 			warn(line) {
 				warnings.push(line);
@@ -934,7 +951,7 @@ describe('interactive console of init and update', () => {
 		const { reporter, output } = ttyConsole();
 		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
 		assert.match(output(), /\d+ files set aside in \.agent-factory\/previous\//);
-		assert.match(output(), /\bbuild\b/);
+		assert.match(output(), /^\S*\s+build {2}✔ Generating the files .*\[\d+ms\]$/m);
 		assert.match(output(), /open Claude and run \/setup/);
 	});
 });

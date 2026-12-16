@@ -2946,6 +2946,19 @@ describe('migration always leaves a valid binding', () => {
 		assert.deepEqual(environments.find((item) => item.id === 'web').ui, { source: 'apps/web/src' });
 	});
 
+	test('should name the environment by id in the change line when removing its empty ui', () => {
+		const { changes } = migrateBindingTextOf(pansitoBindingText());
+		assert.ok(changes.includes('removed environments[backend].ui'), JSON.stringify(changes));
+	});
+
+	test('should name the environment by index in the change line when removing the empty ui of an environment without id', () => {
+		const binding = parseYaml(pansitoBindingText());
+		delete binding.environments[0].id;
+		const { changes } = migrateBindingTextOf(stringifyYaml(binding));
+		assert.ok(changes.includes('removed environments[0].ui'), JSON.stringify(changes));
+		assert.ok(!changes.some((change) => change.includes('undefined')), JSON.stringify(changes));
+	});
+
 	test('should pass the validation of every published template when it is migrated with defaults.yaml', { skip: TAGGED.length === 0 }, () => {
 		for (const { tag, text } of TAGGED) {
 			const migrated = migrateBindingTextOf(text).text;

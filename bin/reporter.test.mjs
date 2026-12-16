@@ -6,14 +6,6 @@ import { createReporter, isInteractive } from './reporter.mjs';
 
 const stripAnsi = stripVTControlCharacters;
 
-function attempt(run) {
-	try {
-		return run();
-	} catch (error) {
-		return error;
-	}
-}
-
 function plainReporter() {
 	const stream = captureStream(false);
 	const errorStream = captureStream(false);
@@ -264,27 +256,42 @@ describe('createReporter in TTY mode', () => {
 		for (const tag of ['core', 'scripts', 'migrate', 'build']) assert.match(output, new RegExp(`\\b${tag}\\b`));
 	});
 
-	it('should print the headline and the details when summary is called', () => {
+	it('should print the tag column, the headline and the details when summary is called with a tag', () => {
 		const { reporter, stream } = ttyReporter();
-		attempt(() => reporter.summary('migrate  3 changes · 1 renamed · 1 removed · 1 added', ['renamed a -> b', 'removed c', 'added d']));
+		reporter.summary('3 changes · 1 renamed · 1 removed · 1 added', ['renamed a -> b', 'removed c', 'added d'], { tag: 'migrate' });
 		const output = stripAnsi(stream.text());
-		assert.match(output, /migrate {2}3 changes · 1 renamed · 1 removed · 1 added/);
+		assert.match(output, /^\S*\s+migrate {2}3 changes · 1 renamed · 1 removed · 1 added$/m);
 		for (const detail of ['renamed a -> b', 'removed c', 'added d']) assert.match(output, new RegExp(detail));
 		assert.doesNotMatch(output, /▲/);
 	});
 
-	it('should print every line in a closing box when note is called', () => {
+	it('should print the headline with no tag column when summary is called without a tag', () => {
 		const { reporter, stream } = ttyReporter();
-		attempt(() => reporter.note(['3 files written in 1.2s', 'Next: open Claude and run /setup']));
-		const output = stripAnsi(stream.text());
-		assert.match(output, /3 files written in 1\.2s/);
-		assert.match(output, /Next: open Claude and run \/setup/);
+		reporter.summary('2 files set aside', ['a', 'b']);
+		assert.match(stripAnsi(stream.text()), /^\S*\s+2 files set aside$/m);
 	});
 
-	it('should write nothing and keep the step result when a plain reporter receives summary, note and a tag', async () => {
+	it('should print the tag in its column before the line when log is called with a tag', () => {
+		const { reporter, stream } = ttyReporter();
+		reporter.log('pnpm · node:test', { tag: 'detect' });
+		assert.match(stripAnsi(stream.text()), /^\S*\s+detect {2}pnpm · node:test$/m);
+	});
+
+	it('should print the line with no tag column when log is called without a tag', () => {
+		const { reporter, stream } = ttyReporter();
+		reporter.log('built');
+		assert.match(stripAnsi(stream.text()), /^\S*\s+built$/m);
+	});
+
+	it('should print the tag in its column before the check mark when a step with a tag succeeds', async () => {
+		const { reporter, stream } = ttyReporter();
+		await reporter.step('Doing the work', async () => 'ok', { tag: 'core' });
+		assert.match(stripAnsi(stream.text()), /^\S*\s+core {2}✔ Doing the work/m);
+	});
+
+	it('should write nothing and keep the step result when a plain reporter receives summary and a tag', async () => {
 		const { reporter, stream, errorStream } = plainReporter();
-		reporter.summary('migrate  1 changes', ['added x']);
-		reporter.note(['Next']);
+		reporter.summary('1 changes', ['added x'], { tag: 'migrate' });
 		assert.equal(await reporter.step('Copying', async () => 'ok', { tag: 'core' }), 'ok');
 		assert.equal(stream.text(), '');
 		assert.equal(errorStream.text(), '');

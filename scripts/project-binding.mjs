@@ -451,14 +451,14 @@ function applyRetiredKeys(doc, changes) {
 	}
 	const environments = doc.get('environments', true);
 	if (isSeq(environments)) {
-		for (const environment of environments.items) {
+		environments.items.forEach((environment, index) => {
 			const ui = isMap(environment) ? environment.get('ui', true) : undefined;
 			if (isMap(ui) && ui.items.length === 0) {
 				environment.delete('ui');
-				changes.push(`removed environments.${environment.get('id')}.ui`);
+				changes.push(`removed environments[${environment.get('id') ?? index}].ui`);
 				modified = true;
 			}
-		}
+		});
 	}
 	return modified;
 }

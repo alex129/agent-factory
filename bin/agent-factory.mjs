@@ -102,7 +102,7 @@ async function migrateBinding(source, projectRoot, reporter) {
 	}
 	if (changes.length === 0) return;
 	const { total, renamed, removed, added } = summarizeChanges(changes);
-	reporter.summary(`migrate  ${total} changes · ${renamed} renamed · ${removed} removed · ${added} added`, changes);
+	reporter.summary(`${total} changes · ${renamed} renamed · ${removed} removed · ${added} added`, changes, { tag: 'migrate' });
 }
 
 export async function update({ projectRoot, from, version, reporter = createReporter() }) {
@@ -258,14 +258,14 @@ function detectedLine({ binding }) {
 		FORGE_NAMES[forge] ?? forge,
 		binding.ci?.base_branch,
 	];
-	return `detect  ${values.filter((value) => value !== undefined && value !== '').join(' · ')}`;
+	return values.filter((value) => value !== undefined && value !== '').join(' · ');
 }
 
 async function askBasics({ projectRoot, reporter, prompter }) {
 	const detected = detectProject(projectRoot);
 	let answers = defaultInitAnswers();
 	if (reporter.interactive && prompter !== undefined) {
-		reporter.log(detectedLine(detected));
+		reporter.log(detectedLine(detected), { tag: 'detect' });
 		answers = await askInitAnswers({ detected, prompter, projectRoot });
 	}
 	return { detected, answers };

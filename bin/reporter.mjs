@@ -9,6 +9,10 @@ export function isInteractive({ stream = process.stdout, env = process.env } = {
 	return Boolean(stream.isTTY && !env.CI && !env.NO_COLOR);
 }
 
+function tagPrefix(tag) {
+	return tag === undefined ? '' : `${styleText('cyan', tag.padStart(TAG_WIDTH))}  `;
+}
+
 function plainReporter(stream, errorStream) {
 	return {
 		interactive: false,
@@ -17,7 +21,6 @@ function plainReporter(stream, errorStream) {
 			return run();
 		},
 		summary(_headline, _details) {},
-		note(_lines) {},
 		log(line) {
 			stream.write(`${line}\n`);
 		},
@@ -42,17 +45,16 @@ function interactiveReporter(stream, errorStream) {
 			const where = folder === undefined ? '' : `  ${styleText('dim', folder)}`;
 			intro(`${badge}${where}`, { output: stream });
 		},
-		summary(headline, details = []) {
-			const lines = [headline, ...details.map((detail) => styleText('dim', detail))];
+		summary(headline, details = [], { tag } = {}) {
+			const lines = [`${tagPrefix(tag)}${headline}`, ...details.map((detail) => styleText('dim', detail))];
 			log.message(lines.join('\n'), { output: stream });
 		},
-		note: closingBox,
 		async step(label, run, { tag } = {}) {
 			const indicator = spinner({ output: stream });
 			const onCancelExit = (code) => {
 				if (code === 0) process.exitCode = CANCEL_EXIT_CODE;
 			};
-			const prefix = tag === undefined ? '' : `${styleText('cyan', tag.padStart(TAG_WIDTH))}  `;
+			const prefix = tagPrefix(tag);
 			const started = Date.now();
 			process.on('exit', onCancelExit);
 			indicator.start(label);
@@ -68,8 +70,8 @@ function interactiveReporter(stream, errorStream) {
 				process.removeListener('exit', onCancelExit);
 			}
 		},
-		log(line) {
-			log.message(line, { output: stream });
+		log(line, { tag } = {}) {
+			log.message(`${tagPrefix(tag)}${line}`, { output: stream });
 		},
 		warn(line) {
 			log.warn(line, { output: stream });
