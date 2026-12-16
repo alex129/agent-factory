@@ -2,7 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { repositoryRoot } from '../hooks/lib/project-root.mjs';
-import { buildManifest, CORE_MANIFEST_FILE, checkManifest, coreDirOf, INSTALLED_CORE_DIR, PROCESS_SKILLS, readCoreHashes } from './build.mjs';
+import {
+	buildManifest,
+	CORE_MANIFEST_FILE,
+	checkBindingPlaceholders,
+	checkManifest,
+	coreDirOf,
+	INSTALLED_CORE_DIR,
+	PROCESS_SKILLS,
+	readCoreHashes,
+} from './build.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 
 const SKILLS_DIR = '.agents/skills';
@@ -218,6 +227,14 @@ export function runChecks(repoRoot, { log = console.log, error = console.error }
 		error(`harness:check found ${INSTALLED_CORE_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
 		for (const problem of coreProblems) error(`  - ${problem}`);
 		error('Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core.');
+		return false;
+	}
+
+	const unresolved = checkBindingPlaceholders(repoRoot, loadProjectBinding(repoRoot));
+
+	if (unresolved.length > 0) {
+		error('harness:check found project keys the core text uses that harness/project.yaml lacks:');
+		for (const problem of unresolved) error(`  - ${problem}`);
 		return false;
 	}
 

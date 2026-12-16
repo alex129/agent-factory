@@ -84,6 +84,8 @@ roles:
     can-edit-source: false
     can-verify: false
     skills: []
+    batch_skills:
+      assess: []
   deliverer:
     tier: light
     effort: balanced

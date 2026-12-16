@@ -7,6 +7,7 @@ import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import {
 	assertTokensResolved,
 	environmentsByTasksRank,
+	findMissingProjectKeys,
 	HARNESS_ENVIRONMENT_ID,
 	HARNESS_ENVIRONMENT_PATHS,
 	loadProjectBinding,
@@ -37,8 +38,33 @@ export function coreDirOf(repoRoot) {
 	return fs.existsSync(installed) ? installed : path.join(repoRoot, CORE_DIR_NAME);
 }
 
-export function checkBindingPlaceholders(_repoRoot, _binding) {
-	return [];
+function markdownFilesIn(dir) {
+	return fs.existsSync(dir) ? readDirFiles(dir, '').filter((entry) => entry.path.endsWith('.md')) : [];
+}
+
+function placeholderSources(repoRoot) {
+	const coreDir = coreDirOf(repoRoot);
+	const directories = [
+		path.join(coreDir, 'roles'),
+		...PROCESS_SKILLS.map((name) => path.join(coreDir, 'skills', name)),
+		path.join(repoRoot, 'harness', 'rules'),
+		path.join(repoRoot, PROJECT_SLOTS_DIR),
+	];
+	const instructions = path.join(repoRoot, 'harness', 'instructions.md');
+	const files = [
+		...directories.flatMap((dir) => markdownFilesIn(dir).map((entry) => path.join(dir, entry.path))),
+		...(fs.existsSync(instructions) ? [instructions] : []),
+	];
+	return files.map((file) => ({ file: path.relative(repoRoot, file).split(path.sep).join('/'), text: fs.readFileSync(file, 'utf8') }));
+}
+
+export function checkBindingPlaceholders(repoRoot, binding) {
+	return placeholderSources(repoRoot)
+		.flatMap(({ file, text }) => findMissingProjectKeys(text, binding, file, PROJECT_BLOCK_RENDERERS))
+		.map(
+			({ file, key }) =>
+				`${file}: cannot resolve {{project:${key}}}: add \`${key}\` to harness/project.yaml, or guard the line with {{project-if:${key}}}`,
+		);
 }
 
 function collisionError(kind, names) {
