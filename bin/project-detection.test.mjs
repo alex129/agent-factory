@@ -54,48 +54,17 @@ function createNpmProject() {
 	return root;
 }
 
-describe('detectProject with same-named workspace packages', () => {
-	test('should give distinct environment ids when two workspace packages share a directory name', () => {
-		const root = createTempDir('af-detect-dup');
-		gitInit(root);
-		writeText(root, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
-		writeText(root, 'pnpm-workspace.yaml', "packages:\n  - 'apps/*'\n  - 'packages/*'\n");
-		writeJson(root, 'package.json', { name: 'acme', private: true });
-		writeJson(root, 'apps/api/package.json', { name: 'api-app', scripts: { test: 'vitest run' } });
-		writeJson(root, 'packages/api/package.json', { name: 'api-lib', scripts: { test: 'jest' } });
-		const { binding } = detectProject(root);
-		const ids = binding.environments.map((environment) => environment.id);
-		assert.equal(ids.length, 2);
-		assert.equal(new Set(ids).size, 2, ids.join(','));
-	});
-});
-
 describe('detectProject on a pnpm monorepo', () => {
-	test('should detect the package manager and the unit test runner when the lockfile and the dependency exist', () => {
+	test('should detect the package manager when the lockfile exists', () => {
 		const { binding } = detectProject(createPnpmMonorepo());
 		assert.equal(binding.toolchain.package_manager, 'pnpm');
-		assert.equal(binding.toolchain.unit_test_runner, 'vitest');
 	});
 
-	test('should detect one environment per workspace package when apps hold packages', () => {
+	test('should detect no environments, no code roots and no unit test runner when the project is a monorepo', () => {
 		const { binding } = detectProject(createPnpmMonorepo());
-		assert.deepEqual(binding.environments.map((environment) => environment.id).sort(), ['api', 'web']);
-		const web = binding.environments.find((environment) => environment.id === 'web');
-		assert.deepEqual(web.paths, ['apps/web/']);
-	});
-
-	test('should list the workspace directories as code roots when the project is a monorepo', () => {
-		const { binding } = detectProject(createPnpmMonorepo());
-		assert.deepEqual([...binding.code_roots].sort(), ['apps/api/', 'apps/web/']);
-	});
-
-	test('should derive the test command and the checks from the test, lint and typecheck scripts', () => {
-		const { binding } = detectProject(createPnpmMonorepo());
-		const web = binding.environments.find((environment) => environment.id === 'web');
-		assert.match(web.test_command, /pnpm/);
-		assert.match(web.test_command, /test/);
-		assert.ok(web.checks.some((command) => /lint/.test(command)));
-		assert.ok(web.checks.some((command) => /typecheck/.test(command)));
+		assert.equal(binding.environments, undefined);
+		assert.equal(binding.code_roots, undefined);
+		assert.equal(binding.toolchain.unit_test_runner, undefined);
 	});
 
 	test('should detect the forge from the workflows and the git remote', () => {
@@ -111,8 +80,9 @@ describe('detectProject on a pnpm monorepo', () => {
 	});
 
 	test('should read the base branch from origin HEAD', () => {
-		const { binding } = detectProject(createPnpmMonorepo());
+		const { binding, baseBranchCandidates } = detectProject(createPnpmMonorepo());
 		assert.equal(binding.ci.base_branch, 'main');
+		assert.deepEqual(baseBranchCandidates, ['main']);
 	});
 
 	test('should detect the formatter from biome.json', () => {
@@ -129,19 +99,17 @@ describe('detectProject on a pnpm monorepo', () => {
 });
 
 describe('detectProject on a single-package npm project', () => {
-	test('should detect npm and jest from package-lock.json and the dependencies', () => {
+	test('should detect npm from package-lock.json and derive the install command', () => {
 		const { binding } = detectProject(createNpmProject());
 		assert.equal(binding.toolchain.package_manager, 'npm');
-		assert.equal(binding.toolchain.unit_test_runner, 'jest');
 		assert.match(binding.ci.install, /^npm ci/);
 	});
 
-	test('should detect a single environment with its scripts when the project has no workspaces', () => {
+	test('should detect no environments, no code roots and no unit test runner when the project has no workspaces', () => {
 		const { binding } = detectProject(createNpmProject());
-		assert.equal(binding.environments.length, 1);
-		assert.match(binding.environments[0].test_command, /npm/);
-		assert.ok(binding.environments[0].checks.some((command) => /lint/.test(command)));
-		assert.ok(binding.code_roots.length > 0);
+		assert.equal(binding.environments, undefined);
+		assert.equal(binding.code_roots, undefined);
+		assert.equal(binding.toolchain.unit_test_runner, undefined);
 	});
 
 	test('should detect the eslint configuration when eslint.config.js exists', () => {

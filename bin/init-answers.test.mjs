@@ -50,15 +50,27 @@ describe('askInitAnswers', () => {
 		for (const question of prompter.asked) assert.notEqual(question.initialValue, undefined, question.message);
 	});
 
-	test('should ask the product, the language, the tracker and the environments', async () => {
-		const prompter = scriptedPrompter();
-		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
+	test('should ask the product, the language, the tracker, the team and the prefix and never an environment', async () => {
+		const prompter = scriptedPrompter([[/tracker/i, 'linear']]);
+		const detected = {
+			binding: { environments: [{ id: 'web', label: 'Web', paths: ['apps/web/'] }], code_roots: ['apps/web/'], ci: { base_branch: 'main' } },
+			baseBranchCandidates: ['main'],
+		};
+		await askInitAnswers({ detected, prompter, projectRoot: createTempDir('af-ask') });
 		const asked = messages(prompter).join('\n');
 		assert.match(asked, /name/i);
 		assert.match(asked, /description/i);
 		assert.match(asked, /language/i);
 		assert.match(asked, /tracker/i);
-		assert.match(asked, /environment/i);
+		assert.match(asked, /team/i);
+		assert.match(asked, /prefix/i);
+		assert.doesNotMatch(asked, /environment/i);
+	});
+
+	test('should never ask an environment question when the detected binding has no environments', async () => {
+		const prompter = scriptedPrompter();
+		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
+		assert.doesNotMatch(messages(prompter).join('\n'), /environment/i);
 	});
 
 	test('should not ask the base branch when it is resolved with one candidate', async () => {
@@ -112,6 +124,10 @@ describe('defaultInitAnswers', () => {
 		const binding = readBinding(root);
 		assert.equal(binding.toolchain.package_manager, 'pnpm');
 		assert.doesNotThrow(() => loadProjectBinding(root));
+	});
+
+	test('should not carry an environments choice when it produces the defaults', () => {
+		assert.equal('useEnvironments' in defaultInitAnswers(), false);
 	});
 
 	test('should default the report language to English', () => {
@@ -171,33 +187,35 @@ describe('applyInitAnswers', () => {
 		assert.equal(binding.telemetry.events_log, '~/.cache/acme-shop/otel-events.jsonl');
 	});
 
-	test('should keep the template environments and code roots when the environment list is declined', async () => {
+	test('should leave exactly one root environment with generic values when the answers are applied to the template', async () => {
 		const root = createTemplateProject();
-		const detected = {
-			binding: {
-				environments: [
-					{ id: 'web', label: 'Web', paths: ['apps/web/'] },
-					{ id: 'api', label: 'Api', paths: ['apps/api/'] },
-				],
-				code_roots: ['apps/web/', 'apps/api/'],
-			},
-			baseBranchCandidates: ['main'],
-		};
-		const template = readBinding(root);
-		const instructions = readFileSync(join(root, 'harness', 'instructions.md'), 'utf8');
-		const prompter = scriptedPrompter([[/environment/i, false]]);
-		const answers = await askInitAnswers({ detected, prompter, projectRoot: root });
-		applyInitAnswers(root, detected, answers);
+		const answers = await askInitAnswers({ detected: RESOLVED, prompter: scriptedPrompter(), projectRoot: root });
+		applyInitAnswers(root, RESOLVED, answers);
 		const binding = readBinding(root);
-		assert.deepEqual(
-			binding.environments.map((environment) => environment.id),
-			['app'],
-		);
-		assert.deepEqual(binding.code_roots, ['my-app/']);
-		assert.deepEqual(binding.environments, template.environments);
-		const after = readFileSync(join(root, 'harness', 'instructions.md'), 'utf8');
-		assert.equal(after, instructions);
-		assert.doesNotMatch(after, /\{\{project:environments\.web/);
+		assert.equal(binding.environments.length, 1);
+		assert.equal(binding.environments[0].id, 'app');
+		assert.deepEqual(binding.environments[0].paths, ['./']);
+		assert.deepEqual(binding.code_roots, ['./']);
+		assert.deepEqual(binding.tests.unit.files, ['**/*.test.*']);
+		assert.doesNotThrow(() => loadProjectBinding(root));
+		assert.doesNotThrow(() => validateProjectBinding(binding));
+	});
+
+	test('should keep the environments and the code roots of the binding when they were already changed', async () => {
+		const root = createTemplateProject();
+		const file = join(root, BINDING_FILE);
+		const existing = readBinding(root);
+		existing.environments = [
+			{ ...existing.environments[0], label: 'Web', paths: ['apps/web/'] },
+			{ ...existing.environments[0], id: 'api', label: 'Api', paths: ['apps/api/'] },
+		];
+		existing.code_roots = ['apps/web/', 'apps/api/'];
+		writeFileSync(file, stringifyYaml(existing));
+		const answers = await askInitAnswers({ detected: RESOLVED, prompter: scriptedPrompter(), projectRoot: root });
+		applyInitAnswers(root, RESOLVED, answers);
+		const binding = readBinding(root);
+		assert.deepEqual(binding.environments, existing.environments);
+		assert.deepEqual(binding.code_roots, ['apps/web/', 'apps/api/']);
 	});
 
 	test('should keep the template run_file when the root package has no test script', () => {

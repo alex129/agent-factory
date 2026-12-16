@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE = join(CHECKOUT, 'evals', 'upgrade-fixture');
+const ROOT_FIXTURE = join(CHECKOUT, 'evals', 'upgrade-root-fixture');
 const UPGRADE_TAG_PATTERN = 'v*';
 const NO_INIT_TAG = 'v1.0.0';
 const CLI = join(CHECKOUT, 'bin', 'agent-factory.mjs');
@@ -37,9 +38,9 @@ function cli(label, tag, cwd, cliPath, args) {
 	step(label, tag, cwd, process.execPath, [cliPath, ...args]);
 }
 
-function fixtureCopy(name) {
+function fixtureCopy(name, fixture = FIXTURE) {
 	const dir = freshDir(name);
-	cpSync(FIXTURE, dir, { recursive: true });
+	cpSync(fixture, dir, { recursive: true });
 	step('git-init', 'fixture', dir, 'git', ['init', '-q']);
 	return dir;
 }
@@ -56,19 +57,20 @@ function extractTag(tag) {
 
 const oldInstalls = new Map();
 
-function oldInstall(tag) {
-	if (!oldInstalls.has(tag)) {
+function oldInstall(tag, fixture = FIXTURE) {
+	const key = `${fixture}|${tag}`;
+	if (!oldInstalls.has(key)) {
 		const tagDir = extractTag(tag);
-		const project = fixtureCopy(`old-${tag}`);
+		const project = fixtureCopy(`old-${tag}`, fixture);
 		cli('old-init', tag, project, join(tagDir, 'bin', 'agent-factory.mjs'), ['init', '--from', tagDir]);
-		oldInstalls.set(tag, project);
+		oldInstalls.set(key, project);
 	}
-	return oldInstalls.get(tag);
+	return oldInstalls.get(key);
 }
 
-function upgrade(tag, mode) {
+function upgrade(tag, mode, fixture = FIXTURE) {
 	const target = freshDir(`${mode}-${tag}`);
-	cpSync(oldInstall(tag), target, { recursive: true });
+	cpSync(oldInstall(tag, fixture), target, { recursive: true });
 	cli(mode, tag, target, CLI, [mode, '--from', CHECKOUT]);
 	cli('build', tag, target, CLI, ['build']);
 	cli('check', tag, target, CLI, ['check']);
@@ -91,6 +93,12 @@ for (const tag of tags) {
 	test(`should upgrade from ${tag} when running update over the old install`, () => {
 		upgrade(tag, 'update');
 	});
+	test(`should upgrade a single root environment project from ${tag} when running init over the old install`, () => {
+		upgrade(tag, 'init', ROOT_FIXTURE);
+	});
+	test(`should upgrade a single root environment project from ${tag} when running update over the old install`, () => {
+		upgrade(tag, 'update', ROOT_FIXTURE);
+	});
 }
 
 test('should install fresh when running init on the fixture', () => {
@@ -98,4 +106,11 @@ test('should install fresh when running init on the fixture', () => {
 	cli('init', 'fresh', project, CLI, ['init', '--from', CHECKOUT]);
 	cli('build', 'fresh', project, CLI, ['build']);
 	cli('check', 'fresh', project, CLI, ['check']);
+});
+
+test('should install fresh when running init on the single root environment project', () => {
+	const project = fixtureCopy('fresh-root', ROOT_FIXTURE);
+	cli('init', 'fresh-root', project, CLI, ['init', '--from', CHECKOUT]);
+	cli('build', 'fresh-root', project, CLI, ['build']);
+	cli('check', 'fresh-root', project, CLI, ['check']);
 });
