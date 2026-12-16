@@ -35,7 +35,7 @@ The binding holds every fact of the project that the generic flow reads. The bui
 | `conventions` | list of string | yes | Repository-wide convention docs |
 | `code_roots` | list of string | yes | Path prefixes that hold source code; the write guards protect them |
 | `tracker` | mapping | yes | `name`, `issue_prefix`, `connector` (strings) required; `project` (string, the tracker project new issues go to), `read`, `children`, `find`, `set_state`, `create` (strings) optional |
-| `reports` | mapping | yes | Language, section titles, fixed sentences and templates of the final result and the pull request (any shape) |
+| `reports` | mapping | yes | Language, section titles, fixed sentences and templates of the final result and the pull request (`templates.doubt` is required and must be a string; other keys are free) |
 | `telemetry` | mapping | yes | `receiver_id`, `events_log` (literal strings) |
 | `hooks` | mapping (strict) | no | See [`hooks`](#hooks) |
 | `harness` | mapping | no | `docs: {path, read_in_full}`: the docs of the built-in `harness` environment |
@@ -124,7 +124,7 @@ A name that exists both in the core and in `harness/hooks/` fails the build.
 
 ## Keys the core reads beyond the schema
 
-These are not type-checked, but the build fails with `unknown project key "<key>"` when a core token names one that is missing. The template binding carries all of them.
+These are not type-checked (except `reports.templates.doubt`, which is required and must be a string), but the build fails with `unknown project key "<key>"` when a core token names one that is missing. The template binding carries all of them.
 
 | Key | Holds |
 |---|---|
@@ -193,7 +193,9 @@ tracker:
   name: GitHub Issues
   issue_prefix: '#'
   connector: github
-reports: {}
+reports:
+  templates:
+    doubt: '### Doubt: <title>'
 telemetry:
   receiver_id: acme
   events_log: ~/.cache/acme/otel-events.jsonl
