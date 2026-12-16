@@ -2075,7 +2075,7 @@ describe('review line icons of the reports', () => {
 	const DELIVER_PR_SKILLS = ['.claude/skills/deliver-pr/SKILL.md', '.codex/skills/deliver-pr/SKILL.md'];
 	const BINDINGS = [
 		['real binding', () => rawRealBinding()],
-		['template binding', () => parseYaml(readFileSync(join(PACKAGE_DIR, 'templates/project/harness/project.yaml'), 'utf8'))],
+		['defaults binding', () => parseYaml(readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8'))],
 		['fixture binding', () => parseYaml(readFileSync(join(FIXTURE_DIR, 'harness/project.yaml'), 'utf8'))],
 	];
 
@@ -2510,7 +2510,7 @@ describe('sources of the package repository', () => {
 });
 
 describe('review report wording of the core and the bindings', () => {
-	const BINDING_FILES = ['harness/project.yaml', 'templates/project/harness/project.yaml', 'evals/fixture/harness/project.yaml'];
+	const BINDING_FILES = ['harness/project.yaml', 'defaults.yaml', 'evals/fixture/harness/project.yaml'];
 	const CORE_FOLDERS = ['roles', 'skills', 'templates'];
 	const FORBIDDEN_WORD = 'Recomendada';
 
@@ -2529,5 +2529,126 @@ describe('review report wording of the core and the bindings', () => {
 		const scriptFiles = scripts.map((path) => [path, readFileSync(join(PACKAGE_DIR, path), 'utf8')]);
 		const offenders = [...folderFiles, ...scriptFiles].filter(([, content]) => content.includes(FORBIDDEN_WORD)).map(([path]) => path);
 		assert.deepEqual(offenders, []);
+	});
+});
+
+describe('migrateBindingText', () => {
+	const DEFAULTS = [
+		'reports:',
+		'  templates:',
+		'    summary: S',
+		'    doubt: D',
+		'  texts:',
+		'    review_approved: default approved',
+		'    items:',
+		'      - x',
+		'      - y',
+		'',
+	].join('\n');
+
+	function migrate(bindingText, defaultsText = DEFAULTS) {
+		return projectBindingModule.migrateBindingText(bindingText, defaultsText);
+	}
+
+	const PROJECT = [
+		'# keep me',
+		'tracker: linear',
+		'reports:',
+		'  templates:',
+		'    summary: S',
+		'  texts:',
+		'    review_approved: project approved',
+		'    items:',
+		'      - z',
+		'',
+	].join('\n');
+
+	test('should add a missing nested key and report it when the project lacks reports.templates.doubt', () => {
+		const { text, changes } = migrate(PROJECT);
+		assert.equal(parseYaml(text).reports.templates.doubt, 'D');
+		assert.ok(changes.includes('added reports.templates.doubt'), JSON.stringify(changes));
+	});
+
+	test('should keep a value the project already has when it differs from the default', () => {
+		const { text, changes } = migrate(PROJECT);
+		assert.equal(parseYaml(text).reports.texts.review_approved, 'project approved');
+		assert.ok(!changes.some((line) => line.includes('review_approved')), JSON.stringify(changes));
+	});
+
+	test('should never merge a list the project already has with the default list', () => {
+		const { text } = migrate(PROJECT);
+		assert.deepEqual(parseYaml(text).reports.texts.items, ['z']);
+	});
+
+	test('should preserve the comments and the formatting of the untouched parts', () => {
+		const { text } = migrate(PROJECT);
+		assert.ok(text.startsWith('# keep me\ntracker: linear\n'), text);
+	});
+
+	test('should remove a retired key present and report it when the project holds tests.red', () => {
+		const binding = ['tests:', '  red: yarn red', '  verification:', '    web: yarn web', ''].join('\n');
+		const { text, changes } = migrate(binding, 'reports: {}\n');
+		assert.equal(parseYaml(text).tests.red, undefined);
+		assert.equal(parseYaml(text).tests.verification.web, 'yarn web');
+		assert.ok(changes.includes('removed tests.red'), JSON.stringify(changes));
+	});
+
+	test('should rename environments[].scoped_checks to checks and report it when an item with id web holds it', () => {
+		const binding = ['environments:', '  - id: web', '    scoped_checks: pnpm lint', ''].join('\n');
+		const { text, changes } = migrate(binding, 'reports: {}\n');
+		const item = parseYaml(text).environments[0];
+		assert.equal(item.checks, 'pnpm lint');
+		assert.equal(item.scoped_checks, undefined);
+		assert.ok(changes.includes('renamed environments[web].scoped_checks -> checks'), JSON.stringify(changes));
+	});
+
+	test('should keep both keys and report it when the rename target already exists', () => {
+		const binding = ['environments:', '  - id: web', '    scoped_checks: old', '    checks: new', ''].join('\n');
+		const { text, changes } = migrate(binding, 'reports: {}\n');
+		const item = parseYaml(text).environments[0];
+		assert.equal(item.scoped_checks, 'old');
+		assert.equal(item.checks, 'new');
+		assert.ok(changes.includes('kept environments[web].scoped_checks (checks already set)'), JSON.stringify(changes));
+	});
+
+	test('should never delete an unknown key that is not retired', () => {
+		const binding = ['mystery: 1', 'reports:', '  texts:', '    other: 2', ''].join('\n');
+		const { text } = migrate(binding);
+		assert.equal(parseYaml(text).mystery, 1);
+		assert.equal(parseYaml(text).reports.texts.other, 2);
+	});
+
+	test('should give the same text and no changes when it runs on its own output', () => {
+		const first = migrate(`${PROJECT}tests:\n  red: x\n`);
+		assert.ok(first.changes.length > 0);
+		const second = migrate(first.text);
+		assert.equal(second.text, first.text);
+		assert.deepEqual(second.changes, []);
+	});
+
+	test('should return the text byte-identical when there is nothing to do', () => {
+		const complete = `${DEFAULTS}tracker: linear\n`;
+		const { text, changes } = migrate(complete);
+		assert.equal(text, complete);
+		assert.deepEqual(changes, []);
+	});
+});
+
+describe('default bindings', () => {
+	const TEMPLATE = join(PACKAGE_DIR, 'templates/project/harness/project.yaml');
+	const DEFAULTS_FILE = join(PACKAGE_DIR, 'defaults.yaml');
+
+	test('should hold no reports key in the template project.yaml', () => {
+		assert.equal(parseYaml(readFileSync(TEMPLATE, 'utf8')).reports, undefined);
+	});
+
+	test('should hold only reports in defaults.yaml', () => {
+		const defaults = parseYaml(readFileSync(DEFAULTS_FILE, 'utf8'));
+		assert.deepEqual(Object.keys(defaults), ['reports']);
+	});
+
+	test('should pass the validation when the template is migrated with defaults.yaml', () => {
+		const { text } = projectBindingModule.migrateBindingText(readFileSync(TEMPLATE, 'utf8'), readFileSync(DEFAULTS_FILE, 'utf8'));
+		validateProjectBinding(parseYaml(text));
 	});
 });

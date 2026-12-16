@@ -725,3 +725,48 @@ describe("init with project skills named like core skills", () => {
 		);
 	});
 });
+
+describe("update migration of the binding", () => {
+	test("should add reports.templates.doubt to the binding when it lacks it and the binding then loads", () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, "harness", "project.yaml");
+		const binding = parseYaml(readFileSync(file, "utf8"));
+		delete binding.reports.templates.doubt;
+		writeFileSync(file, stringifyYaml(binding));
+		const result = runCli(["update", "--from", PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		const migrated = parseYaml(readText(root, "harness/project.yaml"));
+		assert.equal(typeof migrated.reports.templates.doubt, "string");
+		assert.ok(migrated.reports.templates.doubt.length > 0);
+	});
+
+	test("should keep the binding byte-identical when nothing is missing", () => {
+		const root = createProjectWithoutCore();
+		const first = runCli(["update", "--from", PACKAGE_DIR], root);
+		assert.equal(first.status, 0, first.stderr);
+		const before = readText(root, "harness/project.yaml");
+		const second = runCli(["update", "--from", PACKAGE_DIR], root);
+		assert.equal(second.status, 0, second.stderr);
+		assert.equal(readText(root, "harness/project.yaml"), before);
+	});
+
+	test("should copy defaults.yaml to .agent-factory/core/defaults.yaml", async () => {
+		const root = createTempDir("af-update-defaults");
+		gitInit(root);
+		await update({ projectRoot: root, from: PACKAGE_DIR });
+		assert.equal(
+			readText(root, ".agent-factory/core/defaults.yaml"),
+			readFileSync(join(PACKAGE_DIR, "defaults.yaml"), "utf8"),
+		);
+	});
+
+	test("should write a binding that loads with reports present when init runs on an empty project", () => {
+		const root = createTempDir("af-init-reports");
+		gitInit(root);
+		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		const binding = parseYaml(readText(root, "harness/project.yaml"));
+		assert.equal(typeof binding.reports.templates.doubt, "string");
+		assert.equal(runCli(["check"], root).status, 0);
+	});
+});
