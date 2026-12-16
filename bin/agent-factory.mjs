@@ -8,6 +8,8 @@ import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { buildManifest, INSTALLED_CORE_DIR, writeCoreManifest, writeManifest } from '../scripts/build.mjs';
 import { runChecks } from '../scripts/check.mjs';
 import { loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
+import { applyInitAnswers, askInitAnswers, createPrompter, defaultInitAnswers } from './init-answers.mjs';
+import { detectProject } from './project-detection.mjs';
 import { createReporter } from './reporter.mjs';
 
 export const COMMANDS = ['init', 'update', 'build', 'check'];
@@ -196,7 +198,37 @@ async function checkStep(projectRoot, reporter) {
 	reportVerification(result, reporter);
 }
 
-export async function init({ projectRoot, from, version, reporter = createReporter() }) {
+function detectedLines({ binding }) {
+	const environments = binding.environments?.map((environment) => environment.id).join(', ');
+	const values = {
+		'package manager': binding.toolchain?.package_manager,
+		'test runner': binding.toolchain?.unit_test_runner,
+		environments,
+		forge: binding.ci?.forge,
+		'base branch': binding.ci?.base_branch,
+	};
+	return Object.entries(values)
+		.filter(([, value]) => value !== undefined)
+		.map(([label, value]) => `Detected ${label}: ${value}`);
+}
+
+async function answerBasics({ projectRoot, reporter, prompter }) {
+	const detected = detectProject(projectRoot);
+	let answers = defaultInitAnswers(detected);
+	if (reporter.interactive && prompter !== undefined) {
+		for (const line of detectedLines(detected)) reporter.log(line);
+		answers = await askInitAnswers({ detected, prompter, projectRoot });
+	}
+	await reporter.step('Writing the answers', async () => applyInitAnswers(projectRoot, detected, answers));
+}
+
+export async function init({
+	projectRoot,
+	from,
+	version,
+	reporter = createReporter(),
+	prompter = process.stdin.isTTY ? createPrompter() : undefined,
+}) {
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
 	await update({ projectRoot, from, version, reporter });
 	let writesTemplate = !existsSync(path.join(projectRoot, BINDING_FILE));
@@ -214,6 +246,7 @@ export async function init({ projectRoot, from, version, reporter = createReport
 		for (const line of kept) reporter.warn(line);
 		await reporter.step('Writing the template', async () => writeTemplate(source, projectRoot));
 		await migrateBinding(source, projectRoot, reporter);
+		await answerBasics({ projectRoot, reporter, prompter });
 	}
 	const skills = await reporter.step('Setting aside the core skills', async () => moveCoreSkillsToPrevious(projectRoot));
 	for (const line of skills) reporter.warn(line);
