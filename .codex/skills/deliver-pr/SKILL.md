@@ -90,7 +90,7 @@ Use the repository's template with FRE-XXX in the title and description. Create 
 The body, in this order:
 
 1. `**Claude session:** <session URL>` (https://claude.ai/code/session_...), only when the session has one; it stays first on every update.
-2. The review line: `**Review:** ✅ Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel.` for an `APPROVED` block (`<sha>` the short SHA of the last commit the panel covered, `<n>` its panel rounds), or `**Review:** ❌ Not approved — <reason>` for an unapproved block. `<sha>` moves forward over each next commit that touches only review-excluded paths or is a clean merge of the base, and to every commit-list entry marked ` (review line)`; it is updated in the same push.
+2. The review line: `**Review:** ✅ Approved by the panel at <sha> (rounds: <n>). Commits after <sha> were not reviewed by the panel.` for an `APPROVED` block (`<sha>` the short SHA of the last commit the panel covered, `<n>` its panel rounds), or `**Review:** ❌ Not approved — <reason>` for an unapproved block. `<sha>` moves forward over each next commit that touches only review-excluded paths or is a clean merge of the base, and to every commit-list entry marked ` (review line)`; it is updated in the same push.
 3. The result file's final result, in the order and shape of `leader.md` › Orchestration Protocol › Present final result (its changed files from `git diff --stat origin/<base>...HEAD`, its `## Metrics` section re-printed right before the body is written as that section states, with `--base origin/<base>`; the harness issues under the heading `## Harness issues`, never a Follow-up). Doubts and Follow-ups are comments, not body sections. "Test status" and "Impacted areas tested" report what the in-session run ran (areas chosen and why, files per suite) and its result, as the result file records them.
 
 **Metrics.** The body's `## Metrics` section is the stdout of `node .agent-factory/bin/run-metrics.mjs section ~/.cache/agent-factory/otel-events.jsonl .agent-runs/metrics_{change}.md --base origin/<base>` (plus `--codex` on a Codex run), pasted unchanged, heading included. Read the command's whole stdout: never pipe it through `head`, `tail` or any filter, never truncate, summarise or reorder it, and never write or recompute a figure, a cost or a table by hand. Run it right before the body is written, and again once `deliver end` is written (`.agent-factory/core/roles/deliverer.md` › Protocol), replacing the section with the new stdout: from the line that is exactly `## Metrics` through the first following line that starts with `<!-- run-metrics`, its last line, never at an inline mention of the heading; the rest of the body stays byte-identical.
@@ -140,18 +140,30 @@ Only when the issue touches UI and the pull request is not a draft, after the CI
 
 Four kinds of comment, the first three from the result file and the known-failure comment (`Blocked by a known failure of the base branch: <test> (...)`) from the result file's final run (Pull request) or the CI loop:
 
-- One comment per Doubt, as `leader.md` › Orchestration Protocol › Present final result defines it, starting with the question on one line, then the options `a)` and `b)` (the option taken marked), then the context (Title / Context / Possible solutions / What I did / Recommendation); Doubts also stay in Plan. A Decision is never a comment, except the unapproved-end comment's listing of the unresolved findings.
+- One comment per Doubt, as `leader.md` › Orchestration Protocol › Present final result defines it, in exactly this shape:
+  ```
+  ### ❓ Doubt: <title>
+  **Question:** <one line>
+  - **a)** <option> ← taken
+  - **b)** <option>
+
+  **Context:** <1–2 lines>
+  **Recommendation:** a) — <why>
+  _Answer «a» or «b» in this thread._
+  ```
+  Doubts also stay in Plan. A Decision is never a comment, except the unapproved-end comment's listing of the unresolved findings.
 - The Follow-ups, if any, in ONE comment written in English, starting with `## Follow-ups pending your review`, each entry in exactly this shape:
   ```
-  ### N. <short title> (<report and finding, or file:line and evidence>)
-  What: 1–2 lines and a concrete example.
-  Why not here: <the hard signal that applies>.
-  Options (best first):
-    a) <option> — Recommended. Size <S/M/L>.
-    b) <option>. Size <…>.
-  Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.
+  ### 🔧 N. <short title> (<report and finding, or file:line and evidence>)
+  - **What:** <1–2 lines> — today X; it should Y
+  - **Why not here:** <the hard signal that applies>
+  - **Options:**
+    - **a) <option> — Recommended** · Size <S/M/L>
+    - b) <option> · Size <…>
+
+  _Answer «implement follow-up N» to do it in this PR, «create the issue» to open it, or «do nothing» to drop it; without an answer nothing is created._
   ```
-  At least one option, the first marked Recomendada, ordered best to worst, the evidence in parentheses after the title. A Follow-up arising later goes in a new comment with the same heading, numbered after the last posted entry; a posted Follow-ups comment is never edited.
+  At least one option, the first option marked recommended, with the word of the project's template, ordered best to worst, the evidence in parentheses after the title. A Follow-up arising later goes in a new comment with the same heading, numbered after the last posted entry; a posted Follow-ups comment is never edited.
 - On an unapproved block verdict whose result file lists at least one unresolved finding (so a panel round exists), ONE comment written in English, starting with `## Unapproved review — round <n>` (`<n>` the last panel round, as the result file states it), then the verdict with its reason («no converge» when the metrics file has `end stalled`, «falta una decisión» when it has `end needs-decision`), each unresolved finding as one line `F<n> <severity> <file:line> — <claim>`, and the sentence `To ask for another round of fixes for these findings, write on this PR that the pending findings of the block are to be fixed.`. It lists the result file's unresolved findings whatever their classification; a stalled finding stays a `Not fixed (stalled)` Decision, and a Follow-up or Doubt keeps its own comment too. An unapproved end with no unresolved finding posts none (its reason is in the review line). Never posted on an `APPROVED` delivery; a posted one is never edited. A later fix round that ends unapproved again is a new comment for its round, with the findings open then.
 
 Every comment the delivery posts (Doubt, Follow-ups, unapproved end, known failure, retarget note, later replies) ends with `<!-- claude-delivery -->` on its own line before the attribution footer, so the leader never reads it as a human answer.

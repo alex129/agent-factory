@@ -7617,8 +7617,15 @@ var HOOKS_BINDING_SCHEMA = optional(
 );
 var BINDING_SCHEMA = shape({
   hooks: HOOKS_BINDING_SCHEMA,
-  harness: optional(shape({ docs: shape({ path: STRING, read_in_full: STRINGS }) })),
-  product: shape({ name: STRING, description: STRING, agents_title: STRING, per_developer_connectors: STRINGS }),
+  harness: optional(
+    shape({ docs: shape({ path: STRING, read_in_full: STRINGS }) })
+  ),
+  product: shape({
+    name: STRING,
+    description: STRING,
+    agents_title: STRING,
+    per_developer_connectors: STRINGS
+  }),
   toolchain: shape({ package_manager: STRING, unit_test_runner: STRING }),
   environments: listOf(ENVIRONMENT_SCHEMA, "id"),
   test_commands: listOf(shape({ label: STRING, command: STRING })),
@@ -7629,7 +7636,11 @@ var BINDING_SCHEMA = shape({
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },
-  role_batch_skills: { type: "map", of: { type: "map", of: STRINGS }, optional: true },
+  role_batch_skills: {
+    type: "map",
+    of: { type: "map", of: STRINGS },
+    optional: true
+  },
   tracker: shape({
     name: STRING,
     issue_prefix: STRING,
@@ -7641,7 +7652,7 @@ var BINDING_SCHEMA = shape({
     set_state: { ...STRING, optional: true },
     create: { ...STRING, optional: true }
   }),
-  reports: OBJECT,
+  reports: shape({ templates: shape({ doubt: STRING }) }),
   telemetry: shape({ receiver_id: STRING, events_log: STRING })
 });
 var UNKNOWN_KEY_HINTS = {
@@ -7660,7 +7671,8 @@ var UNKNOWN_KEY_HINTS = {
   "tests.verification.unit_project_alias": "removed: delete it"
 };
 var MISSING_KEY_HINTS = {
-  "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`"
+  "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
+  "reports.templates.doubt": "add reports.templates.doubt; see the template project.yaml"
 };
 var TYPE_NAMES = {
   string: "a string",
@@ -7677,8 +7689,10 @@ function isPlainObject(value) {
 function hasType(value, type) {
   if (type === "list") return Array.isArray(value);
   if (type === "object" || type === "map") return isPlainObject(value);
-  if (type === "number") return typeof value === "number" && Number.isFinite(value);
-  if (type === "rule-app-rank") return value === false || Number.isInteger(value) && value >= 0;
+  if (type === "number")
+    return typeof value === "number" && Number.isFinite(value);
+  if (type === "rule-app-rank")
+    return value === false || Number.isInteger(value) && value >= 0;
   return typeof value === type;
 }
 function bindingError(keyPath, problem) {
@@ -7701,7 +7715,9 @@ function missingKeyProblem(keyPath) {
 }
 function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
   if (!hasType(value, schema.type)) {
-    problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
+    problems.push(
+      bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message
+    );
     return;
   }
   const strict = inheritedStrict || schema.strict === true;
@@ -7710,30 +7726,51 @@ function validateAgainst(value, schema, keyPath, problems, inheritedStrict = fal
       const unknownKeys = Object.keys(value).filter((key) => !Object.hasOwn(schema.fields, key)).sort();
       for (const key of unknownKeys) {
         const unknownPath = childPath(keyPath, key);
-        problems.push(bindingError(unknownPath, unknownKeyProblem(unknownPath)).message);
+        problems.push(
+          bindingError(unknownPath, unknownKeyProblem(unknownPath)).message
+        );
       }
     }
     for (const [key, fieldSchema] of Object.entries(schema.fields)) {
       const fieldPath = childPath(keyPath, key);
       if (!(key in value)) {
-        if (fieldSchema.optional !== true) problems.push(bindingError(fieldPath, missingKeyProblem(fieldPath)).message);
+        if (fieldSchema.optional !== true)
+          problems.push(
+            bindingError(fieldPath, missingKeyProblem(fieldPath)).message
+          );
         continue;
       }
       validateAgainst(value[key], fieldSchema, fieldPath, problems, strict);
     }
   }
   if (schema.of !== void 0 && schema.type === "map") {
-    for (const [key, item] of Object.entries(value)) validateAgainst(item, schema.of, childPath(keyPath, key), problems, strict);
+    for (const [key, item] of Object.entries(value))
+      validateAgainst(
+        item,
+        schema.of,
+        childPath(keyPath, key),
+        problems,
+        strict
+      );
   } else if (schema.of !== void 0) {
     value.forEach((item, index) => {
-      validateAgainst(item, schema.of, itemPath(keyPath, item, index, schema.idKey), problems, strict);
+      validateAgainst(
+        item,
+        schema.of,
+        itemPath(keyPath, item, index, schema.idKey),
+        problems,
+        strict
+      );
     });
   }
 }
 function assertNoTomlBreakingValue(value, keyPath) {
   if (typeof value === "string") {
     if (value.includes(TOML_BREAKING_SEQUENCE)) {
-      throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
+      throw bindingError(
+        keyPath,
+        `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`
+      );
     }
     return;
   }
@@ -7744,11 +7781,13 @@ function assertNoTomlBreakingValue(value, keyPath) {
     return;
   }
   if (isPlainObject(value)) {
-    for (const [key, child] of Object.entries(value)) assertNoTomlBreakingValue(child, childPath(keyPath, key));
+    for (const [key, child] of Object.entries(value))
+      assertNoTomlBreakingValue(child, childPath(keyPath, key));
   }
 }
 function validateProjectBinding(binding) {
-  if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
+  if (!isPlainObject(binding))
+    throw bindingError("the binding", "must be a mapping");
   const problems = [];
   validateAgainst(binding, BINDING_SCHEMA, "", problems);
   if (problems.length > 0) throw new Error(problems.join("\n"));
@@ -7760,29 +7799,45 @@ function holdsReference(value) {
 function assertLiteralValues(binding) {
   const literalValues = [
     ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment, index) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${itemPath("environments", environment, index, "id")}.${field}`, environment?.[field]])
-    ),
-    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment, index) => (Array.isArray(environment?.paths) ? environment.paths : []).map((value, pathIndex) => [
-        `${itemPath("environments", environment, index, "id")}.paths[${pathIndex}]`,
-        value
+      (environment, index) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [
+        `${itemPath("environments", environment, index, "id")}.${field}`,
+        environment?.[field]
       ])
     ),
-    ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]])
+    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
+      (environment, index) => (Array.isArray(environment?.paths) ? environment.paths : []).map(
+        (value, pathIndex) => [
+          `${itemPath("environments", environment, index, "id")}.paths[${pathIndex}]`,
+          value
+        ]
+      )
+    ),
+    ...LITERAL_TELEMETRY_FIELDS.map((field) => [
+      `telemetry.${field}`,
+      binding?.telemetry?.[field]
+    ])
   ];
   for (const [keyPath, value] of literalValues) {
-    if (holdsReference(value)) throw bindingError(keyPath, LITERAL_ONLY_PROBLEM);
+    if (holdsReference(value))
+      throw bindingError(keyPath, LITERAL_ONLY_PROBLEM);
   }
 }
 function resolveBindingReferences(binding) {
   const chain = [];
   const resolveText = (text, keyPath) => text.replace(PROJECT_TOKEN, (token, dottedKey) => {
-    if (chain.includes(dottedKey)) throw bindingError(keyPath, `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`);
+    if (chain.includes(dottedKey))
+      throw bindingError(
+        keyPath,
+        `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`
+      );
     let target;
     try {
       target = resolveProjectKey(binding, dottedKey);
     } catch (error) {
-      throw bindingError(keyPath, `cannot resolve ${token}: ${error.message}`);
+      throw bindingError(
+        keyPath,
+        `cannot resolve ${token}: ${error.message}`
+      );
     }
     chain.push(dottedKey);
     const resolved = resolveText(target, dottedKey);
@@ -7791,16 +7846,25 @@ function resolveBindingReferences(binding) {
   });
   const resolveValue = (value, keyPath) => {
     if (typeof value === "string") return resolveText(value, keyPath);
-    if (Array.isArray(value)) return value.map((item, index) => resolveValue(item, itemPath(keyPath, item, index, "id")));
+    if (Array.isArray(value))
+      return value.map(
+        (item, index) => resolveValue(item, itemPath(keyPath, item, index, "id"))
+      );
     if (isPlainObject(value))
-      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolveValue(child, childPath(keyPath, key))]));
+      return Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [
+          key,
+          resolveValue(child, childPath(keyPath, key))
+        ])
+      );
     return value;
   };
   return resolveValue(binding, "");
 }
 function parseProjectBinding(text) {
   const raw = (0, import_yaml.parse)(text);
-  if (!isPlainObject(raw)) throw bindingError("the binding", "must be a mapping");
+  if (!isPlainObject(raw))
+    throw bindingError("the binding", "must be a mapping");
   assertLiteralValues(raw);
   const binding = resolveBindingReferences(raw);
   validateProjectBinding(binding);
@@ -7808,13 +7872,15 @@ function parseProjectBinding(text) {
 }
 function loadProjectBinding(repoRoot) {
   const file = path.join(repoRoot, PROJECT_BINDING_FILE);
-  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  if (!fs.existsSync(file))
+    throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
   return parseProjectBinding(fs.readFileSync(file, "utf8"));
 }
 var repositoryBindingCache = /* @__PURE__ */ new Map();
 function loadRepositoryBinding() {
   const root = repositoryRoot(process.cwd());
-  if (!repositoryBindingCache.has(root)) repositoryBindingCache.set(root, loadProjectBinding(root));
+  if (!repositoryBindingCache.has(root))
+    repositoryBindingCache.set(root, loadProjectBinding(root));
   return repositoryBindingCache.get(root);
 }
 function isScalar(value) {
@@ -7824,7 +7890,8 @@ function isEntryList(value) {
   return Array.isArray(value) && value.every((item) => isPlainObject(item) && typeof item.id === "string");
 }
 function childOf(value, segment) {
-  if (isPlainObject(value) && segment in value) return { found: true, child: value[segment] };
+  if (isPlainObject(value) && segment in value)
+    return { found: true, child: value[segment] };
   if (isEntryList(value)) {
     const entry = value.find((item) => item.id === segment);
     if (entry !== void 0) return { found: true, child: entry };
@@ -7839,8 +7906,11 @@ function resolveProjectKey(binding, dottedKey) {
     value = step.child;
   }
   if (isScalar(value)) return String(value);
-  if (Array.isArray(value) && value.every(isScalar)) return value.map(String).join(LIST_SEPARATOR);
-  throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
+  if (Array.isArray(value) && value.every(isScalar))
+    return value.map(String).join(LIST_SEPARATOR);
+  throw new Error(
+    `project key "${dottedKey}" is not a scalar or a list of scalars`
+  );
 }
 
 // scripts/run-metrics-tokens.mjs

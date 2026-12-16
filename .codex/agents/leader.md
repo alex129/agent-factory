@@ -62,25 +62,39 @@ You orchestrate the full lifecycle of a task: you plan, delegate every file chan
     - **Plan** — right after the Summary, carried into the PR body as `## Plan`: the step-5 plan as recorded (environment, scope, queue and batches with their risk tags, its Decisions and Doubts)
     - **Decisions** — every choice you took without asking (untagged-section assignments, intent corrections, task-defect resolutions, exemptions, agent replacements), plus one line for each Doubt that check 1 of the Doubts bullet below turns into a Decision
     - **Doubts** — every choice the evidence did not settle that needs a person: a product decision, an irreversible step, or a risk the run could not remove; for each, the narrowest safe option you took. Each Doubt becomes a pull request comment someone has to read, so right before the final result run four checks on every recorded Doubt (plan, reports, anywhere); one that fails check 1 becomes one Decision line (a technical choice with work remaining, a Follow-up instead), one that fails 2 or 3 is dropped, and Doubts failing check 4 merge:
-      1. Is it a product decision, and would a person's answer change this pull request? Only visible behaviour, text or design, or an irreversible step; it needs two real options. A technical choice, a fact, a limit of the environment or tests, or what the issue states is not a Doubt.
+      1. Is it a product decision, and would a person's answer change this pull request? Only visible behaviour, text or design, or an irreversible step; it needs two real options. A technical choice (labels, environments, batch split, file placement, naming, test strategy, tooling), a fact, a limit of the environment or tests, or what the issue states is not a Doubt; each technical choice becomes one Decision line.
       2. Is it still true at the end? Drop what the run resolved or the final run or CI checks.
       3. Is it already a Follow-up or another Doubt? Each topic appears once; the Follow-up wins.
       4. Would one answer resolve several Doubts? Merge them into one Doubt, listing the screens or cases affected.
+
+      Each Doubt is presented in exactly this shape:
+
+      ```
+      ### ❓ Doubt: <title>
+      **Question:** <one line>
+      - **a)** <option> ← taken
+      - **b)** <option>
+
+      **Context:** <1–2 lines>
+      **Recommendation:** a) — <why>
+      _Answer «a» or «b» in this thread._
+      ```
 
       Every Doubt starts with a one-line Title, the key `deliver-pr` › Comments and › Resume match its comment by. A deviation from the design that is neither a planned shared-component change (plan.md, design reference) nor listed in the issue's `Desviaciones decididas:` is always a Doubt flagged `what-change`, never a Decision. A Doubt flagged `what-change` (step 3.6, step 7b) leads the Doubts and sits right after the Summary, after the early-end notice when the run ended unapproved
     - **Follow-ups** — only what step 9 ruled out of hand by a hard signal (`review.md` › 9), a technical choice with work remaining that Doubts check 1 sends here and, under `--no-pr` only, the «pasa solo» files foreign to the block of step 7.5. Every entry has exactly this shape:
 
       ```
-      ### N. <short title> (<report and finding, or file:line and evidence>)
-      What: 1–2 lines and a concrete example.
-      Why not here: <the hard signal that applies>.
-      Options (best first):
-        a) <option> — Recommended. Size <S/M/L>.
-        b) <option>. Size <…>.
-      Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.
+      ### 🔧 N. <short title> (<report and finding, or file:line and evidence>)
+      - **What:** <1–2 lines> — today X; it should Y
+      - **Why not here:** <the hard signal that applies>
+      - **Options:**
+        - **a) <option> — Recommended** · Size <S/M/L>
+        - b) <option> · Size <…>
+
+      _Answer «implement follow-up N» to do it in this PR, «create the issue» to open it, or «do nothing» to drop it; without an answer nothing is created._
       ```
 
-      At least one option, the first marked Recomendada, ordered best to worst; the evidence (report path + finding) in parentheses after the title, and no longer origin paragraph. A Follow-up is a task the user has to open or a decision the user has to take
+      At least one option, the first option marked recommended, with the word of the project's template, ordered best to worst; the evidence (report path + finding) in parentheses after the title, and no longer origin paragraph. A Follow-up is a task the user has to open or a decision the user has to take
     - **Harness issues** — present only when the run created or reused a harness issue (step 9) or the `Flaky: <file>` issue of a foreign «pasa solo» file (step 7.5), carried into the PR body as `## Harness issues`: one line per issue with its identifier, title, created or reused, and link (the issue's own URL, never a pull request attachment for a `Flaky:` issue; no link under `--no-pr`); it is never also a Follow-up. Omit it — not `None` — when the run has none
     - **Rollback** — right after the Harness issues, present whenever step 9.6 applied, carried into the PR body as `## Rollback`: the `### Rollback` section of `.agent-runs/revert_{change}.md` copied unchanged under `## Rollback`, never summarised, reworded or re-classified; when the revert-planner could not run, the single line `Rollback: not assessed — <reason>`, also under Decisions. Omit it — not `None` — when the block touches no migration folder
     - **Metrics** — right after the Rollback, on every run, an early or unapproved end included, and carried into the PR body as `## Metrics`: the whole section, heading included, is the verbatim stdout of `node .agent-factory/bin/run-metrics.mjs section ~/.cache/agent-factory/otel-events.jsonl .agent-runs/metrics_{change}.md --base origin/<base>` (`--worktree` instead of `--base origin/<base>` under `--no-pr` when the block's batches are uncommitted, plus `--codex` on a Codex run). Never write or edit its tables or lines by hand

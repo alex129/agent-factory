@@ -130,7 +130,7 @@ These are not type-checked, but the build fails with `unknown project key "<key>
 |---|---|
 | `ci` | `forge_cli`, `forge_url`, `service`, `contributing_doc`, `install`, `workflows`, `workflow_files`, `jobs`, `names`, `labels`, `watch_runner`, `base_branch`, `main_branch`, `pre_commit`, `format_files`, `lint_files`, `review_excluded_paths`, and the templates and texts the delivery posts |
 | `tracker` | `team`, `branch_prefix`, `labels` (`harness`, `feature`, `improvement`, `bug`, `refactor`, `chore`), `states` (`in_progress`, `in_review`, `done`, `canceled`, `backlog`, `todo`, `triage`) |
-| `reports` | `language`, `language_name`, `sections`, `texts`, `templates` (`summary`, `follow_up`, `rollback`); the core adds the ✅/❌ icon before `texts.review_approved` and `texts.review_unapproved`, which must not start with one |
+| `reports` | `language`, `language_name`, `sections`, `texts`, `templates` (`summary`, `follow_up`, `doubt`, `rollback`); the core adds the ✅/❌ icon before `texts.review_approved` and `texts.review_unapproved`, which must not start with one |
 | `graph` | `unpack`, `install`, `install_fallback`, `branch`, `local`, `covers` |
 | `design` | `system`, `tokens`, `conventions`, `components`, `styles` |
 

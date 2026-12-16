@@ -76,7 +76,7 @@ The `### Delivery summary` holds, in this order:
 4. The {{project:tracker.name}} outcome (sub-issues {{project:tracker.states.done}}, issue or epic state).
 5. The review outcome: the body's review line.
 6. The Follow-ups as `N — <comment url>` or `none`; the {{project:reports.sections.harness_issues}} when the run has any; the Rollback line when the result file has a Rollback section.
-7. `Doubts (N)`: per Doubt its Title, Context, Options, Did and Recommendation, one line each, and its comment link; or `no doubts`.
+7. `Doubts (N)`: per Doubt its Title, Question, Options, Context and Recommendation, one line each, and its comment link; or `no doubts`.
 8. The watch state: the subscription, or the statement that none exists and that review comments are handled when the user asks in a later turn.
 9. On a later-turn relaunch, what changed per human comment.
 
