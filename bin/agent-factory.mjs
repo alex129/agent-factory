@@ -68,6 +68,10 @@ function resolveVersion(from, version) {
 	return version ?? (from === undefined ? packageVersion() : LOCAL_VERSION);
 }
 
+export function summarizeChanges(_changes) {
+	throw new Error('not implemented');
+}
+
 async function migrateBinding(source, projectRoot, reporter) {
 	const changes = await reporter.step('Migrating configuration', async () =>
 		existsSync(path.join(projectRoot, BINDING_FILE)) ? migrateProjectBinding(projectRoot, path.join(source, DEFAULTS_FILE)) : [],

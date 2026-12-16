@@ -11,9 +11,11 @@ function plainReporter(stream, errorStream) {
 	return {
 		interactive: false,
 		intro() {},
-		async step(_label, run) {
+		async step(_label, run, _options) {
 			return run();
 		},
+		summary(_headline, _details) {},
+		note(_lines) {},
 		log(line) {
 			stream.write(`${line}\n`);
 		},
@@ -32,10 +34,16 @@ function plainReporter(stream, errorStream) {
 function interactiveReporter(stream, errorStream) {
 	return {
 		interactive: true,
-		intro(version) {
+		intro(version, _folder) {
 			intro(`agent-factory ${version}`, { output: stream });
 		},
-		async step(label, run) {
+		summary(_headline, _details) {
+			throw new Error('not implemented');
+		},
+		note(_lines) {
+			throw new Error('not implemented');
+		},
+		async step(label, run, _options) {
 			const indicator = spinner({ output: stream });
 			const onCancelExit = (code) => {
 				if (code === 0) process.exitCode = CANCEL_EXIT_CODE;
