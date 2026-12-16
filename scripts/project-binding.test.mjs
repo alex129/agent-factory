@@ -1917,12 +1917,19 @@ describe('environment tables of the process skills', () => {
 
 	test('should render the merged pull request issue-done step into the deliver-pr skill for every provider', () => {
 		const root = createRepoCopy();
-		const done = resolveProjectKey(rawRealBinding(), 'tracker.states.done');
-		const read = resolveProjectKey(rawRealBinding(), 'tracker.read');
-		const setState = resolveProjectKey(rawRealBinding(), 'tracker.set_state');
+		const done = 'Shipped to production';
+		const read = 'fetching the ticket through the distinctive reader';
+		const setState = 'the distinctive state mover';
+		const name = 'Distinctive Tracker';
+		editBindingAt(root, (binding) => {
+			binding.tracker.states.done = done;
+			binding.tracker.read = read;
+			binding.tracker.set_state = setState;
+			binding.tracker.name = name;
+		});
 		const expected = [
 			'For a merged pull request (one closed without merge moves nothing), right before `unsubscribe_pr_activity`',
-			'skipped when the project has no issue tracker («none»)',
+			`skipped when the tracker, \`${name}\`, is \`none\``,
 			`read its state with ${read}`,
 			`when it is not already "${done}", move it there with ${setState}`,
 		];
