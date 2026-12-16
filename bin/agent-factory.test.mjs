@@ -718,6 +718,29 @@ describe('init detecting the project', () => {
 		assert.deepEqual(snapshot(), before);
 	});
 
+	test('should ask nothing and write the detected values when init runs with a prompter in a non-interactive reporter', async () => {
+		const root = createPnpmProject();
+		const prompter = scriptedPrompter([]);
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter: { ...interactiveReporterStub(), interactive: false }, prompter });
+		assert.deepEqual(prompter.asked, []);
+		const binding = parseYaml(readText(root, 'harness/project.yaml'));
+		assert.equal(binding.toolchain.package_manager, 'pnpm');
+		assert.deepEqual(binding.environments.map((environment) => environment.id).sort(), ['api', 'web']);
+	});
+
+	test('should ask the questions again when a previous init was cancelled at a prompt', async () => {
+		const root = createPnpmProject();
+		const cancelling = {
+			async text() {
+				throw new Error('init cancelled');
+			},
+		};
+		await assert.rejects(init({ projectRoot: root, from: PACKAGE_DIR, reporter: interactiveReporterStub(), prompter: cancelling }), /init cancelled/);
+		const prompter = scriptedPrompter([]);
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter: interactiveReporterStub(), prompter });
+		assert.ok(prompter.asked.length > 0);
+	});
+
 	test('should ask the basics and write the answers when init runs with a prompter in an interactive reporter', async () => {
 		const root = createPnpmProject();
 		const prompter = scriptedPrompter([

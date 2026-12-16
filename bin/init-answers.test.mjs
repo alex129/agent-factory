@@ -163,6 +163,48 @@ describe('applyInitAnswers', () => {
 		assert.equal(binding.environments[0].id, 'app');
 	});
 
+	test('should write the telemetry ids derived from the product name when the name is answered', () => {
+		const root = createTemplateProject();
+		applyInitAnswers(root, RESOLVED, { ...defaultInitAnswers(), name: 'Acme Shop' });
+		const binding = readBinding(root);
+		assert.equal(binding.telemetry.receiver_id, 'acme-shop-otel-receiver');
+		assert.equal(binding.telemetry.events_log, '~/.cache/acme-shop/otel-events.jsonl');
+	});
+
+	test('should keep the template environments and code roots when the environment list is declined', async () => {
+		const root = createTemplateProject();
+		const detected = {
+			binding: {
+				environments: [
+					{ id: 'web', label: 'Web', paths: ['apps/web/'] },
+					{ id: 'api', label: 'Api', paths: ['apps/api/'] },
+				],
+				code_roots: ['apps/web/', 'apps/api/'],
+			},
+			baseBranchCandidates: ['main'],
+		};
+		const template = readBinding(root);
+		const prompter = scriptedPrompter([[/environment/i, false]]);
+		const answers = await askInitAnswers({ detected, prompter, projectRoot: root });
+		applyInitAnswers(root, detected, answers);
+		const binding = readBinding(root);
+		assert.deepEqual(
+			binding.environments.map((environment) => environment.id),
+			['app'],
+		);
+		assert.deepEqual(binding.code_roots, ['my-app/']);
+		assert.deepEqual(binding.environments, template.environments);
+	});
+
+	test('should keep the template run_file when the root package has no test script', () => {
+		const root = createTemplateProject();
+		const template = readBinding(root);
+		writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'acme', private: true }));
+		const detected = { binding: { toolchain: { package_manager: 'pnpm' } }, baseBranchCandidates: [] };
+		applyInitAnswers(root, detected, defaultInitAnswers());
+		assert.equal(readBinding(root).tests.unit.run_file, template.tests.unit.run_file);
+	});
+
 	test('should leave a binding that loads and validates when the answers are applied', async () => {
 		const root = createTemplateProject();
 		const answers = await askInitAnswers({ detected: RESOLVED, prompter: scriptedPrompter([[/name/i, 'Acme Shop']]), projectRoot: root });

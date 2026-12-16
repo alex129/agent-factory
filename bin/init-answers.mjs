@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isNode, parseDocument } from 'yaml';
 import { migrateBindingText, parseProjectBinding } from '../scripts/project-binding.mjs';
-import { deriveTelemetry } from './project-detection.mjs';
+import { deriveTelemetry, readJson } from './project-detection.mjs';
 
 const BINDING_FILE = path.join('harness', 'project.yaml');
 const INSTRUCTIONS_FILE = path.join('harness', 'instructions.md');
@@ -34,11 +34,6 @@ export function createPrompter() {
 	return { text: ask(text), select: ask(select), confirm: ask(confirm) };
 }
 
-function readPackage(projectRoot) {
-	const file = path.join(projectRoot, 'package.json');
-	return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-}
-
 function languageNameOf(code) {
 	try {
 		return new Intl.DisplayNames([DEFAULT_LANGUAGE], { type: 'language' }).of(code) ?? code;
@@ -63,7 +58,7 @@ async function askBaseBranch(detected, prompter) {
 }
 
 export async function askInitAnswers({ detected, prompter, projectRoot }) {
-	const manifest = readPackage(projectRoot);
+	const manifest = readJson(path.join(projectRoot, 'package.json')) ?? {};
 	const answers = {};
 	answers.name = await prompter.text({ message: 'Product name', initialValue: manifest.name ?? path.basename(projectRoot) });
 	answers.description = await prompter.text({ message: 'Product description', initialValue: manifest.description ?? '' });
@@ -95,43 +90,40 @@ function currentValue(doc, keys) {
 	return isNode(node) ? node.toJSON() : node;
 }
 
-function setValue(doc, keys, value, changed) {
+function setValue(doc, keys, value) {
 	if (value === undefined || value === '') return;
 	if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-		for (const [key, child] of Object.entries(value)) setValue(doc, [...keys, key], child, changed);
+		for (const [key, child] of Object.entries(value)) setValue(doc, [...keys, key], child);
 		return;
 	}
 	if (JSON.stringify(currentValue(doc, keys)) === JSON.stringify(value)) return;
 	doc.setIn(keys, value);
-	changed.push(keys.join('.'));
 }
 
 function unitFiles(environments) {
 	return environments.flatMap((environment) => environment.paths.map((dir) => (dir === ROOT_PATH ? '' : dir)).map((dir) => `${dir}**/*.test.*`));
 }
 
-function environmentValues(doc, detected, changed) {
+function environmentValues(doc, detected) {
 	const detectedEnvironments = detected.binding.environments;
 	if (detectedEnvironments === undefined) return;
 	const template = currentValue(doc, ['environments', 0]);
 	const environments = detectedEnvironments.map((environment, index) => ({ ...template, ...environment, tasks_rank: index + 1 }));
 	const reference = (environment) => `{{project:environments.${environment.id}.test_command}}`;
-	setValue(doc, ['environments'], environments, changed);
-	setValue(doc, ['code_roots'], detected.binding.code_roots, changed);
+	setValue(doc, ['environments'], environments);
+	setValue(doc, ['code_roots'], detected.binding.code_roots);
 	setValue(
 		doc,
 		['test_commands'],
 		environments.map((environment) => ({ label: `${environment.label} tests`, command: reference(environment) })),
-		changed,
 	);
 	setValue(
 		doc,
 		['ci', 'templates', 'local_hook_coverage'],
 		environments.map((environment) => `- ${environment.label} tests (${reference(environment)}) — run in CI`).join('\n'),
-		changed,
 	);
-	setValue(doc, ['tests', 'unit', 'files'], unitFiles(environments), changed);
-	setValue(doc, ['tests', 'verification', 'package_typecheck'], reference(environments[0]), changed);
+	setValue(doc, ['tests', 'unit', 'files'], unitFiles(environments));
+	setValue(doc, ['tests', 'verification', 'package_typecheck'], reference(environments[0]));
 }
 
 function trackerValues(answers) {
@@ -150,21 +142,20 @@ function trackerValues(answers) {
 export function applyInitAnswers(projectRoot, detected, answers) {
 	const file = path.join(projectRoot, BINDING_FILE);
 	const doc = parseDocument(migrateBindingText(readFileSync(file, 'utf8'), readFileSync(DEFAULTS_FILE, 'utf8')).text);
-	const changed = [];
 	const detectedValues = { ...detected.binding, environments: undefined, code_roots: undefined };
-	setValue(doc, [], detectedValues, changed);
-	if (answers.useEnvironments !== false) environmentValues(doc, detected, changed);
+	setValue(doc, [], detectedValues);
+	if (answers.useEnvironments !== false) environmentValues(doc, detected);
 	const manager = detected.binding.toolchain?.package_manager;
-	if (manager !== undefined) setValue(doc, ['tests', 'unit', 'run_file'], `${manager} run test -- <file>`, changed);
-	setValue(doc, ['product'], { name: answers.name, description: answers.description, agents_title: answers.name }, changed);
-	if (answers.name) setValue(doc, ['telemetry'], deriveTelemetry(answers.name), changed);
-	setValue(doc, ['reports'], { language: answers.language, language_name: answers.languageName }, changed);
-	setValue(doc, ['tracker'], trackerValues(answers), changed);
-	setValue(doc, ['ci', 'base_branch'], answers.baseBranch, changed);
+	const hasTestScript = readJson(path.join(projectRoot, 'package.json'))?.scripts?.test !== undefined;
+	if (manager !== undefined && hasTestScript) setValue(doc, ['tests', 'unit', 'run_file'], `${manager} run test -- <file>`);
+	setValue(doc, ['product'], { name: answers.name, description: answers.description, agents_title: answers.name });
+	if (answers.name) setValue(doc, ['telemetry'], deriveTelemetry(answers.name));
+	setValue(doc, ['reports'], { language: answers.language, language_name: answers.languageName });
+	setValue(doc, ['tracker'], trackerValues(answers));
+	setValue(doc, ['ci', 'base_branch'], answers.baseBranch);
 	parseProjectBinding(doc.toString());
 	writeFileSync(file, doc.toString());
 	if (answers.useEnvironments !== false) writeEnvironmentDocs(projectRoot, detected);
-	return changed;
 }
 
 function writeEnvironmentDocs(projectRoot, detected) {

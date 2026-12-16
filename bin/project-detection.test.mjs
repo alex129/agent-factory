@@ -54,6 +54,22 @@ function createNpmProject() {
 	return root;
 }
 
+describe('detectProject with same-named workspace packages', () => {
+	test('should give distinct environment ids when two workspace packages share a directory name', () => {
+		const root = createTempDir('af-detect-dup');
+		gitInit(root);
+		writeText(root, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
+		writeText(root, 'pnpm-workspace.yaml', "packages:\n  - 'apps/*'\n  - 'packages/*'\n");
+		writeJson(root, 'package.json', { name: 'acme', private: true });
+		writeJson(root, 'apps/api/package.json', { name: 'api-app', scripts: { test: 'vitest run' } });
+		writeJson(root, 'packages/api/package.json', { name: 'api-lib', scripts: { test: 'jest' } });
+		const { binding } = detectProject(root);
+		const ids = binding.environments.map((environment) => environment.id);
+		assert.equal(ids.length, 2);
+		assert.equal(new Set(ids).size, 2, ids.join(','));
+	});
+});
+
 describe('detectProject on a pnpm monorepo', () => {
 	test('should detect the package manager and the unit test runner when the lockfile and the dependency exist', () => {
 		const { binding } = detectProject(createPnpmMonorepo());

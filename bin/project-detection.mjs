@@ -31,7 +31,7 @@ const MIGRATION_FOLDERS = [
 	['drizzle', 'drizzle'],
 ];
 
-function readJson(file) {
+export function readJson(file) {
 	try {
 		return JSON.parse(readFileSync(file, 'utf8'));
 	} catch {
@@ -90,9 +90,11 @@ function detectEnvironment(manager, directory, manifest, id) {
 function detectEnvironments(projectRoot, manager, rootPackage) {
 	const directories = workspaceDirectories(projectRoot, rootPackage);
 	if (directories.length > 0) {
-		return directories.map((directory) =>
-			detectEnvironment(manager, `${directory}/`, readJson(path.join(projectRoot, directory, 'package.json')), slugify(path.basename(directory))),
-		);
+		const names = directories.map((directory) => slugify(path.basename(directory)));
+		return directories.map((directory, index) => {
+			const id = names.indexOf(names[index]) === names.lastIndexOf(names[index]) ? names[index] : slugify(directory);
+			return detectEnvironment(manager, `${directory}/`, readJson(path.join(projectRoot, directory, 'package.json')), id);
+		});
 	}
 	if (rootPackage === undefined) return [];
 	const id = slugify(String(rootPackage.name ?? '').replace(/^@[^/]*\//, '')) || 'app';

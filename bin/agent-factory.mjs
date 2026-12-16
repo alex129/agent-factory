@@ -212,14 +212,23 @@ function detectedLines({ binding }) {
 		.map(([label, value]) => `Detected ${label}: ${value}`);
 }
 
-async function answerBasics({ projectRoot, reporter, prompter }) {
+async function askBasics({ projectRoot, reporter, prompter }) {
 	const detected = detectProject(projectRoot);
-	let answers = defaultInitAnswers(detected);
+	let answers = defaultInitAnswers();
 	if (reporter.interactive && prompter !== undefined) {
 		for (const line of detectedLines(detected)) reporter.log(line);
 		answers = await askInitAnswers({ detected, prompter, projectRoot });
 	}
-	await reporter.step('Writing the answers', async () => applyInitAnswers(projectRoot, detected, answers));
+	return { detected, answers };
+}
+
+async function writeAnswers({ projectRoot, reporter, detected, answers }) {
+	try {
+		await reporter.step('Writing the answers', async () => applyInitAnswers(projectRoot, detected, answers));
+	} catch (error) {
+		rmSync(path.join(projectRoot, 'harness'), { recursive: true, force: true });
+		throw error;
+	}
 }
 
 export async function init({
@@ -232,21 +241,24 @@ export async function init({
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
 	await update({ projectRoot, from, version, reporter });
 	let writesTemplate = !existsSync(path.join(projectRoot, BINDING_FILE));
+	let problem;
 	if (!writesTemplate) {
-		const error = bindingProblem(projectRoot);
-		if (error !== undefined) {
-			reporter.warn(error.message);
-			const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot));
-			for (const line of moved) reporter.warn(line);
-			writesTemplate = true;
-		}
+		problem = bindingProblem(projectRoot);
+		writesTemplate = problem !== undefined;
+	}
+	let basics;
+	if (writesTemplate) basics = await askBasics({ projectRoot, reporter, prompter });
+	if (problem !== undefined) {
+		reporter.warn(problem.message);
+		const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot));
+		for (const line of moved) reporter.warn(line);
 	}
 	if (writesTemplate) {
 		const kept = await reporter.step('Setting aside the previous files', async () => keepPreviousFiles(projectRoot));
 		for (const line of kept) reporter.warn(line);
 		await reporter.step('Writing the template', async () => writeTemplate(source, projectRoot));
 		await migrateBinding(source, projectRoot, reporter);
-		await answerBasics({ projectRoot, reporter, prompter });
+		await writeAnswers({ projectRoot, reporter, ...basics });
 	}
 	const skills = await reporter.step('Setting aside the core skills', async () => moveCoreSkillsToPrevious(projectRoot));
 	for (const line of skills) reporter.warn(line);
