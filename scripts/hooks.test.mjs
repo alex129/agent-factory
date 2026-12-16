@@ -1490,6 +1490,13 @@ test('block-source-writes should deny only write-shaped commands when the bindin
 	}
 });
 
+test('block-source-writes should block writes anywhere when the binding code root is the repository root', () => {
+	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
+	assertWithEnv(rootEnv, 'block-source-writes.sh', bash('echo x > apps/web/src/a.ts'), BLOCK, 'redirect into a nested path');
+	assertWithEnv(rootEnv, 'block-source-writes.sh', patch(patchHeader('apps/web/src/a.ts')), BLOCK, 'patch into a nested path');
+	assertWithEnv(rootEnv, 'block-source-writes.sh', bash('cat apps/web/src/a.ts'), ALLOW, 'read of a nested path');
+});
+
 test('block-source-writes should keep deciding from the generated binding in the Fluxput sandbox', () => {
 	assertExit('block-source-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
 	assertExit('block-source-writes.sh', bash('echo x > docs/foo.md'), ALLOW, 'redirect outside the code roots');

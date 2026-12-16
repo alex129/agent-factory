@@ -40,7 +40,7 @@ load_code_roots() {
     dir=$(git -C "${cwd:-.}" rev-parse --show-toplevel 2>/dev/null) || return 1
   fi
   [ -f "$dir/.agent-factory/binding.json" ] || return 1
-  CODE_ROOTS=$(jq -r '.code_roots | map(gsub("(?<c>[.^$*+?(){}|\\[\\]\\\\])"; "\\" + .c)) | join("|")' "$dir/.agent-factory/binding.json" 2>/dev/null) || return 1
+  CODE_ROOTS=$(jq -r '.code_roots | if any(. == "." or . == "./") then "" else map(gsub("(?<c>[.^$*+?(){}|\\[\\]\\\\])"; "\\" + .c)) | join("|") end' "$dir/.agent-factory/binding.json" 2>/dev/null) || return 1
   [ -n "$CODE_ROOTS" ] || return 1
   BINDING_AVAILABLE=1
 }

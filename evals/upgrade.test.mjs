@@ -55,12 +55,21 @@ function extractTag(tag) {
 	return dir;
 }
 
+const tagDirs = new Map();
+
+function tagDirOf(tag) {
+	if (!tagDirs.has(tag)) {
+		tagDirs.set(tag, extractTag(tag));
+	}
+	return tagDirs.get(tag);
+}
+
 const oldInstalls = new Map();
 
 function oldInstall(tag, fixture = FIXTURE) {
 	const key = `${fixture}|${tag}`;
 	if (!oldInstalls.has(key)) {
-		const tagDir = extractTag(tag);
+		const tagDir = tagDirOf(tag);
 		const project = fixtureCopy(`old-${tag}`, fixture);
 		cli('old-init', tag, project, join(tagDir, 'bin', 'agent-factory.mjs'), ['init', '--from', tagDir]);
 		oldInstalls.set(key, project);
