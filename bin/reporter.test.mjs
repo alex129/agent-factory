@@ -71,6 +71,12 @@ describe('createReporter in plain mode', () => {
 		assert.equal(stream.text(), '');
 	});
 
+	it('should write a multi-line error as given when error is called', () => {
+		const { reporter, errorStream } = plainReporter();
+		reporter.error('boom\nFix: do this');
+		assert.equal(errorStream.text(), 'boom\nFix: do this\n');
+	});
+
 	it('should run the step and return its result without output when step is called', async () => {
 		const { reporter, stream, errorStream } = plainReporter();
 		const result = await reporter.step('Doing work', async () => 42);
@@ -132,7 +138,7 @@ describe('createReporter in TTY mode', () => {
 		assert.match(stream.text(), /✔/);
 	});
 
-	it('should print a cross with the reason and rethrow when the step fails', async () => {
+	it('should rethrow and print no error text when the step fails', async () => {
 		const { reporter, stream, errorStream } = ttyReporter();
 		await assert.rejects(
 			reporter.step('Copying the core', async () => {
@@ -141,11 +147,11 @@ describe('createReporter in TTY mode', () => {
 			{ message: 'disk is full' },
 		);
 		const output = stream.text() + errorStream.text();
-		assert.match(output, /✖/);
-		assert.match(output, /disk is full/);
+		assert.doesNotMatch(output, /disk is full/);
+		assert.equal(errorStream.text(), '');
 	});
 
-	it('should end the failed step with the error marker and not the success marker when the step fails', async () => {
+	it('should not end the failed step with the success marker when the step fails', async () => {
 		const { reporter, stream } = ttyReporter();
 		await assert.rejects(
 			reporter.step('Copying the core', async () => {
@@ -153,7 +159,7 @@ describe('createReporter in TTY mode', () => {
 			}),
 			{ message: 'disk is full' },
 		);
-		assert.match(stream.text(), /(▲|x) {2}✖ Copying the core: disk is full/);
+		assert.doesNotMatch(stream.text(), /✔ Copying the core/);
 		assert.doesNotMatch(stream.text(), /(◇|o) {2}✖/);
 	});
 
@@ -209,11 +215,20 @@ describe('createReporter in TTY mode', () => {
 		assert.equal(process.listeners('exit').length, before);
 	});
 
-	it('should write the error line as plain text with no decoration when error is called', () => {
+	it('should start the error with the cross on its first line when error is called', () => {
 		const { reporter, stream, errorStream } = ttyReporter();
 		reporter.error('agent-factory: boom');
-		assert.equal(errorStream.text(), 'agent-factory: boom\n');
+		assert.equal(stripAnsi(errorStream.text()), '✖ agent-factory: boom\n');
 		assert.equal(stream.text(), '');
+	});
+
+	it('should put the fix on the next line when error receives a two-line message', () => {
+		const { reporter, errorStream } = ttyReporter();
+		reporter.error('agent-factory: hook name collision: a exists in both the core and the project\nFix: rename the project hook');
+		assert.equal(
+			stripAnsi(errorStream.text()),
+			'✖ agent-factory: hook name collision: a exists in both the core and the project\nFix: rename the project hook\n',
+		);
 	});
 
 	it('should include the text when warn is called', () => {

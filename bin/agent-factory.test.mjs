@@ -542,6 +542,73 @@ describe('init with project skills named like core skills', () => {
 	});
 });
 
+const COLLIDING_HOOKS = ['danger-guard', 'require-report'];
+
+function projectWithCollisions() {
+	const root = createProjectWithoutCore();
+	for (const name of [...COLLIDING_HOOKS, 'my-hook']) {
+		mkdirSync(join(root, 'harness', 'hooks'), { recursive: true });
+		writeFileSync(join(root, 'harness', 'hooks', `${name}.sh`), `#!/usr/bin/env bash\n# ${name}\nexit 0\n`);
+	}
+	for (const name of ['task', 'my-skill']) {
+		mkdirSync(join(root, '.agents', 'skills', name), { recursive: true });
+		writeFileSync(join(root, '.agents', 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: Use when testing ${name}\n---\n\n# ${name}\n`);
+	}
+	return root;
+}
+
+function assertCollisionsSetAside(root) {
+	const previous = join(root, '.agent-factory', 'previous');
+	for (const name of COLLIDING_HOOKS) {
+		assert.ok(existsSync(join(previous, 'harness', 'hooks', `${name}.sh`)), `${name} in previous`);
+		assert.ok(!existsSync(join(root, 'harness', 'hooks', `${name}.sh`)), `${name} gone from the project`);
+	}
+	assert.ok(existsSync(join(previous, '.agents', 'skills', 'task', 'SKILL.md')));
+	assert.ok(!existsSync(join(root, '.agents', 'skills', 'task')));
+	assert.ok(existsSync(join(root, 'harness', 'hooks', 'my-hook.sh')));
+	assert.ok(!existsSync(join(previous, 'harness', 'hooks', 'my-hook.sh')));
+	assert.ok(existsSync(join(root, '.agents', 'skills', 'my-skill', 'SKILL.md')));
+	assert.ok(!existsSync(join(previous, '.agents', 'skills', 'my-skill')));
+}
+
+function movedLines(text) {
+	return text.split('\n').filter((line) => /(hooks\/|skills\/).* -> \.agent-factory\/previous\//.test(line));
+}
+
+describe('init and update with project files named like core files', () => {
+	test('should set aside the colliding hooks and the colliding skill and build when init runs', () => {
+		const root = projectWithCollisions();
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		assertCollisionsSetAside(root);
+		assert.doesNotMatch(result.stderr, /collision/);
+	});
+
+	test('should set aside the colliding hooks and the colliding skill and build when update runs', () => {
+		const root = projectWithCollisions();
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		assertCollisionsSetAside(root);
+		assert.doesNotMatch(result.stderr, /collision/);
+	});
+
+	test('should print one warn line per move when init runs without a terminal', () => {
+		const root = projectWithCollisions();
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		const lines = movedLines(result.stdout);
+		assert.equal(lines.length, 3, result.stdout);
+		assert.ok(lines.includes('harness/hooks/danger-guard.sh -> .agent-factory/previous/harness/hooks/danger-guard.sh'), result.stdout);
+		assert.ok(lines.includes('.agents/skills/task -> .agent-factory/previous/.agents/skills/task'), result.stdout);
+		assert.doesNotMatch(result.stdout, /files set aside/);
+	});
+
+	test('should print one warn line per move when update runs without a terminal', () => {
+		const root = projectWithCollisions();
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+		assert.equal(movedLines(result.stdout).length, 3, result.stdout);
+	});
+});
+
 describe('update migration of the binding', () => {
 	test('should add reports.templates.doubt to the binding when it lacks it and the binding then loads', () => {
 		const root = createProjectWithoutCore();
@@ -953,5 +1020,30 @@ describe('interactive console of init and update', () => {
 		assert.match(output(), /\d+ files set aside in \.agent-factory\/previous\//);
 		assert.match(output(), /^\S*\s+build {2}✔ Generating the files .*\[\d+ms\]$/m);
 		assert.match(output(), /open Claude and run \/setup/);
+	});
+
+	test('should print one grouped set-aside line for the colliding files and no second group when init runs in a terminal', async () => {
+		const root = projectWithCollisions();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		delete binding.toolchain;
+		writeFileSync(file, stringifyYaml(binding));
+		const { reporter, output } = ttyConsole();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
+		const text = output();
+		assert.equal(text.match(/files set aside in \.agent-factory\/previous\//g)?.length, 1, text);
+		assert.match(text, /3 files set aside in \.agent-factory\/previous\//);
+		assert.ok(text.includes('harness/hooks/danger-guard.sh'), text);
+		assertCollisionsSetAside(root);
+	});
+
+	test('should print one grouped set-aside line for the colliding files when main runs update in a terminal', async () => {
+		const root = projectWithCollisions();
+		const { reporter, output } = ttyConsole();
+		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		const text = output();
+		assert.equal(text.match(/files set aside in \.agent-factory\/previous\//g)?.length, 1, text);
+		assert.match(text, /3 files set aside in \.agent-factory\/previous\//);
+		assertCollisionsSetAside(root);
 	});
 });

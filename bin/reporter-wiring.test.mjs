@@ -177,6 +177,17 @@ describe('grouped warnings', () => {
 		assert.ok(!lines(events, 'log').some((line) => line.startsWith('harness -> ')));
 	});
 
+	test('should warn the set-aside core hook when update finds a project hook that the core also ships', async () => {
+		const root = createProjectWithoutCore();
+		mkdirSync(join(root, 'harness', 'hooks'), { recursive: true });
+		writeFileSync(join(root, 'harness', 'hooks', 'danger-guard.sh'), '#!/usr/bin/env bash\nexit 0\n');
+		const { reporter, events } = recordingReporter();
+		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		const expected = 'harness/hooks/danger-guard.sh -> .agent-factory/previous/harness/hooks/danger-guard.sh';
+		assert.ok(lines(events, 'warn').includes(expected), lines(events, 'warn').join('\n'));
+		assert.ok(!lines(events, 'log').includes(expected));
+	});
+
 	test('should warn the set-aside core skill when init finds a project skill that the core also ships', async () => {
 		const root = createProjectWithoutCore();
 		mkdirSync(join(root, '.agents', 'skills', 'code-review-pr'), { recursive: true });
@@ -303,16 +314,33 @@ describe('error output', () => {
 		assert.doesNotMatch(result.stderr, /\n\s+at .*\.mjs/);
 	});
 
-	test('should end the checking step with the error marker and the problems when update runs a failing check interactively', async () => {
+	test('should print no error text and no success marker when update runs a failing check interactively', async () => {
 		const from = createPackageCopy();
 		appendFileSync(join(from, 'roles', 'leader.md'), '\nStockroom\n');
 		const root = createProjectWithoutCore();
-		const { reporter, stream } = ttySetup();
+		const { reporter, stream, errorStream } = ttySetup();
 		await assert.rejects(main(['update', '--from', from], root, { env: {}, reporter }), /harness:check found/);
-		const output = stream.text();
-		assert.match(output, /✖ Checking the installation: .*harness:check found/s);
-		assert.match(output, /(▲|x) {2}✖ Checking/);
-		assert.doesNotMatch(output, /✔ Checking the installation/);
+		assert.doesNotMatch(stream.text() + errorStream.text(), /harness:check found/);
+		assert.doesNotMatch(stream.text(), /✔ Checking the installation/);
+	});
+
+	test('should print the collision error once with the fix on the second line when build fails in plain mode', async () => {
+		const root = await createProject();
+		mkdirSync(join(root, 'harness', 'hooks'), { recursive: true });
+		writeFileSync(join(root, 'harness', 'hooks', 'danger-guard.sh'), '#!/usr/bin/env bash\nexit 0\n');
+		const result = runCli(['build'], root);
+		assert.equal(result.status, 1);
+		assert.equal(result.stderr.match(/name collision/g)?.length, 1, result.stderr);
+		assert.match(
+			result.stderr,
+			/^agent-factory: hook name collision: danger-guard exists in both the core and the project\nFix: rename the project hook$/m,
+		);
+	});
+
+	test('should write a multi-line error as given to the error stream when a plain reporter reports it', () => {
+		const { reporter, errorStream } = plainSetup();
+		reporter.error('agent-factory: a collision\nFix: rename it');
+		assert.equal(errorStream.text(), 'agent-factory: a collision\nFix: rename it\n');
 	});
 
 	test('should throw the check problems and write nothing to the reporter log when standalone check fails', () => {
@@ -325,7 +353,7 @@ describe('error output', () => {
 	test('should write the error text to the error stream when an interactive reporter reports an error', () => {
 		const { reporter, errorStream } = ttySetup();
 		reporter.error('agent-factory: boom');
-		assert.match(errorStream.text(), /agent-factory: boom/);
+		assert.match(errorStream.text(), /✖ .*agent-factory: boom/);
 		assert.doesNotMatch(errorStream.text(), /\n\s+at /);
 	});
 });

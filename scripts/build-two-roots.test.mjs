@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { build } from '../bin/agent-factory.mjs';
-import { assertNoSourceCollision, readBatchSkills, renderBatchSkillsTokens } from './build.mjs';
+import { assertNoSourceCollision, readBatchSkills, renderBatchSkillsTokens, sourceCollisions } from './build.mjs';
 import { createProject, disposeFixtureProjects } from './fixture-project.mjs';
 
 after(disposeFixtureProjects);
@@ -36,6 +36,47 @@ describe('assertNoSourceCollision', () => {
 
 	test('should not throw when the two roots share no name', () => {
 		assert.doesNotThrow(() => assertNoSourceCollision('skill', ['task', 'explore'], ['api-handlers']));
+	});
+});
+
+describe('sourceCollisions', () => {
+	test('should return the hook and the skill collisions with kind, name and project path when both roots share names', async () => {
+		const root = await createProject();
+		writeProjectFile(root, 'harness/hooks/danger-guard.sh', PROBE_HOOK);
+		writeProjectFile(root, '.agents/skills/task/SKILL.md', '---\nname: task\ndescription: Project copy of a core skill.\n---\n\nBody.\n');
+		const collisions = sourceCollisions(root);
+		assert.deepEqual(collisions.map(({ kind, name }) => `${kind}:${name}`).sort(), ['hook:danger-guard', 'skill:task']);
+		const hook = collisions.find(({ kind }) => kind === 'hook');
+		const skill = collisions.find(({ kind }) => kind === 'skill');
+		assert.equal(hook.path, 'harness/hooks/danger-guard.sh');
+		assert.equal(skill.path, '.agents/skills/task');
+	});
+
+	test('should return an empty list when the two roots share no name', async () => {
+		const root = await createProject();
+		writeProjectFile(root, 'harness/hooks/my-hook.sh', PROBE_HOOK);
+		assert.deepEqual(sourceCollisions(root), []);
+	});
+
+	test('should still throw on a collision when build runs after sourceCollisions reported it', async () => {
+		const root = await createProject();
+		writeProjectFile(root, 'harness/hooks/require-report.sh', PROBE_HOOK);
+		assert.equal(sourceCollisions(root).length, 1);
+		await assert.rejects(async () => build({ projectRoot: root }), /hook name collision: require-report/);
+	});
+
+	test('should put the fix on a second line when build throws a collision', async () => {
+		const root = await createProject();
+		writeProjectFile(root, 'harness/hooks/danger-guard.sh', PROBE_HOOK);
+		await assert.rejects(
+			async () => build({ projectRoot: root }),
+			(error) => {
+				const lines = error.message.split('\n');
+				assert.equal(lines[0], 'hook name collision: danger-guard exists in both the core and the project');
+				assert.equal(lines[1], 'Fix: rename the project hook');
+				return true;
+			},
+		);
 	});
 });
 
