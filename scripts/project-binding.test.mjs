@@ -2657,6 +2657,96 @@ describe('migrateBindingText', () => {
 		assert.equal(text, complete);
 		assert.deepEqual(changes, []);
 	});
+
+	describe('references to retired keys', () => {
+		const OLD_BINDING = [
+			'tests:',
+			'  verification:',
+			'    web_typecheck_lint: pnpm typecheck',
+			'    unit_file_run: node --test',
+			'environments:',
+			'  - id: web',
+			'    test_command: "run {{project:tests.verification.web_typecheck_lint}} now"',
+			'    file_command: "{{project:tests.verification.unit_file_run}} file"',
+			'',
+		].join('\n');
+
+		function unresolvedMessage(text) {
+			try {
+				parseProjectBinding(text);
+			} catch (error) {
+				return /cannot resolve/.test(error.message) ? error.message : '';
+			}
+			return '';
+		}
+
+		test('should inline the value of a deleted key when another value references it', () => {
+			const { text } = migrate(OLD_BINDING, 'reports: {}\n');
+			const web = parseYaml(text).environments[0];
+			assert.equal(web.test_command, 'run pnpm typecheck now');
+		});
+
+		test('should point a reference to the new key when the referenced key was renamed', () => {
+			const { text } = migrate(OLD_BINDING, 'reports: {}\n');
+			const web = parseYaml(text).environments[0];
+			assert.equal(web.file_command, '{{project:tests.unit.run_file}} file');
+		});
+
+		test('should leave no reference to a retired key when the binding is migrated', () => {
+			const { text } = migrate(OLD_BINDING, 'reports: {}\n');
+			assert.ok(!text.includes('tests.verification.'), text);
+		});
+
+		test('should not fail with cannot resolve when an old binding with references to retired keys is migrated', () => {
+			const { text } = migrate(OLD_BINDING, 'reports: {}\n');
+			assert.equal(unresolvedMessage(text), '');
+		});
+
+		test('should keep the removed and renamed lines and add one line per rewritten reference', () => {
+			const { changes } = migrate(OLD_BINDING, 'reports: {}\n');
+			assert.ok(changes.includes('removed tests.verification.web_typecheck_lint'), JSON.stringify(changes));
+			assert.ok(
+				changes.some((line) => line.startsWith('renamed') && line.includes('unit_file_run')),
+				JSON.stringify(changes),
+			);
+			const testCommandLine = changes.filter((line) => line.includes('test_command') && line.includes('web_typecheck_lint'));
+			assert.equal(testCommandLine.length, 1, JSON.stringify(changes));
+			const fileCommandLine = changes.filter((line) => line.includes('file_command') && line.includes('unit_file_run'));
+			assert.equal(fileCommandLine.length, 1, JSON.stringify(changes));
+		});
+
+		test('should leave a reference inside the inlined value as it is when the deleted key value holds one', () => {
+			const binding = [
+				'tests:',
+				'  verification:',
+				'    web_typecheck_lint: "lint {{project:other}}"',
+				'other: x',
+				'note: "see {{project:tests.verification.web_typecheck_lint}}"',
+				'',
+			].join('\n');
+			const { text } = migrate(binding, 'reports: {}\n');
+			assert.equal(parseYaml(text).note, 'see lint {{project:other}}');
+		});
+
+		test('should rewrite a reference to a list-scoped renamed key with the entry id when it was renamed', () => {
+			const binding = [
+				'environments:',
+				'  - id: web',
+				'    scoped_checks: pnpm lint',
+				'  - id: api',
+				'    note: "{{project:environments.web.scoped_checks}}"',
+				'',
+			].join('\n');
+			const { text } = migrate(binding, 'reports: {}\n');
+			assert.equal(parseYaml(text).environments[1].note, '{{project:environments.web.checks}}');
+		});
+
+		test('should add no extra change line when the binding has no reference to a retired key', () => {
+			const binding = ['tests:', '  red: yarn red', 'other: x', 'note: "{{project:other}}"', ''].join('\n');
+			const { changes } = migrate(binding, 'other: x\n');
+			assert.deepEqual(changes, ['removed tests.red']);
+		});
+	});
 });
 
 describe('default bindings', () => {
