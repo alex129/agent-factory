@@ -17,7 +17,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import * as buildModule from './build.mjs';
 import {
 	buildClaudeManifest,
 	buildCodexManifest,
@@ -36,6 +35,7 @@ import {
 	renderExploreEnvironmentsBlock,
 	ruleAppsFromBinding,
 } from './build.mjs';
+import * as buildModule from './build.mjs';
 import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import * as projectBindingModule from './project-binding.mjs';
 import {
