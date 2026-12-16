@@ -394,7 +394,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(realpathS
 	try {
 		await main(process.argv.slice(2));
 	} catch (error) {
-		createReporter().error(`agent-factory: ${error.message}`);
+		createReporter().error(`agent-factory: ${error.message}${error.fix === undefined ? '' : `\n${error.fix}`}`);
 		process.exitCode = 1;
 	}
 }
