@@ -247,11 +247,8 @@ ci:
     - 'pnpm-lock.yaml'
 
 graph:
-  unpack: none
-  install: none
-  install_fallback: none
-  branch: graph
-  local: graphify-out/graph.json
+  setup: graphify .
+  install: uv tool install graphifyy==0.0.0
   covers: TypeScript
 
 conventions:
