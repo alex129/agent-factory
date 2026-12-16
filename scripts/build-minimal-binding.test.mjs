@@ -217,6 +217,11 @@ describe('the code graph in the generated text', () => {
 		assert.deepEqual(named, []);
 	});
 
+	test('should ask about the graph in the generated setup skill when the binding has no graph section', async () => {
+		const files = generatedFiles(await projectWith(await smallestBinding()));
+		assert.ok(GRAPH_WORD.test(fileAt(files, '.claude/skills/setup/SKILL.md')));
+	});
+
 	test('should keep graphify explain in the reviewer and in the leader plan mode when the binding has a graph section', async () => {
 		const files = generatedFiles(await projectWith(fullBinding()));
 		assert.ok(fileAt(files, '.claude/agents/reviewer.md').includes('graphify explain'));

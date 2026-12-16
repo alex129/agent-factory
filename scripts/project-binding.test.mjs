@@ -3130,6 +3130,28 @@ describe('the graph section of the binding', () => {
 		assert.ok(problems[0].includes('harness/instructions.md'), problems[0]);
 		assert.ok(problems[0].includes('renamed to `graph.setup`'), problems[0]);
 	});
+
+	for (const key of ['graph.branch', 'graph.local']) {
+		test(`should name the removal hint and the file when a project source still cites ${key}`, async () => {
+			const root = await createProject();
+			const file = join(root, 'harness', 'instructions.md');
+			writeFileSync(file, `${readFileSync(file, 'utf8')}\nRun {{project:${key}}}.\n`);
+			const binding = loadProjectBinding(root);
+			binding.graph = { setup: 'graphify .' };
+			const problems = buildModule.checkBindingPlaceholders(root, binding).filter((problem) => problem.includes(key));
+			assert.equal(problems.length, 1, JSON.stringify(problems));
+			assert.ok(problems[0].includes('harness/instructions.md'), problems[0]);
+			assert.ok(problems[0].includes('removed: `graph.setup` says how to obtain the graph'), problems[0]);
+		});
+	}
+
+	test('should keep the graph section of the fixture binding when the binding is migrated', () => {
+		const text = readFileSync(join(FIXTURE_DIR, 'harness/project.yaml'), 'utf8');
+		const before = parseYaml(text).graph;
+		assert.ok(before?.setup, 'the fixture binding has no graph.setup');
+		const { text: migrated } = projectBindingModule.migrateBindingText(text, readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8'));
+		assert.deepEqual(parseYaml(migrated).graph, before);
+	});
 });
 
 describe('default bindings', () => {
