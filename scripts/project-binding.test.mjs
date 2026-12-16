@@ -2855,13 +2855,20 @@ describe('default bindings', () => {
 	const TEMPLATE = join(PACKAGE_DIR, 'templates/project/harness/project.yaml');
 	const DEFAULTS_FILE = join(PACKAGE_DIR, 'defaults.yaml');
 
-	test('should hold no reports key in the template project.yaml', () => {
-		assert.equal(parseYaml(readFileSync(TEMPLATE, 'utf8')).reports, undefined);
+	test('should hold reports.templates.doubt in the template project.yaml', () => {
+		const reports = parseYaml(readFileSync(TEMPLATE, 'utf8')).reports;
+		assert.equal(typeof reports?.templates?.doubt, 'string');
 	});
 
-	test('should hold only reports in defaults.yaml', () => {
+	test('should hold reports and tests keys in defaults.yaml', () => {
 		const defaults = parseYaml(readFileSync(DEFAULTS_FILE, 'utf8'));
-		assert.deepEqual(Object.keys(defaults), ['reports']);
+		assert.deepEqual(Object.keys(defaults).sort(), ['reports', 'tests']);
+	});
+
+	test('should default tests.unit.files and tests.kinds to empty lists in defaults.yaml', () => {
+		const defaults = parseYaml(readFileSync(DEFAULTS_FILE, 'utf8'));
+		assert.deepEqual(defaults.tests.unit.files, []);
+		assert.deepEqual(defaults.tests.kinds, []);
 	});
 
 	test('should pass the validation when the template is migrated with defaults.yaml', () => {

@@ -1,3 +1,8 @@
+tests:
+  unit:
+    files: []
+  kinds: []
+
 reports:
   language: en
   language_name: English
