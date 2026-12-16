@@ -24,7 +24,8 @@ const LOCAL_VERSION = 'local';
 export const CORE_ENTRIES = ['roles', 'providers', 'hooks', 'skills', 'scripts', 'templates', 'roles.yaml', 'defaults.yaml'];
 const DEFAULTS_FILE = 'defaults.yaml';
 const CORE_README = 'README.md';
-const NOT_CORE_FILES = ['bundle.mjs', 'fixture-project.mjs', 'node_modules'];
+const PREBUILT_DIR = 'dist';
+const NOT_CORE_FILES = ['bundle.mjs', 'bundle-release.mjs', 'fixture-project.mjs', 'node_modules'];
 const TEST_FILE_SUFFIX = '.test.mjs';
 const TEMPLATE_DIR = path.join('templates', 'project', 'harness');
 const BINDING_FILE = path.join('harness', 'project.yaml');
@@ -113,6 +114,11 @@ export async function update({ projectRoot, from, version, reporter = createRepo
 		'Preparing the scripts',
 		async () => {
 			rmSync(binDir, { recursive: true, force: true });
+			const prebuilt = path.join(source, PREBUILT_DIR);
+			if (existsSync(prebuilt)) {
+				cpSync(prebuilt, binDir, { recursive: true });
+				return [];
+			}
 			const { bundleEntryPoints } = await import('../scripts/bundle.mjs');
 			return bundleEntryPoints({ coreDir: source, outDir: binDir, logLevel: reporter.interactive ? 'silent' : 'warning' });
 		},
@@ -361,13 +367,15 @@ function relaunch({ command, tag, cwd, env, run }) {
 
 export async function main(argv, cwd = process.cwd(), { env = process.env, run = spawnSync, reporter = createReporter({ env }) } = {}) {
 	const { command, from, version } = parseArguments(argv);
+	const installs = command === 'init' || command === 'update';
+	const isRelaunchedChild = version !== undefined && env.AGENT_FACTORY_TAG === version;
+	if (installs && !isRelaunchedChild) reporter.intro(resolveVersion(from, version), cwd);
 	const projectRoot = repositoryRoot(cwd);
 	let tag = version;
-	if ((command === 'init' || command === 'update') && from === undefined) {
+	if (installs && from === undefined) {
 		tag ??= latestTag(repositoryUrl(), run);
 		if (env.AGENT_FACTORY_TAG !== tag) return relaunch({ command, tag, cwd: projectRoot, env, run });
 	}
-	if (command === 'init' || command === 'update') reporter.intro(resolveVersion(from, tag), projectRoot);
 	if (command === 'init') return init({ projectRoot, from, version: tag, reporter });
 	if (command === 'update') {
 		const started = Date.now();

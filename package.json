@@ -38,9 +38,11 @@
 		"scripts/",
 		"templates/",
 		"roles.yaml",
-		"defaults.yaml"
+		"defaults.yaml",
+		"dist/"
 	],
 	"scripts": {
+		"build:scripts": "node scripts/bundle-release.mjs",
 		"test": "node --test scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs templates/*.test.mjs",
 		"fixture:build": "sh evals/build-fixture.sh"
 	},
@@ -50,11 +52,11 @@
 	"packageManager": "pnpm@12.6.0",
 	"dependencies": {
 		"@clack/prompts": "1.9.0",
-		"esbuild": "0.28.2",
 		"yaml": "2.9.1"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.5.14",
+		"esbuild": "0.28.2",
 		"@semantic-release/git": "^11.0.1",
 		"semantic-release": "^25.0.2"
 	}
