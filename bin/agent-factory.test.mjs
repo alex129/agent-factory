@@ -53,9 +53,10 @@ describe('update --from', () => {
 		}
 	});
 
-	test('should copy the prebuilt dist of the source into .agent-factory/bin when the source has one', async () => {
-		const from = createPackageCopy();
-		const dist = join(from, 'dist');
+	test('should copy the prebuilt dist of the package into .agent-factory/bin when update runs with no from', async () => {
+		const pkg = createPackageCopy();
+		symlinkSync(join(PACKAGE_DIR, 'node_modules'), join(pkg, 'node_modules'));
+		const dist = join(pkg, 'dist');
 		rmSync(dist, { recursive: true, force: true });
 		mkdirSync(dist, { recursive: true });
 		const prebuilt = {
@@ -64,14 +65,29 @@ describe('update --from', () => {
 			'model-prices.json': '{"prebuilt":"5d1c"}\n',
 		};
 		for (const [name, content] of Object.entries(prebuilt)) writeFileSync(join(dist, name), content);
-		const root = createTempDir('af-update-dist');
-		gitInit(root);
-		await update({ projectRoot: root, from });
+		const root = createProjectWithoutCore();
+		const packaged = await import(join(pkg, 'bin', 'agent-factory.mjs'));
+		await packaged.update({ projectRoot: root });
 		const binDir = join(root, '.agent-factory', 'bin');
 		assert.deepEqual(readdirSync(binDir).sort(), Object.keys(prebuilt).sort());
 		for (const [name, content] of Object.entries(prebuilt)) {
 			assert.equal(readFileSync(join(binDir, name), 'utf8'), content);
 		}
+	});
+
+	test('should bundle scripts/build.mjs instead of copying dist when an explicit from has a dist', async () => {
+		const from = createPackageCopy();
+		const dist = join(from, 'dist');
+		rmSync(dist, { recursive: true, force: true });
+		mkdirSync(dist, { recursive: true });
+		writeFileSync(join(dist, 'build.mjs'), 'export const stale = 1\n');
+		const root = createTempDir('af-update-from-dist');
+		gitInit(root);
+		await update({ projectRoot: root, from });
+		const built = readText(root, '.agent-factory/bin/build.mjs');
+		assert.doesNotMatch(built, /export const stale = 1/);
+		assert.ok(built.length > 1000);
+		assert.ok(existsSync(join(root, '.agent-factory', 'bin', 'check.mjs')));
 	});
 
 	test('should bundle the entry points with esbuild when the source has no dist', async () => {
@@ -785,6 +801,42 @@ describe('package.json runtime footprint', () => {
 
 	test('should ship dist in the files list', () => {
 		assert.ok(manifest.files.some((entry) => entry.replace(/\/$/, '') === 'dist'));
+	});
+});
+
+describe('release bundle', () => {
+	function createBundlablePackage() {
+		const pkg = createPackageCopy();
+		symlinkSync(join(PACKAGE_DIR, 'node_modules'), join(pkg, 'node_modules'));
+		rmSync(join(pkg, 'dist'), { recursive: true, force: true });
+		return pkg;
+	}
+
+	test('should remove stale files already in dist when the release bundle is built', () => {
+		const pkg = createBundlablePackage();
+		mkdirSync(join(pkg, 'dist'), { recursive: true });
+		writeFileSync(join(pkg, 'dist', 'old.mjs'), 'export const old = 1\n');
+		const result = spawnSync(process.execPath, [join(pkg, 'scripts', 'bundle-release.mjs')], { cwd: pkg, encoding: 'utf8' });
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(!existsSync(join(pkg, 'dist', 'old.mjs')));
+		assert.ok(existsSync(join(pkg, 'dist', 'build.mjs')));
+		assert.ok(existsSync(join(pkg, 'dist', 'model-prices.json')));
+	});
+
+	test('should list the prebuilt dist files when the built package is packed', () => {
+		const pkg = createBundlablePackage();
+		const built = spawnSync(process.execPath, [join(pkg, 'scripts', 'bundle-release.mjs')], { cwd: pkg, encoding: 'utf8' });
+		assert.equal(built.status, 0, built.stderr);
+		const output = execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+			cwd: pkg,
+			encoding: 'utf8',
+			env: { ...process.env, npm_config_offline: 'true' },
+		});
+		const packed = JSON.parse(output)[0].files.map((file) => file.path);
+		for (const entry of ['build', 'check', 'ctx', 'run-metrics']) {
+			assert.ok(packed.includes(`dist/${entry}.mjs`), `dist/${entry}.mjs is missing from the package`);
+		}
+		assert.ok(packed.includes('dist/model-prices.json'));
 	});
 });
 

@@ -115,7 +115,7 @@ export async function update({ projectRoot, from, version, reporter = createRepo
 		async () => {
 			rmSync(binDir, { recursive: true, force: true });
 			const prebuilt = path.join(source, PREBUILT_DIR);
-			if (existsSync(prebuilt)) {
+			if (from === undefined && existsSync(prebuilt)) {
 				cpSync(prebuilt, binDir, { recursive: true });
 				return [];
 			}
