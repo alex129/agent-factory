@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
 	buildClaudeManifest,
 	buildCodexManifest,
@@ -195,11 +196,18 @@ describe('the harness environment of the binding', () => {
 		assert.equal(harnessEnvironmentOf(parseProjectBinding(bindingText())), undefined);
 	});
 
-	test('should fail naming harness.docs when tests.verification.harness is set and the binding has no harness section', () => {
+	test('should fail the validation naming harness.docs when tests.verification.harness is set and the binding has no harness section', () => {
+		const raw = parseYaml(bindingText());
+		raw.tests.verification.harness = 'zz-build && zz-check';
+
+		assert.throws(() => parseProjectBinding(stringifyYaml(raw)), /harness\.docs/);
+	});
+
+	test('should not throw a project binding error from the build when tests.verification.harness is set and the binding has no harness section', () => {
 		const binding = parseProjectBinding(bindingText());
 		binding.tests.verification.harness = 'zz-build && zz-check';
 
-		assert.throws(() => renderEnvironmentChecksBlock(binding), /harness\.docs/);
+		assert.doesNotThrow(() => renderEnvironmentChecksBlock(binding));
 	});
 
 	test('should add the harness row built from the harness section when tests.verification.harness is set', () => {

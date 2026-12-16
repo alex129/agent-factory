@@ -174,6 +174,9 @@ const MISSING_KEY_HINTS = {
 	'reports.templates.doubt': 'add reports.templates.doubt; see the template project.yaml',
 };
 
+const HARNESS_DOCS_FIX =
+	'add harness.docs (path: .agent-factory/core/, read_in_full: [README.md]) to harness/project.yaml; `agent-factory update` adds it when the harness section is missing';
+
 const TYPE_NAMES = {
 	string: 'a string',
 	number: 'a number',
@@ -275,7 +278,16 @@ export function validateProjectBinding(binding) {
 	if (!isPlainObject(binding)) throw bindingError('the binding', 'must be a mapping');
 	const problems = [];
 	validateAgainst(binding, BINDING_SCHEMA, '', problems);
-	if (problems.length > 0) throw new Error(problems.join('\n'));
+	const fixes = [];
+	if (binding.tests?.verification?.harness !== undefined && binding.harness === undefined) {
+		problems.push(bindingError('harness.docs', 'is missing, required when tests.verification.harness is set').message);
+		fixes.push(HARNESS_DOCS_FIX);
+	}
+	if (problems.length > 0) {
+		const error = new Error(problems.join('\n'));
+		if (fixes.length > 0) error.fix = fixes.join('\n');
+		throw error;
+	}
 	assertNoTomlBreakingValue(binding, '');
 }
 
@@ -474,6 +486,11 @@ export function migrateBindingText(bindingText, defaultsText) {
 		const before = changes.length;
 		addMissingDefaults(doc, defaults.contents, [], changes);
 		modified ||= changes.length > before;
+	}
+	if (isMap(doc.contents) && doc.hasIn(['tests', 'verification', 'harness']) && !doc.has('harness')) {
+		doc.set('harness', { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } });
+		changes.push('added harness.docs');
+		modified = true;
 	}
 	return { text: modified ? String(doc) : bindingText, changes };
 }

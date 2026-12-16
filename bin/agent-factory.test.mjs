@@ -139,6 +139,26 @@ describe('build', () => {
 	});
 });
 
+describe('build with a binding that sets tests.verification.harness without harness.docs', () => {
+	test('should print the fix on its own line right after the plain error line when the build fails', async () => {
+		const root = await createProject();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		delete binding.harness;
+		binding.tests.verification.harness = 'zz-build && zz-check';
+		writeFileSync(file, stringifyYaml(binding));
+
+		const result = runCli(['build'], root);
+
+		assert.notEqual(result.status, 0, result.stdout);
+		const lines = result.stderr.split('\n');
+		const errorIndex = lines.findIndex((line) => line.startsWith('agent-factory: ') && line.includes('harness.docs'));
+		assert.notEqual(errorIndex, -1, result.stderr);
+		const fix = lines[errorIndex + 1];
+		assert.ok(fix !== undefined && fix.trim() !== '' && !fix.startsWith('agent-factory:'), result.stderr);
+	});
+});
+
 describe('check', () => {
 	test('should pass when .agent-factory/core matches core.sha256', async () => {
 		const root = await createProject();

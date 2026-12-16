@@ -482,7 +482,6 @@ function environmentsWithHarness(binding) {
 	const { harness } = binding.tests.verification;
 	if (harness === undefined) return binding.environments;
 	const environment = harnessEnvironmentOf(binding);
-	if (environment === undefined) throw new Error('project binding: harness.docs is missing, required when tests.verification.harness is set');
 	const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, 'harness scripts');
 	return [...binding.environments, { ...environment, test_command: harness, checks: [harness, lint] }];
 }
