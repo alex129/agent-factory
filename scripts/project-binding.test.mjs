@@ -3099,13 +3099,8 @@ describe('migration always leaves a valid binding', () => {
 		skip: TAGGED.length === 0,
 	}, () => {
 		const root = createRepoCopy();
-		const skipped = [];
 		for (const { tag, text } of TAGGED) {
 			const files = taggedHarnessFiles(tag);
-			if (files.length === 0) {
-				skipped.push(tag);
-				continue;
-			}
 			rmSync(join(root, 'harness'), { recursive: true, force: true });
 			for (const { relative, content } of files) {
 				const target = join(root, 'harness', relative);
@@ -3113,11 +3108,8 @@ describe('migration always leaves a valid binding', () => {
 				writeFileSync(target, content);
 			}
 			const binding = parseProjectBinding(migrateBindingTextOf(text).text);
-			assert.doesNotThrow(
-				() => buildClaudeManifest(root, binding),
-				`${tag} claude (skipped for no template harness: ${skipped.join(', ') || 'none'})`,
-			);
-			assert.doesNotThrow(() => buildCodexManifest(root, binding), `${tag} codex (skipped for no template harness: ${skipped.join(', ') || 'none'})`);
+			assert.doesNotThrow(() => buildClaudeManifest(root, binding), `${tag} claude`);
+			assert.doesNotThrow(() => buildCodexManifest(root, binding), `${tag} codex`);
 			assert.doesNotThrow(() => renderEnvironmentChecksBlock(binding), tag);
 		}
 	});
