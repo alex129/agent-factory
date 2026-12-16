@@ -130,6 +130,14 @@ describe('createReporter in TTY mode', () => {
 		assert.match(stream.text(), /9\.8\.7/);
 	});
 
+	it('should render the badge without a version when intro receives no version', () => {
+		const { reporter, stream } = ttyReporter();
+		reporter.intro(undefined, '/work/acme');
+		assert.doesNotMatch(stream.text(), /undefined/);
+		assert.match(stream.text(), /agent-factory/);
+		assert.match(stream.text(), /\/work\/acme/);
+	});
+
 	it('should print the label and a check mark when the step succeeds', async () => {
 		const { reporter, stream } = ttyReporter();
 		const result = await reporter.step('Copying the core', async () => 'ok');

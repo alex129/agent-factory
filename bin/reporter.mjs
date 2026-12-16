@@ -41,7 +41,7 @@ function interactiveReporter(stream, errorStream) {
 	return {
 		interactive: true,
 		intro(version, folder) {
-			const badge = styleText(['bold', 'inverse'], ` agent-factory ${version} `);
+			const badge = styleText(['bold', 'inverse'], version === undefined ? ' agent-factory ' : ` agent-factory ${version} `);
 			const where = folder === undefined ? '' : `  ${styleText('dim', folder)}`;
 			intro(`${badge}${where}`, { output: stream });
 		},
