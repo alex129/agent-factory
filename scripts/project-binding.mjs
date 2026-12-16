@@ -386,7 +386,6 @@ function findRetiredKey(doc, segments) {
 }
 
 function rewriteReferences(doc, replacementFor, changes) {
-	let rewritten = false;
 	const walk = (node, location) => {
 		if (isYamlScalar(node)) {
 			if (typeof node.value !== 'string') return;
@@ -396,10 +395,7 @@ function rewriteReferences(doc, replacementFor, changes) {
 				changes.push(`rewrote ${location}: ${token} -> ${replacement}`);
 				return replacement;
 			});
-			if (value !== node.value) {
-				node.value = value;
-				rewritten = true;
-			}
+			if (value !== node.value) node.value = value;
 		} else if (isMap(node)) {
 			for (const pair of node.items) walk(pair.value, location === '' ? String(pair.key.value) : `${location}.${pair.key.value}`);
 		} else if (isSeq(node)) {
@@ -409,7 +405,6 @@ function rewriteReferences(doc, replacementFor, changes) {
 		}
 	};
 	walk(doc.contents, '');
-	return rewritten;
 }
 
 function dottedLabel(label) {
@@ -423,19 +418,18 @@ function applyRetiredKeys(doc, changes) {
 			const oldKey = dottedLabel(label);
 			if (retired.renamedTo === undefined) {
 				const before = doc.toJS();
-				modified =
-					rewriteReferences(
-						doc,
-						(dottedKey) => {
-							if (dottedKey !== oldKey) return undefined;
-							try {
-								return resolveProjectKey(before, dottedKey);
-							} catch {
-								return undefined;
-							}
-						},
-						changes,
-					) || modified;
+				rewriteReferences(
+					doc,
+					(dottedKey) => {
+						if (dottedKey !== oldKey) return undefined;
+						try {
+							return resolveProjectKey(before, dottedKey);
+						} catch {
+							return undefined;
+						}
+					},
+					changes,
+				);
 				doc.deleteIn(oldPath);
 				changes.push(`removed ${label}`);
 				modified = true;

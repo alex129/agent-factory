@@ -2794,6 +2794,24 @@ describe('migrateBindingText', () => {
 			assert.equal(unresolvedMessage(text), '');
 		});
 
+		test('should not throw and leave the note unchanged when the deleted key holds a mapping', () => {
+			const binding = [
+				'tests:',
+				'  verification:',
+				'    web_typecheck_lint:',
+				'      cmd: pnpm typecheck',
+				'note: "run {{project:tests.verification.web_typecheck_lint}}"',
+				'',
+			].join('\n');
+			let result;
+			assert.doesNotThrow(() => {
+				result = migrate(binding, 'reports: {}\n');
+			});
+			assert.equal(parseYaml(result.text).note, 'run {{project:tests.verification.web_typecheck_lint}}');
+			assert.ok(result.changes.includes('removed tests.verification.web_typecheck_lint'), JSON.stringify(result.changes));
+			assert.ok(!result.changes.some((line) => line.startsWith('rewrote')), JSON.stringify(result.changes));
+		});
+
 		test('should add no extra change line when the binding has no reference to a retired key', () => {
 			const binding = ['tests:', '  red: yarn red', 'other: x', 'note: "{{project:other}}"', ''].join('\n');
 			const { changes } = migrate(binding, 'other: x\n');
