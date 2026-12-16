@@ -1024,10 +1024,6 @@ describe('interactive console of init and update', () => {
 
 	test('should print one grouped set-aside line for the colliding files and no second group when init runs in a terminal', async () => {
 		const root = projectWithCollisions();
-		const file = join(root, 'harness', 'project.yaml');
-		const binding = parseYaml(readFileSync(file, 'utf8'));
-		delete binding.toolchain;
-		writeFileSync(file, stringifyYaml(binding));
 		const { reporter, output } = ttyConsole();
 		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
 		const text = output();
