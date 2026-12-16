@@ -39,7 +39,7 @@ Determine affected environments with evidence, not guesses:
 
 | Signal in the idea | Environment |
 |---|---|
-| The package itself — the CLI, the build, check and metrics scripts, the hooks, the roles, modes and process skills, the providers, the templates, the evals, the docs and the CI workflows | Core (`./bin`) |
+| The package itself — the CLI, the build, check and metrics scripts, the hooks, the roles, modes and process skills, the providers, the templates, the evals, the docs and the CI workflows | Core (`bin`) |
 
 Confirm each candidate, following the project instructions › Grafo de código and the leader's Evidence Standard (`.agent-factory/core/roles/leader.md` › Evidence Standard) for how the graph is restored, queried and replaced when unavailable:
 

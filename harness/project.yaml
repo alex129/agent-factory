@@ -20,28 +20,28 @@ environments:
     tasks_rank: 1
     explore_signal: The package itself — the CLI, the build, check and metrics scripts, the hooks, the roles, modes and process skills, the providers, the templates, the evals, the docs and the CI workflows
     paths:
-      - ./bin/
-      - ./scripts/
-      - ./roles/
-      - ./skills/
-      - ./hooks/
-      - ./providers/
-      - ./templates/
-      - ./evals/
-      - ./docs/
-      - ./.github/
-      - ./README.md
-      - ./CONTRIBUTING.md
-      - ./SECURITY.md
-      - ./CODE_OF_CONDUCT.md
-      - ./LICENSE
-      - ./package.json
-      - ./pnpm-lock.yaml
-      - ./pnpm-workspace.yaml
-      - ./roles.yaml
-      - ./.releaserc.json
+      - bin/
+      - scripts/
+      - roles/
+      - skills/
+      - hooks/
+      - providers/
+      - templates/
+      - evals/
+      - docs/
+      - .github/
+      - README.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - CODE_OF_CONDUCT.md
+      - LICENSE
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - roles.yaml
+      - .releaserc.json
     docs:
-      path: ./docs/
+      path: docs/
       read_in_full:
         - ../README.md
         - ../CONTRIBUTING.md

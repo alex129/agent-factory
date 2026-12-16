@@ -682,6 +682,32 @@ describe('declared tests and environment checks', () => {
 		});
 	}
 
+	test('should append a hint naming the UI source folder when an environment ui has no source', () => {
+		const binding = declaredBinding();
+		environmentById(binding, 'web').ui = {};
+		const message = failureMessage(() => validateProjectBinding(binding));
+		assert.match(message, /environments\[web\]\.ui\.source is missing — .*\bsource\b.*\bfolder\b/i);
+	});
+
+	for (const key of [
+		'backend_unit',
+		'package_filter_aliases',
+		'root_typecheck',
+		'shared',
+		'stub_search_roots',
+		'unit_file_run',
+		'unit_project_alias',
+		'web_typecheck_lint',
+		'web_unit',
+	]) {
+		test(`should append a removal hint after is not a known key when the binding holds tests.verification.${key}`, () => {
+			const binding = declaredBinding();
+			binding.tests.verification[key] = 'x';
+			const message = failureMessage(() => validateProjectBinding(binding));
+			assert.match(message, new RegExp(`tests\\.verification\\.${key} is not a known key — \\S`));
+		});
+	}
+
 	test('should accept a string tracker.project', () => {
 		const binding = declaredBinding();
 		binding.tracker.project = 'Acme Platform';
@@ -2428,6 +2454,17 @@ describe('generated outputs after the OpenSpec removal', () => {
 		assertFailureNames(
 			failureMessage(() => validateProjectBinding(binding)),
 			['role_batch_skills'],
+		);
+	});
+});
+
+describe('sources of the package repository', () => {
+	test('should declare no ./ prefix in the environment paths and docs files when the repository binding is read', () => {
+		const binding = parseYaml(readFileSync(join(PACKAGE_DIR, PROJECT_BINDING_FILE), 'utf8'));
+		const paths = [...binding.environments.flatMap((environment) => [...environment.paths, environment.docs.path]), ...binding.harness.docs.read_in_full];
+		assert.deepEqual(
+			paths.filter((path) => path.startsWith('./')),
+			[],
 		);
 	});
 });

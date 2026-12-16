@@ -65,7 +65,7 @@ Every key is required unless marked optional; an unknown key fails the build.
 | `ui` | mapping, optional | `source` (string): the UI source folder, for environments with screens |
 | `tests` | mapping | Environment test settings, for instance `unit_projects` |
 
-When `tests.verification.harness` exists, the build adds a built-in `harness` environment whose paths are the harness sources and whose docs are `harness.docs`, which is then required (usually `path: .agent-factory/core/`, `read_in_full: [README.md]`).
+When `tests.verification.harness` exists, the build adds a built-in `harness` environment whose paths are the harness sources and whose docs are `harness.docs`, which is then required (usually `path: .agent-factory/core/`, `read_in_full: [README.md]`; `/setup` writes it together with `tests.verification.harness`).
 
 ## `tests`
 

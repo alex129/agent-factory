@@ -50,7 +50,7 @@ Under `.agent-runs/` in the project. Those are working files; the agents never c
 `npx` and `git ls-remote` use your git credentials: check that your account can read the repository over https and that the tag exists on the [releases page](https://github.com/alex129/agent-factory/releases). With SSH only, pass the tag (`update <tag>`).
 
 **What does `init` do to my existing `CLAUDE.md` and `.claude/`?**
-When the project has no `harness/project.yaml`, or its binding fails validation, it copies them to `.agent-factory/previous/` (git-ignored) before writing its own, together with the invalid `harness/` and the copies of core skills in `.agents/skills/`, so `/setup` can read what you had. A valid binding is left untouched.
+When the project has no `harness/project.yaml`, or its binding fails validation, it copies them to `.agent-factory/previous/` (git-ignored) before writing its own, together with the invalid `harness/` and the copies of core skills in `.agents/skills/`, so `/setup` can read what you had; it prints one `<path> -> .agent-factory/previous/<path>` line for each path it sets aside. A valid binding is left untouched.
 
 **How do I go back to a previous version?**
 Run `update <older tag>` and commit; the core and the outputs are regenerated from that version.

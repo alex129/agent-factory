@@ -35,7 +35,7 @@ Without `--from`, `init` and `update` resolve the tag (the one given, or the lat
 Installs the core into a project.
 
 1. Runs `update`.
-2. When `harness/project.yaml` does not exist, or exists and fails validation: for an invalid binding, prints the validation error (every problem, one per line) and moves `harness/` to `.agent-factory/previous/harness/`, replacing an older copy. Then copies `CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/` and `.codex/` to `.agent-factory/previous/` and writes the neutral template (`templates/project/harness`: `project.yaml` with one placeholder environment, and `instructions.md`) into `harness/`.
+2. When `harness/project.yaml` does not exist, or exists and fails validation: for an invalid binding, prints the validation error (every problem, one per line) and moves `harness/` to `.agent-factory/previous/harness/`, replacing an older copy, printing `harness -> .agent-factory/previous/harness`. Then copies `CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/` and `.codex/` to `.agent-factory/previous/`, printing `<path> -> .agent-factory/previous/<path>` for each, and writes the neutral template (`templates/project/harness`: `project.yaml` with one placeholder environment, and `instructions.md`) into `harness/`.
 3. Always: moves each copy of a core skill in `.agents/skills/` (same name as a core skill) to `.agent-factory/previous/.agents/skills/<name>` and prints `.agents/skills/<name> -> .agent-factory/previous/.agents/skills/<name>`; other project skills stay.
 4. Runs `build`.
 5. Only when it wrote the template: prints `agent-factory init -> open Claude and run /setup`.
