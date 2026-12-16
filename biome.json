@@ -3,6 +3,13 @@
 	"files": {
 		"includes": ["**", "!**/node_modules", "!.agent-factory", "!.claude", "!.codex", "!.agent-runs", "!evals/results", "!evals/fixture", "!templates"]
 	},
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "off"
+			}
+		}
+	},
 	"formatter": {
 		"indentStyle": "tab",
 		"lineWidth": 150
