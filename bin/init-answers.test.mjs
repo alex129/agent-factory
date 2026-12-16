@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { loadProjectBinding, validateProjectBinding } from '../scripts/project-binding.mjs';
+import { createTempDir, disposeFixtureProjects, PACKAGE_DIR } from '../scripts/fixture-project.mjs';
+import { applyInitAnswers, askInitAnswers, defaultInitAnswers } from './init-answers.mjs';
+
+after(disposeFixtureProjects);
+
+const BINDING_FILE = join('harness', 'project.yaml');
+
+function scriptedPrompter(script = []) {
+	const asked = [];
+	const answer = (kind) => async (options) => {
+		asked.push({ kind, ...options });
+		const match = script.find(([pattern]) => pattern.test(options.message));
+		return match === undefined ? options.initialValue : match[1];
+	};
+	return { asked, text: answer('text'), select: answer('select'), confirm: answer('confirm') };
+}
+
+function messages(prompter) {
+	return prompter.asked.map((question) => question.message);
+}
+
+function createTemplateProject() {
+	const root = createTempDir('af-answers');
+	cpSync(join(PACKAGE_DIR, 'templates', 'project', 'harness'), join(root, 'harness'), { recursive: true });
+	const file = join(root, BINDING_FILE);
+	const binding = parseYaml(readFileSync(file, 'utf8'));
+	binding.reports = { language: 'en', language_name: 'English' };
+	writeFileSync(file, stringifyYaml(binding));
+	return root;
+}
+
+function readBinding(root) {
+	return parseYaml(readFileSync(join(root, BINDING_FILE), 'utf8'));
+}
+
+const RESOLVED = { binding: { ci: { base_branch: 'main' } }, baseBranchCandidates: ['main'] };
+
+describe('askInitAnswers', () => {
+	test('should give every question an initial value when it asks', async () => {
+		const prompter = scriptedPrompter();
+		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
+		assert.ok(prompter.asked.length > 0);
+		for (const question of prompter.asked) assert.notEqual(question.initialValue, undefined, question.message);
+	});
+
+	test('should ask the product, the language, the tracker and the environments', async () => {
+		const prompter = scriptedPrompter();
+		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
+		const asked = messages(prompter).join('\n');
+		assert.match(asked, /name/i);
+		assert.match(asked, /description/i);
+		assert.match(asked, /language/i);
+		assert.match(asked, /tracker/i);
+		assert.match(asked, /environment/i);
+	});
+
+	test('should not ask the base branch when it is resolved with one candidate', async () => {
+		const prompter = scriptedPrompter();
+		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
+		assert.doesNotMatch(messages(prompter).join('\n'), /base branch/i);
+	});
+
+	test('should ask the base branch when it is unresolved', async () => {
+		const prompter = scriptedPrompter();
+		await askInitAnswers({ detected: { binding: {}, baseBranchCandidates: [] }, prompter, projectRoot: createTempDir('af-ask') });
+		assert.match(messages(prompter).join('\n'), /base branch/i);
+	});
+
+	test('should ask the base branch when there are several candidates', async () => {
+		const prompter = scriptedPrompter();
+		const detected = { binding: { ci: { base_branch: 'main' } }, baseBranchCandidates: ['main', 'develop'] };
+		await askInitAnswers({ detected, prompter, projectRoot: createTempDir('af-ask') });
+		assert.match(messages(prompter).join('\n'), /base branch/i);
+	});
+
+	test('should not ask the team or the issue prefix when the tracker is none', async () => {
+		const prompter = scriptedPrompter([[/tracker/i, 'none']]);
+		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
+		const asked = messages(prompter).join('\n');
+		assert.doesNotMatch(asked, /team/i);
+		assert.doesNotMatch(asked, /prefix/i);
+	});
+
+	test('should ask the team and the issue prefix when a tracker is chosen', async () => {
+		const prompter = scriptedPrompter([[/tracker/i, 'linear']]);
+		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
+		const asked = messages(prompter).join('\n');
+		assert.match(asked, /team/i);
+		assert.match(asked, /prefix/i);
+	});
+
+	test('should offer none as the default tracker', async () => {
+		const prompter = scriptedPrompter();
+		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
+		const tracker = prompter.asked.find((question) => /tracker/i.test(question.message));
+		assert.equal(tracker.initialValue, 'none');
+	});
+});
+
+describe('defaultInitAnswers', () => {
+	test('should produce answers that apply to the template and keep the binding valid', () => {
+		const root = createTemplateProject();
+		const detected = { binding: { toolchain: { package_manager: 'pnpm' } }, baseBranchCandidates: [] };
+		applyInitAnswers(root, detected, defaultInitAnswers());
+		const binding = readBinding(root);
+		assert.equal(binding.toolchain.package_manager, 'pnpm');
+		assert.doesNotThrow(() => loadProjectBinding(root));
+	});
+
+	test('should default the report language to English', () => {
+		const root = createTemplateProject();
+		const detected = { binding: {}, baseBranchCandidates: [] };
+		applyInitAnswers(root, detected, defaultInitAnswers());
+		const binding = readBinding(root);
+		assert.equal(binding.reports.language, 'en');
+		assert.equal(binding.reports.language_name, 'English');
+	});
+});
+
+describe('applyInitAnswers', () => {
+	test('should write the answers into the binding when they come from the prompter', async () => {
+		const root = createTemplateProject();
+		const prompter = scriptedPrompter([
+			[/language name/i, 'Spanish'],
+			[/language/i, 'es'],
+			[/description/i, 'Sells things online.'],
+			[/name/i, 'Acme Shop'],
+			[/tracker/i, 'linear'],
+			[/team/i, 'ACME'],
+			[/prefix/i, 'ACME-'],
+		]);
+		const answers = await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: root });
+		applyInitAnswers(root, RESOLVED, answers);
+		const binding = readBinding(root);
+		assert.equal(binding.product.name, 'Acme Shop');
+		assert.equal(binding.product.description, 'Sells things online.');
+		assert.equal(binding.reports.language, 'es');
+		assert.equal(binding.reports.language_name, 'Spanish');
+		assert.equal(binding.tracker.team, 'ACME');
+		assert.equal(binding.tracker.issue_prefix, 'ACME-');
+	});
+
+	test('should write the detected values and keep the template values for what is undetected', () => {
+		const root = createTemplateProject();
+		const detected = {
+			binding: { toolchain: { package_manager: 'pnpm', unit_test_runner: 'vitest' }, ci: { base_branch: 'develop' } },
+			baseBranchCandidates: ['develop'],
+		};
+		applyInitAnswers(root, detected, defaultInitAnswers());
+		const binding = readBinding(root);
+		assert.equal(binding.toolchain.package_manager, 'pnpm');
+		assert.equal(binding.toolchain.unit_test_runner, 'vitest');
+		assert.equal(binding.ci.base_branch, 'develop');
+		assert.equal(binding.ci.forge_cli, 'gh');
+		assert.equal(binding.migrations.tool, 'none');
+		assert.equal(binding.environments[0].id, 'app');
+	});
+
+	test('should write the telemetry ids derived from the product name when the name is answered', () => {
+		const root = createTemplateProject();
+		applyInitAnswers(root, RESOLVED, { ...defaultInitAnswers(), name: 'Acme Shop' });
+		const binding = readBinding(root);
+		assert.equal(binding.telemetry.receiver_id, 'acme-shop-otel-receiver');
+		assert.equal(binding.telemetry.events_log, '~/.cache/acme-shop/otel-events.jsonl');
+	});
+
+	test('should keep the template environments and code roots when the environment list is declined', async () => {
+		const root = createTemplateProject();
+		const detected = {
+			binding: {
+				environments: [
+					{ id: 'web', label: 'Web', paths: ['apps/web/'] },
+					{ id: 'api', label: 'Api', paths: ['apps/api/'] },
+				],
+				code_roots: ['apps/web/', 'apps/api/'],
+			},
+			baseBranchCandidates: ['main'],
+		};
+		const template = readBinding(root);
+		const instructions = readFileSync(join(root, 'harness', 'instructions.md'), 'utf8');
+		const prompter = scriptedPrompter([[/environment/i, false]]);
+		const answers = await askInitAnswers({ detected, prompter, projectRoot: root });
+		applyInitAnswers(root, detected, answers);
+		const binding = readBinding(root);
+		assert.deepEqual(
+			binding.environments.map((environment) => environment.id),
+			['app'],
+		);
+		assert.deepEqual(binding.code_roots, ['my-app/']);
+		assert.deepEqual(binding.environments, template.environments);
+		const after = readFileSync(join(root, 'harness', 'instructions.md'), 'utf8');
+		assert.equal(after, instructions);
+		assert.doesNotMatch(after, /\{\{project:environments\.web/);
+	});
+
+	test('should keep the template run_file when the root package has no test script', () => {
+		const root = createTemplateProject();
+		const template = readBinding(root);
+		writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'acme', private: true }));
+		const detected = { binding: { toolchain: { package_manager: 'pnpm' } }, baseBranchCandidates: [] };
+		applyInitAnswers(root, detected, defaultInitAnswers());
+		assert.equal(readBinding(root).tests.unit.run_file, template.tests.unit.run_file);
+	});
+
+	test('should leave a binding that loads and validates when the answers are applied', async () => {
+		const root = createTemplateProject();
+		const answers = await askInitAnswers({ detected: RESOLVED, prompter: scriptedPrompter([[/name/i, 'Acme Shop']]), projectRoot: root });
+		applyInitAnswers(root, RESOLVED, answers);
+		assert.doesNotThrow(() => loadProjectBinding(root));
+		assert.doesNotThrow(() => validateProjectBinding(readBinding(root)));
+	});
+});
+
+describe('createPrompter', () => {
+	test('should throw cancelled when the user cancels a prompt', () => {
+		const script =
+			"import('./bin/init-answers.mjs').then(async (m) => { try { await m.createPrompter().text({ message: 'x' }); } catch (error) { console.log('ERR:' + error.message); } })";
+		const result = spawnSync(process.execPath, ['-e', script], { cwd: PACKAGE_DIR, input: '\x03', encoding: 'utf8' });
+		assert.match(result.stdout, /ERR:init cancelled/);
+	});
+});

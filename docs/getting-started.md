@@ -26,16 +26,16 @@ npx github:alex129/agent-factory init
 Add `<tag>` (from the [releases page](https://github.com/alex129/agent-factory/releases)) to pin a version; without it the latest release is installed. `init`:
 
 1. copies the core into `.agent-factory/core/` and the bundled scripts into `.agent-factory/bin/`, and writes `.agent-factory/core.sha256` and `.agent-factory/version`;
-2. when `harness/project.yaml` does not exist yet, or fails validation (the errors are printed and `harness/` moves to `.agent-factory/previous/harness/`), copies your previous agent files (`CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/`, `.codex/`) to `.agent-factory/previous/` (printing one `<path> -> .agent-factory/previous/<path>` line for each path it sets aside) and writes a neutral template binding and instructions in `harness/`; copies of core skills in `.agents/skills/` move to `.agent-factory/previous/.agents/skills/`;
+2. when `harness/project.yaml` does not exist yet, or fails validation (the errors are printed and `harness/` moves to `.agent-factory/previous/harness/`), copies your previous agent files (`CLAUDE.md`, `AGENTS.md`, `apps/*/AGENTS.md`, `.claude/`, `.codex/`) to `.agent-factory/previous/` (printing one `<path> -> .agent-factory/previous/<path>` line for each path it sets aside) and writes a neutral template binding and instructions in `harness/`, filled with what it detects (package manager, test runner, environments, forge, base branch, formatter) and, in a terminal, with your answers to a few questions (product name and description, report language, tracker, base branch, the environment list), each with a default; with no TTY or with `CI` set it asks nothing, and a valid binding is never asked about; copies of core skills in `.agents/skills/` move to `.agent-factory/previous/.agents/skills/`;
 3. builds every generated output and prints `agent-factory init -> open Claude and run /setup`.
 
 In a terminal, `init` shows a banner with the version, a spinner with a check mark per step, the warnings grouped as they occur (migrated keys, files set aside) and a closing summary: `Next: open Claude and run /setup`. With no TTY, or with `CI` or `NO_COLOR` set, it prints the plain lines listed above and nothing else. See [CLI › Terminal output](cli.md#terminal-output).
 
-The template binding has one placeholder environment. It builds, but it is not yours yet.
+What `init` could not detect or ask keeps the template placeholders. It builds, but it is not complete yet.
 
 ## 3. Run `/setup`
 
-Open Claude Code in the repository and run `/setup`. It runs only when you call it (`disable-model-invocation: true`) and works in six steps:
+Open Claude Code in the repository and run `/setup`. It runs only when you call it (`disable-model-invocation: true`) and completes what `init` did not answer, keeping the values `init` wrote as defaults, in six steps:
 
 1. **Read the project**: environments, paths, commands, CI, docs, dependencies.
 2. **Ask** for what it could not read: the issue tracker, the per-developer connectors, the convention template per environment.
