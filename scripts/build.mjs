@@ -80,10 +80,12 @@ export function sourceCollisions(repoRoot) {
 
 function assertSourceRootsDisjoint(repoRoot) {
 	const collisions = sourceCollisions(repoRoot);
-	for (const kind of ['skill', 'hook']) {
-		const names = collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name);
-		if (names.length > 0) throw collisionError(kind, names);
-	}
+	if (collisions.length === 0) return;
+	const { kind } = collisions[0];
+	throw collisionError(
+		kind,
+		collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name),
+	);
 }
 
 export function readCoreHashes(projectRoot) {

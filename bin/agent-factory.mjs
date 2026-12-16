@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { buildManifest, INSTALLED_CORE_DIR, sourceCollisions, writeCoreManifest, writeManifest } from '../scripts/build.mjs';
 import { runChecks } from '../scripts/check.mjs';
-import { loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
+import { dropDeclaredHooks, loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
 import { applyInitAnswers, askInitAnswers, createPrompter, defaultInitAnswers } from './init-answers.mjs';
 import { detectProject } from './project-detection.mjs';
 import { createReporter } from './reporter.mjs';
@@ -173,7 +173,8 @@ function moveHarnessToPrevious(projectRoot) {
 }
 
 function setAsideCoreCollisions(projectRoot) {
-	return sourceCollisions(projectRoot).map(({ path: relative }) => {
+	const collisions = sourceCollisions(projectRoot);
+	const lines = collisions.map(({ path: relative }) => {
 		const target = path.join(projectRoot, PREVIOUS_DIR, relative);
 		rmSync(target, { recursive: true, force: true });
 		mkdirSync(path.dirname(target), { recursive: true });
@@ -181,6 +182,9 @@ function setAsideCoreCollisions(projectRoot) {
 		rmSync(path.join(projectRoot, relative), { recursive: true, force: true });
 		return `${relative} -> ${PREVIOUS_DIR}/${relative}`;
 	});
+	const hookNames = collisions.filter(({ kind }) => kind === 'hook').map(({ name }) => name);
+	for (const name of dropDeclaredHooks(projectRoot, hookNames)) lines.push(`${BINDING_FILE}: removed hook ${name}`);
+	return lines;
 }
 
 function generate(projectRoot) {

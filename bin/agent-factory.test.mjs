@@ -622,6 +622,32 @@ describe('init and update with project files named like core files', () => {
 	});
 });
 
+function projectWithDeclaredCollidingHook() {
+	const root = createProjectWithoutCore();
+	const file = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(file, 'utf8'));
+	binding.hooks = { ...binding.hooks, global: ['require-report'] };
+	writeFileSync(file, stringifyYaml(binding));
+	mkdirSync(join(root, 'harness', 'hooks'), { recursive: true });
+	writeFileSync(join(root, 'harness', 'hooks', 'require-report.sh'), '#!/usr/bin/env bash\n# mine\nexit 0\n');
+	return root;
+}
+
+describe('init and update with a declared project hook named like a core hook', () => {
+	for (const command of ['update', 'init']) {
+		test(`should set the hook aside, drop its declaration and build when ${command} runs`, () => {
+			const root = projectWithDeclaredCollidingHook();
+			const result = runCli([command, '--from', PACKAGE_DIR], root);
+			assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+			assert.match(readText(root, '.agent-factory/previous/harness/hooks/require-report.sh'), /# mine/);
+			assert.ok(!existsSync(join(root, 'harness', 'hooks', 'require-report.sh')));
+			const binding = parseYaml(readText(root, 'harness/project.yaml'));
+			assert.ok(!(binding.hooks?.global ?? []).includes('require-report'));
+			assert.equal(runCli(['check'], root).status, 0);
+		});
+	}
+});
+
 describe('update migration of the binding', () => {
 	test('should add reports.templates.doubt to the binding when it lacks it and the binding then loads', () => {
 		const root = createProjectWithoutCore();
