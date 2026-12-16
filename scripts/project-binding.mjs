@@ -129,7 +129,7 @@ const BINDING_SCHEMA = shape({
 	tests: TESTS_SCHEMA,
 	migrations: MIGRATIONS_SCHEMA,
 	ci: shape({ forge: STRING, forge_connector: STRING }),
-	graph: OBJECT,
+	graph: optional(OBJECT),
 	conventions: STRINGS,
 	code_roots: STRINGS,
 	role_skills: { type: 'map', of: STRINGS, optional: true },
@@ -646,6 +646,10 @@ export function renderProjectBlocks(text, binding, blockRenderers, file) {
 			return [indentBlock(blockRenderers[name](binding), leadingWhitespace(line))];
 		})
 		.join('\n');
+}
+
+export function findMissingProjectKeys(_text, _binding, _file) {
+	return [];
 }
 
 export function findUnresolvedTokens(text) {

@@ -37,6 +37,10 @@ export function coreDirOf(repoRoot) {
 	return fs.existsSync(installed) ? installed : path.join(repoRoot, CORE_DIR_NAME);
 }
 
+export function checkBindingPlaceholders(_repoRoot, _binding) {
+	return [];
+}
+
 function collisionError(kind, names) {
 	return new Error(`${kind} name collision: ${names.join(', ')} exists in both the core and the project\nFix: rename the project ${kind}`);
 }
