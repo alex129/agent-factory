@@ -3063,9 +3063,27 @@ describe('migrateBindingText', () => {
 
 		test('should give the same text and no changes when it runs on its own output', () => {
 			const first = migrate(graphBinding(['unpack: none', 'install: none', 'branch: graph']), 'reports: {}\n');
+			assert.equal(parseYaml(first.text).graph, undefined);
+			assert.ok(first.changes.includes('removed graph (no setup or install)'), JSON.stringify(first.changes));
 			const second = migrate(first.text, 'reports: {}\n');
 			assert.equal(second.text, first.text);
 			assert.deepEqual(second.changes, []);
+		});
+
+		test('should give the same text and no changes when it runs on its own output with a kept section', () => {
+			const first = migrate(graphBinding(['unpack: graphify .', 'install: none', 'branch: graph', 'covers: none']), 'reports: {}\n');
+			assert.deepEqual(parseYaml(first.text).graph, { setup: 'graphify .' });
+			assert.ok(first.changes.includes('renamed graph.unpack -> graph.setup'), JSON.stringify(first.changes));
+			const second = migrate(first.text, 'reports: {}\n');
+			assert.equal(second.text, first.text);
+			assert.deepEqual(second.changes, []);
+		});
+
+		test('should inline a reference to a surviving key when the whole section is dropped', () => {
+			const binding = ['graph:', '  install: none', '  covers: TypeScript', 'note: "covers {{project:graph.covers}}"', ''].join('\n');
+			const { text } = migrate(binding, 'reports: {}\n');
+			assert.equal(parseYaml(text).graph, undefined);
+			assert.equal(parseYaml(text).note, 'covers TypeScript');
 		});
 
 		test('should leave a binding without a graph section byte-identical', () => {
@@ -3130,6 +3148,23 @@ describe('the graph section of the binding', () => {
 		assert.ok(problems[0].includes('harness/instructions.md'), problems[0]);
 		assert.ok(problems[0].includes('renamed to `graph.setup`'), problems[0]);
 	});
+
+	for (const [guard, key, hint] of [
+		['project-if', 'graph.unpack', 'renamed to `graph.setup`'],
+		['project-unless', 'graph.branch', 'removed: `graph.setup` says how to obtain the graph'],
+	]) {
+		test(`should name the fix when a project source cites ${key} through ${guard}`, async () => {
+			const root = await createProject();
+			const file = join(root, 'harness', 'instructions.md');
+			writeFileSync(file, `${readFileSync(file, 'utf8')}\n{{${guard}:${key}}} Run it.\n`);
+			const binding = loadProjectBinding(root);
+			binding.graph = { setup: 'graphify .' };
+			const result = outcome(() => buildModule.checkBindingPlaceholders(root, binding));
+			const message = result.error ?? JSON.stringify(result.value);
+			assert.ok(message.includes(key), message);
+			assert.ok(message.includes(hint), message);
+		});
+	}
 
 	for (const key of ['graph.branch', 'graph.local']) {
 		test(`should name the removal hint and the file when a project source still cites ${key}`, async () => {
