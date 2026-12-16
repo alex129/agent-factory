@@ -120,7 +120,7 @@ Environment: <an environment id of the Environment Config table, or harness> · 
 - <for a harness change, `node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test`>
 
 ### Evidence
-- <graph commands and searches the design rests on>
+- <searches the design rests on>
 
 +++
 ```

@@ -32,6 +32,7 @@ is_progress_heredoc() {
 
 CODE_ROOTS=""
 BINDING_AVAILABLE=0
+ROOT_BINDING=0
 
 load_code_roots() {
   local dir="${CLAUDE_PROJECT_DIR:-}" cwd
@@ -40,7 +41,12 @@ load_code_roots() {
     dir=$(git -C "${cwd:-.}" rev-parse --show-toplevel 2>/dev/null) || return 1
   fi
   [ -f "$dir/.agent-factory/binding.json" ] || return 1
-  CODE_ROOTS=$(jq -r '.code_roots | map(gsub("(?<c>[.^$*+?(){}|\\[\\]\\\\])"; "\\" + .c)) | join("|")' "$dir/.agent-factory/binding.json" 2>/dev/null) || return 1
+  CODE_ROOTS=$(jq -r '.code_roots | if any(. == "." or . == "./") then "@root" else map(gsub("(?<c>[.^$*+?(){}|\\[\\]\\\\])"; "\\" + .c)) | join("|") end' "$dir/.agent-factory/binding.json" 2>/dev/null) || return 1
+  if [ "$CODE_ROOTS" = "@root" ]; then
+    CODE_ROOTS=""
+    ROOT_BINDING=1
+    return 1
+  fi
   [ -n "$CODE_ROOTS" ] || return 1
   BINDING_AVAILABLE=1
 }
@@ -54,6 +60,9 @@ names_code_root() {
 if [ -n "$CMD" ]; then
   if names_code_root "$CMD"; then
     SCAN=$(echo "$CMD" | sed -E 's# > \.agent-runs/verify_[A-Za-z0-9_-]+_final[0-9]+_[A-Za-z0-9_-]+\.log( 2>&1)?( |$)# #g')
+    if [ "$ROOT_BINDING" -eq 1 ]; then
+      SCAN=$(echo "$SCAN" | sed -E 's# >>? \.agent-runs/[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*( |$)# #g')
+    fi
     if ! is_progress_heredoc && echo "$SCAN" | grep -E '(\s>\s|\s>>\s|\|\s*tee|sed\s+-i|^(cp|mv)\s)' > /dev/null; then
       echo "Blocked: this agent must not write to source directories. Delegate to implementer." >&2
       exit 2
@@ -64,6 +73,9 @@ fi
 if [ -n "$PATCH" ]; then
   PATCH_TARGET_ROOTS=""
   [ "$BINDING_AVAILABLE" -eq 0 ] || PATCH_TARGET_ROOTS="($CODE_ROOTS)"
+  if [ "$ROOT_BINDING" -eq 1 ]; then
+    PATCH=$(echo "$PATCH" | grep -Ev '^\*\*\*[[:space:]]+(Add File:|Update File:|Delete File:|Move to:)[[:space:]]*\.agent-runs/[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*[[:space:]]*$')
+  fi
   if echo "$PATCH" | grep -E "^\*\*\*[[:space:]]+(Add File:|Update File:|Delete File:|Move to:)[[:space:]]*${PATCH_TARGET_ROOTS}" > /dev/null; then
     echo "Blocked: this agent must not write to source directories. Delegate to implementer." >&2
     exit 2

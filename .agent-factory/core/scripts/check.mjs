@@ -2,11 +2,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { repositoryRoot } from '../hooks/lib/project-root.mjs';
-import { buildManifest, CORE_MANIFEST_FILE, checkManifest, coreDirOf, INSTALLED_CORE_DIR, PROCESS_SKILLS, readCoreHashes } from './build.mjs';
+import {
+	buildManifest,
+	CORE_MANIFEST_FILE,
+	checkBindingPlaceholders,
+	checkManifest,
+	coreDirOf,
+	coreTextDirectories,
+	INSTALLED_CORE_DIR,
+	markdownFilesIn,
+	readCoreHashes,
+} from './build.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 
 const SKILLS_DIR = '.agents/skills';
-const MARKDOWN_EXTENSION = '.md';
 const YAML_EXTENSION = '.yaml';
 const MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
 const PATH_SEPARATOR = '/';
@@ -124,10 +133,14 @@ function isCoreLayoutPath(term) {
 	return CORE_LAYOUT_PATHS.has(term.startsWith('./') ? term.slice(2) : term);
 }
 
+function isRootPath(term) {
+	return term === '.' || term === './';
+}
+
 export function projectTermsOf(binding) {
 	const environmentTerms = binding.environments
 		.flatMap((environment) => [...environment.paths, environment.docs.path])
-		.filter((term) => !isCoreLayoutPath(term));
+		.filter((term) => !isCoreLayoutPath(term) && !isRootPath(term));
 	return [...new Set([binding.product.name, binding.tracker.issue_prefix, binding.tracker.name, ...environmentTerms])];
 }
 
@@ -136,12 +149,7 @@ export function toolchainTermsOf(binding) {
 }
 
 function markdownFilesUnder(repoRoot, relativeDir) {
-	const dir = path.join(repoRoot, relativeDir);
-	if (!fs.existsSync(dir)) return [];
-	return fs
-		.readdirSync(dir, { recursive: true })
-		.filter((entry) => entry.endsWith(MARKDOWN_EXTENSION))
-		.map((entry) => path.posix.join(relativeDir, entry.split(path.sep).join('/')));
+	return markdownFilesIn(path.join(repoRoot, relativeDir)).map((entry) => path.posix.join(relativeDir, entry.path));
 }
 
 function coreLayout(repoRoot) {
@@ -164,9 +172,7 @@ function providerFiles(repoRoot, providersDir) {
 }
 
 function genericTextFiles(repoRoot, layout) {
-	const markdownFiles = [layout.roles, ...PROCESS_SKILLS.map((name) => path.posix.join(layout.skills, name))].flatMap((dir) =>
-		markdownFilesUnder(repoRoot, dir),
-	);
+	const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
 	return [...markdownFiles, ...providerFiles(repoRoot, layout.providers)];
 }
 
@@ -214,6 +220,14 @@ export function runChecks(repoRoot, { log = console.log, error = console.error }
 		error(`harness:check found ${INSTALLED_CORE_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
 		for (const problem of coreProblems) error(`  - ${problem}`);
 		error('Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core.');
+		return false;
+	}
+
+	const unresolved = checkBindingPlaceholders(repoRoot, loadProjectBinding(repoRoot));
+
+	if (unresolved.length > 0) {
+		error('harness:check found project keys the core text uses that harness/project.yaml lacks:');
+		for (const problem of unresolved) error(`  - ${problem}`);
 		return false;
 	}
 

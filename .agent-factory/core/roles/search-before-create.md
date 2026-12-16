@@ -5,10 +5,11 @@ Before you create a new symbol, search for an existing equivalent; reuse or exte
 **Search order.** Run it once per planned symbol, before writing it:
 
 1. The candidates the leader listed in the digest's `## Location knowledge`, and the new symbols of earlier batches of the block that your prompt lists (their `### New symbols` rows).
-2. The code graph, used as `.agent-factory/core/roles/review-core.md` › Graph says: `graphify explain <PlannedName>` and `graphify explain <verb>`. When the graph is unavailable, run the next step alone and state in your report that the graph was unavailable, with the patterns and scope you searched.
-3. A filesystem search with Grep by entity name, contract type name (the entity's request or response contract), verb and suffix family (`*Helper`, `*Mother`, `use<Verb><Entity>` and the like), over the reusable layers named in the environment's architecture doc (the placement doc for the shared and UI packages) and over the touched entity's own module in each layer. For an environment whose docs name no reusable layers, search the touched module and the repository's shared libraries named in its docs.
+{{project-if:graph}} 2. The code graph, used as `.agent-factory/core/roles/review-core.md` › Graph says: `graphify explain <PlannedName>` and `graphify explain <verb>`. When the graph is unavailable, run the next step alone and state in your report that the graph was unavailable, with the patterns and scope you searched.
+{{project-if:graph}} 3. A filesystem search with Grep by entity name, contract type name (the entity's request or response contract), verb and suffix family (`*Helper`, `*Mother`, `use<Verb><Entity>` and the like), over the reusable layers named in the environment's architecture doc (the placement doc for the shared and UI packages) and over the touched entity's own module in each layer. For an environment whose docs name no reusable layers, search the touched module and the repository's shared libraries named in its docs.
+{{project-unless:graph}} 2. A filesystem search with Grep by entity name, contract type name (the entity's request or response contract), verb and suffix family (`*Helper`, `*Mother`, `use<Verb><Entity>` and the like), over the reusable layers named in the environment's architecture doc (the placement doc for the shared and UI packages) and over the touched entity's own module in each layer. For an environment whose docs name no reusable layers, search the touched module and the repository's shared libraries named in its docs.
 
-Grep sees the current branch and the graph proves usages and absences on the base, so a search runs both, unless the graph is unavailable as stated above.
+{{project-if:graph}} Grep sees the current branch and the graph proves usages and absences on the base, so a search runs both, unless the graph is unavailable as stated above.
 
 **Deciding.** When a candidate fits, reuse it, or extend it, instead of creating a symbol. Create only when nothing fits. A match that breaks a rule of a skill or of the environment's conventions is not a precedent: do not copy or extend its shape, and record it as a candidate that does not fit, citing the rule.
 
@@ -29,6 +30,7 @@ Grep sees the current branch and the graph proves usages and absences on the bas
 
 | Symbol | file:line | Search run | Candidates found | Why none fits |
 |--------|-----------|------------|------------------|---------------|
-| {name} | {file:line} | {graph command, or Grep pattern plus scope} | {each candidate's file:line, or none} | {per candidate, the reason it does not fit, citing its file:line} |
+{{project-if:graph}} | {name} | {file:line} | {graph command, or Grep pattern plus scope} | {each candidate's file:line, or none} | {per candidate, the reason it does not fit, citing its file:line} |
+{{project-unless:graph}} | {name} | {file:line} | {Grep pattern plus scope} | {each candidate's file:line, or none} | {per candidate, the reason it does not fit, citing its file:line} |
 
 Write literally `None` when you created no new symbol.

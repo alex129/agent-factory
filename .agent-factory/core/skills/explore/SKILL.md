@@ -39,23 +39,28 @@ Determine affected environments with evidence, not guesses:
 
 {{project-block:explore-environments}}
 
-Confirm each candidate, following the project instructions › Grafo de código and the leader's Evidence Standard (`.agent-factory/core/roles/leader.md` › Evidence Standard) for how the graph is restored, queried and replaced when unavailable:
+{{project-if:graph}} Confirm each candidate, following `.agent-factory/core/roles/review-core.md` › Graph and the leader's Evidence Standard (`.agent-factory/core/roles/leader.md` › Evidence Standard) for how the graph is restored, queried and replaced when unavailable:
+{{project-unless:graph}} Confirm each candidate, following the leader's Evidence Standard (`.agent-factory/core/roles/leader.md` › Evidence Standard):
 
-1. Run `graphify explain <name>` on the idea's 2–4 central entities (symbols, features, endpoints), `graphify path "A" "B"` to trace how two connect, and `graphify affected <name> --depth <N>` to size the reach. The graph answers what exists, where it lives, who depends on it, and proves absences no grep can.
-2. Grep the idea's keywords across `{{project:code_roots}}` — a grep proves presence, never absence or coverage.
-3. If a shared type/schema would change, every app importing it is affected — grep the type name across `{{project:code_roots}}`.
+{{project-if:graph}} 1. Run `graphify explain <name>` on the idea's 2–4 central entities (symbols, features, endpoints), `graphify path "A" "B"` to trace how two connect, and `graphify affected <name> --depth <N>` to size the reach. The graph answers what exists, where it lives, who depends on it, and proves absences no grep can.
+{{project-if:graph}} 2. Grep the idea's keywords across `{{project:code_roots}}` — a grep proves presence, never absence or coverage.
+{{project-if:graph}} 3. If a shared type/schema would change, every app importing it is affected — grep the type name across `{{project:code_roots}}`.
+{{project-unless:graph}} 1. Grep the idea's keywords and 2–4 central entities (symbols, features, endpoints) across `{{project:code_roots}}` — a grep proves presence, never absence or coverage.
+{{project-unless:graph}} 2. If a shared type/schema would change, every app importing it is affected — grep the type name across `{{project:code_roots}}`.
 
 Then size the work from the confirmed environments and record `size: S|M|L` in the `exploration.md` frontmatter:
 
 | Size | Rule | Research in Step 1 |
 |---|---|---|
-| S | One environment | No subagent: graph queries |
+{{project-if:graph}} | S | One environment | No subagent: graph queries |
+{{project-unless:graph}} | S | One environment | No subagent: Grep |
 | M | Two environments | ONE Explore subagent covering the affected environments |
 | L | Three or more environments | One Explore subagent per affected environment, in parallel |
 
 A harness change (sources under `harness/`, `.agents/skills/`, `.agent-factory/` or the hand-maintained routines) counts as one environment.
 
-Output: the affected environments, each backed by at least one file path; the size; and the graph findings reduced to the file paths, dependents and absences that bear on the idea, with the commands they came from — this reduction feeds Step 1.
+{{project-if:graph}} Output: the affected environments, each backed by at least one file path; the size; and the graph findings reduced to the file paths, dependents and absences that bear on the idea, with the commands they came from — this reduction feeds Step 1.
+{{project-unless:graph}} Output: the affected environments, each backed by at least one file path; the size; and the findings reduced to the file paths and dependents that bear on the idea, with the Grep patterns and scopes they came from — this reduction feeds Step 1.
 
 ### Step 1: Research by size
 
@@ -67,7 +72,8 @@ Research is product-focused at every size: what the product does today in the af
 
 Launch every Explore subagent the way the leader's Rules launch `Explore`.
 
-Subagents run no graph queries: Step 0 findings reach them only pasted into their prompts, reduced to their environment(s). Prompt template:
+{{project-if:graph}} Subagents run no graph queries: Step 0 findings reach them only pasted into their prompts, reduced to their environment(s). Prompt template:
+{{project-unless:graph}} Step 0 findings reach the subagents only pasted into their prompts, reduced to their environment(s). Prompt template:
 
 ```
 [Header]
@@ -77,8 +83,10 @@ Keywords: <feature keywords>
 
 [Environment part]
 Environment(s): <each with its path from the Step 0 table, or harness sources>
-Location knowledge (from the code graph, verified in Step 0 — trust it, do not re-derive):
-<the Step 0 findings for these environments: file paths, dependency edges, proven absences, each with its graphify command; or "N/A — graph unavailable, fallback stated">
+{{project-if:graph}} Location knowledge (from the code graph, verified in Step 0 — trust it, do not re-derive):
+{{project-unless:graph}} Location knowledge (verified in Step 0 — trust it, do not re-derive):
+{{project-if:graph}} <the Step 0 findings for these environments: file paths, dependency edges, proven absences, each with its graphify command; or "N/A — graph unavailable, fallback stated">
+{{project-unless:graph}} <the Step 0 findings for these environments: file paths and dependents, each with its Grep pattern and scope>
 Do not read environment README, architecture or conventions docs or skills: this research is product-focused.
 1. Locate the surfaces the work touches: endpoints and the files behind them (backend), screens and their components (web/mobile), contracts, enums and error codes (shared).
 2. Describe in user terms what the product does today in that area.
@@ -207,7 +215,8 @@ Decisions follow the project instructions › Simplicity and name the standard t
 
 Every item is checked, with evidence in `exploration.md`, before the Gate Before Issue can pass. All 11 items apply at every size (the design items are n/a without a design).
 
-- [ ] Affected environments identified with evidence (Step 0 — code graph queried for the idea's central entities, or the fallback explicitly stated)
+{{project-if:graph}} - [ ] Affected environments identified with evidence (Step 0 — code graph queried for the idea's central entities, or the fallback explicitly stated)
+{{project-unless:graph}} - [ ] Affected environments identified with evidence (Step 0 — the idea's central entities searched with Grep)
 - [ ] Size classified (S / M / L) and recorded in the `exploration.md` frontmatter
 - [ ] Affected surfaces located: files, endpoints, screens
 - [ ] Open changes checked for overlap/conflicts
@@ -256,7 +265,8 @@ The issue text (scope, acceptance criteria, Agent notes) leaves no decision to i
 **Design groups.** When the plan has a `## Visual Reference`, two more rules apply:
 - Count the boards of each screen group (the `Pantallas:` lines of its Visual Reference). A screen group above ~15 boards is split by zone (listado, detalle, modales…) into subtasks of the epic, each with at most ~15 boards in its Visual Reference. ~15 is guidance, not a hard check: a fix round must stay small enough to converge.
 - Build the shared components list as a procedure, never by eye:
-  1. Inventory by imports: for each screen of the `Pantallas:` lines, the components it renders from the shared UI package and from its app's shared features folder, following its local (feature) imports transitively down to those shared components, not only its own import block: read each import block (`node .agent-factory/bin/ctx.mjs --file <file> --lines <range>`) or the code graph (`graphify explain <screen>`). A new screen with no file yet: the imports of the most similar existing screen; with no equivalent, the design-system components the board draws.
+{{project-if:graph}}   1. Inventory by imports: for each screen of the `Pantallas:` lines, the components it renders from the shared UI package and from its app's shared features folder, following its local (feature) imports transitively down to those shared components, not only its own import block: read each import block (`node .agent-factory/bin/ctx.mjs --file <file> --lines <range>`) or the code graph (`graphify explain <screen>`). A new screen with no file yet: the imports of the most similar existing screen; with no equivalent, the design-system components the board draws.
+{{project-unless:graph}}   1. Inventory by imports: for each screen of the `Pantallas:` lines, the components it renders from the shared UI package and from its app's shared features folder, following its local (feature) imports transitively down to those shared components, not only its own import block: read each import block (`node .agent-factory/bin/ctx.mjs --file <file> --lines <range>`). A new screen with no file yet: the imports of the most similar existing screen; with no equivalent, the design-system components the board draws.
   2. Compare each component with the SCREEN boards that use it, never the system boards.
   3. Comparison source, in order: an existing capture (UI evidence: the `{{project:ci.ui_evidence.branch}}` branch or a local `{{project:tests.ui_evidence_dir}}`), else the existing evidence spec (`*.evidence.test.ts`) of the screen that renders the component, else the code against the board, marked «sin captura». Mobile boards without a PNG: compare with the board's HTML (`.dc.html`) or the code, and record the source. `/explore` writes no new specs.
   4. Record the result as the `## Shared components` table of `exploration.md` (one row per component: component · screens and screen boards · igual / cambia (qué) / en parte (qué) / nuevo (qué) · source captura / spec / código). A single-screen plan builds the table the same way.

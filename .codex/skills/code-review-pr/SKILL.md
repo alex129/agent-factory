@@ -131,21 +131,20 @@ Read the sections each line names and those the changed files bear on, as `.agen
 
 **Zero-environment digest:** `Environment: none — documentation or configuration only`; `## Architecture` N/A; `## Conventions` the full content of `AGENTS.md` and `CLAUDE.md` (plus the harness README line when the PR touches generated harness output); the prompt's `## Skills` N/A.
 
-**Location knowledge.** You produce it; the reviewers get the answers. Query the graph as `.agent-factory/core/roles/review-core.md` › Graph says, for the symbols the PR changed, deleted or added:
-- **What depends on this?** — `graphify explain <node-id or bare symbol>` per changed symbol.
-- **Does anything still reference what the PR deleted or renamed?** — the same on the removed symbol; zero dependents is an answer, an empty grep is not.
-- **Does an equivalent of each new exported symbol exist?** — `graphify explain` on its name and verb; the graph predates the PR, so a hit is an existing symbol. Attach its `file:line`, or `none found`, for the reuse audit.
+**Location knowledge.** You produce it; the reviewers get the answers. Search, for the symbols the PR changed, deleted or added:
+- **What depends on this?** — a Grep of each changed symbol across the code roots, with its pattern and scope.
+- **Does anything still reference what the PR deleted or renamed?** — a Grep of the removed symbol, with its pattern and scope.
+- **Does an equivalent of each new exported symbol exist?** — a Grep on its name and verb at the base; a hit is an existing symbol. Attach its `file:line`, or `none found`, for the reuse audit.
 
 Append to every digest file, reduced to the queries that bear on its paths:
 
 ```
 ## Location knowledge
-{each query's exact command and its result reduced to paths, node ids and dependents; per new exported symbol,
+{each search's pattern, scope and result reduced to paths and dependents; per new exported symbol,
  its existing equivalents with file:line, or "none found"}
-Caveat: the committed graph predates this PR; it describes the pre-change state.
 ```
 
-`N/A — this PR changes no code` for a documentation or configuration PR. When the graph cannot be restored or installed, write `N/A — graph unavailable; blast radius derived by exploration`, answer the questions with an Explore fan-out and label those results as exploration.
+`N/A — this PR changes no code` for a documentation or configuration PR.
 
 ### 5b. Read the linked issue, if the PR implements one
 
