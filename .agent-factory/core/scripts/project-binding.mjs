@@ -166,8 +166,7 @@ const UNKNOWN_KEY_HINTS = {
 };
 
 const MISSING_KEY_HINTS = {
-	'environments[].ui.source':
-		"the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
+	'environments[].ui.source': "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
 };
 
 const TYPE_NAMES = {

@@ -2031,6 +2031,41 @@ describe('explore signal of an environment', () => {
 	});
 });
 
+describe('review line icons of the reports', () => {
+	const DELIVER_PR_SKILLS = ['.claude/skills/deliver-pr/SKILL.md', '.codex/skills/deliver-pr/SKILL.md'];
+	const BINDINGS = [
+		['real binding', () => rawRealBinding()],
+		['template binding', () => parseYaml(readFileSync(join(PACKAGE_DIR, 'templates/project/harness/project.yaml'), 'utf8'))],
+		['fixture binding', () => parseYaml(readFileSync(join(FIXTURE_DIR, 'harness/project.yaml'), 'utf8'))],
+	];
+
+	function occurrences(text, needle) {
+		return text.split(needle).length - 1;
+	}
+
+	for (const [key, icon] of [
+		['reports.texts.review_approved', '✅'],
+		['reports.texts.review_unapproved', '❌'],
+	]) {
+		test(`should render every ${key} text preceded by ${icon} in the generated deliver-pr of every provider`, () => {
+			const text = resolveProjectKey(rawRealBinding(), key);
+			for (const skill of DELIVER_PR_SKILLS) {
+				const content = regenerated(skill);
+				const total = occurrences(content, text);
+				assert.ok(total > 0, `${skill} does not render ${key}`);
+				assert.equal(occurrences(content, `${icon} ${text}`), total, `${skill} has a ${key} occurrence without the ${icon} icon`);
+			}
+		});
+
+		test(`should keep ${key} free of the ${icon} icon in every binding`, () => {
+			for (const [label, read] of BINDINGS) {
+				const text = resolveProjectKey(read(), key);
+				assert.ok(!/^[✅❌]/u.test(text), `${label} ${key} starts with an icon`);
+			}
+		});
+	}
+});
+
 describe('harness issues section of the reports', () => {
 	test('should carry the binding harness issues section in the regenerated leader and deliver-pr of every provider', () => {
 		const section = resolveProjectKey(rawRealBinding(), 'reports.sections.harness_issues');
