@@ -148,6 +148,27 @@ describe('build with the smallest and the fullest valid binding', () => {
 		assert.doesNotThrow(() => buildManifest(root));
 	});
 
+	test('should write the guarded graph lines when the graph section sets unpack and covers and skip them when it lacks both', async () => {
+		const generated = (binding) =>
+			projectWith(binding).then((root) =>
+				buildManifest(root)
+					.files.map((file) => file.content.toString('utf8'))
+					.join('\n'),
+			);
+		const withKeys = fullBinding();
+		const without = fullBinding();
+		delete without.graph.unpack;
+		delete without.graph.covers;
+
+		const full = await generated(withKeys);
+		const bare = await generated(without);
+
+		assert.ok(full.includes(`Bash also runs the graph restore command \`${withKeys.graph.unpack}\``));
+		assert.ok(full.includes(`The graph covers ${withKeys.graph.covers} only`));
+		assert.ok(!bare.includes('Bash also runs the graph restore command'));
+		assert.ok(!bare.includes('The graph covers'));
+	});
+
 	test('should build without errors when the binding has no graph section', async () => {
 		const binding = fullBinding();
 		delete binding.graph;
