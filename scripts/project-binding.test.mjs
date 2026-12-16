@@ -2741,6 +2741,59 @@ describe('migrateBindingText', () => {
 			assert.equal(parseYaml(text).environments[1].note, '{{project:environments.web.checks}}');
 		});
 
+		test('should rewrite every reference of one value when it holds a deleted and a renamed key', () => {
+			const binding = [
+				'tests:',
+				'  verification:',
+				'    web_typecheck_lint: pnpm typecheck',
+				'    unit_file_run: node --test',
+				'note: "{{project:tests.verification.web_typecheck_lint}} && {{project:tests.verification.unit_file_run}}"',
+				'',
+			].join('\n');
+			assert.equal(parseYaml(migrate(binding, 'reports: {}\n').text).note, 'pnpm typecheck && {{project:tests.unit.run_file}}');
+		});
+
+		test('should rewrite both occurrences when the same reference appears twice in one value', () => {
+			const binding = [
+				'tests:',
+				'  verification:',
+				'    web_typecheck_lint: pnpm typecheck',
+				'note: "{{project:tests.verification.web_typecheck_lint}} then {{project:tests.verification.web_typecheck_lint}}"',
+				'',
+			].join('\n');
+			assert.equal(parseYaml(migrate(binding, 'reports: {}\n').text).note, 'pnpm typecheck then pnpm typecheck');
+		});
+
+		test('should rewrite a reference held by a list item when the referenced key was deleted', () => {
+			const binding = [
+				'tests:',
+				'  verification:',
+				'    web_typecheck_lint: pnpm typecheck',
+				'environments:',
+				'  - id: web',
+				'    checks:',
+				'      - "{{project:tests.verification.web_typecheck_lint}}"',
+				'      - pnpm lint',
+				'',
+			].join('\n');
+			assert.deepEqual(parseYaml(migrate(binding, 'reports: {}\n').text).environments[0].checks, ['pnpm typecheck', 'pnpm lint']);
+		});
+
+		test('should leave no reference and fail no resolution when the deleted key holds a list', () => {
+			const binding = [
+				'tests:',
+				'  verification:',
+				'    web_typecheck_lint:',
+				'      - pnpm typecheck',
+				'      - pnpm lint',
+				'note: "run {{project:tests.verification.web_typecheck_lint}}"',
+				'',
+			].join('\n');
+			const { text } = migrate(binding, 'reports: {}\n');
+			assert.ok(!text.includes('{{project:tests.verification.web_typecheck_lint}}'), text);
+			assert.equal(unresolvedMessage(text), '');
+		});
+
 		test('should add no extra change line when the binding has no reference to a retired key', () => {
 			const binding = ['tests:', '  red: yarn red', 'other: x', 'note: "{{project:other}}"', ''].join('\n');
 			const { changes } = migrate(binding, 'other: x\n');
