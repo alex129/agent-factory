@@ -63,6 +63,10 @@ function assertSourceRootsDisjoint(repoRoot) {
 	assertNoSourceCollision('hook', hookNamesIn(path.join(coreDir, 'hooks')), hookNamesIn(path.join(repoRoot, PROJECT_HOOKS_DIR)));
 }
 
+export function sourceCollisions(repoRoot) {
+	return [];
+}
+
 export function readCoreHashes(projectRoot) {
 	const entries = readDirFiles(path.join(projectRoot, INSTALLED_CORE_DIR), '')
 		.map((entry) => [entry.path, createHash('sha256').update(entry.content).digest('hex')])
