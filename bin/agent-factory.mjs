@@ -21,7 +21,10 @@ import {
 	writeManifest,
 } from "../scripts/build.mjs";
 import { runChecks } from "../scripts/check.mjs";
-import { loadProjectBinding } from "../scripts/project-binding.mjs";
+import {
+	loadProjectBinding,
+	migrateProjectBinding,
+} from "../scripts/project-binding.mjs";
 
 export const COMMANDS = ["init", "update", "build", "check"];
 
@@ -43,7 +46,9 @@ const CORE_ENTRIES = [
 	"scripts",
 	"templates",
 	"roles.yaml",
+	"defaults.yaml",
 ];
+const DEFAULTS_FILE = "defaults.yaml";
 const CORE_README = "README.md";
 const NOT_CORE_FILES = ["bundle.mjs", "fixture-project.mjs", "node_modules"];
 const TEST_FILE_SUFFIX = ".test.mjs";
@@ -89,6 +94,15 @@ function writeCore(source, projectRoot) {
 		cpSync(path.join(source, CORE_README), path.join(coreDir, CORE_README));
 }
 
+function migrateBinding(source, projectRoot) {
+	if (!existsSync(path.join(projectRoot, BINDING_FILE))) return;
+	for (const change of migrateProjectBinding(
+		projectRoot,
+		path.join(source, DEFAULTS_FILE),
+	))
+		console.log(`${BINDING_FILE}: ${change}`);
+}
+
 export async function update({ projectRoot, from, version }) {
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
 	const binDir = path.join(projectRoot, BIN_DIR);
@@ -103,6 +117,7 @@ export async function update({ projectRoot, from, version }) {
 	console.log(
 		`agent-factory update -> ${INSTALLED_CORE_DIR} at ${resolvedVersion}`,
 	);
+	migrateBinding(source, projectRoot);
 }
 
 function keepPreviousFiles(projectRoot) {
@@ -196,6 +211,7 @@ export async function init({ projectRoot, from, version }) {
 	if (writesTemplate) {
 		keepPreviousFiles(projectRoot);
 		writeTemplate(source, projectRoot);
+		migrateBinding(source, projectRoot);
 	}
 	moveCoreSkillsToPrevious(projectRoot);
 	build({ projectRoot });
