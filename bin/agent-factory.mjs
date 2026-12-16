@@ -173,8 +173,14 @@ function moveHarnessToPrevious(projectRoot) {
 }
 
 function setAsideCoreCollisions(projectRoot) {
-	sourceCollisions(projectRoot);
-	return [];
+	return sourceCollisions(projectRoot).map(({ path: relative }) => {
+		const target = path.join(projectRoot, PREVIOUS_DIR, relative);
+		rmSync(target, { recursive: true, force: true });
+		mkdirSync(path.dirname(target), { recursive: true });
+		cpSync(path.join(projectRoot, relative), target, { recursive: true });
+		rmSync(path.join(projectRoot, relative), { recursive: true, force: true });
+		return `${relative} -> ${PREVIOUS_DIR}/${relative}`;
+	});
 }
 
 function generate(projectRoot) {
