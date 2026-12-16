@@ -68,33 +68,67 @@ function resolveVersion(from, version) {
 	return version ?? (from === undefined ? packageVersion() : LOCAL_VERSION);
 }
 
-export function summarizeChanges(_changes) {
-	throw new Error('not implemented');
+export function summarizeChanges(changes) {
+	const count = (verb) => changes.filter((change) => change.startsWith(`${verb} `)).length;
+	return { total: changes.length, renamed: count('renamed'), removed: count('removed'), added: count('added') };
+}
+
+function formatDuration(ms) {
+	return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function plural(count, noun) {
+	return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+function reportMoves(reporter, lines, setAside) {
+	if (reporter.interactive) setAside.push(...lines);
+	else for (const line of lines) reporter.warn(line);
+}
+
+function reportSetAside(reporter, setAside) {
+	if (setAside.length > 0) reporter.summary(`${plural(setAside.length, 'file')} set aside in ${PREVIOUS_DIR}/`, setAside);
 }
 
 async function migrateBinding(source, projectRoot, reporter) {
-	const changes = await reporter.step('Migrating configuration', async () =>
-		existsSync(path.join(projectRoot, BINDING_FILE)) ? migrateProjectBinding(projectRoot, path.join(source, DEFAULTS_FILE)) : [],
+	const changes = await reporter.step(
+		'Migrating configuration',
+		async () => (existsSync(path.join(projectRoot, BINDING_FILE)) ? migrateProjectBinding(projectRoot, path.join(source, DEFAULTS_FILE)) : []),
+		{ tag: 'migrate' },
 	);
-	for (const change of changes) reporter.warn(`${BINDING_FILE}: ${change}`);
+	if (!reporter.interactive) {
+		for (const change of changes) reporter.warn(`${BINDING_FILE}: ${change}`);
+		return;
+	}
+	if (changes.length === 0) return;
+	const { total, renamed, removed, added } = summarizeChanges(changes);
+	reporter.summary(`migrate  ${total} changes · ${renamed} renamed · ${removed} removed · ${added} added`, changes);
 }
 
 export async function update({ projectRoot, from, version, reporter = createReporter() }) {
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
 	const binDir = path.join(projectRoot, BIN_DIR);
-	await reporter.step('Downloading the core', async () => writeCore(source, projectRoot));
-	const bundleWarnings = await reporter.step('Preparing the scripts', async () => {
-		rmSync(binDir, { recursive: true, force: true });
-		const { bundleEntryPoints } = await import('../scripts/bundle.mjs');
-		return bundleEntryPoints({ coreDir: source, outDir: binDir, logLevel: reporter.interactive ? 'silent' : 'warning' });
-	});
+	await reporter.step('Downloading the core', async () => writeCore(source, projectRoot), { tag: 'core' });
+	const bundleWarnings = await reporter.step(
+		'Preparing the scripts',
+		async () => {
+			rmSync(binDir, { recursive: true, force: true });
+			const { bundleEntryPoints } = await import('../scripts/bundle.mjs');
+			return bundleEntryPoints({ coreDir: source, outDir: binDir, logLevel: reporter.interactive ? 'silent' : 'warning' });
+		},
+		{ tag: 'scripts' },
+	);
 	if (reporter.interactive) for (const warning of bundleWarnings) reporter.warn(warning.trimEnd());
-	const resolvedVersion = await reporter.step('Writing the manifest and version', async () => {
-		writeCoreManifest(projectRoot);
-		const resolved = resolveVersion(from, version);
-		writeFileSync(path.join(projectRoot, VERSION_FILE), `${resolved}\n`);
-		return resolved;
-	});
+	const resolvedVersion = await reporter.step(
+		'Writing the manifest and version',
+		async () => {
+			writeCoreManifest(projectRoot);
+			const resolved = resolveVersion(from, version);
+			writeFileSync(path.join(projectRoot, VERSION_FILE), `${resolved}\n`);
+			return resolved;
+		},
+		{ tag: 'core' },
+	);
 	reporter.log(`agent-factory update -> ${INSTALLED_CORE_DIR} at ${resolvedVersion}`);
 	await migrateBinding(source, projectRoot, reporter);
 }
@@ -186,41 +220,52 @@ export function check({ projectRoot, reporter = createReporter() }) {
 }
 
 async function buildStep(projectRoot, reporter) {
-	reporter.log(builtLine(await reporter.step('Generating the files', async () => generate(projectRoot))));
+	const manifest = await reporter.step('Generating the files', async () => generate(projectRoot), { tag: 'build' });
+	reporter.log(builtLine(manifest));
+	return manifest;
+}
+
+function closingDetails(manifest, started) {
+	return [`${plural(manifest.files.length, 'file')} written in ${formatDuration(Date.now() - started)}`];
 }
 
 async function checkStep(projectRoot, reporter) {
 	let result;
 	try {
-		await reporter.step('Checking the installation', async () => {
-			result = verify(projectRoot);
-			if (!result.ok) throw new Error(result.errors.join('\n'));
-		});
+		await reporter.step(
+			'Checking the installation',
+			async () => {
+				result = verify(projectRoot);
+				if (!result.ok) throw new Error(result.errors.join('\n'));
+			},
+			{ tag: 'build' },
+		);
 	} catch (error) {
 		if (result === undefined) throw error;
 	}
 	reportVerification(result, reporter);
 }
 
-function detectedLines({ binding }) {
+const FORGE_NAMES = { github: 'GitHub', gitlab: 'GitLab' };
+
+function detectedLine({ binding }) {
 	const environments = binding.environments?.map((environment) => environment.id).join(', ');
-	const values = {
-		'package manager': binding.toolchain?.package_manager,
-		'test runner': binding.toolchain?.unit_test_runner,
+	const forge = binding.ci?.forge;
+	const values = [
+		binding.toolchain?.package_manager,
+		binding.toolchain?.unit_test_runner,
 		environments,
-		forge: binding.ci?.forge,
-		'base branch': binding.ci?.base_branch,
-	};
-	return Object.entries(values)
-		.filter(([, value]) => value !== undefined)
-		.map(([label, value]) => `Detected ${label}: ${value}`);
+		FORGE_NAMES[forge] ?? forge,
+		binding.ci?.base_branch,
+	];
+	return `detect  ${values.filter((value) => value !== undefined && value !== '').join(' · ')}`;
 }
 
 async function askBasics({ projectRoot, reporter, prompter }) {
 	const detected = detectProject(projectRoot);
 	let answers = defaultInitAnswers();
 	if (reporter.interactive && prompter !== undefined) {
-		for (const line of detectedLines(detected)) reporter.log(line);
+		reporter.log(detectedLine(detected));
 		answers = await askInitAnswers({ detected, prompter, projectRoot });
 	}
 	return { detected, answers };
@@ -228,7 +273,7 @@ async function askBasics({ projectRoot, reporter, prompter }) {
 
 async function writeAnswers({ projectRoot, reporter, detected, answers }) {
 	try {
-		await reporter.step('Writing the answers', async () => applyInitAnswers(projectRoot, detected, answers));
+		await reporter.step('Writing the answers', async () => applyInitAnswers(projectRoot, detected, answers), { tag: 'write' });
 	} catch (error) {
 		for (const file of ['project.yaml', 'instructions.md']) rmSync(path.join(projectRoot, 'harness', file), { force: true });
 		throw error;
@@ -242,7 +287,9 @@ export async function init({
 	reporter = createReporter(),
 	prompter = process.stdin.isTTY ? createPrompter() : undefined,
 }) {
+	const started = Date.now();
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
+	const setAside = [];
 	await update({ projectRoot, from, version, reporter });
 	let writesTemplate = !existsSync(path.join(projectRoot, BINDING_FILE));
 	let problem;
@@ -253,22 +300,28 @@ export async function init({
 	let basics;
 	if (writesTemplate) basics = await askBasics({ projectRoot, reporter, prompter });
 	if (problem !== undefined) {
-		reporter.warn(problem.message);
-		const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot));
-		for (const line of moved) reporter.warn(line);
+		reporter.warn(
+			reporter.interactive
+				? `${problem.message}\nFix: the previous harness is set aside and a new template is written; run /setup to fill it in`
+				: problem.message,
+		);
+		const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot), { tag: 'write' });
+		reportMoves(reporter, moved, setAside);
 	}
 	if (writesTemplate) {
-		const kept = await reporter.step('Setting aside the previous files', async () => keepPreviousFiles(projectRoot));
-		for (const line of kept) reporter.warn(line);
-		await reporter.step('Writing the template', async () => writeTemplate(source, projectRoot));
+		const kept = await reporter.step('Setting aside the previous files', async () => keepPreviousFiles(projectRoot), { tag: 'write' });
+		reportMoves(reporter, kept, setAside);
+		await reporter.step('Writing the template', async () => writeTemplate(source, projectRoot), { tag: 'write' });
 		await migrateBinding(source, projectRoot, reporter);
 		await writeAnswers({ projectRoot, reporter, ...basics });
 	}
-	const skills = await reporter.step('Setting aside the core skills', async () => moveCoreSkillsToPrevious(projectRoot));
-	for (const line of skills) reporter.warn(line);
-	await buildStep(projectRoot, reporter);
-	if (writesTemplate) reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : SETUP_HINT);
-	else reporter.outro();
+	const skills = await reporter.step('Setting aside the core skills', async () => moveCoreSkillsToPrevious(projectRoot), { tag: 'write' });
+	reportMoves(reporter, skills, setAside);
+	if (reporter.interactive) reportSetAside(reporter, setAside);
+	const manifest = await buildStep(projectRoot, reporter);
+	const details = closingDetails(manifest, started);
+	if (writesTemplate) reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : SETUP_HINT, details);
+	else reporter.outro(undefined, details);
 }
 
 export function repositoryUrl() {
@@ -310,13 +363,14 @@ export async function main(argv, cwd = process.cwd(), { env = process.env, run =
 		tag ??= latestTag(repositoryUrl(), run);
 		if (env.AGENT_FACTORY_TAG !== tag) return relaunch({ command, tag, cwd: projectRoot, env, run });
 	}
-	if (command === 'init' || command === 'update') reporter.intro(resolveVersion(from, tag));
+	if (command === 'init' || command === 'update') reporter.intro(resolveVersion(from, tag), projectRoot);
 	if (command === 'init') return init({ projectRoot, from, version: tag, reporter });
 	if (command === 'update') {
+		const started = Date.now();
 		await update({ projectRoot, from, version: tag, reporter });
-		await buildStep(projectRoot, reporter);
+		const manifest = await buildStep(projectRoot, reporter);
 		await checkStep(projectRoot, reporter);
-		return reporter.outro();
+		return reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : undefined, closingDetails(manifest, started));
 	}
 	if (command === 'build') return build({ projectRoot, reporter });
 	return check({ projectRoot, reporter });

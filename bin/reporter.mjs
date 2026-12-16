@@ -1,5 +1,7 @@
-import { intro, log, outro, spinner } from '@clack/prompts';
+import { styleText } from 'node:util';
+import { intro, log, note, outro, spinner } from '@clack/prompts';
 
+const TAG_WIDTH = 7;
 const CANCEL_EXIT_CODE = 130;
 const FIRST_FRAME_MS = 90;
 
@@ -32,28 +34,32 @@ function plainReporter(stream, errorStream) {
 }
 
 function interactiveReporter(stream, errorStream) {
+	const closingBox = (lines) => note(lines.join('\n'), undefined, { output: stream });
 	return {
 		interactive: true,
-		intro(version, _folder) {
-			intro(`agent-factory ${version}`, { output: stream });
+		intro(version, folder) {
+			const badge = styleText(['bold', 'inverse'], ` agent-factory ${version} `);
+			const where = folder === undefined ? '' : `  ${styleText('dim', folder)}`;
+			intro(`${badge}${where}`, { output: stream });
 		},
-		summary(_headline, _details) {
-			throw new Error('not implemented');
+		summary(headline, details = []) {
+			const lines = [headline, ...details.map((detail) => styleText('dim', detail))];
+			log.message(lines.join('\n'), { output: stream });
 		},
-		note(_lines) {
-			throw new Error('not implemented');
-		},
-		async step(label, run, _options) {
+		note: closingBox,
+		async step(label, run, { tag } = {}) {
 			const indicator = spinner({ output: stream });
 			const onCancelExit = (code) => {
 				if (code === 0) process.exitCode = CANCEL_EXIT_CODE;
 			};
+			const prefix = tag === undefined ? '' : `${styleText('cyan', tag.padStart(TAG_WIDTH))}  `;
+			const started = Date.now();
 			process.on('exit', onCancelExit);
 			indicator.start(label);
 			try {
 				await new Promise((resolve) => setTimeout(resolve, FIRST_FRAME_MS));
 				const result = await run();
-				indicator.stop(`✔ ${label}`);
+				indicator.stop(`${prefix}✔ ${label} ${styleText('dim', `[${Date.now() - started}ms]`)}`);
 				return result;
 			} catch (error) {
 				indicator.error(`✖ ${label}: ${error.message}`);
@@ -71,8 +77,10 @@ function interactiveReporter(stream, errorStream) {
 		error(line) {
 			errorStream.write(`${line}\n`);
 		},
-		outro(next) {
-			outro(next ?? 'Done', { output: stream });
+		outro(next, details = []) {
+			if (details.length === 0) return outro(next ?? 'Done', { output: stream });
+			closingBox(next === undefined ? details : [...details, next]);
+			outro('Done', { output: stream });
 		},
 	};
 }
