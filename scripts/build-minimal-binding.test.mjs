@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { build } from '../bin/agent-factory.mjs';
+import { buildManifest, checkBindingPlaceholders } from './build.mjs';
+import { createProject, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
+import { loadProjectBinding, parseProjectBinding } from './project-binding.mjs';
+
+after(disposeFixtureProjects);
+
+const TEMPLATE = join(PACKAGE_DIR, 'templates', 'project', 'harness', 'project.yaml');
+const TEMPLATE_INSTRUCTIONS = join(PACKAGE_DIR, 'templates', 'project', 'harness', 'instructions.md');
+const BINDING_FILE = 'harness/project.yaml';
+const PROBE_HOOK = '#!/usr/bin/env bash\nexit 0\n';
+
+function isObject(value) {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validates(binding) {
+	try {
+		parseProjectBinding(stringifyYaml(binding));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function pruneOptional(node, root) {
+	if (Array.isArray(node)) {
+		for (const item of node) pruneOptional(item, root);
+		return;
+	}
+	if (!isObject(node)) return;
+	for (const key of Object.keys(node)) {
+		const removed = node[key];
+		delete node[key];
+		if (!validates(root)) {
+			node[key] = removed;
+			pruneOptional(removed, root);
+		}
+	}
+}
+
+function smallestBinding() {
+	const binding = parseYaml(readFileSync(TEMPLATE, 'utf8'));
+	pruneOptional(binding, binding);
+	return binding;
+}
+
+function fullBinding() {
+	const binding = parseYaml(readFileSync(TEMPLATE, 'utf8'));
+	binding.hooks = { global: ['probe-hook'], session_start: ['probe-hook'], stop: ['probe-hook'], roles: { reviewer: ['probe-hook'] } };
+	binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
+	binding.environments[0].ui = { source: 'src' };
+	binding.environments[0].checks = ['npm test'];
+	binding.tests.services_check = 'npm run services';
+	binding.tests.verification = {
+		...binding.tests.verification,
+		dist_build: 'npm run build',
+		harness_build: 'node bin/agent-factory.mjs build',
+		harness_check: 'node bin/agent-factory.mjs check',
+		harness_test: 'npm test',
+		harness: 'npm test',
+	};
+	binding.tests.kinds = [
+		{
+			id: 'e2e',
+			environment: 'app',
+			files: ['e2e/**/*.spec.ts'],
+			skill: 'e2e-testing',
+			run: 'npm run e2e -- <file>',
+			dir: 'e2e',
+			before: ['npm run seed'],
+			checks: ['npm run e2e:lint'],
+			captures: true,
+			in_session: true,
+		},
+	];
+	binding.tracker = {
+		...binding.tracker,
+		project: 'my-project',
+	};
+	binding.graph = {
+		unpack: 'tar -xf graph.tar',
+		install: 'npm i graph',
+		install_fallback: 'npm i -g graph',
+		branch: 'graph',
+		local: 'graphify-out/graph.json',
+		covers: 'src/',
+	};
+	binding.role_skills = { reviewer: [] };
+	return binding;
+}
+
+function writeBinding(root, binding) {
+	writeFileSync(join(root, BINDING_FILE), stringifyYaml(binding));
+}
+
+function writeProjectFile(root, relativePath, content) {
+	const file = join(root, relativePath);
+	mkdirSync(join(file, '..'), { recursive: true });
+	writeFileSync(file, content);
+}
+
+async function projectWith(binding) {
+	const root = await createProject();
+	rmSync(join(root, 'harness', 'rules'), { recursive: true, force: true });
+	writeProjectFile(root, 'harness/instructions.md', readFileSync(TEMPLATE_INSTRUCTIONS, 'utf8'));
+	writeProjectFile(root, 'harness/hooks/probe-hook.sh', PROBE_HOOK);
+	writeBinding(root, binding);
+	return root;
+}
+
+describe('build with the smallest and the fullest valid binding', () => {
+	test('should build without errors when the binding holds only the required keys', async () => {
+		const root = await projectWith(smallestBinding());
+		assert.doesNotThrow(() => buildManifest(root));
+	});
+
+	test('should build without errors when the binding sets every optional key and section', async () => {
+		const root = await projectWith(fullBinding());
+		assert.doesNotThrow(() => buildManifest(root));
+	});
+
+	test('should write the generated files when the binding holds only the required keys', async () => {
+		const root = await projectWith(smallestBinding());
+		assert.doesNotThrow(() => build({ projectRoot: root }));
+	});
+
+	test('should build without errors when the graph section has no unpack and no covers', async () => {
+		const binding = fullBinding();
+		delete binding.graph.unpack;
+		delete binding.graph.covers;
+		const root = await projectWith(binding);
+		assert.doesNotThrow(() => buildManifest(root));
+	});
+
+	test('should build without errors when the binding has no graph section', async () => {
+		const binding = fullBinding();
+		delete binding.graph;
+		const root = await projectWith(binding);
+		assert.doesNotThrow(() => buildManifest(root));
+	});
+});
+
+describe('checkBindingPlaceholders', () => {
+	const MISSING_KEY = 'ci.forge_cli';
+
+	test('should return no problem when the binding holds every key the core text uses', async () => {
+		const root = await createProject();
+		assert.deepEqual(checkBindingPlaceholders(root, loadProjectBinding(root)), []);
+	});
+
+	test('should name the key, the core file and the fix when the binding lacks an unguarded key of the core text', async () => {
+		const root = await createProject();
+		const binding = loadProjectBinding(root);
+		delete binding.ci.forge_cli;
+		const problems = JSON.stringify(checkBindingPlaceholders(root, binding));
+		assert.ok(problems.includes(MISSING_KEY), problems);
+		assert.ok(/roles\/leader\.md/.test(problems), problems);
+		assert.ok(problems.includes(`add \`${MISSING_KEY}\` to harness/project.yaml`), problems);
+	});
+
+	test('should name the project instructions file when it uses a key the binding lacks', async () => {
+		const root = await createProject();
+		const file = join(root, 'harness', 'instructions.md');
+		writeFileSync(file, `${readFileSync(file, 'utf8')}\nUses {{project:tracker.no_such_key_zz}}.\n`);
+		const problems = JSON.stringify(checkBindingPlaceholders(root, loadProjectBinding(root)));
+		assert.ok(problems.includes('tracker.no_such_key_zz'), problems);
+		assert.ok(problems.includes('harness/instructions.md'), problems);
+	});
+
+	test('should name the slot file when a project slot uses a key the binding lacks', async () => {
+		const root = await createProject();
+		writeProjectFile(root, 'harness/slots/leader.md', 'Slot uses {{project:tracker.no_such_key_zz}}.\n');
+		const problems = JSON.stringify(checkBindingPlaceholders(root, loadProjectBinding(root)));
+		assert.ok(problems.includes('tracker.no_such_key_zz'), problems);
+		assert.ok(problems.includes('harness/slots/leader.md'), problems);
+	});
+});
