@@ -43,7 +43,7 @@ Each message names a safe alternative. `recursive-delete-unprovable` and `cd-wit
 
 ### `block-source-writes`
 
-Writes to a code root (`code_roots` of the binding) from the shell: redirections, `tee`, `sed -i`, `cp`/`mv`, and `apply_patch` targets. The leader orchestrates and reviewers review; code changes go to the implementer. Two exceptions pass: a single quoted heredoc that writes one report under `.agent-runs/`, and the log redirection of the final verification run. Without a readable binding, every write-shaped command is blocked.
+Writes to a code root (`code_roots` of the binding) from the shell: redirections, `tee`, `sed -i`, `cp`/`mv`, and `apply_patch` targets. The leader orchestrates and reviewers review; code changes go to the implementer. Two exceptions pass: a single quoted heredoc that writes one report under `.agent-runs/`, and the log redirection of the final verification run. Without a readable binding, every write-shaped command is blocked. With a code root of `.` or `./` (the repository root), every write-shaped command and patch is blocked except writes into `.agent-runs/`: a redirection, an append or a patch header whose target is a path under `.agent-runs/` (subdirectories included, no `..` or dot-prefixed segment) passes.
 
 ### `block-non-progress-writes`
 

@@ -924,14 +924,58 @@ describe('init detecting the project', () => {
 		return { asked, text: answer, select: answer, confirm: answer };
 	}
 
-	test('should write the detected values into the binding when init runs without a terminal', () => {
+	function createRootPackageProject() {
+		const root = createTempDir('af-init-root');
+		gitInit(root);
+		writeFileSync(join(root, 'package-lock.json'), '{}\n');
+		writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'solo', scripts: { test: 'jest' }, devDependencies: { jest: '^29.0.0' } }));
+		return root;
+	}
+
+	test('should write the package manager and one root environment when init runs without a terminal on a workspace project', () => {
 		const root = createPnpmProject();
 		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, result.stderr);
 		const binding = parseYaml(readText(root, 'harness/project.yaml'));
 		assert.equal(binding.toolchain.package_manager, 'pnpm');
-		assert.equal(binding.toolchain.unit_test_runner, 'vitest');
-		assert.deepEqual(binding.environments.map((environment) => environment.id).sort(), ['api', 'web']);
+		assert.equal(binding.environments.length, 1);
+		assert.deepEqual(binding.environments[0].paths, ['./']);
+	});
+
+	test('should write one root environment and pass build and check when init runs on a project with a root package.json', () => {
+		const root = createRootPackageProject();
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+		const binding = parseYaml(readText(root, 'harness/project.yaml'));
+		assert.equal(binding.environments.length, 1);
+		assert.deepEqual(binding.environments[0].paths, ['./']);
+		assert.deepEqual(binding.code_roots, ['./']);
+		assert.equal(runCli(['build'], root).status, 0);
+		const checked = runCli(['check'], root);
+		assert.equal(checked.status, 0, `${checked.stdout}${checked.stderr}`);
+		assert.notEqual(binding.toolchain.unit_test_runner, 'jest');
+	});
+
+	test('should keep the environments of a valid binding with several environments when init runs again', () => {
+		const root = createRootPackageProject();
+		assert.equal(runCli(['init', '--from', PACKAGE_DIR], root).status, 0);
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		binding.environments = [
+			{ ...binding.environments[0], paths: ['apps/web/'] },
+			{ ...binding.environments[0], id: 'api', label: 'Api', paths: ['apps/api/'] },
+		];
+		binding.code_roots = ['apps/web/', 'apps/api/'];
+		writeFileSync(file, stringifyYaml(binding));
+		const before = readText(root, 'harness/project.yaml');
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+		assert.equal(readText(root, 'harness/project.yaml'), before);
+		const kept = parseYaml(readText(root, 'harness/project.yaml'));
+		assert.deepEqual(
+			kept.environments.map((environment) => environment.id),
+			['app', 'api'],
+		);
 	});
 
 	test('should pass the check and keep the plain setup line when init runs without a terminal on a detected project', () => {
@@ -962,7 +1006,16 @@ describe('init detecting the project', () => {
 		assert.deepEqual(prompter.asked, []);
 		const binding = parseYaml(readText(root, 'harness/project.yaml'));
 		assert.equal(binding.toolchain.package_manager, 'pnpm');
-		assert.deepEqual(binding.environments.map((environment) => environment.id).sort(), ['api', 'web']);
+		assert.equal(binding.environments.length, 1);
+		assert.deepEqual(binding.environments[0].paths, ['./']);
+	});
+
+	test('should ask no environment question when init runs with a prompter in an interactive reporter', async () => {
+		const root = createPnpmProject();
+		const prompter = scriptedPrompter([]);
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter: interactiveReporterStub(), prompter });
+		assert.ok(prompter.asked.length > 0);
+		assert.doesNotMatch(prompter.asked.join('\n'), /environment/i);
 	});
 
 	test('should ask the questions again when a previous init was cancelled at a prompt', async () => {
@@ -1130,6 +1183,7 @@ describe('interactive console of init and update', () => {
 		const { reporter, output } = ttyConsole();
 		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
 		assert.match(output(), /^\S*\s+detect {2}pnpm\b/m);
+		assert.doesNotMatch(output(), /^\S*\s+detect .*(environment|vitest|jest)/im);
 	});
 
 	test('should print plain output with no escape codes and no check marks when update runs with NO_COLOR', async () => {

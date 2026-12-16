@@ -262,6 +262,22 @@ describe('projectTermsOf', () => {
 	});
 });
 
+describe('projectTermsOf with a root environment', () => {
+	for (const rootPath of ['./', '.']) {
+		test(`should leave "${rootPath}" out of the terms and keep the others when the environment path is the root`, () => {
+			const terms = outcomeOf(() => projectTermsOf(layoutBinding([rootPath], 'handbook/')));
+
+			assert.deepEqual(terms, ['ORB-', 'Orbitra', 'Skyboard', 'handbook/']);
+		});
+	}
+
+	test('should leave the root out and keep the other paths when an environment lists the root and a folder', () => {
+		const terms = outcomeOf(() => projectTermsOf(layoutBinding(['./', 'backend/'], 'handbook/')));
+
+		assert.deepEqual(terms, ['ORB-', 'Orbitra', 'Skyboard', 'backend/', 'handbook/']);
+	});
+});
+
 describe('findGenericTextProblems', () => {
 	test('should report the role source line when a role body names the issue prefix', () => {
 		const problems = genericTextProblemsOf({

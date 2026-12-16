@@ -14,7 +14,7 @@ environments:
     tasks_rank: 1
     explore_signal: New or changed behaviour of the application
     paths:
-      - my-app/
+      - ./
     docs:
       path: docs/
       read_in_full:
@@ -42,7 +42,7 @@ test_commands:
 tests:
   unit:
     files:
-      - my-app/**/*.test.*
+      - '**/*.test.*'
     run_file: npm test -- <file>
   support: []
   ui_evidence_dir: ui-evidence/
@@ -144,7 +144,7 @@ design:
   styles: none
 
 code_roots:
-  - my-app/
+  - ./
 
 role_batch_skills:
   revert-planner:

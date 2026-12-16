@@ -124,10 +124,14 @@ function isCoreLayoutPath(term) {
 	return CORE_LAYOUT_PATHS.has(term.startsWith('./') ? term.slice(2) : term);
 }
 
+function isRootPath(term) {
+	return term === '.' || term === './';
+}
+
 export function projectTermsOf(binding) {
 	const environmentTerms = binding.environments
 		.flatMap((environment) => [...environment.paths, environment.docs.path])
-		.filter((term) => !isCoreLayoutPath(term));
+		.filter((term) => !isCoreLayoutPath(term) && !isRootPath(term));
 	return [...new Set([binding.product.name, binding.tracker.issue_prefix, binding.tracker.name, ...environmentTerms])];
 }
 

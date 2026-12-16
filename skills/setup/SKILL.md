@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Set up the agent harness
 
-`agent-factory init` copied the core into `.agent-factory/core/`, wrote a neutral template binding in `harness/` and built it. In a terminal, `init` also detected what it could and asked the basics (product name and description, report language, tracker, base branch), writing them to `harness/project.yaml`; the template still has placeholder values wherever nothing was detected or answered: this procedure replaces them with the facts of this project and completes what `init` did not answer. The core reference is `.agent-factory/core/README.md` (read › What a project provides and › Project binding before step b).
+`agent-factory init` copied the core into `.agent-factory/core/`, wrote a neutral template binding in `harness/` and built it. `init` detected only the base branch, the forge and the package manager; in a terminal it also asked the product name and description, the report language and the tracker (with its key and issue prefix), writing them to `harness/project.yaml`. It detected no environments and no test runner: the template has one root environment (`app`, path `./`) with generic values. This procedure discovers the environments, replaces the placeholder values with the facts of this project and completes what `init` did not answer. The core reference is `.agent-factory/core/README.md` (read › What a project provides and › Project binding before step b).
 
 Never edit `.agent-factory/` or a generated file (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, `apps/*/AGENTS.md`). The sources are `harness/` and `.agents/skills/`.
 
@@ -16,11 +16,13 @@ Read what the project already says about itself, before asking anything:
 
 - `.agent-factory/previous/` (the agent files the project had: `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`), for its rules, commands and conventions.
 - `.agent-factory/previous/harness/` (the harness the project had when it was invalid and `init` set it aside) and `.agent-factory/previous/.agents/skills/` (the copies of core skills `init` moved out of `.agents/skills/`), for the facts and the project skills they carry.
-- The package manifests, the lockfile and the workspace layout (the environments are the deployable apps and packages), the test configuration (the unit test runner, its project names, the integration and e2e suites), the CI workflows (the forge, the jobs, the base branch) and the contributing docs.
+- The package manifests, the lockfile and the workspace layout (the candidate environments are the deployable apps and packages; see Discover the environments below), the test configuration (the unit test runner, its project names, the integration and e2e suites), the CI workflows (the forge, the jobs, the base branch) and the contributing docs.
 - Each environment's docs folder, if any (its architecture and conventions docs become `docs.read_in_full` and `docs.conventions`).
 - Each environment's dependencies (its `package.json` and the root one) and the versioned code files under its paths, to choose its template in step d.
 
 Write down each fact with the file it came from. A fact you cannot find is a question for step b, never a guess.
+
+**Discover the environments.** `init` does not detect them; this step owns it. From the manifests, the workspaces, the test configuration and the CI workflows, propose the environments: each with its id, its paths, its test runner, its commands, its quick checks and whether it has a UI (`ui.source`). An environment already configured in `harness/project.yaml` that differs from the template is kept as it is. When the binding still has only the template's root environment (`app`, path `./`), step b proposes replacing it, or splitting it into the environments you found, and after the answer step c writes them, updating together every key that references environments: `environments`, `code_roots`, `test_commands`, `tests.unit.files`, `ci.templates.local_hook_coverage` and the docs line of `harness/instructions.md`.
 
 ## b. Ask for what you could not read
 
@@ -28,7 +30,7 @@ Ask the user, in one message, for only the missing facts, each with your best re
 
 - the product name and a one-line description, and the language of the final reports (unless `init` answered them);
 - the issue tracker (unless `init` answered it; its name, team, issue prefix, the project new issues go to (optional, `tracker.project`), branch prefix, the labels `harness`, `feature`, `improvement`, `bug`, `refactor` and `chore`, the states, and the tools that read, list, find, create and move an issue) or «none»;
-- the environments, each with its paths, the command that runs its tests, its quick checks, and whether it has a UI (`ui.source`);
+- the environments proposed in step a (Discover the environments), each with its id, paths, the command that runs its tests, its quick checks, and whether it has a UI (`ui.source`), and whether they replace or split the root default;
 - per environment, the convention template of step d (the stack you detected, or only `base`) and its state, new or half-built, each with your reading as the default;
 - the commands that run an integration, e2e or UI-evidence suite, if any (the test kinds);
 - the delivery facts: the forge CLI, the base branch, the pre-commit formatter, the lint command over explicit files.

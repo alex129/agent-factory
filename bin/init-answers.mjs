@@ -1,5 +1,5 @@
 import { cancel, confirm, isCancel, select, text } from '@clack/prompts';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isNode, parseDocument } from 'yaml';
@@ -7,8 +7,6 @@ import { migrateBindingText, parseProjectBinding } from '../scripts/project-bind
 import { deriveTelemetry, readJson } from './project-detection.mjs';
 
 const BINDING_FILE = path.join('harness', 'project.yaml');
-const INSTRUCTIONS_FILE = path.join('harness', 'instructions.md');
-const APP_DOCS_LINE = /^- `\{\{project:environments\.app\.docs\.path\}\}` — .*$/m;
 const DEFAULTS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'defaults.yaml');
 const TRACKERS = {
 	linear: { name: 'Linear', connector: 'linear' },
@@ -19,7 +17,6 @@ const DEFAULT_LANGUAGE = 'en';
 const DEFAULT_LANGUAGE_NAME = 'English';
 const DEFAULT_TRACKER = 'none';
 const DEFAULT_BASE_BRANCH = 'main';
-const ROOT_PATH = './';
 
 function unwrap(value) {
 	if (isCancel(value)) {
@@ -40,10 +37,6 @@ function languageNameOf(code) {
 	} catch {
 		return code;
 	}
-}
-
-function environmentIds(detected) {
-	return detected.binding.environments?.map((environment) => environment.id) ?? ['app'];
 }
 
 async function askBaseBranch(detected, prompter) {
@@ -74,15 +67,11 @@ export async function askInitAnswers({ detected, prompter, projectRoot }) {
 		answers.issuePrefix = await prompter.text({ message: 'Issue id prefix, for example TKT-', initialValue: 'TKT-' });
 	}
 	answers.baseBranch = await askBaseBranch(detected, prompter);
-	answers.useEnvironments = await prompter.confirm({
-		message: `Environments: ${environmentIds(detected).join(', ')}. Keep them?`,
-		initialValue: true,
-	});
 	return answers;
 }
 
 export function defaultInitAnswers() {
-	return { language: DEFAULT_LANGUAGE, languageName: DEFAULT_LANGUAGE_NAME, tracker: DEFAULT_TRACKER, useEnvironments: true };
+	return { language: DEFAULT_LANGUAGE, languageName: DEFAULT_LANGUAGE_NAME, tracker: DEFAULT_TRACKER };
 }
 
 function currentValue(doc, keys) {
@@ -98,32 +87,6 @@ function setValue(doc, keys, value) {
 	}
 	if (JSON.stringify(currentValue(doc, keys)) === JSON.stringify(value)) return;
 	doc.setIn(keys, value);
-}
-
-function unitFiles(environments) {
-	return environments.flatMap((environment) => environment.paths.map((dir) => (dir === ROOT_PATH ? '' : dir)).map((dir) => `${dir}**/*.test.*`));
-}
-
-function environmentValues(doc, detected) {
-	const detectedEnvironments = detected.binding.environments;
-	if (detectedEnvironments === undefined) return;
-	const template = currentValue(doc, ['environments', 0]);
-	const environments = detectedEnvironments.map((environment, index) => ({ ...template, ...environment, tasks_rank: index + 1 }));
-	const reference = (environment) => `{{project:environments.${environment.id}.test_command}}`;
-	setValue(doc, ['environments'], environments);
-	setValue(doc, ['code_roots'], detected.binding.code_roots);
-	setValue(
-		doc,
-		['test_commands'],
-		environments.map((environment) => ({ label: `${environment.label} tests`, command: reference(environment) })),
-	);
-	setValue(
-		doc,
-		['ci', 'templates', 'local_hook_coverage'],
-		environments.map((environment) => `- ${environment.label} tests (${reference(environment)}) — run in CI`).join('\n'),
-	);
-	setValue(doc, ['tests', 'unit', 'files'], unitFiles(environments));
-	setValue(doc, ['tests', 'verification', 'package_typecheck'], reference(environments[0]));
 }
 
 function trackerValues(answers) {
@@ -142,9 +105,7 @@ function trackerValues(answers) {
 export function applyInitAnswers(projectRoot, detected, answers) {
 	const file = path.join(projectRoot, BINDING_FILE);
 	const doc = parseDocument(migrateBindingText(readFileSync(file, 'utf8'), readFileSync(DEFAULTS_FILE, 'utf8')).text);
-	const detectedValues = { ...detected.binding, environments: undefined, code_roots: undefined };
-	setValue(doc, [], detectedValues);
-	if (answers.useEnvironments !== false) environmentValues(doc, detected);
+	setValue(doc, [], detected.binding);
 	const manager = detected.binding.toolchain?.package_manager;
 	const hasTestScript = readJson(path.join(projectRoot, 'package.json'))?.scripts?.test !== undefined;
 	if (manager !== undefined && hasTestScript) setValue(doc, ['tests', 'unit', 'run_file'], `${manager} run test -- <file>`);
@@ -155,15 +116,4 @@ export function applyInitAnswers(projectRoot, detected, answers) {
 	setValue(doc, ['ci', 'base_branch'], answers.baseBranch);
 	parseProjectBinding(doc.toString());
 	writeFileSync(file, doc.toString());
-	if (answers.useEnvironments !== false) writeEnvironmentDocs(projectRoot, detected);
-}
-
-function writeEnvironmentDocs(projectRoot, detected) {
-	const environments = detected.binding.environments;
-	const file = path.join(projectRoot, INSTRUCTIONS_FILE);
-	if (environments === undefined || !existsSync(file)) return;
-	const lines = environments
-		.map((environment) => `- \`{{project:environments.${environment.id}.docs.path}}\` — {{project:environments.${environment.id}.label}}`)
-		.join('\n');
-	writeFileSync(file, readFileSync(file, 'utf8').replace(APP_DOCS_LINE, lines));
 }
