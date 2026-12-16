@@ -37,11 +37,13 @@ export function coreDirOf(repoRoot) {
 	return fs.existsSync(installed) ? installed : path.join(repoRoot, CORE_DIR_NAME);
 }
 
+function collisionError(kind, names) {
+	return new Error(`${kind} name collision: ${names.join(', ')} exists in both the core and the project\nFix: rename the project ${kind}`);
+}
+
 export function assertNoSourceCollision(kind, coreNames, projectNames) {
 	const shared = coreNames.filter((name) => projectNames.includes(name));
-	if (shared.length > 0) {
-		throw new Error(`${kind} name collision: ${shared.join(', ')} exists in both the core and the project; rename the project ${kind}`);
-	}
+	if (shared.length > 0) throw collisionError(kind, shared);
 }
 
 function hookNamesIn(dir) {
@@ -57,10 +59,33 @@ function skillNamesIn(dir) {
 	return fs.readdirSync(dir).filter((name) => fs.statSync(path.join(dir, name)).isDirectory());
 }
 
-function assertSourceRootsDisjoint(repoRoot) {
+export function sourceCollisions(repoRoot) {
 	const coreDir = coreDirOf(repoRoot);
-	assertNoSourceCollision('skill', skillNamesIn(path.join(coreDir, 'skills')), skillNamesIn(path.join(repoRoot, PROJECT_SKILLS_DIR)));
-	assertNoSourceCollision('hook', hookNamesIn(path.join(coreDir, 'hooks')), hookNamesIn(path.join(repoRoot, PROJECT_HOOKS_DIR)));
+	const kinds = [
+		{ kind: 'skill', coreNames: skillNamesIn(path.join(coreDir, 'skills')), projectDir: PROJECT_SKILLS_DIR, namesIn: skillNamesIn, suffix: '' },
+		{
+			kind: 'hook',
+			coreNames: hookNamesIn(path.join(coreDir, 'hooks')),
+			projectDir: PROJECT_HOOKS_DIR,
+			namesIn: hookNamesIn,
+			suffix: HOOK_EXTENSION,
+		},
+	];
+	return kinds.flatMap(({ kind, coreNames, projectDir, namesIn, suffix }) =>
+		namesIn(path.join(repoRoot, projectDir))
+			.filter((name) => coreNames.includes(name))
+			.map((name) => ({ kind, name, path: path.join(projectDir, `${name}${suffix}`) })),
+	);
+}
+
+function assertSourceRootsDisjoint(repoRoot) {
+	const collisions = sourceCollisions(repoRoot);
+	if (collisions.length === 0) return;
+	const { kind } = collisions[0];
+	throw collisionError(
+		kind,
+		collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name),
+	);
 }
 
 export function readCoreHashes(projectRoot) {

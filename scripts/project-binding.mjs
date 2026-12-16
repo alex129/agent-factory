@@ -486,6 +486,36 @@ export function migrateProjectBinding(projectRoot, defaultsFile) {
 	return changes;
 }
 
+export function dropDeclaredHooks(projectRoot, names) {
+	const file = path.join(projectRoot, PROJECT_BINDING_FILE);
+	if (!fs.existsSync(file)) return [];
+	const doc = parseDocument(fs.readFileSync(file, 'utf8'));
+	if (doc.errors.length > 0) return [];
+	const roles = doc.getIn(['hooks', 'roles']);
+	const lists = [
+		['hooks', 'global'],
+		['hooks', 'session_start'],
+		['hooks', 'stop'],
+		...(isMap(roles) ? roles.items.map((pair) => ['hooks', 'roles', String(pair.key)]) : []),
+	];
+	const dropped = new Set();
+	for (const list of lists) {
+		const items = doc.getIn(list);
+		if (!isSeq(items)) continue;
+		const kept = items.items.filter((item) => {
+			const name = String(isYamlScalar(item) ? item.value : item)
+				.trim()
+				.split(/\s+/)[0];
+			if (!names.includes(name)) return true;
+			dropped.add(name);
+			return false;
+		});
+		if (kept.length !== items.items.length) items.items = kept;
+	}
+	if (dropped.size > 0) fs.writeFileSync(file, String(doc));
+	return [...dropped];
+}
+
 const repositoryBindingCache = new Map();
 
 export function loadRepositoryBinding() {

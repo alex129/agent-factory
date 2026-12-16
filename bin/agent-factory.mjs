@@ -5,9 +5,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { repositoryRoot } from '../hooks/lib/project-root.mjs';
-import { buildManifest, INSTALLED_CORE_DIR, writeCoreManifest, writeManifest } from '../scripts/build.mjs';
+import { buildManifest, INSTALLED_CORE_DIR, sourceCollisions, writeCoreManifest, writeManifest } from '../scripts/build.mjs';
 import { runChecks } from '../scripts/check.mjs';
-import { loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
+import { dropDeclaredHooks, loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
 import { applyInitAnswers, askInitAnswers, createPrompter, defaultInitAnswers } from './init-answers.mjs';
 import { detectProject } from './project-detection.mjs';
 import { createReporter } from './reporter.mjs';
@@ -172,21 +172,19 @@ function moveHarnessToPrevious(projectRoot) {
 	return [`harness -> ${PREVIOUS_DIR}/harness`];
 }
 
-function moveCoreSkillsToPrevious(projectRoot) {
-	const projectSkills = path.join(projectRoot, '.agents', 'skills');
-	if (!existsSync(projectSkills)) return [];
-	const moved = [];
-	const coreSkills = readdirSync(path.join(projectRoot, INSTALLED_CORE_DIR, 'skills'));
-	for (const name of readdirSync(projectSkills)) {
-		if (!coreSkills.includes(name)) continue;
-		const target = path.join(projectRoot, PREVIOUS_DIR, '.agents', 'skills', name);
+function setAsideCoreCollisions(projectRoot) {
+	const collisions = sourceCollisions(projectRoot);
+	const lines = collisions.map(({ path: relative }) => {
+		const target = path.join(projectRoot, PREVIOUS_DIR, relative);
 		rmSync(target, { recursive: true, force: true });
 		mkdirSync(path.dirname(target), { recursive: true });
-		cpSync(path.join(projectSkills, name), target, { recursive: true });
-		rmSync(path.join(projectSkills, name), { recursive: true, force: true });
-		moved.push(`.agents/skills/${name} -> ${PREVIOUS_DIR}/.agents/skills/${name}`);
-	}
-	return moved;
+		cpSync(path.join(projectRoot, relative), target, { recursive: true });
+		rmSync(path.join(projectRoot, relative), { recursive: true, force: true });
+		return `${relative} -> ${PREVIOUS_DIR}/${relative}`;
+	});
+	const hookNames = collisions.filter(({ kind }) => kind === 'hook').map(({ name }) => name);
+	const removed = dropDeclaredHooks(projectRoot, hookNames).map((name) => `${BINDING_FILE}: removed hook ${name}`);
+	return { moves: lines, removed };
 }
 
 function generate(projectRoot) {
@@ -315,9 +313,15 @@ export async function init({
 		await migrateBinding(source, projectRoot, reporter);
 		await writeAnswers({ projectRoot, reporter, ...basics });
 	}
-	const skills = await reporter.step('Setting aside the core skills', async () => moveCoreSkillsToPrevious(projectRoot), { tag: 'write' });
-	reportMoves(reporter, skills, setAside);
+	const collisions = await reporter.step('Setting aside the files named like the core', async () => setAsideCoreCollisions(projectRoot), {
+		tag: 'write',
+	});
+	reportMoves(reporter, collisions.moves, setAside);
 	if (reporter.interactive) reportSetAside(reporter, setAside);
+	for (const line of collisions.removed) {
+		if (reporter.interactive) reporter.log(line);
+		else reporter.warn(line);
+	}
 	const manifest = await buildStep(projectRoot, reporter);
 	const details = closingDetails(manifest, started);
 	if (writesTemplate) reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : SETUP_HINT, details);
@@ -368,6 +372,16 @@ export async function main(argv, cwd = process.cwd(), { env = process.env, run =
 	if (command === 'update') {
 		const started = Date.now();
 		await update({ projectRoot, from, version: tag, reporter });
+		const setAside = [];
+		const collisions = await reporter.step('Setting aside the files named like the core', async () => setAsideCoreCollisions(projectRoot), {
+			tag: 'write',
+		});
+		reportMoves(reporter, collisions.moves, setAside);
+		if (reporter.interactive) reportSetAside(reporter, setAside);
+		for (const line of collisions.removed) {
+			if (reporter.interactive) reporter.log(line);
+			else reporter.warn(line);
+		}
 		const manifest = await buildStep(projectRoot, reporter);
 		await checkStep(projectRoot, reporter);
 		return reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : undefined, closingDetails(manifest, started));

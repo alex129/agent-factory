@@ -64,7 +64,7 @@ function interactiveReporter(stream, errorStream) {
 				indicator.stop(`${prefix}✔ ${label} ${styleText('dim', `[${Date.now() - started}ms]`)}`);
 				return result;
 			} catch (error) {
-				indicator.error(`✖ ${label}: ${error.message}`);
+				indicator.clear();
 				throw error;
 			} finally {
 				process.removeListener('exit', onCancelExit);
@@ -77,7 +77,9 @@ function interactiveReporter(stream, errorStream) {
 			log.warn(line, { output: stream });
 		},
 		error(line) {
-			errorStream.write(`${line}\n`);
+			const [first, ...fix] = line.split('\n');
+			const lines = [`${styleText('red', '✖')} ${first}`, ...fix.map((detail) => styleText('dim', detail))];
+			errorStream.write(`${lines.join('\n')}\n`);
 		},
 		outro(next, details = []) {
 			if (details.length === 0) return outro(next ?? 'Done', { output: stream });
