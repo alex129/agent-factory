@@ -1,16 +1,9 @@
-import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
-import { join } from "node:path";
-import { after, describe, test } from "node:test";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
 	CLI_FILE,
 	createPackageCopy,
@@ -21,22 +14,15 @@ import {
 	gitInit,
 	PACKAGE_DIR,
 	runCli,
-} from "../scripts/fixture-project.mjs";
-import {
-	build,
-	CORE_ENTRIES,
-	check,
-	latestTag,
-	main,
-	update,
-} from "./agent-factory.mjs";
+} from '../scripts/fixture-project.mjs';
+import { build, CORE_ENTRIES, check, latestTag, main, update } from './agent-factory.mjs';
 
 after(disposeFixtureProjects);
 
-const README_TEXT = "# README copied from the package\n\nUnique marker 7f3a.\n";
+const README_TEXT = '# README copied from the package\n\nUnique marker 7f3a.\n';
 
 function readText(root, relativePath) {
-	return readFileSync(join(root, relativePath), "utf8");
+	return readFileSync(join(root, relativePath), 'utf8');
 }
 
 function filesUnder(dir) {
@@ -45,298 +31,220 @@ function filesUnder(dir) {
 		.map((entry) => join(entry.parentPath, entry.name));
 }
 
-describe("update --from", () => {
-	test("should write the core with the package README into .agent-factory/core", async () => {
+describe('update --from', () => {
+	test('should write the core with the package README into .agent-factory/core', async () => {
 		const from = createPackageCopy(README_TEXT);
-		const root = createTempDir("af-update");
+		const root = createTempDir('af-update');
 		gitInit(root);
 		await update({ projectRoot: root, from });
-		assert.ok(existsSync(join(root, ".agent-factory", "core", "roles.yaml")));
-		assert.equal(readText(root, ".agent-factory/core/README.md"), README_TEXT);
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
+		assert.equal(readText(root, '.agent-factory/core/README.md'), README_TEXT);
 	});
 
-	test("should write the bundled entry points into .agent-factory/bin", async () => {
-		const root = createTempDir("af-update-bin");
+	test('should write the bundled entry points into .agent-factory/bin', async () => {
+		const root = createTempDir('af-update-bin');
 		gitInit(root);
 		await update({ projectRoot: root, from: PACKAGE_DIR });
-		for (const entry of [
-			"ctx.mjs",
-			"run-metrics.mjs",
-			"build.mjs",
-			"check.mjs",
-		]) {
-			assert.ok(
-				existsSync(join(root, ".agent-factory", "bin", entry)),
-				`${entry} missing`,
-			);
+		for (const entry of ['ctx.mjs', 'run-metrics.mjs', 'build.mjs', 'check.mjs']) {
+			assert.ok(existsSync(join(root, '.agent-factory', 'bin', entry)), `${entry} missing`);
 		}
 	});
 
-	test("should write core.sha256 and set the version to local", async () => {
-		const root = createTempDir("af-update-meta");
+	test('should write core.sha256 and set the version to local', async () => {
+		const root = createTempDir('af-update-meta');
 		gitInit(root);
 		await update({ projectRoot: root, from: PACKAGE_DIR });
-		assert.ok(readText(root, ".agent-factory/core.sha256").trim().length > 0);
-		assert.equal(readText(root, ".agent-factory/version").trim(), "local");
+		assert.ok(readText(root, '.agent-factory/core.sha256').trim().length > 0);
+		assert.equal(readText(root, '.agent-factory/version').trim(), 'local');
 	});
 
-	test("should run through the command line from a subdirectory of the project", () => {
+	test('should run through the command line from a subdirectory of the project', () => {
 		const root = createProjectWithoutCore();
-		const nested = join(root, "apps", "web");
+		const nested = join(root, 'apps', 'web');
 		mkdirSync(nested, { recursive: true });
-		const result = runCli(["update", "--from", PACKAGE_DIR], nested);
+		const result = runCli(['update', '--from', PACKAGE_DIR], nested);
 		assert.equal(result.status, 0, result.stderr);
-		assert.ok(existsSync(join(root, ".agent-factory", "core", "roles.yaml")));
-		assert.ok(!existsSync(join(nested, ".agent-factory")));
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
+		assert.ok(!existsSync(join(nested, '.agent-factory')));
 	});
 
-	test("should write the core and the version when the command line runs through a symlinked bin", () => {
+	test('should write the core and the version when the command line runs through a symlinked bin', () => {
 		const root = createProjectWithoutCore();
-		const binDir = join(root, "node_modules", ".bin");
+		const binDir = join(root, 'node_modules', '.bin');
 		mkdirSync(binDir, { recursive: true });
-		const link = join(binDir, "agent-factory");
+		const link = join(binDir, 'agent-factory');
 		symlinkSync(CLI_FILE, link);
-		const result = spawnSync(
-			process.execPath,
-			[link, "update", "--from", PACKAGE_DIR],
-			{ cwd: root, encoding: "utf8" },
-		);
+		const result = spawnSync(process.execPath, [link, 'update', '--from', PACKAGE_DIR], { cwd: root, encoding: 'utf8' });
 		assert.equal(result.status, 0, result.stderr);
-		assert.ok(existsSync(join(root, ".agent-factory", "core", "roles.yaml")));
-		assert.equal(readText(root, ".agent-factory/version").trim(), "local");
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
+		assert.equal(readText(root, '.agent-factory/version').trim(), 'local');
 	});
 });
 
-describe("update --from with templates", () => {
+describe('update --from with templates', () => {
 	async function updateFromPackageWithTemplates() {
 		const from = createPackageCopy();
-		const template = join(from, "templates", "ts-demo");
-		mkdirSync(join(template, "docs"), { recursive: true });
-		writeFileSync(
-			join(template, "docs", "conventions.md"),
-			"# Demo conventions\n",
-		);
-		writeFileSync(join(template, "biome.json"), "{}\n");
-		writeFileSync(join(template, "templates.test.mjs"), "export {};\n");
-		const root = createTempDir("af-update-templates");
+		const template = join(from, 'templates', 'ts-demo');
+		mkdirSync(join(template, 'docs'), { recursive: true });
+		writeFileSync(join(template, 'docs', 'conventions.md'), '# Demo conventions\n');
+		writeFileSync(join(template, 'biome.json'), '{}\n');
+		writeFileSync(join(template, 'templates.test.mjs'), 'export {};\n');
+		const root = createTempDir('af-update-templates');
 		gitInit(root);
 		await update({ projectRoot: root, from });
 		return root;
 	}
 
-	test("should copy the templates into .agent-factory/core/templates when the source package has them", async () => {
+	test('should copy the templates into .agent-factory/core/templates when the source package has them', async () => {
 		const root = await updateFromPackageWithTemplates();
-		assert.equal(
-			readText(
-				root,
-				".agent-factory/core/templates/ts-demo/docs/conventions.md",
-			),
-			"# Demo conventions\n",
-		);
-		assert.equal(
-			readText(root, ".agent-factory/core/templates/ts-demo/biome.json"),
-			"{}\n",
-		);
+		assert.equal(readText(root, '.agent-factory/core/templates/ts-demo/docs/conventions.md'), '# Demo conventions\n');
+		assert.equal(readText(root, '.agent-factory/core/templates/ts-demo/biome.json'), '{}\n');
 	});
 
-	test("should leave the test files under templates out of .agent-factory/core", async () => {
+	test('should leave the test files under templates out of .agent-factory/core', async () => {
 		const root = await updateFromPackageWithTemplates();
-		assert.ok(
-			existsSync(join(root, ".agent-factory", "core", "templates", "ts-demo")),
-		);
-		const copied = filesUnder(join(root, ".agent-factory", "core")).filter(
-			(file) => file.endsWith(".test.mjs"),
-		);
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'templates', 'ts-demo')));
+		const copied = filesUnder(join(root, '.agent-factory', 'core')).filter((file) => file.endsWith('.test.mjs'));
 		assert.deepEqual(copied, []);
 	});
 
-	test("should list the copied templates in core.sha256", async () => {
+	test('should list the copied templates in core.sha256', async () => {
 		const root = await updateFromPackageWithTemplates();
-		const manifest = readText(root, ".agent-factory/core.sha256");
-		assert.match(
-			manifest,
-			/^[0-9a-f]{64} {2}templates\/ts-demo\/docs\/conventions\.md$/m,
-		);
+		const manifest = readText(root, '.agent-factory/core.sha256');
+		assert.match(manifest, /^[0-9a-f]{64} {2}templates\/ts-demo\/docs\/conventions\.md$/m);
 		assert.doesNotMatch(manifest, /\.test\.mjs/);
 	});
 });
 
-describe("build", () => {
-	test("should keep .agent-factory/core, .agent-factory/bin and core.sha256", async () => {
+describe('build', () => {
+	test('should keep .agent-factory/core, .agent-factory/bin and core.sha256', async () => {
 		const root = await createProject();
-		const before = filesUnder(join(root, ".agent-factory", "core")).length;
+		const before = filesUnder(join(root, '.agent-factory', 'core')).length;
 		build({ projectRoot: root });
-		assert.equal(
-			filesUnder(join(root, ".agent-factory", "core")).length,
-			before,
-		);
-		assert.ok(existsSync(join(root, ".agent-factory", "bin")));
-		assert.ok(existsSync(join(root, ".agent-factory", "core.sha256")));
-		assert.ok(existsSync(join(root, ".agent-factory", "version")));
+		assert.equal(filesUnder(join(root, '.agent-factory', 'core')).length, before);
+		assert.ok(existsSync(join(root, '.agent-factory', 'bin')));
+		assert.ok(existsSync(join(root, '.agent-factory', 'core.sha256')));
+		assert.ok(existsSync(join(root, '.agent-factory', 'version')));
 	});
 
-	test("should find the project root from a subdirectory with git rev-parse --show-toplevel", async () => {
+	test('should find the project root from a subdirectory with git rev-parse --show-toplevel', async () => {
 		const root = await createProject();
-		const nested = join(root, "apps", "api");
-		await main(["build"], nested);
-		assert.ok(existsSync(join(root, "CLAUDE.md")));
-		assert.ok(!existsSync(join(nested, "CLAUDE.md")));
+		const nested = join(root, 'apps', 'api');
+		await main(['build'], nested);
+		assert.ok(existsSync(join(root, 'CLAUDE.md')));
+		assert.ok(!existsSync(join(nested, 'CLAUDE.md')));
 	});
 });
 
-describe("check", () => {
-	test("should pass when .agent-factory/core matches core.sha256", async () => {
+describe('check', () => {
+	test('should pass when .agent-factory/core matches core.sha256', async () => {
 		const root = await createProject();
 		build({ projectRoot: root });
 		await assert.doesNotReject(async () => check({ projectRoot: root }));
 	});
 
-	test("should fail when a file under .agent-factory/core differs from core.sha256", async () => {
+	test('should fail when a file under .agent-factory/core differs from core.sha256', async () => {
 		const root = await createProject();
 		build({ projectRoot: root });
-		const file = join(root, ".agent-factory", "core", "roles.yaml");
-		writeFileSync(file, `${readFileSync(file, "utf8")}\n# tampered\n`);
-		await assert.rejects(
-			async () => check({ projectRoot: root }),
-			/core\.sha256|roles\.yaml/,
-		);
+		const file = join(root, '.agent-factory', 'core', 'roles.yaml');
+		writeFileSync(file, `${readFileSync(file, 'utf8')}\n# tampered\n`);
+		await assert.rejects(async () => check({ projectRoot: root }), /core\.sha256|roles\.yaml/);
 	});
 
-	test("should fail when a file was added under .agent-factory/core", async () => {
+	test('should fail when a file was added under .agent-factory/core', async () => {
 		const root = await createProject();
 		build({ projectRoot: root });
-		writeFileSync(join(root, ".agent-factory", "core", "extra.md"), "extra\n");
-		await assert.rejects(
-			async () => check({ projectRoot: root }),
-			/core\.sha256|extra\.md/,
-		);
+		writeFileSync(join(root, '.agent-factory', 'core', 'extra.md'), 'extra\n');
+		await assert.rejects(async () => check({ projectRoot: root }), /core\.sha256|extra\.md/);
 	});
 });
 
-describe("init without a binding", () => {
+describe('init without a binding', () => {
 	async function initProject(seed) {
-		const root = createTempDir("af-init");
+		const root = createTempDir('af-init');
 		gitInit(root);
 		seed?.(root);
-		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, result.stderr);
 		return { root, result };
 	}
 
 	function seedPrevious(root) {
-		writeFileSync(join(root, "CLAUDE.md"), "previous claude instructions\n");
-		writeFileSync(join(root, "AGENTS.md"), "previous agents instructions\n");
-		mkdirSync(join(root, ".claude"), { recursive: true });
-		writeFileSync(
-			join(root, ".claude", "settings.json"),
-			'{"previous":true}\n',
-		);
-		mkdirSync(join(root, ".codex"), { recursive: true });
-		writeFileSync(join(root, ".codex", "config.toml"), "previous = true\n");
+		writeFileSync(join(root, 'CLAUDE.md'), 'previous claude instructions\n');
+		writeFileSync(join(root, 'AGENTS.md'), 'previous agents instructions\n');
+		mkdirSync(join(root, '.claude'), { recursive: true });
+		writeFileSync(join(root, '.claude', 'settings.json'), '{"previous":true}\n');
+		mkdirSync(join(root, '.codex'), { recursive: true });
+		writeFileSync(join(root, '.codex', 'config.toml'), 'previous = true\n');
 	}
 
-	test("should write a neutral template naming none of the fixture project", async () => {
+	test('should write a neutral template naming none of the fixture project', async () => {
 		const { root } = await initProject();
-		const written = ["harness/project.yaml", "harness/instructions.md"]
-			.map((file) => readText(root, file))
-			.join("\n");
-		for (const term of ["Stockroom", "EVAL-", "fixture", "harness-evals"])
-			assert.ok(!written.includes(term), `the template names ${term}`);
-		const binding = parseYaml(readText(root, "harness/project.yaml"));
+		const written = ['harness/project.yaml', 'harness/instructions.md'].map((file) => readText(root, file)).join('\n');
+		for (const term of ['Stockroom', 'EVAL-', 'fixture', 'harness-evals']) assert.ok(!written.includes(term), `the template names ${term}`);
+		const binding = parseYaml(readText(root, 'harness/project.yaml'));
 		assert.equal(binding.environments.length, 1);
 	});
 
-	test("should pass the check after writing the template and building", async () => {
+	test('should pass the check after writing the template and building', async () => {
 		const { root } = await initProject();
-		const result = runCli(["check"], root);
+		const result = runCli(['check'], root);
 		assert.equal(result.status, 0, result.stderr);
 	});
 
-	test("should copy none of the fixture skills", async () => {
+	test('should copy none of the fixture skills', async () => {
 		const { root } = await initProject();
-		for (const skill of [
-			"api-handlers",
-			"shared-schemas",
-			"test-impact",
-			"web-views",
-		]) {
-			assert.ok(!existsSync(join(root, ".agents", "skills", skill)), skill);
+		for (const skill of ['api-handlers', 'shared-schemas', 'test-impact', 'web-views']) {
+			assert.ok(!existsSync(join(root, '.agents', 'skills', skill)), skill);
 		}
 	});
 
-	test("should run the build without creating apps", async () => {
+	test('should run the build without creating apps', async () => {
 		const { root } = await initProject();
-		assert.ok(existsSync(join(root, "CLAUDE.md")));
-		assert.ok(existsSync(join(root, ".claude", "settings.json")));
-		assert.ok(!existsSync(join(root, "apps")));
+		assert.ok(existsSync(join(root, 'CLAUDE.md')));
+		assert.ok(existsSync(join(root, '.claude', 'settings.json')));
+		assert.ok(!existsSync(join(root, 'apps')));
 	});
 
-	test("should print the line telling to open Claude and run /setup", async () => {
+	test('should print the line telling to open Claude and run /setup', async () => {
 		const { result } = await initProject();
-		assert.ok(
-			result.stdout
-				.split("\n")
-				.includes("agent-factory init -> open Claude and run /setup"),
-			result.stdout,
-		);
+		assert.ok(result.stdout.split('\n').includes('agent-factory init -> open Claude and run /setup'), result.stdout);
 	});
 
-	test("should copy the pre-existing instructions and provider folders into .agent-factory/previous with their paths", async () => {
+	test('should copy the pre-existing instructions and provider folders into .agent-factory/previous with their paths', async () => {
 		const { root } = await initProject(seedPrevious);
-		assert.equal(
-			readText(root, ".agent-factory/previous/CLAUDE.md"),
-			"previous claude instructions\n",
-		);
-		assert.equal(
-			readText(root, ".agent-factory/previous/AGENTS.md"),
-			"previous agents instructions\n",
-		);
-		assert.equal(
-			readText(root, ".agent-factory/previous/.claude/settings.json"),
-			'{"previous":true}\n',
-		);
-		assert.equal(
-			readText(root, ".agent-factory/previous/.codex/config.toml"),
-			"previous = true\n",
-		);
+		assert.equal(readText(root, '.agent-factory/previous/CLAUDE.md'), 'previous claude instructions\n');
+		assert.equal(readText(root, '.agent-factory/previous/AGENTS.md'), 'previous agents instructions\n');
+		assert.equal(readText(root, '.agent-factory/previous/.claude/settings.json'), '{"previous":true}\n');
+		assert.equal(readText(root, '.agent-factory/previous/.codex/config.toml'), 'previous = true\n');
 	});
 
-	test("should copy a pre-existing apps/*/AGENTS.md into .agent-factory/previous with its path", async () => {
+	test('should copy a pre-existing apps/*/AGENTS.md into .agent-factory/previous with its path', async () => {
 		const { root } = await initProject((seeded) => {
-			mkdirSync(join(seeded, "apps", "web"), { recursive: true });
-			writeFileSync(
-				join(seeded, "apps", "web", "AGENTS.md"),
-				"previous web rules\n",
-			);
+			mkdirSync(join(seeded, 'apps', 'web'), { recursive: true });
+			writeFileSync(join(seeded, 'apps', 'web', 'AGENTS.md'), 'previous web rules\n');
 		});
-		assert.equal(
-			readText(root, ".agent-factory/previous/apps/web/AGENTS.md"),
-			"previous web rules\n",
-		);
+		assert.equal(readText(root, '.agent-factory/previous/apps/web/AGENTS.md'), 'previous web rules\n');
 	});
 });
 
-const REPOSITORY_URL = "git+https://github.com/alex129/agent-factory.git";
+const REPOSITORY_URL = 'git+https://github.com/alex129/agent-factory.git';
 
 function git(cwd, args) {
-	const result = spawnSync(
-		"git",
-		["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args],
-		{
-			cwd,
-			encoding: "utf8",
-		},
-	);
+	const result = spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
+		cwd,
+		encoding: 'utf8',
+	});
 	assert.equal(result.status, 0, result.stderr);
 }
 
 function createTaggedRepository(tags) {
-	const root = createTempDir("af-tags");
+	const root = createTempDir('af-tags');
 	gitInit(root);
-	writeFileSync(join(root, "file.txt"), "content\n");
-	git(root, ["add", "."]);
-	git(root, ["commit", "--quiet", "-m", "initial"]);
-	for (const tag of tags) git(root, ["tag", tag]);
+	writeFileSync(join(root, 'file.txt'), 'content\n');
+	git(root, ['add', '.']);
+	git(root, ['commit', '--quiet', '-m', 'initial']);
+	for (const tag of tags) git(root, ['tag', tag]);
 	return `file://${root}`;
 }
 
@@ -349,137 +257,107 @@ function recordingRun(result = { status: 0 }) {
 	return { calls, run };
 }
 
-describe("latestTag", () => {
-	test("should return the highest vX.Y.Z tag when the repository has release, prerelease and other tags", () => {
-		const url = createTaggedRepository([
-			"v1.9.0",
-			"v2.0.9",
-			"v2.0.10",
-			"v2.1.0-beta.1",
-			"other",
-		]);
-		assert.equal(latestTag(url, spawnSync), "v2.0.10");
+describe('latestTag', () => {
+	test('should return the highest vX.Y.Z tag when the repository has release, prerelease and other tags', () => {
+		const url = createTaggedRepository(['v1.9.0', 'v2.0.9', 'v2.0.10', 'v2.1.0-beta.1', 'other']);
+		assert.equal(latestTag(url, spawnSync), 'v2.0.10');
 	});
 
-	test("should throw cannot read release tags when the repository has no v tag", () => {
-		const url = createTaggedRepository(["other"]);
-		assert.throws(
-			() => latestTag(url, spawnSync),
-			new RegExp(`cannot read release tags from ${url}`),
-		);
+	test('should throw cannot read release tags when the repository has no v tag', () => {
+		const url = createTaggedRepository(['other']);
+		assert.throws(() => latestTag(url, spawnSync), new RegExp(`cannot read release tags from ${url}`));
 	});
 
-	test("should query the url without the git+ prefix and disable the credential prompt when it lists the tags", () => {
+	test('should query the url without the git+ prefix and disable the credential prompt when it lists the tags', () => {
 		const { calls, run } = recordingRun({
 			status: 0,
-			stdout: "sha\trefs/tags/v1.0.0\n",
+			stdout: 'sha\trefs/tags/v1.0.0\n',
 		});
-		assert.equal(latestTag("git+https://example/x.git", run), "v1.0.0");
+		assert.equal(latestTag('git+https://example/x.git', run), 'v1.0.0');
 		assert.equal(calls.length, 1);
-		assert.equal(calls[0].command, "git");
-		assert.ok(calls[0].args.includes("https://example/x.git"));
-		assert.ok(!calls[0].args.some((arg) => arg.startsWith("git+")));
-		assert.equal(calls[0].options.env.GIT_TERMINAL_PROMPT, "0");
+		assert.equal(calls[0].command, 'git');
+		assert.ok(calls[0].args.includes('https://example/x.git'));
+		assert.ok(!calls[0].args.some((arg) => arg.startsWith('git+')));
+		assert.equal(calls[0].options.env.GIT_TERMINAL_PROMPT, '0');
 	});
 
-	test("should name the url without the git+ prefix when the listing fails", () => {
-		const { run } = recordingRun({ status: 128, stdout: "" });
+	test('should name the url without the git+ prefix when the listing fails', () => {
+		const { run } = recordingRun({ status: 128, stdout: '' });
 		assert.throws(
-			() => latestTag("git+https://example/x.git", run),
-			(error) =>
-				error.message === "cannot read release tags from https://example/x.git",
+			() => latestTag('git+https://example/x.git', run),
+			(error) => error.message === 'cannot read release tags from https://example/x.git',
 		);
 	});
 
-	test("should throw cannot read release tags when the repository does not exist", () => {
-		const url = `file://${join(createTempDir("af-missing"), "absent")}`;
-		assert.throws(
-			() => latestTag(url, spawnSync),
-			new RegExp(`cannot read release tags from ${url}`),
-		);
+	test('should throw cannot read release tags when the repository does not exist', () => {
+		const url = `file://${join(createTempDir('af-missing'), 'absent')}`;
+		assert.throws(() => latestTag(url, spawnSync), new RegExp(`cannot read release tags from ${url}`));
 	});
 });
 
-describe("main install of a release tag", () => {
-	test("should relaunch npx with the repository url, the tag and AGENT_FACTORY_TAG when update gets a tag", async () => {
+describe('main install of a release tag', () => {
+	test('should relaunch npx with the repository url, the tag and AGENT_FACTORY_TAG when update gets a tag', async () => {
 		const root = createProjectWithoutCore();
 		const { calls, run } = recordingRun();
-		await main(["update", "v9.9.9"], root, { env: {}, run });
+		await main(['update', 'v9.9.9'], root, { env: {}, run });
 		assert.equal(calls.length, 1);
-		assert.equal(calls[0].command, "npx");
-		assert.deepEqual(calls[0].args, [
-			"--yes",
-			`${REPOSITORY_URL}#v9.9.9`,
-			"update",
-			"v9.9.9",
-		]);
-		assert.equal(calls[0].options.env.AGENT_FACTORY_TAG, "v9.9.9");
-		assert.ok(!existsSync(join(root, ".agent-factory")));
+		assert.equal(calls[0].command, 'npx');
+		assert.deepEqual(calls[0].args, ['--yes', `${REPOSITORY_URL}#v9.9.9`, 'update', 'v9.9.9']);
+		assert.equal(calls[0].options.env.AGENT_FACTORY_TAG, 'v9.9.9');
+		assert.ok(!existsSync(join(root, '.agent-factory')));
 	});
 
-	test("should relaunch npx with the latest tag when update gets no tag", async () => {
+	test('should relaunch npx with the latest tag when update gets no tag', async () => {
 		const root = createProjectWithoutCore();
 		const calls = [];
 		const run = (command, args, options) => {
 			calls.push({ command, args, options });
-			if (command === "git")
+			if (command === 'git')
 				return {
 					status: 0,
-					stdout: "sha1\trefs/tags/v2.0.1\nsha2\trefs/tags/v2.0.0\n",
+					stdout: 'sha1\trefs/tags/v2.0.1\nsha2\trefs/tags/v2.0.0\n',
 				};
 			return { status: 0 };
 		};
-		await main(["update"], root, { env: {}, run });
-		const relaunches = calls.filter((call) => call.command === "npx");
+		await main(['update'], root, { env: {}, run });
+		const relaunches = calls.filter((call) => call.command === 'npx');
 		assert.equal(relaunches.length, 1);
-		assert.deepEqual(relaunches[0].args, [
-			"--yes",
-			`${REPOSITORY_URL}#v2.0.1`,
-			"update",
-			"v2.0.1",
-		]);
-		assert.equal(relaunches[0].options.env.AGENT_FACTORY_TAG, "v2.0.1");
-		assert.ok(
-			calls[0].args.includes("https://github.com/alex129/agent-factory.git"),
-		);
+		assert.deepEqual(relaunches[0].args, ['--yes', `${REPOSITORY_URL}#v2.0.1`, 'update', 'v2.0.1']);
+		assert.equal(relaunches[0].options.env.AGENT_FACTORY_TAG, 'v2.0.1');
+		assert.ok(calls[0].args.includes('https://github.com/alex129/agent-factory.git'));
 	});
 
-	test("should relaunch npx with init when init gets a tag", async () => {
+	test('should relaunch npx with init when init gets a tag', async () => {
 		const root = createProjectWithoutCore();
 		const { calls, run } = recordingRun();
-		await main(["init", "v9.9.9"], root, { env: {}, run });
+		await main(['init', 'v9.9.9'], root, { env: {}, run });
 		assert.equal(calls.length, 1);
-		assert.equal(calls[0].command, "npx");
-		assert.deepEqual(calls[0].args, [
-			"--yes",
-			`${REPOSITORY_URL}#v9.9.9`,
-			"init",
-			"v9.9.9",
-		]);
-		assert.equal(calls[0].options.env.AGENT_FACTORY_TAG, "v9.9.9");
-		assert.ok(!existsSync(join(root, ".agent-factory")));
+		assert.equal(calls[0].command, 'npx');
+		assert.deepEqual(calls[0].args, ['--yes', `${REPOSITORY_URL}#v9.9.9`, 'init', 'v9.9.9']);
+		assert.equal(calls[0].options.env.AGENT_FACTORY_TAG, 'v9.9.9');
+		assert.ok(!existsSync(join(root, '.agent-factory')));
 	});
 
-	test("should not relaunch and write the tag as version when AGENT_FACTORY_TAG equals the tag", async () => {
+	test('should not relaunch and write the tag as version when AGENT_FACTORY_TAG equals the tag', async () => {
 		const root = createProjectWithoutCore();
 		const { calls, run } = recordingRun();
-		await main(["update", "v9.9.9"], root, {
-			env: { AGENT_FACTORY_TAG: "v9.9.9" },
+		await main(['update', 'v9.9.9'], root, {
+			env: { AGENT_FACTORY_TAG: 'v9.9.9' },
 			run,
 		});
 		assert.equal(calls.length, 0);
-		assert.equal(readText(root, ".agent-factory/version").trim(), "v9.9.9");
+		assert.equal(readText(root, '.agent-factory/version').trim(), 'v9.9.9');
 	});
 
-	test("should set exit code 1 when the relaunch fails to spawn", async () => {
+	test('should set exit code 1 when the relaunch fails to spawn', async () => {
 		const root = createProjectWithoutCore();
 		const { run } = recordingRun({
 			status: null,
-			error: new Error("spawn npx ENOENT"),
+			error: new Error('spawn npx ENOENT'),
 		});
 		const previous = process.exitCode;
 		try {
-			await main(["update", "v9.9.9"], root, { env: {}, run });
+			await main(['update', 'v9.9.9'], root, { env: {}, run });
 			assert.equal(process.exitCode, 1);
 		} finally {
 			process.exitCode = previous;
@@ -487,377 +365,282 @@ describe("main install of a release tag", () => {
 	});
 });
 
-describe("update command line", () => {
-	test("should build and check the project when update --from runs in a project with a binding", () => {
+describe('update command line', () => {
+	test('should build and check the project when update --from runs in a project with a binding', () => {
 		const root = createProjectWithoutCore();
-		const result = runCli(["update", "--from", PACKAGE_DIR], root);
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, result.stderr);
-		assert.ok(existsSync(join(root, ".agent-factory", "core", "roles.yaml")));
-		assert.ok(existsSync(join(root, "CLAUDE.md")));
-		assert.ok(existsSync(join(root, ".claude", "settings.json")));
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
+		assert.ok(existsSync(join(root, 'CLAUDE.md')));
+		assert.ok(existsSync(join(root, '.claude', 'settings.json')));
 	});
 
-	test("should exit 1 and report the check problems when the installed core fails the check after update --from", () => {
+	test('should exit 1 and report the check problems when the installed core fails the check after update --from', () => {
 		const from = createPackageCopy();
-		const leader = join(from, "roles", "leader.md");
-		writeFileSync(
-			leader,
-			`${readFileSync(leader, "utf8")}\nStockroom is named here.\n`,
-		);
+		const leader = join(from, 'roles', 'leader.md');
+		writeFileSync(leader, `${readFileSync(leader, 'utf8')}\nStockroom is named here.\n`);
 		const root = createProjectWithoutCore();
-		const result = runCli(["update", "--from", from], root);
+		const result = runCli(['update', '--from', from], root);
 		assert.equal(result.status, 1, result.stdout);
 		assert.match(result.stderr, /Stockroom|project term/);
 	});
 });
 
-describe("init with a binding", () => {
+describe('init with a binding', () => {
 	async function initWithBinding() {
 		const root = createProjectWithoutCore();
-		const before = readText(root, "harness/project.yaml");
-		writeFileSync(join(root, "CLAUDE.md"), "existing claude instructions\n");
-		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		const before = readText(root, 'harness/project.yaml');
+		writeFileSync(join(root, 'CLAUDE.md'), 'existing claude instructions\n');
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, result.stderr);
 		return { root, before, result };
 	}
 
-	test("should update the core and build without touching the binding", async () => {
+	test('should update the core and build without touching the binding', async () => {
 		const { root, before, result } = await initWithBinding();
 		assert.equal(result.status, 0, result.stderr);
-		assert.ok(existsSync(join(root, ".agent-factory", "core", "roles.yaml")));
-		assert.equal(readText(root, "harness/project.yaml"), before);
-		assert.notEqual(
-			readText(root, "CLAUDE.md"),
-			"existing claude instructions\n",
-		);
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
+		assert.equal(readText(root, 'harness/project.yaml'), before);
+		assert.notEqual(readText(root, 'CLAUDE.md'), 'existing claude instructions\n');
 	});
 
-	test("should create no .agent-factory/previous", async () => {
+	test('should create no .agent-factory/previous', async () => {
 		const { root } = await initWithBinding();
-		assert.ok(!existsSync(join(root, ".agent-factory", "previous")));
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous')));
 	});
 
-	test("should keep the project fixture skills", async () => {
+	test('should keep the project fixture skills', async () => {
 		const { root } = await initWithBinding();
-		assert.ok(
-			existsSync(join(root, ".agents", "skills", "api-handlers", "SKILL.md")),
-		);
+		assert.ok(existsSync(join(root, '.agents', 'skills', 'api-handlers', 'SKILL.md')));
 	});
 
-	test("should change nothing in harness when the binding is valid", async () => {
+	test('should change nothing in harness when the binding is valid', async () => {
 		const root = createProjectWithoutCore();
-		const harness = join(root, "harness");
-		const snapshot = () =>
-			Object.fromEntries(
-				filesUnder(harness).map((file) => [file, readFileSync(file, "utf8")]),
-			);
+		const harness = join(root, 'harness');
+		const snapshot = () => Object.fromEntries(filesUnder(harness).map((file) => [file, readFileSync(file, 'utf8')]));
 		const before = snapshot();
-		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, result.stderr);
 		assert.deepEqual(snapshot(), before);
-		assert.ok(!existsSync(join(root, ".agent-factory", "previous", "harness")));
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
 	});
 
-	test("should keep a binding valid in shape and report the key when the build fails on a missing key a token reads", () => {
+	test('should keep a binding valid in shape and report the key when the build fails on a missing key a token reads', () => {
 		const root = createProjectWithoutCore();
-		const file = join(root, "harness", "project.yaml");
-		const binding = parseYaml(readFileSync(file, "utf8"));
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
 		delete binding.ci.names.burn_in;
 		writeFileSync(file, stringifyYaml(binding));
-		const before = readFileSync(file, "utf8");
-		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		const before = readFileSync(file, 'utf8');
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.notEqual(result.status, 0, result.stdout);
 		const output = `${result.stdout}${result.stderr}`;
 		assert.match(output, /unknown project key/);
 		assert.match(output, /ci\.names\.burn_in/);
-		assert.equal(readFileSync(file, "utf8"), before);
-		assert.ok(!existsSync(join(root, ".agent-factory", "previous", "harness")));
+		assert.equal(readFileSync(file, 'utf8'), before);
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
 	});
 });
 
-describe("init with a binding that fails validation", () => {
-	const OLD_COPY_MARKER = "old-copy-marker.txt";
+describe('init with a binding that fails validation', () => {
+	const OLD_COPY_MARKER = 'old-copy-marker.txt';
 
 	function createInvalidProject() {
 		const root = createProjectWithoutCore();
-		const file = join(root, "harness", "project.yaml");
-		const binding = parseYaml(readFileSync(file, "utf8"));
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
 		delete binding.toolchain;
 		writeFileSync(file, stringifyYaml(binding));
-		return { root, broken: readFileSync(file, "utf8") };
+		return { root, broken: readFileSync(file, 'utf8') };
 	}
 
 	function initInvalidProject() {
 		const { root, broken } = createInvalidProject();
-		writeFileSync(join(root, "CLAUDE.md"), "previous claude instructions\n");
-		mkdirSync(join(root, ".claude"), { recursive: true });
-		writeFileSync(
-			join(root, ".claude", "settings.json"),
-			'{"previous":true}\n',
-		);
-		mkdirSync(join(root, ".agent-factory", "previous", "harness"), {
+		writeFileSync(join(root, 'CLAUDE.md'), 'previous claude instructions\n');
+		mkdirSync(join(root, '.claude'), { recursive: true });
+		writeFileSync(join(root, '.claude', 'settings.json'), '{"previous":true}\n');
+		mkdirSync(join(root, '.agent-factory', 'previous', 'harness'), {
 			recursive: true,
 		});
-		writeFileSync(
-			join(root, ".agent-factory", "previous", "harness", OLD_COPY_MARKER),
-			"older copy\n",
-		);
-		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		writeFileSync(join(root, '.agent-factory', 'previous', 'harness', OLD_COPY_MARKER), 'older copy\n');
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		return { root, broken, result };
 	}
 
-	test("should print the validation error naming the failing key", () => {
+	test('should print the validation error naming the failing key', () => {
 		const { result } = initInvalidProject();
 		assert.equal(result.status, 0, result.stderr);
-		assert.ok(
-			`${result.stdout}${result.stderr}`.includes(
-				"harness/project.yaml: toolchain is missing",
-			),
-			`${result.stdout}${result.stderr}`,
-		);
+		assert.ok(`${result.stdout}${result.stderr}`.includes('harness/project.yaml: toolchain is missing'), `${result.stdout}${result.stderr}`);
 	});
 
-	test("should move harness to .agent-factory/previous/harness replacing an older copy", () => {
+	test('should move harness to .agent-factory/previous/harness replacing an older copy', () => {
 		const { root, broken } = initInvalidProject();
-		assert.equal(
-			readText(root, ".agent-factory/previous/harness/project.yaml"),
-			broken,
-		);
-		assert.ok(
-			existsSync(
-				join(root, ".agent-factory", "previous", "harness", "instructions.md"),
-			),
-		);
-		assert.ok(
-			!existsSync(
-				join(root, ".agent-factory", "previous", "harness", OLD_COPY_MARKER),
-			),
-		);
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), broken);
+		assert.ok(existsSync(join(root, '.agent-factory', 'previous', 'harness', 'instructions.md')));
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness', OLD_COPY_MARKER)));
 	});
 
-	test("should copy the previous agent files into .agent-factory/previous", () => {
+	test('should copy the previous agent files into .agent-factory/previous', () => {
 		const { root } = initInvalidProject();
-		assert.equal(
-			readText(root, ".agent-factory/previous/CLAUDE.md"),
-			"previous claude instructions\n",
-		);
-		assert.equal(
-			readText(root, ".agent-factory/previous/.claude/settings.json"),
-			'{"previous":true}\n',
-		);
+		assert.equal(readText(root, '.agent-factory/previous/CLAUDE.md'), 'previous claude instructions\n');
+		assert.equal(readText(root, '.agent-factory/previous/.claude/settings.json'), '{"previous":true}\n');
 	});
 
-	test("should print a set-aside line for the harness and each previous agent file", () => {
+	test('should print a set-aside line for the harness and each previous agent file', () => {
 		const { result } = initInvalidProject();
-		const lines = result.stdout.split("\n");
+		const lines = result.stdout.split('\n');
 		for (const line of [
-			"harness -> .agent-factory/previous/harness",
-			"CLAUDE.md -> .agent-factory/previous/CLAUDE.md",
-			".claude -> .agent-factory/previous/.claude",
+			'harness -> .agent-factory/previous/harness',
+			'CLAUDE.md -> .agent-factory/previous/CLAUDE.md',
+			'.claude -> .agent-factory/previous/.claude',
 		]) {
 			assert.ok(lines.includes(line), `${line}\n${result.stdout}`);
 		}
 	});
 
-	test("should write the neutral template, build and print the setup hint", () => {
+	test('should write the neutral template, build and print the setup hint', () => {
 		const { root, broken, result } = initInvalidProject();
-		const written = readText(root, "harness/project.yaml");
+		const written = readText(root, 'harness/project.yaml');
 		assert.notEqual(written, broken);
-		assert.ok(!written.includes("Stockroom"));
-		assert.ok(existsSync(join(root, "harness", "instructions.md")));
-		assert.notEqual(
-			readText(root, "CLAUDE.md"),
-			"previous claude instructions\n",
-		);
-		assert.ok(
-			result.stdout
-				.split("\n")
-				.includes("agent-factory init -> open Claude and run /setup"),
-			result.stdout,
-		);
+		assert.ok(!written.includes('Stockroom'));
+		assert.ok(existsSync(join(root, 'harness', 'instructions.md')));
+		assert.notEqual(readText(root, 'CLAUDE.md'), 'previous claude instructions\n');
+		assert.ok(result.stdout.split('\n').includes('agent-factory init -> open Claude and run /setup'), result.stdout);
 	});
 });
 
-describe("init with project skills named like core skills", () => {
+describe('init with project skills named like core skills', () => {
 	function initWithSkills() {
 		const root = createProjectWithoutCore();
-		for (const name of ["task", "my-skill"]) {
-			mkdirSync(join(root, ".agents", "skills", name), { recursive: true });
+		for (const name of ['task', 'my-skill']) {
+			mkdirSync(join(root, '.agents', 'skills', name), { recursive: true });
 			writeFileSync(
-				join(root, ".agents", "skills", name, "SKILL.md"),
+				join(root, '.agents', 'skills', name, 'SKILL.md'),
 				`---\nname: ${name}\ndescription: Use when testing ${name}\n---\n\n# ${name}\n`,
 			);
 		}
-		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		return { root, result };
 	}
 
-	test("should move a core skill name to .agent-factory/previous/.agents/skills and print it", () => {
+	test('should move a core skill name to .agent-factory/previous/.agents/skills and print it', () => {
 		const { root, result } = initWithSkills();
 		assert.equal(result.status, 0, result.stderr);
-		assert.ok(
-			existsSync(
-				join(
-					root,
-					".agent-factory",
-					"previous",
-					".agents",
-					"skills",
-					"task",
-					"SKILL.md",
-				),
-			),
-		);
-		assert.ok(!existsSync(join(root, ".agents", "skills", "task")));
-		assert.ok(result.stdout.includes(".agents/skills/task"), result.stdout);
+		assert.ok(existsSync(join(root, '.agent-factory', 'previous', '.agents', 'skills', 'task', 'SKILL.md')));
+		assert.ok(!existsSync(join(root, '.agents', 'skills', 'task')));
+		assert.ok(result.stdout.includes('.agents/skills/task'), result.stdout);
 	});
 
-	test("should keep a project skill that no core skill shares its name with", () => {
+	test('should keep a project skill that no core skill shares its name with', () => {
 		const { root, result } = initWithSkills();
 		assert.equal(result.status, 0, result.stderr);
-		assert.ok(
-			existsSync(join(root, ".agents", "skills", "my-skill", "SKILL.md")),
-		);
-		assert.ok(
-			!existsSync(
-				join(
-					root,
-					".agent-factory",
-					"previous",
-					".agents",
-					"skills",
-					"my-skill",
-				),
-			),
-		);
+		assert.ok(existsSync(join(root, '.agents', 'skills', 'my-skill', 'SKILL.md')));
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', '.agents', 'skills', 'my-skill')));
 	});
 });
 
-describe("update migration of the binding", () => {
-	test("should add reports.templates.doubt to the binding when it lacks it and the binding then loads", () => {
+describe('update migration of the binding', () => {
+	test('should add reports.templates.doubt to the binding when it lacks it and the binding then loads', () => {
 		const root = createProjectWithoutCore();
-		const file = join(root, "harness", "project.yaml");
-		const binding = parseYaml(readFileSync(file, "utf8"));
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
 		delete binding.reports.templates.doubt;
 		writeFileSync(file, stringifyYaml(binding));
-		const result = runCli(["update", "--from", PACKAGE_DIR], root);
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, result.stderr);
-		const migrated = parseYaml(readText(root, "harness/project.yaml"));
-		assert.equal(typeof migrated.reports.templates.doubt, "string");
+		const migrated = parseYaml(readText(root, 'harness/project.yaml'));
+		assert.equal(typeof migrated.reports.templates.doubt, 'string');
 		assert.ok(migrated.reports.templates.doubt.length > 0);
 	});
 
-	test("should print harness/project.yaml: added reports.templates.doubt when the binding lacks it", () => {
+	test('should print harness/project.yaml: added reports.templates.doubt when the binding lacks it', () => {
 		const root = createProjectWithoutCore();
-		const file = join(root, "harness", "project.yaml");
-		const binding = parseYaml(readFileSync(file, "utf8"));
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
 		delete binding.reports.templates.doubt;
 		writeFileSync(file, stringifyYaml(binding));
-		const result = runCli(["update", "--from", PACKAGE_DIR], root);
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, result.stderr);
-		assert.ok(
-			result.stdout
-				.split("\n")
-				.includes("harness/project.yaml: added reports.templates.doubt"),
-			result.stdout,
-		);
+		assert.ok(result.stdout.split('\n').includes('harness/project.yaml: added reports.templates.doubt'), result.stdout);
 	});
 
-	test("should print no harness/project.yaml migration line when nothing is missing", () => {
+	test('should print no harness/project.yaml migration line when nothing is missing', () => {
 		const root = createProjectWithoutCore();
-		const first = runCli(["update", "--from", PACKAGE_DIR], root);
+		const first = runCli(['update', '--from', PACKAGE_DIR], root);
 		assert.equal(first.status, 0, first.stderr);
-		const second = runCli(["update", "--from", PACKAGE_DIR], root);
+		const second = runCli(['update', '--from', PACKAGE_DIR], root);
 		assert.equal(second.status, 0, second.stderr);
-		assert.ok(!second.stdout.includes("harness/project.yaml: "), second.stdout);
+		assert.ok(!second.stdout.includes('harness/project.yaml: '), second.stdout);
 	});
 
-	test("should set the binding aside and write the template when init finds a project.yaml that does not parse", () => {
+	test('should set the binding aside and write the template when init finds a project.yaml that does not parse', () => {
 		const root = createProjectWithoutCore();
-		const file = join(root, "harness", "project.yaml");
-		writeFileSync(file, "product: [unclosed\n");
-		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		const file = join(root, 'harness', 'project.yaml');
+		writeFileSync(file, 'product: [unclosed\n');
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
-		assert.equal(
-			readText(root, ".agent-factory/previous/harness/project.yaml"),
-			"product: [unclosed\n",
-		);
-		assert.notEqual(
-			readText(root, "harness/project.yaml"),
-			"product: [unclosed\n",
-		);
-		assert.equal(runCli(["check"], root).status, 0);
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), 'product: [unclosed\n');
+		assert.notEqual(readText(root, 'harness/project.yaml'), 'product: [unclosed\n');
+		assert.equal(runCli(['check'], root).status, 0);
 	});
 
-	test("should leave an unparseable binding untouched and name harness/project.yaml when update runs on it", () => {
+	test('should leave an unparseable binding untouched and name harness/project.yaml when update runs on it', () => {
 		const root = createProjectWithoutCore();
-		const file = join(root, "harness", "project.yaml");
-		writeFileSync(file, "product: [unclosed\n");
-		const result = runCli(["update", "--from", PACKAGE_DIR], root);
-		assert.equal(
-			readText(root, "harness/project.yaml"),
-			"product: [unclosed\n",
-		);
+		const file = join(root, 'harness', 'project.yaml');
+		writeFileSync(file, 'product: [unclosed\n');
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+		assert.equal(readText(root, 'harness/project.yaml'), 'product: [unclosed\n');
 		const output = `${result.stdout}${result.stderr}`;
-		assert.ok(output.includes("harness/project.yaml"), output);
-		assert.ok(!output.includes("    at "), output);
+		assert.ok(output.includes('harness/project.yaml'), output);
+		assert.ok(!output.includes('    at '), output);
 	});
 
-	test("should keep the binding byte-identical when nothing is missing", () => {
+	test('should keep the binding byte-identical when nothing is missing', () => {
 		const root = createProjectWithoutCore();
-		const first = runCli(["update", "--from", PACKAGE_DIR], root);
+		const first = runCli(['update', '--from', PACKAGE_DIR], root);
 		assert.equal(first.status, 0, first.stderr);
-		const before = readText(root, "harness/project.yaml");
-		const second = runCli(["update", "--from", PACKAGE_DIR], root);
+		const before = readText(root, 'harness/project.yaml');
+		const second = runCli(['update', '--from', PACKAGE_DIR], root);
 		assert.equal(second.status, 0, second.stderr);
-		assert.equal(readText(root, "harness/project.yaml"), before);
+		assert.equal(readText(root, 'harness/project.yaml'), before);
 	});
 
-	test("should copy defaults.yaml to .agent-factory/core/defaults.yaml", async () => {
-		const root = createTempDir("af-update-defaults");
+	test('should copy defaults.yaml to .agent-factory/core/defaults.yaml', async () => {
+		const root = createTempDir('af-update-defaults');
 		gitInit(root);
 		await update({ projectRoot: root, from: PACKAGE_DIR });
-		assert.equal(
-			readText(root, ".agent-factory/core/defaults.yaml"),
-			readFileSync(join(PACKAGE_DIR, "defaults.yaml"), "utf8"),
-		);
+		assert.equal(readText(root, '.agent-factory/core/defaults.yaml'), readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8'));
 	});
 
-	test("should write a binding that loads with reports present when init runs on an empty project", () => {
-		const root = createTempDir("af-init-reports");
+	test('should write a binding that loads with reports present when init runs on an empty project', () => {
+		const root = createTempDir('af-init-reports');
 		gitInit(root);
-		const result = runCli(["init", "--from", PACKAGE_DIR], root);
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, result.stderr);
-		const binding = parseYaml(readText(root, "harness/project.yaml"));
-		assert.equal(typeof binding.reports.templates.doubt, "string");
-		assert.equal(runCli(["check"], root).status, 0);
+		const binding = parseYaml(readText(root, 'harness/project.yaml'));
+		assert.equal(typeof binding.reports.templates.doubt, 'string');
+		assert.equal(runCli(['check'], root).status, 0);
 	});
 });
 
-describe("npm package contents", () => {
-	test("should list every core entry when the package is packed", () => {
-		const output = execFileSync(
-			"npm",
-			["pack", "--dry-run", "--json", "--ignore-scripts"],
-			{
-				cwd: PACKAGE_DIR,
-				encoding: "utf8",
-				env: { ...process.env, npm_config_offline: "true" },
-			},
-		);
+describe('npm package contents', () => {
+	test('should list every core entry when the package is packed', () => {
+		const output = execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+			cwd: PACKAGE_DIR,
+			encoding: 'utf8',
+			env: { ...process.env, npm_config_offline: 'true' },
+		});
 		const packed = JSON.parse(output)[0].files.map((file) => file.path);
-		assert.ok(packed.includes("defaults.yaml"));
+		assert.ok(packed.includes('defaults.yaml'));
 		for (const entry of CORE_ENTRIES) {
-			const listed = packed.some(
-				(path) => path === entry || path.startsWith(`${entry}/`),
-			);
+			const listed = packed.some((path) => path === entry || path.startsWith(`${entry}/`));
 			assert.ok(listed, `${entry} is missing from the package`);
-			const tracked = execFileSync("git", ["ls-files", entry], {
+			const tracked = execFileSync('git', ['ls-files', entry], {
 				cwd: PACKAGE_DIR,
-				encoding: "utf8",
+				encoding: 'utf8',
 			})
-				.split("\n")
-				.filter((path) => path && !path.endsWith(".test.mjs"));
+				.split('\n')
+				.filter((path) => path && !path.endsWith('.test.mjs'));
 			for (const path of tracked) {
 				assert.ok(packed.includes(path), `${path} is missing from the package`);
 			}

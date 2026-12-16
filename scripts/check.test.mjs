@@ -529,7 +529,19 @@ describe('findGenericTextProblems toolchain terms', () => {
 	});
 });
 
-const CORE_LAYOUT_PATHS = ['roles/', 'skills/', 'hooks/', 'scripts/', 'providers/', 'templates/', 'bin/', 'docs/', 'roles.yaml', 'README.md', 'package.json'];
+const CORE_LAYOUT_PATHS = [
+	'roles/',
+	'skills/',
+	'hooks/',
+	'scripts/',
+	'providers/',
+	'templates/',
+	'bin/',
+	'docs/',
+	'roles.yaml',
+	'README.md',
+	'package.json',
+];
 
 const PROJECT_PATHS = ['backend/', 'src/', 'api/', 'apps/web/'];
 
@@ -569,7 +581,8 @@ describe('projectTermsOf core layout paths', () => {
 });
 
 describe('findGenericTextProblems core layout paths', () => {
-	const layoutProblemsOf = (files) => withRepoTree(files, (root) => outcomeOf(() => findGenericTextProblems(root, layoutBinding(['bin/', 'backend/'], 'docs/'))));
+	const layoutProblemsOf = (files) =>
+		withRepoTree(files, (root) => outcomeOf(() => findGenericTextProblems(root, layoutBinding(['bin/', 'backend/'], 'docs/'))));
 
 	test('should report no problem when a role names the installed bin folder and the docs folder of the repository', () => {
 		const problems = layoutProblemsOf({
