@@ -1576,6 +1576,24 @@ test('block-source-writes should allow a write of one tasks file when the bindin
 	}
 });
 
+test('block-source-writes should allow a write of one tasks file whose command names a source root', () => {
+	for (const [label, command] of [
+		['heredoc', "cat > tasks/EVAL-1.md <<'EOF'\nTouch services/a.ts\nEOF"],
+		['redirection', 'echo services/a.ts > tasks/EVAL-1.md'],
+	]) {
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash(command), ALLOW, `leader: ${label}`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...bash(command), agent_type: 'leader' }, ALLOW, `leader agent_type: ${label}`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash(command), ALLOW, `no argument: ${label}`);
+	}
+});
+
+test('block-source-writes should block a tasks write that follows a change of directory into a source root', () => {
+	for (const command of ['cd services/sub && echo x > tasks/a.md', 'pushd services/sub; echo x > tasks/a.md']) {
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash(command), BLOCK, command);
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash(command), BLOCK, `leader: ${command}`);
+	}
+});
+
 test('block-source-writes should keep blocking other code-root writes next to the tasks exception', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	for (const command of ['echo x > apps/web/src/a.ts', 'echo x > tasks/sub/EVAL-1.md', 'echo x > tasks/../x']) {
