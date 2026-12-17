@@ -23,11 +23,6 @@ if [ -n "$END_LINE" ]; then
   ROUND_END=false
   grep -Eq '^round [0-9]+ (first|fix) end ' "$METRICS" && ROUND_END=true
   case "$REASON" in
-    approved | stalled | needs-decision)
-      [ "$ROUND_END" = "true" ] && exit 0
-      echo "The run's \`$END_LINE\` line in .agent-runs/metrics_none.md has no evidence: the file has no \`round N first end\` or \`round N fix end\` line. Run the review panel (step 8; finalize appends the \`round … end\` line) and write the \`end\` line step 10 gives; \`end early\` is only for step 5's stops." >&2
-      exit 2
-      ;;
     early)
       grep -q '^implement start ' "$METRICS" || exit 0
       FAILURES=$(grep '^verificationFailures ' "$METRICS" | tail -n 1 | awk '{ print $2 }')
@@ -37,7 +32,9 @@ if [ -n "$END_LINE" ]; then
       exit 2
       ;;
     *)
-      exit 0
+      [ "$ROUND_END" = "true" ] && exit 0
+      echo "The run's \`$END_LINE\` line in .agent-runs/metrics_none.md has no evidence: the file has no \`round N first end\` or \`round N fix end\` line. Run the review panel (step 8; finalize appends the \`round … end\` line) and write the \`end\` line step 10 gives; \`end early\` is only for step 5's stops." >&2
+      exit 2
       ;;
   esac
 fi
