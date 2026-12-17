@@ -96,6 +96,38 @@ describe('eval-stop hook', () => {
 		for (const file of ['.agent-runs/metrics.md', '.agent-runs/metrics_none.md']) assert.ok(changed.includes(file), file);
 	});
 
+	test('should commit and push nothing when the stop is blocked because metrics_none.md has no end line and the transcript mentions it', () => {
+		const transcript = [userLine('start'), assistantLine(textBlock('wrote .agent-runs/metrics_none.md'))];
+		const session = createSession({ metrics: UNFINISHED, transcript });
+		const run = runStop(session, { input: JSON.stringify({ transcript_path: session.transcript, stop_hook_active: false }) });
+		assert.equal(run.status, 0);
+		assert.equal(git(session.repo, 'log', '--format=%s', '-1').trim(), 'feat(x): work — green 1 (EVAL-1)');
+		assert.equal(git(session.origin, 'branch', '--list', BRANCH).trim(), '');
+		assert.equal(existsSync(join(session.repo, '.agent-runs/result.txt')), false);
+	});
+
+	test('should still commit and push when stop_hook_active is true and metrics_none.md has no end line and the transcript mentions it', () => {
+		const transcript = [userLine('start'), assistantLine(textBlock('wrote .agent-runs/metrics_none.md'))];
+		const session = createSession({ metrics: UNFINISHED, transcript });
+		const run = runStop(session, { input: JSON.stringify({ transcript_path: session.transcript, stop_hook_active: true }) });
+		assert.equal(run.status, 0);
+		const head = git(session.repo, 'rev-parse', 'HEAD').trim();
+		assert.notEqual(head, session.base);
+		assert.notEqual(git(session.repo, 'log', '--format=%s', '-1').trim(), 'feat(x): work — green 1 (EVAL-1)');
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
+	});
+
+	test('should still commit and push when the metrics_none.md of the same transcript has an end line', () => {
+		const transcript = [userLine('start'), assistantLine(textBlock('wrote .agent-runs/metrics_none.md'))];
+		const session = createSession({ transcript });
+		const run = runStop(session, { input: JSON.stringify({ transcript_path: session.transcript, stop_hook_active: false }) });
+		assert.equal(run.status, 0);
+		const head = git(session.repo, 'rev-parse', 'HEAD').trim();
+		assert.notEqual(head, session.base);
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
+		assert.notEqual(git(session.repo, 'log', '--format=%s', '-1').trim(), 'feat(x): work — green 1 (EVAL-1)');
+	});
+
 	test('should push nothing when there is no commit after the eval base and nothing to stage under .agent-runs', () => {
 		const session = createSession({ metrics: null, work: false });
 		const run = runStop(session, { input: JSON.stringify({ transcript_path: join(session.home, 'missing.jsonl') }) });

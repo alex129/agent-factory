@@ -12,6 +12,7 @@ Most hooks need `bash` and `jq`; those that inspect a write or a command block i
 | `record-agent-session` | prompt submit, stop, sub-agent start and stop | every session |
 | `start-otel-receiver` | session start | every session |
 | `require-report` | sub-agent handback | every sub-agent except `Explore` |
+| `require-end` | stop | the main session |
 | `block-source-writes` | before a tool call | `leader` and every read-only role |
 | `block-non-progress-writes` | before a tool call | the read-only roles: `reviewer`, `reviewer-security`, `design-reviewer`, `finding-verifier`, `proposal-reviewer`, `revert-planner`, `deliverer`, `explore`, `verify-runner` |
 | `block-verification` | before a tool call | the read-only roles except `verify-runner` |
@@ -66,6 +67,10 @@ Implementer writes to test files or test support (`tests.support`, the unit and 
 ### `require-report`
 
 A sub-agent handback that does not follow the reply contract: the first line must be `<done|blocked|intent|APPROVED|CHANGES_REQUESTED> -> <path>`, the path a `.md` report under `.agent-runs/` that exists and is no longer `Status: in progress`, and the message at most five lines. This keeps the leader reading reports, not chat.
+
+### `require-end`
+
+A stop of the main session while `.agent-runs/metrics_none.md` exists with no line starting `end ` and the transcript mentions that file. It exits 2 with a reason naming the last phase with a `start` and no `end`, saying steps 7.5, 7.8, 8–9 and 10 run at every size and with every exemption, and to continue from that phase and write `end <reason>` at step 10 (`end early` or `end needs-decision` on a step-5 stop). It lets the stop through when `stop_hook_active` is true, when the metrics file is missing, when the transcript is missing or never mentions the file, and when `jq` is missing. It is declared in `global_stop_hooks` of `roles.yaml`.
 
 ### `record-agent-session` and `start-otel-receiver`
 
