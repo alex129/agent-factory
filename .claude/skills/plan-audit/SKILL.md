@@ -7,7 +7,7 @@ description: "Use when the plan of an exploration note (`.agent-runs/exploration
 
 The leader session runs this plan review over one exploration note, `.agent-runs/explorations/<slug>.md` (a working note, never committed), before its Linear issue is created: one reviewer pass, at most one artifact fix batch, and the verdict reported to the caller (step 5). The exploring session wrote the note; during this review the reviewer never edits it and the session applies no finding itself: the one fix batch (an implementer `artifact batch`) does. The reviewer has no Linear tools, so it reviews the note before the issue exists.
 
-The review belongs to the planning flow only. Implementation (`/task`, `task-runner`) never runs it: `.claude/agent-modes/leader/plan.md` › Query the graph, then explore before planning re-verifies the plan's facts against HEAD on its own.
+The review belongs to the planning flow only. Implementation (`/task`, `task-runner`) never runs it: `.claude/agent-modes/leader/plan.md` › Explore before planning re-verifies the plan's facts against HEAD on its own.
 
 ## Contexts
 
@@ -47,7 +47,7 @@ Build one context digest for the reviewer:
 - `## Conventions` — `None`. The reviewer does not check environment conventions: the implementation flow applies them.
 - `## Skills` — exactly these, the proposal batch skills of `.agent-factory/core/roles.yaml`:
   `.claude/skills/explore/SKILL.md`
-- `## Location knowledge` — the graph queries and reads already done for this plan, reduced to paths and edges, or `N/A`.
+- `## Location knowledge` — the searches and reads already done for this plan, reduced to paths and edges, or `N/A`.
 
 Launch the `proposal-reviewer` with the digest and this block:
 

@@ -15,6 +15,7 @@ import {
 	renderProjectSlots,
 	renderProjectTokens,
 	resolveProjectKey,
+	retiredKeyHint,
 } from './project-binding.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -64,9 +65,10 @@ function placeholderSources(repoRoot) {
 export function checkBindingPlaceholders(repoRoot, binding) {
 	return placeholderSources(repoRoot)
 		.flatMap(({ file, text }) => findMissingProjectKeys(text, binding, file, PROJECT_BLOCK_RENDERERS))
-		.map(
-			({ file, key }) =>
-				`${file}: cannot resolve {{project:${key}}}: add \`${key}\` to harness/project.yaml, or guard the line with {{project-if:${key}}}`,
+		.map(({ file, key }) =>
+			retiredKeyHint(key) === undefined
+				? `${file}: cannot resolve {{project:${key}}}: add \`${key}\` to harness/project.yaml, or guard the line with {{project-if:${key}}}`
+				: `${file}: cannot resolve {{project:${key}}}: \`${key}\` is ${retiredKeyHint(key)}`,
 		);
 }
 

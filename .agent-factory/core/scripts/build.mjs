@@ -7,6 +7,7 @@ import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import {
 	assertTokensResolved,
 	environmentsByTasksRank,
+	findMissingProjectKeys,
 	HARNESS_ENVIRONMENT_ID,
 	HARNESS_ENVIRONMENT_PATHS,
 	loadProjectBinding,
@@ -14,6 +15,7 @@ import {
 	renderProjectSlots,
 	renderProjectTokens,
 	resolveProjectKey,
+	retiredKeyHint,
 } from './project-binding.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -37,11 +39,46 @@ export function coreDirOf(repoRoot) {
 	return fs.existsSync(installed) ? installed : path.join(repoRoot, CORE_DIR_NAME);
 }
 
+export function markdownFilesIn(dir) {
+	return fs.existsSync(dir) ? readDirFiles(dir, '').filter((entry) => entry.path.endsWith('.md')) : [];
+}
+
+export function coreTextDirectories(rolesDir, skillsDir, join = path.join) {
+	return [rolesDir, ...PROCESS_SKILLS.map((name) => join(skillsDir, name))];
+}
+
+function placeholderSources(repoRoot) {
+	const coreDir = coreDirOf(repoRoot);
+	const directories = [
+		...coreTextDirectories(path.join(coreDir, 'roles'), path.join(coreDir, 'skills')),
+		path.join(repoRoot, 'harness', 'rules'),
+		path.join(repoRoot, PROJECT_SLOTS_DIR),
+	];
+	const instructions = path.join(repoRoot, 'harness', 'instructions.md');
+	const files = [
+		...directories.flatMap((dir) => markdownFilesIn(dir).map((entry) => path.join(dir, entry.path))),
+		...(fs.existsSync(instructions) ? [instructions] : []),
+	];
+	return files.map((file) => ({ file: path.relative(repoRoot, file).split(path.sep).join('/'), text: fs.readFileSync(file, 'utf8') }));
+}
+
+export function checkBindingPlaceholders(repoRoot, binding) {
+	return placeholderSources(repoRoot)
+		.flatMap(({ file, text }) => findMissingProjectKeys(text, binding, file, PROJECT_BLOCK_RENDERERS))
+		.map(({ file, key }) =>
+			retiredKeyHint(key) === undefined
+				? `${file}: cannot resolve {{project:${key}}}: add \`${key}\` to harness/project.yaml, or guard the line with {{project-if:${key}}}`
+				: `${file}: cannot resolve {{project:${key}}}: \`${key}\` is ${retiredKeyHint(key)}`,
+		);
+}
+
+function collisionError(kind, names) {
+	return new Error(`${kind} name collision: ${names.join(', ')} exists in both the core and the project\nFix: rename the project ${kind}`);
+}
+
 export function assertNoSourceCollision(kind, coreNames, projectNames) {
 	const shared = coreNames.filter((name) => projectNames.includes(name));
-	if (shared.length > 0) {
-		throw new Error(`${kind} name collision: ${shared.join(', ')} exists in both the core and the project; rename the project ${kind}`);
-	}
+	if (shared.length > 0) throw collisionError(kind, shared);
 }
 
 function hookNamesIn(dir) {
@@ -57,10 +94,33 @@ function skillNamesIn(dir) {
 	return fs.readdirSync(dir).filter((name) => fs.statSync(path.join(dir, name)).isDirectory());
 }
 
-function assertSourceRootsDisjoint(repoRoot) {
+export function sourceCollisions(repoRoot) {
 	const coreDir = coreDirOf(repoRoot);
-	assertNoSourceCollision('skill', skillNamesIn(path.join(coreDir, 'skills')), skillNamesIn(path.join(repoRoot, PROJECT_SKILLS_DIR)));
-	assertNoSourceCollision('hook', hookNamesIn(path.join(coreDir, 'hooks')), hookNamesIn(path.join(repoRoot, PROJECT_HOOKS_DIR)));
+	const kinds = [
+		{ kind: 'skill', coreNames: skillNamesIn(path.join(coreDir, 'skills')), projectDir: PROJECT_SKILLS_DIR, namesIn: skillNamesIn, suffix: '' },
+		{
+			kind: 'hook',
+			coreNames: hookNamesIn(path.join(coreDir, 'hooks')),
+			projectDir: PROJECT_HOOKS_DIR,
+			namesIn: hookNamesIn,
+			suffix: HOOK_EXTENSION,
+		},
+	];
+	return kinds.flatMap(({ kind, coreNames, projectDir, namesIn, suffix }) =>
+		namesIn(path.join(repoRoot, projectDir))
+			.filter((name) => coreNames.includes(name))
+			.map((name) => ({ kind, name, path: path.join(projectDir, `${name}${suffix}`) })),
+	);
+}
+
+function assertSourceRootsDisjoint(repoRoot) {
+	const collisions = sourceCollisions(repoRoot);
+	if (collisions.length === 0) return;
+	const { kind } = collisions[0];
+	throw collisionError(
+		kind,
+		collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name),
+	);
 }
 
 export function readCoreHashes(projectRoot) {
@@ -457,7 +517,6 @@ function environmentsWithHarness(binding) {
 	const { harness } = binding.tests.verification;
 	if (harness === undefined) return binding.environments;
 	const environment = harnessEnvironmentOf(binding);
-	if (environment === undefined) throw new Error('project binding: harness.docs is missing, required when tests.verification.harness is set');
 	const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, 'harness scripts');
 	return [...binding.environments, { ...environment, test_command: harness, checks: [harness, lint] }];
 }

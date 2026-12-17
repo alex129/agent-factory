@@ -7625,7 +7625,14 @@ var BINDING_SCHEMA = shape({
   tests: TESTS_SCHEMA,
   migrations: MIGRATIONS_SCHEMA,
   ci: shape({ forge: STRING, forge_connector: STRING }),
-  graph: OBJECT,
+  graph: optional(
+    strictShape({
+      setup: optional(STRING),
+      install: optional(STRING),
+      install_fallback: optional(STRING),
+      covers: optional(STRING)
+    })
+  ),
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },
@@ -7635,11 +7642,11 @@ var BINDING_SCHEMA = shape({
     issue_prefix: STRING,
     connector: STRING,
     project: { ...STRING, optional: true },
-    read: { ...STRING, optional: true },
-    children: { ...STRING, optional: true },
-    find: { ...STRING, optional: true },
-    set_state: { ...STRING, optional: true },
-    create: { ...STRING, optional: true }
+    read: STRING,
+    children: STRING,
+    find: STRING,
+    set_state: STRING,
+    create: STRING
   }),
   reports: shape({ templates: shape({ doubt: STRING }) }),
   telemetry: shape({ receiver_id: STRING, events_log: STRING })
@@ -7657,7 +7664,10 @@ var RETIRED_KEYS = [
   { key: "tests.verification.stub_search_roots", hint: "removed: the stub search reads `code_roots`" },
   { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
   { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
-  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" }
+  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
+  { key: "graph.unpack", renamedTo: "graph.setup" },
+  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" }
 ];
 var UNKNOWN_KEY_HINTS = Object.fromEntries(
   RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
@@ -7666,6 +7676,7 @@ var MISSING_KEY_HINTS = {
   "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
   "reports.templates.doubt": "add reports.templates.doubt; see the template project.yaml"
 };
+var HARNESS_DOCS_FIX = "add harness.docs (path: .agent-factory/core/, read_in_full: [README.md]) to harness/project.yaml; `agent-factory update` adds it when the harness section is missing";
 var TYPE_NAMES = {
   string: "a string",
   number: "a number",
@@ -7755,7 +7766,16 @@ function validateProjectBinding(binding) {
   if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
   const problems = [];
   validateAgainst(binding, BINDING_SCHEMA, "", problems);
-  if (problems.length > 0) throw new Error(problems.join("\n"));
+  const fixes = [];
+  if (binding.tests?.verification?.harness !== void 0 && binding.harness === void 0) {
+    problems.push(bindingError("harness.docs", "is missing, required when tests.verification.harness is set").message);
+    fixes.push(HARNESS_DOCS_FIX);
+  }
+  if (problems.length > 0) {
+    const error = new Error(problems.join("\n"));
+    if (fixes.length > 0) error.fix = fixes.join("\n");
+    throw error;
+  }
   assertNoTomlBreakingValue(binding, "");
 }
 function holdsReference(value) {
@@ -7841,11 +7861,17 @@ function childOf(value, segment) {
   }
   return { found: false };
 }
+var MissingProjectKeyError = class extends Error {
+  constructor(key) {
+    super(`unknown project key "${key}"`);
+    this.key = key;
+  }
+};
 function resolveProjectKey(binding, dottedKey) {
   let value = binding;
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
-    if (!step.found) throw new Error(`unknown project key "${dottedKey}"`);
+    if (!step.found) throw new MissingProjectKeyError(dottedKey);
     value = step.child;
   }
   if (isScalar(value)) return String(value);

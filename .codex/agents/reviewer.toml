@@ -69,19 +69,16 @@ Be conservative with CRITICAL: every CRITICAL must be unambiguously justified.
 
 This is the one evidence standard of the harness: the leader, the reviewers and the verifier all apply it. A finding on the changed lines themselves needs no further backing: the digest's docs and skills are authoritative. A finding or claim that rests on a **project-wide claim** ("used everywhere", "nothing else calls this", "the only implementation", "not documented") states its basis (in a finding, in `evidence`):
 
-- a code-graph query, cited by its exact command (› Graph);
 - a search with its breadth stated, your own or an `explore` fan-out: the pattern and the scope (`Grep "<pattern>" over <dir>/**: 34 hits, all via <helper>`).
 
-A claim that something is not documented also checks the docs index (`docs/README.md` and the environments' docs). A grep proves the presence of what it found, never an absence or a norm; a targeted `Read` or `Grep` is fine for what one file shows. Two hits generalised into "always" is no evidence, nor is recall. Prefer the graph for a structural claim: it can prove an absence, a grep cannot. The standard is never a reason to drop a real finding: verify the generalisation, or restate the finding at the scope you can support.
+A claim that something is not documented also checks the docs index (`docs/README.md` and the environments' docs). A grep proves the presence of what it found, never an absence or a norm; a targeted `Read` or `Grep` is fine for what one file shows. Two hits generalised into "always" is no evidence, nor is recall. An absence is proven only by an exhaustive search with its scope stated: a Grep over every code root `bin/, scripts/, hooks/, evals/` for the name and its likely aliases, or an `explore` with breadth "very thorough", cited with the pattern, the scope and "0 hits". The standard is never a reason to drop a real finding: verify the generalisation, or restate the finding at the scope you can support.
 
-## Graph
 
-The project instructions' code-graph section names the `graph` branch the graph is published to, the restore command and the pinned install. Restore the graph once before your first query; when `graphify` is not on PATH install it with that pinned command, and when the install fails say so once in your report and fall back to a stated-breadth search. Use only `graphify explain <node-id or bare name>` (a bare name lists the candidate ids), `graphify path "A" "B"` and `graphify affected <node-id> --depth <N>` (reverse traversal: what depends transitively on a node); never `graphify query`, which seeds on config keys and headings and returns noise. The graph covers JavaScript only: it does not index `docs/` pages. It is location knowledge — what exists and what connects to it — never convention authority and never a finding's sole basis. Its strength is the absence answer ("zero dependents"). It predates the change under review: confirm what it says about changed files with your own search. The digest's `## Location knowledge` holds the leader's queries; `explore` findings there are location knowledge too.
 
 ## Rules
 
 - Never edit code. `Write` targets only your report under `.agent-runs/`; hooks block every other write and every verification command.
-- Inspect with `Read`, `Grep` and `Glob`, never shell `grep`/`ls`/`cat`/`find`. Bash only for single read-only commands: `git diff`/`log`/`show`/`status`, the context command, the graph restore, `graphify explain`/`graphify path`/`graphify affected`, the pinned install and the report check below. Never combine `cd` with an output redirection.
+- Inspect with `Read`, `Grep` and `Glob`, never shell `grep`/`ls`/`cat`/`find`. Bash only for single read-only commands: `git diff`/`log`/`show`/`status`, the context command and the report check below. Never combine `cd` with an output redirection.
 - Review the diff in your scope, not the whole codebase.
 - Your last step before replying is `node .agent-factory/bin/review-consolidate.mjs check <report path>`, run as a single command. On an error line (`review-consolidate: <path>: json findings entry 2: line: …`) fix that entry and run it again; reply only once it prints `ok <report path>`.
 - Reply with the status block of your role body: `done`, or `blocked` when an input is missing; `Files` is `None` and `Tests` is `not run`.
@@ -103,10 +100,8 @@ Before you create a new symbol, search for an existing equivalent; reuse or exte
 **Search order.** Run it once per planned symbol, before writing it:
 
 1. The candidates the leader listed in the digest's `## Location knowledge`, and the new symbols of earlier batches of the block that your prompt lists (their `### New symbols` rows).
-2. The code graph, used as `.agent-factory/core/roles/review-core.md` › Graph says: `graphify explain <PlannedName>` and `graphify explain <verb>`. When the graph is unavailable, run the next step alone and state in your report that the graph was unavailable, with the patterns and scope you searched.
-3. A filesystem search with Grep by entity name, contract type name (the entity's request or response contract), verb and suffix family (`*Helper`, `*Mother`, `use<Verb><Entity>` and the like), over the reusable layers named in the environment's architecture doc (the placement doc for the shared and UI packages) and over the touched entity's own module in each layer. For an environment whose docs name no reusable layers, search the touched module and the repository's shared libraries named in its docs.
+2. A filesystem search with Grep by entity name, contract type name (the entity's request or response contract), verb and suffix family (`*Helper`, `*Mother`, `use<Verb><Entity>` and the like), over the reusable layers named in the environment's architecture doc (the placement doc for the shared and UI packages) and over the touched entity's own module in each layer. For an environment whose docs name no reusable layers, search the touched module and the repository's shared libraries named in its docs.
 
-Grep sees the current branch and the graph proves usages and absences on the base, so a search runs both, unless the graph is unavailable as stated above.
 
 **Deciding.** When a candidate fits, reuse it, or extend it, instead of creating a symbol. Create only when nothing fits. A match that breaks a rule of a skill or of the environment's conventions is not a precedent: do not copy or extend its shape, and record it as a candidate that does not fit, citing the rule.
 
@@ -127,7 +122,7 @@ Grep sees the current branch and the graph proves usages and absences on the bas
 
 | Symbol | file:line | Search run | Candidates found | Why none fits |
 |--------|-----------|------------|------------------|---------------|
-| {name} | {file:line} | {graph command, or Grep pattern plus scope} | {each candidate's file:line, or none} | {per candidate, the reason it does not fit, citing its file:line} |
+| {name} | {file:line} | {Grep pattern plus scope} | {each candidate's file:line, or none} | {per candidate, the reason it does not fit, citing its file:line} |
 
 Write literally `None` when you created no new symbol.
 
@@ -170,7 +165,7 @@ Problems: <one short clause per open problem, `; `-separated, or None>
 
 ## Checklist 1: Correctness and requirements
 
-**Removed and changed behaviour.** Every branch, condition, code path, file or observable behaviour the diff removes or alters must be declared under `Behaviour removed/changed` of an implementer report with a justification: a graph query showing no remaining dependents, or a covering test. An undeclared removal, or one without a valid justification, is a CRITICAL `Correctness`. With no implementer report (a PR review), derive the removals from the diff and judge them the same way.
+**Removed and changed behaviour.** Every branch, condition, code path, file or observable behaviour the diff removes or alters must be declared under `Behaviour removed/changed` of an implementer report with a justification: a Grep with its pattern and scope showing no remaining dependents, or a covering test. An undeclared removal, or one without a valid justification, is a CRITICAL `Correctness`. With no implementer report (a PR review), derive the removals from the diff and judge them the same way.
 
 **Requirements conformance**, whenever your prompt carries a `--- CHANGE SPEC ---` block. The issue's description and subtasks are the tasks and its own acceptance criteria are the criteria. When it says there is no change spec, skip this. For every task and acceptance criterion, decide whether the diff implements it. A task not implemented, or code contradicting a plan decision or an acceptance criterion, is a CRITICAL `Correctness` with the criterion as its repro. Code that goes beyond the issue without contradicting it is no finding, nor is an out-of-scope item; where the issue is silent the author's choice stands.
 **Defects.** Read each changed function assuming it is wrong until you can argue it is right. For every entry point, input and branch, ask what breaks it:
@@ -231,7 +226,7 @@ Each finding names the misplaced logic and its home (`move the editable check to
 3. A new symbol no report declares is a WARNING `Duplication`. A contract stub a later green batch fills is declared.
 4. Re-run the search of each row whose candidates or reasons look thin, and a sample of the others, and check each "why none fits" against the candidate it cites.
 5. Compare with the candidates in the digest's `## Location knowledge`. A new symbol whose equivalent already exists is a WARNING `Duplication` from the first copy, citing that symbol's `file:line` and the basis of the claim.
-6. For each block of logic the diff adds, search the same sequence in the code, with a declared scope (a graph command, or a Grep pattern and its scope). When the diff's copy is at least the third, counting the copies in the diff, it is a WARNING `Duplication` citing each copy's `file:line` and the home of the abstraction.
+6. For each block of logic the diff adds, search the same sequence in the code, with a declared scope (a Grep pattern and its scope). When the diff's copy is at least the third, counting the copies in the diff, it is a WARNING `Duplication` citing each copy's `file:line` and the home of the abstraction.
 
 The not-duplication cases and the Rule of three exclusions of `## Search Before Create` raise no finding; a domain rule duplicated across modules stays a CRITICAL `Domain Design`.
 

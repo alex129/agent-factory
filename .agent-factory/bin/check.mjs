@@ -7417,6 +7417,7 @@ var TOML_BREAKING_SEQUENCE = "'''";
 var PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
 var PROJECT_BLOCK_LINE = /^\{\{project-block:(.*)\}\}$/;
 var PROJECT_IF_LINE = /^(\s*)\{\{project-if:([^}]*)\}\} (.*)$/;
+var PROJECT_UNLESS_LINE = /^(\s*)\{\{project-unless:([^}]*)\}\} (.*)$/;
 var PROJECT_SLOT_TOKEN = /\{\{project-slot:([a-z0-9-]+)\}\}/g;
 var PROJECT_SLOT_LINE = /^\s*\{\{project-slot:([a-z0-9-]+)\}\}\s*$/;
 var ANY_TOKEN = /\{\{[^{}]*\}\}/g;
@@ -7522,7 +7523,14 @@ var BINDING_SCHEMA = shape({
   tests: TESTS_SCHEMA,
   migrations: MIGRATIONS_SCHEMA,
   ci: shape({ forge: STRING, forge_connector: STRING }),
-  graph: OBJECT,
+  graph: optional(
+    strictShape({
+      setup: optional(STRING),
+      install: optional(STRING),
+      install_fallback: optional(STRING),
+      covers: optional(STRING)
+    })
+  ),
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },
@@ -7532,11 +7540,11 @@ var BINDING_SCHEMA = shape({
     issue_prefix: STRING,
     connector: STRING,
     project: { ...STRING, optional: true },
-    read: { ...STRING, optional: true },
-    children: { ...STRING, optional: true },
-    find: { ...STRING, optional: true },
-    set_state: { ...STRING, optional: true },
-    create: { ...STRING, optional: true }
+    read: STRING,
+    children: STRING,
+    find: STRING,
+    set_state: STRING,
+    create: STRING
   }),
   reports: shape({ templates: shape({ doubt: STRING }) }),
   telemetry: shape({ receiver_id: STRING, events_log: STRING })
@@ -7554,15 +7562,22 @@ var RETIRED_KEYS = [
   { key: "tests.verification.stub_search_roots", hint: "removed: the stub search reads `code_roots`" },
   { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
   { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
-  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" }
+  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
+  { key: "graph.unpack", renamedTo: "graph.setup" },
+  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" }
 ];
 var UNKNOWN_KEY_HINTS = Object.fromEntries(
   RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
 );
+function retiredKeyHint(key) {
+  return UNKNOWN_KEY_HINTS[key];
+}
 var MISSING_KEY_HINTS = {
   "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
   "reports.templates.doubt": "add reports.templates.doubt; see the template project.yaml"
 };
+var HARNESS_DOCS_FIX = "add harness.docs (path: .agent-factory/core/, read_in_full: [README.md]) to harness/project.yaml; `agent-factory update` adds it when the harness section is missing";
 var TYPE_NAMES = {
   string: "a string",
   number: "a number",
@@ -7652,7 +7667,16 @@ function validateProjectBinding(binding) {
   if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
   const problems = [];
   validateAgainst(binding, BINDING_SCHEMA, "", problems);
-  if (problems.length > 0) throw new Error(problems.join("\n"));
+  const fixes = [];
+  if (binding.tests?.verification?.harness !== void 0 && binding.harness === void 0) {
+    problems.push(bindingError("harness.docs", "is missing, required when tests.verification.harness is set").message);
+    fixes.push(HARNESS_DOCS_FIX);
+  }
+  if (problems.length > 0) {
+    const error = new Error(problems.join("\n"));
+    if (fixes.length > 0) error.fix = fixes.join("\n");
+    throw error;
+  }
   assertNoTomlBreakingValue(binding, "");
 }
 function holdsReference(value) {
@@ -7735,11 +7759,17 @@ function childOf(value, segment) {
   }
   return { found: false };
 }
+var MissingProjectKeyError = class extends Error {
+  constructor(key) {
+    super(`unknown project key "${key}"`);
+    this.key = key;
+  }
+};
 function resolveProjectKey(binding, dottedKey) {
   let value = binding;
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
-    if (!step.found) throw new Error(`unknown project key "${dottedKey}"`);
+    if (!step.found) throw new MissingProjectKeyError(dottedKey);
     value = step.child;
   }
   if (isScalar(value)) return String(value);
@@ -7781,12 +7811,12 @@ function isNonEmpty(value) {
   if (isPlainObject(value)) return Object.keys(value).length > 0;
   return true;
 }
-function projectKeyIsFilled(binding, dottedKey, file) {
+function projectKeyIsFilled(binding, dottedKey, file, tokenName) {
   let value = binding;
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
     if (!step.found) {
-      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw new Error(`${file}: unknown project key {{project-if:${dottedKey}}}`);
+      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}`);
       return false;
     }
     value = step.child;
@@ -7798,7 +7828,12 @@ function renderProjectBlocks(text, binding, blockRenderers, file) {
     const conditional = line.match(PROJECT_IF_LINE);
     if (conditional !== null) {
       const [, indent, dottedKey, rest] = conditional;
-      return projectKeyIsFilled(binding, dottedKey, file) ? [`${indent}${rest}`] : [];
+      return projectKeyIsFilled(binding, dottedKey, file, "project-if") ? [`${indent}${rest}`] : [];
+    }
+    const negated = line.match(PROJECT_UNLESS_LINE);
+    if (negated !== null) {
+      const [, indent, dottedKey, rest] = negated;
+      return projectKeyIsFilled(binding, dottedKey, file, "project-unless") ? [] : [`${indent}${rest}`];
     }
     const match = line.trim().match(PROJECT_BLOCK_LINE);
     if (match === null) return [line];
@@ -7806,6 +7841,31 @@ function renderProjectBlocks(text, binding, blockRenderers, file) {
     if (!Object.hasOwn(blockRenderers, name)) throw new Error(`${file}: unknown project block {{project-block:${name}}}`);
     return [indentBlock(blockRenderers[name](binding), leadingWhitespace(line))];
   }).join("\n");
+}
+function missingKeyOf(read, token, file) {
+  try {
+    read();
+    return [];
+  } catch (error) {
+    if (error instanceof MissingProjectKeyError) return [error.key];
+    throw new Error(`${file}: cannot resolve ${token}: ${error.message}`);
+  }
+}
+function findMissingProjectKeys(text, binding, file, blockRenderers = {}) {
+  const lines = text.split("\n").flatMap((line) => {
+    const conditional = line.match(PROJECT_IF_LINE);
+    if (conditional !== null) return projectKeyIsFilled(binding, conditional[2], file, "project-if") ? [conditional[3]] : [];
+    const negated = line.match(PROJECT_UNLESS_LINE);
+    if (negated !== null) return projectKeyIsFilled(binding, negated[2], file, "project-unless") ? [] : [negated[3]];
+    return [line];
+  });
+  const tokenKeys = lines.flatMap((line) => [...line.matchAll(PROJECT_TOKEN)].map((match) => match[1]));
+  const blockKeys = lines.flatMap((line) => {
+    const name = line.trim().match(PROJECT_BLOCK_LINE)?.[1];
+    return name !== void 0 && Object.hasOwn(blockRenderers, name) ? missingKeyOf(() => blockRenderers[name](binding), `{{project-block:${name}}}`, file) : [];
+  });
+  const keys = [...tokenKeys.flatMap((key) => missingKeyOf(() => resolveProjectKey(binding, key), `{{project:${key}}}`, file)), ...blockKeys];
+  return [...new Set(keys)].map((key) => ({ file, key }));
 }
 function findUnresolvedTokens(text) {
   return text.match(ANY_TOKEN) ?? [];
@@ -7844,11 +7904,34 @@ function coreDirOf(repoRoot) {
   const installed = path2.join(repoRoot, INSTALLED_CORE_DIR);
   return fs2.existsSync(installed) ? installed : path2.join(repoRoot, CORE_DIR_NAME);
 }
-function assertNoSourceCollision(kind, coreNames, projectNames) {
-  const shared = coreNames.filter((name) => projectNames.includes(name));
-  if (shared.length > 0) {
-    throw new Error(`${kind} name collision: ${shared.join(", ")} exists in both the core and the project; rename the project ${kind}`);
-  }
+function markdownFilesIn(dir) {
+  return fs2.existsSync(dir) ? readDirFiles(dir, "").filter((entry) => entry.path.endsWith(".md")) : [];
+}
+function coreTextDirectories(rolesDir, skillsDir, join = path2.join) {
+  return [rolesDir, ...PROCESS_SKILLS.map((name) => join(skillsDir, name))];
+}
+function placeholderSources(repoRoot) {
+  const coreDir = coreDirOf(repoRoot);
+  const directories = [
+    ...coreTextDirectories(path2.join(coreDir, "roles"), path2.join(coreDir, "skills")),
+    path2.join(repoRoot, "harness", "rules"),
+    path2.join(repoRoot, PROJECT_SLOTS_DIR)
+  ];
+  const instructions = path2.join(repoRoot, "harness", "instructions.md");
+  const files = [
+    ...directories.flatMap((dir) => markdownFilesIn(dir).map((entry) => path2.join(dir, entry.path))),
+    ...fs2.existsSync(instructions) ? [instructions] : []
+  ];
+  return files.map((file) => ({ file: path2.relative(repoRoot, file).split(path2.sep).join("/"), text: fs2.readFileSync(file, "utf8") }));
+}
+function checkBindingPlaceholders(repoRoot, binding) {
+  return placeholderSources(repoRoot).flatMap(({ file, text }) => findMissingProjectKeys(text, binding, file, PROJECT_BLOCK_RENDERERS)).map(
+    ({ file, key }) => retiredKeyHint(key) === void 0 ? `${file}: cannot resolve {{project:${key}}}: add \`${key}\` to harness/project.yaml, or guard the line with {{project-if:${key}}}` : `${file}: cannot resolve {{project:${key}}}: \`${key}\` is ${retiredKeyHint(key)}`
+  );
+}
+function collisionError(kind, names) {
+  return new Error(`${kind} name collision: ${names.join(", ")} exists in both the core and the project
+Fix: rename the project ${kind}`);
 }
 function hookNamesIn(dir) {
   if (!fs2.existsSync(dir)) return [];
@@ -7858,10 +7941,30 @@ function skillNamesIn(dir) {
   if (!fs2.existsSync(dir)) return [];
   return fs2.readdirSync(dir).filter((name) => fs2.statSync(path2.join(dir, name)).isDirectory());
 }
-function assertSourceRootsDisjoint(repoRoot) {
+function sourceCollisions(repoRoot) {
   const coreDir = coreDirOf(repoRoot);
-  assertNoSourceCollision("skill", skillNamesIn(path2.join(coreDir, "skills")), skillNamesIn(path2.join(repoRoot, PROJECT_SKILLS_DIR)));
-  assertNoSourceCollision("hook", hookNamesIn(path2.join(coreDir, "hooks")), hookNamesIn(path2.join(repoRoot, PROJECT_HOOKS_DIR)));
+  const kinds = [
+    { kind: "skill", coreNames: skillNamesIn(path2.join(coreDir, "skills")), projectDir: PROJECT_SKILLS_DIR, namesIn: skillNamesIn, suffix: "" },
+    {
+      kind: "hook",
+      coreNames: hookNamesIn(path2.join(coreDir, "hooks")),
+      projectDir: PROJECT_HOOKS_DIR,
+      namesIn: hookNamesIn,
+      suffix: HOOK_EXTENSION
+    }
+  ];
+  return kinds.flatMap(
+    ({ kind, coreNames, projectDir, namesIn, suffix }) => namesIn(path2.join(repoRoot, projectDir)).filter((name) => coreNames.includes(name)).map((name) => ({ kind, name, path: path2.join(projectDir, `${name}${suffix}`) }))
+  );
+}
+function assertSourceRootsDisjoint(repoRoot) {
+  const collisions = sourceCollisions(repoRoot);
+  if (collisions.length === 0) return;
+  const { kind } = collisions[0];
+  throw collisionError(
+    kind,
+    collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name)
+  );
 }
 function readCoreHashes(projectRoot) {
   const entries = readDirFiles(path2.join(projectRoot, INSTALLED_CORE_DIR), "").map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
@@ -8177,7 +8280,6 @@ function environmentsWithHarness(binding) {
   const { harness } = binding.tests.verification;
   if (harness === void 0) return binding.environments;
   const environment = harnessEnvironmentOf(binding);
-  if (environment === void 0) throw new Error("project binding: harness.docs is missing, required when tests.verification.harness is set");
   const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, "harness scripts");
   return [...binding.environments, { ...environment, test_command: harness, checks: [harness, lint] }];
 }
@@ -9120,7 +9222,6 @@ if (isMain()) {
 
 // scripts/check.mjs
 var SKILLS_DIR = ".agents/skills";
-var MARKDOWN_EXTENSION = ".md";
 var YAML_EXTENSION = ".yaml";
 var MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
 var PATH_SEPARATOR = "/";
@@ -9211,17 +9312,18 @@ var CORE_LAYOUT_PATHS = /* @__PURE__ */ new Set([
 function isCoreLayoutPath(term) {
   return CORE_LAYOUT_PATHS.has(term.startsWith("./") ? term.slice(2) : term);
 }
+function isRootPath(term) {
+  return term === "." || term === "./";
+}
 function projectTermsOf(binding) {
-  const environmentTerms = binding.environments.flatMap((environment) => [...environment.paths, environment.docs.path]).filter((term) => !isCoreLayoutPath(term));
+  const environmentTerms = binding.environments.flatMap((environment) => [...environment.paths, environment.docs.path]).filter((term) => !isCoreLayoutPath(term) && !isRootPath(term));
   return [.../* @__PURE__ */ new Set([binding.product.name, binding.tracker.issue_prefix, binding.tracker.name, ...environmentTerms])];
 }
 function toolchainTermsOf(binding) {
   return [binding.toolchain.package_manager, binding.toolchain.unit_test_runner];
 }
 function markdownFilesUnder(repoRoot, relativeDir) {
-  const dir = path3.join(repoRoot, relativeDir);
-  if (!fs3.existsSync(dir)) return [];
-  return fs3.readdirSync(dir, { recursive: true }).filter((entry) => entry.endsWith(MARKDOWN_EXTENSION)).map((entry) => path3.posix.join(relativeDir, entry.split(path3.sep).join("/")));
+  return markdownFilesIn(path3.join(repoRoot, relativeDir)).map((entry) => path3.posix.join(relativeDir, entry.path));
 }
 function coreLayout(repoRoot) {
   const coreDir = path3.relative(repoRoot, coreDirOf(repoRoot)).split(path3.sep).join(PATH_SEPARATOR);
@@ -9237,9 +9339,7 @@ function providerFiles(repoRoot, providersDir) {
   return fs3.readdirSync(dir).filter((entry) => entry.endsWith(YAML_EXTENSION)).sort().map((entry) => path3.posix.join(providersDir, entry));
 }
 function genericTextFiles(repoRoot, layout) {
-  const markdownFiles = [layout.roles, ...PROCESS_SKILLS.map((name) => path3.posix.join(layout.skills, name))].flatMap(
-    (dir) => markdownFilesUnder(repoRoot, dir)
-  );
+  const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path3.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
   return [...markdownFiles, ...providerFiles(repoRoot, layout.providers)];
 }
 function escapeRegExp2(text) {
@@ -9277,6 +9377,12 @@ function runChecks(repoRoot, { log = console.log, error = console.error } = {}) 
     error(`harness:check found ${INSTALLED_CORE_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
     for (const problem of coreProblems) error(`  - ${problem}`);
     error("Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core.");
+    return false;
+  }
+  const unresolved = checkBindingPlaceholders(repoRoot, loadProjectBinding(repoRoot));
+  if (unresolved.length > 0) {
+    error("harness:check found project keys the core text uses that harness/project.yaml lacks:");
+    for (const problem of unresolved) error(`  - ${problem}`);
     return false;
   }
   const manifest = buildManifest(repoRoot);

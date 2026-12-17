@@ -37,7 +37,7 @@ import {
 	ruleAppsFromBinding,
 } from './build.mjs';
 import * as buildModule from './build.mjs';
-import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
+import { createProject, FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import * as projectBindingModule from './project-binding.mjs';
 import {
 	assertTokensResolved,
@@ -909,6 +909,56 @@ describe('conditional project lines', () => {
 			failureMessage(() => render('{{project-if:tests.verification.burn_in_web}} Run it.', declaredBinding())),
 			['agent-factory/roles/demo.md', 'tests.verification.burn_in_web'],
 		);
+	});
+
+	test('should keep the rest of the line without its prefix when a project-unless key is empty', () => {
+		assert.deepEqual(
+			outcome(() => render('Head\n{{project-unless:empty.value}} Do it directly.\nTail')),
+			{ value: 'Head\nDo it directly.\nTail' },
+		);
+	});
+
+	test('should keep the indented line without its prefix when a project-unless key is an empty list', () => {
+		assert.deepEqual(
+			outcome(() => render('Head\n  {{project-unless:empty.list}} Do it directly.\nTail')),
+			{ value: 'Head\n  Do it directly.\nTail' },
+		);
+	});
+
+	test('should keep the line when a project-unless key of the schema is absent from the binding', () => {
+		const target = declaredBinding();
+		delete target.tests.verification.dist_build;
+		assert.deepEqual(
+			outcome(() => render('Head\n{{project-unless:tests.verification.dist_build}} Skip it.\nTail', target)),
+			{ value: 'Head\nSkip it.\nTail' },
+		);
+	});
+
+	test('should drop the line when a project-unless key is filled', () => {
+		assert.deepEqual(
+			outcome(() => render('Head\n{{project-unless:filled.value}} Do it directly.\nTail')),
+			{ value: 'Head\nTail' },
+		);
+	});
+
+	test('should drop the line when a project-unless key is a filled list', () => {
+		assert.deepEqual(
+			outcome(() => render('Head\n  {{project-unless:filled.list}} Do it directly.\nTail')),
+			{ value: 'Head\nTail' },
+		);
+	});
+
+	test('should fail naming project-unless, the file and the key when the key is not in the schema', () => {
+		assertFailureNames(
+			failureMessage(() => render('{{project-unless:tests.verification.burn_in_web}} Run it.', declaredBinding())),
+			['agent-factory/roles/demo.md', 'tests.verification.burn_in_web', 'project-unless'],
+		);
+	});
+
+	test('should keep naming project-if and not project-unless when a project-if key is not in the schema', () => {
+		const message = failureMessage(() => render('{{project-if:tests.verification.burn_in_web}} Run it.', declaredBinding()));
+		assert.ok(message.includes('project-if'), message);
+		assert.ok(!message.includes('project-unless'), message);
 	});
 
 	test('should fail the build naming the key when a role holds a project-if line on a key outside the schema', () => {
@@ -2925,6 +2975,218 @@ describe('migrateBindingText', () => {
 			assert.deepEqual(changes, ['removed tests.red']);
 		});
 	});
+
+	describe('the graph section', () => {
+		function graphBinding(lines) {
+			return ['graph:', ...lines.map((line) => `  ${line}`), 'note: x', ''].join('\n');
+		}
+
+		test('should drop every none key and the whole section and report each when no key holds a real setup or install', () => {
+			const binding = graphBinding(['setup: none', 'install: none', 'install_fallback: none', 'covers: none']);
+			const { text, changes } = migrate(binding, 'reports: {}\n');
+			assert.equal(parseYaml(text).graph, undefined);
+			assert.equal(parseYaml(text).note, 'x');
+			for (const line of [
+				'removed graph.setup (none)',
+				'removed graph.install (none)',
+				'removed graph.install_fallback (none)',
+				'removed graph.covers (none)',
+				'removed graph (no setup or install)',
+			]) {
+				assert.ok(changes.includes(line), `${line} missing in ${JSON.stringify(changes)}`);
+			}
+		});
+
+		test('should drop the section when the legacy keys of an all-none graph section are migrated', () => {
+			const binding = graphBinding([
+				'unpack: none',
+				'install: none',
+				'install_fallback: none',
+				'branch: graph',
+				'local: graphify-out/graph.json',
+				'covers: none',
+			]);
+			const { text, changes } = migrate(binding, 'reports: {}\n');
+			assert.equal(parseYaml(text).graph, undefined);
+			assert.ok(changes.includes('removed graph (no setup or install)'), JSON.stringify(changes));
+		});
+
+		test('should keep the section with its real install and drop only the none keys when install is real', () => {
+			const binding = graphBinding(['setup: none', 'install: npm i graph', 'covers: none']);
+			const { text, changes } = migrate(binding, 'reports: {}\n');
+			assert.deepEqual(parseYaml(text).graph, { install: 'npm i graph' });
+			assert.ok(changes.includes('removed graph.setup (none)'), JSON.stringify(changes));
+			assert.ok(changes.includes('removed graph.covers (none)'), JSON.stringify(changes));
+			assert.ok(!changes.includes('removed graph (no setup or install)'), JSON.stringify(changes));
+		});
+
+		test('should rename unpack to setup and remove branch and local and report each when the section holds a real unpack', () => {
+			const binding = graphBinding(['unpack: tar -xf graph.tar', 'branch: graph', 'local: graphify-out/graph.json']);
+			const { text, changes } = migrate(binding, 'reports: {}\n');
+			assert.deepEqual(parseYaml(text).graph, { setup: 'tar -xf graph.tar' });
+			assert.ok(changes.includes('renamed graph.unpack -> graph.setup'), JSON.stringify(changes));
+			assert.ok(changes.includes('removed graph.branch'), JSON.stringify(changes));
+			assert.ok(changes.includes('removed graph.local'), JSON.stringify(changes));
+		});
+
+		test('should rename unpack to setup, drop the none install and keep the section when unpack is real and install is none', () => {
+			const binding = graphBinding(['unpack: graphify .', 'install: none']);
+			const { text, changes } = migrate(binding, 'reports: {}\n');
+			assert.deepEqual(parseYaml(text).graph, { setup: 'graphify .' });
+			assert.ok(changes.includes('removed graph.install (none)'), JSON.stringify(changes));
+			assert.ok(!changes.includes('removed graph (no setup or install)'), JSON.stringify(changes));
+		});
+
+		test('should rewrite a reference to unpack as a reference to setup when unpack is renamed', () => {
+			const binding = ['graph:', '  unpack: graphify .', 'note: "run {{project:graph.unpack}}"', ''].join('\n');
+			assert.equal(parseYaml(migrate(binding, 'reports: {}\n').text).note, 'run {{project:graph.setup}}');
+		});
+
+		test('should inline a reference to local with its value when local is removed', () => {
+			const binding = ['graph:', '  unpack: graphify .', '  local: graphify-out/graph.json', 'note: "read {{project:graph.local}}"', ''].join('\n');
+			assert.equal(parseYaml(migrate(binding, 'reports: {}\n').text).note, 'read graphify-out/graph.json');
+		});
+
+		test('should inline a reference to a none key with its value when the key is dropped', () => {
+			const binding = ['graph:', '  setup: graphify .', '  covers: none', 'note: "covers {{project:graph.covers}}"', ''].join('\n');
+			const { text } = migrate(binding, 'reports: {}\n');
+			assert.equal(parseYaml(text).note, 'covers none');
+			assert.deepEqual(parseYaml(text).graph, { setup: 'graphify .' });
+		});
+
+		test('should inline a reference to a dropped key when the whole section is dropped', () => {
+			const binding = ['graph:', '  setup: none', '  install: none', 'note: "run {{project:graph.setup}}"', ''].join('\n');
+			const { text } = migrate(binding, 'reports: {}\n');
+			assert.equal(parseYaml(text).graph, undefined);
+			assert.equal(parseYaml(text).note, 'run none');
+		});
+
+		test('should give the same text and no changes when it runs on its own output', () => {
+			const first = migrate(graphBinding(['unpack: none', 'install: none', 'branch: graph']), 'reports: {}\n');
+			assert.equal(parseYaml(first.text).graph, undefined);
+			assert.ok(first.changes.includes('removed graph (no setup or install)'), JSON.stringify(first.changes));
+			const second = migrate(first.text, 'reports: {}\n');
+			assert.equal(second.text, first.text);
+			assert.deepEqual(second.changes, []);
+		});
+
+		test('should give the same text and no changes when it runs on its own output with a kept section', () => {
+			const first = migrate(graphBinding(['unpack: graphify .', 'install: none', 'branch: graph', 'covers: none']), 'reports: {}\n');
+			assert.deepEqual(parseYaml(first.text).graph, { setup: 'graphify .' });
+			assert.ok(first.changes.includes('renamed graph.unpack -> graph.setup'), JSON.stringify(first.changes));
+			const second = migrate(first.text, 'reports: {}\n');
+			assert.equal(second.text, first.text);
+			assert.deepEqual(second.changes, []);
+		});
+
+		test('should inline a reference to a surviving key when the whole section is dropped', () => {
+			const binding = ['graph:', '  install: none', '  covers: TypeScript', 'note: "covers {{project:graph.covers}}"', ''].join('\n');
+			const { text } = migrate(binding, 'reports: {}\n');
+			assert.equal(parseYaml(text).graph, undefined);
+			assert.equal(parseYaml(text).note, 'covers TypeScript');
+		});
+
+		test('should leave a binding without a graph section byte-identical', () => {
+			const binding = ['note: x', ''].join('\n');
+			const { text, changes } = migrate(binding, 'note: x\n');
+			assert.equal(text, binding);
+			assert.deepEqual(changes, []);
+		});
+	});
+});
+
+describe('the graph section of the binding', () => {
+	const TEMPLATE_BINDING = join(PACKAGE_DIR, 'templates/project/harness/project.yaml');
+
+	function bindingWithGraph(graph) {
+		const binding = parseYaml(readFileSync(TEMPLATE_BINDING, 'utf8'));
+		binding.graph = graph;
+		return binding;
+	}
+
+	test('should accept a graph section with setup, install, install_fallback and covers', () => {
+		const graph = { setup: 'graphify .', install: 'uv tool install graphifyy==0.0.0', install_fallback: 'pipx install graphifyy', covers: 'src/' };
+		assert.doesNotThrow(() => validateProjectBinding(bindingWithGraph(graph)));
+	});
+
+	test('should name the key and the rename when the graph section still holds unpack', () => {
+		assertFailureNames(
+			failureMessage(() => validateProjectBinding(bindingWithGraph({ unpack: 'graphify .' }))),
+			['graph.unpack', 'renamed to `graph.setup`'],
+		);
+	});
+
+	test('should name the key when the graph section still holds branch', () => {
+		assertFailureNames(
+			failureMessage(() => validateProjectBinding(bindingWithGraph({ setup: 'graphify .', branch: 'graph' }))),
+			['graph.branch', 'is not a known key'],
+		);
+	});
+
+	test('should name the key when the graph section still holds local', () => {
+		assertFailureNames(
+			failureMessage(() => validateProjectBinding(bindingWithGraph({ setup: 'graphify .', local: 'graphify-out/graph.json' }))),
+			['graph.local', 'is not a known key'],
+		);
+	});
+
+	test('should name the key when the graph section holds a key that was never known', () => {
+		assertFailureNames(
+			failureMessage(() => validateProjectBinding(bindingWithGraph({ setup: 'graphify .', nope: 'x' }))),
+			['graph.nope', 'is not a known key'],
+		);
+	});
+
+	test('should name the renamed key and the file when a project source still cites graph.unpack', async () => {
+		const root = await createProject();
+		const file = join(root, 'harness', 'instructions.md');
+		writeFileSync(file, `${readFileSync(file, 'utf8')}\nRun {{project:graph.unpack}}.\n`);
+		const binding = loadProjectBinding(root);
+		binding.graph = { setup: 'graphify .' };
+		const problems = buildModule.checkBindingPlaceholders(root, binding).filter((problem) => problem.includes('graph.unpack'));
+		assert.equal(problems.length, 1, JSON.stringify(problems));
+		assert.ok(problems[0].includes('harness/instructions.md'), problems[0]);
+		assert.ok(problems[0].includes('renamed to `graph.setup`'), problems[0]);
+	});
+
+	for (const [guard, key, hint] of [
+		['project-if', 'graph.unpack', 'renamed to `graph.setup`'],
+		['project-unless', 'graph.branch', 'removed: `graph.setup` says how to obtain the graph'],
+	]) {
+		test(`should name the fix when a project source cites ${key} through ${guard}`, async () => {
+			const root = await createProject();
+			const file = join(root, 'harness', 'instructions.md');
+			writeFileSync(file, `${readFileSync(file, 'utf8')}\n{{${guard}:${key}}} Run it.\n`);
+			const binding = loadProjectBinding(root);
+			binding.graph = { setup: 'graphify .' };
+			const result = outcome(() => buildModule.checkBindingPlaceholders(root, binding));
+			const message = result.error ?? JSON.stringify(result.value);
+			assert.ok(message.includes(key), message);
+			assert.ok(message.includes(hint), message);
+		});
+	}
+
+	for (const key of ['graph.branch', 'graph.local']) {
+		test(`should name the removal hint and the file when a project source still cites ${key}`, async () => {
+			const root = await createProject();
+			const file = join(root, 'harness', 'instructions.md');
+			writeFileSync(file, `${readFileSync(file, 'utf8')}\nRun {{project:${key}}}.\n`);
+			const binding = loadProjectBinding(root);
+			binding.graph = { setup: 'graphify .' };
+			const problems = buildModule.checkBindingPlaceholders(root, binding).filter((problem) => problem.includes(key));
+			assert.equal(problems.length, 1, JSON.stringify(problems));
+			assert.ok(problems[0].includes('harness/instructions.md'), problems[0]);
+			assert.ok(problems[0].includes('removed: `graph.setup` says how to obtain the graph'), problems[0]);
+		});
+	}
+
+	test('should keep the graph section of the fixture binding when the binding is migrated', () => {
+		const text = readFileSync(join(FIXTURE_DIR, 'harness/project.yaml'), 'utf8');
+		const before = parseYaml(text).graph;
+		assert.ok(before?.setup, 'the fixture binding has no graph.setup');
+		const { text: migrated } = projectBindingModule.migrateBindingText(text, readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8'));
+		assert.deepEqual(parseYaml(migrated).graph, before);
+	});
 });
 
 describe('default bindings', () => {
@@ -3155,7 +3417,7 @@ describe('migration always leaves a valid binding', () => {
 
 describe('findMissingProjectKeys', () => {
 	const FILE = 'roles/demo.md';
-	const binding = { graph: { install: 'npm i graph', branch: 'graph', unpack: '' }, tracker: { name: 'T' } };
+	const binding = { graph: { install: 'npm i graph', setup: '' }, tracker: { name: 'T' } };
 
 	test('should report the key and the file when an unguarded project token is missing from the binding', () => {
 		assert.deepEqual(projectBindingModule.findMissingProjectKeys('Run {{project:graph.covers}} now.', binding, FILE), [
@@ -3173,7 +3435,40 @@ describe('findMissingProjectKeys', () => {
 	});
 
 	test('should report nothing when the guarded key holds an empty string', () => {
-		assert.deepEqual(projectBindingModule.findMissingProjectKeys('{{project-if:graph.unpack}} Run {{project:graph.unpack}} now.', binding, FILE), []);
+		assert.deepEqual(projectBindingModule.findMissingProjectKeys('{{project-if:graph.setup}} Run {{project:graph.setup}} now.', binding, FILE), []);
+	});
+
+	test('should report nothing when a project-unless line holds a missing key and the guard key is filled', () => {
+		assert.deepEqual(
+			projectBindingModule.findMissingProjectKeys('{{project-unless:graph.install}} Use {{project:tracker.team}}.', binding, FILE),
+			[],
+		);
+	});
+
+	test('should report the missing key when a project-unless line is kept because its guard key is empty', () => {
+		assert.deepEqual(projectBindingModule.findMissingProjectKeys('{{project-unless:graph.setup}} Use {{project:tracker.team}}.', binding, FILE), [
+			{ file: FILE, key: 'tracker.team' },
+		]);
+	});
+
+	test('should report the missing key when a project-unless line is kept because its guard key is absent', () => {
+		assert.deepEqual(projectBindingModule.findMissingProjectKeys('{{project-unless:graph.covers}} Use {{project:tracker.team}}.', binding, FILE), [
+			{ file: FILE, key: 'tracker.team' },
+		]);
+	});
+
+	test('should fail naming project-unless when its key is not in the schema', () => {
+		assertFailureNames(
+			failureMessage(() => projectBindingModule.findMissingProjectKeys('{{project-unless:graph.nope}} Run it.', binding, FILE)),
+			['project-unless', 'graph.nope'],
+		);
+	});
+
+	test('should fail naming project-if when a project-if key under graph is not in the schema', () => {
+		assertFailureNames(
+			failureMessage(() => projectBindingModule.findMissingProjectKeys('{{project-if:graph.unknown}} Run it.', binding, FILE)),
+			['project-if', 'graph.unknown'],
+		);
 	});
 
 	test('should report nothing when every project token resolves against the binding', () => {

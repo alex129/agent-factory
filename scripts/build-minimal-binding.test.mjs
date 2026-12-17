@@ -104,11 +104,9 @@ function fullBinding() {
 		project: 'my-project',
 	};
 	binding.graph = {
-		unpack: 'tar -xf graph.tar',
+		setup: 'graphify .',
 		install: 'npm i graph',
 		install_fallback: 'npm i -g graph',
-		branch: 'graph',
-		local: 'graphify-out/graph.json',
 		covers: 'src/',
 	};
 	binding.role_skills = { reviewer: [] };
@@ -157,15 +155,15 @@ describe('build with the smallest and the fullest valid binding', () => {
 		assert.doesNotThrow(() => build({ projectRoot: root }));
 	});
 
-	test('should build without errors when the graph section has no unpack and no covers', async () => {
+	test('should build without errors when the graph section has no setup and no covers', async () => {
 		const binding = fullBinding();
-		delete binding.graph.unpack;
+		delete binding.graph.setup;
 		delete binding.graph.covers;
 		const root = await projectWith(binding);
 		assert.doesNotThrow(() => buildManifest(root));
 	});
 
-	test('should write the guarded graph lines when the graph section sets unpack and covers and skip them when it lacks both', async () => {
+	test('should write the guarded graph lines when the graph section sets setup and covers and skip them when it lacks both', async () => {
 		const generated = (binding) =>
 			projectWith(binding).then((root) =>
 				buildManifest(root)
@@ -174,13 +172,13 @@ describe('build with the smallest and the fullest valid binding', () => {
 			);
 		const withKeys = fullBinding();
 		const without = fullBinding();
-		delete without.graph.unpack;
+		delete without.graph.setup;
 		delete without.graph.covers;
 
 		const full = await generated(withKeys);
 		const bare = await generated(without);
 
-		assert.ok(full.includes(`Bash also runs the graph restore command \`${withKeys.graph.unpack}\``));
+		assert.ok(full.includes(`Bash also runs the graph restore command \`${withKeys.graph.setup}\``));
 		assert.ok(full.includes(`The graph covers ${withKeys.graph.covers} only`));
 		assert.ok(!bare.includes('Bash also runs the graph restore command'));
 		assert.ok(!bare.includes('The graph covers'));
@@ -191,6 +189,48 @@ describe('build with the smallest and the fullest valid binding', () => {
 		delete binding.graph;
 		const root = await projectWith(binding);
 		assert.doesNotThrow(() => buildManifest(root));
+	});
+});
+
+const GRAPH_WORD = /\bgraph(ify)?\b/i;
+const MODULE_GRAPH = /module graph/gi;
+const GENERATED_TEXT = /^\.(claude|codex)\/(agents|agent-modes|skills)\//;
+const SETUP_SKILL = /^\.(claude|codex)\/skills\/setup\//;
+
+function generatedFiles(root) {
+	return buildManifest(root).files.map((file) => ({ path: file.path, text: file.content.toString('utf8') }));
+}
+
+function fileAt(files, path) {
+	const found = files.find((file) => file.path === path);
+	assert.ok(found, `${path} is not generated`);
+	return found.text;
+}
+
+describe('the code graph in the generated text', () => {
+	test('should name the code graph in no generated role, mode or skill when the binding has no graph section', async () => {
+		const root = await projectWith(await smallestBinding());
+		const named = generatedFiles(root)
+			.filter((file) => GENERATED_TEXT.test(file.path) && !SETUP_SKILL.test(file.path))
+			.filter((file) => GRAPH_WORD.test(file.text.replace(MODULE_GRAPH, '')))
+			.map((file) => file.path);
+		assert.deepEqual(named, []);
+	});
+
+	test('should ask about the graph in the generated setup skill when the binding has no graph section', async () => {
+		const files = generatedFiles(await projectWith(await smallestBinding()));
+		assert.ok(GRAPH_WORD.test(fileAt(files, '.claude/skills/setup/SKILL.md')));
+	});
+
+	test('should keep graphify explain in the reviewer and in the leader plan mode when the binding has a graph section', async () => {
+		const files = generatedFiles(await projectWith(fullBinding()));
+		assert.ok(fileAt(files, '.claude/agents/reviewer.md').includes('graphify explain'));
+		assert.ok(fileAt(files, '.claude/agent-modes/leader/plan.md').includes('graphify explain'));
+	});
+
+	test('should keep the Graph section of the review core when the binding has a graph section', async () => {
+		const files = generatedFiles(await projectWith(fullBinding()));
+		assert.ok(/^## Graph$/m.test(fileAt(files, '.claude/agents/reviewer.md')));
 	});
 });
 

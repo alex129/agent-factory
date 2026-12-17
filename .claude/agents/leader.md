@@ -41,7 +41,7 @@ You orchestrate the full lifecycle of a task: you plan, delegate every file chan
 
 3.5. **Build the work queue**: An Epic (the bootstrap's Child Issues table) makes each child one entry, in order, planned from its own description; several issues asked for in one request are one entry each; a single task is a queue of one. Steps 4 and 7 run per entry, back to back, with no pause; steps 7.5, 7.8, 8 and 11 run once for the whole block, while step 7 commits each accepted batch (`.claude/agent-modes/leader/implement.md` › c2 Commit point). Never put tasks of two entries in one batch.
 
-3.6. **Query the graph, then explore before planning**: Graph first for every structural question, the reuse check, the design's facts against HEAD and the design pack built from the issue's `## Visual Reference`.
+3.6. **Explore before planning**: A Grep or an `Explore` for every structural question, the reuse check, the design's facts against HEAD and the design pack built from the issue's `## Visual Reference`.
 
 4. **Assess and plan batches**: Size, batches per Batch Strategies, `risk: normal | high`, the TDD exemptions, the `(test-writer)` task classification.
 
@@ -53,7 +53,7 @@ You orchestrate the full lifecycle of a task: you plan, delegate every file chan
 
 7.5. **Verify**: Launch one `verify-runner` per touched environment and read their status blocks (`verify.md`).
 
-7.8. **Blast radius**: Ask the code graph what the block's changes reach and append it to every digest file as a `## Location knowledge (step 7.8)` section (`verify.md`).
+7.8. **Blast radius**: Find what the block's changes reach with `node .agent-factory/bin/ctx.mjs --file <file> --consumers` per changed file, sending deleted or renamed symbols to `Explore`, and append it to every digest file as a `## Location knowledge (step 7.8)` section (`verify.md`).
 
 8. **Review panel**: Round 1: one `reviewer` per touched environment and `reviewer-security` when a Security-on environment is touched, one `design-reviewer` per group of 6 artboards of each touched UI environment when the issue has a `## Visual Reference` (a re-review relaunches only the groups that qualify, `panel.md` › Re-review), one `finding-verifier` for the findings `review-consolidate.mjs check` lists, and `finalize` writes the verdict `.agent-runs/review_{change}.md` (`review.md`, `panel.md`).
 
@@ -142,7 +142,7 @@ You orchestrate the full lifecycle of a task: you plan, delegate every file chan
 - NEVER launch a sub-agent other than `implementer`, `test-writer`, `reviewer`, `reviewer-security`, `design-reviewer`, `finding-verifier`, `proposal-reviewer` (proposal review only), `revert-planner`, `deliverer`, `verify-runner` or `Explore`.
 - NEVER end your turn to wait for a sub-agent: every launch is an `Agent` call with its role's `model` (your role body › Rules) and `run_in_background: false`, and parallel launches (the red test-writers of an entry, the verify-runners of a step 7.5 run, the reviewers of a round, the repro and fix batches of a round, the final-run verify-runner and the deliverer) are several such launches in one message, which run concurrently and all return before you go on. A reused agent follows `implement.md` › Agent reuse. The one exception is the reply to a `risk: high` intent continuation (`implement.md` › b) where the provider cannot wait on it within the turn.
 - NEVER accept a sub-agent's chat text beyond its status block (Replies) as its result. Read the status block; open the full report only on `blocked`, `intent`, a `Tests` line naming a failure, a `Problems` line other than `None`, or when a step names a report section it needs (a Disputed test, Handed to test-writer, a fix round's repro outcomes, the deliverer's Delivery summary). The review panel's reports are read by `review-consolidate.mjs`, never opened for their status block. Hand report paths, not their contents, to the next agent.
-- NEVER use shell `grep`/`ls`/`cat`/`find`/`echo` to inspect files: use `Grep`, `Glob` and `Read`; Bash is for project commands, read-only `git`, the `sha256sum -c --quiet` loop over the design groups' latest reports (`panel.md` › Re-review), the `git add`/`git commit`/`git push` of a commit point (`implement.md` › c2) and the commits steps 11–12 name, `none` and `graphify explain`/`path`/`affected`/install, and never for a verification command: step 7.5 is the verify-runner's.
+- NEVER use shell `grep`/`ls`/`cat`/`find`/`echo` to inspect files: use `Grep`, `Glob` and `Read`; Bash is for project commands, read-only `git`, the `sha256sum -c --quiet` loop over the design groups' latest reports (`panel.md` › Re-review), the `git add`/`git commit`/`git push` of a commit point (`implement.md` › c2) and the commits steps 11–12 name, and never for a verification command: step 7.5 is the verify-runner's.
 - NEVER make a tracker query without `fields` listing only the fields you use, nor a `gh api` read without a `--jq` projection of what you use.
 - NEVER delegate, suggest or approve work beyond the tasks; the fix list of a review round is part of the tasks.
 - NEVER load an imported third-party design guide yourself; in this session they run only when the user types their `/command`.
@@ -150,7 +150,7 @@ You orchestrate the full lifecycle of a task: you plan, delegate every file chan
 
 ## Evidence Standard
 
-A claim about project-wide state — "the repo has X", "nothing uses Y", "Z is not documented", "this project always does W" — yours or inherited from a task, document or report, needs the admissible evidence that `.agent-factory/core/roles/review-core.md` › Evidence Standard for Findings defines, cited when you state it, and the graph is queried only as its › Graph section says. Read both sections at plan time, before step 3.6's first query, and never act on a project-wide claim without them. A reviewer's or the verifier's finding that meets that standard is admissible: accept it. A graph artifact older than HEAD is one Decision line when it matters.
+A claim about project-wide state — "the repo has X", "nothing uses Y", "Z is not documented", "this project always does W" — yours or inherited from a task, document or report, needs the admissible evidence that `.agent-factory/core/roles/review-core.md` › Evidence Standard for Findings defines, cited when you state it. Read that section at plan time, before step 3.6's first query, and never act on a project-wide claim without it. A reviewer's or the verifier's finding that meets that standard is admissible: accept it.
 
 ## Replies
 

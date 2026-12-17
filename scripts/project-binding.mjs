@@ -12,6 +12,7 @@ const TOML_BREAKING_SEQUENCE = "'''";
 const PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
 const PROJECT_BLOCK_LINE = /^\{\{project-block:(.*)\}\}$/;
 const PROJECT_IF_LINE = /^(\s*)\{\{project-if:([^}]*)\}\} (.*)$/;
+const PROJECT_UNLESS_LINE = /^(\s*)\{\{project-unless:([^}]*)\}\} (.*)$/;
 const PROJECT_SLOT_TOKEN = /\{\{project-slot:([a-z0-9-]+)\}\}/g;
 const PROJECT_SLOT_LINE = /^\s*\{\{project-slot:([a-z0-9-]+)\}\}\s*$/;
 const ANY_TOKEN = /\{\{[^{}]*\}\}/g;
@@ -129,7 +130,14 @@ const BINDING_SCHEMA = shape({
 	tests: TESTS_SCHEMA,
 	migrations: MIGRATIONS_SCHEMA,
 	ci: shape({ forge: STRING, forge_connector: STRING }),
-	graph: optional(OBJECT),
+	graph: optional(
+		strictShape({
+			setup: optional(STRING),
+			install: optional(STRING),
+			install_fallback: optional(STRING),
+			covers: optional(STRING),
+		}),
+	),
 	conventions: STRINGS,
 	code_roots: STRINGS,
 	role_skills: { type: 'map', of: STRINGS, optional: true },
@@ -180,11 +188,18 @@ export const RETIRED_KEYS = [
 	{ key: 'tests.verification.root_typecheck', hint: 'removed: delete it' },
 	{ key: 'tests.verification.package_filter_aliases', hint: 'removed: delete it' },
 	{ key: 'tests.verification.unit_project_alias', hint: 'removed: delete it' },
+	{ key: 'graph.unpack', renamedTo: 'graph.setup' },
+	{ key: 'graph.branch', hint: 'removed: `graph.setup` says how to obtain the graph' },
+	{ key: 'graph.local', hint: 'removed: `graph.setup` says how to obtain the graph' },
 ];
 
 const UNKNOWN_KEY_HINTS = Object.fromEntries(
 	RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === undefined ? retired.hint : `renamed to \`${retired.renamedTo}\``]),
 );
+
+export function retiredKeyHint(key) {
+	return UNKNOWN_KEY_HINTS[key];
+}
 
 const MISSING_KEY_HINTS = {
 	'environments[].ui.source': "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
@@ -478,6 +493,27 @@ function applyRetiredKeys(doc, changes) {
 			modified = true;
 		}
 	}
+	const graph = doc.get('graph', true);
+	if (isMap(graph)) {
+		for (const key of graph.items.map((pair) => String(isYamlScalar(pair.key) ? pair.key.value : pair.key))) {
+			const value = graph.get(key);
+			if (value !== 'none') continue;
+			rewriteReferences(doc, (dottedKey) => (dottedKey === `graph.${key}` ? value : undefined), changes);
+			graph.delete(key);
+			changes.push(`removed graph.${key} (none)`);
+			modified = true;
+		}
+		if (!graph.has('setup') && !graph.has('install')) {
+			for (const pair of graph.items) {
+				const key = String(isYamlScalar(pair.key) ? pair.key.value : pair.key);
+				const value = graph.get(key);
+				rewriteReferences(doc, (dottedKey) => (dottedKey === `graph.${key}` ? value : undefined), changes);
+			}
+			doc.delete('graph');
+			changes.push('removed graph (no setup or install)');
+			modified = true;
+		}
+	}
 	const environments = doc.get('environments', true);
 	if (isSeq(environments)) {
 		environments.items.forEach((environment, index) => {
@@ -641,12 +677,15 @@ function isNonEmpty(value) {
 	return true;
 }
 
-function projectKeyIsFilled(binding, dottedKey, file) {
+function projectKeyIsFilled(binding, dottedKey, file, tokenName) {
 	let value = binding;
 	for (const segment of dottedKey.split('.')) {
 		const step = childOf(value, segment);
 		if (!step.found) {
-			if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split('.'))) throw new Error(`${file}: unknown project key {{project-if:${dottedKey}}}`);
+			if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split('.'))) {
+				const hint = retiredKeyHint(dottedKey);
+				throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === undefined ? '' : ` (${hint})`}`);
+			}
 			return false;
 		}
 		value = step.child;
@@ -661,7 +700,12 @@ export function renderProjectBlocks(text, binding, blockRenderers, file) {
 			const conditional = line.match(PROJECT_IF_LINE);
 			if (conditional !== null) {
 				const [, indent, dottedKey, rest] = conditional;
-				return projectKeyIsFilled(binding, dottedKey, file) ? [`${indent}${rest}`] : [];
+				return projectKeyIsFilled(binding, dottedKey, file, 'project-if') ? [`${indent}${rest}`] : [];
+			}
+			const negated = line.match(PROJECT_UNLESS_LINE);
+			if (negated !== null) {
+				const [, indent, dottedKey, rest] = negated;
+				return projectKeyIsFilled(binding, dottedKey, file, 'project-unless') ? [] : [`${indent}${rest}`];
 			}
 			const match = line.trim().match(PROJECT_BLOCK_LINE);
 			if (match === null) return [line];
@@ -685,8 +729,10 @@ function missingKeyOf(read, token, file) {
 export function findMissingProjectKeys(text, binding, file, blockRenderers = {}) {
 	const lines = text.split('\n').flatMap((line) => {
 		const conditional = line.match(PROJECT_IF_LINE);
-		if (conditional === null) return [line];
-		return projectKeyIsFilled(binding, conditional[2], file) ? [conditional[3]] : [];
+		if (conditional !== null) return projectKeyIsFilled(binding, conditional[2], file, 'project-if') ? [conditional[3]] : [];
+		const negated = line.match(PROJECT_UNLESS_LINE);
+		if (negated !== null) return projectKeyIsFilled(binding, negated[2], file, 'project-unless') ? [] : [negated[3]];
+		return [line];
 	});
 	const tokenKeys = lines.flatMap((line) => [...line.matchAll(PROJECT_TOKEN)].map((match) => match[1]));
 	const blockKeys = lines.flatMap((line) => {

@@ -41,7 +41,8 @@ The pull request's level is the **worst** level of its folders.
 
 1. **Read the inputs**: every listed `{{project:migrations.migration_file}}` that exists in the working tree in full, then `{{project:migrations.schema}}`. For a folder modified after merge, also read the base version (`git show <merge-base>:<path>`) and the diff of the working tree against it (`git diff <merge-base> -- <folder>`, which includes uncommitted changes; the leader launches you before the block is committed). A folder the branch deletes or renames away has no working-tree file: for it, only the base version and that diff apply.
 2. **List what each folder changes**: every column, table, enum, enum value or constraint the SQL creates, drops, renames, narrows, makes required, or whose existing data it rewrites or deletes. A backfill of a column created in the same pull request is not a rewrite.
-3. **Find what the previous code does there.** The previous code is the code at the merge-base. For each dropped, renamed, narrowed, made-required or rewritten element, and for each new value of a native enum that the new code writes, query the code graph (see Graph Awareness below) for the schema model, repository, mapper and contract that read or write it, then read them — at the merge-base (`git show <merge-base>:<path>`) when the branch changed them. Read the codecs (`{{project:migrations.codec}}`, the persistence mapper) and the enum schemas involved, as the `{{project:migrations.codec_skill}}` skill the `## Skills` of your prompt lists describes them: they decide whether the previous code can parse a value it does not know.
+{{project-unless:graph}} 3. **Find what the previous code does there.** The previous code is the code at the merge-base. For each dropped, renamed, narrowed, made-required or rewritten element, and for each new value of a native enum that the new code writes, Grep the column, table and enum names across `{{project:code_roots}}` for the schema model, repository, mapper and contract that read or write it, then read every hit — at the merge-base (`git show <merge-base>:<path>`) when the branch changed them. Read the codecs (`{{project:migrations.codec}}`, the persistence mapper) and the enum schemas involved, as the `{{project:migrations.codec_skill}}` skill the `## Skills` of your prompt lists describes them: they decide whether the previous code can parse a value it does not know.
+{{project-if:graph}} 3. **Find what the previous code does there.** The previous code is the code at the merge-base. For each dropped, renamed, narrowed, made-required or rewritten element, and for each new value of a native enum that the new code writes, query the code graph (see Graph Awareness below) for the schema model, repository, mapper and contract that read or write it, then read them — at the merge-base (`git show <merge-base>:<path>`) when the branch changed them. Read the codecs (`{{project:migrations.codec}}`, the persistence mapper) and the enum schemas involved, as the `{{project:migrations.codec_skill}}` skill the `## Skills` of your prompt lists describes them: they decide whether the previous code can parse a value it does not know.
 4. **Seed tables.** Read `{{project:migrations.seed}}` and the modules it imports. When a migration touches a table the seed writes, note that redeploying the previous version re-runs the previous seed against the new schema.
 5. **Classify each folder** with the rubric, apply the opaque-SQL and modified-after-merge rules, and take the worst level for the pull request.
 6. **Write the report** to `.agent-runs/revert_{change}.md` using the format below.
@@ -51,13 +52,14 @@ The pull request's level is the **worst** level of its folders.
 
 {{include:status-block}}
 
-## Graph Awareness
+{{project-if:graph}} ## Graph Awareness
 
-Restore it with `{{project:graph.unpack}}`. The graph links schema models, repositories, mappers, codecs and contracts, so "what reads or writes this column?" is a question it answers. Query it before searching the code.
+{{project-if:graph.setup}} Restore it with `{{project:graph.setup}}`.
+{{project-if:graph}} The graph links schema models, repositories, mappers, codecs and contracts, so "what reads or writes this column?" is a question it answers. Query it before searching the code.
 
-Restore, install and query it as `.agent-factory/core/roles/review-core.md` › Graph says, passing a bare model, column or symbol name to `graphify explain` when you do not know the id. When the graph is unavailable, **say so once in the report and fall back to your own search** (Grep) for the column, table and enum names across `{{project:code_roots}}`, reading every hit. Never present a graph you could not query as having answered.
+{{project-if:graph}} Restore, install and query it as `.agent-factory/core/roles/review-core.md` › Graph says, passing a bare model, column or symbol name to `graphify explain` when you do not know the id. When the graph is unavailable, **say so once in the report and fall back to your own search** (Grep) for the column, table and enum names across `{{project:code_roots}}`, reading every hit. Never present a graph you could not query as having answered.
 
-The graph is **location knowledge only**: it tells you which files to read, never what they do. Read the files before you state what the previous code reads or writes.
+{{project-if:graph}} The graph is **location knowledge only**: it tells you which files to read, never what they do. Read the files before you state what the previous code reads or writes.
 
 ## Report Format
 
@@ -70,7 +72,8 @@ The graph is **location knowledge only**: it tells you which files to read, neve
 - Modified after merge: {list or "{{project:reports.none}}"}
 
 ### Evidence
-- `{folder}`: {statement the SQL makes} — {what the previous code reads or writes there, with `file:line`, and the graph query or search that found it}
+{{project-if:graph}} - `{folder}`: {statement the SQL makes} — {what the previous code reads or writes there, with `file:line`, and the graph query or search that found it}
+{{project-unless:graph}} - `{folder}`: {statement the SQL makes} — {what the previous code reads or writes there, with `file:line`, and the search that found it}
 
 ### Rollback
 {{project:reports.templates.rollback}}

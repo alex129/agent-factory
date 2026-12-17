@@ -163,14 +163,6 @@ ci:
   review_excluded_paths:
     - package.json
 
-graph:
-  unpack: none
-  install: none
-  install_fallback: none
-  branch: graph
-  local: graphify-out/graph.json
-  covers: JavaScript
-
 conventions:
   - |-
     No comments or JSDoc in code

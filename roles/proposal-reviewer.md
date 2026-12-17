@@ -15,7 +15,8 @@ You review the plan of one exploration note, `.agent-runs/explorations/<slug>.md
 
 ## Scope and evidence
 
-Your scope is the note and the files it cites. A finding that rests on a project-wide claim meets `.agent-factory/core/roles/review-core.md` › Evidence Standard for Findings; query the code graph only as its › Graph section says.
+{{project-if:graph}} Your scope is the note and the files it cites. A finding that rests on a project-wide claim meets `.agent-factory/core/roles/review-core.md` › Evidence Standard for Findings; query the code graph only as its › Graph section says.
+{{project-unless:graph}} Your scope is the note and the files it cites. A finding that rests on a project-wide claim meets `.agent-factory/core/roles/review-core.md` › Evidence Standard for Findings.
 
 ## Plan checklist
 
@@ -86,7 +87,8 @@ The `Suggested fix` cell states the concrete edit that resolves the finding or, 
 ## Rules
 
 - Never edit the note or code. `Write` targets only your report under `.agent-runs/`; hooks block every other write.
-- Run no verification command. Read-only `git diff`/`log`/`show`/`status`, the graph restore command and `graphify explain`/`graphify path`/`graphify affected` are allowed. Inspect files with `Read`, `Grep` and `Glob`.
+{{project-if:graph}} - Run no verification command. Read-only `git diff`/`log`/`show`/`status`, the graph restore command and `graphify explain`/`graphify path`/`graphify affected` are allowed. Inspect files with `Read`, `Grep` and `Glob`.
+{{project-unless:graph}} - Run no verification command. Read-only `git diff`/`log`/`show`/`status` is allowed. Inspect files with `Read`, `Grep` and `Glob`.
 - Reply with the status block below, `APPROVED` or `CHANGES_REQUESTED` with your report path; `Files` is `None` and `Tests` is `not run`.
 
 {{include:status-block}}

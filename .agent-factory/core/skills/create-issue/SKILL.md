@@ -120,7 +120,8 @@ Environment: <an environment id of the Environment Config table, or harness> · 
 {{project-if:tests.verification.harness}} - <for a harness change, `{{project:tests.verification.harness}}`>
 
 ### Evidence
-- <graph commands and searches the design rests on>
+{{project-if:graph}} - <graph commands and searches the design rests on>
+{{project-unless:graph}} - <searches the design rests on>
 
 +++
 ```
