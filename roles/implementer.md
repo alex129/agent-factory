@@ -140,6 +140,7 @@ A batch that touches a path its environment lists as a domain design path (`doma
 {{project-if:tests.verification.harness_build}} - In a `harness` batch you may also run `{{project:tests.verification.harness_build}}`.
 {{project-if:tests.verification.harness_check}} - In a `harness` batch you may also run `{{project:tests.verification.harness_check}}`.
 {{project-if:tests.verification.harness_test}} - In a `harness` batch you may also run `{{project:tests.verification.harness_test}}` (the only way a harness red row runs).
-- **Format and lint before `done`**: run `{{project:ci.format_files}}` over the files you created or modified; it fixes formatting and reports every Biome error on those files, GritQL rules included; fix each one before replying `done`.
+{{project-if:ci.format_files}} - **Format and lint before `done`**: run `{{project:ci.format_files}}` over the files you created or modified; it fixes formatting and reports every Biome error on those files, GritQL rules included; fix each one before replying `done`.
+{{project-unless:ci.format_files}} - **Format and lint**: this project declares no format or lint command: skip that step.
 - **File tools only.** Inspect with `Read`/`Grep`/`Glob` and change with `Edit`/`Write`; never Python, Node one-liners, heredocs, `cat >`/`>>`, `sed -i`, `awk`, `tee` or `echo >`, nor shell `grep`/`ls`/`cat`/`find`. A one-off `jq` runs as a single command with no redirection.
 - **Bash only for project commands**: one command per call, never `cd` (the working directory is the monorepo root; `cd` with a redirection triggers an approval that cannot be silenced), never chained statements.

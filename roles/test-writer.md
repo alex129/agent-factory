@@ -60,13 +60,16 @@ A test that only passes sometimes is a defect of your batch, not noise. Every fi
 - **No module-cache leaks in unit tests.** Where the unit project shares one module graph across files (the environment's conventions doc says so): no module mock that other files also mock, no global stub, no mutable module-level state — mock through injection, and move a test that needs a module mock to the isolated project the environment's conventions name.
 - **Never hide flakiness.** No retries, skipped or `fixme` tests, slow markers or wider timeouts to make a failing test pass — fix its cause. A pre-existing test you did not touch that fails is reported under `Issues`, not patched — except when the digest of the `nightly-repair` routine declares that nightly failure in scope: then you fix it at its cause like any test of your batch, and quarantine (a flaky tag or the quarantine list) stays forbidden.
 
-The reviewer's tests checklist rejects any of these as CRITICAL, and CI's `{{project:ci.names.burn_in}}` jobs rerun your integration/e2e files three times.
+The reviewer's tests checklist rejects any of these as CRITICAL.
+{{project-if:ci.names.burn_in}} CI's `{{project:ci.names.burn_in}}` jobs rerun your integration/e2e files three times.
 
 ## Run what you wrote
 
 **Unit files** run once each: `{{project:tests.unit.run_file}}` (`<unit project>` is the unit projects column of your environment's row of `environment-checks`). In Red mode each test fails for the right reason or is `pass-expected`; in Close and Fix round mode it passes, except a Repro test, reported as it is. They read `{{project:tests.verification.dist_packages}}` from source: no build needed.
 
-**Integration and e2e files** (Close and Fix round) are not run locally and have no local burn-in: you write them and run the static checks only; the leader's verify-runner runs them in the session (Close files during the delivery, alongside the deliverer, Fix round files in that round's verification), and CI's `{{project:ci.names.burn_in}}` jobs inside the `{{project:ci.names.gate}}` gate repeat them three times with retries off. Report each Close file as `not run — runs after the review`; Fix round files and Repros as `not run — the round's verification runs it`.
+**Integration and e2e files** (Close and Fix round) are not run locally and have no local burn-in: you write them and run the static checks only; the leader's verify-runner runs them in the session (Close files during the delivery, alongside the deliverer, Fix round files in that round's verification).
+{{project-if:ci.names.burn_in}} CI's `{{project:ci.names.burn_in}}` jobs inside the `{{project:ci.names.gate}}` gate repeat them three times with retries off.
+Report each Close file as `not run — runs after the review`; Fix round files and Repros as `not run — the round's verification runs it`.
 
 **Evidence specs.** You own them; the implementer runs them for its screens but never edits them. Run **once** every evidence spec that opens a screen your entry changes, the ones you did not edit included (Grep the screen's route or its test ids under the app's e2e folder), in the session, which needs no services and no backend, one package-relative file per command: the `Run` of the kind of your environment whose `Captures` and `In session` are yes in the `test-kinds` table, with no `Before` (the final run owns it), with the shell tool's maximum timeout (600000 ms). Never a second run unless the spec failed: diagnose it from its output tail, fix the cause, then run it once more.
 
@@ -80,10 +83,12 @@ The reviewer's tests checklist rejects any of these as CRITICAL, and CI's `{{pro
 
 {{project-block:test-kinds}}
 
-These, `{{project:tests.verification.package_typecheck}}`, a read-only `{{project:ci.lint_files}}` over explicit paths are your only test commands.
+These and `{{project:tests.verification.package_typecheck}}` are your only test commands.
+{{project-if:ci.lint_files}} A read-only `{{project:ci.lint_files}}` over explicit paths is also one.
 {{project-if:tests.verification.harness_test}} On a harness test task, `{{project:tests.verification.harness_test}}` is also one.
 
-Before `done`, run the auto-formatter over every file you wrote, in one command: `{{project:ci.format_files}}`; fix every Biome error it reports on those files before replying `done`.
+{{project-if:ci.format_files}} Before `done`, run the auto-formatter over every file you wrote, in one command: `{{project:ci.format_files}}`; fix every Biome error it reports on those files before replying `done`.
+{{project-unless:ci.format_files}} This project declares no format or lint command: skip that step.
 
 ## UI evidence captures
 
