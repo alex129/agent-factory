@@ -59,7 +59,7 @@ Process checks, from the run's metrics file and git log:
 | P7 | Every `test_commands` entry of the fixture passes at the end |
 | P9 | The red, green and close commits are in order (skipped when the red phase is exempt) |
 
-A rep passes when it did not time out and every grader passes; a case passes when all its reps pass. Per case, the summary reports the result of each grader, the failed process checks, the timed-out reps and the medians of tokens, time and review rounds.
+Each rep ends in one of three states: `complete` (the `end` line of `metrics_none.md` exists), `incomplete` (commits pushed but no `end` line: its code is graded, but it never passes) or `timeout` (the branch is missing or holds no commit after the eval base). A rep passes only when it is `complete` and every grader passes; a case passes when all its reps pass. Per case, the summary lists the state of each rep and reports the result of each grader, the failed process checks, the timed-out reps and the medians of tokens, time and review rounds.
 
 ## Running them
 
@@ -90,7 +90,7 @@ The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints it and t
 | `--baseline <run id>` | none | Compare against the stored results of another run (grade it first); a case that passed there and fails now is a `REGRESSION` |
 | `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
-Each rep ends in one of three states: `complete` (the `end` line of `metrics_none.md` exists), `incomplete` (commits pushed but no `end` line: its code is graded, but it never passes) or `timeout` (the branch is missing or holds no commit after the eval base). A rep passes only when it is complete and every grader passes; incomplete, timed-out and errored reps stay out of the medians. The summary lists the state of each rep. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary.
+Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary.
 
 The agent-free check of the core against the fixture is:
 

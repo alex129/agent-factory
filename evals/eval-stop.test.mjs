@@ -211,11 +211,16 @@ describe('eval-stop hook', () => {
 		assert.equal(git(session.origin, 'branch', '--list').trim(), '');
 	});
 
-	test('should exit 0 and write the failure to stderr when the metrics command fails', () => {
+	test('should write the failure to stderr and still write result.txt, commit and push when the metrics command fails', () => {
 		const session = createSession({ runMetrics: 'process.exit(1);\n' });
 		const run = runStop(session);
 		assert.equal(run.status, 0);
 		assert.notEqual(run.stderr.trim(), '');
+		assert.equal(existsSync(join(session.repo, '.agent-runs/metrics.md')), false);
+		const head = git(session.repo, 'rev-parse', 'HEAD').trim();
+		assert.notEqual(head, session.base);
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
+		assert.ok(git(session.repo, 'show', '--name-only', '--format=', 'HEAD').split('\n').includes('.agent-runs/result.txt'));
 	});
 });
 
