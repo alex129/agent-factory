@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { build } from '../bin/agent-factory.mjs';
@@ -98,6 +98,50 @@ describe('build with two roots', () => {
 		const root = await createProject();
 		await assert.doesNotReject(async () => build({ projectRoot: root }));
 		assert.ok(existsSync(join(root, 'CLAUDE.md')));
+	});
+});
+
+describe('build with a skill folder without SKILL.md', () => {
+	test('should build both providers and generate no skill when a project skill folder has no SKILL.md', async () => {
+		const root = await createProject();
+		mkdirSync(join(root, '.agents/skills/create-rule/references'), { recursive: true });
+		await assert.doesNotReject(async () => build({ projectRoot: root }));
+		assert.ok(!existsSync(join(root, '.claude/skills/create-rule')));
+		assert.ok(!existsSync(join(root, '.codex/skills/create-rule')));
+	});
+
+	test('should fail with the registration message when a registered skill folder has no SKILL.md', async () => {
+		const root = await createProject();
+		mkdirSync(join(root, '.agents/skills/create-rule/references'), { recursive: true });
+		const file = join(root, 'harness', 'project.yaml');
+		const text = readFileSync(file, 'utf8');
+		assert.ok(text.includes('role_skills:\n  leader:\n'), 'fixture binding declares leader role_skills');
+		writeFileSync(file, text.replace('role_skills:\n  leader:\n', 'role_skills:\n  leader:\n    - create-rule\n'));
+		await assert.rejects(
+			async () => build({ projectRoot: root }),
+			/registers skill "create-rule" but \.agents\/skills\/create-rule\/SKILL\.md does not exist/,
+		);
+	});
+
+	test('should build with no collision and generate the core skill when a project folder named like a core skill has no SKILL.md', async () => {
+		const root = await createProject();
+		mkdirSync(join(root, '.agents/skills/task/references'), { recursive: true });
+		await assert.doesNotReject(async () => build({ projectRoot: root }));
+		assert.ok(existsSync(join(root, '.claude/skills/task/SKILL.md')));
+	});
+
+	test('should report no collision when a project folder named like a core skill has no SKILL.md', async () => {
+		const root = await createProject();
+		mkdirSync(join(root, '.agents/skills/task/references'), { recursive: true });
+		assert.deepEqual(sourceCollisions(root), []);
+	});
+
+	test('should skip a broken symlink under the project skills folder when building', async () => {
+		const root = await createProject();
+		mkdirSync(join(root, '.agents/skills'), { recursive: true });
+		symlinkSync(join(root, 'nonexistent-target'), join(root, '.agents/skills/dangling'));
+		await assert.doesNotReject(async () => build({ projectRoot: root }));
+		assert.ok(!existsSync(join(root, '.claude/skills/dangling')));
 	});
 });
 
