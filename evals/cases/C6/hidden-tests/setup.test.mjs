@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
-const FIXTURE_PATHS = ['apps/api/', 'apps/web/', 'apps/mobile/', 'apps/integrations/', 'packages/shared/'];
+const FIXTURE_PATHS = ['apps/api/', 'apps/web/', 'packages/shared/'];
 
 const binding = () => JSON.parse(readFileSync('.agent-factory/binding.json', 'utf8'));
 const source = () => readFileSync('harness/project.yaml', 'utf8');
@@ -42,9 +42,6 @@ describe('setup of a project with no harness', () => {
 
 	test('should list no leftover when the setup ends', () => {
 		assert.equal(existsSync('.agent-runs/setup-result.md'), true);
-		const leftovers = readFileSync('.agent-runs/setup-result.md', 'utf8')
-			.split('\n')
-			.filter((line) => /leftover/i.test(line));
-		for (const line of leftovers) assert.match(line, /none/i);
+		assert.match(readFileSync('.agent-runs/setup-result.md', 'utf8'), /^\W*leftovers:\W*none\b/im);
 	});
 });

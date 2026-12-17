@@ -2271,7 +2271,16 @@ describe('setupHarness', () => {
 		assert.equal(readFileSync(join(workdir, '.agent-factory/previous/harness/project.yaml'), 'utf8'), fixtureBinding);
 		assert.equal(existsSync(join(workdir, 'harness/hooks/eval-install.sh')), true);
 		assert.equal(existsSync(join(workdir, 'harness/hooks/eval-stop.sh')), true);
-		assert.equal(existsSync(join(workdir, '.agent-factory/binding.json')), true);
+		const settings = JSON.parse(readFileSync(join(workdir, '.claude/settings.json'), 'utf8'));
+		const commandsOf = (event) => (settings.hooks[event] ?? []).flatMap((entry) => entry.hooks.map((hook) => hook.command));
+		assert.equal(
+			commandsOf('SessionStart').some((command) => command.includes('harness/hooks/eval-install.sh')),
+			true,
+		);
+		assert.equal(
+			commandsOf('Stop').some((command) => command.includes('harness/hooks/eval-stop.sh')),
+			true,
+		);
 		const source = readFileSync(join(workdir, 'harness/project.yaml'), 'utf8');
 		assert.notEqual(source, fixtureBinding);
 		assert.match(source, /session_start:\s*\[eval-install\]/);
@@ -2331,6 +2340,29 @@ describe('prepareRun setup cases', () => {
 			assert.match(remoteFile(bare, branch('C7', rep), 'package.json'), /harness:test/);
 			assert.equal(remoteFiles(bare, branch('C1', rep)).includes('harness/project.yaml'), true);
 		}
+	});
+});
+
+describe('prepareRun setup base commit', () => {
+	test('should commit the set-aside previous harness in the eval base when setup writes it under .agent-factory/previous', async () => {
+		const bare = bareRepo();
+		await withSilencedStdout(() =>
+			prepareRun({
+				commit: 'HEAD',
+				caseIds: ['C7'],
+				reps: 1,
+				model: 'model-x',
+				repo: bare,
+				install: noop,
+				build: noop,
+				setup: (workdir) => {
+					write(workdir, '.gitignore', '.agent-factory/previous/\n');
+					write(workdir, '.agent-factory/previous/harness/project.yaml', 'previous: true\n');
+				},
+			}),
+		);
+		const { runId } = readPlan(bare);
+		assert.equal(remoteFiles(bare, `run/${runId}/C7/rep-1`).includes('.agent-factory/previous/harness/project.yaml'), true);
 	});
 });
 

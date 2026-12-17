@@ -632,6 +632,7 @@ export async function prepareRun({ argv, ...direct }) {
 				if (spec.seed !== undefined) cpSync(join(caseDir, spec.seed), workdir, { recursive: true });
 				if (spec.kind === 'setup') setup(workdir);
 				git(workdir, ['add', '-A']);
+				if (existsSync(join(workdir, '.agent-factory/previous'))) git(workdir, ['add', '-f', '.agent-factory/previous']);
 				git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`, '-m', `Eval-Branch: ${branch}`]);
 				git(workdir, ['push', '-q', repo, `HEAD:refs/heads/${branch}`]);
 			} finally {
