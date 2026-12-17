@@ -267,12 +267,12 @@ function detectedLine({ binding }) {
 	return values.filter((value) => value !== undefined && value !== '').join(' · ');
 }
 
-async function askBasics({ projectRoot, reporter, prompter }) {
+async function askBasics({ projectRoot, reporter, prompter }, completing = false) {
 	const detected = detectProject(projectRoot);
 	let answers = defaultInitAnswers();
 	if (reporter.interactive && prompter !== undefined) {
 		reporter.log(detectedLine(detected), { tag: 'detect' });
-		answers = await askInitAnswers({ detected, prompter, projectRoot });
+		answers = await askInitAnswers({ detected, prompter, projectRoot, completing });
 	}
 	return { detected, answers };
 }
@@ -284,6 +284,23 @@ async function writeAnswers({ projectRoot, reporter, detected, answers }) {
 		for (const file of ['project.yaml', 'instructions.md']) rmSync(path.join(projectRoot, 'harness', file), { force: true });
 		throw error;
 	}
+}
+
+async function completeBinding({ projectRoot, reporter, prompter }) {
+	if (!reporter.interactive || prompter === undefined) return false;
+	const { detected, answers } = await askBasics({ projectRoot, reporter, prompter }, true);
+	return reporter.step(
+		'Completing the binding',
+		async () => {
+			try {
+				applyInitAnswers(projectRoot, detected, answers, { completing: true });
+				return true;
+			} catch {
+				return false;
+			}
+		},
+		{ tag: 'write' },
+	);
 }
 
 export async function init({
@@ -301,6 +318,7 @@ export async function init({
 	let problem;
 	if (!writesTemplate) {
 		problem = bindingProblem(projectRoot);
+		if (problem !== undefined && (await completeBinding({ projectRoot, reporter, prompter }))) problem = undefined;
 		writesTemplate = problem !== undefined;
 	}
 	let basics;
