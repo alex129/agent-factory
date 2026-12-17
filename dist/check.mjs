@@ -7942,7 +7942,7 @@ function hookNamesIn(dir) {
 }
 function skillNamesIn(dir) {
   if (!fs2.existsSync(dir)) return [];
-  return fs2.readdirSync(dir).filter((name) => fs2.statSync(path2.join(dir, name)).isDirectory());
+  return fs2.readdirSync(dir).filter((name) => fs2.existsSync(path2.join(dir, name, "SKILL.md")));
 }
 function sourceCollisions(repoRoot) {
   const coreDir = coreDirOf(repoRoot);
@@ -8161,15 +8161,14 @@ function renderSkillText(entry, name, tokens, binding, batch) {
 }
 function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
   const sourceDir = `.agents/skills/${name}`;
-  const skillsRoot = findSkillDir(skillsRoots, name) ?? skillsRoots[0];
+  const skillsRoot = findSkillDir(skillsRoots, name);
   return readDirFiles(path2.join(skillsRoot, name), sourceDir).map((entry) => ({
     path: `${outputDir}/${name}${entry.path.slice(sourceDir.length)}`,
     content: Buffer.from(renderSkillText(entry, name, tokens, binding, batch), "utf8")
   }));
 }
 function listGeneratedSkills(skillsRoots) {
-  const names = skillsRoots.filter((skillsRoot) => fs2.existsSync(skillsRoot)).flatMap((skillsRoot) => fs2.readdirSync(skillsRoot).filter((name) => fs2.statSync(path2.join(skillsRoot, name)).isDirectory()));
-  return [...new Set(names)].sort();
+  return [...new Set(skillsRoots.flatMap(skillNamesIn))].sort();
 }
 function renderInstructions(harnessDir, binding) {
   return renderProjectText(readText(path2.join(harnessDir, "instructions.md")), binding, "harness/instructions.md");
