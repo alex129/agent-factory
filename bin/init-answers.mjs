@@ -110,7 +110,7 @@ function trackerValues(answers, current) {
 	if (answers.tracker === undefined) return {};
 	const isFiles = answers.tracker === DEFAULT_TRACKER;
 	const { issuePrefix = current.issue_prefix } = answers;
-	const identity = isFiles ? FILE_TRACKER : (TRACKERS[answers.tracker] ?? { name: current.name ?? answers.tracker, connector: answers.tracker });
+	const identity = isFiles ? FILE_TRACKER : TRACKERS[answers.tracker];
 	const operations = Object.fromEntries(
 		OPERATIONS.map((operation) => [operation, isFiles ? FILE_TRACKER[operation] : `${operation} with the ${identity.name} connector`]),
 	);
