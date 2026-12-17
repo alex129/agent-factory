@@ -5,6 +5,7 @@ hook_path: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks"
 hook_matchers: [Bash, Write, Edit, MultiEdit, NotebookEdit]
 permissions_allow:
   - "Bash(pnpm progress:clean)"
+  - "Edit(/harness/**)"
 env:
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
   TESTCONTAINERS_RYUK_DISABLED: "true"

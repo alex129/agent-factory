@@ -22,7 +22,7 @@
 | Message | Meaning |
 |---|---|
 | `Blocked: jq is not available…` / `node is not available…` | The hook needs that tool to inspect the call and refuses it rather than guess. Install it |
-| `Blocked: this agent must not write to source directories. Delegate to implementer.` | `block-source-writes`: a leader or read-only role tried to write a code root |
+| `Blocked: this agent must not write to source directories. Delegate to implementer.` | `block-source-writes`: a leader or read-only role tried to write a code root (the leader's fence applies only to the leader's own calls, not to its sub-agents) |
 | `Blocked: this role may write only under .agent-runs/` | `block-non-progress-writes` |
 | `Blocked: verification commands belong to the verify-runner, not this agent.` | `block-verification` |
 | `Blocked: this is not a scoped run; …` | `block-unscoped-runs`: the implementer or test-writer ran a verification command outside the allowed scoped shapes |

@@ -41,7 +41,9 @@ Irreversible shell commands. It unwraps the command (quotes, `bash -c`, chained 
 
 Each message names a safe alternative. `recursive-delete-unprovable` and `cd-with-redirection` are always denied. On Claude Code the others ask for confirmation in an attended session and are denied in an unattended one (a cloud session without a person watching). On Codex, whose hooks can only deny, they are denied with a message telling the agent to ask the person in chat to run the command. When a command is denied, the leader records a Doubt and continues without it.
 
-### `block-source-writes`
+### `block-source-writes <role>`
+
+The optional role argument names the role the hook belongs to. With it, only that role's own calls are fenced: a call whose `agent_type` names another agent passes, because Claude Code runs the main agent's frontmatter hooks inside its sub-agents too. Without it, or with no `agent_type` in the call, every call is fenced. The leader wires it with `leader`, the read-only roles without argument, and Codex without argument.
 
 Writes to a code root (`code_roots` of the binding) from the shell: redirections, `tee`, `sed -i`, `cp`/`mv`, and `apply_patch` targets. The leader orchestrates and reviewers review; code changes go to the implementer. Two exceptions pass: a single quoted heredoc that writes one report under `.agent-runs/`, and the log redirection of the final verification run. Without a readable binding, every write-shaped command is blocked. With a code root of `.` or `./` (the repository root), every write-shaped command and patch is blocked except writes into `.agent-runs/`: a redirection, an append or a patch header whose target is a path under `.agent-runs/` (subdirectories included, no `..` or dot-prefixed segment) passes.
 
