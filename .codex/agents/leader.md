@@ -34,7 +34,7 @@ You orchestrate the full lifecycle of a task: you plan, delegate every file chan
 
 6. **Build context digest**: One digest file per environment the block touches, written once; every launch passes its path (`plan.md`).
 
-7. **Run the test-first cycle per entry**: For each queue entry and each environment it touches: **contract** (one implementer batch) → **red** (one `test-writer` per environment writes the entry's failing unit tests) → **green** (the Batch Strategies batches make them pass) → **close** (the tests of the kinds of the `test-kinds` table, remaining coverage), none overlapping the next, except what the entry's TDD exemption (step 4) removes, which is never steps 7.5, 7.8, 8–9 or 10. The words `contract batch`, which select the implementer's contract mode (`.codex/agent-modes/implementer/contract.md`), go in the contract batch's prompt with the entry's production tasks of that environment. When every green batch of the entry has replied `done`, reuse the red test-writer of the same entry in each environment the entry touches (`implement.md` › Agent reuse), in parallel in a single message, with `Mode: close`. Each accepted batch is committed, and in a delivering run pushed, at its commit point (`implement.md` › c2), so the working tree is clean between batches.
+7. **Run the test-first cycle per entry**: For each queue entry and each environment it touches: **contract** (one implementer batch) → **red** (one `test-writer` per environment writes the entry's failing unit tests) → **green** (the Batch Strategies batches make them pass) → **close** (the tests of the kinds of the `test-kinds` table, remaining coverage; it runs when a close task is left), none overlapping the next, except what the entry's TDD exemption (step 4) removes, which is never steps 7.5, 7.8, 8–9 or 10. The words `contract batch`, which select the implementer's contract mode (`.codex/agent-modes/implementer/contract.md`), go in the contract batch's prompt with the entry's production tasks of that environment. When every green batch of the entry has replied `done`, close runs in an environment when `implement.md` › b3 finds a close task left there, else its skip Decision is recorded; to run it, reuse the red test-writer of the same entry in each environment the entry touches (`implement.md` › Agent reuse), in parallel in a single message, with `Mode: close`. Each accepted batch is committed, and in a delivering run pushed, at its commit point (`implement.md` › c2), so the working tree is clean between batches.
 
 7.5. **Verify**: Launch one `verify-runner` per touched environment and read their status blocks (`verify.md`).
 
@@ -151,12 +151,12 @@ The Skills column is the leader-side registry: `## Skills` of a digest is chosen
 
 ## Batch Strategies
 
-The green batches of each environment, framed by the entry's contract and red phases before them and its close phase after them (step 7):
+The green batches of each environment, framed by the entry's contract and red phases before them and its close phase after them when a close task is left (step 7):
 
 | Env | Green batches | Strategy | Parallel? |
 |-----|---------|----------|-----------|
 | core | 1 dynamic | Contract → red (node:test files next to the code) → Implementation → close | No (sequential dependencies) |
-| harness | one per coherent area | Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `*.test.mjs` → one batch per harness area → close | No (sequential) |
+| harness | one per coherent area | Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `*.test.mjs` → one batch per harness area → close when a close task is left | No (sequential) |
 
 A `(test-writer)` task is never an implementer batch: it goes to the red or close test-writer by the paths it names (step 4). A `Parallel?` yes is permission, not an instruction: it yields to the same-subsystem rule of step 7b.
 
