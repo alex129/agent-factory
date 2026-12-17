@@ -80,7 +80,6 @@ ci:
   workflows:
     tests: .github/workflows/tests.yml
     nightly: .github/workflows/nightly.yml
-  watch_runner: none
   workflow_files:
     nightly: nightly.yml
   jobs:

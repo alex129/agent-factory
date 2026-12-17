@@ -91,7 +91,7 @@ function hookNamesIn(dir) {
 
 function skillNamesIn(dir) {
 	if (!fs.existsSync(dir)) return [];
-	return fs.readdirSync(dir).filter((name) => fs.statSync(path.join(dir, name)).isDirectory());
+	return fs.readdirSync(dir).filter((name) => fs.existsSync(path.join(dir, name, 'SKILL.md')));
 }
 
 export function sourceCollisions(repoRoot) {
@@ -369,7 +369,7 @@ function renderSkillText(entry, name, tokens, binding, batch) {
 
 function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
 	const sourceDir = `.agents/skills/${name}`;
-	const skillsRoot = findSkillDir(skillsRoots, name) ?? skillsRoots[0];
+	const skillsRoot = findSkillDir(skillsRoots, name);
 	return readDirFiles(path.join(skillsRoot, name), sourceDir).map((entry) => ({
 		path: `${outputDir}/${name}${entry.path.slice(sourceDir.length)}`,
 		content: Buffer.from(renderSkillText(entry, name, tokens, binding, batch), 'utf8'),
@@ -377,10 +377,7 @@ function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
 }
 
 function listGeneratedSkills(skillsRoots) {
-	const names = skillsRoots
-		.filter((skillsRoot) => fs.existsSync(skillsRoot))
-		.flatMap((skillsRoot) => fs.readdirSync(skillsRoot).filter((name) => fs.statSync(path.join(skillsRoot, name)).isDirectory()));
-	return [...new Set(names)].sort();
+	return [...new Set(skillsRoots.flatMap(skillNamesIn))].sort();
 }
 
 function renderInstructions(harnessDir, binding) {
@@ -518,7 +515,8 @@ function environmentsWithHarness(binding) {
 	if (harness === undefined) return binding.environments;
 	const environment = harnessEnvironmentOf(binding);
 	const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, 'harness scripts');
-	return [...binding.environments, { ...environment, test_command: harness, checks: [harness, lint] }];
+	const checks = binding.ci.lint_files === 'none' ? [harness] : [harness, lint];
+	return [...binding.environments, { ...environment, test_command: harness, checks }];
 }
 
 function skillsCell(skills) {
@@ -1067,6 +1065,7 @@ function sourceRootsList(binding) {
 }
 
 function namedConnectors(binding) {
+	if (binding.tracker.connector === 'none') return `\`${binding.ci.forge_connector}\``;
 	return `\`${binding.tracker.connector}\` and \`${binding.ci.forge_connector}\``;
 }
 
@@ -1076,8 +1075,11 @@ function perDeveloperConnectors(binding) {
 
 function connectorsNote(binding) {
 	const { tracker, ci } = binding;
-	const connectors = [tracker.name, ci.forge, ...binding.product.per_developer_connectors].join(', ');
-	return `Connect your own MCP connectors (${connectors}) in Codex — the harness declares none. Name the ${tracker.name} connector \`${tracker.connector}\` and the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (\`mcp__${tracker.connector}__…\`, \`mcp__${ci.forge_connector}__…\`); ${perDeveloperConnectors(binding)} is configured per developer.`;
+	const hasTracker = tracker.connector !== 'none';
+	const connectors = [...(hasTracker ? [tracker.name] : []), ci.forge, ...binding.product.per_developer_connectors].join(', ');
+	const trackerNaming = hasTracker ? `the ${tracker.name} connector \`${tracker.connector}\` and ` : '';
+	const trackerIds = hasTracker ? `\`mcp__${tracker.connector}__…\`, ` : '';
+	return `Connect your own MCP connectors (${connectors}) in Codex — the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__…\`); ${perDeveloperConnectors(binding)} is configured per developer.`;
 }
 
 function reviewPanelLensAppendix(role, binding) {

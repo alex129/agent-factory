@@ -7565,7 +7565,8 @@ var RETIRED_KEYS = [
   { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
   { key: "graph.unpack", renamedTo: "graph.setup" },
   { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" }
+  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
 ];
 var UNKNOWN_KEY_HINTS = Object.fromEntries(
   RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
@@ -7778,11 +7779,14 @@ function resolveProjectKey(binding, dottedKey) {
 }
 function renderProjectTokens(text, binding, file) {
   return text.replace(PROJECT_TOKEN, (token, dottedKey) => {
+    let resolved;
     try {
-      return resolveProjectKey(binding, dottedKey);
+      resolved = resolveProjectKey(binding, dottedKey);
     } catch (error) {
       throw new Error(`${file}: cannot resolve ${token}: ${error.message}`);
     }
+    if (resolved === "none") throw new Error(`${file}: {{project:${dottedKey}}} is none here: guard the line with {{project-if:${dottedKey}}}`);
+    return resolved;
   });
 }
 function leadingWhitespace(line) {
@@ -7824,7 +7828,7 @@ function projectKeyIsFilled(binding, dottedKey, file, tokenName) {
     }
     value = step.child;
   }
-  return isNonEmpty(value);
+  return value !== "none" && isNonEmpty(value);
 }
 function renderProjectBlocks(text, binding, blockRenderers, file) {
   return text.split("\n").flatMap((line) => {
@@ -7942,7 +7946,7 @@ function hookNamesIn(dir) {
 }
 function skillNamesIn(dir) {
   if (!fs2.existsSync(dir)) return [];
-  return fs2.readdirSync(dir).filter((name) => fs2.statSync(path2.join(dir, name)).isDirectory());
+  return fs2.readdirSync(dir).filter((name) => fs2.existsSync(path2.join(dir, name, "SKILL.md")));
 }
 function sourceCollisions(repoRoot) {
   const coreDir = coreDirOf(repoRoot);
@@ -8161,15 +8165,14 @@ function renderSkillText(entry, name, tokens, binding, batch) {
 }
 function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
   const sourceDir = `.agents/skills/${name}`;
-  const skillsRoot = findSkillDir(skillsRoots, name) ?? skillsRoots[0];
+  const skillsRoot = findSkillDir(skillsRoots, name);
   return readDirFiles(path2.join(skillsRoot, name), sourceDir).map((entry) => ({
     path: `${outputDir}/${name}${entry.path.slice(sourceDir.length)}`,
     content: Buffer.from(renderSkillText(entry, name, tokens, binding, batch), "utf8")
   }));
 }
 function listGeneratedSkills(skillsRoots) {
-  const names = skillsRoots.filter((skillsRoot) => fs2.existsSync(skillsRoot)).flatMap((skillsRoot) => fs2.readdirSync(skillsRoot).filter((name) => fs2.statSync(path2.join(skillsRoot, name)).isDirectory()));
-  return [...new Set(names)].sort();
+  return [...new Set(skillsRoots.flatMap(skillNamesIn))].sort();
 }
 function renderInstructions(harnessDir, binding) {
   return renderProjectText(readText(path2.join(harnessDir, "instructions.md")), binding, "harness/instructions.md");
@@ -8284,7 +8287,8 @@ function environmentsWithHarness(binding) {
   if (harness === void 0) return binding.environments;
   const environment = harnessEnvironmentOf(binding);
   const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, "harness scripts");
-  return [...binding.environments, { ...environment, test_command: harness, checks: [harness, lint] }];
+  const checks = binding.ci.lint_files === "none" ? [harness] : [harness, lint];
+  return [...binding.environments, { ...environment, test_command: harness, checks }];
 }
 function skillsCell(skills) {
   return skills.map(({ topic, names }) => `${topic}: ${names.join(", ")}`).join(CELL_ITEM_SEPARATOR);
@@ -8770,6 +8774,7 @@ function sourceRootsList(binding) {
   return binding.code_roots.map((root) => `\`${root}\``).join(", ");
 }
 function namedConnectors(binding) {
+  if (binding.tracker.connector === "none") return `\`${binding.ci.forge_connector}\``;
   return `\`${binding.tracker.connector}\` and \`${binding.ci.forge_connector}\``;
 }
 function perDeveloperConnectors(binding) {
@@ -8777,8 +8782,11 @@ function perDeveloperConnectors(binding) {
 }
 function connectorsNote(binding) {
   const { tracker, ci } = binding;
-  const connectors = [tracker.name, ci.forge, ...binding.product.per_developer_connectors].join(", ");
-  return `Connect your own MCP connectors (${connectors}) in Codex \u2014 the harness declares none. Name the ${tracker.name} connector \`${tracker.connector}\` and the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (\`mcp__${tracker.connector}__\u2026\`, \`mcp__${ci.forge_connector}__\u2026\`); ${perDeveloperConnectors(binding)} is configured per developer.`;
+  const hasTracker = tracker.connector !== "none";
+  const connectors = [...hasTracker ? [tracker.name] : [], ci.forge, ...binding.product.per_developer_connectors].join(", ");
+  const trackerNaming = hasTracker ? `the ${tracker.name} connector \`${tracker.connector}\` and ` : "";
+  const trackerIds = hasTracker ? `\`mcp__${tracker.connector}__\u2026\`, ` : "";
+  return `Connect your own MCP connectors (${connectors}) in Codex \u2014 the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__\u2026\`); ${perDeveloperConnectors(binding)} is configured per developer.`;
 }
 function reviewPanelLensAppendix(role, binding) {
   return `## Platform notes (Codex)

@@ -107,13 +107,14 @@ A test that only passes sometimes is a defect of your batch, not noise. Every fi
 - **No module-cache leaks in unit tests.** Where the unit project shares one module graph across files (the environment's conventions doc says so): no module mock that other files also mock, no global stub, no mutable module-level state — mock through injection, and move a test that needs a module mock to the isolated project the environment's conventions name.
 - **Never hide flakiness.** No retries, skipped or `fixme` tests, slow markers or wider timeouts to make a failing test pass — fix its cause. A pre-existing test you did not touch that fails is reported under `Issues`, not patched — except when the digest of the `nightly-repair` routine declares that nightly failure in scope: then you fix it at its cause like any test of your batch, and quarantine (a flaky tag or the quarantine list) stays forbidden.
 
-The reviewer's tests checklist rejects any of these as CRITICAL, and CI's `none` jobs rerun your integration/e2e files three times.
+The reviewer's tests checklist rejects any of these as CRITICAL.
 
 ## Run what you wrote
 
 **Unit files** run once each: `node --test <file>` (`<unit project>` is the unit projects column of your environment's row of `environment-checks`). In Red mode each test fails for the right reason or is `pass-expected`; in Close and Fix round mode it passes, except a Repro test, reported as it is. They read `` from source: no build needed.
 
-**Integration and e2e files** (Close and Fix round) are not run locally and have no local burn-in: you write them and run the static checks only; the leader's verify-runner runs them in the session (Close files during the delivery, alongside the deliverer, Fix round files in that round's verification), and CI's `none` jobs inside the `Tests` gate repeat them three times with retries off. Report each Close file as `not run — runs after the review`; Fix round files and Repros as `not run — the round's verification runs it`.
+**Integration and e2e files** (Close and Fix round) are not run locally and have no local burn-in: you write them and run the static checks only; the leader's verify-runner runs them in the session (Close files during the delivery, alongside the deliverer, Fix round files in that round's verification).
+Report each Close file as `not run — runs after the review`; Fix round files and Repros as `not run — the round's verification runs it`.
 
 **Evidence specs.** You own them; the implementer runs them for its screens but never edits them. Run **once** every evidence spec that opens a screen your entry changes, the ones you did not edit included (Grep the screen's route or its test ids under the app's e2e folder), in the session, which needs no services and no backend, one package-relative file per command: the `Run` of the kind of your environment whose `Captures` and `In session` are yes in the `test-kinds` table, with no `Before` (the final run owns it), with the shell tool's maximum timeout (600000 ms). Never a second run unless the spec failed: diagnose it from its output tail, fix the cause, then run it once more.
 
@@ -129,7 +130,8 @@ The reviewer's tests checklist rejects any of these as CRITICAL, and CI's `none`
 
 No test kind is declared in this project.
 
-These, `node --check <file>`, a read-only `pnpm biome lint <file> <file> …` over explicit paths are your only test commands.
+These and `node --check <file>` are your only test commands.
+A read-only `pnpm biome lint <file> <file> …` over explicit paths is also one.
 On a harness test task, `pnpm test` is also one.
 
 Before `done`, run the auto-formatter over every file you wrote, in one command: `pnpm biome check --write --files-ignore-unknown=true --no-errors-on-unmatched <file> <file> …`; fix every Biome error it reports on those files before replying `done`.
