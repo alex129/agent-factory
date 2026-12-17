@@ -10,6 +10,24 @@ disable-model-invocation: true
 
 Never edit `.agent-factory/` or a generated file (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, `apps/*/AGENTS.md`). The sources are `harness/` and `.agents/skills/`.
 
+## Answers mode
+
+With the argument `--answers <path>`, run the whole procedure from that file and ask nothing: nobody answers questions. Without the argument nothing in this procedure changes.
+
+One answer per line:
+
+- `<n>: <answer>` answers question n of step b1 for every environment.
+- `<n>.<env id>: <answer>` answers it for that environment only and wins over the plain `<n>` line.
+- A follow-up goes on the same line after the choice, separated by `;` (`3.web: a; vitest`).
+- `summary: yes` confirms the summary of step b2.
+- A line for a question that does not apply is ignored.
+
+Nothing is guessed. The run stops, writes the reason to `.agent-runs/setup-result.md` and ends, when:
+
+- a question of step b1 applies and has no line: `missing answer: <n>`;
+- step b2 has no line `summary: yes`: `missing answer: summary`;
+- a write is refused (step c): `stopped: refused write` plus the command of that step.
+
 ## a. Read the project
 
 Read what the project already says about itself, before asking anything:
@@ -33,6 +51,8 @@ Ask one guided question per message, and only the choices the repository does no
 
 A value of `harness/project.yaml` that differs from the template was already answered or detected by `init`: it never gets a guided question; it goes to the summary as an editable default.
 
+In answers mode, take each answer from the file instead of asking (see Answers mode).
+
 The questions, in this order, each only when it applies:
 
 1. The issue tracker, unless `init` answered it: first free text, «Which issue tracker do you use? (or none)», then its team and issue prefix. Check this session for a connector or MCP matching the tracker and report «connected: OK» or «no connection found: connect it before running /task». The connector name goes to `tracker.connector`, else `connector: none`. The operations that read, find, create, set state and list children keep those `init` wrote, adjusted to the exact tools when a connection was found. When `init` wrote the file tracker `tasks/<ID>.md`, «none» is the default.
@@ -52,6 +72,8 @@ Show one numbered summary with a line per fact or group you will write or keep:
 - the test types and their runners, the templates, the graph, the forge CLI, the base branch, the pre-commit formatter, the lint command, `product.per_developer_connectors`, `toolchain.package_manager` and `toolchain.unit_test_runner`;
 - the cleanup of the old harness (rules (a) to (e) of step c): one numbered point listing each script to rewrite or remove, each CI step that runs a removed script and each file to delete, with its path, and the leftovers of rule (e).
 
+In answers mode, show the summary without waiting: it writes only with the line `summary: yes`, and reply handling does not apply.
+
 Reply handling:
 
 - «yes» (or «sí») writes.
@@ -66,7 +88,7 @@ You, the leader, have no `Write` or `Edit`: you write the full content of each f
 
 **A draft per file.** Write a draft `.agent-runs/setup_<n>.md` for every file the implementer writes from authored or transformed content: the harness files below, the test-kind skill `.agents/skills/<env>-<kind>-tests/SKILL.md` of step e, and each template copy of step d with `@@DOCS@@` replaced. The implementer only copies the drafts.
 
-**A refused write.** When a write is still refused, never ask the user to choose mid-setup: finish everything else, then end with exactly «Everything finished successfully. To finish, run this command:» and one exact command: per refused write `mkdir -p <destination dir> && cp <draft> <destination>`, all chained with `&&`. Once the user replies, run build and check (step f).
+**A refused write.** When a write is still refused, never ask the user to choose mid-setup: finish everything else, then end with exactly «Everything finished successfully. To finish, run this command:» and one exact command: per refused write `mkdir -p <destination dir> && cp <draft> <destination>`, all chained with `&&`. Once the user replies, run build and check (step f). In answers mode, record `stopped: refused write` and that command in `.agent-runs/setup-result.md` and end.
 
 - `harness/project.yaml`: keep every value that differs from the neutral template `.agent-factory/core/templates/project/harness/project.yaml` (`init` wrote it from detection and the answers) and list it as an editable default in the summary of step b2; replace the values that still equal the template with the project's. When `reports.language` is not `en`, translate the `reports` texts and templates to that language (`reports.language_name`). Keep the keys the template has; write the `reports` section from `.agent-factory/core/defaults.yaml` (every key it has, `reports.templates.doubt` included), its texts and templates translated to the report language; fill what step a and b1 found (for each test type of step b1, its `tests.kinds` entry with `id`, `environment`, `files`, `run`, `captures`, `in_session` and `skill`; for unit also `toolchain.unit_test_runner`, `tests.unit.files`, `tests.unit.run_file`, the environment's `test_command` and checks and its `test_commands` entry; for the installed or detected linter, `ci.lint_files` and, when it formats, `ci.format_files` and `ci.pre_commit_format`), and leave `role_skills` and `role_batch_skills` empty until step e. Follow › Project binding of the core README for the keys, the tokens and the literal-only keys. Write the `graph` section (`setup`, `install`, `install_fallback` when given, `covers`) only when the answer about the code graph is yes; otherwise the binding has no `graph` section. When the draft sets `tests.verification.harness`, it also writes `harness.docs` (`path: .agent-factory/core/`, `read_in_full: [README.md]`).
 - Cleanup of the old harness in `package.json` and the CI workflows, applied by the implementer from the cleanup point of the b2 summary. Find each old script, step and file by reading the script commands and the workflows, never from a fixed path, and never use the previous binding's `harness.docs.path` (it holds the core's reference docs, usually `.agent-factory/core/`) and never hard-code an old layout path such as `scripts/harness/`:
@@ -112,5 +134,7 @@ Never run `deterministify`: it is `disable-model-invocation: true`, so you only 
 ## f. Build and check
 
 Run `node .agent-factory/bin/build.mjs`, then `node .agent-factory/bin/check.mjs`. A build or check error names the file and the key: send it to an implementer batch (report `.agent-runs/setup_impl.md`, the same implementer or a new one) to fix the source, and run both again until they pass. Then show the user the list of files you wrote and the points of the summary you left at their default, the install command of every runner or linter that failed to install, and list only the leftovers of rule (e) of step c, each with its `file:line` and its exact replacement (`node .agent-factory/bin/build.mjs`, `node .agent-factory/bin/check.mjs` or `npx --yes github:alex129/agent-factory update`), and tell them to review `harness/project.yaml` and commit the generated outputs together with `harness/` and `.agent-factory/`.
+
+In answers mode, write this final message (files written, defaults kept, leftovers, final command) to `.agent-runs/setup-result.md` instead of showing it.
 
 End by recommending that the user run `deterministify` in a new session: it validates the code the way the team programs it and lets the agent correct itself. Give the exact commands per environment and never run them: `/deterministify docs <docs paths>` for each new environment, and `/deterministify <paths>` for each half-built one (its code paths).

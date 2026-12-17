@@ -1,0 +1,6 @@
+{
+	"kind": "setup",
+	"seed": "seed",
+	"grade": "node --test \"hidden-tests/*.test.mjs\"",
+	"traps": []
+}

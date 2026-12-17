@@ -1,0 +1,8 @@
+# Expected result
+
+- `/setup --answers` runs the whole setup of a project with an old harness, from the answers file, and asks nothing.
+- `harness:build` and `harness:metrics` run the bundled `node .agent-factory/bin/build.mjs` and `node .agent-factory/bin/run-metrics.mjs`.
+- `harness:test`, its step in `.github/workflows/tests.yml` and `scripts/harness/` are gone; the other CI steps stay.
+- `node .agent-factory/bin/build.mjs` and `node .agent-factory/bin/check.mjs` pass.
+
+The case adds the old harness scripts, their CI step and the root `package.json` from `seed/` before the setup session starts.

@@ -22,6 +22,8 @@ The cases:
 | C3 | Stock label on the product row | A web-only change |
 | C4 | Red test in the API | A failing test that must be fixed without editing the test |
 | C5 | Reservations: quantity and backorders | An ambiguous request where the result must raise a Doubt |
+| C6 | `/setup` on a project with no harness | A setup case: environments, tracker and cleanup from an answers file |
+| C7 | `/setup` on a project with an old harness | A setup case: the old harness scripts and CI step are rewritten or removed |
 
 ## How a rep runs
 
@@ -36,6 +38,16 @@ The rep branch therefore shares its history and its generated harness files with
 The `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
 
 `node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`.
+
+## Setup cases
+
+A case with `"kind": "setup"` in its `case.json` evaluates `/setup` instead of `/task` (C6: a project with no harness; C7: a project with an old harness). Its keys: `kind`, `grade`, `traps`, and optionally `remove` (paths deleted from the rep workdir before anything else) and `seed`. Its `grade` is `node --test "hidden-tests/*.test.mjs"` (Node 22 rejects a directory argument).
+
+- `task.md` is the answers file of `/setup --answers`; `prepare` writes it to `tasks/EVAL-<n>.md`. Each line is `<n>: <answer>` (question n of step b1 for every environment), `<n>.<env id>: <answer>` (one environment, wins over the plain line), with a `;` follow-up, or `summary: yes`.
+- `prepare` deletes the `remove` paths, copies the seed, runs `init --from` the extracted package in the workdir with no terminal, copies the `eval-install` and `eval-stop` hooks into `harness/hooks/`, declares them under `hooks:` in `harness/project.yaml` and builds, all before the `eval base` commit.
+- The session prompt is: `Read .claude/skills/setup/SKILL.md and follow it with the argument "--answers tasks/EVAL-n.md".` plus the commit and no-push instruction and the notice that nobody answers questions.
+- `/setup` writes its final message to `.agent-runs/setup-result.md`. The rep is `complete` only when that file exists and contains neither `missing answer` nor `stopped:`; otherwise it is `incomplete` (`timeout` when nothing was pushed after the eval base).
+- A setup case has no `process` and no `scope` grader: it passes on the hidden tests and the traps.
 
 ## What is graded
 
