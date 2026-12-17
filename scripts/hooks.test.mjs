@@ -1475,6 +1475,12 @@ test('block-source-writes with the leader argument should act only on calls whos
 	}
 });
 
+test('block-source-writes with the leader argument should apply the agent_type rule to an apply_patch payload into a code root', () => {
+	const payload = { tool_name: 'apply_patch', tool_input: { patch: updatePatch('services/a.ts') } };
+	assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...payload, agent_type: 'leader' }, BLOCK, 'agent_type leader');
+	assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...payload, agent_type: 'implementer' }, ALLOW, 'agent_type implementer');
+});
+
 test('block-source-writes without an argument should block whatever agent_type says', () => {
 	const command = 'echo x > services/a.ts';
 	for (const agentType of ['implementer', 'leader', '']) {
@@ -4001,8 +4007,8 @@ test('the claude build of the package sources allows editing harness and wires t
 	}
 });
 
-const SETTINGS_ALLOW = ['Bash(pnpm progress:clean)'];
-test('the built claude settings allow exactly the progress cleanup commands', () => {
+const SETTINGS_ALLOW = ['Bash(pnpm progress:clean)', 'Edit(/harness/**)'];
+test('the built claude settings allow exactly the progress cleanup command and harness edits', () => {
 	const committed = JSON.parse(readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8'));
 	const built = builtSettings(repoRoot);
 
