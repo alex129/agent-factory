@@ -3215,7 +3215,7 @@ describe('the graph section of the binding', () => {
 		});
 	}
 
-	test('should keep the graph section of the fixture binding when the binding is migrated', () => {
+	test('should keep a graph section when the binding is migrated', () => {
 		const fixtureText = readFileSync(join(FIXTURE_DIR, 'harness/project.yaml'), 'utf8');
 		const text = `${fixtureText.replace(/\n*$/, '\n')}graph: { setup: graphify ., install: uv tool install graphifyy==0.0.0, covers: TypeScript }\n`;
 		const before = parseYaml(text).graph;
