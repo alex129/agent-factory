@@ -697,7 +697,7 @@ function aggregateRun(mainDir, runId, caseIds, reps, model) {
 
 const HISTORY_START = '<!-- history:start -->';
 const HISTORY_END = '<!-- history:end -->';
-const MS_PER_THOUSAND = 1000;
+const THOUSAND = 1000;
 const PERCENT = 100;
 
 function fullRunCaseIds() {
@@ -724,7 +724,9 @@ export function buildHistory(mainDir) {
 	if (!existsSync(resultsRoot)) return [];
 	const fullCases = fullRunCaseIds();
 	const history = [];
-	for (const runId of readdirSync(resultsRoot).sort()) {
+	const timestamp = (runId) => runId.slice(-TIMESTAMP_LENGTH);
+	const runIds = readdirSync(resultsRoot).sort((a, b) => timestamp(a).localeCompare(timestamp(b)) || a.localeCompare(b));
+	for (const runId of runIds) {
 		const planFile = join(mainDir, 'runs', runId, 'plan.json');
 		if (!existsSync(planFile)) continue;
 		const { commit, model, cases, reps } = JSON.parse(readFileSync(planFile, 'utf8'));
@@ -750,7 +752,7 @@ export function buildHistory(mainDir) {
 }
 
 function formatMinutes(timeMs) {
-	return timeMs === null ? '-' : `${Math.round(timeMs / 60_000)} min`;
+	return timeMs === null ? '-' : `${Math.round(timeMs / (SECOND_MS * SECONDS_PER_MINUTE))} min`;
 }
 
 function chartLabel(entry) {
@@ -772,7 +774,7 @@ function renderChart(title, labels, values) {
 export function renderHistorySection(history) {
 	const rows = history.map((entry) => {
 		const total = entry.cases.length * entry.reps;
-		const tokens = entry.tokens === null ? '-' : Math.round(entry.tokens / MS_PER_THOUSAND);
+		const tokens = entry.tokens === null ? '-' : Math.round(entry.tokens / THOUSAND);
 		return `| ${entry.date} | ${entry.version} | ${entry.model} | ${entry.cases.length} x ${entry.reps} | ${entry.passingTotal}/${total} | ${tokens} | ${formatMinutes(entry.timeMs)} | ${entry.full ? 'yes' : 'no'} |`;
 	});
 	const lines = [
@@ -785,21 +787,25 @@ export function renderHistorySection(history) {
 	];
 	const full = history.filter((entry) => entry.full);
 	if (full.length > 0) {
-		const labels = full.map(chartLabel);
 		lines.push(
 			'',
 			renderChart(
 				'Pass rate (%)',
-				labels,
+				full.map(chartLabel),
 				full.map((entry) => Math.round((entry.passingTotal / (entry.cases.length * entry.reps)) * PERCENT)),
 			),
-			'',
-			renderChart(
-				'Median tokens (thousands)',
-				labels,
-				full.map((entry) => Math.round((entry.tokens ?? 0) / MS_PER_THOUSAND)),
-			),
 		);
+		const withTokens = full.filter((entry) => entry.tokens !== null);
+		if (withTokens.length > 0) {
+			lines.push(
+				'',
+				renderChart(
+					'Median tokens (thousands)',
+					withTokens.map(chartLabel),
+					withTokens.map((entry) => Math.round(entry.tokens / THOUSAND)),
+				),
+			);
+		}
 	}
 	lines.push(HISTORY_END, '');
 	return lines.join('\n');

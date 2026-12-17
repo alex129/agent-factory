@@ -2597,6 +2597,27 @@ describe('buildHistory', () => {
 		assert.equal(entryOf(runModule.buildHistory(root), runId).version, 'ffffffffffff');
 	});
 
+	test('should use the nearest tag of the package repo as version when the commit of the plan is a tagged commit', () => {
+		const root = tempDir('history-tag-');
+		const tag = 'v1.0.0';
+		const commit = git(PACKAGE_ROOT, 'rev-list', '-n1', tag).trim().slice(0, 12);
+		const runId = `${commit}-20260101000100`;
+		stageHistoryRun(root, runId, { cases: ['C1'], commit, results: { C1: [{}, {}] } });
+		assert.equal(entryOf(runModule.buildHistory(root), runId).version, tag);
+	});
+
+	test('should order the entries chronologically by the timestamp of the run id when the ids sort differently', () => {
+		const root = tempDir('history-order-');
+		const januaryId = 'ffffffffffff-20260101000000';
+		const februaryId = '000000000000-20260201000000';
+		stageHistoryRun(root, januaryId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		stageHistoryRun(root, februaryId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		assert.deepEqual(
+			runModule.buildHistory(root).map((entry) => entry.runId),
+			[januaryId, februaryId],
+		);
+	});
+
 	test('should replace the entry of a run when its results change and the history is rebuilt', () => {
 		const root = tempDir('history-regrade-');
 		const runId = '0123456789ab-20260101000100';
@@ -2664,6 +2685,18 @@ describe('renderHistorySection', () => {
 		assert.ok(section.split('\n').some((line) => line.startsWith('|') && line.includes('aaaaaaaaaaaa')));
 		for (const chart of chartsOf(section)) assert.ok(!chart.includes('aaaaaaaaaaaa'));
 		assert.equal(chartsOf(section).length, 2);
+	});
+
+	test('should render the table rows and the chart x axis in chronological order when the run ids sort differently', () => {
+		const root = tempDir('history-render-order-');
+		stageHistoryRun(root, 'ffffffffffff-20260101000000', { results: allCasesResults() });
+		stageHistoryRun(root, '000000000000-20260201000000', { results: allCasesResults() });
+		const section = runModule.renderHistorySection(runModule.buildHistory(root));
+		const rows = section.split('\n').filter((line) => line.startsWith('| 2026'));
+		assert.equal(rows.length, 2);
+		assert.ok(rows[0].includes('2026-01-01'));
+		assert.ok(rows[1].includes('2026-02-01'));
+		for (const chart of chartsOf(section)) assert.ok(chart.indexOf('ffffffffffff 01-01') < chart.indexOf('000000000000 02-01'));
 	});
 
 	test('should render the table and no charts when no run is full', () => {
