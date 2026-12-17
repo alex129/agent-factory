@@ -193,7 +193,7 @@ describe('grouped warnings', () => {
 		assert.ok(!lines(events, 'log').some((line) => line.includes('.agent-factory/previous/')));
 	});
 
-	test('should warn the invalid binding message and the harness set aside when init finds an unreadable binding', async () => {
+	test('should warn only the harness set aside and no validation warning when init finds an unreadable binding', async () => {
 		const root = createTempDir('af-wiring-invalid');
 		gitInit(root);
 		mkdirSync(join(root, 'harness'));
@@ -201,10 +201,7 @@ describe('grouped warnings', () => {
 		const { reporter, events } = recordingReporter();
 		await init({ projectRoot: root, from: PACKAGE_DIR, reporter });
 		const warnings = lines(events, 'warn');
-		assert.ok(
-			warnings.some((line) => line.startsWith('harness/project.yaml: ')),
-			warnings.join('\n'),
-		);
+		assert.ok(!warnings.some((line) => line.startsWith('harness/project.yaml: ')), warnings.join('\n'));
 		assert.ok(warnings.includes('harness -> .agent-factory/previous/harness'), warnings.join('\n'));
 		assert.ok(!lines(events, 'log').some((line) => line.startsWith('harness -> ')));
 	});

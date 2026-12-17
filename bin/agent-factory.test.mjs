@@ -901,6 +901,7 @@ describe('init detecting the project', () => {
 			log() {},
 			warn() {},
 			error() {},
+			summary() {},
 			outro() {},
 		};
 	}
@@ -984,9 +985,19 @@ describe('init detecting the project', () => {
 		assert.equal(first.status, 0, first.stderr);
 		const before = readText(root, 'harness/project.yaml');
 		const prompter = scriptedPrompter([]);
-		await init({ projectRoot: root, from: PACKAGE_DIR, reporter: interactiveReporterStub(), prompter });
+		const summaries = [];
+		const outros = [];
+		const reporter = {
+			...interactiveReporterStub(),
+			summary: (title, lines) => summaries.push([title, lines]),
+			outro: (message) => outros.push(message),
+		};
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter });
 		assert.ok(prompter.asked.length > 0);
 		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), before);
+		assert.ok(summaries.some(([title]) => title.includes('set aside')));
+		assert.ok(existsSync(join(root, 'harness', 'project.yaml')));
+		assert.match(outros.at(-1), /\/setup/);
 	});
 
 	test('should ask nothing and write the detected values when init runs with a prompter in a non-interactive reporter', async () => {
