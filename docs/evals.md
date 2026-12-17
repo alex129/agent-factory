@@ -33,7 +33,7 @@ The cases:
 
 The rep branch therefore shares its history and its generated harness files with `main`. A `prepare` moves the harness on `main`, so run it only when no other run's rep sessions are still pending.
 
-The `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) writes `.agent-runs/metrics.md` and `.agent-runs/result.txt` once the run has ended, then commits and pushes them to the rep branch.
+The `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
 
 `node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`.
 
@@ -59,7 +59,7 @@ Process checks, from the run's metrics file and git log:
 | P7 | Every `test_commands` entry of the fixture passes at the end |
 | P9 | The red, green and close commits are in order (skipped when the red phase is exempt) |
 
-A rep passes when it did not time out and every grader passes; a case passes when all its reps pass. Per case, the summary reports the result of each grader, the failed process checks, the timed-out reps and the medians of tokens, time and review rounds.
+Each rep ends in one of three states: `complete` (the `end` line of `metrics_none.md` exists), `incomplete` (commits pushed but no `end` line: its code is graded, but it never passes) or `timeout` (the branch is missing or holds no commit after the eval base). A rep passes only when it is `complete` and every grader passes; a case passes when all its reps pass. Per case, the summary lists the state of each rep and reports the result of each grader, the failed process checks, the timed-out reps and the medians of tokens, time and review rounds.
 
 ## Running them
 
@@ -90,7 +90,7 @@ The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints it and t
 | `--baseline <run id>` | none | Compare against the stored results of another run (grade it first); a case that passed there and fails now is a `REGRESSION` |
 | `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
-A rep whose branch is missing or has no `.agent-runs/metrics.md` counts as timed out. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary.
+Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary.
 
 The agent-free check of the core against the fixture is:
 
