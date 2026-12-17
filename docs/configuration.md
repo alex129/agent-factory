@@ -128,7 +128,7 @@ These are not type-checked (except `reports.templates.doubt`, which is required 
 
 | Key | Holds |
 |---|---|
-| `ci` | `forge_cli`, `forge_url`, `service`, `contributing_doc`, `install`, `workflows`, `workflow_files`, `jobs`, `names`, `labels`, `watch_runner`, `base_branch`, `main_branch`, `pre_commit`, `format_files`, `lint_files`, `review_excluded_paths`, and the templates and texts the delivery posts |
+| `ci` | `forge_cli`, `forge_url`, `service`, `contributing_doc`, `install`, `workflows`, `workflow_files`, `jobs`, `names`, `labels`, `base_branch`, `main_branch`, `pre_commit`, `format_files`, `lint_files`, `review_excluded_paths`, and the templates and texts the delivery posts |
 | `tracker` | `team`, `branch_prefix`, `labels` (`harness`, `feature`, `improvement`, `bug`, `refactor`, `chore`), `states` (`in_progress`, `in_review`, `done`, `canceled`, `backlog`, `todo`, `triage`); `done` is also the state the session moves the issue to when its delivered pull request is merged and the merged event reaches that session (one subscribed to its activity, e.g. a Claude Code remote session), otherwise nothing moves |
 | `reports` | `language`, `language_name`, `sections`, `texts`, `templates` (`summary`, `follow_up`, `doubt`, `rollback`); the core adds the ✅/❌ icon before `texts.review_approved` and `texts.review_unapproved`, which must not start with one |
 | `graph` | `setup`, `install`, `install_fallback` (optional), `covers` (`setup` and `covers` are guarded in the core text and optional; a `graph` lacking them builds and the text skips the step) |
@@ -138,10 +138,10 @@ These are not type-checked (except `reports.templates.doubt`, which is required 
 
 | Token | Effect |
 |---|---|
-| `{{project:<dotted.key>}}` | The value: a scalar, or a list of scalars joined with `, `; a segment after a list of entries with an `id` selects the entry (`environments.web.paths`) |
+| `{{project:<dotted.key>}}` | The value: a scalar, or a list of scalars joined with `, `; a segment after a list of entries with an `id` selects the entry (`environments.web.paths`). A value of `none` fails the build naming the file and the key: guard the line with `{{project-if:<dotted.key>}}` |
 | `{{project-block:<name>}}` on its own line | A generated block (`environment-config`, `batch-strategies`, `test-commands`, `test-kinds`, …) |
-| `{{project-if:<dotted.key>}} <text>` | Keeps `<text>` only when the key exists and is not empty |
-| `{{project-unless:<dotted.key>}} <text>` | Keeps `<text>` only when the key is missing or empty |
+| `{{project-if:<dotted.key>}} <text>` | Keeps `<text>` only when the key exists and is not empty; the string `none` counts as empty |
+| `{{project-unless:<dotted.key>}} <text>` | Keeps `<text>` only when the key is missing or empty; the string `none` counts as empty |
 | `{{project-slot:<name>}}` | The content of `harness/slots/<name>.md`, or nothing |
 
 ## Defaults and retired keys
