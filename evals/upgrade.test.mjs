@@ -84,88 +84,8 @@ function upgrade(tag, mode, fixture = FIXTURE) {
 	cli(mode, tag, target, CLI, [mode, '--from', CHECKOUT]);
 	cli('build', tag, target, CLI, ['build']);
 	cli('check', tag, target, CLI, ['check']);
-	assert.ok(!existsSync(join(target, '.agent-factory', 'previous', 'harness')), `upgrade from ${tag} set the harness aside`);
-}
-
-const TEMPLATE_BINDING_FILE = join(CHECKOUT, 'templates', 'project', 'harness', 'project.yaml');
-
-function isMapping(value) {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function withoutPath(binding, keys) {
-	const copy = structuredClone(binding);
-	let parent = copy;
-	for (const key of keys.slice(0, -1)) parent = parent[key];
-	delete parent[keys.at(-1)];
-	return copy;
-}
-
-function throws(parse, binding) {
-	try {
-		parse(stringifyYaml(binding));
-	} catch (error) {
-		return error.message;
-	}
-	return undefined;
-}
-
-function minimizeBinding(binding, tagParse, currentParse, template) {
-	let kept = structuredClone(binding);
-	const walk = (keys) => {
-		let node = kept;
-		for (const key of keys) node = node[key];
-		for (const key of Object.keys(node)) {
-			const path = [...keys, key];
-			let templateTrial;
-			try {
-				templateTrial = withoutPath(template, path);
-			} catch {
-				continue;
-			}
-			const trial = withoutPath(kept, path);
-			const required = throws(currentParse, templateTrial)?.includes(`${path.join('.')} is missing`) === true;
-			if (required && throws(tagParse, trial) === undefined) {
-				kept = trial;
-			} else if (isMapping(node[key])) {
-				walk(path);
-			}
-		}
-	};
-	walk([]);
-	return kept;
-}
-
-async function minimalBindingOf(tag) {
-	const tagDir = tagDirOf(tag);
-	const { parseProjectBinding: tagParse } = await import(join(tagDir, 'scripts', 'project-binding.mjs'));
-	const { parseProjectBinding: currentParse } = await import(join(CHECKOUT, 'scripts', 'project-binding.mjs'));
-	const installed = parseYaml(readFileSync(join(oldInstall(tag), 'harness', 'project.yaml'), 'utf8'));
-	const template = parseYaml(readFileSync(TEMPLATE_BINDING_FILE, 'utf8'));
-	return minimizeBinding(installed, tagParse, currentParse, template);
-}
-
-function interactiveReporterStub() {
-	return {
-		interactive: true,
-		intro() {},
-		async step(_label, run) {
-			return run();
-		},
-		log() {},
-		warn() {},
-		error() {},
-		outro() {},
-		summary() {},
-	};
-}
-
-function scriptedPrompter(script) {
-	const answer = async (options) => {
-		const match = script.find(([pattern]) => pattern.test(options.message));
-		return match === undefined ? options.initialValue : match[1];
-	};
-	return { text: answer, select: answer, confirm: answer };
+	const setAside = existsSync(join(target, '.agent-factory', 'previous', 'harness'));
+	assert.equal(setAside, mode === 'init', `${mode} from ${tag} ${setAside ? 'set' : 'did not set'} the harness aside`);
 }
 
 const tags = run('git', ['tag', '--list', UPGRADE_TAG_PATTERN, '--sort=v:refname'], CHECKOUT)
@@ -191,22 +111,6 @@ for (const tag of tags) {
 	test(`should upgrade a single root environment project from ${tag} when running update over the old install`, () => {
 		upgrade(tag, 'update', ROOT_FIXTURE);
 	});
-	test(`should keep the smallest binding of ${tag} and set nothing aside when running init over it`, async () => {
-		const minimal = await minimalBindingOf(tag);
-		const target = freshDir(`minimal-${tag}`);
-		cpSync(oldInstall(tag), target, { recursive: true });
-		writeFileSync(join(target, 'harness', 'project.yaml'), stringifyYaml(minimal));
-		const { init } = await import(join(CHECKOUT, 'bin', 'agent-factory.mjs'));
-		const prompter = scriptedPrompter([
-			[/tracker/i, 'linear'],
-			[/team/i, 'ACME'],
-			[/prefix/i, 'ACME-'],
-		]);
-		await init({ projectRoot: target, from: CHECKOUT, reporter: interactiveReporterStub(), prompter });
-		assert.ok(!existsSync(join(target, '.agent-factory', 'previous', 'harness')), `init over the smallest binding of ${tag} set the harness aside`);
-		cli('build', tag, target, CLI, ['build']);
-		cli('check', tag, target, CLI, ['check']);
-	});
 }
 
 test('should install fresh when running init on the fixture', () => {
@@ -230,7 +134,7 @@ test('should migrate, validate and build when the binding has a graph section wi
 	mkdirSync(join(project, 'harness'), { recursive: true });
 	writeFileSync(join(project, 'harness', 'project.yaml'), stringifyYaml(binding));
 	cpSync(join(CHECKOUT, 'templates', 'project', 'harness', 'instructions.md'), join(project, 'harness', 'instructions.md'));
-	cli('init', 'graph-without-unpack', project, CLI, ['init', '--from', CHECKOUT]);
+	cli('update', 'graph-without-unpack', project, CLI, ['update', '--from', CHECKOUT]);
 	const kept = parseYaml(readFileSync(join(project, 'harness', 'project.yaml'), 'utf8'));
 	assert.equal(kept.graph.unpack, undefined);
 	assert.deepEqual(kept.graph, {

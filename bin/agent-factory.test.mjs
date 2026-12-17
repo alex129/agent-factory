@@ -468,17 +468,15 @@ describe('init with a binding', () => {
 		return { root, before, result };
 	}
 
-	test('should update the core and build without touching the binding', async () => {
+	test('should set the harness aside unchanged, write the template and build when the binding is valid', async () => {
 		const { root, before, result } = await initWithBinding();
 		assert.equal(result.status, 0, result.stderr);
 		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
-		assert.equal(readText(root, 'harness/project.yaml'), before);
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), before);
+		assert.notEqual(readText(root, 'harness/project.yaml'), before);
+		assert.ok(!readText(root, 'harness/project.yaml').includes('Stockroom'));
 		assert.notEqual(readText(root, 'CLAUDE.md'), 'existing claude instructions\n');
-	});
-
-	test('should create no .agent-factory/previous', async () => {
-		const { root } = await initWithBinding();
-		assert.ok(!existsSync(join(root, '.agent-factory', 'previous')));
+		assert.ok(result.stdout.split('\n').includes('agent-factory init -> open Claude and run /setup'), result.stdout);
 	});
 
 	test('should keep the project fixture skills', async () => {
@@ -486,18 +484,7 @@ describe('init with a binding', () => {
 		assert.ok(existsSync(join(root, '.agents', 'skills', 'api-handlers', 'SKILL.md')));
 	});
 
-	test('should change nothing in harness when the binding is valid', async () => {
-		const root = createProjectWithoutCore();
-		const harness = join(root, 'harness');
-		const snapshot = () => Object.fromEntries(filesUnder(harness).map((file) => [file, readFileSync(file, 'utf8')]));
-		const before = snapshot();
-		const result = runCli(['init', '--from', PACKAGE_DIR], root);
-		assert.equal(result.status, 0, result.stderr);
-		assert.deepEqual(snapshot(), before);
-		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
-	});
-
-	test('should stop init with the key and its fix and change nothing when the binding lacks a key a token reads', () => {
+	test('should set the harness aside and finish instead of stopping when the binding lacks a key a token reads', () => {
 		const root = createProjectWithoutCore();
 		const file = join(root, 'harness', 'project.yaml');
 		const binding = parseYaml(readFileSync(file, 'utf8'));
@@ -505,12 +492,9 @@ describe('init with a binding', () => {
 		writeFileSync(file, stringifyYaml(binding));
 		const before = readFileSync(file, 'utf8');
 		const result = runCli(['init', '--from', PACKAGE_DIR], root);
-		assert.notEqual(result.status, 0, result.stdout);
-		const output = `${result.stdout}${result.stderr}`;
-		assert.match(output, /ci\.names\.burn_in/);
-		assert.ok(output.includes('add `ci.names.burn_in` to harness/project.yaml'), output);
-		assert.equal(readFileSync(file, 'utf8'), before);
-		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), before);
+		assert.equal(runCli(['check'], root).status, 0);
 	});
 
 	test('should keep a binding valid in shape and report the key when the build fails on a missing key a token reads', () => {
@@ -556,10 +540,10 @@ describe('init with a binding that fails validation', () => {
 		return { root, broken, result };
 	}
 
-	test('should print the validation error naming the failing key', () => {
+	test('should print no validation error for the binding it sets aside', () => {
 		const { result } = initInvalidProject();
 		assert.equal(result.status, 0, result.stderr);
-		assert.ok(`${result.stdout}${result.stderr}`.includes('harness/project.yaml: toolchain is missing'), `${result.stdout}${result.stderr}`);
+		assert.ok(!`${result.stdout}${result.stderr}`.includes('harness/project.yaml: toolchain is missing'), `${result.stdout}${result.stderr}`);
 	});
 
 	test('should move harness to .agent-factory/previous/harness replacing an older copy', () => {
@@ -661,15 +645,7 @@ function movedLines(text) {
 	return text.split('\n').filter((line) => /(hooks\/|skills\/).* -> \.agent-factory\/previous\//.test(line));
 }
 
-describe('init and update with project files named like core files', () => {
-	test('should set aside the colliding hooks and the colliding skill and build when init runs', () => {
-		const root = projectWithCollisions();
-		const result = runCli(['init', '--from', PACKAGE_DIR], root);
-		assert.equal(result.status, 0, result.stderr);
-		assertCollisionsSetAside(root);
-		assert.doesNotMatch(result.stderr, /collision/);
-	});
-
+describe('update with project files named like core files', () => {
 	test('should set aside the colliding hooks and the colliding skill and build when update runs', () => {
 		const root = projectWithCollisions();
 		const result = runCli(['update', '--from', PACKAGE_DIR], root);
@@ -678,9 +654,9 @@ describe('init and update with project files named like core files', () => {
 		assert.doesNotMatch(result.stderr, /collision/);
 	});
 
-	test('should print one warn line per move when init runs without a terminal', () => {
+	test('should print one warn line per move when update runs and names the moved files', () => {
 		const root = projectWithCollisions();
-		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
 		const lines = movedLines(result.stdout);
 		assert.equal(lines.length, 3, result.stdout);
 		assert.ok(lines.includes('harness/hooks/danger-guard.sh -> .agent-factory/previous/harness/hooks/danger-guard.sh'), result.stdout);
@@ -719,19 +695,17 @@ function projectWithDeclaredCollidingHook() {
 	return root;
 }
 
-describe('init and update with a declared project hook named like a core hook', () => {
-	for (const command of ['update', 'init']) {
-		test(`should set the hook aside, drop its declaration and build when ${command} runs`, () => {
-			const root = projectWithDeclaredCollidingHook();
-			const result = runCli([command, '--from', PACKAGE_DIR], root);
-			assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
-			assert.match(readText(root, '.agent-factory/previous/harness/hooks/require-report.sh'), /# mine/);
-			assert.ok(!existsSync(join(root, 'harness', 'hooks', 'require-report.sh')));
-			const binding = parseYaml(readText(root, 'harness/project.yaml'));
-			assert.ok(!(binding.hooks?.global ?? []).includes('require-report'));
-			assert.equal(runCli(['check'], root).status, 0);
-		});
-	}
+describe('update with a declared project hook named like a core hook', () => {
+	test('should set the hook aside, drop its declaration and build when update runs', () => {
+		const root = projectWithDeclaredCollidingHook();
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+		assert.match(readText(root, '.agent-factory/previous/harness/hooks/require-report.sh'), /# mine/);
+		assert.ok(!existsSync(join(root, 'harness', 'hooks', 'require-report.sh')));
+		const binding = parseYaml(readText(root, 'harness/project.yaml'));
+		assert.ok(!(binding.hooks?.global ?? []).includes('require-report'));
+		assert.equal(runCli(['check'], root).status, 0);
+	});
 });
 
 describe('update migration of the binding', () => {
@@ -973,7 +947,7 @@ describe('init detecting the project', () => {
 		assert.notEqual(binding.toolchain.unit_test_runner, 'jest');
 	});
 
-	test('should keep the environments of a valid binding with several environments when init runs again', () => {
+	test('should keep the environments of a valid binding with several environments when update runs', () => {
 		const root = createRootPackageProject();
 		assert.equal(runCli(['init', '--from', PACKAGE_DIR], root).status, 0);
 		const file = join(root, 'harness', 'project.yaml');
@@ -985,7 +959,7 @@ describe('init detecting the project', () => {
 		binding.code_roots = ['apps/web/', 'apps/api/'];
 		writeFileSync(file, stringifyYaml(binding));
 		const before = readText(root, 'harness/project.yaml');
-		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
 		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
 		assert.equal(readText(root, 'harness/project.yaml'), before);
 		const kept = parseYaml(readText(root, 'harness/project.yaml'));
@@ -1004,16 +978,15 @@ describe('init detecting the project', () => {
 		assert.equal(checked.status, 0, `${checked.stdout}${checked.stderr}`);
 	});
 
-	test('should ask nothing and change nothing in harness when init runs again on a valid binding', async () => {
+	test('should ask the questions and set the previous harness aside unchanged when init runs again on a valid binding', async () => {
 		const root = createPnpmProject();
 		const first = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.equal(first.status, 0, first.stderr);
-		const snapshot = () => Object.fromEntries(filesUnder(join(root, 'harness')).map((file) => [file, readFileSync(file, 'utf8')]));
-		const before = snapshot();
+		const before = readText(root, 'harness/project.yaml');
 		const prompter = scriptedPrompter([]);
 		await init({ projectRoot: root, from: PACKAGE_DIR, reporter: interactiveReporterStub(), prompter });
-		assert.deepEqual(prompter.asked, []);
-		assert.deepEqual(snapshot(), before);
+		assert.ok(prompter.asked.length > 0);
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), before);
 	});
 
 	test('should ask nothing and write the detected values when init runs with a prompter in a non-interactive reporter', async () => {
@@ -1090,7 +1063,7 @@ describe('init detecting the project', () => {
 	});
 });
 
-describe('init completing a migrated binding from its answers', () => {
+describe('init over an existing harness and its tracker answers', () => {
 	const OPERATIONS = ['read', 'children', 'find', 'set_state', 'create'];
 	const FIXTURE_BINDING = parseYaml(readFileSync(join(PACKAGE_DIR, 'evals', 'fixture', 'harness', 'project.yaml'), 'utf8'));
 	const FILE_OPERATIONS = Object.fromEntries(OPERATIONS.map((operation) => [operation, FIXTURE_BINDING.tracker[operation]]));
@@ -1157,121 +1130,74 @@ describe('init completing a migrated binding from its answers', () => {
 		return Object.fromEntries(OPERATIONS.map((operation) => [operation, `${operation} with the ${name} connector`]));
 	}
 
-	test('should write the connector operations into the binding and set nothing aside when the tracker answer is linear', async () => {
+	test('should set the harness aside unchanged and write the template with the tracker answer when init runs over a binding lacking the operations', async () => {
 		const root = createMigratedProject();
+		const migrated = readText(root, 'harness/project.yaml');
 		await initWith(root, scriptedPrompter([[/tracker/i, 'linear']]));
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), migrated);
 		const binding = readBinding(root);
 		assert.deepEqual(operationsOf(binding), connectorOperations('Linear'));
-		assert.equal(binding.tracker.connector, 'linear');
-		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+		assert.notEqual(binding.product.name, FIXTURE_BINDING.product.name);
 		assert.equal(runCli(['build'], root).status, 0);
 	});
 
-	test('should keep the tracker name, branch prefix and read operation and add only the missing operations when the answer is the connector already set', async () => {
-		const root = createMigratedProject((binding) => {
-			Object.assign(binding.tracker, {
-				name: 'Linear (Acme)',
-				connector: 'linear',
-				team: 'ENG',
-				issue_prefix: 'ENG-',
-				branch_prefix: 'feature/eng-',
-				read: 'custom read',
-			});
-		});
-		await initWith(root, scriptedPrompter([[/tracker/i, 'linear']]));
-		const { tracker } = readBinding(root);
-		assert.equal(tracker.name, 'Linear (Acme)');
-		assert.equal(tracker.branch_prefix, 'feature/eng-');
-		assert.equal(tracker.read, 'custom read');
-		for (const operation of ['children', 'find', 'set_state', 'create'])
-			assert.equal(tracker[operation], `${operation} with the Linear (Acme) connector`);
-	});
-
-	test('should ask the issue prefix and complete the binding when it lacks only the issue prefix', async () => {
-		const root = createMigratedProject((binding) => {
-			Object.assign(binding.tracker, FILE_OPERATIONS);
-			delete binding.tracker.issue_prefix;
-		});
-		const prompter = scriptedPrompter([[/prefix/i, 'ACME-']]);
-		await initWith(root, prompter);
-		assert.match(askedMessages(prompter), /prefix/i);
-		assert.equal(readBinding(root).tracker.issue_prefix, 'ACME-');
-		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
-	});
-
-	test('should print the original validation problem before the questions when the completion succeeds', async () => {
-		const root = createMigratedProject();
-		const events = [];
-		const reporter = { ...interactiveReporterStub(), warn: (line) => events.push(`warn:${line}`) };
-		const prompter = scriptedPrompter([[/tracker/i, 'none']]);
-		const ask = prompter.select;
-		prompter.select = async (options) => {
-			events.push('question');
-			return ask(options);
-		};
-		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter });
-		const firstWarn = events.findIndex((event) => event.startsWith('warn:') && /tracker/.test(event));
-		assert.notEqual(firstWarn, -1, events.join('\n'));
-		assert.ok(firstWarn < events.indexOf('question'), events.join('\n'));
-	});
-
-	test('should write the file operations into the binding and set nothing aside when the tracker answer is none', async () => {
-		const root = createMigratedProject();
+	test('should set a valid harness aside unchanged and write the template when init runs over it', async () => {
+		const root = createProjectWithoutCore();
+		const before = readText(root, 'harness/project.yaml');
 		await initWith(root, scriptedPrompter([[/tracker/i, 'none']]));
-		const binding = readBinding(root);
-		assert.deepEqual(operationsOf(binding), FILE_OPERATIONS);
-		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
-		assert.equal(runCli(['build'], root).status, 0);
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), before);
+		assert.notEqual(readText(root, 'harness/project.yaml'), before);
+		assert.equal(readBinding(root).tracker.connector, 'none');
 	});
 
-	test('should ask only the tracker and offer the binding values as initial values when the binding lacks only the operations', async () => {
-		const root = createMigratedProject();
+	test('should ask every question as on a fresh install when init runs over a valid binding', async () => {
+		const root = createProjectWithoutCore();
 		const prompter = scriptedPrompter();
 		await initWith(root, prompter);
 		const asked = askedMessages(prompter);
-		assert.match(asked, /tracker/i);
-		assert.doesNotMatch(asked, /product name/i);
-		assert.doesNotMatch(asked, /product description/i);
-		assert.doesNotMatch(asked, /language/i);
-		assert.doesNotMatch(asked, /base branch/i);
+		for (const pattern of [/product name/i, /product description/i, /language \(code\)/i, /language name/i, /tracker/i, /prefix/i, /base branch/i]) {
+			assert.match(asked, pattern);
+		}
+		const name = prompter.asked.find((question) => /product name/i.test(question.message));
+		assert.notEqual(name.initialValue, FIXTURE_BINDING.product.name);
 		const tracker = prompter.asked.find((question) => /tracker/i.test(question.message));
-		assert.equal(tracker.initialValue, FIXTURE_BINDING.tracker.connector);
-		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+		assert.equal(tracker.initialValue, 'none');
 	});
 
-	test('should keep the custom lint files and package manager when the binding is completed', async () => {
-		const root = createMigratedProject((binding) => {
-			binding.ci.lint_files = ['custom/**/*.ts'];
-			binding.toolchain.package_manager = 'yarn';
-		});
-		writeFileSync(join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
-		await initWith(root, scriptedPrompter([[/tracker/i, 'none']]));
-		const binding = readBinding(root);
-		assert.deepEqual(binding.ci.lint_files, ['custom/**/*.ts']);
-		assert.equal(binding.toolchain.package_manager, 'yarn');
-		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+	test('should leave the project untouched and not move the harness when a prompt is cancelled over a binding', async () => {
+		const root = createProjectWithoutCore();
+		const snapshot = () => Object.fromEntries(filesUnder(join(root, 'harness')).map((file) => [file, readFileSync(file, 'utf8')]));
+		const before = snapshot();
+		const cancelling = {
+			async text() {
+				throw new Error('init cancelled');
+			},
+			async select() {
+				throw new Error('init cancelled');
+			},
+			async confirm() {
+				throw new Error('init cancelled');
+			},
+		};
+		await assert.rejects(initWith(root, cancelling), /init cancelled/);
+		assert.deepEqual(snapshot(), before);
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous')));
+		assert.ok(!existsSync(join(root, '.agent-factory', 'core')));
 	});
 
-	test('should keep the name, connector and team of a custom tracker and write operations named after it', async () => {
-		const root = createMigratedProject((binding) => {
-			binding.tracker.name = 'Acme Tracker';
-			binding.tracker.connector = 'acme';
-			binding.tracker.team = 'ACME';
-		});
-		const prompter = scriptedPrompter();
-		await initWith(root, prompter);
-		const binding = readBinding(root);
-		assert.equal(binding.tracker.name, 'Acme Tracker');
-		assert.equal(binding.tracker.connector, 'acme');
-		assert.equal(binding.tracker.team, 'ACME');
-		assert.deepEqual(operationsOf(binding), connectorOperations('Acme Tracker'));
-		const tracker = prompter.asked.find((question) => /tracker/i.test(question.message));
-		assert.equal(tracker.options.length, 5);
-		assert.ok(tracker.options.some((option) => option.value === tracker.initialValue));
-		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+	test('should print no migration line for the binding when init sets aside a binding lacking a key', () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		delete binding.reports.templates.doubt;
+		writeFileSync(file, stringifyYaml(binding));
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(!result.stdout.includes('harness/project.yaml: added'), result.stdout);
+		assert.ok(existsSync(join(root, '.agent-factory', 'previous', 'harness', 'project.yaml')));
 	});
 
-	test('should set the harness aside untouched when the binding is still invalid after the answers', async () => {
+	test('should set the harness aside untouched when the binding is invalid', async () => {
 		const root = createMigratedProject((binding) => {
 			delete binding.toolchain;
 		});
@@ -1517,17 +1443,6 @@ describe('interactive console of init and update', () => {
 		assert.match(output(), /open Claude and run \/setup/);
 	});
 
-	test('should print one grouped set-aside line for the colliding files and no second group when init runs in a terminal', async () => {
-		const root = projectWithCollisions();
-		const { reporter, output } = ttyConsole();
-		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
-		const text = output();
-		assert.equal(text.match(/files set aside in \.agent-factory\/previous\//g)?.length, 1, text);
-		assert.match(text, /3 files set aside in \.agent-factory\/previous\//);
-		assert.ok(text.includes('harness/hooks/danger-guard.sh'), text);
-		assertCollisionsSetAside(root);
-	});
-
 	test('should print one grouped set-aside line for the colliding files when main runs update in a terminal', async () => {
 		const root = projectWithCollisions();
 		const { reporter, output } = ttyConsole();
@@ -1551,17 +1466,16 @@ describe('interactive console of init and update', () => {
 		assert.ok(removedLine && !removedLine.includes('▲'), text);
 	});
 
-	test('should group the set-aside declared hook and print one removed hook line when init runs in a terminal', async () => {
-		const root = projectWithDeclaredCollidingHook();
+	test('should set the whole harness aside and print no migration summary when init runs in a terminal over a binding', async () => {
+		const root = createProjectWithOldBinding();
+		const before = readText(root, 'harness/project.yaml');
 		const { reporter, output } = ttyConsole();
 		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter: acceptingPrompter() });
 		const text = output();
-		assert.equal(text.match(/files? set aside in \.agent-factory\/previous\//g)?.length, 1, text);
-		assert.match(text, /1 file set aside in \.agent-factory\/previous\//);
-		assert.ok(text.includes('harness/hooks/require-report.sh'), text);
-		assert.equal(text.match(/removed hook require-report/g)?.length, 1, text);
-		const removedLine = text.split('\n').find((line) => line.includes('removed hook require-report'));
-		assert.ok(removedLine && !removedLine.includes('▲'), text);
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), before);
+		assert.doesNotMatch(text, /changes · \d+ renamed/);
+		assert.doesNotMatch(text, /tests\.red/);
+		assert.match(text, /open Claude and run \/setup/);
 	});
 
 	test('should print the removed hook line and one warn line per move when update runs without a terminal', () => {
