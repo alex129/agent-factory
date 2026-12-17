@@ -136,6 +136,13 @@ describe('build with a skill folder without SKILL.md', () => {
 		assert.deepEqual(sourceCollisions(root), []);
 	});
 
+	test('should build and generate no skill when a plain file sits directly under the project skills folder', async () => {
+		const root = await createProject();
+		writeProjectFile(root, '.agents/skills/NOTES.md', 'Notes.\n');
+		await assert.doesNotReject(async () => build({ projectRoot: root }));
+		assert.ok(!existsSync(join(root, '.claude/skills/NOTES.md')));
+	});
+
 	test('should skip a broken symlink under the project skills folder when building', async () => {
 		const root = await createProject();
 		mkdirSync(join(root, '.agents/skills'), { recursive: true });
