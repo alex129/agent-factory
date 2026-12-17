@@ -1,0 +1,500 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { main } from './run-state.mjs';
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'run-state.mjs');
+const FIXED_NOW = new Date('2026-03-04T05:06:07.890Z');
+const STAMP = '2026-03-04T05:06:07Z';
+const STAMPED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+const roots = [];
+after(() => {
+	for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+function project(lines) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'run-state-')));
+	roots.push(root);
+	mkdirSync(join(root, '.agent-runs'), { recursive: true });
+	if (lines) writeFileSync(metricsPath(root), `${lines.join('\n')}\n`);
+	return root;
+}
+
+function metricsPath(root) {
+	return join(root, '.agent-runs', 'metrics_none.md');
+}
+
+function linesOf(root) {
+	return readFileSync(metricsPath(root), 'utf8').split('\n').filter(Boolean);
+}
+
+function run(root, ...argv) {
+	return main(argv, { cwd: root, now: () => FIXED_NOW });
+}
+
+const IDENTITY_ARGS = ['issue=FRE-58', 'size=M', 'environments=core,harness', 'context=unattended', 'harnessVersion=abc1234'];
+
+describe('init', () => {
+	test('should write the identity lines then plan start when init gets the key=value pairs', () => {
+		const root = project();
+
+		const result = run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0);
+		assert.deepEqual(linesOf(root), [
+			'issue FRE-58',
+			'change none',
+			'lane issue',
+			'size M',
+			'environments core,harness',
+			'context unattended',
+			'harnessVersion abc1234',
+			`plan start ${STAMP}`,
+		]);
+	});
+
+	test('should create an empty tokens.md when init runs without --no-tokens', () => {
+		const root = project();
+
+		run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.equal(readFileSync(join(root, '.agent-runs', 'tokens.md'), 'utf8'), '');
+	});
+
+	test('should not create tokens.md when init gets --no-tokens', () => {
+		const root = project();
+
+		const result = run(root, 'init', '--no-tokens', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0);
+		assert.equal(existsSync(join(root, '.agent-runs', 'tokens.md')), false);
+		assert.equal(linesOf(root).at(-1), `plan start ${STAMP}`);
+	});
+
+	test('should replace the previous content when init runs over an existing metrics file', () => {
+		const root = project(['issue FRE-1', 'plan start 2020-01-01T00:00:00Z', 'implementerBatches 3']);
+
+		run(root, 'init', ...IDENTITY_ARGS);
+
+		const lines = linesOf(root);
+		assert.equal(lines[0], 'issue FRE-58');
+		assert.equal(lines.filter((line) => line.startsWith('plan start')).length, 1);
+		assert.ok(!lines.some((line) => line.startsWith('implementerBatches')));
+	});
+
+	test('should write no size line when init gets no size', () => {
+		const root = project();
+
+		run(root, 'init', 'issue=FRE-58', 'environments=core', 'context=interactive', 'harnessVersion=abc1234');
+
+		assert.ok(!linesOf(root).some((line) => line.startsWith('size ')));
+	});
+});
+
+describe('phase operations', () => {
+	test('should append stamped start and end lines when phase ops run', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'plan:start', 'plan:end', 'implement:start', 'verify:start', 'review:start', 'deliver:start', 'ci:start', 'ci:end');
+
+		assert.equal(result.code, 0);
+		assert.deepEqual(linesOf(root).slice(1), [
+			`plan start ${STAMP}`,
+			`plan end ${STAMP}`,
+			`implement start ${STAMP}`,
+			`verify start ${STAMP}`,
+			`review start ${STAMP}`,
+			`deliver start ${STAMP}`,
+			`ci start ${STAMP}`,
+			`ci end ${STAMP}`,
+		]);
+	});
+
+	test('should stamp with the injected time in the YYYY-MM-DDTHH:MM:SSZ format when an op runs', () => {
+		const root = project(['issue FRE-58']);
+
+		run(root, 'implement:end');
+
+		const stamp = linesOf(root).at(-1).split(' ')[2];
+		assert.match(stamp, STAMPED);
+		assert.equal(stamp, STAMP);
+	});
+
+	test('should keep the order of the ops when several run in one call', () => {
+		const root = project(['issue FRE-58']);
+
+		run(root, 'review:end', 'implement:start', 'plan:end');
+
+		assert.deepEqual(
+			linesOf(root)
+				.slice(1)
+				.map((line) => line.split(' ').slice(0, 2).join(' ')),
+			['review end', 'implement start', 'plan end'],
+		);
+	});
+
+	test('should append to the existing lines without touching them when an op runs', () => {
+		const existing = ['issue FRE-58', 'change none', `plan start ${STAMP}`];
+		const root = project(existing);
+
+		run(root, 'plan:end');
+
+		assert.deepEqual(linesOf(root).slice(0, 3), existing);
+		assert.equal(linesOf(root).length, 4);
+	});
+});
+
+describe('counters', () => {
+	const COUNTERS = [
+		'implementerBatches',
+		'testWriterBatches',
+		'reviewRounds',
+		'fixRounds',
+		'verificationFailures',
+		'decisions',
+		'doubts',
+		'followUps',
+	];
+
+	test('should write 1 when a counter +1 runs and the counter has no line', () => {
+		for (const counter of COUNTERS) {
+			const root = project(['issue FRE-58']);
+
+			const result = run(root, `${counter}+1`);
+
+			assert.equal(result.code, 0, counter);
+			assert.equal(linesOf(root).at(-1), `${counter} 1`, counter);
+		}
+	});
+
+	test('should write the latest value plus 1 when a counter +1 runs after earlier lines of the counter', () => {
+		const root = project(['issue FRE-58', 'implementerBatches 1', 'decisions 5', 'implementerBatches 2']);
+
+		run(root, 'implementerBatches+1');
+
+		assert.equal(linesOf(root).at(-1), 'implementerBatches 3');
+	});
+
+	test('should add 2 when the same counter +1 runs twice in one call', () => {
+		const root = project(['issue FRE-58']);
+
+		run(root, 'doubts+1', 'doubts+1');
+
+		assert.deepEqual(linesOf(root).slice(1), ['doubts 1', 'doubts 2']);
+	});
+
+	test('should write the given value when a counter =n runs', () => {
+		const root = project(['issue FRE-58', 'fixRounds 4']);
+
+		const result = run(root, 'fixRounds=2');
+
+		assert.equal(result.code, 0);
+		assert.equal(linesOf(root).at(-1), 'fixRounds 2');
+	});
+
+	test('should refuse with exit 1 and write nothing when a counter is unknown', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'batches+1');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should refuse with exit 1 and write nothing when a counter value is not an integer', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'decisions=many');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+});
+
+describe('round, ci handback and verdict', () => {
+	test('should append the round start line when round:<R>:<kind>:start runs', () => {
+		const root = project(['issue FRE-58']);
+
+		run(root, 'round:1:first:start', 'round:2:fix:start');
+
+		assert.deepEqual(linesOf(root).slice(1), [`round 1 first start ${STAMP}`, `round 2 fix start ${STAMP}`]);
+	});
+
+	test('should refuse with exit 1 when the round kind is neither first nor fix', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'round:1:second:start');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should append ci handback with the stamp when ci-handback runs', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'ci-handback');
+
+		assert.equal(result.code, 0);
+		assert.equal(linesOf(root).at(-1), `ci handback ${STAMP}`);
+	});
+
+	test('should write the verdict in uppercase when verdict gets any case', () => {
+		for (const [given, written] of [
+			['approved', 'APPROVED'],
+			['Approved', 'APPROVED'],
+			['APPROVED', 'APPROVED'],
+			['changes_requested', 'CHANGES_REQUESTED'],
+			['Changes_Requested', 'CHANGES_REQUESTED'],
+		]) {
+			const root = project(['issue FRE-58']);
+
+			const result = run(root, `verdict=${given}`);
+
+			assert.equal(result.code, 0, given);
+			assert.equal(linesOf(root).at(-1), `verdict ${written}`, given);
+		}
+	});
+
+	test('should refuse with exit 1 when the verdict is not a known one', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'verdict=maybe');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+});
+
+describe('end', () => {
+	const IMPLEMENTING = ['issue FRE-58', `plan start ${STAMP}`, `implement start ${STAMP}`];
+	const ROUND_END = `round 1 first end ${STAMP}`;
+
+	test('should append the end line when end=approved|stalled|needs-decision and a round end line exists', () => {
+		for (const reason of ['approved', 'stalled', 'needs-decision']) {
+			const root = project([...IMPLEMENTING, ROUND_END]);
+
+			const result = run(root, `end=${reason}`);
+
+			assert.equal(result.code, 0, reason);
+			assert.equal(linesOf(root).at(-1), `end ${reason}`, reason);
+		}
+	});
+
+	test('should accept a fix round end line when end=approved runs', () => {
+		const root = project([...IMPLEMENTING, `round 2 fix end ${STAMP}`]);
+
+		assert.equal(run(root, 'end=approved').code, 0);
+	});
+
+	test('should refuse with exit 1, one reason line and write nothing when end=approved has no round end line', () => {
+		for (const reason of ['approved', 'stalled', 'needs-decision']) {
+			const root = project(IMPLEMENTING);
+
+			const result = run(root, `end=${reason}`);
+
+			assert.equal(result.code, 1, reason);
+			assert.match(result.stderr, /\S/, reason);
+			assert.equal(result.stderr.trimEnd().includes('\n'), false, `${reason}: one-line reason`);
+			assert.deepEqual(linesOf(root), IMPLEMENTING, reason);
+		}
+	});
+
+	test('should refuse with exit 1 and write nothing when end=early runs after implement start with no evidence', () => {
+		for (const extra of [[], ['verificationFailures 1']]) {
+			const root = project([...IMPLEMENTING, ...extra]);
+
+			const result = run(root, 'end=early');
+
+			assert.equal(result.code, 1, extra.join());
+			assert.match(result.stderr, /\S/);
+			assert.deepEqual(linesOf(root), [...IMPLEMENTING, ...extra]);
+		}
+	});
+
+	test('should accept end=early when there is no implement start line', () => {
+		const root = project(['issue FRE-58', `plan start ${STAMP}`]);
+
+		const result = run(root, 'end=early');
+
+		assert.equal(result.code, 0);
+		assert.equal(linesOf(root).at(-1), 'end early');
+	});
+
+	test('should accept end=early after implement start when verificationFailures is 2 or more, the latest line counting', () => {
+		const root = project([...IMPLEMENTING, 'verificationFailures 1', 'verificationFailures 2']);
+
+		assert.equal(run(root, 'end=early').code, 0);
+	});
+
+	test('should refuse end=early when a later verificationFailures line lowers the counter below 2', () => {
+		const root = project([...IMPLEMENTING, 'verificationFailures 2', 'verificationFailures 1']);
+
+		assert.equal(run(root, 'end=early').code, 1);
+	});
+
+	test('should accept end=early after implement start when a round end line exists', () => {
+		const root = project([...IMPLEMENTING, ROUND_END]);
+
+		assert.equal(run(root, 'end=early').code, 0);
+	});
+
+	test('should refuse with exit 1 when the end reason is unknown', () => {
+		const root = project([...IMPLEMENTING, ROUND_END]);
+
+		const result = run(root, 'end=done');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), [...IMPLEMENTING, ROUND_END]);
+	});
+
+	test('should count a counter line written earlier in the same call when end=early follows it', () => {
+		const root = project(IMPLEMENTING);
+
+		const result = run(root, 'verificationFailures=2', 'end=early');
+
+		assert.equal(result.code, 0);
+		assert.deepEqual(linesOf(root).slice(-2), ['verificationFailures 2', 'end early']);
+	});
+});
+
+describe('refusals', () => {
+	test('should exit 1 with a one-line reason and write nothing when the op is unknown', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'frobnicate');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /\S/);
+		assert.equal(result.stderr.trimEnd().includes('\n'), false);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should exit 1 and write nothing when the phase is unknown', () => {
+		for (const op of ['deploy:start', 'curate:start', 'plan:pause']) {
+			const root = project(['issue FRE-58']);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 1, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
+		}
+	});
+
+	test('should write none of the ops when one op of the call is refused', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'plan:start', 'implementerBatches+1', 'frobnicate');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should not refuse a phase that starts out of order when the op is valid', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'review:start', 'plan:end');
+
+		assert.equal(result.code, 0);
+	});
+
+	test('should exit 1 when no op is given', () => {
+		const root = project(['issue FRE-58']);
+
+		assert.equal(run(root).code, 1);
+	});
+});
+
+describe('check-end', () => {
+	const IMPLEMENTING = ['issue FRE-58', `implement start ${STAMP}`];
+	const ROUND_END = `round 1 first end ${STAMP}`;
+
+	test('should exit 0 when the latest end line passes the end rule', () => {
+		const cases = [
+			[...IMPLEMENTING, ROUND_END, 'end approved'],
+			[...IMPLEMENTING, ROUND_END, 'end early'],
+			['issue FRE-58', 'end early'],
+			[...IMPLEMENTING, 'verificationFailures 2', 'end early'],
+		];
+		for (const lines of cases) {
+			const root = project(lines);
+
+			assert.equal(run(root, 'check-end').code, 0, lines.join(' | '));
+		}
+	});
+
+	test('should exit 2 with the reason when a review end line has no round end line', () => {
+		for (const reason of ['approved', 'stalled', 'needs-decision']) {
+			const root = project([...IMPLEMENTING, `end ${reason}`]);
+
+			const result = run(root, 'check-end');
+
+			assert.equal(result.code, 2, reason);
+			assert.match(result.stderr, /\S/, reason);
+		}
+	});
+
+	test('should exit 2 with the reason when end early follows implement start with no evidence', () => {
+		const root = project([...IMPLEMENTING, 'verificationFailures 1', 'end early']);
+
+		const result = run(root, 'check-end');
+
+		assert.equal(result.code, 2);
+		assert.match(result.stderr, /\S/);
+	});
+
+	test('should exit 2 when the latest end reason is unknown', () => {
+		const root = project([...IMPLEMENTING, ROUND_END, 'end done']);
+
+		assert.equal(run(root, 'check-end').code, 2);
+	});
+
+	test('should judge the latest end line when an earlier one failed the rule', () => {
+		const root = project([...IMPLEMENTING, 'end approved', ROUND_END, 'end approved']);
+
+		assert.equal(run(root, 'check-end').code, 0);
+	});
+
+	test('should write nothing when check-end runs', () => {
+		const lines = [...IMPLEMENTING, 'end approved'];
+		const root = project(lines);
+
+		run(root, 'check-end');
+
+		assert.deepEqual(linesOf(root), lines);
+	});
+});
+
+describe('command line', () => {
+	test('should append a stamped line and exit 0 when the script runs as a command in the project', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = spawnSync(process.execPath, [SCRIPT, 'plan:start'], { cwd: root, encoding: 'utf8' });
+
+		assert.equal(result.status, 0);
+		assert.match(linesOf(root).at(-1).split(' ')[2], STAMPED);
+	});
+
+	test('should exit 1 with the reason on stderr when the command gets an unknown op', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = spawnSync(process.execPath, [SCRIPT, 'frobnicate'], { cwd: root, encoding: 'utf8' });
+
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /frobnicate/);
+		assert.doesNotMatch(result.stderr, /not implemented|at \S+ \(/);
+	});
+
+	test('should exit 2 when check-end runs as a command over a failing end line', () => {
+		const root = project(['issue FRE-58', `implement start ${STAMP}`, 'end approved']);
+
+		const result = spawnSync(process.execPath, [SCRIPT, 'check-end'], { cwd: root, encoding: 'utf8' });
+
+		assert.equal(result.status, 2);
+		assert.match(result.stderr, /\S/);
+	});
+});

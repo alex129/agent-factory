@@ -5468,9 +5468,15 @@ test('the codex build carries no require-report wiring and no SubagentStop event
 const REQUIRE_END_OPEN = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'red start 2026-01-01T00:02:00Z'];
 const REQUIRE_END_TRANSCRIPT = `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'wrote .agent-runs/metrics_none.md' }] } })}\n`;
 
-function requireEndProject({ metrics = REQUIRE_END_OPEN, transcript = REQUIRE_END_TRANSCRIPT } = {}) {
+function requireEndProject({ metrics = REQUIRE_END_OPEN, transcript = REQUIRE_END_TRANSCRIPT, runState = 'real' } = {}) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'require-end-')));
 	mkdirSync(join(root, '.agent-runs'), { recursive: true });
+	if (runState !== 'none') {
+		mkdirSync(join(root, '.agent-factory', 'bin'), { recursive: true });
+		const target = join(root, '.agent-factory', 'bin', 'run-state.mjs');
+		if (runState === 'real') copyFileSync(join(PACKAGE_DIR, 'scripts', 'run-state.mjs'), target);
+		else writeFileSync(target, runState);
+	}
 	if (metrics !== null) writeFileSync(join(root, '.agent-runs', 'metrics_none.md'), `${metrics.join('\n')}\n`);
 	const transcriptPath = join(root, 'transcript.jsonl');
 	if (transcript !== null) writeFileSync(transcriptPath, transcript);
@@ -5553,8 +5559,7 @@ test('require-end blocks an end line of a review reason when metrics_none.md has
 			const result = runRequireEnd(project);
 
 			assert.equal(result.code, 2, `end ${reason}`);
-			assert.ok(result.stderr.includes(`\`end ${reason}\``), `end ${reason}: stderr names the end line`);
-			assert.match(result.stderr, /round N first end/, `end ${reason}: stderr names the missing round evidence`);
+			assert.match(result.stderr, /\S/, `end ${reason}: stderr carries the check-end reason`);
 			assert.ok(!result.stderr.includes('has no `end` line'), `end ${reason}: stderr is not the no-end-line message`);
 		});
 	}
@@ -5578,8 +5583,7 @@ test('require-end blocks an end line of a review reason when only a stale review
 			const result = runRequireEnd(project);
 
 			assert.equal(result.code, 2, `end ${reason}`);
-			assert.ok(result.stderr.includes(`\`end ${reason}\``), `end ${reason}: stderr names the end line`);
-			assert.match(result.stderr, /round N first end/, `end ${reason}: stderr names the missing round evidence`);
+			assert.match(result.stderr, /\S/, `end ${reason}: stderr carries the check-end reason`);
 			assert.ok(!result.stderr.includes('has no `end` line'), `end ${reason}: stderr is not the no-end-line message`);
 		});
 	}
@@ -5591,10 +5595,7 @@ test('require-end blocks end early after implement start when there is no verifi
 			const result = runRequireEnd(project);
 
 			assert.equal(result.code, 2, extra.join());
-			assert.ok(result.stderr.includes('`end early`'), 'stderr names the end early line');
-			assert.ok(result.stderr.includes('`implement start`'), 'stderr names implement start');
-			assert.ok(result.stderr.includes('`verificationFailures`'), 'stderr names verificationFailures');
-			assert.ok(result.stderr.includes('`round … end`'), 'stderr names the missing round end line');
+			assert.match(result.stderr, /\S/, 'stderr carries the check-end reason');
 			assert.ok(!result.stderr.includes('has no `end` line'), 'stderr is not the no-end-line message');
 		});
 	}
@@ -5606,7 +5607,6 @@ test('require-end blocks an end line of a reason outside the known reasons when 
 			const result = runRequireEnd(project);
 
 			assert.equal(result.code, 2, `end ${reason}`);
-			assert.ok(result.stderr.includes(`\`end ${reason}\``), `end ${reason}: stderr names the end line`);
 			assert.ok(!result.stderr.includes('has no `end` line'), `end ${reason}: stderr is not the no-end-line message`);
 		});
 	}
@@ -5667,6 +5667,63 @@ test('require-end lets the stop through when the transcript never mentions metri
 	const transcript = `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'nothing to see' }] } })}\n`;
 	withRequireEndProject({ transcript }, (project) => {
 		assert.equal(runRequireEnd(project).code, 0);
+	});
+});
+
+const RUN_STATE_REFUSING = "process.stderr.write('stand-in check-end refusal\\n'); process.exitCode = 2;\n";
+const RUN_STATE_ACCEPTING = 'process.exitCode = 0;\n';
+
+test('require-end blocks with exit 2 and the check-end reason when check-end exits 2 although the end line has its evidence', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, REQUIRE_END_ROUND, 'end approved'], runState: RUN_STATE_REFUSING }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 2);
+		assert.ok(result.stderr.includes('stand-in check-end refusal'), 'stderr carries the check-end reason');
+	});
+});
+
+test('require-end lets the stop through when check-end exits 0 although the end line has no evidence', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'end approved'], runState: RUN_STATE_ACCEPTING }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 0);
+		assert.equal(result.stderr, '');
+	});
+});
+
+test('require-end calls check-end of the bundled run-state.mjs with the check-end argument when an end line exists', () => {
+	const argvEcho = "process.stderr.write(`argv:${process.argv.slice(2).join(',')}\\n`); process.exitCode = 2;\n";
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'end approved'], runState: argvEcho }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 2);
+		assert.ok(result.stderr.includes('argv:check-end'), 'check-end is the argument');
+	});
+});
+
+test('require-end lets the stop through when the project has no run-state.mjs under .agent-factory/bin', () => {
+	for (const metrics of [REQUIRE_END_OPEN, [...REQUIRE_END_IMPLEMENTING, 'end approved']]) {
+		withRequireEndProject({ metrics, runState: 'none' }, (project) => {
+			const result = runRequireEnd(project);
+
+			assert.equal(result.code, 0, metrics.join(' | '));
+			assert.equal(result.stderr, '');
+		});
+	}
+});
+
+test('require-end blocks as before when the metrics file has no end line and run-state.mjs exists', () => {
+	withRequireEndProject({ runState: RUN_STATE_ACCEPTING }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 2);
+		assert.match(result.stderr, /\bred\b/);
+	});
+});
+
+test('require-end lets the stop through when stop_hook_active is true although check-end exits 2', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'end approved'], runState: RUN_STATE_REFUSING }, (project) => {
+		assert.equal(runRequireEnd(project, { stop_hook_active: true }).code, 0);
 	});
 });
 
