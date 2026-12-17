@@ -40,6 +40,8 @@ pnpm install --frozen-lockfile
    node .agent-factory/bin/check.mjs
    ```
 
+   `pnpm test` fails when this step is skipped.
+
 4. Run the tests:
 
    ```bash

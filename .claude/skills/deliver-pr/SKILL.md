@@ -53,6 +53,8 @@ Make the commits still pending in the result file's commit list (`.agent-factory
 
 ## Linear
 
+A `mcp__Linear__` tool name the session lacks, here and in Pull request, is resolved by the leader's tracker tool resolution rule (`.agent-factory/core/roles/leader.md` › Rules), which also says how a move that cannot be made is reported.
+
 As soon as the commits exist, without waiting for any confirmation:
 
 0. **Subtask delivery.** The delivered issue has a parent epic and the run is not an Epic run (`/task <epic> --all`, or an epic with a sibling blocker, which delivers the epic itself). It first moves its own issue to "In Review", then reads the epic's other subtasks (`mcp__Linear__list_issues` with the epic's ID as `parentId`): when every one of them is In Review, Done or Canceled (or the epic has no other subtask), it is the last pending group and runs point 1, moving the epic to "In Review"; otherwise the epic keeps its state, and the body and the summary state `Epic move deferred: waits for <subtask id> (<state>), …`, with one `<subtask id> (<state>)` per other subtask that is neither In Review, Done nor Canceled.
