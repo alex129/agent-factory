@@ -20,10 +20,10 @@ PATCH=$(echo "$INPUT" | jq -r '.tool_input.patch // empty')
 is_progress_heredoc() {
   local first=${CMD%%$'\n'*} last=${CMD##*$'\n'} body word
   [ "$first" != "$CMD" ] || return 1
-  local single="^cat >>? \\.agent-runs/[A-Za-z0-9_.-]+\\.md <<'([A-Za-z_][A-Za-z0-9_]*)'\$"
-  local double="^cat >>? \\.agent-runs/[A-Za-z0-9_.-]+\\.md <<\"([A-Za-z_][A-Za-z0-9_]*)\"\$"
+  local single="^cat >>? (\\.agent-runs|tasks)/[A-Za-z0-9_.-]+\\.md <<'([A-Za-z_][A-Za-z0-9_]*)'\$"
+  local double="^cat >>? (\\.agent-runs|tasks)/[A-Za-z0-9_.-]+\\.md <<\"([A-Za-z_][A-Za-z0-9_]*)\"\$"
   if [[ $first =~ $single ]] || [[ $first =~ $double ]]; then
-    word=${BASH_REMATCH[1]}
+    word=${BASH_REMATCH[2]}
   else
     return 1
   fi
@@ -66,6 +66,7 @@ names_code_root() {
 if [ -n "$CMD" ]; then
   if names_code_root "$CMD"; then
     SCAN=$(echo "$CMD" | sed -E 's# > \.agent-runs/verify_[A-Za-z0-9_-]+_final[0-9]+_[A-Za-z0-9_-]+\.log( 2>&1)?( |$)# #g')
+    SCAN=$(echo "$SCAN" | sed -E 's# >>? tasks/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.md( |$)# #g')
     if [ "$ROOT_BINDING" -eq 1 ]; then
       SCAN=$(echo "$SCAN" | sed -E 's# >>? \.agent-runs/[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*( |$)# #g')
     fi

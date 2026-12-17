@@ -97,7 +97,7 @@ The body, in this order:
 
 Once the pull request exists, for each test the result file's final run lists as `blocked by known {{project:ci.base_branch}} failure`, post once the known-failure comment (Comments) with the repair PR the result file names (or `({{project:reports.texts.no_open_repair_pr}})`), skipping a test whose comment exists (matched by its test name); it never fixes the test or spends a round.
 
-Right after creating it, attach the pull request to each harness issue other than a `Flaky:` one (`mcp__{{project:tracker.connector}}__create_attachment`, its URL, title `PR #<n>`) unless attached; a later harness issue is linked as soon as it exists.
+A `mcp__{{project:tracker.connector}}__` tool name the session lacks is resolved by the leader's tracker tool resolution rule (`.agent-factory/core/roles/leader.md` › Rules). Right after creating it, attach the pull request to each harness issue other than a `Flaky:` one (`mcp__{{project:tracker.connector}}__create_attachment`, its URL, title `PR #<n>`) unless attached; a later harness issue is linked as soon as it exists.
 
 ## CI loop
 
