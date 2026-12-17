@@ -16,7 +16,9 @@ Run only on the user's explicit order. Arguments: the commit to evaluate, the ca
    - `source_url`: `https://github.com/alex129/harness-evals`
    - `source_revision` and `outcome_branch`: the branch
    - `model`: the explicit model id
-   - `prompt`, verbatim, with `n` the case number (case `C3` gives `EVAL-3`):
+   - `prompt`, verbatim, with `n` the case number (case `C3` gives `EVAL-3`); read `kind` from `evals/cases/<id>/case.json` in the agent-factory checkout: when it is `setup`, use
+     `Read .claude/skills/setup/SKILL.md and follow it with the argument "--answers tasks/EVAL-n.md". This is a harness eval run: when it ends, commit every change in one commit and never push. This run is unattended: nobody answers questions.`
+     otherwise:
      `Run the task skill with the argument "EVAL-n --no-pr". This is a harness eval run: commit at every commit point and never push. This run is unattended: nobody answers questions.`
    - no `environment_id`: the session inherits yours. Its fixture hooks install dependencies and push the branch; never push for it.
 5. Launch in batches of `--parallel` sessions; start the next batch when the current one is done.
