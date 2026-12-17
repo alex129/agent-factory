@@ -7816,7 +7816,10 @@ function projectKeyIsFilled(binding, dottedKey, file, tokenName) {
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
     if (!step.found) {
-      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}`);
+      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) {
+        const hint = retiredKeyHint(dottedKey);
+        throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === void 0 ? "" : ` (${hint})`}`);
+      }
       return false;
     }
     value = step.child;

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Set up the agent harness
 
-`agent-factory init` copied the core into `.agent-factory/core/`, wrote a neutral template binding in `harness/` (or completed the migrated binding from its answers) and built it. `init` detected only the base branch, the forge and the package manager; in a terminal it also asked the product name and description, the report language and the tracker (with its key and issue prefix), writing them to `harness/project.yaml`. It detected no environments and no test runner: the template has one root environment (`app`, path `./`) with generic values. This procedure discovers the environments, replaces the placeholder values with the facts of this project and completes what `init` did not answer. The core reference is `.agent-factory/core/README.md` (read › What a project provides and › Project binding before step b).
+`agent-factory init` copied the core into `.agent-factory/core/`, wrote a neutral template binding in `harness/` (or completed the migrated binding from its answers) and built it. `init` detected only the base branch, the forge and the package manager; in a terminal it also asked the product name and description, the report language and the tracker (with its key and issue prefix), writing them to `harness/project.yaml`. It detected no environments and no test runner: the template has one root environment (`app`, path `./`) with generic values. This procedure discovers the environments, replaces the placeholder values with the facts of this project and completes what `init` did not answer. The core reference is `.agent-factory/core/README.md` (read › What a project provides and › Project binding before step b1).
 
 Never edit `.agent-factory/` or a generated file (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, `apps/*/AGENTS.md`). The sources are `harness/` and `.agents/skills/`.
 
@@ -16,43 +16,69 @@ Read what the project already says about itself, before asking anything:
 
 - `.agent-factory/previous/` (the agent files the project had: `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`), for its rules, commands and conventions.
 - `.agent-factory/previous/harness/` (the harness the project had when it was invalid and `init` set it aside) and `.agent-factory/previous/.agents/skills/` (the copies of core skills `init` moved out of `.agents/skills/`), for the facts and the project skills they carry.
-- The package manifests, the lockfile and the workspace layout (the candidate environments are the deployable apps and packages; see Discover the environments below), the test configuration (the unit test runner, its project names, the integration and e2e suites), the CI workflows (the forge, the jobs, the base branch) and the contributing docs.
+- The package manifests, the lockfile and the workspace layout (the candidate environments are the deployable apps and packages; see Discover the environments below), the test configuration (any existing test method, whatever the runner: manifests, runner configs, scripts and CI jobs; it is written to the binding as it is, with no question), the existing linter (its config, scripts and CI jobs), the CI workflows (the forge, the jobs, the base branch) and the contributing docs.
 - Each environment's docs folder, if any (its architecture and conventions docs become `docs.read_in_full` and `docs.conventions`).
 - Each environment's dependencies (its `package.json` and the root one) and the versioned code files under its paths, to choose its template in step d.
 - Whether the repository uses graphify as its code graph: a `graphify-out/` folder, graphify in a dependency manifest, a script or a CI workflow. No branch is assumed.
 
-Write down each fact with the file it came from. A fact you cannot find is a question for step b, never a guess.
+Check this session for a connector or MCP matching the tracker `init` answered, if it did, and keep the result («connected: OK» or «no connection found: connect it before running /task») for the summary of step b2.
 
-**Discover the environments.** `init` does not detect them; this step owns it. From the manifests, the workspaces, the test configuration and the CI workflows, propose the environments: each with its id, its paths, its test runner, its commands, its quick checks and whether it has a UI (`ui.source`). An environment already configured in `harness/project.yaml` that differs from the template is kept as it is. When the binding still has only the template's root environment (`app`, path `./`), step b proposes replacing it, or splitting it into the environments you found, and after the answer step c writes them, updating together every key that references environments: `environments`, `code_roots`, `test_commands`, `tests.unit.files`, `ci.templates.local_hook_coverage` and the docs line of `harness/instructions.md`.
+Write down each fact with the file it came from. A fact you cannot find is a question for step b1, never a guess.
 
-## b. Ask for what you could not read
+**Discover the environments.** `init` does not detect them; this step owns it. From the manifests, the workspaces, the test configuration and the CI workflows, propose the environments: each with its id, its paths, its test runner, its commands, its quick checks and whether it has a UI (`ui.source`). An environment already configured in `harness/project.yaml` that differs from the template is kept as it is. When the binding still has only the template's root environment (`app`, path `./`), step b1 proposes replacing it, or splitting it into the environments you found, and after the answer step c writes them, updating together every key that references environments: `environments`, `code_roots`, `test_commands`, `tests.unit.files`, `ci.templates.local_hook_coverage` and the docs line of `harness/instructions.md`.
 
-Ask the user, in one message, for only the missing facts, each with your best reading as the default so they can answer «ok». A value of `harness/project.yaml` that differs from the template was already answered or detected by `init`: propose it as the default and do not ask for it again unless it needs confirming.
+## b1. Ask the real choices
 
-- the product name and a one-line description, and the language of the final reports (unless `init` answered them);
-- the issue tracker (unless `init` answered it; its name, team, issue prefix, the project new issues go to (optional, `tracker.project`), branch prefix, the labels `harness`, `feature`, `improvement`, `bug`, `refactor` and `chore`, the states, and the tools that read, list, find, create and move an issue) or «none»;
-- the environments proposed in step a (Discover the environments), each with its id, paths, the command that runs its tests, its quick checks, and whether it has a UI (`ui.source`), and whether they replace or split the root default;
-- per environment, the convention template of step d (the stack you detected, or only `base`) and its state, new or half-built, each with your reading as the default;
-- the commands that run an integration, e2e or UI-evidence suite, if any (the test kinds);
-- «Does this project have a code graph, and which command leaves it ready to query?», with the evidence of step a as the default (no signal: «no»);
-- the delivery facts: the forge CLI, the base branch, the pre-commit formatter, the lint command over explicit files.
+Ask one guided question per message, and only the choices the repository does not answer. Write each question as numbered text with the options `a)`, `b)`, `c)`… and always a last option «other: describe it». Use plain text in Claude Code and in Codex alike, never a question tool of a provider. Wait for the answer before the next question. Every other fact goes to the summary of step b2 as an editable default.
 
-Do not ask what the repository answers, and do not ask for anything the flow does not read.
+A value of `harness/project.yaml` that differs from the template was already answered or detected by `init`: it never gets a guided question; it goes to the summary as an editable default.
+
+The questions, in this order, each only when it applies:
+
+1. The issue tracker, unless `init` answered it: first free text, «Which issue tracker do you use? (or none)», then its team and issue prefix. Check this session for a connector or MCP matching the tracker and report «connected: OK» or «no connection found: connect it before running /task». The connector name goes to `tracker.connector`, else `connector: none`. The operations that read, find, create, set state and list children keep those `init` wrote, adjusted to the exact tools when a connection was found. When `init` wrote the file tracker `tasks/<ID>.md`, «none» is the default.
+2. The environments, only when the binding still has just the root `app`: a) keep one root, b) split into the environments found in step a, c) other: describe it.
+3. Per environment whose tests could not be read in step a, the test types it lacks (unit, integration, e2e, and UI evidence only when it has a UI), as a multiple choice with «none for now» and «other». For each type chosen, a question offering two or three standard runners for that type, the language and the stack (the most common first, saying what each installs) plus «other: name it». An existing test method is never asked about.
+4. Per environment, the convention template of step d: a) the template of the stack you detected, b) only `base`, c) other.
+5. The code graph, only when step a found no evidence: «Does this project have a code graph?»: a) no, b) yes, and the command that leaves it ready to query, c) other: describe it.
+6. The linter, only when step a found none: explain in a sentence why a linter matters (the agents' code and the deterministic rules of `deterministify` are checked with it), then offer two or three linters standard for the stack, «other: name it» and «none for now». It is installed only with that consent.
+
+## b2. Confirm the summary
+
+Show one numbered summary with a line per fact or group you will write or keep:
+
+- the product, its description and the report language;
+- the tracker (name, team, issue prefix, branch prefix, project, connection result and connector, labels, states, tools);
+- each environment, with its paths, state (new or half-built), test command, quick checks and whether it has a UI;
+- the test types and their runners, the templates, the graph, the forge CLI, the base branch, the pre-commit formatter, the lint command, `product.per_developer_connectors`, `toolchain.package_manager` and `toolchain.unit_test_runner`.
+
+Reply handling:
+
+- «yes» (or «sí») writes.
+- «N: value» changes point N; several may come in one reply. Apply them and reprint the whole summary. Changing a point that came from a guided question repeats that question.
+- A number that does not exist, or any other reply, reprints the summary with the instruction «reply yes, or N: value».
+
+Nothing is written before «yes»: no drafts and no implementer.
 
 ## c. Write the binding, the instructions and the rules
 
 You, the leader, have no `Write` or `Edit`: you write the full content of each file below as a draft `.agent-runs/setup_<n>.md` (one draft per destination file) with a quoted-heredoc `cat > .agent-runs/setup_<n>.md <<'EOF'`. Steps c to e end in one `implementer` launched with an inline `--- CONTEXT DIGEST ---` (Intent, Conventions: None, Skills: None) whose tasks are the list `draft -> destination` and the copies of step d; it copies each draft to its destination and writes its report to `.agent-runs/setup_impl.md`. Never write a destination file yourself.
 
-- `harness/project.yaml`: keep every value that differs from the neutral template `.agent-factory/core/templates/project/harness/project.yaml` (`init` wrote it from detection and the answers) and propose it as default in step b's grouped question; replace the values that still equal the template with the project's. When `reports.language` is not `en`, translate the `reports` texts and templates to that language (`reports.language_name`). Keep the keys the template has; write the `reports` section from `.agent-factory/core/defaults.yaml` (every key it has, `reports.templates.doubt` included), its texts and templates translated to the report language; fill what step a and b found, and leave `role_skills` and `role_batch_skills` empty until step e. Follow › Project binding of the core README for the keys, the tokens and the literal-only keys. Write the `graph` section (`setup`, `install`, `install_fallback` when given, `covers`) only when the answer about the code graph is yes; otherwise the binding has no `graph` section. When the draft sets `tests.verification.harness`, it also writes `harness.docs` (`path: .agent-factory/core/`, `read_in_full: [README.md]`).
+- `harness/project.yaml`: keep every value that differs from the neutral template `.agent-factory/core/templates/project/harness/project.yaml` (`init` wrote it from detection and the answers) and list it as an editable default in the summary of step b2; replace the values that still equal the template with the project's. When `reports.language` is not `en`, translate the `reports` texts and templates to that language (`reports.language_name`). Keep the keys the template has; write the `reports` section from `.agent-factory/core/defaults.yaml` (every key it has, `reports.templates.doubt` included), its texts and templates translated to the report language; fill what step a and b1 found (for each test type of step b1, its `tests.kinds` entry with `id`, `environment`, `files`, `run`, `captures`, `in_session` and `skill`; for unit also `toolchain.unit_test_runner`, `tests.unit.files`, `tests.unit.run_file`, the environment's `test_command` and checks and its `test_commands` entry; for the installed or detected linter, `ci.lint_files` and, when it formats, `ci.format_files` and `ci.pre_commit_format`), and leave `role_skills` and `role_batch_skills` empty until step e. Follow › Project binding of the core README for the keys, the tokens and the literal-only keys. Write the `graph` section (`setup`, `install`, `install_fallback` when given, `covers`) only when the answer about the code graph is yes; otherwise the binding has no `graph` section. When the draft sets `tests.verification.harness`, it also writes `harness.docs` (`path: .agent-factory/core/`, `read_in_full: [README.md]`).
 - `package.json`: only when it exists and already has `harness:build` or `harness:check`, set them to `node .agent-factory/bin/build.mjs` and `node .agent-factory/bin/check.mjs` and add `"harness:update": "npx --yes github:alex129/agent-factory update"`. Never edit CI files.
 - `harness/instructions.md`: the repo-wide rules the project already states (move them from the previous `CLAUDE.md` or `AGENTS.md`), including a `## Simplicity` section: the smallest change that meets the goal, the standard tool used as it is, and no scripts, checks, conditions, configuration or abstractions of its own unless the task declares a concrete need. The roles and the `explore` and `create-issue` skills cite that rule by name. Step d appends the `base` template to this file and its `## Simplicity` satisfies this requirement: keep one section, reconciling the two bullets when the project already had its own.
 - `harness/rules/<env>.md`: for each environment whose `rules_app` is a rank, short pointers to the sections of its conventions doc, plus the checks an agent may run there. Never restate a rule that lives in a conventions doc.
 
 ## d. Offer the convention templates
 
-The templates live in `.agent-factory/core/templates/`: `base` (an `instructions.md`, for any language) and the stacks `ts-backend`, `ts-web`, `ts-mobile` and `ts-shared`, each with `docs/`, a `biome.json`, `biome/*.grit` rules and `rule-tests/` (test samples: never copy them into the project). Offer them in step b's question block, one proposal per environment, and apply only what the user accepts; a rejected template copies nothing.
+The templates live in `.agent-factory/core/templates/`: `base` (an `instructions.md`, for any language) and the stacks `ts-backend`, `ts-web`, `ts-mobile` and `ts-shared`, each with `docs/`, a `biome.json`, `biome/*.grit` rules and `rule-tests/` (test samples: never copy them into the project). Offer them in step b1's template question, one proposal per environment, and apply only what the user accepts; a rejected template copies nothing.
 
 **Choose.** By the dependencies of the environment: `fastify` or `@prisma/client` → `ts-backend`; `next` → `ts-web`; `@capacitor/core` → `ts-mobile`; a package whose only dependency is `zod` → `ts-shared`. With no match, the environment gets only `base`. Its state is half-built when versioned code files exist under its `paths`, not counting manifests and configuration; otherwise new.
+
+**Install first.** The implementer batch begins with the installs, before it copies any draft or template:
+
+- For each test type chosen in step b1: `add` the runner as a dev dependency with the package manager, with its minimal standard configuration or its non-interactive init, and run its `--version` (or equivalent) to prove it; no example tests.
+- For the linter chosen in step b1: the same (`add` as a dev dependency, minimal standard configuration or non-interactive init, a `--version` or lint run as proof), so that the `biome.json` merge and the `.grit` rules below apply when it is Biome 2.x.
+- On a failure or with no network the implementer stops and replies `blocked`. You rewrite the binding draft without that test type (or without the linter), drop its skill and configuration, and relaunch the batch, telling it which installs its report shows as done so it skips them; step f lists the install command for the user.
 
 **Copy.**
 
@@ -65,16 +91,16 @@ The templates live in `.agent-factory/core/templates/`: `base` (an `instructions
 
 The copies and the commands of this step that write files are tasks of the same implementer batch: the `add` of `query-criteria` and `named-di` into `package.json` and the lockfile, and the `npx -y skills@latest add ...` into `.agents/skills/`.
 
-Never install Biome or any linter, and never run `deterministify`: it is `disable-model-invocation: true`, so you only list it in step f.
+Never run `deterministify`: it is `disable-model-invocation: true`, so you only recommend it in step f. Never install a linter the user did not accept in step b1.
 
 ## e. Register skills, hooks and slots
 
-- Skills the project already has under `.agents/skills/`: register each in `environments[].skills` (by topic), and in `role_skills` for the roles that load it. Do not write stack skills or code here: the project adds them when it needs them.
+- Skills the project already has under `.agents/skills/`: register each in `environments[].skills` (by topic), and in `role_skills` for the roles that load it. Do not write stack skills or code here: the project adds them when it needs them. The exception is the skill of a test kind installed in step d: a kind needs a `skill`, so register an existing project testing skill, or have the same implementer batch write a short `.agents/skills/<env>-<kind>-tests/SKILL.md` (where the tests live, the run command, a link to the runner's docs) and register it in `role_skills` for the test-writer.
 - Project hooks, if the project has scripts that must run at session start or stop or on every tool call: put them in `harness/hooks/` and declare them under `hooks:` in the binding.
 - Project text for the places where the core carries a slot (the core README › What a project provides explains slots): write `harness/slots/<name>.md` only when the project has such guidance.
 
 ## f. Build and check
 
-Run `node .agent-factory/bin/build.mjs`, then `node .agent-factory/bin/check.mjs`. A build or check error names the file and the key: send it to an implementer batch (report `.agent-runs/setup_impl.md`, the same implementer or a new one) to fix the source, and run both again until they pass. Then show the user the list of files you wrote and the questions you had to answer with a default, and list every other reference to the old harness scripts (other `harness:*` scripts, CI jobs), each with its exact replacement (`node .agent-factory/bin/build.mjs`, `node .agent-factory/bin/check.mjs`, `npx --yes github:alex129/agent-factory update`), and tell them to review `harness/project.yaml` and commit the generated outputs together with `harness/` and `.agent-factory/`.
+Run `node .agent-factory/bin/build.mjs`, then `node .agent-factory/bin/check.mjs`. A build or check error names the file and the key: send it to an implementer batch (report `.agent-runs/setup_impl.md`, the same implementer or a new one) to fix the source, and run both again until they pass. Then show the user the list of files you wrote and the points of the summary you left at their default, the install command of every runner or linter that failed to install, and list every other reference to the old harness scripts (other `harness:*` scripts, CI jobs), each with its exact replacement (`node .agent-factory/bin/build.mjs`, `node .agent-factory/bin/check.mjs`, `npx --yes github:alex129/agent-factory update`), and tell them to review `harness/project.yaml` and commit the generated outputs together with `harness/` and `.agent-factory/`.
 
-End by listing the commands the user runs next, never running them: `/deterministify docs <docs paths>` for each new environment, and `/deterministify <paths>` for each half-built one (its code paths), so that the conventions become deterministic rules.
+End by recommending that the user run `deterministify` in a new session: it validates the code the way the team programs it and lets the agent correct itself. Give the exact commands per environment and never run them: `/deterministify docs <docs paths>` for each new environment, and `/deterministify <paths>` for each half-built one (its code paths).

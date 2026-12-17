@@ -504,6 +504,11 @@ function applyRetiredKeys(doc, changes) {
 			modified = true;
 		}
 		if (!graph.has('setup') && !graph.has('install')) {
+			for (const pair of graph.items) {
+				const key = String(isYamlScalar(pair.key) ? pair.key.value : pair.key);
+				const value = graph.get(key);
+				rewriteReferences(doc, (dottedKey) => (dottedKey === `graph.${key}` ? value : undefined), changes);
+			}
 			doc.delete('graph');
 			changes.push('removed graph (no setup or install)');
 			modified = true;
@@ -677,7 +682,10 @@ function projectKeyIsFilled(binding, dottedKey, file, tokenName) {
 	for (const segment of dottedKey.split('.')) {
 		const step = childOf(value, segment);
 		if (!step.found) {
-			if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split('.'))) throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}`);
+			if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split('.'))) {
+				const hint = retiredKeyHint(dottedKey);
+				throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === undefined ? '' : ` (${hint})`}`);
+			}
 			return false;
 		}
 		value = step.child;
