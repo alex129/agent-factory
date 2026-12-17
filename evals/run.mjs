@@ -23,7 +23,7 @@ const TIMESTAMP_LENGTH = 14;
 const MAX_BUFFER = 512 * 1024 * 1024;
 const BASE_BRANCH = 'main';
 const CORE_DIR_PREFIX = 'agent-factory/';
-const PACKAGE_EXCLUDED = ['evals/', 'harness/', '.agent-factory/', '.claude/', '.codex/', '.github/', 'CLAUDE.md', 'AGENTS.md'];
+const PACKAGE_EXCLUDED = ['evals/', 'harness/', '.agent-factory/', '.claude/', '.codex/', '.agents/', '.github/', 'CLAUDE.md', 'AGENTS.md'];
 const OUTSIDE_CHANGES = ['tasks/', '.agent-runs/'];
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
 const ORDERED_PHASES = ['plan', 'implement', 'verify', 'review'];
@@ -501,16 +501,28 @@ export function prepareWorkdir({ commit, caseId, caseDir, install = installDepen
 	install(workdir);
 	build(workdir);
 
-	const origin = `${workdir}-origin.git`;
 	git(workdir, ['init', '-q', '-b', BASE_BRANCH]);
-	git(tmpdir(), ['init', '-q', '--bare', origin]);
 	git(workdir, ['config', 'user.name', 'harness-eval']);
 	git(workdir, ['config', 'user.email', 'harness-eval@example.com']);
-	git(workdir, ['remote', 'add', 'origin', origin]);
-	git(workdir, ['add', '-A']);
-	git(workdir, ['commit', '-q', '-m', 'fixture with harness']);
-	git(workdir, ['push', '-q', 'origin', BASE_BRANCH]);
-	return { workdir, origin };
+	return { workdir };
+}
+
+function commitHarnessOnMain(mainDir, workdir, planFile, plan) {
+	for (const name of readdirSync(mainDir)) {
+		if (!['.git', 'runs', 'results', 'README.md'].includes(name)) rmSync(join(mainDir, name), { recursive: true, force: true });
+	}
+	cpSync(workdir, mainDir, {
+		recursive: true,
+		filter: (source) => {
+			const relative = source.slice(workdir.length + 1);
+			return !(relative === '.git' || relative === 'tasks' || source.includes('node_modules'));
+		},
+	});
+	mkdirSync(dirname(join(mainDir, planFile)), { recursive: true });
+	writeFileSync(join(mainDir, planFile), `${JSON.stringify(plan, null, 2)}\n`);
+	git(mainDir, ['add', '-A']);
+	git(mainDir, ['commit', '-q', '-m', 'fixture with harness']);
+	git(mainDir, ['push', '-q', 'origin', `HEAD:refs/heads/${BASE_BRANCH}`]);
 }
 
 function resolveCommit(ref) {
@@ -530,6 +542,7 @@ function checkoutMain(repo) {
 
 function pushMain(dir, message) {
 	git(dir, ['add', '-A']);
+	if (spawnSync('git', ['diff', '--cached', '--quiet'], { cwd: dir }).status === 0) return;
 	git(dir, ['commit', '-q', '-m', message]);
 	git(dir, ['push', '-q', 'origin', `HEAD:refs/heads/${BASE_BRANCH}`]);
 }
@@ -567,33 +580,32 @@ export async function prepareRun({ argv, ...direct }) {
 	if (ref === undefined) throw new Error('--commit <ref> is required');
 	const commit = resolveCommit(ref);
 	const runId = `${commit}-${utcStamp(now)}`;
-	const branches = [];
-	for (const caseId of caseIds) {
-		const caseDir = join(CASES_DIR, caseId);
-		const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
-		for (let rep = 1; rep <= reps; rep++) {
-			const branch = `run/${runId}/${caseId}/rep-${rep}`;
-			const { workdir, origin } = prepareWorkdir({ commit, caseId, caseDir, install, build });
+	const branches = caseIds.flatMap((caseId) =>
+		Array.from({ length: reps }, (_, index) => ({ caseId, rep: index + 1, branch: `run/${runId}/${caseId}/rep-${index + 1}` })),
+	);
+	const plan = { runId, commit, model, cases: caseIds, reps, branches };
+	const mainDir = checkoutMain(repo);
+	try {
+		let harnessPushed = false;
+		for (const { caseId, branch } of branches) {
+			const caseDir = join(CASES_DIR, caseId);
+			const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
+			const { workdir } = prepareWorkdir({ commit, caseId, caseDir, install, build });
 			try {
+				if (!harnessPushed) {
+					commitHarnessOnMain(mainDir, workdir, join('runs', runId, 'plan.json'), plan);
+					harnessPushed = true;
+				}
+				git(workdir, ['fetch', '-q', mainDir, BASE_BRANCH]);
+				git(workdir, ['reset', '-q', '--hard', 'FETCH_HEAD']);
 				if (spec.seed !== undefined) cpSync(join(caseDir, spec.seed), workdir, { recursive: true });
 				git(workdir, ['add', '-A']);
-				git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`]);
+				git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`, '-m', `Eval-Branch: ${branch}`]);
 				git(workdir, ['push', '-q', repo, `HEAD:refs/heads/${branch}`]);
 			} finally {
 				rmSync(workdir, { recursive: true, force: true });
-				rmSync(origin, { recursive: true, force: true });
 			}
-			branches.push({ caseId, rep, branch });
 		}
-	}
-	const mainDir = checkoutMain(repo);
-	try {
-		mkdirSync(join(mainDir, 'runs', runId), { recursive: true });
-		writeFileSync(
-			join(mainDir, 'runs', runId, 'plan.json'),
-			`${JSON.stringify({ runId, commit, model, cases: caseIds, reps, branches }, null, 2)}\n`,
-		);
-		pushMain(mainDir, `eval plan ${runId}`);
 	} finally {
 		rmSync(mainDir, { recursive: true, force: true });
 	}
@@ -606,12 +618,16 @@ function checkoutRep(repo, branch) {
 	git(workdir, ['init', '-q', '-b', BASE_BRANCH]);
 	git(workdir, ['remote', 'add', 'origin', repo]);
 	try {
-		git(workdir, ['fetch', '-q', 'origin', branch], { stdio: 'ignore' });
-	} catch {
+		if (git(workdir, ['ls-remote', '--heads', 'origin', branch]).trim() === '') {
+			rmSync(workdir, { recursive: true, force: true });
+			return null;
+		}
+		git(workdir, ['fetch', '-q', 'origin', branch]);
+		git(workdir, ['checkout', '-q', '-f', 'FETCH_HEAD']);
+	} catch (error) {
 		rmSync(workdir, { recursive: true, force: true });
-		return null;
+		throw error;
 	}
-	git(workdir, ['checkout', '-q', '-f', 'FETCH_HEAD']);
 	return workdir;
 }
 
@@ -634,6 +650,20 @@ function gradeBranch({ repo, entry, install }) {
 		install(workdir);
 		const { metricsSection, initial, final, ...result } = gradeRep({ caseId: entry.caseId, caseDir, workdir });
 		return { result, metricsSection, gitLog: git(workdir, ['log', '--name-status', `${initial}..${final}`]) };
+	} catch (error) {
+		return {
+			result: {
+				caseId: entry.caseId,
+				pass: false,
+				timedOut: false,
+				graders: {},
+				tokens: null,
+				timeMs: null,
+				reviewRounds: null,
+				changedFiles: [],
+				error: error.message,
+			},
+		};
 	} finally {
 		rmSync(workdir, { recursive: true, force: true });
 	}
@@ -671,17 +701,17 @@ export async function gradeRun({ argv, ...direct }) {
 		const planFile = join(mainDir, 'runs', runId, 'plan.json');
 		if (!existsSync(planFile)) throw new Error(`no plan for run ${runId}`);
 		const { commit, model, cases: caseIds, reps, branches } = JSON.parse(readFileSync(planFile, 'utf8'));
+		let baselineCases;
+		if (baseline !== undefined) {
+			baselineCases = aggregateRun(mainDir, baseline, caseIds, reps, model);
+			if (Object.keys(baselineCases).length === 0) throw new Error(`no stored results for baseline ${baseline}`);
+		}
 		for (const entry of branches) {
 			const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install });
 			storeRep(join(mainDir, 'results', runId, entry.caseId, `rep-${entry.rep}`), { rep: entry.rep, model, result, gitLog, metricsSection });
 		}
 		const cases = aggregateRun(mainDir, runId, caseIds, reps, model);
-		let comparison;
-		if (baseline !== undefined) {
-			const baselineCases = aggregateRun(mainDir, baseline, caseIds, reps, model);
-			if (Object.keys(baselineCases).length === 0) throw new Error(`no stored results for baseline ${baseline}`);
-			comparison = compareToBaseline(cases, baselineCases);
-		}
+		const comparison = baselineCases === undefined ? undefined : compareToBaseline(cases, baselineCases);
 		writeFileSync(join(mainDir, 'results', runId, 'summary.md'), buildSummary({ commit: runId, baseline, model, cases, comparison }));
 		pushMain(mainDir, `eval results ${runId}`);
 		process.stdout.write(formatTerminalSummary({ commit, baseline, model, reps, cases, comparison }));

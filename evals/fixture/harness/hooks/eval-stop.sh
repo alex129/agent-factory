@@ -44,5 +44,7 @@ git add .agent-runs || fail "git add failed"
 if ! git diff --cached --quiet; then
   git commit -q -m "chore: eval run records" || fail "git commit failed"
 fi
-git push -q origin HEAD || fail "git push failed"
+branch=$(git log --grep '^eval base ' -1 --format='%(trailers:key=Eval-Branch,valueonly)' | tr -d '[:space:]')
+[ -n "$branch" ] || fail "cannot find the Eval-Branch trailer"
+git push -q origin "HEAD:refs/heads/$branch" || fail "git push failed"
 exit 0

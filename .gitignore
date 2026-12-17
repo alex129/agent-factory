@@ -1,4 +1,3 @@
-evals/results/
 node_modules/
 dist/
 .agent-runs/

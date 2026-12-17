@@ -47,7 +47,7 @@ const FINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:
 const UNFINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z'];
 const STUB_RUN_METRICS = 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n';
 
-function createSession({ metrics = FINISHED, runMetrics = STUB_RUN_METRICS, transcript } = {}) {
+function createSession({ metrics = FINISHED, runMetrics = STUB_RUN_METRICS, transcript, taskBranch } = {}) {
 	const origin = tempDir('eval-stop-origin-');
 	git(origin, 'init', '-q', '--bare', '-b', 'main');
 	const repo = tempDir('eval-stop-repo-');
@@ -59,9 +59,10 @@ function createSession({ metrics = FINISHED, runMetrics = STUB_RUN_METRICS, tran
 	write(repo, 'README.md', 'fixture\n');
 	git(repo, 'add', '-A');
 	git(repo, 'commit', '-q', '-m', 'fixture with harness');
-	git(repo, 'commit', '-q', '--allow-empty', '-m', 'eval base C1');
+	git(repo, 'commit', '-q', '--allow-empty', '-m', 'eval base C1', '-m', `Eval-Branch: ${BRANCH}`);
 	const base = git(repo, 'rev-parse', 'HEAD').trim();
 	git(repo, 'checkout', '-q', '-b', BRANCH);
+	if (taskBranch !== undefined) git(repo, 'checkout', '-q', '-b', taskBranch);
 	write(repo, 'src/work.mjs', 'export const work = 1;\n');
 	git(repo, 'add', '-A');
 	git(repo, 'commit', '-q', '-m', 'feat(x): work — green 1 (EVAL-1)');
@@ -140,6 +141,16 @@ describe('eval-stop hook', () => {
 		assert.equal(git(session.repo, 'log', '--grep', '^eval base ', '--format=%H', '-1').trim(), session.base);
 	});
 
+	test('should push HEAD to the branch of the Eval-Branch trailer when the session is on a task branch', () => {
+		const session = createSession({ taskBranch: 'feat/eval-1-x' });
+		const run = runStop(session);
+		assert.equal(run.status, 0);
+		const head = git(session.repo, 'rev-parse', 'HEAD').trim();
+		assert.equal(git(session.repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'feat/eval-1-x');
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
+		assert.match(git(session.origin, 'show', `${BRANCH}:.agent-runs/metrics.md`), /otel-events\.jsonl/);
+	});
+
 	test('should add no commit and push the same tip when it runs twice', () => {
 		const session = createSession();
 		assert.equal(runStop(session).status, 0);
@@ -175,6 +186,18 @@ describe('eval-stop hook', () => {
 		const run = runStop(session);
 		assert.equal(run.status, 0);
 		assert.notEqual(run.stderr.trim(), '');
+	});
+
+	test('should exit 0, write the failure to stderr and push nothing when the eval base commit has no Eval-Branch trailer', () => {
+		const session = createSession();
+		git(session.repo, 'checkout', '-q', 'main');
+		git(session.repo, 'commit', '-q', '--amend', '--allow-empty', '-m', 'eval base C1');
+		git(session.repo, 'checkout', '-q', BRANCH);
+		git(session.repo, 'rebase', '-q', '--onto', 'main', session.base, BRANCH);
+		const run = runStop(session);
+		assert.equal(run.status, 0);
+		assert.match(run.stderr, /Eval-Branch/);
+		assert.equal(git(session.origin, 'branch', '--list').trim(), '');
 	});
 
 	test('should exit 0 and write the failure to stderr when the metrics command fails', () => {

@@ -8,7 +8,6 @@
 			"!.claude",
 			"!.codex",
 			"!.agent-runs",
-			"!evals/results",
 			"!evals/fixture",
 			"!templates",
 			"!dist"

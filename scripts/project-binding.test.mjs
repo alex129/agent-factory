@@ -1637,7 +1637,6 @@ describe('values derived from the binding', () => {
 				'.',
 				':(exclude)*.test.mjs',
 				':(exclude)node_modules',
-				':(exclude)evals/results',
 			],
 			{ cwd: PACKAGE_DIR, encoding: 'utf8' },
 		);

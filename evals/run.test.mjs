@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { after, before, describe, mock, test } from 'node:test';
+import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as runModule from './run.mjs';
 import {
@@ -655,6 +655,10 @@ describe('selectGenericSources', () => {
 		assert.deepEqual([...selected].sort(), ['roles/leader.md', 'roles/modes/leader/plan.md', 'skills/task/SKILL.md']);
 	});
 
+	test('should leave out the repository own agent skills when the list holds them', () => {
+		assert.deepEqual(selectGenericSources(['.agents/skills/harness-eval/SKILL.md', 'skills/task/SKILL.md']), ['skills/task/SKILL.md']);
+	});
+
 	test('should return an empty list when no source is generic', () => {
 		assert.deepEqual(selectGenericSources(['harness/project.yaml', '.codex/config.toml', 'AGENTS.md']), []);
 	});
@@ -1214,7 +1218,7 @@ describe('prepareWorkdir', () => {
 	function prepare() {
 		const caseDir = createCaseDir('node hidden-tests/check.mjs');
 		const prepared = runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C1', caseDir, install: noop, build: noop });
-		roots.push(prepared.workdir, prepared.origin);
+		roots.push(prepared.workdir);
 		return prepared;
 	}
 
@@ -1249,12 +1253,11 @@ describe('prepareWorkdir', () => {
 		assert.equal(readFileSync(join(workdir, 'tasks/EVAL-1.md'), 'utf8'), 'Fix sum.\n');
 	});
 
-	test('should push the committed fixture to a bare origin when it prepares the workdir', () => {
-		const { workdir, origin } = prepare();
-		assert.equal(git(origin, 'rev-parse', '--is-bare-repository').trim(), 'true');
-		assert.equal(git(workdir, 'remote', 'get-url', 'origin').trim(), origin);
-		assert.equal(git(origin, 'rev-parse', 'main').trim(), git(workdir, 'rev-parse', 'HEAD').trim());
-		assert.equal(git(workdir, 'status', '--porcelain').trim(), '');
+	test('should create no local origin repository when it prepares the workdir', () => {
+		const prepared = prepare();
+		assert.equal('origin' in prepared, false);
+		assert.equal(existsSync(`${prepared.workdir}-origin.git`), false);
+		assert.equal(git(prepared.workdir, 'remote').trim(), '');
 	});
 
 	test('should set the local git identity in the workdir when it prepares it', () => {
@@ -1273,7 +1276,7 @@ describe('prepareWorkdir', () => {
 			install: (workdir) => calls.push(['install', workdir]),
 			build: (workdir) => calls.push(['build', workdir]),
 		});
-		roots.push(prepared.workdir, prepared.origin);
+		roots.push(prepared.workdir);
 		assert.deepEqual(calls, [
 			['install', prepared.workdir],
 			['build', prepared.workdir],
@@ -1283,12 +1286,12 @@ describe('prepareWorkdir', () => {
 	test('should give the workdir the generated hooks and the review script when the default build runs', () => {
 		const caseDir = createCaseDir('node hidden-tests/check.mjs');
 		const prepared = runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C1', caseDir, install: noop });
-		roots.push(prepared.workdir, prepared.origin);
+		roots.push(prepared.workdir);
 		assert.equal(existsSync(join(prepared.workdir, '.agent-factory/core/hooks')), true);
 		assert.equal(existsSync(join(prepared.workdir, '.agent-factory/bin/review-consolidate.mjs')), true);
 	});
 
-	test('should return a workdir and an origin without symlink components when the temp dir is a symlink', () => {
+	test('should return a workdir without symlink components when the temp dir is a symlink', () => {
 		const real = tempDir('eval-run-real-tmp-');
 		const parent = tempDir('eval-run-link-parent-');
 		const link = join(parent, 'tmp-link');
@@ -1298,9 +1301,8 @@ describe('prepareWorkdir', () => {
 		try {
 			const caseDir = createCaseDir('node hidden-tests/check.mjs');
 			const prepared = runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C1', caseDir, install: noop, build: noop });
-			roots.push(prepared.workdir, prepared.origin);
+			roots.push(prepared.workdir);
 			assert.equal(prepared.workdir, realpathSync(prepared.workdir));
-			assert.equal(prepared.origin, realpathSync(prepared.origin));
 		} finally {
 			if (previous === undefined) delete process.env.TMPDIR;
 			else process.env.TMPDIR = previous;
@@ -1338,10 +1340,11 @@ async function withSilencedStdout(body) {
 	}
 }
 
-const remoteFile = (bare, ref, file) => git(bare, 'show', `${ref}:${file}`);
+const softGit = (cwd, ...args) => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim();
+const remoteFile = (bare, ref, file) => spawnSync('git', ['show', `${ref}:${file}`], { cwd: bare, encoding: 'utf8' }).stdout;
 const remoteFiles = (bare, ref) =>
-	git(bare, 'ls-tree', '-r', '--name-only', ref)
-		.split('\n')
+	spawnSync('git', ['ls-tree', '-r', '--name-only', ref], { cwd: bare, encoding: 'utf8' })
+		.stdout.split('\n')
 		.filter((file) => file !== '');
 const hasRemoteBranch = (bare, branch) => git(bare, 'branch', '--list', branch).trim() !== '';
 
@@ -1358,12 +1361,12 @@ function pushToMain(bare, files) {
 
 function readPlan(bare) {
 	const files = remoteFiles(bare, 'main').filter((file) => /^runs\/[^/]+\/plan\.json$/.test(file));
-	assert.equal(files.length, 1);
+	if (files.length !== 1) return { runId: undefined, plan: {} };
 	return { runId: files[0].split('/')[1], plan: JSON.parse(remoteFile(bare, 'main', files[0])) };
 }
 
 function planEntries(plan) {
-	return Object.values(plan).find((value) => Array.isArray(value) && value.length > 0 && typeof value[0] === 'object' && 'branch' in value[0]);
+	return Object.values(plan).find((value) => Array.isArray(value) && value.length > 0 && typeof value[0] === 'object' && 'branch' in value[0]) ?? [];
 }
 
 describe('prepareRun', () => {
@@ -1371,17 +1374,99 @@ describe('prepareRun', () => {
 	const prepareArgs = (bare, ...rest) => ['prepare', '--commit', 'HEAD', '--repo', bare, ...rest];
 	const branchOf = (runId, caseId, rep) => `run/${runId}/${caseId}/rep-${rep}`;
 
-	before(async () => {
-		const bare = bareRepo();
-		prepared.bare = bare;
-		prepared.commit = git(PACKAGE_ROOT, 'rev-parse', '--short=12', 'HEAD').trim();
-		prepared.printed = await withSilencedStdout(() =>
-			main(prepareArgs(bare, '--cases', 'C1,C4', '--reps', '2', '--model', 'model-x'), { install: noop, build: noop }),
-		);
-		Object.assign(prepared, readPlan(bare));
+	let sharedRun;
+	const prepareShared = () => {
+		sharedRun ??= (async () => {
+			const bare = bareRepo();
+			prepared.bare = bare;
+			prepared.commit = git(PACKAGE_ROOT, 'rev-parse', '--short=12', 'HEAD').trim();
+			prepared.printed = await withSilencedStdout(() =>
+				main(prepareArgs(bare, '--cases', 'C1,C4', '--reps', '2', '--model', 'model-x'), { install: noop, build: noop }),
+			);
+			Object.assign(prepared, readPlan(bare));
+		})();
+		return sharedRun;
+	};
+	const standInHarness = (workdir) => {
+		write(workdir, 'CLAUDE.md', 'generated\n');
+		write(workdir, '.claude/settings.json', '{}\n');
+	};
+	const cloneBranch = (bare, branch) => {
+		const dir = tempDir('eval-rep-clone-');
+		git(dir, 'clone', '-q', '--branch', branch, bare, '.');
+		return dir;
+	};
+
+	test('should write an Eval-Branch trailer naming the rep branch in the eval base commit when it prepares a run', async () => {
+		await prepareShared();
+		for (const caseId of ['C1', 'C4']) {
+			for (const rep of [1, 2]) {
+				const branch = branchOf(prepared.runId, caseId, rep);
+				const trailer = softGit(prepared.bare, 'log', '-1', '--format=%(trailers:key=Eval-Branch,valueonly)', branch);
+				assert.equal(trailer, branch);
+				assert.equal(softGit(prepared.bare, 'log', '-1', '--format=%s', branch), `eval base ${caseId}`);
+			}
+		}
 	});
 
-	test('should push one branch per case and rep named run/<id>/<caseId>/rep-<n> when it prepares a run', () => {
+	test('should leave every rep branch descending from the main that holds the fixture with harness when it prepares a run', async () => {
+		await prepareShared();
+		const mainTip = softGit(prepared.bare, 'rev-parse', 'main');
+		for (const caseId of ['C1', 'C4']) {
+			for (const rep of [1, 2]) {
+				const branch = branchOf(prepared.runId, caseId, rep);
+				assert.equal(softGit(prepared.bare, 'merge-base', 'main', branch), mainTip, branch);
+				assert.equal(softGit(prepared.bare, 'rev-list', '--count', `main..${branch}`), '1', branch);
+			}
+		}
+		assert.equal(remoteFiles(prepared.bare, 'main').includes('harness/project.yaml'), true);
+		assert.equal(remoteFiles(prepared.bare, 'main').includes('agent-factory/roles.yaml'), true);
+	});
+
+	test('should let the stale-harness check pass in a clone of a rep branch when main holds the generated harness', async () => {
+		const bare = bareRepo();
+		await withSilencedStdout(() =>
+			main(prepareArgs(bare, '--cases', 'C1', '--reps', '1', '--model', 'model-x'), { install: noop, build: standInHarness }),
+		);
+		const { runId } = readPlan(bare);
+		assert.equal(hasRemoteBranch(bare, branchOf(runId, 'C1', 1)), true);
+		const dir = cloneBranch(bare, branchOf(runId, 'C1', 1));
+		git(dir, 'fetch', '-q', '--no-tags', 'origin', 'main');
+		assert.doesNotThrow(() => git(dir, 'merge-base', 'HEAD', 'origin/main'));
+		const diff = spawnSync('git', ['diff', '--quiet', 'HEAD', 'origin/main', '--', '.claude', '.codex', 'CLAUDE.md', 'AGENTS.md'], { cwd: dir });
+		assert.equal(diff.status, 0);
+		assert.equal(readFileSync(join(dir, 'CLAUDE.md'), 'utf8'), 'generated\n');
+	});
+
+	test('should keep the runs and results of main and add the plan of the run when the repo already holds them', async () => {
+		const bare = bareRepo();
+		pushToMain(bare, { 'results/old-run/summary.md': 'old summary\n', 'runs/old-run/plan.json': '{}\n' });
+		await withSilencedStdout(() =>
+			main(prepareArgs(bare, '--cases', 'C1', '--reps', '1', '--model', 'model-x'), { install: noop, build: standInHarness }),
+		);
+		const files = remoteFiles(bare, 'main');
+		assert.equal(remoteFile(bare, 'main', 'results/old-run/summary.md'), 'old summary\n');
+		assert.equal(remoteFile(bare, 'main', 'runs/old-run/plan.json'), '{}\n');
+		assert.equal(files.filter((file) => /^runs\/[^/]+\/plan\.json$/.test(file)).length, 2);
+		assert.equal(files.includes('CLAUDE.md'), true);
+		assert.equal(files.includes('harness/project.yaml'), true);
+	});
+
+	test('should leave no .agents path in the extracted core of the branch when the commit holds repository own agent skills', async () => {
+		await prepareShared();
+		const files = remoteFiles(prepared.bare, branchOf(prepared.runId, 'C1', 1));
+		assert.equal(
+			files.some((file) => file.startsWith('agent-factory/.agents/')),
+			false,
+		);
+		assert.equal(
+			files.some((file) => file.startsWith('.agents/skills/')),
+			true,
+		);
+	});
+
+	test('should push one branch per case and rep named run/<id>/<caseId>/rep-<n> when it prepares a run', async () => {
+		await prepareShared();
 		for (const caseId of ['C1', 'C4']) {
 			for (const rep of [1, 2]) assert.equal(hasRemoteBranch(prepared.bare, branchOf(prepared.runId, caseId, rep)), true, `${caseId} rep-${rep}`);
 		}
@@ -1389,21 +1474,25 @@ describe('prepareRun', () => {
 		assert.equal(hasRemoteBranch(prepared.bare, branchOf(prepared.runId, 'C2', 1)), false);
 	});
 
-	test('should leave the eval base commit of the case at the tip of every branch when it prepares a run', () => {
+	test('should leave the eval base commit of the case at the tip of every branch when it prepares a run', async () => {
+		await prepareShared();
 		for (const caseId of ['C1', 'C4']) {
-			assert.equal(git(prepared.bare, 'log', '-1', '--format=%s', branchOf(prepared.runId, caseId, 1)).trim(), `eval base ${caseId}`);
+			assert.equal(softGit(prepared.bare, 'log', '-1', '--format=%s', branchOf(prepared.runId, caseId, 1)), `eval base ${caseId}`);
 		}
 	});
 
-	test('should commit the fixture with harness below the eval base commit when it prepares a run', () => {
-		const subjects = git(prepared.bare, 'log', '--format=%s', branchOf(prepared.runId, 'C1', 2));
+	test('should commit the fixture with harness below the eval base commit when it prepares a run', async () => {
+		await prepareShared();
+		const subjects = softGit(prepared.bare, 'log', '--format=%s', branchOf(prepared.runId, 'C1', 2));
 		assert.match(subjects, /^eval base C1$/m);
 		assert.match(subjects, /^fixture with harness$/m);
 	});
 
-	test('should never put hidden-tests in a branch when the case has hidden tests', () => {
+	test('should never put hidden-tests in a branch when the case has hidden tests', async () => {
+		await prepareShared();
 		for (const caseId of ['C1', 'C4']) {
 			const files = remoteFiles(prepared.bare, branchOf(prepared.runId, caseId, 1));
+			assert.equal(files.includes(`tasks/EVAL-${caseId.slice(1)}.md`), true);
 			assert.equal(
 				files.some((file) => file.startsWith('hidden-tests/')),
 				false,
@@ -1411,7 +1500,8 @@ describe('prepareRun', () => {
 		}
 	});
 
-	test('should write the case task and extract the core of the commit in the branch when it prepares a run', () => {
+	test('should write the case task and extract the core of the commit in the branch when it prepares a run', async () => {
+		await prepareShared();
 		const branch = branchOf(prepared.runId, 'C1', 1);
 		assert.equal(remoteFile(prepared.bare, branch, 'tasks/EVAL-1.md'), readFileSync(join(EVAL_DIR, 'cases/C1/task.md'), 'utf8'));
 		const files = remoteFiles(prepared.bare, branch);
@@ -1419,13 +1509,15 @@ describe('prepareRun', () => {
 		assert.equal(files.includes('harness/project.yaml'), true);
 	});
 
-	test('should apply the case seed in the eval base commit when the case has one', () => {
+	test('should apply the case seed in the eval base commit when the case has one', async () => {
+		await prepareShared();
 		const seeded = 'apps/api/src/application/applyDiscount.rounding.test.ts';
 		assert.equal(remoteFiles(prepared.bare, branchOf(prepared.runId, 'C4', 1)).includes(seeded), true);
 		assert.equal(remoteFiles(prepared.bare, branchOf(prepared.runId, 'C1', 1)).includes(seeded), false);
 	});
 
-	test('should write runs/<id>/plan.json on main with the run fields when the repo was empty', () => {
+	test('should write runs/<id>/plan.json on main with the run fields when the repo was empty', async () => {
+		await prepareShared();
 		assert.match(prepared.runId, /^[0-9a-f]{12}-\d{14}$/);
 		assert.equal(prepared.runId.startsWith(prepared.commit), true);
 		assert.equal(prepared.plan.runId, prepared.runId);
@@ -1435,7 +1527,8 @@ describe('prepareRun', () => {
 		assert.equal(prepared.plan.reps, 2);
 	});
 
-	test('should list one entry per rep with its case, rep number and branch in the plan when it prepares a run', () => {
+	test('should list one entry per rep with its case, rep number and branch in the plan when it prepares a run', async () => {
+		await prepareShared();
 		const entries = planEntries(prepared.plan);
 		assert.deepEqual(
 			entries.map(({ caseId, rep, branch }) => ({ caseId, rep, branch })),
@@ -1443,7 +1536,8 @@ describe('prepareRun', () => {
 		);
 	});
 
-	test('should print the run id and every branch when it prepares a run', () => {
+	test('should print the run id and every branch when it prepares a run', async () => {
+		await prepareShared();
 		assert.ok(prepared.printed.includes(prepared.runId));
 		for (const caseId of ['C1', 'C4']) {
 			for (const rep of [1, 2]) assert.ok(prepared.printed.includes(branchOf(prepared.runId, caseId, rep)));
@@ -1474,7 +1568,7 @@ describe('prepareRun', () => {
 		await withSilencedStdout(() => main(prepareArgs(bare, '--reps', '1'), { install: noop, build: noop }));
 		const { runId, plan } = readPlan(bare);
 		const caseIds = readdirSync(join(EVAL_DIR, 'cases')).sort();
-		assert.deepEqual([...plan.cases].sort(), caseIds);
+		assert.deepEqual([...(plan.cases ?? [])].sort(), caseIds);
 		for (const caseId of caseIds) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
 
@@ -1561,7 +1655,10 @@ function stagePlan(bare, runId, reps, model = 'claude-sonnet-5-5') {
 describe('gradeRun', () => {
 	let counter = 0;
 	const newRunId = () => `abcdef012345-2026010100000${counter++}`;
-	const resultOf = (bare, runId, rep) => JSON.parse(remoteFile(bare, 'main', `results/${runId}/C1/rep-${rep}/result.json`));
+	const resultOf = (bare, runId, rep) => {
+		const text = remoteFile(bare, 'main', `results/${runId}/C1/rep-${rep}/result.json`);
+		return text === '' ? { graders: {} } : JSON.parse(text);
+	};
 	const gradeArgs = (bare, runId, ...rest) => ['grade', '--run', runId, '--repo', bare, ...rest];
 
 	async function gradeStaged(reps, options = {}) {
@@ -1656,7 +1753,9 @@ describe('gradeRun', () => {
 
 	test('should leave the timed-out rep out of the medians and mark the timeout in the summary when one rep timed out', async () => {
 		const { bare, runId } = await gradeStaged([{}, 'missing']);
-		const row = summaryRow(remoteFile(bare, 'main', `results/${runId}/summary.md`), 'C1');
+		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
+		assert.match(summary, /^\| C1 \|/m);
+		const row = summaryRow(summary, 'C1');
 		assert.equal(row.result, 'fail (timeout)');
 		assert.equal(row.tokens, '100');
 	});
@@ -1712,6 +1811,84 @@ describe('gradeRun', () => {
 		);
 	});
 
+	test('should reject a baseline without stored results before it installs or grades any rep when --baseline is given', async () => {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', 2);
+		stagePlan(bare, runId, [1, 2]);
+		const installs = [];
+		await assert.rejects(
+			() =>
+				withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: (dir) => installs.push(dir) })),
+			/no stored results for baseline deadbeef0000-20260101000000/,
+		);
+		assert.equal(installs.length, 0);
+		assert.equal(
+			remoteFiles(bare, 'main').some((file) => file.startsWith('results/')),
+			false,
+		);
+	});
+
+	test('should succeed and print the summary when the same run is graded a second time', async () => {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		stagePlan(bare, runId, [1]);
+		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		const tip = git(bare, 'rev-parse', 'main').trim();
+		const printed = await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		assert.ok(printed.includes('Sin línea base: no hay comparación'));
+		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
+		assert.equal(git(bare, 'rev-list', '--count', tip).trim(), git(bare, 'rev-list', '--count', 'main').trim());
+	});
+
+	test('should reject instead of marking the rep timed out when fetching a rep branch fails for another reason than a missing branch', async () => {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		stagePlan(bare, runId, [1]);
+		const own = git(bare, 'rev-list', '--objects', `run/${runId}/C1/rep-1`, '--not', 'main')
+			.split('\n')
+			.filter((line) => line.endsWith('formatPrice.mjs'))
+			.map((line) => line.split(' ')[0]);
+		assert.equal(own.length, 1);
+		const objectFile = join(bare, 'objects', own[0].slice(0, 2), own[0].slice(2));
+		assert.equal(existsSync(objectFile), true);
+		rmSync(objectFile);
+		await assert.rejects(() => withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop })));
+		assert.equal(
+			remoteFiles(bare, 'main').some((file) => file.startsWith('results/')),
+			false,
+		);
+	});
+
+	test('should record the rep as failed with its error and still store the other reps and the summary when grading one rep throws', async () => {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', 2);
+		stagePlan(bare, runId, [1, 2]);
+		let calls = 0;
+		await withSilencedStdout(() =>
+			main(gradeArgs(bare, runId), {
+				install: () => {
+					calls += 1;
+					if (calls === 1) throw new Error('lockfile is out of date');
+				},
+			}),
+		);
+		const failed = resultOf(bare, runId, 1);
+		assert.equal(failed.pass, false);
+		assert.equal(failed.timedOut, false);
+		assert.match(String(failed.error), /lockfile is out of date/);
+		const survivor = resultOf(bare, runId, 2);
+		assert.equal(survivor.timedOut, false);
+		assert.equal(survivor.graders.hiddenTests, true);
+		assert.equal('error' in survivor, false);
+		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
+	});
+
 	test('should write the results on main when gradeRun is called directly', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
@@ -1761,7 +1938,8 @@ describe('gradeRep', () => {
 
 	test('should remove hidden-tests from the workdir and leave the tree clean when it grades', async () => {
 		const workdir = finishedWorkdir();
-		await gradeFinished(workdir);
+		const result = await gradeFinished(workdir);
+		assert.equal(result.graders.hiddenTests, true);
 		assert.equal(existsSync(join(workdir, 'hidden-tests')), false);
 		assert.equal(git(workdir, 'status', '--porcelain').trim(), '');
 	});
@@ -1839,11 +2017,15 @@ describe('readRunRecords', () => {
 
 	test('should return null tokens when the run-metrics comment has no measured total', () => {
 		const runMetrics = `<!-- run-metrics ${JSON.stringify({ v: 5, tokens: { total: null } })} -->\n`;
-		assert.equal(readRunRecords(recordsWith({ runMetrics })).tokens, null);
+		const records = readRunRecords(recordsWith({ runMetrics }));
+		assert.equal(records.metricsSection, runMetrics);
+		assert.equal(records.tokens, null);
 	});
 
 	test('should return null tokens when metrics.md has no run-metrics comment', () => {
-		assert.equal(readRunRecords(recordsWith({ runMetrics: '# run metrics\n' })).tokens, null);
+		const records = readRunRecords(recordsWith({ runMetrics: '# run metrics\n' }));
+		assert.equal(records.metricsSection, '# run metrics\n');
+		assert.equal(records.tokens, null);
 	});
 
 	test('should return the text of metrics.md and result.txt when they exist', () => {
