@@ -20,7 +20,7 @@ Receive `TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., 
 
 ### Step 1: Read Linear Task and Update Status
 
-Use MCP tools to read the Linear task:
+Use MCP tools to read the Linear task (a tool name the session lacks is resolved by the leader's tracker tool resolution rule, `.agent-factory/core/roles/leader.md` › Rules):
 - ``mcp__Linear__get_issue`` with the task identifier
 - Extract: title, description, labels, priority, status, and its parent issue when it has one
 - **In Progress is NOT set by the bootstrap**: record it as pending, and the leader applies it (`plan.md` step 6) once every early stop is ruled out. Never when Step 1.5 stops at the subtask listing. The pending move: if the current status is a pre-progress state (e.g., Todo, Backlog, Backlog), call ``mcp__Linear__save_issue`` with the issue identifier and `state: "In Progress"`. Do NOT update if the task is already In Progress, In Review, Done, or any later state — never regress status.

@@ -13,6 +13,7 @@ import {
 	createProjectWithoutCore,
 	createTempDir,
 	disposeFixtureProjects,
+	filesUnder,
 	gitInit,
 	PACKAGE_DIR,
 	runCli,
@@ -26,12 +27,6 @@ const README_TEXT = '# README copied from the package\n\nUnique marker 7f3a.\n';
 
 function readText(root, relativePath) {
 	return readFileSync(join(root, relativePath), 'utf8');
-}
-
-function filesUnder(dir) {
-	return readdirSync(dir, { recursive: true, withFileTypes: true })
-		.filter((entry) => entry.isFile())
-		.map((entry) => join(entry.parentPath, entry.name));
 }
 
 describe('update --from', () => {
