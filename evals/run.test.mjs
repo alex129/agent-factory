@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as runModule from './run.mjs';
@@ -2102,6 +2102,43 @@ describe('readRunRecords', () => {
 			`round 2 review end ${minute(4)}`,
 		];
 		assert.equal(readRunRecords(recordsWith({ metrics })).reviewRounds, 2);
+	});
+});
+
+describe('prepared repetition checkout biome', () => {
+	test('should pass biome check when the checkout holds runs/<id>/plan.json written with two-space indentation', () => {
+		const checkout = tempDir('eval-biome-');
+		write(checkout, 'biome.json', readFileSync(join(EVAL_DIR, 'fixture/biome.json'), 'utf8'));
+		const plan = {
+			runId: 'abcdef012345-20260101000000',
+			commit: 'abcdef012345',
+			model: 'model-x',
+			cases: ['C1'],
+			reps: 1,
+			branches: [{ caseId: 'C1', rep: 1, branch: 'run/abcdef012345-20260101000000/C1/rep-1' }],
+		};
+		write(checkout, `runs/${plan.runId}/plan.json`, `${JSON.stringify(plan, null, 2)}\n`);
+		const result = spawnSync(join(PACKAGE_ROOT, 'node_modules/.bin/biome'), ['check', '.'], { cwd: checkout, encoding: 'utf8' });
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+	});
+});
+
+describe('prepareWorkdir failing install', () => {
+	test('should throw an error containing the stderr of the command when the default install fails', () => {
+		const stubDir = tempDir('eval-stub-pnpm-');
+		write(stubDir, 'pnpm', '#!/bin/sh\necho "ERR_STUB_PNPM lockfile is out of date" >&2\nexit 1\n');
+		chmodSync(join(stubDir, 'pnpm'), 0o755);
+		const caseDir = createCaseDir('node hidden-tests/check.mjs');
+		const originalPath = process.env.PATH;
+		process.env.PATH = `${stubDir}${delimiter}${originalPath}`;
+		try {
+			assert.throws(
+				() => runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C1', caseDir, build: () => {} }),
+				(error) => error.message.includes('ERR_STUB_PNPM lockfile is out of date'),
+			);
+		} finally {
+			process.env.PATH = originalPath;
+		}
 	});
 });
 
