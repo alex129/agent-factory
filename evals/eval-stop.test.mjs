@@ -43,7 +43,9 @@ const assistantLine = (...content) => JSON.stringify({ type: 'assistant', messag
 const textBlock = (text) => ({ type: 'text', text });
 const userLine = (text) => JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
 
-const FINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'end approved'];
+const REQUIRE_END_HOOK = resolve(dirname(fileURLToPath(import.meta.url)), '../hooks/require-end.sh');
+const FINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'round 1 first end 2026-01-01T00:05:00Z', 'end approved'];
+const MISMATCHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'implement start 2026-01-01T00:02:00Z', 'end approved'];
 const UNFINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z'];
 const STUB_RUN_METRICS = 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n';
 
@@ -69,6 +71,7 @@ function createSession({ metrics = FINISHED, runMetrics = STUB_RUN_METRICS, tran
 		git(repo, 'commit', '-q', '-m', 'feat(x): work — green 1 (EVAL-1)');
 	}
 	if (metrics !== null) write(repo, '.agent-runs/metrics_none.md', `${metrics.join('\n')}\n`);
+	write(repo, '.agent-factory/core/hooks/require-end.sh', readFileSync(REQUIRE_END_HOOK, 'utf8'));
 	if (runMetrics !== null) write(repo, '.agent-factory/bin/run-metrics.mjs', runMetrics);
 	const lines = transcript ?? [userLine('start'), assistantLine(textBlock('All done'))];
 	write(home, 'transcript.jsonl', `${lines.join('\n')}\n`);
@@ -126,6 +129,27 @@ describe('eval-stop hook', () => {
 		assert.notEqual(head, session.base);
 		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
 		assert.notEqual(git(session.repo, 'log', '--format=%s', '-1').trim(), 'feat(x): work — green 1 (EVAL-1)');
+	});
+
+	test('should commit and push nothing when require-end blocks an end line that metrics_none.md does not back up', () => {
+		const transcript = [userLine('start'), assistantLine(textBlock('wrote .agent-runs/metrics_none.md'))];
+		const session = createSession({ metrics: MISMATCHED, transcript });
+		const run = runStop(session, { input: JSON.stringify({ transcript_path: session.transcript, stop_hook_active: false }) });
+		assert.equal(run.status, 0);
+		assert.equal(git(session.repo, 'log', '--format=%s', '-1').trim(), 'feat(x): work — green 1 (EVAL-1)');
+		assert.equal(git(session.origin, 'branch', '--list', BRANCH).trim(), '');
+		assert.equal(existsSync(join(session.repo, '.agent-runs/result.txt')), false);
+	});
+
+	test('should commit and push when require-end accepts an end line backed up by a round end line', () => {
+		const transcript = [userLine('start'), assistantLine(textBlock('wrote .agent-runs/metrics_none.md'))];
+		const session = createSession({ metrics: [...MISMATCHED.slice(0, -1), 'round 1 first end 2026-01-01T00:05:00Z', 'end approved'], transcript });
+		const run = runStop(session, { input: JSON.stringify({ transcript_path: session.transcript, stop_hook_active: false }) });
+		assert.equal(run.status, 0);
+		const head = git(session.repo, 'rev-parse', 'HEAD').trim();
+		assert.notEqual(head, session.base);
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
+		assert.equal(existsSync(join(session.repo, '.agent-runs/result.txt')), true);
 	});
 
 	test('should push nothing when there is no commit after the eval base and nothing to stage under .agent-runs', () => {
