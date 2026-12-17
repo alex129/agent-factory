@@ -961,6 +961,34 @@ describe('conditional project lines', () => {
 		assert.ok(!message.includes('project-unless'), message);
 	});
 
+	test('should drop the line when a project-if key holds the string none', () => {
+		assert.deepEqual(
+			outcome(() => render('Head\n{{project-if:migrations.tool}} Run the thing.\nTail', { migrations: { tool: 'none' } })),
+			{ value: 'Head\nTail' },
+		);
+	});
+
+	test('should keep the line when a project-unless key holds the string none', () => {
+		assert.deepEqual(
+			outcome(() => render('Head\n{{project-unless:migrations.tool}} Do it directly.\nTail', { migrations: { tool: 'none' } })),
+			{ value: 'Head\nDo it directly.\nTail' },
+		);
+	});
+
+	test('should keep a project-if line when the key holds None with a capital', () => {
+		assert.deepEqual(
+			outcome(() => render('{{project-if:reports.none}} Run the thing.', { reports: { none: 'None' } })),
+			{ value: 'Run the thing.' },
+		);
+	});
+
+	test('should drop a project-unless line when the key holds None with a capital', () => {
+		assert.deepEqual(
+			outcome(() => render('Head\n{{project-unless:reports.none}} Do it directly.\nTail', { reports: { none: 'None' } })),
+			{ value: 'Head\nTail' },
+		);
+	});
+
 	test('should fail the build naming the key when a role holds a project-if line on a key outside the schema', () => {
 		const root = createRunnableRepoCopy();
 		appendToFile(root, 'agent-factory/roles/verify-runner.md', '{{project-if:tests.verification.nope}} Never.');
@@ -2753,6 +2781,14 @@ describe('migrateBindingText', () => {
 		assert.equal(parseYaml(text).tests.red, undefined);
 		assert.equal(parseYaml(text).tests.verification.web, 'yarn web');
 		assert.ok(changes.includes('removed tests.red'), JSON.stringify(changes));
+	});
+
+	test('should remove ci.watch_runner and report it when the project holds the key valued none', () => {
+		const binding = ['ci:', '  watch_runner: none', '  forge: GitHub', ''].join('\n');
+		const { text, changes } = migrate(binding, 'reports: {}\n');
+		assert.equal(parseYaml(text).ci.watch_runner, undefined);
+		assert.equal(parseYaml(text).ci.forge, 'GitHub');
+		assert.ok(changes.includes('removed ci.watch_runner'), JSON.stringify(changes));
 	});
 
 	test('should rename environments[].scoped_checks to checks and report it when an item with id web holds it', () => {

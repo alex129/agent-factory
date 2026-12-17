@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { build } from '../bin/agent-factory.mjs';
-import { buildManifest, checkBindingPlaceholders } from './build.mjs';
+import {
+	buildManifest,
+	checkBindingPlaceholders,
+	renderCodexAgentsAppendix,
+	renderCodexRoleAppendices,
+	renderEnvironmentChecksBlock,
+} from './build.mjs';
 import { createProject, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
 import { loadProjectBinding, optionalBindingKeys, validateProjectBinding } from './project-binding.mjs';
 
@@ -247,6 +253,98 @@ describe('build without one optional key of the binding', () => {
 			assert.doesNotThrow(() => buildManifest(root));
 		});
 	}
+});
+
+const NONE_KEYS = [
+	'ci.workflows.nightly',
+	'ci.workflow_files.nightly',
+	'ci.names.burn_in',
+	'ci.names.publish_ui_evidence',
+	'ci.names.update_visual_baselines',
+	'ci.names.nightly_failures',
+	'ci.labels.update_visual_baselines',
+	'ci.labels.nightly_repair',
+	'ci.nightly_failures.begin',
+	'ci.nightly_failures.end',
+	'ci.ui_evidence.branch',
+	'ci.ui_evidence.comment_marker',
+	'ci.ui_evidence.burn_in_artifact',
+	'ci.artifacts.e2e_reports',
+	'ci.pre_commit',
+	'ci.pre_commit_format',
+	'ci.format_files',
+	'ci.lint_files',
+	'tracker.team',
+	'tracker.connector',
+	'reports.progress_clean',
+];
+
+function setKeyPath(binding, path, value) {
+	const segments = path.split('.');
+	const last = segments.pop();
+	let target = binding;
+	for (const segment of segments) {
+		target[segment] ??= {};
+		target = target[segment];
+	}
+	target[last] = value;
+}
+
+function allNoneBinding() {
+	const binding = parseYaml(readFileSync(TEMPLATE, 'utf8'));
+	binding.ci.watch_runner = 'node .agent-factory/bin/watch-run.mjs';
+	for (const path of NONE_KEYS) setKeyPath(binding, path, 'none');
+	return binding;
+}
+
+describe('binding values of none in the generated text', () => {
+	test('should build and render no none in backticks in the environment-checks block and the Codex appendix when every none-able key is none', async () => {
+		const binding = allNoneBinding();
+		const root = await projectWith(binding);
+		let files;
+		assert.doesNotThrow(() => {
+			files = generatedFiles(root);
+		});
+		const appendices = [
+			renderEnvironmentChecksBlock(binding),
+			renderCodexAgentsAppendix(binding),
+			...Object.values(renderCodexRoleAppendices(binding)),
+		].join('\n');
+		assert.ok(!appendices.includes('`none`'), 'the environment-checks block or a Codex appendix holds a none in backticks');
+		assert.ok(files.length > 0);
+	});
+
+	test('should name no mcp__none__ tool in any generated text when tracker.connector is none', async () => {
+		const root = await projectWith(allNoneBinding());
+		const named = generatedFiles(root)
+			.filter((file) => file.text.includes('mcp__none__'))
+			.map((file) => file.path);
+		assert.deepEqual(named, []);
+	});
+
+	test('should fail the build naming the file and the key when a project slot holds an unguarded token valued none', async () => {
+		const binding = allNoneBinding();
+		binding.migrations.tool = 'none';
+		const root = await projectWith(binding);
+		writeProjectFile(root, 'harness/slots/leader.md', 'Migrations run with {{project:migrations.tool}}.\n');
+		let message = 'no failure';
+		try {
+			buildManifest(root);
+		} catch (error) {
+			message = String(error?.message ?? error);
+		}
+		assert.ok(
+			message.includes('harness/slots/leader.md: {{project:migrations.tool}} is none here: guard the line with {{project-if:migrations.tool}}'),
+			message,
+		);
+	});
+
+	test('should build when a project slot guards a token valued none with project-if', async () => {
+		const binding = allNoneBinding();
+		const root = await projectWith(binding);
+		writeProjectFile(root, 'harness/slots/leader.md', '{{project-if:migrations.tool}} Migrations run with {{project:migrations.tool}}.\n');
+		assert.doesNotThrow(() => buildManifest(root));
+	});
 });
 
 describe('checkBindingPlaceholders', () => {
