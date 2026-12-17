@@ -2,7 +2,7 @@
 
 The evals measure the whole flow, not a single prompt: they run the `leader` on fixed tasks in a reference project with real agents, then grade the result and the process. Use them to compare a change to the core against a baseline before releasing it.
 
-> Evals run real agent sessions with the `claude` CLI and consume model tokens. The package tests (`pnpm test`) do not run them.
+> Evals run real agent sessions in the cloud, one per repetition, and consume model tokens. The package tests (`pnpm test`) do not run them.
 
 ## What is in the package
 
@@ -25,12 +25,17 @@ The cases:
 
 ## How a rep runs
 
-For each case and repetition, `run.mjs`:
+For each case and repetition, `node evals/run.mjs prepare`:
 
 1. copies the fixture into a temporary folder, extracts the package sources of the commit under test into `agent-factory/` (without `evals/`), installs dependencies and builds the harness;
-2. commits it and pushes it to a local bare `origin`, so the run can branch and commit;
-3. runs `claude -p` with the leader on the case's task (`/task EVAL-<n> --no-pr`), with the OpenTelemetry receiver on port `4319` collecting token usage;
-4. grades the result.
+2. commits it as `fixture with harness`, applies the case seed and commits `eval base <caseId>`;
+3. pushes it to the eval repo (`alex129/harness-evals`) as the branch `run/<id>/<caseId>/rep-<n>`; hidden tests are never in it.
+
+It then writes `runs/<id>/plan.json` on `main` of the eval repo (run id, commit, model, cases, reps and one `{ caseId, rep, branch }` entry per rep).
+
+The `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) writes `.agent-runs/metrics.md` and `.agent-runs/result.txt` once the run has ended, then commits and pushes them to the rep branch.
+
+`node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`.
 
 ## What is graded
 
@@ -58,23 +63,34 @@ A rep passes when it did not time out and every grader passes; a case passes whe
 
 ## Running them
 
-From the package root, with the `claude` CLI installed and authenticated and `pnpm` available:
+From the package root, with `git` authenticated against the eval repo and `pnpm` available. Normally the `harness-eval` skill runs both commands; by hand:
 
 ```bash
-node evals/run.mjs --commit <sha> [--baseline <sha>] [--cases C1,C3] [--reps 3] [--model <id>] [--timeout 60] [--resume]
+node evals/run.mjs prepare --commit <ref> [--cases C1,C3] [--reps 3] [--model <id>] [--repo <git url>]
+node evals/run.mjs grade --run <id> [--baseline <run id>] [--repo <git url>]
 ```
+
+`prepare` options:
 
 | Option | Default | Effect |
 |---|---|---|
-| `--commit <sha>` | required | The commit of this repository to evaluate |
-| `--baseline <sha>` | none | Compare against the stored results of another commit (run it first); a case that passed there and fails now is a `REGRESSION` |
+| `--commit <ref>` | required | The commit of this repository to evaluate |
 | `--cases` | every case | Comma-separated case ids |
 | `--reps` | `3` | Repetitions per case |
 | `--model` | `claude-sonnet-5-5` | Model of the run |
-| `--timeout` | `60` | Minutes per rep |
-| `--resume` | off | Reuse the reps already stored for the commit |
+| `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
-Results go to `evals/results/<commit>/` (git-ignored): one `result.json` per rep and a `summary.md`; the terminal gets the same summary.
+The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints it and the rep branches.
+
+`grade` options:
+
+| Option | Default | Effect |
+|---|---|---|
+| `--run <id>` | required | The run to grade, read from `runs/<id>/plan.json` |
+| `--baseline <run id>` | none | Compare against the stored results of another run (grade it first); a case that passed there and fails now is a `REGRESSION` |
+| `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
+
+A rep whose branch is missing or has no `.agent-runs/metrics.md` counts as timed out. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary.
 
 The agent-free check of the core against the fixture is:
 

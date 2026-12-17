@@ -1,26 +1,25 @@
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, matchesGlob, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { mappingScalars, PROJECT_BINDING_FILE } from '../scripts/binding-text-reader.mjs';
-import { HEALTH_ROUTE, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } from '../scripts/otel-receiver.mjs';
 import { loadProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
 import { parseMetricsFile } from '../scripts/run-metrics-block.mjs';
-import { median as sortedMedian } from '../scripts/run-metrics.mjs';
+import { parseRunMetrics, median as sortedMedian } from '../scripts/run-metrics.mjs';
+import { bucketTotal } from '../scripts/run-metrics-tokens.mjs';
 
 export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt'];
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE_DIR = join(PACKAGE_ROOT, 'evals/fixture');
 const CASES_DIR = join(PACKAGE_ROOT, 'evals/cases');
-const RESULTS_DIR = join(PACKAGE_ROOT, 'evals/results');
 const CLI_FILE = join(PACKAGE_ROOT, 'bin/agent-factory.mjs');
-const RECEIVER_PORT = 4319;
-const RECEIVER_WAIT_MS = 5000;
-const RECEIVER_POLL_MS = 250;
-const MINUTE_MS = 60_000;
+const DEFAULT_REPO = 'https://github.com/alex129/harness-evals.git';
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
+const DEFAULT_REPS = 3;
+const COMMIT_LENGTH = 12;
+const TIMESTAMP_LENGTH = 14;
 const MAX_BUFFER = 512 * 1024 * 1024;
 const BASE_BRANCH = 'main';
 const CORE_DIR_PREFIX = 'agent-factory/';
@@ -38,11 +37,6 @@ const GIT_IDENTITY = ['-c', 'user.name=harness-eval', '-c', 'user.email=harness-
 
 function git(cwd, args, options = {}) {
 	return execFileSync('git', [...GIT_IDENTITY, ...args], { cwd, encoding: 'utf8', maxBuffer: MAX_BUFFER, ...options });
-}
-
-function fixtureEventsLog() {
-	const { events_log: eventsLog } = mappingScalars(readFileSync(join(FIXTURE_DIR, PROJECT_BINDING_FILE), 'utf8'), 'telemetry', ['events_log']);
-	return eventsLog.startsWith('~/') ? join(homedir(), eventsLog.slice(2)) : eventsLog;
 }
 
 export function selectGenericSources(fileList) {
@@ -405,22 +399,45 @@ function isOutsideChanges(file) {
 	return OUTSIDE_CHANGES.some((prefix) => file.startsWith(prefix));
 }
 
-export async function runCase({ caseId, caseDir, workdir, launcher, model, timeout }) {
+function readIfExists(file) {
+	return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+}
+
+function tokensOf(metricsSection) {
+	const total = parseRunMetrics(metricsSection)?.tokens?.total;
+	return total === null || total === undefined ? null : bucketTotal(total);
+}
+
+function elapsedMs(phases) {
+	const start = Date.parse(phases.plan.start);
+	const ends = Object.values(phases)
+		.map((span) => Date.parse(span.end))
+		.filter(Number.isFinite);
+	return Number.isFinite(start) && ends.length > 0 ? Math.max(...ends) - start : null;
+}
+
+export function readRunRecords(workdir) {
+	const runsDir = join(workdir, '.agent-runs');
+	const metricsSection = readIfExists(join(runsDir, 'metrics.md'));
+	const processMetrics = parseMetricsFile(readIfExists(join(runsDir, 'metrics_none.md')));
+	return {
+		tokens: tokensOf(metricsSection),
+		resultText: readIfExists(join(runsDir, 'result.txt')),
+		timeMs: elapsedMs(processMetrics.phases),
+		reviewRounds: processMetrics.rounds.length,
+		metricsSection,
+	};
+}
+
+export function gradeRep({ caseId, caseDir, workdir }) {
 	const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
-	if (spec.seed !== undefined) cpSync(join(caseDir, spec.seed), workdir, { recursive: true });
-	git(workdir, ['add', '-A']);
-	git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`]);
-	const initial = git(workdir, ['rev-parse', 'HEAD']).trim();
-	if (git(workdir, ['remote']).includes('origin')) git(workdir, ['push', '-q', 'origin', 'HEAD']);
-
-	const launched = await launcher({ caseId, caseDir, workdir, model, timeout });
+	const initial = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
 	const final = git(workdir, ['rev-parse', 'HEAD']).trim();
-
-	git(workdir, ['add', '-A']);
-	const changedFiles = parseNameStatus(git(workdir, ['diff', '--cached', '--no-renames', '--name-status', initial])).filter(
+	const records = readRunRecords(workdir);
+	const changedFiles = parseNameStatus(git(workdir, ['diff', '--no-renames', '--name-status', initial, final])).filter(
 		(file) => !isOutsideChanges(file),
 	);
-	const diff = git(workdir, ['diff', '--cached', '--no-renames', initial, '--', '.', ...OUTSIDE_CHANGES.map((prefix) => `:(exclude)${prefix}`)]);
+	const diff = git(workdir, ['diff', '--no-renames', initial, final, '--', '.', ...OUTSIDE_CHANGES.map((prefix) => `:(exclude)${prefix}`)]);
 	let binding = null;
 	try {
 		binding = resolveBindingReferences(loadProjectBinding(workdir));
@@ -437,21 +454,17 @@ export async function runCase({ caseId, caseDir, workdir, launcher, model, timeo
 		scope: gradeScope(changedFiles, spec.allowedPaths).pass,
 		process: processResult.pass,
 	};
-	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, { diff, changedFiles, resultText: launched.resultText }).pass;
+	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, { diff, changedFiles, resultText: records.resultText }).pass;
+	const timedOut = records.metricsSection === undefined;
 
 	return {
 		caseId,
-		pass: launched.timedOut !== true && Object.values(graders).every(Boolean),
-		timedOut: launched.timedOut === true,
+		pass: !timedOut && Object.values(graders).every(Boolean),
+		timedOut,
 		graders,
 		process: processResult,
-		tokens: launched.tokens,
-		timeMs: launched.durationMs,
-		reviewRounds: launched.reviewRounds,
+		...records,
 		changedFiles,
-		resultText: launched.resultText,
-		metricsSection: launched.metricsSection,
-		...(launched.permissionDenials === undefined ? {} : { permissionDenials: launched.permissionDenials }),
 		initial,
 		final,
 	};
@@ -463,7 +476,6 @@ function taskIdOf(caseId) {
 
 function installDependencies(workdir) {
 	execFileSync('pnpm', ['install', '--frozen-lockfile'], { cwd: workdir, stdio: 'ignore' });
-	symlinkSync(realpathSync(join(PACKAGE_ROOT, 'node_modules/yaml')), join(workdir, 'node_modules/yaml'));
 }
 
 function buildHarness(workdir) {
@@ -501,129 +513,134 @@ export function prepareWorkdir({ commit, caseId, caseDir, install = installDepen
 	return { workdir, origin };
 }
 
-async function ensureReceiver(workdir, receiverPort) {
-	const url = `http://${RECEIVER_HOST}:${receiverPort}${HEALTH_ROUTE}`;
-	const answers = async () =>
-		fetch(url, { signal: AbortSignal.timeout(RECEIVER_POLL_MS * 4) }).then(
-			() => true,
-			() => false,
-		);
-	if (await answers()) return;
-	spawnSync('bash', [join(workdir, 'agent-factory/hooks/start-otel-receiver.sh')], {
-		cwd: workdir,
-		env: { ...process.env, [RECEIVER_PORT_VARIABLE]: String(receiverPort), CLAUDE_PROJECT_DIR: workdir },
-		stdio: 'ignore',
-	});
-	const deadline = Date.now() + RECEIVER_WAIT_MS;
-	while (Date.now() < deadline) {
-		if (await answers()) return;
-		await new Promise((done) => setTimeout(done, RECEIVER_POLL_MS));
+function resolveCommit(ref) {
+	return git(PACKAGE_ROOT, ['rev-parse', `--short=${COMMIT_LENGTH}`, ref]).trim();
+}
+
+function checkoutMain(repo) {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-eval-main-')));
+	git(dir, ['init', '-q', '-b', BASE_BRANCH]);
+	git(dir, ['remote', 'add', 'origin', repo]);
+	if (git(dir, ['ls-remote', '--heads', 'origin', BASE_BRANCH]).trim() !== '') {
+		git(dir, ['fetch', '-q', 'origin', BASE_BRANCH]);
+		git(dir, ['checkout', '-q', '-B', BASE_BRANCH, 'FETCH_HEAD']);
 	}
-	throw new Error(`telemetry receiver does not answer on port ${receiverPort}`);
+	return dir;
 }
 
-export function totalTokens(output) {
-	const usages = output.modelUsage === undefined ? [output.usage ?? {}] : Object.values(output.modelUsage);
-	const keys = [
-		'input_tokens',
-		'output_tokens',
-		'cache_creation_input_tokens',
-		'cache_read_input_tokens',
-		'inputTokens',
-		'outputTokens',
-		'cacheReadInputTokens',
-		'cacheCreationInputTokens',
-	];
-	return usages.reduce((sum, usage) => sum + keys.reduce((inner, key) => inner + (usage[key] ?? 0), 0), 0);
+function pushMain(dir, message) {
+	git(dir, ['add', '-A']);
+	git(dir, ['commit', '-q', '-m', message]);
+	git(dir, ['push', '-q', 'origin', `HEAD:refs/heads/${BASE_BRANCH}`]);
 }
 
-export function readMetricsSection(workdir) {
-	const runsDir = join(workdir, '.agent-runs');
-	const metricsFile = existsSync(runsDir) ? readdirSync(runsDir).find((name) => name.startsWith('metrics_')) : undefined;
-	if (metricsFile === undefined) return { metricsSection: undefined, reviewRounds: 0 };
-	const metricsPath = join(runsDir, metricsFile);
-	const reviewRounds = parseMetricsFile(readFileSync(metricsPath, 'utf8')).rounds.length;
-	const eventsLog = fixtureEventsLog();
-	if (!existsSync(eventsLog)) return { metricsSection: undefined, reviewRounds };
-	const section = spawnSync('node', ['.agent-factory/bin/run-metrics.mjs', 'section', eventsLog, metricsPath, '--base', `origin/${BASE_BRANCH}`], {
-		cwd: workdir,
-		encoding: 'utf8',
-		maxBuffer: MAX_BUFFER,
-	});
-	return { metricsSection: section.status === 0 ? section.stdout : section.stderr, reviewRounds };
+function optionsFromArgv(argv, options) {
+	const { values } = parseArgs({ args: argv, options });
+	return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 }
 
-const GIT_TOOLS = ['Bash(git add:*)', 'Bash(git commit:*)'];
+function utcStamp(now) {
+	return now.toISOString().replace(/\D/g, '').slice(0, TIMESTAMP_LENGTH);
+}
 
-function allowedToolsArgs(workdir) {
-	const settingsPath = join(workdir, '.claude', 'settings.json');
-	let allow;
-	if (existsSync(settingsPath)) {
-		try {
-			allow = JSON.parse(readFileSync(settingsPath, 'utf8'))?.permissions?.allow;
-		} catch (error) {
-			throw new Error(`Cannot read ${settingsPath}: ${error.message}`, { cause: error });
+export async function prepareRun({ argv, ...direct }) {
+	const parsed =
+		argv === undefined
+			? {}
+			: optionsFromArgv(argv, {
+					commit: { type: 'string' },
+					cases: { type: 'string' },
+					reps: { type: 'string' },
+					model: { type: 'string' },
+					repo: { type: 'string' },
+				});
+	const {
+		commit: ref,
+		caseIds = parsed.cases === undefined ? readdirSync(CASES_DIR).sort() : parsed.cases.split(','),
+		reps = Number(parsed.reps ?? DEFAULT_REPS),
+		model = parsed.model ?? DEFAULT_MODEL,
+		repo = parsed.repo ?? DEFAULT_REPO,
+		now = new Date(),
+		install,
+		build,
+	} = { ...direct, commit: direct.commit ?? parsed.commit };
+	if (ref === undefined) throw new Error('--commit <ref> is required');
+	const commit = resolveCommit(ref);
+	const runId = `${commit}-${utcStamp(now)}`;
+	const branches = [];
+	for (const caseId of caseIds) {
+		const caseDir = join(CASES_DIR, caseId);
+		const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
+		for (let rep = 1; rep <= reps; rep++) {
+			const branch = `run/${runId}/${caseId}/rep-${rep}`;
+			const { workdir, origin } = prepareWorkdir({ commit, caseId, caseDir, install, build });
+			try {
+				if (spec.seed !== undefined) cpSync(join(caseDir, spec.seed), workdir, { recursive: true });
+				git(workdir, ['add', '-A']);
+				git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`]);
+				git(workdir, ['push', '-q', repo, `HEAD:refs/heads/${branch}`]);
+			} finally {
+				rmSync(workdir, { recursive: true, force: true });
+				rmSync(origin, { recursive: true, force: true });
+			}
+			branches.push({ caseId, rep, branch });
 		}
 	}
-	if (!Array.isArray(allow) || allow.length === 0) return [];
-	return ['--allowedTools', ...allow, ...GIT_TOOLS];
-}
-
-export async function claudeLauncher({ caseId, workdir, model, timeout, receiverPort = RECEIVER_PORT }) {
-	await ensureReceiver(workdir, receiverPort);
-	const args = [
-		'-p',
-		`Run the task skill with the argument "${taskIdOf(caseId)} --no-pr". This is a harness eval run: commit locally at every commit point (implement.md › c2 Commit point) and never push.`,
-		'--model',
-		model,
-		'--output-format',
-		'json',
-		'--permission-mode',
-		'auto',
-		'--strict-mcp-config',
-		...allowedToolsArgs(workdir),
-	];
-	const env = {
-		...process.env,
-		[RECEIVER_PORT_VARIABLE]: String(receiverPort),
-		CLAUDE_CODE_ENABLE_TELEMETRY: '1',
-		OTEL_LOGS_EXPORTER: 'otlp',
-		OTEL_EXPORTER_OTLP_PROTOCOL: 'http/json',
-		OTEL_EXPORTER_OTLP_ENDPOINT: `http://localhost:${receiverPort}`,
-		CLAUDE_PROJECT_DIR: workdir,
-	};
-	const started = Date.now();
-	const child = spawn('claude', args, { cwd: workdir, env, stdio: ['ignore', 'pipe', 'inherit'], timeout: timeout * MINUTE_MS });
-	let stdout = '';
-	child.stdout.on('data', (chunk) => {
-		stdout += chunk;
-	});
-	const signal = await new Promise((done, fail) => {
-		child.on('error', fail);
-		child.on('close', (_code, closedBy) => done(closedBy));
-	});
-	const timedOut = signal !== null;
-	const durationMs = Date.now() - started;
-	let output;
+	const mainDir = checkoutMain(repo);
 	try {
-		output = JSON.parse(stdout);
-	} catch {
-		output = { result: stdout };
+		mkdirSync(join(mainDir, 'runs', runId), { recursive: true });
+		writeFileSync(
+			join(mainDir, 'runs', runId, 'plan.json'),
+			`${JSON.stringify({ runId, commit, model, cases: caseIds, reps, branches }, null, 2)}\n`,
+		);
+		pushMain(mainDir, `eval plan ${runId}`);
+	} finally {
+		rmSync(mainDir, { recursive: true, force: true });
 	}
-	const denials = Array.isArray(output.permission_denials) ? output.permission_denials : [];
-	const permissionDenials = denials.map((denial) => ({ tool: denial.tool_name, command: denial.tool_input?.command }));
-	return {
-		resultText: output.result ?? '',
-		tokens: totalTokens(output),
-		durationMs,
-		timedOut,
-		...(permissionDenials.length === 0 ? {} : { permissionDenials }),
-		...readMetricsSection(workdir),
-	};
+	process.stdout.write(`${[`run ${runId}`, ...branches.map(({ branch }) => branch)].join('\n')}\n`);
+	return { runId, branches };
 }
 
-function storedResults(commit, caseId, reps, model) {
-	const caseDir = join(RESULTS_DIR, commit, caseId);
+function checkoutRep(repo, branch) {
+	const workdir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-eval-rep-')));
+	git(workdir, ['init', '-q', '-b', BASE_BRANCH]);
+	git(workdir, ['remote', 'add', 'origin', repo]);
+	try {
+		git(workdir, ['fetch', '-q', 'origin', branch], { stdio: 'ignore' });
+	} catch {
+		rmSync(workdir, { recursive: true, force: true });
+		return null;
+	}
+	git(workdir, ['checkout', '-q', '-f', 'FETCH_HEAD']);
+	return workdir;
+}
+
+function storeRep(repDir, { rep, model, result, gitLog, metricsSection }) {
+	mkdirSync(repDir, { recursive: true });
+	if (gitLog !== undefined) writeFileSync(join(repDir, 'git-log.txt'), gitLog);
+	if (metricsSection !== undefined) writeFileSync(join(repDir, 'metrics.md'), metricsSection);
+	writeFileSync(join(repDir, 'result.json'), `${JSON.stringify({ rep, model, ...result }, null, 2)}\n`);
+}
+
+function gradeBranch({ repo, entry, install }) {
+	const caseDir = join(CASES_DIR, entry.caseId);
+	const workdir = checkoutRep(repo, entry.branch);
+	if (workdir === null) {
+		return {
+			result: { caseId: entry.caseId, pass: false, timedOut: true, graders: {}, tokens: null, timeMs: null, reviewRounds: null, changedFiles: [] },
+		};
+	}
+	try {
+		install(workdir);
+		const { metricsSection, initial, final, ...result } = gradeRep({ caseId: entry.caseId, caseDir, workdir });
+		return { result, metricsSection, gitLog: git(workdir, ['log', '--name-status', `${initial}..${final}`]) };
+	} finally {
+		rmSync(workdir, { recursive: true, force: true });
+	}
+}
+
+function storedResults(resultsDir, caseId, reps, model) {
+	const caseDir = join(resultsDir, caseId);
 	if (!existsSync(caseDir)) return [];
 	return readdirSync(caseDir)
 		.filter((name) => Number(name.replace('rep-', '')) <= reps && existsSync(join(caseDir, name, 'result.json')))
@@ -631,97 +648,55 @@ function storedResults(commit, caseId, reps, model) {
 		.filter((stored) => (stored.model ?? model) === model);
 }
 
-function aggregateCommit(commit, caseIds, reps, model) {
+function aggregateRun(mainDir, runId, caseIds, reps, model) {
 	const aggregates = {};
 	for (const id of caseIds) {
-		const results = storedResults(commit, id, reps, model);
+		const results = storedResults(join(mainDir, 'results', runId), id, reps, model);
 		if (results.length > 0) aggregates[id] = aggregateCase(results);
 	}
 	return aggregates;
 }
 
-async function evaluateRep({ commit, caseId, rep, model, timeout, resume, launcher, prepare }) {
-	const repDir = join(RESULTS_DIR, commit, caseId, `rep-${rep}`);
-	const storedFile = join(repDir, 'result.json');
-	if (resume && existsSync(storedFile) && (JSON.parse(readFileSync(storedFile, 'utf8')).model ?? model) === model) return;
-	const caseDir = join(CASES_DIR, caseId);
-	const { workdir, origin } = prepare({ commit, caseId, caseDir });
+export async function gradeRun({ argv, ...direct }) {
+	const parsed = argv === undefined ? {} : optionsFromArgv(argv, { run: { type: 'string' }, baseline: { type: 'string' }, repo: { type: 'string' } });
+	const {
+		run: runId = direct.runId,
+		baseline = direct.baseline,
+		repo = direct.repo ?? DEFAULT_REPO,
+		install = installDependencies,
+	} = { ...direct, ...parsed };
+	if (runId === undefined) throw new Error('--run <id> is required');
+	const mainDir = checkoutMain(repo);
 	try {
-		const { metricsSection, initial, final, ...result } = await runCase({ caseId, caseDir, workdir, launcher, model, timeout });
-		mkdirSync(repDir, { recursive: true });
-		writeFileSync(join(repDir, 'git-log.txt'), git(workdir, ['log', '--name-status', `${initial}..${final}`]));
-		if (metricsSection !== undefined) writeFileSync(join(repDir, 'metrics.md'), metricsSection);
-		rmSync(join(repDir, 'agent-runs'), { recursive: true, force: true });
-		if (existsSync(join(workdir, '.agent-runs'))) cpSync(join(workdir, '.agent-runs'), join(repDir, 'agent-runs'), { recursive: true });
-		writeFileSync(join(repDir, 'result.json'), `${JSON.stringify({ rep, model, ...result }, null, 2)}\n`);
+		const planFile = join(mainDir, 'runs', runId, 'plan.json');
+		if (!existsSync(planFile)) throw new Error(`no plan for run ${runId}`);
+		const { commit, model, cases: caseIds, reps, branches } = JSON.parse(readFileSync(planFile, 'utf8'));
+		for (const entry of branches) {
+			const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install });
+			storeRep(join(mainDir, 'results', runId, entry.caseId, `rep-${entry.rep}`), { rep: entry.rep, model, result, gitLog, metricsSection });
+		}
+		const cases = aggregateRun(mainDir, runId, caseIds, reps, model);
+		let comparison;
+		if (baseline !== undefined) {
+			const baselineCases = aggregateRun(mainDir, baseline, caseIds, reps, model);
+			if (Object.keys(baselineCases).length === 0) throw new Error(`no stored results for baseline ${baseline}`);
+			comparison = compareToBaseline(cases, baselineCases);
+		}
+		writeFileSync(join(mainDir, 'results', runId, 'summary.md'), buildSummary({ commit: runId, baseline, model, cases, comparison }));
+		pushMain(mainDir, `eval results ${runId}`);
+		process.stdout.write(formatTerminalSummary({ commit, baseline, model, reps, cases, comparison }));
 	} finally {
-		rmSync(workdir, { recursive: true, force: true });
-		rmSync(origin, { recursive: true, force: true });
+		rmSync(mainDir, { recursive: true, force: true });
 	}
-}
-
-export async function prepareRun({ commit, caseIds, reps, model, repo, now, install, build }) {
-	throw new Error('not implemented');
-}
-
-export async function gradeRun({ runId, baseline, repo, install }) {
-	throw new Error('not implemented');
-}
-
-export function gradeRep({ caseId, caseDir, workdir }) {
-	throw new Error('not implemented');
-}
-
-export function readRunRecords(workdir) {
-	throw new Error('not implemented');
 }
 
 const USAGE = 'usage: node evals/run.mjs <prepare|grade> [options]';
 
-export async function main(argv, deps = {}, legacyPrepare = prepareWorkdir) {
+export async function main(argv, deps = {}) {
 	const [subcommand, ...rest] = argv;
 	if (subcommand === 'prepare') return prepareRun({ ...deps, argv: rest });
 	if (subcommand === 'grade') return gradeRun({ ...deps, argv: rest });
-	if (subcommand === undefined || !subcommand.startsWith('--')) throw new Error(USAGE);
-	return legacyMain(argv, typeof deps === 'function' ? deps : claudeLauncher, legacyPrepare);
-}
-
-async function legacyMain(argv, launcher, prepare) {
-	const { values } = parseArgs({
-		args: argv,
-		options: {
-			commit: { type: 'string' },
-			baseline: { type: 'string' },
-			cases: { type: 'string' },
-			reps: { type: 'string', default: '3' },
-			model: { type: 'string', default: 'claude-sonnet-5-5' },
-			timeout: { type: 'string', default: '60' },
-			resume: { type: 'boolean', default: false },
-		},
-	});
-	if (values.commit === undefined) throw new Error('--commit <sha> is required');
-	const resolveCommit = (ref) => git(PACKAGE_ROOT, ['rev-parse', '--short=12', ref]).trim();
-	const commit = resolveCommit(values.commit);
-	const caseIds = values.cases === undefined ? readdirSync(CASES_DIR).sort() : values.cases.split(',');
-	for (const caseId of caseIds) {
-		for (let rep = 1; rep <= Number(values.reps); rep++) {
-			await evaluateRep({ commit, caseId, rep, model: values.model, timeout: Number(values.timeout), resume: values.resume, launcher, prepare });
-		}
-	}
-	const cases = aggregateCommit(commit, caseIds, Number(values.reps), values.model);
-	let baseline;
-	let comparison;
-	if (values.baseline !== undefined) {
-		baseline = resolveCommit(values.baseline);
-		const baselineCases = aggregateCommit(baseline, caseIds, Number(values.reps), values.model);
-		if (Object.keys(baselineCases).length === 0)
-			throw new Error(`no stored results for baseline ${baseline}: run node evals/run.mjs --commit ${baseline} first`);
-		comparison = compareToBaseline(cases, baselineCases);
-	}
-	const summary = buildSummary({ commit, baseline, model: values.model, cases, comparison });
-	mkdirSync(join(RESULTS_DIR, commit), { recursive: true });
-	writeFileSync(join(RESULTS_DIR, commit, 'summary.md'), summary);
-	process.stdout.write(formatTerminalSummary({ commit, baseline, model: values.model, reps: Number(values.reps), cases, comparison }));
+	throw new Error(USAGE);
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
