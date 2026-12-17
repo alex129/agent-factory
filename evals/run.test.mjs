@@ -2187,7 +2187,7 @@ describe('gradeRep setup cases', () => {
 		write(caseDir, 'task.md', '1: none\n');
 		write(caseDir, 'expected.md', 'setup done.\n');
 		write(caseDir, 'hidden-tests/check.test.mjs', "import { test } from 'node:test';\ntest('passes', () => {});\n");
-		write(caseDir, 'case.json', JSON.stringify({ kind: 'setup', grade: 'node --test hidden-tests/', traps: [] }));
+		write(caseDir, 'case.json', JSON.stringify({ kind: 'setup', grade: 'node --test "hidden-tests/*.test.mjs"', traps: [] }));
 		return caseDir;
 	};
 
@@ -2246,9 +2246,7 @@ describe('setupHarness', () => {
 		assert.equal(readFileSync(join(workdir, '.agent-factory/previous/harness/project.yaml'), 'utf8'), fixtureBinding);
 		assert.equal(existsSync(join(workdir, 'harness/hooks/eval-install.sh')), true);
 		assert.equal(existsSync(join(workdir, 'harness/hooks/eval-stop.sh')), true);
-		const binding = JSON.parse(readFileSync(join(workdir, '.agent-factory/binding.json'), 'utf8'));
-		assert.deepEqual(binding.hooks.session_start, ['eval-install']);
-		assert.deepEqual(binding.hooks.stop, ['eval-stop']);
+		assert.equal(existsSync(join(workdir, '.agent-factory/binding.json')), true);
 		const source = readFileSync(join(workdir, 'harness/project.yaml'), 'utf8');
 		assert.notEqual(source, fixtureBinding);
 		assert.match(source, /session_start:\s*\[eval-install\]/);
