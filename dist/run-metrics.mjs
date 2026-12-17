@@ -7625,7 +7625,14 @@ var BINDING_SCHEMA = shape({
   tests: TESTS_SCHEMA,
   migrations: MIGRATIONS_SCHEMA,
   ci: shape({ forge: STRING, forge_connector: STRING }),
-  graph: optional(OBJECT),
+  graph: optional(
+    strictShape({
+      setup: optional(STRING),
+      install: optional(STRING),
+      install_fallback: optional(STRING),
+      covers: optional(STRING)
+    })
+  ),
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },
@@ -7657,7 +7664,10 @@ var RETIRED_KEYS = [
   { key: "tests.verification.stub_search_roots", hint: "removed: the stub search reads `code_roots`" },
   { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
   { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
-  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" }
+  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
+  { key: "graph.unpack", renamedTo: "graph.setup" },
+  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" }
 ];
 var UNKNOWN_KEY_HINTS = Object.fromEntries(
   RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])

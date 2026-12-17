@@ -7426,6 +7426,7 @@ var TOML_BREAKING_SEQUENCE = "'''";
 var PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
 var PROJECT_BLOCK_LINE = /^\{\{project-block:(.*)\}\}$/;
 var PROJECT_IF_LINE = /^(\s*)\{\{project-if:([^}]*)\}\} (.*)$/;
+var PROJECT_UNLESS_LINE = /^(\s*)\{\{project-unless:([^}]*)\}\} (.*)$/;
 var PROJECT_SLOT_TOKEN = /\{\{project-slot:([a-z0-9-]+)\}\}/g;
 var PROJECT_SLOT_LINE = /^\s*\{\{project-slot:([a-z0-9-]+)\}\}\s*$/;
 var ANY_TOKEN = /\{\{[^{}]*\}\}/g;
@@ -7531,7 +7532,14 @@ var BINDING_SCHEMA = shape({
   tests: TESTS_SCHEMA,
   migrations: MIGRATIONS_SCHEMA,
   ci: shape({ forge: STRING, forge_connector: STRING }),
-  graph: optional(OBJECT),
+  graph: optional(
+    strictShape({
+      setup: optional(STRING),
+      install: optional(STRING),
+      install_fallback: optional(STRING),
+      covers: optional(STRING)
+    })
+  ),
   conventions: STRINGS,
   code_roots: STRINGS,
   role_skills: { type: "map", of: STRINGS, optional: true },
@@ -7563,11 +7571,17 @@ var RETIRED_KEYS = [
   { key: "tests.verification.stub_search_roots", hint: "removed: the stub search reads `code_roots`" },
   { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
   { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
-  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" }
+  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
+  { key: "graph.unpack", renamedTo: "graph.setup" },
+  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" }
 ];
 var UNKNOWN_KEY_HINTS = Object.fromEntries(
   RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
 );
+function retiredKeyHint(key) {
+  return UNKNOWN_KEY_HINTS[key];
+}
 var MISSING_KEY_HINTS = {
   "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
   "reports.templates.doubt": "add reports.templates.doubt; see the template project.yaml"
@@ -7806,12 +7820,15 @@ function isNonEmpty(value) {
   if (isPlainObject(value)) return Object.keys(value).length > 0;
   return true;
 }
-function projectKeyIsFilled(binding, dottedKey, file) {
+function projectKeyIsFilled(binding, dottedKey, file, tokenName) {
   let value = binding;
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
     if (!step.found) {
-      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw new Error(`${file}: unknown project key {{project-if:${dottedKey}}}`);
+      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) {
+        const hint = retiredKeyHint(dottedKey);
+        throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === void 0 ? "" : ` (${hint})`}`);
+      }
       return false;
     }
     value = step.child;
@@ -7823,7 +7840,12 @@ function renderProjectBlocks(text, binding, blockRenderers, file) {
     const conditional = line.match(PROJECT_IF_LINE);
     if (conditional !== null) {
       const [, indent, dottedKey, rest] = conditional;
-      return projectKeyIsFilled(binding, dottedKey, file) ? [`${indent}${rest}`] : [];
+      return projectKeyIsFilled(binding, dottedKey, file, "project-if") ? [`${indent}${rest}`] : [];
+    }
+    const negated = line.match(PROJECT_UNLESS_LINE);
+    if (negated !== null) {
+      const [, indent, dottedKey, rest] = negated;
+      return projectKeyIsFilled(binding, dottedKey, file, "project-unless") ? [] : [`${indent}${rest}`];
     }
     const match = line.trim().match(PROJECT_BLOCK_LINE);
     if (match === null) return [line];
