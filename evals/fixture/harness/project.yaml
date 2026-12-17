@@ -392,6 +392,10 @@ reports:
       **Recommendation:** a) — <why>
       _Answer «a» or «b» in this thread._
 
+hooks:
+  session_start: [eval-install]
+  stop: [eval-stop]
+
 telemetry:
   receiver_id: harness-eval-otel-receiver
   events_log: ~/.cache/harness-evals/otel-events.jsonl
