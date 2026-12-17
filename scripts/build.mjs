@@ -477,7 +477,7 @@ export const HARNESS_ENVIRONMENT = {
 	batch: {
 		green_batches: 'one per coherent area',
 		strategy:
-			"Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `*.test.mjs` → one batch per harness area → close",
+			"Harness prose: green batches → review panel (no red rows, no close); harness code (hook or script code): red rows in that code's `*.test.mjs` → one batch per harness area → close when a close task is left",
 		parallel: 'No (sequential)',
 	},
 	paths: HARNESS_ENVIRONMENT_PATHS,
@@ -495,7 +495,7 @@ const EMPTY_CELL = '—';
 const SECURITY_LENS_ON = 'yes';
 
 const BATCH_STRATEGIES_HEADER = [
-	"The green batches of each environment, framed by the entry's contract and red phases before them and its close phase after them (step 7):",
+	"The green batches of each environment, framed by the entry's contract and red phases before them and its close phase after them when a close task is left (step 7):",
 	'',
 	'| Env | Green batches | Strategy | Parallel? |',
 	'|-----|---------|----------|-----------|',
