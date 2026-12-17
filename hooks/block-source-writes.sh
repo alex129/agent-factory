@@ -6,7 +6,7 @@
 # One exception to the Bash rule: a command that is exactly one quoted-heredoc write into .agent-runs/
 # (first line `cat > .agent-runs/<name>.md <<'WORD'` or `>>`, <name> only letters, digits, `_`, `.` and `-` with no `..`, last line exactly WORD, no earlier line equal to WORD) passes.
 # Another: a redirection ` > .agent-runs/verify_<change>_final<K>_<suite>.log` (optionally followed by ` 2>&1`) is not counted as a write.
-# Another: a write of exactly one file tasks/<name>.md (quoted heredoc or ` > ` / ` >> ` redirection) is not counted as a write, unless the command contains `cd ` or `pushd `.
+# Another: a write of exactly one file tasks/<name>.md (quoted heredoc or ` > ` / ` >> ` redirection) is not counted as a write; the redirection form is not counted unless the command contains `cd ` or `pushd `.
 
 INPUT=$(cat)
 if [ -n "${1:-}" ]; then
