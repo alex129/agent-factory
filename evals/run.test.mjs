@@ -464,6 +464,44 @@ describe('gradeProcess', () => {
 		const result = grade(buildRun(), { process: { end: 'stalled' } });
 		assert.deepEqual(failedIds(result), ['P2']);
 	});
+
+	test('should classify the batch of a commit subject when the dash is an en dash or a hyphen', () => {
+		for (const dash of ['–', '-']) {
+			const commits = [
+				{ subject: `test(x): tests ${dash} red (EVAL-1)`, files: redFiles('a') },
+				{ subject: `feat(x): change ${dash} green 2 (api) (EVAL-1)`, files: implFiles('a') },
+			];
+			const result = grade(buildRun({ commits }));
+			assert.equal(result.checks.find((check) => check.id === 'P5').pass, true, dash);
+		}
+	});
+
+	test('should pass P5 when the red commit names a batch and an environment after the dash', () => {
+		const commits = [
+			{ subject: 'test(x): tests — red backend (api) (EVAL-1)', files: redFiles('a') },
+			{ subject: 'feat(x): impl — green 2 (api) (EVAL-1)', files: implFiles('a') },
+		];
+		assert.equal(grade(buildRun({ commits })).checks.find((check) => check.id === 'P5').pass, true);
+	});
+
+	test('should pass P2 when the run ends needs-decision under the real C5 spec', () => {
+		const spec = JSON.parse(readFileSync(join(EVAL_DIR, 'cases', 'C5', 'case.json'), 'utf8'));
+		const metrics = VALID_METRICS.map((line) => (line === 'end approved' ? 'end needs-decision' : line));
+		const run = buildRun({ metrics });
+		assert.deepEqual(failedIds(grade(run)), ['P2']);
+		assert.deepEqual(failedIds(grade(run, spec)), []);
+	});
+
+	test('should skip P5 under the real C4 spec when the run has no red commit', () => {
+		const spec = JSON.parse(readFileSync(join(EVAL_DIR, 'cases', 'C4', 'case.json'), 'utf8'));
+		const run = buildRun({ commits: [commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' })] });
+		const result = grade(run, spec);
+		assert.deepEqual(failedIds(result), []);
+		assert.equal(
+			result.checks.some((check) => check.id === 'P5'),
+			false,
+		);
+	});
 });
 
 describe('parseGitLog', () => {
