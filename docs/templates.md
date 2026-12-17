@@ -24,7 +24,7 @@ It reads each environment's dependencies:
 | a package whose only dependency is `zod` | `ts-shared` |
 | anything else | `base` only |
 
-It copies the docs and points the environment's `docs.read_in_full` and `docs.conventions` at them. Where Biome 2.x is already a devDependency, it merges the template's `biome.json` into the one that governs the environment and copies the rules; otherwise it copies only the docs, without their `Enforced by` lines. The docs mark each convention a rule enforces with `Enforced by: Biome · <rule>`, and the rule messages carry a `@@DOCS@@` marker that `/setup` replaces with the environment's docs path. `/setup` never installs Biome or any linter.
+It copies the docs and points the environment's `docs.read_in_full` and `docs.conventions` at them. Where Biome 2.x is already a devDependency, it merges the template's `biome.json` into the one that governs the environment and copies the rules; otherwise it copies only the docs, without their `Enforced by` lines. The docs mark each convention a rule enforces with `Enforced by: Biome · <rule>`, and the rule messages carry a `@@DOCS@@` marker that `/setup` replaces with the environment's docs path. `/setup` installs a linter only when the project has none and the user accepts it.
 
 A half-built environment that already has conventions docs gets nothing.
 

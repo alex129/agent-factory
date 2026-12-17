@@ -7579,6 +7579,9 @@ var RETIRED_KEYS = [
 var UNKNOWN_KEY_HINTS = Object.fromEntries(
   RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
 );
+function retiredKeyHint(key) {
+  return UNKNOWN_KEY_HINTS[key];
+}
 var MISSING_KEY_HINTS = {
   "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
   "reports.templates.doubt": "add reports.templates.doubt; see the template project.yaml"
@@ -7822,7 +7825,10 @@ function projectKeyIsFilled(binding, dottedKey, file, tokenName) {
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
     if (!step.found) {
-      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}`);
+      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) {
+        const hint = retiredKeyHint(dottedKey);
+        throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === void 0 ? "" : ` (${hint})`}`);
+      }
       return false;
     }
     value = step.child;

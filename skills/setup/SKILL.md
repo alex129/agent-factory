@@ -21,6 +21,8 @@ Read what the project already says about itself, before asking anything:
 - Each environment's dependencies (its `package.json` and the root one) and the versioned code files under its paths, to choose its template in step d.
 - Whether the repository uses graphify as its code graph: a `graphify-out/` folder, graphify in a dependency manifest, a script or a CI workflow. No branch is assumed.
 
+Check this session for a connector or MCP matching the tracker `init` answered, if it did, and keep the result («connected: OK» or «no connection found: connect it before running /task») for the summary of step b2.
+
 Write down each fact with the file it came from. A fact you cannot find is a question for step b1, never a guess.
 
 **Discover the environments.** `init` does not detect them; this step owns it. From the manifests, the workspaces, the test configuration and the CI workflows, propose the environments: each with its id, its paths, its test runner, its commands, its quick checks and whether it has a UI (`ui.source`). An environment already configured in `harness/project.yaml` that differs from the template is kept as it is. When the binding still has only the template's root environment (`app`, path `./`), step b1 proposes replacing it, or splitting it into the environments you found, and after the answer step c writes them, updating together every key that references environments: `environments`, `code_roots`, `test_commands`, `tests.unit.files`, `ci.templates.local_hook_coverage` and the docs line of `harness/instructions.md`.
@@ -37,7 +39,7 @@ The questions, in this order, each only when it applies:
 2. The environments, only when the binding still has just the root `app`: a) keep one root, b) split into the environments found in step a, c) other: describe it.
 3. Per environment whose tests could not be read in step a, the test types it lacks (unit, integration, e2e, and UI evidence only when it has a UI), as a multiple choice with «none for now» and «other». For each type chosen, a question offering two or three standard runners for that type, the language and the stack (the most common first, saying what each installs) plus «other: name it». An existing test method is never asked about.
 4. Per environment, the convention template of step d: a) the template of the stack you detected, b) only `base`, c) other.
-5. The code graph, only when step a found no evidence: «Does this project have a code graph, and which command leaves it ready to query?».
+5. The code graph, only when step a found no evidence: «Does this project have a code graph?»: a) no, b) yes, and the command that leaves it ready to query, c) other: describe it.
 6. The linter, only when step a found none: explain in a sentence why a linter matters (the agents' code and the deterministic rules of `deterministify` are checked with it), then offer two or three linters standard for the stack, «other: name it» and «none for now». It is installed only with that consent.
 
 ## b2. Confirm the summary
@@ -76,7 +78,7 @@ The templates live in `.agent-factory/core/templates/`: `base` (an `instructions
 
 - For each test type chosen in step b1: `add` the runner as a dev dependency with the package manager, with its minimal standard configuration or its non-interactive init, and run its `--version` (or equivalent) to prove it; no example tests.
 - For the linter chosen in step b1: the same (`add` as a dev dependency, minimal standard configuration or non-interactive init, a `--version` or lint run as proof), so that the `biome.json` merge and the `.grit` rules below apply when it is Biome 2.x.
-- On a failure or with no network the implementer stops and replies `blocked`. You rewrite the binding draft without that test type (or without the linter), drop its skill and configuration, and relaunch the batch; step f lists the install command for the user.
+- On a failure or with no network the implementer stops and replies `blocked`. You rewrite the binding draft without that test type (or without the linter), drop its skill and configuration, and relaunch the batch, telling it which installs its report shows as done so it skips them; step f lists the install command for the user.
 
 **Copy.**
 
