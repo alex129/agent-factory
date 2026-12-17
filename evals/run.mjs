@@ -695,6 +695,14 @@ function aggregateRun(mainDir, runId, caseIds, reps, model) {
 	return aggregates;
 }
 
+export function buildHistory(mainDir) {
+	throw new Error('not implemented: buildHistory');
+}
+
+export function renderHistorySection(history) {
+	throw new Error('not implemented: renderHistorySection');
+}
+
 export async function gradeRun({ argv, ...direct }) {
 	const parsed = argv === undefined ? {} : optionsFromArgv(argv, { run: { type: 'string' }, baseline: { type: 'string' }, repo: { type: 'string' } });
 	const {
