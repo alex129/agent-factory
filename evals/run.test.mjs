@@ -2013,6 +2013,26 @@ describe('gradeRun', () => {
 		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
 	});
 
+	test('should store the state error and the state timeout of the missing branch when one rep throws and another branch is missing', async () => {
+		const { bare, runId } = await gradeStaged([{}, 'missing']);
+		assert.equal(resultOf(bare, runId, 2).state, 'timeout');
+		const other = bareRepo();
+		const otherRunId = newRunId();
+		pushRepBranch(other, otherRunId, 'C1', 1);
+		stagePlan(other, otherRunId, [1]);
+		await withSilencedStdout(() =>
+			main(gradeArgs(other, otherRunId), {
+				install: () => {
+					throw new Error('lockfile is out of date');
+				},
+			}),
+		);
+		const failed = resultOf(other, otherRunId, 1);
+		assert.equal(failed.state, 'error');
+		assert.equal(failed.pass, false);
+		assert.equal(failed.timedOut, false);
+	});
+
 	test('should leave the errored rep out of the medians and keep it stored as failed with its error when its install throws', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
