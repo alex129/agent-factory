@@ -219,7 +219,8 @@ export function aggregateCase(results) {
 	const graders = Object.fromEntries(
 		graderNames.map((name) => [name, (name === 'process' ? processed : results).every((result) => result.graders?.[name] === true)]),
 	);
-	const completed = results.filter((result) => result.timedOut !== true && result.error === undefined);
+	const states = results.map((result) => result.state ?? (result.timedOut === true ? 'timeout' : 'complete'));
+	const completed = results.filter((result, index) => states[index] === 'complete' && result.timedOut !== true && result.error === undefined);
 	return {
 		pass: results.every((result) => result.pass === true),
 		graders,
@@ -235,6 +236,8 @@ export function aggregateCase(results) {
 		reviewRounds: medianOrNull(completed.map((result) => result.reviewRounds)),
 		reps: results.length,
 		timedOut: results.filter((result) => result.timedOut === true).length,
+		incomplete: states.filter((state) => state === 'incomplete').length,
+		states,
 	};
 }
 
@@ -277,7 +280,7 @@ export function buildSummary({ commit, baseline, model, cases, comparison }) {
 	for (const [id, data] of Object.entries(cases)) {
 		const row = [
 			id,
-			data.pass ? 'pass' : data.timedOut > 0 ? 'fail (timeout)' : 'fail',
+			data.pass ? 'pass' : data.timedOut > 0 ? 'fail (timeout)' : data.incomplete > 0 ? 'fail (incomplete)' : 'fail',
 			graderCells(data.graders),
 			data.tokens ?? '-',
 			data.timeMs ?? '-',
@@ -295,6 +298,8 @@ export function buildSummary({ commit, baseline, model, cases, comparison }) {
 		}
 		lines.push(`| ${row.join(' | ')} |`);
 	}
+	const stated = Object.entries(cases).filter(([, data]) => data.states !== undefined);
+	if (stated.length > 0) lines.push('', 'Repetition states:', ...stated.map(([id, data]) => `- ${id}: ${data.states.join(', ')}`));
 	const regressed = Object.entries(comparison ?? {})
 		.filter(([, diff]) => diff.regression)
 		.map(([id]) => id);
@@ -357,7 +362,7 @@ function percentDifference(deltaValue, current) {
 export function formatTerminalSummary({ commit, baseline, model, reps, cases, comparison }) {
 	const lines = [`Evaluación ${commit.slice(0, SHORT_COMMIT_LENGTH)} · modelo ${model} · ${reps} ${reps === 1 ? 'repetición' : 'repeticiones'}`, ''];
 	for (const [id, data] of Object.entries(cases)) {
-		const result = data.pass ? 'PASS' : data.timedOut > 0 ? 'FAIL (timeout)' : 'FAIL';
+		const result = data.pass ? 'PASS' : data.timedOut > 0 ? 'FAIL (timeout)' : data.incomplete > 0 ? 'FAIL (incomplete)' : 'FAIL';
 		const parts = [
 			id,
 			result,
@@ -371,6 +376,7 @@ export function formatTerminalSummary({ commit, baseline, model, reps, cases, co
 			if (diff?.regression) parts.push('REGRESIÓN');
 		}
 		lines.push(parts.join('  '));
+		if (data.states !== undefined) lines.push(`    repeticiones: ${data.states.join(', ')}`);
 		for (const [name, pass] of Object.entries(data.graders)) {
 			const failedLabels = name === 'process' && !pass ? (data.processFailures ?? []).map((check) => PROCESS_LABELS[check] ?? check) : [];
 			const detail = failedLabels.length > 0 ? `: ${failedLabels.join(', ')}` : '';
@@ -426,6 +432,7 @@ export function readRunRecords(workdir) {
 		timeMs: elapsedMs(processMetrics.phases),
 		reviewRounds: processMetrics.rounds.length,
 		metricsSection,
+		ended: processMetrics.endReason !== null,
 	};
 }
 
@@ -455,12 +462,13 @@ export function gradeRep({ caseId, caseDir, workdir }) {
 		process: processResult.pass,
 	};
 	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, { diff, changedFiles, resultText: records.resultText }).pass;
-	const timedOut = records.metricsSection === undefined;
+	const state = records.ended ? 'complete' : 'incomplete';
 
 	return {
 		caseId,
-		pass: !timedOut && Object.values(graders).every(Boolean),
-		timedOut,
+		pass: state === 'complete' && Object.values(graders).every(Boolean),
+		state,
+		timedOut: false,
 		graders,
 		process: processResult,
 		...records,
@@ -648,12 +656,23 @@ function storeRep(repDir, { rep, model, result, gitLog, metricsSection }) {
 function gradeBranch({ repo, entry, install }) {
 	const caseDir = join(CASES_DIR, entry.caseId);
 	const workdir = checkoutRep(repo, entry.branch);
-	if (workdir === null) {
-		return {
-			result: { caseId: entry.caseId, pass: false, timedOut: true, graders: {}, tokens: null, timeMs: null, reviewRounds: null, changedFiles: [] },
-		};
-	}
+	const timeout = {
+		result: {
+			caseId: entry.caseId,
+			pass: false,
+			state: 'timeout',
+			timedOut: true,
+			graders: {},
+			tokens: null,
+			timeMs: null,
+			reviewRounds: null,
+			changedFiles: [],
+		},
+	};
+	if (workdir === null) return timeout;
 	try {
+		const base = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
+		if (base === git(workdir, ['rev-parse', 'HEAD']).trim()) return timeout;
 		install(workdir);
 		const { metricsSection, initial, final, ...result } = gradeRep({ caseId: entry.caseId, caseDir, workdir });
 		return { result, metricsSection, gitLog: git(workdir, ['log', '--name-status', `${initial}..${final}`]) };
@@ -662,6 +681,7 @@ function gradeBranch({ repo, entry, install }) {
 			result: {
 				caseId: entry.caseId,
 				pass: false,
+				state: 'error',
 				timedOut: false,
 				graders: {},
 				tokens: null,

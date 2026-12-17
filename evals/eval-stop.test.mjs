@@ -47,7 +47,7 @@ const FINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:
 const UNFINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z'];
 const STUB_RUN_METRICS = 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n';
 
-function createSession({ metrics = FINISHED, runMetrics = STUB_RUN_METRICS, transcript, taskBranch } = {}) {
+function createSession({ metrics = FINISHED, runMetrics = STUB_RUN_METRICS, transcript, taskBranch, work = true } = {}) {
 	const origin = tempDir('eval-stop-origin-');
 	git(origin, 'init', '-q', '--bare', '-b', 'main');
 	const repo = tempDir('eval-stop-repo-');
@@ -63,9 +63,11 @@ function createSession({ metrics = FINISHED, runMetrics = STUB_RUN_METRICS, tran
 	const base = git(repo, 'rev-parse', 'HEAD').trim();
 	git(repo, 'checkout', '-q', '-b', BRANCH);
 	if (taskBranch !== undefined) git(repo, 'checkout', '-q', '-b', taskBranch);
-	write(repo, 'src/work.mjs', 'export const work = 1;\n');
-	git(repo, 'add', '-A');
-	git(repo, 'commit', '-q', '-m', 'feat(x): work — green 1 (EVAL-1)');
+	if (work) {
+		write(repo, 'src/work.mjs', 'export const work = 1;\n');
+		git(repo, 'add', '-A');
+		git(repo, 'commit', '-q', '-m', 'feat(x): work — green 1 (EVAL-1)');
+	}
 	if (metrics !== null) write(repo, '.agent-runs/metrics_none.md', `${metrics.join('\n')}\n`);
 	if (runMetrics !== null) write(repo, '.agent-factory/bin/run-metrics.mjs', runMetrics);
 	const lines = transcript ?? [userLine('start'), assistantLine(textBlock('All done'))];
@@ -83,23 +85,32 @@ function runStop(session, { input } = {}) {
 }
 
 describe('eval-stop hook', () => {
-	test('should do nothing and exit 0 when metrics_none.md has no end line', () => {
+	test('should commit .agent-runs and push the branch when metrics_none.md has no end line', () => {
 		const session = createSession({ metrics: UNFINISHED });
-		const head = git(session.repo, 'rev-parse', 'HEAD').trim();
 		const run = runStop(session);
 		assert.equal(run.status, 0);
-		assert.equal(existsSync(join(session.repo, '.agent-runs/metrics.md')), false);
-		assert.equal(existsSync(join(session.repo, '.agent-runs/result.txt')), false);
-		assert.equal(git(session.repo, 'rev-parse', 'HEAD').trim(), head);
+		const head = git(session.repo, 'rev-parse', 'HEAD').trim();
+		assert.notEqual(head, session.base);
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
+		const changed = git(session.repo, 'show', '--name-only', '--format=', 'HEAD').split('\n');
+		for (const file of ['.agent-runs/metrics.md', '.agent-runs/metrics_none.md']) assert.ok(changed.includes(file), file);
+	});
+
+	test('should push nothing when there is no commit after the eval base and nothing to stage under .agent-runs', () => {
+		const session = createSession({ metrics: null, work: false });
+		const run = runStop(session, { input: JSON.stringify({ transcript_path: join(session.home, 'missing.jsonl') }) });
+		assert.equal(run.status, 0);
+		assert.equal(git(session.repo, 'rev-parse', 'HEAD').trim(), session.base);
 		assert.equal(git(session.origin, 'branch', '--list', BRANCH).trim(), '');
 	});
 
-	test('should do nothing and exit 0 when the run has no metrics_none.md', () => {
+	test('should write no metrics.md and still push the commit made after the eval base when the run has no metrics_none.md', () => {
 		const session = createSession({ metrics: null });
 		const run = runStop(session);
 		assert.equal(run.status, 0);
 		assert.equal(existsSync(join(session.repo, '.agent-runs/metrics.md')), false);
-		assert.equal(git(session.origin, 'branch', '--list', BRANCH).trim(), '');
+		assert.equal(existsSync(join(session.repo, '.agent-runs/metrics_none.md')), false);
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), git(session.repo, 'rev-parse', 'HEAD').trim());
 	});
 
 	test('should write metrics.md from the section command over the events log, metrics_none.md and the eval base when the run ended', () => {
@@ -200,11 +211,16 @@ describe('eval-stop hook', () => {
 		assert.equal(git(session.origin, 'branch', '--list').trim(), '');
 	});
 
-	test('should exit 0 and write the failure to stderr when the metrics command fails', () => {
+	test('should write the failure to stderr and still write result.txt, commit and push when the metrics command fails', () => {
 		const session = createSession({ runMetrics: 'process.exit(1);\n' });
 		const run = runStop(session);
 		assert.equal(run.status, 0);
 		assert.notEqual(run.stderr.trim(), '');
+		assert.equal(existsSync(join(session.repo, '.agent-runs/metrics.md')), false);
+		const head = git(session.repo, 'rev-parse', 'HEAD').trim();
+		assert.notEqual(head, session.base);
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
+		assert.ok(git(session.repo, 'show', '--name-only', '--format=', 'HEAD').split('\n').includes('.agent-runs/result.txt'));
 	});
 });
 
