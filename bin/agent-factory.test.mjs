@@ -1167,6 +1167,54 @@ describe('init completing a migrated binding from its answers', () => {
 		assert.equal(runCli(['build'], root).status, 0);
 	});
 
+	test('should keep the tracker name, branch prefix and read operation and add only the missing operations when the answer is the connector already set', async () => {
+		const root = createMigratedProject((binding) => {
+			Object.assign(binding.tracker, {
+				name: 'Linear (Acme)',
+				connector: 'linear',
+				team: 'ENG',
+				issue_prefix: 'ENG-',
+				branch_prefix: 'feature/eng-',
+				read: 'custom read',
+			});
+		});
+		await initWith(root, scriptedPrompter([[/tracker/i, 'linear']]));
+		const { tracker } = readBinding(root);
+		assert.equal(tracker.name, 'Linear (Acme)');
+		assert.equal(tracker.branch_prefix, 'feature/eng-');
+		assert.equal(tracker.read, 'custom read');
+		for (const operation of ['children', 'find', 'set_state', 'create'])
+			assert.equal(tracker[operation], `${operation} with the Linear (Acme) connector`);
+	});
+
+	test('should ask the issue prefix and complete the binding when it lacks only the issue prefix', async () => {
+		const root = createMigratedProject((binding) => {
+			Object.assign(binding.tracker, FILE_OPERATIONS);
+			delete binding.tracker.issue_prefix;
+		});
+		const prompter = scriptedPrompter([[/prefix/i, 'ACME-']]);
+		await initWith(root, prompter);
+		assert.match(askedMessages(prompter), /prefix/i);
+		assert.equal(readBinding(root).tracker.issue_prefix, 'ACME-');
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+	});
+
+	test('should print the original validation problem before the questions when the completion succeeds', async () => {
+		const root = createMigratedProject();
+		const events = [];
+		const reporter = { ...interactiveReporterStub(), warn: (line) => events.push(`warn:${line}`) };
+		const prompter = scriptedPrompter([[/tracker/i, 'none']]);
+		const ask = prompter.select;
+		prompter.select = async (options) => {
+			events.push('question');
+			return ask(options);
+		};
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter, prompter });
+		const firstWarn = events.findIndex((event) => event.startsWith('warn:') && /tracker/.test(event));
+		assert.notEqual(firstWarn, -1, events.join('\n'));
+		assert.ok(firstWarn < events.indexOf('question'), events.join('\n'));
+	});
+
 	test('should write the file operations into the binding and set nothing aside when the tracker answer is none', async () => {
 		const root = createMigratedProject();
 		await initWith(root, scriptedPrompter([[/tracker/i, 'none']]));
