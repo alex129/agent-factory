@@ -1551,6 +1551,40 @@ test('block-source-writes should allow progress writes when the binding code roo
 	assertWithEnv(rootEnv, 'block-source-writes.sh', bash("printf '%s\\n' x >> .agent-runs/metrics_none.md"), ALLOW, 'shell append into .agent-runs');
 });
 
+test('block-source-writes should allow a write of one tasks file for the leader under a source root', () => {
+	const heredoc = "cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF";
+	for (const [label, command] of [
+		['heredoc', heredoc],
+		['redirection', 'echo x > tasks/EVAL-1.md'],
+	]) {
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...bash(command), agent_type: 'leader' }, ALLOW, `${label}: agent_type leader`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash(command), ALLOW, `${label}: no agent_type`);
+	}
+});
+
+test('block-source-writes should allow a write of one tasks file under a source root without an argument', () => {
+	assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash("cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF"), ALLOW, 'heredoc');
+	assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash('echo x > tasks/EVAL-1.md'), ALLOW, 'redirection');
+});
+
+test('block-source-writes should allow a write of one tasks file when the binding code root is the repository root', () => {
+	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
+	const heredoc = "cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF";
+	for (const script of ['block-source-writes.sh', 'block-source-writes.sh leader']) {
+		assertWithEnv(rootEnv, script, bash(heredoc), ALLOW, `${script}: heredoc`);
+		assertWithEnv(rootEnv, script, bash('echo x > tasks/EVAL-1.md'), ALLOW, `${script}: redirection`);
+	}
+});
+
+test('block-source-writes should keep blocking other code-root writes next to the tasks exception', () => {
+	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
+	for (const command of ['echo x > apps/web/src/a.ts', 'echo x > tasks/sub/EVAL-1.md', 'echo x > tasks/../x']) {
+		assertWithEnv(rootEnv, 'block-source-writes.sh', bash(command), BLOCK, `root: ${command}`);
+		assertWithEnv(rootEnv, 'block-source-writes.sh leader', bash(command), BLOCK, `root leader: ${command}`);
+	}
+	assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash('echo x > services/a.ts'), BLOCK, 'fixture root leader');
+});
+
 test('block-source-writes should allow a patch into progress files when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	assertWithEnv(rootEnv, 'block-source-writes.sh', patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch into .agent-runs');
