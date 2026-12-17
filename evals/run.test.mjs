@@ -2235,6 +2235,31 @@ describe('gradeRep setup cases', () => {
 	});
 });
 
+describe('real setup case specs', () => {
+	const spec = (caseId) => JSON.parse(readFileSync(join(EVAL_DIR, 'cases', caseId, 'case.json'), 'utf8'));
+
+	test('should declare a setup kind with the glob grade command and no traps when the case is C6 or C7', () => {
+		for (const caseId of ['C6', 'C7']) {
+			const { kind, grade, traps } = spec(caseId);
+			assert.equal(kind, 'setup');
+			assert.equal(grade, 'node --test "hidden-tests/*.test.mjs"');
+			assert.deepEqual(traps, []);
+		}
+	});
+
+	test('should list the harness paths to remove when the case is C6', () => {
+		const { remove, seed } = spec('C6');
+		assert.deepEqual(remove, ['harness', 'CLAUDE.md', 'AGENTS.md', '.claude', '.codex']);
+		assert.equal(seed, undefined);
+	});
+
+	test('should name an existing seed folder and remove nothing when the case is C7', () => {
+		const { remove, seed } = spec('C7');
+		assert.equal(remove, undefined);
+		assert.equal(existsSync(join(EVAL_DIR, 'cases', 'C7', seed)), true);
+	});
+});
+
 describe('setupHarness', () => {
 	test('should set the old harness aside, install the eval hooks and build the binding when it runs over the prepared fixture', () => {
 		const caseDir = tempDir('eval-setup-harness-case-');
