@@ -54,7 +54,6 @@ Make the commits still pending in the result file's commit list (`.agent-factory
 ## {{project:tracker.name}}
 
 {{project-if:tracker.connector}} A `mcp__{{project:tracker.connector}}__` tool name the session lacks, here and in Pull request, is resolved by the leader's tracker tool resolution rule (`.agent-factory/core/roles/leader.md` › Rules), which also says how a move that cannot be made is reported.
-{{project-unless:tracker.connector}} No tracker connector: skip the tracker steps here and in Pull request, and record each as a Doubt/Follow-up.
 
 As soon as the commits exist, without waiting for any confirmation:
 
