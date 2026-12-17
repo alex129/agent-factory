@@ -61,6 +61,14 @@
 						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
 					}
 				]
+			},
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-end.sh"
+					}
+				]
 			}
 		],
 		"SubagentStart": [

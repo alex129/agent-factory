@@ -23,6 +23,16 @@
 					}
 				]
 			}
+		],
+		"Stop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": "bash \"$(git rev-parse --show-toplevel)/.agent-factory/core/hooks/require-end.sh\""
+					}
+				]
+			}
 		]
 	}
 }

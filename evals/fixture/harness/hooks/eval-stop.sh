@@ -14,6 +14,24 @@ fail() {
 base=$(git log --grep '^eval base ' --format=%H -1) || fail "cannot find the eval base commit"
 [ -n "$base" ] || fail "cannot find the eval base commit"
 
+transcript=$(printf '%s' "$input" | node -e '
+let data = "";
+process.stdin.on("data", (chunk) => { data += chunk; });
+process.stdin.on("end", () => {
+  try { process.stdout.write(JSON.parse(data).transcript_path ?? ""); } catch {}
+});
+')
+stop_active=$(printf '%s' "$input" | node -e '
+let data = "";
+process.stdin.on("data", (chunk) => { data += chunk; });
+process.stdin.on("end", () => {
+  try { process.stdout.write(String(JSON.parse(data).stop_hook_active === true)); } catch { process.stdout.write("false"); }
+});
+')
+if [ "$stop_active" != "true" ] && [ -f "$metrics" ] && ! grep -q '^end ' "$metrics" && [ -n "$transcript" ] && [ -f "$transcript" ] && grep -q 'metrics_none\.md' "$transcript"; then
+  exit 0
+fi
+
 if [ -f "$metrics" ]; then
   if section=$(node .agent-factory/bin/run-metrics.mjs section "$HOME/.cache/harness-evals/otel-events.jsonl" "$metrics" --base "$base"); then
     printf '%s\n' "$section" > .agent-runs/metrics.md
@@ -22,13 +40,6 @@ if [ -f "$metrics" ]; then
   fi
 fi
 
-transcript=$(printf '%s' "$input" | node -e '
-let data = "";
-process.stdin.on("data", (chunk) => { data += chunk; });
-process.stdin.on("end", () => {
-  try { process.stdout.write(JSON.parse(data).transcript_path ?? ""); } catch {}
-});
-')
 if [ -n "$transcript" ] && [ -f "$transcript" ]; then
   node -e '
 const lines = require("node:fs").readFileSync(process.argv[1], "utf8").split("\n");
