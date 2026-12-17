@@ -191,6 +191,7 @@ export const RETIRED_KEYS = [
 	{ key: 'graph.unpack', renamedTo: 'graph.setup' },
 	{ key: 'graph.branch', hint: 'removed: `graph.setup` says how to obtain the graph' },
 	{ key: 'graph.local', hint: 'removed: `graph.setup` says how to obtain the graph' },
+	{ key: 'ci.watch_runner', hint: 'removed: the core runs its own watcher' },
 ];
 
 const UNKNOWN_KEY_HINTS = Object.fromEntries(
@@ -636,11 +637,14 @@ export function resolveProjectKey(binding, dottedKey) {
 
 export function renderProjectTokens(text, binding, file) {
 	return text.replace(PROJECT_TOKEN, (token, dottedKey) => {
+		let resolved;
 		try {
-			return resolveProjectKey(binding, dottedKey);
+			resolved = resolveProjectKey(binding, dottedKey);
 		} catch (error) {
 			throw new Error(`${file}: cannot resolve ${token}: ${error.message}`);
 		}
+		if (resolved === 'none') throw new Error(`${file}: {{project:${dottedKey}}} is none here: guard the line with {{project-if:${dottedKey}}}`);
+		return resolved;
 	});
 }
 
@@ -690,7 +694,7 @@ function projectKeyIsFilled(binding, dottedKey, file, tokenName) {
 		}
 		value = step.child;
 	}
-	return isNonEmpty(value);
+	return value !== 'none' && isNonEmpty(value);
 }
 
 export function renderProjectBlocks(text, binding, blockRenderers, file) {
