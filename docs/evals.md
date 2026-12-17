@@ -25,13 +25,13 @@ The cases:
 
 ## How a rep runs
 
-For each case and repetition, `node evals/run.mjs prepare`:
+`node evals/run.mjs prepare`:
 
-1. copies the fixture into a temporary folder, extracts the package sources of the commit under test into `agent-factory/` (without `evals/`, `.agents/`), installs dependencies and builds the harness;
-2. the first rep commits that tree as `fixture with harness` on top of `main` of the eval repo (`alex129/harness-evals`, created when empty; `runs/` and `results/` are kept) together with `runs/<id>/plan.json` (run id, commit, model, cases, reps and one `{ caseId, rep, branch }` entry per rep), and pushes `main`;
-3. each rep applies the case seed on top of that commit, commits `eval base <caseId>` (with the trailer `Eval-Branch: <branch>`) and pushes it as the branch `run/<id>/<caseId>/rep-<n>`; hidden tests are never in it.
+1. once per run, copies the fixture into a temporary folder, extracts the package sources of the commit under test into `agent-factory/` (without `evals/`, `.agents/`), installs dependencies and builds the harness (one install and one build per `prepare`);
+2. commits that tree as `fixture with harness` on top of `main` of the eval repo (`alex129/harness-evals`, created when empty; `runs/` and `results/` are kept) together with `runs/<id>/plan.json` (run id, commit, model, cases, reps and one `{ caseId, rep, branch }` entry per rep), and pushes `main`;
+3. for each case and repetition, branches from that commit, adds the task file and the case seed, commits `eval base <caseId>` (with the trailer `Eval-Branch: <branch>`) and pushes it as the branch `run/<id>/<caseId>/rep-<n>`; hidden tests are never in it.
 
-The rep branch therefore shares its history and its generated harness files with `main`.
+The rep branch therefore shares its history and its generated harness files with `main`. A `prepare` moves the harness on `main`, so run it only when no other run's rep sessions are still pending.
 
 The `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) writes `.agent-runs/metrics.md` and `.agent-runs/result.txt` once the run has ended, then commits and pushes them to the rep branch.
 

@@ -9,7 +9,7 @@ Run only on the user's explicit order. Arguments: the commit to evaluate, the ca
 
 ## Steps
 
-1. Run `node evals/run.mjs prepare --commit <ref> --cases <ids> --reps N --model <id>`. It prints the run id and one branch `run/<id>/<caseId>/rep-<n>` per repetition, and writes `runs/<id>/plan.json` on `main` of the eval repo.
+1. Run it only when no other run's rep sessions are still pending: `prepare` moves the harness on `main` of the eval repo. Run `node evals/run.mjs prepare --commit <ref> --cases <ids> --reps N --model <id>`. It prints the run id and one branch `run/<id>/<caseId>/rep-<n>` per repetition, and writes `runs/<id>/plan.json` on `main` of the eval repo.
 2. State how many sessions you will create, then launch them.
 3. For each branch call `create_session` with:
    - `source_url`: `https://github.com/alex129/harness-evals`

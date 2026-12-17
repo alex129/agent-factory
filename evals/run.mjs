@@ -219,7 +219,7 @@ export function aggregateCase(results) {
 	const graders = Object.fromEntries(
 		graderNames.map((name) => [name, (name === 'process' ? processed : results).every((result) => result.graders?.[name] === true)]),
 	);
-	const completed = results.filter((result) => result.timedOut !== true);
+	const completed = results.filter((result) => result.timedOut !== true && result.error === undefined);
 	return {
 		pass: results.every((result) => result.pass === true),
 		graders,
@@ -234,7 +234,7 @@ export function aggregateCase(results) {
 		timeMs: medianOrNull(completed.map((result) => result.timeMs)),
 		reviewRounds: medianOrNull(completed.map((result) => result.reviewRounds)),
 		reps: results.length,
-		timedOut: results.length - completed.length,
+		timedOut: results.filter((result) => result.timedOut === true).length,
 	};
 }
 
@@ -586,18 +586,25 @@ export async function prepareRun({ argv, ...direct }) {
 	const plan = { runId, commit, model, cases: caseIds, reps, branches };
 	const mainDir = checkoutMain(repo);
 	try {
-		let harnessPushed = false;
+		const firstCase = caseIds[0];
+		const treeDir = prepareWorkdir({ commit, caseId: firstCase, caseDir: join(CASES_DIR, firstCase), install, build }).workdir;
+		try {
+			commitHarnessOnMain(mainDir, treeDir, join('runs', runId, 'plan.json'), plan);
+		} finally {
+			rmSync(treeDir, { recursive: true, force: true });
+		}
 		for (const { caseId, branch } of branches) {
 			const caseDir = join(CASES_DIR, caseId);
 			const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
-			const { workdir } = prepareWorkdir({ commit, caseId, caseDir, install, build });
+			const workdir = realpathSync(mkdtempSync(join(tmpdir(), `harness-eval-${caseId}-`)));
 			try {
-				if (!harnessPushed) {
-					commitHarnessOnMain(mainDir, workdir, join('runs', runId, 'plan.json'), plan);
-					harnessPushed = true;
-				}
+				git(workdir, ['init', '-q', '-b', BASE_BRANCH]);
+				git(workdir, ['config', 'user.name', 'harness-eval']);
+				git(workdir, ['config', 'user.email', 'harness-eval@example.com']);
 				git(workdir, ['fetch', '-q', mainDir, BASE_BRANCH]);
 				git(workdir, ['reset', '-q', '--hard', 'FETCH_HEAD']);
+				mkdirSync(join(workdir, 'tasks'), { recursive: true });
+				writeFileSync(join(workdir, 'tasks', `${taskIdOf(caseId)}.md`), readFileSync(join(caseDir, 'task.md'), 'utf8'));
 				if (spec.seed !== undefined) cpSync(join(caseDir, spec.seed), workdir, { recursive: true });
 				git(workdir, ['add', '-A']);
 				git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`, '-m', `Eval-Branch: ${branch}`]);

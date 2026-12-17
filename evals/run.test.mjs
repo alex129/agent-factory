@@ -1598,7 +1598,59 @@ describe('prepareRun', () => {
 		assert.equal(hasRemoteBranch(bare, 'main'), false);
 	});
 
-	test('should run the install and build steps once per rep when they are injected', async () => {
+	test('should remove from main and from the rep branches the files of an earlier run tree when main already holds them', async () => {
+		const bare = bareRepo();
+		pushToMain(bare, {
+			'.claude/agents/old.md': 'old agent\n',
+			'stale/leftover.txt': 'stale\n',
+			'old-root-file.txt': 'old\n',
+			'README.md': 'eval repo\n',
+			'results/old-run/summary.md': 'old summary\n',
+			'runs/old-run/plan.json': '{}\n',
+		});
+		await withSilencedStdout(() =>
+			main(prepareArgs(bare, '--cases', 'C1', '--reps', '2', '--model', 'model-x'), { install: noop, build: standInHarness }),
+		);
+		const runId = remoteFiles(bare, 'main')
+			.map((file) => /^runs\/([^/]+)\/plan\.json$/.exec(file)?.[1])
+			.find((id) => id !== undefined && id !== 'old-run');
+		const stale = ['.claude/agents/old.md', 'stale/leftover.txt', 'old-root-file.txt'];
+		for (const ref of ['main', branchOf(runId, 'C1', 1), branchOf(runId, 'C1', 2)]) {
+			const files = remoteFiles(bare, ref);
+			for (const file of stale) assert.equal(files.includes(file), false, `${ref} ${file}`);
+			assert.equal(files.includes('CLAUDE.md'), true, ref);
+			assert.equal(files.includes('harness/project.yaml'), true, ref);
+		}
+		assert.equal(remoteFile(bare, 'main', 'README.md'), 'eval repo\n');
+		assert.equal(remoteFile(bare, 'main', 'results/old-run/summary.md'), 'old summary\n');
+		assert.equal(remoteFile(bare, 'main', 'runs/old-run/plan.json'), '{}\n');
+	});
+
+	test('should run the install and build steps once per run when it prepares several cases and reps', async () => {
+		const bare = bareRepo();
+		const calls = [];
+		await withSilencedStdout(() =>
+			prepareRun({
+				commit: 'HEAD',
+				caseIds: ['C1', 'C4'],
+				reps: 2,
+				model: 'model-x',
+				repo: bare,
+				install: (workdir) => calls.push(['install', workdir]),
+				build: (workdir) => calls.push(['build', workdir]),
+			}),
+		);
+		assert.deepEqual(
+			calls.map(([step]) => step),
+			['install', 'build'],
+		);
+		const { runId } = readPlan(bare);
+		for (const caseId of ['C1', 'C4']) {
+			for (const rep of [1, 2]) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, rep)), true, `${caseId} rep-${rep}`);
+		}
+	});
+
+	test('should still prepare every rep branch when the install and build steps run once for the run', async () => {
 		const bare = bareRepo();
 		const calls = [];
 		await withSilencedStdout(() =>
@@ -1614,7 +1666,7 @@ describe('prepareRun', () => {
 		);
 		assert.deepEqual(
 			calls.map(([step]) => step),
-			['install', 'build', 'install', 'build'],
+			['install', 'build'],
 		);
 		assert.equal(hasRemoteBranch(bare, branchOf(readPlan(bare).runId, 'C1', 2)), true);
 	});
@@ -1887,6 +1939,29 @@ describe('gradeRun', () => {
 		assert.equal(survivor.graders.hiddenTests, true);
 		assert.equal('error' in survivor, false);
 		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
+	});
+
+	test('should leave the errored rep out of the medians and keep it stored as failed with its error when its install throws', async () => {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', 2);
+		stagePlan(bare, runId, [1, 2]);
+		let calls = 0;
+		await withSilencedStdout(() =>
+			main(gradeArgs(bare, runId), {
+				install: () => {
+					calls += 1;
+					if (calls === 1) throw new Error('lockfile is out of date');
+				},
+			}),
+		);
+		const row = summaryRow(remoteFile(bare, 'main', `results/${runId}/summary.md`), 'C1');
+		assert.equal(row.tokens, '100');
+		const stored = resultOf(bare, runId, 1);
+		assert.equal(stored.pass, false);
+		assert.match(String(stored.error), /lockfile is out of date/);
+		assert.equal(resultOf(bare, runId, 2).graders.hiddenTests, true);
 	});
 
 	test('should write the results on main when gradeRun is called directly', async () => {
