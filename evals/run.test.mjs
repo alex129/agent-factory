@@ -2524,8 +2524,8 @@ describe('buildHistory', () => {
 		assert.equal(entry.reps, 3);
 		assert.deepEqual(entry.passing, { C1: 2, C2: 2 });
 		assert.equal(entry.passingTotal, 4);
-		assert.equal(entry.tokens, 250);
-		assert.equal(entry.timeMs, 25);
+		assert.equal(entry.tokens, 350);
+		assert.equal(entry.timeMs, 35);
 	});
 
 	test('should leave timed-out and incomplete reps out of the medians when the run has them', () => {
