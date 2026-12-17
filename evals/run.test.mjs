@@ -149,6 +149,8 @@ const VALID_METRICS = [
 	'doubts 5',
 ];
 
+const WITHOUT_END = VALID_METRICS.filter((line) => line !== 'end approved');
+
 const VALID_COUNTERS = { fixRounds: 1, verificationFailures: 2, implementerBatches: 3, testWriterBatches: 2, decisions: 4, doubts: 5 };
 
 function writeRunFiles(workdir, { metrics = VALID_METRICS } = {}) {
@@ -1202,6 +1204,68 @@ describe('timed-out reps in the aggregate', () => {
 		assert.match(summary, /timeout|timed out/i);
 	});
 
+	test('should keep a stored result without state in the medians and count it as complete when it has no timedOut', () => {
+		const aggregate = aggregateCase([done, { ...done, tokens: 300 }]);
+		assert.equal(aggregate.tokens, 200);
+		assert.deepEqual(aggregate.states, ['complete', 'complete']);
+		assert.equal(aggregate.incomplete, 0);
+	});
+
+	test('should count a stored result without state as timeout when it has timedOut', () => {
+		assert.deepEqual(aggregateCase([done, killed]).states, ['complete', 'timeout']);
+	});
+
+	test('should leave incomplete and error reps out of the medians and count them when states differ', () => {
+		const incomplete = { ...done, pass: false, state: 'incomplete', tokens: 9000, timeMs: 9000, reviewRounds: 9 };
+		const errored = { ...done, pass: false, state: 'error', error: 'boom', tokens: 9000, timeMs: 9000, reviewRounds: 9 };
+		const aggregate = aggregateCase([
+			{ ...done, state: 'complete' },
+			incomplete,
+			errored,
+			{ ...done, state: 'complete', tokens: 300, timeMs: 30, reviewRounds: 3 },
+		]);
+		assert.equal(aggregate.tokens, 200);
+		assert.equal(aggregate.timeMs, 20);
+		assert.equal(aggregate.reviewRounds, 2);
+		assert.equal(aggregate.incomplete, 1);
+		assert.deepEqual(aggregate.states, ['complete', 'incomplete', 'error', 'complete']);
+		assert.equal(aggregate.pass, false);
+	});
+
+	test('should mark the incomplete state and each repetition state in the summary when a rep is incomplete', () => {
+		const summary = buildSummary({
+			commit: 'abc123',
+			cases: { C1: { ...done, pass: false, timedOut: 0, incomplete: 1, states: ['complete', 'incomplete'], reps: 2 } },
+		});
+		assert.equal(summaryRow(summary, 'C1').result, 'fail (incomplete)');
+		assert.match(summary, /complete, incomplete/);
+	});
+
+	test('should mark the timeout and each repetition state in the summary when a rep timed out', () => {
+		const summary = buildSummary({
+			commit: 'abc123',
+			cases: { C1: { ...done, pass: false, timedOut: 1, incomplete: 0, states: ['complete', 'timeout'], reps: 2 } },
+		});
+		assert.equal(summaryRow(summary, 'C1').result, 'fail (timeout)');
+		assert.match(summary, /complete, timeout/);
+	});
+
+	test('should print FAIL (incomplete) and the state of each repetition in the terminal summary when a rep is incomplete', () => {
+		const text = runModule.formatTerminalSummary({
+			commit: 'abcdef1234567890',
+			model: 'model-a',
+			reps: 2,
+			cases: { C1: { ...done, pass: false, timedOut: 0, incomplete: 1, states: ['complete', 'incomplete'], reps: 2 } },
+		});
+		assert.ok(
+			text
+				.split('\n')
+				.find((line) => line.includes('C1'))
+				.includes('FAIL (incomplete)'),
+		);
+		assert.match(text, /complete, incomplete/);
+	});
+
 	test('should not mark a timeout in the summary when no rep timed out', () => {
 		const summary = buildSummary({
 			commit: 'abc123',
@@ -1670,10 +1734,16 @@ function commitRecords(workdir, { metrics = VALID_METRICS, runMetrics = REP_METR
 	git(workdir, 'commit', '-q', '-m', 'chore: eval records');
 }
 
-function pushRepBranch(bare, runId, caseId, rep, { work = true, records = true, runMetrics = REP_METRICS, resultText = 'All done' } = {}) {
+function pushRepBranch(
+	bare,
+	runId,
+	caseId,
+	rep,
+	{ work = true, records = true, metrics = VALID_METRICS, runMetrics = REP_METRICS, resultText = 'All done' } = {},
+) {
 	const workdir = baseWorkdir(caseId);
 	if (work) commitFiles(workdir, 'feat(x): change — green 1 (EVAL-1)', { 'packages/shared/src/formatPrice.mjs': 'export const price = 1;\n' });
-	if (records) commitRecords(workdir, { runMetrics, resultText });
+	if (records) commitRecords(workdir, { metrics, runMetrics, resultText });
 	git(workdir, 'push', '-q', bare, `HEAD:refs/heads/run/${runId}/${caseId}/rep-${rep}`);
 }
 
@@ -1775,11 +1845,34 @@ describe('gradeRun', () => {
 		assert.equal(resultOf(bare, runId, 1).timedOut, false);
 	});
 
-	test('should mark a rep timed out and failed when its branch has no metrics.md', async () => {
-		const { bare, runId } = await gradeStaged([{ runMetrics: null }]);
+	test('should mark a rep incomplete and failed and grade its code when its branch has commits and no end line', async () => {
+		const { bare, runId } = await gradeStaged([{ metrics: WITHOUT_END, runMetrics: null }]);
 		const result = resultOf(bare, runId, 1);
+		assert.equal(result.state, 'incomplete');
+		assert.equal(result.timedOut, false);
+		assert.equal(result.pass, false);
+		assert.equal(result.graders.hiddenTests, true);
+	});
+
+	test('should mark a rep timed out when its branch holds only the eval base commit', async () => {
+		const { bare, runId } = await gradeStaged([{ work: false, records: false }]);
+		const result = resultOf(bare, runId, 1);
+		assert.equal(result.state, 'timeout');
 		assert.equal(result.timedOut, true);
 		assert.equal(result.pass, false);
+	});
+
+	test('should mark a rep complete when its branch holds the end line', async () => {
+		const { bare, runId } = await gradeStaged([{}]);
+		assert.equal(resultOf(bare, runId, 1).state, 'complete');
+	});
+
+	test('should list the state of each repetition in the summary when reps ended differently', async () => {
+		const { bare, runId } = await gradeStaged([{}, { metrics: WITHOUT_END }, 'missing']);
+		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
+		assert.match(summary, /complete/);
+		assert.match(summary, /incomplete/);
+		assert.match(summary, /timeout/);
 	});
 
 	test('should leave the timed-out rep out of the medians and mark the timeout in the summary when one rep timed out', async () => {
@@ -2048,11 +2141,23 @@ describe('gradeRep', () => {
 		assert.equal('permissionDenials' in result, false);
 	});
 
-	test('should return timedOut true and pass false when the branch has no metrics.md', async () => {
-		const result = await gradeFinished(finishedWorkdir({ records: { runMetrics: null } }));
+	test('should return state incomplete, timedOut false and pass false when the branch has commits and no end line', async () => {
+		const result = await gradeFinished(finishedWorkdir({ records: { metrics: WITHOUT_END, runMetrics: null } }));
 		assert.equal(result.graders.hiddenTests, true);
-		assert.equal(result.timedOut, true);
+		assert.equal(result.state, 'incomplete');
+		assert.equal(result.timedOut, false);
 		assert.equal(result.pass, false);
+	});
+
+	test('should return state complete when the branch has the end line', async () => {
+		const result = await gradeFinished(finishedWorkdir());
+		assert.equal(result.state, 'complete');
+	});
+
+	test('should return state complete and pass when the end line exists even without metrics.md', async () => {
+		const result = await gradeFinished(finishedWorkdir({ records: { runMetrics: null } }));
+		assert.equal(result.state, 'complete');
+		assert.equal(result.pass, true);
 	});
 });
 
@@ -2064,6 +2169,14 @@ describe('readRunRecords', () => {
 		if (resultText !== null) write(workdir, '.agent-runs/result.txt', resultText);
 		return workdir;
 	}
+
+	test('should return ended true when metrics_none.md has an end line', () => {
+		assert.equal(readRunRecords(recordsWith()).ended, true);
+	});
+
+	test('should return ended false when metrics_none.md has no end line', () => {
+		assert.equal(readRunRecords(recordsWith({ metrics: WITHOUT_END })).ended, false);
+	});
 
 	test('should total the token buckets of the run-metrics comment when metrics.md has one', () => {
 		assert.equal(readRunRecords(recordsWith()).tokens, 100);
