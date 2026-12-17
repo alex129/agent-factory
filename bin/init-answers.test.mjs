@@ -92,12 +92,39 @@ describe('askInitAnswers', () => {
 		assert.match(messages(prompter).join('\n'), /base branch/i);
 	});
 
-	test('should not ask the team or the issue prefix when the tracker is none', async () => {
+	test('should ask the issue prefix with TASK- and not the team when the tracker is none', async () => {
 		const prompter = scriptedPrompter([[/tracker/i, 'none']]);
 		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
-		const asked = messages(prompter).join('\n');
-		assert.doesNotMatch(asked, /team/i);
-		assert.doesNotMatch(asked, /prefix/i);
+		assert.doesNotMatch(messages(prompter).join('\n'), /team/i);
+		const prefix = prompter.asked.find((question) => /prefix/i.test(question.message));
+		assert.equal(prefix?.initialValue, 'TASK-');
+	});
+
+	test('should write the connector operations of the preset when the binding lacks them', () => {
+		const root = createTemplateProject();
+		const file = join(root, BINDING_FILE);
+		const existing = readBinding(root);
+		for (const operation of ['read', 'children', 'find', 'set_state', 'create']) delete existing.tracker[operation];
+		existing.ci.lint_files = ['custom/**/*.ts'];
+		writeFileSync(file, stringifyYaml(existing));
+		applyInitAnswers(root, RESOLVED, { ...defaultInitAnswers(), tracker: 'linear', team: 'ACME', issuePrefix: 'ACME-' });
+		const binding = readBinding(root);
+		for (const operation of ['read', 'children', 'find', 'set_state', 'create']) {
+			assert.equal(binding.tracker[operation], `${operation} with the Linear connector`);
+		}
+		assert.deepEqual(binding.ci.lint_files, ['custom/**/*.ts']);
+	});
+
+	test('should write the file tracker when the answer is none over the template', () => {
+		const root = createTemplateProject();
+		applyInitAnswers(root, RESOLVED, { ...defaultInitAnswers(), tracker: 'none', issuePrefix: 'JOB-' });
+		const { tracker } = readBinding(root);
+		assert.equal(tracker.name, 'Task files');
+		assert.equal(tracker.connector, 'none');
+		assert.equal(tracker.team, 'none');
+		assert.equal(tracker.issue_prefix, 'JOB-');
+		assert.equal(tracker.branch_prefix, 'job-');
+		assert.match(tracker.read, /tasks\/<ID>\.md/);
 	});
 
 	test('should ask the team and the issue prefix when a tracker is chosen', async () => {

@@ -1090,6 +1090,196 @@ describe('init detecting the project', () => {
 	});
 });
 
+describe('init completing a migrated binding from its answers', () => {
+	const OPERATIONS = ['read', 'children', 'find', 'set_state', 'create'];
+	const FIXTURE_BINDING = parseYaml(readFileSync(join(PACKAGE_DIR, 'evals', 'fixture', 'harness', 'project.yaml'), 'utf8'));
+	const FILE_OPERATIONS = Object.fromEntries(OPERATIONS.map((operation) => [operation, FIXTURE_BINDING.tracker[operation]]));
+
+	function interactiveReporterStub() {
+		return {
+			interactive: true,
+			intro() {},
+			async step(_label, run) {
+				return run();
+			},
+			log() {},
+			warn() {},
+			error() {},
+			outro() {},
+			summary() {},
+		};
+	}
+
+	function scriptedPrompter(script = []) {
+		const asked = [];
+		const answer = (kind) => async (options) => {
+			asked.push({ kind, ...options });
+			const match = script.find(([pattern]) => pattern.test(options.message));
+			return match === undefined ? options.initialValue : match[1];
+		};
+		return { asked, text: answer('text'), select: answer('select'), confirm: answer('confirm') };
+	}
+
+	function askedMessages(prompter) {
+		return prompter.asked.map((question) => question.message).join('\n');
+	}
+
+	function createMigratedProject(change = () => {}) {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		for (const operation of OPERATIONS) delete binding.tracker[operation];
+		change(binding);
+		writeFileSync(file, stringifyYaml(binding));
+		return root;
+	}
+
+	function createFreshProject() {
+		const root = createTempDir('af-init-fresh');
+		gitInit(root);
+		writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'solo', scripts: { test: 'jest' } }));
+		return root;
+	}
+
+	function readBinding(root) {
+		return parseYaml(readText(root, 'harness/project.yaml'));
+	}
+
+	function initWith(root, prompter) {
+		return init({ projectRoot: root, from: PACKAGE_DIR, reporter: interactiveReporterStub(), prompter });
+	}
+
+	function operationsOf(binding) {
+		return Object.fromEntries(OPERATIONS.map((operation) => [operation, binding.tracker[operation]]));
+	}
+
+	function connectorOperations(name) {
+		return Object.fromEntries(OPERATIONS.map((operation) => [operation, `${operation} with the ${name} connector`]));
+	}
+
+	test('should write the connector operations into the binding and set nothing aside when the tracker answer is linear', async () => {
+		const root = createMigratedProject();
+		await initWith(root, scriptedPrompter([[/tracker/i, 'linear']]));
+		const binding = readBinding(root);
+		assert.deepEqual(operationsOf(binding), connectorOperations('Linear'));
+		assert.equal(binding.tracker.connector, 'linear');
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+		assert.equal(runCli(['build'], root).status, 0);
+	});
+
+	test('should write the file operations into the binding and set nothing aside when the tracker answer is none', async () => {
+		const root = createMigratedProject();
+		await initWith(root, scriptedPrompter([[/tracker/i, 'none']]));
+		const binding = readBinding(root);
+		assert.deepEqual(operationsOf(binding), FILE_OPERATIONS);
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+		assert.equal(runCli(['build'], root).status, 0);
+	});
+
+	test('should ask only the tracker and offer the binding values as initial values when the binding lacks only the operations', async () => {
+		const root = createMigratedProject();
+		const prompter = scriptedPrompter();
+		await initWith(root, prompter);
+		const asked = askedMessages(prompter);
+		assert.match(asked, /tracker/i);
+		assert.doesNotMatch(asked, /product name/i);
+		assert.doesNotMatch(asked, /product description/i);
+		assert.doesNotMatch(asked, /language/i);
+		assert.doesNotMatch(asked, /base branch/i);
+		const tracker = prompter.asked.find((question) => /tracker/i.test(question.message));
+		assert.equal(tracker.initialValue, FIXTURE_BINDING.tracker.connector);
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+	});
+
+	test('should keep the custom lint files and package manager when the binding is completed', async () => {
+		const root = createMigratedProject((binding) => {
+			binding.ci.lint_files = ['custom/**/*.ts'];
+			binding.toolchain.package_manager = 'yarn';
+		});
+		writeFileSync(join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n");
+		await initWith(root, scriptedPrompter([[/tracker/i, 'none']]));
+		const binding = readBinding(root);
+		assert.deepEqual(binding.ci.lint_files, ['custom/**/*.ts']);
+		assert.equal(binding.toolchain.package_manager, 'yarn');
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+	});
+
+	test('should keep the name, connector and team of a custom tracker and write operations named after it', async () => {
+		const root = createMigratedProject((binding) => {
+			binding.tracker.name = 'Acme Tracker';
+			binding.tracker.connector = 'acme';
+			binding.tracker.team = 'ACME';
+		});
+		const prompter = scriptedPrompter();
+		await initWith(root, prompter);
+		const binding = readBinding(root);
+		assert.equal(binding.tracker.name, 'Acme Tracker');
+		assert.equal(binding.tracker.connector, 'acme');
+		assert.equal(binding.tracker.team, 'ACME');
+		assert.deepEqual(operationsOf(binding), connectorOperations('Acme Tracker'));
+		const tracker = prompter.asked.find((question) => /tracker/i.test(question.message));
+		assert.equal(tracker.options.length, 5);
+		assert.ok(tracker.options.some((option) => option.value === tracker.initialValue));
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+	});
+
+	test('should set the harness aside untouched when the binding is still invalid after the answers', async () => {
+		const root = createMigratedProject((binding) => {
+			delete binding.toolchain;
+		});
+		const migrated = readText(root, 'harness/project.yaml');
+		await initWith(root, scriptedPrompter([[/tracker/i, 'none']]));
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), migrated);
+	});
+
+	test('should write a file tracker when a fresh init answers none', async () => {
+		const root = createFreshProject();
+		const prompter = scriptedPrompter([
+			[/tracker/i, 'none'],
+			[/prefix/i, 'JOB-'],
+		]);
+		await initWith(root, prompter);
+		const binding = readBinding(root);
+		assert.equal(binding.tracker.name, 'Task files');
+		assert.equal(binding.tracker.connector, 'none');
+		assert.equal(binding.tracker.team, 'none');
+		assert.equal(binding.tracker.issue_prefix, 'JOB-');
+		assert.equal(binding.tracker.branch_prefix, 'job-');
+		assert.deepEqual(operationsOf(binding), FILE_OPERATIONS);
+		assert.doesNotMatch(readText(root, 'harness/project.yaml'), /My Tracker/);
+		assert.doesNotMatch(askedMessages(prompter), /team/i);
+		const prefix = prompter.asked.find((question) => /prefix/i.test(question.message));
+		assert.equal(prefix.initialValue, 'TASK-');
+	});
+
+	test('should write the five connector operations when a fresh init answers a preset', async () => {
+		const root = createFreshProject();
+		await initWith(
+			root,
+			scriptedPrompter([
+				[/tracker/i, 'linear'],
+				[/team/i, 'ACME'],
+				[/prefix/i, 'ACME-'],
+			]),
+		);
+		const binding = readBinding(root);
+		assert.equal(binding.tracker.name, 'Linear');
+		assert.equal(binding.tracker.team, 'ACME');
+		assert.deepEqual(operationsOf(binding), connectorOperations('Linear'));
+	});
+
+	test('should fail naming each missing key and ask and change nothing when update runs over a binding lacking the operations', () => {
+		const root = createMigratedProject();
+		const before = readText(root, 'harness/project.yaml');
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+		assert.notEqual(result.status, 0, result.stdout);
+		const output = `${result.stdout}${result.stderr}`;
+		for (const operation of OPERATIONS) assert.match(output, new RegExp(`tracker\\.${operation}`));
+		assert.equal(readText(root, 'harness/project.yaml'), before);
+		assert.ok(!existsSync(join(root, '.agent-factory', 'previous', 'harness')));
+	});
+});
+
 describe('summarizeChanges', () => {
 	test('should count the renamed, removed and added changes and every change in the total', () => {
 		const counts = summarizeChanges(['renamed a -> b', 'removed c', 'removed d', 'added e', 'rewrote f', 'kept g (h already set)']);
