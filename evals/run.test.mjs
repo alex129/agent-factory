@@ -1638,19 +1638,36 @@ describe('gradeRun', () => {
 	test('should print the terminal summary and not the Markdown table when it grades without a baseline', async () => {
 		const { printed } = await gradeStaged([{}]);
 		assert.ok(printed.includes('Sin línea base: no hay comparación'));
-		assert.ok(printed.includes('100'));
+		assert.match(printed, /^C1 {2}(PASS|FAIL) {2}.*1 ronda de revisión$/m);
 		assert.doesNotMatch(printed, /^\|/m);
+	});
+
+	test('should fail naming the run when it has no plan', async () => {
+		const bare = bareRepo();
+		pushToMain(bare, { 'README.md': 'main\n' });
+		await assert.rejects(
+			() => withSilencedStdout(() => main(gradeArgs(bare, 'deadbeef0000-20260101000000'), { install: noop })),
+			/no plan for run deadbeef0000-20260101000000/,
+		);
 	});
 
 	test('should compare to the stored results of the baseline run and mark the regression when --baseline is given', async () => {
 		const bare = bareRepo();
 		const baselineId = newRunId();
 		const runId = newRunId();
-		pushRepBranch(bare, baselineId, 'C1', 1);
-		stagePlan(bare, baselineId, [1]);
+		const stored = {
+			rep: 1,
+			model: 'claude-sonnet-5-5',
+			pass: true,
+			graders: { hiddenTests: true },
+			timedOut: false,
+			tokens: 100,
+			timeMs: 7 * 60_000,
+			reviewRounds: 1,
+		};
+		pushToMain(bare, { [`results/${baselineId}/C1/rep-1/result.json`]: `${JSON.stringify(stored)}\n` });
 		pushRepBranch(bare, runId, 'C1', 1, { work: false, runMetrics: `${RUN_METRICS_COMMENT.replace('"input":10', '"input":60')}\n` });
 		stagePlan(bare, runId, [1]);
-		await withSilencedStdout(() => main(gradeArgs(bare, baselineId), { install: noop }));
 		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop }));
 		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
 		assert.ok(summary.includes(`Baseline: ${baselineId}`));
@@ -1760,7 +1777,7 @@ describe('gradeRep', () => {
 
 	test('should exclude the tasks and agent-runs files from the changed files when the branch commits them', async () => {
 		const result = await gradeFinished(finishedWorkdir({ extra: { 'tasks/EVAL-1.md': 'task\n' } }));
-		assert.deepEqual(result.changedFiles, ['src/sum.mjs']);
+		assert.deepEqual(result.changedFiles, ['src/sum.close.md', 'src/sum.mjs', 'src/sum.red.test.mjs']);
 	});
 
 	test('should read the run records of the branch into the result when it grades', async () => {

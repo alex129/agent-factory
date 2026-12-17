@@ -24,7 +24,8 @@ const DISPATCH_SOURCE = join('.agent-factory', 'core', 'hooks', 'codex-dispatch.
 
 function appendToBinding(root, text) {
 	const file = join(root, 'harness', 'project.yaml');
-	writeFileSync(file, `${readFileSync(file, 'utf8').replace(/\s+$/, '')}\n\n${text}\n`);
+	const current = readFileSync(file, 'utf8').replace(/^hooks:\n(?:[ \t]+.*\n|\n)*/m, '');
+	writeFileSync(file, `${current.replace(/\s+$/, '')}\n\n${text}\n`);
 }
 
 function writeProbeHooks(root, names) {
