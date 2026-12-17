@@ -188,7 +188,7 @@ Create this issue in {{project:tracker.name}}?
 
 If the user approves (option 1):
 - Create it by {{project:tracker.create}}, with:
-  - `team`: "{{project:tracker.team}}"
+{{project-if:tracker.team}}   - `team`: "{{project:tracker.team}}"
   - `title`: the title (original or improved)
   - `description`: the written description
   - `labels`: the determined labels

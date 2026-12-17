@@ -91,7 +91,7 @@ function hookNamesIn(dir) {
 
 function skillNamesIn(dir) {
 	if (!fs.existsSync(dir)) return [];
-	return fs.readdirSync(dir).filter((name) => fs.statSync(path.join(dir, name)).isDirectory());
+	return fs.readdirSync(dir).filter((name) => fs.existsSync(path.join(dir, name, 'SKILL.md')));
 }
 
 export function sourceCollisions(repoRoot) {
@@ -324,7 +324,8 @@ function readRoleBody(coreDir, role) {
 }
 
 function renderProjectText(text, binding, file, slotsDir) {
-	const withSlots = slotsDir === undefined ? text : renderProjectSlots(text, slotsDir);
+	const renderSlot = (slot, name) => renderProjectText(slot, binding, `harness/slots/${name}.md`);
+	const withSlots = slotsDir === undefined ? text : renderProjectSlots(text, slotsDir, renderSlot);
 	return renderProjectTokens(renderProjectBlocks(withSlots, binding, PROJECT_BLOCK_RENDERERS, file), binding, file);
 }
 
@@ -369,7 +370,7 @@ function renderSkillText(entry, name, tokens, binding, batch) {
 
 function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
 	const sourceDir = `.agents/skills/${name}`;
-	const skillsRoot = findSkillDir(skillsRoots, name) ?? skillsRoots[0];
+	const skillsRoot = findSkillDir(skillsRoots, name);
 	return readDirFiles(path.join(skillsRoot, name), sourceDir).map((entry) => ({
 		path: `${outputDir}/${name}${entry.path.slice(sourceDir.length)}`,
 		content: Buffer.from(renderSkillText(entry, name, tokens, binding, batch), 'utf8'),
@@ -377,10 +378,7 @@ function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
 }
 
 function listGeneratedSkills(skillsRoots) {
-	const names = skillsRoots
-		.filter((skillsRoot) => fs.existsSync(skillsRoot))
-		.flatMap((skillsRoot) => fs.readdirSync(skillsRoot).filter((name) => fs.statSync(path.join(skillsRoot, name)).isDirectory()));
-	return [...new Set(names)].sort();
+	return [...new Set(skillsRoots.flatMap(skillNamesIn))].sort();
 }
 
 function renderInstructions(harnessDir, binding) {
@@ -518,7 +516,8 @@ function environmentsWithHarness(binding) {
 	if (harness === undefined) return binding.environments;
 	const environment = harnessEnvironmentOf(binding);
 	const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, 'harness scripts');
-	return [...binding.environments, { ...environment, test_command: harness, checks: [harness, lint] }];
+	const checks = binding.ci.lint_files === 'none' ? [harness] : [harness, lint];
+	return [...binding.environments, { ...environment, test_command: harness, checks }];
 }
 
 function skillsCell(skills) {
@@ -1067,6 +1066,7 @@ function sourceRootsList(binding) {
 }
 
 function namedConnectors(binding) {
+	if (binding.tracker.connector === 'none') return `\`${binding.ci.forge_connector}\``;
 	return `\`${binding.tracker.connector}\` and \`${binding.ci.forge_connector}\``;
 }
 
@@ -1076,8 +1076,11 @@ function perDeveloperConnectors(binding) {
 
 function connectorsNote(binding) {
 	const { tracker, ci } = binding;
-	const connectors = [tracker.name, ci.forge, ...binding.product.per_developer_connectors].join(', ');
-	return `Connect your own MCP connectors (${connectors}) in Codex — the harness declares none. Name the ${tracker.name} connector \`${tracker.connector}\` and the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (\`mcp__${tracker.connector}__…\`, \`mcp__${ci.forge_connector}__…\`); ${perDeveloperConnectors(binding)} is configured per developer.`;
+	const hasTracker = tracker.connector !== 'none';
+	const connectors = [...(hasTracker ? [tracker.name] : []), ci.forge, ...binding.product.per_developer_connectors].join(', ');
+	const trackerNaming = hasTracker ? `the ${tracker.name} connector \`${tracker.connector}\` and ` : '';
+	const trackerIds = hasTracker ? `\`mcp__${tracker.connector}__…\`, ` : '';
+	return `Connect your own MCP connectors (${connectors}) in Codex — the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__…\`); ${perDeveloperConnectors(binding)} is configured per developer.`;
 }
 
 function reviewPanelLensAppendix(role, binding) {
@@ -1138,7 +1141,12 @@ export function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
 		'test-writer': `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them) or fix round. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(binding.tests.unit.run_file, binding.tests.verification.package_typecheck, sessionKindRuns(binding), [binding.ci.lint_files, binding.ci.format_files])}. Whole suites, directories, shards and package test/e2e scripts are blocked.${testWriterHarnessRunNote(binding)}
+- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them) or fix round. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(
+			binding.tests.unit.run_file,
+			binding.tests.verification.package_typecheck,
+			sessionKindRuns(binding),
+			[binding.ci.lint_files, binding.ci.format_files].filter((command) => command !== 'none'),
+		)}. Whole suites, directories, shards and package test/e2e scripts are blocked.${testWriterHarnessRunNote(binding)}
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
@@ -1160,7 +1168,7 @@ export function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,
 		'revert-planner': `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders under \`${binding.migrations.folder}\`. Write with \`apply_patch\` only your report \`.agent-runs/revert_<change>.md\`: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and every verification command, \`pnpm harness:build\` included.
+- You are spawned by the leader with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders${binding.migrations.folder === 'none' ? '' : ` under \`${binding.migrations.folder}\``}. Write with \`apply_patch\` only your report \`.agent-runs/revert_<change>.md\`: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and every verification command, \`pnpm harness:build\` included.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`show\`/\`ls-tree\`/\`merge-base\` are fine.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names — {{role-skills}}.`,

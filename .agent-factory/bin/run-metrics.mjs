@@ -7667,7 +7667,8 @@ var RETIRED_KEYS = [
   { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
   { key: "graph.unpack", renamedTo: "graph.setup" },
   { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" }
+  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
 ];
 var UNKNOWN_KEY_HINTS = Object.fromEntries(
   RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])

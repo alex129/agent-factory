@@ -118,7 +118,6 @@ ci:
   workflows:
     tests: .github/workflows/tests.yml
     nightly: none
-  watch_runner: node .agent-factory/bin/watch-run.mjs
   workflow_files:
     nightly: none
   jobs:

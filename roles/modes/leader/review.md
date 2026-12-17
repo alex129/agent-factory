@@ -33,7 +33,8 @@ Nothing else keeps a finding out: a bug in a contract the block touches or calls
 
 **Guardrails are fixable.** A guardrail against the defect's return (lint or GritQL rule, CI check, harness rule or hook, codemod) of size S or M, whose fix only adds it and fixes its violations (others' only by a mechanical pattern), is fixable; one that changes other features beyond that is L.
 
-**Harness issues.** In a block whose environments do not include `harness`, a finding whose fix or guardrail targets a harness source, of any size, never enters a fix list or this run's pull request: it is a **harness issue**. Reuse the {{project:tracker.name}} issue of team {{project:tracker.team}} titled exactly `[{{project:tracker.labels.harness}}] <proposed check>` ({{project:tracker.find}}), else create it (`{{project:tracker.create}}`) with that title, label `{{project:tracker.labels.harness}}`, the finding, its evidence and size. Keep identifier, title, URL and created/reused for step 10 (`deliver-pr` › Pull request links it); a resumed run rebuilds the list from the review reports by the same title search. With no tracker connector it is a Follow-up marked as a harness issue, titled `[{{project:tracker.labels.harness}}] …`, for a person to open as the issue. Tooling outside the harness sources keeps the rules above; a harness block fixes its own harness sources.
+**Harness issues.** In a block whose environments do not include `harness`, a finding whose fix or guardrail targets a harness source, of any size, never enters a fix list or this run's pull request: it is a **harness issue**. Reuse the {{project:tracker.name}} issue titled exactly `[{{project:tracker.labels.harness}}] <proposed check>` ({{project:tracker.find}}), else create it (`{{project:tracker.create}}`) with that title, label `{{project:tracker.labels.harness}}`, the finding, its evidence and size. Keep identifier, title, URL and created/reused for step 10 (`deliver-pr` › Pull request links it); a resumed run rebuilds the list from the review reports by the same title search. With no tracker connector it is a Follow-up marked as a harness issue, titled `[{{project:tracker.labels.harness}}] …`, for a person to open as the issue. Tooling outside the harness sources keeps the rules above; a harness block fixes its own harness sources.
+{{project-if:tracker.team}} A harness issue is created in team `{{project:tracker.team}}`.
 {{project-if:tracker.project}} A harness issue is created in project `{{project:tracker.project}}`.
 
 **One loop.** A block runs fix rounds (`fixRounds`) until the panel approves, wherever they come from: this step, or a change after approval (`{{modes-dir}}/leader/deliver.md` › 12).
@@ -62,14 +63,16 @@ Every way to step 10 passes step 9.6 when it applies and appends `verdict <verdi
 3. **Verify and commit.** Re-run step 7.5 scoped to the fix's environments. When it passes and the block created or changed files of a kind of the `test-kinds` table whose `In session` is no, or the `test-impact` skill maps the fix's `Files` to files of such a kind that is not a UI kind (a kind whose `UI` column in the `test-kinds` table of `{{modes-dir}}/leader/deliver.md` › 13a is yes), in the environments whose paths the fix's `Files` touch (a fix touching the shared environment's paths: every consumer environment), launch ONE `verify-runner` in final-run mode (`.agent-factory/core/roles/verify-runner.md` › Final run) with exactly those files per kind plus the files of the non-UI kinds the `test-impact` skill maps to the fix's `Files` (its per-suite cap; no impacted areas of the UI kinds, which stay in 13a), report `.agent-runs/verify_{change}_r{N}_final{K}.md` (`K` = 1, then 2 for the re-run). A failure launches one fix-tests batch in the same round (owner per `{{modes-dir}}/leader/verify.md` › On FAIL, Fix-Tests Template, `{batch}` = `fix{N}-tests`, or `fix{N}b-tests` in the fix round `fix{N}b` after a needs-decision answer), committed at its own commit point, then re-runs only the failed files (`K`+1); still red, it goes to step 4 as a Known gap and 13a runs it again. This run counts neither toward `verificationFailures` nor a step 7.5 run's retry, and a `not run` (environment) does not block the round. Then commit the round at a commit point (`{{modes-dir}}/leader/implement.md` › c2).
 4. **Re-review**, round N+1, per `panel.md` › Re-review with this `<snapshot>`, reusing step 7.8's blast radius.
 
-## 9.6. Revert-planner (only when the block adds or modifies migration folders)
+{{project-if:migrations.folder}} ## 9.6. Revert-planner (only when the block adds or modifies migration folders)
 
-The `revert-planner` grades the block's migrations 🟢 / 🟡 / 🔴 (defined only in the `{{project:migrations.skill}}` skill's rollback classes) and writes the {{project:reports.language_name}} `{{project:reports.sections.rollback}}` section of the final result and the pull request body.
+{{project-if:migrations.folder}} The `revert-planner` grades the block's migrations 🟢 / 🟡 / 🔴 and writes the {{project:reports.language_name}} `{{project:reports.sections.rollback}}` section of the final result and the pull request body.
+{{project-if:migrations.skill}} The rollback classes are defined only in the `{{project:migrations.skill}}` skill.
 
-- **Detection.** Base `origin/<base branch>` (a stacked pull request: the blocker's branch), merge-base `git merge-base <base> HEAD`. Folders: `git diff --name-only --no-renames --diff-filter=AMD <merge-base>...HEAD -- {{project:migrations.folder}}` plus every path of `git status --short --no-renames -- {{project:migrations.folder}}`, reduced to `{{project:migrations.folder}}<folder>/` (`{{project:migrations.lock_file}}` is none). A folder present at the merge-base (`git ls-tree <merge-base> {{project:migrations.folder}}`) is **modified after merge**, edited, deleted or renamed away alike: always 🔴. Any other folder still in the tree is **added**; one only deleted again is dropped. Both lists empty → no planner, no section.
-- **When.** After the review loop, on `APPROVED` and on every early or unapproved end when a pull request will be opened. A later round touching a migration folder recomputes the lists: non-empty → relaunch, its section replaces the old one; empty → delete `revert_{change}.md` and the section; a round touching none relaunches nothing.
-- **Informative only.** One `revert-planner` (Revert-Planner Template): it never blocks the run or the merge, a 🔴 starts no fix round, and it never changes the verdict or becomes a question.
-- **Failure.** No report after its one relaunch (`panel.md` › Relaunch) → the Decision `{{project:reports.sections.rollback}}: {{project:reports.not_assessed}}`, then step 10; the verdict stays as it is.
+{{project-if:migrations.folder}} - **Detection.** Base `origin/<base branch>` (a stacked pull request: the blocker's branch), merge-base `git merge-base <base> HEAD`. Folders: `git diff --name-only --no-renames --diff-filter=AMD <merge-base>...HEAD -- {{project:migrations.folder}}` plus every path of `git status --short --no-renames -- {{project:migrations.folder}}`, reduced to `{{project:migrations.folder}}<folder>/`. A folder present at the merge-base (`git ls-tree <merge-base> {{project:migrations.folder}}`) is **modified after merge**, edited, deleted or renamed away alike: always 🔴. Any other folder still in the tree is **added**; one only deleted again is dropped. Both lists empty → no planner, no section.
+{{project-if:migrations.lock_file}}   `{{project:migrations.lock_file}}` is not a folder of the lists.
+{{project-if:migrations.folder}} - **When.** After the review loop, on `APPROVED` and on every early or unapproved end when a pull request will be opened. A later round touching a migration folder recomputes the lists: non-empty → relaunch, its section replaces the old one; empty → delete `revert_{change}.md` and the section; a round touching none relaunches nothing.
+{{project-if:migrations.folder}} - **Informative only.** One `revert-planner` (Revert-Planner Template): it never blocks the run or the merge, a 🔴 starts no fix round, and it never changes the verdict or becomes a question.
+{{project-if:migrations.folder}} - **Failure.** No report after its one relaunch (`panel.md` › Relaunch) → the Decision `{{project:reports.sections.rollback}}: {{project:reports.not_assessed}}`, then step 10; the verdict stays as it is.
 
 ## Templates
 
@@ -87,11 +90,11 @@ Each template lists only what varies; the receiving role's body and mode hold th
 - `risk: normal` or `risk: high`, and on `risk: high` its intent path (Replies › Report names, `{batch}` = `fix{N}`, or `fix{N}b` after a needs-decision answer)
 - Its report path (Replies › Report names, `{batch}` = `fix{N}`, or `fix{N}b` after a needs-decision answer)
 
-### Revert-Planner Template
+{{project-if:migrations.folder}} ### Revert-Planner Template
 
-`subagent_type: 'revert-planner'`
-- The `Digest: <path>` line of a digest file of the environment holding `{{project:migrations.folder}}`, `## Intent` included, and, in the prompt, its `## Skills` listing every assess batch skill of `.agent-factory/core/roles.yaml`:
-  {{batch-skills:revert-planner.assess}}
-- The base ref and its merge-base SHA
-- The added folders and the folders modified after merge, each list or `{{project:reports.none}}`
-- Its report path `.agent-runs/revert_{change}.md`
+{{project-if:migrations.folder}} `subagent_type: 'revert-planner'`
+{{project-if:migrations.folder}} - The `Digest: <path>` line of a digest file of the environment holding `{{project:migrations.folder}}`, `## Intent` included, and, in the prompt, its `## Skills` listing every assess batch skill of `.agent-factory/core/roles.yaml`:
+{{project-if:migrations.folder}}   {{batch-skills:revert-planner.assess}}
+{{project-if:migrations.folder}} - The base ref and its merge-base SHA
+{{project-if:migrations.folder}} - The added folders and the folders modified after merge, each list or `{{project:reports.none}}`
+{{project-if:migrations.folder}} - Its report path `.agent-runs/revert_{change}.md`
