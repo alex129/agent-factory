@@ -147,16 +147,16 @@ role_batch_skills:
 role_skills: {}
 
 tracker:
-  name: My Tracker
-  issue_prefix: TKT-
-  branch_prefix: tkt-
-  team: my-team
+  name: Task files
+  issue_prefix: TASK-
+  branch_prefix: task-
+  team: none
   connector: none
-  read: reading the issue TKT-<n> from the tracker
-  children: listing the issues whose parent is the given issue
-  find: searching the tracker for an issue by its title
-  set_state: setting the state of the issue
-  create: creating a new issue with its title and description
+  read: reading the file tasks/<ID>.md of the repository (its title, description and acceptance criteria), with no tracker call
+  children: listing the files under tasks/ whose front matter names the issue as parent, with no tracker call
+  find: listing the files under tasks/ and matching their title line, with no tracker call
+  set_state: writing the state line of the file tasks/<ID>.md, with no tracker call
+  create: writing a new file tasks/<ID>.md with its title and description, with no tracker call
   labels:
     harness: harness
     feature: Feature

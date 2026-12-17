@@ -92,12 +92,39 @@ describe('askInitAnswers', () => {
 		assert.match(messages(prompter).join('\n'), /base branch/i);
 	});
 
-	test('should not ask the team or the issue prefix when the tracker is none', async () => {
+	test('should ask the issue prefix with TASK- and not the team when the tracker is none', async () => {
 		const prompter = scriptedPrompter([[/tracker/i, 'none']]);
 		await askInitAnswers({ detected: RESOLVED, prompter, projectRoot: createTempDir('af-ask') });
-		const asked = messages(prompter).join('\n');
-		assert.doesNotMatch(asked, /team/i);
-		assert.doesNotMatch(asked, /prefix/i);
+		assert.doesNotMatch(messages(prompter).join('\n'), /team/i);
+		const prefix = prompter.asked.find((question) => /prefix/i.test(question.message));
+		assert.equal(prefix?.initialValue, 'TASK-');
+	});
+
+	test('should write the connector operations of the preset when the binding lacks them', () => {
+		const root = createTemplateProject();
+		const file = join(root, BINDING_FILE);
+		const existing = readBinding(root);
+		for (const operation of ['read', 'children', 'find', 'set_state', 'create']) delete existing.tracker[operation];
+		existing.ci.lint_files = ['custom/**/*.ts'];
+		writeFileSync(file, stringifyYaml(existing));
+		applyInitAnswers(root, RESOLVED, { ...defaultInitAnswers(), tracker: 'linear', team: 'ACME', issuePrefix: 'ACME-' });
+		const binding = readBinding(root);
+		for (const operation of ['read', 'children', 'find', 'set_state', 'create']) {
+			assert.equal(binding.tracker[operation], `${operation} with the Linear connector`);
+		}
+		assert.deepEqual(binding.ci.lint_files, ['custom/**/*.ts']);
+	});
+
+	test('should write the file tracker when the answer is none over the template', () => {
+		const root = createTemplateProject();
+		applyInitAnswers(root, RESOLVED, { ...defaultInitAnswers(), tracker: 'none', issuePrefix: 'JOB-' });
+		const { tracker } = readBinding(root);
+		assert.equal(tracker.name, 'Task files');
+		assert.equal(tracker.connector, 'none');
+		assert.equal(tracker.team, 'none');
+		assert.equal(tracker.issue_prefix, 'JOB-');
+		assert.equal(tracker.branch_prefix, 'job-');
+		assert.match(tracker.read, /tasks\/<ID>\.md/);
 	});
 
 	test('should ask the team and the issue prefix when a tracker is chosen', async () => {
@@ -177,6 +204,39 @@ describe('applyInitAnswers', () => {
 		assert.equal(binding.ci.forge_cli, 'gh');
 		assert.equal(binding.migrations.tool, 'none');
 		assert.equal(binding.environments[0].id, 'app');
+	});
+
+	test('should keep the detected values the binding already has and write the ones it lacks when completing', () => {
+		const root = createTemplateProject();
+		const file = join(root, BINDING_FILE);
+		const existing = readBinding(root);
+		existing.toolchain.package_manager = 'yarn';
+		delete existing.ci.install;
+		writeFileSync(file, stringifyYaml(existing));
+		const detected = { binding: { toolchain: { package_manager: 'pnpm' }, ci: { install: 'pnpm install' } }, baseBranchCandidates: [] };
+		applyInitAnswers(root, detected, defaultInitAnswers(), { completing: true });
+		const binding = readBinding(root);
+		assert.equal(binding.toolchain.package_manager, 'yarn');
+		assert.equal(binding.ci.install, 'pnpm install');
+	});
+
+	test('should keep the product agents title and telemetry of the binding when completing', () => {
+		const root = createTemplateProject();
+		const file = join(root, BINDING_FILE);
+		const existing = readBinding(root);
+		existing.product.agents_title = 'Custom title';
+		existing.telemetry.receiver_id = 'custom-receiver';
+		writeFileSync(file, stringifyYaml(existing));
+		applyInitAnswers(root, RESOLVED, { ...defaultInitAnswers(), name: 'Acme Shop' }, { completing: true });
+		const binding = readBinding(root);
+		assert.equal(binding.product.agents_title, 'Custom title');
+		assert.equal(binding.telemetry.receiver_id, 'custom-receiver');
+	});
+
+	test('should carry no tracker value in the defaults', () => {
+		const defaults = parseYaml(readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8'));
+		assert.equal(defaults.tracker, undefined);
+		assert.doesNotMatch(readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8'), /^\s*tracker\./m);
 	});
 
 	test('should write the telemetry ids derived from the product name when the name is answered', () => {

@@ -267,12 +267,12 @@ function detectedLine({ binding }) {
 	return values.filter((value) => value !== undefined && value !== '').join(' · ');
 }
 
-async function askBasics({ projectRoot, reporter, prompter }) {
+async function askBasics({ projectRoot, reporter, prompter }, completing = false) {
 	const detected = detectProject(projectRoot);
 	let answers = defaultInitAnswers();
 	if (reporter.interactive && prompter !== undefined) {
 		reporter.log(detectedLine(detected), { tag: 'detect' });
-		answers = await askInitAnswers({ detected, prompter, projectRoot });
+		answers = await askInitAnswers({ detected, prompter, projectRoot, completing });
 	}
 	return { detected, answers };
 }
@@ -284,6 +284,22 @@ async function writeAnswers({ projectRoot, reporter, detected, answers }) {
 		for (const file of ['project.yaml', 'instructions.md']) rmSync(path.join(projectRoot, 'harness', file), { force: true });
 		throw error;
 	}
+}
+
+async function completeBinding({ projectRoot, reporter, prompter }) {
+	const { detected, answers } = await askBasics({ projectRoot, reporter, prompter }, true);
+	return reporter.step(
+		'Completing the binding',
+		async () => {
+			try {
+				applyInitAnswers(projectRoot, detected, answers, { completing: true });
+				return true;
+			} catch {
+				return false;
+			}
+		},
+		{ tag: 'write' },
+	);
 }
 
 export async function init({
@@ -299,18 +315,22 @@ export async function init({
 	await update({ projectRoot, from, version, reporter });
 	let writesTemplate = !existsSync(path.join(projectRoot, BINDING_FILE));
 	let problem;
+	let warned = false;
 	if (!writesTemplate) {
 		problem = bindingProblem(projectRoot);
+		if (problem !== undefined && reporter.interactive && prompter !== undefined) {
+			reporter.warn(problem.message);
+			warned = true;
+			if (await completeBinding({ projectRoot, reporter, prompter })) problem = undefined;
+		}
 		writesTemplate = problem !== undefined;
 	}
 	let basics;
 	if (writesTemplate) basics = await askBasics({ projectRoot, reporter, prompter });
 	if (problem !== undefined) {
-		reporter.warn(
-			reporter.interactive
-				? `${problem.message}\nFix: the previous harness is set aside and a new template is written; run /setup to fill it in`
-				: problem.message,
-		);
+		const fix = 'Fix: the previous harness is set aside and a new template is written; run /setup to fill it in';
+		if (warned) reporter.warn(fix);
+		else reporter.warn(reporter.interactive ? `${problem.message}\n${fix}` : problem.message);
 		const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot), { tag: 'write' });
 		reportMoves(reporter, moved, setAside);
 	}
