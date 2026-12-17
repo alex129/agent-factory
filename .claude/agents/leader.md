@@ -11,7 +11,7 @@ hooks:
     - matcher: "Bash|Write|Edit|MultiEdit|NotebookEdit"
       hooks:
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh"
+          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh leader"
 ---
 
 # Leader (Orchestrator)

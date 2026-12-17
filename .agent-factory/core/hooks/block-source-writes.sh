@@ -2,12 +2,18 @@
 # .agent-factory/core/hooks/block-source-writes.sh
 # Blocks any Bash command or apply_patch payload that writes to a code root of .agent-factory/binding.json (code_roots).
 # Without that file or with it unreadable, it blocks every write-shaped command and patch; reads pass.
-# The Bash fence of the leader and of every read-only role; never source.
+# The Bash fence of the leader and of every read-only role; never source. Optional first argument: the role it belongs to; with it, a call whose agent_type names another agent passes.
 # One exception to the Bash rule: a command that is exactly one quoted-heredoc write into .agent-runs/
 # (first line `cat > .agent-runs/<name>.md <<'WORD'` or `>>`, <name> only letters, digits, `_`, `.` and `-` with no `..`, last line exactly WORD, no earlier line equal to WORD) passes.
 # Another: a redirection ` > .agent-runs/verify_<change>_final<K>_<suite>.log` (optionally followed by ` 2>&1`) is not counted as a write.
 
 INPUT=$(cat)
+if [ -n "${1:-}" ]; then
+  AGENT_TYPE=$(echo "$INPUT" | jq -r '.agent_type // empty')
+  if [ -n "$AGENT_TYPE" ] && [ "$AGENT_TYPE" != "$1" ]; then
+    exit 0
+  fi
+fi
 CMD=$(echo "$INPUT" | jq -r '.tool_input.command // empty')
 PATCH=$(echo "$INPUT" | jq -r '.tool_input.patch // empty')
 

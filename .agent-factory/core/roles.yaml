@@ -7,7 +7,7 @@ roles:
   leader:
     tier: orchestrator
     effort: rigorous
-    hooks: [block-source-writes]
+    hooks: ["block-source-writes leader"]
     session_hooks: []
     can-edit-source: false
     can-verify: false
