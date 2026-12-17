@@ -61,9 +61,9 @@ async function askBaseBranch(detected, prompter) {
 	return prompter.text({ message: 'Base branch', initialValue: DEFAULT_BASE_BRANCH });
 }
 
-function readMigratedBinding(projectRoot) {
+function readMigratedDocument(projectRoot) {
 	const text = readFileSync(path.join(projectRoot, BINDING_FILE), 'utf8');
-	return parseDocument(migrateBindingText(text, readFileSync(DEFAULTS_FILE, 'utf8')).text).toJSON() ?? {};
+	return parseDocument(migrateBindingText(text, readFileSync(DEFAULTS_FILE, 'utf8')).text);
 }
 
 function customTrackerOption(tracker) {
@@ -74,7 +74,7 @@ function customTrackerOption(tracker) {
 
 export async function askInitAnswers({ detected, prompter, projectRoot, completing = false }) {
 	const manifest = readJson(path.join(projectRoot, 'package.json')) ?? {};
-	const binding = completing ? readMigratedBinding(projectRoot) : {};
+	const binding = completing ? (readMigratedDocument(projectRoot).toJSON() ?? {}) : {};
 	const tracker = binding.tracker ?? {};
 	const missing = (value) => !completing || value === undefined;
 	const answers = {};
@@ -95,7 +95,7 @@ export async function askInitAnswers({ detected, prompter, projectRoot, completi
 			initialValue: code === DEFAULT_LANGUAGE ? DEFAULT_LANGUAGE_NAME : languageNameOf(code),
 		});
 	}
-	const trackerKeys = [tracker.name, tracker.connector, ...OPERATIONS.map((operation) => tracker[operation])];
+	const trackerKeys = [tracker.name, tracker.connector, tracker.issue_prefix, ...OPERATIONS.map((operation) => tracker[operation])];
 	if (trackerKeys.some(missing)) {
 		const options = [DEFAULT_TRACKER, ...Object.keys(TRACKERS)].map((value) => ({ value, label: value }));
 		options.push(...customTrackerOption(tracker));
@@ -137,7 +137,12 @@ function trackerValues(answers, current) {
 	const isFiles = answers.tracker === DEFAULT_TRACKER;
 	const preset = TRACKERS[answers.tracker];
 	const { issuePrefix = current.issue_prefix } = answers;
-	const identity = isFiles ? FILE_TRACKER : (preset ?? { name: current.name ?? answers.tracker, connector: answers.tracker });
+	const sameConnector = current.connector === answers.tracker;
+	const identity = isFiles
+		? FILE_TRACKER
+		: sameConnector
+			? { name: current.name ?? preset?.name ?? answers.tracker, connector: answers.tracker }
+			: (preset ?? { name: current.name ?? answers.tracker, connector: answers.tracker });
 	const operations = Object.fromEntries(
 		OPERATIONS.map((operation) => [operation, isFiles ? FILE_TRACKER[operation] : `${operation} with the ${identity.name} connector`]),
 	);
@@ -153,7 +158,7 @@ function trackerValues(answers, current) {
 
 export function applyInitAnswers(projectRoot, detected, answers, { completing = false } = {}) {
 	const file = path.join(projectRoot, BINDING_FILE);
-	const doc = parseDocument(migrateBindingText(readFileSync(file, 'utf8'), readFileSync(DEFAULTS_FILE, 'utf8')).text);
+	const doc = readMigratedDocument(projectRoot);
 	setValue(doc, [], detected.binding, completing);
 	const manager = detected.binding.toolchain?.package_manager;
 	const hasTestScript = readJson(path.join(projectRoot, 'package.json'))?.scripts?.test !== undefined;
@@ -162,7 +167,8 @@ export function applyInitAnswers(projectRoot, detected, answers, { completing = 
 	setValue(doc, ['product', 'agents_title'], answers.name, completing);
 	if (answers.name) setValue(doc, ['telemetry'], deriveTelemetry(answers.name), completing);
 	setValue(doc, ['reports'], { language: answers.language, language_name: answers.languageName });
-	setValue(doc, ['tracker'], trackerValues(answers, currentValue(doc, ['tracker']) ?? {}));
+	const currentTracker = currentValue(doc, ['tracker']) ?? {};
+	setValue(doc, ['tracker'], trackerValues(answers, currentTracker), completing && currentTracker.connector === answers.tracker);
 	setValue(doc, ['ci', 'base_branch'], answers.baseBranch);
 	parseProjectBinding(doc.toString());
 	writeFileSync(file, doc.toString());

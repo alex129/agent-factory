@@ -316,19 +316,22 @@ export async function init({
 	await update({ projectRoot, from, version, reporter });
 	let writesTemplate = !existsSync(path.join(projectRoot, BINDING_FILE));
 	let problem;
+	let warned = false;
 	if (!writesTemplate) {
 		problem = bindingProblem(projectRoot);
-		if (problem !== undefined && (await completeBinding({ projectRoot, reporter, prompter }))) problem = undefined;
+		if (problem !== undefined && reporter.interactive && prompter !== undefined) {
+			reporter.warn(problem.message);
+			warned = true;
+			if (await completeBinding({ projectRoot, reporter, prompter })) problem = undefined;
+		}
 		writesTemplate = problem !== undefined;
 	}
 	let basics;
 	if (writesTemplate) basics = await askBasics({ projectRoot, reporter, prompter });
 	if (problem !== undefined) {
-		reporter.warn(
-			reporter.interactive
-				? `${problem.message}\nFix: the previous harness is set aside and a new template is written; run /setup to fill it in`
-				: problem.message,
-		);
+		const fix = 'Fix: the previous harness is set aside and a new template is written; run /setup to fill it in';
+		if (warned) reporter.warn(fix);
+		else reporter.warn(reporter.interactive ? `${problem.message}\n${fix}` : problem.message);
 		const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot), { tag: 'write' });
 		reportMoves(reporter, moved, setAside);
 	}
