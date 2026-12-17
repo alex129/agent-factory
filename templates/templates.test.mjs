@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { filesUnder } from '../scripts/fixture-project.mjs';
 
 const TEMPLATES_DIR = dirname(fileURLToPath(import.meta.url));
 const BIOME_BIN = createRequire(import.meta.url).resolve('@biomejs/biome/bin/biome');
@@ -90,12 +91,6 @@ function templatePath(...segments) {
 
 function readJson(file) {
 	return JSON.parse(readFileSync(file, 'utf8'));
-}
-
-function filesUnder(dir) {
-	return readdirSync(dir, { recursive: true, withFileTypes: true })
-		.filter((entry) => entry.isFile())
-		.map((entry) => join(entry.parentPath, entry.name));
 }
 
 function templateFiles(name) {
