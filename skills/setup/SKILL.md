@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Set up the agent harness
 
-`agent-factory init` copied the core into `.agent-factory/core/`, wrote a neutral template binding in `harness/` (or completed the migrated binding from its answers) and built it. `init` detected only the base branch, the forge and the package manager; in a terminal it also asked the product name and description, the report language and the tracker (with its key and issue prefix), writing them to `harness/project.yaml`. It detected no environments and no test runner: the template has one root environment (`app`, path `./`) with generic values. This procedure discovers the environments, replaces the placeholder values with the facts of this project and completes what `init` did not answer. The core reference is `.agent-factory/core/README.md` (read › What a project provides and › Project binding before step b1).
+`agent-factory init` copied the core into `.agent-factory/core/`, wrote a neutral template binding in `harness/` (setting any existing harness aside) and built it. `init` detected only the base branch, the forge and the package manager; in a terminal it also asked the product name and description, the report language and the tracker (with its key and issue prefix), writing them to `harness/project.yaml`. It detected no environments and no test runner: the template has one root environment (`app`, path `./`) with generic values. This procedure discovers the environments, replaces the placeholder values with the facts of this project and completes what `init` did not answer. The core reference is `.agent-factory/core/README.md` (read › What a project provides and › Project binding before step b1).
 
 Never edit `.agent-factory/` or a generated file (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, `apps/*/AGENTS.md`). The sources are `harness/` and `.agents/skills/`.
 
@@ -15,7 +15,7 @@ Never edit `.agent-factory/` or a generated file (`CLAUDE.md`, `AGENTS.md`, `.cl
 Read what the project already says about itself, before asking anything:
 
 - `.agent-factory/previous/` (the agent files the project had: `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`), for its rules, commands and conventions.
-- `.agent-factory/previous/harness/` (the harness the project had when it was invalid and `init` set it aside) and `.agent-factory/previous/.agents/skills/` (the copies of core skills `init` moved out of `.agents/skills/`), for the facts and the project skills they carry.
+- `.agent-factory/previous/harness/` (the harness the project had, which `init` set aside) and `.agent-factory/previous/.agents/skills/` (the copies of core skills `init` moved out of `.agents/skills/`), for the facts and the project skills they carry.
 - The package manifests, the lockfile and the workspace layout (the candidate environments are the deployable apps and packages; see Discover the environments below), the test configuration (any existing test method, whatever the runner: manifests, runner configs, scripts and CI jobs; it is written to the binding as it is, with no question), the existing linter (its config, scripts and CI jobs), the CI workflows (the forge, the jobs, the base branch) and the contributing docs.
 - Each environment's docs folder, if any (its architecture and conventions docs become `docs.read_in_full` and `docs.conventions`).
 - Each environment's dependencies (its `package.json` and the root one) and the versioned code files under its paths, to choose its template in step d.

@@ -167,15 +167,6 @@ function writeTemplate(source, projectRoot) {
 	});
 }
 
-function bindingProblem(projectRoot) {
-	try {
-		loadProjectBinding(projectRoot);
-	} catch (error) {
-		return error;
-	}
-	return undefined;
-}
-
 function moveHarnessToPrevious(projectRoot) {
 	const previous = path.join(projectRoot, PREVIOUS_DIR, 'harness');
 	rmSync(previous, { recursive: true, force: true });
@@ -267,12 +258,12 @@ function detectedLine({ binding }) {
 	return values.filter((value) => value !== undefined && value !== '').join(' · ');
 }
 
-async function askBasics({ projectRoot, reporter, prompter }, completing = false) {
+async function askBasics({ projectRoot, reporter, prompter }) {
 	const detected = detectProject(projectRoot);
 	let answers = defaultInitAnswers();
 	if (reporter.interactive && prompter !== undefined) {
 		reporter.log(detectedLine(detected), { tag: 'detect' });
-		answers = await askInitAnswers({ detected, prompter, projectRoot, completing });
+		answers = await askInitAnswers({ detected, prompter, projectRoot });
 	}
 	return { detected, answers };
 }
@@ -286,22 +277,6 @@ async function writeAnswers({ projectRoot, reporter, detected, answers }) {
 	}
 }
 
-async function completeBinding({ projectRoot, reporter, prompter }) {
-	const { detected, answers } = await askBasics({ projectRoot, reporter, prompter }, true);
-	return reporter.step(
-		'Completing the binding',
-		async () => {
-			try {
-				applyInitAnswers(projectRoot, detected, answers, { completing: true });
-				return true;
-			} catch {
-				return false;
-			}
-		},
-		{ tag: 'write' },
-	);
-}
-
 export async function init({
 	projectRoot,
 	from,
@@ -312,35 +287,16 @@ export async function init({
 	const started = Date.now();
 	const source = from === undefined ? PACKAGE_DIR : path.resolve(from);
 	const setAside = [];
-	await update({ projectRoot, from, version, reporter });
-	let writesTemplate = !existsSync(path.join(projectRoot, BINDING_FILE));
-	let problem;
-	let warned = false;
-	if (!writesTemplate) {
-		problem = bindingProblem(projectRoot);
-		if (problem !== undefined && reporter.interactive && prompter !== undefined) {
-			reporter.warn(problem.message);
-			warned = true;
-			if (await completeBinding({ projectRoot, reporter, prompter })) problem = undefined;
-		}
-		writesTemplate = problem !== undefined;
-	}
-	let basics;
-	if (writesTemplate) basics = await askBasics({ projectRoot, reporter, prompter });
-	if (problem !== undefined) {
-		const fix = 'Fix: the previous harness is set aside and a new template is written; run /setup to fill it in';
-		if (warned) reporter.warn(fix);
-		else reporter.warn(reporter.interactive ? `${problem.message}\n${fix}` : problem.message);
+	const basics = await askBasics({ projectRoot, reporter, prompter });
+	if (existsSync(path.join(projectRoot, BINDING_FILE))) {
 		const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot), { tag: 'write' });
 		reportMoves(reporter, moved, setAside);
 	}
-	if (writesTemplate) {
-		const kept = await reporter.step('Setting aside the previous files', async () => keepPreviousFiles(projectRoot), { tag: 'write' });
-		reportMoves(reporter, kept, setAside);
-		await reporter.step('Writing the template', async () => writeTemplate(source, projectRoot), { tag: 'write' });
-		await migrateBinding(source, projectRoot, reporter);
-		await writeAnswers({ projectRoot, reporter, ...basics });
-	}
+	await update({ projectRoot, from, version, reporter });
+	const kept = await reporter.step('Setting aside the previous files', async () => keepPreviousFiles(projectRoot), { tag: 'write' });
+	reportMoves(reporter, kept, setAside);
+	await reporter.step('Writing the template', async () => writeTemplate(source, projectRoot), { tag: 'write' });
+	await writeAnswers({ projectRoot, reporter, ...basics });
 	const collisions = await reporter.step('Setting aside the files named like the core', async () => setAsideCoreCollisions(projectRoot), {
 		tag: 'write',
 	});
@@ -352,8 +308,7 @@ export async function init({
 	}
 	const manifest = await buildStep(projectRoot, reporter);
 	const details = closingDetails(manifest, started);
-	if (writesTemplate) reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : SETUP_HINT, details);
-	else reporter.outro(undefined, details);
+	reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : SETUP_HINT, details);
 }
 
 export function repositoryUrl() {

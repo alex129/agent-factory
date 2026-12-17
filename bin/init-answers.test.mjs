@@ -206,33 +206,6 @@ describe('applyInitAnswers', () => {
 		assert.equal(binding.environments[0].id, 'app');
 	});
 
-	test('should keep the detected values the binding already has and write the ones it lacks when completing', () => {
-		const root = createTemplateProject();
-		const file = join(root, BINDING_FILE);
-		const existing = readBinding(root);
-		existing.toolchain.package_manager = 'yarn';
-		delete existing.ci.install;
-		writeFileSync(file, stringifyYaml(existing));
-		const detected = { binding: { toolchain: { package_manager: 'pnpm' }, ci: { install: 'pnpm install' } }, baseBranchCandidates: [] };
-		applyInitAnswers(root, detected, defaultInitAnswers(), { completing: true });
-		const binding = readBinding(root);
-		assert.equal(binding.toolchain.package_manager, 'yarn');
-		assert.equal(binding.ci.install, 'pnpm install');
-	});
-
-	test('should keep the product agents title and telemetry of the binding when completing', () => {
-		const root = createTemplateProject();
-		const file = join(root, BINDING_FILE);
-		const existing = readBinding(root);
-		existing.product.agents_title = 'Custom title';
-		existing.telemetry.receiver_id = 'custom-receiver';
-		writeFileSync(file, stringifyYaml(existing));
-		applyInitAnswers(root, RESOLVED, { ...defaultInitAnswers(), name: 'Acme Shop' }, { completing: true });
-		const binding = readBinding(root);
-		assert.equal(binding.product.agents_title, 'Custom title');
-		assert.equal(binding.telemetry.receiver_id, 'custom-receiver');
-	});
-
 	test('should carry no tracker value in the defaults', () => {
 		const defaults = parseYaml(readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8'));
 		assert.equal(defaults.tracker, undefined);

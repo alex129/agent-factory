@@ -66,49 +66,24 @@ function readMigratedDocument(projectRoot) {
 	return parseDocument(migrateBindingText(text, readFileSync(DEFAULTS_FILE, 'utf8')).text);
 }
 
-function customTrackerOption(tracker) {
-	const { connector } = tracker;
-	if (connector === undefined || connector === DEFAULT_TRACKER || TRACKERS[connector] !== undefined) return [];
-	return [{ value: connector, label: tracker.name ?? connector }];
-}
-
-export async function askInitAnswers({ detected, prompter, projectRoot, completing = false }) {
+export async function askInitAnswers({ detected, prompter, projectRoot }) {
 	const manifest = readJson(path.join(projectRoot, 'package.json')) ?? {};
-	const binding = completing ? (readMigratedDocument(projectRoot).toJSON() ?? {}) : {};
-	const tracker = binding.tracker ?? {};
-	const missing = (value) => !completing || value === undefined;
 	const answers = {};
-	if (missing(binding.product?.name)) {
-		answers.name = await prompter.text({ message: 'Product name', initialValue: manifest.name ?? path.basename(projectRoot) });
+	answers.name = await prompter.text({ message: 'Product name', initialValue: manifest.name ?? path.basename(projectRoot) });
+	answers.description = await prompter.text({ message: 'Product description', initialValue: manifest.description ?? '' });
+	answers.language = await prompter.text({ message: 'Report language (code)', initialValue: DEFAULT_LANGUAGE });
+	answers.languageName = await prompter.text({
+		message: 'Report language name',
+		initialValue: answers.language === DEFAULT_LANGUAGE ? DEFAULT_LANGUAGE_NAME : languageNameOf(answers.language),
+	});
+	const options = [DEFAULT_TRACKER, ...Object.keys(TRACKERS)].map((value) => ({ value, label: value }));
+	answers.tracker = await prompter.select({ message: 'Issue tracker', initialValue: DEFAULT_TRACKER, options });
+	if (answers.tracker !== DEFAULT_TRACKER) {
+		answers.team = await prompter.text({ message: 'Team or project key', initialValue: 'my-team' });
 	}
-	if (missing(binding.product?.description)) {
-		answers.description = await prompter.text({ message: 'Product description', initialValue: manifest.description ?? '' });
-	}
-	const language = binding.reports?.language;
-	if (missing(language)) {
-		answers.language = await prompter.text({ message: 'Report language (code)', initialValue: DEFAULT_LANGUAGE });
-	}
-	if (missing(binding.reports?.language_name)) {
-		const code = answers.language ?? language ?? DEFAULT_LANGUAGE;
-		answers.languageName = await prompter.text({
-			message: 'Report language name',
-			initialValue: code === DEFAULT_LANGUAGE ? DEFAULT_LANGUAGE_NAME : languageNameOf(code),
-		});
-	}
-	const trackerKeys = [tracker.name, tracker.connector, tracker.issue_prefix, ...OPERATIONS.map((operation) => tracker[operation])];
-	if (trackerKeys.some(missing)) {
-		const options = [DEFAULT_TRACKER, ...Object.keys(TRACKERS)].map((value) => ({ value, label: value }));
-		options.push(...customTrackerOption(tracker));
-		answers.tracker = await prompter.select({ message: 'Issue tracker', initialValue: tracker.connector ?? DEFAULT_TRACKER, options });
-		if (answers.tracker !== DEFAULT_TRACKER && missing(tracker.team)) {
-			answers.team = await prompter.text({ message: 'Team or project key', initialValue: 'my-team' });
-		}
-		if (missing(tracker.issue_prefix)) {
-			const initialValue = answers.tracker === DEFAULT_TRACKER ? 'TASK-' : 'TKT-';
-			answers.issuePrefix = await prompter.text({ message: 'Issue id prefix, for example TKT-', initialValue });
-		}
-	}
-	if (missing(binding.ci?.base_branch)) answers.baseBranch = await askBaseBranch(detected, prompter);
+	const initialValue = answers.tracker === DEFAULT_TRACKER ? 'TASK-' : 'TKT-';
+	answers.issuePrefix = await prompter.text({ message: 'Issue id prefix, for example TKT-', initialValue });
+	answers.baseBranch = await askBaseBranch(detected, prompter);
 	return answers;
 }
 
@@ -121,13 +96,12 @@ function currentValue(doc, keys) {
 	return isNode(node) ? node.toJSON() : node;
 }
 
-function setValue(doc, keys, value, onlyMissing = false) {
+function setValue(doc, keys, value) {
 	if (value === undefined || value === '') return;
 	if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-		for (const [key, child] of Object.entries(value)) setValue(doc, [...keys, key], child, onlyMissing);
+		for (const [key, child] of Object.entries(value)) setValue(doc, [...keys, key], child);
 		return;
 	}
-	if (onlyMissing && doc.hasIn(keys)) return;
 	if (JSON.stringify(currentValue(doc, keys)) === JSON.stringify(value)) return;
 	doc.setIn(keys, value);
 }
@@ -135,14 +109,8 @@ function setValue(doc, keys, value, onlyMissing = false) {
 function trackerValues(answers, current) {
 	if (answers.tracker === undefined) return {};
 	const isFiles = answers.tracker === DEFAULT_TRACKER;
-	const preset = TRACKERS[answers.tracker];
 	const { issuePrefix = current.issue_prefix } = answers;
-	const sameConnector = current.connector === answers.tracker;
-	const identity = isFiles
-		? FILE_TRACKER
-		: sameConnector
-			? { name: current.name ?? preset?.name ?? answers.tracker, connector: answers.tracker }
-			: (preset ?? { name: current.name ?? answers.tracker, connector: answers.tracker });
+	const identity = isFiles ? FILE_TRACKER : TRACKERS[answers.tracker];
 	const operations = Object.fromEntries(
 		OPERATIONS.map((operation) => [operation, isFiles ? FILE_TRACKER[operation] : `${operation} with the ${identity.name} connector`]),
 	);
@@ -156,19 +124,19 @@ function trackerValues(answers, current) {
 	};
 }
 
-export function applyInitAnswers(projectRoot, detected, answers, { completing = false } = {}) {
+export function applyInitAnswers(projectRoot, detected, answers) {
 	const file = path.join(projectRoot, BINDING_FILE);
 	const doc = readMigratedDocument(projectRoot);
-	setValue(doc, [], detected.binding, completing);
+	setValue(doc, [], detected.binding);
 	const manager = detected.binding.toolchain?.package_manager;
 	const hasTestScript = readJson(path.join(projectRoot, 'package.json'))?.scripts?.test !== undefined;
-	if (manager !== undefined && hasTestScript) setValue(doc, ['tests', 'unit', 'run_file'], `${manager} run test -- <file>`, completing);
+	if (manager !== undefined && hasTestScript) setValue(doc, ['tests', 'unit', 'run_file'], `${manager} run test -- <file>`);
 	setValue(doc, ['product'], { name: answers.name, description: answers.description });
-	setValue(doc, ['product', 'agents_title'], answers.name, completing);
-	if (answers.name) setValue(doc, ['telemetry'], deriveTelemetry(answers.name), completing);
+	setValue(doc, ['product', 'agents_title'], answers.name);
+	if (answers.name) setValue(doc, ['telemetry'], deriveTelemetry(answers.name));
 	setValue(doc, ['reports'], { language: answers.language, language_name: answers.languageName });
 	const currentTracker = currentValue(doc, ['tracker']) ?? {};
-	setValue(doc, ['tracker'], trackerValues(answers, currentTracker), completing && currentTracker.connector === answers.tracker);
+	setValue(doc, ['tracker'], trackerValues(answers, currentTracker));
 	setValue(doc, ['ci', 'base_branch'], answers.baseBranch);
 	parseProjectBinding(doc.toString());
 	writeFileSync(file, doc.toString());
