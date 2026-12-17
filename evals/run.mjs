@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, matchesGlob, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -455,14 +455,19 @@ export function gradeRep({ caseId, caseDir, workdir }) {
 	cpSync(join(caseDir, 'hidden-tests'), join(workdir, 'hidden-tests'), { recursive: true });
 	const hiddenTests = gradeHiddenTests({ workdir, command: spec.grade }).pass;
 	rmSync(join(workdir, 'hidden-tests'), { recursive: true, force: true });
-	const processResult = gradeProcess({ workdir, initial, final, spec, binding });
-	const graders = {
-		hiddenTests,
-		scope: gradeScope(changedFiles, spec.allowedPaths).pass,
-		process: processResult.pass,
-	};
+	const isSetup = spec.kind === 'setup';
+	const processResult = isSetup ? null : gradeProcess({ workdir, initial, final, spec, binding });
+	const graders = isSetup
+		? { hiddenTests }
+		: {
+				hiddenTests,
+				scope: gradeScope(changedFiles, spec.allowedPaths).pass,
+				process: processResult.pass,
+			};
 	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, { diff, changedFiles, resultText: records.resultText }).pass;
-	const state = records.ended ? 'complete' : 'incomplete';
+	const setupResult = readIfExists(join(workdir, '.agent-runs/setup-result.md'));
+	const ended = isSetup ? setupResult !== undefined && !/missing answer|stopped:/.test(setupResult) : records.ended;
+	const state = ended ? 'complete' : 'incomplete';
 
 	return {
 		caseId,
@@ -470,7 +475,7 @@ export function gradeRep({ caseId, caseDir, workdir }) {
 		state,
 		timedOut: false,
 		graders,
-		process: processResult,
+		...(isSetup ? {} : { process: processResult }),
 		...records,
 		changedFiles,
 		initial,
@@ -488,6 +493,15 @@ function installDependencies(workdir) {
 
 function buildHarness(workdir) {
 	execFileSync('node', [CLI_FILE, 'update', '--from', 'agent-factory'], { cwd: workdir });
+	execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: workdir });
+}
+
+export function setupHarness(workdir) {
+	execFileSync('node', [CLI_FILE, 'init', '--from', join(workdir, CORE_DIR_PREFIX)], { cwd: workdir });
+	const hooksDir = join(workdir, 'harness/hooks');
+	mkdirSync(hooksDir, { recursive: true });
+	for (const hook of ['eval-install.sh', 'eval-stop.sh']) cpSync(join(FIXTURE_DIR, 'harness/hooks', hook), join(hooksDir, hook));
+	appendFileSync(join(workdir, 'harness/project.yaml'), '\nhooks:\n  session_start: [eval-install]\n  stop: [eval-stop]\n');
 	execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: workdir });
 }
 
@@ -584,6 +598,7 @@ export async function prepareRun({ argv, ...direct }) {
 		now = new Date(),
 		install,
 		build,
+		setup = build ?? setupHarness,
 	} = { ...direct, commit: direct.commit ?? parsed.commit };
 	if (ref === undefined) throw new Error('--commit <ref> is required');
 	const commit = resolveCommit(ref);
@@ -613,8 +628,11 @@ export async function prepareRun({ argv, ...direct }) {
 				git(workdir, ['reset', '-q', '--hard', 'FETCH_HEAD']);
 				mkdirSync(join(workdir, 'tasks'), { recursive: true });
 				writeFileSync(join(workdir, 'tasks', `${taskIdOf(caseId)}.md`), readFileSync(join(caseDir, 'task.md'), 'utf8'));
+				if (spec.kind === 'setup') for (const path of spec.remove ?? []) rmSync(join(workdir, path), { recursive: true, force: true });
 				if (spec.seed !== undefined) cpSync(join(caseDir, spec.seed), workdir, { recursive: true });
+				if (spec.kind === 'setup') setup(workdir);
 				git(workdir, ['add', '-A']);
+				if (existsSync(join(workdir, '.agent-factory/previous'))) git(workdir, ['add', '-f', '.agent-factory/previous']);
 				git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`, '-m', `Eval-Branch: ${branch}`]);
 				git(workdir, ['push', '-q', repo, `HEAD:refs/heads/${branch}`]);
 			} finally {

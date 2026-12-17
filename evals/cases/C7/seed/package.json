@@ -1,0 +1,19 @@
+{
+	"name": "fixture",
+	"version": "1.0.0",
+	"private": true,
+	"description": "Reference project of the harness evals",
+	"type": "module",
+	"packageManager": "pnpm@12.6.0",
+	"scripts": {
+		"test": "vitest run",
+		"lint": "biome check .",
+		"harness:build": "node scripts/harness/build.mjs",
+		"harness:metrics": "node scripts/harness/run-metrics.mjs",
+		"harness:test": "node --test scripts/harness/*.test.mjs"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.5.14",
+		"vitest": "^5.0.2"
+	}
+}

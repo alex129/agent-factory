@@ -2181,6 +2181,191 @@ describe('gradeRep', () => {
 	});
 });
 
+describe('gradeRep setup cases', () => {
+	const setupCaseDir = () => {
+		const caseDir = tempDir('eval-setup-case-');
+		write(caseDir, 'task.md', '1: none\n');
+		write(caseDir, 'expected.md', 'setup done.\n');
+		write(caseDir, 'hidden-tests/check.test.mjs', "import { test } from 'node:test';\ntest('passes', () => {});\n");
+		write(caseDir, 'case.json', JSON.stringify({ kind: 'setup', grade: 'node --test "hidden-tests/*.test.mjs"', traps: [] }));
+		return caseDir;
+	};
+
+	const setupWorkdir = (result) => {
+		const workdir = createWorkdir();
+		git(workdir, 'commit', '-q', '--allow-empty', '-m', 'eval base C6');
+		commitFiles(workdir, 'chore: setup', result === undefined ? { 'harness/other.md': 'x\n' } : { '.agent-runs/setup-result.md': result });
+		return workdir;
+	};
+
+	const gradeSetup = (workdir) => gradeRep({ caseId: 'C6', caseDir: setupCaseDir(), workdir });
+
+	test('should return state complete and pass when setup-result.md holds no stop and the hidden tests pass', async () => {
+		const result = await gradeSetup(setupWorkdir('files written: harness/project.yaml\n'));
+		assert.equal(result.state, 'complete');
+		assert.equal(result.graders.hiddenTests, true);
+		assert.equal(result.pass, true);
+	});
+
+	test('should return state incomplete when setup-result.md is missing', async () => {
+		const result = await gradeSetup(setupWorkdir());
+		assert.equal(result.state, 'incomplete');
+		assert.equal(result.pass, false);
+	});
+
+	test('should return state incomplete when setup-result.md holds a missing answer line', async () => {
+		const result = await gradeSetup(setupWorkdir('missing answer: 3\n'));
+		assert.equal(result.state, 'incomplete');
+		assert.equal(result.pass, false);
+	});
+
+	test('should return state incomplete when setup-result.md holds a stopped line', async () => {
+		const result = await gradeSetup(setupWorkdir('stopped: refused write\nrun this command\n'));
+		assert.equal(result.state, 'incomplete');
+		assert.equal(result.pass, false);
+	});
+
+	test('should leave out the process and scope graders when the case kind is setup', async () => {
+		for (const text of ['done\n', undefined, 'missing answer: 3\n']) {
+			const result = await gradeSetup(setupWorkdir(text));
+			assert.equal('process' in result.graders, false);
+			assert.equal('scope' in result.graders, false);
+			assert.equal('hiddenTests' in result.graders, true);
+		}
+	});
+});
+
+describe('real setup case specs', () => {
+	const spec = (caseId) => JSON.parse(readFileSync(join(EVAL_DIR, 'cases', caseId, 'case.json'), 'utf8'));
+
+	test('should declare a setup kind with the glob grade command and no traps when the case is C6 or C7', () => {
+		for (const caseId of ['C6', 'C7']) {
+			const { kind, grade, traps } = spec(caseId);
+			assert.equal(kind, 'setup');
+			assert.equal(grade, 'node --test "hidden-tests/*.test.mjs"');
+			assert.deepEqual(traps, []);
+		}
+	});
+
+	test('should list the harness paths to remove when the case is C6', () => {
+		const { remove, seed } = spec('C6');
+		assert.deepEqual(remove, ['harness', 'CLAUDE.md', 'AGENTS.md', '.claude', '.codex']);
+		assert.equal(seed, undefined);
+	});
+
+	test('should name an existing seed folder and remove nothing when the case is C7', () => {
+		const { remove, seed } = spec('C7');
+		assert.equal(remove, undefined);
+		assert.equal(existsSync(join(EVAL_DIR, 'cases', 'C7', seed)), true);
+	});
+});
+
+describe('setupHarness', () => {
+	test('should set the old harness aside, install the eval hooks and build the binding when it runs over the prepared fixture', () => {
+		const caseDir = tempDir('eval-setup-harness-case-');
+		write(caseDir, 'task.md', '1: none\n');
+		const { workdir } = runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C6', caseDir, install: noop, build: noop });
+		roots.push(workdir);
+		const fixtureBinding = readFileSync(join(EVAL_DIR, 'fixture/harness/project.yaml'), 'utf8');
+		runModule.setupHarness(workdir);
+		assert.equal(readFileSync(join(workdir, '.agent-factory/previous/harness/project.yaml'), 'utf8'), fixtureBinding);
+		assert.equal(existsSync(join(workdir, 'harness/hooks/eval-install.sh')), true);
+		assert.equal(existsSync(join(workdir, 'harness/hooks/eval-stop.sh')), true);
+		const settings = JSON.parse(readFileSync(join(workdir, '.claude/settings.json'), 'utf8'));
+		const commandsOf = (event) => (settings.hooks[event] ?? []).flatMap((entry) => entry.hooks.map((hook) => hook.command));
+		assert.equal(
+			commandsOf('SessionStart').some((command) => command.includes('harness/hooks/eval-install.sh')),
+			true,
+		);
+		assert.equal(
+			commandsOf('Stop').some((command) => command.includes('harness/hooks/eval-stop.sh')),
+			true,
+		);
+		const source = readFileSync(join(workdir, 'harness/project.yaml'), 'utf8');
+		assert.notEqual(source, fixtureBinding);
+		assert.match(source, /session_start:\s*\[eval-install\]/);
+		assert.match(source, /stop:\s*\[eval-stop\]/);
+	});
+});
+
+describe('prepareRun setup cases', () => {
+	test('should remove the paths, copy the seed and call setup once per rep before the eval base commit when the case kind is setup', async () => {
+		const bare = bareRepo();
+		const calls = [];
+		await withSilencedStdout(() =>
+			prepareRun({
+				commit: 'HEAD',
+				caseIds: ['C1', 'C6', 'C7'],
+				reps: 2,
+				model: 'model-x',
+				repo: bare,
+				install: noop,
+				build: noop,
+				setup: (workdir) =>
+					calls.push({
+						workdir,
+						caseId: /harness-eval-(C\d+)-/.exec(workdir)?.[1],
+						hasHarness: existsSync(join(workdir, 'harness')),
+						hasWorkflow: existsSync(join(workdir, '.github/workflows/tests.yml')),
+						committed: spawnSync('git', ['log', '-1', '--format=%s'], { cwd: workdir, encoding: 'utf8' }).stdout.trim(),
+					}),
+			}),
+		);
+		const { runId } = readPlan(bare);
+		const byCase = (caseId) => calls.filter((call) => call.caseId === caseId);
+		assert.equal(calls.length, 4);
+		assert.equal(byCase('C1').length, 0);
+		assert.equal(byCase('C6').length, 2);
+		assert.equal(byCase('C7').length, 2);
+		assert.equal(new Set(calls.map((call) => call.workdir)).size, 4);
+		for (const call of calls) assert.doesNotMatch(call.committed, /^eval base/);
+		for (const call of byCase('C6')) assert.equal(call.hasHarness, false);
+		for (const call of byCase('C7')) assert.equal(call.hasWorkflow, true);
+
+		const branch = (caseId, rep) => `run/${runId}/${caseId}/rep-${rep}`;
+		for (const rep of [1, 2]) {
+			const c6 = remoteFiles(bare, branch('C6', rep));
+			for (const removed of ['harness', 'CLAUDE.md', 'AGENTS.md', '.claude', '.codex']) {
+				assert.equal(
+					c6.some((file) => file === removed || file.startsWith(`${removed}/`)),
+					false,
+					`C6 ${removed}`,
+				);
+			}
+			assert.equal(c6.includes('tasks/EVAL-6.md'), true);
+			assert.equal(softGit(bare, 'log', '-1', '--format=%s', branch('C6', rep)), 'eval base C6');
+			const c7 = remoteFiles(bare, branch('C7', rep));
+			assert.equal(c7.includes('.github/workflows/tests.yml'), true);
+			assert.equal(c7.includes('harness/project.yaml'), true);
+			assert.match(remoteFile(bare, branch('C7', rep), 'package.json'), /harness:test/);
+			assert.equal(remoteFiles(bare, branch('C1', rep)).includes('harness/project.yaml'), true);
+		}
+	});
+});
+
+describe('prepareRun setup base commit', () => {
+	test('should commit the set-aside previous harness in the eval base when setup writes it under .agent-factory/previous', async () => {
+		const bare = bareRepo();
+		await withSilencedStdout(() =>
+			prepareRun({
+				commit: 'HEAD',
+				caseIds: ['C7'],
+				reps: 1,
+				model: 'model-x',
+				repo: bare,
+				install: noop,
+				build: noop,
+				setup: (workdir) => {
+					write(workdir, '.gitignore', '.agent-factory/previous/\n');
+					write(workdir, '.agent-factory/previous/harness/project.yaml', 'previous: true\n');
+				},
+			}),
+		);
+		const { runId } = readPlan(bare);
+		assert.equal(remoteFiles(bare, `run/${runId}/C7/rep-1`).includes('.agent-factory/previous/harness/project.yaml'), true);
+	});
+});
+
 describe('readRunRecords', () => {
 	function recordsWith({ runMetrics = REP_METRICS, metrics = VALID_METRICS, resultText = 'All done' } = {}) {
 		const workdir = tempDir('eval-records-');
