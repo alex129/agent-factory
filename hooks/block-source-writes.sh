@@ -6,6 +6,7 @@
 # One exception to the Bash rule: a command that is exactly one quoted-heredoc write into .agent-runs/
 # (first line `cat > .agent-runs/<name>.md <<'WORD'` or `>>`, <name> only letters, digits, `_`, `.` and `-` with no `..`, last line exactly WORD, no earlier line equal to WORD) passes.
 # Another: a redirection ` > .agent-runs/verify_<change>_final<K>_<suite>.log` (optionally followed by ` 2>&1`) is not counted as a write.
+# Another: a write of exactly one file tasks/<name>.md (quoted heredoc or ` > ` / ` >> ` redirection) is not counted as a write; the redirection form is not counted unless the command contains `cd ` or `pushd `.
 
 INPUT=$(cat)
 if [ -n "${1:-}" ]; then
@@ -20,10 +21,10 @@ PATCH=$(echo "$INPUT" | jq -r '.tool_input.patch // empty')
 is_progress_heredoc() {
   local first=${CMD%%$'\n'*} last=${CMD##*$'\n'} body word
   [ "$first" != "$CMD" ] || return 1
-  local single="^cat >>? \\.agent-runs/[A-Za-z0-9_.-]+\\.md <<'([A-Za-z_][A-Za-z0-9_]*)'\$"
-  local double="^cat >>? \\.agent-runs/[A-Za-z0-9_.-]+\\.md <<\"([A-Za-z_][A-Za-z0-9_]*)\"\$"
+  local single="^cat >>? (\\.agent-runs|tasks)/[A-Za-z0-9_.-]+\\.md <<'([A-Za-z_][A-Za-z0-9_]*)'\$"
+  local double="^cat >>? (\\.agent-runs|tasks)/[A-Za-z0-9_.-]+\\.md <<\"([A-Za-z_][A-Za-z0-9_]*)\"\$"
   if [[ $first =~ $single ]] || [[ $first =~ $double ]]; then
-    word=${BASH_REMATCH[1]}
+    word=${BASH_REMATCH[2]}
   else
     return 1
   fi
@@ -66,6 +67,9 @@ names_code_root() {
 if [ -n "$CMD" ]; then
   if names_code_root "$CMD"; then
     SCAN=$(echo "$CMD" | sed -E 's# > \.agent-runs/verify_[A-Za-z0-9_-]+_final[0-9]+_[A-Za-z0-9_-]+\.log( 2>&1)?( |$)# #g')
+    if ! echo "$CMD" | grep -E '(^|[^A-Za-z0-9_])(cd|pushd)\s' > /dev/null; then
+      SCAN=$(echo "$SCAN" | sed -E 's# >>? tasks/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.md( |$)# #g')
+    fi
     if [ "$ROOT_BINDING" -eq 1 ]; then
       SCAN=$(echo "$SCAN" | sed -E 's# >>? \.agent-runs/[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*( |$)# #g')
     fi
