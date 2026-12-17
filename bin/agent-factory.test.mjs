@@ -1232,6 +1232,15 @@ describe('init completing a migrated binding from its answers', () => {
 		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), migrated);
 	});
 
+	test('should ask nothing and apply no answers when a non-interactive init runs over a binding lacking the operations', async () => {
+		const root = createMigratedProject();
+		const migrated = readText(root, 'harness/project.yaml');
+		const prompter = scriptedPrompter();
+		await init({ projectRoot: root, from: PACKAGE_DIR, reporter: { ...interactiveReporterStub(), interactive: false }, prompter });
+		assert.deepEqual(prompter.asked, []);
+		assert.equal(readText(root, '.agent-factory/previous/harness/project.yaml'), migrated);
+	});
+
 	test('should write a file tracker when a fresh init answers none', async () => {
 		const root = createFreshProject();
 		const prompter = scriptedPrompter([
