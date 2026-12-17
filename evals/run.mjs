@@ -660,7 +660,33 @@ async function evaluateRep({ commit, caseId, rep, model, timeout, resume, launch
 	}
 }
 
-export async function main(argv, launcher = claudeLauncher, prepare = prepareWorkdir) {
+export async function prepareRun({ commit, caseIds, reps, model, repo, now, install, build }) {
+	throw new Error('not implemented');
+}
+
+export async function gradeRun({ runId, baseline, repo, install }) {
+	throw new Error('not implemented');
+}
+
+export function gradeRep({ caseId, caseDir, workdir }) {
+	throw new Error('not implemented');
+}
+
+export function readRunRecords(workdir) {
+	throw new Error('not implemented');
+}
+
+const USAGE = 'usage: node evals/run.mjs <prepare|grade> [options]';
+
+export async function main(argv, deps = {}, legacyPrepare = prepareWorkdir) {
+	const [subcommand, ...rest] = argv;
+	if (subcommand === 'prepare') return prepareRun({ ...deps, argv: rest });
+	if (subcommand === 'grade') return gradeRun({ ...deps, argv: rest });
+	if (subcommand === undefined || !subcommand.startsWith('--')) throw new Error(USAGE);
+	return legacyMain(argv, typeof deps === 'function' ? deps : claudeLauncher, legacyPrepare);
+}
+
+async function legacyMain(argv, launcher, prepare) {
 	const { values } = parseArgs({
 		args: argv,
 		options: {
