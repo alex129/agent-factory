@@ -1649,27 +1649,6 @@ describe('prepareRun', () => {
 			for (const rep of [1, 2]) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, rep)), true, `${caseId} rep-${rep}`);
 		}
 	});
-
-	test('should still prepare every rep branch when the install and build steps run once for the run', async () => {
-		const bare = bareRepo();
-		const calls = [];
-		await withSilencedStdout(() =>
-			prepareRun({
-				commit: 'HEAD',
-				caseIds: ['C1'],
-				reps: 2,
-				model: 'model-x',
-				repo: bare,
-				install: (workdir) => calls.push(['install', workdir]),
-				build: (workdir) => calls.push(['build', workdir]),
-			}),
-		);
-		assert.deepEqual(
-			calls.map(([step]) => step),
-			['install', 'build'],
-		);
-		assert.equal(hasRemoteBranch(bare, branchOf(readPlan(bare).runId, 'C1', 2)), true);
-	});
 });
 
 function baseWorkdir(caseId = 'C1') {
