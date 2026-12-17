@@ -1585,6 +1585,14 @@ test('block-source-writes should keep blocking other code-root writes next to th
 	assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash('echo x > services/a.ts'), BLOCK, 'fixture root leader');
 });
 
+test('block-source-writes should block an append to a tasks subpath and a tasks write chained with a code write when the binding code root is the repository root', () => {
+	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
+	for (const command of ['echo x >> tasks/a/b.md', 'echo x > tasks/EVAL-1.md && echo y > src/a.ts', 'echo x > tasks/EVAL-1.md; echo y >> src/a.ts']) {
+		assertWithEnv(rootEnv, 'block-source-writes.sh', bash(command), BLOCK, `root: ${command}`);
+		assertWithEnv(rootEnv, 'block-source-writes.sh leader', bash(command), BLOCK, `root leader: ${command}`);
+	}
+});
+
 test('block-source-writes should allow a patch into progress files when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	assertWithEnv(rootEnv, 'block-source-writes.sh', patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch into .agent-runs');
