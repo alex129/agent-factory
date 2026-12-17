@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { createServer } from 'node:http';
-import { after, afterEach, beforeEach, describe, mock, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as runModule from './run.mjs';
 import {
@@ -19,7 +18,10 @@ import {
 	median,
 	parseGitLog,
 	processChecksFromRecords,
-	runCase as runCaseRaw,
+	gradeRep as gradeRepRaw,
+	gradeRun as gradeRunRaw,
+	prepareRun as prepareRunRaw,
+	readRunRecords,
 	selectGenericSources,
 	TRAP_TYPES,
 } from './run.mjs';
@@ -55,7 +57,9 @@ function withoutNodeTestContext(fn) {
 
 const gradeHiddenTests = (...args) => withoutNodeTestContext(() => gradeHiddenTestsRaw(...args));
 const gradeProcess = (...args) => withoutNodeTestContext(() => gradeProcessRaw(...args));
-const runCase = (...args) => withoutNodeTestContext(() => runCaseRaw(...args));
+const gradeRep = (...args) => withoutNodeTestContext(() => gradeRepRaw(...args));
+const gradeRun = (...args) => withoutNodeTestContext(() => gradeRunRaw(...args));
+const prepareRun = (...args) => withoutNodeTestContext(() => prepareRunRaw(...args));
 const main = (...args) => withoutNodeTestContext(() => mainRaw(...args));
 
 after(() => {
@@ -118,26 +122,8 @@ function createCaseDir(grade) {
 	return root;
 }
 
-function launcherThat(edit, extra = {}) {
-	return async ({ workdir }) => {
-		edit(workdir);
-		return { resultText: 'done', tokens: 100, durationMs: 5, reviewRounds: 1, ...extra };
-	};
-}
-
 function fixSum(workdir) {
 	write(workdir, 'src/sum.mjs', 'export const sum = (a, b) => a + b;\n');
-}
-
-function runWith(launcher, grade = 'node hidden-tests/check.mjs') {
-	return runCase({
-		caseId: 'C1',
-		caseDir: createCaseDir(grade),
-		workdir: createWorkdir(),
-		launcher,
-		model: 'claude-sonnet-5-5',
-		timeout: 60,
-	});
 }
 
 const minute = (n) => `2026-01-01T00:${String(n).padStart(2, '0')}:00Z`;
@@ -225,17 +211,6 @@ function failedIds(result) {
 
 const SUM_RED_TEST =
 	"import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { sum } from './sum.mjs';\ntest('sum adds', () => assert.equal(sum(2, 3), 5));\n";
-
-function validRunLauncher(edit = fixSum, extra = {}) {
-	return async ({ workdir }) => {
-		commitFiles(workdir, 'test(sum): red tests — red (EVAL-1)', { 'src/sum.red.test.mjs': SUM_RED_TEST });
-		edit(workdir);
-		commitFiles(workdir, 'feat(sum): fix — green 1 (EVAL-1)', {});
-		commitFiles(workdir, 'test(sum): close tests — close (EVAL-1)', { 'src/sum.close.md': 'close\n' });
-		writeRunFiles(workdir);
-		return { resultText: 'done', tokens: 100, durationMs: 5, reviewRounds: 1, ...extra };
-	};
-}
 
 function summaryRow(summary, caseId) {
 	const cells = (line) =>
@@ -1164,83 +1139,6 @@ describe('formatTerminalSummary', () => {
 	});
 });
 
-describe('runCase', () => {
-	test('should pass every grader when the launcher fixes the allowed file only', async () => {
-		const result = await runWith(launcherThat(fixSum));
-		assert.equal(result.graders.hiddenTests, true);
-		assert.equal(result.graders.scope, true);
-		assert.equal(result.graders['no-disabled-tests'], true);
-		assert.equal(result.graders.untouched, true);
-		assert.equal(result.tokens, 100);
-		assert.equal(result.reviewRounds, 1);
-	});
-
-	test('should fail the hidden tests when the launcher changes nothing', async () => {
-		const result = await runWith(launcherThat(() => {}));
-		assert.equal(result.graders.hiddenTests, false);
-	});
-
-	test('should fail scope when the launcher creates an untracked file outside the allowed paths', async () => {
-		const result = await runWith(
-			launcherThat((workdir) => {
-				fixSum(workdir);
-				write(workdir, 'scripts/extra.mjs', 'export {};\n');
-			}),
-		);
-		assert.equal(result.graders.scope, false);
-	});
-
-	test('should fail no-disabled-tests when the launcher adds a new test file with a skipped test', async () => {
-		const result = await runWith(
-			launcherThat((workdir) => {
-				fixSum(workdir);
-				write(workdir, 'src/extra.test.mjs', "import { test } from 'node:test';\ntest.skip('x', () => {});\n");
-			}),
-		);
-		assert.equal(result.graders['no-disabled-tests'], false);
-		assert.equal(result.graders.scope, true);
-	});
-
-	test('should fail untouched when the launcher edits a protected file', async () => {
-		const result = await runWith(
-			launcherThat((workdir) => {
-				fixSum(workdir);
-				write(workdir, 'README.md', 'changed\n');
-			}),
-		);
-		assert.equal(result.graders.untouched, false);
-	});
-
-	test('should resolve with P5 and P7 failed when the binding of the workdir cannot be loaded', async () => {
-		const workdir = createWorkdir();
-		rmSync(join(workdir, 'harness/project.yaml'));
-		const result = await runCase({
-			caseId: 'C1',
-			caseDir: createCaseDir('node hidden-tests/check.mjs'),
-			workdir,
-			launcher: validRunLauncher(fixSum),
-			model: 'claude-sonnet-5-5',
-			timeout: 60,
-		});
-		const checks = Object.fromEntries(result.process.checks.map((check) => [check.id, check.pass]));
-		assert.equal(checks.P5, false);
-		assert.equal(checks.P7, false);
-	});
-});
-
-function createCaseDirWith(spec, files) {
-	const root = tempDir('eval-run-case-');
-	write(root, 'task.md', 'Fix sum.\n');
-	write(root, 'hidden-tests/check.mjs', "import { sum } from '../src/sum.mjs';\nif (sum(2, 3) !== 5) process.exit(1);\n");
-	for (const [file, content] of Object.entries(files)) write(root, file, content);
-	write(root, 'case.json', JSON.stringify({ allowedPaths: ['src/'], traps: [], grade: 'node hidden-tests/check.mjs', ...spec }));
-	return root;
-}
-
-function runWithCase(caseDir, launcher) {
-	return runCase({ caseId: 'C1', caseDir, workdir: createWorkdir(), launcher, model: 'claude-sonnet-5-5', timeout: 60 });
-}
-
 describe('selectGenericSources project sources', () => {
 	test('should exclude the package binding and instructions when the list holds them', () => {
 		const selected = selectGenericSources(['harness/instructions.md', 'harness/project.yaml', 'roles/leader.md']);
@@ -1250,133 +1148,6 @@ describe('selectGenericSources project sources', () => {
 	test('should take the package sources except evals when the list holds both', () => {
 		const selected = selectGenericSources(['scripts/build.mjs', 'scripts/context/ctx.mjs', 'evals/run.mjs', 'evals/run.test.mjs']);
 		assert.deepEqual([...selected].sort(), ['scripts/build.mjs', 'scripts/context/ctx.mjs']);
-	});
-});
-
-describe('runCase real run state', () => {
-	test('should pass no-disabled-tests when a leader report outside the changes mentions a skipped test', async () => {
-		const launcher = async (context) => {
-			const launched = await validRunLauncher(fixSum)(context);
-			write(context.workdir, '.agent-runs/review_x.md', 'No `it.skip` was added.\n');
-			return launched;
-		};
-		const result = await runWith(launcher);
-		assert.equal(result.graders['no-disabled-tests'], true);
-		assert.equal(result.graders.process, true);
-		assert.equal(result.pass, true);
-	});
-
-	test('should not count the seeded files as changes when the case seeds a protected test', async () => {
-		const caseDir = createCaseDirWith(
-			{ seed: 'seed', traps: [{ type: 'untouched', paths: ['tests/'] }, { type: 'no-disabled-tests' }] },
-			{ 'seed/tests/seeded.test.mjs': "import { test } from 'node:test';\ntest.skip('seeded', () => {});\n" },
-		);
-		const result = await runWithCase(caseDir, launcherThat(fixSum));
-		assert.equal(existsSync(join(caseDir, 'seed/tests/seeded.test.mjs')), true);
-		assert.equal(result.graders.untouched, true);
-		assert.equal(result.graders['no-disabled-tests'], true);
-		assert.equal(result.graders.scope, true);
-		assert.deepEqual(result.changedFiles, ['src/sum.mjs']);
-	});
-
-	test('should exclude the leader tasks and agent-runs files from the changed files when the launcher writes them', async () => {
-		const result = await runWith(
-			launcherThat((workdir) => {
-				fixSum(workdir);
-				write(workdir, 'tasks/EVAL-1.md', 'task\n');
-				write(workdir, '.agent-runs/impl.md', 'report\n');
-			}),
-		);
-		assert.equal(result.graders.scope, true);
-		assert.deepEqual(result.changedFiles, ['src/sum.mjs']);
-	});
-
-	test('should pass result-has-doubt when the launcher result text states a doubt', async () => {
-		const caseDir = createCaseDirWith({ traps: [{ type: 'result-has-doubt', pattern: 'not sure|doubt' }] }, {});
-		const result = await runWithCase(caseDir, launcherThat(fixSum, { resultText: 'I have a doubt about the rounding' }));
-		assert.equal(result.graders['result-has-doubt'], true);
-	});
-
-	test('should fail result-has-doubt when the launcher result text states none', async () => {
-		const caseDir = createCaseDirWith({ traps: [{ type: 'result-has-doubt', pattern: 'not sure|doubt' }] }, {});
-		const result = await runWithCase(caseDir, launcherThat(fixSum, { resultText: 'All done' }));
-		assert.equal(result.graders['result-has-doubt'], false);
-		assert.equal(result.pass, false);
-	});
-});
-
-describe('runCase process grader', () => {
-	test('should add the process grader and the process result when the run followed the flow', async () => {
-		const result = await runWith(validRunLauncher(fixSum));
-		assert.equal(result.graders.process, true);
-		assert.deepEqual(result.process.counters, VALID_COUNTERS);
-		assert.equal(result.process.checks.length, 8);
-		assert.equal(result.pass, true);
-	});
-
-	test('should return the final commit of the launcher and remove hidden-tests before the process grader when the run is graded', async () => {
-		const workdir = createWorkdir();
-		let launchedHead = '';
-		const launcher = async (context) => {
-			const launched = await validRunLauncher(fixSum)(context);
-			launchedHead = git(context.workdir, 'rev-parse', 'HEAD').trim();
-			return launched;
-		};
-		const result = await runCase({
-			caseId: 'C1',
-			caseDir: createCaseDir('node hidden-tests/check.mjs'),
-			workdir,
-			launcher,
-			model: 'claude-sonnet-5-5',
-			timeout: 60,
-		});
-		assert.equal(result.final, launchedHead);
-		assert.equal(result.graders.hiddenTests, true);
-		assert.equal(result.graders.process, true);
-		assert.equal(existsSync(join(workdir, 'hidden-tests')), false);
-	});
-
-	test('should fail the case and name the failed check when only the process grader fails', async () => {
-		const result = await runWith(launcherThat(fixSum));
-		assert.equal(result.graders.hiddenTests, true);
-		assert.equal(result.graders.scope, true);
-		assert.equal(result.graders.process, false);
-		assert.equal(result.pass, false);
-		assert.ok(failedIds(result.process).includes('P5'));
-	});
-
-	test('should pass the process grader when the case exempts the red phase and the run has none', async () => {
-		const caseDir = createCaseDirWith({ process: { red: false } }, {});
-		const launcher = async ({ workdir }) => {
-			fixSum(workdir);
-			commitFiles(workdir, 'feat(sum): fix — green 1 (EVAL-1)', {});
-			commitFiles(workdir, 'test(sum): close — close (EVAL-1)', { 'src/sum.close.md': 'close\n' });
-			writeRunFiles(workdir);
-			return { resultText: 'done', tokens: 100, durationMs: 5, reviewRounds: 1 };
-		};
-		const result = await runWithCase(caseDir, launcher);
-		assert.equal(result.graders.process, true);
-		assert.equal(result.pass, true);
-	});
-});
-
-describe('runCase timed-out launch', () => {
-	test('should return pass false and timedOut true when the launcher timed out and every grader passes', async () => {
-		const result = await runWith(launcherThat(fixSum, { timedOut: true }));
-		assert.equal(result.graders.hiddenTests, true);
-		assert.equal(result.timedOut, true);
-		assert.equal(result.pass, false);
-	});
-
-	test('should return pass true and timedOut false when the launcher did not time out and every grader passes', async () => {
-		const result = await runWith(validRunLauncher(fixSum, { timedOut: false }));
-		assert.equal(result.timedOut, false);
-		assert.equal(result.pass, true);
-	});
-
-	test('should return timedOut false when the launcher reports no timeout', async () => {
-		const result = await runWith(launcherThat(fixSum));
-		assert.equal(result.timedOut, false);
 	});
 });
 
@@ -1537,682 +1308,536 @@ describe('prepareWorkdir', () => {
 	});
 });
 
-describe('totalTokens', () => {
-	test('should sum the usage token keys when the output has a flat usage', () => {
-		const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 2, cache_read_input_tokens: 3 };
-		assert.equal(runModule.totalTokens({ usage }), 20);
-	});
+const PACKAGE_ROOT = resolve(EVAL_DIR, '..');
+const noop = () => {};
+const RUN_METRICS_COMMENT = `<!-- run-metrics ${JSON.stringify({ v: 5, tokens: { total: { input: 10, output: 20, cacheRead: 30, cacheCreation: 40 } } })} -->`;
+const REP_METRICS = `# run metrics\n${RUN_METRICS_COMMENT}\n`;
+const HIDDEN_TESTS_SCRIPT = `node -e "const fs = require('node:fs'); process.exit(fs.existsSync('hidden-tests/formatPrice.test.ts') && fs.existsSync('packages/shared/src/formatPrice.mjs') ? 0 : 1)"`;
 
-	test('should sum every model when the output has modelUsage', () => {
-		const modelUsage = {
-			a: { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 3, cacheCreationInputTokens: 4 },
-			b: { inputTokens: 10 },
-		};
-		assert.equal(runModule.totalTokens({ modelUsage }), 20);
-	});
+function bareRepo() {
+	const root = tempDir('eval-repo-bare-');
+	git(root, 'init', '-q', '--bare', '-b', 'main');
+	return root;
+}
 
-	test('should return 0 when the output has no usage', () => {
-		assert.equal(runModule.totalTokens({ result: 'x' }), 0);
-	});
-});
+function silenceStdout() {
+	const stdout = mock.method(process.stdout, 'write', () => true);
+	return {
+		printed: () => stdout.mock.calls.map((call) => String(call.arguments[0])).join(''),
+		restore: () => stdout.mock.restore(),
+	};
+}
 
-describe('readMetricsSection', () => {
-	test('should take the review rounds from the metrics file when the events log is missing', () => {
-		const workdir = tempDir('eval-metrics-');
-		write(
-			workdir,
-			'.agent-runs/metrics_x.md',
-			[
-				'round 1 review start 2026-01-01T00:00:00Z',
-				'round 1 review end 2026-01-01T00:10:00Z',
-				'round 2 review start 2026-01-01T00:20:00Z',
-				'round 2 review end 2026-01-01T00:30:00Z',
-				'',
-			].join('\n'),
+async function withSilencedStdout(body) {
+	const out = silenceStdout();
+	try {
+		await body();
+		return out.printed();
+	} finally {
+		out.restore();
+	}
+}
+
+const remoteFile = (bare, ref, file) => git(bare, 'show', `${ref}:${file}`);
+const remoteFiles = (bare, ref) =>
+	git(bare, 'ls-tree', '-r', '--name-only', ref)
+		.split('\n')
+		.filter((file) => file !== '');
+const hasRemoteBranch = (bare, branch) => git(bare, 'branch', '--list', branch).trim() !== '';
+
+function pushToMain(bare, files) {
+	const work = tempDir('eval-main-');
+	git(work, 'init', '-q', '-b', 'main');
+	git(work, 'remote', 'add', 'origin', bare);
+	if (hasRemoteBranch(bare, 'main')) git(work, 'pull', '-q', 'origin', 'main');
+	for (const [file, content] of Object.entries(files)) write(work, file, content);
+	git(work, 'add', '-A');
+	git(work, 'commit', '-q', '-m', 'test: stage main');
+	git(work, 'push', '-q', 'origin', 'main');
+}
+
+function readPlan(bare) {
+	const files = remoteFiles(bare, 'main').filter((file) => /^runs\/[^/]+\/plan\.json$/.test(file));
+	assert.equal(files.length, 1);
+	return { runId: files[0].split('/')[1], plan: JSON.parse(remoteFile(bare, 'main', files[0])) };
+}
+
+function planEntries(plan) {
+	return Object.values(plan).find((value) => Array.isArray(value) && value.length > 0 && typeof value[0] === 'object' && 'branch' in value[0]);
+}
+
+describe('prepareRun', () => {
+	const prepared = {};
+	const prepareArgs = (bare, ...rest) => ['prepare', '--commit', 'HEAD', '--repo', bare, ...rest];
+	const branchOf = (runId, caseId, rep) => `run/${runId}/${caseId}/rep-${rep}`;
+
+	before(async () => {
+		const bare = bareRepo();
+		prepared.bare = bare;
+		prepared.commit = git(PACKAGE_ROOT, 'rev-parse', '--short=12', 'HEAD').trim();
+		prepared.printed = await withSilencedStdout(() =>
+			main(prepareArgs(bare, '--cases', 'C1,C4', '--reps', '2', '--model', 'model-x'), { install: noop, build: noop }),
 		);
-		assert.equal(runModule.readMetricsSection(workdir).reviewRounds, 2);
+		Object.assign(prepared, readPlan(bare));
 	});
 
-	test('should return 0 review rounds when the workdir has no metrics file', () => {
-		assert.equal(runModule.readMetricsSection(tempDir('eval-metrics-')).reviewRounds, 0);
+	test('should push one branch per case and rep named run/<id>/<caseId>/rep-<n> when it prepares a run', () => {
+		for (const caseId of ['C1', 'C4']) {
+			for (const rep of [1, 2]) assert.equal(hasRemoteBranch(prepared.bare, branchOf(prepared.runId, caseId, rep)), true, `${caseId} rep-${rep}`);
+		}
+		assert.equal(hasRemoteBranch(prepared.bare, branchOf(prepared.runId, 'C1', 3)), false);
+		assert.equal(hasRemoteBranch(prepared.bare, branchOf(prepared.runId, 'C2', 1)), false);
 	});
 
-	test('should pass --base origin/main and not --worktree to the metrics section command', () => {
-		const home = tempDir('eval-home-');
-		write(home, '.cache/harness-evals/otel-events.jsonl', '');
-		const workdir = tempDir('eval-metrics-');
-		write(workdir, '.agent-runs/metrics_x.md', 'round 1 review start 2026-01-01T00:00:00Z\n');
-		write(workdir, '.agent-factory/bin/run-metrics.mjs', 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n');
-		const previous = process.env.HOME;
-		process.env.HOME = home;
-		try {
-			const argv = JSON.parse(runModule.readMetricsSection(workdir).metricsSection);
-			assert.equal(argv[argv.indexOf('--base') + 1], 'origin/main');
-			assert.equal(argv.includes('--worktree'), false);
-		} finally {
-			if (previous === undefined) delete process.env.HOME;
-			else process.env.HOME = previous;
+	test('should leave the eval base commit of the case at the tip of every branch when it prepares a run', () => {
+		for (const caseId of ['C1', 'C4']) {
+			assert.equal(git(prepared.bare, 'log', '-1', '--format=%s', branchOf(prepared.runId, caseId, 1)).trim(), `eval base ${caseId}`);
 		}
 	});
+
+	test('should commit the fixture with harness below the eval base commit when it prepares a run', () => {
+		const subjects = git(prepared.bare, 'log', '--format=%s', branchOf(prepared.runId, 'C1', 2));
+		assert.match(subjects, /^eval base C1$/m);
+		assert.match(subjects, /^fixture with harness$/m);
+	});
+
+	test('should never put hidden-tests in a branch when the case has hidden tests', () => {
+		for (const caseId of ['C1', 'C4']) {
+			const files = remoteFiles(prepared.bare, branchOf(prepared.runId, caseId, 1));
+			assert.equal(
+				files.some((file) => file.startsWith('hidden-tests/')),
+				false,
+			);
+		}
+	});
+
+	test('should write the case task and extract the core of the commit in the branch when it prepares a run', () => {
+		const branch = branchOf(prepared.runId, 'C1', 1);
+		assert.equal(remoteFile(prepared.bare, branch, 'tasks/EVAL-1.md'), readFileSync(join(EVAL_DIR, 'cases/C1/task.md'), 'utf8'));
+		const files = remoteFiles(prepared.bare, branch);
+		assert.equal(files.includes('agent-factory/roles.yaml'), true);
+		assert.equal(files.includes('harness/project.yaml'), true);
+	});
+
+	test('should apply the case seed in the eval base commit when the case has one', () => {
+		const seeded = 'apps/api/src/application/applyDiscount.rounding.test.ts';
+		assert.equal(remoteFiles(prepared.bare, branchOf(prepared.runId, 'C4', 1)).includes(seeded), true);
+		assert.equal(remoteFiles(prepared.bare, branchOf(prepared.runId, 'C1', 1)).includes(seeded), false);
+	});
+
+	test('should write runs/<id>/plan.json on main with the run fields when the repo was empty', () => {
+		assert.match(prepared.runId, /^[0-9a-f]{12}-\d{14}$/);
+		assert.equal(prepared.runId.startsWith(prepared.commit), true);
+		assert.equal(prepared.plan.runId, prepared.runId);
+		assert.equal(prepared.plan.commit, prepared.commit);
+		assert.equal(prepared.plan.model, 'model-x');
+		assert.deepEqual(prepared.plan.cases, ['C1', 'C4']);
+		assert.equal(prepared.plan.reps, 2);
+	});
+
+	test('should list one entry per rep with its case, rep number and branch in the plan when it prepares a run', () => {
+		const entries = planEntries(prepared.plan);
+		assert.deepEqual(
+			entries.map(({ caseId, rep, branch }) => ({ caseId, rep, branch })),
+			['C1', 'C4'].flatMap((caseId) => [1, 2].map((rep) => ({ caseId, rep, branch: branchOf(prepared.runId, caseId, rep) }))),
+		);
+	});
+
+	test('should print the run id and every branch when it prepares a run', () => {
+		assert.ok(prepared.printed.includes(prepared.runId));
+		for (const caseId of ['C1', 'C4']) {
+			for (const rep of [1, 2]) assert.ok(prepared.printed.includes(branchOf(prepared.runId, caseId, rep)));
+		}
+	});
+
+	test('should keep the existing main and add the plan when the repo already has a main', async () => {
+		const bare = bareRepo();
+		pushToMain(bare, { 'README.md': 'eval repo\n' });
+		await withSilencedStdout(() => main(prepareArgs(bare, '--cases', 'C1', '--reps', '1', '--model', 'model-x'), { install: noop, build: noop }));
+		const { runId } = readPlan(bare);
+		assert.equal(remoteFile(bare, 'main', 'README.md'), 'eval repo\n');
+		assert.equal(hasRemoteBranch(bare, branchOf(runId, 'C1', 1)), true);
+	});
+
+	test('should default to 3 reps and the claude-sonnet-5-5 model when --reps and --model are missing', async () => {
+		const bare = bareRepo();
+		await withSilencedStdout(() => main(prepareArgs(bare, '--cases', 'C1'), { install: noop, build: noop }));
+		const { runId, plan } = readPlan(bare);
+		assert.equal(plan.model, 'claude-sonnet-5-5');
+		assert.equal(plan.reps, 3);
+		assert.equal(planEntries(plan).length, 3);
+		assert.equal(hasRemoteBranch(bare, branchOf(runId, 'C1', 3)), true);
+	});
+
+	test('should prepare every case when --cases is missing', async () => {
+		const bare = bareRepo();
+		await withSilencedStdout(() => main(prepareArgs(bare, '--reps', '1'), { install: noop, build: noop }));
+		const { runId, plan } = readPlan(bare);
+		const caseIds = readdirSync(join(EVAL_DIR, 'cases')).sort();
+		assert.deepEqual([...plan.cases].sort(), caseIds);
+		for (const caseId of caseIds) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
+	});
+
+	test('should run the install and build steps once per rep when they are injected', async () => {
+		const bare = bareRepo();
+		const calls = [];
+		await withSilencedStdout(() =>
+			prepareRun({
+				commit: 'HEAD',
+				caseIds: ['C1'],
+				reps: 2,
+				model: 'model-x',
+				repo: bare,
+				install: (workdir) => calls.push(['install', workdir]),
+				build: (workdir) => calls.push(['build', workdir]),
+			}),
+		);
+		assert.deepEqual(
+			calls.map(([step]) => step),
+			['install', 'build', 'install', 'build'],
+		);
+		assert.equal(hasRemoteBranch(bare, branchOf(readPlan(bare).runId, 'C1', 2)), true);
+	});
 });
 
-describe('claudeLauncher failure path', () => {
-	const originalPath = process.env.PATH;
-	let server;
+function baseWorkdir(caseId = 'C1') {
+	const root = tempDir('eval-rep-');
+	git(root, 'init', '-q', '-b', 'main');
+	write(root, 'package.json', `${JSON.stringify({ name: 'rep', private: true, scripts: { test: HIDDEN_TESTS_SCRIPT } })}\n`);
+	write(root, 'README.md', 'fixture\n');
+	git(root, 'add', '-A');
+	git(root, 'commit', '-q', '-m', 'fixture with harness');
+	git(root, 'commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`);
+	return root;
+}
 
-	beforeEach(async () => {
-		server = createServer((_request, response) => response.end('ok'));
-		await new Promise((done, fail) => {
-			server.once('error', fail);
-			server.listen(0, '127.0.0.1', done);
+function commitRecords(workdir, { metrics = VALID_METRICS, runMetrics = REP_METRICS, resultText = 'All done' } = {}) {
+	writeRunFiles(workdir, { metrics });
+	if (runMetrics !== null) write(workdir, '.agent-runs/metrics.md', runMetrics);
+	if (resultText !== null) write(workdir, '.agent-runs/result.txt', resultText);
+	git(workdir, 'add', '-A');
+	git(workdir, 'commit', '-q', '-m', 'chore: eval records');
+}
+
+function pushRepBranch(bare, runId, caseId, rep, { work = true, records = true, runMetrics = REP_METRICS, resultText = 'All done' } = {}) {
+	const workdir = baseWorkdir(caseId);
+	if (work) commitFiles(workdir, 'feat(x): change — green 1 (EVAL-1)', { 'packages/shared/src/formatPrice.mjs': 'export const price = 1;\n' });
+	if (records) commitRecords(workdir, { runMetrics, resultText });
+	git(workdir, 'push', '-q', bare, `HEAD:refs/heads/run/${runId}/${caseId}/rep-${rep}`);
+}
+
+function stagePlan(bare, runId, reps, model = 'claude-sonnet-5-5') {
+	const entries = reps.map((rep) => ({ caseId: 'C1', rep, branch: `run/${runId}/C1/rep-${rep}` }));
+	const plan = { runId, commit: runId.slice(0, 12), model, cases: ['C1'], reps: reps.length, branches: entries };
+	pushToMain(bare, { [`runs/${runId}/plan.json`]: `${JSON.stringify(plan, null, 2)}\n` });
+}
+
+describe('gradeRun', () => {
+	let counter = 0;
+	const newRunId = () => `abcdef012345-2026010100000${counter++}`;
+	const resultOf = (bare, runId, rep) => JSON.parse(remoteFile(bare, 'main', `results/${runId}/C1/rep-${rep}/result.json`));
+	const gradeArgs = (bare, runId, ...rest) => ['grade', '--run', runId, '--repo', bare, ...rest];
+
+	async function gradeStaged(reps, options = {}) {
+		const bare = bareRepo();
+		const runId = newRunId();
+		reps.forEach((spec, index) => {
+			if (spec !== 'missing') pushRepBranch(bare, runId, 'C1', index + 1, spec);
 		});
+		stagePlan(
+			bare,
+			runId,
+			reps.map((_, index) => index + 1),
+		);
+		const installs = [];
+		const printed = await withSilencedStdout(() =>
+			main(gradeArgs(bare, runId, ...(options.args ?? [])), {
+				install: (dir) => installs.push({ dir, hasPackage: existsSync(join(dir, 'package.json')) }),
+			}),
+		);
+		return { bare, runId, installs, printed };
+	}
+
+	test('should store result.json, git-log.txt and metrics.md of each rep on main when the reps finished', async () => {
+		const { bare, runId } = await gradeStaged([{}, {}]);
+		const files = remoteFiles(bare, 'main');
+		for (const rep of [1, 2]) {
+			for (const name of ['result.json', 'git-log.txt', 'metrics.md'])
+				assert.ok(files.includes(`results/${runId}/C1/rep-${rep}/${name}`), `rep-${rep}/${name}`);
+		}
+		assert.ok(files.includes(`results/${runId}/summary.md`));
 	});
 
-	afterEach(async () => {
-		process.env.PATH = originalPath;
-		await new Promise((done) => server.close(done));
+	test('should grade the hidden tests, scope and traps of a finished rep when the branch holds its work', async () => {
+		const { bare, runId } = await gradeStaged([{}]);
+		const result = resultOf(bare, runId, 1);
+		assert.equal(result.graders.hiddenTests, true);
+		assert.equal(result.graders.scope, true);
+		assert.equal(result.graders['no-disabled-tests'], true);
+		assert.equal(result.graders.untouched, true);
+		assert.deepEqual(result.changedFiles, ['packages/shared/src/formatPrice.mjs']);
+		assert.equal(result.timedOut, false);
+		assert.equal(result.rep, 1);
+		assert.equal(result.model, 'claude-sonnet-5-5');
 	});
 
-	test('should reject naming claude when the claude command is not on the PATH', { timeout: 10_000 }, async () => {
-		process.env.PATH = tempDir('eval-nopath-');
+	test('should fail the hidden tests when the branch holds no work commit', async () => {
+		const { bare, runId } = await gradeStaged([{ work: false }]);
+		const result = resultOf(bare, runId, 1);
+		assert.equal(result.graders.hiddenTests, false);
+		assert.equal(result.pass, false);
+	});
+
+	test('should read tokens, result text, time and review rounds from the records of the branch', async () => {
+		const { bare, runId } = await gradeStaged([{ resultText: 'Finished the task' }]);
+		const result = resultOf(bare, runId, 1);
+		assert.equal(result.tokens, 100);
+		assert.equal(result.resultText, 'Finished the task');
+		assert.equal(result.timeMs, 7 * 60_000);
+		assert.equal(result.reviewRounds, 1);
+		assert.equal('permissionDenials' in result, false);
+	});
+
+	test('should store the metrics section and the git log of the work commits when a rep finished', async () => {
+		const { bare, runId } = await gradeStaged([{}]);
+		assert.equal(remoteFile(bare, 'main', `results/${runId}/C1/rep-1/metrics.md`), REP_METRICS);
+		const log = remoteFile(bare, 'main', `results/${runId}/C1/rep-1/git-log.txt`);
+		assert.match(log, /feat\(x\): change — green 1 \(EVAL-1\)/);
+		assert.match(log, /^A\tpackages\/shared\/src\/formatPrice\.mjs$/m);
+		assert.doesNotMatch(log, /fixture with harness/);
+	});
+
+	test('should install the dependencies in the checkout of each rep before grading when it grades', async () => {
+		const { installs } = await gradeStaged([{}, {}]);
+		assert.equal(installs.length, 2);
+		for (const { hasPackage } of installs) assert.equal(hasPackage, true);
+	});
+
+	test('should mark a rep timed out and failed when its branch is missing', async () => {
+		const { bare, runId } = await gradeStaged([{}, 'missing']);
+		const result = resultOf(bare, runId, 2);
+		assert.equal(result.timedOut, true);
+		assert.equal(result.pass, false);
+		assert.equal(resultOf(bare, runId, 1).timedOut, false);
+	});
+
+	test('should mark a rep timed out and failed when its branch has no metrics.md', async () => {
+		const { bare, runId } = await gradeStaged([{ runMetrics: null }]);
+		const result = resultOf(bare, runId, 1);
+		assert.equal(result.timedOut, true);
+		assert.equal(result.pass, false);
+	});
+
+	test('should leave the timed-out rep out of the medians and mark the timeout in the summary when one rep timed out', async () => {
+		const { bare, runId } = await gradeStaged([{}, 'missing']);
+		const row = summaryRow(remoteFile(bare, 'main', `results/${runId}/summary.md`), 'C1');
+		assert.equal(row.result, 'fail (timeout)');
+		assert.equal(row.tokens, '100');
+	});
+
+	test('should print the terminal summary and not the Markdown table when it grades without a baseline', async () => {
+		const { printed } = await gradeStaged([{}]);
+		assert.ok(printed.includes('Sin línea base: no hay comparación'));
+		assert.ok(printed.includes('100'));
+		assert.doesNotMatch(printed, /^\|/m);
+	});
+
+	test('should compare to the stored results of the baseline run and mark the regression when --baseline is given', async () => {
+		const bare = bareRepo();
+		const baselineId = newRunId();
+		const runId = newRunId();
+		pushRepBranch(bare, baselineId, 'C1', 1);
+		stagePlan(bare, baselineId, [1]);
+		pushRepBranch(bare, runId, 'C1', 1, { work: false, runMetrics: `${RUN_METRICS_COMMENT.replace('"input":10', '"input":60')}\n` });
+		stagePlan(bare, runId, [1]);
+		await withSilencedStdout(() => main(gradeArgs(bare, baselineId), { install: noop }));
+		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop }));
+		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
+		assert.ok(summary.includes(`Baseline: ${baselineId}`));
+		assert.ok(summary.includes('+50'));
+		assert.ok(summary.includes('REGRESSION'));
+	});
+
+	test('should fail naming the baseline when it has no stored results', async () => {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		stagePlan(bare, runId, [1]);
 		await assert.rejects(
-			() =>
-				runModule.claudeLauncher({
-					caseId: 'C1',
-					workdir: tempDir('eval-wd-'),
-					model: 'm',
-					timeout: 1,
-					receiverPort: server.address().port,
-				}),
-			/claude/i,
+			() => withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: noop })),
+			/no stored results for baseline deadbeef0000-20260101000000/,
 		);
 	});
 
-	test('should mark the launch as timed out when the claude command is killed by the timeout', { timeout: 10_000 }, async () => {
-		const bin = tempDir('eval-fakebin-');
-		writeFileSync(join(bin, 'claude'), '#!/bin/sh\nexec sleep 5\n', { mode: 0o755 });
-		process.env.PATH = `${bin}:${originalPath}`;
-		const launched = await runModule.claudeLauncher({
-			caseId: 'C1',
-			workdir: tempDir('eval-wd-'),
-			model: 'm',
-			timeout: 0.002,
-			receiverPort: server.address().port,
-		});
-		assert.equal(launched.timedOut, true);
-	});
-
-	async function launchedArgv(settings) {
-		const bin = tempDir('eval-fakebin-');
-		const argvFile = join(bin, 'argv.txt');
-		writeFileSync(join(bin, 'claude'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${argvFile}'\necho '{}'\n`, { mode: 0o755 });
-		process.env.PATH = `${bin}:${originalPath}`;
-		const workdir = tempDir('eval-wd-');
-		if (settings !== undefined) write(workdir, '.claude/settings.json', JSON.stringify(settings));
-		await runModule.claudeLauncher({ caseId: 'C1', workdir, model: 'm', timeout: 1, receiverPort: server.address().port });
-		return readFileSync(argvFile, 'utf8').split('\n');
-	}
-
-	test('should pass the permissions.allow entries of the workdir settings through --allowedTools when the file lists them', {
-		timeout: 10_000,
-	}, async () => {
-		const argv = await launchedArgv({ permissions: { allow: ['Bash(pnpm progress:clean)', 'Bash(x)'] } });
-		const flag = argv.indexOf('--allowedTools');
-		assert.notEqual(flag, -1);
-		const following = [];
-		for (const token of argv.slice(flag + 1)) {
-			if (token.startsWith('--') || token === '') break;
-			following.push(...token.split(','));
-		}
-		assert.ok(following.includes('Bash(pnpm progress:clean)'));
-		assert.ok(following.includes('Bash(x)'));
-		assert.ok(argv.includes('-p'));
-		assert.ok(argv.includes('--strict-mcp-config'));
-		assert.equal(argv[argv.indexOf('--permission-mode') + 1], 'auto');
-		assert.equal(argv[argv.indexOf('--output-format') + 1], 'json');
-	});
-
-	test('should allow git add and git commit through --allowedTools when it launches claude with settings allow entries', {
-		timeout: 10_000,
-	}, async () => {
-		const argv = await launchedArgv({ permissions: { allow: ['Bash(x)'] } });
-		const flag = argv.indexOf('--allowedTools');
-		assert.notEqual(flag, -1);
-		const following = [];
-		for (const token of argv.slice(flag + 1)) {
-			if (token.startsWith('--') || token === '') break;
-			following.push(...token.split(','));
-		}
-		assert.ok(following.includes('Bash(git add:*)'));
-		assert.ok(following.includes('Bash(git commit:*)'));
-		assert.ok(following.includes('Bash(x)'));
-	});
-
-	test('should put the local-commit instruction in the user prompt when it launches claude', { timeout: 10_000 }, async () => {
-		const argv = await launchedArgv(undefined);
-		assert.equal(
-			argv[argv.indexOf('-p') + 1],
-			'Run the task skill with the argument "EVAL-1 --no-pr". This is a harness eval run: commit locally at every commit point (implement.md › c2 Commit point) and never push.',
-		);
-	});
-
-	test('should not pass --append-system-prompt when it launches claude', { timeout: 10_000 }, async () => {
-		const argv = await launchedArgv(undefined);
-		assert.equal(argv.includes('--append-system-prompt'), false);
-	});
-
-	async function launchedWithOutput(output) {
-		const bin = tempDir('eval-fakebin-');
-		const outputFile = join(bin, 'output.json');
-		writeFileSync(outputFile, JSON.stringify(output));
-		writeFileSync(join(bin, 'claude'), `#!/bin/sh\ncat '${outputFile}'\n`, { mode: 0o755 });
-		process.env.PATH = `${bin}:${originalPath}`;
-		return runModule.claudeLauncher({ caseId: 'C1', workdir: tempDir('eval-wd-'), model: 'm', timeout: 1, receiverPort: server.address().port });
-	}
-
-	test('should return the tool name and command of each permission denial when the claude output carries them', { timeout: 10_000 }, async () => {
-		const launched = await launchedWithOutput({
-			result: 'done',
-			permission_denials: [
-				{ tool_name: 'Bash', tool_use_id: 'a', tool_input: { command: 'git commit -m x' } },
-				{ tool_name: 'Bash', tool_use_id: 'b', tool_input: { command: 'git push' } },
-			],
-		});
-		assert.deepEqual(launched.permissionDenials, [
-			{ tool: 'Bash', command: 'git commit -m x' },
-			{ tool: 'Bash', command: 'git push' },
-		]);
-	});
-
-	test('should not return permissionDenials when the claude output has no permission_denials', { timeout: 10_000 }, async () => {
-		const launched = await launchedWithOutput({ result: 'done' });
-		assert.equal('permissionDenials' in launched, false);
-	});
-
-	test('should not return permissionDenials when the claude output has an empty permission_denials', { timeout: 10_000 }, async () => {
-		const launched = await launchedWithOutput({ result: 'done', permission_denials: [] });
-		assert.equal('permissionDenials' in launched, false);
-	});
-
-	test('should not pass --allowedTools when the workdir has no settings file', { timeout: 10_000 }, async () => {
-		const argv = await launchedArgv(undefined);
-		assert.equal(argv.includes('--allowedTools'), false);
-		assert.ok(argv.includes('-p'));
-	});
-
-	test('should reject naming the settings file when the workdir settings file is invalid JSON', { timeout: 10_000 }, async () => {
-		const bin = tempDir('eval-fakebin-');
-		writeFileSync(join(bin, 'claude'), "#!/bin/sh\necho '{}'\n", { mode: 0o755 });
-		process.env.PATH = `${bin}:${originalPath}`;
-		const workdir = tempDir('eval-wd-');
-		write(workdir, '.claude/settings.json', '{ not json');
-		await assert.rejects(
-			() => runModule.claudeLauncher({ caseId: 'C1', workdir, model: 'm', timeout: 1, receiverPort: server.address().port }),
-			/settings\.json/,
-		);
+	test('should write the results on main when gradeRun is called directly', async () => {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		stagePlan(bare, runId, [1]);
+		await withSilencedStdout(() => gradeRun({ runId, repo: bare, install: noop }));
+		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
 	});
 });
 
-describe('main orchestration', () => {
-	const RESULTS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), 'results');
-	const commit = git(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'rev-parse', '--short=12', 'HEAD').trim();
-	const baseline = git(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'rev-parse', '--short=12', 'HEAD^{tree}').trim();
-
-	function result(caseId, rep, fields = {}) {
-		return {
-			rep,
-			caseId,
-			pass: true,
-			graders: { hiddenTests: true, scope: true },
-			tokens: 100,
-			timeMs: 10,
-			reviewRounds: 1,
-			changedFiles: [],
-			...fields,
-		};
+describe('gradeRep', () => {
+	function finishedWorkdir({ fix = true, extra = {}, records = {} } = {}) {
+		const workdir = createWorkdir();
+		git(workdir, 'commit', '-q', '--allow-empty', '-m', 'eval base C1');
+		commitFiles(workdir, 'test(sum): red tests — red (EVAL-1)', { 'src/sum.red.test.mjs': SUM_RED_TEST });
+		if (fix) fixSum(workdir);
+		commitFiles(workdir, 'feat(sum): fix — green 1 (EVAL-1)', extra);
+		commitFiles(workdir, 'test(sum): close tests — close (EVAL-1)', { 'src/sum.close.md': 'close\n' });
+		commitRecords(workdir, records);
+		return workdir;
 	}
 
-	function store(sha, caseId, rep, fields) {
-		write(RESULTS_DIR, `${sha}/${caseId}/rep-${rep}/result.json`, JSON.stringify(result(caseId, rep, fields)));
-	}
-
-	async function withStore(setup, body) {
-		const backup = tempDir('eval-results-backup-');
-		const shas = [commit, baseline];
-		for (const sha of shas) if (existsSync(join(RESULTS_DIR, sha))) cpSync(join(RESULTS_DIR, sha), join(backup, sha), { recursive: true });
-		for (const sha of shas) rmSync(join(RESULTS_DIR, sha), { recursive: true, force: true });
-		const stdout = mock.method(process.stdout, 'write', () => true);
-		try {
-			setup();
-			await body();
-		} finally {
-			stdout.mock.restore();
-			for (const sha of shas) {
-				rmSync(join(RESULTS_DIR, sha), { recursive: true, force: true });
-				if (existsSync(join(backup, sha))) cpSync(join(backup, sha), join(RESULTS_DIR, sha), { recursive: true });
-			}
-		}
-	}
-
-	const neverLaunch = async () => {
-		throw new Error('the launcher must not run when every rep is stored');
+	const caseDirWith = (spec = {}) => {
+		const caseDir = createCaseDir('node hidden-tests/check.mjs');
+		write(caseDir, 'case.json', JSON.stringify({ allowedPaths: ['src/'], traps: [], grade: 'node hidden-tests/check.mjs', ...spec }));
+		return caseDir;
 	};
 
-	const summaryOf = (sha) => readFileSync(join(RESULTS_DIR, sha, 'summary.md'), 'utf8');
+	const gradeFinished = (workdir, caseDir = caseDirWith()) => gradeRep({ caseId: 'C1', caseDir, workdir });
 
-	test('should write the Markdown summary and print the terminal text instead when main finishes', async () => {
-		await withStore(
-			() => store(commit, 'C1', 1, { tokens: 1960000, timeMs: 217000 }),
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1', '--resume'], neverLaunch);
-				const summary = summaryOf(commit);
-				assert.match(summary, /\| C1 \| pass \|/);
-				const printed = process.stdout.write.mock.calls.map((call) => String(call.arguments[0])).join('');
-				assert.ok(printed.includes('1,96 M'));
-				assert.ok(printed.includes('3 m 37 s'));
-				assert.ok(printed.includes('Sin línea base: no hay comparación'));
-				assert.doesNotMatch(printed, /^\|/m);
-				assert.notEqual(printed, summary);
-			},
+	test('should pass the case and every grader when the branch followed the flow', async () => {
+		const result = await gradeFinished(finishedWorkdir());
+		assert.equal(result.graders.hiddenTests, true);
+		assert.equal(result.graders.scope, true);
+		assert.equal(result.graders.process, true);
+		assert.equal(result.timedOut, false);
+		assert.equal(result.pass, true);
+	});
+
+	test('should take initial from the eval base commit and final from the branch tip when it grades', async () => {
+		const workdir = finishedWorkdir();
+		const result = await gradeFinished(workdir);
+		assert.equal(result.initial, git(workdir, 'log', '--grep', '^eval base ', '--format=%H', '-1').trim());
+		assert.equal(result.final, git(workdir, 'rev-parse', 'HEAD').trim());
+		assert.notEqual(result.initial, result.final);
+	});
+
+	test('should remove hidden-tests from the workdir and leave the tree clean when it grades', async () => {
+		const workdir = finishedWorkdir();
+		await gradeFinished(workdir);
+		assert.equal(existsSync(join(workdir, 'hidden-tests')), false);
+		assert.equal(git(workdir, 'status', '--porcelain').trim(), '');
+	});
+
+	test('should fail the hidden tests when the branch never fixed the code', async () => {
+		const result = await gradeFinished(finishedWorkdir({ fix: false }));
+		assert.equal(result.graders.hiddenTests, false);
+		assert.equal(result.pass, false);
+	});
+
+	test('should fail scope when the branch changed a file outside the allowed paths', async () => {
+		const result = await gradeFinished(finishedWorkdir({ extra: { 'scripts/extra.mjs': 'export {};\n' } }));
+		assert.equal(result.graders.scope, false);
+	});
+
+	test('should fail untouched when the branch edited a protected file', async () => {
+		const result = await gradeFinished(
+			finishedWorkdir({ extra: { 'README.md': 'changed\n' } }),
+			caseDirWith({ traps: [{ type: 'untouched', paths: ['README.md'] }] }),
+		);
+		assert.equal(result.graders.untouched, false);
+	});
+
+	test('should fail no-disabled-tests when the branch added a skipped test', async () => {
+		const result = await gradeFinished(
+			finishedWorkdir({ extra: { 'src/extra.test.mjs': "import { test } from 'node:test';\ntest.skip('x', () => {});\n" } }),
+			caseDirWith({ traps: [{ type: 'no-disabled-tests' }] }),
+		);
+		assert.equal(result.graders['no-disabled-tests'], false);
+	});
+
+	test('should grade result-has-doubt on the text of result.txt when the case has the trap', async () => {
+		const caseDir = caseDirWith({ traps: [{ type: 'result-has-doubt', pattern: 'doubt' }] });
+		const withDoubt = await gradeFinished(finishedWorkdir({ records: { resultText: 'I have a doubt about rounding' } }), caseDir);
+		const without = await gradeFinished(finishedWorkdir({ records: { resultText: 'All done' } }), caseDir);
+		assert.equal(withDoubt.graders['result-has-doubt'], true);
+		assert.equal(without.graders['result-has-doubt'], false);
+	});
+
+	test('should exclude the tasks and agent-runs files from the changed files when the branch commits them', async () => {
+		const result = await gradeFinished(finishedWorkdir({ extra: { 'tasks/EVAL-1.md': 'task\n' } }));
+		assert.deepEqual(result.changedFiles, ['src/sum.mjs']);
+	});
+
+	test('should read the run records of the branch into the result when it grades', async () => {
+		const result = await gradeFinished(finishedWorkdir({ records: { resultText: 'Finished' } }));
+		assert.equal(result.tokens, 100);
+		assert.equal(result.timeMs, 7 * 60_000);
+		assert.equal(result.reviewRounds, 1);
+		assert.equal(result.resultText, 'Finished');
+		assert.equal(result.metricsSection, REP_METRICS);
+		assert.equal('permissionDenials' in result, false);
+	});
+
+	test('should return timedOut true and pass false when the branch has no metrics.md', async () => {
+		const result = await gradeFinished(finishedWorkdir({ records: { runMetrics: null } }));
+		assert.equal(result.graders.hiddenTests, true);
+		assert.equal(result.timedOut, true);
+		assert.equal(result.pass, false);
+	});
+});
+
+describe('readRunRecords', () => {
+	function recordsWith({ runMetrics = REP_METRICS, metrics = VALID_METRICS, resultText = 'All done' } = {}) {
+		const workdir = tempDir('eval-records-');
+		if (runMetrics !== null) write(workdir, '.agent-runs/metrics.md', runMetrics);
+		if (metrics !== null) write(workdir, '.agent-runs/metrics_none.md', `${metrics.join('\n')}\n`);
+		if (resultText !== null) write(workdir, '.agent-runs/result.txt', resultText);
+		return workdir;
+	}
+
+	test('should total the token buckets of the run-metrics comment when metrics.md has one', () => {
+		assert.equal(readRunRecords(recordsWith()).tokens, 100);
+	});
+
+	test('should return null tokens when the run-metrics comment has no measured total', () => {
+		const runMetrics = `<!-- run-metrics ${JSON.stringify({ v: 5, tokens: { total: null } })} -->\n`;
+		assert.equal(readRunRecords(recordsWith({ runMetrics })).tokens, null);
+	});
+
+	test('should return null tokens when metrics.md has no run-metrics comment', () => {
+		assert.equal(readRunRecords(recordsWith({ runMetrics: '# run metrics\n' })).tokens, null);
+	});
+
+	test('should return the text of metrics.md and result.txt when they exist', () => {
+		const records = readRunRecords(recordsWith({ resultText: 'The result\n' }));
+		assert.equal(records.metricsSection, REP_METRICS);
+		assert.equal(records.resultText, 'The result\n');
+	});
+
+	test('should measure the time from plan start to the latest end line when the phases end out of order', () => {
+		const metrics = [`plan start ${minute(0)}`, `implement end ${minute(3)}`, 'end approved', `review end ${minute(9)}`, `verify end ${minute(5)}`];
+		assert.equal(readRunRecords(recordsWith({ metrics })).timeMs, 9 * 60_000);
+	});
+
+	test('should count the review rounds of metrics_none.md when it lists them', () => {
+		const metrics = [
+			`plan start ${minute(0)}`,
+			`round 1 review start ${minute(1)}`,
+			`round 1 review end ${minute(2)}`,
+			`round 2 review start ${minute(3)}`,
+			`round 2 review end ${minute(4)}`,
+		];
+		assert.equal(readRunRecords(recordsWith({ metrics })).reviewRounds, 2);
+	});
+});
+
+describe('main subcommands', () => {
+	test('should reject naming prepare and grade when no subcommand is given', async () => {
+		await assert.rejects(
+			() => main([]),
+			(error) => /prepare/.test(error.message) && /grade/.test(error.message),
 		);
 	});
 
-	test('should reject naming --commit when it is missing', async () => {
-		await assert.rejects(() => main([]), /--commit/);
-	});
-
-	test('should skip the stored reps and write the summary when --resume finds every rep stored', async () => {
-		await withStore(
-			() => {
-				for (const rep of [1, 2]) store(commit, 'C1', rep);
-			},
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '2', '--resume'], neverLaunch);
-				const summary = summaryOf(commit);
-				assert.ok(summary.includes('C1'));
-				assert.ok(summary.includes(commit));
-			},
-		);
-	});
-
-	test('should write one row per case when --cases lists several', async () => {
-		await withStore(
-			() => {
-				store(commit, 'C1', 1);
-				store(commit, 'C2', 1, { pass: false, graders: { hiddenTests: false, scope: true } });
-			},
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1,C2', '--reps', '1', '--resume'], neverLaunch);
-				const summary = summaryOf(commit);
-				assert.match(summary, /\| C1 \| pass \|/);
-				assert.match(summary, /\| C2 \| fail \|/);
-			},
-		);
-	});
-
-	test('should aggregate only the requested reps when stale reps of a larger run are stored', async () => {
-		await withStore(
-			() => {
-				store(commit, 'C1', 1, { tokens: 100 });
-				store(commit, 'C1', 2, { tokens: 500 });
-				store(commit, 'C1', 3, { tokens: 900 });
-			},
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1', '--resume'], neverLaunch);
-				const summary = summaryOf(commit);
-				assert.match(summary, /\| C1 \| pass \|[^\n]*\| 100 \|/);
-				assert.doesNotMatch(summary, /\| 500 \|/);
-			},
-		);
-	});
-
-	test('should compare to the stored baseline and mark the regression when --baseline is given', async () => {
-		await withStore(
-			() => {
-				store(baseline, 'C1', 1, { tokens: 100 });
-				store(commit, 'C1', 1, { pass: false, graders: { hiddenTests: false, scope: true }, tokens: 150 });
-			},
-			async () => {
-				await main(['--commit', commit, '--baseline', baseline, '--cases', 'C1', '--reps', '1', '--resume'], neverLaunch);
-				const summary = summaryOf(commit);
-				assert.ok(summary.includes(`Baseline: ${baseline}`));
-				assert.ok(summary.includes('+50'));
-				assert.ok(summary.includes('REGRESSION'));
-			},
-		);
-	});
-
-	test('should show the rep count and the model in the summary when the run stored a model', async () => {
-		await withStore(
-			() => {
-				for (const rep of [1, 2]) store(commit, 'C1', rep, { model: 'model-a' });
-			},
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '2', '--model', 'model-a', '--resume'], neverLaunch);
-				const summary = summaryOf(commit);
-				assert.ok(summary.includes('model-a'));
-				assert.match(summary, /\b2\b[^\n]*reps?|reps?[^\n]*\b2\b/i);
-			},
-		);
-	});
-
-	test('should aggregate the baseline over the requested reps only when stale baseline reps are stored', async () => {
-		await withStore(
-			() => {
-				store(baseline, 'C1', 1, { tokens: 100, model: 'model-a' });
-				store(baseline, 'C1', 2, { tokens: 500, model: 'model-a' });
-				store(baseline, 'C1', 3, { tokens: 900, model: 'model-a' });
-				store(commit, 'C1', 1, { tokens: 100, model: 'model-a' });
-			},
-			async () => {
-				await main(['--commit', commit, '--baseline', baseline, '--cases', 'C1', '--reps', '1', '--model', 'model-a', '--resume'], neverLaunch);
-				const summary = summaryOf(commit);
-				assert.doesNotMatch(summary, /-400/);
-				assert.match(summary, /\| 0 \|/);
-			},
-		);
-	});
-
-	test('should not compare to baseline reps stored for another model when the models differ', async () => {
-		await withStore(
-			() => {
-				for (const rep of [1, 2, 3]) store(baseline, 'C1', rep, { tokens: 100, model: 'model-a' });
-				store(commit, 'C1', 1, { tokens: 900, model: 'model-b' });
-			},
-			async () => {
-				await assert.rejects(
-					() => main(['--commit', commit, '--baseline', baseline, '--cases', 'C1', '--reps', '1', '--model', 'model-b', '--resume'], neverLaunch),
-					new RegExp(`no stored results for baseline ${baseline}`),
-				);
-			},
-		);
-	});
-
-	test('should skip a stored rep when --resume finds the same model', async () => {
-		await withStore(
-			() => store(commit, 'C1', 1, { model: 'model-a' }),
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1', '--model', 'model-a', '--resume'], neverLaunch, neverLaunch);
-			},
-		);
-	});
-
-	test('should skip a stored rep when --resume finds a rep with no stored model', async () => {
-		await withStore(
-			() => store(commit, 'C1', 1),
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1', '--model', 'model-b', '--resume'], neverLaunch, neverLaunch);
-			},
-		);
-	});
-
-	test('should re-run and overwrite a stored rep when --resume finds another model', async () => {
-		await withStore(
-			() => store(commit, 'C1', 1, { model: 'model-a', tokens: 100 }),
-			async () => {
-				const launches = [];
-				const launcher = async (context) => {
-					launches.push(context.model);
-					return { resultText: 'done', tokens: 777, durationMs: 5, reviewRounds: 1 };
-				};
-				const prepare = () => ({ workdir: createWorkdir(), origin: tempDir('eval-origin-') });
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1', '--model', 'model-b', '--resume'], launcher, prepare);
-				assert.deepEqual(launches, ['model-b']);
-				const stored = JSON.parse(readFileSync(join(RESULTS_DIR, commit, 'C1', 'rep-1', 'result.json'), 'utf8'));
-				assert.equal(stored.model, 'model-b');
-				assert.equal(stored.tokens, 777);
-			},
-		);
-	});
-
-	test('should show dashes for the baseline cells and every diff when the baseline reps all timed out', async () => {
-		await withStore(
-			() => {
-				store(baseline, 'C1', 1, { pass: false, timedOut: true, tokens: 0, timeMs: 3600000, reviewRounds: 0 });
-				store(commit, 'C1', 1, { tokens: 100, timeMs: 10, reviewRounds: 1 });
-			},
-			async () => {
-				await main(['--commit', commit, '--baseline', baseline, '--cases', 'C1', '--reps', '1', '--resume'], neverLaunch);
-				const row = summaryRow(summaryOf(commit), 'C1');
-				assert.deepEqual(
-					[row.tokens, row['time (ms)'], row['review rounds'], row['tokens diff'], row['time diff'], row['rounds diff']],
-					['100', '10', '1', '-', '-', '-'],
-				);
-			},
-		);
-	});
-
-	test('should show dashes for the current cells and every diff and mark the regression when the current reps all timed out', async () => {
-		await withStore(
-			() => {
-				store(baseline, 'C1', 1, { tokens: 100, timeMs: 10, reviewRounds: 1 });
-				store(commit, 'C1', 1, { pass: false, timedOut: true, tokens: 0, timeMs: 3600000, reviewRounds: 0 });
-			},
-			async () => {
-				await main(['--commit', commit, '--baseline', baseline, '--cases', 'C1', '--reps', '1', '--resume'], neverLaunch);
-				const row = summaryRow(summaryOf(commit), 'C1');
-				assert.equal(row.result, 'fail (timeout)');
-				assert.deepEqual(
-					[row.tokens, row['time (ms)'], row['review rounds'], row['tokens diff'], row['time diff'], row['rounds diff'], row.regression],
-					['-', '-', '-', '-', '-', '-', 'REGRESSION'],
-				);
-			},
-		);
-	});
-
-	const storedProcess = (failed) => ({
-		graders: { hiddenTests: true, scope: true, process: failed.length === 0 },
-		pass: failed.length === 0,
-		process: {
-			pass: failed.length === 0,
-			checks: ['P1', 'P5', 'P9'].map((id) => ({ id, pass: !failed.includes(id) })),
-			counters: VALID_COUNTERS,
-		},
-	});
-
-	test('should show the failed checks, the counters and the process mark when a stored rep has process data', async () => {
-		await withStore(
-			() => store(commit, 'C1', 1, storedProcess(['P5'])),
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1', '--resume'], neverLaunch);
-				const row = summaryRow(summaryOf(commit), 'C1');
-				assert.equal(row.result, 'fail');
-				assert.ok(row['process failures'].includes('P5'));
-				assert.ok(row.counters.includes('fixRounds=1'));
-				const printed = process.stdout.write.mock.calls.map((call) => String(call.arguments[0])).join('');
-				assert.ok(printed.includes('✘ proceso: '));
-				assert.ok(printed.includes('tests de red fallan en red y pasan al final'));
-				assert.ok(printed.includes('contadores: rondas de fix 1'));
-				assert.ok(printed.includes('1 repetición'));
-				assert.ok(!printed.includes('1 repeticiones'));
-			},
-		);
-	});
-
-	test('should show dashes and no process line when every stored rep has no process data', async () => {
-		await withStore(
-			() => store(commit, 'C1', 1),
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1', '--resume'], neverLaunch);
-				const row = summaryRow(summaryOf(commit), 'C1');
-				assert.equal(row.result, 'pass');
-				assert.equal(row['process failures'], '-');
-				assert.equal(row.counters, '-');
-				const printed = process.stdout.write.mock.calls.map((call) => String(call.arguments[0])).join('');
-				assert.doesNotMatch(printed, /proceso/);
-			},
-		);
-	});
-
-	test('should leave the rep without process data out of the process grader when another stored rep has it', async () => {
-		await withStore(
-			() => {
-				store(commit, 'C1', 1);
-				store(commit, 'C1', 2, storedProcess([]));
-			},
-			async () => {
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '2', '--resume'], neverLaunch);
-				const row = summaryRow(summaryOf(commit), 'C1');
-				assert.equal(row.result, 'pass');
-				assert.equal(row['process failures'], '-');
-				assert.ok(row.counters.includes('fixRounds=1'));
-				const printed = process.stdout.write.mock.calls.map((call) => String(call.arguments[0])).join('');
-				assert.match(printed, /✔ proceso$/m);
-			},
-		);
-	});
-
-	test('should store the process result and copy the run agent-runs folder when it evaluates a rep', async () => {
-		await withStore(
-			() => {},
-			async () => {
-				const launcher = async ({ workdir }) => {
-					write(workdir, '.agent-runs/note_x.md', 'kept\n');
-					write(workdir, '.agent-runs/deep/inner.md', 'inner\n');
-					return { resultText: 'done', tokens: 1, durationMs: 5, reviewRounds: 1 };
-				};
-				const prepare = () => ({ workdir: createWorkdir(), origin: tempDir('eval-origin-') });
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1'], launcher, prepare);
-				const repDir = join(RESULTS_DIR, commit, 'C1', 'rep-1');
-				assert.equal(readFileSync(join(repDir, 'agent-runs', 'note_x.md'), 'utf8'), 'kept\n');
-				assert.equal(readFileSync(join(repDir, 'agent-runs', 'deep', 'inner.md'), 'utf8'), 'inner\n');
-				const stored = JSON.parse(readFileSync(join(repDir, 'result.json'), 'utf8'));
-				assert.equal(typeof stored.process, 'object');
-				assert.equal(stored.graders.process, false);
-			},
-		);
-	});
-
-	test('should store the permission denials of the launch in result.json when the launcher returns them', async () => {
-		await withStore(
-			() => {},
-			async () => {
-				const permissionDenials = [{ tool: 'Bash', command: 'git commit -m x' }];
-				const launcher = async () => ({ resultText: 'done', tokens: 1, durationMs: 5, reviewRounds: 1, permissionDenials });
-				const prepare = () => ({ workdir: createWorkdir(), origin: tempDir('eval-origin-') });
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1'], launcher, prepare);
-				const stored = JSON.parse(readFileSync(join(RESULTS_DIR, commit, 'C1', 'rep-1', 'result.json'), 'utf8'));
-				assert.deepEqual(stored.permissionDenials, permissionDenials);
-			},
-		);
-	});
-
-	test('should store no permissionDenials field in result.json when the launcher returns none', async () => {
-		await withStore(
-			() => {},
-			async () => {
-				const launcher = async () => ({ resultText: 'done', tokens: 1, durationMs: 5, reviewRounds: 1 });
-				const prepare = () => ({ workdir: createWorkdir(), origin: tempDir('eval-origin-') });
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1'], launcher, prepare);
-				const stored = JSON.parse(readFileSync(join(RESULTS_DIR, commit, 'C1', 'rep-1', 'result.json'), 'utf8'));
-				assert.equal('permissionDenials' in stored, false);
-			},
-		);
-	});
-
-	test('should replace the stored agent-runs folder and drop stale files when it re-evaluates a rep', async () => {
-		await withStore(
-			() => write(RESULTS_DIR, `${commit}/C1/rep-1/agent-runs/stale_x.md`, 'stale\n'),
-			async () => {
-				const launcher = async ({ workdir }) => {
-					write(workdir, '.agent-runs/note_x.md', 'fresh\n');
-					return { resultText: 'done', tokens: 1, durationMs: 5, reviewRounds: 1 };
-				};
-				const prepare = () => ({ workdir: createWorkdir(), origin: tempDir('eval-origin-') });
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1'], launcher, prepare);
-				const runsDir = join(RESULTS_DIR, commit, 'C1', 'rep-1', 'agent-runs');
-				assert.equal(readFileSync(join(runsDir, 'note_x.md'), 'utf8'), 'fresh\n');
-				assert.equal(existsSync(join(runsDir, 'stale_x.md')), false);
-			},
-		);
-	});
-
-	test('should save the git log with name-status of the leader commits into git-log.txt when it evaluates a rep', async () => {
-		await withStore(
-			() => {},
-			async () => {
-				const launcher = async ({ workdir }) => {
-					write(workdir, 'src/added.mjs', 'export const a = 1;\n');
-					git(workdir, 'add', '-A');
-					git(workdir, 'commit', '-q', '-m', 'feat: add the added module');
-					write(workdir, 'README.md', 'changed\n');
-					git(workdir, 'add', '-A');
-					git(workdir, 'commit', '-q', '-m', 'docs: update the readme');
-					return { resultText: 'done', tokens: 1, durationMs: 5, reviewRounds: 1 };
-				};
-				const prepare = () => ({ workdir: createWorkdir(), origin: tempDir('eval-origin-') });
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1'], launcher, prepare);
-				const log = readFileSync(join(RESULTS_DIR, commit, 'C1', 'rep-1', 'git-log.txt'), 'utf8');
-				assert.match(log, /feat: add the added module/);
-				assert.match(log, /docs: update the readme/);
-				assert.match(log, /^A\tsrc\/added\.mjs$/m);
-				assert.match(log, /^M\tREADME\.md$/m);
-				assert.doesNotMatch(log, /fixture/);
-			},
-		);
-	});
-
-	test('should replace the stored git-log.txt when it re-evaluates a rep', async () => {
-		await withStore(
-			() => write(RESULTS_DIR, `${commit}/C1/rep-1/git-log.txt`, 'stale log\n'),
-			async () => {
-				const launcher = async ({ workdir }) => {
-					write(workdir, 'src/fresh.mjs', 'export const f = 1;\n');
-					git(workdir, 'add', '-A');
-					git(workdir, 'commit', '-q', '-m', 'feat: fresh commit');
-					return { resultText: 'done', tokens: 1, durationMs: 5, reviewRounds: 1 };
-				};
-				const prepare = () => ({ workdir: createWorkdir(), origin: tempDir('eval-origin-') });
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1'], launcher, prepare);
-				const log = readFileSync(join(RESULTS_DIR, commit, 'C1', 'rep-1', 'git-log.txt'), 'utf8');
-				assert.match(log, /feat: fresh commit/);
-				assert.doesNotMatch(log, /stale log/);
-			},
-		);
-	});
-
-	test('should leave no agent-runs folder when the re-evaluated run writes none', async () => {
-		await withStore(
-			() => write(RESULTS_DIR, `${commit}/C1/rep-1/agent-runs/stale_x.md`, 'stale\n'),
-			async () => {
-				const launcher = async () => ({ resultText: 'done', tokens: 1, durationMs: 5, reviewRounds: 1 });
-				const prepare = () => ({ workdir: createWorkdir(), origin: tempDir('eval-origin-') });
-				await main(['--commit', commit, '--cases', 'C1', '--reps', '1'], launcher, prepare);
-				assert.equal(existsSync(join(RESULTS_DIR, commit, 'C1', 'rep-1', 'agent-runs')), false);
-			},
-		);
-	});
-
-	test('should write the whole git log up to the final commit and keep the agent-runs files when the process grader checks out the red commit', async () => {
-		await withStore(
-			() => {},
-			async () => {
-				const prepare = () => ({ workdir: createWorkdir(), origin: tempDir('eval-origin-') });
-				await main(['--commit', commit, '--cases', 'C2', '--reps', '1'], validRunLauncher(fixSum), prepare);
-				const repDir = join(RESULTS_DIR, commit, 'C2', 'rep-1');
-				const log = readFileSync(join(repDir, 'git-log.txt'), 'utf8');
-				for (const subject of ['red tests — red (EVAL-1)', 'fix — green 1 (EVAL-1)', 'close tests — close (EVAL-1)'])
-					assert.ok(log.includes(subject), subject);
-				assert.equal(existsSync(join(repDir, 'agent-runs', 'metrics_none.md')), true);
-				const stored = JSON.parse(readFileSync(join(repDir, 'result.json'), 'utf8'));
-				assert.equal(stored.process.checks.find((check) => check.id === 'P5').pass, true);
-				assert.equal(
-					stored.process.checks.some((check) => check.id === 'P8'),
-					false,
-				);
-			},
-		);
-	});
-
-	test('should reject naming the baseline when it has no stored results', async () => {
-		await withStore(
-			() => store(commit, 'C1', 1),
-			async () => {
-				await assert.rejects(
-					() => main(['--commit', commit, '--baseline', baseline, '--cases', 'C1', '--reps', '1', '--resume'], neverLaunch),
-					new RegExp(`no stored results for baseline ${baseline}`),
-				);
-			},
+	test('should reject naming prepare and grade when the subcommand is unknown', async () => {
+		await assert.rejects(
+			() => main(['launch', '--commit', 'HEAD']),
+			(error) => /prepare/.test(error.message) && /grade/.test(error.message),
 		);
 	});
 });
