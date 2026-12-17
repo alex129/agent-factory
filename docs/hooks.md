@@ -70,7 +70,11 @@ A sub-agent handback that does not follow the reply contract: the first line mus
 
 ### `require-end`
 
-A stop of the main session while `.agent-runs/metrics_none.md` exists with no line starting `end ` and the transcript mentions that file. It exits 2 with a reason naming the last phase with a `start` and no `end`, saying steps 7.5, 7.8, 8–9 and 10 run at every size and with every exemption, and to continue from that phase and write `end <reason>` at step 10 (`end early` or `end needs-decision` on a step-5 stop). It lets the stop through when `stop_hook_active` is true, when the metrics file is missing, when the transcript is missing or never mentions the file, and when `jq` is missing. It is declared in `global_stop_hooks` of `roles.yaml`.
+A stop of the main session while `.agent-runs/metrics_none.md` exists and the transcript mentions that file. With no line starting `end `, it exits 2 with a reason naming the last phase with a `start` and no `end`, saying steps 7.5, 7.8, 8–9 and 10 run at every size and with every exemption, and to continue from that phase and write `end <reason>` at step 10 (`end early` or `end needs-decision` on a step-5 stop).
+
+With an `end ` line, the latest one is checked against the same file (never `review_none.md`). `end approved`, `end stalled`, `end needs-decision` and any other reason outside `early` need a line matching `^round [0-9]+ (first|fix) end ` (the one `finalize` appends). `end early` needs no `implement start` line, or a `verificationFailures` counter (the latest line wins) of 2 or more, or a `round … end` line. Matching evidence lets the stop through; otherwise it exits 2 with a reason naming the `end` line and the missing evidence: run the review panel (step 8; finalize appends the `round … end` line) and write the `end` line step 10 gives, `end early` being only for step 5's stops.
+
+It lets the stop through when `stop_hook_active` is true, when the metrics file is missing, when the transcript is missing or never mentions the file, and when `jq` is missing. It is declared in `global_stop_hooks` of `roles.yaml`.
 
 ### `record-agent-session` and `start-otel-receiver`
 
