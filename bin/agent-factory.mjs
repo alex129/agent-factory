@@ -287,7 +287,6 @@ async function writeAnswers({ projectRoot, reporter, detected, answers }) {
 }
 
 async function completeBinding({ projectRoot, reporter, prompter }) {
-	if (!reporter.interactive || prompter === undefined) return false;
 	const { detected, answers } = await askBasics({ projectRoot, reporter, prompter }, true);
 	return reporter.step(
 		'Completing the binding',
