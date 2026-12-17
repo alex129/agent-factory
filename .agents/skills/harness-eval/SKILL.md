@@ -21,7 +21,7 @@ Run only on the user's explicit order. Arguments: the commit to evaluate, the ca
    - no `environment_id`: the session inherits yours. Its fixture hooks install dependencies and push the branch; never push for it.
 5. Launch in batches of `--parallel` sessions; start the next batch when the current one is done.
 6. Wait with `get_session` and its `status_bucket` until each session is done: any `status_bucket` but `working` (`blocked`, `review_ready`, `completed`, `failed`) counts as done.
-7. Call `archive_session` on every session still unfinished after `--timeout` minutes: it counts as a timeout. Archive every session before grading.
+7. Call `archive_session` on every session still unfinished after `--timeout` minutes: it is a timeout only when it pushed nothing after the eval base, otherwise it is incomplete. Archive every session before grading.
 8. Run `node evals/run.mjs grade --run <id> [--baseline <run id>]`.
 9. Report `results/<id>/summary.md` (on `main` of the eval repo) and the terminal summary.
 

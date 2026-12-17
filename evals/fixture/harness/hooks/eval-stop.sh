@@ -5,7 +5,6 @@ input=$(cat)
 cd "${CLAUDE_PROJECT_DIR:-$PWD}" || exit 0
 
 metrics=.agent-runs/metrics_none.md
-[ -f "$metrics" ] && grep -q '^end ' "$metrics" || exit 0
 
 fail() {
   echo "eval-stop: $1" >&2
@@ -15,8 +14,13 @@ fail() {
 base=$(git log --grep '^eval base ' --format=%H -1) || fail "cannot find the eval base commit"
 [ -n "$base" ] || fail "cannot find the eval base commit"
 
-section=$(node .agent-factory/bin/run-metrics.mjs section "$HOME/.cache/harness-evals/otel-events.jsonl" "$metrics" --base "$base") || fail "run-metrics section failed"
-printf '%s\n' "$section" > .agent-runs/metrics.md
+if [ -f "$metrics" ]; then
+  if section=$(node .agent-factory/bin/run-metrics.mjs section "$HOME/.cache/harness-evals/otel-events.jsonl" "$metrics" --base "$base"); then
+    printf '%s\n' "$section" > .agent-runs/metrics.md
+  else
+    echo "eval-stop: run-metrics section failed" >&2
+  fi
+fi
 
 transcript=$(printf '%s' "$input" | node -e '
 let data = "";
@@ -40,10 +44,13 @@ process.stdout.write(text + "\n");
 ' "$transcript" > .agent-runs/result.txt || echo "eval-stop: cannot read the transcript" >&2
 fi
 
-git add .agent-runs || fail "git add failed"
+if [ -d .agent-runs ]; then
+  git add .agent-runs || fail "git add failed"
+fi
 if ! git diff --cached --quiet; then
   git commit -q -m "chore: eval run records" || fail "git commit failed"
 fi
+[ "$(git rev-parse HEAD)" != "$base" ] || exit 0
 branch=$(git log --grep '^eval base ' -1 --format='%(trailers:key=Eval-Branch,valueonly)' | tr -d '[:space:]')
 [ -n "$branch" ] || fail "cannot find the Eval-Branch trailer"
 git push -q origin "HEAD:refs/heads/$branch" || fail "git push failed"
