@@ -34,7 +34,7 @@ The binding holds every fact of the project that the generic flow reads. The bui
 | `graph` | mapping | no | Code-graph commands; absent means the project has no code graph and the generated texts never name one |
 | `conventions` | list of string | yes | Repository-wide convention docs |
 | `code_roots` | list of string | yes | Path prefixes that hold source code; the write guards protect them |
-| `tracker` | mapping | yes | `name`, `issue_prefix`, `connector`, `read`, `children`, `find`, `set_state`, `create` (strings) required; `project` (string, the tracker project new issues go to) optional; no default: `none` is the file tracker on `tasks/<ID>.md` |
+| `tracker` | mapping | yes | `name`, `issue_prefix`, `connector`, `read`, `children`, `find`, `set_state`, `create` (strings) required; `project` (string, the tracker project new issues go to) optional; no default: `none` is the file tracker on `tasks/<ID>.md`. When an operation names a tool and the session has no tool with that exact name, the leader uses the tool whose name ends with the same operation on the server serving the tracker (its prefix may differ by session); when none exists or the move fails, the run reports `Tracker: <issue> not moved to <state> — <reason>` |
 | `reports` | mapping | yes | Language, section titles, fixed sentences and templates of the final result and the pull request (`templates.doubt` is required and must be a string; other keys are free); the defaults come from `defaults.yaml`, see Defaults and retired keys |
 | `telemetry` | mapping | yes | `receiver_id`, `events_log` (literal strings) |
 | `hooks` | mapping (strict) | no | See [`hooks`](#hooks) |

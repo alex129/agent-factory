@@ -20,7 +20,7 @@ Receive `TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., 
 
 ### Step 1: Read {{project:tracker.name}} Task and Update Status
 
-Use MCP tools to read the {{project:tracker.name}} task:
+Use MCP tools to read the {{project:tracker.name}} task (a tool name the session lacks is resolved by the leader's tracker tool resolution rule, `.agent-factory/core/roles/leader.md` › Rules):
 - `{{project:tracker.read}}` with the task identifier
 - Extract: title, description, labels, priority, status, and its parent issue when it has one
 - **{{project:tracker.states.in_progress}} is NOT set by the bootstrap**: record it as pending, and the leader applies it (`plan.md` step 6) once every early stop is ruled out. Never when Step 1.5 stops at the subtask listing. The pending move: if the current status is a pre-progress state (e.g., {{project:tracker.states.todo}}, {{project:tracker.states.backlog}}, {{project:tracker.states.triage}}), call `{{project:tracker.set_state}}` with the issue identifier and `state: "{{project:tracker.states.in_progress}}"`. Do NOT update if the task is already {{project:tracker.states.in_progress}}, {{project:tracker.states.in_review}}, {{project:tracker.states.done}}, or any later state — never regress status.

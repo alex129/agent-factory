@@ -53,6 +53,8 @@ Make the commits still pending in the result file's commit list (`.agent-factory
 
 ## {{project:tracker.name}}
 
+A `mcp__{{project:tracker.connector}}__` tool name the session lacks, here and in Pull request, is resolved by the leader's tracker tool resolution rule (`.agent-factory/core/roles/leader.md` › Rules), which also says how a move that cannot be made is reported.
+
 As soon as the commits exist, without waiting for any confirmation:
 
 0. **Subtask delivery.** The delivered issue has a parent epic and the run is not an Epic run (`/task <epic> --all`, or an epic with a sibling blocker, which delivers the epic itself). It first moves its own issue to "{{project:tracker.states.in_review}}", then reads the epic's other subtasks ({{project:tracker.children}} with the epic's ID as `parentId`): when every one of them is {{project:tracker.states.in_review}}, {{project:tracker.states.done}} or {{project:tracker.states.canceled}} (or the epic has no other subtask), it is the last pending group and runs point 1, moving the epic to "{{project:tracker.states.in_review}}"; otherwise the epic keeps its state, and the body and the summary state `Epic move deferred: waits for <subtask id> (<state>), …`, with one `<subtask id> (<state>)` per other subtask that is neither {{project:tracker.states.in_review}}, {{project:tracker.states.done}} nor {{project:tracker.states.canceled}}.

@@ -1184,6 +1184,20 @@ describe('continue-agent token', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	test('should state the tracker tool resolution rule and the later-turn pull request sentence when the generated leader is built on both providers', () => {
+		const leaders = [
+			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`)],
+			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`)],
+		];
+		const problems = [];
+		for (const [label, body] of leaders) {
+			if (!body.includes('Tracker: <issue> not moved to <state>')) problems.push(`${label} leader lacks the not moved report`);
+			if (!body.includes('the tool whose name ends with the same operation')) problems.push(`${label} leader lacks the tool resolution rule`);
+			if (!body.includes('Review comments in later turns')) problems.push(`${label} leader lacks the later-turn pull request sentence`);
+		}
+		assert.deepEqual(problems, []);
+	});
+
 	test('should render Agent reuse as a fresh foreground agent on Claude and as a waited continuation on Codex when the leader implement mode is built', () => {
 		const modes = [
 			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/leader/implement.md`)],
