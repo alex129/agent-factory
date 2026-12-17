@@ -2705,6 +2705,46 @@ describe('renderHistorySection', () => {
 		assert.doesNotMatch(section, /xychart-beta/);
 		assert.ok(section.split('\n').some((line) => line.startsWith('|') && line.includes('aaaaaaaaaaaa')));
 	});
+
+	describe('full runs without tokens', () => {
+		const withTokensId = '111111111111-20260101000000';
+		const nullTokensId = '222222222222-20260201000000';
+		const nullTokensResults = () =>
+			Object.fromEntries(
+				FULL_CASES.map((id) => [
+					id,
+					[
+						{ state: 'incomplete', pass: false, tokens: null },
+						{ state: 'incomplete', pass: false, tokens: null },
+					],
+				]),
+			);
+
+		test('should leave a full run with null tokens out of the tokens chart and keep it in the table and the pass rate chart when another full run has tokens', () => {
+			const root = tempDir('history-null-tokens-');
+			stageHistoryRun(root, withTokensId, { results: allCasesResults() });
+			stageHistoryRun(root, nullTokensId, { results: nullTokensResults() });
+			const section = runModule.renderHistorySection(runModule.buildHistory(root));
+			const [passChart, tokensChart] = chartsOf(section);
+			assert.equal(chartsOf(section).length, 2);
+			assert.ok(passChart.includes('222222222222 02-01 00:00'));
+			assert.ok(tokensChart.includes('111111111111 01-01 00:00'));
+			assert.ok(!tokensChart.includes('222222222222'));
+			assert.doesNotMatch(tokensChart, /line \[[^\]]*\b0\b/);
+			const row = section.split('\n').find((line) => line.startsWith('|') && line.includes('222222222222'));
+			assert.match(row, /\| - \|/);
+		});
+
+		test('should render only the pass rate chart when no full run has tokens', () => {
+			const root = tempDir('history-no-tokens-');
+			stageHistoryRun(root, nullTokensId, { results: nullTokensResults() });
+			const section = runModule.renderHistorySection(runModule.buildHistory(root));
+			const charts = chartsOf(section);
+			assert.equal(charts.length, 1);
+			assert.match(charts[0], /Pass rate/);
+			assert.doesNotMatch(section, /Median tokens \(thousands\)/);
+		});
+	});
 });
 
 describe('gradeRun history', () => {
