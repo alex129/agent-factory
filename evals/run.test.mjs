@@ -1478,6 +1478,32 @@ describe('prepareRun', () => {
 		for (const caseId of caseIds) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
 
+	test('should build the run id from the 12-char commit and the UTC timestamp of now when it prepares a run', async () => {
+		const bare = bareRepo();
+		await withSilencedStdout(() =>
+			prepareRun({
+				commit: 'HEAD',
+				caseIds: ['C1'],
+				reps: 1,
+				model: 'model-x',
+				repo: bare,
+				now: new Date('2026-03-04T05:06:07.890Z'),
+				install: noop,
+				build: noop,
+			}),
+		);
+		const commit = git(PACKAGE_ROOT, 'rev-parse', '--short=12', 'HEAD').trim();
+		const { runId } = readPlan(bare);
+		assert.equal(runId, `${commit}-20260304050607`);
+		assert.equal(hasRemoteBranch(bare, branchOf(runId, 'C1', 1)), true);
+	});
+
+	test('should fail and push nothing when --commit is missing', async () => {
+		const bare = bareRepo();
+		await assert.rejects(() => main(['prepare', '--repo', bare, '--cases', 'C1'], { install: noop, build: noop }), /--commit/);
+		assert.equal(hasRemoteBranch(bare, 'main'), false);
+	});
+
 	test('should run the install and build steps once per rep when they are injected', async () => {
 		const bare = bareRepo();
 		const calls = [];

@@ -152,6 +152,23 @@ describe('eval-stop hook', () => {
 		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
 	});
 
+	test('should write an empty result.txt and still push when the transcript has no assistant text', () => {
+		const session = createSession({ transcript: [userLine('start'), assistantLine({ type: 'tool_use', id: 't1', name: 'Bash', input: {} })] });
+		const run = runStop(session);
+		assert.equal(run.status, 0);
+		assert.equal(readFileSync(join(session.repo, '.agent-runs/result.txt'), 'utf8').trim(), '');
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), git(session.repo, 'rev-parse', 'HEAD').trim());
+	});
+
+	test('should write metrics.md and push without result.txt when the transcript file does not exist', () => {
+		const session = createSession();
+		const run = runStop(session, { input: JSON.stringify({ transcript_path: join(session.home, 'missing.jsonl') }) });
+		assert.equal(run.status, 0);
+		assert.equal(existsSync(join(session.repo, '.agent-runs/metrics.md')), true);
+		assert.equal(existsSync(join(session.repo, '.agent-runs/result.txt')), false);
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), git(session.repo, 'rev-parse', 'HEAD').trim());
+	});
+
 	test('should exit 0 and write the failure to stderr when the push fails', () => {
 		const session = createSession();
 		git(session.repo, 'remote', 'set-url', 'origin', join(session.home, 'missing-origin.git'));
