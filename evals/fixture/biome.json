@@ -16,7 +16,10 @@
 			"!.agent-factory",
 			"!CLAUDE.md",
 			"!AGENTS.md",
-			"!**/AGENTS.md"
+			"!**/AGENTS.md",
+			"!runs",
+			"!results",
+			"!.agent-runs"
 		]
 	},
 	"formatter": {

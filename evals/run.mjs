@@ -475,12 +475,12 @@ function taskIdOf(caseId) {
 }
 
 function installDependencies(workdir) {
-	execFileSync('pnpm', ['install', '--frozen-lockfile'], { cwd: workdir, stdio: 'ignore' });
+	execFileSync('pnpm', ['install', '--frozen-lockfile'], { cwd: workdir });
 }
 
 function buildHarness(workdir) {
-	execFileSync('node', [CLI_FILE, 'update', '--from', 'agent-factory'], { cwd: workdir, stdio: 'ignore' });
-	execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: workdir, stdio: 'ignore' });
+	execFileSync('node', [CLI_FILE, 'update', '--from', 'agent-factory'], { cwd: workdir });
+	execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: workdir });
 }
 
 export function prepareWorkdir({ commit, caseId, caseDir, install = installDependencies, build = buildHarness }) {
