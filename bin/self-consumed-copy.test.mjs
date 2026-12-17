@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { after, test } from 'node:test';
-import { captureStream, createTempDir, disposeFixtureProjects, gitInit, PACKAGE_DIR } from '../scripts/fixture-project.mjs';
+import { captureStream, createTempDir, disposeFixtureProjects, filesUnder, gitInit, PACKAGE_DIR } from '../scripts/fixture-project.mjs';
 import { update } from './agent-factory.mjs';
 import { createReporter } from './reporter.mjs';
 
@@ -11,28 +11,27 @@ after(disposeFixtureProjects);
 const COMPARED_DIRS = ['.agent-factory/core', '.agent-factory/bin'];
 const FIX_INSTRUCTIONS = 'Run `node bin/agent-factory.mjs update --from .`, then `node .agent-factory/bin/build.mjs`, and commit the result.';
 
-function filesUnder(root, relativeDir) {
-	return readdirSync(join(root, relativeDir), { recursive: true, withFileTypes: true })
-		.filter((entry) => entry.isFile())
-		.map((entry) => join(relativeDir, entry.parentPath.slice(join(root, relativeDir).length), entry.name))
+function relativeFilesUnder(root, relativeDir) {
+	return filesUnder(join(root, relativeDir))
+		.map((file) => relative(root, file))
 		.sort();
 }
 
-function compareCopies(expectedRoot, actualRoot) {
+function compareCopies(installedRoot, generatedRoot) {
 	const problems = [];
 	for (const dir of COMPARED_DIRS) {
-		const expected = filesUnder(expectedRoot, dir);
-		const actual = new Set(filesUnder(actualRoot, dir));
-		for (const path of expected) {
-			if (!actual.has(path)) {
+		const generated = relativeFilesUnder(generatedRoot, dir);
+		const installed = new Set(relativeFilesUnder(installedRoot, dir));
+		for (const path of generated) {
+			if (!installed.has(path)) {
 				problems.push(`missing: ${path}`);
 				continue;
 			}
-			actual.delete(path);
-			const same = readFileSync(join(expectedRoot, path)).equals(readFileSync(join(actualRoot, path)));
+			installed.delete(path);
+			const same = readFileSync(join(generatedRoot, path)).equals(readFileSync(join(installedRoot, path)));
 			if (!same) problems.push(`differs: ${path}`);
 		}
-		for (const path of actual) problems.push(`extra: ${path}`);
+		for (const path of installed) problems.push(`extra: ${path}`);
 	}
 	return problems;
 }
