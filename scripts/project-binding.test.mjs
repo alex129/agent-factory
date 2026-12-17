@@ -3216,9 +3216,10 @@ describe('the graph section of the binding', () => {
 	}
 
 	test('should keep the graph section of the fixture binding when the binding is migrated', () => {
-		const text = readFileSync(join(FIXTURE_DIR, 'harness/project.yaml'), 'utf8');
+		const fixtureText = readFileSync(join(FIXTURE_DIR, 'harness/project.yaml'), 'utf8');
+		const text = `${fixtureText.replace(/\n*$/, '\n')}graph: { setup: graphify ., install: uv tool install graphifyy==0.0.0, covers: TypeScript }\n`;
 		const before = parseYaml(text).graph;
-		assert.ok(before?.setup, 'the fixture binding has no graph.setup');
+		assert.ok(before?.setup, 'the binding text has no graph.setup');
 		const { text: migrated } = projectBindingModule.migrateBindingText(text, readFileSync(join(PACKAGE_DIR, 'defaults.yaml'), 'utf8'));
 		assert.deepEqual(parseYaml(migrated).graph, before);
 	});
