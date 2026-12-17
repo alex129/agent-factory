@@ -5553,8 +5553,9 @@ test('require-end blocks an end line of a review reason when metrics_none.md has
 			const result = runRequireEnd(project);
 
 			assert.equal(result.code, 2, `end ${reason}`);
-			assert.ok(result.stderr.includes('`end`'), `end ${reason}: stderr names the end line`);
-			assert.match(result.stderr, /round/, `end ${reason}: stderr names the missing round evidence`);
+			assert.ok(result.stderr.includes(`\`end ${reason}\``), `end ${reason}: stderr names the end line`);
+			assert.match(result.stderr, /round N first end/, `end ${reason}: stderr names the missing round evidence`);
+			assert.ok(!result.stderr.includes('has no `end` line'), `end ${reason}: stderr is not the no-end-line message`);
 		});
 	}
 });
@@ -5577,7 +5578,9 @@ test('require-end blocks an end line of a review reason when only a stale review
 			const result = runRequireEnd(project);
 
 			assert.equal(result.code, 2, `end ${reason}`);
-			assert.ok(result.stderr.includes('`end`'), `end ${reason}: stderr names the end line`);
+			assert.ok(result.stderr.includes(`\`end ${reason}\``), `end ${reason}: stderr names the end line`);
+			assert.match(result.stderr, /round N first end/, `end ${reason}: stderr names the missing round evidence`);
+			assert.ok(!result.stderr.includes('has no `end` line'), `end ${reason}: stderr is not the no-end-line message`);
 		});
 	}
 });
@@ -5588,7 +5591,23 @@ test('require-end blocks end early after implement start when there is no verifi
 			const result = runRequireEnd(project);
 
 			assert.equal(result.code, 2, extra.join());
-			assert.ok(result.stderr.includes('`end`'), 'stderr names the end line');
+			assert.ok(result.stderr.includes('`end early`'), 'stderr names the end early line');
+			assert.ok(result.stderr.includes('`implement start`'), 'stderr names implement start');
+			assert.ok(result.stderr.includes('`verificationFailures`'), 'stderr names verificationFailures');
+			assert.ok(result.stderr.includes('`round … end`'), 'stderr names the missing round end line');
+			assert.ok(!result.stderr.includes('has no `end` line'), 'stderr is not the no-end-line message');
+		});
+	}
+});
+
+test('require-end blocks an end line of a reason outside the known reasons when metrics_none.md has no round end line', () => {
+	for (const reason of ['done', 'early-stop']) {
+		withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, `end ${reason}`] }, (project) => {
+			const result = runRequireEnd(project);
+
+			assert.equal(result.code, 2, `end ${reason}`);
+			assert.ok(result.stderr.includes(`\`end ${reason}\``), `end ${reason}: stderr names the end line`);
+			assert.ok(!result.stderr.includes('has no `end` line'), `end ${reason}: stderr is not the no-end-line message`);
 		});
 	}
 });
