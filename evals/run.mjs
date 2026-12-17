@@ -491,6 +491,10 @@ function buildHarness(workdir) {
 	execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: workdir });
 }
 
+export function setupHarness(_workdir) {
+	throw new Error('not implemented: setupHarness');
+}
+
 export function prepareWorkdir({ commit, caseId, caseDir, install = installDependencies, build = buildHarness }) {
 	const workdir = realpathSync(mkdtempSync(join(tmpdir(), `harness-eval-${caseId}-`)));
 	cpSync(FIXTURE_DIR, workdir, { recursive: true, filter: (source) => !source.includes('node_modules') });
@@ -584,6 +588,7 @@ export async function prepareRun({ argv, ...direct }) {
 		now = new Date(),
 		install,
 		build,
+		setup = build ?? setupHarness,
 	} = { ...direct, commit: direct.commit ?? parsed.commit };
 	if (ref === undefined) throw new Error('--commit <ref> is required');
 	const commit = resolveCommit(ref);
