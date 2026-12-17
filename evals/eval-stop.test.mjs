@@ -106,6 +106,17 @@ describe('eval-stop hook', () => {
 		assert.equal(existsSync(join(session.repo, '.agent-runs/result.txt')), false);
 	});
 
+	test('should still commit and push when stop_hook_active is true and metrics_none.md has no end line and the transcript mentions it', () => {
+		const transcript = [userLine('start'), assistantLine(textBlock('wrote .agent-runs/metrics_none.md'))];
+		const session = createSession({ metrics: UNFINISHED, transcript });
+		const run = runStop(session, { input: JSON.stringify({ transcript_path: session.transcript, stop_hook_active: true }) });
+		assert.equal(run.status, 0);
+		const head = git(session.repo, 'rev-parse', 'HEAD').trim();
+		assert.notEqual(head, session.base);
+		assert.notEqual(git(session.repo, 'log', '--format=%s', '-1').trim(), 'feat(x): work — green 1 (EVAL-1)');
+		assert.equal(git(session.origin, 'rev-parse', BRANCH).trim(), head);
+	});
+
 	test('should still commit and push when the metrics_none.md of the same transcript has an end line', () => {
 		const transcript = [userLine('start'), assistantLine(textBlock('wrote .agent-runs/metrics_none.md'))];
 		const session = createSession({ transcript });

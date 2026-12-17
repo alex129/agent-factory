@@ -5562,3 +5562,74 @@ test('require-end lets the stop through when the payload has no transcript_path 
 		assert.equal(runRequireEnd(project).code, 0, 'transcript file missing');
 	});
 });
+
+function initRequireEndRepository(project) {
+	assert.equal(spawnSync('git', ['init', '-q'], { cwd: project.root }).status, 0);
+	const sub = join(project.root, 'sub');
+	mkdirSync(sub, { recursive: true });
+	return sub;
+}
+
+test('require-end blocks when the payload cwd is a subdirectory of the repository holding the open metrics_none.md', () => {
+	withRequireEndProject({}, (project) => {
+		const sub = initRequireEndRepository(project);
+		const result = runRequireEnd(project, { cwd: sub });
+
+		assert.equal(result.code, 2);
+		assert.match(result.stderr, /\bred\b/);
+	});
+});
+
+test('require-end resolves the root from the git top-level when the payload has no cwd', () => {
+	withRequireEndProject({}, (project) => {
+		const sub = initRequireEndRepository(project);
+		const payload = JSON.stringify({ hook_event_name: 'Stop', transcript_path: project.transcriptPath, stop_hook_active: false });
+		const result = spawnSync('bash', [join(hooksDir, 'require-end.sh')], { input: payload, encoding: 'utf8', cwd: sub });
+
+		assert.equal(result.status, 2);
+		assert.match(result.stderr, /\bred\b/);
+	});
+});
+
+test('require-end lets the stop through when jq is missing', () => {
+	const directory = pathWithout(['jq']);
+	try {
+		withRequireEndProject({}, (project) => {
+			const payload = JSON.stringify({
+				hook_event_name: 'Stop',
+				cwd: project.root,
+				transcript_path: project.transcriptPath,
+				stop_hook_active: false,
+			});
+			const result = spawnSync(join(directory, 'bash'), [join(hooksDir, 'require-end.sh')], {
+				input: payload,
+				encoding: 'utf8',
+				env: { PATH: directory },
+			});
+
+			assert.equal(result.status, 0);
+			assert.equal(result.stderr, '');
+		});
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+const STOP_HOOKS_LINE = /^global_stop_hooks:.*\n/m;
+
+test('the claude build throws when global_stop_hooks names a hook with no script', () => {
+	const root = harnessFixture('global-stop-hooks-missing-');
+	try {
+		const rolesPath = join(root, 'agent-factory', 'roles.yaml');
+		const roles = readFileSync(rolesPath, 'utf8');
+		assert.match(roles, STOP_HOOKS_LINE, 'fixture roles declares global_stop_hooks');
+		writeFileSync(rolesPath, roles.replace(STOP_HOOKS_LINE, 'global_stop_hooks: [no-such-hook]\n'));
+
+		assert.throws(
+			() => buildClaudeManifest(root),
+			(error) => /lists stop hook "no-such-hook"/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-hook\.sh/.test(error.message),
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});

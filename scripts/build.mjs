@@ -191,7 +191,7 @@ function withProjectHooks(neutral, binding) {
 		roles,
 		global_hooks: mergeHookList(neutral.global_hooks, declared.global),
 		global_start_hooks: mergeHookList(neutral.global_start_hooks, declared.session_start),
-		project_stop_hooks: [...(neutral.global_stop_hooks ?? []), ...(declared.stop ?? [])],
+		project_stop_hooks: mergeHookList(neutral.global_stop_hooks, declared.stop),
 		project_global_hooks: declared.global ?? [],
 		project_role_hooks: roleHooks,
 		project_hooks: projectHooks,

@@ -1,6 +1,7 @@
 global_hooks: [danger-guard]
 global_post_hooks: []
 global_session_hooks: [record-agent-session]
+global_stop_hooks: [require-end]
 global_handback_hooks: [require-report]
 global_start_hooks: [start-otel-receiver]
 roles:

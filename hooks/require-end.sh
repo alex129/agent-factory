@@ -7,8 +7,8 @@ ACTIVE=$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null) 
 [ "$ACTIVE" != "true" ] || exit 0
 
 ROOT=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
-ROOT="${ROOT:-$(git rev-parse --show-toplevel 2>/dev/null)}"
-[ -n "$ROOT" ] || exit 0
+ROOT="${ROOT:-.}"
+ROOT=$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$ROOT")
 
 METRICS="$ROOT/.agent-runs/metrics_none.md"
 [ -f "$METRICS" ] || exit 0
