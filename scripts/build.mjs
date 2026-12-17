@@ -191,7 +191,7 @@ function withProjectHooks(neutral, binding) {
 		roles,
 		global_hooks: mergeHookList(neutral.global_hooks, declared.global),
 		global_start_hooks: mergeHookList(neutral.global_start_hooks, declared.session_start),
-		project_stop_hooks: declared.stop ?? [],
+		project_stop_hooks: [...(neutral.global_stop_hooks ?? []), ...(declared.stop ?? [])],
 		project_global_hooks: declared.global ?? [],
 		project_role_hooks: roleHooks,
 		project_hooks: projectHooks,
@@ -1210,6 +1210,8 @@ You are running on the main thread, which is the **leader** role. Before doing a
 `;
 }
 
+const CODEX_REQUIRE_END_COMMAND = 'bash "$(git rev-parse --show-toplevel)/.agent-factory/core/hooks/require-end.sh"';
+
 const CODEX_HOOKS_JSON = `{
 	"hooks": {
 		"PreToolUse": [
@@ -1232,6 +1234,16 @@ const CODEX_HOOKS_JSON = `{
 						"command": ${JSON.stringify(CODEX_DISPATCH_COMMAND)},
 						"timeout": ${CODEX_DISPATCH_TIMEOUT},
 						"statusMessage": "Evaluating apply_patch target against harness policy"
+					}
+				]
+			}
+		],
+		"Stop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": ${JSON.stringify(CODEX_REQUIRE_END_COMMAND)}
 					}
 				]
 			}
