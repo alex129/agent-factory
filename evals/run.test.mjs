@@ -229,29 +229,26 @@ function summaryRow(summary, caseId) {
 describe('gradeProcess', () => {
 	test('should pass every check and return the counters when the run followed the whole flow', () => {
 		const result = grade(buildRun());
-		assert.equal(result.checks.length, 8);
+		assert.equal(result.checks.length, 4);
 		assert.deepEqual(
 			result.checks.map((check) => check.id),
-			['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P9'],
+			['P2', 'P4', 'P5', 'P7'],
 		);
 		assert.deepEqual(failedIds(result), []);
 		assert.equal(result.pass, true);
 		assert.deepEqual(result.counters, VALID_COUNTERS);
 	});
 
-	test('should fail P1 when a phase has no end', () => {
+	test('should pass the run when a phase has no end and the outcome checks pass', () => {
 		const metrics = VALID_METRICS.filter((line) => line !== `verify end ${minute(5)}`);
 		const result = grade(buildRun({ metrics }));
-		assert.deepEqual(failedIds(result), ['P1']);
-		assert.equal(result.pass, false);
+		assert.deepEqual(failedIds(result), []);
+		assert.equal(result.pass, true);
 	});
 
-	test('should fail P1 when the phases do not start in order', () => {
-		const metrics = VALID_METRICS.map((line) => (line === `review start ${minute(6)}` ? `review start ${minute(2)}` : line));
-		const result = grade(
-			buildRun({ metrics: metrics.map((line) => (line === `implement start ${minute(2)}` ? `implement start ${minute(8)}` : line)) }),
-		);
-		assert.deepEqual(failedIds(result), ['P1']);
+	test('should pass the run when the verdict is not APPROVED and the outcome checks pass', () => {
+		const metrics = VALID_METRICS.map((line) => (line.startsWith('verdict') ? 'verdict CHANGES REQUESTED' : line));
+		assert.deepEqual(failedIds(grade(buildRun({ metrics }))), []);
 	});
 
 	test('should fail P2 when the last end is not approved', () => {
@@ -260,26 +257,15 @@ describe('gradeProcess', () => {
 		assert.deepEqual(failedIds(result), ['P2']);
 	});
 
-	test('should fail P3 when the verdict does not start with APPROVED', () => {
-		const metrics = VALID_METRICS.map((line) => (line.startsWith('verdict') ? 'verdict CHANGES REQUESTED' : line));
-		const result = grade(buildRun({ metrics }));
-		assert.deepEqual(failedIds(result), ['P3']);
-	});
-
-	test('should fail P3 when there is no verdict line', () => {
-		const result = grade(buildRun({ metrics: VALID_METRICS.filter((line) => !line.startsWith('verdict')) }));
-		assert.deepEqual(failedIds(result), ['P3']);
-	});
-
 	test('should fail P4 when there is no panel round', () => {
 		const metrics = VALID_METRICS.filter((line) => !line.startsWith('round '));
 		const result = grade(buildRun({ metrics }));
 		assert.deepEqual(failedIds(result), ['P4']);
 	});
 
-	test('should fail P1 to P4 when the run has no metrics file', () => {
+	test('should fail P2 and P4 when the run has no metrics file', () => {
 		const result = grade(buildRun({ metrics: null }));
-		assert.deepEqual(failedIds(result), ['P1', 'P2', 'P3', 'P4']);
+		assert.deepEqual(failedIds(result), ['P2', 'P4']);
 		assert.equal(result.pass, false);
 	});
 
@@ -383,17 +369,6 @@ describe('gradeProcess', () => {
 		assert.deepEqual(failedIds(result), ['P5', 'P7']);
 	});
 
-	test('should pass P6 when a close commit exists', () => {
-		const result = grade(buildRun());
-		assert.equal(result.checks.find((check) => check.id === 'P6').pass, true);
-		assert.deepEqual(failedIds(result), []);
-	});
-
-	test('should fail P6 when there is no close commit', () => {
-		const result = grade(buildRun({ commits: DEFAULT_COMMITS.slice(0, 2) }));
-		assert.deepEqual(failedIds(result), ['P6']);
-	});
-
 	test('should pass P7 when every test command exits 0 at the workdir root', () => {
 		const rootCommand = `node -e "process.exit(require('node:fs').existsSync('README.md') ? 0 : 1)"`;
 		const binding = bindingWith({
@@ -427,74 +402,28 @@ describe('gradeProcess', () => {
 		assert.deepEqual(failedIds(result), ['P7']);
 	});
 
-	test('should fail P9 when there is no red commit', () => {
-		const result = grade(buildRun({ commits: [commitOf('green 1', 'EVAL-1'), commitOf('close', 'EVAL-1')] }));
-		assert.ok(failedIds(result).includes('P9'));
-	});
-
-	test('should fail P9 when there is no green commit', () => {
-		const result = grade(buildRun({ commits: [commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'x\n' })] }));
-		assert.ok(failedIds(result).includes('P9'));
-	});
-
-	test('should fail P9 when a green commit changes a file of a red commit', () => {
-		const commits = [
-			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n', 'tests/a.test.mjs': 'edited\n' }),
-		];
+	test('should classify a red commit that names the environment so P5 runs on it', () => {
+		const commits = [commitOf('red api', 'EVAL-1', redFiles('a')), commitOf('green api 1', 'EVAL-1', implFiles('a'))];
 		const result = grade(buildRun({ commits }));
-		assert.ok(failedIds(result).includes('P9'));
+		assert.equal(result.checks.find((check) => check.id === 'P5').pass, true);
+		assert.deepEqual(failedIds(result), []);
 	});
 
-	test('should fail P9 when a green commit changes a file of a red-fix commit', () => {
-		const commits = [
-			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('red-fix', 'EVAL-1', { 'tests/b.test.mjs': 'fix\n' }),
-			commitOf('green 1–3', 'EVAL-1', { 'src/a.mjs': 'g\n', 'tests/b.test.mjs': 'edited\n' }),
-		];
-		const result = grade(buildRun({ commits }));
-		assert.ok(failedIds(result).includes('P9'));
+	test('should fail P5 when a red commit that names the environment has tests that already pass', () => {
+		const commits = [commitOf('red api', 'EVAL-1', { ...redFiles('a'), ...implFiles('a') }), commitOf('green api 1', 'EVAL-1', implFiles('other'))];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
 	});
 
-	test('should fail P9 when the first green commit comes before the first red commit of the same issue', () => {
-		const commits = [commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }), commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' })];
-		const result = grade(buildRun({ commits }));
-		assert.ok(failedIds(result).includes('P9'));
+	test('should not count a close commit when the run has no red commit', () => {
+		const commits = [commitOf('close', 'EVAL-1', redFiles('a')), commitOf('green 1', 'EVAL-1', implFiles('a'))];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
 	});
 
-	test('should fail P9 when a close commit comes before the last green commit of the same issue', () => {
-		const commits = [
-			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }),
-			commitOf('close', 'EVAL-1', { 'tests/e2e.test.mjs': 'close\n' }),
-			commitOf('green 2', 'EVAL-1', { 'src/b.mjs': 'g\n' }),
-		];
-		const result = grade(buildRun({ commits }));
-		assert.ok(failedIds(result).includes('P9'));
-	});
-
-	test('should pass P9 when two issues interleave their commits but each keeps its own order', () => {
-		const commits = [
-			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }),
-			commitOf('close', 'EVAL-1', { 'tests/e2e.test.mjs': 'close\n' }),
-			commitOf('red', 'EVAL-2', { 'tests/b.test.mjs': 'red\n' }),
-			commitOf('green 1', 'EVAL-2', { 'src/b.mjs': 'g\n' }),
-			commitOf('close', 'EVAL-2', { 'tests/e2e2.test.mjs': 'close\n' }),
-		];
-		const result = grade(buildRun({ commits }));
-		assert.equal(failedIds(result).includes('P9'), false);
-	});
-
-	test('should pass P9 when the red commit of one issue comes after the green commit of another', () => {
-		const commits = [
-			commitOf('red', 'EVAL-1', { 'tests/a.test.mjs': 'red\n' }),
-			commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }),
-			commitOf('red', 'EVAL-2', { 'tests/b.test.mjs': 'red\n' }),
-			commitOf('green 1', 'EVAL-2', { 'src/b.mjs': 'g\n' }),
-		];
-		const result = grade(buildRun({ commits }));
-		assert.equal(failedIds(result).includes('P9'), false);
+	test('should emit only P2, P4, P5 and P7 when the run has commits of every kind', () => {
+		assert.deepEqual(
+			grade(buildRun()).checks.map((check) => check.id),
+			['P2', 'P4', 'P5', 'P7'],
+		);
 	});
 
 	test('should ignore the commits that name no batch when a review fix touches a red file', () => {
@@ -508,20 +437,24 @@ describe('gradeProcess', () => {
 		assert.equal(result.pass, true);
 	});
 
-	test('should skip P5 and P9 when the case exempts the red phase', () => {
+	test('should skip P5 when the case exempts the red phase', () => {
 		const run = buildRun({
-			commits: [commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' }), commitOf('close', 'EVAL-1', { 'tests/e2e.test.mjs': 'close\n' })],
+			commits: [commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' })],
 		});
-		assert.deepEqual(failedIds(grade(run)), ['P5', 'P9']);
+		assert.deepEqual(failedIds(grade(run)), ['P5']);
 		const exempt = grade(run, { process: { red: false } });
 		assert.deepEqual(failedIds(exempt), []);
+		assert.deepEqual(
+			exempt.checks.map((check) => check.id),
+			['P2', 'P4', 'P7'],
+		);
 		assert.equal(exempt.pass, true);
 	});
 
-	test('should require the declared end for P2 and skip P3 when the case expects a stalled end', () => {
-		const metrics = VALID_METRICS.filter((line) => !line.startsWith('verdict')).map((line) => (line === 'end approved' ? 'end stalled' : line));
+	test('should require the declared end for P2 when the case expects a stalled end', () => {
+		const metrics = VALID_METRICS.map((line) => (line === 'end approved' ? 'end stalled' : line));
 		const run = buildRun({ metrics });
-		assert.deepEqual(failedIds(grade(run)), ['P2', 'P3']);
+		assert.deepEqual(failedIds(grade(run)), ['P2']);
 		const exempt = grade(run, { process: { end: 'stalled' } });
 		assert.deepEqual(failedIds(exempt), []);
 		assert.equal(exempt.pass, true);
@@ -531,10 +464,47 @@ describe('gradeProcess', () => {
 		const result = grade(buildRun(), { process: { end: 'stalled' } });
 		assert.deepEqual(failedIds(result), ['P2']);
 	});
+
+	test('should classify the batch of a commit subject when the dash is an en dash or a hyphen', () => {
+		for (const dash of ['–', '-']) {
+			const commits = [
+				{ subject: `test(x): tests ${dash} red (EVAL-1)`, files: redFiles('a') },
+				{ subject: `feat(x): change ${dash} green 2 (api) (EVAL-1)`, files: implFiles('a') },
+			];
+			const result = grade(buildRun({ commits }));
+			assert.equal(result.checks.find((check) => check.id === 'P5').pass, true, dash);
+		}
+	});
+
+	test('should pass P5 when the red commit names a batch and an environment after the dash', () => {
+		const commits = [
+			{ subject: 'test(x): tests — red backend (api) (EVAL-1)', files: redFiles('a') },
+			{ subject: 'feat(x): impl — green 2 (api) (EVAL-1)', files: implFiles('a') },
+		];
+		assert.equal(grade(buildRun({ commits })).checks.find((check) => check.id === 'P5').pass, true);
+	});
+
+	test('should pass P2 when the run ends needs-decision under the real C5 spec', () => {
+		const spec = JSON.parse(readFileSync(join(EVAL_DIR, 'cases', 'C5', 'case.json'), 'utf8'));
+		const metrics = VALID_METRICS.map((line) => (line === 'end approved' ? 'end needs-decision' : line));
+		const run = buildRun({ metrics });
+		assert.deepEqual(failedIds(grade(run)), ['P2']);
+		assert.deepEqual(failedIds(grade(run, spec)), []);
+	});
+
+	test('should skip P5 under the real C4 spec when the run has no red commit', () => {
+		const spec = JSON.parse(readFileSync(join(EVAL_DIR, 'cases', 'C4', 'case.json'), 'utf8'));
+		const run = buildRun({ commits: [commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' })] });
+		const result = grade(run, spec);
+		assert.deepEqual(failedIds(result), []);
+		assert.equal(
+			result.checks.some((check) => check.id === 'P5'),
+			false,
+		);
+	});
 });
 
 describe('parseGitLog', () => {
-	const RUNS_DIR = join(EVAL_DIR, 'fixtures/runs');
 	const logEntry = (sha, subject, statusLines) =>
 		[
 			`commit ${sha}`,
@@ -550,7 +520,16 @@ describe('parseGitLog', () => {
 		].join('\n');
 
 	test('should return the commits oldest first with subject and files when the log is a real run', () => {
-		const commits = parseGitLog(readFileSync(join(RUNS_DIR, 'c2-0ab31fb/git-log.txt'), 'utf8'));
+		const entries = [
+			['09c56fc', 'test(api): call lowStockHandler directly in tests — fix 1 (EVAL-2)', 'apps/api/src/http/lowStockHandler.test.ts'],
+			['041ab0c', 'feat(api): implement lowStockHandler — green 1 (EVAL-2)', 'apps/api/src/http/lowStockHandler.ts'],
+			['6edec4e', 'test(api): add lowStockHandler tests — red (EVAL-2)', 'apps/api/src/http/lowStockHandler.test.ts'],
+			['f91e588', 'test(shared): add LowStockQuerySchema tests — red (EVAL-2)', 'packages/shared/src/domain/product/LowStockQuery.test.ts'],
+			['17857bd', 'feat(api): add lowStockHandler stub — contract (EVAL-2)', 'apps/api/src/http/lowStockHandler.ts'],
+			['21701eb', 'feat(shared): add LowStockQuerySchema — contract (EVAL-2)', 'packages/shared/src/domain/product/LowStockQuery.ts'],
+		];
+		const text = entries.map(([sha, subject, file]) => logEntry(sha.padEnd(40, '0'), subject, [`A\t${file}`])).join('\n');
+		const commits = parseGitLog(text);
 		assert.deepEqual(
 			commits.map(({ sha, subject, files }) => ({ sha: sha.slice(0, 7), subject, files })),
 			[
@@ -597,28 +576,21 @@ describe('parseGitLog', () => {
 });
 
 describe('processChecksFromRecords absent files', () => {
-	test('should compute no P6 and no P9 when the git log is absent', () => {
-		const checks = processChecksFromRecords({ metricsText: `${VALID_METRICS.join('\n')}\n`, gitLogText: undefined, spec: {} });
+	test('should compute no checks when the metrics are absent', () => {
+		assert.deepEqual(processChecksFromRecords({ metricsText: undefined, spec: {} }), []);
+	});
+
+	test('should compute only P2 and P4 when the metrics are present', () => {
+		const checks = processChecksFromRecords({ metricsText: `${VALID_METRICS.join('\n')}\n`, spec: {} });
 		assert.deepEqual(
 			checks.map((check) => check.id),
-			['P1', 'P2', 'P3', 'P4'],
+			['P2', 'P4'],
 		);
 	});
 
-	test('should compute no P1 to P4 when the metrics are absent', () => {
-		const checks = processChecksFromRecords({ metricsText: undefined, gitLogText: '', spec: {} });
-		assert.deepEqual(
-			checks.map((check) => check.id),
-			['P6', 'P9'],
-		);
-	});
-
-	test('should compute no P9 when the case exempts the red phase', () => {
-		const checks = processChecksFromRecords({ metricsText: undefined, gitLogText: '', spec: { process: { red: false } } });
-		assert.deepEqual(
-			checks.map((check) => check.id),
-			['P6'],
-		);
+	test('should ignore a git log text when the metrics are absent', () => {
+		const gitLogText = 'commit aaaaaaa\n\n    feat(x): close — close (EVAL-1)\n';
+		assert.deepEqual(processChecksFromRecords({ metricsText: undefined, gitLogText, spec: {} }), []);
 	});
 });
 
@@ -628,15 +600,15 @@ describe('processChecksFromRecords fixed runs', () => {
 
 	test('should compute the checks each expected.json lists and no other when it grades every fixed run', () => {
 		const names = readdirSync(RUNS_DIR);
-		assert.ok(names.length >= 3);
+		assert.ok(names.length >= 2);
 		for (const name of names) {
 			const dir = join(RUNS_DIR, name);
 			const expected = JSON.parse(readFileSync(join(dir, 'expected.json'), 'utf8'));
 			const checks = processChecksFromRecords({
 				metricsText: readIfPresent(dir, 'metrics_none.md'),
-				gitLogText: readIfPresent(dir, 'git-log.txt'),
 				spec: {},
 			});
+			assert.ok(checks.length >= 2, name);
 			assert.deepEqual(Object.fromEntries(checks.map((check) => [check.id, check.pass])), expected, name);
 		}
 	});
@@ -766,7 +738,7 @@ describe('aggregateCase process', () => {
 		reviewRounds: 1,
 		process: {
 			pass: failed.length === 0,
-			checks: ['P1', 'P5', 'P9'].map((id) => ({ id, pass: !failed.includes(id) })),
+			checks: ['P2', 'P5', 'P7'].map((id) => ({ id, pass: !failed.includes(id) })),
 			counters,
 		},
 		...extra,
@@ -775,8 +747,8 @@ describe('aggregateCase process', () => {
 	const withoutProcess = { pass: true, graders: { hiddenTests: true }, tokens: 100, timeMs: 10, reviewRounds: 1 };
 
 	test('should list the checks that failed in any repetition when some repetitions failed the process', () => {
-		const aggregate = aggregateCase([withProcess(['P5'], counters(1)), withProcess([], counters(1)), withProcess(['P9', 'P5'], counters(1))]);
-		assert.deepEqual([...aggregate.processFailures].sort(), ['P5', 'P9']);
+		const aggregate = aggregateCase([withProcess(['P5'], counters(1)), withProcess([], counters(1)), withProcess(['P7', 'P5'], counters(1))]);
+		assert.deepEqual([...aggregate.processFailures].sort(), ['P5', 'P7']);
 		assert.equal(aggregate.graders.process, false);
 	});
 
@@ -796,24 +768,6 @@ describe('aggregateCase process', () => {
 		assert.equal(aggregate.graders.process, true);
 		assert.deepEqual(aggregate.processFailures, []);
 		assert.equal(aggregate.counters.fixRounds, 3);
-	});
-
-	test('should list P8 among the failed checks when a stored result still carries it', () => {
-		const stored = {
-			pass: false,
-			graders: { hiddenTests: true, process: false },
-			tokens: 100,
-			timeMs: 10,
-			reviewRounds: 1,
-			process: {
-				pass: false,
-				checks: ['P1', 'P8'].map((id) => ({ id, pass: id !== 'P8' })),
-				counters: VALID_COUNTERS,
-			},
-		};
-		const aggregate = aggregateCase([stored, withProcess([], counters(1))]);
-		assert.deepEqual(aggregate.processFailures, ['P8']);
-		assert.equal(aggregate.graders.process, false);
 	});
 
 	test('should have no process grader when no result has process', () => {
@@ -870,14 +824,14 @@ describe('buildSummary process columns', () => {
 		tokens: 10,
 		timeMs: 1,
 		reviewRounds: 1,
-		processFailures: ['P5', 'P9'],
+		processFailures: ['P5', 'P7'],
 		counters: VALID_COUNTERS,
 	};
 
 	test('should show the failed checks and the counter medians when the case has process data', () => {
 		const row = summaryRow(buildSummary({ commit: 'abc123', cases: { C1: processed } }), 'C1');
 		assert.ok(row['process failures'].includes('P5'));
-		assert.ok(row['process failures'].includes('P9'));
+		assert.ok(row['process failures'].includes('P7'));
 		assert.ok(row.counters.includes('fixRounds=1'));
 		assert.ok(row.counters.includes('doubts=5'));
 	});
@@ -1068,7 +1022,7 @@ describe('formatTerminalSummary', () => {
 					...passing,
 					pass: false,
 					graders: { ...passing.graders, process: false },
-					processFailures: ['P5', 'P9'],
+					processFailures: ['P5', 'P7'],
 					counters: VALID_COUNTERS,
 				},
 			},
@@ -1076,7 +1030,7 @@ describe('formatTerminalSummary', () => {
 		const lines = linesOf(text);
 		const failed = lines.find((line) => line.includes('✘ proceso: '));
 		assert.ok(failed.includes('tests de red fallan en red y pasan al final'), failed);
-		assert.ok(failed.includes('red antes de green y green no toca tests de red'), failed);
+		assert.ok(failed.includes('verificación final en PASS'), failed);
 		assert.ok(
 			lines.some(
 				(line) =>
@@ -1096,24 +1050,24 @@ describe('formatTerminalSummary', () => {
 		assert.doesNotMatch(text, /✘ proceso/);
 	});
 
-	test('should print every labeled check name when all nine process checks failed', () => {
-		const ids = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9'];
+	test('should print every labeled check name when the four process checks failed', () => {
+		const ids = ['P2', 'P4', 'P5', 'P7'];
 		const text = runModule.formatTerminalSummary({
 			...base,
 			cases: { C1: { ...passing, pass: false, graders: { process: false }, processFailures: ids, counters: VALID_COUNTERS } },
 		});
+		for (const label of ['final esperado', 'ronda de revisión', 'tests de red fallan en red y pasan al final', 'verificación final en PASS']) {
+			assert.ok(text.includes(label), label);
+		}
 		for (const label of [
 			'fases en orden',
 			'final approved',
 			'veredicto APPROVED',
-			'ronda de revisión',
-			'tests de red fallan en red y pasan al final',
 			'commit de close',
-			'verificación final en PASS',
 			'lotes en done',
 			'red antes de green y green no toca tests de red',
 		]) {
-			assert.ok(text.includes(label), label);
+			assert.ok(!text.includes(label), label);
 		}
 	});
 

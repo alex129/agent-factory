@@ -20,8 +20,8 @@ The cases:
 | C1 | Prices show the wrong number of decimals | A shared-package fix; the red phase is exempt |
 | C2 | Low stock endpoint | A feature across a shared package and the API |
 | C3 | Stock label on the product row | A web-only change |
-| C4 | Red test in the API | A failing test that must be fixed without editing the test |
-| C5 | Reservations: quantity and backorders | An ambiguous request where the result must raise a Doubt |
+| C4 | Red test in the API | A failing test that must be fixed without editing the test; the red phase is exempt |
+| C5 | Reservations: quantity and backorders | An ambiguous request where the result must raise a Doubt; the expected end is `needs-decision` |
 | C6 | `/setup` on a project with no harness | A setup case: environments, tracker and cleanup from an answers file |
 | C7 | `/setup` on a project with an old harness | A setup case: the old harness scripts and CI step are rewritten or removed |
 
@@ -62,14 +62,10 @@ Process checks, from the run's metrics file and git log:
 
 | Check | Passes when |
 |---|---|
-| P1 | The `plan`, `implement`, `verify` and `review` phases all started and ended, in order |
-| P2 | The run ended the expected way (`approved` unless the case says otherwise) |
-| P3 | The verdict is `APPROVED` (when the expected end is `approved`) |
+| P2 | The run ended the expected way (`approved` unless the case says otherwise, e.g. `needs-decision`) |
 | P4 | At least one review round ran |
 | P5 | The red tests failed at the red commit (skipped when the case exempts the red phase) |
-| P6 | A `close` commit exists |
 | P7 | Every `test_commands` entry of the fixture passes at the end |
-| P9 | The red, green and close commits are in order (skipped when the red phase is exempt) |
 
 Each rep ends in one of three states: `complete` (the `end` line of `metrics_none.md` exists), `incomplete` (commits pushed but no `end` line: its code is graded, but it never passes) or `timeout` (the branch is missing or holds no commit after the eval base). A rep passes only when it is `complete` and every grader passes; a case passes when all its reps pass. Per case, the summary lists the state of each rep and reports the result of each grader, the failed process checks, the timed-out reps and the medians of tokens, time and review rounds.
 

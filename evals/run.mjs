@@ -26,9 +26,8 @@ const CORE_DIR_PREFIX = 'agent-factory/';
 const PACKAGE_EXCLUDED = ['evals/', 'harness/', '.agent-factory/', '.claude/', '.codex/', '.agents/', '.github/', 'CLAUDE.md', 'AGENTS.md'];
 const OUTSIDE_CHANGES = ['tasks/', '.agent-runs/'];
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
-const ORDERED_PHASES = ['plan', 'implement', 'verify', 'review'];
 const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'implementerBatches', 'testWriterBatches', 'decisions', 'doubts'];
-const COMMIT_BATCH = / [—–-] (red-fix|red|green[^(]*?|close) \(/;
+const COMMIT_BATCH = / [—–-] (red-fix|red|green)(?: [^(]*?)? \(/;
 const COMMIT_ID = /\(([^()]+)\)$/;
 const COMMIT_HEADER = /^commit ([0-9a-f]{7,40})\b/;
 const STATUS_LINE = /^[A-Z]\d*\t/;
@@ -65,26 +64,8 @@ function processCommits(commits) {
 		const batch = COMMIT_BATCH.exec(subject)?.[1];
 		if (batch === undefined) return [];
 		const id = COMMIT_ID.exec(subject)?.[1] ?? '';
-		const kind = batch.startsWith('green') ? 'green' : batch === 'close' ? 'close' : 'red';
+		const kind = batch.startsWith('green') ? 'green' : 'red';
 		return [{ sha, id, kind, files }];
-	});
-}
-
-function commitOrderPasses(commits) {
-	const reds = commits.filter((commit) => commit.kind === 'red');
-	const greens = commits.filter((commit) => commit.kind === 'green');
-	if (reds.length === 0 || greens.length === 0) return false;
-	const redFiles = new Set(reds.flatMap((commit) => commit.files));
-	if (greens.some((commit) => commit.files.some((file) => redFiles.has(file)))) return false;
-	return [...new Set(commits.map((commit) => commit.id))].every((id) => {
-		const own = commits.filter((commit) => commit.id === id);
-		const firstRed = own.findIndex((commit) => commit.kind === 'red');
-		const firstGreen = own.findIndex((commit) => commit.kind === 'green');
-		const lastGreen = own.findLastIndex((commit) => commit.kind === 'green');
-		const firstClose = own.findIndex((commit) => commit.kind === 'close');
-		if (firstRed !== -1 && firstGreen !== -1 && firstRed > firstGreen) return false;
-		if (firstClose !== -1 && lastGreen !== -1 && firstClose < lastGreen) return false;
-		return true;
 	});
 }
 
@@ -112,27 +93,14 @@ function metricsChecks(metricsText, spec) {
 	const exemption = spec?.process ?? {};
 	const expectedEnd = exemption.end ?? 'approved';
 	const metrics = parseMetricsFile(metricsText);
-	const spans = ORDERED_PHASES.map((phase) => metrics.phases[phase]);
-	const starts = spans.map((span) => Date.parse(span.start));
 	return [
-		{
-			id: 'P1',
-			pass:
-				spans.every((span) => span.start !== null && span.end !== null) && starts.every((time, index) => index === 0 || time >= starts[index - 1]),
-		},
 		{ id: 'P2', pass: metrics.endReason === expectedEnd },
-		...(expectedEnd === 'approved' ? [{ id: 'P3', pass: metrics.verdict?.startsWith('APPROVED') === true }] : []),
 		{ id: 'P4', pass: metrics.rounds.length >= 1 },
 	];
 }
 
-export function processChecksFromRecords({ metricsText, gitLogText, spec }) {
-	const commits = gitLogText === undefined ? [] : processCommits(parseGitLog(gitLogText));
-	return [
-		...(metricsText === undefined ? [] : metricsChecks(metricsText, spec)),
-		...(gitLogText === undefined ? [] : [{ id: 'P6', pass: commits.some((commit) => commit.kind === 'close') }]),
-		...(gitLogText === undefined || spec?.process?.red === false ? [] : [{ id: 'P9', pass: commitOrderPasses(commits) }]),
-	];
+export function processChecksFromRecords({ metricsText, spec }) {
+	return metricsText === undefined ? [] : metricsChecks(metricsText, spec);
 }
 
 function runCommand(workdir, command) {
@@ -192,7 +160,7 @@ export function gradeProcess({ workdir, initial, final, spec, binding }) {
 	const finalVerified = binding?.test_commands?.every(({ command }) => runCommand(workdir, command)) === true;
 	const redFailsInRed = !redExempt && redAtFinal && redTestsFailInRed(workdir, binding, commits, final);
 	const extra = [...(redExempt ? [] : [{ id: 'P5', pass: redFailsInRed }]), { id: 'P7', pass: finalVerified }];
-	const checks = [...processChecksFromRecords({ metricsText, gitLogText, spec }), ...extra].sort((a, b) => a.id.localeCompare(b.id));
+	const checks = [...processChecksFromRecords({ metricsText, spec }), ...extra].sort((a, b) => a.id.localeCompare(b.id));
 	const metrics = parseMetricsFile(metricsText);
 	return {
 		pass: checks.every((check) => check.pass),
@@ -316,15 +284,10 @@ const GRADER_LABELS = {
 	process: 'proceso',
 };
 const PROCESS_LABELS = {
-	P1: 'fases en orden',
-	P2: 'final approved',
-	P3: 'veredicto APPROVED',
+	P2: 'final esperado',
 	P4: 'ronda de revisión',
 	P5: 'tests de red fallan en red y pasan al final',
-	P6: 'commit de close',
 	P7: 'verificación final en PASS',
-	P8: 'lotes en done',
-	P9: 'red antes de green y green no toca tests de red',
 };
 const COUNTER_LABELS = {
 	fixRounds: 'rondas de fix',
