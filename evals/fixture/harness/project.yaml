@@ -245,11 +245,6 @@ ci:
   review_excluded_paths:
     - 'pnpm-lock.yaml'
 
-graph:
-  setup: graphify .
-  install: uv tool install graphifyy==0.0.0
-  covers: TypeScript
-
 conventions:
   - |-
     Biome enforces (root biome.json): no non-null !, no barrel files or re-exports
