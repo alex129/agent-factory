@@ -5526,15 +5526,129 @@ test('require-end blocks when stop_hook_active is absent', () => {
 	});
 });
 
-test('require-end lets the stop through when metrics_none.md has an end line of any reason', () => {
-	for (const reason of ['approved', 'early', 'needs-decision']) {
-		withRequireEndProject({ metrics: [...REQUIRE_END_OPEN, `end ${reason}`] }, (project) => {
+const REQUIRE_END_IMPLEMENTING = [...REQUIRE_END_OPEN, 'implement start 2026-01-01T00:03:00Z'];
+const REQUIRE_END_ROUND = 'round 1 first end 2026-01-01T00:05:00Z';
+const REQUIRE_END_REVIEW_REASONS = ['approved', 'stalled', 'needs-decision'];
+
+test('require-end lets the stop through when metrics_none.md has an end line of any reason and its evidence', () => {
+	const cases = [
+		['approved', [...REQUIRE_END_IMPLEMENTING, REQUIRE_END_ROUND]],
+		['stalled', [...REQUIRE_END_IMPLEMENTING, REQUIRE_END_ROUND]],
+		['needs-decision', [...REQUIRE_END_IMPLEMENTING, REQUIRE_END_ROUND]],
+		['early', [...REQUIRE_END_OPEN]],
+	];
+	for (const [reason, evidence] of cases) {
+		withRequireEndProject({ metrics: [...evidence, `end ${reason}`] }, (project) => {
 			const result = runRequireEnd(project);
 
 			assert.equal(result.code, 0, `end ${reason}`);
 			assert.equal(result.stderr, '', `end ${reason}: stderr`);
 		});
 	}
+});
+
+test('require-end blocks an end line of a review reason when metrics_none.md has no round end line', () => {
+	for (const reason of REQUIRE_END_REVIEW_REASONS) {
+		withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, `end ${reason}`] }, (project) => {
+			const result = runRequireEnd(project);
+
+			assert.equal(result.code, 2, `end ${reason}`);
+			assert.ok(result.stderr.includes(`\`end ${reason}\``), `end ${reason}: stderr names the end line`);
+			assert.match(result.stderr, /round N first end/, `end ${reason}: stderr names the missing round evidence`);
+			assert.ok(!result.stderr.includes('has no `end` line'), `end ${reason}: stderr is not the no-end-line message`);
+		});
+	}
+});
+
+test('require-end lets an end line of a review reason through for a fix round end line', () => {
+	for (const reason of REQUIRE_END_REVIEW_REASONS) {
+		withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'round 2 fix end 2026-01-01T00:09:00Z', `end ${reason}`] }, (project) => {
+			const result = runRequireEnd(project);
+
+			assert.equal(result.code, 0, `end ${reason}`);
+			assert.equal(result.stderr, '', `end ${reason}: stderr`);
+		});
+	}
+});
+
+test('require-end blocks an end line of a review reason when only a stale review_none.md exists', () => {
+	for (const reason of REQUIRE_END_REVIEW_REASONS) {
+		withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, `end ${reason}`] }, (project) => {
+			writeFileSync(join(project.root, '.agent-runs', 'review_none.md'), 'Status: done\n');
+			const result = runRequireEnd(project);
+
+			assert.equal(result.code, 2, `end ${reason}`);
+			assert.ok(result.stderr.includes(`\`end ${reason}\``), `end ${reason}: stderr names the end line`);
+			assert.match(result.stderr, /round N first end/, `end ${reason}: stderr names the missing round evidence`);
+			assert.ok(!result.stderr.includes('has no `end` line'), `end ${reason}: stderr is not the no-end-line message`);
+		});
+	}
+});
+
+test('require-end blocks end early after implement start when there is no verificationFailures of 2 or a round end line', () => {
+	for (const extra of [[], ['verificationFailures 1']]) {
+		withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, ...extra, 'end early'] }, (project) => {
+			const result = runRequireEnd(project);
+
+			assert.equal(result.code, 2, extra.join());
+			assert.ok(result.stderr.includes('`end early`'), 'stderr names the end early line');
+			assert.ok(result.stderr.includes('`implement start`'), 'stderr names implement start');
+			assert.ok(result.stderr.includes('`verificationFailures`'), 'stderr names verificationFailures');
+			assert.ok(result.stderr.includes('`round … end`'), 'stderr names the missing round end line');
+			assert.ok(!result.stderr.includes('has no `end` line'), 'stderr is not the no-end-line message');
+		});
+	}
+});
+
+test('require-end blocks an end line of a reason outside the known reasons when metrics_none.md has no round end line', () => {
+	for (const reason of ['done', 'early-stop']) {
+		withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, `end ${reason}`] }, (project) => {
+			const result = runRequireEnd(project);
+
+			assert.equal(result.code, 2, `end ${reason}`);
+			assert.ok(result.stderr.includes(`\`end ${reason}\``), `end ${reason}: stderr names the end line`);
+			assert.ok(!result.stderr.includes('has no `end` line'), `end ${reason}: stderr is not the no-end-line message`);
+		});
+	}
+});
+
+test('require-end lets end early through after implement start with verificationFailures of 2, the later counter replacing the earlier', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'verificationFailures 1', 'verificationFailures 2', 'end early'] }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 0);
+		assert.equal(result.stderr, '');
+	});
+});
+
+test('require-end blocks end early when a later verificationFailures line replaces a counter of 2 with a lower one', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'verificationFailures 2', 'verificationFailures 1', 'end early'] }, (project) => {
+		assert.equal(runRequireEnd(project).code, 2);
+	});
+});
+
+test('require-end lets end early through after implement start when metrics_none.md has a round end line', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, REQUIRE_END_ROUND, 'end early'] }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 0);
+		assert.equal(result.stderr, '');
+	});
+});
+
+test('require-end lets end early through when metrics_none.md has no implement start line', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_OPEN, 'end early'] }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 0);
+		assert.equal(result.stderr, '');
+	});
+});
+
+test('require-end lets the stop through when stop_hook_active is true although the end line has no evidence', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'end approved'] }, (project) => {
+		assert.equal(runRequireEnd(project, { stop_hook_active: true }).code, 0);
+	});
 });
 
 test('require-end lets the stop through when stop_hook_active is true', () => {

@@ -21,15 +21,10 @@ process.stdin.on("end", () => {
   try { process.stdout.write(JSON.parse(data).transcript_path ?? ""); } catch {}
 });
 ')
-stop_active=$(printf '%s' "$input" | node -e '
-let data = "";
-process.stdin.on("data", (chunk) => { data += chunk; });
-process.stdin.on("end", () => {
-  try { process.stdout.write(String(JSON.parse(data).stop_hook_active === true)); } catch { process.stdout.write("false"); }
-});
-')
-if [ "$stop_active" != "true" ] && [ -f "$metrics" ] && ! grep -q '^end ' "$metrics" && [ -n "$transcript" ] && [ -f "$transcript" ] && grep -q 'metrics_none\.md' "$transcript"; then
-  exit 0
+require_end=.agent-factory/core/hooks/require-end.sh
+if [ -f "$require_end" ]; then
+  printf '%s' "$input" | bash "$require_end" >/dev/null 2>&1
+  [ $? -ne 2 ] || exit 0
 fi
 
 if [ -f "$metrics" ]; then
