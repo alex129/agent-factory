@@ -44,6 +44,7 @@ const textBlock = (text) => ({ type: 'text', text });
 const userLine = (text) => JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
 
 const REQUIRE_END_HOOK = resolve(dirname(fileURLToPath(import.meta.url)), '../hooks/require-end.sh');
+const RUN_STATE_SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), '../scripts/run-state.mjs');
 const FINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'round 1 first end 2026-01-01T00:05:00Z', 'end approved'];
 const MISMATCHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'implement start 2026-01-01T00:02:00Z', 'end approved'];
 const UNFINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z'];
@@ -72,6 +73,7 @@ function createSession({ metrics = FINISHED, runMetrics = STUB_RUN_METRICS, tran
 	}
 	if (metrics !== null) write(repo, '.agent-runs/metrics_none.md', `${metrics.join('\n')}\n`);
 	write(repo, '.agent-factory/core/hooks/require-end.sh', readFileSync(REQUIRE_END_HOOK, 'utf8'));
+	write(repo, '.agent-factory/bin/run-state.mjs', readFileSync(RUN_STATE_SCRIPT, 'utf8'));
 	if (runMetrics !== null) write(repo, '.agent-factory/bin/run-metrics.mjs', runMetrics);
 	const lines = transcript ?? [userLine('start'), assistantLine(textBlock('All done'))];
 	write(home, 'transcript.jsonl', `${lines.join('\n')}\n`);
