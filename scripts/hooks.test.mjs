@@ -4256,12 +4256,17 @@ function assertHandbackEntry(settings, label) {
 	assert.equal(JSON.stringify(settings.hooks.SubagentStop ?? []).includes('require-report'), false, `${label}: no require-report under SubagentStop`);
 }
 
-const SESSION_ONLY_EVENTS = SESSION_HOOK_EVENTS.filter((event) => event !== 'SubagentStop');
+const SESSION_ONLY_EVENTS = SESSION_HOOK_EVENTS.filter((event) => event !== 'SubagentStop' && event !== 'Stop');
+
+const REQUIRE_END_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-end.sh';
+
+const REQUIRE_END_ENTRY = { hooks: [{ type: 'command', command: REQUIRE_END_COMMAND }] };
 
 function assertSessionEntries(settings) {
 	for (const event of SESSION_ONLY_EVENTS) {
 		assert.deepEqual(settings.hooks[event], SESSION_HOOK_ENTRIES, `${event} hooks`);
 	}
+	assert.deepEqual(settings.hooks.Stop, [...SESSION_HOOK_ENTRIES, REQUIRE_END_ENTRY], 'Stop hooks');
 	assert.deepEqual(settings.hooks.SubagentStop, SESSION_HOOK_ENTRIES, 'SubagentStop hooks');
 	assertHandbackEntry(settings, 'built settings');
 }
@@ -4295,6 +4300,7 @@ test('generated claude settings run record-agent-session on UserPromptSubmit, St
 		assert.deepEqual(hookCommands(settings.hooks[event]), [['command', SESSION_HOOK_COMMAND]], `${event} hooks`);
 		assert.deepEqual(settings.hooks[event], SESSION_HOOK_ENTRIES, `${event}: one entry with no matcher`);
 	}
+	assert.deepEqual(settings.hooks.Stop, [...SESSION_HOOK_ENTRIES, REQUIRE_END_ENTRY], 'Stop: the session entry, then the require-end entry');
 	assert.deepEqual(hookCommands(settings.hooks.SubagentStop), [['command', SESSION_HOOK_COMMAND]], 'SubagentStop hooks');
 	assert.deepEqual(settings.hooks.SubagentStop, SESSION_HOOK_ENTRIES, 'SubagentStop: one entry with no matcher');
 	assertHandbackEntry(settings, 'committed settings');
@@ -4429,7 +4435,7 @@ test('the claude build throws when global_session_hooks names a hook with no scr
 	}
 });
 
-test('the claude build renders no UserPromptSubmit, Stop, SubagentStart or SubagentStop key when global_session_hooks is empty or missing', () => {
+test('the claude build renders only the require-end Stop entry and no UserPromptSubmit, SubagentStart or SubagentStop key when global_session_hooks is empty or missing', () => {
 	const root = harnessFixture('global-session-hooks-empty-');
 	try {
 		for (const line of ['global_session_hooks: []', null]) {
@@ -4441,6 +4447,7 @@ test('the claude build renders no UserPromptSubmit, Stop, SubagentStart or Subag
 				assert.equal(event in settings.hooks, false, `${line}: ${event} rendered`);
 			}
 			assert.equal('SubagentStop' in settings.hooks, false, `${line}: SubagentStop rendered`);
+			assert.deepEqual(settings.hooks.Stop, [REQUIRE_END_ENTRY], `${line}: Stop holds only the require-end entry`);
 			assertHandbackEntry(settings, line);
 			assert.equal('PostToolUse' in settings.hooks, false, `${line}: PostToolUse rendered`);
 			assert.ok(settings.hooks.PreToolUse.length > 0, `${line}: PreToolUse kept`);
@@ -4450,14 +4457,58 @@ test('the claude build renders no UserPromptSubmit, Stop, SubagentStart or Subag
 	}
 });
 
-test('the codex build carries no record-agent-session wiring and no Stop events', () => {
+const REQUIRE_END_CODEX_COMMAND = 'bash "$(git rev-parse --show-toplevel)/.agent-factory/core/hooks/require-end.sh"';
+
+test('the claude build puts require-end before the project stop hooks in one Stop entry after the session entry', () => {
+	const root = harnessFixture('require-end-stop-order-');
+	try {
+		writeFileSync(join(root, 'harness', 'hooks', 'probe-stop.sh'), '#!/bin/bash\nexit 0\n');
+		const projectFile = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(projectFile, 'utf8'));
+		binding.hooks = { ...binding.hooks, stop: ['probe-stop'] };
+		writeFileSync(projectFile, stringifyYaml(binding, { lineWidth: 0 }));
+
+		const settings = builtSettings(root);
+
+		assert.deepEqual(settings.hooks.Stop, [
+			...SESSION_HOOK_ENTRIES,
+			{
+				hooks: [
+					{ type: 'command', command: REQUIRE_END_COMMAND },
+					{ type: 'command', command: '$CLAUDE_PROJECT_DIR/harness/hooks/probe-stop.sh' },
+				],
+			},
+		]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the codex build runs require-end under a Stop entry of hooks.json', () => {
+	const root = harnessFixture('require-end-codex-');
+	try {
+		const hooksJson = buildCodexManifest(root).files.find((entry) => entry.path === '.codex/hooks.json');
+
+		assert.ok(hooksJson, 'codex hooks.json rendered');
+		const stop = JSON.parse(hooksJson.content.toString('utf8')).hooks.Stop;
+		assert.ok(Array.isArray(stop), 'Stop entry rendered');
+		assert.deepEqual(
+			stop.flatMap((entry) => entry.hooks.map((hook) => hook.command)),
+			[REQUIRE_END_CODEX_COMMAND],
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the codex build carries no record-agent-session wiring and only the require-end Stop event', () => {
 	const root = harnessFixture('global-session-hooks-codex-');
 	try {
 		const codexFiles = buildCodexManifest(root).files.filter((entry) => entry.path.startsWith('.codex/'));
 		const hooksJson = codexFiles.find((entry) => entry.path === '.codex/hooks.json');
 
 		assert.ok(hooksJson, 'codex hooks.json rendered');
-		assert.deepEqual(Object.keys(JSON.parse(hooksJson.content.toString('utf8')).hooks), ['PreToolUse']);
+		assert.deepEqual(Object.keys(JSON.parse(hooksJson.content.toString('utf8')).hooks), ['PreToolUse', 'Stop']);
 		for (const entry of codexFiles) {
 			assert.equal(entry.content.toString('utf8').includes('record-agent-session'), false, `${entry.path}: wires record-agent-session`);
 		}
@@ -5412,4 +5463,102 @@ test('the codex build carries no require-report wiring and no SubagentStop event
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+const REQUIRE_END_OPEN = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'red start 2026-01-01T00:02:00Z'];
+const REQUIRE_END_TRANSCRIPT = `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'wrote .agent-runs/metrics_none.md' }] } })}\n`;
+
+function requireEndProject({ metrics = REQUIRE_END_OPEN, transcript = REQUIRE_END_TRANSCRIPT } = {}) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'require-end-')));
+	mkdirSync(join(root, '.agent-runs'), { recursive: true });
+	if (metrics !== null) writeFileSync(join(root, '.agent-runs', 'metrics_none.md'), `${metrics.join('\n')}\n`);
+	const transcriptPath = join(root, 'transcript.jsonl');
+	if (transcript !== null) writeFileSync(transcriptPath, transcript);
+	return { root, transcriptPath };
+}
+
+function runRequireEnd(project, extra = {}) {
+	return runHook('require-end.sh', {
+		hook_event_name: 'Stop',
+		cwd: project.root,
+		transcript_path: project.transcriptPath,
+		stop_hook_active: false,
+		...extra,
+	});
+}
+
+function withRequireEndProject(options, check) {
+	const project = requireEndProject(options);
+	try {
+		check(project);
+	} finally {
+		rmSync(project.root, { recursive: true, force: true });
+	}
+}
+
+test('require-end blocks with exit 2 and names the open phase, the steps and the end forms when metrics_none.md has no end line and the transcript mentions it', () => {
+	withRequireEndProject({}, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 2);
+		assert.match(result.stderr, /\bred\b/);
+		assert.doesNotMatch(result.stderr, /\bplan\b/);
+		for (const step of ['7.5', '7.8', '8', '9', '10']) assert.ok(result.stderr.includes(step), `stderr names step ${step}`);
+		for (const form of ['end <reason>', 'end early', 'end needs-decision']) assert.ok(result.stderr.includes(form), `stderr names ${form}`);
+	});
+});
+
+test('require-end names the last phase with a start and no end when several phases are open', () => {
+	const metrics = [...REQUIRE_END_OPEN, 'green start 2026-01-01T00:03:00Z'];
+	withRequireEndProject({ metrics }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 2);
+		assert.match(result.stderr, /\bgreen\b/);
+	});
+});
+
+test('require-end blocks when stop_hook_active is absent', () => {
+	withRequireEndProject({}, (project) => {
+		const payload = { hook_event_name: 'Stop', cwd: project.root, transcript_path: project.transcriptPath };
+
+		assert.equal(runHook('require-end.sh', payload).code, 2);
+	});
+});
+
+test('require-end lets the stop through when metrics_none.md has an end line of any reason', () => {
+	for (const reason of ['approved', 'early', 'needs-decision']) {
+		withRequireEndProject({ metrics: [...REQUIRE_END_OPEN, `end ${reason}`] }, (project) => {
+			const result = runRequireEnd(project);
+
+			assert.equal(result.code, 0, `end ${reason}`);
+			assert.equal(result.stderr, '', `end ${reason}: stderr`);
+		});
+	}
+});
+
+test('require-end lets the stop through when stop_hook_active is true', () => {
+	withRequireEndProject({}, (project) => {
+		assert.equal(runRequireEnd(project, { stop_hook_active: true }).code, 0);
+	});
+});
+
+test('require-end lets the stop through when the project has no metrics_none.md', () => {
+	withRequireEndProject({ metrics: null }, (project) => {
+		assert.equal(runRequireEnd(project).code, 0);
+	});
+});
+
+test('require-end lets the stop through when the transcript never mentions metrics_none.md', () => {
+	const transcript = `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'nothing to see' }] } })}\n`;
+	withRequireEndProject({ transcript }, (project) => {
+		assert.equal(runRequireEnd(project).code, 0);
+	});
+});
+
+test('require-end lets the stop through when the payload has no transcript_path or its file is unreadable', () => {
+	withRequireEndProject({ transcript: null }, (project) => {
+		assert.equal(runRequireEnd(project, { transcript_path: undefined }).code, 0, 'no transcript_path');
+		assert.equal(runRequireEnd(project).code, 0, 'transcript file missing');
+	});
 });
