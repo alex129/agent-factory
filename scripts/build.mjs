@@ -377,10 +377,7 @@ function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
 }
 
 function listGeneratedSkills(skillsRoots) {
-	const names = skillsRoots
-		.filter((skillsRoot) => fs.existsSync(skillsRoot))
-		.flatMap((skillsRoot) => fs.readdirSync(skillsRoot).filter((name) => fs.existsSync(path.join(skillsRoot, name, 'SKILL.md'))));
-	return [...new Set(names)].sort();
+	return [...new Set(skillsRoots.flatMap(skillNamesIn))].sort();
 }
 
 function renderInstructions(harnessDir, binding) {
