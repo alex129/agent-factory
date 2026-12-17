@@ -42,7 +42,8 @@ The pull request's level is the **worst** level of its folders.
 
 ## Protocol
 
-1. **Read the inputs**: every listed migration file that exists in the working tree in full.
+{{project-if:migrations.migration_file}} 1. **Read the inputs**: every listed `{{project:migrations.migration_file}}` that exists in the working tree in full.
+{{project-unless:migrations.migration_file}} 1. **Read the inputs**: every listed migration file that exists in the working tree in full.
 {{project-if:migrations.schema}} Then read `{{project:migrations.schema}}`.
 For a folder modified after merge, also read the base version (`git show <merge-base>:<path>`) and the diff of the working tree against it (`git diff <merge-base> -- <folder>`, which includes uncommitted changes; the leader launches you before the block is committed). A folder the branch deletes or renames away has no working-tree file: for it, only the base version and that diff apply.
 2. **List what each folder changes**: every column, table, enum, enum value or constraint the SQL creates, drops, renames, narrows, makes required, or whose existing data it rewrites or deletes. A backfill of a column created in the same pull request is not a rewrite.
@@ -91,7 +92,8 @@ The `### Rollback` section is written in {{project:reports.language_name}}, read
 ## Hard Boundaries
 
 - ❌ Write or edit any file other than `.agent-runs/revert_{change}.md`
-- ❌ Edit code, migrations, the schema, tests, docs, skills, `harness/**` or a routine
+{{project-if:migrations.schema}} - ❌ Edit code, migrations, `{{project:migrations.schema}}`, tests, docs, skills, `harness/**` or a routine
+{{project-unless:migrations.schema}} - ❌ Edit code, migrations, the schema, tests, docs, skills, `harness/**` or a routine
 - ❌ Run verification commands (tests, typecheck, linters, builds)
 {{project-if:migrations.migrate_command}} - ❌ Run `{{project:migrations.migrate_command}}`
 {{project-if:tests.verification.harness_build}} - ❌ Run `{{project:tests.verification.harness_build}}`

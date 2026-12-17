@@ -7885,14 +7885,18 @@ function readProjectSlot(slotsDir, name) {
   const file = path.join(slotsDir, `${name}.md`);
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8").replace(/\s+$/, "") : "";
 }
-function renderProjectSlots(text, slotsDir) {
+function renderProjectSlots(text, slotsDir, renderSlot = (slot) => slot) {
+  const read = (name) => {
+    const slot = readProjectSlot(slotsDir, name);
+    return slot === "" ? slot : renderSlot(slot, name);
+  };
   return text.split("\n").flatMap((line) => {
     const own = line.match(PROJECT_SLOT_LINE);
     if (own !== null) {
-      const slot = readProjectSlot(slotsDir, own[1]);
+      const slot = read(own[1]);
       return slot === "" ? [] : [slot];
     }
-    return [line.replace(PROJECT_SLOT_TOKEN, (_token, name) => readProjectSlot(slotsDir, name))];
+    return [line.replace(PROJECT_SLOT_TOKEN, (_token, name) => read(name))];
   }).join("\n");
 }
 
@@ -8128,7 +8132,8 @@ function readRoleBody(coreDir, role) {
   return resolveRoleIncludes(fs2.readFileSync(path2.join(rolesDir, `${role}.md`), "utf8"), roleIncludeReader(rolesDir));
 }
 function renderProjectText(text, binding, file, slotsDir) {
-  const withSlots = slotsDir === void 0 ? text : renderProjectSlots(text, slotsDir);
+  const renderSlot = (slot, name) => renderProjectText(slot, binding, `harness/slots/${name}.md`);
+  const withSlots = slotsDir === void 0 ? text : renderProjectSlots(text, slotsDir, renderSlot);
   return renderProjectTokens(renderProjectBlocks(withSlots, binding, PROJECT_BLOCK_RENDERERS, file), binding, file);
 }
 var INLINE_INCLUDE_TOKEN = /\{\{include:[a-z0-9-]+\}\}/g;
@@ -8839,7 +8844,12 @@ function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
     "test-writer": `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them) or fix round. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(binding.tests.unit.run_file, binding.tests.verification.package_typecheck, sessionKindRuns(binding), [binding.ci.lint_files, binding.ci.format_files])}. Whole suites, directories, shards and package test/e2e scripts are blocked.${testWriterHarnessRunNote(binding)}
+- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them) or fix round. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(
+      binding.tests.unit.run_file,
+      binding.tests.verification.package_typecheck,
+      sessionKindRuns(binding),
+      [binding.ci.lint_files, binding.ci.format_files].filter((command) => command !== "none")
+    )}. Whole suites, directories, shards and package test/e2e scripts are blocked.${testWriterHarnessRunNote(binding)}
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`,
@@ -8861,7 +8871,7 @@ function renderCodexRoleAppendices(binding) {
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`,
     "revert-planner": `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders under \`${binding.migrations.folder}\`. Write with \`apply_patch\` only your report \`.agent-runs/revert_<change>.md\`: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and every verification command, \`pnpm harness:build\` included.
+- You are spawned by the leader with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders${binding.migrations.folder === "none" ? "" : ` under \`${binding.migrations.folder}\``}. Write with \`apply_patch\` only your report \`.agent-runs/revert_<change>.md\`: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and every verification command, \`pnpm harness:build\` included.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`show\`/\`ls-tree\`/\`merge-base\` are fine.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`,

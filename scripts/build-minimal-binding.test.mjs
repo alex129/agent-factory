@@ -292,7 +292,6 @@ function setKeyPath(binding, path, value) {
 
 function allNoneBinding() {
 	const binding = parseYaml(readFileSync(TEMPLATE, 'utf8'));
-	binding.ci.watch_runner = 'node .agent-factory/bin/watch-run.mjs';
 	for (const path of NONE_KEYS) setKeyPath(binding, path, 'none');
 	return binding;
 }
@@ -312,6 +311,18 @@ describe('binding values of none in the generated text', () => {
 		].join('\n');
 		assert.ok(!appendices.includes('`none`'), 'the environment-checks block or a Codex appendix holds a none in backticks');
 		assert.ok(files.length > 0);
+	});
+
+	test('should list only the harness command in the harness row of the environment-checks block when ci.lint_files is none', () => {
+		const binding = allNoneBinding();
+		binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
+		binding.tests.verification.harness = 'node --test';
+		const row = renderEnvironmentChecksBlock(binding)
+			.split('\n')
+			.find((line) => line.startsWith('| harness |'));
+		assert.ok(row, 'the harness row is missing');
+		assert.ok(row.endsWith('| `node --test` |'), row);
+		assert.ok(!row.includes('none'), row);
 	});
 
 	test('should name no mcp__none__ tool in any generated text when tracker.connector is none', async () => {

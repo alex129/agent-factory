@@ -763,16 +763,20 @@ function readProjectSlot(slotsDir, name) {
 	return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\s+$/, '') : '';
 }
 
-export function renderProjectSlots(text, slotsDir) {
+export function renderProjectSlots(text, slotsDir, renderSlot = (slot) => slot) {
+	const read = (name) => {
+		const slot = readProjectSlot(slotsDir, name);
+		return slot === '' ? slot : renderSlot(slot, name);
+	};
 	return text
 		.split('\n')
 		.flatMap((line) => {
 			const own = line.match(PROJECT_SLOT_LINE);
 			if (own !== null) {
-				const slot = readProjectSlot(slotsDir, own[1]);
+				const slot = read(own[1]);
 				return slot === '' ? [] : [slot];
 			}
-			return [line.replace(PROJECT_SLOT_TOKEN, (_token, name) => readProjectSlot(slotsDir, name))];
+			return [line.replace(PROJECT_SLOT_TOKEN, (_token, name) => read(name))];
 		})
 		.join('\n');
 }

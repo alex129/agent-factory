@@ -763,7 +763,7 @@ function readProjectSlot(slotsDir, name) {
 	return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\s+$/, '') : '';
 }
 
-export function renderProjectSlots(text, slotsDir, _file, renderSlot = (slot) => slot) {
+export function renderProjectSlots(text, slotsDir, renderSlot = (slot) => slot) {
 	const read = (name) => {
 		const slot = readProjectSlot(slotsDir, name);
 		return slot === '' ? slot : renderSlot(slot, name);

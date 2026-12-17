@@ -325,7 +325,7 @@ function readRoleBody(coreDir, role) {
 
 function renderProjectText(text, binding, file, slotsDir) {
 	const renderSlot = (slot, name) => renderProjectText(slot, binding, `harness/slots/${name}.md`);
-	const withSlots = slotsDir === undefined ? text : renderProjectSlots(text, slotsDir, file, renderSlot);
+	const withSlots = slotsDir === undefined ? text : renderProjectSlots(text, slotsDir, renderSlot);
 	return renderProjectTokens(renderProjectBlocks(withSlots, binding, PROJECT_BLOCK_RENDERERS, file), binding, file);
 }
 

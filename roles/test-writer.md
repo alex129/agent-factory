@@ -88,7 +88,7 @@ These and `{{project:tests.verification.package_typecheck}}` are your only test 
 {{project-if:tests.verification.harness_test}} On a harness test task, `{{project:tests.verification.harness_test}}` is also one.
 
 {{project-if:ci.format_files}} Before `done`, run the auto-formatter over every file you wrote, in one command: `{{project:ci.format_files}}`; fix every Biome error it reports on those files before replying `done`.
-{{project-unless:ci.format_files}} This project declares no format or lint command: skip that step.
+{{project-unless:ci.format_files}} This project declares no format command: skip that step.
 
 ## UI evidence captures
 

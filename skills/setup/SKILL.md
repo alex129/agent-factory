@@ -50,7 +50,7 @@ Show one numbered summary with a line per fact or group you will write or keep:
 - the tracker (name, team, issue prefix, branch prefix, project, connection result and connector, labels, states, tools);
 - each environment, with its paths, state (new or half-built), test command, quick checks and whether it has a UI;
 - the test types and their runners, the templates, the graph, the forge CLI, the base branch, the pre-commit formatter, the lint command, `product.per_developer_connectors`, `toolchain.package_manager` and `toolchain.unit_test_runner`;
-- the cleanup of the old harness (rules (a) to (e) of step c): one numbered point listing each script to rewrite or remove, each CI step or job to remove and each file to delete, with its path, and the leftovers of rule (e).
+- the cleanup of the old harness (rules (a) to (e) of step c): one numbered point listing each script to rewrite or remove, each CI step that runs a removed script and each file to delete, with its path, and the leftovers of rule (e).
 
 Reply handling:
 
