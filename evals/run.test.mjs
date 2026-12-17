@@ -2130,6 +2130,8 @@ describe('prepareWorkdir failing install', () => {
 		chmodSync(join(stubDir, 'pnpm'), 0o755);
 		const caseDir = createCaseDir('node hidden-tests/check.mjs');
 		const originalPath = process.env.PATH;
+		const originalTmpdir = process.env.TMPDIR;
+		process.env.TMPDIR = tempDir('eval-run-failing-tmp-');
 		process.env.PATH = `${stubDir}${delimiter}${originalPath}`;
 		try {
 			assert.throws(
@@ -2138,6 +2140,29 @@ describe('prepareWorkdir failing install', () => {
 			);
 		} finally {
 			process.env.PATH = originalPath;
+			if (originalTmpdir === undefined) delete process.env.TMPDIR;
+			else process.env.TMPDIR = originalTmpdir;
+		}
+	});
+
+	test('should throw an error containing the stderr of the command when the default build fails', () => {
+		const stubDir = tempDir('eval-stub-node-');
+		write(stubDir, 'node', '#!/bin/sh\necho "ERR_STUB_NODE build exploded" >&2\nexit 1\n');
+		chmodSync(join(stubDir, 'node'), 0o755);
+		const caseDir = createCaseDir('node hidden-tests/check.mjs');
+		const originalPath = process.env.PATH;
+		const originalTmpdir = process.env.TMPDIR;
+		process.env.TMPDIR = tempDir('eval-run-failing-tmp-');
+		process.env.PATH = `${stubDir}${delimiter}${originalPath}`;
+		try {
+			assert.throws(
+				() => runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C1', caseDir, install: () => {} }),
+				(error) => error.message.includes('ERR_STUB_NODE build exploded'),
+			);
+		} finally {
+			process.env.PATH = originalPath;
+			if (originalTmpdir === undefined) delete process.env.TMPDIR;
+			else process.env.TMPDIR = originalTmpdir;
 		}
 	});
 });
