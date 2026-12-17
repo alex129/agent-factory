@@ -488,7 +488,7 @@ describe('init with a binding', () => {
 		const root = createProjectWithoutCore();
 		const file = join(root, 'harness', 'project.yaml');
 		const binding = parseYaml(readFileSync(file, 'utf8'));
-		delete binding.ci.names.burn_in;
+		delete binding.ci.names.tests;
 		writeFileSync(file, stringifyYaml(binding));
 		const before = readFileSync(file, 'utf8');
 		const result = runCli(['init', '--from', PACKAGE_DIR], root);
@@ -503,14 +503,14 @@ describe('init with a binding', () => {
 		const installed = runCli(['init', '--from', PACKAGE_DIR], root);
 		assert.equal(installed.status, 0, installed.stderr);
 		const binding = parseYaml(readFileSync(file, 'utf8'));
-		delete binding.ci.names.burn_in;
+		delete binding.ci.names.tests;
 		writeFileSync(file, stringifyYaml(binding));
 		const before = readFileSync(file, 'utf8');
 		const result = runCli(['build'], root);
 		assert.notEqual(result.status, 0, result.stdout);
 		const output = `${result.stdout}${result.stderr}`;
-		assert.match(output, /ci\.names\.burn_in/);
-		assert.match(output, /add `ci\.names\.burn_in` to harness\/project\.yaml/);
+		assert.match(output, /ci\.names\.tests/);
+		assert.match(output, /add `ci\.names\.tests` to harness\/project\.yaml/);
 		assert.equal(readFileSync(file, 'utf8'), before);
 	});
 });
