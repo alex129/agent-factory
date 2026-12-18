@@ -2941,7 +2941,7 @@ describe('renderHistorySection', () => {
 		stageHistoryRun(root, 'ffffffffffff-20260101000000', { results: allCasesResults() });
 		stageHistoryRun(root, '000000000000-20260201000000', { results: allCasesResults() });
 		const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
-		const rows = section.split('\n').filter((line) => line.startsWith('| 2026'));
+		const rows = section.split('\n').filter((line) => line.startsWith('| [2026'));
 		assert.equal(rows.length, 2);
 		assert.ok(rows[0].includes('2026-01-01'));
 		assert.ok(rows[1].includes('2026-02-01'));
