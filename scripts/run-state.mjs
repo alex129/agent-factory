@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const PHASES = ['plan', 'implement', 'verify', 'review', 'deliver', 'ci'];
-const COUNTERS = ['implementerBatches', 'testWriterBatches', 'reviewRounds', 'fixRounds', 'verificationFailures', 'decisions', 'doubts', 'followUps'];
+const COUNTERS = ['implementerBatches', 'testWriterBatches', 'reviewRounds', 'fixRounds', 'verificationFailures'];
+const ENTRY_PREFIXES = { decision: 'd', followup: 'f', doubt: 'q' };
+const CLOSE_REASONS = { q: ['answered', 'resolved'], f: ['fixed'] };
 const VERDICTS = ['APPROVED', 'CHANGES_REQUESTED'];
 const END_REASONS = ['approved', 'stalled', 'needs-decision', 'early'];
 const EARLY_FAILURES_MIN = 2;
@@ -16,6 +18,8 @@ class Refusal extends Error {}
 
 const metricsPath = (cwd) => join(cwd, '.agent-runs', 'metrics_none.md');
 
+const entryPath = (cwd, id) => join(cwd, '.agent-runs', `entry_${id}.md`);
+
 function stamp(now) {
 	return `${now().toISOString().slice(0, 19)}Z`;
 }
@@ -25,10 +29,23 @@ function latestCounter(text, counter) {
 	return matches.length === 0 ? 0 : Number(matches.at(-1)[1]);
 }
 
+function registeredIds(text) {
+	return [...text.matchAll(/^(?:decision|followup|doubt) ([dfq]\d+)\s*$/gm)].map((match) => match[1]);
+}
+
+function closedIds(text) {
+	return [...text.matchAll(/^close ([dfq]\d+) \S+\s*$/gm)].map((match) => match[1]);
+}
+
+function openDoubts(text) {
+	const closed = closedIds(text);
+	return [...text.matchAll(/^doubt (q\d+)\s*$/gm)].map((match) => match[1]).filter((id) => !closed.includes(id));
+}
+
 export function endRule(metricsText, reason) {
 	if (!END_REASONS.includes(reason)) return `end reason "${reason}" is not one of ${END_REASONS.join('|')}`;
 	if (ROUND_END.test(metricsText)) {
-		const doubts = latestCounter(metricsText, 'doubts');
+		const doubts = openDoubts(metricsText).length;
 		if (reason === 'approved' && doubts > 0) return `end approved with ${doubts} open Doubts: write end=needs-decision`;
 		return null;
 	}
@@ -44,8 +61,24 @@ export function checkEnd(metricsText) {
 	return endRule(metricsText, endLines.at(-1).split(' ')[1]?.trim());
 }
 
-function opLines(op, text, now) {
+function opLines(op, text, { now, cwd }) {
 	if (op === 'ci-handback') return [`ci handback ${stamp(now)}`];
+	const register = op.match(/^(decision|followup|doubt):(\w+)$/);
+	if (register) {
+		const [, kind, id] = register;
+		if (!new RegExp(`^${ENTRY_PREFIXES[kind]}\\d+$`).test(id)) throw new Refusal(`id "${id}" in op "${op}" must start with ${ENTRY_PREFIXES[kind]}`);
+		if (!existsSync(entryPath(cwd, id))) throw new Refusal(`entry file .agent-runs/entry_${id}.md is missing: write it before op "${op}"`);
+		if (registeredIds(text).includes(id)) throw new Refusal(`id "${id}" in op "${op}" is already registered`);
+		return [`${kind} ${id}`];
+	}
+	const close = op.match(/^close:(\w+):(\w+)$/);
+	if (close) {
+		const [, id, reason] = close;
+		if (!registeredIds(text).includes(id)) throw new Refusal(`unknown id "${id}" in op "${op}"`);
+		if (closedIds(text).includes(id)) throw new Refusal(`id "${id}" in op "${op}" is already closed`);
+		if (!CLOSE_REASONS[id[0]]?.includes(reason)) throw new Refusal(`reason "${reason}" in op "${op}" is not allowed for ${id}`);
+		return [`close ${id} ${reason}`];
+	}
 	const phase = op.match(/^(\w+):(start|end)$/);
 	if (phase) {
 		if (!PHASES.includes(phase[1])) throw new Refusal(`unknown phase "${phase[1]}" in op "${op}"`);
@@ -82,11 +115,11 @@ function opLines(op, text, now) {
 	throw new Refusal(`unknown op "${op}"`);
 }
 
-export function applyOps(metricsText, ops, { now }) {
+export function applyOps(metricsText, ops, { now, cwd }) {
 	let text = metricsText;
 	const added = [];
 	for (const op of ops) {
-		for (const line of opLines(op, text, now)) {
+		for (const line of opLines(op, text, { now, cwd })) {
 			added.push(line);
 			text = `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${line}\n`;
 		}
@@ -121,6 +154,9 @@ export function init(args, { cwd, now }) {
 	if (branch !== null) lines.push(`branch ${branch}`);
 	if (!resume) lines.push(`plan start ${stamp(now)}`);
 	mkdirSync(join(cwd, '.agent-runs'), { recursive: true });
+	if (!resume) {
+		for (const file of readdirSync(join(cwd, '.agent-runs')).filter((name) => /^entry_.+\.md$/.test(name))) rmSync(join(cwd, '.agent-runs', file));
+	}
 	writeFileSync(metricsPath(cwd), `${lines.join('\n')}\n`);
 	if (!noTokens && !resume) writeFileSync(join(cwd, '.agent-runs', 'tokens.md'), '');
 }
@@ -147,7 +183,7 @@ export function main(argv, { cwd, now }) {
 			return reason ? result(2, reason) : result(0);
 		}
 		const text = readMetrics(cwd);
-		const added = applyOps(text, argv, { now });
+		const added = applyOps(text, argv, { now, cwd });
 		mkdirSync(join(cwd, '.agent-runs'), { recursive: true });
 		appendFileSync(metricsPath(cwd), `${text === '' || text.endsWith('\n') ? '' : '\n'}${added.join('\n')}\n`);
 		return result(0);

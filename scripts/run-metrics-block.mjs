@@ -20,16 +20,10 @@ import {
 const SCHEMA_VERSION = 5;
 const IDENTITY_KEYS = ['issue', 'change', 'lane', 'size', 'context', 'harnessVersion'];
 const ENVIRONMENTS_KEY = 'environments';
-const COUNT_KEYS = [
-	'implementerBatches',
-	'testWriterBatches',
-	'reviewRounds',
-	'fixRounds',
-	'verificationFailures',
-	'decisions',
-	'doubts',
-	'followUps',
-];
+const COUNT_KEYS = ['implementerBatches', 'testWriterBatches', 'reviewRounds', 'fixRounds', 'verificationFailures'];
+const DERIVED_COUNT_KEYS = ['decisions', 'doubts', 'followUps'];
+const ENTRY_LINE = /^(decision|followup|doubt) ([dfq]\d+)$/;
+const CLOSE_LINE = /^close ([dfq]\d+) \S+$/;
 const VERDICT_KEY = 'verdict';
 const END_REASON_KEY = 'end';
 const KEY_VALUE_LINE = /^(\S+) (.+)$/;
@@ -66,7 +60,7 @@ function emptyMetrics() {
 		verdict: null,
 		endReason: null,
 		phases: Object.fromEntries(PHASES.map((phase) => [phase, { start: null, end: null }])),
-		counts: Object.fromEntries(COUNT_KEYS.map((key) => [key, 0])),
+		counts: Object.fromEntries([...COUNT_KEYS, ...DERIVED_COUNT_KEYS].map((key) => [key, 0])),
 		rounds: new Map(),
 	};
 }
@@ -129,12 +123,23 @@ function readKeyValueLine(metrics, line) {
 	return true;
 }
 
+export function registeredEntries(text) {
+	const lines = (text ?? '').split('\n').map((line) => line.trim());
+	const closed = new Set(lines.map((line) => CLOSE_LINE.exec(line)?.[1]).filter(Boolean));
+	return lines
+		.map((line) => ENTRY_LINE.exec(line))
+		.filter((match) => match !== null)
+		.map(([, kind, id]) => ({ kind, id, closed: closed.has(id) }));
+}
+
 export function parseMetricsFile(text) {
 	const metrics = emptyMetrics();
-	for (const line of (text ?? '').split('\n')) {
-		const trimmed = line.trim();
-		METRICS_LINE_READERS.some((read) => read(metrics, trimmed));
-	}
+	const lines = (text ?? '').split('\n').map((line) => line.trim());
+	for (const line of lines) METRICS_LINE_READERS.some((read) => read(metrics, line));
+	const entries = registeredEntries(text);
+	metrics.counts.decisions = entries.filter(({ kind }) => kind === 'decision').length;
+	metrics.counts.doubts = entries.filter(({ kind, closed }) => kind === 'doubt' && !closed).length;
+	metrics.counts.followUps = entries.filter(({ kind, closed }) => kind === 'followup' && !closed).length;
 	return { ...metrics, rounds: [...metrics.rounds.values()].sort((left, right) => left.n - right.n) };
 }
 
