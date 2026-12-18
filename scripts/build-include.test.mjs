@@ -1475,6 +1475,18 @@ describe('launch models', () => {
 	});
 });
 
+describe('token log instruction of the leader', () => {
+	test('should forbid --no-tokens and carry no Codex run sentence when the real Claude leader is built', () => {
+		const leader = fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`);
+		assert.deepEqual([leader.includes('Never pass `--no-tokens` to `init`'), leader.includes('A Codex run')], [true, false]);
+	});
+
+	test('should pass --no-tokens to init and carry no receiver script when the real Codex leader is built', () => {
+		const leader = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`);
+		assert.deepEqual([leader.includes('pass `--no-tokens` to `init`'), leader.includes('start-otel-receiver.sh')], [true, false]);
+	});
+});
+
 describe('readBatchSkills', () => {
 	const neutralWith = (testWriter) => ({
 		roles: {

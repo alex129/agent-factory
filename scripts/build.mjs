@@ -255,6 +255,8 @@ const claudeRoleTokens = (launchModels) => ({
 	'{{foreground-launch}}': "an `Agent` call with its role's `model` (your role body › Rules) and `run_in_background: false`",
 	'{{reuse-agent}}':
 		'launch a fresh agent of the same role and environment in the foreground with its template, the `Digest: <path>` line and a handover (the report paths of the batches done, the files they changed, the Decisions that bear on its work), never a continuation: a `SendMessage` returns at once and its reply arrives only after you end your turn',
+	'{{token-log}}':
+		"Run `.agent-factory/core/hooks/start-otel-receiver.sh </dev/null` as a plain foreground command, never with the shell tool's background option; it starts nothing when this project's receiver already answers. Never pass `--no-tokens` to `init`.",
 	'{{explicit-model}}':
 		"For every sub-agent, pass its role's alias as the leader's Rules list it (`.claude/agents/leader.md` › Rules) as the Agent tool's `model`, never the frontmatter `model` of its agent file (a full model ID, which the Agent tool does not take). State in the run output the model of each role.",
 });
@@ -272,6 +274,8 @@ const CODEX_ROLE_TOKENS = {
 	'{{foreground-launch}}': '`spawn_agent` followed by `wait_agent` on it',
 	'{{reuse-agent}}':
 		"continue it with `followup_task` addressed to that same agent and `wait_agent` for its reply, sending the next template's prompt and only the digest sections that changed, never the whole digest",
+	'{{token-log}}':
+		'This run has no telemetry: start no receiver and pass `--no-tokens` to `init`, which then creates no `tokens.md` (its tokens are null with the reason `Codex`).',
 	'{{explicit-model}}':
 		"For every sub-agent, read `.claude/agents/<role>.md` from the working tree and pass its frontmatter `model` as the Agent tool's `model` (definitions registered at session start may be stale). State in the run output the model of each role.",
 };
