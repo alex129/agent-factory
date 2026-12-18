@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { filesUnder } from '../scripts/fixture-project.mjs';
 import * as runModule from './run.mjs';
 import {
 	aggregateCase,
@@ -814,6 +815,16 @@ describe('buildSummary', () => {
 		});
 		assert.ok(summary.includes('def456'));
 		assert.match(summary, /regression/i);
+	});
+});
+
+describe('buildSummary without baseline', () => {
+	test('should write the no baseline line when baseline is undefined', () => {
+		const summary = buildSummary({
+			commit: 'abc123',
+			cases: { C1: { pass: true, graders: { hiddenTests: true, scope: true }, tokens: 10, timeMs: 1, reviewRounds: 1 } },
+		});
+		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
 	});
 });
 
@@ -1731,6 +1742,7 @@ describe('gradeRun', () => {
 		const printed = await withSilencedStdout(() =>
 			main(gradeArgs(bare, runId, ...(options.args ?? [])), {
 				install: (dir) => installs.push({ dir, hasPackage: existsSync(join(dir, 'package.json')) }),
+				onMain,
 			}),
 		);
 		return { bare, runId, installs, printed };
@@ -1849,7 +1861,7 @@ describe('gradeRun', () => {
 		const bare = bareRepo();
 		pushToMain(bare, { 'README.md': 'main\n' });
 		await assert.rejects(
-			() => withSilencedStdout(() => main(gradeArgs(bare, 'deadbeef0000-20260101000000'), { install: noop })),
+			() => withSilencedStdout(() => main(gradeArgs(bare, 'deadbeef0000-20260101000000'), { install: noop, onMain })),
 			/no plan for run deadbeef0000-20260101000000/,
 		);
 	});
@@ -1871,7 +1883,7 @@ describe('gradeRun', () => {
 		pushToMain(bare, { [`results/${baselineId}/C1/rep-1/result.json`]: `${JSON.stringify(stored)}\n` });
 		pushRepBranch(bare, runId, 'C1', 1, { work: false, runMetrics: `${RUN_METRICS_COMMENT.replace('"input":10', '"input":60')}\n` });
 		stagePlan(bare, runId, [1]);
-		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop }));
+		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop, onMain }));
 		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
 		assert.ok(summary.includes(`Baseline: ${baselineId}`));
 		assert.ok(summary.includes('+50'));
@@ -1884,7 +1896,7 @@ describe('gradeRun', () => {
 		pushRepBranch(bare, runId, 'C1', 1);
 		stagePlan(bare, runId, [1]);
 		await assert.rejects(
-			() => withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: noop })),
+			() => withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: noop, onMain })),
 			/no stored results for baseline deadbeef0000-20260101000000/,
 		);
 	});
@@ -1898,7 +1910,9 @@ describe('gradeRun', () => {
 		const installs = [];
 		await assert.rejects(
 			() =>
-				withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: (dir) => installs.push(dir) })),
+				withSilencedStdout(() =>
+					main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: (dir) => installs.push(dir), onMain }),
+				),
 			/no stored results for baseline deadbeef0000-20260101000000/,
 		);
 		assert.equal(installs.length, 0);
@@ -1913,9 +1927,9 @@ describe('gradeRun', () => {
 		const runId = newRunId();
 		pushRepBranch(bare, runId, 'C1', 1);
 		stagePlan(bare, runId, [1]);
-		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop, onMain }));
 		const tip = git(bare, 'rev-parse', 'main').trim();
-		const printed = await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		const printed = await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop, onMain }));
 		assert.ok(printed.includes('Sin línea base: no hay comparación'));
 		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
 		assert.equal(git(bare, 'rev-list', '--count', tip).trim(), git(bare, 'rev-list', '--count', 'main').trim());
@@ -1934,7 +1948,7 @@ describe('gradeRun', () => {
 		const objectFile = join(bare, 'objects', own[0].slice(0, 2), own[0].slice(2));
 		assert.equal(existsSync(objectFile), true);
 		rmSync(objectFile);
-		await assert.rejects(() => withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop })));
+		await assert.rejects(() => withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop, onMain })));
 		assert.equal(
 			remoteFiles(bare, 'main').some((file) => file.startsWith('results/')),
 			false,
@@ -1954,6 +1968,7 @@ describe('gradeRun', () => {
 					calls += 1;
 					if (calls === 1) throw new Error('lockfile is out of date');
 				},
+				onMain,
 			}),
 		);
 		const failed = resultOf(bare, runId, 1);
@@ -1979,6 +1994,7 @@ describe('gradeRun', () => {
 				install: () => {
 					throw new Error('lockfile is out of date');
 				},
+				onMain,
 			}),
 		);
 		const failed = resultOf(other, otherRunId, 1);
@@ -2000,6 +2016,7 @@ describe('gradeRun', () => {
 					calls += 1;
 					if (calls === 1) throw new Error('lockfile is out of date');
 				},
+				onMain,
 			}),
 		);
 		const row = summaryRow(remoteFile(bare, 'main', `results/${runId}/summary.md`), 'C1');
@@ -2015,7 +2032,7 @@ describe('gradeRun', () => {
 		const runId = newRunId();
 		pushRepBranch(bare, runId, 'C1', 1);
 		stagePlan(bare, runId, [1]);
-		await withSilencedStdout(() => gradeRun({ runId, repo: bare, install: noop }));
+		await withSilencedStdout(() => gradeRun({ runId, repo: bare, install: noop, onMain }));
 		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
 	});
 });
@@ -2459,6 +2476,7 @@ const FULL_CASES = ['C1', 'C2', 'C3', 'C4', 'C5'];
 const HISTORY_MODEL = 'claude-sonnet-5-5';
 const START = '<!-- history:start -->';
 const END = '<!-- history:end -->';
+const onMain = () => true;
 
 function stageHistoryRun(
 	root,
@@ -2514,7 +2532,7 @@ describe('buildHistory', () => {
 				],
 			},
 		});
-		const history = runModule.buildHistory(root);
+		const history = runModule.buildHistory(root, { onMain });
 		assert.equal(history.length, 1);
 		const entry = entryOf(history, runId);
 		assert.equal(entry.date, '2026-01-01T00:05:00Z');
@@ -2542,7 +2560,7 @@ describe('buildHistory', () => {
 				],
 			},
 		});
-		const entry = entryOf(runModule.buildHistory(root), runId);
+		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
 		assert.equal(entry.tokens, 200);
 		assert.equal(entry.timeMs, 20);
 		assert.deepEqual(entry.passing, { C1: 2 });
@@ -2552,7 +2570,7 @@ describe('buildHistory', () => {
 		const root = tempDir('history-model-');
 		const runId = '0123456789ab-20260101000500';
 		stageHistoryRun(root, runId, { cases: ['C1'], reps: 2, results: { C1: [{ tokens: 100 }, { tokens: 900, model: 'other-model' }] } });
-		const entry = entryOf(runModule.buildHistory(root), runId);
+		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
 		assert.deepEqual(entry.passing, { C1: 1 });
 		assert.equal(entry.tokens, 100);
 	});
@@ -2563,7 +2581,7 @@ describe('buildHistory', () => {
 		const partialId = '0123456789ab-20260101000200';
 		stageHistoryRun(root, fullId, { results: allCasesResults() });
 		stageHistoryRun(root, partialId, { cases: ['C1', 'C2'], results: { C1: [{}, {}], C2: [{}, {}] } });
-		const history = runModule.buildHistory(root);
+		const history = runModule.buildHistory(root, { onMain });
 		assert.equal(entryOf(history, fullId).full, true);
 		assert.equal(entryOf(history, partialId).full, false);
 	});
@@ -2574,7 +2592,7 @@ describe('buildHistory', () => {
 		const runId = '0123456789ab-20260101000200';
 		stageHistoryRun(root, orphanId, { withPlan: false, results: { C1: [{}] } });
 		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{}, {}] } });
-		const history = runModule.buildHistory(root);
+		const history = runModule.buildHistory(root, { onMain });
 		assert.equal(entryOf(history, orphanId), undefined);
 		assert.equal(history.length, 1);
 	});
@@ -2585,7 +2603,7 @@ describe('buildHistory', () => {
 		const runId = '0123456789ab-20260101000200';
 		stageHistoryRun(root, emptyId, {});
 		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{}, {}] } });
-		const history = runModule.buildHistory(root);
+		const history = runModule.buildHistory(root, { onMain });
 		assert.equal(entryOf(history, emptyId), undefined);
 		assert.equal(history.length, 1);
 	});
@@ -2594,7 +2612,7 @@ describe('buildHistory', () => {
 		const root = tempDir('history-version-');
 		const runId = 'ffffffffffff-20260101000100';
 		stageHistoryRun(root, runId, { cases: ['C1'], commit: 'ffffffffffff', results: { C1: [{}, {}] } });
-		assert.equal(entryOf(runModule.buildHistory(root), runId).version, 'ffffffffffff');
+		assert.equal(entryOf(runModule.buildHistory(root, { onMain }), runId).version, 'ffffffffffff');
 	});
 
 	test('should use the nearest tag of the package repo as version when the commit of the plan is a tagged commit', () => {
@@ -2603,7 +2621,7 @@ describe('buildHistory', () => {
 		const commit = git(PACKAGE_ROOT, 'rev-list', '-n1', tag).trim().slice(0, 12);
 		const runId = `${commit}-20260101000100`;
 		stageHistoryRun(root, runId, { cases: ['C1'], commit, results: { C1: [{}, {}] } });
-		assert.equal(entryOf(runModule.buildHistory(root), runId).version, tag);
+		assert.equal(entryOf(runModule.buildHistory(root, { onMain }), runId).version, tag);
 	});
 
 	test('should order the entries chronologically by the timestamp of the run id when the ids sort differently', () => {
@@ -2613,7 +2631,7 @@ describe('buildHistory', () => {
 		stageHistoryRun(root, januaryId, { cases: ['C1'], results: { C1: [{}, {}] } });
 		stageHistoryRun(root, februaryId, { cases: ['C1'], results: { C1: [{}, {}] } });
 		assert.deepEqual(
-			runModule.buildHistory(root).map((entry) => entry.runId),
+			runModule.buildHistory(root, { onMain }).map((entry) => entry.runId),
 			[januaryId, februaryId],
 		);
 	});
@@ -2622,11 +2640,42 @@ describe('buildHistory', () => {
 		const root = tempDir('history-regrade-');
 		const runId = '0123456789ab-20260101000100';
 		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{ pass: false }, { pass: false }] } });
-		assert.equal(entryOf(runModule.buildHistory(root), runId).passingTotal, 0);
+		assert.equal(entryOf(runModule.buildHistory(root, { onMain }), runId).passingTotal, 0);
 		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{ pass: true }, { pass: true }] } });
-		const history = runModule.buildHistory(root);
+		const history = runModule.buildHistory(root, { onMain });
 		assert.equal(history.length, 1);
 		assert.equal(entryOf(history, runId).passingTotal, 2);
+	});
+
+	test('should omit a run when its plan commit is not on main', () => {
+		const root = tempDir('history-offmain-');
+		const mainId = 'aaaaaaaaaaaa-20260101000100';
+		const branchId = 'bbbbbbbbbbbb-20260101000200';
+		stageHistoryRun(root, mainId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		stageHistoryRun(root, branchId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		const history = runModule.buildHistory(root, { onMain: (commit) => commit === 'aaaaaaaaaaaa' });
+		assert.deepEqual(
+			history.map((entry) => entry.runId),
+			[mainId],
+		);
+	});
+
+	test('should include a run when its plan commit is on main', () => {
+		const root = tempDir('history-onmain-');
+		const branchId = 'bbbbbbbbbbbb-20260101000200';
+		stageHistoryRun(root, branchId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		const commits = [];
+		const history = runModule.buildHistory(root, {
+			onMain: (commit) => {
+				commits.push(commit);
+				return true;
+			},
+		});
+		assert.deepEqual(
+			history.map((entry) => entry.runId),
+			[branchId],
+		);
+		assert.deepEqual(commits, ['bbbbbbbbbbbb']);
 	});
 });
 
@@ -2646,7 +2695,7 @@ describe('renderHistorySection', () => {
 				}),
 			});
 		if (partial) stageHistoryRun(root, partialId, { cases: ['C1'], results: { C1: [{}, {}] } });
-		return runModule.renderHistorySection(runModule.buildHistory(root));
+		return runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
 	}
 
 	test('should wrap the section in the history markers when it renders', () => {
@@ -2691,7 +2740,7 @@ describe('renderHistorySection', () => {
 		const root = tempDir('history-render-order-');
 		stageHistoryRun(root, 'ffffffffffff-20260101000000', { results: allCasesResults() });
 		stageHistoryRun(root, '000000000000-20260201000000', { results: allCasesResults() });
-		const section = runModule.renderHistorySection(runModule.buildHistory(root));
+		const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
 		const rows = section.split('\n').filter((line) => line.startsWith('| 2026'));
 		assert.equal(rows.length, 2);
 		assert.ok(rows[0].includes('2026-01-01'));
@@ -2724,7 +2773,7 @@ describe('renderHistorySection', () => {
 			const root = tempDir('history-null-tokens-');
 			stageHistoryRun(root, withTokensId, { results: allCasesResults() });
 			stageHistoryRun(root, nullTokensId, { results: nullTokensResults() });
-			const section = runModule.renderHistorySection(runModule.buildHistory(root));
+			const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
 			const [passChart, tokensChart] = chartsOf(section);
 			assert.equal(chartsOf(section).length, 2);
 			assert.ok(passChart.includes('222222222222 02-01 00:00'));
@@ -2738,7 +2787,7 @@ describe('renderHistorySection', () => {
 		test('should render only the pass rate chart when no full run has tokens', () => {
 			const root = tempDir('history-no-tokens-');
 			stageHistoryRun(root, nullTokensId, { results: nullTokensResults() });
-			const section = runModule.renderHistorySection(runModule.buildHistory(root));
+			const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
 			const charts = chartsOf(section);
 			assert.equal(charts.length, 1);
 			assert.match(charts[0], /Pass rate/);
@@ -2760,7 +2809,7 @@ describe('gradeRun history', () => {
 		stagePlan(bare, runId, [1]);
 		if (readme !== null || Object.keys(extra).length > 0) pushToMain(bare, { ...(readme === null ? {} : { 'README.md': readme }), ...extra });
 		const before = commitCount(bare);
-		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop, onMain }));
 		return { bare, runId, before };
 	}
 
@@ -2802,10 +2851,183 @@ describe('gradeRun history', () => {
 
 	test('should keep one row for the run when it is graded again', async () => {
 		const { bare, runId } = await stageAndGrade();
-		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop, onMain }));
 		const history = JSON.parse(remoteFile(bare, 'main', 'results/history.json'));
 		assert.equal(history.filter((entry) => entry.runId === runId).length, 1);
 		const readme = remoteFile(bare, 'main', 'README.md');
 		assert.equal(readme.split(START).length, 2);
+	});
+});
+
+describe('findMainBaseline', () => {
+	const entry = (runId, model) => ({ runId, model, full: true });
+
+	test('should match a stored alias when the model is the full id', () => {
+		assert.equal(runModule.findMainBaseline([entry('r1', 'sonnet')], 'claude-sonnet-5-5')?.runId, 'r1');
+	});
+
+	test('should match a stored full id when the model is the alias', () => {
+		assert.equal(runModule.findMainBaseline([entry('r1', 'claude-sonnet-5-5')], 'sonnet')?.runId, 'r1');
+	});
+
+	test('should not match a different model family when resolving', () => {
+		assert.equal(runModule.findMainBaseline([entry('r1', 'opus'), entry('r2', 'claude-opus-4-7')], 'claude-sonnet-5-5'), undefined);
+		assert.equal(runModule.findMainBaseline([entry('r1', 'sonnet')], 'claude-opus-4-7'), undefined);
+	});
+});
+
+describe('gradeRun --baseline main', () => {
+	let counter = 0;
+	const newRunId = () => `abcdef012345-2026030100000${counter++}`;
+	const olderId = '111111111111-20260101000000';
+	const latestId = '222222222222-20260102000000';
+
+	function stagedHistoryFiles(specs) {
+		const root = tempDir('baseline-main-');
+		for (const [runId, options] of specs) stageHistoryRun(root, runId, options);
+		return Object.fromEntries(filesUnder(root).map((path) => [path.slice(root.length + 1), readFileSync(path, 'utf8')]));
+	}
+
+	const fullResults = () => allCasesResults();
+
+	async function gradeAgainst(specs, deps = {}) {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		pushToMain(bare, stagedHistoryFiles(specs));
+		stagePlan(bare, runId, [1]);
+		const failure = await withSilencedStdout(() =>
+			main(['grade', '--run', runId, '--repo', bare, '--baseline', 'main'], { install: noop, onMain, ...deps }),
+		).then(
+			() => undefined,
+			(error) => error,
+		);
+		assert.equal(failure?.message, undefined);
+		return remoteFile(bare, 'main', `results/${runId}/summary.md`);
+	}
+
+	test('should pick the latest full history entry of the same model when the baseline is main', async () => {
+		const summary = await gradeAgainst([
+			[olderId, { results: fullResults() }],
+			[latestId, { results: fullResults() }],
+			['333333333333-20260103000000', { model: 'other-model', results: fullResults() }],
+			['444444444444-20260104000000', { cases: ['C1'], results: { C1: [{}, {}] } }],
+		]);
+		assert.ok(summary.split('\n').includes(`Baseline: ${latestId}`));
+	});
+
+	test('should ignore a full entry whose commit is not on main when the baseline is main', async () => {
+		const summary = await gradeAgainst(
+			[
+				[olderId, { results: fullResults() }],
+				[latestId, { results: fullResults() }],
+			],
+			{ onMain: (commit) => commit !== '222222222222' },
+		);
+		assert.ok(summary.split('\n').includes(`Baseline: ${olderId}`));
+	});
+
+	test('should grade with no baseline when no full entry of the same model exists', async () => {
+		const summary = await gradeAgainst([
+			['333333333333-20260103000000', { model: 'other-model', results: fullResults() }],
+			['444444444444-20260104000000', { cases: ['C1'], results: { C1: [{}, {}] } }],
+		]);
+		assert.ok(!summary.includes('Baseline:'));
+		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
+	});
+
+	test('should compare against a stored run saved under the model alias when the plan model is the full id', async () => {
+		const summary = await gradeAgainst([[latestId, { model: 'sonnet', results: fullResults() }]]);
+		const lines = summary.split('\n');
+		assert.ok(lines.includes(`Baseline: ${latestId}`));
+		assert.ok(!lines.includes('Sin línea base: no hay comparación'));
+	});
+
+	async function regrade(specs, runId) {
+		const bare = bareRepo();
+		pushToMain(bare, stagedHistoryFiles(specs));
+		await withSilencedStdout(() => main(['grade', '--run', runId, '--repo', bare, '--baseline', 'main'], { install: noop, onMain }));
+		return remoteFile(bare, 'main', `results/${runId}/summary.md`);
+	}
+
+	test('should resolve the baseline to the previous full main run when a full on-main run is graded again', async () => {
+		const ownId = '555555555555-20260105000000';
+		const summary = await regrade(
+			[
+				[olderId, { results: fullResults() }],
+				[ownId, { results: fullResults() }],
+			],
+			ownId,
+		);
+		const lines = summary.split('\n');
+		assert.ok(lines.includes(`Baseline: ${olderId}`));
+		assert.ok(!lines.includes(`Baseline: ${ownId}`));
+	});
+
+	test('should grade with no baseline when the only full main run is the one graded again', async () => {
+		const ownId = '555555555555-20260105000000';
+		const summary = await regrade([[ownId, { results: fullResults() }]], ownId);
+		assert.ok(!summary.includes('Baseline:'));
+		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
+	});
+});
+
+describe('defaultOnMain', () => {
+	function mainClone({ shallow = false } = {}) {
+		const bare = bareRepo();
+		const work = tempDir('on-main-work-');
+		git(work, 'init', '-q', '-b', 'main');
+		git(work, 'remote', 'add', 'origin', bare);
+		write(work, 'a.txt', 'a\n');
+		git(work, 'add', '-A');
+		git(work, 'commit', '-q', '-m', 'test: first');
+		const first = git(work, 'rev-parse', 'HEAD').trim();
+		write(work, 'b.txt', 'b\n');
+		git(work, 'add', '-A');
+		git(work, 'commit', '-q', '-m', 'test: second');
+		const second = git(work, 'rev-parse', 'HEAD').trim();
+		git(work, 'push', '-q', 'origin', 'main');
+		git(work, 'checkout', '-q', '-b', 'side');
+		write(work, 'c.txt', 'c\n');
+		git(work, 'add', '-A');
+		git(work, 'commit', '-q', '-m', 'test: side only');
+		const sideOnly = git(work, 'rev-parse', 'HEAD').trim();
+		git(work, 'push', '-q', 'origin', 'side');
+		const clone = tempDir('on-main-clone-');
+		const depth = shallow ? ['--depth', '1', '--no-single-branch'] : [];
+		git(clone, 'clone', '-q', ...depth, shallow ? `file://${bare}` : bare, '.');
+		git(clone, 'fetch', '-q', 'origin', 'side');
+		return { clone, first, second, sideOnly };
+	}
+
+	test('should return false when the commit does not exist', () => {
+		const { clone } = mainClone();
+		assert.equal(runModule.defaultOnMain('000000000000', clone), false);
+	});
+
+	test('should return true when the commit is reachable from origin/main', () => {
+		const { clone, first } = mainClone();
+		assert.equal(runModule.defaultOnMain(first.slice(0, 12), clone), true);
+	});
+
+	test('should return false when the commit exists only on a branch that is not main', () => {
+		const { clone, sideOnly } = mainClone();
+		assert.equal(runModule.defaultOnMain(sideOnly.slice(0, 12), clone), false);
+	});
+
+	test('should return false when the repository has no origin/main', () => {
+		const lone = tempDir('on-main-lone-');
+		git(lone, 'init', '-q', '-b', 'main');
+		write(lone, 'a.txt', 'a\n');
+		git(lone, 'add', '-A');
+		git(lone, 'commit', '-q', '-m', 'test: only');
+		assert.equal(runModule.defaultOnMain(git(lone, 'rev-parse', 'HEAD').trim().slice(0, 12), lone), false);
+	});
+
+	test('should unshallow the clone and return true when the commit is on main beyond the shallow history', () => {
+		const { clone, first } = mainClone({ shallow: true });
+		assert.equal(git(clone, 'rev-parse', '--is-shallow-repository').trim(), 'true');
+		assert.equal(runModule.defaultOnMain(first.slice(0, 12), clone), true);
+		assert.equal(git(clone, 'rev-parse', '--is-shallow-repository').trim(), 'false');
 	});
 });

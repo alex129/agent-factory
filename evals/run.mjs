@@ -18,6 +18,7 @@ const CLI_FILE = join(PACKAGE_ROOT, 'bin/agent-factory.mjs');
 const DEFAULT_REPO = 'https://github.com/alex129/harness-evals.git';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const DEFAULT_REPS = 3;
+const NO_BASELINE_LINE = 'Sin línea base: no hay comparación';
 const COMMIT_LENGTH = 12;
 const TIMESTAMP_LENGTH = 14;
 const MAX_BUFFER = 512 * 1024 * 1024;
@@ -242,6 +243,7 @@ export function buildSummary({ commit, baseline, model, cases, comparison }) {
 	const lines = [`# Harness eval ${commit}`, ''];
 	if (model !== undefined) lines.push(`Model: ${model}, reps: ${Math.max(0, ...Object.values(cases).map((data) => data.reps ?? 0))}`, '');
 	if (baseline !== undefined) lines.push(`Baseline: ${baseline}`, '');
+	else lines.push(NO_BASELINE_LINE, '');
 	const header = ['case', 'result', 'graders', 'tokens', 'time (ms)', 'review rounds', 'process failures', 'counters'];
 	if (comparison !== undefined) header.push('tokens diff', 'time diff', 'rounds diff', 'regression');
 	lines.push(`| ${header.join(' | ')} |`, `|${header.map(() => '---').join('|')}|`);
@@ -352,7 +354,7 @@ export function formatTerminalSummary({ commit, baseline, model, reps, cases, co
 	}
 	const regressed = Object.entries(comparison ?? {}).some(([, diff]) => diff.regression);
 	lines.push('');
-	if (baseline === undefined) lines.push('Sin línea base: no hay comparación');
+	if (baseline === undefined) lines.push(NO_BASELINE_LINE);
 	else lines.push(regressed ? `Regresión respecto a ${baseline}` : 'Sin regresiones');
 	return `${lines.join('\n')}\n`;
 }
@@ -719,7 +721,25 @@ function runDate(runId) {
 	return `${y}-${mo}-${d}T${h}:${mi}:${s}Z`;
 }
 
-export function buildHistory(mainDir) {
+export function defaultOnMain(commit, cwd = PACKAGE_ROOT) {
+	const quiet = { stdio: ['ignore', 'pipe', 'ignore'] };
+	try {
+		if (git(cwd, ['rev-parse', '--is-shallow-repository'], quiet).trim() === 'true') {
+			git(cwd, ['fetch', '--unshallow', 'origin', 'main'], quiet);
+		}
+		git(cwd, ['merge-base', '--is-ancestor', commit, 'origin/main'], quiet);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function findMainBaseline(history, model, excludeRunId) {
+	const sameFamily = (other) => other === model || other.includes(model) || model.includes(other);
+	return history.findLast((entry) => entry.full && sameFamily(entry.model) && entry.runId !== excludeRunId);
+}
+
+export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
 	const resultsRoot = join(mainDir, 'results');
 	if (!existsSync(resultsRoot)) return [];
 	const fullCases = fullRunCaseIds();
@@ -730,6 +750,7 @@ export function buildHistory(mainDir) {
 		const planFile = join(mainDir, 'runs', runId, 'plan.json');
 		if (!existsSync(planFile)) continue;
 		const { commit, model, cases, reps } = JSON.parse(readFileSync(planFile, 'utf8'));
+		if (!onMain(commit)) continue;
 		const aggregates = aggregateRun(mainDir, runId, cases, reps, model);
 		if (Object.keys(aggregates).length === 0) continue;
 		const stored = Object.fromEntries(cases.map((id) => [id, storedResults(join(resultsRoot, runId), id, reps, model)]));
@@ -811,8 +832,8 @@ export function renderHistorySection(history) {
 	return lines.join('\n');
 }
 
-function writeHistory(mainDir) {
-	const history = buildHistory(mainDir);
+function writeHistory(mainDir, onMain) {
+	const history = buildHistory(mainDir, { onMain });
 	writeFileSync(join(mainDir, 'results', 'history.json'), `${JSON.stringify(history, null, 2)}\n`);
 	const section = renderHistorySection(history);
 	const readmeFile = join(mainDir, 'README.md');
@@ -833,6 +854,7 @@ export async function gradeRun({ argv, ...direct }) {
 		baseline = direct.baseline,
 		repo = direct.repo ?? DEFAULT_REPO,
 		install = installDependencies,
+		onMain = defaultOnMain,
 	} = { ...direct, ...parsed };
 	if (runId === undefined) throw new Error('--run <id> is required');
 	const mainDir = checkoutMain(repo);
@@ -840,10 +862,12 @@ export async function gradeRun({ argv, ...direct }) {
 		const planFile = join(mainDir, 'runs', runId, 'plan.json');
 		if (!existsSync(planFile)) throw new Error(`no plan for run ${runId}`);
 		const { commit, model, cases: caseIds, reps, branches } = JSON.parse(readFileSync(planFile, 'utf8'));
+		const mainEntry = baseline === 'main' ? findMainBaseline(buildHistory(mainDir, { onMain }), model, runId) : undefined;
+		const baselineId = baseline === 'main' ? mainEntry?.runId : baseline;
 		let baselineCases;
-		if (baseline !== undefined) {
-			baselineCases = aggregateRun(mainDir, baseline, caseIds, reps, model);
-			if (Object.keys(baselineCases).length === 0) throw new Error(`no stored results for baseline ${baseline}`);
+		if (baselineId !== undefined) {
+			baselineCases = aggregateRun(mainDir, baselineId, caseIds, reps, mainEntry?.model ?? model);
+			if (Object.keys(baselineCases).length === 0) throw new Error(`no stored results for baseline ${baselineId}`);
 		}
 		for (const entry of branches) {
 			const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install });
@@ -851,10 +875,10 @@ export async function gradeRun({ argv, ...direct }) {
 		}
 		const cases = aggregateRun(mainDir, runId, caseIds, reps, model);
 		const comparison = baselineCases === undefined ? undefined : compareToBaseline(cases, baselineCases);
-		writeFileSync(join(mainDir, 'results', runId, 'summary.md'), buildSummary({ commit: runId, baseline, model, cases, comparison }));
-		writeHistory(mainDir);
+		writeFileSync(join(mainDir, 'results', runId, 'summary.md'), buildSummary({ commit: runId, baseline: baselineId, model, cases, comparison }));
+		writeHistory(mainDir, onMain);
 		pushMain(mainDir, `eval results ${runId}`);
-		process.stdout.write(formatTerminalSummary({ commit, baseline, model, reps, cases, comparison }));
+		process.stdout.write(formatTerminalSummary({ commit, baseline: baselineId, model, reps, cases, comparison }));
 	} finally {
 		rmSync(mainDir, { recursive: true, force: true });
 	}
