@@ -719,7 +719,15 @@ function runDate(runId) {
 	return `${y}-${mo}-${d}T${h}:${mi}:${s}Z`;
 }
 
-export function buildHistory(mainDir) {
+export function defaultOnMain(commit) {
+	throw new Error(`not implemented: ${commit}`);
+}
+
+export function resolveMainBaseline(history, model) {
+	return undefined;
+}
+
+export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
 	const resultsRoot = join(mainDir, 'results');
 	if (!existsSync(resultsRoot)) return [];
 	const fullCases = fullRunCaseIds();
@@ -811,8 +819,8 @@ export function renderHistorySection(history) {
 	return lines.join('\n');
 }
 
-function writeHistory(mainDir) {
-	const history = buildHistory(mainDir);
+function writeHistory(mainDir, onMain) {
+	const history = buildHistory(mainDir, { onMain });
 	writeFileSync(join(mainDir, 'results', 'history.json'), `${JSON.stringify(history, null, 2)}\n`);
 	const section = renderHistorySection(history);
 	const readmeFile = join(mainDir, 'README.md');
@@ -833,6 +841,7 @@ export async function gradeRun({ argv, ...direct }) {
 		baseline = direct.baseline,
 		repo = direct.repo ?? DEFAULT_REPO,
 		install = installDependencies,
+		onMain = defaultOnMain,
 	} = { ...direct, ...parsed };
 	if (runId === undefined) throw new Error('--run <id> is required');
 	const mainDir = checkoutMain(repo);
@@ -852,7 +861,7 @@ export async function gradeRun({ argv, ...direct }) {
 		const cases = aggregateRun(mainDir, runId, caseIds, reps, model);
 		const comparison = baselineCases === undefined ? undefined : compareToBaseline(cases, baselineCases);
 		writeFileSync(join(mainDir, 'results', runId, 'summary.md'), buildSummary({ commit: runId, baseline, model, cases, comparison }));
-		writeHistory(mainDir);
+		writeHistory(mainDir, onMain);
 		pushMain(mainDir, `eval results ${runId}`);
 		process.stdout.write(formatTerminalSummary({ commit, baseline, model, reps, cases, comparison }));
 	} finally {
