@@ -65,7 +65,7 @@ You cannot keep a shell command running across turns. Run `node .agent-factory/b
 
 ## Handback
 
-Some failures need a code change, or a merge resolution: CI red on code or tests, a conflicted base merge, UI evidence that needs a fix, or a failed final run (`final-run`: the failed files and the verify-runner's report path). Wherever deliver-pr says to hand such a failure back, stop at that point. Leave the working tree as it is: a conflicted merge stays in progress. Then write one item per failure under `### Handback` and reply `blocked`. The leader runs the items as fix rounds of the block's review loop, appends the commits to the result file, and relaunches you. A known failure that deliver-pr says needs no fix, and every stage that needs no code change, stays yours.
+Some failures need a code change, or a merge resolution: CI red on code or tests, a conflicted base merge, UI evidence that needs a fix, or a failed final run (`final-run`: the failed files and the verify-runner's report path). Wherever deliver-pr says to hand such a failure back, stop at that point. Leave the working tree as it is: a conflicted merge stays in progress. A Doubt the deliverer finds is also a Handback item, with its Doubt block text, for the leader to register. Then write one item per failure under `### Handback` and reply `blocked`. The leader runs the items as fix rounds of the block's review loop, appends the commits to the result file, and relaunches you. A known failure that deliver-pr says needs no fix, and every stage that needs no code change, stays yours.
 
 ## Report Format
 

@@ -10,7 +10,7 @@ The delivery of one block, from its commit list to a watched pull request. The `
 
 - The leader is cited as `leader.md` (its role body) or `deliver.md`, `review.md`, `verify.md` (its modules under `.codex/agent-modes/leader/`), by section.
 - **The summary** is the deliverer report's `### Delivery summary`, whose contents `.agent-factory/core/roles/deliverer.md` › Report Format defines. Every outcome to report goes into it.
-- Every fix of code or tests and every conflicted merge is a Handback (`.agent-factory/core/roles/deliverer.md` › Handback).
+- Every fix of code or tests, every conflicted merge and every Doubt (with its Doubt block text) is a Handback (`.agent-factory/core/roles/deliverer.md` › Handback).
 - On every relaunch the body follows the result file: its Summary and Rollback replace, add or remove the body's, in the same push.
 
 ## Inputs
@@ -23,7 +23,7 @@ From the result file and the leader's prompt:
 - **Push target**: the task branch. A harness-wired `claude/<slug>` branch (a remote session's, recorded only while fresh, or the `task-runner` routine's; `.codex/skills/task/SKILL.md` › Step 3.5) is the target and the task branch itself (`.codex/skills/task/SKILL.md` › Step 4), never renamed.
 - **Block verdict**: `APPROVED`, or an unapproved end with its reason (the stops `leader.md` › Orchestration Protocol › Present and record the plan lists). An unapproved end is delivered too, with its state first in the body (Pull request).
 
-**Protected branches.** When HEAD (`git rev-parse --abbrev-ref HEAD`) is `main` or `main`, or the push target is one of them or still `supplied by the caller`, the delivery stops before Push: nothing pushed, no pull request, a Doubt naming the branch in the summary.
+**Protected branches.** When HEAD (`git rev-parse --abbrev-ref HEAD`) is `main` or `main`, or the push target is one of them or still `supplied by the caller`, the delivery stops before Push: nothing pushed, no pull request, and a Doubt naming the branch reported in the `### Handback` for the leader to register.
 
 ## Resume
 
@@ -123,8 +123,8 @@ Skipped while the pull request is a draft (Pull request › Draft state). Leave 
 - **Flaky issue.** The one rule for the issue of a flaky test file, also applied by the leader's verification (`verify.md` › 7.5). Title exactly `Flaky: <file>`. List the open issues of that title in the environment's team first: reuse the one found, never modifying it. Otherwise create it in that team with state Todo, in the team's active cycle (found with the tracker's cycle tools; a team with no active cycle gets the issue without a cycle, and the Decision (leader) or the summary (deliverer) says so), priority High (2), unassigned, its body the file, the failing tests and the output. It is listed under «Harness issues» (identifier, created or reused, its own issue link) and is never attached to a pull request. Its fix comes from `main` with its own pull request, never stacked on this task's branch, and no other session is launched.
   Create it in project `Agent Factory`.
 - **Cap.** At most 3 fix-and-push rounds, UI-evidence fixes included. Before writing a `ci` or `ui-evidence` Handback, count the `ci handback <ISO-8601 UTC>` lines of `.agent-runs/metrics_{change}.md`: with 3, hand nothing back — list the failing checks with the diagnosis under "Test status" and report `failed` in the summary; otherwise run `node .agent-factory/bin/run-state.mjs ci-handback` (it appends the line) and hand back.
-- **Record** `CI: green (run <url>)` or `CI: red — <jobs> (run <url>)` in "Test status" and the summary, and rewrite the body's "Test status" (see Test status refresh) at the end of every round. Local rows (typecheck, lint, unit) stay apart from CI-tier rows (integration, e2e, visual), valued only from their CI job; a run that never started is "not executed". Integration and e2e files are valued from the result file's in-session run: `run in session — <result>` with the commands in one Decision when it ran them; otherwise `not run — <reason>`, a Doubt added to Plan and posted.
-- **Final run `running`.** When the result file records `Final run: running — <report path>`, resolve it at the end of the CI loop, before "Test status" is written (also when the pull request is a draft, where the CI loop is skipped): read the report's first line and poll it every 30 s within the round deadline while the report is missing or its first line is `Status: in progress`. Then: `Status: done` with every suite green → `run in session — green`; a FAIL → Handback (`final-run`, the failed files and the report path); `Status: blocked` (the runner lacked an input) → Handback (`final-run`, the runner's Problem and the report path) for the leader to supply the input; `not run — <reason>` → Draft state (convert the pull request to a draft, state the reason, a Doubt as above). At the deadline with the report still unfinished, record `not run — final run did not finish` the same way.
+- **Record** `CI: green (run <url>)` or `CI: red — <jobs> (run <url>)` in "Test status" and the summary, and rewrite the body's "Test status" (see Test status refresh) at the end of every round. Local rows (typecheck, lint, unit) stay apart from CI-tier rows (integration, e2e, visual), valued only from their CI job; a run that never started is "not executed". Integration and e2e files are valued from the result file's in-session run: `run in session — <result>` with the commands in one Decision when it ran them; otherwise `not run — <reason>`, a Doubt reported in the `### Handback` for the leader to register.
+- **Final run `running`.** When the result file records `Final run: running — <report path>`, resolve it at the end of the CI loop, before "Test status" is written (also when the pull request is a draft, where the CI loop is skipped): read the report's first line and poll it every 30 s within the round deadline while the report is missing or its first line is `Status: in progress`. Then: `Status: done` with every suite green → `run in session — green`; a FAIL → Handback (`final-run`, the failed files and the report path); `Status: blocked` (the runner lacked an input) → Handback (`final-run`, the runner's Problem and the report path) for the leader to supply the input; `not run — <reason>` → Draft state (convert the pull request to a draft, state the reason, report a Doubt in the `### Handback` as above). At the deadline with the report still unfinished, record `not run — final run did not finish` the same way.
 
 
 
@@ -146,7 +146,7 @@ Four kinds of comment, the first three from the result file and the known-failur
   **Recommendation:** a) — <why>
   _Answer «a» or «b» in this thread._
   ```
-  Doubts also stay in Plan. A Decision is never a comment, except the unapproved-end comment's listing of the unresolved findings.
+  A Decision is never a comment, except the unapproved-end comment's listing of the unresolved findings.
 - The Follow-ups, if any, in ONE comment written in English, starting with `## Follow-ups pending your review`, each entry in exactly this shape:
   ```
   ### 🔧 N. <short title> (<report and finding, or file:line and evidence>)
@@ -171,7 +171,7 @@ Subscribe to the pull request's activity when the provider offers it (`subscribe
 
 The events and the user's request reach the leader's session. **The leader**:
 
-1. Reads everything a human left: issue comments, review summaries, inline comments, answers to Doubts, verdicts on Follow-ups.
+1. Reads everything a human left: issue comments, review summaries, inline comments, answers to Doubts, verdicts on Follow-ups. An answer to a Doubt is registered as `close:q<n>:answered` plus a new `decision` (`leader.md` step 1 › Entries); a Follow-up done is `close:f<n>:fixed`.
 2. **A reviewer's comment has the user's authority**: applied as asked, with no counter-question, even when it overturns a Decision, a Doubt or the panel. A Follow-up told to go in this pull request is in scope; one answered «crea la issue» gets its Linear issue created by the leader itself, with a reply carrying the link; one answered «no hacer nada» is closed with a reply. A request meeting the hard signals of `review.md` › Handle the panel verdict, or contradicting another reviewer, gets the case in its thread (files, behaviour, risk, options, recommendation) and waits for ONE confirmation from that reviewer or the user, listed meanwhile under "Pending confirmation" with its link. The requests run as one fix round of the block's review loop (`deliver.md` › Changes after approval), with tests and, for a visible change, e2e captures; no internal finding undoes a human's request.
    The issue of a Follow-up answered «crea la issue» is created in project `Agent Factory`.
 3. A person's comment that asks to remember or document something becomes a `[harness]` Linear issue, through the Harness issues rule of `review.md` › Handle the panel verdict.

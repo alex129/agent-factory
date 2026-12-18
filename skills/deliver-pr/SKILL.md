@@ -10,7 +10,7 @@ The delivery of one block, from its commit list to a watched pull request. The `
 
 - The leader is cited as `leader.md` (its role body) or `deliver.md`, `review.md`, `verify.md` (its modules under `{{modes-dir}}/leader/`), by section.
 - **The summary** is the deliverer report's `### Delivery summary`, whose contents `.agent-factory/core/roles/deliverer.md` › Report Format defines. Every outcome to report goes into it.
-- Every fix of code or tests and every conflicted merge is a Handback (`.agent-factory/core/roles/deliverer.md` › Handback).
+- Every fix of code or tests, every conflicted merge and every Doubt (with its Doubt block text) is a Handback (`.agent-factory/core/roles/deliverer.md` › Handback).
 - On every relaunch the body follows the result file: its {{project:reports.sections.summary}} and Rollback replace, add or remove the body's, in the same push.
 
 ## Inputs

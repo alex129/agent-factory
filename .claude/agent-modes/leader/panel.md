@@ -34,8 +34,8 @@ Every reviewer prompt carries:
   ```
   --- LEADER CLAIMS ---
   Plan: <the plan as recorded>
-  Decisions: <every Decision so far>
-  Doubts: <every Doubt so far>
+  Decisions: <the stdout of `run-metrics.mjs entries <metrics> decisions`>
+  Doubts: <the stdout of `run-metrics.mjs entries <metrics> doubts`>
   --- END LEADER CLAIMS ---
   ```
 
