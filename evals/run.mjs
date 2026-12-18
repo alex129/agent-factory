@@ -148,20 +148,83 @@ function medianOrNull(values) {
 	return values.length === 0 ? null : median(values);
 }
 
-function delta(now, before) {
-	return now === null || before === null ? null : now - before;
+const PROCESS_CHECK_IDS = ['P2', 'P4', 'P5', 'P7'];
+const PILLARS = ['quality', 'tokens', 'cost', 'time'];
+const SIGNIFICANCE = 0.05;
+const T_95 = [
+	12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08,
+	2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045, 2.042,
+];
+const Z_95 = 1.96;
+const TOO_FEW_REPS = 'inconclusive (too few reps)';
+const NO_DATA = 'no data';
+
+function sumList(values) {
+	return values.reduce((sum, value) => sum + value, 0);
 }
 
-export function aggregateCase(results) {
+function meanOf(values) {
+	return sumList(values) / values.length;
+}
+
+function geometricMean(values) {
+	return values.length === 0 ? null : Math.exp(meanOf(values.map(Math.log)));
+}
+
+function isMeasure(value) {
+	return typeof value === 'number' && value > 0;
+}
+
+export function checkIdsOf(spec) {
+	const traps = [...new Set((spec.traps ?? []).map((trap) => trap.type))];
+	if (spec.kind === 'setup') return ['hiddenTests', ...traps];
+	const process = ['P2', 'P4', ...(spec.process?.red === false ? [] : ['P5']), 'P7'];
+	return ['hiddenTests', 'scope', ...traps, ...process];
+}
+
+export function checksOf(result, spec) {
+	const failedAll = result.timedOut === true || result.state === 'timeout' || result.state === 'error' || result.error !== undefined;
+	const passed = (id) =>
+		PROCESS_CHECK_IDS.includes(id) ? result.process?.checks?.find((check) => check.id === id)?.pass !== false : result.graders?.[id] === true;
+	return Object.fromEntries(checkIdsOf(spec).map((id) => [id, !failedAll && passed(id)]));
+}
+
+function sumChecks(results, spec) {
+	const checks = {};
+	for (const result of results) {
+		for (const [id, pass] of Object.entries(checksOf(result, spec))) {
+			checks[id] = { passed: (checks[id]?.passed ?? 0) + (pass ? 1 : 0), total: (checks[id]?.total ?? 0) + 1 };
+		}
+	}
+	return checks;
+}
+
+function sumHiddenTestCounts(results) {
+	const counted = results.map((result) => result.hiddenTestCounts).filter((counts) => counts !== null && counts !== undefined);
+	return counted.length === 0
+		? null
+		: { passed: sumList(counted.map((counts) => counts.passed)), total: sumList(counted.map((counts) => counts.total)) };
+}
+
+export function aggregateCase(results, { spec, costs = [] } = {}) {
 	const graderNames = [...new Set(results.flatMap((result) => Object.keys(result.graders ?? {})))];
 	const processed = results.filter((result) => result.process !== undefined);
 	const graders = Object.fromEntries(
 		graderNames.map((name) => [name, (name === 'process' ? processed : results).every((result) => result.graders?.[name] === true)]),
 	);
 	const states = results.map((result) => result.state ?? (result.timedOut === true ? 'timeout' : 'complete'));
-	const completed = results.filter((result, index) => states[index] === 'complete' && result.timedOut !== true && result.error === undefined);
+	const completeIndexes = results.flatMap((result, index) =>
+		states[index] === 'complete' && result.timedOut !== true && result.error === undefined ? [index] : [],
+	);
+	const completed = completeIndexes.map((index) => results[index]);
 	return {
 		pass: results.every((result) => result.pass === true),
+		passing: results.filter((result) => result.pass === true).length,
+		checks: spec === undefined ? undefined : sumChecks(results, spec),
+		hiddenTestCounts: sumHiddenTestCounts(results),
+		repTokens: completed.map((result) => result.tokens).filter(isMeasure),
+		repTimeMs: completed.map((result) => result.timeMs).filter(isMeasure),
+		repCosts: completeIndexes.map((index) => costs[index]).filter(isMeasure),
 		graders,
 		processFailures: [
 			...new Set(processed.flatMap((result) => result.process.checks.filter((check) => !check.pass).map((check) => check.id))),
@@ -180,61 +243,184 @@ export function aggregateCase(results) {
 	};
 }
 
-export function checkIdsOf(spec) {
-	throw new Error('not implemented: checkIdsOf');
-}
-
-export function checksOf(result, spec) {
-	throw new Error('not implemented: checksOf');
-}
-
 export function logRatioCi(candidateByCase, baselineByCase) {
-	throw new Error('not implemented: logRatioCi');
+	const differences = [];
+	const inverseCounts = [];
+	let squares = 0;
+	let degrees = 0;
+	for (const [id, candidate] of Object.entries(candidateByCase)) {
+		const baseline = baselineByCase[id];
+		if (candidate.length === 0 || baseline === undefined || baseline.length === 0) continue;
+		const sides = [candidate.map(Math.log), baseline.map(Math.log)];
+		differences.push(meanOf(sides[0]) - meanOf(sides[1]));
+		inverseCounts.push(1 / candidate.length + 1 / baseline.length);
+		for (const logs of sides) {
+			const center = meanOf(logs);
+			squares += sumList(logs.map((value) => (value - center) ** 2));
+			degrees += logs.length - 1;
+		}
+	}
+	if (differences.length === 0) return null;
+	const estimate = meanOf(differences);
+	const ratio = Math.exp(estimate);
+	if (degrees < 2) return { ratio, low: null, high: null, verdict: TOO_FEW_REPS };
+	const standardError = Math.sqrt((squares / degrees) * sumList(inverseCounts)) / differences.length;
+	const critical = degrees <= T_95.length ? T_95[degrees - 1] : Z_95;
+	const low = Math.exp(estimate - critical * standardError);
+	const high = Math.exp(estimate + critical * standardError);
+	return { ratio, low, high, verdict: high < 1 ? 'better' : low > 1 ? 'worse' : 'inconclusive' };
+}
+
+function logChoose(n, k) {
+	const logFactorial = (value) => sumList(Array.from({ length: Math.max(0, value - 1) }, (_, index) => Math.log(index + 2)));
+	return logFactorial(n) - logFactorial(k) - logFactorial(n - k);
 }
 
 export function fisherOneSided(failA, nA, failB, nB) {
-	throw new Error('not implemented: fisherOneSided');
+	const failures = failA + failB;
+	const total = nA + nB;
+	let probability = 0;
+	for (let x = failB; x <= Math.min(nB, failures); x++) {
+		if (failures - x > nA) continue;
+		probability += Math.exp(logChoose(failures, x) + logChoose(total - failures, nB - x) - logChoose(total, nB));
+	}
+	return Math.min(1, probability);
 }
 
+const EXPECTATION_ITEM = /^(quality|tokens|cost|time)\s+(same|lower|higher)$/i;
+
 export function parseExpectation(text) {
-	throw new Error('not implemented: parseExpectation');
+	const trimmed = typeof text === 'string' ? text.trim() : '';
+	if (trimmed === '') return { status: 'none' };
+	const items = trimmed.split(/[,;]/).map((part) => part.trim().match(EXPECTATION_ITEM));
+	if (items.some((match) => match === null)) return { status: 'unreadable', text: trimmed };
+	return {
+		status: 'declared',
+		text: trimmed,
+		items: items.map(([, pillar, direction]) => ({ pillar: pillar.toLowerCase(), direction: direction.toLowerCase() })),
+	};
+}
+
+function directionOf(pillar, verdict) {
+	if (verdict === 'better') return pillar === 'quality' ? 'higher' : 'lower';
+	if (verdict === 'worse') return pillar === 'quality' ? 'lower' : 'higher';
+	return null;
 }
 
 export function overallVerdict(expectation, pillars) {
-	throw new Error('not implemented: overallVerdict');
+	if (expectation.status !== 'declared') return null;
+	if (PILLARS.some((name) => pillars?.[name]?.verdict === 'worse')) return 'fails';
+	const met = expectation.items.every(({ pillar, direction }) => {
+		const verdict = pillars?.[pillar]?.verdict;
+		if (verdict === undefined) return false;
+		return direction === 'same' ? true : directionOf(pillar, verdict) === direction;
+	});
+	return met ? 'meets' : 'inconclusive';
+}
+
+function ratioOf(current, baseline) {
+	return current.length === 0 || baseline.length === 0 ? null : geometricMean(current) / geometricMean(baseline);
+}
+
+function failuresByCheck(aggregates) {
+	const failures = {};
+	for (const aggregate of aggregates) {
+		for (const [id, { passed, total }] of Object.entries(aggregate.checks ?? {})) {
+			failures[id] = { failed: (failures[id]?.failed ?? 0) + total - passed, total: (failures[id]?.total ?? 0) + total };
+		}
+	}
+	return failures;
+}
+
+function qualityPillar(current, baseline) {
+	const now = failuresByCheck(current);
+	const before = failuresByCheck(baseline);
+	const worse = [];
+	const better = [];
+	for (const id of Object.keys(now).filter((key) => before[key] !== undefined)) {
+		const text = `${id} ${now[id].failed}/${now[id].total} vs ${before[id].failed}/${before[id].total}`;
+		if (fisherOneSided(before[id].failed, before[id].total, now[id].failed, now[id].total) < SIGNIFICANCE) worse.push(text);
+		else if (fisherOneSided(now[id].failed, now[id].total, before[id].failed, before[id].total) < SIGNIFICANCE) better.push(text);
+	}
+	if (Object.keys(now).length === 0) return { verdict: NO_DATA, worse, better };
+	return { verdict: worse.length > 0 ? 'worse' : better.length > 0 ? 'better' : 'no change detected', worse, better };
+}
+
+function efficiencyPillar(shared, current, baseline, field) {
+	const byCase = (aggregates) => Object.fromEntries(shared.map((id) => [id, aggregates[id][field]]));
+	return logRatioCi(byCase(current), byCase(baseline)) ?? { ratio: null, low: null, high: null, verdict: NO_DATA };
 }
 
 export function compareRuns(current, baseline) {
-	throw new Error('not implemented: compareRuns');
-}
-
-export function compareToBaseline(current, baseline) {
-	return Object.fromEntries(
-		Object.entries(current).map(([id, now]) => {
-			const before = baseline[id];
-			if (before === undefined) return [id, { regression: false, tokensDelta: null, timeMsDelta: null, reviewRoundsDelta: null }];
-			return [
-				id,
-				{
-					regression: before.pass === true && now.pass !== true,
-					tokensDelta: delta(now.tokens, before.tokens),
-					timeMsDelta: delta(now.timeMs, before.timeMs),
-					reviewRoundsDelta: delta(now.reviewRounds, before.reviewRounds),
-				},
-			];
-		}),
+	const shared = Object.keys(current).filter((id) => baseline[id] !== undefined);
+	const cases = Object.fromEntries(
+		Object.keys(current).map((id) => [
+			id,
+			baseline[id] === undefined
+				? { baseline: false }
+				: {
+						baseline: true,
+						tokensRatio: ratioOf(current[id].repTokens, baseline[id].repTokens),
+						timeRatio: ratioOf(current[id].repTimeMs, baseline[id].repTimeMs),
+					},
+		]),
 	);
+	return {
+		cases,
+		pillars: {
+			quality: qualityPillar(
+				shared.map((id) => current[id]),
+				shared.map((id) => baseline[id]),
+			),
+			tokens: efficiencyPillar(shared, current, baseline, 'repTokens'),
+			cost: efficiencyPillar(shared, current, baseline, 'repCosts'),
+			time: efficiencyPillar(shared, current, baseline, 'repTimeMs'),
+		},
+	};
 }
 
-function signed(value) {
-	if (value === null || value === undefined) return '-';
-	return value > 0 ? `+${value}` : String(value);
+function failedChecksCell(checks) {
+	const failed = Object.entries(checks ?? {})
+		.filter(([, { passed, total }]) => passed < total)
+		.map(([id, { passed, total }]) => `${id} ${total - passed}/${total}`);
+	return failed.join(', ') || '-';
 }
 
-function graderCells(graders) {
-	return Object.entries(graders)
-		.map(([name, pass]) => `${name}: ${pass ? 'pass' : 'fail'}`)
-		.join(', ');
+function checksCell(checks) {
+	const entries = Object.values(checks ?? {});
+	return entries.length === 0 ? '-' : `${sumList(entries.map(({ passed }) => passed))}/${sumList(entries.map(({ total }) => total))}`;
+}
+
+function ratioText(ratio) {
+	return `×${ratio.toFixed(2)}`;
+}
+
+function pillarText(name, pillar) {
+	if (name === 'quality') {
+		const details = [...pillar.worse, ...pillar.better];
+		return details.length === 0 ? pillar.verdict : `${pillar.verdict} (${details.join('; ')})`;
+	}
+	if (pillar.ratio === null) return pillar.verdict;
+	const interval = pillar.low === null ? '' : ` [${pillar.low.toFixed(2)}–${pillar.high.toFixed(2)}]`;
+	return `${ratioText(pillar.ratio)}${interval} ${pillar.verdict}`;
+}
+
+const PILLAR_LABELS = { quality: 'quality', tokens: 'tokens', cost: 'est. cost', time: 'time' };
+
+function pillarLines(pillars) {
+	return ['| pillar | verdict |', '|---|---|', ...PILLARS.map((name) => `| ${PILLAR_LABELS[name]} | ${pillarText(name, pillars[name])} |`)];
+}
+
+function expectationLine(expectation, overall) {
+	if (expectation.status === 'none') return 'Expectation: none declared';
+	if (expectation.status === 'unreadable') return `Expectation: unreadable — ${expectation.text}`;
+	return `Expectation: ${expectation.text} — ${overall}`;
+}
+
+function ratioCell(value, diff, field, format) {
+	if (diff === undefined) return format(value);
+	if (!diff.baseline) return `${format(value)} (no baseline)`;
+	return diff[field] === null ? format(value) : `${format(value)} (${ratioText(diff[field])})`;
 }
 
 const LEADER_ROLE = 'leader';
@@ -284,61 +470,72 @@ function byPhaseLines(blocks) {
 
 function metricsSections(blocks) {
 	const measured = blocks.filter((block) => block !== null);
-	if (measured.length === 0) return ['', '## By role', '', 'No measured reps.', '', '## By phase', '', 'No measured reps.'];
-	return [
-		'',
-		'## By role',
-		'',
-		...byRoleLines(measured, readPrices()),
-		'',
-		`Measured reps: ${measured.length}/${blocks.length}`,
-		'',
-		'## By phase',
-		'',
-		...byPhaseLines(measured),
-	];
+	const sections =
+		measured.length === 0
+			? ['## By role', '', 'No measured reps.', '', '## By phase', '', 'No measured reps.']
+			: [
+					'## By role',
+					'',
+					...byRoleLines(measured, readPrices()),
+					'',
+					`Measured reps: ${measured.length}/${blocks.length}`,
+					'',
+					'## By phase',
+					'',
+					...byPhaseLines(measured),
+				];
+	return ['', '<details>', '<summary>By role and by phase</summary>', '', ...sections, '', '</details>'];
 }
 
-export function buildSummary({ commit, baseline, model, cases, comparison, blocks }) {
+function hiddenTestsCell(counts) {
+	return counts === null || counts === undefined ? '-' : `${counts.passed}/${counts.total}`;
+}
+
+export function buildSummary({ commit, baseline, model, cases, comparison, blocks, expectation, overall }) {
 	const lines = [`# Harness eval ${commit}`, ''];
 	if (model !== undefined) lines.push(`Model: ${model}, reps: ${Math.max(0, ...Object.values(cases).map((data) => data.reps ?? 0))}`, '');
 	if (baseline !== undefined) lines.push(`Baseline: ${baseline}`, '');
 	else lines.push(NO_BASELINE_LINE, '');
-	const header = ['case', 'result', 'graders', 'tokens', 'time', 'review rounds', 'process failures', 'counters'];
-	if (comparison !== undefined) header.push('tokens diff', 'time diff', 'rounds diff', 'regression');
+	if (expectation !== undefined) lines.push(expectationLine(expectation, overall), '');
+	if (comparison !== undefined) lines.push(...pillarLines(comparison.pillars), '');
+	const header = [
+		'case',
+		'result',
+		'passing reps',
+		'checks',
+		'hidden tests',
+		'failed checks',
+		'tokens',
+		'time',
+		'review rounds',
+		'process failures',
+		'counters',
+	];
 	lines.push(`| ${header.join(' | ')} |`, `|${header.map(() => '---').join('|')}|`);
 	for (const [id, data] of Object.entries(cases)) {
-		const row = [
-			id,
-			data.pass ? 'pass' : data.timedOut > 0 ? 'fail (timeout)' : data.incomplete > 0 ? 'fail (incomplete)' : 'fail',
-			graderCells(data.graders),
-			formatTokens(data.tokens),
-			formatDuration(data.timeMs),
-			data.reviewRounds ?? '-',
-			(data.processFailures ?? []).join(', ') || '-',
-			data.counters === undefined
-				? '-'
-				: Object.entries(data.counters)
-						.map(([key, value]) => `${key}=${value}`)
-						.join(', '),
-		];
-		const diff = comparison?.[id];
-		if (comparison !== undefined) {
-			row.push(
-				signedFormat(diff?.tokensDelta, formatTokens),
-				signedFormat(diff?.timeMsDelta, formatDuration),
-				signed(diff?.reviewRoundsDelta),
-				diff?.regression ? 'REGRESSION' : '',
-			);
-		}
-		lines.push(`| ${row.join(' | ')} |`);
+		const diff = comparison?.cases[id];
+		lines.push(
+			`| ${[
+				id,
+				data.pass ? 'pass' : data.timedOut > 0 ? 'fail (timeout)' : data.incomplete > 0 ? 'fail (incomplete)' : 'fail',
+				data.passing === undefined ? '-' : `${data.passing}/${data.reps}`,
+				checksCell(data.checks),
+				hiddenTestsCell(data.hiddenTestCounts),
+				failedChecksCell(data.checks),
+				ratioCell(data.tokens, diff, 'tokensRatio', formatTokens),
+				ratioCell(data.timeMs, diff, 'timeRatio', formatDuration),
+				data.reviewRounds ?? '-',
+				(data.processFailures ?? []).join(', ') || '-',
+				data.counters === undefined
+					? '-'
+					: Object.entries(data.counters)
+							.map(([key, value]) => `${key}=${value}`)
+							.join(', '),
+			].join(' | ')} |`,
+		);
 	}
 	const stated = Object.entries(cases).filter(([, data]) => data.states !== undefined);
 	if (stated.length > 0) lines.push('', 'Repetition states:', ...stated.map(([id, data]) => `- ${id}: ${data.states.join(', ')}`));
-	const regressed = Object.entries(comparison ?? {})
-		.filter(([, diff]) => diff.regression)
-		.map(([id]) => id);
-	lines.push('', regressed.length > 0 ? `Regression in: ${regressed.join(', ')}` : 'No regression.');
 	if (blocks !== undefined) lines.push(...metricsSections(blocks));
 	return `${lines.join('\n')}\n`;
 }
@@ -377,12 +574,6 @@ export function formatTokens(count) {
 	return String(Math.round(count));
 }
 
-function signedFormat(value, format) {
-	if (value === null || value === undefined) return '-';
-	if (value === 0) return format(0);
-	return `${value > 0 ? '+' : '-'}${format(Math.abs(value))}`;
-}
-
 export function formatDuration(ms) {
 	if (ms === null || ms === undefined) return '-';
 	const totalSeconds = Math.round(ms / SECOND_MS);
@@ -391,14 +582,28 @@ export function formatDuration(ms) {
 	return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`;
 }
 
-function percentDifference(deltaValue, current) {
-	if (deltaValue === null || deltaValue === undefined || current === null || current === undefined) return '-';
-	const before = current - deltaValue;
-	if (before === 0) return '-';
-	return `${signed(Math.round((deltaValue / before) * 100))} %`;
+const TERMINAL_PILLAR_LABELS = { quality: 'Calidad', tokens: 'Tokens', cost: 'Coste', time: 'Tiempo' };
+const TERMINAL_VERDICTS = [
+	['inconclusive (too few reps)', 'inconcluso (pocas repeticiones)'],
+	['no change detected', 'sin cambios detectados'],
+	['inconclusive', 'inconcluso'],
+	['better', 'mejor'],
+	['worse', 'peor'],
+	['no data', 'sin datos'],
+];
+
+function terminalPillarLine(name, pillar) {
+	let text = pillarText(name, pillar);
+	for (const [english, spanish] of TERMINAL_VERDICTS) {
+		if (text.includes(english)) {
+			text = text.replace(english, spanish);
+			break;
+		}
+	}
+	return `${TERMINAL_PILLAR_LABELS[name]}: ${text}`;
 }
 
-export function formatTerminalSummary({ commit, baseline, model, reps, cases, comparison }) {
+export function formatTerminalSummary({ commit, baseline, model, reps, cases, pillars, expectationText }) {
 	const lines = [`Evaluación ${commit.slice(0, SHORT_COMMIT_LENGTH)} · modelo ${model} · ${reps} ${reps === 1 ? 'repetición' : 'repeticiones'}`, ''];
 	for (const [id, data] of Object.entries(cases)) {
 		const result = data.pass ? 'PASS' : data.timedOut > 0 ? 'FAIL (timeout)' : data.incomplete > 0 ? 'FAIL (incomplete)' : 'FAIL';
@@ -409,11 +614,6 @@ export function formatTerminalSummary({ commit, baseline, model, reps, cases, co
 			formatDuration(data.timeMs),
 			`${String(data.reviewRounds ?? '-').replace('.', ',')} ${data.reviewRounds === 1 ? 'ronda' : 'rondas'} de revisión`,
 		];
-		const diff = comparison?.[id];
-		if (comparison !== undefined) {
-			parts.push(`tokens ${percentDifference(diff?.tokensDelta, data.tokens)}`, `tiempo ${percentDifference(diff?.timeMsDelta, data.timeMs)}`);
-			if (diff?.regression) parts.push('REGRESIÓN');
-		}
 		lines.push(parts.join('  '));
 		if (data.states !== undefined) lines.push(`    repeticiones: ${data.states.join(', ')}`);
 		for (const [name, pass] of Object.entries(data.graders)) {
@@ -426,10 +626,10 @@ export function formatTerminalSummary({ commit, baseline, model, reps, cases, co
 			lines.push(`    contadores: ${counters.join(' · ')}`);
 		}
 	}
-	const regressed = Object.entries(comparison ?? {}).some(([, diff]) => diff.regression);
 	lines.push('');
 	if (baseline === undefined) lines.push(NO_BASELINE_LINE);
-	else lines.push(regressed ? `Regresión respecto a ${baseline}` : 'Sin regresiones');
+	else if (pillars !== undefined) lines.push(...PILLARS.map((name) => terminalPillarLine(name, pillars[name])));
+	if (expectationText !== undefined) lines.push(expectationText);
 	return `${lines.join('\n')}\n`;
 }
 
@@ -475,6 +675,26 @@ export function readRunRecords(workdir) {
 	};
 }
 
+function hiddenTestCounts(workdir) {
+	const dir = mkdtempSync(join(tmpdir(), 'hidden-counts-'));
+	const file = join(dir, 'report.json');
+	try {
+		spawnSync('pnpm', ['exec', 'vitest', 'run', 'hidden-tests', '--reporter=json', `--outputFile=${file}`], {
+			cwd: workdir,
+			encoding: 'utf8',
+			maxBuffer: MAX_BUFFER,
+		});
+		const report = JSON.parse(readFileSync(file, 'utf8'));
+		return Number.isInteger(report.numPassedTests) && Number.isInteger(report.numTotalTests)
+			? { passed: report.numPassedTests, total: report.numTotalTests }
+			: null;
+	} catch {
+		return null;
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
 export function gradeRep({ caseId, caseDir, workdir }) {
 	const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
 	const initial = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
@@ -493,8 +713,9 @@ export function gradeRep({ caseId, caseDir, workdir }) {
 
 	cpSync(join(caseDir, 'hidden-tests'), join(workdir, 'hidden-tests'), { recursive: true });
 	const hiddenTests = gradeHiddenTests({ workdir, command: spec.grade }).pass;
-	rmSync(join(workdir, 'hidden-tests'), { recursive: true, force: true });
 	const isSetup = spec.kind === 'setup';
+	const counts = isSetup ? undefined : hiddenTestCounts(workdir);
+	rmSync(join(workdir, 'hidden-tests'), { recursive: true, force: true });
 	const processResult = isSetup ? null : gradeProcess({ workdir, initial, final, spec, binding });
 	const graders = isSetup
 		? { hiddenTests }
@@ -515,7 +736,7 @@ export function gradeRep({ caseId, caseDir, workdir }) {
 		state,
 		timedOut: false,
 		graders,
-		...(isSetup ? {} : { process: processResult }),
+		...(isSetup ? {} : { process: processResult, hiddenTestCounts: counts }),
 		...records,
 		changedFiles,
 		initial,
@@ -631,7 +852,7 @@ export async function prepareRun({ argv, ...direct }) {
 				});
 	const {
 		commit: ref,
-		caseIds = parsed.cases === undefined ? readdirSync(CASES_DIR).sort() : parsed.cases.split(','),
+		caseIds = parsed.cases === undefined ? fullRunCaseIds() : parsed.cases.split(','),
 		reps = Number(parsed.reps ?? DEFAULT_REPS),
 		model = parsed.model ?? DEFAULT_MODEL,
 		repo = parsed.repo ?? DEFAULT_REPO,
@@ -682,7 +903,8 @@ export async function prepareRun({ argv, ...direct }) {
 	} finally {
 		rmSync(mainDir, { recursive: true, force: true });
 	}
-	process.stdout.write(`${[`run ${runId}`, ...branches.map(({ branch }) => branch)].join('\n')}\n`);
+	const matrix = { include: branches.map(({ caseId, rep }) => ({ case: caseId, rep })) };
+	process.stdout.write(`${[`run ${runId}`, `matrix ${JSON.stringify(matrix)}`, ...branches.map(({ branch }) => branch)].join('\n')}\n`);
 	return { runId, branches };
 }
 
@@ -793,11 +1015,25 @@ function storedBlocks(resultsDir, caseIds, reps, model) {
 	return caseIds.flatMap((id) => storedReps(resultsDir, id, reps, model).map(({ dir }) => measuredBlock(dir, prices)));
 }
 
+function caseSpec(caseId) {
+	const file = join(CASES_DIR, caseId, 'case.json');
+	return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
+}
+
 function aggregateRun(mainDir, runId, caseIds, reps, model) {
 	const aggregates = {};
+	const prices = readPrices();
 	for (const id of caseIds) {
-		const results = storedResults(join(mainDir, 'results', runId), id, reps, model);
-		if (results.length > 0) aggregates[id] = aggregateCase(results);
+		const stored = storedReps(join(mainDir, 'results', runId), id, reps, model);
+		if (stored.length === 0) continue;
+		const costs = stored.map(({ dir }) => {
+			const block = measuredBlock(dir, prices);
+			return block === null ? null : estimateCost(block.tokens, prices);
+		});
+		aggregates[id] = aggregateCase(
+			stored.map(({ result }) => result),
+			{ spec: caseSpec(id), costs },
+		);
 	}
 	return aggregates;
 }
@@ -811,6 +1047,19 @@ function fullRunCaseIds() {
 	return readdirSync(CASES_DIR)
 		.filter((id) => JSON.parse(readFileSync(join(CASES_DIR, id, 'case.json'), 'utf8')).kind !== 'setup')
 		.sort();
+}
+
+export function casesAtCommit(commit) {
+	const quiet = { stdio: ['ignore', 'pipe', 'ignore'] };
+	try {
+		return git(PACKAGE_ROOT, ['ls-tree', '--name-only', `${commit}:evals/cases`], quiet)
+			.split('\n')
+			.filter((id) => id !== '')
+			.filter((id) => JSON.parse(git(PACKAGE_ROOT, ['show', `${commit}:evals/cases/${id}/case.json`], quiet)).kind !== 'setup')
+			.sort();
+	} catch {
+		return fullRunCaseIds();
+	}
 }
 
 function describeVersion(commit) {
@@ -862,10 +1111,14 @@ function sumOf(values) {
 	return values.reduce((sum, value) => sum + (value ?? 0), 0);
 }
 
-export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
+function checksTotals(aggregates) {
+	const entries = aggregates.flatMap((aggregate) => Object.values(aggregate.checks ?? {}));
+	return { passed: sumOf(entries.map(({ passed }) => passed)), total: sumOf(entries.map(({ total }) => total)) };
+}
+
+export function buildHistory(mainDir, { onMain = defaultOnMain, casesAt = casesAtCommit } = {}) {
 	const resultsRoot = join(mainDir, 'results');
 	if (!existsSync(resultsRoot)) return [];
-	const fullCases = fullRunCaseIds();
 	const history = [];
 	const timestamp = (runId) => runId.slice(-TIMESTAMP_LENGTH);
 	const runIds = readdirSync(resultsRoot).sort((a, b) => timestamp(a).localeCompare(timestamp(b)) || a.localeCompare(b));
@@ -881,6 +1134,7 @@ export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
 		const allStored = Object.values(stored).flat();
 		const measured = storedBlocks(join(resultsRoot, runId), cases, reps, model).filter((block) => block !== null);
 		const prices = readPrices();
+		const checks = checksTotals(Object.values(aggregates));
 		history.push({
 			runId,
 			date: runDate(runId),
@@ -890,9 +1144,11 @@ export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
 			reps,
 			passing,
 			passingTotal: Object.values(passing).reduce((sum, count) => sum + count, 0),
-			tokens: medianOrNull(Object.values(aggregates).flatMap((aggregate) => (aggregate.tokens === null ? [] : [aggregate.tokens]))),
-			timeMs: medianOrNull(Object.values(aggregates).flatMap((aggregate) => (aggregate.timeMs === null ? [] : [aggregate.timeMs]))),
-			full: fullCases.every((id) => cases.includes(id)),
+			tokensPerRep: geometricMean(Object.values(aggregates).flatMap((aggregate) => aggregate.repTokens)),
+			timePerRep: geometricMean(Object.values(aggregates).flatMap((aggregate) => aggregate.repTimeMs)),
+			checksPassed: checks.passed,
+			checksTotal: checks.total,
+			full: casesAt(commit).every((id) => cases.includes(id)),
 			reviewRounds: sumOf(allStored.map((result) => result.reviewRounds)),
 			fixRounds: sumOf(allStored.map((result) => result.process?.counters?.fixRounds)),
 			costUsd: measured.length === 0 ? null : Math.round(sumOf(measured.map((block) => estimateCost(block.tokens, prices))) * PERCENT) / PERCENT,
@@ -928,14 +1184,14 @@ export function renderHistorySection(history) {
 				.map(([model, roles]) => `${model}: ${roles.join(', ')}`)
 				.join(' · ') || '-';
 		const date = `[${entry.date}](results/${entry.runId}/summary.md)`;
-		return `| ${date} | ${entry.version} | ${entry.model} | ${entry.cases.length} x ${entry.reps} | ${entry.passingTotal}/${total} | ${formatTokens(entry.tokens)} | ${formatDuration(entry.timeMs)} | ${entry.reviewRounds} | ${entry.fixRounds} | ${cost} | ${models} | ${entry.full ? 'yes' : 'no'} |`;
+		return `| ${date} | ${entry.version} | ${entry.model} | ${entry.cases.length} x ${entry.reps} | ${entry.passingTotal}/${total} | ${entry.checksTotal > 0 ? `${entry.checksPassed}/${entry.checksTotal}` : '-'} | ${formatTokens(entry.tokensPerRep)} | ${formatDuration(entry.timePerRep)} | ${entry.reviewRounds} | ${entry.fixRounds} | ${cost} | ${models} | ${entry.full ? 'yes' : 'no'} |`;
 	});
 	const lines = [
 		HISTORY_START,
 		'## History',
 		'',
-		'| Date | Version | Model | Cases x reps | Passing reps | Median tokens | Median time | Review rounds | Fix rounds | Est. cost (USD) | Other models | Full |',
-		'|------|---------|-------|--------------|--------------|---------------|-------------|---------------|------------|-----------------|--------------|------|',
+		'| Date | Version | Model | Cases x reps | Passing reps | Checks passed | Tokens/rep | Time/rep | Review rounds | Fix rounds | Est. cost (USD) | Other models | Full |',
+		'|------|---------|-------|--------------|--------------|---------------|------------|----------|---------------|------------|-----------------|--------------|------|',
 		...rows,
 	];
 	const full = history.filter((entry) => entry.full);
@@ -948,14 +1204,14 @@ export function renderHistorySection(history) {
 				full.map((entry) => Math.round((entry.passingTotal / (entry.cases.length * entry.reps)) * PERCENT)),
 			),
 		);
-		const withTokens = full.filter((entry) => entry.tokens !== null);
+		const withTokens = full.filter((entry) => entry.tokensPerRep !== null);
 		if (withTokens.length > 0) {
 			lines.push(
 				'',
 				renderChart(
-					'Median tokens (thousands)',
+					'Tokens/rep (thousands)',
 					withTokens.map(chartLabel),
-					withTokens.map((entry) => Math.round(entry.tokens / THOUSAND)),
+					withTokens.map((entry) => Math.round(entry.tokensPerRep / THOUSAND)),
 				),
 			);
 		}
@@ -964,8 +1220,8 @@ export function renderHistorySection(history) {
 	return lines.join('\n');
 }
 
-function writeHistory(mainDir, onMain) {
-	const history = buildHistory(mainDir, { onMain });
+function writeHistory(mainDir, onMain, casesAt) {
+	const history = buildHistory(mainDir, { onMain, casesAt });
 	writeFileSync(join(mainDir, 'results', 'history.json'), `${JSON.stringify(history, null, 2)}\n`);
 	const section = renderHistorySection(history);
 	const readmeFile = join(mainDir, 'README.md');
@@ -980,25 +1236,33 @@ function writeHistory(mainDir, onMain) {
 }
 
 export async function gradeRun({ argv, ...direct }) {
-	const parsed = argv === undefined ? {} : optionsFromArgv(argv, { run: { type: 'string' }, baseline: { type: 'string' }, repo: { type: 'string' } });
+	const parsed =
+		argv === undefined
+			? {}
+			: optionsFromArgv(argv, { run: { type: 'string' }, baseline: { type: 'string' }, repo: { type: 'string' }, expect: { type: 'string' } });
 	const {
 		run: runId = direct.runId,
 		baseline = direct.baseline,
 		repo = direct.repo ?? DEFAULT_REPO,
 		install = installDependencies,
 		onMain = defaultOnMain,
+		casesAt = casesAtCommit,
+		expect,
 	} = { ...direct, ...parsed };
 	if (runId === undefined) throw new Error('--run <id> is required');
+	const expectation = parseExpectation(expect);
 	const mainDir = checkoutMain(repo);
 	try {
 		const planFile = join(mainDir, 'runs', runId, 'plan.json');
 		if (!existsSync(planFile)) throw new Error(`no plan for run ${runId}`);
 		const { commit, model, cases: caseIds, reps, branches } = JSON.parse(readFileSync(planFile, 'utf8'));
-		const mainEntry = baseline === 'main' ? findMainBaseline(buildHistory(mainDir, { onMain }), model, runId) : undefined;
+		const mainEntry = baseline === 'main' ? findMainBaseline(buildHistory(mainDir, { onMain, casesAt }), model, runId) : undefined;
 		const baselineId = baseline === 'main' ? mainEntry?.runId : baseline;
 		let baselineCases;
 		if (baselineId !== undefined) {
-			baselineCases = aggregateRun(mainDir, baselineId, caseIds, reps, mainEntry?.model ?? model);
+			const baselinePlanFile = join(mainDir, 'runs', baselineId, 'plan.json');
+			const baselineReps = existsSync(baselinePlanFile) ? JSON.parse(readFileSync(baselinePlanFile, 'utf8')).reps : Number.POSITIVE_INFINITY;
+			baselineCases = aggregateRun(mainDir, baselineId, caseIds, baselineReps, mainEntry?.model ?? model);
 			if (Object.keys(baselineCases).length === 0) throw new Error(`no stored results for baseline ${baselineId}`);
 		}
 		for (const entry of branches) {
@@ -1006,7 +1270,8 @@ export async function gradeRun({ argv, ...direct }) {
 			storeRep(join(mainDir, 'results', runId, entry.caseId, `rep-${entry.rep}`), { rep: entry.rep, model, result, gitLog, metricsSection });
 		}
 		const cases = aggregateRun(mainDir, runId, caseIds, reps, model);
-		const comparison = baselineCases === undefined ? undefined : compareToBaseline(cases, baselineCases);
+		const comparison = baselineCases === undefined ? undefined : compareRuns(cases, baselineCases);
+		const overall = overallVerdict(expectation, comparison?.pillars);
 		writeFileSync(
 			join(mainDir, 'results', runId, 'summary.md'),
 			buildSummary({
@@ -1016,11 +1281,23 @@ export async function gradeRun({ argv, ...direct }) {
 				cases,
 				comparison,
 				blocks: storedBlocks(join(mainDir, 'results', runId), caseIds, reps, model),
+				expectation,
+				overall,
 			}),
 		);
-		writeHistory(mainDir, onMain);
+		writeHistory(mainDir, onMain, casesAt);
 		pushMain(mainDir, `eval results ${runId}`);
-		process.stdout.write(formatTerminalSummary({ commit, baseline: baselineId, model, reps, cases, comparison }));
+		process.stdout.write(
+			formatTerminalSummary({
+				commit,
+				baseline: baselineId,
+				model,
+				reps,
+				cases,
+				pillars: comparison?.pillars,
+				expectationText: expectationLine(expectation, overall),
+			}),
+		);
 	} finally {
 		rmSync(mainDir, { recursive: true, force: true });
 	}
