@@ -93,6 +93,10 @@ export function applyOps(metricsText, ops, { now }) {
 	return added;
 }
 
+export function checkRun(metricsText, branch) {
+	return null;
+}
+
 export function init(args, { cwd, now }) {
 	const resume = args.includes('--resume');
 	const noTokens = args.includes('--no-tokens');
@@ -126,6 +130,7 @@ export function main(argv, { cwd, now }) {
 			const reason = checkEnd(readMetrics(cwd));
 			return reason ? result(2, reason) : result(0);
 		}
+		if (argv[0] === 'check-run') throw new Refusal('check-run is not implemented');
 		const text = readMetrics(cwd);
 		const added = applyOps(text, argv, { now });
 		mkdirSync(join(cwd, '.agent-runs'), { recursive: true });

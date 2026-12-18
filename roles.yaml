@@ -18,7 +18,7 @@ roles:
   implementer:
     tier: builder
     effort: balanced
-    hooks: ["block-unscoped-runs implementer", "block-test-writes"]
+    hooks: ["require-run-record", "block-unscoped-runs implementer", "block-test-writes"]
     session_hooks: []
     can-edit-source: true
     can-verify: false
@@ -29,7 +29,7 @@ roles:
   test-writer:
     tier: builder
     effort: balanced
-    hooks: ["block-unscoped-runs test-writer"]
+    hooks: ["require-run-record", "block-unscoped-runs test-writer"]
     session_hooks: []
     can-edit-source: true
     can-verify: false
