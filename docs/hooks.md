@@ -18,6 +18,7 @@ Most hooks need `bash` and `jq`; those that inspect a write or a command block i
 | `block-verification` | before a tool call | the read-only roles except `verify-runner` |
 | `block-unscoped-runs` | before a tool call | `implementer`, `test-writer` |
 | `block-test-writes` | before a tool call | `implementer` |
+| `require-run-record` | before a tool call | `implementer`, `test-writer` |
 
 ## What each hook blocks, and why
 
@@ -64,13 +65,21 @@ For the implementer and the test-writer, the same verification commands are allo
 
 Implementer writes to test files or test support (`tests.support`, the unit and kind test files of the binding), including writes through redirections, `cp`, and `git` commands that restore paths. The implementer makes the red tests pass without editing them; tests are the test-writer's job.
 
+### `require-run-record`
+
+Code writes by the implementer or the test-writer while there is no run record of the current branch: the file tools (Write, Edit, notebook edit, `apply_patch`) outside `.agent-runs/`, and the Bash writes into a code root (redirections, `tee`, `sed -i`, `cp`/`mv`). The record is current when `node .agent-factory/bin/run-state.mjs check-run` exits 0: `.agent-runs/metrics_none.md` exists and its `branch` line names the current branch (a record with no `branch` line counts as current; `end` lines are ignored). The leader's `init` writes the `branch` line.
+
+With a current record the hook exits 0 and delegates nothing. Without one it runs `block-non-progress-writes` and `block-source-writes` on the same call and, when either blocks, exits 2 with `Blocked: no run record for this branch…`: the agent replies `blocked` naming the missing record and the leader answers with `init` and a relaunch. A write under `.agent-runs/` and a Bash read pass; an absolute `file_path` or `notebook_path` under the project root reaches the delegated hooks relative to the root, so an absolute `<project>/.agent-runs/…` path passes and an absolute path under a code root is still blocked.
+
+Accepted limits: in Claude Code a built-in general-purpose sub-agent has no role hooks (the leader's rules forbid launching it); the Bash fence does not see writes by `node -e`, `python -c` or `perl -pi`, nor Bash writes outside the code roots. It lets the call through when `node` or `.agent-factory/bin/run-state.mjs` is missing.
+
 ### `require-report`
 
 A sub-agent handback that does not follow the reply contract: the first line must be `<done|blocked|intent|APPROVED|CHANGES_REQUESTED> -> <path>`, the path a `.md` report under `.agent-runs/` that exists and is no longer `Status: in progress`, and the message at most five lines. This keeps the leader reading reports, not chat.
 
 ### `require-end`
 
-A stop of the main session while `.agent-runs/metrics_none.md` exists and the transcript mentions that file. With no line starting `end `, it exits 2 with a reason naming the last phase with a `start` and no `end`, saying steps 7.5, 7.8, 8–9 and 10 run at every size and with every exemption, and to continue from that phase and write `end <reason>` at step 10 (`end early` or `end needs-decision` on a step-5 stop).
+A stop of the main session while `.agent-runs/metrics_none.md` exists, belongs to the current branch (`run-state.mjs check-run` runs before `check-end`; only a `check-run` exit of 2, another branch or a missing record, lets the stop through; any other non-zero status, such as a crash, falls through to the end-line and phase logic) and the transcript mentions that file. With no line starting `end `, it exits 2 with a reason naming the last phase with a `start` and no `end`, saying steps 7.5, 7.8, 8–9 and 10 run at every size and with every exemption, and to continue from that phase and write `end <reason>` at step 10 (`end early` or `end needs-decision` on a step-5 stop).
 
 With an `end ` line, the hook runs `node .agent-factory/bin/run-state.mjs check-end` from the project root, which checks the latest `end` line against the same file (never `review_none.md`). `end approved`, `end stalled` and `end needs-decision` need a line matching `^round [0-9]+ (first|fix) end ` (the one `finalize` appends); `end approved` also needs the latest `doubts` counter to be 0. `end early` needs no `implement start` line, or a `verificationFailures` counter (the latest line wins) of 2 or more, or a `round … end` line; any other reason fails. `run-state.mjs` applies the same rule when it writes an `end=` op. When `check-end` passes the hook lets the stop through; otherwise `check-end` exits 2 and the hook exits 2 with its reason on stderr.
 

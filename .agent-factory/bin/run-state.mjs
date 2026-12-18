@@ -2,6 +2,7 @@ import { createRequire as __createRequire } from 'node:module';
 const require = __createRequire(import.meta.url);
 
 // scripts/run-state.mjs
+import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -89,6 +90,16 @@ function applyOps(metricsText, ops, { now }) {
   }
   return added;
 }
+function currentBranch(cwd) {
+  const result = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" });
+  const branch = result.status === 0 ? result.stdout.trim() : "";
+  return branch === "" ? null : branch;
+}
+function checkRun(metricsText, branch) {
+  const recorded = metricsText.match(/^branch (.+)$/m)?.[1].trim();
+  if (recorded === void 0 || branch === null || recorded === branch) return null;
+  return `.agent-runs/metrics_none.md belongs to branch ${recorded}, not to ${branch}`;
+}
 function init(args, { cwd, now }) {
   const resume = args.includes("--resume");
   const noTokens = args.includes("--no-tokens");
@@ -100,6 +111,8 @@ function init(args, { cwd, now }) {
     values[key] = arg.slice(separator + 1);
   }
   const lines = IDENTITY_KEYS.filter((key) => values[key] !== void 0).map((key) => `${key} ${values[key]}`);
+  const branch = currentBranch(cwd);
+  if (branch !== null) lines.push(`branch ${branch}`);
   if (!resume) lines.push(`plan start ${stamp(now)}`);
   mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
   writeFileSync(metricsPath(cwd), `${lines.join("\n")}
@@ -116,7 +129,12 @@ function main(argv, { cwd, now }) {
     if (argv.length === 0) throw new Refusal("no op given");
     if (argv[0] === "init") {
       init(argv.slice(1), { cwd, now });
-      return result(0);
+      return { ...result(0), stdout: "wrote .agent-runs/metrics_none.md\n" };
+    }
+    if (argv[0] === "check-run") {
+      if (!existsSync(metricsPath(cwd))) return result(2, ".agent-runs/metrics_none.md is missing");
+      const reason = checkRun(readMetrics(cwd), currentBranch(cwd));
+      return reason ? result(2, reason) : result(0);
     }
     if (argv[0] === "check-end") {
       const reason = checkEnd(readMetrics(cwd));
@@ -142,6 +160,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 export {
   applyOps,
   checkEnd,
+  checkRun,
   endRule,
   init,
   main

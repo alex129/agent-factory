@@ -19,6 +19,8 @@ grep -q 'metrics_none\.md' "$TRANSCRIPT" 2>/dev/null || exit 0
 
 RUN_STATE="$ROOT/.agent-factory/bin/run-state.mjs"
 [ -f "$RUN_STATE" ] || exit 0
+(cd "$ROOT" && node "$RUN_STATE" check-run >/dev/null 2>&1)
+[ $? -ne 2 ] || exit 0
 
 END_LINE=$(grep '^end ' "$METRICS" | tail -n 1)
 if [ -n "$END_LINE" ]; then

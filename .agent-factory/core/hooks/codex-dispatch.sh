@@ -48,10 +48,12 @@ HARNESS_PROVIDER=codex run_hook danger-guard.sh
 
 case "$agent_type" in
   implementer)
+    run_hook require-run-record.sh
     run_hook block-unscoped-runs.sh implementer
     run_hook block-test-writes.sh
     ;;
   test-writer)
+    run_hook require-run-record.sh
     run_hook block-unscoped-runs.sh test-writer
     ;;
   reviewer | proposal-reviewer | reviewer-security | design-reviewer | finding-verifier | explore | revert-planner | deliverer)

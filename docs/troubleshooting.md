@@ -28,6 +28,7 @@
 | `Blocked: verification commands belong to the verify-runner, not this agent.` | `block-verification` |
 | `Blocked: this is not a scoped run; …` | `block-unscoped-runs`: the implementer or test-writer ran a verification command outside the allowed scoped shapes |
 | `Blocked: the implementer never writes tests or test support…` | `block-test-writes` |
+| `Blocked: no run record for this branch…` | `require-run-record`: the implementer or test-writer tried to write code with no `.agent-runs/metrics_none.md` of the current branch. The leader runs `run-state.mjs init` and relaunches the batch |
 | `cd-with-redirection: …` | `danger-guard`: drop the `cd` and use absolute paths, `git -C`, `pnpm --dir` or `npm --prefix` |
 | `recursive-delete-unprovable: …` | `danger-guard`: write the literal path instead of a variable |
 
