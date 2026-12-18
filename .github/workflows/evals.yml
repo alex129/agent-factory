@@ -32,6 +32,7 @@ jobs:
       run: ${{ steps.prepare.outputs.run }}
       pr: ${{ steps.target.outputs.pr }}
       sha: ${{ steps.target.outputs.sha }}
+      prompt: ${{ steps.prompt.outputs.prompt }}
     steps:
       - name: Resolve target
         id: target
@@ -73,6 +74,11 @@ jobs:
         with:
           ref: ${{ steps.target.outputs.sha }}
           fetch-depth: 0
+
+      - name: Read prompt
+        id: prompt
+        continue-on-error: true
+        run: echo "prompt=$(cat evals/prompt.txt)" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v4
         continue-on-error: true
@@ -160,9 +166,10 @@ jobs:
           OTEL_EXPORTER_OTLP_PROTOCOL: http/json
           OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
           CASE: ${{ matrix.case }}
+          PROMPT: ${{ needs.prepare.outputs.prompt }}
         run: |
           n="${CASE#C}"
-          claude -p "Run the task skill with the argument \"EVAL-$n --no-pr\". This is a harness eval run: commit at every commit point and never push. This run is unattended: nobody answers questions." --model "$EVAL_MODEL" --permission-mode bypassPermissions
+          claude -p "${PROMPT//\{n\}/$n}" --model "$EVAL_MODEL" --permission-mode bypassPermissions
 
   grade:
     name: Grade

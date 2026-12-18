@@ -106,6 +106,7 @@ The workflow `Evals` (`.github/workflows/evals.yml`) runs `prepare`, the 15 reps
 
 - Launch: add the label `run-evals` to a pull request, or dispatch the workflow by hand with the optional input `pr`. Without `pr`, a dispatch evaluates `main` and posts no comment.
 - Secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `HARNESS_EVALS_APP_ID` and `HARNESS_EVALS_APP_KEY`. The GitHub App is installed only on `alex129/harness-evals`, with `Contents: read and write`.
+- The per-rep prompt lives in `evals/prompt.txt`, shared by the workflow and the `harness-eval` skill.
 - The reps use the quota of the Claude subscription behind `CLAUDE_CODE_OAUTH_TOKEN`.
 - The check is informative: no step turns its job red, and the deliverer only watches `Tests`.
 - One batch at a time: the workflow runs under one concurrency group, so a second launch waits. GitHub keeps only one pending run per concurrency group: a third launch cancels the waiting one, and its PR must be relabelled (remove and add `run-evals`) or dispatched again.

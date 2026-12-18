@@ -735,7 +735,12 @@ export function defaultOnMain(commit, cwd = PACKAGE_ROOT) {
 }
 
 export function resolveMainBaseline(history, model, excludeRunId) {
-	return history.findLast((entry) => entry.full && entry.model === model && entry.runId !== excludeRunId)?.runId;
+	return findMainBaseline(history, model, excludeRunId)?.runId;
+}
+
+function findMainBaseline(history, model, excludeRunId) {
+	const sameFamily = (other) => other === model || other.includes(model) || model.includes(other);
+	return history.findLast((entry) => entry.full && sameFamily(entry.model) && entry.runId !== excludeRunId);
 }
 
 export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
@@ -861,10 +866,11 @@ export async function gradeRun({ argv, ...direct }) {
 		const planFile = join(mainDir, 'runs', runId, 'plan.json');
 		if (!existsSync(planFile)) throw new Error(`no plan for run ${runId}`);
 		const { commit, model, cases: caseIds, reps, branches } = JSON.parse(readFileSync(planFile, 'utf8'));
-		const baselineId = baseline === 'main' ? resolveMainBaseline(buildHistory(mainDir, { onMain }), model, runId) : baseline;
+		const mainEntry = baseline === 'main' ? findMainBaseline(buildHistory(mainDir, { onMain }), model, runId) : undefined;
+		const baselineId = baseline === 'main' ? mainEntry?.runId : baseline;
 		let baselineCases;
 		if (baselineId !== undefined) {
-			baselineCases = aggregateRun(mainDir, baselineId, caseIds, reps, model);
+			baselineCases = aggregateRun(mainDir, baselineId, caseIds, reps, mainEntry?.model ?? model);
 			if (Object.keys(baselineCases).length === 0) throw new Error(`no stored results for baseline ${baselineId}`);
 		}
 		for (const entry of branches) {

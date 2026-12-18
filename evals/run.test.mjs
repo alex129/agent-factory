@@ -2859,6 +2859,23 @@ describe('gradeRun history', () => {
 	});
 });
 
+describe('resolveMainBaseline', () => {
+	const entry = (runId, model) => ({ runId, model, full: true });
+
+	test('should match a stored alias when the model is the full id', () => {
+		assert.equal(runModule.resolveMainBaseline([entry('r1', 'sonnet')], 'claude-sonnet-5-5'), 'r1');
+	});
+
+	test('should match a stored full id when the model is the alias', () => {
+		assert.equal(runModule.resolveMainBaseline([entry('r1', 'claude-sonnet-5-5')], 'sonnet'), 'r1');
+	});
+
+	test('should not match a different model family when resolving', () => {
+		assert.equal(runModule.resolveMainBaseline([entry('r1', 'opus'), entry('r2', 'claude-opus-4-7')], 'claude-sonnet-5-5'), undefined);
+		assert.equal(runModule.resolveMainBaseline([entry('r1', 'sonnet')], 'claude-opus-4-7'), undefined);
+	});
+});
+
 describe('gradeRun --baseline main', () => {
 	let counter = 0;
 	const newRunId = () => `abcdef012345-2026030100000${counter++}`;
@@ -2917,6 +2934,13 @@ describe('gradeRun --baseline main', () => {
 		]);
 		assert.ok(!summary.includes('Baseline:'));
 		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
+	});
+
+	test('should compare against a stored run saved under the model alias when the plan model is the full id', async () => {
+		const summary = await gradeAgainst([[latestId, { model: 'sonnet', results: fullResults() }]]);
+		const lines = summary.split('\n');
+		assert.ok(lines.includes(`Baseline: ${latestId}`));
+		assert.ok(!lines.includes('Sin línea base: no hay comparación'));
 	});
 
 	async function regrade(specs, runId) {
