@@ -3656,6 +3656,41 @@ test('require-run-record should block every write outside .agent-runs when the r
 	});
 });
 
+function installedRunRecordProject({ record = 'none', branch = 'feature-x' } = {}) {
+	const project = runRecordProject({ record, branch });
+	const installedHooks = join(project.root, '.agent-factory', 'core', 'hooks');
+	mkdirSync(installedHooks, { recursive: true });
+	for (const hook of ['require-run-record.sh', 'block-non-progress-writes.sh', 'block-source-writes.sh']) {
+		copyFileSync(join(hooksDir, hook), join(installedHooks, hook));
+	}
+	return { ...project, installedHooks };
+}
+
+function runInstalledRunRecord(project, payload) {
+	const result = spawnSync('bash', [join(project.installedHooks, 'require-run-record.sh')], {
+		input: JSON.stringify({ cwd: project.root, ...payload }),
+		encoding: 'utf8',
+		env: { ...process.env, CLAUDE_PROJECT_DIR: project.root },
+	});
+	return { code: result.status, stderr: result.stderr };
+}
+
+test('require-run-record should allow an absolute write under .agent-runs and block an absolute write under apps when the hook is installed under .agent-factory/core/hooks and the project has no current run record', () => {
+	for (const record of ['none', 'other']) {
+		const project = installedRunRecordProject({ record });
+		try {
+			const progress = runInstalledRunRecord(project, fileToolPayload('Write', join(project.root, '.agent-runs', 'impl_x.md')));
+			const source = runInstalledRunRecord(project, fileToolPayload('Write', join(project.root, 'apps', 'x.ts')));
+
+			assert.equal(progress.code, ALLOW, `${record}: .agent-runs write`);
+			assert.equal(source.code, BLOCK, `${record}: apps write`);
+			assert.equal(source.stderr.trim(), RUN_RECORD_BLOCK_MESSAGE, record);
+		} finally {
+			rmSync(project.root, { recursive: true, force: true });
+		}
+	}
+});
+
 function runRecordDispatch(project, agentType, payload) {
 	const result = spawnSync('bash', [join(hooksDir, 'codex-dispatch.sh')], {
 		input: JSON.stringify({ agent_type: agentType, cwd: project.root, ...payload }),
@@ -5858,6 +5893,27 @@ test('require-end blocks an open run record of the current branch', () => {
 		commitRequireEndRepository(project, 'feature-x');
 
 		assert.equal(runRequireEnd(project).code, 2);
+	});
+});
+
+const RUN_STATE_CHECK_RUN_CRASHING = "if (process.argv[2] === 'check-run') process.exitCode = 1;\nelse process.exitCode = 0;\n";
+const RUN_STATE_CHECK_RUN_OTHER_BRANCH = "if (process.argv[2] === 'check-run') process.exitCode = 2;\nelse process.exitCode = 0;\n";
+
+test('require-end blocks with the phase message when check-run exits 1', () => {
+	withRequireEndProject({ runState: RUN_STATE_CHECK_RUN_CRASHING }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 2);
+		assert.match(result.stderr, /\bred\b/);
+	});
+});
+
+test('require-end lets the stop through when check-run exits 2', () => {
+	withRequireEndProject({ runState: RUN_STATE_CHECK_RUN_OTHER_BRANCH }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 0);
+		assert.equal(result.stderr, '');
 	});
 });
 
