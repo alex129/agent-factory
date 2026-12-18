@@ -889,11 +889,12 @@ export async function prepareRun({ argv, ...direct }) {
 				git(workdir, ['add', '-A']);
 				if (existsSync(join(workdir, '.agent-factory/previous'))) git(workdir, ['add', '-f', '.agent-factory/previous']);
 				git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`, '-m', `Eval-Branch: ${branch}`]);
-				git(workdir, ['push', '-q', repo, `HEAD:refs/heads/${branch}`]);
+				git(workdir, ['push', '-q', mainDir, `HEAD:refs/heads/${branch}`]);
 			} finally {
 				rmSync(workdir, { recursive: true, force: true });
 			}
 		}
+		git(mainDir, ['push', '-q', 'origin', ...branches.map(({ branch }) => `refs/heads/${branch}:refs/heads/${branch}`)]);
 	} finally {
 		rmSync(mainDir, { recursive: true, force: true });
 	}
