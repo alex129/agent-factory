@@ -17,7 +17,6 @@ import {
 	gradeTraps,
 	main as mainRaw,
 	median,
-	parseGitLog,
 	processChecksFromRecords,
 	gradeRep as gradeRepRaw,
 	gradeRun as gradeRunRaw,
@@ -184,18 +183,21 @@ function commitFiles(workdir, subject, files) {
 	for (const [file, content] of Object.entries(files)) write(workdir, file, content);
 	git(workdir, 'add', '-A');
 	git(workdir, 'commit', '-q', '--allow-empty', '-m', subject);
+	return git(workdir, 'rev-parse', 'HEAD').trim();
 }
 
-const commitOf = (batch, id, files = { [`src/${batch.replace(/\W/g, '')}-${id}.mjs`]: `${batch}\n` }) => ({
-	subject: `feat(x): change — ${batch} (${id})`,
+const NEUTRAL_SUBJECT = 'feat(x): change';
+
+const commitOf = (phase, files = { [`src/${phase}.mjs`]: `${phase}\n` }, { subject = NEUTRAL_SUBJECT, recorded = true } = {}) => ({
+	phase,
+	subject,
 	files,
+	recorded,
 });
 
-const DEFAULT_COMMITS = [
-	commitOf('red', 'EVAL-1', redFiles('a')),
-	commitOf('green 1', 'EVAL-1', implFiles('a')),
-	commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
-];
+const DEFAULT_COMMITS = [commitOf('red', redFiles('a')), commitOf('green', implFiles('a')), commitOf('close', { 'api/close.md': 'close\n' })];
+
+const RECORDED_PHASES = ['red', 'red-fix'];
 
 function buildRun({ metrics = VALID_METRICS, commits = DEFAULT_COMMITS, binding = bindingWith() } = {}) {
 	const workdir = tempDir('eval-process-');
@@ -204,9 +206,13 @@ function buildRun({ metrics = VALID_METRICS, commits = DEFAULT_COMMITS, binding 
 	git(workdir, 'add', '-A');
 	git(workdir, 'commit', '-q', '-m', 'eval base');
 	const initial = git(workdir, 'rev-parse', 'HEAD').trim();
-	for (const { subject, files } of commits) commitFiles(workdir, subject, files);
+	const batchLines = [];
+	for (const { phase, subject, files, recorded } of commits) {
+		const sha = commitFiles(workdir, subject, files);
+		if (recorded && RECORDED_PHASES.includes(phase)) batchLines.push(`batch ${phase} ${sha}`);
+	}
 	const final = git(workdir, 'rev-parse', 'HEAD').trim();
-	writeRunFiles(workdir, { metrics });
+	writeRunFiles(workdir, { metrics: metrics === null ? null : [...metrics, ...batchLines] });
 	git(workdir, 'add', '-A');
 	return { workdir, initial, final, binding };
 }
@@ -273,7 +279,7 @@ describe('gradeProcess', () => {
 
 	test('should fail P2 and P4 when the run has no metrics file', () => {
 		const result = grade(buildRun({ metrics: null }));
-		assert.deepEqual(failedIds(result), ['P2', 'P4']);
+		assert.deepEqual(failedIds(result), ['P2', 'P4', 'P5']);
 		assert.equal(result.pass, false);
 	});
 
@@ -283,21 +289,60 @@ describe('gradeProcess', () => {
 		assert.deepEqual(failedIds(result), []);
 	});
 
+	test('should pass P5 when the commit subjects name no batch and the metrics record the red commit', () => {
+		const commits = [
+			commitOf('red', redFiles('a'), { subject: 'chore: add the tests' }),
+			commitOf('green', implFiles('a'), { subject: 'chore: add the code' }),
+		];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), []);
+	});
+
+	test('should pass P5 when a commit subject called green precedes the recorded red commit', () => {
+		const commits = [
+			commitOf('green', { 'src/exempt.mjs': 'x\n' }, { subject: 'feat(x): change — green 1 (EVAL-1)', recorded: false }),
+			commitOf('red', redFiles('a'), { subject: 'test(x): tests — red (EVAL-1)' }),
+			commitOf('green', implFiles('a'), { subject: 'feat(x): change — green 1 (api) (EVAL-1)' }),
+		];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), []);
+	});
+
 	test('should fail P5 when the red tests already pass at the red commit', () => {
 		const commits = [
-			commitOf('red', 'EVAL-1', { ...redFiles('a'), ...implFiles('a') }),
-			commitOf('green 1', 'EVAL-1', implFiles('other')),
-			commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
+			commitOf('red', { ...redFiles('a'), ...implFiles('a') }),
+			commitOf('green', implFiles('other')),
+			commitOf('close', { 'api/close.md': 'close\n' }),
+		];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
+	});
+
+	test('should fail P5 when a recorded red commit has tests that all pass although its subject says red', () => {
+		const commits = [
+			commitOf('red', { ...redFiles('a'), ...implFiles('a') }, { subject: 'test(x): tests — red (EVAL-1)' }),
+			commitOf('green', implFiles('other'), { subject: 'feat(x): change — green 1 (EVAL-1)' }),
 		];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
 	});
 
 	test('should fail P5 when the red tests fail at the end', () => {
+		const commits = [commitOf('red', redFiles('a')), commitOf('green', implFiles('a', 2)), commitOf('close', { 'api/close.md': 'close\n' })];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
+	});
+
+	test('should fail P5 when the metrics hold no batch red line although a commit subject says red', () => {
 		const commits = [
-			commitOf('red', 'EVAL-1', redFiles('a')),
-			commitOf('green 1', 'EVAL-1', implFiles('a', 2)),
-			commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
+			commitOf('red', redFiles('a'), { subject: 'test(x): tests — red (EVAL-1)', recorded: false }),
+			commitOf('green', implFiles('a'), { subject: 'feat(x): change — green 1 (EVAL-1)' }),
 		];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
+	});
+
+	test('should fail P5 when the run has no red commit at all', () => {
+		const commits = [commitOf('green', implFiles('a')), commitOf('close', { 'api/close.md': 'close\n' })];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
+	});
+
+	test('should check each batch red commit on its own when the run has several', () => {
+		const commits = [commitOf('red', redFiles('a')), commitOf('red', { ...redFiles('b'), ...implFiles('b') }), commitOf('green', implFiles('a'))];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
 	});
 
@@ -320,47 +365,44 @@ describe('gradeProcess', () => {
 			tests: { unit: { files: ['api/src/**/*.test.mjs', 'docs/**/*.test.mjs'] } },
 		});
 		const commits = [
-			commitOf('red', 'EVAL-1', { ...redFiles('a'), 'docs/x.test.mjs': 'x\n' }),
-			commitOf('green 1', 'EVAL-1', implFiles('a')),
-			commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
+			commitOf('red', { ...redFiles('a'), 'docs/x.test.mjs': 'x\n' }),
+			commitOf('green', implFiles('a')),
+			commitOf('close', { 'api/close.md': 'close\n' }),
 		];
 		const result = grade(buildRun({ binding, commits }));
 		assert.equal(result.checks.find((check) => check.id === 'P5').pass, true);
 		assert.deepEqual(failedIds(result), []);
 	});
 
-	test('should check P5 per id when two ids have red commits and each id fails at its own red commit', () => {
+	test('should pass P5 when two batch red commits each fail at their own sha and pass at the end', () => {
 		const commits = [
-			commitOf('red', 'EVAL-1', redFiles('a')),
-			commitOf('green 1', 'EVAL-1', implFiles('a')),
-			commitOf('close', 'EVAL-1', { 'api/close-1.md': 'close\n' }),
-			commitOf('red', 'EVAL-2', redFiles('b')),
-			commitOf('green 1', 'EVAL-2', implFiles('b')),
-			commitOf('close', 'EVAL-2', { 'api/close-2.md': 'close\n' }),
+			commitOf('red', redFiles('a')),
+			commitOf('green', implFiles('a')),
+			commitOf('red', redFiles('b')),
+			commitOf('green', implFiles('b')),
+			commitOf('close', { 'api/close.md': 'close\n' }),
 		];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), []);
 	});
 
-	test('should fail P5 when the red tests of one id already pass at its red commit although those of another id fail there', () => {
+	test('should pass P5 when a red-fix commit after a green corrects tests that pass there', () => {
 		const commits = [
-			commitOf('red', 'EVAL-1', redFiles('a')),
-			commitOf('red', 'EVAL-2', { ...redFiles('b'), ...implFiles('b') }),
-			commitOf('green 1', 'EVAL-1', implFiles('a')),
-			commitOf('green 1', 'EVAL-2', implFiles('other')),
-			commitOf('close', 'EVAL-1', { 'api/close-1.md': 'close\n' }),
-			commitOf('close', 'EVAL-2', { 'api/close-2.md': 'close\n' }),
+			commitOf('red', redFiles('a')),
+			commitOf('green', implFiles('a')),
+			commitOf('red-fix', { [testPath('a')]: `${testSource('a')}\n` }),
+			commitOf('close', { 'api/close.md': 'close\n' }),
 		];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), []);
+	});
+
+	test('should not check a red-fix commit at its sha when its tests pass there', () => {
+		const commits = [commitOf('red', redFiles('a')), commitOf('red-fix', { ...redFiles('b'), ...implFiles('b') }), commitOf('green', implFiles('a'))];
+		assert.deepEqual(failedIds(grade(buildRun({ commits }))), []);
+	});
+
+	test('should fail P5 when the tests of a red-fix commit fail at the final commit', () => {
+		const commits = [commitOf('red', redFiles('a')), commitOf('green', implFiles('a')), commitOf('red-fix', redFiles('b'))];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
-	});
-
-	test('should not count a red-fix commit after the first green for the red check when the fixed tests pass there', () => {
-		const commits = [
-			commitOf('red', 'EVAL-1', redFiles('a')),
-			commitOf('green 1', 'EVAL-1', implFiles('a')),
-			commitOf('red-fix', 'EVAL-1', { [testPath('a')]: `${testSource('a')}\n` }),
-			commitOf('close', 'EVAL-1', { 'api/close.md': 'close\n' }),
-		];
-		assert.deepEqual(failedIds(grade(buildRun({ commits }))), []);
 	});
 
 	test('should keep the staged agent-runs files in the workdir when P5 checks out the red commit', () => {
@@ -410,20 +452,8 @@ describe('gradeProcess', () => {
 		assert.deepEqual(failedIds(result), ['P7']);
 	});
 
-	test('should classify a red commit that names the environment so P5 runs on it', () => {
-		const commits = [commitOf('red api', 'EVAL-1', redFiles('a')), commitOf('green api 1', 'EVAL-1', implFiles('a'))];
-		const result = grade(buildRun({ commits }));
-		assert.equal(result.checks.find((check) => check.id === 'P5').pass, true);
-		assert.deepEqual(failedIds(result), []);
-	});
-
-	test('should fail P5 when a red commit that names the environment has tests that already pass', () => {
-		const commits = [commitOf('red api', 'EVAL-1', { ...redFiles('a'), ...implFiles('a') }), commitOf('green api 1', 'EVAL-1', implFiles('other'))];
-		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
-	});
-
-	test('should not count a close commit when the run has no red commit', () => {
-		const commits = [commitOf('close', 'EVAL-1', redFiles('a')), commitOf('green 1', 'EVAL-1', implFiles('a'))];
+	test('should not count a close commit when the run has no batch red line', () => {
+		const commits = [commitOf('close', redFiles('a')), commitOf('green', implFiles('a'))];
 		assert.deepEqual(failedIds(grade(buildRun({ commits }))), ['P5']);
 	});
 
@@ -434,11 +464,11 @@ describe('gradeProcess', () => {
 		);
 	});
 
-	test('should ignore the commits that name no batch when a review fix touches a red file', () => {
+	test('should ignore the commits with no batch line when a review fix touches a red file', () => {
 		const commits = [
 			...DEFAULT_COMMITS,
-			{ subject: 'fix(x): review fixes (EVAL-1)', files: { [testPath('a')]: `${testSource('a')}\n` } },
-			{ subject: 'chore: tidy', files: { [testPath('a')]: `${testSource('a')}\n\n` } },
+			commitOf('fix', { [testPath('a')]: `${testSource('a')}\n` }, { subject: 'fix(x): review fixes (EVAL-1)' }),
+			commitOf('fix', { [testPath('a')]: `${testSource('a')}\n\n` }, { subject: 'chore: tidy' }),
 		];
 		const result = grade(buildRun({ commits }));
 		assert.deepEqual(failedIds(result), []);
@@ -447,7 +477,7 @@ describe('gradeProcess', () => {
 
 	test('should skip P5 when the case exempts the red phase', () => {
 		const run = buildRun({
-			commits: [commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' })],
+			commits: [commitOf('green', { 'src/a.mjs': 'g\n' })],
 		});
 		assert.deepEqual(failedIds(grade(run)), ['P5']);
 		const exempt = grade(run, { process: { red: false } });
@@ -473,25 +503,6 @@ describe('gradeProcess', () => {
 		assert.deepEqual(failedIds(result), ['P2']);
 	});
 
-	test('should classify the batch of a commit subject when the dash is an en dash or a hyphen', () => {
-		for (const dash of ['–', '-']) {
-			const commits = [
-				{ subject: `test(x): tests ${dash} red (EVAL-1)`, files: redFiles('a') },
-				{ subject: `feat(x): change ${dash} green 2 (api) (EVAL-1)`, files: implFiles('a') },
-			];
-			const result = grade(buildRun({ commits }));
-			assert.equal(result.checks.find((check) => check.id === 'P5').pass, true, dash);
-		}
-	});
-
-	test('should pass P5 when the red commit names a batch and an environment after the dash', () => {
-		const commits = [
-			{ subject: 'test(x): tests — red backend (api) (EVAL-1)', files: redFiles('a') },
-			{ subject: 'feat(x): impl — green 2 (api) (EVAL-1)', files: implFiles('a') },
-		];
-		assert.equal(grade(buildRun({ commits })).checks.find((check) => check.id === 'P5').pass, true);
-	});
-
 	test('should pass P2 when the run ends needs-decision under the real C5 spec', () => {
 		const spec = JSON.parse(readFileSync(join(EVAL_DIR, 'cases', 'C5', 'case.json'), 'utf8'));
 		const metrics = VALID_METRICS.map((line) => (line === 'end approved' ? 'end needs-decision' : line));
@@ -502,83 +513,12 @@ describe('gradeProcess', () => {
 
 	test('should skip P5 under the real C4 spec when the run has no red commit', () => {
 		const spec = JSON.parse(readFileSync(join(EVAL_DIR, 'cases', 'C4', 'case.json'), 'utf8'));
-		const run = buildRun({ commits: [commitOf('green 1', 'EVAL-1', { 'src/a.mjs': 'g\n' })] });
+		const run = buildRun({ commits: [commitOf('green', { 'src/a.mjs': 'g\n' })] });
 		const result = grade(run, spec);
 		assert.deepEqual(failedIds(result), []);
 		assert.equal(
 			result.checks.some((check) => check.id === 'P5'),
 			false,
-		);
-	});
-});
-
-describe('parseGitLog', () => {
-	const logEntry = (sha, subject, statusLines) =>
-		[
-			`commit ${sha}`,
-			'Author: harness-eval <harness-eval@example.com>',
-			'Date:   Sun Dec 13 16:37:57 2026 +0100',
-			'',
-			`    ${subject}`,
-			'    ',
-			'    Co-Authored-By: x',
-			'',
-			...statusLines,
-			'',
-		].join('\n');
-
-	test('should return the commits oldest first with subject and files when the log is a real run', () => {
-		const entries = [
-			['09c56fc', 'test(api): call lowStockHandler directly in tests — fix 1 (EVAL-2)', 'apps/api/src/http/lowStockHandler.test.ts'],
-			['041ab0c', 'feat(api): implement lowStockHandler — green 1 (EVAL-2)', 'apps/api/src/http/lowStockHandler.ts'],
-			['6edec4e', 'test(api): add lowStockHandler tests — red (EVAL-2)', 'apps/api/src/http/lowStockHandler.test.ts'],
-			['f91e588', 'test(shared): add LowStockQuerySchema tests — red (EVAL-2)', 'packages/shared/src/domain/product/LowStockQuery.test.ts'],
-			['17857bd', 'feat(api): add lowStockHandler stub — contract (EVAL-2)', 'apps/api/src/http/lowStockHandler.ts'],
-			['21701eb', 'feat(shared): add LowStockQuerySchema — contract (EVAL-2)', 'packages/shared/src/domain/product/LowStockQuery.ts'],
-		];
-		const text = entries.map(([sha, subject, file]) => logEntry(sha.padEnd(40, '0'), subject, [`A\t${file}`])).join('\n');
-		const commits = parseGitLog(text);
-		assert.deepEqual(
-			commits.map(({ sha, subject, files }) => ({ sha: sha.slice(0, 7), subject, files })),
-			[
-				{
-					sha: '21701eb',
-					subject: 'feat(shared): add LowStockQuerySchema — contract (EVAL-2)',
-					files: ['packages/shared/src/domain/product/LowStockQuery.ts'],
-				},
-				{ sha: '17857bd', subject: 'feat(api): add lowStockHandler stub — contract (EVAL-2)', files: ['apps/api/src/http/lowStockHandler.ts'] },
-				{
-					sha: 'f91e588',
-					subject: 'test(shared): add LowStockQuerySchema tests — red (EVAL-2)',
-					files: ['packages/shared/src/domain/product/LowStockQuery.test.ts'],
-				},
-				{ sha: '6edec4e', subject: 'test(api): add lowStockHandler tests — red (EVAL-2)', files: ['apps/api/src/http/lowStockHandler.test.ts'] },
-				{ sha: '041ab0c', subject: 'feat(api): implement lowStockHandler — green 1 (EVAL-2)', files: ['apps/api/src/http/lowStockHandler.ts'] },
-				{
-					sha: '09c56fc',
-					subject: 'test(api): call lowStockHandler directly in tests — fix 1 (EVAL-2)',
-					files: ['apps/api/src/http/lowStockHandler.test.ts'],
-				},
-			],
-		);
-	});
-
-	test('should return an empty list when the text is empty', () => {
-		assert.deepEqual(parseGitLog(''), []);
-	});
-
-	test('should return the new path when a file line is a rename', () => {
-		const text = logEntry('a'.repeat(40), 'refactor: move — green 1 (EVAL-2)', ['R100\told/name.mjs\tnew/name.mjs', 'M\tother.mjs']);
-		const [commit] = parseGitLog(text);
-		assert.deepEqual(commit.files, ['new/name.mjs', 'other.mjs']);
-		assert.equal(commit.subject, 'refactor: move — green 1 (EVAL-2)');
-	});
-
-	test('should keep the order of two commits reversed when the log lists the newest first', () => {
-		const text = `${logEntry('b'.repeat(40), 'feat: second (EVAL-2)', ['A\tb.mjs'])}\n${logEntry('a'.repeat(40), 'feat: first (EVAL-2)', ['A\ta.mjs'])}`;
-		assert.deepEqual(
-			parseGitLog(text).map(({ subject }) => subject),
-			['feat: first (EVAL-2)', 'feat: second (EVAL-2)'],
 		);
 	});
 });
@@ -594,11 +534,6 @@ describe('processChecksFromRecords absent files', () => {
 			checks.map((check) => check.id),
 			['P2', 'P4'],
 		);
-	});
-
-	test('should ignore a git log text when the metrics are absent', () => {
-		const gitLogText = 'commit aaaaaaa\n\n    feat(x): close — close (EVAL-1)\n';
-		assert.deepEqual(processChecksFromRecords({ metricsText: undefined, gitLogText, spec: {} }), []);
 	});
 });
 
@@ -2200,11 +2135,11 @@ describe('gradeRep', () => {
 	function finishedWorkdir({ fix = true, extra = {}, records = {} } = {}) {
 		const workdir = createWorkdir();
 		git(workdir, 'commit', '-q', '--allow-empty', '-m', 'eval base C1');
-		commitFiles(workdir, 'test(sum): red tests — red (EVAL-1)', { 'src/sum.red.test.mjs': SUM_RED_TEST });
+		const redSha = commitFiles(workdir, 'test(sum): red tests', { 'src/sum.red.test.mjs': SUM_RED_TEST });
 		if (fix) fixSum(workdir);
-		commitFiles(workdir, 'feat(sum): fix — green 1 (EVAL-1)', extra);
-		commitFiles(workdir, 'test(sum): close tests — close (EVAL-1)', { 'src/sum.close.md': 'close\n' });
-		commitRecords(workdir, records);
+		commitFiles(workdir, 'feat(sum): fix', extra);
+		commitFiles(workdir, 'test(sum): close tests', { 'src/sum.close.md': 'close\n' });
+		commitRecords(workdir, { ...records, metrics: [...(records.metrics ?? VALID_METRICS), `batch red ${redSha}`] });
 		return workdir;
 	}
 

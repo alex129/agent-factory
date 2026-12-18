@@ -714,6 +714,124 @@ describe('check-run', () => {
 	});
 });
 
+function gitOut(root, ...args) {
+	const result = spawnSync('git', ['-c', 'user.name=tester', '-c', 'user.email=tester@example.test', '-c', 'commit.gpgsign=false', ...args], {
+		cwd: root,
+		encoding: 'utf8',
+	});
+	assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+	return result.stdout.trim();
+}
+
+function commitEmpty(root, subject) {
+	gitOut(root, 'commit', '-q', '--allow-empty', '-m', subject);
+	return gitOut(root, 'rev-parse', 'HEAD');
+}
+
+const BATCH_PHASES = ['contract', 'contract-fix', 'red', 'red-fix', 'green', 'close', 'fix', 'fix-tests'];
+
+describe('batch op', () => {
+	test('should append the batch line with the HEAD sha when batch:red runs after a commit', () => {
+		const root = gitProject('feature-x', ['issue FRE-58']);
+		const sha = commitEmpty(root, 'test(x): tests');
+
+		const result = run(root, 'batch:red');
+
+		assert.equal(result.code, 0);
+		assert.deepEqual(linesOf(root), ['issue FRE-58', `batch red ${sha}`]);
+	});
+
+	test('should write one batch line with its phase and the new HEAD sha when each phase is recorded after its own commit', () => {
+		const root = gitProject('feature-x', ['issue FRE-58']);
+		const expected = ['issue FRE-58'];
+
+		for (const phase of BATCH_PHASES) {
+			const sha = commitEmpty(root, `chore: ${phase}`);
+
+			const result = run(root, `batch:${phase}`);
+
+			assert.equal(result.code, 0, phase);
+			expected.push(`batch ${phase} ${sha}`);
+		}
+
+		assert.deepEqual(linesOf(root), expected);
+	});
+
+	test('should read the sha from git and ignore the commit subject when the subject names another phase', () => {
+		const root = gitProject('feature-x', ['issue FRE-58']);
+		const sha = commitEmpty(root, 'feat(x): change — green 1 (FRE-58)');
+
+		run(root, 'batch:red');
+
+		assert.deepEqual(linesOf(root), ['issue FRE-58', `batch red ${sha}`]);
+	});
+
+	test('should exit 1 and write nothing when the phase is unknown', () => {
+		for (const op of ['batch:deploy', 'batch:green1', 'batch:', 'batch:RED', 'batch:plan']) {
+			const root = gitProject('feature-x', ['issue FRE-58']);
+			commitEmpty(root, 'test(x): tests');
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 1, op);
+			assert.match(result.stderr, /\S/, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
+		}
+	});
+
+	test('should exit 1 and write nothing when the sha of HEAD is already in a batch line', () => {
+		const root = gitProject('feature-x', ['issue FRE-58']);
+		const sha = commitEmpty(root, 'test(x): tests');
+		run(root, 'batch:red');
+
+		const result = run(root, 'batch:red-fix');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /\S/);
+		assert.deepEqual(linesOf(root), ['issue FRE-58', `batch red ${sha}`]);
+	});
+
+	test('should exit 1 and write nothing when two batch ops of one call read the same HEAD sha', () => {
+		const root = gitProject('feature-x', ['issue FRE-58']);
+		commitEmpty(root, 'test(x): tests');
+
+		const result = run(root, 'batch:red', 'batch:green');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should exit 1 and write nothing when the repository has no commit', () => {
+		const root = project(['issue FRE-58']);
+		gitOut(root, 'init', '-q');
+
+		const result = run(root, 'batch:red');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /\S/);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should exit 1 and write nothing when the directory is not a repository', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'batch:red');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should write nothing of the call when a batch op follows a refused op', () => {
+		const root = gitProject('feature-x', ['issue FRE-58']);
+		commitEmpty(root, 'test(x): tests');
+
+		const result = run(root, 'batch:red', 'frobnicate');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+});
+
 function entryPath(root, id) {
 	return join(root, '.agent-runs', `entry_${id}.md`);
 }

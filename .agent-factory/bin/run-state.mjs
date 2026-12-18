@@ -10,6 +10,7 @@ var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
 var COUNTERS = ["implementerBatches", "testWriterBatches", "reviewRounds", "fixRounds", "verificationFailures"];
 var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
 var CLOSE_REASONS = { q: ["answered", "resolved"], f: ["fixed"] };
+var BATCH_PHASES = ["contract", "contract-fix", "red", "red-fix", "green", "close", "fix", "fix-tests"];
 var VERDICTS = ["APPROVED", "CHANGES_REQUESTED"];
 var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
 var EARLY_FAILURES_MIN = 2;
@@ -54,6 +55,11 @@ function checkEnd(metricsText) {
   if (endLines.length === 0) return null;
   return endRule(metricsText, endLines.at(-1).split(" ")[1]?.trim());
 }
+function headSha(cwd) {
+  const result = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" });
+  const sha = result.status === 0 ? result.stdout.trim() : "";
+  return sha === "" ? null : sha;
+}
 function opLines(op, text, { now, cwd }) {
   if (op === "ci-handback") return [`ci handback ${stamp(now)}`];
   const register = op.match(/^(decision|followup|doubt):(\w+)$/);
@@ -71,6 +77,15 @@ function opLines(op, text, { now, cwd }) {
     if (closedIds(text).includes(id)) throw new Refusal(`id "${id}" in op "${op}" is already closed`);
     if (!CLOSE_REASONS[id[0]]?.includes(reason)) throw new Refusal(`reason "${reason}" in op "${op}" is not allowed for ${id}`);
     return [`close ${id} ${reason}`];
+  }
+  const batch = op.match(/^batch:([\w-]*)$/);
+  if (batch) {
+    if (!BATCH_PHASES.includes(batch[1])) throw new Refusal(`unknown batch phase "${batch[1]}" in op "${op}"`);
+    const sha = headSha(cwd);
+    if (sha === null) throw new Refusal(`op "${op}" needs a commit: HEAD cannot be read`);
+    if ([...text.matchAll(/^batch \S+ (\S+)\s*$/gm)].some((match) => match[1] === sha))
+      throw new Refusal(`commit ${sha} in op "${op}" is already recorded`);
+    return [`batch ${batch[1]} ${sha}`];
   }
   const phase = op.match(/^(\w+):(start|end)$/);
   if (phase) {
