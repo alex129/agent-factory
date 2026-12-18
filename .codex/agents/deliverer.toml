@@ -44,7 +44,7 @@ The leader only appends to the list. On a relaunch the message entries of its ch
 3. Run the deliver-pr stages in order, starting at the first stage that its Resume section finds not done: the commits (from the commit list), the tracker update, the base sync, the push, the pull request (a draft on an unapproved block or when the result file records the in-session integration/e2e run as `not run`, or as `running` and then resolved `not run`; marked ready when the block is `APPROVED` and that run executed, as deliver-pr › Draft state says) and its body (the review line included, and "Test status" rewritten to the in-session run, CI and UI-evidence results each time one changes), the CI loop, the UI evidence (both skipped while the pull request is a draft), the comments and the watch. You never run the integration or e2e files yourself: a `Final run: running — <report path>` is resolved at the end of the CI loop as deliver-pr › CI loop › Record says.
 4. Run `node .agent-factory/bin/run-state.mjs ci:start` when the CI loop starts, and `ci:end` when it ends.
 5. Right before you reply `done` (a `blocked` reply writes none), run `node .agent-factory/bin/run-state.mjs deliver:end`. Then run the `run-metrics.mjs section` command again and replace the pull request body's `## Metrics` section with its stdout, verbatim (deliver-pr › Pull request). The section starts at the line that is exactly `## Metrics` and ends at the first following line that starts with `<!-- run-metrics`, that line included; the rest stays byte-identical. Save the body first, read it back after the update, and when the body outside that section differs from the saved body's, restore the saved body. With no pull request, skip the body update.
-6. Reply with the status block below: `done`, or `blocked` when the report has a `### Handback`, with your report path; `Files` is `None` and `Tests` is `not run`.
+6. Reply with the status block below: `done`, or `blocked` when the report has a `### Handback`, with your report path; `Files` is `None` and `Tests` is `not run`. A Doubt you find is not a Handback item and does not change the reply word: list it under `### Doubts` and name it in `Problems`.
 
 **No narration.** Between tool calls write no text: your only text is your final reply.
 
@@ -65,7 +65,7 @@ You cannot keep a shell command running across turns. Run `node .agent-factory/b
 
 ## Handback
 
-Some failures need a code change, or a merge resolution: CI red on code or tests, a conflicted base merge, UI evidence that needs a fix, or a failed final run (`final-run`: the failed files and the verify-runner's report path). Wherever deliver-pr says to hand such a failure back, stop at that point. Leave the working tree as it is: a conflicted merge stays in progress. A Doubt the deliverer finds is also a Handback item, with its Doubt block text, for the leader to register. Then write one item per failure under `### Handback` and reply `blocked`. The leader runs the items as fix rounds of the block's review loop, appends the commits to the result file, and relaunches you. A known failure that deliver-pr says needs no fix, and every stage that needs no code change, stays yours.
+Some failures need a code change, or a merge resolution: CI red on code or tests, a conflicted base merge, UI evidence that needs a fix, or a failed final run (`final-run`: the failed files and the verify-runner's report path). Wherever deliver-pr says to hand such a failure back, stop at that point. Leave the working tree as it is: a conflicted merge stays in progress. Then write one item per failure under `### Handback` and reply `blocked`. The leader runs the items as fix rounds of the block's review loop, appends the commits to the result file, and relaunches you. A known failure that deliver-pr says needs no fix, and every stage that needs no code change, stays yours.
 
 ## Report Format
 
@@ -79,6 +79,9 @@ Status: {in progress | done | blocked}
 
 ### Handback
 - {kind: ci | base-merge | ui-evidence | final-run} — {evidence: run url and failed job log lines, or conflicted paths} — {the stage to resume at}
+
+### Doubts
+- {one Doubt per item, with its Doubt block text, or None}
 
 ### Delivery summary
 {the contents below, in order}

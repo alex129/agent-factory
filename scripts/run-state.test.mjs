@@ -765,24 +765,26 @@ describe('entry register ops', () => {
 			const result = run(root, op);
 
 			assert.equal(result.code, 1, op);
+			assert.match(result.stderr, new RegExp(`id "${id}" in op "${op}" is already registered`), op);
 			assert.deepEqual(linesOf(root), ['issue FRE-58', existing], op);
 		}
 	});
 
 	test('should refuse with exit 1 and write nothing when the id prefix is wrong for the op', () => {
 		const cases = [
-			['decision:q1', 'q1'],
-			['doubt:d1', 'd1'],
-			['followup:q1', 'q1'],
-			['followup:d1', 'd1'],
+			['decision:q1', 'q1', 'd'],
+			['doubt:d1', 'd1', 'q'],
+			['followup:q1', 'q1', 'f'],
+			['followup:d1', 'd1', 'f'],
 		];
-		for (const [op, id] of cases) {
+		for (const [op, id, prefix] of cases) {
 			const root = project(['issue FRE-58']);
 			writeEntry(root, id);
 
 			const result = run(root, op);
 
 			assert.equal(result.code, 1, op);
+			assert.match(result.stderr, new RegExp(`id "${id}" in op "${op}" must start with ${prefix}`), op);
 			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
 		}
 	});
@@ -814,7 +816,7 @@ describe('entry close ops', () => {
 		const result = run(root, 'close:q9:answered');
 
 		assert.equal(result.code, 1);
-		assert.match(result.stderr, /q9/);
+		assert.match(result.stderr, /unknown id "q9" in op "close:q9:answered"/);
 		assert.deepEqual(linesOf(root), ['issue FRE-58']);
 	});
 
@@ -825,6 +827,7 @@ describe('entry close ops', () => {
 		const result = run(root, 'close:q1:resolved');
 
 		assert.equal(result.code, 1);
+		assert.match(result.stderr, /id "q1" in op "close:q1:resolved" is already closed/);
 		assert.deepEqual(linesOf(root), lines);
 	});
 
@@ -844,7 +847,9 @@ describe('entry close ops', () => {
 
 			const result = run(root, op);
 
+			const [, id, reason] = op.split(':');
 			assert.equal(result.code, 1, op);
+			assert.match(result.stderr, new RegExp(`reason "${reason}" in op "${op}" is not allowed for ${id}`), op);
 			assert.deepEqual(linesOf(root), lines, op);
 		}
 	});

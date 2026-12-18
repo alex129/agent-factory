@@ -115,7 +115,7 @@ Present the gathered context and suggest next steps:
 **Doubts**: {every Doubt recorded during bootstrap (e.g. an ambiguous environment), or None}
 ```
 
-`.agent-factory/core/roles/leader.md` › Orchestration Protocol › Present and record the plan carries the `**Doubts**:` line into the plan's Doubts.
+`.agent-factory/core/roles/leader.md` › Orchestration Protocol › Present and record the plan registers the `**Doubts**:` line's Doubts as `doubt` entries.
 
 If Type is **Epic**, append the child issues table:
 
