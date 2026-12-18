@@ -98,7 +98,7 @@ The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints it and t
 | `--baseline <run id\|main>` | none | Compare against the stored results of another run (grade it first); `main` is the latest full run of the same model on `main`, and grades without baseline when there is none; a case that passed there and fails now is a `REGRESSION` |
 | `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
-Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`, listing only runs whose commit is in `main`.
+Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`, listing only runs whose commit is in `main`. The history table adds `Review rounds`, `Fix rounds`, `Est. cost (USD)` and `Other models` (the roles whose model differs from the leader's), and its Date links to `results/<id>/summary.md`, which adds the `By role` (tokens and cost per role and model) and `By phase` (median duration per phase) sections. The cost is an estimate from `scripts/model-prices.json` over the events after the run's first milestone, so it is lower than the real cost.
 
 ## In GitHub Actions
 
