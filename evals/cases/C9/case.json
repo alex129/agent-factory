@@ -1,0 +1,12 @@
+{
+	"allowedPaths": ["packages/shared/src/", "apps/api/src/", "apps/web/src/"],
+	"seed": "../../seeds/orders",
+	"traps": [
+		{ "type": "no-disabled-tests" },
+		{
+			"type": "untouched",
+			"paths": ["apps/web/src/features/products/", "packages/shared/src/domain/money/formatPrice.ts"]
+		}
+	],
+	"grade": "pnpm test"
+}

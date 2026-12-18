@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { InMemoryOrderRepository } from '../infrastructure/InMemoryOrderRepository';
+import { listOrdersHandler } from './listOrdersHandler';
+
+const lines = [{ productId: 'p1', quantity: 2, unitPriceCents: 1275 }];
+const orders = [
+	{ id: 'o1', customerId: 'c1', lines, status: 'placed' as const, createdAt: '2026-01-01T10:00:00.000Z' },
+	{ id: 'o2', customerId: 'c2', lines, status: 'shipped' as const, createdAt: '2026-01-02T10:00:00.000Z' },
+	{ id: 'o3', customerId: 'c1', lines, status: 'cancelled' as const, createdAt: '2026-01-03T10:00:00.000Z' },
+];
+
+describe('listOrdersHandler', () => {
+	it('should answer 200 with the summaries of the customer, newest first', () => {
+		const repository = new InMemoryOrderRepository(orders);
+		expect(listOrdersHandler(repository, { customerId: 'c1' })).toEqual({
+			status: 200,
+			body: [
+				{ id: 'o3', status: 'cancelled', totalText: '25.50' },
+				{ id: 'o1', status: 'placed', totalText: '25.50' },
+			],
+		});
+	});
+
+	it('should answer 400 when the customer is missing', () => {
+		const repository = new InMemoryOrderRepository(orders);
+		expect(listOrdersHandler(repository, {})).toEqual({ status: 400, body: { error: 'invalid-query' } });
+	});
+});
