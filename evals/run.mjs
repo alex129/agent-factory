@@ -159,12 +159,8 @@ const Z_95 = 1.96;
 const TOO_FEW_REPS = 'inconclusive (too few reps)';
 const NO_DATA = 'no data';
 
-function sumList(values) {
-	return values.reduce((sum, value) => sum + value, 0);
-}
-
 function meanOf(values) {
-	return sumList(values) / values.length;
+	return sumOf(values) / values.length;
 }
 
 function geometricMean(values) {
@@ -201,9 +197,7 @@ function sumChecks(results, spec) {
 
 function sumHiddenTestCounts(results) {
 	const counted = results.map((result) => result.hiddenTestCounts).filter((counts) => counts !== null && counts !== undefined);
-	return counted.length === 0
-		? null
-		: { passed: sumList(counted.map((counts) => counts.passed)), total: sumList(counted.map((counts) => counts.total)) };
+	return counted.length === 0 ? null : { passed: sumOf(counted.map((counts) => counts.passed)), total: sumOf(counted.map((counts) => counts.total)) };
 }
 
 export function aggregateCase(results, { spec, costs = [] } = {}) {
@@ -256,7 +250,7 @@ export function logRatioCi(candidateByCase, baselineByCase) {
 		inverseCounts.push(1 / candidate.length + 1 / baseline.length);
 		for (const logs of sides) {
 			const center = meanOf(logs);
-			squares += sumList(logs.map((value) => (value - center) ** 2));
+			squares += sumOf(logs.map((value) => (value - center) ** 2));
 			degrees += logs.length - 1;
 		}
 	}
@@ -264,7 +258,7 @@ export function logRatioCi(candidateByCase, baselineByCase) {
 	const estimate = meanOf(differences);
 	const ratio = Math.exp(estimate);
 	if (degrees < 2) return { ratio, low: null, high: null, verdict: TOO_FEW_REPS };
-	const standardError = Math.sqrt((squares / degrees) * sumList(inverseCounts)) / differences.length;
+	const standardError = Math.sqrt((squares / degrees) * sumOf(inverseCounts)) / differences.length;
 	const critical = degrees <= T_95.length ? T_95[degrees - 1] : Z_95;
 	const low = Math.exp(estimate - critical * standardError);
 	const high = Math.exp(estimate + critical * standardError);
@@ -272,7 +266,7 @@ export function logRatioCi(candidateByCase, baselineByCase) {
 }
 
 function logChoose(n, k) {
-	const logFactorial = (value) => sumList(Array.from({ length: Math.max(0, value - 1) }, (_, index) => Math.log(index + 2)));
+	const logFactorial = (value) => sumOf(Array.from({ length: Math.max(0, value - 1) }, (_, index) => Math.log(index + 2)));
 	return logFactorial(n) - logFactorial(k) - logFactorial(n - k);
 }
 
@@ -290,7 +284,7 @@ export function fisherOneSided(failA, nA, failB, nB) {
 const EXPECTATION_ITEM = /^(quality|tokens|cost|time)\s+(same|lower|higher)$/i;
 
 export function parseExpectation(text) {
-	const trimmed = typeof text === 'string' ? text.trim() : '';
+	const trimmed = typeof text === 'string' ? text.trim().replace(/^Evals expect:\s*/i, '') : '';
 	if (trimmed === '') return { status: 'none' };
 	const items = trimmed.split(/[,;]/).map((part) => part.trim().match(EXPECTATION_ITEM));
 	if (items.some((match) => match === null)) return { status: 'unreadable', text: trimmed };
@@ -388,7 +382,7 @@ function failedChecksCell(checks) {
 
 function checksCell(checks) {
 	const entries = Object.values(checks ?? {});
-	return entries.length === 0 ? '-' : `${sumList(entries.map(({ passed }) => passed))}/${sumList(entries.map(({ total }) => total))}`;
+	return entries.length === 0 ? '-' : `${sumOf(entries.map(({ passed }) => passed))}/${sumOf(entries.map(({ total }) => total))}`;
 }
 
 function ratioText(ratio) {
@@ -1049,13 +1043,13 @@ function fullRunCaseIds() {
 		.sort();
 }
 
-export function casesAtCommit(commit) {
+export function casesAtCommit(commit, repo = PACKAGE_ROOT) {
 	const quiet = { stdio: ['ignore', 'pipe', 'ignore'] };
 	try {
-		return git(PACKAGE_ROOT, ['ls-tree', '--name-only', `${commit}:evals/cases`], quiet)
+		return git(repo, ['ls-tree', '--name-only', `${commit}:evals/cases`], quiet)
 			.split('\n')
 			.filter((id) => id !== '')
-			.filter((id) => JSON.parse(git(PACKAGE_ROOT, ['show', `${commit}:evals/cases/${id}/case.json`], quiet)).kind !== 'setup')
+			.filter((id) => JSON.parse(git(repo, ['show', `${commit}:evals/cases/${id}/case.json`], quiet)).kind !== 'setup')
 			.sort();
 	} catch {
 		return fullRunCaseIds();

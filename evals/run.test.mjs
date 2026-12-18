@@ -850,11 +850,16 @@ describe('parseExpectation', () => {
 		assert.equal(shape(undefined), shape(''));
 		assert.equal(shape(''), shape('   '));
 		assert.notEqual(shape(''), shape('tokens lower'));
+		assert.notEqual(parseExpectation('').status, parseExpectation('banana split').status);
+		assert.notEqual(parseExpectation('').status, parseExpectation('tokens lower').status);
 	});
 
 	test('should keep each pillar and direction when the expectation lists them', () => {
-		const parsed = shape('tokens lower, quality same');
-		for (const word of ['tokens', 'lower', 'quality', 'same']) assert.ok(parsed.includes(word), word);
+		const parsed = parseExpectation('tokens lower, quality same');
+		assert.deepEqual(
+			parsed.items.map(({ pillar, direction }) => `${pillar} ${direction}`),
+			['tokens lower', 'quality same'],
+		);
 	});
 
 	test('should read text that names no pillar and direction as unreadable and keep the text', () => {
@@ -3895,6 +3900,15 @@ describe('gradeRun pillars and expectation', () => {
 			assert.doesNotMatch(summary, /\b(meets|fails)\b/);
 		});
 
+		test('should print an overall verdict and not unreadable when the expectation carries the Evals expect prefix', async () => {
+			const { printed } = await pair(['--expect', 'Evals expect: tokens lower, quality same'], {
+				baseline: synthetics(),
+				candidate: candidateSynthetic({ scale: 0.5 }),
+			});
+			assert.doesNotMatch(printed, /unreadable/);
+			assert.match(printed, /Expectation: .*\b(meets|fails|inconclusive)\b/);
+		});
+
 		test('should print the overall line meets when tokens went lower and quality stayed the same', async () => {
 			const { printed } = await pair(['--expect', 'tokens lower, quality same'], {
 				baseline: synthetics(),
@@ -3937,14 +3951,32 @@ describe('gradeRun pillars and expectation', () => {
 });
 
 describe('casesAtCommit', () => {
-	test('should list only the non-setup cases sorted when the commit has cases', () => {
-		const ids = runModule.casesAtCommit('HEAD');
-		for (const id of ['C1', 'C2', 'C3', 'C4', 'C5']) assert.ok(ids.includes(id), id);
-		assert.deepEqual(
-			ids.filter((id) => id === 'C6' || id === 'C7'),
-			[],
-		);
-		assert.deepEqual(ids, [...ids].sort());
+	test('should list the non-setup cases that exist at each commit of a repository when asked per commit', () => {
+		const repo = mkdtempSync(join(tmpdir(), 'cases-at-commit-'));
+		const run = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+		const addCase = (id, kind) => {
+			mkdirSync(join(repo, 'evals', 'cases', id), { recursive: true });
+			writeFileSync(join(repo, 'evals', 'cases', id, 'case.json'), JSON.stringify({ kind }));
+		};
+		try {
+			run('init', '-q');
+			run('config', 'user.email', 't@example.com');
+			run('config', 'user.name', 't');
+			run('config', 'commit.gpgsign', 'false');
+			addCase('C1', 'feature');
+			addCase('setup-case', 'setup');
+			run('add', '-A');
+			run('commit', '-q', '-m', 'first');
+			const first = run('rev-parse', 'HEAD');
+			addCase('C8', 'feature');
+			run('add', '-A');
+			run('commit', '-q', '-m', 'second');
+			const second = run('rev-parse', 'HEAD');
+			assert.deepEqual(runModule.casesAtCommit(first, repo), ['C1']);
+			assert.deepEqual(runModule.casesAtCommit(second, repo), ['C1', 'C8']);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+		}
 	});
 
 	test('should fall back to the non-setup cases of the working tree when the commit does not exist', () => {
