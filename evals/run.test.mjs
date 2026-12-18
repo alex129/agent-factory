@@ -2876,7 +2876,7 @@ describe('buildHistory', () => {
 		const v4 = blockText({
 			v: 4,
 			phases: phasesOf(),
-			tokens: { total: tokenBucket(500_000, 0), byRole: null, byModel: null, unmeasuredReason: null },
+			tokens: { total: tokenBucket(500_000, 0), byRole: null, byModel: { sonnet: tokenBucket(500_000, 0) }, unmeasuredReason: null },
 		});
 		stageHistoryRun(root, runId, {
 			cases: ['C1'],
