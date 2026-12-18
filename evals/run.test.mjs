@@ -2859,20 +2859,20 @@ describe('gradeRun history', () => {
 	});
 });
 
-describe('resolveMainBaseline', () => {
+describe('findMainBaseline', () => {
 	const entry = (runId, model) => ({ runId, model, full: true });
 
 	test('should match a stored alias when the model is the full id', () => {
-		assert.equal(runModule.resolveMainBaseline([entry('r1', 'sonnet')], 'claude-sonnet-5-5'), 'r1');
+		assert.equal(runModule.findMainBaseline([entry('r1', 'sonnet')], 'claude-sonnet-5-5')?.runId, 'r1');
 	});
 
 	test('should match a stored full id when the model is the alias', () => {
-		assert.equal(runModule.resolveMainBaseline([entry('r1', 'claude-sonnet-5-5')], 'sonnet'), 'r1');
+		assert.equal(runModule.findMainBaseline([entry('r1', 'claude-sonnet-5-5')], 'sonnet')?.runId, 'r1');
 	});
 
 	test('should not match a different model family when resolving', () => {
-		assert.equal(runModule.resolveMainBaseline([entry('r1', 'opus'), entry('r2', 'claude-opus-4-7')], 'claude-sonnet-5-5'), undefined);
-		assert.equal(runModule.resolveMainBaseline([entry('r1', 'sonnet')], 'claude-opus-4-7'), undefined);
+		assert.equal(runModule.findMainBaseline([entry('r1', 'opus'), entry('r2', 'claude-opus-4-7')], 'claude-sonnet-5-5'), undefined);
+		assert.equal(runModule.findMainBaseline([entry('r1', 'sonnet')], 'claude-opus-4-7'), undefined);
 	});
 });
 

@@ -734,11 +734,7 @@ export function defaultOnMain(commit, cwd = PACKAGE_ROOT) {
 	}
 }
 
-export function resolveMainBaseline(history, model, excludeRunId) {
-	return findMainBaseline(history, model, excludeRunId)?.runId;
-}
-
-function findMainBaseline(history, model, excludeRunId) {
+export function findMainBaseline(history, model, excludeRunId) {
 	const sameFamily = (other) => other === model || other.includes(model) || model.includes(other);
 	return history.findLast((entry) => entry.full && sameFamily(entry.model) && entry.runId !== excludeRunId);
 }

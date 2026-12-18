@@ -78,7 +78,13 @@ jobs:
       - name: Read prompt
         id: prompt
         continue-on-error: true
-        run: echo "prompt=$(cat evals/prompt.txt)" >> "$GITHUB_OUTPUT"
+        run: |
+          {
+            echo "prompt<<EOF_PROMPT_7f3a9c"
+            cat evals/prompt.txt
+            echo
+            echo "EOF_PROMPT_7f3a9c"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v4
         continue-on-error: true
