@@ -84,8 +84,7 @@ function commandsByEnvironment(binding, files) {
 }
 
 function redTestsPassAtFinal(workdir, binding, commits) {
-	const matchesRed = (file) => binding.tests.unit.files.some((glob) => matchesGlob(file, glob));
-	const redFiles = [...new Set(commits.flatMap((commit) => commit.files.filter(matchesRed)))];
+	const redFiles = [...new Set(commits.flatMap((commit) => commit.files))];
 	const finalCommands = commandsByEnvironment(binding, redFiles);
 	return finalCommands.length > 0 && finalCommands.every((command) => runCommand(workdir, command));
 }
