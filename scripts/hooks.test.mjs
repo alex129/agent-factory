@@ -3574,7 +3574,8 @@ function runRecordProject({ record = 'none', branch = 'feature-x' } = {}) {
 	mkdirSync(join(root, '.agent-runs'), { recursive: true });
 	mkdirSync(join(root, '.agent-factory', 'bin'), { recursive: true });
 	copyFileSync(join(PACKAGE_DIR, 'scripts', 'run-state.mjs'), join(root, '.agent-factory', 'bin', 'run-state.mjs'));
-	writeFileSync(join(root, '.agent-factory', 'binding.json'), JSON.stringify({ code_roots: ['apps/'] }));
+	const fullBinding = JSON.parse(readFileSync(generatedBindingPath, 'utf8'));
+	writeFileSync(join(root, '.agent-factory', 'binding.json'), JSON.stringify({ ...fullBinding, code_roots: ['apps/'] }));
 	gitIn(root, 'init', '-q');
 	gitIn(root, 'commit', '-q', '--allow-empty', '-m', 'initial');
 	gitIn(root, 'checkout', '-q', '-b', branch);
