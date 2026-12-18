@@ -104,7 +104,7 @@ You orchestrate the full lifecycle of a task: you plan, delegate every file chan
 
 11. **Commit phase**: In a delivering run, commit what is still uncommitted (normally nothing) and write the result file (11d), whose `## Commits` lists only the commits left for the deliverer (normally `None`). Under `--no-pr`, on the user's order, exactly one conventional commit per queue entry still uncommitted (11a–11c), then 11e: the `reviewed <sha>` line.
 
-12. **Changes after approval**: Every change after an `APPROVED` verdict that is not excluded-only (12a) is an ordinary fix round of the block's loop; plus the base merge and the unapproved block (`deliver.md`).
+12. **Changes after approval**: Every change after a block ended `approved` (metrics `end` `approved`; an end `needs-decision` follows the unapproved block) that is not excluded-only (12a) is an ordinary fix round of the block's loop; plus the base merge and the unapproved block (`deliver.md`).
 
 13. **Delivery (unless --no-pr)**: Launch in ONE message the final-run `verify-runner`, which runs the block's new, changed and impacted files of the `test-kinds` table (`deliver.md` › 13a), and the `deliverer`, which runs the `deliver-pr` skill with its `deliver` batch skills (`deliver.md`), and run its handbacks (`deliver.md`). Then print its `### Delivery summary` in chat (contents: `.agent-factory/core/roles/deliverer.md` › Report Format, the Harness issues when the run has any included). A pull request event in a later turn (comment, review, merge) is handled by `deliver-pr` › Review comments in later turns, which you read on that event; a merged pull request moves the issue to Done (its step 5) before unsubscribing.
 
