@@ -6,7 +6,7 @@ import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { USAGE_LOG_NAME } from '../hooks/lib/usage-log.mjs';
 import { branchDiffSize, COMMAND_MAX_BUFFER, worktreeDiffSize } from './diff-size.mjs';
 import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
-import { agentContextUsage, buildRunMetricsBlock, renderRunMetricsComment } from './run-metrics-block.mjs';
+import { agentContextUsage, buildRunMetricsBlock, registeredEntries, renderRunMetricsComment } from './run-metrics-block.mjs';
 import { renderMetricsSection, renderUnavailableSection } from './run-metrics-section.mjs';
 import {
 	bucketCost,
@@ -34,6 +34,8 @@ const DEFAULT_PRICES_FILE = join(dirname(fileURLToPath(import.meta.url)), 'model
 const REPORTED_WORKFLOWS = [{ label: 'CI', nameKey: 'ci.names.tests' }];
 const BLOCK_COMMAND = 'block';
 const SECTION_COMMAND = 'section';
+const ENTRIES_COMMAND = 'entries';
+const ENTRIES_OPERANDS = 2;
 const PRICES_FLAG = '--prices';
 const UNKNOWN_SIZE = 'unknown';
 const RUN_METRICS_COMMENT = /<!-- run-metrics (.*) -->/g;
@@ -63,6 +65,7 @@ const USAGE = [
 	'       node .agent-factory/bin/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]',
 	'       node .agent-factory/bin/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
 	'       node .agent-factory/bin/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]',
+	'       node .agent-factory/bin/run-metrics.mjs entries <metrics file> <doubts|decisions|follow-ups>',
 	'       node .agent-factory/bin/run-metrics.mjs diff --base <ref> | --worktree',
 	'       node .agent-factory/bin/run-metrics.mjs context <events log> <agent id> [--threshold <n>]',
 ].join('\n');
@@ -487,6 +490,48 @@ function renderSectionOfRun(block, inputs) {
 const runBlock = runWithBlock(BLOCK_COMMAND, (block) => `${renderRunMetricsComment(block)}\n`);
 const runSection = runWithBlock(SECTION_COMMAND, renderSectionOfRun);
 
+function entriesHeadings(binding) {
+	return {
+		doubts: { heading: '## Doubts', kind: 'doubt' },
+		decisions: { heading: '## Decisions', kind: 'decision' },
+		'follow-ups': { heading: `## ${resolveProjectKey(binding, 'reports.sections.follow_ups')}`, kind: 'followup' },
+	};
+}
+
+function runEntries(args, { stdout, stderr }) {
+	if (args.length !== ENTRIES_OPERANDS) {
+		stderr.write(`run-metrics: ${ENTRIES_COMMAND} takes a metrics file and one of doubts, decisions, follow-ups\n${USAGE}\n`);
+		return EXIT_USAGE;
+	}
+	const [metricsFile, operand] = args;
+	const binding = loadRepositoryBinding();
+	const headings = entriesHeadings(binding);
+	if (!Object.hasOwn(headings, operand)) {
+		stderr.write(`run-metrics: unknown ${ENTRIES_COMMAND} operand "${operand}": use doubts, decisions or follow-ups\n`);
+		return EXIT_FAILURE;
+	}
+	const metricsText = readOptionalText(metricsFile);
+	if (metricsText === null) {
+		stderr.write(`run-metrics: could not read the metrics file ${metricsFile}\n`);
+		return EXIT_FAILURE;
+	}
+	const { heading, kind } = headings[operand];
+	const open = registeredEntries(metricsText).filter((entry) => entry.kind === kind && (kind === 'decision' || !entry.closed));
+	const bodies = [];
+	for (const { id } of open) {
+		const text = readOptionalText(join(dirname(metricsFile), `entry_${id}.md`));
+		if (text === null) {
+			stderr.write(`run-metrics: missing entry file entry_${id}.md next to ${metricsFile}\n`);
+			return EXIT_FAILURE;
+		}
+		bodies.push({ text: text.trimEnd(), whatChange: kind === 'doubt' && text.split('\n')[0].includes('what-change') });
+	}
+	const ordered = [...bodies.filter(({ whatChange }) => whatChange), ...bodies.filter(({ whatChange }) => !whatChange)];
+	const body = ordered.length === 0 ? resolveProjectKey(binding, 'reports.none') : ordered.map(({ text }) => text).join('\n\n');
+	stdout.write(`${heading}\n\n${body}\n`);
+	return EXIT_OK;
+}
+
 function parseAggregatorArgs(argv) {
 	const options = { json: false, pricesFile: DEFAULT_PRICES_FILE, error: null };
 	for (let index = 0; index < argv.length; index++) {
@@ -554,6 +599,7 @@ export function main(
 	if (argv[0] === TOKENS_COMMAND) return runTokens(argv.slice(1), { stdout, stderr });
 	if (argv[0] === BLOCK_COMMAND) return runBlock(argv.slice(1), { stdout, stderr });
 	if (argv[0] === SECTION_COMMAND) return runSection(argv.slice(1), { stdout, stderr });
+	if (argv[0] === ENTRIES_COMMAND) return runEntries(argv.slice(1), { stdout, stderr });
 	if (argv[0] === DIFF_COMMAND) return runDiff(argv.slice(1), { stdout, stderr });
 	if (argv[0] === CONTEXT_COMMAND) return runContext(argv.slice(1), { stdout, stderr });
 	return runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, stdout, stderr });

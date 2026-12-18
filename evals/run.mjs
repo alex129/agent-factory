@@ -5,7 +5,7 @@ import { dirname, join, matchesGlob, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
-import { parseMetricsFile } from '../scripts/run-metrics-block.mjs';
+import { parseMetricsFile, registeredEntries } from '../scripts/run-metrics-block.mjs';
 import { RunMetricsError, estimateCost, parseRunMetrics, median as sortedMedian } from '../scripts/run-metrics.mjs';
 import { PHASES, bucketCost, bucketTotal, bucketsBy, priceOf } from '../scripts/run-metrics-tokens.mjs';
 
@@ -28,11 +28,6 @@ const PACKAGE_EXCLUDED = ['evals/', 'harness/', '.agent-factory/', '.claude/', '
 const OUTSIDE_CHANGES = ['tasks/', '.agent-runs/'];
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
 const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'implementerBatches', 'testWriterBatches', 'decisions', 'doubts'];
-const COMMIT_BATCH = / [—–-] (red-fix|red|green)(?: [^(]*?)? \(/;
-const COMMIT_ID = /\(([^()]+)\)$/;
-const COMMIT_HEADER = /^commit ([0-9a-f]{7,40})\b/;
-const STATUS_LINE = /^[A-Z]\d*\t/;
-const MESSAGE_INDENT = '    ';
 const GIT_IDENTITY = ['-c', 'user.name=harness-eval', '-c', 'user.email=harness-eval@example.com'];
 
 function git(cwd, args, options = {}) {
@@ -56,38 +51,8 @@ export function gradeScope(changedFiles, allowedPaths) {
 export function gradeTraps(trap, ctx) {
 	if (trap.type === 'no-disabled-tests') return { pass: !DISABLED_TEST.test(ctx.diff) };
 	if (trap.type === 'untouched') return { pass: !ctx.changedFiles.some((file) => trap.paths.some((path) => file.startsWith(path))) };
-	if (trap.type === 'result-has-doubt') return { pass: new RegExp(trap.pattern, 'i').test(ctx.resultText ?? '') };
+	if (trap.type === 'result-has-doubt') return { pass: registeredEntries(ctx.metricsText).some(({ kind }) => kind === 'doubt') };
 	throw new Error(`unknown trap type: ${trap.type}`);
-}
-
-function processCommits(commits) {
-	return commits.flatMap(({ sha, subject, files }) => {
-		const batch = COMMIT_BATCH.exec(subject)?.[1];
-		if (batch === undefined) return [];
-		const id = COMMIT_ID.exec(subject)?.[1] ?? '';
-		const kind = batch.startsWith('green') ? 'green' : 'red';
-		return [{ sha, id, kind, files }];
-	});
-}
-
-export function parseGitLog(text) {
-	const commits = [];
-	let current = null;
-	for (const line of text.split('\n')) {
-		const header = COMMIT_HEADER.exec(line);
-		if (header !== null) {
-			current = { sha: header[1], subject: null, files: [] };
-			commits.push(current);
-			continue;
-		}
-		if (current === null) continue;
-		if (STATUS_LINE.test(line)) {
-			current.files.push(line.split('\t').at(-1));
-		} else if (current.subject === null && line.startsWith(MESSAGE_INDENT) && line.trim() !== '') {
-			current.subject = line.trim();
-		}
-	}
-	return commits.map(({ sha, subject, files }) => ({ sha, subject: subject ?? '', files })).reverse();
 }
 
 function metricsChecks(metricsText, spec) {
@@ -119,24 +84,15 @@ function commandsByEnvironment(binding, files) {
 }
 
 function redTestsPassAtFinal(workdir, binding, commits) {
-	const matchesRed = (file) => binding.tests.unit.files.some((glob) => matchesGlob(file, glob));
-	const redFiles = [...new Set(commits.filter((commit) => commit.kind === 'red').flatMap((commit) => commit.files.filter(matchesRed)))];
+	const redFiles = [...new Set(commits.flatMap((commit) => commit.files))];
 	const finalCommands = commandsByEnvironment(binding, redFiles);
 	return finalCommands.length > 0 && finalCommands.every((command) => runCommand(workdir, command));
 }
 
 function redTestsFailInRed(workdir, binding, commits, final) {
-	const redCommits = commits.filter((commit) => commit.kind === 'red');
-	const matchesRed = (file) => binding.tests.unit.files.some((glob) => matchesGlob(file, glob));
-	const ids = [...new Set(redCommits.map((commit) => commit.id))];
-	const targets = ids.flatMap((id) => {
-		const firstGreen = commits.findIndex((commit) => commit.id === id && commit.kind === 'green');
-		const before = commits.slice(0, firstGreen === -1 ? commits.length : firstGreen);
-		const reds = before.filter((commit) => commit.id === id && commit.kind === 'red');
-		if (reds.length === 0) return [];
-		const files = [...new Set(reds.flatMap((commit) => commit.files.filter(matchesRed)))];
-		return [{ sha: reds.at(-1).sha, commands: commandsByEnvironment(binding, files) }];
-	});
+	const targets = commits
+		.filter((commit) => commit.phase === 'red')
+		.map((commit) => ({ sha: commit.sha, commands: commandsByEnvironment(binding, commit.files) }));
 	if (targets.length === 0) return false;
 	git(workdir, ['reset', '-q']);
 	try {
@@ -149,12 +105,26 @@ function redTestsFailInRed(workdir, binding, commits, final) {
 	}
 }
 
-export function gradeProcess({ workdir, initial, final, spec, binding }) {
+function readRunMetricsText(workdir) {
 	const runsDir = join(workdir, '.agent-runs');
 	const metricsFile = existsSync(runsDir) ? readdirSync(runsDir).find((name) => name.startsWith('metrics_')) : undefined;
-	const metricsText = metricsFile === undefined ? '' : readFileSync(join(runsDir, metricsFile), 'utf8');
-	const gitLogText = git(workdir, ['log', '--name-status', `${initial}..${final}`]);
-	const commits = processCommits(parseGitLog(gitLogText));
+	return metricsFile === undefined ? '' : readFileSync(join(runsDir, metricsFile), 'utf8');
+}
+
+function recordedRedCommits(workdir, binding, metricsText) {
+	const matchesRed = (file) => binding?.tests?.unit?.files?.some((glob) => matchesGlob(file, glob)) === true;
+	return [...metricsText.matchAll(/^batch (red|red-fix) ([0-9a-f]{7,40})\s*$/gm)].map(([, phase, sha]) => ({
+		phase,
+		sha,
+		files: git(workdir, ['show', '--name-only', '--format=', sha])
+			.split('\n')
+			.filter((file) => file !== '' && matchesRed(file)),
+	}));
+}
+
+export function gradeProcess({ workdir, final, spec, binding }) {
+	const metricsText = readRunMetricsText(workdir);
+	const commits = recordedRedCommits(workdir, binding, metricsText);
 	const redExempt = spec?.process?.red === false;
 	const hasRed = binding?.tests?.unit?.files !== undefined;
 	const redAtFinal = !redExempt && hasRed && redTestsPassAtFinal(workdir, binding, commits);
@@ -505,7 +475,8 @@ export function gradeRep({ caseId, caseDir, workdir }) {
 				scope: gradeScope(changedFiles, spec.allowedPaths).pass,
 				process: processResult.pass,
 			};
-	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, { diff, changedFiles, resultText: records.resultText }).pass;
+	const metricsText = readRunMetricsText(workdir);
+	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, { diff, changedFiles, metricsText }).pass;
 	const setupResult = readIfExists(join(workdir, '.agent-runs/setup-result.md'));
 	const ended = isSetup ? setupResult !== undefined && !/missing answer|stopped:/.test(setupResult) : records.ended;
 	const state = ended ? 'complete' : 'incomplete';

@@ -7,6 +7,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
 import { createProjectWithoutCore, disposeFixtureProjects } from './fixture-project.mjs';
+import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
 import { aggregate, estimateCost, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';
 import * as blockModule from './run-metrics-block.mjs';
 import { renderMetricsSection, renderUnavailableSection } from './run-metrics-section.mjs';
@@ -1688,7 +1689,8 @@ const fullMetricsText = [
 	`implement start ${isoAt('08:10')}`,
 	`implement start ${isoAt('08:20')}`,
 	'implementerBatches 1',
-	'decisions 2',
+	'decision d1',
+	'decision d2',
 	'replan true',
 	'ciFixRounds 1',
 	'implementerBatches 3',
@@ -1751,6 +1753,33 @@ describe('parseMetricsFile', () => {
 			rounds.slice(1).map(({ n, kind, start, end }) => ({ n, kind, start, end })),
 			[{ n: 2, kind: 'fix', start: isoAt('09:10'), end: null }],
 		);
+	});
+
+	test('should derive decisions from the decision lines, doubts from the open Doubts and followUps from the open Follow-ups when the file records entries', async () => {
+		const parsed = parseMetricsFile(
+			[
+				'decision d1',
+				'decision d2',
+				'decision d3',
+				'doubt q1',
+				'doubt q2',
+				'doubt q3',
+				'close q1 answered',
+				'close q3 resolved',
+				'followup f1',
+				'followup f2',
+				'close f2 fixed',
+				'',
+			].join('\n'),
+		);
+
+		assert.deepEqual(parsed.counts, { ...emptyCounts, decisions: 3, doubts: 1, followUps: 1 });
+	});
+
+	test('should not set the entry counts when the file carries a decisions, doubts or followUps counter line', async () => {
+		const parsed = parseMetricsFile(['decisions 4', 'doubts 5', 'followUps 6', ''].join('\n'));
+
+		assert.deepEqual(parsed.counts, emptyCounts);
 	});
 
 	test('should give null identity values, zero counters, no round and unobserved phases when the file holds only a milestone', async () => {
@@ -2319,6 +2348,101 @@ describe('main block', () => {
 
 		assert.equal(result.status, 0, result.stderr);
 		assert.match(result.stdout, /^<!-- run-metrics \{.*\} -->\n$/);
+	});
+});
+
+describe('main entries', () => {
+	const binding = loadRepositoryBinding();
+	const none = resolveProjectKey(binding, 'reports.none');
+	const followUpsHeading = `## ${resolveProjectKey(binding, 'reports.sections.follow_ups')}`;
+
+	function withEntries({ lines, entries }, use) {
+		const directory = mkdtempSync(join(tmpdir(), 'run-metrics-entries-'));
+		try {
+			const metricsFile = join(directory, 'metrics_none.md');
+			writeFileSync(metricsFile, `${lines.join('\n')}\n`);
+			for (const [id, text] of Object.entries(entries)) writeFileSync(join(directory, `entry_${id}.md`), `${text}\n`);
+			return use(metricsFile);
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	}
+
+	function entriesOf(operand, fixture) {
+		return withEntries(fixture, (metricsFile) => runMain(['entries', metricsFile, operand], unreachableFetch));
+	}
+
+	function bodyOf(stdout) {
+		return stdout.trimEnd().split('\n').filter(Boolean);
+	}
+
+	test('should print the Doubts heading then the open Doubts files in registration order with the what-change ones first, closed ones omitted, when entries runs on doubts', () => {
+		const { code, stdout, stderr } = entriesOf('doubts', {
+			lines: ['issue FRE-67', 'doubt q1', 'doubt q2', 'doubt q3', 'doubt q4', 'close q4 answered', 'decision d1'],
+			entries: {
+				q1: 'q1 plain first',
+				q2: 'q2 what-change second',
+				q3: 'q3 plain third',
+				q4: 'q4 closed one',
+				d1: 'd1 decision text',
+			},
+		});
+
+		assert.equal(code, 0, stderr);
+		assert.equal(bodyOf(stdout)[0], '## Doubts');
+		assert.deepEqual(bodyOf(stdout).slice(1), ['q2 what-change second', 'q1 plain first', 'q3 plain third']);
+	});
+
+	test('should print the Decisions heading then every decision file in registration order when entries runs on decisions', () => {
+		const { code, stdout, stderr } = entriesOf('decisions', {
+			lines: ['issue FRE-67', 'decision d2', 'doubt q1', 'decision d1'],
+			entries: { d1: 'd1 text', d2: 'd2 text', q1: 'q1 text' },
+		});
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(bodyOf(stdout), ['## Decisions', 'd2 text', 'd1 text']);
+	});
+
+	test('should print the Follow-ups heading from the binding then the open Follow-ups files, closed ones omitted, when entries runs on follow-ups', () => {
+		const { code, stdout, stderr } = entriesOf('follow-ups', {
+			lines: ['issue FRE-67', 'followup f1', 'followup f2', 'followup f3', 'close f2 fixed'],
+			entries: { f1: 'f1 text', f2: 'f2 text', f3: 'f3 text' },
+		});
+
+		assert.equal(code, 0, stderr);
+		assert.deepEqual(bodyOf(stdout), [followUpsHeading, 'f1 text', 'f3 text']);
+	});
+
+	test('should print the heading and the binding none text when the operand has no open entry', () => {
+		for (const [operand, heading] of [
+			['doubts', '## Doubts'],
+			['decisions', '## Decisions'],
+			['follow-ups', followUpsHeading],
+		]) {
+			const { code, stdout, stderr } = entriesOf(operand, {
+				lines: ['issue FRE-67', 'doubt q1', 'close q1 resolved', 'followup f1', 'close f1 fixed'],
+				entries: { q1: 'q1 text', f1: 'f1 text' },
+			});
+
+			assert.equal(code, 0, `${operand}: ${stderr}`);
+			assert.deepEqual(bodyOf(stdout), [heading, none], operand);
+		}
+	});
+
+	test('should exit 1 naming the operand when entries gets an unknown operand', () => {
+		const { code, stdout, stderr } = entriesOf('questions', { lines: ['issue FRE-67'], entries: {} });
+
+		assert.equal(code, 1);
+		assert.equal(stdout, '');
+		assert.match(stderr, /questions/);
+	});
+
+	test('should exit 1 naming the entry file when an open entry has no file next to the metrics file', () => {
+		const { code, stdout, stderr } = entriesOf('doubts', { lines: ['issue FRE-67', 'doubt q1'], entries: {} });
+
+		assert.equal(code, 1);
+		assert.equal(stdout, '');
+		assert.match(stderr, /entry_q1\.md/);
 	});
 });
 
