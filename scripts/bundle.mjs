@@ -3,9 +3,17 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { buildSync, formatMessagesSync } from 'esbuild';
 
-const ENTRY_POINTS = ['build', 'check', 'context/ctx', 'run-metrics', 'watch-run', 'review-consolidate', 'otel-receiver', 'diff-size'].map(
-	(entry) => `${entry}.mjs`,
-);
+const ENTRY_POINTS = [
+	'build',
+	'check',
+	'context/ctx',
+	'run-metrics',
+	'watch-run',
+	'review-consolidate',
+	'otel-receiver',
+	'diff-size',
+	'run-state',
+].map((entry) => `${entry}.mjs`);
 const DATA_FILES = ['model-prices.json'];
 const SCRIPTS_DIR = 'scripts';
 const NODE_TARGET = 'node22';

@@ -158,7 +158,7 @@ Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.
 | `agent-factory build` | Regenerates every output (the same as `node .agent-factory/bin/build.mjs`) |
 | `agent-factory check` | Fails on drift of the generated outputs, on a core that does not match `core.sha256`, on a truncated skill description and on project or toolchain terms in the generic text (the same as `node .agent-factory/bin/check.mjs`) |
 
-The project root is `git rev-parse --show-toplevel` of the working directory (the working directory itself outside a git repository). The scripts the agents and the hooks run are bundled entry points of `.agent-factory/bin/`: `build.mjs`, `check.mjs`, `ctx.mjs` (the context command), `run-metrics.mjs`, `review-consolidate.mjs`, `watch-run.mjs`, `otel-receiver.mjs` and `diff-size.mjs`.
+The project root is `git rev-parse --show-toplevel` of the working directory (the working directory itself outside a git repository). The scripts the agents and the hooks run are bundled entry points of `.agent-factory/bin/`: `build.mjs`, `check.mjs`, `ctx.mjs` (the context command), `run-metrics.mjs`, `review-consolidate.mjs`, `watch-run.mjs`, `otel-receiver.mjs`, `diff-size.mjs` and `run-state.mjs` (the run state file's writer).
 
 ## Layout in a project
 
