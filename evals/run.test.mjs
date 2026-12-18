@@ -1124,12 +1124,21 @@ describe('formatTerminalSummary', () => {
 		assert.match(line, /✘/);
 	});
 
+	const efficiency = (ratio, verdict) => ({ ratio, low: ratio - 0.1, high: ratio + 0.1, verdict });
+	const pillarsOf = (overrides = {}) => ({
+		quality: { verdict: 'no change detected', worse: [], better: [] },
+		tokens: efficiency(1, 'no change detected'),
+		cost: efficiency(1, 'no change detected'),
+		time: efficiency(1, 'no change detected'),
+		...overrides,
+	});
+
 	test('should print no Markdown table characters when it formats a run with a baseline', () => {
 		const text = runModule.formatTerminalSummary({
 			...base,
 			baseline: 'def4567',
 			cases: { C1: passing },
-			comparison: { C1: { regression: false, tokensDelta: 10, timeMsDelta: 10, reviewRoundsDelta: 0 } },
+			pillars: pillarsOf(),
 		});
 		for (const line of linesOf(text)) {
 			assert.ok(!line.trimStart().startsWith('|'), line);
@@ -1143,46 +1152,72 @@ describe('formatTerminalSummary', () => {
 		assert.doesNotMatch(text, /No regression/);
 	});
 
-	test('should show the token and time difference in percent and the regression mark when a baseline is given', () => {
+	test('should print one Spanish verdict line per pillar and no per-case regression mark when a baseline is given', () => {
 		const text = runModule.formatTerminalSummary({
 			...base,
 			baseline: 'def4567',
 			cases: { C1: failing, C2: passing },
-			comparison: {
-				C1: { regression: true, tokensDelta: 12, timeMsDelta: -5, reviewRoundsDelta: 0, tokensPct: 12, timeMsPct: -5 },
-				C2: { regression: false, tokensDelta: 0, timeMsDelta: 0, reviewRoundsDelta: 0, tokensPct: 0, timeMsPct: 0 },
-			},
+			pillars: pillarsOf({
+				quality: { verdict: 'worse', worse: ['C1 2/3 vs 0/3'], better: [] },
+				tokens: efficiency(1.12, 'worse'),
+				time: efficiency(0.9, 'better'),
+			}),
 		});
 		const lines = linesOf(text);
-		const regressed = lines.find((line) => line.includes('C1') && line.includes('FAIL'));
-		assert.ok(regressed.includes('REGRESIÓN'));
-		assert.ok(!lines.find((line) => line.includes('C2') && line.includes('PASS')).includes('REGRESIÓN'));
+		assert.ok(
+			lines.some((line) => line.startsWith('Calidad: peor')),
+			text,
+		);
+		assert.ok(
+			lines.some((line) => line.startsWith('Tokens: ') && line.includes('peor')),
+			text,
+		);
+		assert.ok(
+			lines.some((line) => line.startsWith('Coste: ') && line.includes('sin cambios detectados')),
+			text,
+		);
+		assert.ok(
+			lines.some((line) => line.startsWith('Tiempo: ') && line.includes('mejor')),
+			text,
+		);
+		assert.doesNotMatch(text, /REGRESIÓN/);
 		assert.doesNotMatch(text, /Sin línea base/);
 	});
 
-	test('should compute the percent difference from the case values when the baseline medians are known', () => {
+	test('should print the ratio of an efficiency pillar when the baseline is known', () => {
 		const text = runModule.formatTerminalSummary({
 			...base,
 			baseline: 'def4567',
-			cases: { C1: { ...passing, tokens: 112, timeMs: 95000 } },
-			comparison: { C1: { regression: false, tokensDelta: 12, timeMsDelta: -5000, reviewRoundsDelta: 0 } },
+			cases: { C1: passing },
+			pillars: pillarsOf({ tokens: efficiency(1.12, 'worse') }),
 		});
-		const line = linesOf(text).find((candidate) => candidate.includes('C1'));
-		assert.ok(line.includes('+12 %'), line);
-		assert.ok(line.includes('-5 %'), line);
+		const line = linesOf(text).find((candidate) => candidate.startsWith('Tokens:'));
+		assert.ok(line.includes('1.12'), line);
 	});
 
-	test('should show a dash for the differences when a side has no completed rep', () => {
+	test('should print no data for a pillar when it has no ratio', () => {
 		const text = runModule.formatTerminalSummary({
 			...base,
 			baseline: 'def4567',
 			cases: { C1: { ...passing, pass: false, timedOut: 1, tokens: null, timeMs: null, reviewRounds: null } },
-			comparison: { C1: { regression: true, tokensDelta: null, timeMsDelta: null, reviewRoundsDelta: null } },
+			pillars: pillarsOf({ time: { ratio: null, low: null, high: null, verdict: 'no data' } }),
 		});
-		const line = linesOf(text).find((candidate) => candidate.includes('C1'));
-		assert.ok(line.includes('REGRESIÓN'));
+		const line = linesOf(text).find((candidate) => candidate.startsWith('Tiempo:'));
+		assert.ok(line.includes('sin datos'), line);
 		assert.doesNotMatch(line, /%/);
-		assert.ok(line.includes('-'));
+	});
+
+	test('should print the overall expectation line after the pillar lines when it is given', () => {
+		const text = runModule.formatTerminalSummary({
+			...base,
+			baseline: 'def4567',
+			cases: { C1: passing },
+			pillars: pillarsOf(),
+			expectationText: 'Expectation: sin cambios — met',
+		});
+		const lines = linesOf(text).filter((line) => line !== '');
+		assert.equal(lines.at(-1), 'Expectation: sin cambios — met');
+		assert.ok(lines.findIndex((line) => line.startsWith('Tiempo:')) < lines.length - 1);
 	});
 
 	test('should print the failed process checks by label and the counters line when the process grader failed', () => {
@@ -1758,7 +1793,9 @@ describe('prepareRun', () => {
 		const bare = bareRepo();
 		await withSilencedStdout(() => main(prepareArgs(bare, '--reps', '1'), { install: noop, build: noop }));
 		const { runId, plan } = readPlan(bare);
-		const caseIds = readdirSync(join(EVAL_DIR, 'cases')).sort();
+		const caseIds = readdirSync(join(EVAL_DIR, 'cases'))
+			.filter((id) => JSON.parse(readFileSync(join(EVAL_DIR, 'cases', id, 'case.json'), 'utf8')).kind !== 'setup')
+			.sort();
 		assert.deepEqual([...(plan.cases ?? [])].sort(), caseIds);
 		for (const caseId of caseIds) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
@@ -2836,7 +2873,7 @@ describe('buildHistory', () => {
 	test('should render the checks passed over the checks graded and leave Median tokens and Median time out of the header when it renders the table', () => {
 		const root = tempDir('history-checks-');
 		const allPass = '0123456789ab-20260101000100';
-		const oneFails = '0123456789ab-20260101000200';
+		const oneFails = 'fedcba987654-20260101000200';
 		const graders = { hiddenTests: true, scope: true, process: true, 'no-disabled-tests': true, untouched: true };
 		const process = { pass: true, checks: ['P2', 'P4', 'P7'].map((id) => ({ id, pass: true })), counters: { fixRounds: 0 } };
 		stageHistoryRun(root, allPass, {
@@ -3161,7 +3198,7 @@ describe('renderHistorySection', () => {
 		assert.match(passChart, /\[[^\]]*\b90\b[^\]]*\]/);
 		assert.match(tokensChart, /title "[^"]*Tokens\/rep[^"]*"/);
 		assert.doesNotMatch(tokensChart, /Median tokens/);
-		assert.match(tokensChart, /line \[[^\]]*\b100\b[^\]]*\]/);
+		assert.match(tokensChart, /line \[[^\]]*\b104\b[^\]]*\]/);
 	});
 
 	test('should keep a partial run in the table and out of the charts when it does not cover every case', () => {
