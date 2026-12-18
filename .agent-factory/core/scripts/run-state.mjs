@@ -26,7 +26,11 @@ function latestCounter(text, counter) {
 
 export function endRule(metricsText, reason) {
 	if (!END_REASONS.includes(reason)) return `end reason "${reason}" is not one of ${END_REASONS.join('|')}`;
-	if (ROUND_END.test(metricsText)) return null;
+	if (ROUND_END.test(metricsText)) {
+		const doubts = latestCounter(metricsText, 'doubts');
+		if (reason === 'approved' && doubts > 0) return `end approved with ${doubts} open Doubts: write end=needs-decision`;
+		return null;
+	}
 	if (reason !== 'early') return `end ${reason} needs a "round N first|fix end" line in metrics_none.md: run the review panel first`;
 	if (!/^implement start /m.test(metricsText)) return null;
 	if (latestCounter(metricsText, 'verificationFailures') >= EARLY_FAILURES_MIN) return null;
