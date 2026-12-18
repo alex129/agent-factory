@@ -3952,31 +3952,21 @@ describe('gradeRun pillars and expectation', () => {
 
 describe('casesAtCommit', () => {
 	test('should list the non-setup cases that exist at each commit of a repository when asked per commit', () => {
-		const repo = mkdtempSync(join(tmpdir(), 'cases-at-commit-'));
-		const run = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-		const addCase = (id, kind) => {
-			mkdirSync(join(repo, 'evals', 'cases', id), { recursive: true });
-			writeFileSync(join(repo, 'evals', 'cases', id, 'case.json'), JSON.stringify({ kind }));
-		};
-		try {
-			run('init', '-q');
-			run('config', 'user.email', 't@example.com');
-			run('config', 'user.name', 't');
-			run('config', 'commit.gpgsign', 'false');
-			addCase('C1', 'feature');
-			addCase('setup-case', 'setup');
-			run('add', '-A');
-			run('commit', '-q', '-m', 'first');
-			const first = run('rev-parse', 'HEAD');
-			addCase('C8', 'feature');
-			run('add', '-A');
-			run('commit', '-q', '-m', 'second');
-			const second = run('rev-parse', 'HEAD');
-			assert.deepEqual(runModule.casesAtCommit(first, repo), ['C1']);
-			assert.deepEqual(runModule.casesAtCommit(second, repo), ['C1', 'C8']);
-		} finally {
-			rmSync(repo, { recursive: true, force: true });
-		}
+		const repo = tempDir('cases-at-commit-');
+		const addCase = (id, kind) => write(repo, `evals/cases/${id}/case.json`, JSON.stringify({ kind }));
+		git(repo, 'init', '-q');
+		git(repo, 'config', 'commit.gpgsign', 'false');
+		addCase('C1', 'feature');
+		addCase('setup-case', 'setup');
+		git(repo, 'add', '-A');
+		git(repo, 'commit', '-q', '-m', 'first');
+		const first = git(repo, 'rev-parse', 'HEAD').trim();
+		addCase('C8', 'feature');
+		git(repo, 'add', '-A');
+		git(repo, 'commit', '-q', '-m', 'second');
+		const second = git(repo, 'rev-parse', 'HEAD').trim();
+		assert.deepEqual(runModule.casesAtCommit(first, repo), ['C1']);
+		assert.deepEqual(runModule.casesAtCommit(second, repo), ['C1', 'C8']);
 	});
 
 	test('should fall back to the non-setup cases of the working tree when the commit does not exist', () => {

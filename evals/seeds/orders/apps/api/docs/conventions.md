@@ -13,7 +13,10 @@
 
 ## HTTP
 
-- A handler answers 200 with the data, 400 with `{ error: 'invalid-query' }` for an input its schema rejects and 404 with `{ error: '<resource>-not-found' }` for an unknown id of a named resource (`order-not-found` for an order).
+- A handler answers 200 with the data, or 201 with the updated or created resource for a write.
+- It answers 400 with `{ error: 'invalid-query' }` for a query its schema rejects and 400 with `{ error: 'invalid-body' }` for a body its schema rejects.
+- It answers 404 with `{ error: '<resource>-not-found' }` for an unknown id of a named resource (`order-not-found` for an order).
+- It answers 409 with `{ error: '<domain error code>' }` for a state conflict.
 
 ## Testing
 
