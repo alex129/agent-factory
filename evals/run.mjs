@@ -18,6 +18,7 @@ const CLI_FILE = join(PACKAGE_ROOT, 'bin/agent-factory.mjs');
 const DEFAULT_REPO = 'https://github.com/alex129/harness-evals.git';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const DEFAULT_REPS = 3;
+const NO_BASELINE_LINE = 'Sin línea base: no hay comparación';
 const COMMIT_LENGTH = 12;
 const TIMESTAMP_LENGTH = 14;
 const MAX_BUFFER = 512 * 1024 * 1024;
@@ -242,7 +243,7 @@ export function buildSummary({ commit, baseline, model, cases, comparison }) {
 	const lines = [`# Harness eval ${commit}`, ''];
 	if (model !== undefined) lines.push(`Model: ${model}, reps: ${Math.max(0, ...Object.values(cases).map((data) => data.reps ?? 0))}`, '');
 	if (baseline !== undefined) lines.push(`Baseline: ${baseline}`, '');
-	else lines.push('Sin línea base: no hay comparación', '');
+	else lines.push(NO_BASELINE_LINE, '');
 	const header = ['case', 'result', 'graders', 'tokens', 'time (ms)', 'review rounds', 'process failures', 'counters'];
 	if (comparison !== undefined) header.push('tokens diff', 'time diff', 'rounds diff', 'regression');
 	lines.push(`| ${header.join(' | ')} |`, `|${header.map(() => '---').join('|')}|`);
@@ -353,7 +354,7 @@ export function formatTerminalSummary({ commit, baseline, model, reps, cases, co
 	}
 	const regressed = Object.entries(comparison ?? {}).some(([, diff]) => diff.regression);
 	lines.push('');
-	if (baseline === undefined) lines.push('Sin línea base: no hay comparación');
+	if (baseline === undefined) lines.push(NO_BASELINE_LINE);
 	else lines.push(regressed ? `Regresión respecto a ${baseline}` : 'Sin regresiones');
 	return `${lines.join('\n')}\n`;
 }
@@ -720,21 +721,21 @@ function runDate(runId) {
 	return `${y}-${mo}-${d}T${h}:${mi}:${s}Z`;
 }
 
-export function defaultOnMain(commit) {
+export function defaultOnMain(commit, cwd = PACKAGE_ROOT) {
 	const quiet = { stdio: ['ignore', 'pipe', 'ignore'] };
 	try {
-		if (git(PACKAGE_ROOT, ['rev-parse', '--is-shallow-repository'], quiet).trim() === 'true') {
-			git(PACKAGE_ROOT, ['fetch', '--unshallow', 'origin', 'main'], quiet);
+		if (git(cwd, ['rev-parse', '--is-shallow-repository'], quiet).trim() === 'true') {
+			git(cwd, ['fetch', '--unshallow', 'origin', 'main'], quiet);
 		}
-		git(PACKAGE_ROOT, ['merge-base', '--is-ancestor', commit, 'origin/main'], quiet);
+		git(cwd, ['merge-base', '--is-ancestor', commit, 'origin/main'], quiet);
 		return true;
 	} catch {
 		return false;
 	}
 }
 
-export function resolveMainBaseline(history, model) {
-	return history.findLast((entry) => entry.full && entry.model === model)?.runId;
+export function resolveMainBaseline(history, model, excludeRunId) {
+	return history.findLast((entry) => entry.full && entry.model === model && entry.runId !== excludeRunId)?.runId;
 }
 
 export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
@@ -860,7 +861,7 @@ export async function gradeRun({ argv, ...direct }) {
 		const planFile = join(mainDir, 'runs', runId, 'plan.json');
 		if (!existsSync(planFile)) throw new Error(`no plan for run ${runId}`);
 		const { commit, model, cases: caseIds, reps, branches } = JSON.parse(readFileSync(planFile, 'utf8'));
-		const baselineId = baseline === 'main' ? resolveMainBaseline(buildHistory(mainDir, { onMain }), model) : baseline;
+		const baselineId = baseline === 'main' ? resolveMainBaseline(buildHistory(mainDir, { onMain }), model, runId) : baseline;
 		let baselineCases;
 		if (baselineId !== undefined) {
 			baselineCases = aggregateRun(mainDir, baselineId, caseIds, reps, model);

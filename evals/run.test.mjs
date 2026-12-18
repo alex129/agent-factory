@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { filesUnder } from '../scripts/fixture-project.mjs';
 import * as runModule from './run.mjs';
 import {
 	aggregateCase,
@@ -1741,6 +1742,7 @@ describe('gradeRun', () => {
 		const printed = await withSilencedStdout(() =>
 			main(gradeArgs(bare, runId, ...(options.args ?? [])), {
 				install: (dir) => installs.push({ dir, hasPackage: existsSync(join(dir, 'package.json')) }),
+				onMain,
 			}),
 		);
 		return { bare, runId, installs, printed };
@@ -1859,7 +1861,7 @@ describe('gradeRun', () => {
 		const bare = bareRepo();
 		pushToMain(bare, { 'README.md': 'main\n' });
 		await assert.rejects(
-			() => withSilencedStdout(() => main(gradeArgs(bare, 'deadbeef0000-20260101000000'), { install: noop })),
+			() => withSilencedStdout(() => main(gradeArgs(bare, 'deadbeef0000-20260101000000'), { install: noop, onMain })),
 			/no plan for run deadbeef0000-20260101000000/,
 		);
 	});
@@ -1881,7 +1883,7 @@ describe('gradeRun', () => {
 		pushToMain(bare, { [`results/${baselineId}/C1/rep-1/result.json`]: `${JSON.stringify(stored)}\n` });
 		pushRepBranch(bare, runId, 'C1', 1, { work: false, runMetrics: `${RUN_METRICS_COMMENT.replace('"input":10', '"input":60')}\n` });
 		stagePlan(bare, runId, [1]);
-		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop }));
+		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop, onMain }));
 		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
 		assert.ok(summary.includes(`Baseline: ${baselineId}`));
 		assert.ok(summary.includes('+50'));
@@ -1894,7 +1896,7 @@ describe('gradeRun', () => {
 		pushRepBranch(bare, runId, 'C1', 1);
 		stagePlan(bare, runId, [1]);
 		await assert.rejects(
-			() => withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: noop })),
+			() => withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: noop, onMain })),
 			/no stored results for baseline deadbeef0000-20260101000000/,
 		);
 	});
@@ -1908,7 +1910,9 @@ describe('gradeRun', () => {
 		const installs = [];
 		await assert.rejects(
 			() =>
-				withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: (dir) => installs.push(dir) })),
+				withSilencedStdout(() =>
+					main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: (dir) => installs.push(dir), onMain }),
+				),
 			/no stored results for baseline deadbeef0000-20260101000000/,
 		);
 		assert.equal(installs.length, 0);
@@ -1923,9 +1927,9 @@ describe('gradeRun', () => {
 		const runId = newRunId();
 		pushRepBranch(bare, runId, 'C1', 1);
 		stagePlan(bare, runId, [1]);
-		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop, onMain }));
 		const tip = git(bare, 'rev-parse', 'main').trim();
-		const printed = await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		const printed = await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop, onMain }));
 		assert.ok(printed.includes('Sin línea base: no hay comparación'));
 		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
 		assert.equal(git(bare, 'rev-list', '--count', tip).trim(), git(bare, 'rev-list', '--count', 'main').trim());
@@ -1944,7 +1948,7 @@ describe('gradeRun', () => {
 		const objectFile = join(bare, 'objects', own[0].slice(0, 2), own[0].slice(2));
 		assert.equal(existsSync(objectFile), true);
 		rmSync(objectFile);
-		await assert.rejects(() => withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop })));
+		await assert.rejects(() => withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop, onMain })));
 		assert.equal(
 			remoteFiles(bare, 'main').some((file) => file.startsWith('results/')),
 			false,
@@ -1964,6 +1968,7 @@ describe('gradeRun', () => {
 					calls += 1;
 					if (calls === 1) throw new Error('lockfile is out of date');
 				},
+				onMain,
 			}),
 		);
 		const failed = resultOf(bare, runId, 1);
@@ -1989,6 +1994,7 @@ describe('gradeRun', () => {
 				install: () => {
 					throw new Error('lockfile is out of date');
 				},
+				onMain,
 			}),
 		);
 		const failed = resultOf(other, otherRunId, 1);
@@ -2010,6 +2016,7 @@ describe('gradeRun', () => {
 					calls += 1;
 					if (calls === 1) throw new Error('lockfile is out of date');
 				},
+				onMain,
 			}),
 		);
 		const row = summaryRow(remoteFile(bare, 'main', `results/${runId}/summary.md`), 'C1');
@@ -2025,7 +2032,7 @@ describe('gradeRun', () => {
 		const runId = newRunId();
 		pushRepBranch(bare, runId, 'C1', 1);
 		stagePlan(bare, runId, [1]);
-		await withSilencedStdout(() => gradeRun({ runId, repo: bare, install: noop }));
+		await withSilencedStdout(() => gradeRun({ runId, repo: bare, install: noop, onMain }));
 		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
 	});
 });
@@ -2861,13 +2868,7 @@ describe('gradeRun --baseline main', () => {
 	function stagedHistoryFiles(specs) {
 		const root = tempDir('baseline-main-');
 		for (const [runId, options] of specs) stageHistoryRun(root, runId, options);
-		const files = {};
-		for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-			if (!entry.isFile()) continue;
-			const path = join(entry.parentPath, entry.name);
-			files[path.slice(root.length + 1)] = readFileSync(path, 'utf8');
-		}
-		return files;
+		return Object.fromEntries(filesUnder(root).map((path) => [path.slice(root.length + 1), readFileSync(path, 'utf8')]));
 	}
 
 	const fullResults = () => allCasesResults();
@@ -2916,5 +2917,93 @@ describe('gradeRun --baseline main', () => {
 		]);
 		assert.ok(!summary.includes('Baseline:'));
 		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
+	});
+
+	async function regrade(specs, runId) {
+		const bare = bareRepo();
+		pushToMain(bare, stagedHistoryFiles(specs));
+		await withSilencedStdout(() => main(['grade', '--run', runId, '--repo', bare, '--baseline', 'main'], { install: noop, onMain }));
+		return remoteFile(bare, 'main', `results/${runId}/summary.md`);
+	}
+
+	test('should resolve the baseline to the previous full main run when a full on-main run is graded again', async () => {
+		const ownId = '555555555555-20260105000000';
+		const summary = await regrade(
+			[
+				[olderId, { results: fullResults() }],
+				[ownId, { results: fullResults() }],
+			],
+			ownId,
+		);
+		const lines = summary.split('\n');
+		assert.ok(lines.includes(`Baseline: ${olderId}`));
+		assert.ok(!lines.includes(`Baseline: ${ownId}`));
+	});
+
+	test('should grade with no baseline when the only full main run is the one graded again', async () => {
+		const ownId = '555555555555-20260105000000';
+		const summary = await regrade([[ownId, { results: fullResults() }]], ownId);
+		assert.ok(!summary.includes('Baseline:'));
+		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
+	});
+});
+
+describe('defaultOnMain', () => {
+	function mainClone({ shallow = false } = {}) {
+		const bare = bareRepo();
+		const work = tempDir('on-main-work-');
+		git(work, 'init', '-q', '-b', 'main');
+		git(work, 'remote', 'add', 'origin', bare);
+		write(work, 'a.txt', 'a\n');
+		git(work, 'add', '-A');
+		git(work, 'commit', '-q', '-m', 'test: first');
+		const first = git(work, 'rev-parse', 'HEAD').trim();
+		write(work, 'b.txt', 'b\n');
+		git(work, 'add', '-A');
+		git(work, 'commit', '-q', '-m', 'test: second');
+		const second = git(work, 'rev-parse', 'HEAD').trim();
+		git(work, 'push', '-q', 'origin', 'main');
+		git(work, 'checkout', '-q', '-b', 'side');
+		write(work, 'c.txt', 'c\n');
+		git(work, 'add', '-A');
+		git(work, 'commit', '-q', '-m', 'test: side only');
+		const sideOnly = git(work, 'rev-parse', 'HEAD').trim();
+		git(work, 'push', '-q', 'origin', 'side');
+		const clone = tempDir('on-main-clone-');
+		const depth = shallow ? ['--depth', '1', '--no-single-branch'] : [];
+		git(clone, 'clone', '-q', ...depth, shallow ? `file://${bare}` : bare, '.');
+		git(clone, 'fetch', '-q', 'origin', 'side');
+		return { clone, first, second, sideOnly };
+	}
+
+	test('should return false when the commit does not exist', () => {
+		const { clone } = mainClone();
+		assert.equal(runModule.defaultOnMain('000000000000', clone), false);
+	});
+
+	test('should return true when the commit is reachable from origin/main', () => {
+		const { clone, first } = mainClone();
+		assert.equal(runModule.defaultOnMain(first.slice(0, 12), clone), true);
+	});
+
+	test('should return false when the commit exists only on a branch that is not main', () => {
+		const { clone, sideOnly } = mainClone();
+		assert.equal(runModule.defaultOnMain(sideOnly.slice(0, 12), clone), false);
+	});
+
+	test('should return false when the repository has no origin/main', () => {
+		const lone = tempDir('on-main-lone-');
+		git(lone, 'init', '-q', '-b', 'main');
+		write(lone, 'a.txt', 'a\n');
+		git(lone, 'add', '-A');
+		git(lone, 'commit', '-q', '-m', 'test: only');
+		assert.equal(runModule.defaultOnMain(git(lone, 'rev-parse', 'HEAD').trim().slice(0, 12), lone), false);
+	});
+
+	test('should unshallow the clone and return true when the commit is on main beyond the shallow history', () => {
+		const { clone, first } = mainClone({ shallow: true });
+		assert.equal(git(clone, 'rev-parse', '--is-shallow-repository').trim(), 'true');
+		assert.equal(runModule.defaultOnMain(first.slice(0, 12), clone), true);
+		assert.equal(git(clone, 'rev-parse', '--is-shallow-repository').trim(), 'false');
 	});
 });

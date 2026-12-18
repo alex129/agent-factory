@@ -108,7 +108,7 @@ The workflow `Evals` (`.github/workflows/evals.yml`) runs `prepare`, the 15 reps
 - Secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `HARNESS_EVALS_APP_ID` and `HARNESS_EVALS_APP_KEY`. The GitHub App is installed only on `alex129/harness-evals`, with `Contents: read and write`.
 - The reps use the quota of the Claude subscription behind `CLAUDE_CODE_OAUTH_TOKEN`.
 - The check is informative: no step turns its job red, and the deliverer only watches `Tests`.
-- One batch at a time: the workflow runs under one concurrency group, so a second launch waits.
+- One batch at a time: the workflow runs under one concurrency group, so a second launch waits. GitHub keeps only one pending run per concurrency group: a third launch cancels the waiting one, and its PR must be relabelled (remove and add `run-evals`) or dispatched again.
 - Minutes: each of the 15 jobs is billed separately, rounded up to the minute, plus its setup. The Free plan gives 2000 min/month. The C1 rep of the spike took 2 min 11 s; the real cost per batch is measured on the first run.
 - A dispatch on a pull request older than this change fails in `grade` (`no stored results for baseline main`): rebase that pull request on `main` first.
 
