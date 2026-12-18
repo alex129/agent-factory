@@ -9,6 +9,11 @@ on:
         description: Pull request number to evaluate and comment on (empty evaluates main with no comment)
         required: false
         type: string
+      reps:
+        description: Repetitions per case
+        required: false
+        default: '3'
+        type: string
 
 concurrency:
   group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-evals') && 'harness-evals' || github.run_id }}
@@ -32,6 +37,8 @@ jobs:
       run: ${{ steps.prepare.outputs.run }}
       pr: ${{ steps.target.outputs.pr }}
       sha: ${{ steps.target.outputs.sha }}
+      expect: ${{ steps.target.outputs.expect }}
+      matrix: ${{ steps.prepare.outputs.matrix }}
       prompt: ${{ steps.prompt.outputs.prompt }}
     steps:
       - name: Resolve target
@@ -45,19 +52,29 @@ jobs:
           INPUT_PR: ${{ inputs.pr }}
           REPOSITORY: ${{ github.repository }}
           DEFAULT_SHA: ${{ github.sha }}
+          EVENT_BODY: ${{ github.event.pull_request.body }}
         run: |
+          body=""
           if [ "$EVENT_NAME" = "pull_request" ]; then
             pr="$EVENT_PR"
             sha="$EVENT_SHA"
+            body="$EVENT_BODY"
           elif [ -n "$INPUT_PR" ]; then
             pr="$INPUT_PR"
             sha=$(gh api "repos/$REPOSITORY/pulls/$pr" --jq .head.sha)
+            body=$(gh api "repos/$REPOSITORY/pulls/$pr" --jq .body)
           else
             pr=""
             sha="$DEFAULT_SHA"
           fi
+          expect=$(printf '%s\n' "$body" | tr -d '\r' | grep -m 1 '^Evals expect:' || true)
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          {
+            echo "expect<<EOF_EXPECT_5b2d81"
+            echo "$expect"
+            echo "EOF_EXPECT_5b2d81"
+          } >> "$GITHUB_OUTPUT"
 
       - name: App token
         id: app
@@ -109,10 +126,13 @@ jobs:
         continue-on-error: true
         env:
           SHA: ${{ steps.target.outputs.sha }}
+          REPS: ${{ inputs.reps || '3' }}
         run: |
-          node evals/run.mjs prepare --commit "$SHA" --cases C1,C2,C3,C4,C5 --reps 3 --model "$EVAL_MODEL" | tee prepare.log
+          node evals/run.mjs prepare --commit "$SHA" --reps "$REPS" --model "$EVAL_MODEL" | tee prepare.log
           run=$(sed -n 's/^run //p' prepare.log | head -n 1)
+          matrix=$(sed -n 's/^matrix //p' prepare.log | head -n 1)
           echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   rep:
     name: Rep ${{ matrix.case }} ${{ matrix.rep }}
@@ -122,9 +142,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix:
-        case: [C1, C2, C3, C4, C5]
-        rep: [1, 2, 3]
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - name: App token
         id: app
@@ -222,7 +240,8 @@ jobs:
         continue-on-error: true
         env:
           RUN_ID: ${{ needs.prepare.outputs.run }}
-        run: node evals/run.mjs grade --run "$RUN_ID" --baseline main
+          EXPECT: ${{ needs.prepare.outputs.expect }}
+        run: node evals/run.mjs grade --run "$RUN_ID" --baseline main --expect "$EXPECT"
 
       - name: Comment summary
         if: needs.prepare.outputs.pr != ''

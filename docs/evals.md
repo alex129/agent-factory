@@ -10,6 +10,7 @@ The evals measure the whole flow, not a single prompt: they run the `leader` on 
 |---|---|
 | [`evals/fixture/`](../evals/fixture) | The reference project: a small pnpm monorepo (`apps/api`, `apps/web`, `packages/shared`) with its own binding, instructions, rules and skills |
 | [`evals/cases/<id>/`](../evals/cases) | One case each: `task.md` (the issue), `expected.md`, `hidden-tests/` and `case.json` |
+| [`evals/seeds/`](../evals/seeds) | Seeds shared by cases (`evals/seeds/orders/`); a seed folder may be shared by several cases and lives outside `evals/cases/` |
 | [`evals/run.mjs`](../evals/run.mjs) | The runner |
 | [`evals/build-fixture.sh`](../evals/build-fixture.sh) | `pnpm fixture:build`: renders the core against the fixture binding and checks it, with no agent |
 
@@ -22,6 +23,8 @@ The cases:
 | C3 | Stock label on the product row | A web-only change |
 | C4 | Red test in the API | A failing test that must be fixed without editing the test; the red phase is exempt |
 | C5 | Reservations: quantity and backorders | An ambiguous request where the result must raise a Doubt; the expected end is `needs-decision` |
+| C8 | Partial refunds | A larger feature across the shared package, the API and the web app, in several batches (seed `evals/seeds/orders/`) |
+| C9 | Show the currency on every order amount | A change at about 8 call sites (seed `evals/seeds/orders/`) |
 | C6 | `/setup` on a project with no harness | A setup case: environments, tracker and cleanup from an answers file |
 | C7 | `/setup` on a project with an old harness | A setup case: the old harness scripts and CI step are rewritten or removed |
 
@@ -67,7 +70,31 @@ Process checks, from the run's metrics file and git log:
 | P5 | The red tests failed at each red commit the metrics record (`batch red <sha>` lines) and pass at the end (skipped when the case exempts the red phase) |
 | P7 | Every `test_commands` entry of the fixture passes at the end |
 
-Each rep ends in one of three states: `complete` (the `end` line of `metrics_none.md` exists), `incomplete` (commits pushed but no `end` line: its code is graded, but it never passes) or `timeout` (the branch is missing or holds no commit after the eval base). A rep passes only when it is `complete` and every grader passes; a case passes when all its reps pass. Per case, the summary lists the state of each rep and reports the result of each grader, the failed process checks, the timed-out reps and the medians of tokens, time and review rounds.
+Each rep ends in one of three states: `complete` (the `end` line of `metrics_none.md` exists), `incomplete` (commits pushed but no `end` line: its code is graded, but it never passes and stays out of the efficiency pillars) or `timeout` (the branch is missing or holds no commit after the eval base; it fails every check of its case). A rep passes only when it is `complete` and every grader passes; a case passes when all its reps pass. Quality is graded per check (each grader, trap and process check is a check, with partial credit). The hidden-test counts (passed/total tests of `hidden-tests`) are shown in the summary only; no pillar uses them. Per case, the summary lists the state of each rep and reports the result of each check, the failed process checks, the timed-out reps and the medians of tokens, time and review rounds.
+
+## Comparing with a baseline
+
+`grade --baseline` compares the run with a stored one, per case present in both (a case with no baseline reads `no baseline`), and gives a verdict per pillar:
+
+| Pillar | Measure | Test |
+|---|---|---|
+| Quality | Failing reps per check | Fisher's exact test, one-sided, `p < 0.05`; the pillar is `worse` when any check is worse, `better` when some check is better and none worse, `no change detected` otherwise |
+| Tokens | Geometric ratio per rep against the baseline | Log-ratio with a 95 % confidence interval (pooled within-case variance, Student t for 1 to 30 degrees of freedom, 1.96 above) |
+| Cost | Estimated cost, as tokens | As tokens |
+| Time | Duration per rep, as tokens | As tokens |
+
+The efficiency pillars read `better` when the interval is entirely below 1, `worse` when it is entirely above and `inconclusive` otherwise; with fewer than 2 degrees of freedom they read `inconclusive (too few reps)`.
+
+The PR body can declare the expectation in a line that starts with `Evals expect:` (for example `Evals expect: tokens lower, cost lower, quality same`): comma-separated items `quality|tokens|cost|time` with `same`, `lower` or `higher`. `same` is met when the pillar is not worse; `lower` and `higher` need a verdict in that direction. The summary ends with the overall verdict: `meets` (every expectation met and no pillar worse), `fails` (some pillar is worse) or `inconclusive`. With no line it prints `Expectation: none declared`; an unparseable one prints `Expectation: unreadable — <text>` and no verdict.
+
+The measured noise: the pooled within-case standard deviation of log tokens is 0.19, so the 95 % interval of the tokens ratio has a half-width of about ±15 % at 3 reps × 5 cases and ±12 % at 5 reps. A smaller difference cannot be told from noise.
+
+Decision protocol:
+
+- The `run-evals` label runs 3 reps: a screen.
+- A big decision takes two dispatches on `main` with `reps: 5` on the same day (the pair measures the noise; the second becomes the baseline), then the pull request with `reps: 5`.
+- A PR verdict on a pillar counts only when the pair on `main` reads `inconclusive` on that pillar; otherwise the pair is repeated.
+- Cost: about 3 × 165 billed minutes with C8 and C9.
 
 ## Running them
 
@@ -75,7 +102,7 @@ From the package root, with `git` authenticated against the eval repo and `pnpm`
 
 ```bash
 node evals/run.mjs prepare --commit <ref> [--cases C1,C3] [--reps 3] [--model <id>] [--repo <git url>]
-node evals/run.mjs grade --run <id> [--baseline <run id|main>] [--repo <git url>]
+node evals/run.mjs grade --run <id> [--baseline <run id|main>] [--expect "<text>"] [--repo <git url>]
 ```
 
 `prepare` options:
@@ -83,35 +110,37 @@ node evals/run.mjs grade --run <id> [--baseline <run id|main>] [--repo <git url>
 | Option | Default | Effect |
 |---|---|---|
 | `--commit <ref>` | required | The commit of this repository to evaluate |
-| `--cases` | every case | Comma-separated case ids |
+| `--cases` | every case that is not a setup case (C8 and C9 included) | Comma-separated case ids |
 | `--reps` | `3` | Repetitions per case |
 | `--model` | `claude-sonnet-5-5` | Model of the run |
 | `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
-The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints it and the rep branches.
+The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints `run <id>`, then a `matrix {"include":[{"case":"C1","rep":1},...]}` line (the workflow builds its rep jobs from it) and the rep branches.
 
 `grade` options:
 
 | Option | Default | Effect |
 |---|---|---|
 | `--run <id>` | required | The run to grade, read from `runs/<id>/plan.json` |
-| `--baseline <run id\|main>` | none | Compare against the stored results of another run (grade it first); `main` is the latest full run of the same model on `main`, and grades without baseline when there is none; a case that passed there and fails now is a `REGRESSION` |
+| `--baseline <run id\|main>` | none | Compare against the stored results of another run (grade it first); `main` is the latest full run of the same model on `main`, and grades without baseline when there is none; the baseline is read with its own plan's reps and the verdicts are those of [Comparing with a baseline](#comparing-with-a-baseline) |
+| `--expect "<text>"` | none | The expectation to judge, e.g. `"tokens lower, quality same"`; the workflow passes the `Evals expect:` line of the PR body |
 | `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
 Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`, listing only runs whose commit is in `main`. The history table adds `Review rounds`, `Fix rounds`, `Est. cost (USD)` and `Other models` (the roles whose model differs from the leader's), and its Date links to `results/<id>/summary.md`, which adds the `By role` (tokens and cost per role and model) and `By phase` (median duration per phase) sections. The cost is an estimate from `scripts/model-prices.json` over the events after the run's first milestone, so it is lower than the real cost.
 
 ## In GitHub Actions
 
-The workflow `Evals` (`.github/workflows/evals.yml`) runs `prepare`, the 15 reps (C1 to C5, 3 each, one job per rep, in parallel) and `grade`, then comments `summary.md` on the pull request with a link to it in the eval repo.
+The workflow `Evals` (`.github/workflows/evals.yml`) runs `prepare`, one job per rep (every non-setup case times `reps`, in parallel) and `grade`, then comments `summary.md` on the pull request with a link to it in the eval repo.
 
-- Launch: add the label `run-evals` to a pull request, or dispatch the workflow by hand with the optional input `pr`. Without `pr`, a dispatch evaluates `main` and posts no comment.
+- Launch: add the label `run-evals` to a pull request, or dispatch the workflow by hand with the optional inputs `pr` and `reps` (default `3`; the label always runs 3). Without `pr`, a dispatch evaluates `main` and posts no comment.
 - Secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `HARNESS_EVALS_APP_ID` and `HARNESS_EVALS_APP_KEY`. The GitHub App is installed only on `alex129/harness-evals`, with `Contents: read and write`.
 - The per-rep prompt lives in `evals/prompt.txt`, read only by the workflow.
 - Batches run in cloud sessions are not comparable with Actions batches (a cloud session carries a much larger system context than `claude -p`), so baselines come only from Actions runs on `main`.
 - The reps use the quota of the Claude subscription behind `CLAUDE_CODE_OAUTH_TOKEN`.
 - The check is informative: no step turns its job red, and the deliverer only watches `Tests`.
 - One batch at a time: the workflow runs under one concurrency group, so a second launch waits. GitHub keeps only one pending run per concurrency group: a third launch cancels the waiting one, and its PR must be relabelled (remove and add `run-evals`) or dispatched again.
-- Minutes: each of the 15 jobs is billed separately, rounded up to the minute, plus its setup. The Free plan gives 2000 min/month. The C1 rep of the spike took 2 min 11 s; the real cost per batch is measured on the first run.
+- The PR's `Evals expect:` line (first line of the body that starts with it) goes to `grade --expect` through an environment variable.
+- Minutes: each job is billed separately, rounded up to the minute, plus its setup: about 56 min per batch today at 3 reps × 5 cases; with C8 and C9 a batch costs about 165 min. The Free plan gives 2000 min/month.
 - A dispatch on a pull request older than this change fails in `grade` (`no stored results for baseline main`): rebase that pull request on `main` first.
 
 The agent-free check of the core against the fixture is:
