@@ -180,6 +180,34 @@ export function aggregateCase(results) {
 	};
 }
 
+export function checkIdsOf(spec) {
+	throw new Error('not implemented: checkIdsOf');
+}
+
+export function checksOf(result, spec) {
+	throw new Error('not implemented: checksOf');
+}
+
+export function logRatioCi(candidateByCase, baselineByCase) {
+	throw new Error('not implemented: logRatioCi');
+}
+
+export function fisherOneSided(failA, nA, failB, nB) {
+	throw new Error('not implemented: fisherOneSided');
+}
+
+export function parseExpectation(text) {
+	throw new Error('not implemented: parseExpectation');
+}
+
+export function overallVerdict(expectation, pillars) {
+	throw new Error('not implemented: overallVerdict');
+}
+
+export function compareRuns(current, baseline) {
+	throw new Error('not implemented: compareRuns');
+}
+
 export function compareToBaseline(current, baseline) {
 	return Object.fromEntries(
 		Object.entries(current).map(([id, now]) => {
