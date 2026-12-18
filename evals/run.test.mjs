@@ -803,7 +803,62 @@ describe('buildSummary', () => {
 			commit: 'abc123',
 			cases: { C1: { pass: true, graders: { hiddenTests: true, scope: true }, tokens: 1234, timeMs: 4321, reviewRounds: 2 } },
 		});
-		for (const part of ['abc123', 'C1', '1234', '4321']) assert.ok(summary.includes(part), `summary lacks ${part}`);
+		for (const part of ['abc123', 'C1']) assert.ok(summary.includes(part), `summary lacks ${part}`);
+	});
+
+	test('should write the tokens and the time readable under a time header when it lists a case', () => {
+		const summary = buildSummary({
+			commit: 'abc123',
+			cases: { C1: { pass: true, graders: { hiddenTests: true, scope: true }, tokens: 812345, timeMs: 319000, reviewRounds: 2 } },
+		});
+		const row = summaryRow(summary, 'C1');
+		assert.equal(row.tokens, '812k');
+		assert.equal(row.time, '5m 19s');
+		assert.equal(row['time (ms)'], undefined);
+	});
+
+	test('should format the tokens and time deltas signed and readable and keep the rounds delta plain when a comparison is given', () => {
+		const summary = buildSummary({
+			commit: 'abc123',
+			baseline: 'def456',
+			cases: { C1: { pass: true, graders: { hiddenTests: true, scope: true }, tokens: 1500, timeMs: 2500, reviewRounds: 2 } },
+			comparison: { C1: { regression: false, tokensDelta: 500, timeMsDelta: -1000, reviewRoundsDelta: 1 } },
+		});
+		const row = summaryRow(summary, 'C1');
+		assert.equal(row['tokens diff'], '+500');
+		assert.equal(row['time diff'], '-1s');
+		assert.equal(row['rounds diff'], '+1');
+	});
+
+	test('should format large deltas readable when a comparison is given (Repro F1)', () => {
+		const summary = buildSummary({
+			commit: 'abc',
+			baseline: 'def',
+			cases: { C1: { pass: true, graders: {}, tokens: 900000, timeMs: 400000, reviewRounds: 1 } },
+			comparison: { C1: { regression: false, tokensDelta: 123456, timeMsDelta: 30000, reviewRoundsDelta: 0 } },
+		});
+		const row = summaryRow(summary, 'C1');
+		assert.equal(row['tokens diff'], '+123k');
+		assert.equal(row['time diff'], '+30s');
+	});
+
+	test('should format negative, zero and null deltas when a comparison is given', () => {
+		const summary = buildSummary({
+			commit: 'abc',
+			baseline: 'def',
+			cases: {
+				C1: { pass: true, graders: {}, tokens: 1, timeMs: 1, reviewRounds: 1 },
+				C2: { pass: true, graders: {}, tokens: 1, timeMs: 1, reviewRounds: 1 },
+			},
+			comparison: {
+				C1: { regression: false, tokensDelta: -123456, timeMsDelta: 65000, reviewRoundsDelta: 0 },
+				C2: { regression: false, tokensDelta: 0, timeMsDelta: 0, reviewRoundsDelta: 0 },
+			},
+		});
+		assert.equal(summaryRow(summary, 'C1')['tokens diff'], '-123k');
+		assert.equal(summaryRow(summary, 'C1')['time diff'], '+1m 05s');
+		assert.equal(summaryRow(summary, 'C2')['tokens diff'], '0');
+		assert.equal(summaryRow(summary, 'C2')['time diff'], '0s');
 	});
 
 	test('should mark the regression when a baseline is given and a case regressed', () => {
@@ -857,13 +912,97 @@ describe('buildSummary process columns', () => {
 	});
 });
 
-describe('formatTokens', () => {
-	test('should show millions with two decimals and a comma when the count is large', () => {
-		assert.equal(runModule.formatTokens(1960000), '1,96 M');
+describe('buildSummary by role and by phase', () => {
+	const done = { pass: true, graders: { hiddenTests: true, scope: true }, tokens: 10, timeMs: 1, reviewRounds: 1 };
+	const at = (minutes, seconds = 0) => `2026-01-01T00:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}Z`;
+	const linesOf = (summary) => summary.split('\n');
+	const sectionLines = (summary, title) => {
+		const lines = linesOf(summary);
+		const start = lines.indexOf(title);
+		const next = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+		return lines.slice(start, next === -1 ? undefined : next);
+	};
+	const firstBlock = () =>
+		measuredMetrics(
+			[
+				roleRow('leader', 'sonnet', 1_000_000, 100_000),
+				roleRow('reviewer', 'opus', 500_000),
+				roleRow('verify-runner', 'haiku', 100_000),
+				roleRow('scribe', 'mystery-model', 800_000),
+			],
+			{ plan: [at(0), at(1)], implement: [at(1), at(6)], deliver: [at(6), null] },
+		);
+	const secondBlock = () => measuredMetrics([roleRow('leader', 'sonnet', 1_000_000, 100_000)], { plan: [at(0), at(2)], deliver: [null, null] });
+	const summaryWith = (blocks) => buildSummary({ commit: 'abc123', cases: { C1: done }, blocks });
+
+	test('should not write the by role and by phase sections when no blocks are given', () => {
+		const summary = buildSummary({ commit: 'abc123', cases: { C1: done } });
+		assert.doesNotMatch(summary, /## By role/);
+		assert.doesNotMatch(summary, /## By phase/);
 	});
 
-	test('should show zero millions when the count is 0', () => {
-		assert.equal(runModule.formatTokens(0), '0,00 M');
+	test('should sum each role and model pair over the measured reps with readable tokens and the cost when blocks are given', () => {
+		const lines = sectionLines(summaryWith([firstBlock(), secondBlock(), null]), '## By role');
+		assert.ok(lines.includes('| role | model | tokens | est. cost (USD) |'));
+		assert.ok(lines.includes('| leader | sonnet | 2.20M | 6.00 |'));
+		assert.ok(lines.includes('| reviewer | opus | 500k | 2.00 |'));
+		assert.ok(lines.includes('| verify-runner | haiku | 100k | 0.01 |'));
+	});
+
+	test('should sort the roles by cost descending with the unpriced rows last and a dash for their cost when blocks are given', () => {
+		const lines = sectionLines(summaryWith([firstBlock(), secondBlock()]), '## By role');
+		const order = ['| leader |', '| reviewer |', '| verify-runner |', '| scribe |'].map((prefix) =>
+			lines.findIndex((line) => line.startsWith(prefix)),
+		);
+		assert.deepEqual(
+			order,
+			[...order].sort((left, right) => left - right),
+		);
+		assert.ok(order.every((index) => index > 0));
+		assert.ok(lines.includes('| scribe | mystery-model | 800k | - |'));
+	});
+
+	test('should state the measured reps over the stored reps when blocks are given', () => {
+		const summary = summaryWith([firstBlock(), secondBlock(), null]);
+		assert.ok(linesOf(summary).includes('Measured reps: 2/3'));
+	});
+
+	test('should give the median of each finished phase with the number of reps in the plan order when blocks are given', () => {
+		const lines = sectionLines(summaryWith([firstBlock(), secondBlock()]), '## By phase');
+		assert.ok(lines.includes('| phase | median | reps |'));
+		const rows = lines.filter((line) => /^\| (plan|implement|verify|review|deliver) \|/.test(line));
+		assert.deepEqual(rows, ['| plan | 1m 30s | 2 |', '| implement | 5m 00s | 1 |']);
+	});
+
+	test('should write no measured reps in both sections when every block is null', () => {
+		const summary = summaryWith([null, null]);
+		assert.ok(sectionLines(summary, '## By role').includes('No measured reps.'));
+		assert.ok(sectionLines(summary, '## By phase').includes('No measured reps.'));
+	});
+});
+
+describe('formatTokens', () => {
+	test('should show the plain integer when the count is under a thousand', () => {
+		assert.equal(runModule.formatTokens(999), '999');
+		assert.equal(runModule.formatTokens(0), '0');
+	});
+
+	test('should show thousands rounded when the count is under a million', () => {
+		assert.equal(runModule.formatTokens(1000), '1k');
+		assert.equal(runModule.formatTokens(812345), '812k');
+	});
+
+	test('should show millions with two decimals when the count is a million or more', () => {
+		assert.equal(runModule.formatTokens(3281432), '3.28M');
+	});
+
+	test('should roll over to millions when rounding reaches a thousand thousands', () => {
+		assert.equal(runModule.formatTokens(999500), '1.00M');
+		assert.equal(runModule.formatTokens(999999), '1.00M');
+	});
+
+	test('should roll over to thousands when rounding reaches a thousand', () => {
+		assert.equal(runModule.formatTokens(999.5), '1k');
 	});
 
 	test('should show a dash when the count is null or undefined', () => {
@@ -873,20 +1012,19 @@ describe('formatTokens', () => {
 });
 
 describe('formatDuration', () => {
-	test('should show minutes and seconds when the duration is over a minute', () => {
-		assert.equal(runModule.formatDuration(217000), '3 m 37 s');
-	});
-
 	test('should show only seconds when the duration is under a minute', () => {
-		assert.equal(runModule.formatDuration(45000), '45 s');
+		assert.equal(runModule.formatDuration(0), '0s');
+		assert.equal(runModule.formatDuration(45000), '45s');
 	});
 
-	test('should let the minutes exceed 59 when the duration is over an hour', () => {
-		assert.equal(runModule.formatDuration(3700000), '61 m 40 s');
+	test('should pad the seconds to two digits when the duration is a minute or more', () => {
+		assert.equal(runModule.formatDuration(60000), '1m 00s');
+		assert.equal(runModule.formatDuration(319000), '5m 19s');
 	});
 
-	test('should show a dash when the duration is null', () => {
+	test('should show a dash when the duration is null or undefined', () => {
 		assert.equal(runModule.formatDuration(null), '-');
+		assert.equal(runModule.formatDuration(undefined), '-');
 	});
 });
 
@@ -918,8 +1056,8 @@ describe('formatTerminalSummary', () => {
 		const text = runModule.formatTerminalSummary({ ...base, cases: { C1: passing } });
 		const line = linesOf(text).find((candidate) => candidate.includes('C1'));
 		assert.ok(line.includes('PASS'));
-		assert.ok(line.includes('1,96 M'));
-		assert.ok(line.includes('3 m 37 s'));
+		assert.ok(line.includes('1.96M'));
+		assert.ok(line.includes('3m 37s'));
 		assert.match(line, /\b2\b/);
 	});
 
@@ -2477,6 +2615,34 @@ const HISTORY_MODEL = 'claude-sonnet-5-5';
 const START = '<!-- history:start -->';
 const END = '<!-- history:end -->';
 const onMain = () => true;
+const HISTORY_HEADER =
+	'| Date | Version | Model | Cases x reps | Passing reps | Median tokens | Median time | Review rounds | Fix rounds | Est. cost (USD) | Other models | Full |';
+const METRICS_PHASES = ['plan', 'implement', 'verify', 'review', 'deliver'];
+
+const processOf = (fixRounds) => ({ checks: [], counters: { fixRounds } });
+const tokenBucket = (input = 0, output = 0) => ({ input, output, cacheRead: 0, cacheCreation: 0 });
+const roleRow = (role, model, input, output = 0) => ({ role, model, requests: 1, peakContext: 0, ...tokenBucket(input, output) });
+const phasesOf = (spans = {}) =>
+	Object.fromEntries(METRICS_PHASES.map((phase) => [phase, { start: spans[phase]?.[0] ?? null, end: spans[phase]?.[1] ?? null, idleMinutes: null }]));
+
+function unmeasuredTokens(reason) {
+	return { total: null, byRole: null, byModel: null, byRoleModel: null, unmeasuredReason: reason };
+}
+
+function measuredTokens(rows) {
+	const sumOf = (list) => tokenBucket(...['input', 'output'].map((field) => list.reduce((sum, row) => sum + row[field], 0)));
+	const byModel = Object.fromEntries(
+		[...new Set(rows.map((row) => row.model))].map((model) => [model, sumOf(rows.filter((row) => row.model === model))]),
+	);
+	return { total: sumOf(rows), byRole: null, byModel, byRoleModel: rows, unmeasuredReason: null };
+}
+
+const measuredMetrics = (rows, spans) => ({ tokens: measuredTokens(rows), phases: phasesOf(spans) });
+
+function metricsText(metrics) {
+	if (typeof metrics === 'string') return metrics;
+	return `# run metrics\n\n<!-- run-metrics ${JSON.stringify({ v: 5, ...metrics })} -->\n`;
+}
 
 function stageHistoryRun(
 	root,
@@ -2485,7 +2651,7 @@ function stageHistoryRun(
 ) {
 	if (withPlan) write(root, `runs/${runId}/plan.json`, `${JSON.stringify({ runId, commit, model, cases, reps, branches: [] })}\n`);
 	for (const [caseId, list] of Object.entries(results)) {
-		list.forEach((stored, index) => {
+		list.forEach(({ metrics, ...stored }, index) => {
 			const result = {
 				rep: index + 1,
 				model,
@@ -2498,6 +2664,7 @@ function stageHistoryRun(
 				...stored,
 			};
 			write(root, `results/${runId}/${caseId}/rep-${index + 1}/result.json`, `${JSON.stringify(result)}\n`);
+			if (metrics !== undefined) write(root, `results/${runId}/${caseId}/rep-${index + 1}/metrics.md`, metricsText(metrics));
 		});
 	}
 }
@@ -2660,6 +2827,99 @@ describe('buildHistory', () => {
 		);
 	});
 
+	test('should sum the review rounds and the fix rounds of the stored reps counting null and absent as zero when it builds an entry', () => {
+		const root = tempDir('history-rounds-');
+		const runId = '0123456789ab-20260101000500';
+		stageHistoryRun(root, runId, {
+			cases: ['C1'],
+			reps: 3,
+			results: {
+				C1: [{ reviewRounds: 2, process: processOf(1) }, { reviewRounds: null, process: processOf(null) }, { state: 'complete' }],
+			},
+		});
+		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		assert.equal(entry.reviewRounds, 2);
+		assert.equal(entry.fixRounds, 1);
+	});
+
+	test('should sum the cost of the measured reps and count them leaving every unmeasured kind of rep out when it builds an entry', () => {
+		const root = tempDir('history-cost-');
+		const runId = '0123456789ab-20260101000500';
+		const rawNoBlock = '# run metrics\n\nno block here\n';
+		const rawBroken = '# run metrics\n\n<!-- run-metrics {not json} -->\n';
+		const unmeasured = { tokens: unmeasuredTokens('the session log is missing'), phases: phasesOf() };
+		stageHistoryRun(root, runId, {
+			cases: ['C1'],
+			reps: 7,
+			results: {
+				C1: [
+					{ metrics: measuredMetrics([roleRow('leader', 'sonnet', 1_000_000)]) },
+					{ metrics: measuredMetrics([roleRow('leader', 'sonnet', 617_000)]) },
+					{ metrics: unmeasured },
+					{},
+					{ metrics: rawBroken },
+					{ metrics: rawNoBlock },
+					{ metrics: measuredMetrics([roleRow('leader', 'mystery-model', 1_000_000)]) },
+				],
+			},
+		});
+		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		assert.equal(entry.costUsd, 3.23);
+		assert.equal(entry.measuredReps, 2);
+	});
+
+	test('should count the reps with a v2 block or a v4 block without byRoleModel as unmeasured when it builds an entry', () => {
+		const root = tempDir('history-oldblocks-');
+		const runId = '0123456789ab-20260101000500';
+		const blockText = (block) => `# run metrics\n\n<!-- run-metrics ${JSON.stringify(block)} -->\n`;
+		const v2 = blockText({ v: 2, phases: phasesOf() });
+		const v4 = blockText({
+			v: 4,
+			phases: phasesOf(),
+			tokens: { total: tokenBucket(500_000, 0), byRole: null, byModel: { sonnet: tokenBucket(500_000, 0) }, unmeasuredReason: null },
+		});
+		stageHistoryRun(root, runId, {
+			cases: ['C1'],
+			reps: 3,
+			results: { C1: [{ metrics: v2 }, { metrics: v4 }, { metrics: measuredMetrics([roleRow('leader', 'sonnet', 1_000_000)]) }] },
+		});
+		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		assert.equal(entry.measuredReps, 1);
+		assert.equal(entry.costUsd, 2);
+	});
+
+	test('should give a null cost, no measured reps and no other models when no rep is measured', () => {
+		const root = tempDir('history-nocost-');
+		const runId = '0123456789ab-20260101000500';
+		stageHistoryRun(root, runId, { cases: ['C1'], reps: 2, results: { C1: [{}, {}] } });
+		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		assert.equal(entry.costUsd, null);
+		assert.equal(entry.measuredReps, 0);
+		assert.deepEqual(entry.otherModels, {});
+	});
+
+	test('should group the roles whose dominant model differs from the leader by model sorted by model and role when it builds an entry', () => {
+		const root = tempDir('history-models-');
+		const runId = '0123456789ab-20260101000500';
+		const rows = [
+			roleRow('leader', 'sonnet', 1_000_000),
+			roleRow('leader', 'haiku', 100_000),
+			roleRow('implementer', 'sonnet', 300_000),
+			roleRow('verify-runner', 'haiku', 200_000),
+			roleRow('auditor', 'haiku', 100_000),
+			roleRow('reviewer', 'opus', 500_000),
+			roleRow('reviewer', 'haiku', 100_000),
+		];
+		stageHistoryRun(root, runId, {
+			cases: ['C1'],
+			reps: 2,
+			results: { C1: [{ metrics: measuredMetrics(rows) }, { metrics: measuredMetrics(rows) }] },
+		});
+		const { otherModels } = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		assert.deepEqual(otherModels, { haiku: ['auditor', 'verify-runner'], opus: ['reviewer'] });
+		assert.deepEqual(Object.keys(otherModels), ['haiku', 'opus']);
+	});
+
 	test('should include a run when its plan commit is on main', () => {
 		const root = tempDir('history-onmain-');
 		const branchId = 'bbbbbbbbbbbb-20260101000200';
@@ -2741,7 +3001,7 @@ describe('renderHistorySection', () => {
 		stageHistoryRun(root, 'ffffffffffff-20260101000000', { results: allCasesResults() });
 		stageHistoryRun(root, '000000000000-20260201000000', { results: allCasesResults() });
 		const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
-		const rows = section.split('\n').filter((line) => line.startsWith('| 2026'));
+		const rows = section.split('\n').filter((line) => line.startsWith('| [2026'));
 		assert.equal(rows.length, 2);
 		assert.ok(rows[0].includes('2026-01-01'));
 		assert.ok(rows[1].includes('2026-02-01'));
@@ -2753,6 +3013,84 @@ describe('renderHistorySection', () => {
 		assert.equal(chartsOf(section).length, 0);
 		assert.doesNotMatch(section, /xychart-beta/);
 		assert.ok(section.split('\n').some((line) => line.startsWith('|') && line.includes('aaaaaaaaaaaa')));
+	});
+
+	describe('rounds, cost and models columns', () => {
+		const rowOf = (section, runId) => section.split('\n').find((line) => line.startsWith('|') && line.includes(runId.slice(0, 12)));
+		const cellsOf = (row) =>
+			row
+				.split('|')
+				.slice(1, -1)
+				.map((cell) => cell.trim());
+		const sectionOf = (stageOptions) => {
+			const root = tempDir('history-render-columns-');
+			const runId = '0123456789ab-20260101000500';
+			stageHistoryRun(root, runId, stageOptions);
+			return { runId, section: runModule.renderHistorySection(runModule.buildHistory(root, { onMain })) };
+		};
+
+		test('should render the new header when it renders the table', () => {
+			assert.ok(renderStaged().split('\n').includes(HISTORY_HEADER));
+		});
+
+		test('should link the date to the summary of the run when it renders a row', () => {
+			const { runId, section } = sectionOf({ cases: ['C1'], results: { C1: [{}, {}] } });
+			assert.equal(cellsOf(rowOf(section, runId))[0], `[2026-01-01T00:05:00Z](results/${runId}/summary.md)`);
+		});
+
+		test('should render readable tokens and time when it renders a row', () => {
+			const { runId, section } = sectionOf({
+				cases: ['C1'],
+				results: {
+					C1: [
+						{ tokens: 812_345, timeMs: 319_000 },
+						{ tokens: 812_345, timeMs: 319_000 },
+					],
+				},
+			});
+			const cells = cellsOf(rowOf(section, runId));
+			assert.equal(cells[5], '812k');
+			assert.equal(cells[6], '5m 19s');
+		});
+
+		test('should render the rounds, the cost with its measured reps and the other models when the run has metrics', () => {
+			const metrics = measuredMetrics([roleRow('leader', 'sonnet', 1_000_000), roleRow('reviewer', 'opus', 500_000)]);
+			const { runId, section } = sectionOf({
+				cases: ['C1'],
+				reps: 2,
+				results: {
+					C1: [
+						{ reviewRounds: 2, process: processOf(1), metrics },
+						{ reviewRounds: 1, process: processOf(3) },
+					],
+				},
+			});
+			const cells = cellsOf(rowOf(section, runId));
+			assert.equal(cells[7], '3');
+			assert.equal(cells[8], '4');
+			assert.equal(cells[9], '4.00 (1/2)');
+			assert.equal(cells[10], 'opus: reviewer');
+		});
+
+		test('should join the roles of one model and separate the models when several models differ from the leader', () => {
+			const metrics = measuredMetrics([
+				roleRow('leader', 'sonnet', 1_000_000),
+				roleRow('verify-runner', 'haiku', 200_000),
+				roleRow('auditor', 'haiku', 100_000),
+				roleRow('reviewer', 'opus', 500_000),
+			]);
+			const { runId, section } = sectionOf({ cases: ['C1'], reps: 1, results: { C1: [{ metrics }] } });
+			assert.equal(cellsOf(rowOf(section, runId))[10], 'haiku: auditor, verify-runner · opus: reviewer');
+		});
+
+		test('should render a dash in the cost and models cells and zero rounds when the run has no measured rep', () => {
+			const { runId, section } = sectionOf({ cases: ['C1'], reps: 2, results: { C1: [{}, {}] } });
+			const cells = cellsOf(rowOf(section, runId));
+			assert.equal(cells[7], '0');
+			assert.equal(cells[8], '0');
+			assert.equal(cells[9], '-');
+			assert.equal(cells[10], '-');
+		});
 	});
 
 	describe('full runs without tokens', () => {
@@ -2822,6 +3160,19 @@ describe('gradeRun history', () => {
 		assert.equal(history.length, 1);
 		assert.equal(history[0].runId, runId);
 		assert.ok(remoteFile(bare, 'main', 'README.md').includes(START));
+	});
+
+	test('should write the by role and by phase sections in the summary and the new columns in the README when it grades', async () => {
+		const { bare, runId } = await stageAndGrade();
+		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
+		assert.ok(summary.split('\n').includes('## By role'));
+		assert.ok(summary.split('\n').includes('## By phase'));
+		const readme = remoteFile(bare, 'main', 'README.md');
+		assert.ok(readme.includes(HISTORY_HEADER));
+		assert.ok(readme.includes(`[2026-02-01T00:00:0`));
+		assert.ok(readme.includes(`](results/${runId}/summary.md)`));
+		const [entry] = JSON.parse(remoteFile(bare, 'main', 'results/history.json'));
+		for (const field of ['reviewRounds', 'fixRounds', 'costUsd', 'measuredReps', 'otherModels']) assert.ok(Object.hasOwn(entry, field), field);
 	});
 
 	test('should append the section and leave the rest of the README untouched when the markers are absent', async () => {

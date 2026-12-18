@@ -6,8 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
 import { parseMetricsFile } from '../scripts/run-metrics-block.mjs';
-import { parseRunMetrics, median as sortedMedian } from '../scripts/run-metrics.mjs';
-import { bucketTotal } from '../scripts/run-metrics-tokens.mjs';
+import { RunMetricsError, estimateCost, parseRunMetrics, median as sortedMedian } from '../scripts/run-metrics.mjs';
+import { PHASES, bucketCost, bucketTotal, bucketsBy, priceOf } from '../scripts/run-metrics-tokens.mjs';
 
 export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt'];
 
@@ -239,12 +239,74 @@ function graderCells(graders) {
 		.join(', ');
 }
 
-export function buildSummary({ commit, baseline, model, cases, comparison }) {
+const LEADER_ROLE = 'leader';
+
+function readPrices() {
+	return JSON.parse(readFileSync(join(PACKAGE_ROOT, 'scripts/model-prices.json'), 'utf8'));
+}
+
+function sumRoleModels(blocks) {
+	const rows = blocks.filter((candidate) => candidate !== null).flatMap((block) => block.tokens.byRoleModel);
+	return Object.entries(bucketsBy(rows, (row) => `${row.role}\u0000${row.model}`)).map(([key, bucket]) => {
+		const [role, model] = key.split('\u0000');
+		return { role, model, ...bucket };
+	});
+}
+
+function byRoleLines(blocks, prices) {
+	const rows = sumRoleModels(blocks).map((row) => {
+		const price = priceOf(row.model, prices);
+		return { ...row, tokens: bucketTotal(row), cost: price === null ? null : bucketCost(row, price) };
+	});
+	rows.sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1));
+	return [
+		'| role | model | tokens | est. cost (USD) |',
+		'|---|---|---|---|',
+		...rows.map((row) => `| ${row.role} | ${row.model} | ${formatTokens(row.tokens)} | ${row.cost === null ? '-' : row.cost.toFixed(2)} |`),
+	];
+}
+
+function phaseDurations(blocks, phase) {
+	return blocks
+		.filter((block) => block !== null)
+		.flatMap((block) => {
+			const { start, end } = block.phases?.[phase] ?? {};
+			return start && end ? [Date.parse(end) - Date.parse(start)] : [];
+		});
+}
+
+function byPhaseLines(blocks) {
+	const rows = PHASES.map((phase) => [phase, phaseDurations(blocks, phase)]).filter(([, durations]) => durations.length > 0);
+	return [
+		'| phase | median | reps |',
+		'|---|---|---|',
+		...rows.map(([phase, durations]) => `| ${phase} | ${formatDuration(median(durations))} | ${durations.length} |`),
+	];
+}
+
+function metricsSections(blocks) {
+	const measured = blocks.filter((block) => block !== null);
+	if (measured.length === 0) return ['', '## By role', '', 'No measured reps.', '', '## By phase', '', 'No measured reps.'];
+	return [
+		'',
+		'## By role',
+		'',
+		...byRoleLines(measured, readPrices()),
+		'',
+		`Measured reps: ${measured.length}/${blocks.length}`,
+		'',
+		'## By phase',
+		'',
+		...byPhaseLines(measured),
+	];
+}
+
+export function buildSummary({ commit, baseline, model, cases, comparison, blocks }) {
 	const lines = [`# Harness eval ${commit}`, ''];
 	if (model !== undefined) lines.push(`Model: ${model}, reps: ${Math.max(0, ...Object.values(cases).map((data) => data.reps ?? 0))}`, '');
 	if (baseline !== undefined) lines.push(`Baseline: ${baseline}`, '');
 	else lines.push(NO_BASELINE_LINE, '');
-	const header = ['case', 'result', 'graders', 'tokens', 'time (ms)', 'review rounds', 'process failures', 'counters'];
+	const header = ['case', 'result', 'graders', 'tokens', 'time', 'review rounds', 'process failures', 'counters'];
 	if (comparison !== undefined) header.push('tokens diff', 'time diff', 'rounds diff', 'regression');
 	lines.push(`| ${header.join(' | ')} |`, `|${header.map(() => '---').join('|')}|`);
 	for (const [id, data] of Object.entries(cases)) {
@@ -252,8 +314,8 @@ export function buildSummary({ commit, baseline, model, cases, comparison }) {
 			id,
 			data.pass ? 'pass' : data.timedOut > 0 ? 'fail (timeout)' : data.incomplete > 0 ? 'fail (incomplete)' : 'fail',
 			graderCells(data.graders),
-			data.tokens ?? '-',
-			data.timeMs ?? '-',
+			formatTokens(data.tokens),
+			formatDuration(data.timeMs),
 			data.reviewRounds ?? '-',
 			(data.processFailures ?? []).join(', ') || '-',
 			data.counters === undefined
@@ -264,7 +326,12 @@ export function buildSummary({ commit, baseline, model, cases, comparison }) {
 		];
 		const diff = comparison?.[id];
 		if (comparison !== undefined) {
-			row.push(signed(diff?.tokensDelta), signed(diff?.timeMsDelta), signed(diff?.reviewRoundsDelta), diff?.regression ? 'REGRESSION' : '');
+			row.push(
+				signedFormat(diff?.tokensDelta, formatTokens),
+				signedFormat(diff?.timeMsDelta, formatDuration),
+				signed(diff?.reviewRoundsDelta),
+				diff?.regression ? 'REGRESSION' : '',
+			);
 		}
 		lines.push(`| ${row.join(' | ')} |`);
 	}
@@ -274,6 +341,7 @@ export function buildSummary({ commit, baseline, model, cases, comparison }) {
 		.filter(([, diff]) => diff.regression)
 		.map(([id]) => id);
 	lines.push('', regressed.length > 0 ? `Regression in: ${regressed.join(', ')}` : 'No regression.');
+	if (blocks !== undefined) lines.push(...metricsSections(blocks));
 	return `${lines.join('\n')}\n`;
 }
 
@@ -306,7 +374,15 @@ const MILLION = 1_000_000;
 
 export function formatTokens(count) {
 	if (count === null || count === undefined) return '-';
-	return `${(count / MILLION).toFixed(2).replace('.', ',')} M`;
+	if (Math.round(count / THOUSAND) >= THOUSAND) return `${(count / MILLION).toFixed(2)}M`;
+	if (Math.round(count) >= THOUSAND) return `${Math.round(count / THOUSAND)}k`;
+	return String(Math.round(count));
+}
+
+function signedFormat(value, format) {
+	if (value === null || value === undefined) return '-';
+	if (value === 0) return format(0);
+	return `${value > 0 ? '+' : '-'}${format(Math.abs(value))}`;
 }
 
 export function formatDuration(ms) {
@@ -314,7 +390,7 @@ export function formatDuration(ms) {
 	const totalSeconds = Math.round(ms / SECOND_MS);
 	const minutes = Math.floor(totalSeconds / SECONDS_PER_MINUTE);
 	const seconds = totalSeconds % SECONDS_PER_MINUTE;
-	return minutes > 0 ? `${minutes} m ${seconds} s` : `${seconds} s`;
+	return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`;
 }
 
 function percentDifference(deltaValue, current) {
@@ -679,13 +755,43 @@ function gradeBranch({ repo, entry, install }) {
 	}
 }
 
-function storedResults(resultsDir, caseId, reps, model) {
+function storedReps(resultsDir, caseId, reps, model) {
 	const caseDir = join(resultsDir, caseId);
 	if (!existsSync(caseDir)) return [];
 	return readdirSync(caseDir)
 		.filter((name) => Number(name.replace('rep-', '')) <= reps && existsSync(join(caseDir, name, 'result.json')))
-		.map((name) => JSON.parse(readFileSync(join(caseDir, name, 'result.json'), 'utf8')))
-		.filter((stored) => (stored.model ?? model) === model);
+		.map((name) => ({ dir: join(caseDir, name), result: JSON.parse(readFileSync(join(caseDir, name, 'result.json'), 'utf8')) }))
+		.filter(({ result }) => (result.model ?? model) === model);
+}
+
+function storedResults(resultsDir, caseId, reps, model) {
+	return storedReps(resultsDir, caseId, reps, model).map(({ result }) => result);
+}
+
+function measuredBlock(repDir, prices) {
+	const file = join(repDir, 'metrics.md');
+	if (!existsSync(file)) return null;
+	let block;
+	try {
+		block = parseRunMetrics(readFileSync(file, 'utf8'));
+	} catch (error) {
+		if (error instanceof RunMetricsError) return null;
+		throw error;
+	}
+	if (
+		block === null ||
+		block.tokens === undefined ||
+		!Array.isArray(block.tokens.byRoleModel) ||
+		block.tokens.unmeasuredReason !== null ||
+		estimateCost(block.tokens, prices) === null
+	)
+		return null;
+	return block;
+}
+
+function storedBlocks(resultsDir, caseIds, reps, model) {
+	const prices = readPrices();
+	return caseIds.flatMap((id) => storedReps(resultsDir, id, reps, model).map(({ dir }) => measuredBlock(dir, prices)));
 }
 
 function aggregateRun(mainDir, runId, caseIds, reps, model) {
@@ -739,6 +845,24 @@ export function findMainBaseline(history, model, excludeRunId) {
 	return history.findLast((entry) => entry.full && sameFamily(entry.model) && entry.runId !== excludeRunId);
 }
 
+function otherModelsOf(measured) {
+	const dominant = new Map();
+	for (const row of sumRoleModels(measured)) {
+		const current = dominant.get(row.role);
+		if (current === undefined || bucketTotal(row) > current.tokens) dominant.set(row.role, { model: row.model, tokens: bucketTotal(row) });
+	}
+	const leaderModel = dominant.get(LEADER_ROLE)?.model;
+	const others = {};
+	for (const [role, { model }] of [...dominant].sort(([a], [b]) => a.localeCompare(b))) {
+		if (model !== leaderModel) others[model] = [...(others[model] ?? []), role];
+	}
+	return Object.fromEntries(Object.entries(others).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function sumOf(values) {
+	return values.reduce((sum, value) => sum + (value ?? 0), 0);
+}
+
 export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
 	const resultsRoot = join(mainDir, 'results');
 	if (!existsSync(resultsRoot)) return [];
@@ -755,6 +879,9 @@ export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
 		if (Object.keys(aggregates).length === 0) continue;
 		const stored = Object.fromEntries(cases.map((id) => [id, storedResults(join(resultsRoot, runId), id, reps, model)]));
 		const passing = Object.fromEntries(Object.keys(aggregates).map((id) => [id, stored[id].filter((result) => result.pass === true).length]));
+		const allStored = Object.values(stored).flat();
+		const measured = storedBlocks(join(resultsRoot, runId), cases, reps, model).filter((block) => block !== null);
+		const prices = readPrices();
 		history.push({
 			runId,
 			date: runDate(runId),
@@ -767,13 +894,14 @@ export function buildHistory(mainDir, { onMain = defaultOnMain } = {}) {
 			tokens: medianOrNull(Object.values(aggregates).flatMap((aggregate) => (aggregate.tokens === null ? [] : [aggregate.tokens]))),
 			timeMs: medianOrNull(Object.values(aggregates).flatMap((aggregate) => (aggregate.timeMs === null ? [] : [aggregate.timeMs]))),
 			full: fullCases.every((id) => cases.includes(id)),
+			reviewRounds: sumOf(allStored.map((result) => result.reviewRounds)),
+			fixRounds: sumOf(allStored.map((result) => result.process?.counters?.fixRounds)),
+			costUsd: measured.length === 0 ? null : Math.round(sumOf(measured.map((block) => estimateCost(block.tokens, prices))) * PERCENT) / PERCENT,
+			measuredReps: measured.length,
+			otherModels: otherModelsOf(measured),
 		});
 	}
 	return history;
-}
-
-function formatMinutes(timeMs) {
-	return timeMs === null ? '-' : `${Math.round(timeMs / (SECOND_MS * SECONDS_PER_MINUTE))} min`;
 }
 
 function chartLabel(entry) {
@@ -795,15 +923,20 @@ function renderChart(title, labels, values) {
 export function renderHistorySection(history) {
 	const rows = history.map((entry) => {
 		const total = entry.cases.length * entry.reps;
-		const tokens = entry.tokens === null ? '-' : Math.round(entry.tokens / THOUSAND);
-		return `| ${entry.date} | ${entry.version} | ${entry.model} | ${entry.cases.length} x ${entry.reps} | ${entry.passingTotal}/${total} | ${tokens} | ${formatMinutes(entry.timeMs)} | ${entry.full ? 'yes' : 'no'} |`;
+		const cost = entry.costUsd === null ? '-' : `${entry.costUsd.toFixed(2)} (${entry.measuredReps}/${total})`;
+		const models =
+			Object.entries(entry.otherModels)
+				.map(([model, roles]) => `${model}: ${roles.join(', ')}`)
+				.join(' · ') || '-';
+		const date = `[${entry.date}](results/${entry.runId}/summary.md)`;
+		return `| ${date} | ${entry.version} | ${entry.model} | ${entry.cases.length} x ${entry.reps} | ${entry.passingTotal}/${total} | ${formatTokens(entry.tokens)} | ${formatDuration(entry.timeMs)} | ${entry.reviewRounds} | ${entry.fixRounds} | ${cost} | ${models} | ${entry.full ? 'yes' : 'no'} |`;
 	});
 	const lines = [
 		HISTORY_START,
 		'## History',
 		'',
-		'| Date | Version | Model | Cases x reps | Passing reps | Median tokens (k) | Median time | Full |',
-		'|------|---------|-------|--------------|--------------|-------------------|-------------|------|',
+		'| Date | Version | Model | Cases x reps | Passing reps | Median tokens | Median time | Review rounds | Fix rounds | Est. cost (USD) | Other models | Full |',
+		'|------|---------|-------|--------------|--------------|---------------|-------------|---------------|------------|-----------------|--------------|------|',
 		...rows,
 	];
 	const full = history.filter((entry) => entry.full);
@@ -875,7 +1008,17 @@ export async function gradeRun({ argv, ...direct }) {
 		}
 		const cases = aggregateRun(mainDir, runId, caseIds, reps, model);
 		const comparison = baselineCases === undefined ? undefined : compareToBaseline(cases, baselineCases);
-		writeFileSync(join(mainDir, 'results', runId, 'summary.md'), buildSummary({ commit: runId, baseline: baselineId, model, cases, comparison }));
+		writeFileSync(
+			join(mainDir, 'results', runId, 'summary.md'),
+			buildSummary({
+				commit: runId,
+				baseline: baselineId,
+				model,
+				cases,
+				comparison,
+				blocks: storedBlocks(join(mainDir, 'results', runId), caseIds, reps, model),
+			}),
+		);
 		writeHistory(mainDir, onMain);
 		pushMain(mainDir, `eval results ${runId}`);
 		process.stdout.write(formatTerminalSummary({ commit, baseline: baselineId, model, reps, cases, comparison }));
