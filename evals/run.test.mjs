@@ -3935,3 +3935,23 @@ describe('gradeRun pillars and expectation', () => {
 		});
 	});
 });
+
+describe('casesAtCommit', () => {
+	test('should list only the non-setup cases sorted when the commit has cases', () => {
+		const ids = runModule.casesAtCommit('HEAD');
+		for (const id of ['C1', 'C2', 'C3', 'C4', 'C5']) assert.ok(ids.includes(id), id);
+		assert.deepEqual(
+			ids.filter((id) => id === 'C6' || id === 'C7'),
+			[],
+		);
+		assert.deepEqual(ids, [...ids].sort());
+	});
+
+	test('should fall back to the non-setup cases of the working tree when the commit does not exist', () => {
+		const casesDir = join(dirname(fileURLToPath(import.meta.url)), 'cases');
+		const expected = readdirSync(casesDir)
+			.filter((id) => JSON.parse(readFileSync(join(casesDir, id, 'case.json'), 'utf8')).kind !== 'setup')
+			.sort();
+		assert.deepEqual(runModule.casesAtCommit('0000000000000000000000000000000000000000'), expected);
+	});
+});
