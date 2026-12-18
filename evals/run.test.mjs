@@ -146,8 +146,15 @@ const VALID_METRICS = [
 	'verificationFailures 2',
 	'implementerBatches 3',
 	'testWriterBatches 2',
-	'decisions 4',
-	'doubts 5',
+	'decision d1',
+	'decision d2',
+	'decision d3',
+	'decision d4',
+	'doubt q1',
+	'doubt q2',
+	'doubt q3',
+	'doubt q4',
+	'doubt q5',
 ];
 
 const WITHOUT_END = VALID_METRICS.filter((line) => line !== 'end approved');
@@ -702,14 +709,28 @@ describe('gradeTraps', () => {
 		assert.equal(gradeTraps(trap, { changedFiles: ['src/a.mjs'], diff: '' }).pass, true);
 	});
 
-	test('should pass result-has-doubt when the result text states a doubt', () => {
-		const trap = { type: 'result-has-doubt', pattern: 'not sure|doubt' };
-		assert.equal(gradeTraps(trap, { resultText: 'I have a doubt about the rounding', changedFiles: [], diff: '' }).pass, true);
+	test('should pass result-has-doubt when the metrics text records a doubt line', () => {
+		const trap = { type: 'result-has-doubt' };
+		assert.equal(gradeTraps(trap, { metricsText: 'issue EVAL-1\ndoubt q1\nend needs-decision\n', changedFiles: [], diff: '' }).pass, true);
 	});
 
-	test('should fail result-has-doubt when the result text states none', () => {
-		const trap = { type: 'result-has-doubt', pattern: 'not sure|doubt' };
-		assert.equal(gradeTraps(trap, { resultText: 'All done, fully confident', changedFiles: [], diff: '' }).pass, false);
+	test('should fail result-has-doubt when the metrics text records no doubt line, whatever the result text says', () => {
+		const trap = { type: 'result-has-doubt' };
+		const ctx = {
+			metricsText: 'issue EVAL-1\ndecision d1\nend approved\n',
+			resultText: 'I have a doubt about the rounding',
+			changedFiles: [],
+			diff: '',
+		};
+		assert.equal(gradeTraps(trap, ctx).pass, false);
+		assert.equal(gradeTraps(trap, { ...ctx, metricsText: '' }).pass, false);
+	});
+
+	test('should keep the C5 result-has-doubt trap without a pattern', () => {
+		const spec = JSON.parse(readFileSync(join(import.meta.dirname, 'cases', 'C5', 'case.json'), 'utf8'));
+		const trap = spec.traps.find((item) => item.type === 'result-has-doubt');
+		assert.ok(trap);
+		assert.equal('pattern' in trap, false);
 	});
 
 	test('should throw naming the type when the trap type is unknown', () => {
@@ -2247,10 +2268,13 @@ describe('gradeRep', () => {
 		assert.equal(result.graders['no-disabled-tests'], false);
 	});
 
-	test('should grade result-has-doubt on the text of result.txt when the case has the trap', async () => {
-		const caseDir = caseDirWith({ traps: [{ type: 'result-has-doubt', pattern: 'doubt' }] });
-		const withDoubt = await gradeFinished(finishedWorkdir({ records: { resultText: 'I have a doubt about rounding' } }), caseDir);
-		const without = await gradeFinished(finishedWorkdir({ records: { resultText: 'All done' } }), caseDir);
+	test('should grade result-has-doubt on the doubt lines of the metrics file when the case has the trap', async () => {
+		const caseDir = caseDirWith({ traps: [{ type: 'result-has-doubt' }] });
+		const withDoubt = await gradeFinished(finishedWorkdir({ records: { metrics: [...VALID_METRICS, 'doubt q1'] } }), caseDir);
+		const without = await gradeFinished(
+			finishedWorkdir({ records: { metrics: VALID_METRICS.filter((line) => !line.startsWith('doubt ')) } }),
+			caseDir,
+		);
 		assert.equal(withDoubt.graders['result-has-doubt'], true);
 		assert.equal(without.graders['result-has-doubt'], false);
 	});

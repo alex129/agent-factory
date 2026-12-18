@@ -200,16 +200,7 @@ describe('phase operations', () => {
 });
 
 describe('counters', () => {
-	const COUNTERS = [
-		'implementerBatches',
-		'testWriterBatches',
-		'reviewRounds',
-		'fixRounds',
-		'verificationFailures',
-		'decisions',
-		'doubts',
-		'followUps',
-	];
+	const COUNTERS = ['implementerBatches', 'testWriterBatches', 'reviewRounds', 'fixRounds', 'verificationFailures'];
 
 	test('should write 1 when a counter +1 runs and the counter has no line', () => {
 		for (const counter of COUNTERS) {
@@ -223,7 +214,7 @@ describe('counters', () => {
 	});
 
 	test('should write the latest value plus 1 when a counter +1 runs after earlier lines of the counter', () => {
-		const root = project(['issue FRE-58', 'implementerBatches 1', 'decisions 5', 'implementerBatches 2']);
+		const root = project(['issue FRE-58', 'implementerBatches 1', 'fixRounds 5', 'implementerBatches 2']);
 
 		run(root, 'implementerBatches+1');
 
@@ -233,9 +224,9 @@ describe('counters', () => {
 	test('should add 2 when the same counter +1 runs twice in one call', () => {
 		const root = project(['issue FRE-58']);
 
-		run(root, 'doubts+1', 'doubts+1');
+		run(root, 'fixRounds+1', 'fixRounds+1');
 
-		assert.deepEqual(linesOf(root).slice(1), ['doubts 1', 'doubts 2']);
+		assert.deepEqual(linesOf(root).slice(1), ['fixRounds 1', 'fixRounds 2']);
 	});
 
 	test('should write the given value when a counter =n runs', () => {
@@ -259,10 +250,22 @@ describe('counters', () => {
 	test('should refuse with exit 1 and write nothing when a counter value is not an integer', () => {
 		const root = project(['issue FRE-58']);
 
-		const result = run(root, 'decisions=many');
+		const result = run(root, 'fixRounds=many');
 
 		assert.equal(result.code, 1);
 		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should refuse with exit 1 and write nothing when a retired entry counter op runs', () => {
+		for (const op of ['decisions=1', 'doubts=1', 'followUps=1', 'decisions+1', 'doubts+1', 'followUps+1']) {
+			const root = project(['issue FRE-58']);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 1, op);
+			assert.match(result.stderr, /unknown/, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
+		}
 	});
 });
 
@@ -402,8 +405,8 @@ describe('end', () => {
 		assert.deepEqual(linesOf(root), [...IMPLEMENTING, ROUND_END]);
 	});
 
-	test('should refuse with exit 1, one reason naming needs-decision and write nothing when end=approved runs with the latest doubts above 0', () => {
-		const lines = [...IMPLEMENTING, ROUND_END, 'doubts 1'];
+	test('should refuse with exit 1, one reason naming needs-decision and write nothing when end=approved runs with an open Doubt', () => {
+		const lines = [...IMPLEMENTING, ROUND_END, 'doubt q1'];
 		const root = project(lines);
 
 		const result = run(root, 'end=approved');
@@ -414,8 +417,12 @@ describe('end', () => {
 		assert.deepEqual(linesOf(root), lines);
 	});
 
-	test('should accept end=approved when the latest doubts is 0 or there is no doubts line', () => {
-		for (const extra of [['doubts 0'], ['doubts 1', 'doubts 0'], []]) {
+	test('should accept end=approved when every Doubt is closed or there is no Doubt line', () => {
+		for (const extra of [
+			['doubt q1', 'close q1 answered'],
+			['doubt q1', 'doubt q2', 'close q2 resolved', 'close q1 answered'],
+			['decision d1', 'followup f1'],
+		]) {
 			const root = project([...IMPLEMENTING, ROUND_END, ...extra]);
 
 			const result = run(root, 'end=approved');
@@ -425,8 +432,8 @@ describe('end', () => {
 		}
 	});
 
-	test('should accept end=needs-decision when the latest doubts is above 0', () => {
-		const root = project([...IMPLEMENTING, ROUND_END, 'doubts 1']);
+	test('should accept end=needs-decision when a Doubt is open', () => {
+		const root = project([...IMPLEMENTING, ROUND_END, 'doubt q1']);
 
 		const result = run(root, 'end=needs-decision');
 
@@ -434,28 +441,29 @@ describe('end', () => {
 		assert.equal(linesOf(root).at(-1), 'end needs-decision');
 	});
 
-	test('should refuse end=approved when doubts=1 is written earlier in the same call', () => {
+	test('should refuse end=approved when a doubt op is written earlier in the same call', () => {
 		const lines = [...IMPLEMENTING, ROUND_END];
 		const root = project(lines);
+		writeFileSync(join(root, '.agent-runs', 'entry_q1.md'), 'doubt text\n');
 
-		const result = run(root, 'doubts=1', 'end=approved');
+		const result = run(root, 'doubt:q1', 'end=approved');
 
 		assert.equal(result.code, 1);
 		assert.match(result.stderr, /needs-decision/);
 		assert.deepEqual(linesOf(root), lines);
 	});
 
-	test('should accept end=approved when doubts=0 follows an earlier doubts 1 in the same call', () => {
-		const root = project([...IMPLEMENTING, ROUND_END, 'doubts 1']);
+	test('should accept end=approved when close:q1:answered runs earlier in the same call', () => {
+		const root = project([...IMPLEMENTING, ROUND_END, 'doubt q1']);
 
-		const result = run(root, 'doubts=0', 'end=approved');
+		const result = run(root, 'close:q1:answered', 'end=approved');
 
 		assert.equal(result.code, 0);
-		assert.deepEqual(linesOf(root).slice(-2), ['doubts 0', 'end approved']);
+		assert.deepEqual(linesOf(root).slice(-2), ['close q1 answered', 'end approved']);
 	});
 
-	test('should give the round end line reason when end=approved has open doubts and no round end line', () => {
-		const root = project([...IMPLEMENTING, 'doubts 1']);
+	test('should give the round end line reason when end=approved has an open Doubt and no round end line', () => {
+		const root = project([...IMPLEMENTING, 'doubt q1']);
 
 		const result = run(root, 'end=approved');
 
@@ -570,10 +578,10 @@ describe('check-end', () => {
 		assert.equal(run(root, 'check-end').code, 0);
 	});
 
-	test('should exit 2 when the latest end is approved and the latest doubts is above 0, whichever line comes first', () => {
+	test('should exit 2 when the latest end is approved and a Doubt is open, whichever line comes first', () => {
 		const cases = [
-			[...IMPLEMENTING, ROUND_END, 'doubts 1', 'end approved'],
-			[...IMPLEMENTING, ROUND_END, 'end approved', 'doubts 1'],
+			[...IMPLEMENTING, ROUND_END, 'doubt q1', 'end approved'],
+			[...IMPLEMENTING, ROUND_END, 'end approved', 'doubt q1'],
 		];
 		for (const lines of cases) {
 			const root = project(lines);
@@ -585,10 +593,10 @@ describe('check-end', () => {
 		}
 	});
 
-	test('should exit 0 when the latest end is needs-decision with open doubts or approved with doubts back to 0', () => {
+	test('should exit 0 when the latest end is needs-decision with an open Doubt or approved with every Doubt closed', () => {
 		const cases = [
-			[...IMPLEMENTING, ROUND_END, 'doubts 1', 'end needs-decision'],
-			[...IMPLEMENTING, ROUND_END, 'doubts 1', 'doubts 0', 'end approved'],
+			[...IMPLEMENTING, ROUND_END, 'doubt q1', 'end needs-decision'],
+			[...IMPLEMENTING, ROUND_END, 'doubt q1', 'close q1 answered', 'end approved'],
 		];
 		for (const lines of cases) {
 			const root = project(lines);
@@ -703,6 +711,182 @@ describe('check-run', () => {
 		run(root, 'check-run');
 
 		assert.deepEqual(linesOf(root), lines);
+	});
+});
+
+function entryPath(root, id) {
+	return join(root, '.agent-runs', `entry_${id}.md`);
+}
+
+function writeEntry(root, id) {
+	writeFileSync(entryPath(root, id), `entry ${id}\n`);
+}
+
+describe('entry register ops', () => {
+	test('should append the entry line when each register op runs with its entry file present', () => {
+		const cases = [
+			['decision:d1', 'd1', 'decision d1'],
+			['followup:f1', 'f1', 'followup f1'],
+			['doubt:q1', 'q1', 'doubt q1'],
+		];
+		for (const [op, id, line] of cases) {
+			const root = project(['issue FRE-58']);
+			writeEntry(root, id);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 0, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58', line], op);
+		}
+	});
+
+	test('should refuse with exit 1 and write nothing when the entry file is missing', () => {
+		for (const op of ['decision:d1', 'followup:f1', 'doubt:q1']) {
+			const root = project(['issue FRE-58']);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 1, op);
+			assert.match(result.stderr, /entry_/, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
+		}
+	});
+
+	test('should refuse with exit 1 and write nothing when the id is already registered', () => {
+		const cases = [
+			['decision:d1', 'decision d1', 'd1'],
+			['followup:f1', 'followup f1', 'f1'],
+			['doubt:q1', 'doubt q1', 'q1'],
+		];
+		for (const [op, existing, id] of cases) {
+			const root = project(['issue FRE-58', existing]);
+			writeEntry(root, id);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 1, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58', existing], op);
+		}
+	});
+
+	test('should refuse with exit 1 and write nothing when the id prefix is wrong for the op', () => {
+		const cases = [
+			['decision:q1', 'q1'],
+			['doubt:d1', 'd1'],
+			['followup:q1', 'q1'],
+			['followup:d1', 'd1'],
+		];
+		for (const [op, id] of cases) {
+			const root = project(['issue FRE-58']);
+			writeEntry(root, id);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 1, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
+		}
+	});
+});
+
+describe('entry close ops', () => {
+	const IMPLEMENTING = ['issue FRE-58', `plan start ${STAMP}`, `implement start ${STAMP}`];
+	const ROUND_END = `round 1 first end ${STAMP}`;
+
+	test('should append the close line when a Doubt or Follow-up closes with an allowed reason', () => {
+		const cases = [
+			['close:q1:answered', ['doubt q1'], 'close q1 answered'],
+			['close:q1:resolved', ['doubt q1'], 'close q1 resolved'],
+			['close:f1:fixed', ['followup f1'], 'close f1 fixed'],
+		];
+		for (const [op, registered, line] of cases) {
+			const root = project(['issue FRE-58', ...registered]);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 0, op);
+			assert.equal(linesOf(root).at(-1), line, op);
+		}
+	});
+
+	test('should refuse with exit 1 and write nothing when the close id is unknown', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'close:q9:answered');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /q9/);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should refuse with exit 1 and write nothing when the id is already closed', () => {
+		const lines = ['issue FRE-58', 'doubt q1', 'close q1 answered'];
+		const root = project(lines);
+
+		const result = run(root, 'close:q1:resolved');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), lines);
+	});
+
+	test('should refuse with exit 1 and write nothing when the close reason is not allowed for the id', () => {
+		const cases = [
+			['close:q1:fixed', 'doubt q1'],
+			['close:f1:answered', 'followup f1'],
+			['close:f1:resolved', 'followup f1'],
+			['close:q1:bogus', 'doubt q1'],
+			['close:d1:answered', 'decision d1'],
+			['close:d1:resolved', 'decision d1'],
+			['close:d1:fixed', 'decision d1'],
+		];
+		for (const [op, registered] of cases) {
+			const lines = ['issue FRE-58', registered];
+			const root = project(lines);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 1, op);
+			assert.deepEqual(linesOf(root), lines, op);
+		}
+	});
+
+	test('should refuse end=approved with an open Doubt and accept it when the Doubt closes in the same call', () => {
+		const lines = [...IMPLEMENTING, ROUND_END, 'doubt q1'];
+		const refused = project(lines);
+		assert.equal(run(refused, 'end=approved').code, 1);
+		assert.deepEqual(linesOf(refused), lines);
+
+		const accepted = project(lines);
+		const result = run(accepted, 'close:q1:answered', 'end=approved');
+
+		assert.equal(result.code, 0);
+		assert.deepEqual(linesOf(accepted).slice(-2), ['close q1 answered', 'end approved']);
+	});
+});
+
+describe('entry files and init', () => {
+	test('should remove the entry files when a fresh init runs', () => {
+		const root = project(['issue FRE-1']);
+		writeEntry(root, 'd1');
+		writeEntry(root, 'q1');
+		writeFileSync(join(root, '.agent-runs', 'notes.md'), 'keep\n');
+
+		run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.equal(existsSync(entryPath(root, 'd1')), false);
+		assert.equal(existsSync(entryPath(root, 'q1')), false);
+		assert.equal(existsSync(join(root, '.agent-runs', 'notes.md')), true);
+	});
+
+	test('should keep the entry files when init runs with --resume and let an id register over a kept file', () => {
+		const root = project(['issue FRE-1']);
+		writeEntry(root, 'q1');
+
+		run(root, 'init', '--resume', ...IDENTITY_ARGS);
+		const result = run(root, 'doubt:q1');
+
+		assert.equal(existsSync(entryPath(root, 'q1')), true);
+		assert.equal(result.code, 0);
+		assert.equal(linesOf(root).at(-1), 'doubt q1');
 	});
 });
 
