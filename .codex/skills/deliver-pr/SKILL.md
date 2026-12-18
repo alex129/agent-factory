@@ -10,7 +10,7 @@ The delivery of one block, from its commit list to a watched pull request. The `
 
 - The leader is cited as `leader.md` (its role body) or `deliver.md`, `review.md`, `verify.md` (its modules under `.codex/agent-modes/leader/`), by section.
 - **The summary** is the deliverer report's `### Delivery summary`, whose contents `.agent-factory/core/roles/deliverer.md` › Report Format defines. Every outcome to report goes into it.
-- Every fix of code or tests and every conflicted merge is a Handback (`.agent-factory/core/roles/deliverer.md` › Handback); a Doubt (with its Doubt block text) goes under `### Doubts` of the report instead.
+- Every fix of code or tests and every conflicted merge is a Handback (`.agent-factory/core/roles/deliverer.md` › Handback); a Doubt is posted on the pull request (Comments) and listed with its Doubt block text and comment link under `### Doubts` of the report instead.
 - On every relaunch the body follows the result file: its Summary and Rollback replace, add or remove the body's, in the same push.
 
 ## Inputs
@@ -23,7 +23,7 @@ From the result file and the leader's prompt:
 - **Push target**: the task branch. A harness-wired `claude/<slug>` branch (a remote session's, recorded only while fresh, or the `task-runner` routine's; `.codex/skills/task/SKILL.md` › Step 3.5) is the target and the task branch itself (`.codex/skills/task/SKILL.md` › Step 4), never renamed.
 - **Block verdict**: `APPROVED`, or an unapproved end with its reason (the stops `leader.md` › Orchestration Protocol › Present and record the plan lists). An unapproved end is delivered too, with its state first in the body (Pull request).
 
-**Protected branches.** When HEAD (`git rev-parse --abbrev-ref HEAD`) is `main` or `main`, or the push target is one of them or still `supplied by the caller`, the delivery stops before Push: nothing pushed, no pull request, and a Doubt naming the branch listed under `### Doubts` for the leader to register.
+**Protected branches.** When HEAD (`git rev-parse --abbrev-ref HEAD`) is `main` or `main`, or the push target is one of them or still `supplied by the caller`, the delivery stops before Push: nothing pushed, no pull request, and a Doubt naming the branch, only listed under `### Doubts` (no pull request to post it on) for the leader to register and print in chat.
 
 ## Resume
 
@@ -146,6 +146,7 @@ Four kinds of comment, the first three from the result file and the known-failur
   **Recommendation:** a) — <why>
   _Answer «a» or «b» in this thread._
   ```
+  The Doubts are those you found (the final run not launched or not finished, a denied command) and those the result file already lists. Before posting, list the pull request's comments and match each Doubt by its Title: one already posted is never posted again (a relaunch included). Each posted or matched comment's link goes under `### Doubts` of your report with the Doubt block text. The leader registers them (`deliver.md` › Delivery); you never run an entry op. Per › Unapproved block the pull request stays a draft while a Doubt is open.
   A Decision is never a comment, except the unapproved-end comment's listing of the unresolved findings.
 - The Follow-ups, if any, in ONE comment written in English, starting with `## Follow-ups pending your review`, each entry in exactly this shape:
   ```
