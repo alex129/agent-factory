@@ -817,7 +817,7 @@ describe('buildSummary', () => {
 		assert.equal(row['time (ms)'], undefined);
 	});
 
-	test('should keep the deltas columns raw and signed when a comparison is given', () => {
+	test('should format the tokens and time deltas signed and readable and keep the rounds delta plain when a comparison is given', () => {
 		const summary = buildSummary({
 			commit: 'abc123',
 			baseline: 'def456',
@@ -826,8 +826,39 @@ describe('buildSummary', () => {
 		});
 		const row = summaryRow(summary, 'C1');
 		assert.equal(row['tokens diff'], '+500');
-		assert.equal(row['time diff'], '-1000');
+		assert.equal(row['time diff'], '-1s');
 		assert.equal(row['rounds diff'], '+1');
+	});
+
+	test('should format large deltas readable when a comparison is given (Repro F1)', () => {
+		const summary = buildSummary({
+			commit: 'abc',
+			baseline: 'def',
+			cases: { C1: { pass: true, graders: {}, tokens: 900000, timeMs: 400000, reviewRounds: 1 } },
+			comparison: { C1: { regression: false, tokensDelta: 123456, timeMsDelta: 30000, reviewRoundsDelta: 0 } },
+		});
+		const row = summaryRow(summary, 'C1');
+		assert.equal(row['tokens diff'], '+123k');
+		assert.equal(row['time diff'], '+30s');
+	});
+
+	test('should format negative, zero and null deltas when a comparison is given', () => {
+		const summary = buildSummary({
+			commit: 'abc',
+			baseline: 'def',
+			cases: {
+				C1: { pass: true, graders: {}, tokens: 1, timeMs: 1, reviewRounds: 1 },
+				C2: { pass: true, graders: {}, tokens: 1, timeMs: 1, reviewRounds: 1 },
+			},
+			comparison: {
+				C1: { regression: false, tokensDelta: -123456, timeMsDelta: 65000, reviewRoundsDelta: 0 },
+				C2: { regression: false, tokensDelta: 0, timeMsDelta: 0, reviewRoundsDelta: 0 },
+			},
+		});
+		assert.equal(summaryRow(summary, 'C1')['tokens diff'], '-123k');
+		assert.equal(summaryRow(summary, 'C1')['time diff'], '+1m 05s');
+		assert.equal(summaryRow(summary, 'C2')['tokens diff'], '0');
+		assert.equal(summaryRow(summary, 'C2')['time diff'], '0s');
 	});
 
 	test('should mark the regression when a baseline is given and a case regressed', () => {
@@ -963,6 +994,15 @@ describe('formatTokens', () => {
 
 	test('should show millions with two decimals when the count is a million or more', () => {
 		assert.equal(runModule.formatTokens(3281432), '3.28M');
+	});
+
+	test('should roll over to millions when rounding reaches a thousand thousands', () => {
+		assert.equal(runModule.formatTokens(999500), '1.00M');
+		assert.equal(runModule.formatTokens(999999), '1.00M');
+	});
+
+	test('should roll over to thousands when rounding reaches a thousand', () => {
+		assert.equal(runModule.formatTokens(999.5), '1k');
 	});
 
 	test('should show a dash when the count is null or undefined', () => {
@@ -2826,6 +2866,26 @@ describe('buildHistory', () => {
 		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
 		assert.equal(entry.costUsd, 3.23);
 		assert.equal(entry.measuredReps, 2);
+	});
+
+	test('should count the reps with a v2 block or a v4 block without byRoleModel as unmeasured when it builds an entry', () => {
+		const root = tempDir('history-oldblocks-');
+		const runId = '0123456789ab-20260101000500';
+		const blockText = (block) => `# run metrics\n\n<!-- run-metrics ${JSON.stringify(block)} -->\n`;
+		const v2 = blockText({ v: 2, phases: phasesOf() });
+		const v4 = blockText({
+			v: 4,
+			phases: phasesOf(),
+			tokens: { total: tokenBucket(500_000, 0), byRole: null, byModel: null, unmeasuredReason: null },
+		});
+		stageHistoryRun(root, runId, {
+			cases: ['C1'],
+			reps: 3,
+			results: { C1: [{ metrics: v2 }, { metrics: v4 }, { metrics: measuredMetrics([roleRow('leader', 'sonnet', 1_000_000)]) }] },
+		});
+		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		assert.equal(entry.measuredReps, 1);
+		assert.equal(entry.costUsd, 2);
 	});
 
 	test('should give a null cost, no measured reps and no other models when no rep is measured', () => {

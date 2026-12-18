@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { loadProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
 import { parseMetricsFile } from '../scripts/run-metrics-block.mjs';
 import { RunMetricsError, estimateCost, parseRunMetrics, median as sortedMedian } from '../scripts/run-metrics.mjs';
-import { PHASES, bucketCost, bucketTotal, priceOf } from '../scripts/run-metrics-tokens.mjs';
+import { PHASES, bucketCost, bucketTotal, bucketsBy, priceOf } from '../scripts/run-metrics-tokens.mjs';
 
 export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt'];
 
@@ -239,7 +239,6 @@ function graderCells(graders) {
 		.join(', ');
 }
 
-const TOKEN_FIELDS = ['input', 'output', 'cacheRead', 'cacheCreation'];
 const LEADER_ROLE = 'leader';
 
 function readPrices() {
@@ -247,16 +246,11 @@ function readPrices() {
 }
 
 function sumRoleModels(blocks) {
-	const sums = new Map();
-	for (const block of blocks.filter((candidate) => candidate !== null)) {
-		for (const row of block.tokens.byRoleModel) {
-			const key = `${row.role}\u0000${row.model}`;
-			const sum = sums.get(key) ?? { role: row.role, model: row.model, ...Object.fromEntries(TOKEN_FIELDS.map((field) => [field, 0])) };
-			for (const field of TOKEN_FIELDS) sum[field] += row[field] ?? 0;
-			sums.set(key, sum);
-		}
-	}
-	return [...sums.values()];
+	const rows = blocks.filter((candidate) => candidate !== null).flatMap((block) => block.tokens.byRoleModel);
+	return Object.entries(bucketsBy(rows, (row) => `${row.role}\u0000${row.model}`)).map(([key, bucket]) => {
+		const [role, model] = key.split('\u0000');
+		return { role, model, ...bucket };
+	});
 }
 
 function byRoleLines(blocks, prices) {
@@ -332,7 +326,12 @@ export function buildSummary({ commit, baseline, model, cases, comparison, block
 		];
 		const diff = comparison?.[id];
 		if (comparison !== undefined) {
-			row.push(signed(diff?.tokensDelta), signed(diff?.timeMsDelta), signed(diff?.reviewRoundsDelta), diff?.regression ? 'REGRESSION' : '');
+			row.push(
+				signedFormat(diff?.tokensDelta, formatTokens),
+				signedFormat(diff?.timeMsDelta, formatDuration),
+				signed(diff?.reviewRoundsDelta),
+				diff?.regression ? 'REGRESSION' : '',
+			);
 		}
 		lines.push(`| ${row.join(' | ')} |`);
 	}
@@ -375,9 +374,15 @@ const MILLION = 1_000_000;
 
 export function formatTokens(count) {
 	if (count === null || count === undefined) return '-';
-	if (count >= MILLION) return `${(count / MILLION).toFixed(2)}M`;
-	if (count >= THOUSAND) return `${Math.round(count / THOUSAND)}k`;
+	if (Math.round(count / THOUSAND) >= THOUSAND) return `${(count / MILLION).toFixed(2)}M`;
+	if (Math.round(count) >= THOUSAND) return `${Math.round(count / THOUSAND)}k`;
 	return String(Math.round(count));
+}
+
+function signedFormat(value, format) {
+	if (value === null || value === undefined) return '-';
+	if (value === 0) return format(0);
+	return `${value > 0 ? '+' : '-'}${format(Math.abs(value))}`;
 }
 
 export function formatDuration(ms) {
@@ -773,7 +778,14 @@ function measuredBlock(repDir, prices) {
 		if (error instanceof RunMetricsError) return null;
 		throw error;
 	}
-	if (block === null || block.tokens.unmeasuredReason !== null || estimateCost(block.tokens, prices) === null) return null;
+	if (
+		block === null ||
+		block.tokens === undefined ||
+		!Array.isArray(block.tokens.byRoleModel) ||
+		block.tokens.unmeasuredReason !== null ||
+		estimateCost(block.tokens, prices) === null
+	)
+		return null;
 	return block;
 }
 
