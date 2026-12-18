@@ -607,6 +607,105 @@ describe('check-end', () => {
 	});
 });
 
+function gitProject(branch, lines) {
+	const root = project(lines);
+	for (const args of [
+		['init', '-q'],
+		['commit', '-q', '--allow-empty', '-m', 'initial'],
+		['checkout', '-q', '-b', branch],
+	]) {
+		const result = spawnSync('git', ['-c', 'user.name=tester', '-c', 'user.email=tester@example.test', '-c', 'commit.gpgsign=false', ...args], {
+			cwd: root,
+			encoding: 'utf8',
+		});
+		assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+	}
+	return root;
+}
+
+describe('init branch line', () => {
+	test('should write the branch line after the identity lines and before plan start when init runs in a repository', () => {
+		const root = gitProject('feature-x');
+
+		run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.deepEqual(linesOf(root).slice(-3), ['harnessVersion abc1234', 'branch feature-x', `plan start ${STAMP}`]);
+	});
+
+	test('should write the branch line last when init runs in a repository with --resume', () => {
+		const root = gitProject('feature-x');
+
+		run(root, 'init', '--resume', ...IDENTITY_ARGS);
+
+		assert.deepEqual(linesOf(root).slice(-2), ['harnessVersion abc1234', 'branch feature-x']);
+	});
+
+	test('should write no branch line when init runs outside a repository', () => {
+		const root = project();
+
+		run(root, 'init', ...IDENTITY_ARGS);
+		run(root, 'init', '--resume', ...IDENTITY_ARGS);
+
+		assert.ok(!linesOf(root).some((line) => line.startsWith('branch ')));
+	});
+
+	test('should print the metrics file path on stdout when init succeeds', () => {
+		const root = gitProject('feature-x');
+
+		const result = run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0);
+		assert.equal(result.stdout.trim(), 'wrote .agent-runs/metrics_none.md');
+	});
+});
+
+describe('check-run', () => {
+	test('should exit 0 when the record belongs to the current branch', () => {
+		const root = gitProject('feature-x', ['issue FRE-58', 'branch feature-x']);
+
+		assert.equal(run(root, 'check-run').code, 0);
+	});
+
+	test('should exit 0 when the record has no branch line', () => {
+		const root = gitProject('feature-x', ['issue FRE-58']);
+
+		assert.equal(run(root, 'check-run').code, 0);
+	});
+
+	test('should exit 2 with a reason naming the file when the record is missing', () => {
+		const root = gitProject('feature-x');
+
+		const result = run(root, 'check-run');
+
+		assert.equal(result.code, 2);
+		assert.match(result.stderr, /metrics_none\.md/);
+	});
+
+	test('should exit 2 with a reason naming the file when the record belongs to another branch', () => {
+		const root = gitProject('feature-x', ['issue FRE-58', 'branch other-branch']);
+
+		const result = run(root, 'check-run');
+
+		assert.equal(result.code, 2);
+		assert.match(result.stderr, /metrics_none\.md/);
+	});
+
+	test('should ignore the end lines when the record belongs to the current branch', () => {
+		const root = gitProject('feature-x', ['issue FRE-58', 'branch feature-x', `implement start ${STAMP}`, 'end approved']);
+
+		assert.equal(run(root, 'check-run').code, 0);
+	});
+
+	test('should write nothing when check-run runs', () => {
+		const lines = ['issue FRE-58', 'branch other-branch'];
+		const root = gitProject('feature-x', lines);
+
+		run(root, 'check-run');
+
+		assert.deepEqual(linesOf(root), lines);
+	});
+});
+
 describe('command line', () => {
 	test('should append a stamped line and exit 0 when the script runs as a command in the project', () => {
 		const root = project(['issue FRE-58']);

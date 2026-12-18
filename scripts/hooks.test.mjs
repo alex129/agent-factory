@@ -3309,13 +3309,12 @@ test('the claude build renders a role hook entry with arguments as the script pa
 	try {
 		const rolesPath = join(root, 'agent-factory', 'roles.yaml');
 		const roles = readFileSync(rolesPath, 'utf8');
-		assert.ok(roles.includes(`hooks: [${TEST_WRITER_ROLE_HOOK}]`), 'fixture roles gives the test-writer its role hook');
-		writeFileSync(
-			rolesPath,
-			roles.replace(`hooks: [${TEST_WRITER_ROLE_HOOK}]`, `hooks: [${TEST_WRITER_ROLE_HOOK}, "block-verification  extra second"]`),
-		);
+		const testWriterHooks = `"require-run-record", ${TEST_WRITER_ROLE_HOOK}`;
+		assert.ok(roles.includes(`hooks: [${testWriterHooks}]`), 'fixture roles gives the test-writer its role hooks');
+		writeFileSync(rolesPath, roles.replace(`hooks: [${testWriterHooks}]`, `hooks: [${testWriterHooks}, "block-verification  extra second"]`));
 
 		assert.deepEqual(frontmatterHookCommands(builtAgent(root, 'test-writer')), [
+			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-run-record.sh',
 			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-unscoped-runs.sh test-writer',
 			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-verification.sh extra second',
 		]);
@@ -3547,6 +3546,140 @@ test('the claude build should wire block-test-writes into the implementer frontm
 		false,
 		`test-writer hook commands carry ${TEST_WRITES_HOOK_COMMAND_SUFFIX}`,
 	);
+});
+
+test('the claude build should wire require-run-record into the implementer and the test-writer frontmatter', () => {
+	for (const role of ['implementer', 'test-writer']) {
+		const commands = frontmatterHookCommands(builtAgent(repoRoot, role));
+		assert.ok(
+			commands.some((command) => command.endsWith('.agent-factory/core/hooks/require-run-record.sh')),
+			`${role} hook commands lack require-run-record.sh: ${commands.join(', ')}`,
+		);
+	}
+});
+
+const RUN_RECORD_BLOCK_MESSAGE =
+	'Blocked: no run record for this branch (.agent-runs/metrics_none.md is missing or belongs to another branch), so no code can be written. Reply blocked naming the missing run record; the leader starts it with node .agent-factory/bin/run-state.mjs init (leader step 1) and relaunches you.';
+
+function gitIn(root, ...args) {
+	const result = spawnSync('git', ['-c', 'user.name=tester', '-c', 'user.email=tester@example.test', '-c', 'commit.gpgsign=false', ...args], {
+		cwd: root,
+		encoding: 'utf8',
+	});
+	assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+}
+
+function runRecordProject({ record = 'none', branch = 'feature-x' } = {}) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'run-record-')));
+	mkdirSync(join(root, '.agent-runs'), { recursive: true });
+	mkdirSync(join(root, '.agent-factory', 'bin'), { recursive: true });
+	copyFileSync(join(PACKAGE_DIR, 'scripts', 'run-state.mjs'), join(root, '.agent-factory', 'bin', 'run-state.mjs'));
+	writeFileSync(join(root, '.agent-factory', 'binding.json'), JSON.stringify({ code_roots: ['apps/'] }));
+	gitIn(root, 'init', '-q');
+	gitIn(root, 'commit', '-q', '--allow-empty', '-m', 'initial');
+	gitIn(root, 'checkout', '-q', '-b', branch);
+	if (record !== 'none') {
+		const recorded = record === 'current' ? branch : 'other-branch';
+		writeFileSync(join(root, '.agent-runs', 'metrics_none.md'), `issue FRE-66\nbranch ${recorded}\n`);
+	}
+	return { root };
+}
+
+function withRunRecordProject(options, check) {
+	const project = runRecordProject(options);
+	try {
+		check(project);
+	} finally {
+		rmSync(project.root, { recursive: true, force: true });
+	}
+}
+
+function runRunRecord(project, payload) {
+	return runHook('require-run-record.sh', { cwd: project.root, ...payload }, { ...process.env, CLAUDE_PROJECT_DIR: project.root });
+}
+
+function runRecordWrites(root) {
+	return [
+		['Write apps/x.ts', fileToolPayload('Write', 'apps/x.ts')],
+		['Write README.md', fileToolPayload('Write', 'README.md')],
+		['NotebookEdit outside .agent-runs', fileToolPayload('NotebookEdit', 'notes/n.ipynb')],
+		['Edit with an absolute path under apps', fileToolPayload('Edit', join(root, 'apps', 'x.ts'))],
+		['Bash redirect into apps', { tool_name: 'Bash', ...bash('printf x > apps/x.ts') }],
+		['apply_patch update of apps/x.ts', { tool_name: 'apply_patch', ...patch(updatePatch('apps/x.ts')) }],
+	];
+}
+
+const RUN_RECORD_READS = () => [
+	['Write under .agent-runs', fileToolPayload('Write', '.agent-runs/impl_x.md')],
+	['Bash read of apps/x.ts', { tool_name: 'Bash', ...bash('cat apps/x.ts') }],
+];
+
+test('require-run-record should block every write outside .agent-runs with the run-state init message when the project has no run record', () => {
+	withRunRecordProject({ record: 'none' }, (project) => {
+		for (const [label, payload] of runRecordWrites(project.root)) {
+			const result = runRunRecord(project, payload);
+
+			assert.equal(result.code, BLOCK, label);
+			assert.equal(result.stderr.trim(), RUN_RECORD_BLOCK_MESSAGE, label);
+		}
+	});
+});
+
+test('require-run-record should allow a write under .agent-runs and a Bash read when the project has no run record', () => {
+	withRunRecordProject({ record: 'none' }, (project) => {
+		for (const [label, payload] of RUN_RECORD_READS()) {
+			assert.equal(runRunRecord(project, payload).code, ALLOW, label);
+		}
+	});
+});
+
+test('require-run-record should allow every write when the run record belongs to the current branch', () => {
+	withRunRecordProject({ record: 'current' }, (project) => {
+		for (const [label, payload] of [...runRecordWrites(project.root), ...RUN_RECORD_READS()]) {
+			const result = runRunRecord(project, payload);
+
+			assert.equal(result.code, ALLOW, label);
+			assert.equal(result.stderr, '', label);
+		}
+	});
+});
+
+test('require-run-record should block every write outside .agent-runs when the run record belongs to another branch', () => {
+	withRunRecordProject({ record: 'other' }, (project) => {
+		for (const [label, payload] of runRecordWrites(project.root)) {
+			const result = runRunRecord(project, payload);
+
+			assert.equal(result.code, BLOCK, label);
+			assert.match(result.stderr, /run-state\.mjs init/, label);
+		}
+	});
+});
+
+function runRecordDispatch(project, agentType, payload) {
+	const result = spawnSync('bash', [join(hooksDir, 'codex-dispatch.sh')], {
+		input: JSON.stringify({ agent_type: agentType, cwd: project.root, ...payload }),
+		encoding: 'utf8',
+		cwd: project.root,
+		env: { ...process.env, CLAUDE_PROJECT_DIR: project.root },
+	});
+	return { code: result.status, stderr: result.stderr };
+}
+
+test('codex-dispatch should run require-run-record for the implementer and the test-writer', () => {
+	const write = fileToolPayload('Write', 'apps/x.ts');
+	withRunRecordProject({ record: 'none' }, (project) => {
+		for (const role of ['implementer', 'test-writer']) {
+			const result = runRecordDispatch(project, role, write);
+
+			assert.equal(result.code, BLOCK, `${role}: no record`);
+			assert.match(result.stderr, /run-state\.mjs init/, `${role}: no record`);
+		}
+	});
+	withRunRecordProject({ record: 'current' }, (project) => {
+		for (const role of ['implementer', 'test-writer']) {
+			assert.equal(runRecordDispatch(project, role, write).code, ALLOW, `${role}: current record`);
+		}
+	});
 });
 
 test('block-test-writes should block a Bash write when its redirect is glued, appends or carries stderr onto a test path', () => {
@@ -5670,7 +5803,8 @@ test('require-end lets the stop through when the transcript never mentions metri
 	});
 });
 
-const RUN_STATE_REFUSING = "process.stderr.write('stand-in check-end refusal\\n'); process.exitCode = 2;\n";
+const RUN_STATE_REFUSING =
+	"if (process.argv[2] === 'check-run') process.exitCode = 0;\nelse { process.stderr.write('stand-in check-end refusal\\n'); process.exitCode = 2; }\n";
 const RUN_STATE_ACCEPTING = 'process.exitCode = 0;\n';
 
 test('require-end blocks with exit 2 and the check-end reason when check-end exits 2 although the end line has its evidence', () => {
@@ -5692,12 +5826,47 @@ test('require-end lets the stop through when check-end exits 0 although the end 
 });
 
 test('require-end calls check-end of the bundled run-state.mjs with the check-end argument when an end line exists', () => {
-	const argvEcho = "process.stderr.write(`argv:${process.argv.slice(2).join(',')}\\n`); process.exitCode = 2;\n";
+	const argvEcho =
+		"if (process.argv[2] === 'check-run') process.exitCode = 0;\nelse { process.stderr.write(`argv:${process.argv.slice(2).join(',')}\\n`); process.exitCode = 2; }\n";
 	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'end approved'], runState: argvEcho }, (project) => {
 		const result = runRequireEnd(project);
 
 		assert.equal(result.code, 2);
 		assert.ok(result.stderr.includes('argv:check-end'), 'check-end is the argument');
+	});
+});
+
+function commitRequireEndRepository(project, branch) {
+	gitIn(project.root, 'init', '-q');
+	gitIn(project.root, 'commit', '-q', '--allow-empty', '-m', 'initial');
+	gitIn(project.root, 'checkout', '-q', '-b', branch);
+}
+
+test('require-end lets the stop through when the open run record belongs to another branch', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_OPEN, 'branch other-branch'] }, (project) => {
+		commitRequireEndRepository(project, 'feature-x');
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 0);
+		assert.equal(result.stderr, '');
+	});
+});
+
+test('require-end blocks an open run record of the current branch', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_OPEN, 'branch feature-x'] }, (project) => {
+		commitRequireEndRepository(project, 'feature-x');
+
+		assert.equal(runRequireEnd(project).code, 2);
+	});
+});
+
+test('require-end runs check-run before check-end when an end line exists', () => {
+	const recorder = "import { appendFileSync } from 'node:fs';\nappendFileSync('calls.log', process.argv[2] + '\\n');\nprocess.exitCode = 0;\n";
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'end approved'], runState: recorder }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 0);
+		assert.equal(readFileSync(join(project.root, 'calls.log'), 'utf8'), 'check-run\ncheck-end\n');
 	});
 });
 
