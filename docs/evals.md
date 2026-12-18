@@ -37,7 +37,7 @@ The rep branch therefore shares its history and its generated harness files with
 
 The `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
 
-`node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`; it also rebuilds `results/history.json` and the history section (table and charts) of the `README.md` of `main`.
+`node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`; it also rebuilds `results/history.json` and the history section (table and charts) of the `README.md` of `main`; the history lists only runs whose commit is in `main`.
 
 ## Setup cases
 
@@ -75,7 +75,7 @@ From the package root, with `git` authenticated against the eval repo and `pnpm`
 
 ```bash
 node evals/run.mjs prepare --commit <ref> [--cases C1,C3] [--reps 3] [--model <id>] [--repo <git url>]
-node evals/run.mjs grade --run <id> [--baseline <run id>] [--repo <git url>]
+node evals/run.mjs grade --run <id> [--baseline <run id|main>] [--repo <git url>]
 ```
 
 `prepare` options:
@@ -95,10 +95,22 @@ The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints it and t
 | Option | Default | Effect |
 |---|---|---|
 | `--run <id>` | required | The run to grade, read from `runs/<id>/plan.json` |
-| `--baseline <run id>` | none | Compare against the stored results of another run (grade it first); a case that passed there and fails now is a `REGRESSION` |
+| `--baseline <run id\|main>` | none | Compare against the stored results of another run (grade it first); `main` is the latest full run of the same model on `main`, and grades without baseline when there is none; a case that passed there and fails now is a `REGRESSION` |
 | `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
-Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`.
+Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`, listing only runs whose commit is in `main`.
+
+## In GitHub Actions
+
+The workflow `Evals` (`.github/workflows/evals.yml`) runs `prepare`, the 15 reps (C1 to C5, 3 each, one job per rep, in parallel) and `grade`, then comments `summary.md` on the pull request with a link to it in the eval repo.
+
+- Launch: add the label `run-evals` to a pull request, or dispatch the workflow by hand with the optional input `pr`. Without `pr`, a dispatch evaluates `main` and posts no comment.
+- Secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `HARNESS_EVALS_APP_ID` and `HARNESS_EVALS_APP_KEY`. The GitHub App is installed only on `alex129/harness-evals`, with `Contents: read and write`.
+- The reps use the quota of the Claude subscription behind `CLAUDE_CODE_OAUTH_TOKEN`.
+- The check is informative: no step turns its job red, and the deliverer only watches `Tests`.
+- One batch at a time: the workflow runs under one concurrency group, so a second launch waits.
+- Minutes: each of the 15 jobs is billed separately, rounded up to the minute, plus its setup. The Free plan gives 2000 min/month. The C1 rep of the spike took 2 min 11 s; the real cost per batch is measured on the first run.
+- A dispatch on a pull request older than this change fails in `grade` (`no stored results for baseline main`): rebase that pull request on `main` first.
 
 The agent-free check of the core against the fixture is:
 
