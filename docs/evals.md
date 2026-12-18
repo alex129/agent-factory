@@ -2,7 +2,7 @@
 
 The evals measure the whole flow, not a single prompt: they run the `leader` on fixed tasks in a reference project with real agents, then grade the result and the process. Use them to compare a change to the core against a baseline before releasing it.
 
-> Evals run real agent sessions in the cloud, one per repetition, and consume model tokens. The package tests (`pnpm test`) do not run them.
+> Evals run real agent sessions, one per repetition (`/task` batches in GitHub Actions, see [In GitHub Actions](#in-github-actions)), and consume model tokens. The package tests (`pnpm test`) do not run them.
 
 ## What is in the package
 
@@ -35,7 +35,7 @@ The cases:
 
 The rep branch therefore shares its history and its generated harness files with `main`. A `prepare` moves the harness on `main`, so run it only when no other run's rep sessions are still pending.
 
-The `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
+For `/setup` cases, the `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`; `/task` batches go through the `Evals` workflow. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
 
 `node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`; it also rebuilds `results/history.json` and the history section (table and charts) of the `README.md` of `main`; the history lists only runs whose commit is in `main`.
 
@@ -71,7 +71,7 @@ Each rep ends in one of three states: `complete` (the `end` line of `metrics_non
 
 ## Running them
 
-From the package root, with `git` authenticated against the eval repo and `pnpm` available. Normally the `harness-eval` skill runs both commands; by hand:
+From the package root, with `git` authenticated against the eval repo and `pnpm` available. `/task` batches run through the `Evals` workflow (see below); the CLI stays usable by hand:
 
 ```bash
 node evals/run.mjs prepare --commit <ref> [--cases C1,C3] [--reps 3] [--model <id>] [--repo <git url>]
@@ -106,7 +106,8 @@ The workflow `Evals` (`.github/workflows/evals.yml`) runs `prepare`, the 15 reps
 
 - Launch: add the label `run-evals` to a pull request, or dispatch the workflow by hand with the optional input `pr`. Without `pr`, a dispatch evaluates `main` and posts no comment.
 - Secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `HARNESS_EVALS_APP_ID` and `HARNESS_EVALS_APP_KEY`. The GitHub App is installed only on `alex129/harness-evals`, with `Contents: read and write`.
-- The per-rep prompt lives in `evals/prompt.txt`, shared by the workflow and the `harness-eval` skill.
+- The per-rep prompt lives in `evals/prompt.txt`, read only by the workflow.
+- Batches run in cloud sessions are not comparable with Actions batches (a cloud session carries a much larger system context than `claude -p`), so baselines come only from Actions runs on `main`.
 - The reps use the quota of the Claude subscription behind `CLAUDE_CODE_OAUTH_TOKEN`.
 - The check is informative: no step turns its job red, and the deliverer only watches `Tests`.
 - One batch at a time: the workflow runs under one concurrency group, so a second launch waits. GitHub keeps only one pending run per concurrency group: a third launch cancels the waiting one, and its PR must be relabelled (remove and add `run-evals`) or dispatched again.

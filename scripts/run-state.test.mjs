@@ -402,6 +402,67 @@ describe('end', () => {
 		assert.deepEqual(linesOf(root), [...IMPLEMENTING, ROUND_END]);
 	});
 
+	test('should refuse with exit 1, one reason naming needs-decision and write nothing when end=approved runs with the latest doubts above 0', () => {
+		const lines = [...IMPLEMENTING, ROUND_END, 'doubts 1'];
+		const root = project(lines);
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /needs-decision/);
+		assert.equal(result.stderr.trimEnd().includes('\n'), false);
+		assert.deepEqual(linesOf(root), lines);
+	});
+
+	test('should accept end=approved when the latest doubts is 0 or there is no doubts line', () => {
+		for (const extra of [['doubts 0'], ['doubts 1', 'doubts 0'], []]) {
+			const root = project([...IMPLEMENTING, ROUND_END, ...extra]);
+
+			const result = run(root, 'end=approved');
+
+			assert.equal(result.code, 0, extra.join());
+			assert.equal(linesOf(root).at(-1), 'end approved', extra.join());
+		}
+	});
+
+	test('should accept end=needs-decision when the latest doubts is above 0', () => {
+		const root = project([...IMPLEMENTING, ROUND_END, 'doubts 1']);
+
+		const result = run(root, 'end=needs-decision');
+
+		assert.equal(result.code, 0);
+		assert.equal(linesOf(root).at(-1), 'end needs-decision');
+	});
+
+	test('should refuse end=approved when doubts=1 is written earlier in the same call', () => {
+		const lines = [...IMPLEMENTING, ROUND_END];
+		const root = project(lines);
+
+		const result = run(root, 'doubts=1', 'end=approved');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /needs-decision/);
+		assert.deepEqual(linesOf(root), lines);
+	});
+
+	test('should accept end=approved when doubts=0 follows an earlier doubts 1 in the same call', () => {
+		const root = project([...IMPLEMENTING, ROUND_END, 'doubts 1']);
+
+		const result = run(root, 'doubts=0', 'end=approved');
+
+		assert.equal(result.code, 0);
+		assert.deepEqual(linesOf(root).slice(-2), ['doubts 0', 'end approved']);
+	});
+
+	test('should give the round end line reason when end=approved has open doubts and no round end line', () => {
+		const root = project([...IMPLEMENTING, 'doubts 1']);
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(result.code, 1);
+		assert.doesNotMatch(result.stderr, /needs-decision/);
+	});
+
 	test('should count a counter line written earlier in the same call when end=early follows it', () => {
 		const root = project(IMPLEMENTING);
 
@@ -507,6 +568,33 @@ describe('check-end', () => {
 		const root = project([...IMPLEMENTING, 'end approved', ROUND_END, 'end approved']);
 
 		assert.equal(run(root, 'check-end').code, 0);
+	});
+
+	test('should exit 2 when the latest end is approved and the latest doubts is above 0, whichever line comes first', () => {
+		const cases = [
+			[...IMPLEMENTING, ROUND_END, 'doubts 1', 'end approved'],
+			[...IMPLEMENTING, ROUND_END, 'end approved', 'doubts 1'],
+		];
+		for (const lines of cases) {
+			const root = project(lines);
+
+			const result = run(root, 'check-end');
+
+			assert.equal(result.code, 2, lines.join(' | '));
+			assert.match(result.stderr, /needs-decision/, lines.join(' | '));
+		}
+	});
+
+	test('should exit 0 when the latest end is needs-decision with open doubts or approved with doubts back to 0', () => {
+		const cases = [
+			[...IMPLEMENTING, ROUND_END, 'doubts 1', 'end needs-decision'],
+			[...IMPLEMENTING, ROUND_END, 'doubts 1', 'doubts 0', 'end approved'],
+		];
+		for (const lines of cases) {
+			const root = project(lines);
+
+			assert.equal(run(root, 'check-end').code, 0, lines.join(' | '));
+		}
 	});
 
 	test('should write nothing when check-end runs', () => {
