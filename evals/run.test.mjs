@@ -2454,3 +2454,358 @@ describe('main subcommands', () => {
 		);
 	});
 });
+
+const FULL_CASES = ['C1', 'C2', 'C3', 'C4', 'C5'];
+const HISTORY_MODEL = 'claude-sonnet-5-5';
+const START = '<!-- history:start -->';
+const END = '<!-- history:end -->';
+
+function stageHistoryRun(
+	root,
+	runId,
+	{ cases = FULL_CASES, reps = 2, model = HISTORY_MODEL, commit = runId.slice(0, 12), results = {}, withPlan = true } = {},
+) {
+	if (withPlan) write(root, `runs/${runId}/plan.json`, `${JSON.stringify({ runId, commit, model, cases, reps, branches: [] })}\n`);
+	for (const [caseId, list] of Object.entries(results)) {
+		list.forEach((stored, index) => {
+			const result = {
+				rep: index + 1,
+				model,
+				pass: true,
+				timedOut: false,
+				state: 'complete',
+				graders: {},
+				tokens: 100_000,
+				timeMs: 60_000,
+				...stored,
+			};
+			write(root, `results/${runId}/${caseId}/rep-${index + 1}/result.json`, `${JSON.stringify(result)}\n`);
+		});
+	}
+}
+
+function allCasesResults(overrides = {}) {
+	return {
+		...Object.fromEntries(FULL_CASES.map((id) => [id, [{}, {}]])),
+		...overrides,
+	};
+}
+
+const chartsOf = (section) => section.match(/```mermaid[\s\S]*?```/g) ?? [];
+const entryOf = (history, runId) => history.find((entry) => entry.runId === runId);
+
+describe('buildHistory', () => {
+	test('should build one entry per run with date, version, model, cases, reps, passing reps, median tokens and median time when runs have results', () => {
+		const root = tempDir('history-build-');
+		const runId = '0123456789ab-20260101000500';
+		stageHistoryRun(root, runId, {
+			cases: ['C1', 'C2'],
+			reps: 3,
+			results: {
+				C1: [
+					{ pass: true, tokens: 100, timeMs: 10 },
+					{ pass: false, tokens: 300, timeMs: 30 },
+					{ pass: true, tokens: 200, timeMs: 20 },
+				],
+				C2: [
+					{ pass: true, tokens: 400, timeMs: 40 },
+					{ pass: true, tokens: 600, timeMs: 60 },
+					{ pass: false, tokens: 500, timeMs: 50 },
+				],
+			},
+		});
+		const history = runModule.buildHistory(root);
+		assert.equal(history.length, 1);
+		const entry = entryOf(history, runId);
+		assert.equal(entry.date, '2026-01-01T00:05:00Z');
+		assert.equal(entry.version, '0123456789ab');
+		assert.equal(entry.model, HISTORY_MODEL);
+		assert.deepEqual(entry.cases, ['C1', 'C2']);
+		assert.equal(entry.reps, 3);
+		assert.deepEqual(entry.passing, { C1: 2, C2: 2 });
+		assert.equal(entry.passingTotal, 4);
+		assert.equal(entry.tokens, 350);
+		assert.equal(entry.timeMs, 35);
+	});
+
+	test('should leave timed-out and incomplete reps out of the medians when the run has them', () => {
+		const root = tempDir('history-median-');
+		const runId = '0123456789ab-20260101000500';
+		stageHistoryRun(root, runId, {
+			cases: ['C1'],
+			reps: 3,
+			results: {
+				C1: [
+					{ tokens: 100, timeMs: 10 },
+					{ tokens: 300, timeMs: 30 },
+					{ pass: false, state: 'timeout', timedOut: true, tokens: null, timeMs: null },
+				],
+			},
+		});
+		const entry = entryOf(runModule.buildHistory(root), runId);
+		assert.equal(entry.tokens, 200);
+		assert.equal(entry.timeMs, 20);
+		assert.deepEqual(entry.passing, { C1: 2 });
+	});
+
+	test('should leave out the reps stored with another model than the plan when it counts', () => {
+		const root = tempDir('history-model-');
+		const runId = '0123456789ab-20260101000500';
+		stageHistoryRun(root, runId, { cases: ['C1'], reps: 2, results: { C1: [{ tokens: 100 }, { tokens: 900, model: 'other-model' }] } });
+		const entry = entryOf(runModule.buildHistory(root), runId);
+		assert.deepEqual(entry.passing, { C1: 1 });
+		assert.equal(entry.tokens, 100);
+	});
+
+	test('should mark the run as full when its plan covers every case without kind setup and as partial otherwise', () => {
+		const root = tempDir('history-full-');
+		const fullId = '0123456789ab-20260101000100';
+		const partialId = '0123456789ab-20260101000200';
+		stageHistoryRun(root, fullId, { results: allCasesResults() });
+		stageHistoryRun(root, partialId, { cases: ['C1', 'C2'], results: { C1: [{}, {}], C2: [{}, {}] } });
+		const history = runModule.buildHistory(root);
+		assert.equal(entryOf(history, fullId).full, true);
+		assert.equal(entryOf(history, partialId).full, false);
+	});
+
+	test('should skip the results of a run when it has no plan', () => {
+		const root = tempDir('history-noplan-');
+		const orphanId = '0123456789ab-20260101000100';
+		const runId = '0123456789ab-20260101000200';
+		stageHistoryRun(root, orphanId, { withPlan: false, results: { C1: [{}] } });
+		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		const history = runModule.buildHistory(root);
+		assert.equal(entryOf(history, orphanId), undefined);
+		assert.equal(history.length, 1);
+	});
+
+	test('should give no entry to a run when it has no result files', () => {
+		const root = tempDir('history-noresults-');
+		const emptyId = '0123456789ab-20260101000100';
+		const runId = '0123456789ab-20260101000200';
+		stageHistoryRun(root, emptyId, {});
+		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		const history = runModule.buildHistory(root);
+		assert.equal(entryOf(history, emptyId), undefined);
+		assert.equal(history.length, 1);
+	});
+
+	test('should fall back to the commit as version when the commit has no tag to describe', () => {
+		const root = tempDir('history-version-');
+		const runId = 'ffffffffffff-20260101000100';
+		stageHistoryRun(root, runId, { cases: ['C1'], commit: 'ffffffffffff', results: { C1: [{}, {}] } });
+		assert.equal(entryOf(runModule.buildHistory(root), runId).version, 'ffffffffffff');
+	});
+
+	test('should use the nearest tag of the package repo as version when the commit of the plan is a tagged commit', () => {
+		const root = tempDir('history-tag-');
+		const tag = 'v1.0.0';
+		const commit = git(PACKAGE_ROOT, 'rev-list', '-n1', tag).trim().slice(0, 12);
+		const runId = `${commit}-20260101000100`;
+		stageHistoryRun(root, runId, { cases: ['C1'], commit, results: { C1: [{}, {}] } });
+		assert.equal(entryOf(runModule.buildHistory(root), runId).version, tag);
+	});
+
+	test('should order the entries chronologically by the timestamp of the run id when the ids sort differently', () => {
+		const root = tempDir('history-order-');
+		const januaryId = 'ffffffffffff-20260101000000';
+		const februaryId = '000000000000-20260201000000';
+		stageHistoryRun(root, januaryId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		stageHistoryRun(root, februaryId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		assert.deepEqual(
+			runModule.buildHistory(root).map((entry) => entry.runId),
+			[januaryId, februaryId],
+		);
+	});
+
+	test('should replace the entry of a run when its results change and the history is rebuilt', () => {
+		const root = tempDir('history-regrade-');
+		const runId = '0123456789ab-20260101000100';
+		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{ pass: false }, { pass: false }] } });
+		assert.equal(entryOf(runModule.buildHistory(root), runId).passingTotal, 0);
+		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{ pass: true }, { pass: true }] } });
+		const history = runModule.buildHistory(root);
+		assert.equal(history.length, 1);
+		assert.equal(entryOf(history, runId).passingTotal, 2);
+	});
+});
+
+describe('renderHistorySection', () => {
+	const fullId = '0123456789ab-20260101000500';
+	const partialId = 'aaaaaaaaaaaa-20260102103000';
+
+	function renderStaged({ full = true, partial = false } = {}) {
+		const root = tempDir('history-render-');
+		if (full)
+			stageHistoryRun(root, fullId, {
+				results: allCasesResults({
+					C1: [
+						{ pass: true, tokens: 120_000 },
+						{ pass: false, tokens: 120_000 },
+					],
+				}),
+			});
+		if (partial) stageHistoryRun(root, partialId, { cases: ['C1'], results: { C1: [{}, {}] } });
+		return runModule.renderHistorySection(runModule.buildHistory(root));
+	}
+
+	test('should wrap the section in the history markers when it renders', () => {
+		const section = renderStaged();
+		assert.ok(section.includes(START));
+		assert.ok(section.includes(END));
+		assert.ok(section.indexOf(START) < section.indexOf(END));
+	});
+
+	test('should render a table row per run when the history has runs', () => {
+		const section = renderStaged({ partial: true });
+		const rows = section.split('\n').filter((line) => line.startsWith('|'));
+		assert.ok(rows.length >= 4);
+		assert.ok(rows.some((row) => row.includes('0123456789ab')));
+		assert.ok(rows.some((row) => row.includes('aaaaaaaaaaaa')));
+	});
+
+	test('should render two xychart-beta charts when a full run exists', () => {
+		const charts = chartsOf(renderStaged());
+		assert.equal(charts.length, 2);
+		for (const chart of charts) assert.match(chart, /xychart-beta/);
+	});
+
+	test('should label the x axis with the version and the month-day hour-minute of the run when it renders the charts', () => {
+		for (const chart of chartsOf(renderStaged())) assert.ok(chart.includes('0123456789ab 01-01 00:05'));
+	});
+
+	test('should plot the pass rate in percent and the median tokens in thousands when it renders the charts', () => {
+		const [passChart, tokensChart] = chartsOf(renderStaged());
+		assert.match(passChart, /\[[^\]]*\b90\b[^\]]*\]/);
+		assert.match(tokensChart, /\[[^\]]*\b100\b[^\]]*\]/);
+	});
+
+	test('should keep a partial run in the table and out of the charts when it does not cover every case', () => {
+		const section = renderStaged({ partial: true });
+		assert.ok(section.split('\n').some((line) => line.startsWith('|') && line.includes('aaaaaaaaaaaa')));
+		for (const chart of chartsOf(section)) assert.ok(!chart.includes('aaaaaaaaaaaa'));
+		assert.equal(chartsOf(section).length, 2);
+	});
+
+	test('should render the table rows and the chart x axis in chronological order when the run ids sort differently', () => {
+		const root = tempDir('history-render-order-');
+		stageHistoryRun(root, 'ffffffffffff-20260101000000', { results: allCasesResults() });
+		stageHistoryRun(root, '000000000000-20260201000000', { results: allCasesResults() });
+		const section = runModule.renderHistorySection(runModule.buildHistory(root));
+		const rows = section.split('\n').filter((line) => line.startsWith('| 2026'));
+		assert.equal(rows.length, 2);
+		assert.ok(rows[0].includes('2026-01-01'));
+		assert.ok(rows[1].includes('2026-02-01'));
+		for (const chart of chartsOf(section)) assert.ok(chart.indexOf('ffffffffffff 01-01') < chart.indexOf('000000000000 02-01'));
+	});
+
+	test('should render the table and no charts when no run is full', () => {
+		const section = renderStaged({ full: false, partial: true });
+		assert.equal(chartsOf(section).length, 0);
+		assert.doesNotMatch(section, /xychart-beta/);
+		assert.ok(section.split('\n').some((line) => line.startsWith('|') && line.includes('aaaaaaaaaaaa')));
+	});
+
+	describe('full runs without tokens', () => {
+		const withTokensId = '111111111111-20260101000000';
+		const nullTokensId = '222222222222-20260201000000';
+		const nullTokensResults = () =>
+			Object.fromEntries(
+				FULL_CASES.map((id) => [
+					id,
+					[
+						{ state: 'incomplete', pass: false, tokens: null },
+						{ state: 'incomplete', pass: false, tokens: null },
+					],
+				]),
+			);
+
+		test('should leave a full run with null tokens out of the tokens chart and keep it in the table and the pass rate chart when another full run has tokens', () => {
+			const root = tempDir('history-null-tokens-');
+			stageHistoryRun(root, withTokensId, { results: allCasesResults() });
+			stageHistoryRun(root, nullTokensId, { results: nullTokensResults() });
+			const section = runModule.renderHistorySection(runModule.buildHistory(root));
+			const [passChart, tokensChart] = chartsOf(section);
+			assert.equal(chartsOf(section).length, 2);
+			assert.ok(passChart.includes('222222222222 02-01 00:00'));
+			assert.ok(tokensChart.includes('111111111111 01-01 00:00'));
+			assert.ok(!tokensChart.includes('222222222222'));
+			assert.doesNotMatch(tokensChart, /line \[[^\]]*\b0\b/);
+			const row = section.split('\n').find((line) => line.startsWith('|') && line.includes('222222222222'));
+			assert.match(row, /\| - \|/);
+		});
+
+		test('should render only the pass rate chart when no full run has tokens', () => {
+			const root = tempDir('history-no-tokens-');
+			stageHistoryRun(root, nullTokensId, { results: nullTokensResults() });
+			const section = runModule.renderHistorySection(runModule.buildHistory(root));
+			const charts = chartsOf(section);
+			assert.equal(charts.length, 1);
+			assert.match(charts[0], /Pass rate/);
+			assert.doesNotMatch(section, /Median tokens \(thousands\)/);
+		});
+	});
+});
+
+describe('gradeRun history', () => {
+	let counter = 0;
+	const newRunId = () => `abcdef012345-2026020100000${counter++}`;
+	const gradeArgs = (bare, runId) => ['grade', '--run', runId, '--repo', bare];
+	const commitCount = (bare) => Number(git(bare, 'rev-list', '--count', 'main').trim());
+
+	async function stageAndGrade({ readme = '# Evals\n\nintro text\n', extra = {} } = {}) {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		stagePlan(bare, runId, [1]);
+		if (readme !== null || Object.keys(extra).length > 0) pushToMain(bare, { ...(readme === null ? {} : { 'README.md': readme }), ...extra });
+		const before = commitCount(bare);
+		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		return { bare, runId, before };
+	}
+
+	test('should write results/history.json and the README section in one commit with the summary when it grades', async () => {
+		const { bare, runId, before } = await stageAndGrade();
+		assert.equal(commitCount(bare), before + 1);
+		const changed = git(bare, 'show', '--name-only', '--format=', 'main').split('\n');
+		for (const file of ['results/history.json', 'README.md', `results/${runId}/summary.md`]) assert.ok(changed.includes(file), file);
+		const history = JSON.parse(remoteFile(bare, 'main', 'results/history.json'));
+		assert.equal(history.length, 1);
+		assert.equal(history[0].runId, runId);
+		assert.ok(remoteFile(bare, 'main', 'README.md').includes(START));
+	});
+
+	test('should append the section and leave the rest of the README untouched when the markers are absent', async () => {
+		const { bare } = await stageAndGrade({ readme: '# Evals\n\nintro text\n' });
+		const readme = remoteFile(bare, 'main', 'README.md');
+		assert.ok(readme.startsWith('# Evals\n\nintro text\n'));
+		assert.ok(readme.indexOf(START) > readme.indexOf('intro text'));
+	});
+
+	test('should create the README with the section when main has none', async () => {
+		const { bare } = await stageAndGrade({ readme: null });
+		const readme = remoteFile(bare, 'main', 'README.md');
+		assert.ok(readme.includes(START));
+		assert.ok(readme.includes(END));
+	});
+
+	test('should replace the section between the markers and keep the text around it when the markers are present', async () => {
+		const readme = `# Evals\n\nbefore\n\n${START}\nstale content\n${END}\n\nafter\n`;
+		const { bare } = await stageAndGrade({ readme });
+		const updated = remoteFile(bare, 'main', 'README.md');
+		assert.ok(!updated.includes('stale content'));
+		assert.equal(updated.split(START).length, 2);
+		assert.equal(updated.split(END).length, 2);
+		assert.ok(updated.startsWith('# Evals\n\nbefore\n\n'));
+		assert.ok(updated.endsWith('\n\nafter\n'));
+	});
+
+	test('should keep one row for the run when it is graded again', async () => {
+		const { bare, runId } = await stageAndGrade();
+		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop }));
+		const history = JSON.parse(remoteFile(bare, 'main', 'results/history.json'));
+		assert.equal(history.filter((entry) => entry.runId === runId).length, 1);
+		const readme = remoteFile(bare, 'main', 'README.md');
+		assert.equal(readme.split(START).length, 2);
+	});
+});

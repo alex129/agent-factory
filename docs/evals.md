@@ -37,7 +37,7 @@ The rep branch therefore shares its history and its generated harness files with
 
 The `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
 
-`node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`.
+`node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`; it also rebuilds `results/history.json` and the history section (table and charts) of the `README.md` of `main`.
 
 ## Setup cases
 
@@ -98,7 +98,7 @@ The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints it and t
 | `--baseline <run id>` | none | Compare against the stored results of another run (grade it first); a case that passed there and fails now is a `REGRESSION` |
 | `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
-Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary.
+Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`.
 
 The agent-free check of the core against the fixture is:
 

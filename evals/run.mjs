@@ -695,6 +695,137 @@ function aggregateRun(mainDir, runId, caseIds, reps, model) {
 	return aggregates;
 }
 
+const HISTORY_START = '<!-- history:start -->';
+const HISTORY_END = '<!-- history:end -->';
+const THOUSAND = 1000;
+const PERCENT = 100;
+
+function fullRunCaseIds() {
+	return readdirSync(CASES_DIR)
+		.filter((id) => JSON.parse(readFileSync(join(CASES_DIR, id, 'case.json'), 'utf8')).kind !== 'setup')
+		.sort();
+}
+
+function describeVersion(commit) {
+	try {
+		return git(PACKAGE_ROOT, ['describe', '--tags', '--abbrev=0', commit], { stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+	} catch {
+		return commit;
+	}
+}
+
+function runDate(runId) {
+	const [, y, mo, d, h, mi, s] = runId.slice(-TIMESTAMP_LENGTH).match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/) ?? [];
+	return `${y}-${mo}-${d}T${h}:${mi}:${s}Z`;
+}
+
+export function buildHistory(mainDir) {
+	const resultsRoot = join(mainDir, 'results');
+	if (!existsSync(resultsRoot)) return [];
+	const fullCases = fullRunCaseIds();
+	const history = [];
+	const timestamp = (runId) => runId.slice(-TIMESTAMP_LENGTH);
+	const runIds = readdirSync(resultsRoot).sort((a, b) => timestamp(a).localeCompare(timestamp(b)) || a.localeCompare(b));
+	for (const runId of runIds) {
+		const planFile = join(mainDir, 'runs', runId, 'plan.json');
+		if (!existsSync(planFile)) continue;
+		const { commit, model, cases, reps } = JSON.parse(readFileSync(planFile, 'utf8'));
+		const aggregates = aggregateRun(mainDir, runId, cases, reps, model);
+		if (Object.keys(aggregates).length === 0) continue;
+		const stored = Object.fromEntries(cases.map((id) => [id, storedResults(join(resultsRoot, runId), id, reps, model)]));
+		const passing = Object.fromEntries(Object.keys(aggregates).map((id) => [id, stored[id].filter((result) => result.pass === true).length]));
+		history.push({
+			runId,
+			date: runDate(runId),
+			version: describeVersion(commit),
+			model,
+			cases,
+			reps,
+			passing,
+			passingTotal: Object.values(passing).reduce((sum, count) => sum + count, 0),
+			tokens: medianOrNull(Object.values(aggregates).flatMap((aggregate) => (aggregate.tokens === null ? [] : [aggregate.tokens]))),
+			timeMs: medianOrNull(Object.values(aggregates).flatMap((aggregate) => (aggregate.timeMs === null ? [] : [aggregate.timeMs]))),
+			full: fullCases.every((id) => cases.includes(id)),
+		});
+	}
+	return history;
+}
+
+function formatMinutes(timeMs) {
+	return timeMs === null ? '-' : `${Math.round(timeMs / (SECOND_MS * SECONDS_PER_MINUTE))} min`;
+}
+
+function chartLabel(entry) {
+	return `${entry.version} ${entry.date.slice(5, 10)} ${entry.date.slice(11, 16)}`;
+}
+
+function renderChart(title, labels, values) {
+	return [
+		'```mermaid',
+		'xychart-beta',
+		`    title "${title}"`,
+		`    x-axis [${labels.map((label) => `"${label}"`).join(', ')}]`,
+		`    y-axis "${title}"`,
+		`    line [${values.join(', ')}]`,
+		'```',
+	].join('\n');
+}
+
+export function renderHistorySection(history) {
+	const rows = history.map((entry) => {
+		const total = entry.cases.length * entry.reps;
+		const tokens = entry.tokens === null ? '-' : Math.round(entry.tokens / THOUSAND);
+		return `| ${entry.date} | ${entry.version} | ${entry.model} | ${entry.cases.length} x ${entry.reps} | ${entry.passingTotal}/${total} | ${tokens} | ${formatMinutes(entry.timeMs)} | ${entry.full ? 'yes' : 'no'} |`;
+	});
+	const lines = [
+		HISTORY_START,
+		'## History',
+		'',
+		'| Date | Version | Model | Cases x reps | Passing reps | Median tokens (k) | Median time | Full |',
+		'|------|---------|-------|--------------|--------------|-------------------|-------------|------|',
+		...rows,
+	];
+	const full = history.filter((entry) => entry.full);
+	if (full.length > 0) {
+		lines.push(
+			'',
+			renderChart(
+				'Pass rate (%)',
+				full.map(chartLabel),
+				full.map((entry) => Math.round((entry.passingTotal / (entry.cases.length * entry.reps)) * PERCENT)),
+			),
+		);
+		const withTokens = full.filter((entry) => entry.tokens !== null);
+		if (withTokens.length > 0) {
+			lines.push(
+				'',
+				renderChart(
+					'Median tokens (thousands)',
+					withTokens.map(chartLabel),
+					withTokens.map((entry) => Math.round(entry.tokens / THOUSAND)),
+				),
+			);
+		}
+	}
+	lines.push(HISTORY_END, '');
+	return lines.join('\n');
+}
+
+function writeHistory(mainDir) {
+	const history = buildHistory(mainDir);
+	writeFileSync(join(mainDir, 'results', 'history.json'), `${JSON.stringify(history, null, 2)}\n`);
+	const section = renderHistorySection(history);
+	const readmeFile = join(mainDir, 'README.md');
+	const readme = existsSync(readmeFile) ? readFileSync(readmeFile, 'utf8') : '';
+	const start = readme.indexOf(HISTORY_START);
+	const end = readme.indexOf(HISTORY_END);
+	if (start !== -1 && end > start) {
+		writeFileSync(readmeFile, `${readme.slice(0, start)}${section.trimEnd()}${readme.slice(end + HISTORY_END.length)}`);
+		return;
+	}
+	writeFileSync(readmeFile, readme === '' ? section : `${readme.trimEnd()}\n\n${section}`);
+}
+
 export async function gradeRun({ argv, ...direct }) {
 	const parsed = argv === undefined ? {} : optionsFromArgv(argv, { run: { type: 'string' }, baseline: { type: 'string' }, repo: { type: 'string' } });
 	const {
@@ -721,6 +852,7 @@ export async function gradeRun({ argv, ...direct }) {
 		const cases = aggregateRun(mainDir, runId, caseIds, reps, model);
 		const comparison = baselineCases === undefined ? undefined : compareToBaseline(cases, baselineCases);
 		writeFileSync(join(mainDir, 'results', runId, 'summary.md'), buildSummary({ commit: runId, baseline, model, cases, comparison }));
+		writeHistory(mainDir);
 		pushMain(mainDir, `eval results ${runId}`);
 		process.stdout.write(formatTerminalSummary({ commit, baseline, model, reps, cases, comparison }));
 	} finally {
