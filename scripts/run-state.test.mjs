@@ -96,6 +96,56 @@ describe('init', () => {
 	});
 });
 
+describe('init --resume', () => {
+	test('should write the identity lines and no plan start line when init gets --resume', () => {
+		const root = project();
+
+		const result = run(root, 'init', '--resume', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0);
+		assert.deepEqual(linesOf(root), [
+			'issue FRE-58',
+			'change none',
+			'lane issue',
+			'size M',
+			'environments core,harness',
+			'context unattended',
+			'harnessVersion abc1234',
+		]);
+	});
+
+	test('should leave an existing tokens.md untouched when init gets --resume', () => {
+		const root = project();
+		const tokens = join(root, '.agent-runs', 'tokens.md');
+		writeFileSync(tokens, 'previous tokens\n');
+
+		const result = run(root, 'init', '--resume', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0);
+		assert.equal(readFileSync(tokens, 'utf8'), 'previous tokens\n');
+	});
+
+	test('should not create tokens.md when init gets --resume and none exists', () => {
+		const root = project();
+
+		const result = run(root, 'init', '--resume', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0);
+		assert.equal(existsSync(join(root, '.agent-runs', 'tokens.md')), false);
+	});
+
+	test('should still refuse an unknown argument when init gets --resume', () => {
+		const root = project();
+
+		const result = run(root, 'init', '--resume', 'bogus=1', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /bogus=1/);
+		assert.doesNotMatch(result.stderr, /--resume/);
+		assert.equal(existsSync(metricsPath(root)), false);
+	});
+});
+
 describe('phase operations', () => {
 	test('should append stamped start and end lines when phase ops run', () => {
 		const root = project(['issue FRE-58']);

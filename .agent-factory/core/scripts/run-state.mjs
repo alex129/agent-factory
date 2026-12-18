@@ -90,19 +90,20 @@ export function applyOps(metricsText, ops, { now }) {
 }
 
 export function init(args, { cwd, now }) {
+	const resume = args.includes('--resume');
 	const noTokens = args.includes('--no-tokens');
 	const values = { ...IDENTITY_FIXED };
-	for (const arg of args.filter((item) => item !== '--no-tokens')) {
+	for (const arg of args.filter((item) => item !== '--no-tokens' && item !== '--resume')) {
 		const separator = arg.indexOf('=');
 		const key = separator === -1 ? '' : arg.slice(0, separator);
 		if (!IDENTITY_KEYS.includes(key) || key in IDENTITY_FIXED) throw new Refusal(`unknown init argument "${arg}"`);
 		values[key] = arg.slice(separator + 1);
 	}
 	const lines = IDENTITY_KEYS.filter((key) => values[key] !== undefined).map((key) => `${key} ${values[key]}`);
-	lines.push(`plan start ${stamp(now)}`);
+	if (!resume) lines.push(`plan start ${stamp(now)}`);
 	mkdirSync(join(cwd, '.agent-runs'), { recursive: true });
 	writeFileSync(metricsPath(cwd), `${lines.join('\n')}\n`);
-	if (!noTokens) writeFileSync(join(cwd, '.agent-runs', 'tokens.md'), '');
+	if (!noTokens && !resume) writeFileSync(join(cwd, '.agent-runs', 'tokens.md'), '');
 }
 
 function readMetrics(cwd) {
