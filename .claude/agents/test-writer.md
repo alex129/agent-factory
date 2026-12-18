@@ -12,6 +12,8 @@ hooks:
     - matcher: "Bash|Write|Edit|MultiEdit|NotebookEdit"
       hooks:
         - type: command
+          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-run-record.sh"
+        - type: command
           command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-unscoped-runs.sh test-writer"
 ---
 # Test Writer Agent
