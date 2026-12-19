@@ -12,11 +12,49 @@ const IN_PLACE_EDITORS = {
 const EVERY_OPERAND_WRITERS = new Set(['tee', 'rm', 'unlink']);
 const DIRECTORY_REMOVERS = new Set(['rm', 'unlink']);
 const TRANSFERRERS = new Set(['cp', 'mv']);
-const RECURSIVE_COPY = /^(-[A-Za-z]*[rRa][A-Za-z]*|--recursive|--archive)$/;
+const RECURSIVE_LETTERS = new Set(['r', 'R', 'a']);
+const VALUE_LETTERS = new Set(['t', 'S']);
+const SHARED_LONG_OPTIONS = {
+	backup: 'flag',
+	context: 'flag',
+	debug: 'flag',
+	force: 'flag',
+	interactive: 'flag',
+	'no-clobber': 'flag',
+	'no-target-directory': 'no-target-directory',
+	'strip-trailing-slashes': 'flag',
+	suffix: 'value',
+	'target-directory': 'target-directory',
+	update: 'flag',
+	verbose: 'flag',
+	help: 'flag',
+	version: 'flag',
+};
+const TRANSFER_LONG_OPTIONS = {
+	cp: {
+		...SHARED_LONG_OPTIONS,
+		archive: 'recursive',
+		recursive: 'recursive',
+		'attributes-only': 'flag',
+		'copy-contents': 'flag',
+		dereference: 'flag',
+		link: 'flag',
+		'keep-directory-symlink': 'flag',
+		'no-dereference': 'flag',
+		'no-preserve': 'value',
+		'one-file-system': 'flag',
+		parents: 'flag',
+		preserve: 'flag',
+		reflink: 'flag',
+		'remove-destination': 'flag',
+		sparse: 'value',
+		'symbolic-link': 'flag',
+	},
+	mv: { ...SHARED_LONG_OPTIONS, exchange: 'flag', 'no-copy': 'flag' },
+};
 const GIT_FILE_RESTORERS = new Set(['checkout', 'restore']);
 const IN_PLACE = /^(-[A-Za-z]*i|--in-place)/;
 const SED_SCRIPT_OPTION = /^(?:-[^-]*[ef]|--expression|--file)/;
-const TARGET_DIRECTORY = /^--target-directory=?(.*)$/;
 const SHORT_CLUSTER = /^-[^-]/;
 const DIRECTORY_CHANGERS = new Set(['cd', 'pushd']);
 const STACK_OPERAND = /^[+-]\d*$/;
@@ -66,46 +104,60 @@ function redirectTargets(argv, clobberTarget) {
 	});
 }
 
-function transferOperands(args) {
-	const rest = [];
+function longOption(table, name) {
+	if (Object.hasOwn(table, name)) return [name];
+	return Object.keys(table).filter((candidate) => candidate.startsWith(name));
+}
+
+function transferOperands(command, args) {
+	const table = TRANSFER_LONG_OPTIONS[command];
+	const operands = [];
 	let valued;
 	let noTargetDirectory = false;
+	let recursive = false;
 	for (let index = 0; index < args.length; index++) {
 		const word = args[index];
 		if (word === '--') {
-			rest.push(...args.slice(index));
+			operands.push(...args.slice(index + 1));
 			break;
 		}
-		if (word === '--no-target-directory') {
-			noTargetDirectory = true;
-		} else if (TARGET_DIRECTORY.test(word)) {
-			valued = TARGET_DIRECTORY.exec(word)[1] || args[++index];
+		if (word.startsWith('--')) {
+			const [name, ...assigned] = word.slice(2).split('=');
+			const inline = assigned.length > 0 ? assigned.join('=') : undefined;
+			const matches = longOption(table, name);
+			if (matches.some((match) => table[match] === 'no-target-directory')) noTargetDirectory = true;
+			if (matches.some((match) => table[match] === 'recursive')) recursive = true;
+			if (matches.length === 1 && table[matches[0]] === 'target-directory') valued = inline ?? args[++index];
+			else if (matches.length === 1 && table[matches[0]] === 'value' && inline === undefined) index++;
 		} else if (SHORT_CLUSTER.test(word)) {
-			const position = word.indexOf('t');
-			const cluster = position < 0 ? word : word.slice(0, position);
-			if (cluster.includes('T')) noTargetDirectory = true;
-			if (position >= 0) valued = word.slice(position + 1) || args[++index];
-			rest.push(cluster);
+			for (let position = 1; position < word.length; position++) {
+				const letter = word[position];
+				if (letter === 'T') noTargetDirectory = true;
+				if (RECURSIVE_LETTERS.has(letter)) recursive = true;
+				if (!VALUE_LETTERS.has(letter)) continue;
+				const value = word.slice(position + 1) || args[++index];
+				if (letter === 't') valued = value;
+				break;
+			}
 		} else {
-			rest.push(word);
+			operands.push(word);
 		}
 	}
 	const targetDirectory = valued !== undefined;
-	const operands = positionals(rest, NO_OPTIONS_WITH_VALUE);
 	return {
 		sources: targetDirectory ? operands : operands.slice(0, -1),
 		destination: targetDirectory ? valued : operands.at(-1),
 		targetDirectory,
 		noTargetDirectory: noTargetDirectory && !targetDirectory,
-		flags: rest,
+		recursive,
 	};
 }
 
 function transferTargets(name, args) {
-	const { sources, destination, targetDirectory, noTargetDirectory, flags } = transferOperands(args);
+	const { sources, destination, targetDirectory, noTargetDirectory, recursive: parsedRecursive } = transferOperands(name, args);
 	const sourceTargets = name === 'mv' ? sources.map((path) => ({ path, wholeDirectory: true })) : [];
 	if (!isNonEmptyString(destination)) return sourceTargets;
-	const recursive = name === 'cp' && flags.some((word) => RECURSIVE_COPY.test(word));
+	const recursive = name === 'cp' && parsedRecursive;
 	return [
 		...sourceTargets,
 		{ path: destination, sources, recursive, directory: targetDirectory || (!noTargetDirectory && destination.endsWith('/')), noTargetDirectory },

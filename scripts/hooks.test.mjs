@@ -3913,6 +3913,44 @@ for (const [finding, command] of BLOCKED_BASH_TARGETS) {
 	});
 }
 
+const BLOCKED_BASH_TARGETS_WITH_DOCS_DIRECTORY = [
+	['F11', 'cp -rT /tmp/evil apps/api/docs'],
+	['F11', 'cp --no-target-directory -r /tmp/evil apps/api/docs'],
+	['F12', 'cp -r --no-target /tmp/evil apps/api/docs'],
+	['F12', 'cp -S.txt /tmp/conventions.md apps/api/docs/conventions.md'],
+	['F12', 'cp -S .txt /tmp/conventions.md apps/api/docs/conventions.md'],
+	['F12', 'cp --target=apps/api/docs /tmp/conventions.md'],
+	['F12', 'cp --target apps/api/docs /tmp/conventions.md'],
+	['F12', 'mv -t apps/api/docs /tmp/conventions.md'],
+	['F12', 'mv --suffix=.bak /tmp/conventions.md apps/api/docs/conventions.md'],
+];
+
+function withDocsDirectoryProject(check) {
+	withConventionProject(undefined, (project) => {
+		mkdirSync(join(project.root, 'apps', 'api', 'docs'), { recursive: true });
+		writeFileSync(join(project.root, API_CONVENTIONS), 'x\n');
+		check(project);
+	});
+}
+
+for (const [finding, command] of BLOCKED_BASH_TARGETS_WITH_DOCS_DIRECTORY) {
+	test(`block-convention-writes Repro ${finding} should block \`${command}\` when apps/api/docs exists and the conventions line is absent`, () => {
+		withDocsDirectoryProject((project) => {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		});
+	});
+}
+
+for (const command of ['cp -S.txt /tmp/guide.md apps/api/docs/guide.md', 'mv /tmp/guide.md apps/api/docs/', 'cp /tmp/guide.md apps/api/docs/']) {
+	test(`block-convention-writes Repro F12 should allow \`${command}\` when apps/api/docs exists and it writes no protected path`, () => {
+		withDocsDirectoryProject((project) => {
+			assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash(command) }).code, ALLOW, command);
+		});
+	});
+}
+
 for (const command of ['mv /tmp/guide.md apps/api/docs/', 'cp /tmp/guide.md apps/api/docs/', 'mv src/a.ts .', 'rm apps/api/src/{a,b}.ts']) {
 	test(`block-convention-writes Repro F8 should allow \`${command}\` when it writes no protected path`, () => {
 		withConventionProject(undefined, (project) => {
