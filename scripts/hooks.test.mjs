@@ -6060,7 +6060,7 @@ test('require-end lets the stop through when check-end exits 0 although the end 
 
 test('require-end calls check-end of the bundled run-state.mjs with the check-end argument when an end line exists', () => {
 	const argvEcho =
-		"if (process.argv[2] === 'check-run') process.exitCode = 0;\nelse { process.stderr.write(`argv:${process.argv.slice(2).join(',')}\\n`); process.exitCode = 2; }\n";
+		"if (process.argv[2] === 'check-run') process.exitCode = 0;\nelse { process.stderr.write('argv:' + process.argv.slice(2).join(',') + '\\n'); process.exitCode = 2; }\n";
 	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'end approved'], runState: argvEcho }, (project) => {
 		const result = runRequireEnd(project);
 
