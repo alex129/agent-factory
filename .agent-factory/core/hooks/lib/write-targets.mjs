@@ -9,7 +9,10 @@ const IN_PLACE_EDITORS = {
 	sed: new Set(['-e', '--expression', '-f', '--file', '-l', '--line-length']),
 	perl: new Set(['-e', '-E']),
 };
-const EVERY_OPERAND_WRITERS = new Set(['tee', 'rm', 'unlink', 'mv']);
+const EVERY_OPERAND_WRITERS = new Set(['tee', 'rm', 'unlink']);
+const DIRECTORY_REMOVERS = new Set(['rm', 'unlink']);
+const TRANSFERRERS = new Set(['cp', 'mv']);
+const RECURSIVE_COPY = /^(-[A-Za-z]*[rRa][A-Za-z]*|--recursive|--archive)$/;
 const GIT_FILE_RESTORERS = new Set(['checkout', 'restore']);
 const IN_PLACE = /^(-[A-Za-z]*i|--in-place)/;
 const SED_SCRIPT_OPTION = /^(?:-[^-]*[ef]|--expression|--file)/;
@@ -62,21 +65,40 @@ function redirectTargets(argv, clobberTarget) {
 	});
 }
 
-function cpTargets(args) {
+function transferOperands(args) {
 	const index = args.findIndex((word) => TARGET_DIRECTORY.test(word));
-	if (index < 0) return positionals(args, NO_OPTIONS_WITH_VALUE).slice(-1);
+	if (index < 0) {
+		const operands = positionals(args, NO_OPTIONS_WITH_VALUE);
+		return { sources: operands.slice(0, -1), destination: operands.at(-1), targetDirectory: false, flags: args };
+	}
 	const glued = TARGET_DIRECTORY.exec(args[index])[1];
-	return [glued !== '' ? glued : args[index + 1]].filter(isNonEmptyString);
+	const rest = args.filter((_, position) => position !== index && (glued !== '' || position !== index + 1));
+	return {
+		sources: positionals(rest, NO_OPTIONS_WITH_VALUE),
+		destination: glued !== '' ? glued : args[index + 1],
+		targetDirectory: true,
+		flags: rest,
+	};
+}
+
+function transferTargets(name, args) {
+	const { sources, destination, targetDirectory, flags } = transferOperands(args);
+	const sourceTargets = name === 'mv' ? sources.map((path) => ({ path, wholeDirectory: true })) : [];
+	if (!isNonEmptyString(destination)) return sourceTargets;
+	const recursive = name === 'cp' && flags.some((word) => RECURSIVE_COPY.test(word));
+	return [...sourceTargets, { path: destination, sources, recursive, directory: targetDirectory || destination.endsWith('/') }];
 }
 
 function writerOperandTargets(argv) {
 	const name = baseName(argv[0] ?? '');
 	const args = argv.slice(1);
-	if (EVERY_OPERAND_WRITERS.has(name)) return positionals(args, NO_OPTIONS_WITH_VALUE);
-	if (name === 'cp') return cpTargets(args);
+	if (EVERY_OPERAND_WRITERS.has(name)) {
+		return positionals(args, NO_OPTIONS_WITH_VALUE).map((path) => ({ path, wholeDirectory: DIRECTORY_REMOVERS.has(name) }));
+	}
+	if (TRANSFERRERS.has(name)) return transferTargets(name, args);
 	if (!Object.hasOwn(IN_PLACE_EDITORS, name) || !args.some((word) => IN_PLACE.test(word))) return [];
 	const operands = positionals(args, IN_PLACE_EDITORS[name]);
-	return name === 'sed' && !args.some((word) => SED_SCRIPT_OPTION.test(word)) ? operands.slice(1) : operands;
+	return (name === 'sed' && !args.some((word) => SED_SCRIPT_OPTION.test(word)) ? operands.slice(1) : operands).map((path) => ({ path }));
 }
 
 function gitPathspecs(argv) {
@@ -96,20 +118,12 @@ function changedDirectory(argv) {
 	return target === undefined || STACK_OPERAND.test(target) ? undefined : target;
 }
 
-const DIRECTORY_REMOVERS = new Set(['rm', 'unlink', 'mv']);
-const RECURSIVE_COPY = /^(-[A-Za-z]*[rR][A-Za-z]*|--recursive)$/;
-
-function writesWholeDirectories(argv) {
-	const name = baseName(argv[0] ?? '');
-	return DIRECTORY_REMOVERS.has(name) || (name === 'cp' && argv.slice(1).some((word) => RECURSIVE_COPY.test(word)));
-}
-
 function commandTargets(command) {
 	const commands = expand(command);
 	const directories = commands.map(changedDirectory).filter(isNonEmptyString);
 	const targets = commands.flatMap((argv, index) => [
 		...redirectTargets(argv, commands[index + 1]?.[0]).map((path) => ({ path, directories })),
-		...writerOperandTargets(argv).map((path) => ({ path, directories, wholeDirectory: writesWholeDirectories(argv) })),
+		...writerOperandTargets(argv).map((target) => ({ directories, ...target })),
 		...gitPathspecs(argv).map((path) => ({ path, directories, pathspec: true, wholeDirectory: true })),
 	]);
 	return command.includes('apply_patch') ? [...targets, ...patchTargets(command).map((path) => ({ path, directories }))] : targets;

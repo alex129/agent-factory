@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { projectRoot } from './project-root.mjs';
 import { bindingUnavailableMessage, loadAgentFactoryBinding } from './scoped-runs.mjs';
 import { baseName, expand, positionals } from './shell-unwrap.mjs';
@@ -16,7 +16,11 @@ const GENERATED_WRITE =
 const CONVENTION_WRITE =
 	'an implementation never changes the project conventions without the issue granting it with `Convention changes:`; report it under Issues instead.';
 
+const GLOB_CHARACTER = /[*?[]/;
+const PATHSPEC_MAGIC = /[*?[]|(?<=^|\/):/;
+
 const stripSlash = (path) => path.replace(/\/+$/, '');
+const isPattern = (path, pathspec) => (pathspec ? PATHSPEC_MAGIC : GLOB_CHARACTER).test(path);
 
 function covers(entries, path) {
 	return entries.some((entry) => path === entry || path.startsWith(`${entry}/`));
@@ -54,17 +58,66 @@ function reasonWithin(directory, context) {
 		.find((reason) => reason !== undefined);
 }
 
-function rejection({ path, directories, wholeDirectory }, cwd, context) {
-	const reached = readings(path, directories, cwd);
-	if (reached === undefined) return UNRESOLVED_TARGET;
-	return reached
-		.flatMap((reading) => {
-			const fromRoot = relativePath(context.root, reading);
-			if (fromRoot === undefined) return [];
-			const own = reasonFor(fromRoot, context);
-			return [own ?? (wholeDirectory ? reasonWithin(fromRoot, context) : undefined)];
+function isDirectory(path) {
+	try {
+		return statSync(path).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
+function reasonForPattern(pattern, { pathspec, wholeDirectory }, context) {
+	const index = pattern.search(pathspec ? PATHSPEC_MAGIC : GLOB_CHARACTER);
+	const prefix = pattern.slice(0, index);
+	const inside = (entry) => pattern.startsWith(`${entry}/`);
+	const pathspecMatches = (entry) => entry.startsWith(prefix) || inside(entry);
+	const shellMatches = (entry) => {
+		const candidates = wholeDirectory ? [entry, ...ancestors(entry)] : [entry];
+		return inside(entry) || candidates.some((candidate) => posix.matchesGlob(candidate, pattern));
+	};
+	return [METRICS_FILE, ...context.sources, ...context.generated]
+		.filter(pathspec ? pathspecMatches : shellMatches)
+		.map((entry) => reasonFor(entry, context))
+		.find((reason) => reason !== undefined);
+}
+
+function ancestors(entry) {
+	const parts = entry.split('/').slice(0, -1);
+	return parts.map((_, position) => parts.slice(0, position + 1).join('/'));
+}
+
+function reasonForTarget(target, reading, cwd, context) {
+	const fromRoot = relativePath(context.root, reading);
+	if (fromRoot === undefined) return undefined;
+	const hasPattern = isPattern(fromRoot, target.pathspec);
+	if (target.sources === undefined) {
+		if (hasPattern) return reasonForPattern(fromRoot, target, context);
+		return reasonFor(fromRoot, context) ?? (target.wholeDirectory ? reasonWithin(fromRoot, context) : undefined);
+	}
+	if (hasPattern) return reasonForPattern(fromRoot, { wholeDirectory: true }, context);
+	if (!target.directory && !isDirectory(reading)) {
+		return reasonFor(fromRoot, context) ?? (target.recursive ? reasonWithin(fromRoot, context) : undefined);
+	}
+	return target.sources
+		.map((source) => {
+			const written = relativePath(context.root, resolve(reading, basename(source)));
+			if (written === undefined) return undefined;
+			const wholeDirectory = target.recursive || isSourceDirectory(source, target.directories, cwd);
+			if (isPattern(written, false)) return reasonForPattern(written, { wholeDirectory }, context);
+			return reasonFor(written, context) ?? (wholeDirectory ? reasonWithin(written, context) : undefined);
 		})
 		.find((reason) => reason !== undefined);
+}
+
+function isSourceDirectory(source, directories, cwd) {
+	const reached = readings(source, directories, cwd);
+	return reached === undefined || reached.some(isDirectory);
+}
+
+function rejection(target, cwd, context) {
+	const reached = readings(target.path, target.directories, cwd);
+	if (reached === undefined) return UNRESOLVED_TARGET;
+	return reached.map((reading) => reasonForTarget(target, reading, cwd, context)).find((reason) => reason !== undefined);
 }
 
 function runsRunState(command) {

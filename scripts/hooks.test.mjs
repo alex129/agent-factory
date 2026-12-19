@@ -3884,6 +3884,36 @@ test('block-convention-writes should block a destructive Bash command over a con
 	});
 });
 
+const BLOCKED_BASH_TARGETS = [
+	['F1', 'cp /tmp/conventions.md apps/api/docs/'],
+	['F1', 'cp -t apps/api/docs /tmp/conventions.md'],
+	['F1', 'cp -a /tmp/docs apps/api/'],
+	['F1', 'cp /tmp/metrics_none.md .agent-runs/'],
+	['F1', 'cp /tmp/CLAUDE.md .'],
+	['F7', "git checkout HEAD~1 -- 'apps/*'"],
+	['F7', "git checkout HEAD~1 -- '*.md'"],
+	['F7', "git checkout HEAD~1 -- ':(glob)**/conventions.md'"],
+	['F7', 'rm apps/api/docs/*'],
+];
+
+for (const [finding, command] of BLOCKED_BASH_TARGETS) {
+	test(`block-convention-writes Repro ${finding} should block \`${command}\` when the conventions line is absent`, () => {
+		withConventionProject(undefined, (project) => {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		});
+	});
+}
+
+for (const command of ['mv /tmp/guide.md apps/api/docs/', 'cp /tmp/guide.md apps/api/docs/', 'mv src/a.ts .']) {
+	test(`block-convention-writes Repro F8 should allow \`${command}\` when it writes no protected path`, () => {
+		withConventionProject(undefined, (project) => {
+			assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash(command) }).code, ALLOW, command);
+		});
+	});
+}
+
 test('block-convention-writes should allow a Bash command that only names run-state.mjs as a path argument when it does not run it', () => {
 	withConventionProject(undefined, (project) => {
 		for (const command of ['git diff abc1234 -- scripts/run-state.mjs', 'sed -n 1,20p scripts/run-state.mjs']) {
