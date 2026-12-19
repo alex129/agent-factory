@@ -1,20 +1,51 @@
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { projectRoot } from './project-root.mjs';
 import { bindingUnavailableMessage, loadAgentFactoryBinding } from './scoped-runs.mjs';
-import { isNonEmptyString, readings, realPath, writeTargets } from './write-targets.mjs';
+import { isNonEmptyString, readings, realPath, UNRESOLVED_TARGET, writeTargets } from './write-targets.mjs';
 
 const METRICS_FILE = '.agent-runs/metrics_none.md';
+const RUN_STATE_COMMAND = /run-state\.mjs/;
+const CONVENTIONS_LINE = /^conventions (.*)$/m;
+const RUN_RECORD_WRITE = 'only the leader writes the run record, through run-state.mjs; report what you need recorded under Issues instead.';
+const GENERATED_WRITE = 'generated copies and the project binding are never written by an implementation; report it under Issues instead.';
+const CONVENTION_WRITE =
+	'an implementation never changes the project conventions without the issue granting it with `Convention changes:`; report it under Issues instead.';
 
-function protectedPaths(binding) {
-	return binding.conventions;
+const stripSlash = (path) => path.replace(/\/+$/, '');
+
+function covers(entries, path) {
+	return entries.some((entry) => path === entry || path.startsWith(`${entry}/`));
 }
 
 function allowedPaths(root) {
-	return [];
+	const file = join(root, METRICS_FILE);
+	const line = existsSync(file) ? CONVENTIONS_LINE.exec(readFileSync(file, 'utf8'))?.[1] : undefined;
+	return (line ?? '')
+		.split(',')
+		.map((entry) => stripSlash(entry.trim()))
+		.filter(isNonEmptyString);
 }
 
-function rejection(target, cwd, context) {
-	return undefined;
+function relativePath(root, reading) {
+	const fromRoot = relative(root, realPath(reading));
+	return fromRoot.startsWith('..') || isAbsolute(fromRoot) ? undefined : fromRoot.split(sep).join('/');
+}
+
+function reasonFor(path, { sources, generated, allowed }) {
+	if (path === METRICS_FILE) return RUN_RECORD_WRITE;
+	if (covers(generated, path)) return GENERATED_WRITE;
+	return covers(sources, path) && !covers(allowed, path) ? CONVENTION_WRITE : undefined;
+}
+
+function rejection({ path, directories }, cwd, context) {
+	const reached = readings(path, directories, cwd);
+	if (reached === undefined) return UNRESOLVED_TARGET;
+	return reached
+		.map((reading) => relativePath(context.root, reading))
+		.filter((fromRoot) => fromRoot !== undefined)
+		.map((fromRoot) => reasonFor(fromRoot, context))
+		.find((reason) => reason !== undefined);
 }
 
 function run() {
@@ -28,9 +59,21 @@ function run() {
 		process.exitCode = 2;
 		return;
 	}
-	const context = { root, protectedPaths: protectedPaths(binding), allowedPaths: allowedPaths(root), metricsFile: METRICS_FILE, realPath, readings };
+	const toolInput = payload?.tool_input ?? {};
+	if (isNonEmptyString(toolInput.command) && RUN_STATE_COMMAND.test(toolInput.command)) {
+		process.stderr.write(`Blocked: ${RUN_RECORD_WRITE}\nTarget rejected: run-state.mjs\n`);
+		process.exitCode = 2;
+		return;
+	}
+	const normalise = (entries) => (Array.isArray(entries) ? entries.map(stripSlash) : []);
+	const context = {
+		root,
+		sources: normalise(binding.conventions?.sources),
+		generated: normalise(binding.conventions?.generated),
+		allowed: allowedPaths(root),
+	};
 	const cwd = isNonEmptyString(payload?.cwd) ? payload.cwd : root;
-	const rejected = writeTargets(payload?.tool_input ?? {})
+	const rejected = writeTargets(toolInput)
 		.map((target) => ({ path: target.path, reason: rejection(target, cwd, context) }))
 		.find((verdict) => verdict.reason !== undefined);
 	if (rejected === undefined) return;

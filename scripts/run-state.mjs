@@ -10,7 +10,7 @@ const CLOSE_REASONS = { q: ['answered', 'resolved'], f: ['fixed'] };
 const BATCH_PHASES = ['contract', 'contract-fix', 'red', 'red-fix', 'green', 'close', 'fix', 'fix-tests'];
 const END_REASONS = ['approved', 'stalled', 'needs-decision', 'early'];
 const EARLY_FAILURES_MIN = 2;
-const IDENTITY_KEYS = ['issue', 'change', 'lane', 'size', 'environments', 'context', 'harnessVersion'];
+const IDENTITY_KEYS = ['issue', 'change', 'lane', 'size', 'environments', 'context', 'harnessVersion', 'conventions'];
 const IDENTITY_FIXED = { change: 'none', lane: 'issue' };
 const ROUND_END = /^round \d+ (first|fix) end /m;
 
