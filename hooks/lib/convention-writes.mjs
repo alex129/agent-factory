@@ -16,8 +16,8 @@ const GENERATED_WRITE =
 const CONVENTION_WRITE =
 	'an implementation never changes the project conventions without the issue granting it with `Convention changes:`; report it under Issues instead.';
 
-const GLOB_CHARACTER = /[*?[]/;
-const PATHSPEC_MAGIC = /[*?[]|(?<=^|\/):/;
+const GLOB_CHARACTER = /[*?[{]/;
+const PATHSPEC_MAGIC = /[*?[{]|(?<=^|\/):/;
 
 const stripSlash = (path) => path.replace(/\/+$/, '');
 const isPattern = (path, pathspec) => (pathspec ? PATHSPEC_MAGIC : GLOB_CHARACTER).test(path);
@@ -95,6 +95,10 @@ function reasonForTarget(target, reading, cwd, context) {
 		return reasonFor(fromRoot, context) ?? (target.wholeDirectory ? reasonWithin(fromRoot, context) : undefined);
 	}
 	if (hasPattern) return reasonForPattern(fromRoot, { wholeDirectory: true }, context);
+	if (target.noTargetDirectory) {
+		const contained = target.recursive || target.sources.some((source) => isSourceDirectory(source, target.directories, cwd));
+		return reasonFor(fromRoot, context) ?? (contained ? reasonWithin(fromRoot, context) : undefined);
+	}
 	if (!target.directory && !isDirectory(reading)) {
 		return reasonFor(fromRoot, context) ?? (target.recursive ? reasonWithin(fromRoot, context) : undefined);
 	}

@@ -3894,6 +3894,13 @@ const BLOCKED_BASH_TARGETS = [
 	['F7', "git checkout HEAD~1 -- '*.md'"],
 	['F7', "git checkout HEAD~1 -- ':(glob)**/conventions.md'"],
 	['F7', 'rm apps/api/docs/*'],
+	['F9', 'cp -rT /tmp/evil apps/api/docs'],
+	['F9', 'cp --no-target-directory -r /tmp/evil apps/api/docs'],
+	['F9', 'cp -rt apps/api/docs /tmp/conventions.md'],
+	['F9', 'cp -vt apps/api/docs /tmp/conventions.md'],
+	['F10', 'rm apps/api/docs/{conventions,guide}.md'],
+	['F10', 'rm -r apps/api/{docs,src}'],
+	['F10', 'git checkout HEAD~1 -- apps/api/docs/{conventions,guide}.md'],
 ];
 
 for (const [finding, command] of BLOCKED_BASH_TARGETS) {
@@ -3906,7 +3913,7 @@ for (const [finding, command] of BLOCKED_BASH_TARGETS) {
 	});
 }
 
-for (const command of ['mv /tmp/guide.md apps/api/docs/', 'cp /tmp/guide.md apps/api/docs/', 'mv src/a.ts .']) {
+for (const command of ['mv /tmp/guide.md apps/api/docs/', 'cp /tmp/guide.md apps/api/docs/', 'mv src/a.ts .', 'rm apps/api/src/{a,b}.ts']) {
 	test(`block-convention-writes Repro F8 should allow \`${command}\` when it writes no protected path`, () => {
 		withConventionProject(undefined, (project) => {
 			assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash(command) }).code, ALLOW, command);
