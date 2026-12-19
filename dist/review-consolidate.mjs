@@ -327,7 +327,7 @@ function metricsLine(lenses, refutedCount) {
   const tokens = lenses.map(({ source, critical, warning }) => `${source}=critical:${critical},warning:${warning}`);
   return [`Metrics: refuted=${refutedCount}`, ...tokens].join(" ");
 }
-function appendRoundMetrics(cwd, { change, round }, kept, lenses, verdicts, refutedCount) {
+function appendRoundMetrics(cwd, { change, round }, kept, lenses, verdicts, refutedCount, verdict) {
   const metrics = progressPath(cwd, `metrics_${change}.md`);
   if (!fs.existsSync(metrics)) return;
   const critical = kept.filter((finding) => finding.severity === CRITICAL).length;
@@ -338,6 +338,7 @@ function appendRoundMetrics(cwd, { change, round }, kept, lenses, verdicts, refu
       `round ${round} ${round === 1 ? "first" : "fix"} end ${(/* @__PURE__ */ new Date()).toISOString()}`,
       `round ${round} findings critical=${critical} warning=${kept.length - critical} confirmed=${confirmed} refuted=${refutedCount}`,
       ...lenses.map((lens) => `round ${round} lens ${lens.source} critical=${lens.critical} warning=${lens.warning}`),
+      `verdict ${verdict}`,
       ""
     ].join("\n")
   );
@@ -374,7 +375,7 @@ function runFinalize(cwd, { change, round }) {
   fs.writeFileSync(progressPath(cwd, name), content);
   fs.writeFileSync(progressPath(cwd, `review_${change}.md`), content);
   const lenses = lensCounts(roundFindings, kept);
-  appendRoundMetrics(cwd, { change, round }, kept, lenses, verdicts, rejected.length);
+  appendRoundMetrics(cwd, { change, round }, kept, lenses, verdicts, rejected.length, verdict);
   const described = kept.map(
     (finding) => `${finding.id} ${finding.severity} ${finding.category} ${finding.file}:${finding.line} \u2014 ${oneLine(finding.claim)}
 `

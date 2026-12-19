@@ -7900,8 +7900,8 @@ var PERCENT = 100;
 var MILESTONE_LINE = /^\S+ (?:start|end) (\S+)$/;
 var PHASE_MILESTONE_LINE = new RegExp(`^(${PHASES.join("|")}) (start|end) (\\S+)$`);
 var MILESTONE_START = "start";
-var TOKEN_TABLE_COLUMNS = ["entrada", "salida", "lectura cach\xE9", "escritura cach\xE9", "% cach\xE9", "total", "coste"];
-var TOKEN_TABLE_HEADER_RULE = "|---|---|---|---|---|---|---|---|";
+var TOKEN_TABLE_COLUMNS = ["agentes", "entrada", "salida", "lectura cach\xE9", "escritura cach\xE9", "% cach\xE9", "total", "coste"];
+var TOKEN_TABLE_HEADER_RULE = "|---|---|---|---|---|---|---|---|---|";
 var ROLE_TABLE = { caption: "**Tokens por rol**", label: "rol" };
 var TOTAL_LABEL = "total";
 var NO_PRICE = "sin precio";
@@ -8003,6 +8003,18 @@ function modelOf(event) {
 function modelAliasOf(model) {
   return MODEL_ALIASES.find((alias) => String(model).includes(alias)) ?? UNKNOWN_LABEL;
 }
+function agentsOf(events, agentTypes) {
+  const agents = events.filter((event) => hasAgentId(event) && roleOf(event, agentTypes) !== AUXILIARY_ROLE);
+  return new Set(agents.map((event) => agentKey(event.sessionId, event.agentId))).size;
+}
+function roleBucketsOf(events, agentTypes) {
+  return Object.fromEntries(
+    [...groupsBy(events, (event) => roleOf(event, agentTypes))].map(([role, group]) => [
+      role,
+      { ...bucketOf(group), agents: agentsOf(group, agentTypes) }
+    ])
+  );
+}
 function roleModelGroupsOf(runEvents, agentTypes) {
   const groups = /* @__PURE__ */ new Map();
   for (const event of chronological(runEvents)) {
@@ -8032,7 +8044,7 @@ function summarizeCollectedRun({ unmeasuredReason, runEvents, agentTypes }) {
   if (unmeasuredReason !== null) return unmeasuredTokens(unmeasuredReason);
   return {
     total: bucketOf(runEvents),
-    byRole: bucketsBy(runEvents, (event) => roleOf(event, agentTypes)),
+    byRole: roleBucketsOf(runEvents, agentTypes),
     byModel: bucketsBy(runEvents, modelOf),
     unmeasuredReason: null
   };
@@ -8105,6 +8117,7 @@ function totalCostCell(total) {
 function tokenRow(label, bucket, cost) {
   const cells = [
     label,
+    Number.isFinite(bucket.agents) ? String(bucket.agents) : EMPTY_CELL,
     ...TOKEN_FIELDS.map((field) => String(bucket[field])),
     formatCachePercent(bucket.cacheRatio),
     String(bucketTotal(bucket)),
@@ -8129,8 +8142,8 @@ function renderTokensTable(tokens, costs = null) {
 var SCHEMA_VERSION = 5;
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "context", "harnessVersion"];
 var ENVIRONMENTS_KEY = "environments";
-var COUNT_KEYS = ["implementerBatches", "testWriterBatches", "reviewRounds", "fixRounds", "verificationFailures"];
-var DERIVED_COUNT_KEYS = ["decisions", "doubts", "followUps"];
+var COUNT_KEYS = ["fixRounds", "verificationFailures"];
+var DERIVED_COUNT_KEYS = ["reviewRounds", "decisions", "doubts", "followUps"];
 var ENTRY_LINE = /^(decision|followup|doubt) ([dfq]\d+)$/;
 var CLOSE_LINE = /^close ([dfq]\d+) \S+$/;
 var VERDICT_KEY = "verdict";
@@ -8236,6 +8249,7 @@ function parseMetricsFile(text) {
   const lines = (text ?? "").split("\n").map((line) => line.trim());
   for (const line of lines) METRICS_LINE_READERS.some((read) => read(metrics, line));
   const entries = registeredEntries(text);
+  metrics.counts.reviewRounds = [...metrics.rounds.values()].filter((round) => round.end !== null).length;
   metrics.counts.decisions = entries.filter(({ kind }) => kind === "decision").length;
   metrics.counts.doubts = entries.filter(({ kind, closed }) => kind === "doubt" && !closed).length;
   metrics.counts.followUps = entries.filter(({ kind, closed }) => kind === "followup" && !closed).length;
@@ -8278,8 +8292,15 @@ function phasesWithIdle(phases, run) {
     ])
   );
 }
-function roleModelRowOf({ role, model, events }) {
-  return { role, model, requests: events.length, peakContext: Math.max(...events.map(contextSize)), ...bucketOf(events) };
+function roleModelRowOf({ role, model, events }, agentTypes) {
+  return {
+    role,
+    model,
+    requests: events.length,
+    agents: agentsOf(events, agentTypes),
+    peakContext: Math.max(...events.map(contextSize)),
+    ...bucketOf(events)
+  };
 }
 function blockTokens(run) {
   const summary = summarizeCollectedRun(run);
@@ -8287,7 +8308,7 @@ function blockTokens(run) {
   return {
     ...summary,
     byModel: bucketsBy(run.runEvents, (event) => modelAliasOf(modelOf(event))),
-    byRoleModel: roleModelGroupsOf(run.runEvents, run.agentTypes).map(roleModelRowOf)
+    byRoleModel: roleModelGroupsOf(run.runEvents, run.agentTypes).map((group) => roleModelRowOf(group, run.agentTypes))
   };
 }
 function nullReasonsOf(block, diffError) {
@@ -8338,7 +8359,7 @@ var ROUNDS_HEADER = [
   "|---|---|---|---|---|---|---|---|---|---|"
 ];
 var ROLE_MODEL_CAPTION = "**Tokens por rol y modelo**";
-var ROLE_MODEL_HEADER = ["| rol | modelo | peticiones | tokens | contexto pico | coste |", "|---|---|---|---|---|---|"];
+var ROLE_MODEL_HEADER = ["| rol | modelo | agentes | peticiones | tokens | contexto pico | coste |", "|---|---|---|---|---|---|---|"];
 var ISO_TIME_START = 11;
 var ISO_TIME_END = 19;
 var UTC_SUFFIX = "Z";
@@ -8422,6 +8443,7 @@ function roleModelParts(tokens, costs) {
     (row, index) => tableRow([
       row.role,
       row.model,
+      numberCell(row.agents),
       String(row.requests),
       String(bucketTotal(row)),
       String(row.peakContext),
