@@ -3806,6 +3806,52 @@ test('block-convention-writes should block a generated copy and harness/project.
 	});
 });
 
+const GENERATED_PATHS = ['harness/project.yaml', '.claude/skills/x/SKILL.md'];
+
+function withGeneratedProject({ issue, conventionsLine }, check) {
+	withRunRecordProject({ record: 'current' }, (project) => {
+		const lines = [`issue ${issue}`, 'branch feature-x'];
+		if (conventionsLine !== undefined) lines.push(`conventions ${conventionsLine}`);
+		writeFileSync(join(project.root, '.agent-runs', 'metrics_none.md'), `${lines.join('\n')}\n`);
+		check(project);
+	});
+}
+
+test('block-convention-writes should allow a generated path when the run is the setup issue and its conventions line lists the path', () => {
+	withGeneratedProject({ issue: 'setup', conventionsLine: GENERATED_PATHS.join(',') }, (project) => {
+		for (const path of GENERATED_PATHS) assertConventionWrites(project, path, ALLOW);
+	});
+});
+
+test('block-convention-writes should block a generated path when the conventions line lists it but the issue is not setup', () => {
+	withGeneratedProject({ issue: 'FRE-66', conventionsLine: GENERATED_PATHS.join(',') }, (project) => {
+		for (const path of GENERATED_PATHS) assertConventionWrites(project, path, BLOCK);
+	});
+});
+
+test('block-convention-writes should block a generated path when the run is the setup issue and its conventions line does not list the path', () => {
+	withGeneratedProject({ issue: 'setup', conventionsLine: 'apps/api/docs/conventions.md' }, (project) => {
+		for (const path of GENERATED_PATHS) assertConventionWrites(project, path, BLOCK);
+	});
+	withGeneratedProject({ issue: 'setup' }, (project) => {
+		for (const path of GENERATED_PATHS) assertConventionWrites(project, path, BLOCK);
+	});
+});
+
+test('block-convention-writes should keep guarding the run record and run-state when the binding has no conventions key', () => {
+	withConventionProject(undefined, (project) => {
+		const bindingFile = join(project.root, '.agent-factory', 'binding.json');
+		const { conventions, ...withoutConventions } = JSON.parse(readFileSync(bindingFile, 'utf8'));
+		writeFileSync(bindingFile, JSON.stringify(withoutConventions));
+		assertConventionWrites(project, API_CONVENTIONS, ALLOW);
+		assertConventionWrites(project, 'harness/project.yaml', ALLOW);
+		assertConventionWrites(project, '.agent-runs/metrics_none.md', BLOCK);
+		const result = runConventionWrites(project, { tool_name: 'Bash', ...bash('node .agent-factory/bin/run-state.mjs phase end plan') });
+		assert.equal(result.code, BLOCK);
+		assert.match(result.stderr, /^Blocked:/);
+	});
+});
+
 test('block-convention-writes should block a write to the run record and a Bash command that runs run-state when the role is any', () => {
 	withConventionProject(undefined, (project) => {
 		assertConventionWrites(project, '.agent-runs/metrics_none.md', BLOCK);
