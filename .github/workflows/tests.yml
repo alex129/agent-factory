@@ -11,7 +11,22 @@ permissions:
 jobs:
   tests:
     name: Tests
+    needs: shard
+    if: always()
     runs-on: ubuntu-latest
+    steps:
+      - name: Require all shards
+        env:
+          SHARD_RESULT: ${{ needs.shard.result }}
+        run: test "$SHARD_RESULT" = "success"
+
+  shard:
+    name: Tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,10 +42,14 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Harness check
+        if: matrix.shard == 1
         run: node .agent-factory/bin/check.mjs
 
       - name: Package tests
+        env:
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}/4
         run: pnpm test
 
       - name: Fixture build
+        if: matrix.shard == 1
         run: pnpm fixture:build

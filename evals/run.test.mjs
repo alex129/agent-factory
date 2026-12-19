@@ -41,20 +41,24 @@ const roots = [];
 
 function withoutNodeTestContext(fn) {
 	const original = process.env.NODE_TEST_CONTEXT;
+	const originalOptions = process.env.NODE_OPTIONS;
 	delete process.env.NODE_TEST_CONTEXT;
+	delete process.env.NODE_OPTIONS;
+	const restore = () => {
+		if (original !== undefined) process.env.NODE_TEST_CONTEXT = original;
+		if (originalOptions !== undefined) process.env.NODE_OPTIONS = originalOptions;
+	};
 	let result;
 	try {
 		result = fn();
 	} catch (error) {
-		if (original !== undefined) process.env.NODE_TEST_CONTEXT = original;
+		restore();
 		throw error;
 	}
 	if (result && typeof result.then === 'function') {
-		return result.finally(() => {
-			if (original !== undefined) process.env.NODE_TEST_CONTEXT = original;
-		});
+		return result.finally(restore);
 	}
-	if (original !== undefined) process.env.NODE_TEST_CONTEXT = original;
+	restore();
 	return result;
 }
 
