@@ -96,12 +96,21 @@ function changedDirectory(argv) {
 	return target === undefined || STACK_OPERAND.test(target) ? undefined : target;
 }
 
+const DIRECTORY_REMOVERS = new Set(['rm', 'unlink', 'mv']);
+const RECURSIVE_COPY = /^(-[A-Za-z]*[rR][A-Za-z]*|--recursive)$/;
+
+function writesWholeDirectories(argv) {
+	const name = baseName(argv[0] ?? '');
+	return DIRECTORY_REMOVERS.has(name) || (name === 'cp' && argv.slice(1).some((word) => RECURSIVE_COPY.test(word)));
+}
+
 function commandTargets(command) {
 	const commands = expand(command);
 	const directories = commands.map(changedDirectory).filter(isNonEmptyString);
 	const targets = commands.flatMap((argv, index) => [
-		...[...redirectTargets(argv, commands[index + 1]?.[0]), ...writerOperandTargets(argv)].map((path) => ({ path, directories })),
-		...gitPathspecs(argv).map((path) => ({ path, directories, pathspec: true })),
+		...redirectTargets(argv, commands[index + 1]?.[0]).map((path) => ({ path, directories })),
+		...writerOperandTargets(argv).map((path) => ({ path, directories, wholeDirectory: writesWholeDirectories(argv) })),
+		...gitPathspecs(argv).map((path) => ({ path, directories, pathspec: true, wholeDirectory: true })),
 	]);
 	return command.includes('apply_patch') ? [...targets, ...patchTargets(command).map((path) => ({ path, directories }))] : targets;
 }

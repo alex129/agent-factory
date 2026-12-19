@@ -2,10 +2,11 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { projectRoot } from './project-root.mjs';
 import { bindingUnavailableMessage, loadAgentFactoryBinding } from './scoped-runs.mjs';
+import { baseName, expand, positionals } from './shell-unwrap.mjs';
 import { isNonEmptyString, readings, realPath, UNRESOLVED_TARGET, writeTargets } from './write-targets.mjs';
 
 const METRICS_FILE = '.agent-runs/metrics_none.md';
-const RUN_STATE_COMMAND = /run-state\.mjs/;
+const RUN_STATE_SCRIPT = 'run-state.mjs';
 const CONVENTIONS_LINE = /^conventions (.*)$/m;
 const ISSUE_LINE = /^issue (.*)$/m;
 const SETUP_ISSUE = 'setup';
@@ -45,14 +46,33 @@ function reasonFor(path, { sources, generated, allowed, issue }) {
 	return covers(sources, path) && !covers(allowed, path) ? CONVENTION_WRITE : undefined;
 }
 
-function rejection({ path, directories }, cwd, context) {
+function reasonWithin(directory, context) {
+	const inside = (entry) => directory === '' || entry.startsWith(`${directory}/`);
+	return [METRICS_FILE, ...context.sources, ...context.generated]
+		.filter(inside)
+		.map((entry) => reasonFor(entry, context))
+		.find((reason) => reason !== undefined);
+}
+
+function rejection({ path, directories, wholeDirectory }, cwd, context) {
 	const reached = readings(path, directories, cwd);
 	if (reached === undefined) return UNRESOLVED_TARGET;
 	return reached
-		.map((reading) => relativePath(context.root, reading))
-		.filter((fromRoot) => fromRoot !== undefined)
-		.map((fromRoot) => reasonFor(fromRoot, context))
+		.flatMap((reading) => {
+			const fromRoot = relativePath(context.root, reading);
+			if (fromRoot === undefined) return [];
+			const own = reasonFor(fromRoot, context);
+			return [own ?? (wholeDirectory ? reasonWithin(fromRoot, context) : undefined)];
+		})
 		.find((reason) => reason !== undefined);
+}
+
+function runsRunState(command) {
+	return expand(command).some((argv) => {
+		const [first, ...rest] = argv;
+		const entry = baseName(first ?? '') === 'node' ? positionals(rest, new Set())[0] : first;
+		return baseName(entry ?? '') === RUN_STATE_SCRIPT;
+	});
 }
 
 function run() {
@@ -67,7 +87,7 @@ function run() {
 		return;
 	}
 	const toolInput = payload?.tool_input ?? {};
-	if (isNonEmptyString(toolInput.command) && RUN_STATE_COMMAND.test(toolInput.command)) {
+	if (isNonEmptyString(toolInput.command) && runsRunState(toolInput.command)) {
 		process.stderr.write(`Blocked: ${RUN_RECORD_WRITE}\nTarget rejected: run-state.mjs\n`);
 		process.exitCode = 2;
 		return;

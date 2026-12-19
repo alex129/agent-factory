@@ -1832,7 +1832,27 @@ describe('agent-factory binding', () => {
 		const written = JSON.parse(fileOf(buildManifest(fixtureRoot()), BINDING_PATH));
 		assert.deepEqual(
 			[...written.conventions.generated].sort(),
-			['.claude/rules/', '.claude/skills/', '.codex/skills/', 'AGENTS.md', 'CLAUDE.md', 'harness/project.yaml'].sort(),
+			[
+				'.claude/rules/',
+				'.claude/skills/',
+				'.codex/skills/',
+				'AGENTS.md',
+				'CLAUDE.md',
+				'apps/backend/AGENTS.md',
+				'apps/web/AGENTS.md',
+				'harness/project.yaml',
+			].sort(),
+		);
+	});
+
+	test('should list every generated rules AGENTS.md of an app as a generated entry when the binding is built', () => {
+		const manifest = buildManifest(fixtureRoot());
+		const rulesAgents = manifest.files.map((entry) => entry.path).filter((path) => /^apps\/.+\/AGENTS\.md$/.test(path));
+		const written = JSON.parse(fileOf(manifest, BINDING_PATH));
+		assert.ok(rulesAgents.length > 0, 'the fixture generates no app AGENTS.md');
+		assert.deepEqual(
+			rulesAgents.filter((path) => !written.conventions.generated.includes(path)),
+			[],
 		);
 	});
 

@@ -1513,7 +1513,10 @@ function conventionSources(binding) {
 
 export function buildAgentFactoryBinding(binding) {
 	const output = {
-		conventions: { sources: conventionSources(binding), generated: GENERATED_CONVENTION_PATHS },
+		conventions: {
+			sources: conventionSources(binding),
+			generated: [...GENERATED_CONVENTION_PATHS, ...ruleAppsFromBinding(binding).map((app) => `apps/${app}/AGENTS.md`)],
+		},
 		code_roots: binding.code_roots,
 		environments: binding.environments.map((environment) => ({
 			id: environment.id,

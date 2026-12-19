@@ -3874,6 +3874,24 @@ test('block-convention-writes should allow a write to a progress report and a Ba
 	});
 });
 
+test('block-convention-writes should block a destructive Bash command over a conventions doc, the run records or the tree when the conventions line is absent', () => {
+	withConventionProject(undefined, (project) => {
+		for (const command of ['git checkout HEAD~1 -- apps/api/docs', 'rm -r apps/api/docs', 'git restore .', 'rm -r .agent-runs']) {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		}
+	});
+});
+
+test('block-convention-writes should allow a Bash command that only names run-state.mjs as a path argument when it does not run it', () => {
+	withConventionProject(undefined, (project) => {
+		for (const command of ['git diff abc1234 -- scripts/run-state.mjs', 'sed -n 1,20p scripts/run-state.mjs']) {
+			assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash(command) }).code, ALLOW, command);
+		}
+	});
+});
+
 test('the claude build should wire block-convention-writes into the implementer and the test-writer and not into the leader or the deliverer', () => {
 	for (const role of ['implementer', 'test-writer']) {
 		const commands = frontmatterHookCommands(builtAgent(repoRoot, role));
