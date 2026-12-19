@@ -2,7 +2,6 @@
 
 **A team of coding agents for your repository: one flow from an idea to a reviewed pull request, for Claude Code and Codex.**
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/alex129/agent-factory)](https://github.com/alex129/agent-factory/releases)
 [![Tests](https://github.com/alex129/agent-factory/actions/workflows/tests.yml/badge.svg)](https://github.com/alex129/agent-factory/actions/workflows/tests.yml)
 
@@ -145,7 +144,7 @@ Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.
 
 ## License
 
-[MIT](LICENSE) © 2026 Alejandro Pérez. `hooks/lib/` carries ported third-party code under its own MIT notice (see [Third-party code in the guard](#third-party-code-in-the-guard)).
+© 2026 Alejandro Pérez. All rights reserved; see [LICENSE](LICENSE). `hooks/lib/` carries ported third-party code under its own MIT notice (see [Third-party code in the guard](#third-party-code-in-the-guard)).
 
 # Reference
 
