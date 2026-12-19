@@ -22,7 +22,7 @@ Receive `TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., 
 
 Use MCP tools to read the {{project:tracker.name}} task (a tool name the session lacks is resolved by the leader's tracker tool resolution rule, `.agent-factory/core/roles/leader.md` › Rules):
 - `{{project:tracker.read}}` with the task identifier
-- Extract: title, description, labels, priority, status, and its parent issue when it has one
+- Extract: title, description, labels, priority, status, its parent issue when it has one, and the paths of the description's `Convention changes: <path>[, <path>]` line when it has one
 - **{{project:tracker.states.in_progress}} is NOT set by the bootstrap**: record it as pending, and the leader applies it (`plan.md` step 6) once every early stop is ruled out. Never when Step 1.5 stops at the subtask listing. The pending move: if the current status is a pre-progress state (e.g., {{project:tracker.states.todo}}, {{project:tracker.states.backlog}}, {{project:tracker.states.triage}}), call `{{project:tracker.set_state}}` with the issue identifier and `state: "{{project:tracker.states.in_progress}}"`. Do NOT update if the task is already {{project:tracker.states.in_progress}}, {{project:tracker.states.in_review}}, {{project:tracker.states.done}}, or any later state — never regress status.
 - **Parent epic with its first subtask**: when the issue is a subtask (it has a parent issue), record the same pending move, with the same pre-progress rule, for that parent epic, so the epic moves to {{project:tracker.states.in_progress}} with the run of its first subtask.
 
@@ -113,7 +113,10 @@ Present the gathered context and suggest next steps:
 **Base**: {{{project:ci.base_branch}} | <blocker head branch> (stacked on {{project:tracker.issue_prefix}}YYY PR #n)}
 **Push target**: {<claude/* branch> | <task branch>}
 **Doubts**: {every Doubt recorded during bootstrap (e.g. an ambiguous environment), or None}
+**Convention changes**: {the paths of the issue's `Convention changes: <path>[, <path>]` line, or None}
 ```
+
+`.agent-factory/core/roles/leader.md` › Orchestration Protocol › Read context and record metrics passes the `**Convention changes**:` paths to `init` as `conventions=<paths>`: it is the only permission an implementation has to change a conventions doc or a project skill.
 
 `.agent-factory/core/roles/leader.md` › Orchestration Protocol › Present and record the plan registers the `**Doubts**:` line's Doubts as `doubt` entries.
 
