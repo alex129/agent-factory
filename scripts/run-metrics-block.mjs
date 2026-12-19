@@ -1,4 +1,5 @@
 import {
+	agentsOf,
 	bucketOf,
 	bucketsBy,
 	chronological,
@@ -20,7 +21,7 @@ import {
 const SCHEMA_VERSION = 5;
 const IDENTITY_KEYS = ['issue', 'change', 'lane', 'size', 'context', 'harnessVersion'];
 const ENVIRONMENTS_KEY = 'environments';
-const COUNT_KEYS = ['implementerBatches', 'testWriterBatches', 'reviewRounds', 'fixRounds', 'verificationFailures'];
+const COUNT_KEYS = ['reviewRounds', 'fixRounds', 'verificationFailures'];
 const DERIVED_COUNT_KEYS = ['decisions', 'doubts', 'followUps'];
 const ENTRY_LINE = /^(decision|followup|doubt) ([dfq]\d+)$/;
 const CLOSE_LINE = /^close ([dfq]\d+) \S+$/;
@@ -187,8 +188,15 @@ function phasesWithIdle(phases, run) {
 	);
 }
 
-function roleModelRowOf({ role, model, events }) {
-	return { role, model, requests: events.length, peakContext: Math.max(...events.map(contextSize)), ...bucketOf(events) };
+function roleModelRowOf({ role, model, events }, agentTypes) {
+	return {
+		role,
+		model,
+		requests: events.length,
+		agents: agentsOf(events, agentTypes),
+		peakContext: Math.max(...events.map(contextSize)),
+		...bucketOf(events),
+	};
 }
 
 function blockTokens(run) {
@@ -197,7 +205,7 @@ function blockTokens(run) {
 	return {
 		...summary,
 		byModel: bucketsBy(run.runEvents, (event) => modelAliasOf(modelOf(event))),
-		byRoleModel: roleModelGroupsOf(run.runEvents, run.agentTypes).map(roleModelRowOf),
+		byRoleModel: roleModelGroupsOf(run.runEvents, run.agentTypes).map((group) => roleModelRowOf(group, run.agentTypes)),
 	};
 }
 

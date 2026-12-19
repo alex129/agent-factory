@@ -930,12 +930,13 @@ describe('finalize round metric lines', () => {
 
 		const added = metricsLines(root).slice(EXISTING.length);
 		assert.deepEqual(metricsLines(root).slice(0, EXISTING.length), EXISTING);
-		assert.equal(added.length, 4, added.join('\n'));
+		assert.equal(added.length, 5, added.join('\n'));
 		assert.match(added[0], new RegExp(`^round 1 first end ${ISO}$`));
 		assert.deepEqual(added.slice(1), [
 			'round 1 findings critical=1 warning=2 confirmed=1 refuted=1',
 			'round 1 lens reviewer_backend critical=1 warning=1',
 			'round 1 lens security critical=0 warning=1',
+			'verdict CHANGES_REQUESTED',
 		]);
 		assert.equal(lines(result.stdout).at(-1), 'Metrics: refuted=1 reviewer_backend=critical:1,warning:1 security=critical:0,warning:1');
 	});
@@ -1015,10 +1016,26 @@ describe('finalize round metric lines', () => {
 		const result = succeed(run(root, roundArgs('finalize', 1)));
 
 		const added = metricsLines(root).slice(EXISTING.length);
-		assert.equal(added.length, 2, added.join('\n'));
+		assert.equal(added.length, 3, added.join('\n'));
 		assert.match(added[0], new RegExp(`^round 1 first end ${ISO}$`));
 		assert.equal(added[1], 'round 1 findings critical=0 warning=0 confirmed=0 refuted=0');
+		assert.equal(added[2], 'verdict APPROVED');
 		assert.equal(lines(result.stdout).at(-1), 'Metrics: refuted=0');
+	});
+
+	test('should append verdict CHANGES_REQUESTED then verdict APPROVED when a later round finalizes without blocking findings', () => {
+		const root = createEnv();
+		writeProgress(root, METRICS, `${EXISTING.join('\n')}\n`);
+		playRoundOne(root);
+		succeed(run(root, roundArgs('finalize', 1)));
+		writeProgress(root, reviewerName(2), report([]));
+		succeed(run(root, roundArgs('check', 2)));
+
+		succeed(run(root, roundArgs('finalize', 2)));
+
+		const verdicts = metricsLines(root).filter((line) => line.startsWith('verdict '));
+		assert.deepEqual(verdicts, ['verdict CHANGES_REQUESTED', 'verdict APPROVED']);
+		assert.equal(metricsLines(root).at(-1), 'verdict APPROVED');
 	});
 });
 

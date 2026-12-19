@@ -200,7 +200,7 @@ describe('phase operations', () => {
 });
 
 describe('counters', () => {
-	const COUNTERS = ['implementerBatches', 'testWriterBatches', 'reviewRounds', 'fixRounds', 'verificationFailures'];
+	const COUNTERS = ['reviewRounds', 'fixRounds', 'verificationFailures'];
 
 	test('should write 1 when a counter +1 runs and the counter has no line', () => {
 		for (const counter of COUNTERS) {
@@ -214,11 +214,23 @@ describe('counters', () => {
 	});
 
 	test('should write the latest value plus 1 when a counter +1 runs after earlier lines of the counter', () => {
-		const root = project(['issue FRE-58', 'implementerBatches 1', 'fixRounds 5', 'implementerBatches 2']);
+		const root = project(['issue FRE-58', 'reviewRounds 1', 'fixRounds 5', 'reviewRounds 2']);
 
-		run(root, 'implementerBatches+1');
+		run(root, 'reviewRounds+1');
 
-		assert.equal(linesOf(root).at(-1), 'implementerBatches 3');
+		assert.equal(linesOf(root).at(-1), 'reviewRounds 3');
+	});
+
+	test('should refuse with exit 1 and write nothing when a counter the harness measures itself runs', () => {
+		for (const op of ['implementerBatches+1', 'testWriterBatches+1']) {
+			const root = project(['issue FRE-58']);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 1, op);
+			assert.match(result.stderr, /unknown counter/, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
+		}
 	});
 
 	test('should add 2 when the same counter +1 runs twice in one call', () => {
@@ -296,30 +308,16 @@ describe('round, ci handback and verdict', () => {
 		assert.equal(linesOf(root).at(-1), `ci handback ${STAMP}`);
 	});
 
-	test('should write the verdict in uppercase when verdict gets any case', () => {
-		for (const [given, written] of [
-			['approved', 'APPROVED'],
-			['Approved', 'APPROVED'],
-			['APPROVED', 'APPROVED'],
-			['changes_requested', 'CHANGES_REQUESTED'],
-			['Changes_Requested', 'CHANGES_REQUESTED'],
-		]) {
+	test('should refuse with exit 1 and write nothing when a verdict op runs because finalize writes the verdict', () => {
+		for (const op of ['verdict=APPROVED', 'verdict=approved', 'verdict=maybe']) {
 			const root = project(['issue FRE-58']);
 
-			const result = run(root, `verdict=${given}`);
+			const result = run(root, op);
 
-			assert.equal(result.code, 0, given);
-			assert.equal(linesOf(root).at(-1), `verdict ${written}`, given);
+			assert.equal(result.code, 1, op);
+			assert.match(result.stderr, /unknown op "verdict=/, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
 		}
-	});
-
-	test('should refuse with exit 1 when the verdict is not a known one', () => {
-		const root = project(['issue FRE-58']);
-
-		const result = run(root, 'verdict=maybe');
-
-		assert.equal(result.code, 1);
-		assert.deepEqual(linesOf(root), ['issue FRE-58']);
 	});
 });
 

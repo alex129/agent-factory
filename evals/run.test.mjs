@@ -146,8 +146,6 @@ const VALID_METRICS = [
 	'end approved',
 	'fixRounds 1',
 	'verificationFailures 2',
-	'implementerBatches 3',
-	'testWriterBatches 2',
 	'decision d1',
 	'decision d2',
 	'decision d3',
@@ -161,7 +159,14 @@ const VALID_METRICS = [
 
 const WITHOUT_END = VALID_METRICS.filter((line) => line !== 'end approved');
 
-const VALID_COUNTERS = { fixRounds: 1, verificationFailures: 2, implementerBatches: 3, testWriterBatches: 2, decisions: 4, doubts: 5 };
+const VALID_COUNTERS = { fixRounds: 1, verificationFailures: 2, agents: null, decisions: 4, doubts: 5 };
+
+function runMetricsBlock(byRole) {
+	const block = { v: 5, tokens: { total: null, byRole, byModel: null, byRoleModel: null, unmeasuredReason: null } };
+	return `<!-- run-metrics ${JSON.stringify(block)} -->\n`;
+}
+
+const AGENT_BUCKET = { input: 1, output: 1, cacheRead: 0, cacheCreation: 0, cacheRatio: 0 };
 
 function writeRunFiles(workdir, { metrics = VALID_METRICS } = {}) {
 	if (metrics !== null) write(workdir, '.agent-runs/metrics_none.md', `${metrics.join('\n')}\n`);
@@ -254,6 +259,42 @@ describe('gradeProcess', () => {
 		assert.deepEqual(failedIds(result), []);
 		assert.equal(result.pass, true);
 		assert.deepEqual(result.counters, VALID_COUNTERS);
+	});
+
+	test('should count the sub-agents as the sum of the agents of every role but the leader and the auxiliary one when the metrics block carries tokens by role', () => {
+		const run = buildRun();
+		write(
+			run.workdir,
+			'.agent-runs/metrics.md',
+			runMetricsBlock({
+				leader: { ...AGENT_BUCKET, agents: 0 },
+				auxiliary: { ...AGENT_BUCKET, agents: 0 },
+				implementer: { ...AGENT_BUCKET, agents: 3 },
+				'test-writer': { ...AGENT_BUCKET, agents: 2 },
+			}),
+		);
+
+		assert.equal(grade(run).counters.agents, 5);
+	});
+
+	test('should give a null agents counter when the metrics block has no tokens by role, a role without agents or no metrics file', () => {
+		const unmeasured = buildRun();
+		write(unmeasured.workdir, '.agent-runs/metrics.md', runMetricsBlock(null));
+		const legacy = buildRun();
+		write(legacy.workdir, '.agent-runs/metrics.md', runMetricsBlock({ leader: { ...AGENT_BUCKET, agents: 0 }, implementer: AGENT_BUCKET }));
+		const missing = buildRun();
+
+		assert.equal(grade(unmeasured).counters.agents, null);
+		assert.equal(grade(legacy).counters.agents, null);
+		assert.equal(grade(missing).counters.agents, null);
+	});
+
+	test('should give no implementerBatches or testWriterBatches counter even when the metrics file carries those lines', () => {
+		const metrics = [...VALID_METRICS, 'implementerBatches 3', 'testWriterBatches 2'];
+
+		const { counters } = grade(buildRun({ metrics }));
+
+		assert.deepEqual(Object.keys(counters), ['fixRounds', 'verificationFailures', 'agents', 'decisions', 'doubts']);
 	});
 
 	test('should pass the run when a phase has no end and the outcome checks pass', () => {
@@ -723,6 +764,21 @@ describe('aggregateCase process', () => {
 		assert.deepEqual(aggregate.counters, { ...VALID_COUNTERS, fixRounds: 2 });
 	});
 
+	test('should take the median of the measured agents values and leave null counters out of it', () => {
+		const agents = (value) => withProcess([], { ...VALID_COUNTERS, agents: value });
+
+		assert.equal(aggregateCase([agents(2), agents(null), agents(6), agents(4)]).counters.agents, 4);
+		assert.equal(aggregateCase([agents(null), agents(5)]).counters.agents, 5);
+	});
+
+	test('should give a null agents counter when no repetition measured it, while the other counters keep their zero default', () => {
+		const aggregate = aggregateCase([withProcess([], { ...VALID_COUNTERS, agents: null }), withProcess([], { fixRounds: 1 })]);
+
+		assert.equal(aggregate.counters.agents, null);
+		assert.equal(aggregate.counters.decisions, 2);
+		assert.equal(aggregate.counters.doubts, 2.5);
+	});
+
 	test('should leave a result without process out of the process grader and the counters when another has it', () => {
 		const aggregate = aggregateCase([withoutProcess, withProcess([], counters(3))]);
 		assert.equal(aggregate.graders.process, true);
@@ -928,6 +984,12 @@ describe('buildSummary process columns', () => {
 		assert.ok(row['failed checks'].includes('P7'));
 		assert.ok(row.counters.includes('fixRounds=1'));
 		assert.ok(row.counters.includes('doubts=5'));
+		assert.ok(row.counters.includes('agents=—'));
+	});
+
+	test('should show the measured agents median in the counters column when the case measured it', () => {
+		const row = summaryRow(buildSummary({ commit: 'abc123', cases: { C1: { ...processed, counters: { ...VALID_COUNTERS, agents: 6 } } } }), 'C1');
+		assert.ok(row.counters.includes('agents=6'));
 	});
 
 	test('should show a dash in both columns when no check failed and there are no counters', () => {
@@ -1252,13 +1314,28 @@ describe('formatTerminalSummary', () => {
 		assert.ok(failed.includes('tests de red fallan en red y pasan al final'), failed);
 		assert.ok(failed.includes('verificación final en PASS'), failed);
 		assert.ok(
-			lines.some(
-				(line) =>
-					line.trim() ===
-					'contadores: rondas de fix 1 · fallos de verificación 2 · lotes implementer 3 · lotes test-writer 2 · decisiones 4 · dudas 5',
-			),
+			lines.some((line) => line.trim() === 'contadores: rondas de fix 1 · fallos de verificación 2 · sub-agentes — · decisiones 4 · dudas 5'),
 			text,
 		);
+	});
+
+	test('should print the agents count in the counters line when it was measured and — when it is null or missing', () => {
+		const countersLine = (counters) =>
+			linesOf(
+				runModule.formatTerminalSummary({
+					...base,
+					cases: { C1: { ...passing, graders: { ...passing.graders, process: true }, processFailures: [], counters } },
+				}),
+			).find((line) => line.trim().startsWith('contadores:'));
+		const { agents, ...withoutAgents } = VALID_COUNTERS;
+
+		assert.equal(
+			countersLine({ ...VALID_COUNTERS, agents: 7 }).trim(),
+			'contadores: rondas de fix 1 · fallos de verificación 2 · sub-agentes 7 · decisiones 4 · dudas 5',
+		);
+		assert.match(countersLine({ ...VALID_COUNTERS, agents: 2.5 }), /sub-agentes 2,5 /);
+		assert.match(countersLine(VALID_COUNTERS), /sub-agentes — /);
+		assert.match(countersLine(withoutAgents), /sub-agentes — /);
 	});
 
 	test('should print a passing process mark when the process grader passed', () => {

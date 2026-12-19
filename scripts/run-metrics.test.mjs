@@ -12,6 +12,7 @@ import { aggregate, estimateCost, main, parseRunMetrics, RunMetricsError } from 
 import * as blockModule from './run-metrics-block.mjs';
 import { renderMetricsSection, renderUnavailableSection } from './run-metrics-section.mjs';
 import {
+	agentsOf,
 	collectRunEvents,
 	costsOfRun,
 	modelAliasOf,
@@ -516,6 +517,10 @@ function bucket(input, output, cacheRead, cacheCreation, cacheRatio) {
 	return { input, output, cacheRead, cacheCreation, cacheRatio };
 }
 
+function roleBucket(agents, ...figures) {
+	return { ...bucket(...figures), agents };
+}
+
 function unmeasuredTokens(reason) {
 	return { total: null, byRole: null, byModel: null, unmeasuredReason: reason };
 }
@@ -526,7 +531,7 @@ function unmeasuredBlockTokens(reason) {
 
 const roleModelCaption = '**Tokens por rol y modelo**';
 
-const roleModelHeader = '| rol | modelo | peticiones | tokens | contexto pico | coste |';
+const roleModelHeader = '| rol | modelo | agentes | peticiones | tokens | contexto pico | coste |';
 
 const fullModelIds = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 
@@ -586,7 +591,7 @@ describe('summarizeTokens', () => {
 		});
 
 		assert.deepEqual(result.total, bucket(100, 10, 0, 0, 0));
-		assert.deepEqual(result.byRole, { leader: bucket(100, 10, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { leader: roleBucket(0, 100, 10, 0, 0, 0) });
 		assert.equal(result.unmeasuredReason, null);
 	});
 
@@ -599,7 +604,7 @@ describe('summarizeTokens', () => {
 			],
 		});
 
-		assert.deepEqual(result.byRole, { leader: bucket(150, 15, 300, 150, 0.5), auxiliary: bucket(5, 1, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { leader: roleBucket(0, 150, 15, 300, 150, 0.5), auxiliary: roleBucket(0, 5, 1, 0, 0, 0) });
 		assert.deepEqual(result.total, bucket(155, 16, 300, 150, 0.496));
 	});
 
@@ -619,8 +624,69 @@ describe('summarizeTokens', () => {
 			],
 		});
 
-		assert.deepEqual(result.byRole, { implementer: bucket(200, 20, 600, 200, 0.6), desconocido: bucket(30, 3, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { implementer: roleBucket(1, 200, 20, 600, 200, 0.6), desconocido: roleBucket(2, 30, 3, 0, 0, 0) });
 		assert.deepEqual(result.total, bucket(230, 23, 600, 200, 0.583));
+	});
+
+	test('should count one agent once when two of its records carry the same session and agentId, and twice when the sessions differ', () => {
+		const result = summarizeRun({
+			sessionLog: sessionLogOf(
+				['s1', 's2'],
+				[
+					{ session: 's1', agentId: 'a1', agentType: 'implementer' },
+					{ session: 's2', agentId: 'a1', agentType: 'implementer' },
+				],
+			),
+			events: [
+				tokenEvent('2026-11-05T08:01:00Z', { session: 's1', agentId: 'a1', input: 10 }),
+				tokenEvent('2026-11-05T08:02:00Z', { session: 's1', agentId: 'a1', input: 10 }),
+				tokenEvent('2026-11-05T08:03:00Z', { session: 's2', agentId: 'a1', input: 10 }),
+			],
+		});
+
+		assert.equal(result.byRole.implementer.agents, 2);
+	});
+
+	test('should count the distinct agents of each role and none for the leader and the auxiliary role', () => {
+		const result = summarizeRun({
+			sessionLog: sessionLogOf(
+				['s1'],
+				[
+					{ session: 's1', agentId: 'a1', agentType: 'implementer' },
+					{ session: 's1', agentId: 'a2', agentType: 'implementer' },
+					{ session: 's1', agentId: 'a3', agentType: 'test-writer' },
+				],
+			),
+			events: [
+				tokenEvent('2026-11-05T08:01:00Z', { agentId: 'a1', input: 10 }),
+				tokenEvent('2026-11-05T08:02:00Z', { agentId: 'a2', input: 10 }),
+				tokenEvent('2026-11-05T08:03:00Z', { agentId: 'a2', input: 10 }),
+				tokenEvent('2026-11-05T08:04:00Z', { agentId: 'a3', input: 10 }),
+				tokenEvent('2026-11-05T08:05:00Z', { input: 10 }),
+				tokenEvent('2026-11-05T08:06:00Z', { agentId: 'a1', querySource: 'auxiliary', input: 10 }),
+			],
+		});
+
+		assert.deepEqual(Object.fromEntries(Object.entries(result.byRole).map(([role, { agents }]) => [role, agents])), {
+			implementer: 2,
+			'test-writer': 1,
+			leader: 0,
+			auxiliary: 0,
+		});
+	});
+
+	test('should expose agentsOf as the number of distinct session and agentId pairs of the given events, auxiliary queries left out', () => {
+		const agentTypes = new Map();
+		const events = [
+			tokenEvent('2026-11-05T08:01:00Z', { agentId: 'a1' }),
+			tokenEvent('2026-11-05T08:02:00Z', { agentId: 'a1' }),
+			tokenEvent('2026-11-05T08:03:00Z', { agentId: 'a2' }),
+			tokenEvent('2026-11-05T08:04:00Z', {}),
+			tokenEvent('2026-11-05T08:05:00Z', { agentId: 'a3', querySource: 'auxiliary' }),
+		];
+
+		assert.equal(agentsOf(events, agentTypes), 2);
+		assert.equal(agentsOf([], agentTypes), 0);
 	});
 
 	test('should drop an event before the first milestone and count every later event in the total, the role and the model rows', () => {
@@ -636,7 +702,7 @@ describe('summarizeTokens', () => {
 		});
 
 		assert.deepEqual(result.total, bucket(400, 26, 100, 0, 0.2));
-		assert.deepEqual(result.byRole, { leader: bucket(200, 6, 100, 0, 0.333), implementer: bucket(200, 20, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { leader: roleBucket(0, 200, 6, 100, 0, 0.333), implementer: roleBucket(1, 200, 20, 0, 0, 0) });
 		assert.deepEqual(result.byModel, { [opus]: bucket(200, 6, 100, 0, 0.333), [sonnet]: bucket(200, 20, 0, 0, 0) });
 	});
 
@@ -647,7 +713,7 @@ describe('summarizeTokens', () => {
 		});
 
 		assert.deepEqual(result.total, bucket(130, 0, 0, 0, 0));
-		assert.deepEqual(result.byRole, { leader: bucket(130, 0, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { leader: roleBucket(0, 130, 0, 0, 0, 0) });
 	});
 
 	test('should give the cache ratio as cache read over input plus cache read plus cache creation, rounded to three decimals', () => {
@@ -661,7 +727,7 @@ describe('summarizeTokens', () => {
 		const one = summarizeRun({ events: [tokenEvent('2026-11-05T08:05:00Z', { input: 1, output: 50 })] });
 
 		assert.deepEqual(zero.total, bucket(0, 50, 0, 0, null));
-		assert.deepEqual(zero.byRole, { leader: bucket(0, 50, 0, 0, null) });
+		assert.deepEqual(zero.byRole, { leader: roleBucket(0, 0, 50, 0, 0, null) });
 		assert.deepEqual(one.total, bucket(1, 50, 0, 0, 0));
 	});
 
@@ -756,6 +822,7 @@ function withTokensRun({ events, sessionLog = sessionLogOf(['s1']), metricsText 
 describe('main tokens', () => {
 	const leaderEvent = tokenEvent('2026-11-05T08:05:00Z', { input: 100, output: 10, cacheRead: 300, cacheCreation: 100 });
 	const leaderBucket = bucket(100, 10, 300, 100, 0.6);
+	const leaderRoleBucket = roleBucket(0, 100, 10, 300, 100, 0.6);
 
 	test('should print the v3 tokens object of the run sessions read from the tokens.md next to the metrics file and exit 0', () => {
 		const { code, stdout, stderr } = withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
@@ -765,7 +832,7 @@ describe('main tokens', () => {
 		assert.equal(code, 0, stderr);
 		assert.deepEqual(JSON.parse(stdout), {
 			total: leaderBucket,
-			byRole: { leader: leaderBucket },
+			byRole: { leader: leaderRoleBucket },
 			byModel: { [opus]: leaderBucket },
 			unmeasuredReason: null,
 		});
@@ -778,7 +845,7 @@ describe('main tokens', () => {
 
 		assert.equal(code, 0);
 		const rows = tableRows(stdout);
-		assert.deepEqual(rows.find((cells) => cells[0] === 'leader')?.slice(0, 7), ['leader', '100', '10', '300', '100', '60.0%', '510']);
+		assert.deepEqual(rows.find((cells) => cells[0] === 'leader')?.slice(0, 8), ['leader', '0', '100', '10', '300', '100', '60.0%', '510']);
 	});
 
 	test('should print all-null tokens with the reason Codex and exit 0 when --codex is passed', () => {
@@ -846,9 +913,9 @@ describe('main tokens', () => {
 
 const defaultPrices = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'model-prices.json'), 'utf8'));
 
-const tokenTableColumns = [...tokenColumns, 'coste'];
+const tokenTableColumns = ['agentes', ...tokenColumns, 'coste'];
 
-const tokenCountColumns = [1, 2, 3, 4, 6];
+const tokenCountColumns = [2, 3, 4, 5, 7];
 
 function defaultPriceOf(model) {
 	const [prefix] = Object.keys(defaultPrices.models)
@@ -927,7 +994,7 @@ describe('main tokens table by role', () => {
 		assert.equal(code, 0, stderr);
 		const { roleCaption, roleTable, roleRows } = tokenTablesOf(stdout);
 		assert.equal(roleCaption, '**Tokens por rol**', stdout);
-		assert.equal(roleTable.split('\n')[0], '| rol | entrada | salida | lectura caché | escritura caché | % caché | total | coste |');
+		assert.equal(roleTable.split('\n')[0], '| rol | agentes | entrada | salida | lectura caché | escritura caché | % caché | total | coste |');
 		assert.deepEqual(roleRows[0], ['rol', ...tokenTableColumns]);
 		assert.deepEqual(
 			roleRows.slice(1).map(([label]) => label),
@@ -937,7 +1004,11 @@ describe('main tokens table by role', () => {
 		assert.deepEqual(countCells(total), columnSums(roleRows.slice(1, -1)));
 		const [input, , cacheRead, cacheCreation] = countCells(total);
 		const ratio = Math.round((cacheRead / (input + cacheRead + cacheCreation)) * 1000) / 1000;
-		assert.equal(total?.[5], `${(ratio * 100).toFixed(1)}%`);
+		assert.equal(total?.[6], `${(ratio * 100).toFixed(1)}%`);
+		assert.deepEqual(
+			roleRows.slice(1).map((cells) => cells[1]),
+			['0', '1', '—'],
+		);
 	});
 
 	test('should keep the role figures and the — cache cell of a role with no input in the role table', () => {
@@ -952,12 +1023,12 @@ describe('main tokens table by role', () => {
 		assert.equal(code, 0, stderr);
 		const { roleRows } = tokenTablesOf(stdout);
 		assert.deepEqual(
-			roleRows.slice(1).map((cells) => cells.slice(0, 7)),
+			roleRows.slice(1).map((cells) => cells.slice(0, 8)),
 			[
-				['leader', '150', '15', '300', '150', '50.0%', '615'],
-				['implementer', '200', '20', '0', '0', '0.0%', '220'],
-				['auxiliary', '0', '5', '0', '0', '—', '5'],
-				['total', '350', '40', '300', '150', '37.5%', '840'],
+				['leader', '0', '150', '15', '300', '150', '50.0%', '615'],
+				['implementer', '1', '200', '20', '0', '0', '0.0%', '220'],
+				['auxiliary', '0', '0', '5', '0', '0', '—', '5'],
+				['total', '—', '350', '40', '300', '150', '37.5%', '840'],
 			],
 		);
 	});
@@ -969,7 +1040,7 @@ describe('main tokens table by role', () => {
 
 		assert.equal(code, 0, stderr);
 		const { roleRows } = tokenTablesOf(stdout);
-		const costs = (rows) => Object.fromEntries(rows.slice(1).map((cells) => [cells[0], cells[7]]));
+		const costs = (rows) => Object.fromEntries(rows.slice(1).map((cells) => [cells[0], cells[8]]));
 		assert.deepEqual(costs(roleRows), {
 			leader: dollarCell([planLeader, gapLeader, reviewLeader]),
 			implementer: dollarCell([implementImplementer, reviewImplementer]),
@@ -984,7 +1055,7 @@ describe('main tokens table by role', () => {
 
 		assert.equal(code, 0, stderr);
 		const { roleRows } = tokenTablesOf(stdout);
-		const costs = (rows) => Object.fromEntries(rows.slice(1).map((cells) => [cells[0], cells[7]]));
+		const costs = (rows) => Object.fromEntries(rows.slice(1).map((cells) => [cells[0], cells[8]]));
 		const partialTotal = `${dollarCell(gappedEvents)} (parcial)`;
 		assert.deepEqual(costs(roleRows), {
 			leader: dollarCell([planLeader, gapLeader, reviewLeader]),
@@ -1000,7 +1071,7 @@ describe('main tokens table by role', () => {
 		assert.equal(code, 0, stderr);
 		const { roleRows } = tokenTablesOf(stdout);
 		assert.deepEqual(
-			roleRows.slice(1).map((cells) => [cells[0], cells[7]]),
+			roleRows.slice(1).map((cells) => [cells[0], cells[8]]),
 			[
 				['reviewer-tests', 'sin precio'],
 				['total', 'sin precio'],
@@ -1033,7 +1104,7 @@ describe('costsOfRun and the cost cells of renderTokensTable', () => {
 	function costCellsOf(table) {
 		return tokenTablesOf(table)
 			.roleRows.slice(1)
-			.map((cells) => [cells[0], cells[7]]);
+			.map((cells) => [cells[0], cells[8]]);
 	}
 
 	test('should give the dollars of each role and a whole total when every model has a price', () => {
@@ -1108,7 +1179,7 @@ describe('costsOfRun and the cost cells of renderTokensTable', () => {
 		const withoutCosts = renderMetricsSection(block);
 
 		assert.ok(withCosts.includes(renderTokensTable(block.tokens, costs).replace(/\n$/, '')), withCosts);
-		assert.ok(withCosts.includes('| total | 2000000 | 150000 | 0 | 0 | 0.0% | 2150000 | $10.75 |'), withCosts);
+		assert.ok(withCosts.includes('| total | — | 2000000 | 150000 | 0 | 0 | 0.0% | 2150000 | $10.75 |'), withCosts);
 		assert.ok(withoutCosts.includes(renderTokensTable(block.tokens).replace(/\n$/, '')), withoutCosts);
 		assert.equal(withCosts.split('\n\n').at(-1), withoutCosts.split('\n\n').at(-1));
 	});
@@ -1562,7 +1633,7 @@ describe('tokens edge cases', () => {
 		});
 
 		assert.deepEqual(result.total, bucket(40, 0, 0, 0, 0));
-		assert.deepEqual(result.byRole, { leader: bucket(40, 0, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { leader: roleBucket(0, 40, 0, 0, 0, 0) });
 		assert.deepEqual(result.byModel, { [opus]: bucket(40, 0, 0, 0, 0) });
 	});
 
@@ -1650,8 +1721,6 @@ const blockKeys = [
 const metricsPhases = ['plan', 'implement', 'verify', 'review', 'deliver'];
 
 const emptyCounts = {
-	implementerBatches: 0,
-	testWriterBatches: 0,
 	reviewRounds: 0,
 	fixRounds: 0,
 	verificationFailures: 0,
@@ -1745,7 +1814,7 @@ describe('parseMetricsFile', () => {
 			harnessVersion: 'abc1234',
 			verdict: 'APPROVED con 2 warnings',
 			endReason: null,
-			counts: { ...emptyCounts, implementerBatches: 3, decisions: 2 },
+			counts: { ...emptyCounts, decisions: 2 },
 			phases: unobservedPhases({ plan: { start: isoAt('08:00'), end: isoAt('08:10') }, implement: { start: isoAt('08:10'), end: null } }),
 		});
 		assert.deepEqual(rounds[0], fullMetricsRoundOne);
@@ -1840,8 +1909,10 @@ describe('parseMetricsFile', () => {
 				`curate start ${isoAt('08:20')}`,
 				`ci start ${isoAt('08:30')}`,
 				`ci end ${isoAt('08:40')}`,
-				'implementerBatches two',
-				'implementerBatches 2',
+				'reviewRounds two',
+				'reviewRounds 2',
+				'implementerBatches 4',
+				'testWriterBatches 3',
 				'someUnknownKey 5',
 				'replan true',
 				'ciFixRounds 1',
@@ -1852,10 +1923,27 @@ describe('parseMetricsFile', () => {
 		);
 
 		assert.deepEqual(parsed.phases, unobservedPhases({ plan: { start: isoAt('08:00'), end: null } }));
-		assert.deepEqual(parsed.counts, { ...emptyCounts, implementerBatches: 2 });
-		for (const key of ['someUnknownKey', 'replan', 'quality', 'resumed']) {
+		assert.deepEqual(parsed.counts, { ...emptyCounts, reviewRounds: 2 });
+		for (const key of ['someUnknownKey', 'replan', 'quality', 'resumed', 'implementerBatches', 'testWriterBatches']) {
 			assert.equal(key in parsed, false, `${key} is parsed`);
 		}
+		assert.equal('implementerBatches' in parsed.counts, false);
+		assert.equal('testWriterBatches' in parsed.counts, false);
+	});
+
+	test('should read the latest verdict line when finalize appended one verdict per round', async () => {
+		const parsed = parseMetricsFile(['verdict CHANGES_REQUESTED', 'verdict APPROVED', ''].join('\n'));
+		const reversed = parseMetricsFile(['verdict APPROVED', 'verdict CHANGES_REQUESTED', ''].join('\n'));
+
+		assert.equal(parsed.verdict, 'APPROVED');
+		assert.equal(reversed.verdict, 'CHANGES_REQUESTED');
+	});
+
+	test('should publish the latest verdict line in the block when finalize appended one verdict per round', async () => {
+		const block = buildRunMetricsBlock(blockArgsOf({ metricsText: 'verdict CHANGES_REQUESTED\nverdict APPROVED\n', events: null }));
+
+		assert.equal(block.verdict, 'APPROVED');
+		assert.equal('verdict' in block.nullReasons, false);
 	});
 });
 
@@ -1993,11 +2081,23 @@ describe('buildRunMetricsBlock tokens', () => {
 		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 
 		assert.deepEqual(tokens.byRoleModel, [
-			{ role: 'leader', model: 'opus', requests: 2, peakContext: 100, input: 110, output: 0, cacheRead: 0, cacheCreation: 0, cacheRatio: 0 },
+			{
+				role: 'leader',
+				model: 'opus',
+				requests: 2,
+				agents: 0,
+				peakContext: 100,
+				input: 110,
+				output: 0,
+				cacheRead: 0,
+				cacheCreation: 0,
+				cacheRatio: 0,
+			},
 			{
 				role: 'implementer',
 				model: 'opus',
 				requests: 4,
+				agents: 3,
 				peakContext: 1400,
 				input: 1070,
 				output: 107,
@@ -2009,6 +2109,7 @@ describe('buildRunMetricsBlock tokens', () => {
 				role: 'reviewer-correctness',
 				model: 'opus',
 				requests: 2,
+				agents: 1,
 				peakContext: 6200,
 				input: 1200,
 				output: 150,
@@ -2020,6 +2121,7 @@ describe('buildRunMetricsBlock tokens', () => {
 				role: 'finding-verifier',
 				model: 'opus',
 				requests: 1,
+				agents: 1,
 				peakContext: 300,
 				input: 300,
 				output: 30,
@@ -2027,12 +2129,35 @@ describe('buildRunMetricsBlock tokens', () => {
 				cacheCreation: 0,
 				cacheRatio: 0,
 			},
-			{ role: 'test-writer', model: 'opus', requests: 1, peakContext: 100, input: 100, output: 10, cacheRead: 0, cacheCreation: 0, cacheRatio: 0 },
-			{ role: 'reviewer-tests', model: 'opus', requests: 1, peakContext: 500, input: 500, output: 50, cacheRead: 0, cacheCreation: 0, cacheRatio: 0 },
+			{
+				role: 'test-writer',
+				model: 'opus',
+				requests: 1,
+				agents: 1,
+				peakContext: 100,
+				input: 100,
+				output: 10,
+				cacheRead: 0,
+				cacheCreation: 0,
+				cacheRatio: 0,
+			},
+			{
+				role: 'reviewer-tests',
+				model: 'opus',
+				requests: 1,
+				agents: 1,
+				peakContext: 500,
+				input: 500,
+				output: 50,
+				cacheRead: 0,
+				cacheCreation: 0,
+				cacheRatio: 0,
+			},
 			{
 				role: 'reviewer-security',
 				model: 'opus',
 				requests: 1,
+				agents: 1,
 				peakContext: 700,
 				input: 700,
 				output: 70,
@@ -2040,7 +2165,18 @@ describe('buildRunMetricsBlock tokens', () => {
 				cacheCreation: 0,
 				cacheRatio: 0,
 			},
-			{ role: 'auxiliary', model: 'opus', requests: 1, peakContext: 5, input: 5, output: 0, cacheRead: 0, cacheCreation: 0, cacheRatio: 0 },
+			{
+				role: 'auxiliary',
+				model: 'opus',
+				requests: 1,
+				agents: 0,
+				peakContext: 5,
+				input: 5,
+				output: 0,
+				cacheRead: 0,
+				cacheCreation: 0,
+				cacheRatio: 0,
+			},
 		]);
 		assert.equal('agents' in tokens, false);
 		assert.equal('agentsOmitted' in tokens, false);
@@ -2054,8 +2190,8 @@ describe('buildRunMetricsBlock tokens', () => {
 		);
 
 		assert.deepEqual(
-			tokens.byRoleModel?.map(({ role, model, requests }) => [role, model, requests]),
-			[['implementer', 'opus', 61]],
+			tokens.byRoleModel?.map(({ role, model, requests, agents }) => [role, model, requests, agents]),
+			[['implementer', 'opus', 61, 61]],
 		);
 		assert.equal('agentsOmitted' in tokens, false);
 	});
@@ -2158,10 +2294,10 @@ describe('buildRunMetricsBlock open phases', () => {
 			],
 		);
 		assert.deepEqual(
-			captionedTableOf(renderMetricsSection(block))?.rows.map((cells) => cells.slice(0, 4)),
+			captionedTableOf(renderMetricsSection(block))?.rows.map((cells) => cells.slice(0, 5)),
 			[
-				['reviewer-correctness', 'opus', '1', '20'],
-				['deliverer', 'opus', '1', '30'],
+				['reviewer-correctness', 'opus', '1', '1', '20'],
+				['deliverer', 'opus', '1', '1', '30'],
 			],
 		);
 	});
@@ -2468,7 +2604,6 @@ describe('main section', () => {
 		`deliver end ${isoAt('09:50:30')}`,
 		`ci start ${isoAt('09:50:30')}`,
 		'harnessVersion abc1234',
-		'implementerBatches 2',
 		'reviewRounds 2',
 		'fixRounds 1',
 		'ciFixRounds 1',
@@ -2523,7 +2658,7 @@ describe('main section', () => {
 			'| 2 | fix | 09:20:00Z | 09:30:30Z | 10.5 | 0 | 0 | 0 | 0 | — |',
 			'',
 			'- Versión del harness: abc1234',
-			'- Contadores: implementerBatches=2, testWriterBatches=0, reviewRounds=2, fixRounds=1, verificationFailures=0, decisions=0, doubts=0, followUps=0',
+			'- Contadores: reviewRounds=2, fixRounds=1, verificationFailures=0, decisions=0, doubts=0, followUps=0',
 			'- Diff: — (no medido)',
 			'- Veredicto: APPROVED',
 			'',
@@ -2532,8 +2667,8 @@ describe('main section', () => {
 			roleModelCaption,
 			'',
 			roleModelHeader,
-			'|---|---|---|---|---|---|',
-			`| leader | opus | 8 | 180 | 100 | ${dollarCell(sectionEvents)} |`,
+			'|---|---|---|---|---|---|---|',
+			`| leader | opus | 0 | 8 | 180 | 100 | ${dollarCell(sectionEvents)} |`,
 			'',
 			block.stdout,
 		].join('\n');
@@ -2653,9 +2788,9 @@ describe('main section', () => {
 		assert.equal(lines.at(-2)?.startsWith('<!-- run-metrics '), true);
 		assert.equal(table.header, roleModelHeader);
 		assert.deepEqual(table.rows, [
-			['leader', 'opus', '8', '180', '100', dollarCell(sectionEvents)],
-			['implementer', 'sonnet', '1', '1100', '1000', dollarCell([agentEvents[8]])],
-			['reviewer-correctness', 'opus', '1', '2200', '2000', dollarCell([agentEvents[9]])],
+			['leader', 'opus', '0', '8', '180', '100', dollarCell(sectionEvents)],
+			['implementer', 'sonnet', '1', '1', '1100', '1000', dollarCell([agentEvents[8]])],
+			['reviewer-correctness', 'opus', '1', '1', '2200', '2000', dollarCell([agentEvents[9]])],
 		]);
 	});
 
@@ -2676,12 +2811,12 @@ describe('main section', () => {
 			assert.equal(/claude-/.test(stdout), false, stdout);
 		}
 		assert.deepEqual(
-			captionedTableOf(section.stdout)?.rows.map((cells) => cells.slice(0, 3)),
+			captionedTableOf(section.stdout)?.rows.map((cells) => cells.slice(0, 4)),
 			[
-				['leader', 'opus', '1'],
-				['implementer', 'sonnet', '1'],
-				['reviewer-correctness', 'haiku', '1'],
-				['reviewer-correctness', 'opus', '1'],
+				['leader', 'opus', '0', '1'],
+				['implementer', 'sonnet', '1', '1'],
+				['reviewer-correctness', 'haiku', '1', '1'],
+				['reviewer-correctness', 'opus', '1', '1'],
 			],
 		);
 		assert.deepEqual(Object.keys(parseRunMetrics(block.stdout).tokens.byModel), ['opus', 'sonnet', 'haiku']);
@@ -2713,7 +2848,7 @@ describe('main section', () => {
 		const { section } = runSection({ events, sessionLog: sessionLogOf(['s1'], ran) });
 
 		assert.equal(section.code, 0, section.stderr);
-		assert.deepEqual(captionedTableOf(section.stdout)?.rows, [['implementer', 'opus', '61', '610', '10', dollarCell(events)]]);
+		assert.deepEqual(captionedTableOf(section.stdout)?.rows, [['implementer', 'opus', '61', '61', '610', '10', dollarCell(events)]]);
 		assert.equal(section.stdout.includes('Tokens por agente'), false, section.stdout);
 		assert.equal(section.stdout.includes('omitidos'), false, section.stdout);
 	});
@@ -2885,13 +3020,13 @@ describe('renderMetricsSection', () => {
 		assert.ok(table, `the section prints no Tokens por rol y modelo table:\n${section}`);
 		assert.ok(table.caption > lines.indexOf('**Tokens por rol**'), section);
 		assert.equal(table.header, roleModelHeader);
-		assert.equal(lines[table.caption + 3], '|---|---|---|---|---|---|');
+		assert.equal(lines[table.caption + 3], '|---|---|---|---|---|---|---|');
 		assert.deepEqual(table.rows, [
-			['leader', 'opus', '1', '10', '10', '$0.00'],
-			['implementer', 'opus', '1', '110000', '100000', '$0.75'],
-			['reviewer-correctness', 'opus', '1', '300000', '300000', '$1.05'],
-			['reviewer-correctness', 'sonnet', '1', '120000', '100000', '$0.60'],
-			['finding-verifier', 'desconocido', '1', '50000', '50000', 'sin precio'],
+			['leader', 'opus', '0', '1', '10', '10', '$0.00'],
+			['implementer', 'opus', '1', '1', '110000', '100000', '$0.75'],
+			['reviewer-correctness', 'opus', '1', '1', '300000', '300000', '$1.05'],
+			['reviewer-correctness', 'sonnet', '1', '1', '120000', '100000', '$0.60'],
+			['finding-verifier', 'desconocido', '1', '1', '50000', '50000', 'sin precio'],
 		]);
 		assert.equal(lines.at(-2), renderRunMetricsComment(block));
 	});
@@ -2925,7 +3060,7 @@ describe('renderMetricsSection', () => {
 
 		const section = renderMetricsSection(block);
 
-		assert.deepEqual(captionedTableOf(section)?.rows, [['leader', 'opus', '1', '100', '100', 'sin precio']]);
+		assert.deepEqual(captionedTableOf(section)?.rows, [['leader', 'opus', '0', '1', '100', '100', 'sin precio']]);
 		assert.equal(section.includes('Tokens por agente'), false, section);
 		assert.equal(section.includes('Coste por'), false, section);
 		assert.equal(section.includes('omitidos'), false, section);
@@ -2962,6 +3097,34 @@ describe('renderMetricsSection', () => {
 
 		assert.equal(captionedTableOf(section)?.rows.length, 61, section);
 		assert.equal(section.includes('omitidos'), false, section);
+	});
+
+	test('should print — in the agentes cell of every role and model row and role row when a stored block carries no agents figure', () => {
+		const { block } = agentRunOf();
+		const stripAgents = ({ agents, ...rest }) => rest;
+		const stored = {
+			...block,
+			tokens: {
+				...block.tokens,
+				byRole: Object.fromEntries(Object.entries(block.tokens.byRole).map(([role, entry]) => [role, stripAgents(entry)])),
+				byRoleModel: block.tokens.byRoleModel.map(stripAgents),
+			},
+		};
+
+		const section = renderMetricsSection(stored);
+
+		assert.deepEqual(
+			captionedTableOf(section)?.rows.map((cells) => cells[2]),
+			['—', '—', '—', '—', '—'],
+		);
+		const parts = section.split('\n\n');
+		const roleTable = parts[parts.indexOf('**Tokens por rol**') + 1] ?? '';
+		assert.deepEqual(
+			tableRows(roleTable)
+				.slice(1)
+				.map((cells) => cells[1]),
+			['—', '—', '—', '—', '—'],
+		);
 	});
 
 	test('should print no role and model table when the block has no byRoleModel', () => {

@@ -27,7 +27,9 @@ const CORE_DIR_PREFIX = 'agent-factory/';
 const PACKAGE_EXCLUDED = ['evals/', 'harness/', '.agent-factory/', '.claude/', '.codex/', '.agents/', '.github/', 'CLAUDE.md', 'AGENTS.md'];
 const OUTSIDE_CHANGES = ['tasks/', '.agent-runs/'];
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
-const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'implementerBatches', 'testWriterBatches', 'decisions', 'doubts'];
+const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'agents', 'decisions', 'doubts'];
+const NON_SUBAGENT_ROLES = ['leader', 'auxiliary'];
+const EMPTY_COUNTER = '—';
 const GIT_IDENTITY = ['-c', 'user.name=harness-eval', '-c', 'user.email=harness-eval@example.com'];
 
 function git(cwd, args, options = {}) {
@@ -122,6 +124,13 @@ function recordedRedCommits(workdir, binding, metricsText) {
 	}));
 }
 
+function subagentsOf(workdir) {
+	const byRole = parseRunMetrics(readIfExists(join(workdir, '.agent-runs', 'metrics.md')))?.tokens?.byRole;
+	if (byRole === null || typeof byRole !== 'object') return null;
+	const buckets = Object.entries(byRole).filter(([role]) => !NON_SUBAGENT_ROLES.includes(role));
+	return buckets.every(([, bucket]) => Number.isFinite(bucket.agents)) ? buckets.reduce((sum, [, bucket]) => sum + bucket.agents, 0) : null;
+}
+
 export function gradeProcess({ workdir, final, spec, binding }) {
 	const metricsText = readRunMetricsText(workdir);
 	const commits = recordedRedCommits(workdir, binding, metricsText);
@@ -136,7 +145,7 @@ export function gradeProcess({ workdir, final, spec, binding }) {
 	return {
 		pass: checks.every((check) => check.pass),
 		checks,
-		counters: Object.fromEntries(PROCESS_COUNTERS.map((key) => [key, metrics.counts[key]])),
+		counters: Object.fromEntries(PROCESS_COUNTERS.map((key) => [key, key === 'agents' ? subagentsOf(workdir) : metrics.counts[key]])),
 	};
 }
 
@@ -169,6 +178,13 @@ function geometricMean(values) {
 
 function isMeasure(value) {
 	return typeof value === 'number' && value > 0;
+}
+
+function counterMedian(key, processed) {
+	const values = processed.map((result) => result.process.counters[key]);
+	if (key !== 'agents') return median(values.map((value) => value ?? 0));
+	const measured = values.filter(Number.isFinite);
+	return measured.length === 0 ? null : median(measured);
 }
 
 export function checkIdsOf(spec) {
@@ -223,10 +239,7 @@ export function aggregateCase(results, { spec, costs = [] } = {}) {
 		processFailures: [
 			...new Set(processed.flatMap((result) => result.process.checks.filter((check) => !check.pass).map((check) => check.id))),
 		].sort(),
-		counters:
-			processed.length === 0
-				? undefined
-				: Object.fromEntries(PROCESS_COUNTERS.map((key) => [key, median(processed.map((result) => result.process.counters[key] ?? 0))])),
+		counters: processed.length === 0 ? undefined : Object.fromEntries(PROCESS_COUNTERS.map((key) => [key, counterMedian(key, processed)])),
 		tokens: medianOrNull(completed.map((result) => result.tokens)),
 		timeMs: medianOrNull(completed.map((result) => result.timeMs)),
 		reviewRounds: medianOrNull(completed.map((result) => result.reviewRounds)),
@@ -510,7 +523,7 @@ export function buildSummary({ commit, baseline, model, cases, comparison, block
 				data.counters === undefined
 					? '-'
 					: Object.entries(data.counters)
-							.map(([key, value]) => `${key}=${value}`)
+							.map(([key, value]) => `${key}=${value ?? EMPTY_COUNTER}`)
 							.join(', '),
 			].join(' | ')} |`,
 		);
@@ -538,11 +551,14 @@ const PROCESS_LABELS = {
 const COUNTER_LABELS = {
 	fixRounds: 'rondas de fix',
 	verificationFailures: 'fallos de verificación',
-	implementerBatches: 'lotes implementer',
-	testWriterBatches: 'lotes test-writer',
+	agents: 'sub-agentes',
 	decisions: 'decisiones',
 	doubts: 'dudas',
 };
+function counterCell(value, key) {
+	if (value === null || (value === undefined && key === 'agents')) return EMPTY_COUNTER;
+	return String(value ?? 0).replace('.', ',');
+}
 const SHORT_COMMIT_LENGTH = 7;
 const SECOND_MS = 1000;
 const SECONDS_PER_MINUTE = 60;
@@ -603,7 +619,7 @@ export function formatTerminalSummary({ commit, baseline, model, reps, cases, pi
 			lines.push(`    ${pass ? '✔' : '✘'} ${GRADER_LABELS[name] ?? name}${detail}`);
 		}
 		if (data.counters !== undefined) {
-			const counters = Object.entries(COUNTER_LABELS).map(([key, label]) => `${label} ${String(data.counters[key] ?? 0).replace('.', ',')}`);
+			const counters = Object.entries(COUNTER_LABELS).map(([key, label]) => `${label} ${counterCell(data.counters[key], key)}`);
 			lines.push(`    contadores: ${counters.join(' · ')}`);
 		}
 	}
