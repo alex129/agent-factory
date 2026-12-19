@@ -43,7 +43,7 @@ const TRANSFER_LONG_OPTIONS = {
 		'no-dereference': 'flag',
 		'no-preserve': 'value',
 		'one-file-system': 'flag',
-		parents: 'flag',
+		parents: 'parents',
 		preserve: 'flag',
 		reflink: 'flag',
 		'remove-destination': 'flag',
@@ -115,6 +115,7 @@ function transferOperands(command, args) {
 	let valued;
 	let noTargetDirectory = false;
 	let recursive = false;
+	let parents = false;
 	for (let index = 0; index < args.length; index++) {
 		const word = args[index];
 		if (word === '--') {
@@ -127,6 +128,7 @@ function transferOperands(command, args) {
 			const matches = longOption(table, name);
 			if (matches.some((match) => table[match] === 'no-target-directory')) noTargetDirectory = true;
 			if (matches.some((match) => table[match] === 'recursive')) recursive = true;
+			if (matches.length === 1 && table[matches[0]] === 'parents') parents = true;
 			if (matches.length === 1 && table[matches[0]] === 'target-directory') valued = inline ?? args[++index];
 			else if (matches.length === 1 && table[matches[0]] === 'value' && inline === undefined) index++;
 		} else if (SHORT_CLUSTER.test(word)) {
@@ -150,17 +152,25 @@ function transferOperands(command, args) {
 		targetDirectory,
 		noTargetDirectory: noTargetDirectory && !targetDirectory,
 		recursive,
+		parents,
 	};
 }
 
 function transferTargets(name, args) {
-	const { sources, destination, targetDirectory, noTargetDirectory, recursive: parsedRecursive } = transferOperands(name, args);
+	const { sources, destination, targetDirectory, noTargetDirectory, recursive: parsedRecursive, parents } = transferOperands(name, args);
 	const sourceTargets = name === 'mv' ? sources.map((path) => ({ path, wholeDirectory: true })) : [];
 	if (!isNonEmptyString(destination)) return sourceTargets;
 	const recursive = name === 'cp' && parsedRecursive;
 	return [
 		...sourceTargets,
-		{ path: destination, sources, recursive, directory: targetDirectory || (!noTargetDirectory && destination.endsWith('/')), noTargetDirectory },
+		{
+			path: destination,
+			sources,
+			recursive,
+			parents: name === 'cp' && parents,
+			directory: targetDirectory || (!noTargetDirectory && destination.endsWith('/')),
+			noTargetDirectory,
+		},
 	];
 }
 

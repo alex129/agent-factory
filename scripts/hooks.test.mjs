@@ -3943,6 +3943,22 @@ for (const [finding, command] of BLOCKED_BASH_TARGETS_WITH_DOCS_DIRECTORY) {
 	});
 }
 
+for (const command of ['cp --parents docs/conventions.md apps/api', 'cp --par docs/conventions.md apps/api']) {
+	test(`block-convention-writes Repro F13 should block \`${command}\` when apps/api/docs/conventions.md exists and the conventions line is absent`, () => {
+		withDocsDirectoryProject((project) => {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		});
+	});
+}
+
+test('block-convention-writes Repro F13 should allow `cp --parents src/a.ts apps/api` when it writes no protected path', () => {
+	withDocsDirectoryProject((project) => {
+		assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash('cp --parents src/a.ts apps/api') }).code, ALLOW);
+	});
+});
+
 for (const command of ['cp -S.txt /tmp/guide.md apps/api/docs/guide.md', 'mv /tmp/guide.md apps/api/docs/', 'cp /tmp/guide.md apps/api/docs/']) {
 	test(`block-convention-writes Repro F12 should allow \`${command}\` when apps/api/docs exists and it writes no protected path`, () => {
 		withDocsDirectoryProject((project) => {

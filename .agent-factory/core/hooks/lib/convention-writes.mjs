@@ -95,6 +95,10 @@ function reasonForTarget(target, reading, cwd, context) {
 		return reasonFor(fromRoot, context) ?? (target.wholeDirectory ? reasonWithin(fromRoot, context) : undefined);
 	}
 	if (hasPattern) return reasonForPattern(fromRoot, { wholeDirectory: true }, context);
+	if (target.parents)
+		return target.sources
+			.map((source) => reasonForSource(target, source, join(reading, source), cwd, context))
+			.find((reason) => reason !== undefined);
 	if (target.noTargetDirectory) {
 		const contained = target.recursive || target.sources.some((source) => isSourceDirectory(source, target.directories, cwd));
 		return reasonFor(fromRoot, context) ?? (contained ? reasonWithin(fromRoot, context) : undefined);
@@ -103,14 +107,16 @@ function reasonForTarget(target, reading, cwd, context) {
 		return reasonFor(fromRoot, context) ?? (target.recursive ? reasonWithin(fromRoot, context) : undefined);
 	}
 	return target.sources
-		.map((source) => {
-			const written = relativePath(context.root, resolve(reading, basename(source)));
-			if (written === undefined) return undefined;
-			const wholeDirectory = target.recursive || isSourceDirectory(source, target.directories, cwd);
-			if (isPattern(written, false)) return reasonForPattern(written, { wholeDirectory }, context);
-			return reasonFor(written, context) ?? (wholeDirectory ? reasonWithin(written, context) : undefined);
-		})
+		.map((source) => reasonForSource(target, source, resolve(reading, basename(source)), cwd, context))
 		.find((reason) => reason !== undefined);
+}
+
+function reasonForSource(target, source, destination, cwd, context) {
+	const written = relativePath(context.root, destination);
+	if (written === undefined) return undefined;
+	const wholeDirectory = target.recursive || isSourceDirectory(source, target.directories, cwd);
+	if (isPattern(written, false)) return reasonForPattern(written, { wholeDirectory }, context);
+	return reasonFor(written, context) ?? (wholeDirectory ? reasonWithin(written, context) : undefined);
 }
 
 function isSourceDirectory(source, directories, cwd) {
