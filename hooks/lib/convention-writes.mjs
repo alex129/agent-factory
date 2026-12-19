@@ -7,8 +7,11 @@ import { isNonEmptyString, readings, realPath, UNRESOLVED_TARGET, writeTargets }
 const METRICS_FILE = '.agent-runs/metrics_none.md';
 const RUN_STATE_COMMAND = /run-state\.mjs/;
 const CONVENTIONS_LINE = /^conventions (.*)$/m;
+const ISSUE_LINE = /^issue (.*)$/m;
+const SETUP_ISSUE = 'setup';
 const RUN_RECORD_WRITE = 'only the leader writes the run record, through run-state.mjs; report what you need recorded under Issues instead.';
-const GENERATED_WRITE = 'generated copies and the project binding are never written by an implementation; report it under Issues instead.';
+const GENERATED_WRITE =
+	'generated copies and the project binding are never written by an implementation, only by the setup run when its record lists them; report it under Issues instead.';
 const CONVENTION_WRITE =
 	'an implementation never changes the project conventions without the issue granting it with `Convention changes:`; report it under Issues instead.';
 
@@ -18,13 +21,17 @@ function covers(entries, path) {
 	return entries.some((entry) => path === entry || path.startsWith(`${entry}/`));
 }
 
-function allowedPaths(root) {
+function runRecord(root) {
 	const file = join(root, METRICS_FILE);
-	const line = existsSync(file) ? CONVENTIONS_LINE.exec(readFileSync(file, 'utf8'))?.[1] : undefined;
-	return (line ?? '')
-		.split(',')
-		.map((entry) => stripSlash(entry.trim()))
-		.filter(isNonEmptyString);
+	const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+	const line = CONVENTIONS_LINE.exec(text)?.[1] ?? '';
+	return {
+		issue: ISSUE_LINE.exec(text)?.[1]?.trim(),
+		allowed: line
+			.split(',')
+			.map((entry) => stripSlash(entry.trim()))
+			.filter(isNonEmptyString),
+	};
 }
 
 function relativePath(root, reading) {
@@ -32,9 +39,9 @@ function relativePath(root, reading) {
 	return fromRoot.startsWith('..') || isAbsolute(fromRoot) ? undefined : fromRoot.split(sep).join('/');
 }
 
-function reasonFor(path, { sources, generated, allowed }) {
+function reasonFor(path, { sources, generated, allowed, issue }) {
 	if (path === METRICS_FILE) return RUN_RECORD_WRITE;
-	if (covers(generated, path)) return GENERATED_WRITE;
+	if (covers(generated, path) && !(issue === SETUP_ISSUE && covers(allowed, path))) return GENERATED_WRITE;
 	return covers(sources, path) && !covers(allowed, path) ? CONVENTION_WRITE : undefined;
 }
 
@@ -66,11 +73,13 @@ function run() {
 		return;
 	}
 	const normalise = (entries) => (Array.isArray(entries) ? entries.map(stripSlash) : []);
+	const record = runRecord(root);
 	const context = {
 		root,
+		issue: record.issue,
 		sources: normalise(binding.conventions?.sources),
 		generated: normalise(binding.conventions?.generated),
-		allowed: allowedPaths(root),
+		allowed: record.allowed,
 	};
 	const cwd = isNonEmptyString(payload?.cwd) ? payload.cwd : root;
 	const rejected = writeTargets(toolInput)
