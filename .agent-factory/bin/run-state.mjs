@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
-var COUNTERS = ["reviewRounds", "fixRounds", "verificationFailures"];
+var COUNTERS = ["fixRounds", "verificationFailures"];
 var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
 var CLOSE_REASONS = { q: ["answered", "resolved"], f: ["fixed"] };
 var BATCH_PHASES = ["contract", "contract-fix", "red", "red-fix", "green", "close", "fix", "fix-tests"];

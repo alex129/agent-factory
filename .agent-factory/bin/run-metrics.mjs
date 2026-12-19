@@ -8142,8 +8142,8 @@ function renderTokensTable(tokens, costs = null) {
 var SCHEMA_VERSION = 5;
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "context", "harnessVersion"];
 var ENVIRONMENTS_KEY = "environments";
-var COUNT_KEYS = ["reviewRounds", "fixRounds", "verificationFailures"];
-var DERIVED_COUNT_KEYS = ["decisions", "doubts", "followUps"];
+var COUNT_KEYS = ["fixRounds", "verificationFailures"];
+var DERIVED_COUNT_KEYS = ["reviewRounds", "decisions", "doubts", "followUps"];
 var ENTRY_LINE = /^(decision|followup|doubt) ([dfq]\d+)$/;
 var CLOSE_LINE = /^close ([dfq]\d+) \S+$/;
 var VERDICT_KEY = "verdict";
@@ -8249,6 +8249,7 @@ function parseMetricsFile(text) {
   const lines = (text ?? "").split("\n").map((line) => line.trim());
   for (const line of lines) METRICS_LINE_READERS.some((read) => read(metrics, line));
   const entries = registeredEntries(text);
+  metrics.counts.reviewRounds = [...metrics.rounds.values()].filter((round) => round.end !== null).length;
   metrics.counts.decisions = entries.filter(({ kind }) => kind === "decision").length;
   metrics.counts.doubts = entries.filter(({ kind, closed }) => kind === "doubt" && !closed).length;
   metrics.counts.followUps = entries.filter(({ kind, closed }) => kind === "followup" && !closed).length;

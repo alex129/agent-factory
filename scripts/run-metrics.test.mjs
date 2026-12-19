@@ -1814,7 +1814,7 @@ describe('parseMetricsFile', () => {
 			harnessVersion: 'abc1234',
 			verdict: 'APPROVED con 2 warnings',
 			endReason: null,
-			counts: { ...emptyCounts, decisions: 2 },
+			counts: { ...emptyCounts, reviewRounds: 1, decisions: 2 },
 			phases: unobservedPhases({ plan: { start: isoAt('08:00'), end: isoAt('08:10') }, implement: { start: isoAt('08:10'), end: null } }),
 		});
 		assert.deepEqual(rounds[0], fullMetricsRoundOne);
@@ -1843,6 +1843,36 @@ describe('parseMetricsFile', () => {
 		);
 
 		assert.deepEqual(parsed.counts, { ...emptyCounts, decisions: 3, doubts: 1, followUps: 1 });
+	});
+
+	test('should count the distinct rounds that have an end line as reviewRounds when the file records rounds', async () => {
+		const twoEnded = parseMetricsFile(
+			[
+				`round 1 first start ${isoAt('08:41')}`,
+				`round 1 first end ${isoAt('08:55')}`,
+				`round 2 fix start ${isoAt('09:10')}`,
+				`round 2 fix end ${isoAt('09:20')}`,
+				'',
+			].join('\n'),
+		);
+		const startOnly = parseMetricsFile([`round 1 first start ${isoAt('08:41')}`, ''].join('\n'));
+		const oneEndedOneOpen = parseMetricsFile(
+			[`round 1 first start ${isoAt('08:41')}`, `round 1 first end ${isoAt('08:55')}`, `round 2 fix start ${isoAt('09:10')}`, ''].join('\n'),
+		);
+
+		assert.equal(twoEnded.counts.reviewRounds, 2);
+		assert.equal(startOnly.counts.reviewRounds, 0);
+		assert.equal(oneEndedOneOpen.counts.reviewRounds, 1);
+	});
+
+	test('should ignore a reviewRounds line when the file carries one', async () => {
+		const parsed = parseMetricsFile(
+			['reviewRounds 5', `round 1 first start ${isoAt('08:41')}`, `round 1 first end ${isoAt('08:55')}`, 'reviewRounds 7', ''].join('\n'),
+		);
+		const withoutRounds = parseMetricsFile(['reviewRounds 5', ''].join('\n'));
+
+		assert.equal(parsed.counts.reviewRounds, 1);
+		assert.equal(withoutRounds.counts.reviewRounds, 0);
 	});
 
 	test('should not set the entry counts when the file carries a decisions, doubts or followUps counter line', async () => {
@@ -1923,7 +1953,7 @@ describe('parseMetricsFile', () => {
 		);
 
 		assert.deepEqual(parsed.phases, unobservedPhases({ plan: { start: isoAt('08:00'), end: null } }));
-		assert.deepEqual(parsed.counts, { ...emptyCounts, reviewRounds: 2 });
+		assert.deepEqual(parsed.counts, emptyCounts);
 		for (const key of ['someUnknownKey', 'replan', 'quality', 'resumed', 'implementerBatches', 'testWriterBatches']) {
 			assert.equal(key in parsed, false, `${key} is parsed`);
 		}
@@ -2604,7 +2634,6 @@ describe('main section', () => {
 		`deliver end ${isoAt('09:50:30')}`,
 		`ci start ${isoAt('09:50:30')}`,
 		'harnessVersion abc1234',
-		'reviewRounds 2',
 		'fixRounds 1',
 		'ciFixRounds 1',
 		'resumed',
@@ -2658,7 +2687,7 @@ describe('main section', () => {
 			'| 2 | fix | 09:20:00Z | 09:30:30Z | 10.5 | 0 | 0 | 0 | 0 | — |',
 			'',
 			'- Versión del harness: abc1234',
-			'- Contadores: reviewRounds=2, fixRounds=1, verificationFailures=0, decisions=0, doubts=0, followUps=0',
+			'- Contadores: fixRounds=1, verificationFailures=0, reviewRounds=2, decisions=0, doubts=0, followUps=0',
 			'- Diff: — (no medido)',
 			'- Veredicto: APPROVED',
 			'',

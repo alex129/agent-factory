@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const PHASES = ['plan', 'implement', 'verify', 'review', 'deliver', 'ci'];
-const COUNTERS = ['reviewRounds', 'fixRounds', 'verificationFailures'];
+const COUNTERS = ['fixRounds', 'verificationFailures'];
 const ENTRY_PREFIXES = { decision: 'd', followup: 'f', doubt: 'q' };
 const CLOSE_REASONS = { q: ['answered', 'resolved'], f: ['fixed'] };
 const BATCH_PHASES = ['contract', 'contract-fix', 'red', 'red-fix', 'green', 'close', 'fix', 'fix-tests'];

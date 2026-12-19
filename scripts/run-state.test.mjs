@@ -200,7 +200,7 @@ describe('phase operations', () => {
 });
 
 describe('counters', () => {
-	const COUNTERS = ['reviewRounds', 'fixRounds', 'verificationFailures'];
+	const COUNTERS = ['fixRounds', 'verificationFailures'];
 
 	test('should write 1 when a counter +1 runs and the counter has no line', () => {
 		for (const counter of COUNTERS) {
@@ -214,11 +214,23 @@ describe('counters', () => {
 	});
 
 	test('should write the latest value plus 1 when a counter +1 runs after earlier lines of the counter', () => {
-		const root = project(['issue FRE-58', 'reviewRounds 1', 'fixRounds 5', 'reviewRounds 2']);
+		const root = project(['issue FRE-58', 'fixRounds 1', 'verificationFailures 5', 'fixRounds 2']);
 
-		run(root, 'reviewRounds+1');
+		run(root, 'fixRounds+1');
 
-		assert.equal(linesOf(root).at(-1), 'reviewRounds 3');
+		assert.equal(linesOf(root).at(-1), 'fixRounds 3');
+	});
+
+	test('should refuse with exit 1 and write nothing when reviewRounds is changed as a counter', () => {
+		for (const op of ['reviewRounds+1', 'reviewRounds=2']) {
+			const root = project(['issue FRE-58']);
+
+			const result = run(root, op);
+
+			assert.equal(result.code, 1, op);
+			assert.match(result.stderr, /unknown (counter|op)/, op);
+			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
+		}
 	});
 
 	test('should refuse with exit 1 and write nothing when a counter the harness measures itself runs', () => {
