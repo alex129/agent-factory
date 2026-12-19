@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { loadProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
 import { parseMetricsFile, registeredEntries } from '../scripts/run-metrics-block.mjs';
 import { RunMetricsError, estimateCost, parseRunMetrics, median as sortedMedian } from '../scripts/run-metrics.mjs';
-import { PHASES, bucketCost, bucketTotal, bucketsBy, priceOf } from '../scripts/run-metrics-tokens.mjs';
+import { EMPTY_CELL, PHASES, bucketCost, bucketTotal, bucketsBy, priceOf } from '../scripts/run-metrics-tokens.mjs';
 
 export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt'];
 
@@ -29,7 +29,6 @@ const OUTSIDE_CHANGES = ['tasks/', '.agent-runs/'];
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
 const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'agents', 'decisions', 'doubts'];
 const NON_SUBAGENT_ROLES = ['leader', 'auxiliary'];
-const EMPTY_COUNTER = '—';
 const GIT_IDENTITY = ['-c', 'user.name=harness-eval', '-c', 'user.email=harness-eval@example.com'];
 
 function git(cwd, args, options = {}) {
@@ -523,7 +522,7 @@ export function buildSummary({ commit, baseline, model, cases, comparison, block
 				data.counters === undefined
 					? '-'
 					: Object.entries(data.counters)
-							.map(([key, value]) => `${key}=${value ?? EMPTY_COUNTER}`)
+							.map(([key, value]) => `${key}=${value ?? EMPTY_CELL}`)
 							.join(', '),
 			].join(' | ')} |`,
 		);
@@ -556,7 +555,7 @@ const COUNTER_LABELS = {
 	doubts: 'dudas',
 };
 function counterCell(value, key) {
-	if (value === null || (value === undefined && key === 'agents')) return EMPTY_COUNTER;
+	if (value === null || (value === undefined && key === 'agents')) return EMPTY_CELL;
 	return String(value ?? 0).replace('.', ',');
 }
 const SHORT_COMMIT_LENGTH = 7;
