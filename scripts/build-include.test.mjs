@@ -1779,7 +1779,7 @@ describe('agent-factory binding', () => {
 	test('should write the binding with exactly the keys the hooks read when the manifest is built', () => {
 		const manifest = buildManifest(fixtureRoot());
 		const written = JSON.parse(fileOf(manifest, BINDING_PATH));
-		assert.deepEqual(Object.keys(written).sort(), ['ci', 'code_roots', 'environments', 'tests']);
+		assert.deepEqual(Object.keys(written).sort(), ['ci', 'code_roots', 'conventions', 'environments', 'tests']);
 		assert.deepEqual(Object.keys(written.tests).sort(), ['kinds', 'support', 'ui_evidence_dir', 'unit', 'verification']);
 		assert.deepEqual(Object.keys(written.tests.unit).sort(), ['files', 'run_file']);
 		assert.deepEqual(Object.keys(written.tests.verification), ['package_typecheck']);
@@ -1816,6 +1816,52 @@ describe('agent-factory binding', () => {
 			written.tests.kinds.map((kind) => [kind.id, kind.files, kind.dir, kind.run, kind.in_session, kind.captures]),
 			yaml.tests.kinds.map((kind) => [kind.id, kind.files, kind.dir, kind.run, kind.in_session, kind.captures]),
 		);
+	});
+
+	test('should list the conventions docs of every environment and the skills folder as grantable sources when the binding is built', () => {
+		const written = JSON.parse(fileOf(buildManifest(fixtureRoot()), BINDING_PATH));
+		const expected = [
+			...projectYaml().environments.map((environment) => `${environment.docs.path}${environment.docs.conventions}`),
+			'.agents/skills/',
+		];
+		assert.deepEqual([...written.conventions.sources].sort(), expected.sort());
+		assert.ok(written.conventions.sources.includes('apps/api/docs/conventions.md'));
+	});
+
+	test('should list the generated copies and harness/project.yaml as never-grantable entries when the binding is built', () => {
+		const written = JSON.parse(fileOf(buildManifest(fixtureRoot()), BINDING_PATH));
+		assert.deepEqual(
+			[...written.conventions.generated].sort(),
+			['.claude/rules/', '.claude/skills/', '.codex/skills/', 'AGENTS.md', 'CLAUDE.md', 'harness/project.yaml'].sort(),
+		);
+	});
+
+	test('should add the design conventions to the sources only when design.conventions is not none', () => {
+		const root = createRepoCopy();
+		const file = join(root, 'harness', 'project.yaml');
+		const yaml = parseYaml(readFileSync(file, 'utf8'));
+		assert.equal(yaml.design.conventions, 'none');
+		const without = JSON.parse(fileOf(buildManifest(root), BINDING_PATH)).conventions.sources;
+		assert.equal(
+			without.some((path) => path.includes('design')),
+			false,
+		);
+		yaml.design.conventions = 'docs/design/conventions.md';
+		writeFileSync(file, stringifyYaml(yaml));
+		const withDesign = JSON.parse(fileOf(buildManifest(root), BINDING_PATH)).conventions.sources;
+		assert.ok(withDesign.includes('docs/design/conventions.md'), withDesign.join(', '));
+	});
+
+	test('should add nothing for an environment when its docs.conventions is none', () => {
+		const root = createRepoCopy();
+		const file = join(root, 'harness', 'project.yaml');
+		const yaml = parseYaml(readFileSync(file, 'utf8'));
+		yaml.environments[0].docs.conventions = 'none';
+		writeFileSync(file, stringifyYaml(yaml));
+		const sources = JSON.parse(fileOf(buildManifest(root), BINDING_PATH)).conventions.sources;
+		assert.equal(sources.includes('apps/api/docs/none'), false);
+		assert.equal(sources.includes('apps/api/docs/conventions.md'), false);
+		assert.ok(sources.includes('apps/web/docs/conventions.md'));
 	});
 
 	test('should return from buildAgentFactoryBinding what the manifest writes when the same project binding is given', () => {
