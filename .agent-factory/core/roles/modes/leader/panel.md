@@ -29,14 +29,13 @@ Every reviewer prompt carries:
 - every implementer and test-writer report of its scope, by path (none in a PR review);
 - the domain design paths of its environment (Environment Config), or `none`;
 - the change spec, in a `--- CHANGE SPEC ---` block: the issue text and its acceptance criteria. With neither, the one line the caller names (`No change spec: <reason>.`);
-- the caller's claims, which the leader fills from the stdout each line names (never tool output such as test status, impacted areas or rollback):
+- the caller's claims (never tool output such as test status, impacted areas or rollback):
 
   ```
   --- LEADER CLAIMS ---
   Plan: <the plan as recorded>
   Decisions: <the stdout of `run-metrics.mjs entries <metrics> decisions`>
   Doubts: <the stdout of `run-metrics.mjs entries <metrics> doubts`>
-  Follow-ups: <the stdout of `run-metrics.mjs entries <metrics> follow-ups`>
   --- END LEADER CLAIMS ---
   ```
 
