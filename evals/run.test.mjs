@@ -918,24 +918,33 @@ describe('buildSummary process columns', () => {
 		timeMs: 1,
 		reviewRounds: 1,
 		processFailures: ['P5', 'P7'],
+		checks: { P1: { passed: 3, total: 3 }, P5: { passed: 1, total: 3 }, P7: { passed: 0, total: 3 } },
 		counters: VALID_COUNTERS,
 	};
 
 	test('should show the failed checks and the counter medians when the case has process data', () => {
 		const row = summaryRow(buildSummary({ commit: 'abc123', cases: { C1: processed } }), 'C1');
-		assert.ok(row['process failures'].includes('P5'));
-		assert.ok(row['process failures'].includes('P7'));
+		assert.ok(row['failed checks'].includes('P5'));
+		assert.ok(row['failed checks'].includes('P7'));
 		assert.ok(row.counters.includes('fixRounds=1'));
 		assert.ok(row.counters.includes('doubts=5'));
 	});
 
 	test('should show a dash in both columns when no check failed and there are no counters', () => {
 		const row = summaryRow(
-			buildSummary({ commit: 'abc123', cases: { C1: { ...processed, pass: true, processFailures: [], counters: undefined } } }),
+			buildSummary({
+				commit: 'abc123',
+				cases: { C1: { ...processed, pass: true, processFailures: [], checks: { P1: { passed: 3, total: 3 } }, counters: undefined } },
+			}),
 			'C1',
 		);
-		assert.equal(row['process failures'], '-');
+		assert.equal(row['failed checks'], '-');
 		assert.equal(row.counters, '-');
+	});
+
+	test('should not have a process failures column when the summary is built', () => {
+		const row = summaryRow(buildSummary({ commit: 'abc123', cases: { C1: processed } }), 'C1');
+		assert.equal('process failures' in row, false);
 	});
 });
 

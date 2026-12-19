@@ -492,19 +492,7 @@ export function buildSummary({ commit, baseline, model, cases, comparison, block
 	else lines.push(NO_BASELINE_LINE, '');
 	if (expectation !== undefined) lines.push(expectationLine(expectation, overall), '');
 	if (comparison !== undefined) lines.push(...pillarLines(comparison.pillars), '');
-	const header = [
-		'case',
-		'result',
-		'passing reps',
-		'checks',
-		'hidden tests',
-		'failed checks',
-		'tokens',
-		'time',
-		'review rounds',
-		'process failures',
-		'counters',
-	];
+	const header = ['case', 'result', 'passing reps', 'checks', 'hidden tests', 'failed checks', 'tokens', 'time', 'review rounds', 'counters'];
 	lines.push(`| ${header.join(' | ')} |`, `|${header.map(() => '---').join('|')}|`);
 	for (const [id, data] of Object.entries(cases)) {
 		const diff = comparison?.cases[id];
@@ -519,7 +507,6 @@ export function buildSummary({ commit, baseline, model, cases, comparison, block
 				ratioCell(data.tokens, diff, 'tokensRatio', formatTokens),
 				ratioCell(data.timeMs, diff, 'timeRatio', formatDuration),
 				data.reviewRounds ?? '-',
-				(data.processFailures ?? []).join(', ') || '-',
 				data.counters === undefined
 					? '-'
 					: Object.entries(data.counters)

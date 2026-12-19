@@ -10,7 +10,7 @@ The evals measure the whole flow, not a single prompt: they run the `leader` on 
 |---|---|
 | [`evals/fixture/`](../evals/fixture) | The reference project: a small pnpm monorepo (`apps/api`, `apps/web`, `packages/shared`) with its own binding, instructions, rules and skills |
 | [`evals/cases/<id>/`](../evals/cases) | One case each: `task.md` (the issue), `expected.md`, `hidden-tests/` and `case.json` |
-| [`evals/seeds/`](../evals/seeds) | Seeds shared by cases (`evals/seeds/orders/`); a seed folder may be shared by several cases and lives outside `evals/cases/` |
+| [`evals/seeds/`](../evals/seeds) | Seeds shared by cases (`evals/seeds/orders/`); a seed folder may be shared by several cases and lives outside `evals/cases/`; the orders seed carries a correct `formatPrice`, so C1's planted bug does not leak into C8/C9 |
 | [`evals/run.mjs`](../evals/run.mjs) | The runner |
 | [`evals/build-fixture.sh`](../evals/build-fixture.sh) | `pnpm fixture:build`: renders the core against the fixture binding and checks it, with no agent |
 
