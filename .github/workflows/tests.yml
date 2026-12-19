@@ -10,6 +10,17 @@ permissions:
 
 jobs:
   tests:
+    name: Tests
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all shards
+        env:
+          SHARD_RESULT: ${{ needs.shard.result }}
+        run: test "$SHARD_RESULT" = "success"
+
+  shard:
     name: Tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     strategy:
