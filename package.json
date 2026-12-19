@@ -24,7 +24,7 @@
 	},
 	"author": "Alejandro Pérez",
 	"private": true,
-	"license": "MIT",
+	"license": "UNLICENSED",
 	"type": "module",
 	"bin": {
 		"agent-factory": "bin/agent-factory.mjs"
