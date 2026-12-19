@@ -4,11 +4,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const PHASES = ['plan', 'implement', 'verify', 'review', 'deliver', 'ci'];
-const COUNTERS = ['implementerBatches', 'testWriterBatches', 'reviewRounds', 'fixRounds', 'verificationFailures'];
+const COUNTERS = ['fixRounds', 'verificationFailures'];
 const ENTRY_PREFIXES = { decision: 'd', followup: 'f', doubt: 'q' };
 const CLOSE_REASONS = { q: ['answered', 'resolved'], f: ['fixed'] };
 const BATCH_PHASES = ['contract', 'contract-fix', 'red', 'red-fix', 'green', 'close', 'fix', 'fix-tests'];
-const VERDICTS = ['APPROVED', 'CHANGES_REQUESTED'];
 const END_REASONS = ['approved', 'stalled', 'needs-decision', 'early'];
 const EARLY_FAILURES_MIN = 2;
 const IDENTITY_KEYS = ['issue', 'change', 'lane', 'size', 'environments', 'context', 'harnessVersion'];
@@ -116,11 +115,6 @@ function opLines(op, text, { now, cwd }) {
 		if (COUNTERS.includes(key)) {
 			if (!/^\d+$/.test(value)) throw new Refusal(`counter value "${value}" in op "${op}" is not an integer`);
 			return [`${key} ${Number(value)}`];
-		}
-		if (key === 'verdict') {
-			const verdict = value.toUpperCase();
-			if (!VERDICTS.includes(verdict)) throw new Refusal(`unknown verdict "${value}" in op "${op}"`);
-			return [`verdict ${verdict}`];
 		}
 		if (key === 'end') {
 			const reason = endRule(text, value);

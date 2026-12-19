@@ -10,13 +10,16 @@ import * as runModule from './run.mjs';
 import {
 	aggregateCase,
 	buildSummary,
-	compareToBaseline,
+	checkIdsOf,
+	checksOf,
+	fisherOneSided,
 	gradeHiddenTests as gradeHiddenTestsRaw,
 	gradeProcess as gradeProcessRaw,
 	gradeScope,
 	gradeTraps,
 	main as mainRaw,
 	median,
+	parseExpectation,
 	processChecksFromRecords,
 	gradeRep as gradeRepRaw,
 	gradeRun as gradeRunRaw,
@@ -143,8 +146,6 @@ const VALID_METRICS = [
 	'end approved',
 	'fixRounds 1',
 	'verificationFailures 2',
-	'implementerBatches 3',
-	'testWriterBatches 2',
 	'decision d1',
 	'decision d2',
 	'decision d3',
@@ -158,7 +159,14 @@ const VALID_METRICS = [
 
 const WITHOUT_END = VALID_METRICS.filter((line) => line !== 'end approved');
 
-const VALID_COUNTERS = { fixRounds: 1, verificationFailures: 2, implementerBatches: 3, testWriterBatches: 2, decisions: 4, doubts: 5 };
+const VALID_COUNTERS = { fixRounds: 1, verificationFailures: 2, agents: null, decisions: 4, doubts: 5 };
+
+function runMetricsBlock(byRole) {
+	const block = { v: 5, tokens: { total: null, byRole, byModel: null, byRoleModel: null, unmeasuredReason: null } };
+	return `<!-- run-metrics ${JSON.stringify(block)} -->\n`;
+}
+
+const AGENT_BUCKET = { input: 1, output: 1, cacheRead: 0, cacheCreation: 0, cacheRatio: 0 };
 
 function writeRunFiles(workdir, { metrics = VALID_METRICS } = {}) {
 	if (metrics !== null) write(workdir, '.agent-runs/metrics_none.md', `${metrics.join('\n')}\n`);
@@ -251,6 +259,42 @@ describe('gradeProcess', () => {
 		assert.deepEqual(failedIds(result), []);
 		assert.equal(result.pass, true);
 		assert.deepEqual(result.counters, VALID_COUNTERS);
+	});
+
+	test('should count the sub-agents as the sum of the agents of every role but the leader and the auxiliary one when the metrics block carries tokens by role', () => {
+		const run = buildRun();
+		write(
+			run.workdir,
+			'.agent-runs/metrics.md',
+			runMetricsBlock({
+				leader: { ...AGENT_BUCKET, agents: 0 },
+				auxiliary: { ...AGENT_BUCKET, agents: 0 },
+				implementer: { ...AGENT_BUCKET, agents: 3 },
+				'test-writer': { ...AGENT_BUCKET, agents: 2 },
+			}),
+		);
+
+		assert.equal(grade(run).counters.agents, 5);
+	});
+
+	test('should give a null agents counter when the metrics block has no tokens by role, a role without agents or no metrics file', () => {
+		const unmeasured = buildRun();
+		write(unmeasured.workdir, '.agent-runs/metrics.md', runMetricsBlock(null));
+		const legacy = buildRun();
+		write(legacy.workdir, '.agent-runs/metrics.md', runMetricsBlock({ leader: { ...AGENT_BUCKET, agents: 0 }, implementer: AGENT_BUCKET }));
+		const missing = buildRun();
+
+		assert.equal(grade(unmeasured).counters.agents, null);
+		assert.equal(grade(legacy).counters.agents, null);
+		assert.equal(grade(missing).counters.agents, null);
+	});
+
+	test('should give no implementerBatches or testWriterBatches counter even when the metrics file carries those lines', () => {
+		const metrics = [...VALID_METRICS, 'implementerBatches 3', 'testWriterBatches 2'];
+
+		const { counters } = grade(buildRun({ metrics }));
+
+		assert.deepEqual(Object.keys(counters), ['fixRounds', 'verificationFailures', 'agents', 'decisions', 'doubts']);
 	});
 
 	test('should pass the run when a phase has no end and the outcome checks pass', () => {
@@ -720,6 +764,21 @@ describe('aggregateCase process', () => {
 		assert.deepEqual(aggregate.counters, { ...VALID_COUNTERS, fixRounds: 2 });
 	});
 
+	test('should take the median of the measured agents values and leave null counters out of it', () => {
+		const agents = (value) => withProcess([], { ...VALID_COUNTERS, agents: value });
+
+		assert.equal(aggregateCase([agents(2), agents(null), agents(6), agents(4)]).counters.agents, 4);
+		assert.equal(aggregateCase([agents(null), agents(5)]).counters.agents, 5);
+	});
+
+	test('should give a null agents counter when no repetition measured it, while the other counters keep their zero default', () => {
+		const aggregate = aggregateCase([withProcess([], { ...VALID_COUNTERS, agents: null }), withProcess([], { fixRounds: 1 })]);
+
+		assert.equal(aggregate.counters.agents, null);
+		assert.equal(aggregate.counters.decisions, 2);
+		assert.equal(aggregate.counters.doubts, 2.5);
+	});
+
 	test('should leave a result without process out of the process grader and the counters when another has it', () => {
 		const aggregate = aggregateCase([withoutProcess, withProcess([], counters(3))]);
 		assert.equal(aggregate.graders.process, true);
@@ -735,21 +794,135 @@ describe('aggregateCase process', () => {
 	});
 });
 
-describe('compareToBaseline', () => {
-	test('should mark a regression when a case passed at the baseline and fails now', () => {
-		const result = compareToBaseline({ C1: { pass: false, tokens: 100 } }, { C1: { pass: true, tokens: 100 } });
-		assert.equal(result.C1.regression, true);
+describe('checkIdsOf', () => {
+	const gradedSpec = {
+		allowedPaths: ['src/'],
+		traps: [{ type: 'no-disabled-tests' }, { type: 'untouched', paths: ['README.md'] }],
+		grade: PASS_COMMAND,
+	};
+
+	test('should list the hidden tests, the scope and each trap of a graded case when it lists the checks', () => {
+		const ids = checkIdsOf(gradedSpec);
+		for (const id of ['hiddenTests', 'scope', 'no-disabled-tests', 'untouched']) assert.ok(ids.includes(id), id);
 	});
 
-	test('should not mark a regression when the case passes now', () => {
-		const result = compareToBaseline({ C1: { pass: true, tokens: 150 } }, { C1: { pass: true, tokens: 100 } });
-		assert.equal(result.C1.regression, false);
-		assert.equal(result.C1.tokensDelta, 50);
+	test('should list only the hidden tests of a setup case when it lists the checks', () => {
+		const ids = checkIdsOf({ kind: 'setup', allowedPaths: [], traps: [], grade: PASS_COMMAND });
+		assert.ok(ids.includes('hiddenTests'));
+		assert.equal(ids.includes('scope'), false);
+		assert.equal(ids.includes('process'), false);
+	});
+});
+
+describe('checksOf', () => {
+	const spec = { allowedPaths: ['src/'], traps: [{ type: 'no-disabled-tests' }, { type: 'untouched', paths: ['README.md'] }], grade: PASS_COMMAND };
+	const graded = {
+		caseId: 'C1',
+		state: 'complete',
+		pass: true,
+		timedOut: false,
+		graders: { hiddenTests: true, scope: true, process: true, 'no-disabled-tests': true, untouched: true },
+		process: {
+			pass: true,
+			checks: [
+				{ id: 'P2', pass: true },
+				{ id: 'P4', pass: true },
+				{ id: 'P7', pass: true },
+			],
+		},
+		tokens: 1202105,
+		timeMs: 82000,
+	};
+
+	test('should fail every check of the case when the rep timed out', () => {
+		const checks = checksOf({ caseId: 'C1', pass: false, state: 'timeout', timedOut: true, graders: {}, tokens: null, timeMs: null }, spec);
+		const ids = checkIdsOf(spec);
+		assert.ok(ids.length > 0);
+		for (const id of ids) assert.equal(checks[id], false, id);
 	});
 
-	test('should not mark a regression when the case already failed at the baseline', () => {
-		const result = compareToBaseline({ C1: { pass: false, tokens: 100 } }, { C1: { pass: false, tokens: 100 } });
-		assert.equal(result.C1.regression, false);
+	test('should fail every check of the case when the rep errored', () => {
+		const checks = checksOf({ caseId: 'C1', pass: false, state: 'error', timedOut: false, graders: {}, error: 'boom' }, spec);
+		for (const id of checkIdsOf(spec)) assert.equal(checks[id], false, id);
+	});
+
+	test('should pass every check of the case when the rep is complete and every grader passed', () => {
+		const checks = checksOf(graded, spec);
+		for (const id of checkIdsOf(spec)) assert.equal(checks[id], true, id);
+	});
+
+	test('should grade the checks of an incomplete rep from its own graders instead of failing them all', () => {
+		const incomplete = {
+			...graded,
+			state: 'incomplete',
+			pass: false,
+			tokens: null,
+			timeMs: null,
+			graders: { ...graded.graders, process: false },
+			process: {
+				pass: false,
+				checks: [
+					{ id: 'P2', pass: false },
+					{ id: 'P4', pass: false },
+					{ id: 'P7', pass: true },
+				],
+			},
+		};
+		const checks = checksOf(incomplete, spec);
+		assert.equal(checks.hiddenTests, true);
+		assert.equal(checks.scope, true);
+		assert.ok(Object.values(checks).some((value) => value === false));
+	});
+
+	test('should fail the check of a grader that failed and keep the others when the rep is complete', () => {
+		const checks = checksOf({ ...graded, pass: false, graders: { ...graded.graders, scope: false } }, spec);
+		assert.equal(checks.scope, false);
+		assert.equal(checks.hiddenTests, true);
+	});
+});
+
+describe('fisherOneSided', () => {
+	test('should give the one-sided p of 0.0498 when no rep failed at one side and four of fifteen failed at the other', () => {
+		assert.ok(Math.abs(fisherOneSided(0, 15, 4, 15) - 0.0498) <= 0.0001);
+	});
+
+	test('should stay over 0.05 when three of fifteen reps failed at one side and none at the other', () => {
+		assert.ok(fisherOneSided(0, 15, 3, 15) > 0.05);
+	});
+
+	test('should give 1 when no rep failed at either side', () => {
+		assert.ok(Math.abs(fisherOneSided(0, 15, 0, 15) - 1) <= 0.0001);
+	});
+
+	test('should give 1 when fewer reps failed at the second side than at the first', () => {
+		assert.ok(Math.abs(fisherOneSided(4, 15, 0, 15) - 1) <= 0.0001);
+	});
+});
+
+describe('parseExpectation', () => {
+	const shape = (text) => JSON.stringify(parseExpectation(text));
+
+	test('should read an absent and an empty expectation as the same none declared', () => {
+		assert.equal(shape(undefined), shape(''));
+		assert.equal(shape(''), shape('   '));
+		assert.notEqual(shape(''), shape('tokens lower'));
+		assert.notEqual(parseExpectation('').status, parseExpectation('banana split').status);
+		assert.notEqual(parseExpectation('').status, parseExpectation('tokens lower').status);
+	});
+
+	test('should keep each pillar and direction when the expectation lists them', () => {
+		const parsed = parseExpectation('tokens lower, quality same');
+		assert.deepEqual(
+			parsed.items.map(({ pillar, direction }) => `${pillar} ${direction}`),
+			['tokens lower', 'quality same'],
+		);
+	});
+
+	test('should read text that names no pillar and direction as unreadable and keep the text', () => {
+		const parsed = shape('banana split');
+		assert.ok(parsed.includes('banana split'));
+		assert.notEqual(parsed, shape(''));
+		assert.notEqual(parsed, shape('tokens lower'));
 	});
 });
 
@@ -773,59 +946,13 @@ describe('buildSummary', () => {
 		assert.equal(row['time (ms)'], undefined);
 	});
 
-	test('should format the tokens and time deltas signed and readable and keep the rounds delta plain when a comparison is given', () => {
+	test('should write no pillar table when no baseline is given', () => {
 		const summary = buildSummary({
 			commit: 'abc123',
-			baseline: 'def456',
 			cases: { C1: { pass: true, graders: { hiddenTests: true, scope: true }, tokens: 1500, timeMs: 2500, reviewRounds: 2 } },
-			comparison: { C1: { regression: false, tokensDelta: 500, timeMsDelta: -1000, reviewRoundsDelta: 1 } },
 		});
-		const row = summaryRow(summary, 'C1');
-		assert.equal(row['tokens diff'], '+500');
-		assert.equal(row['time diff'], '-1s');
-		assert.equal(row['rounds diff'], '+1');
-	});
-
-	test('should format large deltas readable when a comparison is given (Repro F1)', () => {
-		const summary = buildSummary({
-			commit: 'abc',
-			baseline: 'def',
-			cases: { C1: { pass: true, graders: {}, tokens: 900000, timeMs: 400000, reviewRounds: 1 } },
-			comparison: { C1: { regression: false, tokensDelta: 123456, timeMsDelta: 30000, reviewRoundsDelta: 0 } },
-		});
-		const row = summaryRow(summary, 'C1');
-		assert.equal(row['tokens diff'], '+123k');
-		assert.equal(row['time diff'], '+30s');
-	});
-
-	test('should format negative, zero and null deltas when a comparison is given', () => {
-		const summary = buildSummary({
-			commit: 'abc',
-			baseline: 'def',
-			cases: {
-				C1: { pass: true, graders: {}, tokens: 1, timeMs: 1, reviewRounds: 1 },
-				C2: { pass: true, graders: {}, tokens: 1, timeMs: 1, reviewRounds: 1 },
-			},
-			comparison: {
-				C1: { regression: false, tokensDelta: -123456, timeMsDelta: 65000, reviewRoundsDelta: 0 },
-				C2: { regression: false, tokensDelta: 0, timeMsDelta: 0, reviewRoundsDelta: 0 },
-			},
-		});
-		assert.equal(summaryRow(summary, 'C1')['tokens diff'], '-123k');
-		assert.equal(summaryRow(summary, 'C1')['time diff'], '+1m 05s');
-		assert.equal(summaryRow(summary, 'C2')['tokens diff'], '0');
-		assert.equal(summaryRow(summary, 'C2')['time diff'], '0s');
-	});
-
-	test('should mark the regression when a baseline is given and a case regressed', () => {
-		const summary = buildSummary({
-			commit: 'abc123',
-			baseline: 'def456',
-			cases: { C1: { pass: false, graders: { hiddenTests: false, scope: true }, tokens: 10, timeMs: 1, reviewRounds: 1 } },
-			comparison: { C1: { regression: true, tokensDelta: 0 } },
-		});
-		assert.ok(summary.includes('def456'));
-		assert.match(summary, /regression/i);
+		assert.doesNotMatch(summary, /tokens diff|time diff|rounds diff/);
+		assert.doesNotMatch(summary, /No regression\./);
 	});
 });
 
@@ -847,24 +974,39 @@ describe('buildSummary process columns', () => {
 		timeMs: 1,
 		reviewRounds: 1,
 		processFailures: ['P5', 'P7'],
+		checks: { P1: { passed: 3, total: 3 }, P5: { passed: 1, total: 3 }, P7: { passed: 0, total: 3 } },
 		counters: VALID_COUNTERS,
 	};
 
 	test('should show the failed checks and the counter medians when the case has process data', () => {
 		const row = summaryRow(buildSummary({ commit: 'abc123', cases: { C1: processed } }), 'C1');
-		assert.ok(row['process failures'].includes('P5'));
-		assert.ok(row['process failures'].includes('P7'));
+		assert.ok(row['failed checks'].includes('P5'));
+		assert.ok(row['failed checks'].includes('P7'));
 		assert.ok(row.counters.includes('fixRounds=1'));
 		assert.ok(row.counters.includes('doubts=5'));
+		assert.ok(row.counters.includes('agents=—'));
+	});
+
+	test('should show the measured agents median in the counters column when the case measured it', () => {
+		const row = summaryRow(buildSummary({ commit: 'abc123', cases: { C1: { ...processed, counters: { ...VALID_COUNTERS, agents: 6 } } } }), 'C1');
+		assert.ok(row.counters.includes('agents=6'));
 	});
 
 	test('should show a dash in both columns when no check failed and there are no counters', () => {
 		const row = summaryRow(
-			buildSummary({ commit: 'abc123', cases: { C1: { ...processed, pass: true, processFailures: [], counters: undefined } } }),
+			buildSummary({
+				commit: 'abc123',
+				cases: { C1: { ...processed, pass: true, processFailures: [], checks: { P1: { passed: 3, total: 3 } }, counters: undefined } },
+			}),
 			'C1',
 		);
-		assert.equal(row['process failures'], '-');
+		assert.equal(row['failed checks'], '-');
 		assert.equal(row.counters, '-');
+	});
+
+	test('should not have a process failures column when the summary is built', () => {
+		const row = summaryRow(buildSummary({ commit: 'abc123', cases: { C1: processed } }), 'C1');
+		assert.equal('process failures' in row, false);
 	});
 });
 
@@ -1058,12 +1200,21 @@ describe('formatTerminalSummary', () => {
 		assert.match(line, /✘/);
 	});
 
+	const efficiency = (ratio, verdict) => ({ ratio, low: ratio - 0.1, high: ratio + 0.1, verdict });
+	const pillarsOf = (overrides = {}) => ({
+		quality: { verdict: 'no change detected', worse: [], better: [] },
+		tokens: efficiency(1, 'no change detected'),
+		cost: efficiency(1, 'no change detected'),
+		time: efficiency(1, 'no change detected'),
+		...overrides,
+	});
+
 	test('should print no Markdown table characters when it formats a run with a baseline', () => {
 		const text = runModule.formatTerminalSummary({
 			...base,
 			baseline: 'def4567',
 			cases: { C1: passing },
-			comparison: { C1: { regression: false, tokensDelta: 10, timeMsDelta: 10, reviewRoundsDelta: 0 } },
+			pillars: pillarsOf(),
 		});
 		for (const line of linesOf(text)) {
 			assert.ok(!line.trimStart().startsWith('|'), line);
@@ -1077,46 +1228,72 @@ describe('formatTerminalSummary', () => {
 		assert.doesNotMatch(text, /No regression/);
 	});
 
-	test('should show the token and time difference in percent and the regression mark when a baseline is given', () => {
+	test('should print one Spanish verdict line per pillar and no per-case regression mark when a baseline is given', () => {
 		const text = runModule.formatTerminalSummary({
 			...base,
 			baseline: 'def4567',
 			cases: { C1: failing, C2: passing },
-			comparison: {
-				C1: { regression: true, tokensDelta: 12, timeMsDelta: -5, reviewRoundsDelta: 0, tokensPct: 12, timeMsPct: -5 },
-				C2: { regression: false, tokensDelta: 0, timeMsDelta: 0, reviewRoundsDelta: 0, tokensPct: 0, timeMsPct: 0 },
-			},
+			pillars: pillarsOf({
+				quality: { verdict: 'worse', worse: ['C1 2/3 vs 0/3'], better: [] },
+				tokens: efficiency(1.12, 'worse'),
+				time: efficiency(0.9, 'better'),
+			}),
 		});
 		const lines = linesOf(text);
-		const regressed = lines.find((line) => line.includes('C1') && line.includes('FAIL'));
-		assert.ok(regressed.includes('REGRESIÓN'));
-		assert.ok(!lines.find((line) => line.includes('C2') && line.includes('PASS')).includes('REGRESIÓN'));
+		assert.ok(
+			lines.some((line) => line.startsWith('Calidad: peor')),
+			text,
+		);
+		assert.ok(
+			lines.some((line) => line.startsWith('Tokens: ') && line.includes('peor')),
+			text,
+		);
+		assert.ok(
+			lines.some((line) => line.startsWith('Coste: ') && line.includes('sin cambios detectados')),
+			text,
+		);
+		assert.ok(
+			lines.some((line) => line.startsWith('Tiempo: ') && line.includes('mejor')),
+			text,
+		);
+		assert.doesNotMatch(text, /REGRESIÓN/);
 		assert.doesNotMatch(text, /Sin línea base/);
 	});
 
-	test('should compute the percent difference from the case values when the baseline medians are known', () => {
+	test('should print the ratio of an efficiency pillar when the baseline is known', () => {
 		const text = runModule.formatTerminalSummary({
 			...base,
 			baseline: 'def4567',
-			cases: { C1: { ...passing, tokens: 112, timeMs: 95000 } },
-			comparison: { C1: { regression: false, tokensDelta: 12, timeMsDelta: -5000, reviewRoundsDelta: 0 } },
+			cases: { C1: passing },
+			pillars: pillarsOf({ tokens: efficiency(1.12, 'worse') }),
 		});
-		const line = linesOf(text).find((candidate) => candidate.includes('C1'));
-		assert.ok(line.includes('+12 %'), line);
-		assert.ok(line.includes('-5 %'), line);
+		const line = linesOf(text).find((candidate) => candidate.startsWith('Tokens:'));
+		assert.ok(line.includes('1.12'), line);
 	});
 
-	test('should show a dash for the differences when a side has no completed rep', () => {
+	test('should print no data for a pillar when it has no ratio', () => {
 		const text = runModule.formatTerminalSummary({
 			...base,
 			baseline: 'def4567',
 			cases: { C1: { ...passing, pass: false, timedOut: 1, tokens: null, timeMs: null, reviewRounds: null } },
-			comparison: { C1: { regression: true, tokensDelta: null, timeMsDelta: null, reviewRoundsDelta: null } },
+			pillars: pillarsOf({ time: { ratio: null, low: null, high: null, verdict: 'no data' } }),
 		});
-		const line = linesOf(text).find((candidate) => candidate.includes('C1'));
-		assert.ok(line.includes('REGRESIÓN'));
+		const line = linesOf(text).find((candidate) => candidate.startsWith('Tiempo:'));
+		assert.ok(line.includes('sin datos'), line);
 		assert.doesNotMatch(line, /%/);
-		assert.ok(line.includes('-'));
+	});
+
+	test('should print the overall expectation line after the pillar lines when it is given', () => {
+		const text = runModule.formatTerminalSummary({
+			...base,
+			baseline: 'def4567',
+			cases: { C1: passing },
+			pillars: pillarsOf(),
+			expectationText: 'Expectation: sin cambios — met',
+		});
+		const lines = linesOf(text).filter((line) => line !== '');
+		assert.equal(lines.at(-1), 'Expectation: sin cambios — met');
+		assert.ok(lines.findIndex((line) => line.startsWith('Tiempo:')) < lines.length - 1);
 	});
 
 	test('should print the failed process checks by label and the counters line when the process grader failed', () => {
@@ -1137,13 +1314,28 @@ describe('formatTerminalSummary', () => {
 		assert.ok(failed.includes('tests de red fallan en red y pasan al final'), failed);
 		assert.ok(failed.includes('verificación final en PASS'), failed);
 		assert.ok(
-			lines.some(
-				(line) =>
-					line.trim() ===
-					'contadores: rondas de fix 1 · fallos de verificación 2 · lotes implementer 3 · lotes test-writer 2 · decisiones 4 · dudas 5',
-			),
+			lines.some((line) => line.trim() === 'contadores: rondas de fix 1 · fallos de verificación 2 · sub-agentes — · decisiones 4 · dudas 5'),
 			text,
 		);
+	});
+
+	test('should print the agents count in the counters line when it was measured and — when it is null or missing', () => {
+		const countersLine = (counters) =>
+			linesOf(
+				runModule.formatTerminalSummary({
+					...base,
+					cases: { C1: { ...passing, graders: { ...passing.graders, process: true }, processFailures: [], counters } },
+				}),
+			).find((line) => line.trim().startsWith('contadores:'));
+		const { agents, ...withoutAgents } = VALID_COUNTERS;
+
+		assert.equal(
+			countersLine({ ...VALID_COUNTERS, agents: 7 }).trim(),
+			'contadores: rondas de fix 1 · fallos de verificación 2 · sub-agentes 7 · decisiones 4 · dudas 5',
+		);
+		assert.match(countersLine({ ...VALID_COUNTERS, agents: 2.5 }), /sub-agentes 2,5 /);
+		assert.match(countersLine(VALID_COUNTERS), /sub-agentes — /);
+		assert.match(countersLine(withoutAgents), /sub-agentes — /);
 	});
 
 	test('should print a passing process mark when the process grader passed', () => {
@@ -1191,17 +1383,6 @@ describe('formatTerminalSummary', () => {
 		const line = linesOf(text).find((candidate) => candidate.includes('C1'));
 		assert.ok(line.includes('1,5 rondas de revisión'), line);
 	});
-
-	test('should print Sin regresiones when a baseline has no regressions', () => {
-		const text = runModule.formatTerminalSummary({
-			...base,
-			baseline: 'def4567',
-			cases: { C1: passing },
-			comparison: { C1: { regression: false, tokensDelta: 0, timeMsDelta: 0, reviewRoundsDelta: 0 } },
-		});
-		assert.ok(text.includes('Sin regresiones'));
-		assert.doesNotMatch(text, /REGRESIÓN/);
-	});
 });
 
 describe('selectGenericSources project sources', () => {
@@ -1235,18 +1416,13 @@ describe('timed-out reps in the aggregate', () => {
 		assert.equal(aggregate.timedOut, 2);
 	});
 
-	test('should return null deltas when either side has only timed-out reps', () => {
-		const allKilled = aggregateCase([killed]);
-		const completed = aggregateCase([done]);
-		const baselineKilled = compareToBaseline({ C1: completed }, { C1: allKilled });
-		assert.equal(baselineKilled.C1.tokensDelta, null);
-		assert.equal(baselineKilled.C1.timeMsDelta, null);
-		assert.equal(baselineKilled.C1.reviewRoundsDelta, null);
-		const currentKilled = compareToBaseline({ C1: allKilled }, { C1: completed });
-		assert.equal(currentKilled.C1.tokensDelta, null);
-		assert.equal(currentKilled.C1.timeMsDelta, null);
-		assert.equal(currentKilled.C1.reviewRoundsDelta, null);
-		assert.equal(currentKilled.C1.regression, true);
+	test('should fail every check of a timed-out rep and keep it out of the efficiency medians when it is aggregated', () => {
+		const spec = { allowedPaths: ['src/'], traps: [{ type: 'untouched', paths: ['README.md'] }], grade: PASS_COMMAND };
+		const checks = checksOf(killed, spec);
+		const ids = checkIdsOf(spec);
+		assert.ok(ids.length > 0);
+		for (const id of ids) assert.equal(checks[id], false, id);
+		assert.equal(aggregateCase([killed]).tokens, null);
 	});
 
 	test('should fail the case and count the timed-out reps when one rep timed out', () => {
@@ -1667,6 +1843,24 @@ describe('prepareRun', () => {
 		}
 	});
 
+	test('should print the matrix line with one entry per case and rep right after the run line when it prepares a run', async () => {
+		await prepareShared();
+		const lines = prepared.printed.split('\n');
+		assert.equal(lines[0], `run ${prepared.runId}`);
+		assert.equal(lines[1], 'matrix {"include":[{"case":"C1","rep":1},{"case":"C1","rep":2},{"case":"C4","rep":1},{"case":"C4","rep":2}]}');
+	});
+
+	test('should list every case without kind setup, C8 and C9 included, in its matrix line when no --cases is given', async () => {
+		const bare = bareRepo();
+		const printed = await withSilencedStdout(() => main(prepareArgs(bare, '--reps', '1', '--model', 'model-x'), { install: noop, build: noop }));
+		const matrix = printed.split('\n').find((line) => line.startsWith('matrix '));
+		const cases = JSON.parse(matrix.slice('matrix '.length)).include.map((entry) => entry.case);
+		assert.deepEqual(cases, ['C1', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9']);
+		assert.equal(hasRemoteBranch(bare, branchOf(readPlan(bare).runId, 'C8', 1)), true);
+		assert.equal(hasRemoteBranch(bare, branchOf(readPlan(bare).runId, 'C9', 1)), true);
+		assert.equal(hasRemoteBranch(bare, branchOf(readPlan(bare).runId, 'C6', 1)), false);
+	});
+
 	test('should keep the existing main and add the plan when the repo already has a main', async () => {
 		const bare = bareRepo();
 		pushToMain(bare, { 'README.md': 'eval repo\n' });
@@ -1690,7 +1884,9 @@ describe('prepareRun', () => {
 		const bare = bareRepo();
 		await withSilencedStdout(() => main(prepareArgs(bare, '--reps', '1'), { install: noop, build: noop }));
 		const { runId, plan } = readPlan(bare);
-		const caseIds = readdirSync(join(EVAL_DIR, 'cases')).sort();
+		const caseIds = readdirSync(join(EVAL_DIR, 'cases'))
+			.filter((id) => JSON.parse(readFileSync(join(EVAL_DIR, 'cases', id, 'case.json'), 'utf8')).kind !== 'setup')
+			.sort();
 		assert.deepEqual([...(plan.cases ?? [])].sort(), caseIds);
 		for (const caseId of caseIds) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
@@ -1960,7 +2156,7 @@ describe('gradeRun', () => {
 		);
 	});
 
-	test('should compare to the stored results of the baseline run and mark the regression when --baseline is given', async () => {
+	test('should compare to the stored results of the baseline run and say too few reps instead of marking a regression when --baseline is given', async () => {
 		const bare = bareRepo();
 		const baselineId = newRunId();
 		const runId = newRunId();
@@ -1980,8 +2176,8 @@ describe('gradeRun', () => {
 		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop, onMain }));
 		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
 		assert.ok(summary.includes(`Baseline: ${baselineId}`));
-		assert.ok(summary.includes('+50'));
-		assert.ok(summary.includes('REGRESSION'));
+		assert.ok(summary.includes('inconclusive (too few reps)'));
+		assert.doesNotMatch(summary, /REGRESSION|tokens diff|time diff|rounds diff/);
 	});
 
 	test('should fail naming the baseline when it has no stored results', async () => {
@@ -2246,6 +2442,63 @@ describe('gradeRep', () => {
 		const result = await gradeFinished(finishedWorkdir({ records: { runMetrics: null } }));
 		assert.equal(result.state, 'complete');
 		assert.equal(result.pass, true);
+	});
+
+	describe('hidden test counts', () => {
+		const reportScript = (dir, reportWrite) =>
+			[
+				'#!/bin/sh',
+				`echo "$@" > '${dir}/args.txt'`,
+				`ls hidden-tests > '${dir}/hidden-at-run.txt' 2>&1`,
+				'for arg in "$@"; do case "$arg" in --outputFile=*) out=$(printf "%s" "$arg" | cut -d= -f2-);; esac; done',
+				reportWrite,
+				'',
+			].join('\n');
+
+		function gradeWithPnpm(reportWrite) {
+			const stubDir = tempDir('eval-stub-vitest-');
+			write(stubDir, 'pnpm', reportScript(stubDir, reportWrite));
+			chmodSync(join(stubDir, 'pnpm'), 0o755);
+			const originalPath = process.env.PATH;
+			process.env.PATH = `${stubDir}${delimiter}${originalPath}`;
+			try {
+				return { result: gradeFinished(finishedWorkdir()), stubDir };
+			} finally {
+				process.env.PATH = originalPath;
+			}
+		}
+
+		test('should store the passed and total tests of the vitest report when the hidden tests ran', () => {
+			const { result } = gradeWithPnpm(`printf '%s' '{"numPassedTests":7,"numTotalTests":9}' > "$out"`);
+			assert.deepEqual(result.hiddenTestCounts, { passed: 7, total: 9 });
+		});
+
+		test('should run vitest on the hidden-tests folder with the json reporter before the folder is removed when it grades', () => {
+			const { stubDir } = gradeWithPnpm(`printf '%s' '{"numPassedTests":1,"numTotalTests":1}' > "$out"`);
+			const args = readFileSync(join(stubDir, 'args.txt'), 'utf8');
+			assert.match(args, /^exec vitest run hidden-tests --reporter=json --outputFile=\S+/);
+			assert.doesNotMatch(readFileSync(join(stubDir, 'hidden-at-run.txt'), 'utf8'), /No such file/);
+		});
+
+		test('should store a total of 0 when vitest reports no test because a hidden test failed to import', () => {
+			const { result } = gradeWithPnpm(`printf '%s' '{"numPassedTests":0,"numTotalTests":0}' > "$out"`);
+			assert.deepEqual(result.hiddenTestCounts, { passed: 0, total: 0 });
+		});
+
+		test('should store null counts when vitest wrote no report', () => {
+			const { result } = gradeWithPnpm(':');
+			assert.equal(result.hiddenTestCounts, null);
+		});
+
+		test('should store null counts when the report is not readable', () => {
+			const { result } = gradeWithPnpm(`printf '%s' 'not json' > "$out"`);
+			assert.equal(result.hiddenTestCounts, null);
+		});
+
+		test('should not change the hidden tests grader when it stores the counts', () => {
+			const { result } = gradeWithPnpm(`printf '%s' '{"numPassedTests":0,"numTotalTests":3}' > "$out"`);
+			assert.equal(result.graders.hiddenTests, true);
+		});
 	});
 });
 
@@ -2573,9 +2826,23 @@ const FULL_CASES = ['C1', 'C2', 'C3', 'C4', 'C5'];
 const HISTORY_MODEL = 'claude-sonnet-5-5';
 const START = '<!-- history:start -->';
 const END = '<!-- history:end -->';
+const casesAt = () => FULL_CASES;
 const onMain = () => true;
-const HISTORY_HEADER =
-	'| Date | Version | Model | Cases x reps | Passing reps | Median tokens | Median time | Review rounds | Fix rounds | Est. cost (USD) | Other models | Full |';
+const headerCellsOf = (text) =>
+	text
+		.split('\n')
+		.find((line) => line.startsWith('| Date |'))
+		.split('|')
+		.slice(1, -1)
+		.map((cell) => cell.trim());
+const rowCellsOf = (text, runId) =>
+	text
+		.split('\n')
+		.find((line) => line.startsWith('|') && line.includes(runId.slice(0, 12)))
+		.split('|')
+		.slice(1, -1)
+		.map((cell) => cell.trim());
+const cellOf = (text, runId, column) => rowCellsOf(text, runId)[headerCellsOf(text).indexOf(column)];
 const METRICS_PHASES = ['plan', 'implement', 'verify', 'review', 'deliver'];
 
 const processOf = (fixRounds) => ({ checks: [], counters: { fixRounds } });
@@ -2658,7 +2925,7 @@ describe('buildHistory', () => {
 				],
 			},
 		});
-		const history = runModule.buildHistory(root, { onMain });
+		const history = runModule.buildHistory(root, { onMain, casesAt });
 		assert.equal(history.length, 1);
 		const entry = entryOf(history, runId);
 		assert.equal(entry.date, '2026-01-01T00:05:00Z');
@@ -2668,37 +2935,111 @@ describe('buildHistory', () => {
 		assert.equal(entry.reps, 3);
 		assert.deepEqual(entry.passing, { C1: 2, C2: 2 });
 		assert.equal(entry.passingTotal, 4);
-		assert.equal(entry.tokens, 350);
-		assert.equal(entry.timeMs, 35);
 	});
 
-	test('should leave timed-out and incomplete reps out of the medians when the run has them', () => {
-		const root = tempDir('history-median-');
+	test('should show the geometric mean of tokens and time over the complete reps when it renders the tokens per rep and the time per rep', () => {
+		const root = tempDir('history-geomean-');
 		const runId = '0123456789ab-20260101000500';
 		stageHistoryRun(root, runId, {
-			cases: ['C1'],
+			cases: ['C1', 'C2'],
 			reps: 3,
 			results: {
 				C1: [
-					{ tokens: 100, timeMs: 10 },
-					{ tokens: 300, timeMs: 30 },
+					{ tokens: 100_000, timeMs: 10_000 },
+					{ tokens: 400_000, timeMs: 40_000 },
 					{ pass: false, state: 'timeout', timedOut: true, tokens: null, timeMs: null },
+				],
+				C2: [
+					{ tokens: 200_000, timeMs: 20_000 },
+					{ pass: false, state: 'incomplete', tokens: null, timeMs: null },
+					{ tokens: 200_000, timeMs: 20_000 },
 				],
 			},
 		});
-		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
-		assert.equal(entry.tokens, 200);
-		assert.equal(entry.timeMs, 20);
-		assert.deepEqual(entry.passing, { C1: 2 });
+		const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt }));
+		assert.equal(cellOf(section, runId, 'Tokens/rep'), '200k');
+		assert.equal(cellOf(section, runId, 'Time/rep'), '20s');
+	});
+
+	test('should render the checks passed over the checks graded and leave Median tokens and Median time out of the header when it renders the table', () => {
+		const root = tempDir('history-checks-');
+		const allPass = '0123456789ab-20260101000100';
+		const oneFails = 'fedcba987654-20260101000200';
+		const graders = { hiddenTests: true, scope: true, process: true, 'no-disabled-tests': true, untouched: true };
+		const process = { pass: true, checks: ['P2', 'P4', 'P7'].map((id) => ({ id, pass: true })), counters: { fixRounds: 0 } };
+		stageHistoryRun(root, allPass, {
+			cases: ['C1'],
+			reps: 2,
+			results: {
+				C1: [
+					{ graders, process },
+					{ graders, process },
+				],
+			},
+		});
+		stageHistoryRun(root, oneFails, {
+			cases: ['C1'],
+			reps: 2,
+			results: {
+				C1: [
+					{ graders, process },
+					{ pass: false, graders: { ...graders, scope: false }, process },
+				],
+			},
+		});
+		const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt }));
+		const header = headerCellsOf(section);
+		for (const column of ['Checks passed', 'Tokens/rep', 'Time/rep']) assert.ok(header.includes(column), column);
+		for (const column of ['Median tokens', 'Median time']) assert.equal(header.includes(column), false, column);
+		const [, passedAll, totalAll] = cellOf(section, allPass, 'Checks passed').match(/(\d+)\s*\/\s*(\d+)/);
+		const [, passedOne, totalOne] = cellOf(section, oneFails, 'Checks passed').match(/(\d+)\s*\/\s*(\d+)/);
+		assert.equal(passedAll, totalAll);
+		assert.equal(totalOne, totalAll);
+		assert.equal(Number(passedOne), Number(totalOne) - 1);
+	});
+
+	test('should keep the C1 to C5 runs full when later cases exist at a later commit and full when the run covers the cases of its own commit', () => {
+		const root = tempDir('history-full-casesat-');
+		const oldId = 'aaaaaaaaaaaa-20260101000100';
+		const oldPartialId = 'cccccccccccc-20260101000150';
+		const newPartialId = 'bbbbbbbbbbbb-20260101000200';
+		const newFullId = 'dddddddddddd-20260101000300';
+		const everyCase = [...FULL_CASES, 'C8', 'C9'];
+		const casesAtCommit = (commit) => (commit === 'aaaaaaaaaaaa' ? FULL_CASES : commit === 'cccccccccccc' ? everyCase : everyCase);
+		stageHistoryRun(root, oldId, { results: allCasesResults() });
+		stageHistoryRun(root, oldPartialId, { cases: ['C1', 'C2'], results: { C1: [{}, {}], C2: [{}, {}] } });
+		stageHistoryRun(root, newPartialId, { results: allCasesResults() });
+		stageHistoryRun(root, newFullId, { cases: everyCase, results: Object.fromEntries(everyCase.map((id) => [id, [{}, {}]])) });
+		const history = runModule.buildHistory(root, { onMain, casesAt: casesAtCommit });
+		assert.equal(entryOf(history, oldId).full, true);
+		assert.equal(entryOf(history, oldPartialId).full, false);
+		assert.equal(entryOf(history, newPartialId).full, false);
+		assert.equal(entryOf(history, newFullId).full, true);
+	});
+
+	test('should ask casesAt for the commit of the plan of each run when it builds the history', () => {
+		const root = tempDir('history-casesat-commit-');
+		const runId = '0123456789ab-20260101000500';
+		stageHistoryRun(root, runId, { results: allCasesResults() });
+		const asked = [];
+		runModule.buildHistory(root, {
+			onMain,
+			casesAt: (commit) => {
+				asked.push(commit);
+				return FULL_CASES;
+			},
+		});
+		assert.ok(asked.includes('0123456789ab'));
 	});
 
 	test('should leave out the reps stored with another model than the plan when it counts', () => {
 		const root = tempDir('history-model-');
 		const runId = '0123456789ab-20260101000500';
-		stageHistoryRun(root, runId, { cases: ['C1'], reps: 2, results: { C1: [{ tokens: 100 }, { tokens: 900, model: 'other-model' }] } });
-		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		stageHistoryRun(root, runId, { cases: ['C1'], reps: 2, results: { C1: [{ tokens: 100_000 }, { tokens: 900_000, model: 'other-model' }] } });
+		const entry = entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId);
 		assert.deepEqual(entry.passing, { C1: 1 });
-		assert.equal(entry.tokens, 100);
+		const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt }));
+		assert.equal(cellOf(section, runId, 'Tokens/rep'), '100k');
 	});
 
 	test('should mark the run as full when its plan covers every case without kind setup and as partial otherwise', () => {
@@ -2707,7 +3048,7 @@ describe('buildHistory', () => {
 		const partialId = '0123456789ab-20260101000200';
 		stageHistoryRun(root, fullId, { results: allCasesResults() });
 		stageHistoryRun(root, partialId, { cases: ['C1', 'C2'], results: { C1: [{}, {}], C2: [{}, {}] } });
-		const history = runModule.buildHistory(root, { onMain });
+		const history = runModule.buildHistory(root, { onMain, casesAt });
 		assert.equal(entryOf(history, fullId).full, true);
 		assert.equal(entryOf(history, partialId).full, false);
 	});
@@ -2718,7 +3059,7 @@ describe('buildHistory', () => {
 		const runId = '0123456789ab-20260101000200';
 		stageHistoryRun(root, orphanId, { withPlan: false, results: { C1: [{}] } });
 		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{}, {}] } });
-		const history = runModule.buildHistory(root, { onMain });
+		const history = runModule.buildHistory(root, { onMain, casesAt });
 		assert.equal(entryOf(history, orphanId), undefined);
 		assert.equal(history.length, 1);
 	});
@@ -2729,7 +3070,7 @@ describe('buildHistory', () => {
 		const runId = '0123456789ab-20260101000200';
 		stageHistoryRun(root, emptyId, {});
 		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{}, {}] } });
-		const history = runModule.buildHistory(root, { onMain });
+		const history = runModule.buildHistory(root, { onMain, casesAt });
 		assert.equal(entryOf(history, emptyId), undefined);
 		assert.equal(history.length, 1);
 	});
@@ -2738,7 +3079,7 @@ describe('buildHistory', () => {
 		const root = tempDir('history-version-');
 		const runId = 'ffffffffffff-20260101000100';
 		stageHistoryRun(root, runId, { cases: ['C1'], commit: 'ffffffffffff', results: { C1: [{}, {}] } });
-		assert.equal(entryOf(runModule.buildHistory(root, { onMain }), runId).version, 'ffffffffffff');
+		assert.equal(entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId).version, 'ffffffffffff');
 	});
 
 	test('should use the nearest tag of the package repo as version when the commit of the plan is a tagged commit', () => {
@@ -2747,7 +3088,7 @@ describe('buildHistory', () => {
 		const commit = git(PACKAGE_ROOT, 'rev-list', '-n1', tag).trim().slice(0, 12);
 		const runId = `${commit}-20260101000100`;
 		stageHistoryRun(root, runId, { cases: ['C1'], commit, results: { C1: [{}, {}] } });
-		assert.equal(entryOf(runModule.buildHistory(root, { onMain }), runId).version, tag);
+		assert.equal(entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId).version, tag);
 	});
 
 	test('should order the entries chronologically by the timestamp of the run id when the ids sort differently', () => {
@@ -2757,7 +3098,7 @@ describe('buildHistory', () => {
 		stageHistoryRun(root, januaryId, { cases: ['C1'], results: { C1: [{}, {}] } });
 		stageHistoryRun(root, februaryId, { cases: ['C1'], results: { C1: [{}, {}] } });
 		assert.deepEqual(
-			runModule.buildHistory(root, { onMain }).map((entry) => entry.runId),
+			runModule.buildHistory(root, { onMain, casesAt }).map((entry) => entry.runId),
 			[januaryId, februaryId],
 		);
 	});
@@ -2766,9 +3107,9 @@ describe('buildHistory', () => {
 		const root = tempDir('history-regrade-');
 		const runId = '0123456789ab-20260101000100';
 		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{ pass: false }, { pass: false }] } });
-		assert.equal(entryOf(runModule.buildHistory(root, { onMain }), runId).passingTotal, 0);
+		assert.equal(entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId).passingTotal, 0);
 		stageHistoryRun(root, runId, { cases: ['C1'], results: { C1: [{ pass: true }, { pass: true }] } });
-		const history = runModule.buildHistory(root, { onMain });
+		const history = runModule.buildHistory(root, { onMain, casesAt });
 		assert.equal(history.length, 1);
 		assert.equal(entryOf(history, runId).passingTotal, 2);
 	});
@@ -2779,7 +3120,7 @@ describe('buildHistory', () => {
 		const branchId = 'bbbbbbbbbbbb-20260101000200';
 		stageHistoryRun(root, mainId, { cases: ['C1'], results: { C1: [{}, {}] } });
 		stageHistoryRun(root, branchId, { cases: ['C1'], results: { C1: [{}, {}] } });
-		const history = runModule.buildHistory(root, { onMain: (commit) => commit === 'aaaaaaaaaaaa' });
+		const history = runModule.buildHistory(root, { onMain: (commit) => commit === 'aaaaaaaaaaaa', casesAt });
 		assert.deepEqual(
 			history.map((entry) => entry.runId),
 			[mainId],
@@ -2796,7 +3137,7 @@ describe('buildHistory', () => {
 				C1: [{ reviewRounds: 2, process: processOf(1) }, { reviewRounds: null, process: processOf(null) }, { state: 'complete' }],
 			},
 		});
-		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		const entry = entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId);
 		assert.equal(entry.reviewRounds, 2);
 		assert.equal(entry.fixRounds, 1);
 	});
@@ -2822,7 +3163,7 @@ describe('buildHistory', () => {
 				],
 			},
 		});
-		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		const entry = entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId);
 		assert.equal(entry.costUsd, 3.23);
 		assert.equal(entry.measuredReps, 2);
 	});
@@ -2842,7 +3183,7 @@ describe('buildHistory', () => {
 			reps: 3,
 			results: { C1: [{ metrics: v2 }, { metrics: v4 }, { metrics: measuredMetrics([roleRow('leader', 'sonnet', 1_000_000)]) }] },
 		});
-		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		const entry = entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId);
 		assert.equal(entry.measuredReps, 1);
 		assert.equal(entry.costUsd, 2);
 	});
@@ -2851,7 +3192,7 @@ describe('buildHistory', () => {
 		const root = tempDir('history-nocost-');
 		const runId = '0123456789ab-20260101000500';
 		stageHistoryRun(root, runId, { cases: ['C1'], reps: 2, results: { C1: [{}, {}] } });
-		const entry = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		const entry = entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId);
 		assert.equal(entry.costUsd, null);
 		assert.equal(entry.measuredReps, 0);
 		assert.deepEqual(entry.otherModels, {});
@@ -2874,7 +3215,7 @@ describe('buildHistory', () => {
 			reps: 2,
 			results: { C1: [{ metrics: measuredMetrics(rows) }, { metrics: measuredMetrics(rows) }] },
 		});
-		const { otherModels } = entryOf(runModule.buildHistory(root, { onMain }), runId);
+		const { otherModels } = entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId);
 		assert.deepEqual(otherModels, { haiku: ['auditor', 'verify-runner'], opus: ['reviewer'] });
 		assert.deepEqual(Object.keys(otherModels), ['haiku', 'opus']);
 	});
@@ -2889,6 +3230,7 @@ describe('buildHistory', () => {
 				commits.push(commit);
 				return true;
 			},
+			casesAt,
 		});
 		assert.deepEqual(
 			history.map((entry) => entry.runId),
@@ -2914,7 +3256,7 @@ describe('renderHistorySection', () => {
 				}),
 			});
 		if (partial) stageHistoryRun(root, partialId, { cases: ['C1'], results: { C1: [{}, {}] } });
-		return runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
+		return runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt }));
 	}
 
 	test('should wrap the section in the history markers when it renders', () => {
@@ -2942,10 +3284,12 @@ describe('renderHistorySection', () => {
 		for (const chart of chartsOf(renderStaged())) assert.ok(chart.includes('0123456789ab 01-01 00:05'));
 	});
 
-	test('should plot the pass rate in percent and the median tokens in thousands when it renders the charts', () => {
+	test('should plot the pass rate in percent and the tokens per rep in thousands under the Tokens/rep title when it renders the charts', () => {
 		const [passChart, tokensChart] = chartsOf(renderStaged());
 		assert.match(passChart, /\[[^\]]*\b90\b[^\]]*\]/);
-		assert.match(tokensChart, /\[[^\]]*\b100\b[^\]]*\]/);
+		assert.match(tokensChart, /title "[^"]*Tokens\/rep[^"]*"/);
+		assert.doesNotMatch(tokensChart, /Median tokens/);
+		assert.match(tokensChart, /line \[[^\]]*\b104\b[^\]]*\]/);
 	});
 
 	test('should keep a partial run in the table and out of the charts when it does not cover every case', () => {
@@ -2959,7 +3303,7 @@ describe('renderHistorySection', () => {
 		const root = tempDir('history-render-order-');
 		stageHistoryRun(root, 'ffffffffffff-20260101000000', { results: allCasesResults() });
 		stageHistoryRun(root, '000000000000-20260201000000', { results: allCasesResults() });
-		const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
+		const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt }));
 		const rows = section.split('\n').filter((line) => line.startsWith('| [2026'));
 		assert.equal(rows.length, 2);
 		assert.ok(rows[0].includes('2026-01-01'));
@@ -2985,11 +3329,28 @@ describe('renderHistorySection', () => {
 			const root = tempDir('history-render-columns-');
 			const runId = '0123456789ab-20260101000500';
 			stageHistoryRun(root, runId, stageOptions);
-			return { runId, section: runModule.renderHistorySection(runModule.buildHistory(root, { onMain })) };
+			return { runId, section: runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt })) };
 		};
 
 		test('should render the new header when it renders the table', () => {
-			assert.ok(renderStaged().split('\n').includes(HISTORY_HEADER));
+			const header = headerCellsOf(renderStaged());
+			for (const column of [
+				'Date',
+				'Version',
+				'Model',
+				'Checks passed',
+				'Tokens/rep',
+				'Time/rep',
+				'Review rounds',
+				'Fix rounds',
+				'Est. cost (USD)',
+				'Other models',
+				'Full',
+			]) {
+				assert.ok(header.includes(column), column);
+			}
+			assert.equal(header.includes('Median tokens'), false);
+			assert.equal(header.includes('Median time'), false);
 		});
 
 		test('should link the date to the summary of the run when it renders a row', () => {
@@ -3007,9 +3368,8 @@ describe('renderHistorySection', () => {
 					],
 				},
 			});
-			const cells = cellsOf(rowOf(section, runId));
-			assert.equal(cells[5], '812k');
-			assert.equal(cells[6], '5m 19s');
+			assert.equal(cellOf(section, runId, 'Tokens/rep'), '812k');
+			assert.equal(cellOf(section, runId, 'Time/rep'), '5m 19s');
 		});
 
 		test('should render the rounds, the cost with its measured reps and the other models when the run has metrics', () => {
@@ -3024,11 +3384,10 @@ describe('renderHistorySection', () => {
 					],
 				},
 			});
-			const cells = cellsOf(rowOf(section, runId));
-			assert.equal(cells[7], '3');
-			assert.equal(cells[8], '4');
-			assert.equal(cells[9], '4.00 (1/2)');
-			assert.equal(cells[10], 'opus: reviewer');
+			assert.equal(cellOf(section, runId, 'Review rounds'), '3');
+			assert.equal(cellOf(section, runId, 'Fix rounds'), '4');
+			assert.equal(cellOf(section, runId, 'Est. cost (USD)'), '4.00 (1/2)');
+			assert.equal(cellOf(section, runId, 'Other models'), 'opus: reviewer');
 		});
 
 		test('should join the roles of one model and separate the models when several models differ from the leader', () => {
@@ -3039,16 +3398,15 @@ describe('renderHistorySection', () => {
 				roleRow('reviewer', 'opus', 500_000),
 			]);
 			const { runId, section } = sectionOf({ cases: ['C1'], reps: 1, results: { C1: [{ metrics }] } });
-			assert.equal(cellsOf(rowOf(section, runId))[10], 'haiku: auditor, verify-runner · opus: reviewer');
+			assert.equal(cellOf(section, runId, 'Other models'), 'haiku: auditor, verify-runner · opus: reviewer');
 		});
 
 		test('should render a dash in the cost and models cells and zero rounds when the run has no measured rep', () => {
 			const { runId, section } = sectionOf({ cases: ['C1'], reps: 2, results: { C1: [{}, {}] } });
-			const cells = cellsOf(rowOf(section, runId));
-			assert.equal(cells[7], '0');
-			assert.equal(cells[8], '0');
-			assert.equal(cells[9], '-');
-			assert.equal(cells[10], '-');
+			assert.equal(cellOf(section, runId, 'Review rounds'), '0');
+			assert.equal(cellOf(section, runId, 'Fix rounds'), '0');
+			assert.equal(cellOf(section, runId, 'Est. cost (USD)'), '-');
+			assert.equal(cellOf(section, runId, 'Other models'), '-');
 		});
 	});
 
@@ -3070,7 +3428,7 @@ describe('renderHistorySection', () => {
 			const root = tempDir('history-null-tokens-');
 			stageHistoryRun(root, withTokensId, { results: allCasesResults() });
 			stageHistoryRun(root, nullTokensId, { results: nullTokensResults() });
-			const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
+			const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt }));
 			const [passChart, tokensChart] = chartsOf(section);
 			assert.equal(chartsOf(section).length, 2);
 			assert.ok(passChart.includes('222222222222 02-01 00:00'));
@@ -3084,11 +3442,11 @@ describe('renderHistorySection', () => {
 		test('should render only the pass rate chart when no full run has tokens', () => {
 			const root = tempDir('history-no-tokens-');
 			stageHistoryRun(root, nullTokensId, { results: nullTokensResults() });
-			const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain }));
+			const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt }));
 			const charts = chartsOf(section);
 			assert.equal(charts.length, 1);
 			assert.match(charts[0], /Pass rate/);
-			assert.doesNotMatch(section, /Median tokens \(thousands\)/);
+			assert.doesNotMatch(chartsOf(section).join('\n'), /Tokens\/rep/);
 		});
 	});
 });
@@ -3127,7 +3485,8 @@ describe('gradeRun history', () => {
 		assert.ok(summary.split('\n').includes('## By role'));
 		assert.ok(summary.split('\n').includes('## By phase'));
 		const readme = remoteFile(bare, 'main', 'README.md');
-		assert.ok(readme.includes(HISTORY_HEADER));
+		const header = headerCellsOf(readme);
+		for (const column of ['Checks passed', 'Tokens/rep', 'Time/rep']) assert.ok(header.includes(column), column);
 		assert.ok(readme.includes(`[2026-02-01T00:00:0`));
 		assert.ok(readme.includes(`](results/${runId}/summary.md)`));
 		const [entry] = JSON.parse(remoteFile(bare, 'main', 'results/history.json'));
@@ -3207,7 +3566,7 @@ describe('gradeRun --baseline main', () => {
 		pushToMain(bare, stagedHistoryFiles(specs));
 		stagePlan(bare, runId, [1]);
 		const failure = await withSilencedStdout(() =>
-			main(['grade', '--run', runId, '--repo', bare, '--baseline', 'main'], { install: noop, onMain, ...deps }),
+			main(['grade', '--run', runId, '--repo', bare, '--baseline', 'main'], { install: noop, onMain, casesAt, ...deps }),
 		).then(
 			() => undefined,
 			(error) => error,
@@ -3256,7 +3615,7 @@ describe('gradeRun --baseline main', () => {
 	async function regrade(specs, runId) {
 		const bare = bareRepo();
 		pushToMain(bare, stagedHistoryFiles(specs));
-		await withSilencedStdout(() => main(['grade', '--run', runId, '--repo', bare, '--baseline', 'main'], { install: noop, onMain }));
+		await withSilencedStdout(() => main(['grade', '--run', runId, '--repo', bare, '--baseline', 'main'], { install: noop, onMain, casesAt }));
 		return remoteFile(bare, 'main', `results/${runId}/summary.md`);
 	}
 
@@ -3339,5 +3698,368 @@ describe('defaultOnMain', () => {
 		assert.equal(git(clone, 'rev-parse', '--is-shallow-repository').trim(), 'true');
 		assert.equal(runModule.defaultOnMain(first.slice(0, 12), clone), true);
 		assert.equal(git(clone, 'rev-parse', '--is-shallow-repository').trim(), 'false');
+	});
+});
+
+describe('gradeRun pillars and expectation', () => {
+	const CASE_PROCESS_CHECKS = {
+		C1: ['P2', 'P4', 'P7'],
+		C2: ['P2', 'P4', 'P5', 'P7'],
+		C3: ['P2', 'P4', 'P5', 'P7'],
+		C4: ['P2', 'P4', 'P7'],
+		C5: ['P2', 'P4', 'P5', 'P7'],
+	};
+	const CASE_GRADERS = (caseId) => ['hiddenTests', 'scope', 'no-disabled-tests', 'untouched', ...(caseId === 'C5' ? ['result-has-doubt'] : [])];
+
+	function storedRep(caseId, [tokens, timeMs, failed = [], state = 'complete']) {
+		if (state === 'timeout') return { pass: false, state, timedOut: true, graders: {}, tokens: null, timeMs: null, reviewRounds: null };
+		const processChecks = CASE_PROCESS_CHECKS[caseId].map((id) => ({ id, pass: !failed.includes(id) }));
+		const processPass = processChecks.every((check) => check.pass);
+		return {
+			state,
+			pass: state === 'complete' && failed.length === 0,
+			tokens,
+			timeMs,
+			reviewRounds: 1,
+			graders: { ...Object.fromEntries(CASE_GRADERS(caseId).map((name) => [name, !failed.includes(name)])), process: processPass },
+			process: { pass: processPass, checks: processChecks, counters: { fixRounds: 0 } },
+		};
+	}
+
+	const RUN_6633 = {
+		C1: [
+			[1202105, 82000],
+			[1159718, 82000],
+			[1066293, 84000],
+		],
+		C2: [
+			[2010719, 182000],
+			[1704644, 126000],
+			[3037665, 283000],
+		],
+		C3: [
+			[1200957, 95000],
+			[1179178, 81000],
+			[1113462, 95000],
+		],
+		C4: [
+			[991112, 85000],
+			[null, null, ['P2', 'P4'], 'incomplete'],
+			[915579, 68000],
+		],
+		C5: [
+			[1385493, 156000, ['P2']],
+			[1144838, 114000],
+			[1452135, 133000, ['P2']],
+		],
+	};
+	const RUN_6D3D92 = {
+		C1: [
+			[1261991, 100000],
+			[895633, 92000],
+			[1041825, 92000],
+		],
+		C2: [
+			[4527094, 393000],
+			[2385211, 187000],
+			[3063017, 313000],
+		],
+		C3: [
+			[1121114, 76000],
+			[1309200, 87000],
+			[1076203, 102000],
+		],
+		C4: [
+			[938324, 67000],
+			[967012, 81000],
+			[992405, 76000],
+		],
+		C5: [
+			[1812968, 172000, ['P2']],
+			[1683117, 163000],
+			[1893659, 190000],
+		],
+	};
+	const RUN_399923 = {
+		C1: [
+			[1217315, 79000],
+			[1160825, 75000],
+			[1464986, 114000],
+		],
+		C2: [
+			[3564136, 292000],
+			[1746349, 144000],
+			[4034619, 346000],
+		],
+		C3: [
+			[1272806, 95000],
+			[1375041, 96000],
+			[1064440, 89000],
+		],
+		C4: [
+			[1052251, 64000],
+			[918857, 85000],
+			[1084405, 119000],
+		],
+		C5: [
+			[1518918, 148000],
+			[1825465, 187000],
+			[1651300, 152000],
+		],
+	};
+	const ID_6633 = '6633b94514ca-20261218104935';
+	const ID_6D3D92 = '6d3d92449aae-20261218132201';
+	const ID_399923 = '399923c997c2-20261218185300';
+
+	const SYNTHETIC = [
+		[1_000_000, 60_000],
+		[1_100_000, 66_000],
+		[900_000, 54_000],
+	];
+	const synthetic = ({ scale = 1, failing = {}, cases = Object.keys(CASE_PROCESS_CHECKS) } = {}) =>
+		Object.fromEntries(
+			cases.map((caseId) => [
+				caseId,
+				SYNTHETIC.map(([tokens, timeMs], index) => {
+					const failure = failing[caseId]?.[index];
+					if (failure === 'timeout') return [null, null, [], 'timeout'];
+					return [Math.round(tokens * scale), Math.round(timeMs * scale), failure === undefined ? [] : [failure]];
+				}),
+			]),
+		);
+
+	async function gradePair({ baseline, candidate, args = [] }) {
+		const root = tempDir('pillars-');
+		for (const run of [baseline, candidate]) {
+			stageHistoryRun(root, run.id, {
+				cases: Object.keys(run.table),
+				reps: run.reps ?? 3,
+				results: Object.fromEntries(Object.entries(run.table).map(([caseId, reps]) => [caseId, reps.map((rep) => storedRep(caseId, rep))])),
+			});
+		}
+		const bare = bareRepo();
+		pushToMain(bare, Object.fromEntries(filesUnder(root).map((path) => [path.slice(root.length + 1), readFileSync(path, 'utf8')])));
+		const printed = await withSilencedStdout(() =>
+			main(['grade', '--run', candidate.id, '--repo', bare, '--baseline', baseline.id, ...args], { install: noop, onMain, casesAt }),
+		);
+		return { printed, summary: remoteFile(bare, 'main', `results/${candidate.id}/summary.md`) };
+	}
+
+	const real = (id, table) => ({ id, table });
+	const synthetics = (options, id = '111111111111-20260101000000') => ({ id, table: synthetic(options) });
+	const candidateSynthetic = (options) => synthetics(options, '222222222222-20260102000000');
+	const pillarLine = (summary, pillar) =>
+		summary.split('\n').find((line) => new RegExp(pillar, 'i').test(line) && /×|no change detected|worse|better|same/.test(line));
+
+	test('should read tokens as ×1.13 [1.00–1.29] inconclusive when the run 6d3d92 is compared to the run 6633b9', async () => {
+		const { summary } = await gradePair({ baseline: real(ID_6633, RUN_6633), candidate: real(ID_6D3D92, RUN_6D3D92) });
+		const line = summary.split('\n').find((candidate) => /tokens/i.test(candidate) && candidate.includes('inconclusive'));
+		const [, ratio, low, high] = line.match(/×(\d+\.\d+) \[(\d+\.\d+)–(\d+\.\d+)\] inconclusive/);
+		assert.ok(Math.abs(Number(ratio) - 1.13) <= 0.01, ratio);
+		assert.ok(Math.abs(Number(low) - 1.0) <= 0.01, low);
+		assert.ok(Math.abs(Number(high) - 1.29) <= 0.01, high);
+	});
+
+	test('should read tokens as ×1.03 inconclusive and quality as no change detected when the run 399923 is compared to the run 6d3d92', async () => {
+		const { summary } = await gradePair({ baseline: real(ID_6D3D92, RUN_6D3D92), candidate: real(ID_399923, RUN_399923) });
+		const lines = summary.split('\n');
+		const tokens = lines.find((line) => /tokens/i.test(line) && /×1\.03\b/.test(line));
+		assert.match(tokens, /inconclusive/);
+		assert.ok(lines.some((line) => /quality/i.test(line) && line.includes('no change detected')));
+	});
+
+	test('should write the pillar table and a row per case and no diff columns or regression mark when it grades against a baseline', async () => {
+		const { summary } = await gradePair({ baseline: real(ID_6D3D92, RUN_6D3D92), candidate: real(ID_399923, RUN_399923) });
+		for (const pillar of ['quality', 'tokens', 'time']) assert.ok(pillarLine(summary, pillar), pillar);
+		for (const caseId of ['C1', 'C2', 'C3', 'C4', 'C5']) assert.match(summary, new RegExp(`^\\| ${caseId} \\|`, 'm'));
+		assert.doesNotMatch(summary, /tokens diff|time diff|rounds diff|REGRESSION|Regression in:|No regression/);
+	});
+
+	test('should print neither Sin regresiones nor Regresión respecto a in the terminal summary when it grades against a baseline', async () => {
+		const { printed } = await gradePair({ baseline: real(ID_6D3D92, RUN_6D3D92), candidate: real(ID_399923, RUN_399923) });
+		assert.doesNotMatch(printed, /Sin regresiones|Regresión respecto a/);
+	});
+
+	test('should read the quality as worse when a check failed in four of fifteen reps and in none at the baseline', async () => {
+		const failing = { C1: { 0: 'scope' }, C2: { 0: 'scope' }, C3: { 0: 'scope' }, C4: { 0: 'scope' } };
+		const { summary } = await gradePair({ baseline: synthetics(), candidate: candidateSynthetic({ failing }) });
+		const line = pillarLine(summary, 'quality');
+		assert.match(line, /worse/);
+		assert.doesNotMatch(line, /no change detected/);
+	});
+
+	test('should read the quality as no change detected when a check failed in three of fifteen reps and in none at the baseline', async () => {
+		const failing = { C1: { 0: 'scope' }, C2: { 0: 'scope' }, C3: { 0: 'scope' } };
+		const { summary } = await gradePair({ baseline: synthetics(), candidate: candidateSynthetic({ failing }) });
+		assert.match(pillarLine(summary, 'quality'), /no change detected/);
+	});
+
+	test('should read the quality as better when the baseline failed a check in four of fifteen reps and the run in none', async () => {
+		const failing = { C1: { 0: 'scope' }, C2: { 0: 'scope' }, C3: { 0: 'scope' }, C4: { 0: 'scope' } };
+		const { summary } = await gradePair({ baseline: synthetics({ failing }), candidate: candidateSynthetic() });
+		assert.match(pillarLine(summary, 'quality'), /better/);
+	});
+
+	test('should read the quality as worse and keep the efficiency pillars when four reps timed out', async () => {
+		const failing = { C1: { 0: 'timeout' }, C2: { 0: 'timeout' }, C3: { 0: 'timeout' }, C4: { 0: 'timeout' } };
+		const { summary } = await gradePair({ baseline: synthetics(), candidate: candidateSynthetic({ failing }) });
+		assert.match(pillarLine(summary, 'quality'), /worse/);
+		assert.match(pillarLine(summary, 'tokens'), /×1\.0\d/);
+	});
+
+	test('should grade an incomplete rep in the quality pillar and leave it out of the efficiency pillars', async () => {
+		const baselineTable = synthetic();
+		baselineTable.C1[2] = [5, 5, ['P2', 'P4'], 'incomplete'];
+		const { summary } = await gradePair({ baseline: { id: '111111111111-20260101000000', table: baselineTable }, candidate: candidateSynthetic() });
+		const [, ratio] = pillarLine(summary, 'tokens').match(/×(\d+\.\d+)/);
+		assert.ok(Number(ratio) >= 0.95 && Number(ratio) <= 1.05, ratio);
+	});
+
+	test('should read tokens as better when the run used half the tokens of the baseline in every rep', async () => {
+		const { summary } = await gradePair({ baseline: synthetics(), candidate: candidateSynthetic({ scale: 0.5 }) });
+		const line = pillarLine(summary, 'tokens');
+		assert.match(line, /×0\.50/);
+		assert.match(line, /better/);
+	});
+
+	test('should read the baseline with the reps of its own plan when the run has fewer reps than the baseline', async () => {
+		const baselineTable = Object.fromEntries(
+			Object.keys(CASE_PROCESS_CHECKS).map((id) => [
+				id,
+				[
+					[1_000_000, 60_000],
+					[1_100_000, 66_000],
+					[1_210_000, 72_600],
+				],
+			]),
+		);
+		const candidateTable = Object.fromEntries(
+			Object.keys(CASE_PROCESS_CHECKS).map((id) => [
+				id,
+				[
+					[1_000_000, 60_000],
+					[1_100_000, 66_000],
+				],
+			]),
+		);
+		const { summary } = await gradePair({
+			baseline: { id: '111111111111-20260101000000', table: baselineTable, reps: 3 },
+			candidate: { id: '222222222222-20260102000000', table: candidateTable, reps: 2 },
+		});
+		assert.match(pillarLine(summary, 'tokens'), /×0\.95/);
+	});
+
+	test('should give a case with no baseline the row no baseline and compare the cases present in both runs', async () => {
+		const { summary } = await gradePair({
+			baseline: synthetics({ cases: ['C1', 'C2', 'C3', 'C4'] }),
+			candidate: candidateSynthetic(),
+		});
+		const row = summary.split('\n').find((line) => /^\| C5 \|/.test(line));
+		assert.match(row, /no baseline/);
+		const compared = summary.split('\n').find((line) => /^\| C1 \|/.test(line));
+		assert.doesNotMatch(compared, /no baseline/);
+		assert.ok(pillarLine(summary, 'tokens'));
+	});
+
+	describe('expectation', () => {
+		const pair = (expectArgs, options = {}) =>
+			gradePair({
+				baseline: options.baseline ?? real(ID_6D3D92, RUN_6D3D92),
+				candidate: options.candidate ?? real(ID_399923, RUN_399923),
+				args: expectArgs,
+			});
+
+		test('should print Expectation: none declared when no expectation is given', async () => {
+			const { printed } = await pair([]);
+			assert.ok(printed.split('\n').includes('Expectation: none declared'));
+		});
+
+		test('should print Expectation: none declared when the expectation is empty', async () => {
+			const { printed } = await pair(['--expect', '']);
+			assert.ok(printed.split('\n').includes('Expectation: none declared'));
+		});
+
+		test('should print the unreadable line and no overall verdict when the expectation cannot be parsed', async () => {
+			const { printed, summary } = await pair(['--expect', 'banana split']);
+			assert.ok(printed.split('\n').includes('Expectation: unreadable — banana split'));
+			assert.doesNotMatch(printed, /\b(meets|fails)\b/);
+			assert.doesNotMatch(summary, /\b(meets|fails)\b/);
+		});
+
+		test('should print an overall verdict and not unreadable when the expectation carries the Evals expect prefix', async () => {
+			const { printed } = await pair(['--expect', 'Evals expect: tokens lower, quality same'], {
+				baseline: synthetics(),
+				candidate: candidateSynthetic({ scale: 0.5 }),
+			});
+			assert.doesNotMatch(printed, /unreadable/);
+			assert.match(printed, /Expectation: .*\b(meets|fails|inconclusive)\b/);
+		});
+
+		test('should print the overall line meets when tokens went lower and quality stayed the same', async () => {
+			const { printed } = await pair(['--expect', 'tokens lower, quality same'], {
+				baseline: synthetics(),
+				candidate: candidateSynthetic({ scale: 0.5 }),
+			});
+			assert.match(printed, /Expectation/);
+			assert.match(printed, /\bmeets\b/);
+			assert.doesNotMatch(printed, /\bfails\b/);
+		});
+
+		test('should print the overall line fails when a pillar is worse even if the expectation is met', async () => {
+			const failing = { C1: { 0: 'scope' }, C2: { 0: 'scope' }, C3: { 0: 'scope' }, C4: { 0: 'scope' } };
+			const { printed } = await pair(['--expect', 'tokens lower, quality same'], {
+				baseline: synthetics(),
+				candidate: candidateSynthetic({ scale: 0.5, failing }),
+			});
+			assert.match(printed, /\bfails\b/);
+			assert.doesNotMatch(printed, /\bmeets\b/);
+		});
+
+		test('should print the overall line inconclusive when tokens lower has no verdict in that direction and nothing is worse', async () => {
+			const { printed } = await pair(['--expect', 'tokens lower, quality same']);
+			assert.match(printed, /Expectation/);
+			assert.doesNotMatch(printed, /\b(meets|fails)\b/);
+		});
+
+		test('should meet same on a pillar that is not worse even when its verdict is inconclusive', async () => {
+			const { printed } = await pair(['--expect', 'tokens same, quality same']);
+			assert.match(printed, /\bmeets\b/);
+		});
+
+		test('should meet a higher expectation only when the verdict is in that direction', async () => {
+			const { printed } = await pair(['--expect', 'tokens higher'], {
+				baseline: synthetics(),
+				candidate: candidateSynthetic({ scale: 0.5 }),
+			});
+			assert.doesNotMatch(printed, /\bmeets\b/);
+		});
+	});
+});
+
+describe('casesAtCommit', () => {
+	test('should list the non-setup cases that exist at each commit of a repository when asked per commit', () => {
+		const repo = tempDir('cases-at-commit-');
+		const addCase = (id, kind) => write(repo, `evals/cases/${id}/case.json`, JSON.stringify({ kind }));
+		git(repo, 'init', '-q');
+		git(repo, 'config', 'commit.gpgsign', 'false');
+		addCase('C1', 'feature');
+		addCase('setup-case', 'setup');
+		git(repo, 'add', '-A');
+		git(repo, 'commit', '-q', '-m', 'first');
+		const first = git(repo, 'rev-parse', 'HEAD').trim();
+		addCase('C8', 'feature');
+		git(repo, 'add', '-A');
+		git(repo, 'commit', '-q', '-m', 'second');
+		const second = git(repo, 'rev-parse', 'HEAD').trim();
+		assert.deepEqual(runModule.casesAtCommit(first, repo), ['C1']);
+		assert.deepEqual(runModule.casesAtCommit(second, repo), ['C1', 'C8']);
+	});
+
+	test('should fall back to the non-setup cases of the working tree when the commit does not exist', () => {
+		const casesDir = join(dirname(fileURLToPath(import.meta.url)), 'cases');
+		const expected = readdirSync(casesDir)
+			.filter((id) => JSON.parse(readFileSync(join(casesDir, id, 'case.json'), 'utf8')).kind !== 'setup')
+			.sort();
+		assert.deepEqual(runModule.casesAtCommit('0000000000000000000000000000000000000000'), expected);
 	});
 });

@@ -20,8 +20,8 @@ const PERCENT = 100;
 const MILESTONE_LINE = /^\S+ (?:start|end) (\S+)$/;
 const PHASE_MILESTONE_LINE = new RegExp(`^(${PHASES.join('|')}) (start|end) (\\S+)$`);
 export const MILESTONE_START = 'start';
-const TOKEN_TABLE_COLUMNS = ['entrada', 'salida', 'lectura caché', 'escritura caché', '% caché', 'total', 'coste'];
-const TOKEN_TABLE_HEADER_RULE = '|---|---|---|---|---|---|---|---|';
+const TOKEN_TABLE_COLUMNS = ['agentes', 'entrada', 'salida', 'lectura caché', 'escritura caché', '% caché', 'total', 'coste'];
+const TOKEN_TABLE_HEADER_RULE = '|---|---|---|---|---|---|---|---|---|';
 const ROLE_TABLE = { caption: '**Tokens por rol**', label: 'rol' };
 const TOTAL_LABEL = 'total';
 const NO_PRICE = 'sin precio';
@@ -151,6 +151,20 @@ export function modelAliasOf(model) {
 	return MODEL_ALIASES.find((alias) => String(model).includes(alias)) ?? UNKNOWN_LABEL;
 }
 
+export function agentsOf(events, agentTypes) {
+	const agents = events.filter((event) => hasAgentId(event) && roleOf(event, agentTypes) !== AUXILIARY_ROLE);
+	return new Set(agents.map((event) => agentKey(event.sessionId, event.agentId))).size;
+}
+
+function roleBucketsOf(events, agentTypes) {
+	return Object.fromEntries(
+		[...groupsBy(events, (event) => roleOf(event, agentTypes))].map(([role, group]) => [
+			role,
+			{ ...bucketOf(group), agents: agentsOf(group, agentTypes) },
+		]),
+	);
+}
+
 export function roleModelGroupsOf(runEvents, agentTypes) {
 	const groups = new Map();
 	for (const event of chronological(runEvents)) {
@@ -182,7 +196,7 @@ export function summarizeCollectedRun({ unmeasuredReason, runEvents, agentTypes 
 	if (unmeasuredReason !== null) return unmeasuredTokens(unmeasuredReason);
 	return {
 		total: bucketOf(runEvents),
-		byRole: bucketsBy(runEvents, (event) => roleOf(event, agentTypes)),
+		byRole: roleBucketsOf(runEvents, agentTypes),
 		byModel: bucketsBy(runEvents, modelOf),
 		unmeasuredReason: null,
 	};
@@ -278,6 +292,7 @@ export function totalCostCell(total) {
 function tokenRow(label, bucket, cost) {
 	const cells = [
 		label,
+		Number.isFinite(bucket.agents) ? String(bucket.agents) : EMPTY_CELL,
 		...TOKEN_FIELDS.map((field) => String(bucket[field])),
 		formatCachePercent(bucket.cacheRatio),
 		String(bucketTotal(bucket)),

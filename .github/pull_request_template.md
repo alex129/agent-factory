@@ -18,6 +18,12 @@
 - [ ] The core stays generic (no project names, paths or toolchain commands in roles, process skills or providers)
 - [ ] Docs updated (README, `docs/`) when behaviour or configuration changed; README section titles cited by the core are unchanged
 
+## Evals expectation
+
+<!-- Evals expect: tokens lower, cost lower, quality same -->
+
+Fill it (uncomment the line) for harness changes evaluated with the `run-evals` label.
+
 ## How it was verified
 
 <!-- Commands run and their results. -->

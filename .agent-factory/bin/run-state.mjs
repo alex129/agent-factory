@@ -7,11 +7,10 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
-var COUNTERS = ["implementerBatches", "testWriterBatches", "reviewRounds", "fixRounds", "verificationFailures"];
+var COUNTERS = ["fixRounds", "verificationFailures"];
 var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
 var CLOSE_REASONS = { q: ["answered", "resolved"], f: ["fixed"] };
 var BATCH_PHASES = ["contract", "contract-fix", "red", "red-fix", "green", "close", "fix", "fix-tests"];
-var VERDICTS = ["APPROVED", "CHANGES_REQUESTED"];
 var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
 var EARLY_FAILURES_MIN = 2;
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "environments", "context", "harnessVersion"];
@@ -108,11 +107,6 @@ function opLines(op, text, { now, cwd }) {
     if (COUNTERS.includes(key)) {
       if (!/^\d+$/.test(value)) throw new Refusal(`counter value "${value}" in op "${op}" is not an integer`);
       return [`${key} ${Number(value)}`];
-    }
-    if (key === "verdict") {
-      const verdict = value.toUpperCase();
-      if (!VERDICTS.includes(verdict)) throw new Refusal(`unknown verdict "${value}" in op "${op}"`);
-      return [`verdict ${verdict}`];
     }
     if (key === "end") {
       const reason = endRule(text, value);

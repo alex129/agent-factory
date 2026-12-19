@@ -10,7 +10,7 @@ const ROUNDS_HEADER = [
 	'|---|---|---|---|---|---|---|---|---|---|',
 ];
 const ROLE_MODEL_CAPTION = '**Tokens por rol y modelo**';
-const ROLE_MODEL_HEADER = ['| rol | modelo | peticiones | tokens | contexto pico | coste |', '|---|---|---|---|---|---|'];
+const ROLE_MODEL_HEADER = ['| rol | modelo | agentes | peticiones | tokens | contexto pico | coste |', '|---|---|---|---|---|---|---|'];
 const ISO_TIME_START = 11;
 const ISO_TIME_END = 19;
 const UTC_SUFFIX = 'Z';
@@ -112,6 +112,7 @@ function roleModelParts(tokens, costs) {
 		tableRow([
 			row.role,
 			row.model,
+			numberCell(row.agents),
 			String(row.requests),
 			String(bucketTotal(row)),
 			String(row.peakContext),
