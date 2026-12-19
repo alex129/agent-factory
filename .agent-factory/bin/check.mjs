@@ -9164,8 +9164,23 @@ function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
     managedDirs: [".claude/agents", CLAUDE_MODES_DIR, ".claude/skills", ".claude/rules"]
   };
 }
+var GENERATED_CONVENTION_PATHS = [
+  `${CLAUDE_SKILLS_DIR}/`,
+  `${CODEX_SKILLS_DIR}/`,
+  ".claude/rules/",
+  "CLAUDE.md",
+  "AGENTS.md",
+  "harness/project.yaml"
+];
+function conventionSources(binding) {
+  const docs = binding.environments.filter((environment) => environment.docs.conventions !== "none").map((environment) => path2.posix.join(environment.docs.path, environment.docs.conventions));
+  const designConventions = binding.design?.conventions;
+  const design = designConventions === void 0 || designConventions === "none" ? [] : [path2.posix.normalize(designConventions)];
+  return [...docs, ...design, ".agents/skills/"];
+}
 function buildAgentFactoryBinding(binding) {
   const output = {
+    conventions: { sources: conventionSources(binding), generated: GENERATED_CONVENTION_PATHS },
     code_roots: binding.code_roots,
     environments: binding.environments.map((environment) => ({
       id: environment.id,

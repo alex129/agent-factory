@@ -15,6 +15,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-run-record.sh"
         - type: command
           command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-unscoped-runs.sh test-writer"
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-convention-writes.sh"
 ---
 # Test Writer Agent
 
@@ -84,6 +86,8 @@ Before you create a new symbol, search for an existing equivalent; reuse or exte
 | {name} | {file:line} | {Grep pattern plus scope} | {each candidate's file:line, or none} | {per candidate, the reason it does not fit, citing its file:line} |
 
 Write literally `None` when you created no new symbol.
+
+A write the `block-convention-writes` hook blocks (a conventions doc, a project skill, a generated copy, the run record) is reported under `Issues`, never worked around.
 
 ## What to test
 

@@ -24,7 +24,7 @@ The harness is generic. Everything specific to a project (paths, commands, track
 - **Plan before code.** `/explore` turns an idea into a plan, has an independent reviewer audit it and files a tracker issue with acceptance criteria.
 - **Test-first delivery.** `/task` runs a contract → red → green → close cycle per batch, then verification, a review panel and fix rounds, and opens the pull request.
 - **A review panel.** Correctness, conventions and tests per environment, a security reviewer, a design reviewer against the issue's design, and a finding verifier.
-- **Guard rails as hooks.** Read-only roles cannot write source, the implementer cannot write tests, the implementer and the test-writer may run only scoped checks, and destructive shell commands are denied or need confirmation.
+- **Guard rails as hooks.** Read-only roles cannot write source, the implementer cannot write tests, the implementer and the test-writer cannot change the project conventions unless the issue's `Convention changes:` line grants it, nor the run record, and may run only scoped checks, and destructive shell commands are denied or need confirmation.
 - **Two providers, one source.** The same roles, modes and skills are generated for Claude Code (`CLAUDE.md`, `.claude/`) and Codex (`AGENTS.md`, `.codex/`).
 - **Project binding.** One YAML file holds every project fact, validated at build time; a drift check keeps the generated files honest in CI.
 - **Convention templates.** Optional TypeScript conventions docs with Biome GritQL rules for backend, web, mobile and shared packages.

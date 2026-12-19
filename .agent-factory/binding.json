@@ -1,4 +1,18 @@
 {
+	"conventions": {
+		"sources": [
+			"CONTRIBUTING.md",
+			".agents/skills/"
+		],
+		"generated": [
+			".claude/skills/",
+			".codex/skills/",
+			".claude/rules/",
+			"CLAUDE.md",
+			"AGENTS.md",
+			"harness/project.yaml"
+		]
+	},
 	"code_roots": [
 		"bin/",
 		"scripts/",

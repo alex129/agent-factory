@@ -104,6 +104,7 @@ The problem and why it is worth solving now.
 +++ Agent notes
 
 Environment: <an environment id of the Environment Config table, or harness> · Size: <S | M | L>
+Convention changes: <path>[, <path>]   (only when a task edits a protected path: a conventions doc or `.agents/skills/`; omit otherwise)
 
 ### Design
 - <decision> — <why> — <alternative rejected>; facts as `file:line`
@@ -126,6 +127,8 @@ Environment: <an environment id of the Environment Config table, or harness> · 
 ```
 
 When a design was approved in `explore`, a technical issue also carries a `## Visual Reference` (standard shape as above), between `## Done when` and `+++ Agent notes`.
+
+The `Convention changes:` line is the issue's permission for the run to edit those paths (a listed directory covers every path under it): `/task` passes it to the run record and the `block-convention-writes` hook blocks any other change to a conventions doc or a project skill. Write it whenever a plan task edits one of them, and show it in the Issue Readiness summary of `explore`; an issue with no such task has no line.
 
 The business-language rule below does not apply to a technical issue, and it needs no Gherkin.
 

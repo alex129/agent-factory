@@ -35,7 +35,7 @@ Your prompt carries:
 
 ## Leader Claims
 
-When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation.
+When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt, a Follow-up) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision or Follow-up that settles a business rule the issue leaves open (one whose readings change visible behaviour or stored data) is a CRITICAL finding, «should be a Doubt».
 
 ## Findings
 
@@ -204,7 +204,7 @@ Trace the realistic flow, not only the tested happy path. A defect finding names
 - No comments or JSDoc where the project instructions forbid them; only the compiler and linter directives they exempt.
 - Every always/never rule of the project instructions holds in every changed file.
 - Layers point inward: no domain import of application or infrastructure, no use case importing infrastructure, no barrel file.
-- When the diff deletes or renames a pattern (a schema, a path, an API, a convention), a stale snippet left in `.agents/skills/**` or `**/docs/**` is a finding.
+- When the diff deletes or renames a pattern (a schema, a path, an API, a convention), a stale snippet left in `.agents/skills/**` or `**/docs/**` is a finding. When the diff departs from a documented convention, the finding is on the code («follow the convention»), never «update the docs».
 - Unrequested complexity — whatever the `## Simplicity` rule of the project instructions excludes — is a `Smell` whose fix is the simpler alternative.
 - Smells worth a finding: a misleading or vague name, a function doing two jobs, 4+ parameters, a boolean parameter switching behaviour, nesting deeper than 2, a type-switch that grows with each type, dead code, a single-use indirection helper, a middle man, a broad catch, needless sequential awaits or N+1 loops. Most are WARNING; one that hides a defect or breaks a hard rule is CRITICAL. Anything idiomatic here or mandated by the spec is not a smell.
 
