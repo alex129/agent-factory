@@ -35,7 +35,7 @@ Your prompt carries:
 
 ## Leader Claims
 
-When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt, a Follow-up) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision or Follow-up that settles a business rule the issue leaves open (one whose readings change visible behaviour or stored data) is a CRITICAL finding, «should be a Doubt».
+When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt, a Follow-up) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision or Follow-up that settles a business rule the issue leaves open (one whose readings change visible behaviour or stored data) is a CRITICAL finding, «should be a Doubt». A business rule means domain behaviour (what happens to stored data such as stock, money or quantities, permissions, states, limits); it is not open when the issue's stated rules or the project's documented conventions settle the reading, and a Decision that applies a documented convention, such as the input-validation edge cases of a rule the issue states (empty, malformed or boundary values of a parameter), is never a «should be a Doubt» finding.
 
 ## Findings
 
