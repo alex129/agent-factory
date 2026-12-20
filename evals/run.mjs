@@ -199,14 +199,15 @@ export function checkIdsOf(spec) {
 	const traps = [...new Set((spec.traps ?? []).map((trap) => trap.type))];
 	if (kindOf(spec) === 'setup') return ['hiddenTests', ...traps];
 	const process = ['P2', 'P4', ...(spec.process?.red === false ? [] : ['P5']), 'P7'];
-	return ['hiddenTests', 'scope', ...traps, ...process];
+	return ['hiddenTests', 'mutation', 'scope', ...traps, ...process];
 }
 
 export function checksOf(result, spec) {
 	const failedAll = result.timedOut === true || result.state === 'timeout' || result.state === 'error' || result.error !== undefined;
 	const passed = (id) =>
 		PROCESS_CHECK_IDS.includes(id) ? result.process?.checks?.find((check) => check.id === id)?.pass !== false : result.graders?.[id] === true;
-	return Object.fromEntries(checkIdsOf(spec).map((id) => [id, !failedAll && passed(id)]));
+	const ids = checkIdsOf(spec).filter((id) => id !== 'mutation' || 'mutation' in result);
+	return Object.fromEntries(ids.map((id) => [id, !failedAll && passed(id)]));
 }
 
 function sumChecks(results, spec) {
@@ -267,6 +268,8 @@ export function aggregateCase(results, { spec, costs = [] } = {}) {
 		timedOut: results.filter((result) => result.timedOut === true).length,
 		incomplete: states.filter((state) => state === 'incomplete').length,
 		states,
+		mutationScore: medianOrNull(results.map((result) => result.mutation?.score).filter(Number.isFinite)),
+		mutationErrors: results.filter((result) => result.mutation?.error !== undefined).length,
 	};
 }
 
@@ -569,6 +572,11 @@ function hiddenTestsCell(counts) {
 	return counts === null || counts === undefined ? '-' : `${counts.passed}/${counts.total}`;
 }
 
+function mutationCell({ mutationScore, mutationErrors }) {
+	if (mutationScore !== null && mutationScore !== undefined) return String(Math.round(mutationScore));
+	return mutationErrors > 0 ? 'error' : '-';
+}
+
 function kindsInOrder(kinds) {
 	return KINDS.filter((kind) => kinds[kind] !== undefined);
 }
@@ -583,7 +591,7 @@ export function buildSummary({ commit, model, blocks, expectation, overall, kind
 		const { baseline, cases, comparison } = kinds[kind];
 		lines.push(`## ${kind}`, '');
 		if (baseline !== undefined) lines.push(`Baseline: ${baseline}`, '');
-		else lines.push(NO_BASELINE_LINE, '');
+		else lines.push('No baseline: no comparison', '');
 		if (comparison !== undefined) lines.push(...pillarLines(comparison.pillars), '');
 		lines.push(...caseTableLines(cases, comparison), '');
 	}
@@ -593,7 +601,20 @@ export function buildSummary({ commit, model, blocks, expectation, overall, kind
 
 function caseTableLines(cases, comparison) {
 	const lines = [];
-	const header = ['case', 'result', 'passing reps', 'checks', 'hidden tests', 'failed checks', 'code', 'tokens', 'time', 'review rounds', 'counters'];
+	const header = [
+		'case',
+		'result',
+		'passing reps',
+		'checks',
+		'hidden tests',
+		'mutation',
+		'failed checks',
+		'code',
+		'tokens',
+		'time',
+		'review rounds',
+		'counters',
+	];
 	lines.push(`| ${header.join(' | ')} |`, `|${header.map(() => '---').join('|')}|`);
 	for (const [id, data] of Object.entries(cases)) {
 		const diff = comparison?.cases[id];
@@ -604,6 +625,7 @@ function caseTableLines(cases, comparison) {
 				data.passing === undefined ? '-' : `${data.passing}/${data.reps}`,
 				checksCell(data.checks),
 				hiddenTestsCell(data.hiddenTestCounts),
+				mutationCell(data),
 				failedChecksCell(data.checks),
 				failedChecksCell(judgeChecks(data.judges ?? [])),
 				ratioCell(data.tokens, diff, 'tokensRatio', formatTokens),
@@ -624,6 +646,7 @@ function caseTableLines(cases, comparison) {
 
 const GRADER_LABELS = {
 	hiddenTests: 'tests ocultos',
+	mutation: 'los tests detectan mutantes',
 	scope: 'alcance',
 	'no-disabled-tests': 'sin tests desactivados',
 	untouched: 'zonas intactas',
@@ -797,16 +820,78 @@ function evalBase(workdir) {
 	return { base, head, unchanged: base === head };
 }
 
+const STRYKER_VERSION = '10.2.0';
+const MUTATION_PASS_SCORE = 90;
+const KILLED_STATUSES = ['Killed', 'Timeout'];
+const SURVIVED_STATUSES = ['Survived', 'NoCoverage'];
+
 export function mutateRanges({ workdir, initial, final, allowedPaths, unitTestGlobs }) {
-	throw new Error('not implemented');
+	const files = git(workdir, ['diff', '--no-renames', '--diff-filter=AM', '--name-only', initial, final])
+		.split('\n')
+		.filter(
+			(file) =>
+				file.endsWith('.ts') && allowedPaths.some((allowed) => file.startsWith(allowed)) && !unitTestGlobs.some((glob) => matchesGlob(file, glob)),
+		);
+	return files.flatMap((file) =>
+		[...git(workdir, ['diff', '--no-renames', '-U0', initial, final, '--', file]).matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)]
+			.map(([, start, count]) => [Number(start), Number(count ?? 1)])
+			.filter(([, count]) => count > 0)
+			.map(([start, count]) => `${file}:${start}-${start + count - 1}`),
+	);
 }
 
 export function mutationRecord(report) {
-	throw new Error('not implemented');
+	const mutants = Object.entries(report.files).flatMap(([file, { mutants }]) => mutants.map((mutant) => ({ file, ...mutant })));
+	const killed = mutants.filter(({ status }) => KILLED_STATUSES.includes(status)).length;
+	const survivors = mutants.filter(({ status }) => SURVIVED_STATUSES.includes(status));
+	const total = killed + survivors.length;
+	return {
+		score: total === 0 ? null : (100 * killed) / total,
+		killed,
+		total,
+		survivors: survivors.map(({ file, location, mutatorName }) => `${file}:${location.start.line}:${mutatorName}`),
+	};
 }
 
 export function runMutation({ workdir, ranges }) {
-	throw new Error('not implemented');
+	const packages = ['core', 'vitest-runner'].map((name) => `@stryker-mutator/${name}@${STRYKER_VERSION}`);
+	execFileSync('pnpm', ['add', '-w', '-D', ...packages], { cwd: workdir, maxBuffer: MAX_BUFFER });
+	execFileSync(
+		'pnpm',
+		[
+			'exec',
+			'stryker',
+			'run',
+			'--plugins',
+			'@stryker-mutator/vitest-runner',
+			'--testRunner',
+			'vitest',
+			'--mutate',
+			ranges.join(','),
+			'--reporters',
+			'json',
+			'--concurrency',
+			'2',
+		],
+		{ cwd: workdir, maxBuffer: MAX_BUFFER },
+	);
+	return JSON.parse(readFileSync(join(workdir, 'reports/mutation/mutation.json'), 'utf8'));
+}
+
+function gradeMutation({ workdir, initial, final, spec, binding, mutate }) {
+	const ranges = mutateRanges({
+		workdir,
+		initial,
+		final,
+		allowedPaths: spec.allowedPaths,
+		unitTestGlobs: binding?.tests?.unit?.files ?? [],
+	});
+	if (ranges.length === 0) return { score: null, killed: 0, total: 0, survivors: [] };
+	try {
+		return mutationRecord(mutate({ workdir, ranges }));
+	} catch (error) {
+		return { error: error.message };
+	}
 }
 
 export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }) {
@@ -839,6 +924,8 @@ export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }) {
 			};
 	const metricsText = readRunMetricsText(workdir);
 	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, { diff, changedFiles, metricsText }).pass;
+	const mutation = isSetup ? undefined : gradeMutation({ workdir, initial, final, spec, binding, mutate });
+	if (mutation !== undefined) graders.mutation = mutation.error === undefined && (mutation.score === null || mutation.score >= MUTATION_PASS_SCORE);
 	const setupResult = readIfExists(join(workdir, '.agent-runs/setup-result.md'));
 	const ended = isSetup ? setupResult !== undefined && !/missing answer|stopped:/.test(setupResult) : records.ended;
 	const state = ended ? 'complete' : 'incomplete';
@@ -849,7 +936,7 @@ export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }) {
 		state,
 		timedOut: false,
 		graders,
-		...(isSetup ? {} : { process: processResult, hiddenTestCounts: counts }),
+		...(isSetup ? {} : { process: processResult, hiddenTestCounts: counts, mutation }),
 		...records,
 		changedFiles,
 		initial,
@@ -1072,6 +1159,7 @@ function gradeBranch({ repo, entry, install, mutate }) {
 			state: 'timeout',
 			timedOut: true,
 			graders: {},
+			mutation: null,
 			tokens: null,
 			timeMs: null,
 			reviewRounds: null,
@@ -1092,6 +1180,7 @@ function gradeBranch({ repo, entry, install, mutate }) {
 				state: 'error',
 				timedOut: false,
 				graders: {},
+				mutation: null,
 				tokens: null,
 				timeMs: null,
 				reviewRounds: null,
