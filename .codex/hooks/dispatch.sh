@@ -50,10 +50,12 @@ case "$agent_type" in
     run_hook require-run-record.sh
     run_hook block-unscoped-runs.sh implementer
     run_hook block-test-writes.sh
+    run_hook block-convention-writes.sh
     ;;
   test-writer)
     run_hook require-run-record.sh
     run_hook block-unscoped-runs.sh test-writer
+    run_hook block-convention-writes.sh
     ;;
   reviewer | proposal-reviewer | reviewer-security | design-reviewer | finding-verifier | explore | revert-planner | deliverer)
     run_hook block-source-writes.sh

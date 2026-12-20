@@ -28,6 +28,7 @@
 | `Blocked: verification commands belong to the verify-runner, not this agent.` | `block-verification` |
 | `Blocked: this is not a scoped run; …` | `block-unscoped-runs`: the implementer or test-writer ran a verification command outside the allowed scoped shapes |
 | `Blocked: the implementer never writes tests or test support…` | `block-test-writes` |
+| `Blocked: an implementation never changes the project conventions without the issue granting it…` | `block-convention-writes`: the implementer or test-writer wrote to a conventions doc or a project skill the run record's `conventions` line does not list. Keep the code on the convention, or add a line `Convention changes: <path>[, <path>]` to the issue and run it again. The sibling messages `generated copies and the project binding are never written…` (a generated copy or `harness/project.yaml`: change its source and rebuild) and `only the leader writes the run record…` (the run record or a `run-state.mjs` call) are never granted by an issue (only the `/setup` run record grants a generated path) |
 | `Blocked: no run record for this branch…` | `require-run-record`: the implementer or test-writer tried to write code with no `.agent-runs/metrics_none.md` of the current branch. The leader runs `run-state.mjs init` and relaunches the batch |
 | `cd-with-redirection: …` | `danger-guard`: drop the `cd` and use absolute paths, `git -C`, `pnpm --dir` or `npm --prefix` |
 | `recursive-delete-unprovable: …` | `danger-guard`: write the literal path instead of a variable |

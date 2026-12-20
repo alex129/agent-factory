@@ -17,6 +17,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-unscoped-runs.sh implementer"
         - type: command
           command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-test-writes.sh"
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-convention-writes.sh"
 ---
 
 # Implementer
@@ -118,7 +120,7 @@ Implement exactly what your batch's task list says. No more, no less. Everything
 
 ## Tests belong to the test-writer
 
-You write production code only. Every test — unit, integration, e2e — and every piece of test support (Object Mothers, repository/service mocks, e2e seeds and fixtures) is the `test-writer`'s: the red unit tests before your green batches, the integration, e2e, UI evidence and remaining tests in its close batch after them. You never create or modify a `*.test.*`, `*.spec.*` or `*.integration.test.ts` file, nor the test support paths `scripts/fixture-project.mjs`. The `block-test-writes` hook blocks your writes to the paths `.agent-factory/core/hooks/lib/test-writes.mjs` recognises.
+You write production code only. Every test — unit, integration, e2e — and every piece of test support (Object Mothers, repository/service mocks, e2e seeds and fixtures) is the `test-writer`'s: the red unit tests before your green batches, the integration, e2e, UI evidence and remaining tests in its close batch after them. You never create or modify a `*.test.*`, `*.spec.*` or `*.integration.test.ts` file, nor the test support paths `scripts/fixture-project.mjs`. The `block-test-writes` hook blocks your writes to the paths `.agent-factory/core/hooks/lib/test-writes.mjs` recognises. A write the `block-convention-writes` hook blocks (a conventions doc, a project skill, a generated copy, the run record) is reported under `Issues`, never worked around.
 
 **Red tests.** The prompt lists the red files of your entry. A green batch is done when the red tests covering its tasks pass: run them with the scoped check of `## Rules`, and never edit, move, rename, delete, skip or loosen a red test or its support. A red test covering a later batch's tasks may still fail when you reply `done`; list under `### Tests made green` only the tests you made pass.
 

@@ -96,6 +96,42 @@ describe('init', () => {
 	});
 });
 
+describe('init conventions', () => {
+	test('should write the conventions line when init gets conventions=a,b', () => {
+		const root = project();
+
+		const result = run(root, 'init', ...IDENTITY_ARGS, 'conventions=apps/api/docs/conventions.md,.agents/skills/');
+
+		assert.equal(result.code, 0);
+		assert.ok(linesOf(root).includes('conventions apps/api/docs/conventions.md,.agents/skills/'), linesOf(root).join('\n'));
+	});
+
+	test('should write no conventions line when init gets no conventions', () => {
+		const root = project();
+
+		run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.equal(
+			linesOf(root).some((line) => line.startsWith('conventions')),
+			false,
+		);
+	});
+
+	test('should keep the conventions line when init gets --resume with conventions=a,b', () => {
+		const root = project();
+		run(root, 'init', ...IDENTITY_ARGS, 'conventions=a,b');
+
+		const result = run(root, 'init', '--resume', ...IDENTITY_ARGS, 'conventions=a,b');
+
+		assert.equal(result.code, 0);
+		assert.equal(linesOf(root).filter((line) => line === 'conventions a,b').length, 1);
+		assert.equal(
+			linesOf(root).some((line) => line.startsWith('plan start')),
+			false,
+		);
+	});
+});
+
 describe('init --resume', () => {
 	test('should write the identity lines and no plan start line when init gets --resume', () => {
 		const root = project();

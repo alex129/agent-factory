@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
+	appendFileSync,
 	chmodSync,
 	copyFileSync,
 	cpSync,
@@ -3309,13 +3310,14 @@ test('the claude build renders a role hook entry with arguments as the script pa
 	try {
 		const rolesPath = join(root, 'agent-factory', 'roles.yaml');
 		const roles = readFileSync(rolesPath, 'utf8');
-		const testWriterHooks = `"require-run-record", ${TEST_WRITER_ROLE_HOOK}`;
+		const testWriterHooks = `"require-run-record", ${TEST_WRITER_ROLE_HOOK}, "block-convention-writes"`;
 		assert.ok(roles.includes(`hooks: [${testWriterHooks}]`), 'fixture roles gives the test-writer its role hooks');
 		writeFileSync(rolesPath, roles.replace(`hooks: [${testWriterHooks}]`, `hooks: [${testWriterHooks}, "block-verification  extra second"]`));
 
 		assert.deepEqual(frontmatterHookCommands(builtAgent(root, 'test-writer')), [
 			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-run-record.sh',
 			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-unscoped-runs.sh test-writer',
+			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-convention-writes.sh',
 			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-verification.sh extra second',
 		]);
 	} finally {
@@ -3714,6 +3716,310 @@ test('codex-dispatch should run require-run-record for the implementer and the t
 	withRunRecordProject({ record: 'current' }, (project) => {
 		for (const role of ['implementer', 'test-writer']) {
 			assert.equal(runRecordDispatch(project, role, write).code, ALLOW, `${role}: current record`);
+		}
+	});
+});
+
+const CONVENTION_WRITES_HOOK = 'block-convention-writes.sh';
+const CONVENTION_WRITES_COMMAND_SUFFIX = '.agent-factory/core/hooks/block-convention-writes.sh';
+const API_CONVENTIONS = 'apps/api/docs/conventions.md';
+const SKILL_FILE = '.agents/skills/x/SKILL.md';
+
+function withConventionProject(conventionsLine, check) {
+	withRunRecordProject({ record: 'current' }, (project) => {
+		if (conventionsLine !== undefined) {
+			appendFileSync(join(project.root, '.agent-runs', 'metrics_none.md'), `conventions ${conventionsLine}\n`);
+		}
+		check(project);
+	});
+}
+
+function runConventionWrites(project, payload) {
+	return runHook(CONVENTION_WRITES_HOOK, { cwd: project.root, ...payload }, { ...process.env, CLAUDE_PROJECT_DIR: project.root });
+}
+
+function conventionWritePayloads(path) {
+	return [
+		[`Write ${path}`, fileToolPayload('Write', path)],
+		[`Edit ${path}`, fileToolPayload('Edit', path)],
+		[`Bash redirect ${path}`, { tool_name: 'Bash', ...bash(`echo x > ${path}`) }],
+		[`apply_patch ${path}`, { tool_name: 'apply_patch', ...patchBody(path) }],
+	];
+}
+
+function assertConventionWrites(project, path, expected) {
+	for (const [label, payload] of conventionWritePayloads(path)) {
+		const result = runConventionWrites(project, payload);
+		assert.equal(result.code, expected, label);
+		if (expected === BLOCK) assert.match(result.stderr, /^Blocked:/, `${label} is denied by the hook, not by a crash`);
+	}
+}
+
+test('block-convention-writes should block a Write, an Edit, a Bash redirect and an apply_patch when the path is a conventions doc or a skill', () => {
+	withConventionProject(undefined, (project) => {
+		for (const path of [API_CONVENTIONS, SKILL_FILE, join(project.root, API_CONVENTIONS)]) {
+			assertConventionWrites(project, path, BLOCK);
+		}
+	});
+});
+
+test('block-convention-writes should block a conventions doc write when the conventions line lists another path', () => {
+	withConventionProject('apps/web/docs/conventions.md', (project) => {
+		assertConventionWrites(project, API_CONVENTIONS, BLOCK);
+	});
+});
+
+test('block-convention-writes should allow the write when the conventions line lists the path', () => {
+	withConventionProject(API_CONVENTIONS, (project) => {
+		assertConventionWrites(project, API_CONVENTIONS, ALLOW);
+	});
+});
+
+test('block-convention-writes should allow the write when the conventions line lists several paths and one is the target', () => {
+	withConventionProject(`apps/web/docs/conventions.md,${SKILL_FILE}`, (project) => {
+		assertConventionWrites(project, SKILL_FILE, ALLOW);
+	});
+});
+
+test('block-convention-writes should allow a file under a listed directory when the conventions line lists the directory', () => {
+	withConventionProject('.agents/skills/', (project) => {
+		assertConventionWrites(project, SKILL_FILE, ALLOW);
+	});
+	withConventionProject('apps/api/docs/', (project) => {
+		assertConventionWrites(project, API_CONVENTIONS, ALLOW);
+	});
+});
+
+test('block-convention-writes should allow a write to another docs file when it is not a conventions doc', () => {
+	withConventionProject(undefined, (project) => {
+		assertConventionWrites(project, 'apps/api/docs/overview.md', ALLOW);
+		assertConventionWrites(project, 'apps/api/src/x.ts', ALLOW);
+	});
+});
+
+test('block-convention-writes should block a generated copy and harness/project.yaml when the conventions line lists them', () => {
+	const generated = ['.claude/skills/x/SKILL.md', '.codex/skills/x/SKILL.md', '.claude/rules/x.md', 'CLAUDE.md', 'AGENTS.md', 'harness/project.yaml'];
+	withConventionProject(`${generated.join(',')},.claude/skills/,.claude/rules/,.codex/skills/,harness/`, (project) => {
+		for (const path of generated) {
+			assertConventionWrites(project, path, BLOCK);
+		}
+	});
+});
+
+const GENERATED_PATHS = ['harness/project.yaml', '.claude/skills/x/SKILL.md'];
+
+function withGeneratedProject({ issue, conventionsLine }, check) {
+	withRunRecordProject({ record: 'current' }, (project) => {
+		const lines = [`issue ${issue}`, 'branch feature-x'];
+		if (conventionsLine !== undefined) lines.push(`conventions ${conventionsLine}`);
+		writeFileSync(join(project.root, '.agent-runs', 'metrics_none.md'), `${lines.join('\n')}\n`);
+		check(project);
+	});
+}
+
+test('block-convention-writes should allow a generated path when the run is the setup issue and its conventions line lists the path', () => {
+	withGeneratedProject({ issue: 'setup', conventionsLine: GENERATED_PATHS.join(',') }, (project) => {
+		for (const path of GENERATED_PATHS) assertConventionWrites(project, path, ALLOW);
+	});
+});
+
+test('block-convention-writes should block a generated path when the conventions line lists it but the issue is not setup', () => {
+	withGeneratedProject({ issue: 'FRE-66', conventionsLine: GENERATED_PATHS.join(',') }, (project) => {
+		for (const path of GENERATED_PATHS) assertConventionWrites(project, path, BLOCK);
+	});
+});
+
+test('block-convention-writes should block a generated path when the run is the setup issue and its conventions line does not list the path', () => {
+	withGeneratedProject({ issue: 'setup', conventionsLine: 'apps/api/docs/conventions.md' }, (project) => {
+		for (const path of GENERATED_PATHS) assertConventionWrites(project, path, BLOCK);
+	});
+	withGeneratedProject({ issue: 'setup' }, (project) => {
+		for (const path of GENERATED_PATHS) assertConventionWrites(project, path, BLOCK);
+	});
+});
+
+test('block-convention-writes should keep guarding the run record and run-state when the binding has no conventions key', () => {
+	withConventionProject(undefined, (project) => {
+		const bindingFile = join(project.root, '.agent-factory', 'binding.json');
+		const { conventions, ...withoutConventions } = JSON.parse(readFileSync(bindingFile, 'utf8'));
+		writeFileSync(bindingFile, JSON.stringify(withoutConventions));
+		assertConventionWrites(project, API_CONVENTIONS, ALLOW);
+		assertConventionWrites(project, 'harness/project.yaml', ALLOW);
+		assertConventionWrites(project, '.agent-runs/metrics_none.md', BLOCK);
+		const result = runConventionWrites(project, { tool_name: 'Bash', ...bash('node .agent-factory/bin/run-state.mjs phase end plan') });
+		assert.equal(result.code, BLOCK);
+		assert.match(result.stderr, /^Blocked:/);
+	});
+});
+
+test('block-convention-writes should block a write to the run record and a Bash command that runs run-state when the role is any', () => {
+	withConventionProject(undefined, (project) => {
+		assertConventionWrites(project, '.agent-runs/metrics_none.md', BLOCK);
+		const commands = [
+			'node .agent-factory/bin/run-state.mjs init issue=FRE-1 conventions=apps/api/docs/conventions.md',
+			'node .agent-factory/bin/run-state.mjs phase end plan',
+		];
+		for (const command of commands) {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		}
+	});
+});
+
+test('block-convention-writes should allow a write to a progress report and a Bash read of the run record', () => {
+	withConventionProject(undefined, (project) => {
+		assertConventionWrites(project, '.agent-runs/impl_none_batch1.md', ALLOW);
+		assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash('cat .agent-runs/metrics_none.md') }).code, ALLOW);
+	});
+});
+
+test('block-convention-writes should block a destructive Bash command over a conventions doc, the run records or the tree when the conventions line is absent', () => {
+	withConventionProject(undefined, (project) => {
+		for (const command of ['git checkout HEAD~1 -- apps/api/docs', 'rm -r apps/api/docs', 'git restore .', 'rm -r .agent-runs']) {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		}
+	});
+});
+
+const BLOCKED_BASH_TARGETS = [
+	['F1', 'cp /tmp/conventions.md apps/api/docs/'],
+	['F1', 'cp -t apps/api/docs /tmp/conventions.md'],
+	['F1', 'cp -a /tmp/docs apps/api/'],
+	['F1', 'cp /tmp/metrics_none.md .agent-runs/'],
+	['F1', 'cp /tmp/CLAUDE.md .'],
+	['F7', "git checkout HEAD~1 -- 'apps/*'"],
+	['F7', "git checkout HEAD~1 -- '*.md'"],
+	['F7', "git checkout HEAD~1 -- ':(glob)**/conventions.md'"],
+	['F7', 'rm apps/api/docs/*'],
+	['F9', 'cp -rT /tmp/evil apps/api/docs'],
+	['F9', 'cp --no-target-directory -r /tmp/evil apps/api/docs'],
+	['F9', 'cp -rt apps/api/docs /tmp/conventions.md'],
+	['F9', 'cp -vt apps/api/docs /tmp/conventions.md'],
+	['F10', 'rm apps/api/docs/{conventions,guide}.md'],
+	['F10', 'rm -r apps/api/{docs,src}'],
+	['F10', 'git checkout HEAD~1 -- apps/api/docs/{conventions,guide}.md'],
+];
+
+for (const [finding, command] of BLOCKED_BASH_TARGETS) {
+	test(`block-convention-writes Repro ${finding} should block \`${command}\` when the conventions line is absent`, () => {
+		withConventionProject(undefined, (project) => {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		});
+	});
+}
+
+const BLOCKED_BASH_TARGETS_WITH_DOCS_DIRECTORY = [
+	['F11', 'cp -rT /tmp/evil apps/api/docs'],
+	['F11', 'cp --no-target-directory -r /tmp/evil apps/api/docs'],
+	['F12', 'cp -r --no-target /tmp/evil apps/api/docs'],
+	['F12', 'cp -S.txt /tmp/conventions.md apps/api/docs/conventions.md'],
+	['F12', 'cp -S .txt /tmp/conventions.md apps/api/docs/conventions.md'],
+	['F12', 'cp --target=apps/api/docs /tmp/conventions.md'],
+	['F12', 'cp --target apps/api/docs /tmp/conventions.md'],
+	['F12', 'mv -t apps/api/docs /tmp/conventions.md'],
+	['F12', 'mv --suffix=.bak /tmp/conventions.md apps/api/docs/conventions.md'],
+];
+
+function withDocsDirectoryProject(check) {
+	withConventionProject(undefined, (project) => {
+		mkdirSync(join(project.root, 'apps', 'api', 'docs'), { recursive: true });
+		writeFileSync(join(project.root, API_CONVENTIONS), 'x\n');
+		check(project);
+	});
+}
+
+for (const [finding, command] of BLOCKED_BASH_TARGETS_WITH_DOCS_DIRECTORY) {
+	test(`block-convention-writes Repro ${finding} should block \`${command}\` when apps/api/docs exists and the conventions line is absent`, () => {
+		withDocsDirectoryProject((project) => {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		});
+	});
+}
+
+for (const command of ['cp --parents docs/conventions.md apps/api', 'cp --par docs/conventions.md apps/api']) {
+	test(`block-convention-writes Repro F13 should block \`${command}\` when apps/api/docs/conventions.md exists and the conventions line is absent`, () => {
+		withDocsDirectoryProject((project) => {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		});
+	});
+}
+
+test('block-convention-writes Repro F13 should allow `cp --parents src/a.ts apps/api` when it writes no protected path', () => {
+	withDocsDirectoryProject((project) => {
+		assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash('cp --parents src/a.ts apps/api') }).code, ALLOW);
+	});
+});
+
+for (const command of ['cp -S.txt /tmp/guide.md apps/api/docs/guide.md', 'mv /tmp/guide.md apps/api/docs/', 'cp /tmp/guide.md apps/api/docs/']) {
+	test(`block-convention-writes Repro F12 should allow \`${command}\` when apps/api/docs exists and it writes no protected path`, () => {
+		withDocsDirectoryProject((project) => {
+			assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash(command) }).code, ALLOW, command);
+		});
+	});
+}
+
+for (const command of ['mv /tmp/guide.md apps/api/docs/', 'cp /tmp/guide.md apps/api/docs/', 'mv src/a.ts .', 'rm apps/api/src/{a,b}.ts']) {
+	test(`block-convention-writes Repro F8 should allow \`${command}\` when it writes no protected path`, () => {
+		withConventionProject(undefined, (project) => {
+			assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash(command) }).code, ALLOW, command);
+		});
+	});
+}
+
+test('block-convention-writes should allow a Bash command that only names run-state.mjs as a path argument when it does not run it', () => {
+	withConventionProject(undefined, (project) => {
+		for (const command of ['git diff abc1234 -- scripts/run-state.mjs', 'sed -n 1,20p scripts/run-state.mjs']) {
+			assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash(command) }).code, ALLOW, command);
+		}
+	});
+});
+
+test('the claude build should wire block-convention-writes into the implementer and the test-writer and not into the leader or the deliverer', () => {
+	for (const role of ['implementer', 'test-writer']) {
+		const commands = frontmatterHookCommands(builtAgent(repoRoot, role));
+		assert.ok(
+			commands.some((command) => command.endsWith(CONVENTION_WRITES_COMMAND_SUFFIX)),
+			`${role} hook commands lack ${CONVENTION_WRITES_COMMAND_SUFFIX}: ${commands.join(', ')}`,
+		);
+	}
+	for (const role of ['leader', 'deliverer']) {
+		const commands = frontmatterHookCommands(builtAgent(repoRoot, role));
+		assert.equal(
+			commands.some((command) => command.endsWith(CONVENTION_WRITES_COMMAND_SUFFIX)),
+			false,
+			`${role} hook commands carry ${CONVENTION_WRITES_COMMAND_SUFFIX}`,
+		);
+	}
+});
+
+test('codex-dispatch should block an implementer and a test-writer write to a conventions path and allow their production files', () => {
+	withConventionProject(undefined, (project) => {
+		for (const path of [API_CONVENTIONS, SKILL_FILE]) {
+			for (const role of ['implementer', 'test-writer']) {
+				const result = runRecordDispatch(project, role, fileToolPayload('Write', path));
+				assert.equal(result.code, BLOCK, `${role}: Write ${path}`);
+				assert.match(result.stderr, /^Blocked:/, `${role}: Write ${path} is denied by a hook, not by a crash`);
+			}
+		}
+		for (const role of ['implementer', 'test-writer']) {
+			assert.equal(runRecordDispatch(project, role, fileToolPayload('Write', 'apps/api/src/x.ts')).code, ALLOW, `${role}: Write production file`);
+		}
+	});
+});
+
+test('codex-dispatch should allow an implementer and a test-writer write to a conventions path when the conventions line lists it', () => {
+	withConventionProject(API_CONVENTIONS, (project) => {
+		for (const role of ['implementer', 'test-writer']) {
+			assert.equal(runRecordDispatch(project, role, fileToolPayload('Write', API_CONVENTIONS)).code, ALLOW, role);
 		}
 	});
 });
@@ -5863,7 +6169,7 @@ test('require-end lets the stop through when check-end exits 0 although the end 
 
 test('require-end calls check-end of the bundled run-state.mjs with the check-end argument when an end line exists', () => {
 	const argvEcho =
-		"if (process.argv[2] === 'check-run') process.exitCode = 0;\nelse { process.stderr.write(`argv:${process.argv.slice(2).join(',')}\\n`); process.exitCode = 2; }\n";
+		"if (process.argv[2] === 'check-run') process.exitCode = 0;\nelse { process.stderr.write('argv:' + process.argv.slice(2).join(',') + '\\n'); process.exitCode = 2; }\n";
 	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'end approved'], runState: argvEcho }, (project) => {
 		const result = runRequireEnd(project);
 

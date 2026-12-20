@@ -18,6 +18,7 @@ Most hooks need `bash` and `jq`; those that inspect a write or a command block i
 | `block-verification` | before a tool call | the read-only roles except `verify-runner` |
 | `block-unscoped-runs` | before a tool call | `implementer`, `test-writer` |
 | `block-test-writes` | before a tool call | `implementer` |
+| `block-convention-writes` | before a tool call | `implementer`, `test-writer` |
 | `require-run-record` | before a tool call | `implementer`, `test-writer` |
 
 ## What each hook blocks, and why
@@ -64,6 +65,16 @@ For the implementer and the test-writer, the same verification commands are allo
 ### `block-test-writes`
 
 Implementer writes to test files or test support (`tests.support`, the unit and kind test files of the binding), including writes through redirections, `cp`, and `git` commands that restore paths. The implementer makes the red tests pass without editing them; tests are the test-writer's job.
+
+### `block-convention-writes`
+
+Implementer and test-writer writes (file tools, `apply_patch`, redirections, `cp`, `git` commands that restore paths) to the project conventions, which the build lists in `.agent-factory/binding.json` under `conventions`:
+
+- **Sources** (`conventions.sources`): the conventions doc of each environment (its docs path and conventions file, not the rest of the docs folder), the design conventions doc when the binding sets one, and `.agents/skills/`. A write is blocked unless the run record's `conventions` line lists the path or a directory above it. The line comes from the issue: a line `Convention changes: <path>[, <path>]` in its description, which the leader passes to `run-state.mjs init conventions=<paths>` (comma-separated, no spaces) and `init --resume` keeps. A write to another file of a docs folder is not blocked.
+- **Generated copies and the binding** (`conventions.generated`): `.claude/skills/`, `.codex/skills/`, `.claude/rules/`, `CLAUDE.md`, `AGENTS.md`, each app's `apps/<app>/AGENTS.md` and `harness/project.yaml` are blocked even when the line lists them; `Convention changes:` never grants them. Only the run record of `/setup` (its `issue` line is `setup`) grants them, by listing the path in its `conventions` line.
+- **The run record**: a write to `.agent-runs/metrics_none.md` and any Bash command that runs `run-state.mjs` are blocked: only the leader writes the run record.
+
+The agent reports the blocked write under `Issues` and the leader decides. `/create-issue` writes the `Convention changes:` line when a plan task edits a protected path, and `/setup` passes its own `conventions=` to the `init` it runs.
 
 ### `require-run-record`
 

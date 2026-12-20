@@ -36,6 +36,8 @@ The rule below applies to the new test-support symbols you create (Object Mother
 
 {{include:search-before-create}}
 
+A write the `block-convention-writes` hook blocks (a conventions doc, a project skill, a generated copy, the run record) is reported under `Issues`, never worked around.
+
 ## What to test
 
 - **Unit** (Red; Close only for behaviour no red test covers) — every new or changed use case, domain object, hook, helper and component the entry's tasks name: the happy path, each business rule and error the Intent names, the null/undefined and boundary cases. Build fixtures, mock collaborators, render components and assert as the testing skills the digest names prescribe — their fixture builders, injection-based mocks, render helpers and accessibility contract, never a default library message.

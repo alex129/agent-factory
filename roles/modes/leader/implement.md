@@ -4,7 +4,7 @@ The plan, the exemptions and the digests come from `{{modes-dir}}/leader/plan.md
 
 ## 7. Run the test-first cycle per entry
 
-The `block-test-writes` hook blocks the implementer's writes to the test paths it recognises, and each `reviewer`'s tests checklist reviews every changed test of its environment, the red files included.
+The `block-test-writes` hook blocks the implementer's writes to the test paths it recognises, the `block-convention-writes` hook blocks the implementer's and the test-writer's writes to the conventions, the generated copies and the run record (a conventions path is writable only when the run record's `conventions` line lists it), and each `reviewer`'s tests checklist reviews every changed test of its environment, the red files included.
 
 **Agent reuse.** Every launch waits in the same turn (your role body › Rules: {{foreground-launch}}). A phase reuses the entry's agent: the green batches reuse the contract implementer, the close phase the red test-writer, a fix batch the agent of its kind and environment that ran before (`{{modes-dir}}/leader/review.md` › Fix round, `{{modes-dir}}/leader/verify.md` › On FAIL). To reuse it, {{reuse-agent}}. A new entry, another environment, a parallel batch, a resumed session or a failed continuation (no answer, or a reply outside the grammar) launches a new agent with its template and the digest path. The one continuation on every provider is the reply to a `risk: high` intent (› b), sent to the **same** agent with {{continue-agent}}.
 
