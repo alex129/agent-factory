@@ -2087,6 +2087,22 @@ describe('prepareRun', () => {
 			assert.equal(prompts[kind].trim(), readFileSync(join(EVAL_DIR, 'prompts', `${kind}.txt`), 'utf8').trim(), kind);
 	});
 
+	test('should reject naming the unknown kind and the allowed kinds when --kinds has a misspelled kind', async () => {
+		const bare = bareRepo();
+		await assert.rejects(
+			() => main(prepareArgs(bare, '--reps', '1', '--model', 'model-x', '--kinds', 'setpu'), { install: noop, build: noop }),
+			(error) => ['setpu', 'task, setup'].every((part) => error.message.includes(part)),
+		);
+	});
+
+	test('should trim the kinds and list C6 and C7 when --kinds has a space after the comma', async () => {
+		const { entries } = await prepareKinds('--kinds', 'task, setup');
+		const cases = entries.map((entry) => entry.case);
+		assert.ok(cases.includes('C6'), cases.join());
+		assert.ok(cases.includes('C7'), cases.join());
+		assert.ok(cases.includes('C1'), cases.join());
+	});
+
 	test('should throw naming the case and the allowed kinds when the kind of a case is not known', async () => {
 		const caseDir = join(EVAL_DIR, 'cases', 'CZ-bad-kind');
 		write(caseDir, 'case.json', JSON.stringify({ kind: 'bogus', grade: PASS_COMMAND, traps: [] }));
@@ -3904,10 +3920,10 @@ describe('findMainBaseline', () => {
 		assert.equal(runModule.findMainBaseline(history, 'sonnet', 's2', 'setup')?.runId, 's1');
 	});
 
-	test('should read a stored entry with full true and no fullKinds as full for task only', () => {
-		const stored = [{ runId: 'old', model: 'sonnet', full: true }];
-		assert.equal(runModule.findMainBaseline(stored, 'sonnet', undefined, 'task')?.runId, 'old');
-		assert.equal(runModule.findMainBaseline(stored, 'sonnet', undefined, 'setup'), undefined);
+	test('should read a rebuilt entry with fullKinds task as full for task only', () => {
+		const rebuilt = [entry('old', 'sonnet')];
+		assert.equal(runModule.findMainBaseline(rebuilt, 'sonnet', undefined, 'task')?.runId, 'old');
+		assert.equal(runModule.findMainBaseline(rebuilt, 'sonnet', undefined, 'setup'), undefined);
 	});
 
 	test('should not match a different model family for the kind', () => {
@@ -4100,6 +4116,43 @@ describe('gradeRun per-kind baselines', () => {
 		);
 		assert.ok(hasLine(sectionOf(summary, 'task'), `Baseline: ${explicitId}`), summary);
 		assert.ok(hasLine(sectionOf(summary, 'setup'), `Baseline: ${explicitId}`), summary);
+	});
+
+	test('should leave a kind without baseline and not throw when the explicit baseline run holds no results for that kind', async () => {
+		const explicitId = '444444444444-20260104000000';
+		const { summary } = await grade([taskHistory, [explicitId, { cases: ['C1'], results: resultsOf(['C1']) }]], ['C1', 'C6'], {
+			args: ['--baseline', explicitId],
+		});
+		assert.ok(hasLine(sectionOf(summary, 'task'), `Baseline: ${explicitId}`), summary);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), 'Sin línea base: no hay comparación'), summary);
+		assert.doesNotMatch(sectionOf(summary, 'setup'), /Baseline:/);
+	});
+
+	test('should judge each kind over its own cases when the baseline holds both kinds and only the setup case got worse', async () => {
+		const reps = 15;
+		const mainId = '555555555555-20260105000000';
+		const gradedId = '666666666666-20260106000000';
+		const repsOf = (extra = {}) => Array.from({ length: reps }, () => extra);
+		const failing = { pass: false, graders: { hiddenTests: false } };
+		const mixedCases = [...FULL_CASES, ...SETUP_CASES];
+		const root = tempDir('per-kind-pooling-');
+		stageHistoryRun(root, mainId, {
+			cases: mixedCases,
+			reps,
+			results: Object.fromEntries(mixedCases.map((id) => [id, repsOf({ graders: { hiddenTests: true } })])),
+		});
+		stageHistoryRun(root, gradedId, { cases: ['C1', 'C6'], reps, results: { C1: repsOf({ graders: { hiddenTests: true } }), C6: repsOf(failing) } });
+		const bare = bareRepo();
+		pushToMain(bare, Object.fromEntries(filesUnder(root).map((path) => [path.slice(root.length + 1), readFileSync(path, 'utf8')])));
+		await withSilencedStdout(() =>
+			main(['grade', '--run', gradedId, '--repo', bare, '--baseline', 'main'], { install: noop, onMain, casesAt: casesAtKinds }),
+		);
+		const summary = remoteFile(bare, 'main', `results/${gradedId}/summary.md`);
+		const qualityOf = (kind) => sectionOf(summary, kind).match(/^\| quality \|.*$/m)?.[0];
+		assert.ok(hasLine(sectionOf(summary, 'task'), `Baseline: ${mainId}`), summary);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), `Baseline: ${mainId}`), summary);
+		assert.doesNotMatch(qualityOf('task'), /worse/);
+		assert.match(qualityOf('setup'), /worse/);
 	});
 
 	test('should print one terminal section per kind with the kind baseline state when the run has both kinds', async () => {

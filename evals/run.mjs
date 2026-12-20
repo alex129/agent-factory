@@ -954,7 +954,7 @@ export async function prepareRun({ argv, ...direct }) {
 				});
 	const {
 		commit: ref,
-		caseIds = parsed.cases === undefined ? fullRunCaseIds(parsed.kinds === undefined ? KINDS : parsed.kinds.split(',')) : parsed.cases.split(','),
+		caseIds = parsed.cases === undefined ? fullRunCaseIds(parsed.kinds === undefined ? KINDS : parseKinds(parsed.kinds)) : parsed.cases.split(','),
 		reps = Number(parsed.reps ?? DEFAULT_REPS),
 		model = parsed.model ?? DEFAULT_MODEL,
 		repo = parsed.repo ?? DEFAULT_REPO,
@@ -1214,10 +1214,17 @@ export function defaultOnMain(commit, cwd = PACKAGE_ROOT) {
 	}
 }
 
+function parseKinds(value) {
+	const kinds = value.split(',').map((kind) => kind.trim());
+	for (const kind of kinds) {
+		if (!KINDS.includes(kind)) throw new Error(`unknown kind "${kind}"; allowed kinds: ${KINDS.join(', ')}`);
+	}
+	return kinds;
+}
+
 export function findMainBaseline(history, model, excludeRunId, kind = 'task') {
 	const sameFamily = (other) => other === model || other.includes(model) || model.includes(other);
-	const isFull = (entry) => entry.fullKinds?.includes(kind) ?? (kind === 'task' && entry.full === true);
-	return history.findLast((entry) => isFull(entry) && sameFamily(entry.model) && entry.runId !== excludeRunId);
+	return history.findLast((entry) => entry.fullKinds.includes(kind) && sameFamily(entry.model) && entry.runId !== excludeRunId);
 }
 
 function otherModelsOf(measured) {
@@ -1306,13 +1313,13 @@ function renderChart(title, labels, values) {
 }
 
 function isFullForTask(entry) {
-	return entry.fullKinds?.includes('task') ?? entry.full === true;
+	return entry.fullKinds.includes('task');
 }
 
 function kindsCell(entry) {
 	const inRun = new Set(entry.cases.map((id) => kindOf(caseSpec(id) ?? {}, id)));
 	return KINDS.filter((kind) => inRun.has(kind))
-		.map((kind) => `${kind} ${(entry.fullKinds ?? (entry.full ? ['task'] : [])).includes(kind) ? 'full' : 'partial'}`)
+		.map((kind) => `${kind} ${entry.fullKinds.includes(kind) ? 'full' : 'partial'}`)
 		.join(', ');
 }
 
@@ -1433,9 +1440,11 @@ export async function gradeRun({ argv, ...direct }) {
 			const baselinePlanFile = join(mainDir, 'runs', baselineId, 'plan.json');
 			const baselineReps = existsSync(baselinePlanFile) ? JSON.parse(readFileSync(baselinePlanFile, 'utf8')).reps : Number.POSITIVE_INFINITY;
 			const cases = aggregateRun(mainDir, baselineId, idsOfKind(kind), baselineReps, mainEntry?.model ?? model);
-			if (Object.keys(cases).length === 0) throw new Error(`no stored results for baseline ${baselineId}`);
+			if (Object.keys(cases).length === 0) continue;
 			baselines[kind] = { id: baselineId, cases };
 		}
+		if (baseline !== 'main' && baseline !== undefined && Object.keys(baselines).length === 0)
+			throw new Error(`no stored results for baseline ${baseline}`);
 		for (const entry of branches) {
 			const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install });
 			if (judgeDir !== undefined) Object.assign(result, judgeOfRep(judgeDir, entry, result));
