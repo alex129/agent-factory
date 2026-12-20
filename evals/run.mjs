@@ -383,7 +383,7 @@ function codePillar(current, baseline, judge) {
 	const sides = [current, baseline].map((aggregates) => aggregates.flatMap((aggregate) => aggregate.judges ?? []));
 	const noJudge = sumOf([...current, ...baseline].map((aggregate) => aggregate.judgeNull ?? 0));
 	const result = { worse: [], better: [], notCounted: [], noJudge };
-	if (sides.every((judges) => judges.length === 0)) return { ...result, verdict: NO_DATA };
+	if (sides.some((judges) => judges.length === 0)) return { ...result, verdict: NO_DATA };
 	const matching = sides.map((judges) =>
 		judges.filter(
 			({ model, promptSha256, schemaSha256 }) => model === judge.model && promptSha256 === judge.promptSha256 && schemaSha256 === judge.schemaSha256,
@@ -696,8 +696,7 @@ export function formatTerminalSummary({ commit, baseline, model, reps, cases, pi
 	}
 	lines.push('');
 	if (baseline === undefined) lines.push(NO_BASELINE_LINE);
-	else if (pillars !== undefined)
-		lines.push(...PILLARS.filter((name) => pillars[name] !== undefined).map((name) => terminalPillarLine(name, pillars[name])));
+	else if (pillars !== undefined) lines.push(...PILLARS.map((name) => terminalPillarLine(name, pillars[name])));
 	if (expectationText !== undefined) lines.push(expectationText);
 	return `${lines.join('\n')}\n`;
 }
@@ -764,10 +763,15 @@ function hiddenTestCounts(workdir) {
 	}
 }
 
+function evalBase(workdir) {
+	const base = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
+	const head = git(workdir, ['rev-parse', 'HEAD']).trim();
+	return { base, head, unchanged: base === head };
+}
+
 export function gradeRep({ caseId, caseDir, workdir }) {
 	const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
-	const initial = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
-	const final = git(workdir, ['rev-parse', 'HEAD']).trim();
+	const { base: initial, head: final } = evalBase(workdir);
 	const records = readRunRecords(workdir);
 	const changedFiles = parseNameStatus(git(workdir, ['diff', '--no-renames', '--name-status', initial, final])).filter(
 		(file) => !isOutsideChanges(file),
@@ -1021,8 +1025,7 @@ function gradeBranch({ repo, entry, install }) {
 	};
 	if (workdir === null) return timeout;
 	try {
-		const base = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
-		if (base === git(workdir, ['rev-parse', 'HEAD']).trim()) return timeout;
+		if (evalBase(workdir).unchanged) return timeout;
 		install(workdir);
 		const { metricsSection, initial, final, ...result } = gradeRep({ caseId: entry.caseId, caseDir, workdir });
 		return { result, metricsSection, gitLog: git(workdir, ['log', '--name-status', `${initial}..${final}`]) };
@@ -1538,8 +1541,8 @@ function judgeBranch({ repo, branch, caseId, model, claude }) {
 	const workdir = checkoutRep(repo, branch);
 	if (workdir === null) return undefined;
 	try {
-		const base = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
-		if (base === git(workdir, ['rev-parse', 'HEAD']).trim()) return undefined;
+		const { base, unchanged } = evalBase(workdir);
+		if (unchanged) return undefined;
 		try {
 			return runJudge({ claude, model, input: judgeInput(workdir, base, caseId) });
 		} catch (error) {

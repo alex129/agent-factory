@@ -1211,6 +1211,7 @@ describe('formatTerminalSummary', () => {
 		tokens: efficiency(1, 'no change detected'),
 		cost: efficiency(1, 'no change detected'),
 		time: efficiency(1, 'no change detected'),
+		code: { verdict: 'no change detected', worse: [], better: [], notCounted: [], noJudge: 0 },
 		...overrides,
 	});
 
@@ -4630,7 +4631,20 @@ describe('gradeRun code pillar', () => {
 	test('should read no data when the baseline was run before the judge existed', async () => {
 		const before = { C1: clean().map(() => undefined), C2: clean().map(() => undefined) };
 		const { codeRow } = await pair({ baseline: before, candidate: candidateFailingJ2, calibration: calibratedJ2 });
-		assert.match(codeRow, /^\| code quality \| no data/);
+		assert.match(codeRow, /^\| code quality \| no data \|$/);
+	});
+
+	test('should read no data when the baseline reps have no judge and the candidate reps carry the current judge', () => {
+		const rep = { pass: true, tokens: 100, timeMs: 10, reviewRounds: 1, graders: { hiddenTests: true } };
+		const baseline = { C1: runModule.aggregateCase(Array.from({ length: 6 }, () => rep)) };
+		const candidate = { C1: runModule.aggregateCase(Array.from({ length: 6 }, () => ({ ...rep, judge: judgeOf(['J2']) }))) };
+		const comparison = runModule.compareRuns(candidate, baseline, {
+			model: JUDGE_MODEL,
+			promptSha256: PROMPT_SHA,
+			schemaSha256: SCHEMA_SHA,
+			calibration: calibratedJ2,
+		});
+		assert.equal(comparison.pillars.code.verdict, 'no data');
 	});
 
 	const CHANGED = [
