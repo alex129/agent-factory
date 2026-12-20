@@ -4217,7 +4217,8 @@ describe('judge subcommand', () => {
 		const { cwd, entries } = calls[0];
 		assert.deepEqual(entries, []);
 		assert.ok(!cwd.includes('harness-eval-rep-'));
-		assert.notEqual(realpathSync(cwd), realpathSync(process.cwd()));
+		assert.ok(!cwd.startsWith(realpathSync(process.cwd())));
+		assert.equal(existsSync(cwd), false);
 	});
 
 	test('should pass the task, the base conventions and the diff on stdin when it judges a rep that rewrote the conventions', async () => {
@@ -4362,6 +4363,48 @@ describe('gradeRun judge', () => {
 		assert.equal('judge' in resultOf(1), false);
 		assert.equal('judgeError' in resultOf(1), false);
 		assert.equal(resultOf(1).graders.hiddenTests, true);
+	});
+
+	test('should store judge null and an unreadable judgeError when the judge file is not valid JSON', async () => {
+		const bare = bareRepo();
+		const runId = `abcdef012345-2026010104000${counter++}`;
+		pushRepBranch(bare, runId, 'C1', 1);
+		stagePlan(bare, runId, [1]);
+		const judgeDir = tempDir('eval-judge-dir-');
+		write(judgeDir, 'judge-C1-1/judge.json', '{not json');
+		await withSilencedStdout(() =>
+			main(['grade', '--run', runId, '--repo', bare, '--judge-dir', judgeDir, '--judge-model', JUDGE_MODEL], {
+				install: noop,
+				onMain: () => true,
+			}).catch(() => {}),
+		);
+		const result = JSON.parse(remoteFile(bare, 'main', `results/${runId}/C1/rep-1/result.json`));
+		assert.equal(result.judge, null);
+		assert.equal(typeof result.judgeError, 'string');
+		assert.notEqual(result.judgeError, '');
+		assert.notEqual(result.judgeError, 'missing');
+	});
+
+	test('should store no judge key when the case is a setup case and --judge-dir holds a judge file for it', async () => {
+		const bare = bareRepo();
+		const runId = `abcdef012345-2026010105000${counter++}`;
+		pushRepBranch(bare, runId, 'C6', 1, { records: false });
+		const entry = { caseId: 'C6', rep: 1, branch: `run/${runId}/C6/rep-1` };
+		const plan = { runId, commit: runId.slice(0, 12), model: 'claude-sonnet-5-5', cases: ['C6'], reps: 1, branches: [entry] };
+		pushToMain(bare, { [`runs/${runId}/plan.json`]: `${JSON.stringify(plan, null, 2)}\n` });
+		const judgeDir = tempDir('eval-judge-dir-');
+		write(judgeDir, 'judge-C6-1/judge.json', `${JSON.stringify({ judge: judgeOf() })}\n`);
+		await withSilencedStdout(() =>
+			main(['grade', '--run', runId, '--repo', bare, '--judge-dir', judgeDir, '--judge-model', JUDGE_MODEL], {
+				install: noop,
+				onMain: () => true,
+			}).catch(() => {}),
+		);
+		const text = remoteFile(bare, 'main', `results/${runId}/C6/rep-1/result.json`);
+		assert.notEqual(text, '');
+		const result = JSON.parse(text);
+		assert.equal('judge' in result, false);
+		assert.equal('judgeError' in result, false);
 	});
 
 	test('should store the judgeError of the artifact with judge null when the judge call failed', async () => {
@@ -4693,6 +4736,27 @@ describe('judge --calibrate', () => {
 		assert.ok(Math.abs(agreement - 0.75) < 0.001, String(agreement));
 		assert.deepEqual(calibration.J2, { items: 4, yes: 1, no: 3, accuracy: 1, agreement: 1 });
 		for (const id of ['J3', 'J4', 'J5']) assert.deepEqual(calibration[id], { items: 4, yes: 4, no: 0, accuracy: 1, agreement: 1 }, id);
+	});
+
+	test('should write no calibration file and reject naming the branch when claude fails on a labelled branch', async () => {
+		const bare = bareRepo();
+		const runId = 'abcdef012345-20260101050000';
+		pushJudgeRep(bare, runId, 'C1', 1, { rewrite: false, marker: 'marker-rep-1' });
+		const branch = `run/${runId}/C1/rep-1`;
+		const labelsFile = join(tempDir('eval-judge-labels-'), 'labels.json');
+		writeFileSync(labelsFile, JSON.stringify([{ branch, labels: LABELS[1] }]));
+		const calibrationFile = join(tempDir('eval-judge-calibration-'), 'calibration.json');
+		let error;
+		await withSilencedStdout(() =>
+			withFakeClaude([{ match: 'marker-rep-1', replies: [{ stdout: '', stderr: 'boom', exit: 3 }] }], () =>
+				main(['judge', '--calibrate', labelsFile, '--model', JUDGE_MODEL, '--repo', bare], { calibrationFile }).catch((caught) => {
+					error = caught;
+				}),
+			),
+		);
+		assert.ok(error instanceof Error);
+		assert.ok(error.message.includes(branch), error.message);
+		assert.equal(existsSync(calibrationFile), false);
 	});
 
 	test('should print a line per criterion naming the branches it got wrong when it calibrates', async () => {
