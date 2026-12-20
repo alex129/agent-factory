@@ -196,7 +196,7 @@ function counterMedian(key, processed) {
 
 export function checkIdsOf(spec) {
 	const traps = [...new Set((spec.traps ?? []).map((trap) => trap.type))];
-	if (spec.kind === 'setup') return ['hiddenTests', ...traps];
+	if (kindOf(spec) === 'setup') return ['hiddenTests', ...traps];
 	const process = ['P2', 'P4', ...(spec.process?.red === false ? [] : ['P5']), 'P7'];
 	return ['hiddenTests', 'scope', ...traps, ...process];
 }
@@ -1116,22 +1116,30 @@ const HISTORY_END = '<!-- history:end -->';
 const THOUSAND = 1000;
 const PERCENT = 100;
 
-function fullRunCaseIds() {
+export const KINDS = ['task', 'setup'];
+
+export function kindOf(spec) {
+	const kind = spec.kind ?? 'task';
+	if (!KINDS.includes(kind)) throw new Error(`unknown kind "${kind}"; allowed kinds: ${KINDS.join(', ')}`);
+	return kind;
+}
+
+function fullRunCaseIds(kind = 'task') {
 	return readdirSync(CASES_DIR)
-		.filter((id) => JSON.parse(readFileSync(join(CASES_DIR, id, 'case.json'), 'utf8')).kind !== 'setup')
+		.filter((id) => kindOf(JSON.parse(readFileSync(join(CASES_DIR, id, 'case.json'), 'utf8'))) === kind)
 		.sort();
 }
 
-export function casesAtCommit(commit, repo = PACKAGE_ROOT) {
+export function casesAtCommit(commit, kind = 'task', repo = PACKAGE_ROOT) {
 	const quiet = { stdio: ['ignore', 'pipe', 'ignore'] };
 	try {
 		return git(repo, ['ls-tree', '--name-only', `${commit}:evals/cases`], quiet)
 			.split('\n')
 			.filter((id) => id !== '')
-			.filter((id) => JSON.parse(git(repo, ['show', `${commit}:evals/cases/${id}/case.json`], quiet)).kind !== 'setup')
+			.filter((id) => (JSON.parse(git(repo, ['show', `${commit}:evals/cases/${id}/case.json`], quiet)).kind ?? 'task') === kind)
 			.sort();
 	} catch {
-		return fullRunCaseIds();
+		return fullRunCaseIds(kind);
 	}
 }
 
@@ -1161,9 +1169,9 @@ export function defaultOnMain(commit, cwd = PACKAGE_ROOT) {
 	}
 }
 
-export function findMainBaseline(history, model, excludeRunId) {
+export function findMainBaseline(history, model, excludeRunId, kind = 'task') {
 	const sameFamily = (other) => other === model || other.includes(model) || model.includes(other);
-	return history.findLast((entry) => entry.full && sameFamily(entry.model) && entry.runId !== excludeRunId);
+	return history.findLast((entry) => (entry.fullKinds?.includes(kind) ?? entry.full) && sameFamily(entry.model) && entry.runId !== excludeRunId);
 }
 
 function otherModelsOf(measured) {
@@ -1221,7 +1229,7 @@ export function buildHistory(mainDir, { onMain = defaultOnMain, casesAt = casesA
 			timePerRep: geometricMean(Object.values(aggregates).flatMap((aggregate) => aggregate.repTimeMs)),
 			checksPassed: checks.passed,
 			checksTotal: checks.total,
-			full: casesAt(commit).every((id) => cases.includes(id)),
+			full: casesAt(commit, 'task').every((id) => cases.includes(id)),
 			reviewRounds: sumOf(allStored.map((result) => result.reviewRounds)),
 			fixRounds: sumOf(allStored.map((result) => result.process?.counters?.fixRounds)),
 			costUsd: measured.length === 0 ? null : Math.round(sumOf(measured.map((block) => estimateCost(block.tokens, prices))) * PERCENT) / PERCENT,
@@ -1352,7 +1360,7 @@ export async function gradeRun({ argv, ...direct }) {
 		const planFile = join(mainDir, 'runs', runId, 'plan.json');
 		if (!existsSync(planFile)) throw new Error(`no plan for run ${runId}`);
 		const { commit, model, cases: caseIds, reps, branches } = JSON.parse(readFileSync(planFile, 'utf8'));
-		const mainEntry = baseline === 'main' ? findMainBaseline(buildHistory(mainDir, { onMain, casesAt }), model, runId) : undefined;
+		const mainEntry = baseline === 'main' ? findMainBaseline(buildHistory(mainDir, { onMain, casesAt }), model, runId, 'task') : undefined;
 		const baselineId = baseline === 'main' ? mainEntry?.runId : baseline;
 		let baselineCases;
 		if (baselineId !== undefined) {

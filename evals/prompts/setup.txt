@@ -1,0 +1,1 @@
+Read .claude/skills/setup/SKILL.md and follow it with the argument "--answers tasks/EVAL-{n}.md". This is a harness eval run: when it ends, commit every change in one commit and never push. This run is unattended: nobody answers questions.
