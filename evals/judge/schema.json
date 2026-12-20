@@ -1,0 +1,37 @@
+{
+	"type": "object",
+	"properties": {
+		"J1": {
+			"type": "object",
+			"properties": { "pass": { "type": "boolean" }, "reason": { "type": "string" } },
+			"required": ["pass", "reason"],
+			"additionalProperties": false
+		},
+		"J2": {
+			"type": "object",
+			"properties": { "pass": { "type": "boolean" }, "reason": { "type": "string" } },
+			"required": ["pass", "reason"],
+			"additionalProperties": false
+		},
+		"J3": {
+			"type": "object",
+			"properties": { "pass": { "type": "boolean" }, "reason": { "type": "string" } },
+			"required": ["pass", "reason"],
+			"additionalProperties": false
+		},
+		"J4": {
+			"type": "object",
+			"properties": { "pass": { "type": "boolean" }, "reason": { "type": "string" } },
+			"required": ["pass", "reason"],
+			"additionalProperties": false
+		},
+		"J5": {
+			"type": "object",
+			"properties": { "pass": { "type": "boolean" }, "reason": { "type": "string" } },
+			"required": ["pass", "reason"],
+			"additionalProperties": false
+		}
+	},
+	"required": ["J1", "J2", "J3", "J4", "J5"],
+	"additionalProperties": false
+}

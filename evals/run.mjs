@@ -1300,12 +1300,21 @@ export async function gradeRun({ argv, ...direct }) {
 	}
 }
 
-const USAGE = 'usage: node evals/run.mjs <prepare|grade> [options]';
+export function judgeChecks(_results) {
+	throw new Error('not implemented');
+}
+
+export async function judgeRep(_options) {
+	throw new Error('not implemented');
+}
+
+const USAGE = 'usage: node evals/run.mjs <prepare|grade|judge> [options]';
 
 export async function main(argv, deps = {}) {
 	const [subcommand, ...rest] = argv;
 	if (subcommand === 'prepare') return prepareRun({ ...deps, argv: rest });
 	if (subcommand === 'grade') return gradeRun({ ...deps, argv: rest });
+	if (subcommand === 'judge') return judgeRep({ ...deps, argv: rest });
 	throw new Error(USAGE);
 }
 
