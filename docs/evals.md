@@ -106,8 +106,8 @@ The efficiency pillars read `better` when the interval is entirely below 1, `wor
 
 The code pillar reads:
 
-- `no data` when neither side has judge data (a baseline from before the judge included);
-- `no data (judge changed)` when either side has no rep judged with the current model and hashes;
+- `no data` when either side has no judge data at all (a baseline from before the judge included, or a run without judge);
+- `no data (judge changed)` when both sides have judge data but either has no rep judged with the current model and prompt and schema hashes;
 - `informational` when no criterion counts, and `informational (stale calibration)` when the calibration was made with another prompt or schema than the committed ones; the criteria that differ are listed in the text but never make the pillar worse;
 - otherwise `worse`, `better` or `no change detected` over the counting criteria, with the quality rule. Reps with `judge: null` stay out and the pillar text shows `no judge <n>`.
 
