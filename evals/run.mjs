@@ -797,7 +797,19 @@ function evalBase(workdir) {
 	return { base, head, unchanged: base === head };
 }
 
-export function gradeRep({ caseId, caseDir, workdir }) {
+export function mutateRanges({ workdir, initial, final, allowedPaths, unitTestGlobs }) {
+	throw new Error('not implemented');
+}
+
+export function mutationRecord(report) {
+	throw new Error('not implemented');
+}
+
+export function runMutation({ workdir, ranges }) {
+	throw new Error('not implemented');
+}
+
+export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }) {
 	const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
 	const { base: initial, head: final } = evalBase(workdir);
 	const records = readRunRecords(workdir);
@@ -1050,7 +1062,7 @@ function storeRep(repDir, { rep, model, result, gitLog, metricsSection }) {
 	writeFileSync(join(repDir, 'result.json'), `${JSON.stringify({ rep, model, ...result }, null, 2)}\n`);
 }
 
-function gradeBranch({ repo, entry, install }) {
+function gradeBranch({ repo, entry, install, mutate }) {
 	const caseDir = join(CASES_DIR, entry.caseId);
 	const workdir = checkoutRep(repo, entry.branch);
 	const timeout = {
@@ -1070,7 +1082,7 @@ function gradeBranch({ repo, entry, install }) {
 	try {
 		if (evalBase(workdir).unchanged) return timeout;
 		install(workdir);
-		const { metricsSection, initial, final, ...result } = gradeRep({ caseId: entry.caseId, caseDir, workdir });
+		const { metricsSection, initial, final, ...result } = gradeRep({ caseId: entry.caseId, caseDir, workdir, mutate });
 		return { result, metricsSection, gitLog: git(workdir, ['log', '--name-status', `${initial}..${final}`]) };
 	} catch (error) {
 		return {
@@ -1416,6 +1428,7 @@ export async function gradeRun({ argv, ...direct }) {
 		calibrationFile = DEFAULT_CALIBRATION_FILE,
 		repo = direct.repo ?? DEFAULT_REPO,
 		install = installDependencies,
+		mutate = runMutation,
 		onMain = defaultOnMain,
 		casesAt = casesAtCommit,
 		expect,
@@ -1446,7 +1459,7 @@ export async function gradeRun({ argv, ...direct }) {
 		if (baseline !== 'main' && baseline !== undefined && Object.keys(baselines).length === 0)
 			throw new Error(`no stored results for baseline ${baseline}`);
 		for (const entry of branches) {
-			const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install });
+			const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install, mutate });
 			if (judgeDir !== undefined) Object.assign(result, judgeOfRep(judgeDir, entry, result));
 			storeRep(join(mainDir, 'results', runId, entry.caseId, `rep-${entry.rep}`), { rep: entry.rep, model, result, gitLog, metricsSection });
 		}
