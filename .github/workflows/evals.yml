@@ -14,6 +14,11 @@ on:
         required: false
         default: '3'
         type: string
+      kinds:
+        description: Comma-separated case kinds (empty = every kind)
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-evals') && 'harness-evals' || github.run_id }}
@@ -40,7 +45,7 @@ jobs:
       sha: ${{ steps.target.outputs.sha }}
       expect: ${{ steps.target.outputs.expect }}
       matrix: ${{ steps.prepare.outputs.matrix }}
-      prompt: ${{ steps.prompt.outputs.prompt }}
+      prompts: ${{ steps.prepare.outputs.prompts }}
     steps:
       - name: Resolve target
         id: target
@@ -93,17 +98,6 @@ jobs:
           ref: ${{ steps.target.outputs.sha }}
           fetch-depth: 0
 
-      - name: Read prompt
-        id: prompt
-        continue-on-error: true
-        run: |
-          {
-            echo "prompt<<EOF_PROMPT_7f3a9c"
-            cat evals/prompts/task.txt
-            echo
-            echo "EOF_PROMPT_7f3a9c"
-          } >> "$GITHUB_OUTPUT"
-
       - uses: pnpm/action-setup@v4
         continue-on-error: true
 
@@ -128,12 +122,17 @@ jobs:
         env:
           SHA: ${{ steps.target.outputs.sha }}
           REPS: ${{ inputs.reps || '3' }}
+          KINDS: ${{ inputs.kinds }}
         run: |
-          node evals/run.mjs prepare --commit "$SHA" --reps "$REPS" --model "$EVAL_MODEL" | tee prepare.log
+          args=()
+          if [ -n "$KINDS" ]; then args+=(--kinds "$KINDS"); fi
+          node evals/run.mjs prepare --commit "$SHA" --reps "$REPS" --model "$EVAL_MODEL" "${args[@]}" | tee prepare.log
           run=$(sed -n 's/^run //p' prepare.log | head -n 1)
           matrix=$(sed -n 's/^matrix //p' prepare.log | head -n 1)
+          prompts=$(sed -n 's/^prompts //p' prepare.log | head -n 1)
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "prompts=$prompts" >> "$GITHUB_OUTPUT"
 
   rep:
     name: Rep ${{ matrix.case }} ${{ matrix.rep }}
@@ -191,7 +190,7 @@ jobs:
           OTEL_EXPORTER_OTLP_PROTOCOL: http/json
           OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
           CASE: ${{ matrix.case }}
-          PROMPT: ${{ needs.prepare.outputs.prompt }}
+          PROMPT: ${{ fromJSON(needs.prepare.outputs.prompts)[matrix.kind] }}
         run: |
           n="${CASE#C}"
           claude -p "${PROMPT//\{n\}/$n}" --model "$EVAL_MODEL" --permission-mode bypassPermissions

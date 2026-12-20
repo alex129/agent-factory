@@ -15,6 +15,7 @@ export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt']
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE_DIR = join(PACKAGE_ROOT, 'evals/fixture');
 const CASES_DIR = join(PACKAGE_ROOT, 'evals/cases');
+const PROMPTS_DIR = join(PACKAGE_ROOT, 'evals/prompts');
 const CLI_FILE = join(PACKAGE_ROOT, 'bin/agent-factory.mjs');
 const DEFAULT_REPO = 'https://github.com/alex129/harness-evals.git';
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
@@ -786,7 +787,7 @@ export function gradeRep({ caseId, caseDir, workdir }) {
 
 	cpSync(join(caseDir, 'hidden-tests'), join(workdir, 'hidden-tests'), { recursive: true });
 	const hiddenTests = gradeHiddenTests({ workdir, command: spec.grade }).pass;
-	const isSetup = spec.kind === 'setup';
+	const isSetup = kindOf(spec, caseId) === 'setup';
 	const counts = isSetup ? undefined : hiddenTestCounts(workdir);
 	rmSync(join(workdir, 'hidden-tests'), { recursive: true, force: true });
 	const processResult = isSetup ? null : gradeProcess({ workdir, initial, final, spec, binding });
@@ -922,10 +923,11 @@ export async function prepareRun({ argv, ...direct }) {
 					reps: { type: 'string' },
 					model: { type: 'string' },
 					repo: { type: 'string' },
+					kinds: { type: 'string' },
 				});
 	const {
 		commit: ref,
-		caseIds = parsed.cases === undefined ? fullRunCaseIds() : parsed.cases.split(','),
+		caseIds = parsed.cases === undefined ? fullRunCaseIds(parsed.kinds === undefined ? KINDS : parsed.kinds.split(',')) : parsed.cases.split(','),
 		reps = Number(parsed.reps ?? DEFAULT_REPS),
 		model = parsed.model ?? DEFAULT_MODEL,
 		repo = parsed.repo ?? DEFAULT_REPO,
@@ -937,8 +939,14 @@ export async function prepareRun({ argv, ...direct }) {
 	if (ref === undefined) throw new Error('--commit <ref> is required');
 	const commit = resolveCommit(ref);
 	const runId = `${commit}-${utcStamp(now)}`;
+	const specs = Object.fromEntries(caseIds.map((caseId) => [caseId, JSON.parse(readFileSync(join(CASES_DIR, caseId, 'case.json'), 'utf8'))]));
 	const branches = caseIds.flatMap((caseId) =>
-		Array.from({ length: reps }, (_, index) => ({ caseId, rep: index + 1, branch: `run/${runId}/${caseId}/rep-${index + 1}` })),
+		Array.from({ length: reps }, (_, index) => ({
+			caseId,
+			rep: index + 1,
+			kind: kindOf(specs[caseId], caseId),
+			branch: `run/${runId}/${caseId}/rep-${index + 1}`,
+		})),
 	);
 	const plan = { runId, commit, model, cases: caseIds, reps, branches };
 	const mainDir = checkoutMain(repo);
@@ -950,9 +958,9 @@ export async function prepareRun({ argv, ...direct }) {
 		} finally {
 			rmSync(treeDir, { recursive: true, force: true });
 		}
-		for (const { caseId, branch } of branches) {
+		for (const { caseId, branch, kind } of branches) {
 			const caseDir = join(CASES_DIR, caseId);
-			const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
+			const spec = specs[caseId];
 			const workdir = realpathSync(mkdtempSync(join(tmpdir(), `harness-eval-${caseId}-`)));
 			try {
 				git(workdir, ['init', '-q', '-b', BASE_BRANCH]);
@@ -962,9 +970,9 @@ export async function prepareRun({ argv, ...direct }) {
 				git(workdir, ['reset', '-q', '--hard', 'FETCH_HEAD']);
 				mkdirSync(join(workdir, 'tasks'), { recursive: true });
 				writeFileSync(join(workdir, 'tasks', `${taskIdOf(caseId)}.md`), readFileSync(join(caseDir, 'task.md'), 'utf8'));
-				if (spec.kind === 'setup') for (const path of spec.remove ?? []) rmSync(join(workdir, path), { recursive: true, force: true });
+				if (kind === 'setup') for (const path of spec.remove ?? []) rmSync(join(workdir, path), { recursive: true, force: true });
 				if (spec.seed !== undefined) cpSync(join(caseDir, spec.seed), workdir, { recursive: true });
-				if (spec.kind === 'setup') setup(workdir);
+				if (kind === 'setup') setup(workdir);
 				git(workdir, ['add', '-A']);
 				if (existsSync(join(workdir, '.agent-factory/previous'))) git(workdir, ['add', '-f', '.agent-factory/previous']);
 				git(workdir, ['commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`, '-m', `Eval-Branch: ${branch}`]);
@@ -977,8 +985,16 @@ export async function prepareRun({ argv, ...direct }) {
 	} finally {
 		rmSync(mainDir, { recursive: true, force: true });
 	}
-	const matrix = { include: branches.map(({ caseId, rep }) => ({ case: caseId, rep })) };
-	process.stdout.write(`${[`run ${runId}`, `matrix ${JSON.stringify(matrix)}`, ...branches.map(({ branch }) => branch)].join('\n')}\n`);
+	const matrix = { include: branches.map(({ caseId, rep, kind }) => ({ case: caseId, rep, kind })) };
+	const prompts = Object.fromEntries(
+		KINDS.filter((kind) => existsSync(join(PROMPTS_DIR, `${kind}.txt`))).map((kind) => [
+			kind,
+			readFileSync(join(PROMPTS_DIR, `${kind}.txt`), 'utf8').trim(),
+		]),
+	);
+	process.stdout.write(
+		`${[`run ${runId}`, `matrix ${JSON.stringify(matrix)}`, `prompts ${JSON.stringify(prompts)}`, ...branches.map(({ branch }) => branch)].join('\n')}\n`,
+	);
 	return { runId, branches };
 }
 
@@ -1118,15 +1134,17 @@ const PERCENT = 100;
 
 export const KINDS = ['task', 'setup'];
 
-export function kindOf(spec) {
+export function kindOf(spec, caseId) {
 	const kind = spec.kind ?? 'task';
-	if (!KINDS.includes(kind)) throw new Error(`unknown kind "${kind}"; allowed kinds: ${KINDS.join(', ')}`);
+	if (!KINDS.includes(kind)) {
+		throw new Error(`unknown kind "${kind}"${caseId === undefined ? '' : ` in case ${caseId}`}; allowed kinds: ${KINDS.join(', ')}`);
+	}
 	return kind;
 }
 
-function fullRunCaseIds(kind = 'task') {
+function fullRunCaseIds(kinds = KINDS) {
 	return readdirSync(CASES_DIR)
-		.filter((id) => kindOf(JSON.parse(readFileSync(join(CASES_DIR, id, 'case.json'), 'utf8'))) === kind)
+		.filter((id) => kinds.includes(kindOf(JSON.parse(readFileSync(join(CASES_DIR, id, 'case.json'), 'utf8')), id)))
 		.sort();
 }
 
@@ -1139,7 +1157,7 @@ export function casesAtCommit(commit, kind = 'task', repo = PACKAGE_ROOT) {
 			.filter((id) => (JSON.parse(git(repo, ['show', `${commit}:evals/cases/${id}/case.json`], quiet)).kind ?? 'task') === kind)
 			.sort();
 	} catch {
-		return fullRunCaseIds(kind);
+		return fullRunCaseIds([kind]);
 	}
 }
 
@@ -1318,7 +1336,7 @@ function writeHistory(mainDir, onMain, casesAt) {
 
 function judgeOfRep(judgeDir, entry, result) {
 	const spec = JSON.parse(readFileSync(join(CASES_DIR, entry.caseId, 'case.json'), 'utf8'));
-	if (spec.kind === 'setup' || result.timedOut || result.changedFiles.length === 0) return {};
+	if (kindOf(spec, entry.caseId) === 'setup' || result.timedOut || result.changedFiles.length === 0) return {};
 	const file = join(judgeDir, `judge-${entry.caseId}-${entry.rep}`, 'judge.json');
 	if (!existsSync(file)) return { judge: null, judgeError: 'missing' };
 	try {
@@ -1360,6 +1378,7 @@ export async function gradeRun({ argv, ...direct }) {
 		const planFile = join(mainDir, 'runs', runId, 'plan.json');
 		if (!existsSync(planFile)) throw new Error(`no plan for run ${runId}`);
 		const { commit, model, cases: caseIds, reps, branches } = JSON.parse(readFileSync(planFile, 'utf8'));
+		for (const id of caseIds) if (caseSpec(id) !== undefined) kindOf(caseSpec(id), id);
 		const mainEntry = baseline === 'main' ? findMainBaseline(buildHistory(mainDir, { onMain, casesAt }), model, runId, 'task') : undefined;
 		const baselineId = baseline === 'main' ? mainEntry?.runId : baseline;
 		let baselineCases;
@@ -1541,7 +1560,7 @@ export async function judgeRep({ argv, ...direct }) {
 		if (value === undefined) throw new Error(`--${name} is required`);
 	}
 	const spec = JSON.parse(readFileSync(join(CASES_DIR, caseId, 'case.json'), 'utf8'));
-	if (spec.kind === 'setup') return;
+	if (kindOf(spec, caseId) === 'setup') return;
 	const judged = judgeBranch({ repo, branch: `run/${runId}/${caseId}/rep-${rep}`, caseId, model, claude });
 	if (judged !== undefined) writeFileSync(out, `${JSON.stringify(judged, null, 2)}\n`);
 }
