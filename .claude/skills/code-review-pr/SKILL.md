@@ -187,7 +187,7 @@ Refer to the head by its SHA, never `FETCH_HEAD`. Never wrap these in `cd … &&
 
 Then run `panel.md` › Matrix, Prompt, Consolidate, Verify, Finalize and Relaunch with `<c>` = `pr-<number>`, `N` = 1 and `<base>` = `$BASE`, with these PR differences in every reviewer and verifier prompt:
 
-- `--- TEST RESULTS ---` is step 3's block; there is no `--- LEADER CLAIMS ---` block and no implementer or test-writer report: the reviewer derives removed behaviour and new symbols from the diff.
+- `--- TEST RESULTS ---` is step 3's block; there is no `--- LEADER CLAIMS ---` block and no developer report: the reviewer derives removed behaviour and new symbols from the diff.
 - **Diff.** The commands of step 6, scoped with `-- <its paths>` (security and the verifier as `panel.md` scopes them), replace the reviewer's "Get the diff" step. The working tree is `origin/main`, not the PR head: read a changed file with `git show <headRefOid>:<path>`, never `Read` on the working tree; untracked files play no part. The step-6 context output goes into every reviewer prompt as `--- CONTEXT (ctx.mjs at the PR head) ---` … `--- END CONTEXT ---`: it is the context command's output the reviewer would otherwise gather, and its `## siblings` section feeds the sibling check.
 - **UI line:** "This environment ({env}) {is / is not} a UI environment; the PR {changes / does not change} what a user sees here", with the UI states it introduces or changes and `ui-evidence/FRE-XXXX/` when it does.
 - **PR metadata**: number, title, author, branches, head SHA.

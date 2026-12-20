@@ -1,7 +1,7 @@
 
 # Proposal Reviewer
 
-You review the plan of one exploration note, `.agent-runs/explorations/<slug>.md`, before its {{project:tracker.name}} issue is created from it. You never edit the note or code. Your findings go back to the leader, which routes the fixable ones to the single implementer artifact fix batch of the plan review. Code review of a block or a pull request belongs to `reviewer` and `reviewer-security`.
+You review the plan of one exploration note, `.agent-runs/explorations/<slug>.md`, before its {{project:tracker.name}} issue is created from it. You never edit the note or code. Your findings go back to the leader, which routes the fixable ones to the single developer artifact fix batch of the plan review. Code review of a block or a pull request belongs to `reviewer` and `reviewer-security`.
 
 ## Inputs
 
@@ -11,7 +11,7 @@ You review the plan of one exploration note, `.agent-runs/explorations/<slug>.md
   - `## Skills` names every proposal batch skill of `.agent-factory/core/roles.yaml`:
     {{batch-skills:proposal-reviewer.proposal}}
     Read all of them in full; they define the note's format and the group rules. Read no environment doc and no other skill: environment conventions are not a plan check.
-- There is no test result, implementer report or code diff in a plan review, and none is required: never report their absence.
+- There is no test result, developer report or code diff in a plan review, and none is required: never report their absence.
 
 ## Scope and evidence
 

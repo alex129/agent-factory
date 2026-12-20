@@ -529,11 +529,50 @@ function applyRetiredKeys(doc, changes) {
 	return modified;
 }
 
+const RETIRED_ROLES = ['implementer', 'test-writer'];
+const MERGED_ROLE = 'developer';
+const ROLE_SECTIONS = [
+	{ path: ['role_skills'], batches: false },
+	{ path: ['role_batch_skills'], batches: true },
+	{ path: ['hooks', 'roles'], batches: false },
+];
+
+const mergedList = (first, second) => [...new Set([...first, ...second])];
+
+function mergedRole(current, incoming, batches) {
+	if (!batches) return mergedList(current, incoming);
+	const merged = { ...current };
+	for (const [batch, list] of Object.entries(incoming)) merged[batch] = mergedList(merged[batch] ?? [], list);
+	return merged;
+}
+
+function migrateRoleKeys(doc, changes) {
+	let modified = false;
+	for (const { path: sectionPath, batches } of ROLE_SECTIONS) {
+		const section = doc.getIn(sectionPath);
+		if (!isMap(section)) continue;
+		const label = sectionPath.join('.');
+		for (const retired of RETIRED_ROLES) {
+			if (!section.has(retired)) continue;
+			const incoming = section.get(retired)?.toJSON?.();
+			const current = section.has(MERGED_ROLE) ? section.get(MERGED_ROLE)?.toJSON?.() : batches ? {} : [];
+			const wellShaped = (value) => (batches ? value !== null && typeof value === 'object' && !Array.isArray(value) : Array.isArray(value));
+			if (!wellShaped(incoming) || !wellShaped(current)) continue;
+			section.set(MERGED_ROLE, doc.createNode(mergedRole(current, incoming, batches)));
+			section.delete(retired);
+			changes.push(`moved ${label}.${retired} -> ${label}.${MERGED_ROLE}`);
+			modified = true;
+		}
+	}
+	return modified;
+}
+
 export function migrateBindingText(bindingText, defaultsText) {
 	const doc = parseDocument(bindingText);
 	if (doc.errors.length > 0) return { text: bindingText, changes: [] };
 	const changes = [];
 	let modified = applyRetiredKeys(doc, changes);
+	modified = migrateRoleKeys(doc, changes) || modified;
 	const defaults = parseDocument(defaultsText);
 	if (doc.contents === null) doc.contents = new YAMLMap();
 	if (isMap(doc.contents) && isMap(defaults.contents)) {
