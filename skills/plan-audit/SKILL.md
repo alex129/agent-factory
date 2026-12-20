@@ -1,6 +1,6 @@
 ---
 name: plan-audit
-description: "Use when the plan of an exploration note (`.agent-runs/explorations/<slug>.md`) must be reviewed before its {{project:tracker.name}} issue is created — the `explore` gate before its readiness summary, and every run of a routine that runs unattended (`unattended`). Owns the plan review: size lookup from the note, one `proposal-reviewer` pass at every size, at most one implementer artifact fix batch that edits the note, the contexts `propose` and `unattended`, and the verdict reported to the caller. No implementation flow runs it."
+description: "Use when the plan of an exploration note (`.agent-runs/explorations/<slug>.md`) must be reviewed before its {{project:tracker.name}} issue is created — the `explore` gate before its readiness summary, and every run of a routine that runs unattended (`unattended`). Owns the plan review: size lookup from the note, one `proposal-reviewer` pass at every size, at most one developer artifact fix batch that edits the note, the contexts `propose` and `unattended`, and the verdict reported to the caller. No implementation flow runs it."
 ---
 
 # Plan Audit

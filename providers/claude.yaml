@@ -26,7 +26,7 @@ tools:
 builtin_roles: [explore]
 roles:
   leader:
-    description: '"Orchestrator. Reads the task, detects environment, decomposes work, and delegates to implementer/reviewer sub-agents. NEVER writes code directly.\n\nExamples:\n\n- user: \"/task PROJ-123\"\n  assistant: \"I''ll orchestrate the implementation of PROJ-123.\"\n\n- user: \"Implement the new catalog feature\"\n  assistant: \"This sounds like a task. Let me orchestrate the implementation.\""'
+    description: '"Orchestrator. Reads the task, detects environment, decomposes work, and delegates to developer/reviewer sub-agents. NEVER writes code directly.\n\nExamples:\n\n- user: \"/task PROJ-123\"\n  assistant: \"I''ll orchestrate the implementation of PROJ-123.\"\n\n- user: \"Implement the new catalog feature\"\n  assistant: \"This sounds like a task. Let me orchestrate the implementation.\""'
     color: purple
     max_turns: 120
     disallowed_tools: "Write, Edit"
