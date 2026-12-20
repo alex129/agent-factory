@@ -2549,6 +2549,30 @@ describe('gradeRun', () => {
 		);
 	});
 
+	test('should grade against the stored results of a baseline run of another model when --baseline names it', async () => {
+		const bare = bareRepo();
+		const baselineId = newRunId();
+		const runId = newRunId();
+		const stored = {
+			rep: 1,
+			model: 'claude-opus-5-5',
+			pass: true,
+			graders: { hiddenTests: true },
+			timedOut: false,
+			tokens: 100,
+			timeMs: 7 * 60_000,
+			reviewRounds: 1,
+		};
+		stagePlan(bare, baselineId, [1], 'claude-opus-5-5');
+		pushToMain(bare, { [`results/${baselineId}/C1/rep-1/result.json`]: `${JSON.stringify(stored)}\n` });
+		pushRepBranch(bare, runId, 'C1', 1);
+		stagePlan(bare, runId, [1], 'claude-sonnet-5-5');
+		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop, onMain }));
+		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
+		assert.ok(summary.includes(`Baseline: ${baselineId}`));
+		assert.doesNotMatch(summary, /No baseline: no comparison/);
+	});
+
 	test('should reject a baseline without stored results before it installs or grades any rep when --baseline is given', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
