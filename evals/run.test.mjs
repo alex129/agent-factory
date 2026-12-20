@@ -1395,6 +1395,15 @@ describe('formatTerminalSummary', () => {
 		assert.match(grader('duda en el resultado'), /✔/);
 	});
 
+	test('should print the mutation grader as los tests detectan mutantes with a failure mark when it failed', () => {
+		const text = runModule.formatTerminalSummary({
+			...base,
+			cases: { C1: { ...passing, pass: false, graders: { ...passing.graders, mutation: false } } },
+		});
+		const line = linesOf(text).find((candidate) => candidate.includes('los tests detectan mutantes'));
+		assert.match(line, /✘/);
+	});
+
 	test('should fall back to the grader id when the grader is unknown', () => {
 		const text = runModule.formatTerminalSummary({ ...base, cases: { C1: failing } });
 		const line = linesOf(text).find((candidate) => candidate.includes('made-up-grader'));
@@ -2734,15 +2743,8 @@ const reportOf = (mutantsByFile) => ({
 	files: Object.fromEntries(Object.entries(mutantsByFile).map(([file, mutants]) => [file, { language: 'typescript', source: '', mutants }])),
 });
 const killedMutants = (count) => Array.from({ length: count }, (_, index) => mutantOf('Killed', index + 1));
-const attempt = (fn) => {
-	try {
-		return fn();
-	} catch (error) {
-		return error;
-	}
-};
 const sorted = (value) => (Array.isArray(value) ? [...value].sort() : value);
-const recordOf = (mutantsByFile) => attempt(() => mutationRecord(reportOf(mutantsByFile)));
+const recordOf = (mutantsByFile) => mutationRecord(reportOf(mutantsByFile));
 
 describe('mutateRanges', () => {
 	const globs = ['src/**/*.test.ts'];
@@ -2754,7 +2756,7 @@ describe('mutateRanges', () => {
 		git(workdir, 'commit', '-q', '--allow-empty', '-m', 'empty');
 		const initial = commitFiles(workdir, 'initial', { 'README.md': 'x\n', ...initialFiles });
 		const final = commitFiles(workdir, 'final', files);
-		return attempt(() => mutateRanges({ workdir, initial, final, allowedPaths: allowed, unitTestGlobs }));
+		return mutateRanges({ workdir, initial, final, allowedPaths: allowed, unitTestGlobs });
 	}
 
 	test('should return the added hunks of an added ts file as file:start-end ranges when it computes them', () => {
@@ -2793,10 +2795,7 @@ describe('mutateRanges', () => {
 		git(workdir, 'rm', '-q', 'src/gone.ts');
 		git(workdir, 'commit', '-q', '-m', 'remove');
 		const final = git(workdir, 'rev-parse', 'HEAD').trim();
-		assert.deepEqual(
-			attempt(() => mutateRanges({ workdir, initial, final, allowedPaths, unitTestGlobs: globs })),
-			[],
-		);
+		assert.deepEqual(mutateRanges({ workdir, initial, final, allowedPaths, unitTestGlobs: globs }), []);
 	});
 
 	test('should return no range when the binding has no unit test globs and nothing was added', () => {
@@ -2846,6 +2845,33 @@ describe('mutationRecord', () => {
 	test('should leave the ignored and compile-error mutants out of the total when it records the report', () => {
 		const mutants = [mutantOf('Killed', 1), mutantOf('Ignored', 2), mutantOf('CompileError', 3)];
 		assert.deepEqual(recordOf({ 'src/a.ts': mutants }), { score: 100, killed: 1, total: 1, survivors: [] });
+	});
+});
+
+describe('runMutation', () => {
+	test('should install stryker, run it on the joined ranges and return the written report when it runs', () => {
+		const workdir = tempDir('eval-run-mutation-');
+		const stubDir = tempDir('eval-stub-pnpm-mutation-');
+		const log = join(stubDir, 'argv.log');
+		const report = reportOf({ 'src/a.ts': [mutantOf('Killed', 1)] });
+		write(
+			stubDir,
+			'pnpm',
+			`#!/bin/sh\necho "$*" >> "${log}"\nif [ "$1" = "exec" ]; then\nmkdir -p reports/mutation\nprintf '%s' '${JSON.stringify(report)}' > reports/mutation/mutation.json\nfi\n`,
+		);
+		chmodSync(join(stubDir, 'pnpm'), 0o755);
+		const originalPath = process.env.PATH;
+		process.env.PATH = `${stubDir}${delimiter}${originalPath}`;
+		try {
+			const returned = runModule.runMutation({ workdir, ranges: ['src/a.ts:1-2', 'src/b.ts:3-3'] });
+			assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
+				'add -w -D @stryker-mutator/core@10.2.0 @stryker-mutator/vitest-runner@10.2.0',
+				'exec stryker run --plugins @stryker-mutator/vitest-runner --testRunner vitest --mutate src/a.ts:1-2,src/b.ts:3-3 --reporters json --concurrency 2',
+			]);
+			assert.deepEqual(returned, report);
+		} finally {
+			process.env.PATH = originalPath;
+		}
 	});
 });
 
