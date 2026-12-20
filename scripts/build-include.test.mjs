@@ -1621,7 +1621,7 @@ describe('batch skills in the generated harness', () => {
 
 	test('should render the batch skill paths in a role body, a mode file and a process skill on both providers when sources use the token', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'developer', { close: batchNames });
+		declareBatchSkills(root, 'developer', { close: batchNames, artifact: ['explore'] });
 		appendToSource(root, 'agent-factory/roles/developer.md', `Batch skills:\n${batchToken}`);
 		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', `Batch skills:\n${batchToken}`);
 		appendToSource(root, 'agent-factory/skills/task/SKILL.md', `Batch skills:\n${batchToken}`);
@@ -1645,7 +1645,7 @@ describe('batch skills in the generated harness', () => {
 
 	test('should fail the build naming the role and batch when a declared batch is referenced by no source', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'developer', { close: batchNames });
+		declareBatchSkills(root, 'developer', { close: batchNames, artifact: ['explore'] });
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
 			assert.deepEqual(missingNames(message, ['developer', 'close']), [], `${build.name} message: ${message}`);
@@ -1654,7 +1654,7 @@ describe('batch skills in the generated harness', () => {
 
 	test('should fail the build naming the role, batch and skill when a batch skill is not in the role skills list', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'developer', { close: ['api-handlers', 'test-impact'] }, ['api-handlers']);
+		declareBatchSkills(root, 'developer', { close: ['api-handlers', 'test-impact'], artifact: ['explore'] }, ['api-handlers', 'explore']);
 		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', batchToken);
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
@@ -1664,7 +1664,7 @@ describe('batch skills in the generated harness', () => {
 
 	test('should fail the build naming the role and batch when a source token names a batch the role does not declare', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'developer', { close: batchNames });
+		declareBatchSkills(root, 'developer', { close: batchNames, artifact: ['explore'] });
 		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', batchToken);
 		appendToSource(root, 'agent-factory/roles/modes/developer/contract-red.md', '{{batch-skills:developer.ghost}}');
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
@@ -1690,7 +1690,7 @@ describe('batch skills in the generated harness', () => {
 
 	test('should indent every batch skill line of a generated mode file when the source token stands alone on an indented line', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'developer', { close: batchNames });
+		declareBatchSkills(root, 'developer', { close: batchNames, artifact: ['explore'] });
 		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', `- Batch skills:\n  ${batchToken}`);
 		const problems = [];
 		for (const [label, read, skillsDir] of [
