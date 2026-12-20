@@ -1455,7 +1455,13 @@ test('block-test-writes should block a recursive copy onto an existing ancestor 
 		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
 	}
 	assertWithEnv(env, TEST_WRITES_HOOK, bash('cp -r /tmp/evil scripts'), ALLOW, 'a recursive copy into a directory checks the copied candidate');
-	for (const command of ["git checkout HEAD~1 -- '*.test.mjs'", "git rm '*.test.mjs'", "git restore 'scripts/?ocked.test.mjs'"]) {
+	for (const command of [
+		"git checkout HEAD~1 -- '*.test.mjs'",
+		"git rm '*.test.mjs'",
+		"git restore 'scripts/?ocked.test.mjs'",
+		"git rm 'scripts/locked.test.mj\\s'",
+		"git checkout HEAD~1 -- 'scripts/locked.test.mj\\s'",
+	]) {
 		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
 	}
 	assertWithEnv(env, TEST_WRITES_HOOK, bash('cp -r /tmp/evil build'), ALLOW, 'a recursive copy onto an unrelated directory');

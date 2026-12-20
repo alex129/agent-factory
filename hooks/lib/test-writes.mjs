@@ -35,7 +35,7 @@ function lockedPaths(root, locks) {
 }
 
 const GLOB = /[*?[{]/;
-const PATHSPEC_UNSAFE = /[*?[]|(?<=^|\/):/;
+const PATHSPEC_UNSAFE = /[*?[\\]|(?<=^|\/):/;
 
 function ancestors(path) {
 	const chain = [];
