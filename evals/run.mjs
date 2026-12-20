@@ -1414,10 +1414,11 @@ function sha256Of(file) {
 
 function judgeInput(workdir, base, caseId) {
 	const binding = parseProjectBinding(git(workdir, ['show', `${base}:harness/project.yaml`]));
-	const docs = binding.environments.map(({ id, docs: envDocs }) => {
-		const file = posix.join(envDocs.path, envDocs.conventions);
-		return `### ${id} (${file})\n${git(workdir, ['show', `${base}:${file}`])}`;
-	});
+	const tree = new Set(git(workdir, ['ls-tree', '-r', '--name-only', base]).split('\n'));
+	const docs = binding.environments
+		.map(({ id, docs: envDocs }) => ({ id, file: posix.join(envDocs.path, envDocs.conventions) }))
+		.filter(({ file }) => tree.has(file))
+		.map(({ id, file }) => `### ${id} (${file})\n${git(workdir, ['show', `${base}:${file}`])}`);
 	const task = git(workdir, ['show', `${base}:tasks/${taskIdOf(caseId)}.md`]);
 	const diff = git(workdir, ['diff', '--no-renames', base, 'HEAD', '--', '.', ...OUTSIDE_CHANGES.map((prefix) => `:(exclude)${prefix}`)]);
 	return [

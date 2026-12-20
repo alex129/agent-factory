@@ -4151,12 +4151,13 @@ async function withFakeClaude(rules, body) {
 		.map((name) => JSON.parse(readFileSync(join(stubDir, name), 'utf8')));
 }
 
-function pushJudgeRep(bare, runId, caseId, rep, { work = true, rewrite = true, marker = 'judged' } = {}) {
+function pushJudgeRep(bare, runId, caseId, rep, { work = true, rewrite = true, marker = 'judged', missingDocs = [] } = {}) {
 	const workdir = tempDir('eval-judge-rep-');
 	const taskFile = `tasks/EVAL-${caseId.replace(/\D/g, '')}.md`;
 	git(workdir, 'init', '-q', '-b', 'main');
 	write(workdir, 'harness/project.yaml', readFileSync(resolve(EVAL_DIR, 'fixture/harness/project.yaml'), 'utf8'));
-	for (const [env, dir] of Object.entries(ENV_DOC_DIRS)) write(workdir, `${dir}conventions.md`, `DOC-${env}-BASE\n`);
+	for (const [env, dir] of Object.entries(ENV_DOC_DIRS).filter(([env]) => !missingDocs.includes(env)))
+		write(workdir, `${dir}conventions.md`, `DOC-${env}-BASE\n`);
 	write(workdir, taskFile, `${JUDGE_TASK}\n`);
 	write(workdir, 'README.md', 'fixture\n');
 	git(workdir, 'add', '-A');
@@ -4238,6 +4239,16 @@ describe('judge subcommand', () => {
 		assert.ok(after.includes('src/judged.mjs'));
 		assert.ok(after.includes('DOC-backend-REWRITTEN'));
 		assert.ok(after.includes('REWRITTEN-CONVENTION'));
+	});
+
+	test('should write a judge and pass only the existing conventions documents when a binding environment has no document at the base', async () => {
+		const { calls, read } = await judgeOnce({ repOptions: { missingDocs: ['mobile'] } });
+		assert.equal(calls.length, 1);
+		assert.notEqual(read().judge, null);
+		const { stdin } = calls[0];
+		const before = stdin.slice(0, stdin.indexOf('diff --git'));
+		for (const env of Object.keys(ENV_DOC_DIRS).filter((env) => env !== 'mobile')) assert.ok(before.includes(`DOC-${env}-BASE`), env);
+		assert.ok(!before.includes('DOC-mobile-BASE'));
 	});
 
 	test('should leave the tasks and agent-runs files out of the stdin diff when the rep committed them', async () => {
