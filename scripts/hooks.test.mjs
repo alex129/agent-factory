@@ -1437,6 +1437,18 @@ test('block-test-writes should read the locked paths from the lines of any red l
 	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', UNLOCKED_PRODUCTION_FILE), ALLOW, 'a path that no lock lists');
 });
 
+test('block-test-writes should ignore a file of the runs folder when its name is not a red lock file name', () => {
+	const env = lockedProject({
+		'red-lock_.md': [LOCKED_FILES[0]],
+		'red-lock.md': [LOCKED_FILES[1]],
+		'red-lock_core.txt': [LOCKED_FILES[2]],
+		'notes.md': [UNLOCKED_PRODUCTION_FILE],
+	});
+	for (const path of [...LOCKED_FILES, UNLOCKED_PRODUCTION_FILE, '.agent-runs/red-lock_.md', '.agent-runs/red-lock.md']) {
+		assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', path), ALLOW, `Write ${path}`);
+	}
+});
+
 test('block-test-writes should block every write to a red lock file when one exists', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES, 'red-lock_web.md': ['apps/web/src/a.test.tsx'] });
 	for (const lock of [LOCK_FILE, '.agent-runs/red-lock_web.md']) {

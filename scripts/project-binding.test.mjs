@@ -2828,6 +2828,39 @@ describe('migrateBindingText', () => {
 		assert.deepEqual(bare.changes, []);
 	});
 
+	test('should leave a malformed implementer or test-writer key in place and report no move when its value is not a list or not a map', () => {
+		const original = {
+			role_skills: { implementer: 'not-a-list', 'test-writer': { a: 1 } },
+			role_batch_skills: { implementer: ['not', 'a', 'map'], 'test-writer': 'text' },
+			hooks: { roles: { implementer: 'h', 'test-writer': null } },
+		};
+		const { binding, changes } = migrateRoles(original);
+		assert.deepEqual(binding.role_skills, original.role_skills);
+		assert.deepEqual(binding.role_batch_skills, original.role_batch_skills);
+		assert.deepEqual(binding.hooks, original.hooks);
+		assert.ok(!changes.some((line) => line.startsWith('moved')), JSON.stringify(changes));
+	});
+
+	test('should leave the old key in place and report no move when the existing developer key is malformed', () => {
+		const original = {
+			role_skills: { developer: 'not-a-list', implementer: ['a'] },
+			role_batch_skills: { developer: ['x'], 'test-writer': { ui: ['b'] } },
+		};
+		const { binding, changes } = migrateRoles(original);
+		assert.deepEqual(binding.role_skills, original.role_skills);
+		assert.deepEqual(binding.role_batch_skills, original.role_batch_skills);
+		assert.ok(!changes.some((line) => line.startsWith('moved')), JSON.stringify(changes));
+	});
+
+	test('should move a well-shaped key and leave a malformed one in place when the old keys are mixed', () => {
+		const { binding, changes } = migrateRoles({ role_skills: { implementer: 'not-a-list', 'test-writer': ['a'] } });
+		assert.deepEqual(binding.role_skills, { implementer: 'not-a-list', developer: ['a'] });
+		assert.deepEqual(
+			changes.filter((line) => line.startsWith('moved')),
+			['moved role_skills.test-writer -> role_skills.developer'],
+		);
+	});
+
 	test('should add the generic harness.docs and report it when tests.verification.harness is set and the project has no harness section', () => {
 		const binding = ['tests:', '  verification:', '    harness: zz-build && zz-check', ''].join('\n');
 		const { text, changes } = migrate(binding, 'reports: {}\n');
