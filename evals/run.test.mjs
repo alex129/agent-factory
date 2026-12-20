@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
@@ -4065,5 +4066,640 @@ describe('casesAtCommit', () => {
 			.filter((id) => JSON.parse(readFileSync(join(casesDir, id, 'case.json'), 'utf8')).kind !== 'setup')
 			.sort();
 		assert.deepEqual(runModule.casesAtCommit('0000000000000000000000000000000000000000'), expected);
+	});
+});
+
+const sha256Of = (file) =>
+	createHash('sha256')
+		.update(readFileSync(join(EVAL_DIR, 'judge', file)))
+		.digest('hex');
+const PROMPT_SHA = sha256Of('prompt.md');
+const SCHEMA_SHA = sha256Of('schema.json');
+const JUDGE_MODEL = 'judge-model-x';
+const CRITERIA = ['J1', 'J2', 'J3', 'J4', 'J5'];
+const JUDGE_TASK = 'JUDGE-TASK-TEXT add a price formatter';
+const ENV_DOC_DIRS = {
+	backend: 'apps/api/docs/',
+	web: 'apps/web/docs/',
+	mobile: 'apps/mobile/docs/',
+	integrations: 'apps/integrations/docs/',
+	shared: 'packages/shared/docs/',
+};
+
+const criteriaOf = (failing = []) =>
+	Object.fromEntries(CRITERIA.map((id) => [id, { pass: !failing.includes(id), reason: `reason of ${id} at src/judged.mjs:1` }]));
+const judgeOf = (failing = [], over = {}) => ({
+	model: JUDGE_MODEL,
+	promptSha256: PROMPT_SHA,
+	schemaSha256: SCHEMA_SHA,
+	criteria: criteriaOf(failing),
+	...over,
+});
+const okReply = (criteria) => ({ stdout: { type: 'result', subtype: 'success', is_error: false, result: '', structured_output: criteria } });
+
+const FAKE_CLAUDE = `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const dir = __dirname;
+const chunks = [];
+const claim = (prefix) => {
+	let index = 0;
+	for (;;) {
+		try {
+			fs.writeFileSync(path.join(dir, prefix + index), '', { flag: 'wx' });
+			return index;
+		} catch {
+			index++;
+		}
+	}
+};
+process.stdin.on('data', (chunk) => chunks.push(chunk));
+process.stdin.on('end', () => {
+	const stdin = Buffer.concat(chunks).toString();
+	const config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+	const call = claim('claim-call-');
+	fs.writeFileSync(
+		path.join(dir, 'call-' + call + '.json'),
+		JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), entries: fs.readdirSync(process.cwd()), stdin }),
+	);
+	const ruleIndex = config.rules.findIndex((rule) => stdin.includes(rule.match));
+	const rule = config.rules[ruleIndex];
+	const replyIndex = claim('claim-rule-' + ruleIndex + '-');
+	const reply = rule.replies[Math.min(replyIndex, rule.replies.length - 1)];
+	if (reply.stderr) process.stderr.write(reply.stderr);
+	if (reply.stdout !== undefined) process.stdout.write(typeof reply.stdout === 'string' ? reply.stdout : JSON.stringify(reply.stdout));
+	process.exit(reply.exit ?? 0);
+});
+`;
+
+async function withFakeClaude(rules, body) {
+	const stubDir = tempDir('eval-stub-claude-');
+	write(stubDir, 'claude', FAKE_CLAUDE);
+	chmodSync(join(stubDir, 'claude'), 0o755);
+	write(stubDir, 'config.json', JSON.stringify({ rules }));
+	const originalPath = process.env.PATH;
+	process.env.PATH = `${stubDir}${delimiter}${originalPath}`;
+	try {
+		await body();
+	} finally {
+		process.env.PATH = originalPath;
+	}
+	return readdirSync(stubDir)
+		.filter((name) => /^call-\d+\.json$/.test(name))
+		.sort((a, b) => Number(a.replace(/\D/g, '')) - Number(b.replace(/\D/g, '')))
+		.map((name) => JSON.parse(readFileSync(join(stubDir, name), 'utf8')));
+}
+
+function pushJudgeRep(bare, runId, caseId, rep, { work = true, rewrite = true, marker = 'judged' } = {}) {
+	const workdir = tempDir('eval-judge-rep-');
+	const taskFile = `tasks/EVAL-${caseId.replace(/\D/g, '')}.md`;
+	git(workdir, 'init', '-q', '-b', 'main');
+	write(workdir, 'harness/project.yaml', readFileSync(resolve(EVAL_DIR, 'fixture/harness/project.yaml'), 'utf8'));
+	for (const [env, dir] of Object.entries(ENV_DOC_DIRS)) write(workdir, `${dir}conventions.md`, `DOC-${env}-BASE\n`);
+	write(workdir, taskFile, `${JUDGE_TASK}\n`);
+	write(workdir, 'README.md', 'fixture\n');
+	git(workdir, 'add', '-A');
+	git(workdir, 'commit', '-q', '-m', 'fixture');
+	git(workdir, 'commit', '-q', '--allow-empty', '-m', `eval base ${caseId}`);
+	if (work) {
+		write(workdir, `src/${marker}.mjs`, 'export const price = 1;\n');
+		if (rewrite) {
+			write(workdir, `${ENV_DOC_DIRS.backend}conventions.md`, 'DOC-backend-REWRITTEN\n');
+			const binding = readFileSync(join(workdir, 'harness/project.yaml'), 'utf8');
+			write(workdir, 'harness/project.yaml', binding.replace('No comments or JSDoc in code', 'REWRITTEN-CONVENTION'));
+		}
+		write(workdir, '.agent-runs/notes.md', 'EXCLUDED-NOTES\n');
+		write(workdir, taskFile, `${JUDGE_TASK}\nEXCLUDED-TASK-EDIT\n`);
+		git(workdir, 'add', '-A');
+		git(workdir, 'commit', '-q', '-m', 'feat(x): change');
+	}
+	git(workdir, 'push', '-q', bare, `HEAD:refs/heads/run/${runId}/${caseId}/rep-${rep}`);
+}
+
+const flagValue = (argv, flag) => argv[argv.indexOf(flag) + 1];
+
+describe('judge subcommand', () => {
+	let counter = 0;
+	const newRunId = () => `abcdef012345-2026010102000${counter++}`;
+
+	async function judgeOnce({ reply = okReply(criteriaOf()), caseId = 'C1', repOptions = {}, branch = true } = {}) {
+		const bare = bareRepo();
+		const runId = newRunId();
+		if (branch) pushJudgeRep(bare, runId, caseId, 1, repOptions);
+		const out = join(tempDir('eval-judge-out-'), 'judge.json');
+		const calls = await withFakeClaude([{ match: '', replies: [reply] }], () =>
+			main(['judge', '--run', runId, '--case', caseId, '--rep', '1', '--model', JUDGE_MODEL, '--out', out, '--repo', bare]).catch(() => {}),
+		);
+		return { calls, out, written: existsSync(out), read: () => (existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : {}) };
+	}
+
+	test('should call claude once with the isolation flags and the judge files when the rep has work', async () => {
+		const { calls } = await judgeOnce();
+		assert.equal(calls.length, 1);
+		const { argv } = calls[0];
+		assert.ok(argv.includes('-p'));
+		assert.equal(flagValue(argv, '--tools'), '');
+		assert.ok(argv.includes('--tools'));
+		assert.ok(argv.includes('--strict-mcp-config'));
+		assert.ok(argv.includes('--no-session-persistence'));
+		assert.equal(flagValue(argv, '--setting-sources'), '');
+		assert.ok(argv.includes('--setting-sources'));
+		assert.equal(flagValue(argv, '--model'), JUDGE_MODEL);
+		assert.equal(flagValue(argv, '--output-format'), 'json');
+		assert.equal(flagValue(argv, '--max-budget-usd'), '1');
+		assert.ok(flagValue(argv, '--system-prompt-file').endsWith(join('evals', 'judge', 'prompt.md')));
+		assert.deepEqual(JSON.parse(flagValue(argv, '--json-schema')), JSON.parse(readFileSync(join(EVAL_DIR, 'judge/schema.json'), 'utf8')));
+	});
+
+	test('should run claude from an empty directory outside the rep checkout when it judges', async () => {
+		const { calls } = await judgeOnce();
+		assert.equal(calls.length, 1);
+		const { cwd, entries } = calls[0];
+		assert.deepEqual(entries, []);
+		assert.ok(!cwd.includes('harness-eval-rep-'));
+		assert.notEqual(realpathSync(cwd), realpathSync(process.cwd()));
+	});
+
+	test('should pass the task, the base conventions and the diff on stdin when it judges a rep that rewrote the conventions', async () => {
+		const { calls } = await judgeOnce();
+		assert.equal(calls.length, 1);
+		const { stdin } = calls[0];
+		const diffStart = stdin.indexOf('diff --git');
+		assert.ok(diffStart > 0, 'stdin holds a git diff');
+		const before = stdin.slice(0, diffStart);
+		assert.ok(before.includes(JUDGE_TASK));
+		assert.ok(before.includes('Biome enforces (root biome.json)'));
+		assert.ok(before.includes('No comments or JSDoc in code'));
+		for (const env of Object.keys(ENV_DOC_DIRS)) assert.ok(before.includes(`DOC-${env}-BASE`), env);
+		assert.ok(!before.includes('REWRITTEN'));
+		const after = stdin.slice(diffStart);
+		assert.ok(after.includes('src/judged.mjs'));
+		assert.ok(after.includes('DOC-backend-REWRITTEN'));
+		assert.ok(after.includes('REWRITTEN-CONVENTION'));
+	});
+
+	test('should leave the tasks and agent-runs files out of the stdin diff when the rep committed them', async () => {
+		const { calls } = await judgeOnce();
+		assert.equal(calls.length, 1);
+		assert.ok(!calls[0].stdin.includes('EXCLUDED-NOTES'));
+		assert.ok(!calls[0].stdin.includes('EXCLUDED-TASK-EDIT'));
+	});
+
+	test('should write the judge with model, both hashes and the criteria when claude answers the schema', async () => {
+		const criteria = criteriaOf(['J2']);
+		const { read } = await judgeOnce({ reply: okReply(criteria) });
+		assert.deepEqual(read(), { judge: { model: JUDGE_MODEL, promptSha256: PROMPT_SHA, schemaSha256: SCHEMA_SHA, criteria } });
+	});
+
+	test('should write judge null and a judgeError when claude exits non-zero', async () => {
+		const { read } = await judgeOnce({ reply: { stdout: '', stderr: 'boom', exit: 3 } });
+		const written = read();
+		assert.equal(written.judge, null);
+		assert.equal(typeof written.judgeError, 'string');
+		assert.notEqual(written.judgeError, '');
+	});
+
+	test('should write judge null and a judgeError when claude prints invalid JSON', async () => {
+		const { read } = await judgeOnce({ reply: { stdout: 'this is not json' } });
+		const written = read();
+		assert.equal(written.judge, null);
+		assert.equal(typeof written.judgeError, 'string');
+		assert.notEqual(written.judgeError, '');
+	});
+
+	const MISMATCHES = {
+		'a criterion is missing': () => {
+			const { J5: _omitted, ...rest } = criteriaOf();
+			return rest;
+		},
+		'a pass is not a boolean': () => ({ ...criteriaOf(), J3: { pass: 'yes', reason: 'x' } }),
+		'a criterion has an extra key': () => ({ ...criteriaOf(), J6: { pass: true, reason: 'x' } }),
+		'a reason is missing': () => ({ ...criteriaOf(), J1: { pass: true } }),
+	};
+	for (const [name, build] of Object.entries(MISMATCHES)) {
+		test(`should write judge null and a judgeError when the structured output does not match the schema because ${name}`, async () => {
+			const { read } = await judgeOnce({ reply: okReply(build()) });
+			const written = read();
+			assert.equal(written.judge, null);
+			assert.equal(typeof written.judgeError, 'string');
+			assert.notEqual(written.judgeError, '');
+		});
+	}
+
+	test('should write judge null and a judgeError when claude returns no structured output', async () => {
+		const { read } = await judgeOnce({ reply: { stdout: { type: 'result', is_error: false, result: 'text only' } } });
+		assert.equal(read().judge, null);
+	});
+
+	test('should write no file and not call claude when the rep branch does not exist', async () => {
+		const { calls, written } = await judgeOnce({ branch: false });
+		assert.equal(written, false);
+		assert.equal(calls.length, 0);
+	});
+
+	test('should write no file and not call claude when the rep branch holds only the eval base commit', async () => {
+		const { calls, written } = await judgeOnce({ repOptions: { work: false } });
+		assert.equal(written, false);
+		assert.equal(calls.length, 0);
+	});
+
+	test('should write no file and not call claude when the case is a setup case', async () => {
+		const { calls, written } = await judgeOnce({ caseId: 'C6' });
+		assert.equal(written, false);
+		assert.equal(calls.length, 0);
+	});
+});
+
+describe('gradeRun judge', () => {
+	let counter = 0;
+
+	async function gradeWithJudge(reps, { judgeFiles = {}, withDir = true } = {}) {
+		const bare = bareRepo();
+		const runId = `abcdef012345-2026010103000${counter++}`;
+		reps.forEach((spec, index) => {
+			if (spec !== 'missing') pushRepBranch(bare, runId, 'C1', index + 1, spec);
+		});
+		stagePlan(
+			bare,
+			runId,
+			reps.map((_, index) => index + 1),
+		);
+		const judgeDir = tempDir('eval-judge-dir-');
+		for (const [rep, content] of Object.entries(judgeFiles)) write(judgeDir, `judge-C1-${rep}/judge.json`, `${JSON.stringify(content)}\n`);
+		const args = withDir ? ['--judge-dir', judgeDir, '--judge-model', JUDGE_MODEL] : [];
+		await withSilencedStdout(() => main(['grade', '--run', runId, '--repo', bare, ...args], { install: noop, onMain: () => true }).catch(() => {}));
+		return (rep) => JSON.parse(remoteFile(bare, 'main', `results/${runId}/C1/rep-${rep}/result.json`) || '{}');
+	}
+
+	test('should store the judge of the artifact in the result when --judge-dir holds the file of the rep', async () => {
+		const judge = judgeOf(['J2']);
+		const resultOf = await gradeWithJudge([{}], { judgeFiles: { 1: { judge } } });
+		assert.deepEqual(resultOf(1).judge, judge);
+		assert.equal('judgeError' in resultOf(1), false);
+	});
+
+	test('should store judge null and judgeError missing when the diff is not empty and the file is absent', async () => {
+		const resultOf = await gradeWithJudge([{}, {}], { judgeFiles: { 1: { judge: judgeOf() } } });
+		assert.equal(resultOf(2).judge, null);
+		assert.equal(resultOf(2).judgeError, 'missing');
+	});
+
+	test('should store no judge key when the graded diff is empty and the file is absent', async () => {
+		const resultOf = await gradeWithJudge([{ work: false }]);
+		assert.equal('judge' in resultOf(1), false);
+		assert.equal('judgeError' in resultOf(1), false);
+	});
+
+	test('should store no judge key when the rep timed out', async () => {
+		const resultOf = await gradeWithJudge(['missing']);
+		assert.equal(resultOf(1).timedOut, true);
+		assert.equal('judge' in resultOf(1), false);
+		assert.equal('judgeError' in resultOf(1), false);
+	});
+
+	test('should leave the result without judge keys when --judge-dir is not given', async () => {
+		const resultOf = await gradeWithJudge([{}], { withDir: false, judgeFiles: { 1: { judge: judgeOf() } } });
+		assert.equal('judge' in resultOf(1), false);
+		assert.equal('judgeError' in resultOf(1), false);
+		assert.equal(resultOf(1).graders.hiddenTests, true);
+	});
+
+	test('should store the judgeError of the artifact with judge null when the judge call failed', async () => {
+		const resultOf = await gradeWithJudge([{}], { judgeFiles: { 1: { judge: null, judgeError: 'claude exited with 1' } } });
+		assert.equal(resultOf(1).judge, null);
+		assert.equal(resultOf(1).judgeError, 'claude exited with 1');
+	});
+});
+
+describe('parseExpectation and overallVerdict with code', () => {
+	const verdictOf = (text, code) =>
+		runModule.overallVerdict(parseExpectation(text), { quality: { verdict: 'no change detected' }, code: { verdict: code } });
+
+	test('should read code higher, lower and same as declared items when the text names the code pillar', () => {
+		assert.deepEqual(parseExpectation('code higher').items, [{ pillar: 'code', direction: 'higher' }]);
+		assert.deepEqual(parseExpectation('Evals expect: quality same, Code lower').items, [
+			{ pillar: 'quality', direction: 'same' },
+			{ pillar: 'code', direction: 'lower' },
+		]);
+		assert.equal(parseExpectation('code same').status, 'declared');
+	});
+
+	test('should fail when the code pillar is worse even if the expectation is met', () => {
+		assert.equal(verdictOf('quality same', 'worse'), 'fails');
+	});
+
+	test('should meet code higher when the code pillar is better', () => {
+		assert.equal(verdictOf('code higher', 'better'), 'meets');
+	});
+
+	test('should leave code lower inconclusive when the code pillar is better', () => {
+		assert.equal(verdictOf('code lower', 'better'), 'inconclusive');
+	});
+
+	for (const informational of ['informational', 'informational (stale calibration)']) {
+		test(`should meet code same and leave higher and lower inconclusive when the code pillar is ${informational}`, () => {
+			assert.equal(verdictOf('code same', informational), 'meets');
+			assert.equal(verdictOf('code higher', informational), 'inconclusive');
+			assert.equal(verdictOf('code lower', informational), 'inconclusive');
+		});
+	}
+
+	test('should not fail when the code pillar is informational and the other pillars are not worse', () => {
+		assert.equal(verdictOf('quality same', 'informational'), 'meets');
+	});
+});
+
+describe('gradeRun code pillar', () => {
+	const BASE_ID = '111111111111-20260101000000';
+	const CAND_ID = '222222222222-20260102000000';
+	const CASES = ['C1', 'C2'];
+	const PASSING = { items: 12, yes: 6, no: 6, accuracy: 0.95, agreement: 0.95 };
+	const calibrationOf = (entries, over = {}) => ({ promptSha256: PROMPT_SHA, schemaSha256: SCHEMA_SHA, ...entries, ...over });
+	const failing = (ids, count, total = 6, over = {}) => Array.from({ length: total }, (_, index) => judgeOf(index < count ? ids : [], over));
+	const clean = (over = {}) => failing([], 0, 6, over);
+	const repResult = (entry) => (entry === undefined ? {} : entry === null ? { judge: null, judgeError: 'claude failed' } : { judge: entry });
+
+	async function pair({ baseline, candidate, calibration, args = [] }) {
+		const root = tempDir('code-pillar-');
+		for (const [id, side] of [
+			[BASE_ID, baseline],
+			[CAND_ID, candidate],
+		]) {
+			stageHistoryRun(root, id, {
+				cases: CASES,
+				reps: 6,
+				results: Object.fromEntries(CASES.map((caseId) => [caseId, side[caseId].map(repResult)])),
+			});
+		}
+		const bare = bareRepo();
+		pushToMain(bare, Object.fromEntries(filesUnder(root).map((path) => [path.slice(root.length + 1), readFileSync(path, 'utf8')])));
+		const calibrationFile = join(tempDir('code-calibration-'), 'calibration.json');
+		if (calibration !== undefined) writeFileSync(calibrationFile, `${JSON.stringify(calibration)}\n`);
+		const printed = await withSilencedStdout(() =>
+			main(
+				[
+					'grade',
+					'--run',
+					CAND_ID,
+					'--repo',
+					bare,
+					'--baseline',
+					BASE_ID,
+					'--judge-dir',
+					tempDir('code-judge-dir-'),
+					'--judge-model',
+					JUDGE_MODEL,
+					...args,
+				],
+				{
+					install: noop,
+					onMain,
+					casesAt,
+					calibrationFile,
+				},
+			).catch(() => {}),
+		);
+		const summary = remoteFile(bare, 'main', `results/${CAND_ID}/summary.md`);
+		const lines = summary.split('\n');
+		return {
+			printed,
+			summary,
+			codeRow: lines.find((line) => line.startsWith('| code quality |')) ?? '',
+			terminalLine: printed.split('\n').find((line) => line.startsWith('Código:')) ?? '',
+			caseCell: (caseId) => {
+				const cells = (line) => line.slice(2, -2).split(' | ');
+				const headerLine = lines.find((line) => line.startsWith('| case |'));
+				if (headerLine === undefined) return undefined;
+				const header = cells(headerLine);
+				const row = lines.find((line) => line.startsWith(`| ${caseId} |`));
+				return row === undefined ? undefined : cells(row)[header.indexOf('code')];
+			},
+		};
+	}
+
+	const baselineClean = { C1: clean(), C2: clean() };
+	const candidateFailingJ2 = { C1: failing(['J2'], 6), C2: clean() };
+	const calibratedJ2 = calibrationOf({ J2: PASSING });
+
+	test('should show the code pillar as informational and keep the overall verdict when there is no calibration file', async () => {
+		const { codeRow, printed } = await pair({ baseline: baselineClean, candidate: candidateFailingJ2, args: ['--expect', 'code same'] });
+		assert.match(codeRow, /^\| code quality \| informational/);
+		assert.doesNotMatch(codeRow, /stale/);
+		assert.match(printed, /\bmeets\b/);
+		assert.doesNotMatch(printed, /\bfails\b/);
+	});
+
+	test('should leave code higher inconclusive when the code pillar is informational', async () => {
+		const { printed } = await pair({ baseline: baselineClean, candidate: candidateFailingJ2, args: ['--expect', 'code higher'] });
+		assert.match(printed, /Expectation: code higher — inconclusive/);
+	});
+
+	test('should list the failed criteria in the code column of the case and a dash when none failed', async () => {
+		const candidate = { C1: Array.from({ length: 6 }, (_, index) => judgeOf(index === 0 ? ['J2', 'J5'] : ['J2'])), C2: clean() };
+		const { caseCell } = await pair({ baseline: baselineClean, candidate });
+		assert.equal(caseCell('C1'), 'J2 6/6, J5 1/6');
+		assert.equal(caseCell('C2'), '-');
+	});
+
+	test('should read the code pillar as worse and fail the overall verdict when a calibrated criterion fails more than at the baseline', async () => {
+		const { codeRow, printed } = await pair({
+			baseline: baselineClean,
+			candidate: candidateFailingJ2,
+			calibration: calibratedJ2,
+			args: ['--expect', 'quality same'],
+		});
+		assert.match(codeRow, /^\| code quality \| worse/);
+		assert.match(codeRow, /J2 6\/12 vs 0\/12/);
+		assert.match(printed, /\bfails\b/);
+	});
+
+	test('should read the code pillar as better and meet code higher when a calibrated criterion fails less than at the baseline', async () => {
+		const { codeRow, printed } = await pair({
+			baseline: { C1: failing(['J2'], 6), C2: clean() },
+			candidate: baselineClean,
+			calibration: calibratedJ2,
+			args: ['--expect', 'code higher'],
+		});
+		assert.match(codeRow, /^\| code quality \| better/);
+		assert.match(printed, /\bmeets\b/);
+	});
+
+	test('should read the code pillar as no change detected and not fail when only an uncalibrated criterion got worse', async () => {
+		const { codeRow, printed } = await pair({
+			baseline: baselineClean,
+			candidate: candidateFailingJ2,
+			calibration: calibrationOf({ J1: PASSING }),
+			args: ['--expect', 'quality same'],
+		});
+		assert.match(codeRow, /^\| code quality \| no change detected/);
+		assert.doesNotMatch(printed, /\bfails\b/);
+	});
+
+	test('should fail on the calibrated criterion when an uncalibrated one also got worse', async () => {
+		const candidate = { C1: failing(['J1', 'J2'], 6), C2: clean() };
+		const { codeRow } = await pair({ baseline: baselineClean, candidate, calibration: calibratedJ2, args: ['--expect', 'quality same'] });
+		assert.match(codeRow, /^\| code quality \| worse/);
+		assert.match(codeRow, /J2 6\/12 vs 0\/12/);
+	});
+
+	const GATE = [
+		['items 10, yes 2, no 2, accuracy 0.9 and agreement 0.9', { items: 10, yes: 2, no: 2, accuracy: 0.9, agreement: 0.9 }, true],
+		['items 9', { ...PASSING, items: 9 }, false],
+		['yes 1', { ...PASSING, yes: 1 }, false],
+		['no 1', { ...PASSING, no: 1 }, false],
+		['accuracy 0.89', { ...PASSING, accuracy: 0.89 }, false],
+		['agreement 0.89', { ...PASSING, agreement: 0.89 }, false],
+	];
+	for (const [name, entry, counts] of GATE) {
+		test(`should ${counts ? 'count' : 'not count'} the criterion in the verdict when its calibration has ${name}`, async () => {
+			const { codeRow } = await pair({ baseline: baselineClean, candidate: candidateFailingJ2, calibration: calibrationOf({ J2: entry }) });
+			if (counts) assert.match(codeRow, /^\| code quality \| worse/);
+			else assert.match(codeRow, /^\| code quality \| informational/);
+		});
+	}
+
+	test('should read informational stale calibration when the prompt hash of the calibration differs', async () => {
+		const { codeRow, printed } = await pair({
+			baseline: baselineClean,
+			candidate: candidateFailingJ2,
+			calibration: calibrationOf({ J2: PASSING }, { promptSha256: 'stale' }),
+			args: ['--expect', 'quality same'],
+		});
+		assert.match(codeRow, /^\| code quality \| informational \(stale calibration\)/);
+		assert.doesNotMatch(printed, /\bfails\b/);
+	});
+
+	test('should read informational stale calibration when the schema hash of the calibration differs', async () => {
+		const { codeRow } = await pair({
+			baseline: baselineClean,
+			candidate: candidateFailingJ2,
+			calibration: calibrationOf({ J2: PASSING }, { schemaSha256: 'stale' }),
+		});
+		assert.match(codeRow, /^\| code quality \| informational \(stale calibration\)/);
+	});
+
+	test('should read no data when no rep of either side has a judge', async () => {
+		const bare = { C1: failing([], 0, 6).map(() => undefined), C2: clean().map(() => undefined) };
+		const { codeRow } = await pair({ baseline: bare, candidate: bare, calibration: calibratedJ2 });
+		assert.match(codeRow, /^\| code quality \| no data(?! \(judge changed\))/);
+	});
+
+	test('should read no data when the baseline was run before the judge existed', async () => {
+		const before = { C1: clean().map(() => undefined), C2: clean().map(() => undefined) };
+		const { codeRow } = await pair({ baseline: before, candidate: candidateFailingJ2, calibration: calibratedJ2 });
+		assert.match(codeRow, /^\| code quality \| no data/);
+	});
+
+	const CHANGED = [
+		['the model of the baseline reps differs', { baseline: { C1: clean({ model: 'other-model' }), C2: clean({ model: 'other-model' }) } }],
+		['the prompt hash of the baseline reps differs', { baseline: { C1: clean({ promptSha256: 'old' }), C2: clean({ promptSha256: 'old' }) } }],
+		['the schema hash of the baseline reps differs', { baseline: { C1: clean({ schemaSha256: 'old' }), C2: clean({ schemaSha256: 'old' }) } }],
+		[
+			'the model of the candidate reps differs',
+			{ candidate: { C1: failing(['J2'], 6, 6, { model: 'other-model' }), C2: clean({ model: 'other-model' }) } },
+		],
+	];
+	for (const [name, sides] of CHANGED) {
+		test(`should read no data (judge changed) when ${name}`, async () => {
+			const { codeRow } = await pair({ baseline: baselineClean, candidate: candidateFailingJ2, calibration: calibratedJ2, ...sides });
+			assert.match(codeRow, /^\| code quality \| no data \(judge changed\)/);
+		});
+	}
+
+	test('should leave reps without a judge out of the pillar and say no judge 2 when two reps have judge null', async () => {
+		const candidate = { C1: [null, null, ...failing(['J2'], 4, 4)], C2: clean() };
+		const { codeRow } = await pair({ baseline: baselineClean, candidate, calibration: calibratedJ2 });
+		assert.match(codeRow, /^\| code quality \| worse/);
+		assert.match(codeRow, /no judge 2/);
+	});
+
+	test('should print the code line with the label Código and the verdict in Spanish in the terminal summary', async () => {
+		const worse = await pair({ baseline: baselineClean, candidate: candidateFailingJ2, calibration: calibratedJ2 });
+		assert.match(worse.terminalLine, /^Código: .*peor/);
+		assert.doesNotMatch(worse.terminalLine, /worse/);
+	});
+
+	test('should print the informational verdicts of the code pillar in Spanish in the terminal summary', async () => {
+		const plain = await pair({ baseline: baselineClean, candidate: candidateFailingJ2 });
+		const stale = await pair({
+			baseline: baselineClean,
+			candidate: candidateFailingJ2,
+			calibration: calibrationOf({ J2: PASSING }, { promptSha256: 'stale' }),
+		});
+		const changed = await pair({
+			baseline: { C1: clean({ model: 'other-model' }), C2: clean({ model: 'other-model' }) },
+			candidate: candidateFailingJ2,
+			calibration: calibratedJ2,
+		});
+		for (const { terminalLine } of [plain, stale, changed]) {
+			assert.match(terminalLine, /^Código: /);
+			assert.doesNotMatch(terminalLine, /informational|judge changed|no data|stale/);
+		}
+		assert.notEqual(plain.terminalLine, stale.terminalLine);
+	});
+});
+
+describe('judge --calibrate', () => {
+	const BRANCH_FAILS = {
+		1: [[], []],
+		2: [['J2'], ['J2']],
+		3: [
+			['J1', 'J2'],
+			['J1', 'J2'],
+		],
+		4: [['J1', 'J2'], ['J2']],
+	};
+	const LABELS = {
+		1: { J1: true, J2: true, J3: true, J4: true, J5: true },
+		2: { J1: true, J2: false, J3: true, J4: true, J5: true },
+		3: { J1: false, J2: false, J3: true, J4: true, J5: true },
+		4: { J1: false, J2: false, J3: true, J4: true, J5: true },
+	};
+
+	async function calibrate() {
+		const bare = bareRepo();
+		const runId = 'abcdef012345-20260101040000';
+		for (const rep of [1, 2, 3, 4]) pushJudgeRep(bare, runId, 'C1', rep, { rewrite: false, marker: `marker-rep-${rep}` });
+		const labelsFile = join(tempDir('eval-judge-labels-'), 'labels.json');
+		writeFileSync(labelsFile, JSON.stringify([1, 2, 3, 4].map((rep) => ({ branch: `run/${runId}/C1/rep-${rep}`, labels: LABELS[rep] }))));
+		const calibrationFile = join(tempDir('eval-judge-calibration-'), 'calibration.json');
+		const rules = [1, 2, 3, 4].map((rep) => ({
+			match: `marker-rep-${rep}`,
+			replies: BRANCH_FAILS[rep].map((failed) => okReply(criteriaOf(failed))),
+		}));
+		let calls;
+		const printed = await withSilencedStdout(async () => {
+			calls = await withFakeClaude(rules, () =>
+				main(['judge', '--calibrate', labelsFile, '--model', JUDGE_MODEL, '--repo', bare], { calibrationFile }).catch(() => {}),
+			);
+		});
+		return { runId, calls, printed, calibration: existsSync(calibrationFile) ? JSON.parse(readFileSync(calibrationFile, 'utf8')) : {} };
+	}
+
+	test('should run the judge twice per labelled branch with the given model when it calibrates', async () => {
+		const { calls } = await calibrate();
+		assert.equal(calls.length, 8);
+		for (const { argv } of calls) assert.equal(flagValue(argv, '--model'), JUDGE_MODEL);
+		for (const rep of [1, 2, 3, 4]) assert.equal(calls.filter(({ stdin }) => stdin.includes(`marker-rep-${rep}`)).length, 2);
+	});
+
+	test('should write the counts, accuracy and agreement of each criterion and both hashes when it calibrates', async () => {
+		const { calibration } = await calibrate();
+		assert.equal(calibration.promptSha256, PROMPT_SHA);
+		assert.equal(calibration.schemaSha256, SCHEMA_SHA);
+		const { accuracy, agreement, ...j1 } = calibration.J1;
+		assert.deepEqual(j1, { items: 4, yes: 2, no: 2 });
+		assert.ok(Math.abs(accuracy - 0.875) < 0.001, String(accuracy));
+		assert.ok(Math.abs(agreement - 0.75) < 0.001, String(agreement));
+		assert.deepEqual(calibration.J2, { items: 4, yes: 1, no: 3, accuracy: 1, agreement: 1 });
+		for (const id of ['J3', 'J4', 'J5']) assert.deepEqual(calibration[id], { items: 4, yes: 4, no: 0, accuracy: 1, agreement: 1 }, id);
+	});
+
+	test('should print a line per criterion naming the branches it got wrong when it calibrates', async () => {
+		const { printed, runId } = await calibrate();
+		const lineOf = (id) => printed.split('\n').find((line) => new RegExp(`\\b${id}\\b`).test(line)) ?? '';
+		assert.ok(lineOf('J1').includes(`run/${runId}/C1/rep-4`));
+		for (const rep of [1, 2, 3]) assert.ok(!lineOf('J1').includes(`run/${runId}/C1/rep-${rep}`));
+		for (const id of CRITERIA.slice(1)) assert.ok(!lineOf(id).includes(`run/${runId}/C1/`), id);
 	});
 });
