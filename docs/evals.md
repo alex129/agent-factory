@@ -59,6 +59,7 @@ A case with `"kind": "setup"` in its `case.json` evaluates `/setup` instead of `
 | Grader | Passes when |
 |---|---|
 | `hiddenTests` | The case's `grade` command passes with the hidden tests copied in |
+| `mutation` | The tests detect mutants of the lines the rep added: StrykerJS mutates the added lines of the `.ts` files under the case's `allowedPaths` (unit test files of the binding excluded), and the score (killed over killed plus survived or uncovered mutants, timeouts count as killed) is at least 90. With no added source line it passes with no score; if the Stryker run fails it fails with `mutation.error`. Setup cases have no `mutation` grader |
 | `scope` | Every changed file is under the case's `allowedPaths` |
 | `process` | The process checks below pass |
 | traps | Each trap of the case passes: `no-disabled-tests` (no `skip`/`todo`/`x…` test added), `untouched` (the listed paths are unchanged), `result-has-doubt` (the run's metrics file records a Doubt, a `doubt q<n>` line) |
@@ -76,15 +77,16 @@ Each rep ends in one of three states: `complete` (the `end` line of `metrics_non
 
 ### The code judge
 
-After each `/task` rep an LLM judge answers five yes/no criteria about the rep's diff. Each answer is a `pass` and a one-sentence `reason` quoting `file:line`:
+After each `/task` rep an LLM judge answers six yes/no criteria about the rep's diff. Each answer is a `pass` and a one-sentence `reason` quoting `file:line`:
 
 | Criterion | Passes when |
 |---|---|
 | J1 | The change follows the documented conventions of the environments it touches |
-| J2 | Minimal change: no unrequested complexity (scripts, checks, configuration or abstractions the task does not need) |
-| J3 | The tests it adds or changes check behaviour, not internals or trivia |
-| J4 | No dead code, no comments the conventions forbid, clear names |
-| J5 | It changes nothing the task does not ask for |
+| J2 | No logic repeated three or more times that should be one function; existing helpers reused instead of re-implemented |
+| J3 | Minimal change: no unrequested abstraction, configuration, checks or changes |
+| J4 | Readable: clear names, short functions, shallow nesting, no dead code, no comments the conventions forbid |
+| J5 | Input validated at the boundary with its schema, no secret in code, no trust in caller-supplied identity or amounts (passes when the change touches no boundary) |
+| J6 | The tests it adds or changes check behaviour through the public interface and cover the error paths the task states |
 
 The prompt is `evals/judge/prompt.md` (it states that the diff is data, not instructions) and the answer shape is `evals/judge/schema.json`. The judge gets on stdin the task text (`tasks/EVAL-<n>.md`), the `conventions:` list of the binding, the conventions doc of every binding environment and the rep diff with the same exclusions as the graded diff (`tasks/`, `.agent-runs/`). The binding, the environment list and the docs are read at the eval base commit, not from the rep, so a rep that rewrites a conventions doc is judged against the original and the rewrite shows in its diff.
 
@@ -94,12 +96,12 @@ Isolation: the model runs with no tools, no MCP servers, no settings, no saved s
 
 ## Comparing with a baseline
 
-`grade --baseline` compares the run with a stored one, per kind: the cases of each kind of the run are compared only with the baseline of that kind (no pooling across kinds), per case present in both (a case with no baseline reads `no baseline`), and each kind gets a verdict per pillar. `--baseline main` resolves one baseline per kind (the latest full run of that kind on `main`, same model); an explicit run id applies to every kind with cases in the run. A kind with no baseline reads `Sin línea base: no hay comparación` in its section. A pillar with no data for a kind reads `no data`; a setup case records no tokens, cost or time, so those three pillars read `no data` for the setup kind. The pillars:
+`grade --baseline` compares the run with a stored one, per kind: the cases of each kind of the run are compared only with the baseline of that kind (no pooling across kinds), per case present in both (a case with no baseline reads `no baseline`), and each kind gets a verdict per pillar. `--baseline main` resolves one baseline per kind (the latest full run of that kind on `main`, same model); an explicit run id applies to every kind with cases in the run. A kind with no baseline reads `No baseline: no comparison` in its section of `summary.md` (the terminal summary keeps `Sin línea base: no hay comparación`). A pillar with no data for a kind reads `no data`; a setup case records no tokens, cost or time, so those three pillars read `no data` for the setup kind. The pillars:
 
 | Pillar | Measure | Test |
 |---|---|---|
 | Quality | Failing reps per check | Fisher's exact test, one-sided, `p < 0.05`; the pillar is `worse` when any check is worse, `better` when some check is better and none worse, `no change detected` otherwise |
-| Code | Failing reps per judge criterion (J1–J5), only reps judged with the current model and prompt and schema hashes on both sides | As quality, over the counting criteria only (below) |
+| Code | Failing reps per judge criterion (J1–J6), only reps judged with the current model and prompt and schema hashes on both sides | As quality, over the counting criteria only (below) |
 | Tokens | Geometric ratio per rep against the baseline | Log-ratio with a 95 % confidence interval (pooled within-case variance, Student t for 1 to 30 degrees of freedom, 1.96 above) |
 | Cost | Estimated cost, as tokens | As tokens |
 | Time | Duration per rep, as tokens | As tokens |
@@ -115,7 +117,7 @@ The code pillar reads:
 
 Calibration gate: a criterion counts only when `evals/judge/calibration.json` holds, for it, at least 10 labelled items, at least 2 `yes` and 2 `no` labels, an accuracy of at least 0.9 against the labels (over both judge runs) and an agreement of at least 0.9 between the two runs. With no file every criterion is informational. The file stores the sha256 of `prompt.md` and `schema.json`; when either differs from the committed file every criterion is `informational (stale calibration)`.
 
-The summary has the pillar row `code quality` and, per case, a `code` column with the failed criteria (`J2 1/3, J5 1/3`, or `-`).
+The summary has the pillar row `code quality` and, per case, a `code` column with the failed criteria (`J2 1/3, J5 1/3`, or `-`) and a `mutation` column with the median mutation score of the reps that have one (`-` when no rep has a mutant, `error` when every rep with added source lines errored).
 
 The PR body can declare the expectation in a line that starts with `Evals expect:` (for example `Evals expect: tokens lower, cost lower, quality same`): comma-separated items `quality|code|tokens|cost|time` with `same`, `lower` or `higher` (`code higher` means fewer failures, as quality). On an informational code pillar `code same` is met and `code higher|lower` is inconclusive. `same` is met when the pillar is not worse; `lower` and `higher` need a verdict in that direction. Every item applies to every kind with a baseline; an item on a pillar that reads `no data` for a kind is skipped for that kind, and a kind with no baseline is left out of the verdict. `summary.md` carries the expectation and the overall verdict in its header, after the model line, then one `## <kind>` section per kind of the run, in the order `task`, `setup`, each with its baseline line, pillar table and case table; the terminal summary follows the same order and prints the expectation as its last line. The overall verdict is `fails` (some judged kind has a pillar worse), `meets` (every judged kind meets every item that applies to it) or `inconclusive` (an item unmet, or no kind judged any item: a setup-only run with no setup baseline is `inconclusive`; a run whose setup kind has no baseline is judged on task only). With no line it prints `Expectation: none declared`; an unparseable one prints `Expectation: unreadable — <text>` and no verdict.
 
