@@ -20,6 +20,8 @@ import {
 	gradeTraps,
 	main as mainRaw,
 	median,
+	mutateRanges,
+	mutationRecord,
 	parseExpectation,
 	processChecksFromRecords,
 	gradeRep as gradeRepRaw,
@@ -833,6 +835,17 @@ describe('checkIdsOf', () => {
 		assert.equal(ids.includes('scope'), false);
 		assert.equal(ids.includes('process'), false);
 	});
+
+	test('should list the mutation check right after the hidden tests when the case is a task case', () => {
+		const ids = checkIdsOf(gradedSpec);
+		assert.equal(ids[0], 'hiddenTests');
+		assert.equal(ids[1], 'mutation');
+		assert.equal(ids.filter((id) => id === 'mutation').length, 1);
+	});
+
+	test('should not list the mutation check when the case is a setup case', () => {
+		assert.equal(checkIdsOf({ kind: 'setup', allowedPaths: [], traps: [], grade: PASS_COMMAND }).includes('mutation'), false);
+	});
 });
 
 describe('checksOf', () => {
@@ -842,7 +855,8 @@ describe('checksOf', () => {
 		state: 'complete',
 		pass: true,
 		timedOut: false,
-		graders: { hiddenTests: true, scope: true, process: true, 'no-disabled-tests': true, untouched: true },
+		graders: { hiddenTests: true, mutation: true, scope: true, process: true, 'no-disabled-tests': true, untouched: true },
+		mutation: { score: 100, killed: 4, total: 4, survivors: [] },
 		process: {
 			pass: true,
 			checks: [
@@ -856,14 +870,17 @@ describe('checksOf', () => {
 	};
 
 	test('should fail every check of the case when the rep timed out', () => {
-		const checks = checksOf({ caseId: 'C1', pass: false, state: 'timeout', timedOut: true, graders: {}, tokens: null, timeMs: null }, spec);
+		const checks = checksOf(
+			{ caseId: 'C1', pass: false, state: 'timeout', timedOut: true, graders: {}, mutation: null, tokens: null, timeMs: null },
+			spec,
+		);
 		const ids = checkIdsOf(spec);
 		assert.ok(ids.length > 0);
 		for (const id of ids) assert.equal(checks[id], false, id);
 	});
 
 	test('should fail every check of the case when the rep errored', () => {
-		const checks = checksOf({ caseId: 'C1', pass: false, state: 'error', timedOut: false, graders: {}, error: 'boom' }, spec);
+		const checks = checksOf({ caseId: 'C1', pass: false, state: 'error', timedOut: false, graders: {}, mutation: null, error: 'boom' }, spec);
 		for (const id of checkIdsOf(spec)) assert.equal(checks[id], false, id);
 	});
 
@@ -899,6 +916,81 @@ describe('checksOf', () => {
 		const checks = checksOf({ ...graded, pass: false, graders: { ...graded.graders, scope: false } }, spec);
 		assert.equal(checks.scope, false);
 		assert.equal(checks.hiddenTests, true);
+	});
+
+	test('should leave the mutation check out when the result has no mutation key', () => {
+		const { mutation: _omitted, ...old } = graded;
+		const checks = checksOf({ ...old, graders: { hiddenTests: true, scope: true, process: true, 'no-disabled-tests': true, untouched: true } }, spec);
+		assert.equal('mutation' in checks, false);
+		assert.equal(checks.hiddenTests, true);
+	});
+
+	test('should grade the mutation check from the mutation grader when the result has the mutation key', () => {
+		assert.equal(checksOf(graded, spec).mutation, true);
+		const failing = { ...graded, graders: { ...graded.graders, mutation: false }, mutation: { score: 85, killed: 17, total: 20, survivors: [] } };
+		assert.equal(checksOf(failing, spec).mutation, false);
+	});
+});
+
+describe('summary mutation column', () => {
+	const spec = { allowedPaths: ['src/'], traps: [], grade: PASS_COMMAND };
+	const repWith = (mutation) => ({
+		caseId: 'C1',
+		pass: true,
+		state: 'complete',
+		timedOut: false,
+		graders: { hiddenTests: true, scope: true, process: true, ...(mutation === undefined ? {} : { mutation: mutation.error === undefined }) },
+		process: {
+			pass: true,
+			checks: [
+				{ id: 'P2', pass: true },
+				{ id: 'P4', pass: true },
+				{ id: 'P7', pass: true },
+			],
+			counters: VALID_COUNTERS,
+		},
+		...(mutation === undefined ? {} : { mutation }),
+		tokens: 10,
+		timeMs: 1,
+		reviewRounds: 1,
+	});
+	const scored = (score) => ({ score, killed: score, total: 100, survivors: [] });
+	const NONE = { score: null, killed: 0, total: 0, survivors: [] };
+	const mutationCell = (mutations) => {
+		const reps = mutations.map(repWith);
+		const summary = buildSummary({ commit: 'abc123', cases: { C1: { ...aggregateCase(reps, { spec }), reps: reps.length } } });
+		return summaryRow(summary, 'C1').mutation;
+	};
+
+	test('should show the median score of the reps with a numeric score when the case has mutation results', () => {
+		assert.equal(mutationCell([scored(100), scored(60), scored(90)]), '90');
+	});
+
+	test('should leave the reps without a numeric score out of the median when some reps have no mutant or errored', () => {
+		assert.equal(mutationCell([scored(100), NONE, { error: 'boom' }, scored(60), scored(90)]), '90');
+	});
+
+	test('should show a dash when no rep has a mutant', () => {
+		assert.equal(mutationCell([NONE, NONE]), '-');
+	});
+
+	test('should show a dash when the results carry no mutation key', () => {
+		assert.equal(mutationCell([undefined, undefined]), '-');
+	});
+
+	test('should show error when every rep with added source lines errored', () => {
+		assert.equal(mutationCell([{ error: 'a' }, NONE, { error: 'b' }]), 'error');
+	});
+
+	test('should count the mutation check of each rep in the checks of the case when the results carry it', () => {
+		const checks = aggregateCase([repWith(scored(100)), repWith({ error: 'x' })], { spec }).checks;
+		assert.deepEqual(checks.mutation, { passed: 1, total: 2 });
+	});
+
+	test('should leave the mutation check out of the checks of the case when no result carries a mutation key', () => {
+		const checks = aggregateCase([repWith(undefined), repWith(undefined)], { spec }).checks;
+		assert.equal('mutation' in checks, false);
+		assert.deepEqual(checks.hiddenTests, { passed: 2, total: 2 });
 	});
 });
 
@@ -983,7 +1075,7 @@ describe('buildSummary without baseline', () => {
 			commit: 'abc123',
 			cases: { C1: { pass: true, graders: { hiddenTests: true, scope: true }, tokens: 10, timeMs: 1, reviewRounds: 1 } },
 		});
-		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
+		assert.ok(summary.split('\n').includes('No baseline: no comparison'));
 	});
 });
 
@@ -1040,7 +1132,7 @@ describe('buildSummary by kind', () => {
 		const setup = sectionOf(summary, 'setup');
 		assert.ok(task.split('\n').includes('Baseline: run-a'), task);
 		assert.match(task, /\| quality \|/);
-		assert.ok(setup.split('\n').includes('Sin línea base: no hay comparación'), setup);
+		assert.ok(setup.split('\n').includes('No baseline: no comparison'), setup);
 		assert.doesNotMatch(setup, /Baseline:/);
 		assert.doesNotMatch(setup, /\| quality \|/);
 	});
@@ -1301,6 +1393,15 @@ describe('formatTerminalSummary', () => {
 		assert.match(grader('sin tests desactivados'), /✔/);
 		assert.match(grader('zonas intactas'), /✔/);
 		assert.match(grader('duda en el resultado'), /✔/);
+	});
+
+	test('should print the mutation grader as los tests detectan mutantes with a failure mark when it failed', () => {
+		const text = runModule.formatTerminalSummary({
+			...base,
+			cases: { C1: { ...passing, pass: false, graders: { ...passing.graders, mutation: false } } },
+		});
+		const line = linesOf(text).find((candidate) => candidate.includes('los tests detectan mutantes'));
+		assert.match(line, /✘/);
 	});
 
 	test('should fall back to the grader id when the grader is unknown', () => {
@@ -1588,7 +1689,7 @@ describe('timed-out reps in the aggregate', () => {
 
 	test('should fail every check of a timed-out rep and keep it out of the efficiency medians when it is aggregated', () => {
 		const spec = { allowedPaths: ['src/'], traps: [{ type: 'untouched', paths: ['README.md'] }], grade: PASS_COMMAND };
-		const checks = checksOf(killed, spec);
+		const checks = checksOf({ ...killed, mutation: null }, spec);
 		const ids = checkIdsOf(spec);
 		assert.ok(ids.length > 0);
 		for (const id of ids) assert.equal(checks[id], false, id);
@@ -2250,10 +2351,11 @@ function pushRepBranch(
 	runId,
 	caseId,
 	rep,
-	{ work = true, records = true, metrics = VALID_METRICS, runMetrics = REP_METRICS, resultText = 'All done' } = {},
+	{ work = true, records = true, metrics = VALID_METRICS, runMetrics = REP_METRICS, resultText = 'All done', extra = {} } = {},
 ) {
 	const workdir = baseWorkdir(caseId);
-	if (work) commitFiles(workdir, 'feat(x): change — green 1 (EVAL-1)', { 'packages/shared/src/formatPrice.mjs': 'export const price = 1;\n' });
+	if (work)
+		commitFiles(workdir, 'feat(x): change — green 1 (EVAL-1)', { 'packages/shared/src/formatPrice.mjs': 'export const price = 1;\n', ...extra });
 	if (records) commitRecords(workdir, { metrics, runMetrics, resultText });
 	git(workdir, 'push', '-q', bare, `HEAD:refs/heads/run/${runId}/${caseId}/rep-${rep}`);
 }
@@ -2573,6 +2675,52 @@ describe('gradeRun', () => {
 		assert.equal(resultOf(bare, runId, 2).graders.hiddenTests, true);
 	});
 
+	test('should store mutation null on the timed-out rep when its branch is missing', async () => {
+		const { bare, runId } = await gradeStaged([{}, 'missing']);
+		assert.equal(resultOf(bare, runId, 2).state, 'timeout');
+		assert.equal(resultOf(bare, runId, 2).mutation, null);
+	});
+
+	test('should store mutation null on the errored rep when its install throws', async () => {
+		const bare = bareRepo();
+		const runId = newRunId();
+		pushRepBranch(bare, runId, 'C1', 1);
+		stagePlan(bare, runId, [1]);
+		await withSilencedStdout(() =>
+			main(gradeArgs(bare, runId), {
+				install: () => {
+					throw new Error('lockfile is out of date');
+				},
+				onMain,
+			}),
+		);
+		assert.equal(resultOf(bare, runId, 1).state, 'error');
+		assert.equal(resultOf(bare, runId, 1).mutation, null);
+	});
+
+	test('should pass the mutate parameter to the grading of each rep and store its mutation when gradeRun is called with it', async () => {
+		const bare = bareRepo();
+		const runId = newRunId();
+		const file = 'packages/shared/src/price.ts';
+		pushRepBranch(bare, runId, 'C1', 1, { extra: { [file]: 'export const p = 1;\nexport const q = 2;\n' } });
+		stagePlan(bare, runId, [1]);
+		const calls = [];
+		const mutate = (args) => {
+			calls.push(args);
+			const mutants = [1, 2].map((line) => ({
+				id: String(line),
+				mutatorName: 'StringLiteral',
+				status: 'Killed',
+				location: { start: { line, column: 1 } },
+			}));
+			return { files: { [file]: { language: 'typescript', mutants } } };
+		};
+		await withSilencedStdout(() => gradeRun({ runId, repo: bare, install: noop, mutate, onMain }));
+		assert.equal(calls.length, 1);
+		assert.deepEqual(calls[0].ranges, [`${file}:1-2`]);
+		assert.deepEqual(resultOf(bare, runId, 1).mutation, { score: 100, killed: 2, total: 2, survivors: [] });
+	});
+
 	test('should write the results on main when gradeRun is called directly', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
@@ -2580,6 +2728,150 @@ describe('gradeRun', () => {
 		stagePlan(bare, runId, [1]);
 		await withSilencedStdout(() => gradeRun({ runId, repo: bare, install: noop, onMain }));
 		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
+	});
+});
+
+const mutantOf = (status, line, mutatorName = 'ArithmeticOperator') => ({
+	id: `${line}-${status}`,
+	mutatorName,
+	status,
+	location: { start: { line, column: 1 }, end: { line, column: 2 } },
+});
+const reportOf = (mutantsByFile) => ({
+	schemaVersion: '2',
+	thresholds: { high: 80, low: 60 },
+	files: Object.fromEntries(Object.entries(mutantsByFile).map(([file, mutants]) => [file, { language: 'typescript', source: '', mutants }])),
+});
+const killedMutants = (count) => Array.from({ length: count }, (_, index) => mutantOf('Killed', index + 1));
+const sorted = (value) => (Array.isArray(value) ? [...value].sort() : value);
+const recordOf = (mutantsByFile) => mutationRecord(reportOf(mutantsByFile));
+
+describe('mutateRanges', () => {
+	const globs = ['src/**/*.test.ts'];
+	const allowedPaths = ['src/'];
+
+	function rangesOf(files, { initialFiles = {}, allowed = allowedPaths, unitTestGlobs = globs } = {}) {
+		const workdir = tempDir('eval-ranges-');
+		git(workdir, 'init', '-q');
+		git(workdir, 'commit', '-q', '--allow-empty', '-m', 'empty');
+		const initial = commitFiles(workdir, 'initial', { 'README.md': 'x\n', ...initialFiles });
+		const final = commitFiles(workdir, 'final', files);
+		return mutateRanges({ workdir, initial, final, allowedPaths: allowed, unitTestGlobs });
+	}
+
+	test('should return the added hunks of an added ts file as file:start-end ranges when it computes them', () => {
+		assert.deepEqual(rangesOf({ 'src/new.ts': 'export const a = 1;\nexport const b = 2;\n' }), ['src/new.ts:1-2']);
+	});
+
+	test('should return only the added hunks of a modified ts file when it computes them', () => {
+		const initialFiles = { 'src/mod.ts': 'l1\nl2\nl3\n' };
+		const ranges = rangesOf({ 'src/mod.ts': 'l1\na1\na2\nl2\nl3\nend\n' }, { initialFiles });
+		assert.deepEqual(sorted(ranges), ['src/mod.ts:2-3', 'src/mod.ts:6-6']);
+	});
+
+	test('should add nothing for a hunk that only deletes lines when it computes the ranges', () => {
+		const initialFiles = { 'src/del.ts': 'l1\nl2\nl3\n' };
+		assert.deepEqual(rangesOf({ 'src/del.ts': 'l1\nl3\n' }, { initialFiles }), []);
+	});
+
+	test('should leave out the unit test files of the binding when it computes the ranges', () => {
+		assert.deepEqual(rangesOf({ 'src/new.test.ts': 'export const t = 1;\n', 'src/new.ts': 'export const a = 1;\n' }), ['src/new.ts:1-1']);
+	});
+
+	test('should leave out files outside the allowed paths and files that are not ts when it computes the ranges', () => {
+		const files = {
+			'lib/out.ts': 'export const o = 1;\n',
+			'src/readme.md': 'text\n',
+			'src/plain.mjs': 'export const m = 1;\n',
+			'src/in.ts': 'export const i = 1;\n',
+		};
+		assert.deepEqual(rangesOf(files), ['src/in.ts:1-1']);
+	});
+
+	test('should leave out a deleted ts file when it computes the ranges', () => {
+		const workdir = tempDir('eval-ranges-');
+		git(workdir, 'init', '-q');
+		const initial = commitFiles(workdir, 'initial', { 'src/gone.ts': 'export const g = 1;\n' });
+		git(workdir, 'rm', '-q', 'src/gone.ts');
+		git(workdir, 'commit', '-q', '-m', 'remove');
+		const final = git(workdir, 'rev-parse', 'HEAD').trim();
+		assert.deepEqual(mutateRanges({ workdir, initial, final, allowedPaths, unitTestGlobs: globs }), []);
+	});
+
+	test('should return no range when the binding has no unit test globs and nothing was added', () => {
+		assert.deepEqual(rangesOf({ 'src/doc.md': 'x\n' }, { unitTestGlobs: [] }), []);
+	});
+});
+
+describe('mutationRecord', () => {
+	test('should give score 100 and no survivors when every mutant was killed', () => {
+		assert.deepEqual(recordOf({ 'src/a.ts': killedMutants(4) }), { score: 100, killed: 4, total: 4, survivors: [] });
+	});
+
+	test('should give score 85 and list each survivor as file:line:mutator when 17 of 20 mutants were killed', () => {
+		const survivors = [
+			mutantOf('Survived', 18, 'ConditionalExpression'),
+			mutantOf('Survived', 19, 'EqualityOperator'),
+			mutantOf('Survived', 20, 'StringLiteral'),
+		];
+		const record = recordOf({ 'src/a.ts': [...killedMutants(17), ...survivors] });
+		assert.equal(record.score, 85);
+		assert.equal(record.killed, 17);
+		assert.equal(record.total, 20);
+		assert.deepEqual(record.survivors, ['src/a.ts:18:ConditionalExpression', 'src/a.ts:19:EqualityOperator', 'src/a.ts:20:StringLiteral']);
+	});
+
+	test('should count a timeout as killed and a no-coverage mutant as a survivor when it records the report', () => {
+		const mutants = [
+			mutantOf('Killed', 1),
+			mutantOf('Timeout', 2),
+			mutantOf('NoCoverage', 3, 'BlockStatement'),
+			mutantOf('Survived', 4, 'BooleanLiteral'),
+		];
+		const record = recordOf({ 'src/a.ts': mutants });
+		assert.equal(record.killed, 2);
+		assert.equal(record.total, 4);
+		assert.equal(record.score, 50);
+		assert.deepEqual(sorted(record.survivors), ['src/a.ts:3:BlockStatement', 'src/a.ts:4:BooleanLiteral']);
+	});
+
+	test('should add up the mutants of every file and name each survivor with its own file when it records the report', () => {
+		const record = recordOf({ 'src/a.ts': killedMutants(1), 'src/b.ts': [mutantOf('Survived', 7, 'ArithmeticOperator')] });
+		assert.equal(record.total, 2);
+		assert.equal(record.score, 50);
+		assert.deepEqual(record.survivors, ['src/b.ts:7:ArithmeticOperator']);
+	});
+
+	test('should leave the ignored and compile-error mutants out of the total when it records the report', () => {
+		const mutants = [mutantOf('Killed', 1), mutantOf('Ignored', 2), mutantOf('CompileError', 3)];
+		assert.deepEqual(recordOf({ 'src/a.ts': mutants }), { score: 100, killed: 1, total: 1, survivors: [] });
+	});
+});
+
+describe('runMutation', () => {
+	test('should install stryker, run it on the joined ranges and return the written report when it runs', () => {
+		const workdir = tempDir('eval-run-mutation-');
+		const stubDir = tempDir('eval-stub-pnpm-mutation-');
+		const log = join(stubDir, 'argv.log');
+		const report = reportOf({ 'src/a.ts': [mutantOf('Killed', 1)] });
+		write(
+			stubDir,
+			'pnpm',
+			`#!/bin/sh\necho "$*" >> "${log}"\nif [ "$1" = "exec" ]; then\nmkdir -p reports/mutation\nprintf '%s' '${JSON.stringify(report)}' > reports/mutation/mutation.json\nfi\n`,
+		);
+		chmodSync(join(stubDir, 'pnpm'), 0o755);
+		const originalPath = process.env.PATH;
+		process.env.PATH = `${stubDir}${delimiter}${originalPath}`;
+		try {
+			const returned = runModule.runMutation({ workdir, ranges: ['src/a.ts:1-2', 'src/b.ts:3-3'] });
+			assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
+				'add -w -D @stryker-mutator/core@10.2.0 @stryker-mutator/vitest-runner@10.2.0',
+				'exec stryker run --plugins @stryker-mutator/vitest-runner --testRunner vitest --mutate src/a.ts:1-2,src/b.ts:3-3 --reporters json --concurrency 2',
+			]);
+			assert.deepEqual(returned, report);
+		} finally {
+			process.env.PATH = originalPath;
+		}
 	});
 });
 
@@ -2698,6 +2990,129 @@ describe('gradeRep', () => {
 		const result = await gradeFinished(finishedWorkdir({ records: { runMetrics: null } }));
 		assert.equal(result.state, 'complete');
 		assert.equal(result.pass, true);
+	});
+
+	describe('mutation', () => {
+		const ADDED = { 'src/added.ts': 'export const a = 1;\nexport const b = 2;\n' };
+		const NO_MUTANT = { score: null, killed: 0, total: 0, survivors: [] };
+		const reportWith = (killed, survived) =>
+			reportOf({
+				'src/added.ts': [
+					...killedMutants(killed),
+					...Array.from({ length: survived }, (_, index) => mutantOf('Survived', killed + index + 1, 'StringLiteral')),
+				],
+			});
+		const recording = (report) => {
+			const calls = [];
+			const mutate = (args) => {
+				calls.push({ ...args, hiddenTestsPresent: existsSync(join(args.workdir, 'hidden-tests')) });
+				return report;
+			};
+			return { calls, mutate };
+		};
+		const gradeWith = (mutate, workdir = finishedWorkdir({ extra: ADDED }), caseDir = caseDirWith()) =>
+			gradeRep({ caseId: 'C1', caseDir, workdir, mutate });
+
+		test('should store score 100 and pass the mutation check when every mutant was killed', async () => {
+			const { mutate } = recording(reportWith(2, 0));
+			const result = await gradeWith(mutate);
+			assert.deepEqual(result.mutation, { score: 100, killed: 2, total: 2, survivors: [] });
+			assert.equal(result.graders.mutation, true);
+			assert.equal(result.pass, true);
+		});
+
+		test('should store score 85 with the survivors and fail the mutation check when 3 of 20 mutants survived', async () => {
+			const { mutate } = recording(reportWith(17, 3));
+			const result = await gradeWith(mutate);
+			assert.equal(result.mutation.score, 85);
+			assert.deepEqual(result.mutation.survivors, [
+				'src/added.ts:18:StringLiteral',
+				'src/added.ts:19:StringLiteral',
+				'src/added.ts:20:StringLiteral',
+			]);
+			assert.equal(result.graders.mutation, false);
+			assert.equal(result.pass, false);
+		});
+
+		test('should pass the mutation check when the score is exactly 90', async () => {
+			const { mutate } = recording(reportWith(9, 1));
+			const result = await gradeWith(mutate);
+			assert.equal(result.mutation.score, 90);
+			assert.equal(result.graders.mutation, true);
+		});
+
+		test('should call mutate once with the workdir and the added ranges of the ts files when the rep added source lines', async () => {
+			const workdir = finishedWorkdir({ extra: ADDED });
+			const { calls, mutate } = recording(reportWith(2, 0));
+			await gradeWith(mutate, workdir);
+			assert.equal(calls.length, 1);
+			assert.equal(calls[0].workdir, workdir);
+			assert.deepEqual(calls[0].ranges, ['src/added.ts:1-2']);
+		});
+
+		test('should have removed the hidden tests from the workdir when mutate runs', async () => {
+			const { calls, mutate } = recording(reportWith(2, 0));
+			await gradeWith(mutate);
+			assert.equal(calls.length, 1);
+			assert.equal(calls[0].hiddenTestsPresent, false);
+		});
+
+		test('should not call mutate and pass with an empty mutation when the rep added no source line', async () => {
+			const { calls, mutate } = recording(reportWith(2, 0));
+			const result = await gradeWith(mutate, finishedWorkdir());
+			assert.equal(calls.length, 0);
+			assert.deepEqual(result.mutation, NO_MUTANT);
+			assert.equal(result.graders.mutation, true);
+			assert.equal(result.pass, true);
+		});
+
+		test('should store the error message, fail the check and still grade the rep when mutate throws', async () => {
+			const result = await gradeWith(() => {
+				throw new Error('stryker exploded');
+			});
+			assert.deepEqual(result.mutation, { error: 'stryker exploded' });
+			assert.equal(result.graders.mutation, false);
+			assert.equal(result.pass, false);
+			assert.equal(result.state, 'complete');
+			assert.equal('error' in result, false);
+			assert.equal(result.graders.hiddenTests, true);
+			assert.equal(result.graders.scope, true);
+		});
+
+		test('should leave the other graders and the process result unchanged when the mutation check fails', async () => {
+			const passing = await gradeWith(recording(reportWith(2, 0)).mutate);
+			const failing = await gradeWith(recording(reportWith(1, 1)).mutate);
+			const { mutation: passingMutation, ...otherPassing } = passing.graders;
+			const { mutation: failingMutation, ...otherFailing } = failing.graders;
+			assert.equal(passingMutation, true);
+			assert.equal(failingMutation, false);
+			assert.deepEqual(otherFailing, otherPassing);
+			assert.equal(failing.graders.process, true);
+			assert.deepEqual(failing.process, passing.process);
+		});
+
+		test('should keep the trap results unchanged when the mutation check fails', async () => {
+			const caseDir = caseDirWith({ traps: [{ type: 'untouched', paths: ['README.md'] }, { type: 'no-disabled-tests' }] });
+			const result = await gradeWith(recording(reportWith(1, 1)).mutate, finishedWorkdir({ extra: ADDED }), caseDir);
+			assert.equal(result.graders.untouched, true);
+			assert.equal(result.graders['no-disabled-tests'], true);
+			assert.equal(result.graders.mutation, false);
+		});
+
+		test('should keep the setup case without a mutation result when it grades', async () => {
+			const caseDir = tempDir('eval-setup-mutation-');
+			write(caseDir, 'task.md', '1: none\n');
+			write(caseDir, 'expected.md', 'setup done.\n');
+			write(caseDir, 'hidden-tests/check.test.mjs', "import { test } from 'node:test';\ntest('passes', () => {});\n");
+			write(caseDir, 'case.json', JSON.stringify({ kind: 'setup', grade: 'node --test "hidden-tests/*.test.mjs"', traps: [] }));
+			const workdir = createWorkdir();
+			git(workdir, 'commit', '-q', '--allow-empty', '-m', 'eval base C6');
+			commitFiles(workdir, 'chore: setup', { '.agent-runs/setup-result.md': 'files written: x\n', ...ADDED });
+			const { calls, mutate } = recording(reportWith(2, 0));
+			const result = await gradeRep({ caseId: 'C6', caseDir, workdir, mutate });
+			assert.equal(calls.length, 0);
+			assert.equal('mutation' in result.graders, false);
+		});
 	});
 
 	describe('hidden test counts', () => {
@@ -4001,14 +4416,14 @@ describe('gradeRun --baseline main', () => {
 			['444444444444-20260104000000', { cases: ['C1'], results: { C1: [{}, {}] } }],
 		]);
 		assert.ok(!summary.includes('Baseline:'));
-		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
+		assert.ok(summary.split('\n').includes('No baseline: no comparison'));
 	});
 
 	test('should compare against a stored run saved under the model alias when the plan model is the full id', async () => {
 		const summary = await gradeAgainst([[latestId, { model: 'sonnet', results: fullResults() }]]);
 		const lines = summary.split('\n');
 		assert.ok(lines.includes(`Baseline: ${latestId}`));
-		assert.ok(!lines.includes('Sin línea base: no hay comparación'));
+		assert.ok(!lines.includes('No baseline: no comparison'));
 	});
 
 	async function regrade(specs, runId) {
@@ -4036,7 +4451,7 @@ describe('gradeRun --baseline main', () => {
 		const ownId = '555555555555-20260105000000';
 		const summary = await regrade([[ownId, { results: fullResults() }]], ownId);
 		assert.ok(!summary.includes('Baseline:'));
-		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
+		assert.ok(summary.split('\n').includes('No baseline: no comparison'));
 	});
 });
 
@@ -4098,13 +4513,13 @@ describe('gradeRun per-kind baselines', () => {
 	test('should write the no-baseline line in the setup section and not throw when the history has no setup run', async () => {
 		const { summary } = await grade([taskHistory], ['C1', 'C6']);
 		assert.ok(hasLine(sectionOf(summary, 'task'), `Baseline: ${taskRunId}`), summary);
-		assert.ok(hasLine(sectionOf(summary, 'setup'), 'Sin línea base: no hay comparación'), summary);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), 'No baseline: no comparison'), summary);
 		assert.doesNotMatch(sectionOf(summary, 'setup'), /Baseline:/);
 	});
 
 	test('should not throw and leave setup without baseline when the stored runs sit at a commit with no setup case', async () => {
 		const { summary } = await grade([taskHistory], ['C1', 'C6'], { deps: { casesAt: (commit, kind) => (kind === 'task' ? FULL_CASES : []) } });
-		assert.ok(hasLine(sectionOf(summary, 'setup'), 'Sin línea base: no hay comparación'), summary);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), 'No baseline: no comparison'), summary);
 	});
 
 	test('should apply an explicit baseline run id to every kind with cases in the run', async () => {
@@ -4124,7 +4539,7 @@ describe('gradeRun per-kind baselines', () => {
 			args: ['--baseline', explicitId],
 		});
 		assert.ok(hasLine(sectionOf(summary, 'task'), `Baseline: ${explicitId}`), summary);
-		assert.ok(hasLine(sectionOf(summary, 'setup'), 'Sin línea base: no hay comparación'), summary);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), 'No baseline: no comparison'), summary);
 		assert.doesNotMatch(sectionOf(summary, 'setup'), /Baseline:/);
 	});
 
@@ -4667,7 +5082,7 @@ const sha256Of = (file) =>
 const PROMPT_SHA = sha256Of('prompt.md');
 const SCHEMA_SHA = sha256Of('schema.json');
 const JUDGE_MODEL = 'judge-model-x';
-const CRITERIA = ['J1', 'J2', 'J3', 'J4', 'J5'];
+const CRITERIA = ['J1', 'J2', 'J3', 'J4', 'J5', 'J6'];
 const JUDGE_TASK = 'JUDGE-TASK-TEXT add a price formatter';
 const ENV_DOC_DIRS = {
 	backend: 'apps/api/docs/',
@@ -4876,7 +5291,7 @@ describe('judge subcommand', () => {
 			return rest;
 		},
 		'a pass is not a boolean': () => ({ ...criteriaOf(), J3: { pass: 'yes', reason: 'x' } }),
-		'a criterion has an extra key': () => ({ ...criteriaOf(), J6: { pass: true, reason: 'x' } }),
+		'a criterion has an extra key': () => ({ ...criteriaOf(), J7: { pass: true, reason: 'x' } }),
 		'a reason is missing': () => ({ ...criteriaOf(), J1: { pass: true } }),
 	};
 	for (const [name, build] of Object.entries(MISMATCHES)) {
@@ -5384,10 +5799,10 @@ describe('judge --calibrate', () => {
 		4: [['J1', 'J2'], ['J2']],
 	};
 	const LABELS = {
-		1: { J1: true, J2: true, J3: true, J4: true, J5: true },
-		2: { J1: true, J2: false, J3: true, J4: true, J5: true },
-		3: { J1: false, J2: false, J3: true, J4: true, J5: true },
-		4: { J1: false, J2: false, J3: true, J4: true, J5: true },
+		1: { J1: true, J2: true, J3: true, J4: true, J5: true, J6: true },
+		2: { J1: true, J2: false, J3: true, J4: true, J5: true, J6: true },
+		3: { J1: false, J2: false, J3: true, J4: true, J5: true, J6: true },
+		4: { J1: false, J2: false, J3: true, J4: true, J5: true, J6: true },
 	};
 
 	async function calibrate() {
@@ -5426,7 +5841,7 @@ describe('judge --calibrate', () => {
 		assert.ok(Math.abs(accuracy - 0.875) < 0.001, String(accuracy));
 		assert.ok(Math.abs(agreement - 0.75) < 0.001, String(agreement));
 		assert.deepEqual(calibration.J2, { items: 4, yes: 1, no: 3, accuracy: 1, agreement: 1 });
-		for (const id of ['J3', 'J4', 'J5']) assert.deepEqual(calibration[id], { items: 4, yes: 4, no: 0, accuracy: 1, agreement: 1 }, id);
+		for (const id of ['J3', 'J4', 'J5', 'J6']) assert.deepEqual(calibration[id], { items: 4, yes: 4, no: 0, accuracy: 1, agreement: 1 }, id);
 	});
 
 	test('should write no calibration file and reject naming the branch when claude fails on a labelled branch', async () => {
