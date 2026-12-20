@@ -81,7 +81,7 @@ otherwise.]
 - Proposed fix and any design decisions already agreed with the user
 - Reference implementations: places in the codebase where the desired
   behavior is already done right (file:line)
-- Anything that saves the implementer from re-investigating from scratch
+- Anything that saves the developer from re-investigating from scratch
 
 [When a plan exists (from `explore`), end the description with the
 `+++ Agent notes` block of the technical issue below, in place of `## Technical Notes`.]
@@ -111,7 +111,7 @@ Convention changes: <path>[, <path>]   (only when a task edits a protected path:
 
 ### Tasks
 1. <task, with the exact paths it touches>
-2. <test task, marked `(test-writer)`, with its test file path>
+2. <test task, marked `(test)`, with its test file path>
 
 - Motion: <copied from the exploration's group; UI groups only>
 - Design: <copied from the exploration's group; design groups only>
@@ -136,7 +136,7 @@ The business-language rule below does not apply to a technical issue, and it nee
 **Rules for writing:**
 - Write in **business language**, NOT technical (no file names, no hook names, no component names)
   - Exception: the `## Technical Notes` section is the ONE place for technical detail — file paths, line numbers, hooks, components, commits. Keep all of it there and out of the other sections.
-- `## Technical Notes` must come from real prior investigation — never speculate to fill it. No investigation → no section, so the implementer knows to investigate from scratch.
+- `## Technical Notes` must come from real prior investigation — never speculate to fill it. No investigation → no section, so the developer knows to investigate from scratch.
 - `## Acceptance Criteria` is mandatory for an issue that changes user-visible behaviour: one Gherkin `Scenario` per behaviour, each with `Given` / `When` / `Then`, in business language, a decision with an observable effect (billing, permissions, state, limit) included. For any other issue (a dependency bump, a refactor) it is optional.
 - Focus on **WHAT and WHY**, not HOW
 - Ask for the minimum, per the `## Simplicity` rule of the project instructions; when a standard tool covers the idea, name it in the issue

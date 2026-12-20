@@ -18,7 +18,7 @@ The cases:
 
 | Case | Task | Exercises |
 |---|---|---|
-| C1 | Prices show the wrong number of decimals | A shared-package fix; the red phase is exempt |
+| C1 | Prices show the wrong number of decimals | A shared-package fix |
 | C2 | Low stock endpoint | A feature across a shared package and the API |
 | C3 | Stock label on the product row | A web-only change |
 | C4 | Red test in the API | A failing test that must be fixed without editing the test; the red phase is exempt |
