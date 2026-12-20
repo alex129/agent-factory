@@ -52,7 +52,7 @@ const TRANSFER_LONG_OPTIONS = {
 	},
 	mv: { ...SHARED_LONG_OPTIONS, exchange: 'flag', 'no-copy': 'flag' },
 };
-const GIT_FILE_RESTORERS = new Set(['checkout', 'restore']);
+const GIT_FILE_RESTORERS = new Set(['checkout', 'restore', 'rm', 'mv']);
 const IN_PLACE = /^(-[A-Za-z]*i|--in-place)/;
 const SED_SCRIPT_OPTION = /^(?:-[^-]*[ef]|--expression|--file)/;
 const SHORT_CLUSTER = /^-[^-]/;

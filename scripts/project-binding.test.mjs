@@ -2841,6 +2841,15 @@ describe('migrateBindingText', () => {
 		assert.ok(!changes.some((line) => line.startsWith('moved')), JSON.stringify(changes));
 	});
 
+	test('should leave a role_batch_skills section in place when one of its batch values is not a list', () => {
+		for (const artifact of [null, 'explore']) {
+			const original = { role_batch_skills: { implementer: { artifact } } };
+			const { binding, changes } = migrateRoles(original);
+			assert.deepEqual(binding.role_batch_skills, original.role_batch_skills);
+			assert.ok(!changes.some((line) => line.startsWith('moved')), JSON.stringify(changes));
+		}
+	});
+
 	test('should leave the old key in place and report no move when the existing developer key is malformed', () => {
 		const original = {
 			role_skills: { developer: 'not-a-list', implementer: ['a'] },

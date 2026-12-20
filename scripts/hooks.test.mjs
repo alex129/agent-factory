@@ -1419,6 +1419,25 @@ test('block-test-writes should block a Bash write, rm and mv of a locked file wh
 	}
 });
 
+test('block-test-writes should block a command that may reach a locked file or a lock file through a directory, a pathspec, a glob or git', () => {
+	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
+	const commands = [
+		'rm -r scripts',
+		'mv scripts old',
+		'git checkout HEAD~1 -- scripts/',
+		'cp /tmp/locked.test.mjs scripts/',
+		'cp -t scripts /tmp/locked.test.mjs',
+		'rm -r .agent-runs',
+		'rm .agent-runs/red-lock_c*',
+		'git rm scripts/locked.test.mjs',
+		'git mv scripts/locked.test.mjs scripts/x.mjs',
+	];
+	for (const command of commands) assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
+	for (const command of ['cp /tmp/a.txt scripts/', 'rm -r build', `git rm ${UNLOCKED_TEST_FILE}`, `cp /tmp/a.txt ${UNLOCKED_TEST_FILE}`]) {
+		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), ALLOW, command);
+	}
+});
+
 test('block-test-writes should block a patch that touches a locked file when its header names it', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	assertWithEnv(env, TEST_WRITES_HOOK, patch(updatePatch(LOCKED_FILES[0])), BLOCK, 'update patch');

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { projectRoot } from './project-root.mjs';
 import { isNonEmptyString, readings, realPath, UNRESOLVED_TARGET, writeTargets } from './write-targets.mjs';
@@ -34,12 +34,59 @@ function lockedPaths(root, locks) {
 	return paths;
 }
 
-function rejection({ path, directories }, cwd, { root, locked }) {
+const GLOB = /[*?[]/;
+
+function ancestors(path) {
+	const chain = [];
+	let current = dirname(path);
+	while (!chain.includes(current)) {
+		chain.push(current);
+		current = dirname(current);
+	}
+	return chain;
+}
+
+function matcher(candidate) {
+	if (!GLOB.test(candidate)) return (path) => path === candidate;
+	try {
+		const source = candidate
+			.replace(/[.+^${}()|\\]/g, '\\$&')
+			.replace(/\*/g, '.*')
+			.replace(/\?/g, '.');
+		const pattern = new RegExp(`^${source}$`);
+		return (path) => pattern.test(path);
+	} catch {
+		return () => true;
+	}
+}
+
+function reaches(candidate, wholeDirectory, paths) {
+	const matches = matcher(candidate);
+	return [...paths].some((path) => matches(path) || (wholeDirectory && ancestors(path).some(matches)));
+}
+
+function isDirectory(path) {
+	try {
+		return statSync(path).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
+function rejection(target, cwd, { root, locked, locks }) {
+	const { path, directories, wholeDirectory, directory, sources = [], recursive, parents } = target;
 	const reached = readings(path, directories, cwd);
 	if (reached === undefined) return UNRESOLVED_TARGET;
 	const real = reached.map(realPath);
-	if (real.some((reading) => LOCK_FILE_NAME.test(basename(reading)) && dirname(reading) === join(root, RUNS_DIRECTORY))) return LOCK_WRITE;
-	return real.some((reading) => locked.has(reading)) ? LOCKED_FILE : undefined;
+	const runs = join(root, RUNS_DIRECTORY);
+	const copied = real
+		.filter((reading) => directory || isDirectory(reading))
+		.flatMap((reading) => sources.map((source) => ({ candidate: join(reading, parents ? source : basename(source)), whole: recursive })));
+	const candidates = [...real.map((candidate) => ({ candidate, whole: wholeDirectory })), ...copied];
+	const resolved = candidates.map(({ candidate, whole }) => ({ candidate: realPath(resolve(cwd, candidate)), whole }));
+	if (real.some((reading) => LOCK_FILE_NAME.test(basename(reading)) && dirname(reading) === runs)) return LOCK_WRITE;
+	if (resolved.some(({ candidate, whole }) => reaches(candidate, whole, locks))) return LOCK_WRITE;
+	return resolved.some(({ candidate, whole }) => reaches(candidate, whole, locked)) ? LOCKED_FILE : undefined;
 }
 
 function run() {
@@ -47,7 +94,7 @@ function run() {
 	const root = realpathSync(projectRoot(payload, process.env));
 	const locks = lockFiles(root);
 	if (locks.length === 0) return;
-	const context = { root, locked: lockedPaths(root, locks) };
+	const context = { root, locked: lockedPaths(root, locks), locks: new Set(locks.map(realPath)) };
 	const cwd = isNonEmptyString(payload?.cwd) ? payload.cwd : root;
 	const rejected = writeTargets(payload?.tool_input ?? {})
 		.map((target) => ({ path: target.path, reason: rejection(target, cwd, context) }))

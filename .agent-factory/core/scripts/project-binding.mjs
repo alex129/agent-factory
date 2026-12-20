@@ -556,7 +556,10 @@ function migrateRoleKeys(doc, changes) {
 			if (!section.has(retired)) continue;
 			const incoming = section.get(retired)?.toJSON?.();
 			const current = section.has(MERGED_ROLE) ? section.get(MERGED_ROLE)?.toJSON?.() : batches ? {} : [];
-			const wellShaped = (value) => (batches ? value !== null && typeof value === 'object' && !Array.isArray(value) : Array.isArray(value));
+			const wellShaped = (value) =>
+				batches
+					? value !== null && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every(Array.isArray)
+					: Array.isArray(value);
 			if (!wellShaped(incoming) || !wellShaped(current)) continue;
 			section.set(MERGED_ROLE, doc.createNode(mergedRole(current, incoming, batches)));
 			section.delete(retired);
