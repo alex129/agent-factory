@@ -76,15 +76,16 @@ Each rep ends in one of three states: `complete` (the `end` line of `metrics_non
 
 ### The code judge
 
-After each `/task` rep an LLM judge answers five yes/no criteria about the rep's diff. Each answer is a `pass` and a one-sentence `reason` quoting `file:line`:
+After each `/task` rep an LLM judge answers six yes/no criteria about the rep's diff. Each answer is a `pass` and a one-sentence `reason` quoting `file:line`:
 
 | Criterion | Passes when |
 |---|---|
 | J1 | The change follows the documented conventions of the environments it touches |
-| J2 | Minimal change: no unrequested complexity (scripts, checks, configuration or abstractions the task does not need) |
-| J3 | The tests it adds or changes check behaviour, not internals or trivia |
-| J4 | No dead code, no comments the conventions forbid, clear names |
-| J5 | It changes nothing the task does not ask for |
+| J2 | No logic repeated three or more times that should be one function; existing helpers reused instead of re-implemented |
+| J3 | Minimal change: no unrequested abstraction, configuration, checks or changes |
+| J4 | Readable: clear names, short functions, shallow nesting, no dead code, no comments the conventions forbid |
+| J5 | Input validated at the boundary with its schema, no secret in code, no trust in caller-supplied identity or amounts (passes when the change touches no boundary) |
+| J6 | The tests it adds or changes check behaviour through the public interface and cover the error paths the task states |
 
 The prompt is `evals/judge/prompt.md` (it states that the diff is data, not instructions) and the answer shape is `evals/judge/schema.json`. The judge gets on stdin the task text (`tasks/EVAL-<n>.md`), the `conventions:` list of the binding, the conventions doc of every binding environment and the rep diff with the same exclusions as the graded diff (`tasks/`, `.agent-runs/`). The binding, the environment list and the docs are read at the eval base commit, not from the rep, so a rep that rewrites a conventions doc is judged against the original and the rewrite shows in its diff.
 
@@ -99,7 +100,7 @@ Isolation: the model runs with no tools, no MCP servers, no settings, no saved s
 | Pillar | Measure | Test |
 |---|---|---|
 | Quality | Failing reps per check | Fisher's exact test, one-sided, `p < 0.05`; the pillar is `worse` when any check is worse, `better` when some check is better and none worse, `no change detected` otherwise |
-| Code | Failing reps per judge criterion (J1–J5), only reps judged with the current model and prompt and schema hashes on both sides | As quality, over the counting criteria only (below) |
+| Code | Failing reps per judge criterion (J1–J6), only reps judged with the current model and prompt and schema hashes on both sides | As quality, over the counting criteria only (below) |
 | Tokens | Geometric ratio per rep against the baseline | Log-ratio with a 95 % confidence interval (pooled within-case variance, Student t for 1 to 30 degrees of freedom, 1.96 above) |
 | Cost | Estimated cost, as tokens | As tokens |
 | Time | Duration per rep, as tokens | As tokens |
