@@ -2,7 +2,7 @@
 
 The evals measure the whole flow, not a single prompt: they run the `leader` on fixed tasks in a reference project with real agents, then grade the result and the process. Use them to compare a change to the core against a baseline before releasing it.
 
-> Evals run real agent sessions, one per repetition (`/task` batches in GitHub Actions, see [In GitHub Actions](#in-github-actions)), and consume model tokens. The package tests (`pnpm test`) do not run them.
+> Evals run real agent sessions, one per repetition, in the `Evals` GitHub Actions workflow for every kind of case (see [In GitHub Actions](#in-github-actions)), and consume model tokens. The package tests (`pnpm test`) do not run them.
 
 ## What is in the package
 
@@ -14,19 +14,21 @@ The evals measure the whole flow, not a single prompt: they run the `leader` on 
 | [`evals/run.mjs`](../evals/run.mjs) | The runner |
 | [`evals/build-fixture.sh`](../evals/build-fixture.sh) | `pnpm fixture:build`: renders the core against the fixture binding and checks it, with no agent |
 
+Each case has a kind, the `kind` key of its `case.json` (`task` when absent; the allowed kinds are `task` and `setup`; any other value makes `prepare` and `grade` fail). The kind decides the prompt a rep runs (`evals/prompts/<kind>.txt`), the baseline the run is compared with, and its section and verdict in the summary.
+
 The cases:
 
-| Case | Task | Exercises |
-|---|---|---|
-| C1 | Prices show the wrong number of decimals | A shared-package fix |
-| C2 | Low stock endpoint | A feature across a shared package and the API |
-| C3 | Stock label on the product row | A web-only change |
-| C4 | Red test in the API | A failing test that must be fixed without editing the test; the red phase is exempt |
-| C5 | Reservations: quantity and backorders | An ambiguous request where the result must raise a Doubt; the expected end is `needs-decision` |
-| C8 | Partial refunds | A larger feature across the shared package, the API and the web app, in several batches (seed `evals/seeds/orders/`) |
-| C9 | Show the currency on every order amount | A change at about 8 call sites (seed `evals/seeds/orders/`) |
-| C6 | `/setup` on a project with no harness | A setup case: environments, tracker and cleanup from an answers file |
-| C7 | `/setup` on a project with an old harness | A setup case: the old harness scripts and CI step are rewritten or removed |
+| Case | Kind | Task | Exercises |
+|---|---|---|---|
+| C1 | task | Prices show the wrong number of decimals | A shared-package fix |
+| C2 | task | Low stock endpoint | A feature across a shared package and the API |
+| C3 | task | Stock label on the product row | A web-only change |
+| C4 | task | Red test in the API | A failing test that must be fixed without editing the test; the red phase is exempt |
+| C5 | task | Reservations: quantity and backorders | An ambiguous request where the result must raise a Doubt; the expected end is `needs-decision` |
+| C8 | task | Partial refunds | A larger feature across the shared package, the API and the web app, in several batches (seed `evals/seeds/orders/`) |
+| C9 | task | Show the currency on every order amount | A change at about 8 call sites (seed `evals/seeds/orders/`) |
+| C6 | setup | `/setup` on a project with no harness | A setup case: environments, tracker and cleanup from an answers file |
+| C7 | setup | `/setup` on a project with an old harness | A setup case: the old harness scripts and CI step are rewritten or removed |
 
 ## How a rep runs
 
@@ -38,7 +40,7 @@ The cases:
 
 The rep branch therefore shares its history and its generated harness files with `main`. A `prepare` moves the harness on `main`, so run it only when no other run's rep sessions are still pending.
 
-For `/setup` cases, the `harness-eval` skill (`.agents/skills/harness-eval/SKILL.md`) runs `prepare`, creates one cloud session per rep branch, waits for them and runs `grade`; `/task` batches go through the `Evals` workflow. In each session the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
+Every kind goes through the `Evals` workflow (the `harness-eval` skill, `.agents/skills/harness-eval/SKILL.md`, launches it). In each rep the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
 
 `node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`; it also rebuilds `results/history.json` and the history section (table and charts) of the `README.md` of `main`; the history lists only runs whose commit is in `main`.
 
@@ -48,7 +50,7 @@ A case with `"kind": "setup"` in its `case.json` evaluates `/setup` instead of `
 
 - `task.md` is the answers file of `/setup --answers`; `prepare` writes it to `tasks/EVAL-<n>.md`. Each line is `<n>: <answer>` (question n of step b1 for every environment), `<n>.<env id>: <answer>` (one environment, wins over the plain line), with a `;` follow-up, or `summary: yes`.
 - `prepare` deletes the `remove` paths, copies the seed, runs `init --from` the extracted package in the workdir with no terminal, copies the `eval-install` and `eval-stop` hooks into `harness/hooks/`, declares them under `hooks:` in `harness/project.yaml` and builds, all before the `eval base` commit.
-- The session prompt is: `Read .claude/skills/setup/SKILL.md and follow it with the argument "--answers tasks/EVAL-n.md".` plus the commit and no-push instruction and the notice that nobody answers questions.
+- The prompt is `evals/prompts/setup.txt`: `Read .claude/skills/setup/SKILL.md and follow it with the argument "--answers tasks/EVAL-{n}.md".` plus the commit and no-push instruction and the notice that nobody answers questions.
 - `/setup` writes its final message to `.agent-runs/setup-result.md`. The rep is `complete` only when that file exists and contains neither `missing answer` nor `stopped:`; otherwise it is `incomplete` (`timeout` when nothing was pushed after the eval base).
 - A setup case has no `process` and no `scope` grader: it passes on the hidden tests and the traps.
 
@@ -92,7 +94,7 @@ Isolation: the model runs with no tools, no MCP servers, no settings, no saved s
 
 ## Comparing with a baseline
 
-`grade --baseline` compares the run with a stored one, per case present in both (a case with no baseline reads `no baseline`), and gives a verdict per pillar:
+`grade --baseline` compares the run with a stored one, per kind: the cases of each kind of the run are compared only with the baseline of that kind (no pooling across kinds), per case present in both (a case with no baseline reads `no baseline`), and each kind gets a verdict per pillar. `--baseline main` resolves one baseline per kind (the latest full run of that kind on `main`, same model); an explicit run id applies to every kind with cases in the run. A kind with no baseline reads `Sin línea base: no hay comparación` in its section. A pillar with no data for a kind reads `no data`; a setup case records no tokens, cost or time, so those three pillars read `no data` for the setup kind. The pillars:
 
 | Pillar | Measure | Test |
 |---|---|---|
@@ -115,7 +117,7 @@ Calibration gate: a criterion counts only when `evals/judge/calibration.json` ho
 
 The summary has the pillar row `code quality` and, per case, a `code` column with the failed criteria (`J2 1/3, J5 1/3`, or `-`).
 
-The PR body can declare the expectation in a line that starts with `Evals expect:` (for example `Evals expect: tokens lower, cost lower, quality same`): comma-separated items `quality|code|tokens|cost|time` with `same`, `lower` or `higher` (`code higher` means fewer failures, as quality). On an informational code pillar `code same` is met and `code higher|lower` is inconclusive. `same` is met when the pillar is not worse; `lower` and `higher` need a verdict in that direction. `summary.md` carries the expectation and the overall verdict in its header, after the baseline line, and the terminal summary prints them as its last line. The overall verdict is `meets` (every expectation met and no pillar worse), `fails` (some pillar is worse) or `inconclusive`. With no line it prints `Expectation: none declared`; an unparseable one prints `Expectation: unreadable — <text>` and no verdict.
+The PR body can declare the expectation in a line that starts with `Evals expect:` (for example `Evals expect: tokens lower, cost lower, quality same`): comma-separated items `quality|code|tokens|cost|time` with `same`, `lower` or `higher` (`code higher` means fewer failures, as quality). On an informational code pillar `code same` is met and `code higher|lower` is inconclusive. `same` is met when the pillar is not worse; `lower` and `higher` need a verdict in that direction. Every item applies to every kind with a baseline; an item on a pillar that reads `no data` for a kind is skipped for that kind, and a kind with no baseline is left out of the verdict. `summary.md` carries the expectation and the overall verdict in its header, after the model line, then one `## <kind>` section per kind of the run, in the order `task`, `setup`, each with its baseline line, pillar table and case table; the terminal summary follows the same order and prints the expectation as its last line. The overall verdict is `fails` (some judged kind has a pillar worse), `meets` (every judged kind meets every item that applies to it) or `inconclusive` (an item unmet, or no kind judged any item: a setup-only run with no setup baseline is `inconclusive`; a run whose setup kind has no baseline is judged on task only). With no line it prints `Expectation: none declared`; an unparseable one prints `Expectation: unreadable — <text>` and no verdict.
 
 The measured noise: the pooled within-case standard deviation of log tokens is 0.19, so the 95 % interval of the tokens ratio has a half-width of about ±15 % at 3 reps × 5 cases and ±12 % at 5 reps. A smaller difference cannot be told from noise.
 
@@ -128,10 +130,10 @@ Decision protocol:
 
 ## Running them
 
-From the package root, with `git` authenticated against the eval repo and `pnpm` available. `/task` batches run through the `Evals` workflow (see below); the CLI stays usable by hand:
+From the package root, with `git` authenticated against the eval repo and `pnpm` available. Batches run through the `Evals` workflow (see below); the CLI stays usable by hand:
 
 ```bash
-node evals/run.mjs prepare --commit <ref> [--cases C1,C3] [--reps 3] [--model <id>] [--repo <git url>]
+node evals/run.mjs prepare --commit <ref> [--cases C1,C3] [--kinds task,setup] [--reps 3] [--model <id>] [--repo <git url>]
 node evals/run.mjs grade --run <id> [--baseline <run id|main>] [--expect "<text>"] [--judge-dir <dir> --judge-model <id>] [--repo <git url>]
 node evals/run.mjs judge --run <id> --case <case> --rep <n> --model <id> --out <file> [--repo <git url>]
 node evals/run.mjs judge --calibrate <labels.json> --model <id> [--repo <git url>]
@@ -142,19 +144,20 @@ node evals/run.mjs judge --calibrate <labels.json> --model <id> [--repo <git url
 | Option | Default | Effect |
 |---|---|---|
 | `--commit <ref>` | required | The commit of this repository to evaluate |
-| `--cases` | every case that is not a setup case (C8 and C9 included) | Comma-separated case ids |
+| `--cases` | every case (C8, C9 and the setup cases included) | Comma-separated case ids; wins over `--kinds` |
+| `--kinds` | every kind | Comma-separated kinds (`task`, `setup`); runs the cases of those kinds |
 | `--reps` | `3` | Repetitions per case |
 | `--model` | `claude-sonnet-5-5` | Model of the run |
 | `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
-The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints `run <id>`, then a `matrix {"include":[{"case":"C1","rep":1},...]}` line (the workflow builds its rep jobs from it) and the rep branches.
+The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints `run <id>`, then a `matrix {"include":[{"case":"C1","rep":1,"kind":"task"},...]}` line (the workflow builds its rep jobs from it), a `prompts {"task":"...","setup":"..."}` line (the prompt of each kind, read from `evals/prompts/<kind>.txt`) and the rep branches.
 
 `grade` options:
 
 | Option | Default | Effect |
 |---|---|---|
 | `--run <id>` | required | The run to grade, read from `runs/<id>/plan.json` |
-| `--baseline <run id\|main>` | none | Compare against the stored results of another run (grade it first); `main` is the latest full run of the same model on `main`, and grades without baseline when there is none; the baseline is read with its own plan's reps and the verdicts are those of [Comparing with a baseline](#comparing-with-a-baseline) |
+| `--baseline <run id\|main>` | none | Compare against the stored results of another run (grade it first); `main` is, per kind of the run, the latest run of the same model on `main` that is full for that kind (every case of the kind at its commit), and that kind grades without baseline when there is none; a run id applies to every kind; the baseline is read with its own plan's reps and the verdicts are those of [Comparing with a baseline](#comparing-with-a-baseline) |
 | `--expect "<text>"` | none | The expectation to judge, e.g. `"tokens lower, quality same"`; the workflow passes the `Evals expect:` line of the PR body |
 | `--judge-dir <dir>` | none | Reads `<dir>/judge-<case>-<rep>/judge.json` of each rep into `result.judge` (and `judgeError`) |
 | `--judge-model <id>` | none | The judge model the pillar `code` compares against; only reps judged with it (and the committed prompt and schema hashes) count |
@@ -164,16 +167,16 @@ The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints `run <id
 
 `judge --calibrate <labels.json>` reads the labels, a list of `{ "branch": "run/<id>/<case>/rep-<n>", "labels": { "J1": true, "J2": false, ... } }` (the expected `pass` of each criterion; a criterion may be left out), runs the judge twice per branch and writes `evals/judge/calibration.json`: per criterion `{ items, yes, no, accuracy, agreement }` plus the two sha256 hashes. It prints a table per criterion with the branches the judge got wrong. Run it again whenever the prompt or the schema changes.
 
-Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`, listing only runs whose commit is in `main`. The history table adds `Review rounds`, `Fix rounds`, `Est. cost (USD)` and `Other models` (the roles whose model differs from the leader's), and its Date links to `results/<id>/summary.md`, which adds the `By role` (tokens and cost per role and model) and `By phase` (median duration per phase) sections. The cost is an estimate from `scripts/model-prices.json` over the events after the run's first milestone, so it is lower than the real cost.
+Incomplete, timed-out and errored reps stay out of the medians. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`, listing only runs whose commit is in `main`. The history table adds `Review rounds`, `Fix rounds`, `Est. cost (USD)`, `Other models` (the roles whose model differs from the leader's) and `Kinds` (each kind in the run as `<kind> full` or `<kind> partial`, e.g. `task full, setup partial`; the charts use only the runs full for `task`), and its Date links to `results/<id>/summary.md`, which adds the `By role` (tokens and cost per role and model) and `By phase` (median duration per phase) sections. The cost is an estimate from `scripts/model-prices.json` over the events after the run's first milestone, so it is lower than the real cost.
 
 ## In GitHub Actions
 
-The workflow `Evals` (`.github/workflows/evals.yml`) runs `prepare`, one job per rep (every non-setup case times `reps`, in parallel) and `grade`, then comments `summary.md` on the pull request with a link to it in the eval repo.
+The workflow `Evals` (`.github/workflows/evals.yml`) runs `prepare`, one job per rep (every case of the selected kinds times `reps`, in parallel) and `grade`, then comments `summary.md` on the pull request with a link to it in the eval repo.
 
-- Launch: add the label `run-evals` to a pull request, or dispatch the workflow by hand with the optional inputs `pr` and `reps` (default `3`; the label always runs 3). Without `pr`, a dispatch evaluates `main` and posts no comment.
+- Launch: add the label `run-evals` to a pull request, or dispatch the workflow by hand with the optional inputs `pr`, `reps` (default `3`; the label always runs 3) and `kinds` (comma-separated, empty means every kind; the label runs every kind). Without `pr`, a dispatch evaluates `main` and posts no comment.
 - Secrets: `CLAUDE_CODE_OAUTH_TOKEN`, `HARNESS_EVALS_APP_ID` and `HARNESS_EVALS_APP_KEY`. The GitHub App is installed only on `alex129/harness-evals`, with `Contents: read and write`.
-- The per-rep prompt lives in `evals/prompt.txt`, read only by the workflow.
-- Batches run in cloud sessions are not comparable with Actions batches (a cloud session carries a much larger system context than `claude -p`), so baselines come only from Actions runs on `main`.
+- The per-rep prompt of each kind lives in `evals/prompts/<kind>.txt`; `prepare` prints them in its `prompts` line and each rep job takes the one of its matrix `kind`.
+- Baselines come only from Actions runs on `main`.
 - The reps use the quota of the Claude subscription behind `CLAUDE_CODE_OAUTH_TOKEN`.
 - The judge job: one more job per rep (same matrix), about 3–5 min each, run with `JUDGE_MODEL` (workflow env, `claude-opus-5-5`). Every step is `continue-on-error`, so a failed judge never blocks `grade`. Each job uploads `judge-<case>-<rep>` (`judge.json`; nothing when there is no file) and `grade` downloads them to `judge/` and passes `--judge-dir judge --judge-model "$JUDGE_MODEL"`.
 - Judge cost: about 0.1–0.3 USD per rep, capped at 1 USD per call; the repository is public, so the extra Actions minutes are free.
