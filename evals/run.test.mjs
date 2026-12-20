@@ -2141,10 +2141,21 @@ describe('prepareRun', () => {
 	test('should list every case, C6 and C7 with kind setup and the rest with kind task, in its matrix line when no --cases or --kinds is given', async () => {
 		const { bare, entries } = await prepareKinds();
 		const kindsByCase = Object.fromEntries(entries.map((entry) => [entry.case, entry.kind]));
-		assert.deepEqual(kindsByCase, { C1: 'task', C2: 'task', C3: 'task', C4: 'task', C5: 'task', C6: 'setup', C7: 'setup', C8: 'task', C9: 'task' });
+		assert.deepEqual(kindsByCase, {
+			C1: 'task',
+			C2: 'task',
+			C3: 'task',
+			C4: 'task',
+			C5: 'task',
+			C6: 'setup',
+			C7: 'setup',
+			C8: 'task',
+			C9: 'task',
+			C10: 'task',
+		});
 		for (const entry of entries) assert.deepEqual(Object.keys(entry).sort(), ['case', 'kind', 'rep']);
 		const { runId } = readPlan(bare);
-		for (const caseId of ['C6', 'C7', 'C8', 'C9']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
+		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
 
 	test('should list only C6 and C7 with kind setup in its matrix line when --kinds is setup', async () => {
@@ -2162,14 +2173,14 @@ describe('prepareRun', () => {
 		const { entries } = await prepareKinds('--kinds', 'task');
 		assert.deepEqual(
 			entries.map((entry) => entry.case),
-			['C1', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9'],
+			['C1', 'C10', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9'],
 		);
 		for (const entry of entries) assert.equal(entry.kind, 'task');
 	});
 
 	test('should list every case when --kinds names both kinds', async () => {
 		const { entries } = await prepareKinds('--kinds', 'task,setup');
-		assert.equal(entries.length, 9);
+		assert.equal(entries.length, 10);
 		assert.equal(entries.filter((entry) => entry.kind === 'setup').length, 2);
 	});
 
