@@ -1,10 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, matchesGlob, resolve } from 'node:path';
+import { dirname, join, matchesGlob, posix, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { loadProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
+import { loadProjectBinding, parseProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
 import { parseMetricsFile, registeredEntries } from '../scripts/run-metrics-block.mjs';
 import { RunMetricsError, estimateCost, parseRunMetrics, median as sortedMedian } from '../scripts/run-metrics.mjs';
 import { EMPTY_CELL, PHASES, bucketCost, bucketTotal, bucketsBy, priceOf } from '../scripts/run-metrics-tokens.mjs';
@@ -26,6 +27,8 @@ const BASE_BRANCH = 'main';
 const CORE_DIR_PREFIX = 'agent-factory/';
 const PACKAGE_EXCLUDED = ['evals/', 'harness/', '.agent-factory/', '.claude/', '.codex/', '.agents/', '.github/', 'CLAUDE.md', 'AGENTS.md'];
 const OUTSIDE_CHANGES = ['tasks/', '.agent-runs/'];
+const JUDGE_DIR = join(PACKAGE_ROOT, 'evals/judge');
+const JUDGE_TIMEOUT_MS = 15 * 60 * 1000;
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
 const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'agents', 'decisions', 'doubts'];
 const NON_SUBAGENT_ROLES = ['leader', 'auxiliary'];
@@ -1232,14 +1235,35 @@ function writeHistory(mainDir, onMain, casesAt) {
 	writeFileSync(readmeFile, readme === '' ? section : `${readme.trimEnd()}\n\n${section}`);
 }
 
+function judgeOfRep(judgeDir, entry, result) {
+	const spec = JSON.parse(readFileSync(join(CASES_DIR, entry.caseId, 'case.json'), 'utf8'));
+	if (spec.kind === 'setup' || result.timedOut || result.changedFiles.length === 0) return {};
+	const file = join(judgeDir, `judge-${entry.caseId}-${entry.rep}`, 'judge.json');
+	if (!existsSync(file)) return { judge: null, judgeError: 'missing' };
+	try {
+		const { judge = null, judgeError } = JSON.parse(readFileSync(file, 'utf8'));
+		return { judge, ...(judgeError === undefined ? {} : { judgeError }) };
+	} catch (error) {
+		return { judge: null, judgeError: `unreadable: ${error.message}` };
+	}
+}
+
 export async function gradeRun({ argv, ...direct }) {
 	const parsed =
 		argv === undefined
 			? {}
-			: optionsFromArgv(argv, { run: { type: 'string' }, baseline: { type: 'string' }, repo: { type: 'string' }, expect: { type: 'string' } });
+			: optionsFromArgv(argv, {
+					run: { type: 'string' },
+					baseline: { type: 'string' },
+					repo: { type: 'string' },
+					expect: { type: 'string' },
+					'judge-dir': { type: 'string' },
+					'judge-model': { type: 'string' },
+				});
 	const {
 		run: runId = direct.runId,
 		baseline = direct.baseline,
+		'judge-dir': judgeDir = direct.judgeDir,
 		repo = direct.repo ?? DEFAULT_REPO,
 		install = installDependencies,
 		onMain = defaultOnMain,
@@ -1264,6 +1288,7 @@ export async function gradeRun({ argv, ...direct }) {
 		}
 		for (const entry of branches) {
 			const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install });
+			if (judgeDir !== undefined) Object.assign(result, judgeOfRep(judgeDir, entry, result));
 			storeRep(join(mainDir, 'results', runId, entry.caseId, `rep-${entry.rep}`), { rep: entry.rep, model, result, gitLog, metricsSection });
 		}
 		const cases = aggregateRun(mainDir, runId, caseIds, reps, model);
@@ -1304,8 +1329,128 @@ export function judgeChecks(_results) {
 	throw new Error('not implemented');
 }
 
-export async function judgeRep(_options) {
-	throw new Error('not implemented');
+function sha256Of(file) {
+	return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+function judgeInput(workdir, base, caseId) {
+	const binding = parseProjectBinding(git(workdir, ['show', `${base}:harness/project.yaml`]));
+	const docs = binding.environments.map(({ id, docs: envDocs }) => {
+		const file = posix.join(envDocs.path, envDocs.conventions);
+		return `### ${id} (${file})\n${git(workdir, ['show', `${base}:${file}`])}`;
+	});
+	const task = git(workdir, ['show', `${base}:tasks/${taskIdOf(caseId)}.md`]);
+	const diff = git(workdir, ['diff', '--no-renames', base, 'HEAD', '--', '.', ...OUTSIDE_CHANGES.map((prefix) => `:(exclude)${prefix}`)]);
+	return [
+		'## Task',
+		task,
+		'## Project conventions',
+		...(binding.conventions ?? []).map((line) => `- ${line}`),
+		'## Environment conventions documents',
+		...docs,
+		'## Diff',
+		diff,
+	].join('\n');
+}
+
+function criteriaMatch(value, schema) {
+	const ids = Object.keys(schema.properties);
+	if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+	if (Object.keys(value).length !== ids.length || !ids.every((id) => id in value)) return false;
+	return ids.every((id) => {
+		const criterion = value[id];
+		return (
+			criterion !== null &&
+			typeof criterion === 'object' &&
+			Object.keys(criterion).sort().join() === 'pass,reason' &&
+			typeof criterion.pass === 'boolean' &&
+			typeof criterion.reason === 'string'
+		);
+	});
+}
+
+function runJudge({ claude, model, input }) {
+	const promptFile = join(JUDGE_DIR, 'prompt.md');
+	const schemaFile = join(JUDGE_DIR, 'schema.json');
+	const schemaText = readFileSync(schemaFile, 'utf8');
+	const cwd = mkdtempSync(join(tmpdir(), 'harness-eval-judge-'));
+	const run = spawnSync(
+		claude,
+		[
+			'-p',
+			'--model',
+			model,
+			'--tools',
+			'',
+			'--strict-mcp-config',
+			'--setting-sources',
+			'',
+			'--no-session-persistence',
+			'--system-prompt-file',
+			promptFile,
+			'--json-schema',
+			schemaText,
+			'--output-format',
+			'json',
+			'--max-budget-usd',
+			'1',
+		],
+		{ cwd, input, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: JUDGE_TIMEOUT_MS },
+	);
+	if (run.error) return { judge: null, judgeError: `claude failed: ${run.error.message}` };
+	if (run.status !== 0) return { judge: null, judgeError: `claude exited with ${run.status}: ${(run.stderr ?? '').trim().slice(0, 500)}` };
+	let reply;
+	try {
+		reply = JSON.parse(run.stdout);
+	} catch (error) {
+		return { judge: null, judgeError: `claude printed invalid JSON: ${error.message}` };
+	}
+	const criteria = reply?.structured_output;
+	if (!criteriaMatch(criteria, JSON.parse(schemaText))) return { judge: null, judgeError: 'structured output does not match the schema' };
+	return { judge: { model, promptSha256: sha256Of(promptFile), schemaSha256: sha256Of(schemaFile), criteria } };
+}
+
+export async function judgeRep({ argv, ...direct }) {
+	const parsed =
+		argv === undefined
+			? {}
+			: optionsFromArgv(argv, {
+					run: { type: 'string' },
+					case: { type: 'string' },
+					rep: { type: 'string' },
+					model: { type: 'string' },
+					out: { type: 'string' },
+					repo: { type: 'string' },
+					calibrate: { type: 'string' },
+				});
+	const { run: runId, case: caseId, rep, model, out, repo = DEFAULT_REPO, claude = 'claude', calibrate } = { ...direct, ...parsed };
+	if (calibrate !== undefined) throw new Error('not implemented');
+	for (const [name, value] of [
+		['run', runId],
+		['case', caseId],
+		['rep', rep],
+		['model', model],
+		['out', out],
+	]) {
+		if (value === undefined) throw new Error(`--${name} is required`);
+	}
+	const spec = JSON.parse(readFileSync(join(CASES_DIR, caseId, 'case.json'), 'utf8'));
+	if (spec.kind === 'setup') return;
+	const workdir = checkoutRep(repo, `run/${runId}/${caseId}/rep-${rep}`);
+	if (workdir === null) return;
+	try {
+		const base = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
+		if (base === git(workdir, ['rev-parse', 'HEAD']).trim()) return;
+		let judged;
+		try {
+			judged = runJudge({ claude, model, input: judgeInput(workdir, base, caseId) });
+		} catch (error) {
+			judged = { judge: null, judgeError: error.message };
+		}
+		writeFileSync(out, `${JSON.stringify(judged, null, 2)}\n`);
+	} finally {
+		rmSync(workdir, { recursive: true, force: true });
+	}
 }
 
 const USAGE = 'usage: node evals/run.mjs <prepare|grade|judge> [options]';
