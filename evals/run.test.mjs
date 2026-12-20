@@ -7,10 +7,10 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { filesUnder } from '../scripts/fixture-project.mjs';
-import * as runModule from './run.mjs';
+import * as runModuleExports from './run.mjs';
 import {
 	aggregateCase,
-	buildSummary,
+	buildSummary as buildSummaryRaw,
 	checkIdsOf,
 	checksOf,
 	fisherOneSided,
@@ -29,6 +29,14 @@ import {
 	selectGenericSources,
 	TRAP_TYPES,
 } from './run.mjs';
+
+const buildSummary = ({ cases, baseline, comparison, ...rest }) => buildSummaryRaw({ ...rest, kinds: { task: { cases, baseline, comparison } } });
+
+const runModule = {
+	...runModuleExports,
+	formatTerminalSummary: ({ cases, baseline, pillars, ...rest }) =>
+		runModuleExports.formatTerminalSummary({ ...rest, kinds: { task: { cases, baseline, pillars } } }),
+};
 
 const GIT_ENV = {
 	...process.env,
@@ -248,9 +256,17 @@ function summaryRow(summary, caseId) {
 			.slice(1, -1)
 			.map((cell) => cell.trim());
 	const lines = summary.split('\n').filter((line) => line.startsWith('|'));
-	const header = cells(lines[0]);
+	const header = cells(lines.find((line) => line.startsWith('| case |')));
 	const row = cells(lines.find((line) => line.startsWith(`| ${caseId} |`)));
 	return Object.fromEntries(header.map((name, index) => [name, row[index]]));
+}
+
+function sectionOf(text, kind) {
+	const lines = text.split('\n');
+	const start = lines.indexOf(`## ${kind}`);
+	if (start === -1) return undefined;
+	const end = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+	return lines.slice(start, end === -1 ? undefined : end).join('\n');
 }
 
 describe('gradeProcess', () => {
@@ -971,6 +987,94 @@ describe('buildSummary without baseline', () => {
 	});
 });
 
+describe('buildSummary by kind', () => {
+	const taskCase = { pass: true, graders: { hiddenTests: true, scope: true }, tokens: 1500, timeMs: 2500, reviewRounds: 2, passing: 1, reps: 1 };
+	const setupCase = { pass: false, graders: { hiddenTests: false }, tokens: null, timeMs: null, reviewRounds: null, passing: 0, reps: 1 };
+	const noData = { ratio: null, low: null, high: null, verdict: 'no data' };
+	const pillars = {
+		quality: { verdict: 'no change detected', worse: [], better: [] },
+		tokens: noData,
+		cost: noData,
+		time: noData,
+		code: { verdict: 'no data', worse: [], better: [], notCounted: [], noJudge: 0 },
+	};
+	const comparisonOf = (caseId) => ({ cases: { [caseId]: { baseline: true, tokensRatio: null, timeRatio: null } }, pillars });
+
+	test('should write one section per kind of the run in KINDS order when the kinds are given in another order', () => {
+		const summary = buildSummaryRaw({
+			commit: 'abc123',
+			kinds: { setup: { cases: { C6: setupCase } }, task: { cases: { C1: taskCase } } },
+		});
+		const lines = summary.split('\n');
+		assert.ok(lines.includes('## task'), summary);
+		assert.ok(lines.includes('## setup'), summary);
+		assert.ok(lines.indexOf('## task') < lines.indexOf('## setup'));
+	});
+
+	test('should list each case only in the section of its kind when the run has both kinds', () => {
+		const summary = buildSummaryRaw({
+			commit: 'abc123',
+			kinds: { task: { cases: { C1: taskCase } }, setup: { cases: { C6: setupCase } } },
+		});
+		assert.equal(summaryRow(sectionOf(summary, 'task'), 'C1').result, 'pass');
+		assert.equal(summaryRow(sectionOf(summary, 'setup'), 'C6').result, 'fail');
+		assert.doesNotMatch(sectionOf(summary, 'task'), /\| C6 \|/);
+		assert.doesNotMatch(sectionOf(summary, 'setup'), /\| C1 \|/);
+	});
+
+	test('should write no section for a kind the run has no cases of', () => {
+		const summary = buildSummaryRaw({ commit: 'abc123', kinds: { setup: { cases: { C6: setupCase } } } });
+		assert.equal(sectionOf(summary, 'task'), undefined);
+		assert.ok(sectionOf(summary, 'setup').includes('C6'));
+	});
+
+	test('should write the baseline line and the pillar table of each kind in its own section when only task has a baseline', () => {
+		const summary = buildSummaryRaw({
+			commit: 'abc123',
+			kinds: {
+				task: { baseline: 'run-a', cases: { C1: taskCase }, comparison: comparisonOf('C1') },
+				setup: { cases: { C6: setupCase } },
+			},
+		});
+		const task = sectionOf(summary, 'task');
+		const setup = sectionOf(summary, 'setup');
+		assert.ok(task.split('\n').includes('Baseline: run-a'), task);
+		assert.match(task, /\| quality \|/);
+		assert.ok(setup.split('\n').includes('Sin línea base: no hay comparación'), setup);
+		assert.doesNotMatch(setup, /Baseline:/);
+		assert.doesNotMatch(setup, /\| quality \|/);
+	});
+
+	test('should write the baseline of setup and its no data pillars in the setup section when setup has its own baseline', () => {
+		const summary = buildSummaryRaw({
+			commit: 'abc123',
+			kinds: {
+				task: { baseline: 'run-a', cases: { C1: taskCase }, comparison: comparisonOf('C1') },
+				setup: { baseline: 'run-b', cases: { C6: setupCase }, comparison: comparisonOf('C6') },
+			},
+		});
+		const setup = sectionOf(summary, 'setup');
+		assert.ok(setup.split('\n').includes('Baseline: run-b'), setup);
+		assert.ok(!sectionOf(summary, 'task').includes('run-b'));
+		for (const pillar of ['tokens', 'est. cost', 'time']) assert.match(setup, new RegExp(`\\| ${pillar} \\| no data \\|`));
+	});
+
+	test('should write the expectation line with the overall verdict in the header before the first section when it is declared', () => {
+		const summary = buildSummaryRaw({
+			commit: 'abc123',
+			model: 'model-a',
+			expectation: parseExpectation('quality same'),
+			overall: 'meets',
+			kinds: { task: { cases: { C1: taskCase } }, setup: { cases: { C6: setupCase } } },
+		});
+		const lines = summary.split('\n');
+		const expectation = lines.indexOf('Expectation: quality same — meets');
+		assert.notEqual(expectation, -1, summary);
+		assert.ok(expectation < lines.indexOf('## task'));
+		assert.ok(lines[2].startsWith('Model: model-a'), summary);
+	});
+});
+
 describe('buildSummary process columns', () => {
 	const processed = {
 		pass: false,
@@ -1388,6 +1492,66 @@ describe('formatTerminalSummary', () => {
 		assert.ok(linesOf(text)[0].includes('3 repeticiones'));
 		const line = linesOf(text).find((candidate) => candidate.includes('C1'));
 		assert.ok(line.includes('1,5 rondas de revisión'), line);
+	});
+
+	describe('by kind', () => {
+		const setupCase = { ...passing, graders: { hiddenTests: true }, tokens: null, timeMs: null, reviewRounds: null };
+		const noData = { ratio: null, low: null, high: null, verdict: 'no data' };
+		const setupPillars = pillarsOf({ tokens: noData, cost: noData, time: noData });
+		const terminal = (kinds, extra = {}) => runModuleExports.formatTerminalSummary({ ...base, kinds, ...extra });
+
+		test('should print one section per kind of the run in KINDS order when the kinds are given in another order', () => {
+			const lines = linesOf(terminal({ setup: { cases: { C6: setupCase } }, task: { cases: { C1: passing } } }));
+			assert.ok(lines.includes('## task'), lines.join('\n'));
+			assert.ok(lines.includes('## setup'), lines.join('\n'));
+			assert.ok(lines.indexOf('## task') < lines.indexOf('## setup'));
+		});
+
+		test('should print each case in the section of its kind when the run has both kinds', () => {
+			const text = terminal({ task: { cases: { C1: passing } }, setup: { cases: { C6: setupCase } } });
+			assert.ok(sectionOf(text, 'task').includes('C1'));
+			assert.ok(!sectionOf(text, 'task').includes('C6'));
+			assert.ok(sectionOf(text, 'setup').includes('C6'));
+			assert.ok(!sectionOf(text, 'setup').includes('C1'));
+		});
+
+		test('should print no section for a kind the run has no cases of', () => {
+			const text = terminal({ setup: { cases: { C6: setupCase } } });
+			assert.equal(sectionOf(text, 'task'), undefined);
+		});
+
+		test('should print the pillars of each kind with a baseline and the no-baseline line for the kind without one', () => {
+			const text = terminal({
+				task: { baseline: 'run-a', cases: { C1: passing }, pillars: pillarsOf() },
+				setup: { cases: { C6: setupCase } },
+			});
+			assert.match(sectionOf(text, 'task'), /^Calidad: /m);
+			assert.ok(!sectionOf(text, 'task').includes('Sin línea base'));
+			assert.ok(sectionOf(text, 'setup').split('\n').includes('Sin línea base: no hay comparación'));
+			assert.doesNotMatch(sectionOf(text, 'setup'), /^Calidad: /m);
+		});
+
+		test('should print the setup pillars with sin datos for tokens, cost and time when setup has a baseline', () => {
+			const text = terminal({ setup: { baseline: 'run-b', cases: { C6: setupCase }, pillars: setupPillars } });
+			const section = sectionOf(text, 'setup');
+			for (const label of ['Tokens', 'Coste', 'Tiempo']) {
+				const line = section.split('\n').find((candidate) => candidate.startsWith(`${label}:`));
+				assert.ok(line.includes('sin datos'), line);
+			}
+		});
+
+		test('should print the expectation line last when the run has both kinds', () => {
+			const text = terminal(
+				{ task: { cases: { C1: passing } }, setup: { cases: { C6: setupCase } } },
+				{ expectationText: 'Expectation: quality same — meets' },
+			);
+			assert.equal(
+				linesOf(text)
+					.filter((line) => line !== '')
+					.at(-1),
+				'Expectation: quality same — meets',
+			);
+		});
 	});
 });
 
@@ -1853,18 +2017,90 @@ describe('prepareRun', () => {
 		await prepareShared();
 		const lines = prepared.printed.split('\n');
 		assert.equal(lines[0], `run ${prepared.runId}`);
-		assert.equal(lines[1], 'matrix {"include":[{"case":"C1","rep":1},{"case":"C1","rep":2},{"case":"C4","rep":1},{"case":"C4","rep":2}]}');
+		assert.equal(
+			lines[1],
+			'matrix {"include":[{"case":"C1","rep":1,"kind":"task"},{"case":"C1","rep":2,"kind":"task"},{"case":"C4","rep":1,"kind":"task"},{"case":"C4","rep":2,"kind":"task"}]}',
+		);
 	});
 
-	test('should list every case without kind setup, C8 and C9 included, in its matrix line when no --cases is given', async () => {
+	const matrixOf = (printed) =>
+		JSON.parse(
+			printed
+				.split('\n')
+				.find((line) => line.startsWith('matrix '))
+				.slice('matrix '.length),
+		).include;
+	const prepareKinds = (...flags) => {
 		const bare = bareRepo();
-		const printed = await withSilencedStdout(() => main(prepareArgs(bare, '--reps', '1', '--model', 'model-x'), { install: noop, build: noop }));
-		const matrix = printed.split('\n').find((line) => line.startsWith('matrix '));
-		const cases = JSON.parse(matrix.slice('matrix '.length)).include.map((entry) => entry.case);
-		assert.deepEqual(cases, ['C1', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9']);
-		assert.equal(hasRemoteBranch(bare, branchOf(readPlan(bare).runId, 'C8', 1)), true);
-		assert.equal(hasRemoteBranch(bare, branchOf(readPlan(bare).runId, 'C9', 1)), true);
-		assert.equal(hasRemoteBranch(bare, branchOf(readPlan(bare).runId, 'C6', 1)), false);
+		return withSilencedStdout(() => main(prepareArgs(bare, '--reps', '1', '--model', 'model-x', ...flags), { install: noop, build: noop })).then(
+			(printed) => ({ bare, printed, entries: matrixOf(printed) }),
+		);
+	};
+
+	test('should list every case, C6 and C7 with kind setup and the rest with kind task, in its matrix line when no --cases or --kinds is given', async () => {
+		const { bare, entries } = await prepareKinds();
+		const kindsByCase = Object.fromEntries(entries.map((entry) => [entry.case, entry.kind]));
+		assert.deepEqual(kindsByCase, { C1: 'task', C2: 'task', C3: 'task', C4: 'task', C5: 'task', C6: 'setup', C7: 'setup', C8: 'task', C9: 'task' });
+		for (const entry of entries) assert.deepEqual(Object.keys(entry).sort(), ['case', 'kind', 'rep']);
+		const { runId } = readPlan(bare);
+		for (const caseId of ['C6', 'C7', 'C8', 'C9']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
+	});
+
+	test('should list only C6 and C7 with kind setup in its matrix line when --kinds is setup', async () => {
+		const { bare, entries } = await prepareKinds('--kinds', 'setup');
+		assert.deepEqual(entries, [
+			{ case: 'C6', rep: 1, kind: 'setup' },
+			{ case: 'C7', rep: 1, kind: 'setup' },
+		]);
+		const { runId, plan } = readPlan(bare);
+		assert.deepEqual([...plan.cases].sort(), ['C6', 'C7']);
+		assert.equal(hasRemoteBranch(bare, branchOf(runId, 'C1', 1)), false);
+	});
+
+	test('should list no setup case in its matrix line when --kinds is task', async () => {
+		const { entries } = await prepareKinds('--kinds', 'task');
+		assert.deepEqual(
+			entries.map((entry) => entry.case),
+			['C1', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9'],
+		);
+		for (const entry of entries) assert.equal(entry.kind, 'task');
+	});
+
+	test('should list every case when --kinds names both kinds', async () => {
+		const { entries } = await prepareKinds('--kinds', 'task,setup');
+		assert.equal(entries.length, 9);
+		assert.equal(entries.filter((entry) => entry.kind === 'setup').length, 2);
+	});
+
+	test('should prepare the cases of --cases and ignore --kinds when both are given', async () => {
+		const { entries } = await prepareKinds('--cases', 'C1', '--kinds', 'setup');
+		assert.deepEqual(entries, [{ case: 'C1', rep: 1, kind: 'task' }]);
+	});
+
+	test('should print a prompts line with the text of each kind read from evals/prompts when it prepares a run', async () => {
+		const { printed } = await prepareKinds('--cases', 'C1');
+		const line = printed.split('\n').find((candidate) => candidate.startsWith('prompts '));
+		assert.notEqual(line, undefined, printed);
+		const prompts = JSON.parse(line.slice('prompts '.length));
+		assert.deepEqual(Object.keys(prompts).sort(), ['setup', 'task']);
+		for (const kind of ['task', 'setup'])
+			assert.equal(prompts[kind].trim(), readFileSync(join(EVAL_DIR, 'prompts', `${kind}.txt`), 'utf8').trim(), kind);
+	});
+
+	test('should throw naming the case and the allowed kinds when the kind of a case is not known', async () => {
+		const caseDir = join(EVAL_DIR, 'cases', 'CZ-bad-kind');
+		write(caseDir, 'case.json', JSON.stringify({ kind: 'bogus', grade: PASS_COMMAND, traps: [] }));
+		write(caseDir, 'task.md', 'x\n');
+		write(caseDir, 'expected.md', 'x\n');
+		try {
+			const bare = bareRepo();
+			await assert.rejects(
+				() => main(prepareArgs(bare, '--cases', 'CZ-bad-kind', '--reps', '1', '--model', 'model-x'), { install: noop, build: noop }),
+				(error) => ['CZ-bad-kind', 'bogus', 'task', 'setup'].every((part) => error.message.includes(part)),
+			);
+		} finally {
+			rmSync(caseDir, { recursive: true, force: true });
+		}
 	});
 
 	test('should keep the existing main and add the plan when the repo already has a main', async () => {
@@ -1890,9 +2126,7 @@ describe('prepareRun', () => {
 		const bare = bareRepo();
 		await withSilencedStdout(() => main(prepareArgs(bare, '--reps', '1'), { install: noop, build: noop }));
 		const { runId, plan } = readPlan(bare);
-		const caseIds = readdirSync(join(EVAL_DIR, 'cases'))
-			.filter((id) => JSON.parse(readFileSync(join(EVAL_DIR, 'cases', id, 'case.json'), 'utf8')).kind !== 'setup')
-			.sort();
+		const caseIds = readdirSync(join(EVAL_DIR, 'cases')).sort();
 		assert.deepEqual([...(plan.cases ?? [])].sort(), caseIds);
 		for (const caseId of caseIds) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
@@ -2832,7 +3066,8 @@ const FULL_CASES = ['C1', 'C2', 'C3', 'C4', 'C5'];
 const HISTORY_MODEL = 'claude-sonnet-5-5';
 const START = '<!-- history:start -->';
 const END = '<!-- history:end -->';
-const casesAt = () => FULL_CASES;
+const SETUP_CASES = ['C6', 'C7'];
+const casesAt = (commit, kind = 'task') => (kind === 'task' ? FULL_CASES : []);
 const onMain = () => true;
 const headerCellsOf = (text) =>
 	text
@@ -3011,16 +3246,16 @@ describe('buildHistory', () => {
 		const newPartialId = 'bbbbbbbbbbbb-20260101000200';
 		const newFullId = 'dddddddddddd-20260101000300';
 		const everyCase = [...FULL_CASES, 'C8', 'C9'];
-		const casesAtCommit = (commit) => (commit === 'aaaaaaaaaaaa' ? FULL_CASES : commit === 'cccccccccccc' ? everyCase : everyCase);
+		const casesAtCommit = (commit, kind) => (kind === 'setup' ? [] : commit === 'aaaaaaaaaaaa' ? FULL_CASES : everyCase);
 		stageHistoryRun(root, oldId, { results: allCasesResults() });
 		stageHistoryRun(root, oldPartialId, { cases: ['C1', 'C2'], results: { C1: [{}, {}], C2: [{}, {}] } });
 		stageHistoryRun(root, newPartialId, { results: allCasesResults() });
 		stageHistoryRun(root, newFullId, { cases: everyCase, results: Object.fromEntries(everyCase.map((id) => [id, [{}, {}]])) });
 		const history = runModule.buildHistory(root, { onMain, casesAt: casesAtCommit });
-		assert.equal(entryOf(history, oldId).full, true);
-		assert.equal(entryOf(history, oldPartialId).full, false);
-		assert.equal(entryOf(history, newPartialId).full, false);
-		assert.equal(entryOf(history, newFullId).full, true);
+		assert.deepEqual(entryOf(history, oldId).fullKinds, ['task']);
+		assert.deepEqual(entryOf(history, oldPartialId).fullKinds, []);
+		assert.deepEqual(entryOf(history, newPartialId).fullKinds, []);
+		assert.deepEqual(entryOf(history, newFullId).fullKinds, ['task']);
 	});
 
 	test('should ask casesAt for the commit of the plan of each run when it builds the history', () => {
@@ -3048,15 +3283,68 @@ describe('buildHistory', () => {
 		assert.equal(cellOf(section, runId, 'Tokens/rep'), '100k');
 	});
 
-	test('should mark the run as full when its plan covers every case without kind setup and as partial otherwise', () => {
+	test('should list task in fullKinds when its plan covers every task case and leave it out otherwise', () => {
 		const root = tempDir('history-full-');
 		const fullId = '0123456789ab-20260101000100';
 		const partialId = '0123456789ab-20260101000200';
 		stageHistoryRun(root, fullId, { results: allCasesResults() });
 		stageHistoryRun(root, partialId, { cases: ['C1', 'C2'], results: { C1: [{}, {}], C2: [{}, {}] } });
 		const history = runModule.buildHistory(root, { onMain, casesAt });
-		assert.equal(entryOf(history, fullId).full, true);
-		assert.equal(entryOf(history, partialId).full, false);
+		assert.deepEqual(entryOf(history, fullId).fullKinds, ['task']);
+		assert.deepEqual(entryOf(history, partialId).fullKinds, []);
+	});
+
+	describe('fullKinds', () => {
+		const casesAtKinds = (commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
+		const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
+		const kindsOfRun = (cases, casesAtOverride = casesAtKinds) => {
+			const root = tempDir('history-full-kinds-');
+			const runId = '0123456789ab-20260101000100';
+			stageHistoryRun(root, runId, { cases, results: resultsOf(cases) });
+			return entryOf(runModule.buildHistory(root, { onMain, casesAt: casesAtOverride }), runId);
+		};
+
+		test('should list both kinds in KINDS order when the plan covers every case of each kind at its commit', () => {
+			assert.deepEqual(kindsOfRun([...FULL_CASES, ...SETUP_CASES]).fullKinds, ['task', 'setup']);
+		});
+
+		test('should list only setup when the plan covers every setup case and not every task case', () => {
+			assert.deepEqual(kindsOfRun(SETUP_CASES).fullKinds, ['setup']);
+		});
+
+		test('should list only task when the plan covers every task case and part of the setup cases', () => {
+			assert.deepEqual(kindsOfRun([...FULL_CASES, 'C6']).fullKinds, ['task']);
+		});
+
+		test('should not list a kind with no case at the commit when the plan covers every other case', () => {
+			const entry = kindsOfRun(FULL_CASES, (commit, kind) => (kind === 'task' ? FULL_CASES : []));
+			assert.deepEqual(entry.fullKinds, ['task']);
+		});
+
+		test('should list no kind when no kind has a case at the commit', () => {
+			assert.deepEqual(kindsOfRun(FULL_CASES, () => []).fullKinds, []);
+		});
+
+		test('should carry fullKinds and no full field in the entry', () => {
+			const entry = kindsOfRun(FULL_CASES);
+			assert.equal('full' in entry, false);
+			assert.ok(Array.isArray(entry.fullKinds));
+		});
+
+		test('should ask casesAt for the commit of the run once per kind when it builds the history', () => {
+			const root = tempDir('history-casesat-kinds-');
+			stageHistoryRun(root, '0123456789ab-20260101000500', { results: allCasesResults() });
+			const asked = [];
+			runModule.buildHistory(root, {
+				onMain,
+				casesAt: (commit, kind) => {
+					asked.push(`${commit}:${kind}`);
+					return FULL_CASES;
+				},
+			});
+			assert.ok(asked.includes('0123456789ab:task'), asked.join());
+			assert.ok(asked.includes('0123456789ab:setup'), asked.join());
+		});
 	});
 
 	test('should skip the results of a run when it has no plan', () => {
@@ -3351,10 +3639,11 @@ describe('renderHistorySection', () => {
 				'Fix rounds',
 				'Est. cost (USD)',
 				'Other models',
-				'Full',
+				'Kinds',
 			]) {
 				assert.ok(header.includes(column), column);
 			}
+			assert.equal(header.includes('Full'), false);
 			assert.equal(header.includes('Median tokens'), false);
 			assert.equal(header.includes('Median time'), false);
 		});
@@ -3413,6 +3702,57 @@ describe('renderHistorySection', () => {
 			assert.equal(cellOf(section, runId, 'Fix rounds'), '0');
 			assert.equal(cellOf(section, runId, 'Est. cost (USD)'), '-');
 			assert.equal(cellOf(section, runId, 'Other models'), '-');
+		});
+	});
+
+	describe('kinds column and charts by kind', () => {
+		const casesAtKinds = (commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
+		const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
+		const renderRuns = (specs) => {
+			const root = tempDir('history-kinds-render-');
+			for (const [runId, cases] of specs) stageHistoryRun(root, runId, { cases, results: resultsOf(cases) });
+			return runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt: casesAtKinds }));
+		};
+		const taskId = '111111111111-20260101000000';
+		const setupId = '222222222222-20260102000000';
+		const bothId = '333333333333-20260103000000';
+		const mixedId = '444444444444-20260104000000';
+		const partialId = '555555555555-20260105000000';
+
+		test('should write each kind of the run as full or partial in KINDS order when it renders the Kinds cell', () => {
+			const section = renderRuns([
+				[taskId, FULL_CASES],
+				[setupId, SETUP_CASES],
+				[bothId, [...FULL_CASES, ...SETUP_CASES]],
+				[mixedId, [...FULL_CASES, 'C6']],
+				[partialId, ['C1', 'C2']],
+			]);
+			assert.equal(cellOf(section, taskId, 'Kinds'), 'task full');
+			assert.equal(cellOf(section, setupId, 'Kinds'), 'setup full');
+			assert.equal(cellOf(section, bothId, 'Kinds'), 'task full, setup full');
+			assert.equal(cellOf(section, mixedId, 'Kinds'), 'task full, setup partial');
+			assert.equal(cellOf(section, partialId, 'Kinds'), 'task partial');
+		});
+
+		test('should plot only the runs full for task in both charts when other runs are full for setup or partial', () => {
+			const section = renderRuns([
+				[taskId, FULL_CASES],
+				[setupId, SETUP_CASES],
+				[bothId, [...FULL_CASES, ...SETUP_CASES]],
+				[partialId, ['C1', 'C2']],
+			]);
+			const charts = chartsOf(section);
+			assert.equal(charts.length, 2);
+			for (const chart of charts) {
+				assert.ok(chart.includes('111111111111 01-01'), chart);
+				assert.ok(chart.includes('333333333333 01-03'), chart);
+				assert.ok(!chart.includes('222222222222'), chart);
+				assert.ok(!chart.includes('555555555555'), chart);
+			}
+		});
+
+		test('should render no chart when only a run full for setup exists', () => {
+			assert.equal(chartsOf(renderRuns([[setupId, SETUP_CASES]])).length, 0);
 		});
 	});
 
@@ -3535,7 +3875,44 @@ describe('gradeRun history', () => {
 });
 
 describe('findMainBaseline', () => {
-	const entry = (runId, model) => ({ runId, model, full: true });
+	const entry = (runId, model, fullKinds = ['task']) => ({ runId, model, fullKinds });
+
+	test('should take the latest entry full for the kind when the history has entries full for another kind', () => {
+		const history = [
+			entry('t1', 'sonnet'),
+			entry('s1', 'sonnet', ['setup']),
+			entry('t2', 'sonnet'),
+			entry('s2', 'sonnet', ['setup']),
+			entry('t3', 'sonnet'),
+		];
+		assert.equal(runModule.findMainBaseline(history, 'sonnet', undefined, 'task')?.runId, 't3');
+		assert.equal(runModule.findMainBaseline(history, 'sonnet', undefined, 'setup')?.runId, 's2');
+	});
+
+	test('should take an entry full for several kinds as the baseline of each of them', () => {
+		const history = [entry('b1', 'sonnet', ['task', 'setup'])];
+		assert.equal(runModule.findMainBaseline(history, 'sonnet', undefined, 'task')?.runId, 'b1');
+		assert.equal(runModule.findMainBaseline(history, 'sonnet', undefined, 'setup')?.runId, 'b1');
+	});
+
+	test('should return undefined when no entry is full for the kind', () => {
+		assert.equal(runModule.findMainBaseline([entry('t1', 'sonnet'), entry('p1', 'sonnet', [])], 'sonnet', undefined, 'setup'), undefined);
+	});
+
+	test('should leave out the entry of the run being graded when it resolves the baseline of a kind', () => {
+		const history = [entry('s1', 'sonnet', ['setup']), entry('s2', 'sonnet', ['setup'])];
+		assert.equal(runModule.findMainBaseline(history, 'sonnet', 's2', 'setup')?.runId, 's1');
+	});
+
+	test('should read a stored entry with full true and no fullKinds as full for task only', () => {
+		const stored = [{ runId: 'old', model: 'sonnet', full: true }];
+		assert.equal(runModule.findMainBaseline(stored, 'sonnet', undefined, 'task')?.runId, 'old');
+		assert.equal(runModule.findMainBaseline(stored, 'sonnet', undefined, 'setup'), undefined);
+	});
+
+	test('should not match a different model family for the kind', () => {
+		assert.equal(runModule.findMainBaseline([entry('s1', 'opus', ['setup'])], 'claude-sonnet-5-5', undefined, 'setup'), undefined);
+	});
 
 	test('should match a stored alias when the model is the full id', () => {
 		assert.equal(runModule.findMainBaseline([entry('r1', 'sonnet')], 'claude-sonnet-5-5')?.runId, 'r1');
@@ -3644,6 +4021,121 @@ describe('gradeRun --baseline main', () => {
 		const summary = await regrade([[ownId, { results: fullResults() }]], ownId);
 		assert.ok(!summary.includes('Baseline:'));
 		assert.ok(summary.split('\n').includes('Sin línea base: no hay comparación'));
+	});
+});
+
+describe('gradeRun per-kind baselines', () => {
+	let counter = 0;
+	const newRunId = () => `abcdef012345-2026040100000${counter++}`;
+	const taskRunId = '111111111111-20260101000000';
+	const setupRunId = '222222222222-20260102000000';
+	const mixedRunId = '333333333333-20260103000000';
+	const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
+	const taskHistory = [taskRunId, { results: allCasesResults() }];
+	const setupHistory = [setupRunId, { cases: SETUP_CASES, results: resultsOf(SETUP_CASES) }];
+	const casesAtKinds = (commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
+
+	function stagedFiles(specs) {
+		const root = tempDir('per-kind-main-');
+		for (const [runId, options] of specs) stageHistoryRun(root, runId, options);
+		return Object.fromEntries(filesUnder(root).map((path) => [path.slice(root.length + 1), readFileSync(path, 'utf8')]));
+	}
+
+	async function grade(specs, caseIds, { args = ['--baseline', 'main'], deps = {} } = {}) {
+		const bare = bareRepo();
+		const runId = newRunId();
+		const branches = caseIds.map((caseId) => ({ caseId, rep: 1, branch: `run/${runId}/${caseId}/rep-1` }));
+		for (const { caseId } of branches) pushRepBranch(bare, runId, caseId, 1, caseId === 'C6' ? { records: false } : {});
+		const plan = { runId, commit: runId.slice(0, 12), model: 'claude-sonnet-5-5', cases: caseIds, reps: 1, branches };
+		pushToMain(bare, { ...stagedFiles(specs), [`runs/${runId}/plan.json`]: `${JSON.stringify(plan, null, 2)}\n` });
+		const printed = await withSilencedStdout(() =>
+			main(['grade', '--run', runId, '--repo', bare, ...args], { install: noop, onMain, casesAt: casesAtKinds, ...deps }),
+		);
+		return { summary: remoteFile(bare, 'main', `results/${runId}/summary.md`), printed };
+	}
+
+	const hasLine = (section, line) => section.split('\n').includes(line);
+
+	test('should compare each kind with the last full run of that kind when the history has a full task run and a full setup run', async () => {
+		const { summary } = await grade([taskHistory, setupHistory], ['C1', 'C6']);
+		assert.ok(hasLine(sectionOf(summary, 'task'), `Baseline: ${taskRunId}`), summary);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), `Baseline: ${setupRunId}`), summary);
+		assert.ok(!sectionOf(summary, 'task').includes(setupRunId));
+		assert.ok(!sectionOf(summary, 'setup').includes(taskRunId));
+	});
+
+	test('should pick the latest full run of each kind when the history has several', async () => {
+		const { summary } = await grade(
+			[taskHistory, setupHistory, [mixedRunId, { cases: [...FULL_CASES, ...SETUP_CASES], results: resultsOf([...FULL_CASES, ...SETUP_CASES]) }]],
+			['C1', 'C6'],
+		);
+		assert.ok(hasLine(sectionOf(summary, 'task'), `Baseline: ${mixedRunId}`), summary);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), `Baseline: ${mixedRunId}`), summary);
+	});
+
+	test('should compare a setup-only run with the last full setup run and write no task section', async () => {
+		const { summary } = await grade([taskHistory, setupHistory], ['C6']);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), `Baseline: ${setupRunId}`), summary);
+		assert.equal(sectionOf(summary, 'task'), undefined);
+	});
+
+	test('should write the no-baseline line in the setup section and not throw when the history has no setup run', async () => {
+		const { summary } = await grade([taskHistory], ['C1', 'C6']);
+		assert.ok(hasLine(sectionOf(summary, 'task'), `Baseline: ${taskRunId}`), summary);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), 'Sin línea base: no hay comparación'), summary);
+		assert.doesNotMatch(sectionOf(summary, 'setup'), /Baseline:/);
+	});
+
+	test('should not throw and leave setup without baseline when the stored runs sit at a commit with no setup case', async () => {
+		const { summary } = await grade([taskHistory], ['C1', 'C6'], { deps: { casesAt: (commit, kind) => (kind === 'task' ? FULL_CASES : []) } });
+		assert.ok(hasLine(sectionOf(summary, 'setup'), 'Sin línea base: no hay comparación'), summary);
+	});
+
+	test('should apply an explicit baseline run id to every kind with cases in the run', async () => {
+		const explicitId = '444444444444-20260104000000';
+		const { summary } = await grade(
+			[taskHistory, setupHistory, [explicitId, { cases: ['C1', 'C6'], results: resultsOf(['C1', 'C6']) }]],
+			['C1', 'C6'],
+			{ args: ['--baseline', explicitId] },
+		);
+		assert.ok(hasLine(sectionOf(summary, 'task'), `Baseline: ${explicitId}`), summary);
+		assert.ok(hasLine(sectionOf(summary, 'setup'), `Baseline: ${explicitId}`), summary);
+	});
+
+	test('should print one terminal section per kind with the kind baseline state when the run has both kinds', async () => {
+		const { printed } = await grade([taskHistory], ['C1', 'C6']);
+		const lines = printed.split('\n');
+		assert.ok(lines.indexOf('## task') < lines.indexOf('## setup'), printed);
+		assert.ok(sectionOf(printed, 'setup').split('\n').includes('Sin línea base: no hay comparación'), printed);
+		assert.ok(!sectionOf(printed, 'task').includes('Sin línea base'), printed);
+	});
+
+	test('should write the overall verdict inconclusive when a setup-only run has no setup baseline and tokens lower is expected', async () => {
+		const { summary } = await grade([taskHistory], ['C6'], { args: ['--baseline', 'main', '--expect', 'tokens lower'] });
+		assert.ok(summary.split('\n').includes('Expectation: tokens lower — inconclusive'), summary);
+	});
+
+	test('should write the overall verdict inconclusive when the only judged kind is setup and its tokens read no data', async () => {
+		const { summary } = await grade([taskHistory, setupHistory], ['C6'], { args: ['--baseline', 'main', '--expect', 'tokens lower'] });
+		assert.ok(summary.split('\n').includes('Expectation: tokens lower — inconclusive'), summary);
+		for (const pillar of ['tokens', 'est. cost', 'time']) assert.match(sectionOf(summary, 'setup'), new RegExp(`\\| ${pillar} \\| no data \\|`));
+	});
+
+	describe('unknown kind', () => {
+		test('should reject naming the case and the allowed kinds when a case of the plan has an unknown kind', async () => {
+			const caseDir = join(EVAL_DIR, 'cases', 'CZ-bad-kind');
+			write(caseDir, 'case.json', JSON.stringify({ kind: 'bogus', grade: PASS_COMMAND, traps: [] }));
+			write(caseDir, 'task.md', 'x\n');
+			write(caseDir, 'expected.md', 'x\n');
+			try {
+				await assert.rejects(
+					() => grade([], ['CZ-bad-kind'], { args: [] }),
+					(error) => ['CZ-bad-kind', 'bogus', 'task', 'setup'].every((part) => error.message.includes(part)),
+				);
+			} finally {
+				rmSync(caseDir, { recursive: true, force: true });
+			}
+		});
 	});
 });
 
@@ -4042,32 +4534,77 @@ describe('gradeRun pillars and expectation', () => {
 	});
 });
 
+describe('KINDS and kindOf', () => {
+	test('should list task and setup in that order', () => {
+		assert.deepEqual(runModule.KINDS, ['task', 'setup']);
+	});
+
+	test('should read task when the spec has no kind and the kind of the spec otherwise', () => {
+		assert.equal(runModule.kindOf({}), 'task');
+		assert.equal(runModule.kindOf({ kind: 'task' }), 'task');
+		assert.equal(runModule.kindOf({ kind: 'setup' }), 'setup');
+	});
+
+	test('should throw naming the kind and the allowed kinds when the kind is not in KINDS', () => {
+		assert.throws(
+			() => runModule.kindOf({ kind: 'bogus' }),
+			(error) => ['bogus', 'task', 'setup'].every((part) => error.message.includes(part)),
+		);
+	});
+});
+
 describe('casesAtCommit', () => {
-	test('should list the non-setup cases that exist at each commit of a repository when asked per commit', () => {
+	test('should list the cases of the kind that exist at each commit of a repository when asked per commit and kind', () => {
 		const repo = tempDir('cases-at-commit-');
-		const addCase = (id, kind) => write(repo, `evals/cases/${id}/case.json`, JSON.stringify({ kind }));
+		const addCase = (id, kind) => write(repo, `evals/cases/${id}/case.json`, JSON.stringify(kind === undefined ? {} : { kind }));
 		git(repo, 'init', '-q');
 		git(repo, 'config', 'commit.gpgsign', 'false');
-		addCase('C1', 'feature');
+		addCase('C1');
 		addCase('setup-case', 'setup');
 		git(repo, 'add', '-A');
 		git(repo, 'commit', '-q', '-m', 'first');
 		const first = git(repo, 'rev-parse', 'HEAD').trim();
-		addCase('C8', 'feature');
+		addCase('C8', 'task');
+		addCase('setup-case-2', 'setup');
 		git(repo, 'add', '-A');
 		git(repo, 'commit', '-q', '-m', 'second');
 		const second = git(repo, 'rev-parse', 'HEAD').trim();
-		assert.deepEqual(runModule.casesAtCommit(first, repo), ['C1']);
-		assert.deepEqual(runModule.casesAtCommit(second, repo), ['C1', 'C8']);
+		assert.deepEqual(runModule.casesAtCommit(first, 'task', repo), ['C1']);
+		assert.deepEqual(runModule.casesAtCommit(second, 'task', repo), ['C1', 'C8']);
+		assert.deepEqual(runModule.casesAtCommit(first, 'setup', repo), ['setup-case']);
+		assert.deepEqual(runModule.casesAtCommit(second, 'setup', repo), ['setup-case', 'setup-case-2']);
 	});
 
-	test('should fall back to the non-setup cases of the working tree when the commit does not exist', () => {
-		const casesDir = join(dirname(fileURLToPath(import.meta.url)), 'cases');
-		const expected = readdirSync(casesDir)
-			.filter((id) => JSON.parse(readFileSync(join(casesDir, id, 'case.json'), 'utf8')).kind !== 'setup')
-			.sort();
-		assert.deepEqual(runModule.casesAtCommit('0000000000000000000000000000000000000000'), expected);
+	test('should list the task cases when no kind is given', () => {
+		const repo = tempDir('cases-at-commit-default-');
+		write(repo, 'evals/cases/C1/case.json', '{}');
+		write(repo, 'evals/cases/C6/case.json', JSON.stringify({ kind: 'setup' }));
+		git(repo, 'init', '-q');
+		git(repo, 'config', 'commit.gpgsign', 'false');
+		git(repo, 'add', '-A');
+		git(repo, 'commit', '-q', '-m', 'first');
+		assert.deepEqual(runModule.casesAtCommit(git(repo, 'rev-parse', 'HEAD').trim(), undefined, repo), ['C1']);
 	});
+
+	test('should return an empty list when the commit has no case of the kind', () => {
+		const repo = tempDir('cases-at-commit-empty-');
+		write(repo, 'evals/cases/C1/case.json', '{}');
+		git(repo, 'init', '-q');
+		git(repo, 'config', 'commit.gpgsign', 'false');
+		git(repo, 'add', '-A');
+		git(repo, 'commit', '-q', '-m', 'first');
+		assert.deepEqual(runModule.casesAtCommit(git(repo, 'rev-parse', 'HEAD').trim(), 'setup', repo), []);
+	});
+
+	for (const kind of ['task', 'setup']) {
+		test(`should fall back to the ${kind} cases of the working tree when the commit does not exist`, () => {
+			const casesDir = join(dirname(fileURLToPath(import.meta.url)), 'cases');
+			const expected = readdirSync(casesDir)
+				.filter((id) => (JSON.parse(readFileSync(join(casesDir, id, 'case.json'), 'utf8')).kind ?? 'task') === kind)
+				.sort();
+			assert.deepEqual(runModule.casesAtCommit('0000000000000000000000000000000000000000', kind), expected);
+		});
+	}
 });
 
 const sha256Of = (file) =>
@@ -4428,7 +4965,7 @@ describe('gradeRun judge', () => {
 
 describe('parseExpectation and overallVerdict with code', () => {
 	const verdictOf = (text, code) =>
-		runModule.overallVerdict(parseExpectation(text), { quality: { verdict: 'no change detected' }, code: { verdict: code } });
+		runModule.overallVerdict(parseExpectation(text), { task: { quality: { verdict: 'no change detected' }, code: { verdict: code } } });
 
 	test('should read code higher, lower and same as declared items when the text names the code pillar', () => {
 		assert.deepEqual(parseExpectation('code higher').items, [{ pillar: 'code', direction: 'higher' }]);
@@ -4461,6 +4998,82 @@ describe('parseExpectation and overallVerdict with code', () => {
 
 	test('should not fail when the code pillar is informational and the other pillars are not worse', () => {
 		assert.equal(verdictOf('quality same', 'informational'), 'meets');
+	});
+});
+
+describe('overallVerdict by kind', () => {
+	const noData = { verdict: 'no data' };
+	const taskPillars = (overrides = {}) => ({
+		quality: { verdict: 'no change detected' },
+		tokens: { verdict: 'better' },
+		cost: { verdict: 'no change detected' },
+		time: { verdict: 'no change detected' },
+		code: { verdict: 'no change detected' },
+		...overrides,
+	});
+	const setupPillars = (overrides = {}) => taskPillars({ tokens: noData, cost: noData, time: noData, ...overrides });
+	const verdictOf = (text, pillarsByKind) => runModule.overallVerdict(parseExpectation(text), pillarsByKind);
+
+	test('should return null when no expectation is declared', () => {
+		assert.equal(verdictOf('', { task: taskPillars() }), null);
+	});
+
+	test('should meet when every judged kind meets every item that applies to it', () => {
+		assert.equal(verdictOf('quality same, tokens lower', { task: taskPillars(), setup: setupPillars() }), 'meets');
+	});
+
+	test('should skip an item on a pillar that reads no data for a kind and judge the kind on the other items', () => {
+		assert.equal(verdictOf('tokens lower, quality same', { setup: setupPillars() }), 'meets');
+	});
+
+	test('should apply each item to every kind so that an unmet item of one kind leaves the verdict inconclusive', () => {
+		assert.equal(verdictOf('quality higher', { task: taskPillars({ quality: { verdict: 'better' } }), setup: setupPillars() }), 'inconclusive');
+	});
+
+	test('should fail when a judged kind has a pillar worse even if the other kind meets the expectation', () => {
+		assert.equal(verdictOf('quality same', { task: taskPillars(), setup: setupPillars({ quality: { verdict: 'worse' } }) }), 'fails');
+		assert.equal(verdictOf('quality same', { task: taskPillars({ code: { verdict: 'worse' } }), setup: setupPillars() }), 'fails');
+	});
+
+	test('should be inconclusive when every item reads no data for every kind', () => {
+		assert.equal(verdictOf('tokens lower', { setup: setupPillars() }), 'inconclusive');
+	});
+
+	test('should be inconclusive when no kind has a baseline', () => {
+		assert.equal(verdictOf('quality same', {}), 'inconclusive');
+	});
+
+	test('should leave a kind without baseline out and judge the run on the kinds that have one', () => {
+		assert.equal(verdictOf('quality same', { task: taskPillars() }), 'meets');
+		assert.equal(verdictOf('quality same', { task: taskPillars({ quality: { verdict: 'worse' } }) }), 'fails');
+	});
+});
+
+describe('compareRuns per kind', () => {
+	const rep = { pass: true, graders: { hiddenTests: true } };
+	const spec = { kind: 'setup', traps: [] };
+	const setupAggregate = (passing, total) =>
+		aggregateCase(
+			Array.from({ length: total }, (_, index) => ({
+				...rep,
+				pass: index < passing,
+				graders: { hiddenTests: index < passing },
+				tokens: null,
+				timeMs: null,
+			})),
+			{ spec },
+		);
+
+	test('should read tokens, cost and time as no data and still judge quality when it compares setup cases without measures', () => {
+		const comparison = runModule.compareRuns({ C6: setupAggregate(6, 6) }, { C6: setupAggregate(6, 6) });
+		for (const name of ['tokens', 'cost', 'time']) assert.equal(comparison.pillars[name].verdict, 'no data', name);
+		assert.notEqual(comparison.pillars.quality.verdict, 'no data');
+	});
+
+	test('should compare only the cases it is given when the kinds are compared one at a time', () => {
+		const taskOnly = runModule.compareRuns({ C1: setupAggregate(6, 6) }, { C1: setupAggregate(6, 6), C6: setupAggregate(0, 6) });
+		assert.deepEqual(Object.keys(taskOnly.cases), ['C1']);
+		assert.notEqual(taskOnly.pillars.quality.verdict, 'worse');
 	});
 });
 
