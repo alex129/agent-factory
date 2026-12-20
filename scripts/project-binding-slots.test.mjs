@@ -22,7 +22,7 @@ describe('binding hooks section', () => {
 					session_start: ['start-docker'],
 					stop: ['stop-probe'],
 					global: ['global-probe'],
-					roles: { reviewer: ['role-probe'], implementer: [] },
+					roles: { reviewer: ['role-probe'], developer: [] },
 				}),
 			),
 		);

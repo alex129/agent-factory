@@ -64,8 +64,7 @@ const NEW_ENVIRONMENT_LABEL = 'Desktop';
 const PACKAGE_ROW = { label: '@packages/integration-contract', command: 'pnpm --filter @packages/integration-contract test' };
 const CODEX_APPENDIX_ROLES = [
 	'leader',
-	'implementer',
-	'test-writer',
+	'developer',
 	'reviewer',
 	'proposal-reviewer',
 	'reviewer-security',
@@ -1618,7 +1617,7 @@ describe('values derived from the binding', () => {
 			...Object.entries(definition.batch_skills ?? {}).flatMap(([batch, names]) => (names.includes(removed) ? [`${role} batch ${batch}`] : [])),
 		]);
 		assert.deepEqual(registrations, []);
-		assert.ok(roles.implementer.batch_skills.artifact.includes('explore'), 'implementer artifact batch lacks explore');
+		assert.ok(roles.developer.batch_skills.artifact.includes('explore'), 'developer artifact batch lacks explore');
 		assert.ok(roles['proposal-reviewer'].batch_skills.proposal.includes('explore'), 'proposal-reviewer proposal batch lacks explore');
 	});
 
@@ -2463,7 +2462,7 @@ describe('Codex appendices and instruction headers follow the binding values', (
 		);
 	});
 
-	test('should name the binding connectors in the Codex leader, implementer and AGENTS.md', () => {
+	test('should name the binding connectors in the Codex leader, developer and AGENTS.md', () => {
 		const root = createRepoCopy();
 		editBindingAt(root, (binding) => {
 			binding.product.per_developer_connectors = ['Zzprevious'];
@@ -2482,7 +2481,7 @@ describe('Codex appendices and instruction headers follow the binding values', (
 			{
 				leaderPerDeveloper: (texts.get(CODEX_LEADER) ?? '').includes(perDeveloper),
 				leaderToolIds: (texts.get(CODEX_LEADER) ?? '').includes(`\`mcp__${CHANGED_CONNECTORS.tracker}__…\`, \`mcp__${CHANGED_CONNECTORS.forge}__…\``),
-				implementerConnectors: (texts.get('.codex/agents/implementer.toml') ?? '').includes(named),
+				developerConnectors: (texts.get('.codex/agents/developer.toml') ?? '').includes(named),
 				agentsConnectors: (texts.get('AGENTS.md') ?? '').includes(named),
 				agentsPerDeveloper: (texts.get('AGENTS.md') ?? '').includes(perDeveloper),
 				staleOutputs: outputsContaining(texts, `${previousPerDeveloper} is configured per developer`),
@@ -2490,7 +2489,7 @@ describe('Codex appendices and instruction headers follow the binding values', (
 			{
 				leaderPerDeveloper: true,
 				leaderToolIds: true,
-				implementerConnectors: true,
+				developerConnectors: true,
 				agentsConnectors: true,
 				agentsPerDeveloper: true,
 				staleOutputs: [],
@@ -2630,15 +2629,15 @@ describe('generated outputs after the OpenSpec removal', () => {
 
 	test('should accept role_skills, role_batch_skills and the tracker ops in the binding', () => {
 		const binding = structuredClone(rawRealBinding());
-		binding.role_skills = { implementer: ['a', 'b'] };
-		binding.role_batch_skills = { implementer: { artifact: ['a'] } };
+		binding.role_skills = { developer: ['a', 'b'] };
+		binding.role_batch_skills = { developer: { artifact: ['a'] } };
 		binding.tracker = { ...binding.tracker, read: 'r', children: 'c', set_state: 's', create: 'n' };
 		assert.equal(outcome(() => validateProjectBinding(binding)).error, undefined);
 	});
 
 	test('should reject a role_skills entry that is not a list of strings', () => {
 		const binding = structuredClone(rawRealBinding());
-		binding.role_skills = { implementer: 'a' };
+		binding.role_skills = { developer: 'a' };
 		assertFailureNames(
 			failureMessage(() => validateProjectBinding(binding)),
 			['role_skills'],
@@ -2647,7 +2646,7 @@ describe('generated outputs after the OpenSpec removal', () => {
 
 	test('should reject a role_batch_skills batch that is not a list of strings', () => {
 		const binding = structuredClone(rawRealBinding());
-		binding.role_batch_skills = { implementer: { artifact: 'a' } };
+		binding.role_batch_skills = { developer: { artifact: 'a' } };
 		assertFailureNames(
 			failureMessage(() => validateProjectBinding(binding)),
 			['role_batch_skills'],
@@ -2722,6 +2721,112 @@ describe('migrateBindingText', () => {
 		'      - z',
 		'',
 	].join('\n');
+
+	function migrateRoles(binding) {
+		const { text, changes } = migrate(stringifyYaml(binding), 'reports: {}\n');
+		return { binding: parseYaml(text), changes };
+	}
+
+	test('should move the implementer key of role_skills, role_batch_skills and hooks.roles to developer when the project has no developer key', () => {
+		const { binding, changes } = migrateRoles({
+			role_skills: { implementer: ['a', 'b'] },
+			role_batch_skills: { implementer: { artifact: ['c'], code: ['d'] } },
+			hooks: { roles: { implementer: ['h1'] } },
+		});
+		assert.deepEqual(binding.role_skills, { developer: ['a', 'b'] });
+		assert.deepEqual(binding.role_batch_skills, { developer: { artifact: ['c'], code: ['d'] } });
+		assert.deepEqual(binding.hooks.roles, { developer: ['h1'] });
+		for (const section of ['role_skills', 'role_batch_skills', 'hooks.roles']) {
+			assert.ok(
+				changes.some((line) => line.includes(section) && line.includes('implementer')),
+				`${section} change missing in ${JSON.stringify(changes)}`,
+			);
+		}
+	});
+
+	test('should move the test-writer key of role_skills, role_batch_skills and hooks.roles to developer when the project has no developer key', () => {
+		const { binding, changes } = migrateRoles({
+			role_skills: { 'test-writer': ['a'] },
+			role_batch_skills: { 'test-writer': { ui: ['b'] } },
+			hooks: { roles: { 'test-writer': ['h1'] } },
+		});
+		assert.deepEqual(binding.role_skills, { developer: ['a'] });
+		assert.deepEqual(binding.role_batch_skills, { developer: { ui: ['b'] } });
+		assert.deepEqual(binding.hooks.roles, { developer: ['h1'] });
+		for (const section of ['role_skills', 'role_batch_skills', 'hooks.roles']) {
+			assert.ok(
+				changes.some((line) => line.includes(section) && line.includes('test-writer')),
+				`${section} change missing in ${JSON.stringify(changes)}`,
+			);
+		}
+	});
+
+	test('should merge the lists of both keys without duplicates when the project has an implementer and a test-writer key', () => {
+		const { binding } = migrateRoles({
+			role_skills: { implementer: ['a', 'b'], 'test-writer': ['b', 'c'] },
+			hooks: { roles: { implementer: ['h1', 'h2'], 'test-writer': ['h2', 'h3'] } },
+		});
+		assert.deepEqual([...binding.role_skills.developer].sort(), ['a', 'b', 'c']);
+		assert.deepEqual([...binding.hooks.roles.developer].sort(), ['h1', 'h2', 'h3']);
+		assert.equal('implementer' in binding.role_skills, false);
+		assert.equal('test-writer' in binding.role_skills, false);
+		assert.equal('implementer' in binding.hooks.roles, false);
+		assert.equal('test-writer' in binding.hooks.roles, false);
+	});
+
+	test('should merge role_batch_skills per batch type without duplicates when both old keys declare batches', () => {
+		const { binding } = migrateRoles({
+			role_batch_skills: {
+				implementer: { artifact: ['a', 'b'], code: ['x'] },
+				'test-writer': { artifact: ['b', 'c'], ui: ['y'] },
+			},
+		});
+		const developer = binding.role_batch_skills.developer;
+		assert.deepEqual(Object.keys(developer).sort(), ['artifact', 'code', 'ui']);
+		assert.deepEqual([...developer.artifact].sort(), ['a', 'b', 'c']);
+		assert.deepEqual(developer.code, ['x']);
+		assert.deepEqual(developer.ui, ['y']);
+		assert.equal('implementer' in binding.role_batch_skills, false);
+		assert.equal('test-writer' in binding.role_batch_skills, false);
+	});
+
+	test('should keep the entries of an existing developer key when the old keys are merged into it', () => {
+		const { binding } = migrateRoles({
+			role_skills: { developer: ['own', 'a'], implementer: ['a', 'b'] },
+			role_batch_skills: { developer: { artifact: ['own'] }, implementer: { artifact: ['a'] } },
+			hooks: { roles: { developer: ['own-hook'], 'test-writer': ['h'] } },
+		});
+		assert.deepEqual([...binding.role_skills.developer].sort(), ['a', 'b', 'own']);
+		assert.deepEqual([...binding.role_batch_skills.developer.artifact].sort(), ['a', 'own']);
+		assert.deepEqual([...binding.hooks.roles.developer].sort(), ['h', 'own-hook']);
+		assert.equal('implementer' in binding.role_skills, false);
+	});
+
+	test('should leave the other role keys untouched when the old keys are moved', () => {
+		const { binding } = migrateRoles({
+			role_skills: { implementer: ['a'], reviewer: ['r'] },
+			hooks: { roles: { implementer: ['h'], reviewer: ['rh'] } },
+		});
+		assert.deepEqual(binding.role_skills.developer, ['a']);
+		assert.deepEqual(binding.role_skills.reviewer, ['r']);
+		assert.deepEqual(binding.hooks.roles.reviewer, ['rh']);
+	});
+
+	test('should leave a binding unchanged and report no role change when it has neither the implementer nor the test-writer key', () => {
+		const original = {
+			role_skills: { developer: ['a'], reviewer: ['r'] },
+			role_batch_skills: { developer: { artifact: ['a'] } },
+			hooks: { roles: { developer: ['h'] } },
+		};
+		const { binding, changes } = migrateRoles(original);
+		assert.deepEqual(binding.role_skills, original.role_skills);
+		assert.deepEqual(binding.role_batch_skills, original.role_batch_skills);
+		assert.deepEqual(binding.hooks, original.hooks);
+		assert.ok(!changes.some((line) => line.includes('developer')), JSON.stringify(changes));
+		const bare = migrate('tracker: linear\n', 'tracker: {}\n');
+		assert.equal(bare.text, 'tracker: linear\n');
+		assert.deepEqual(bare.changes, []);
+	});
 
 	test('should add the generic harness.docs and report it when tests.verification.harness is set and the project has no harness section', () => {
 		const binding = ['tests:', '  verification:', '    harness: zz-build && zz-check', ''].join('\n');

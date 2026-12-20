@@ -36,15 +36,20 @@ const NEW_SYMBOL_MARKER = 'any new public method added to an existing class';
 const CLAUDE_MODES_DIR = '.claude/agent-modes';
 const CODEX_MODES_DIR = '.codex/agent-modes';
 const MODE_FILES = {
-	implementer: ['artifact', 'contract'],
-	'test-writer': ['red', 'close', 'fix'],
+	developer: ['artifact', 'ui', 'contract-red', 'green-close', 'fix'],
 	'review-core': ['delta'],
 	leader: ['plan', 'implement', 'verify', 'review', 'panel', 'deliver'],
 };
-const REMOVED_MODE_FILES = [`${CLAUDE_MODES_DIR}/test-writer/restore.md`, `${CODEX_MODES_DIR}/test-writer/restore.md`];
+const REMOVED_MODE_FILES = [
+	'implementer/artifact',
+	'implementer/contract',
+	'implementer/ui',
+	'test-writer/red',
+	'test-writer/close',
+	'test-writer/fix',
+].flatMap((mode) => [`${CLAUDE_MODES_DIR}/${mode}.md`, `${CODEX_MODES_DIR}/${mode}.md`]);
 const MODE_INDEX_BODIES = {
-	implementer: ['implementer'],
-	'test-writer': ['test-writer'],
+	developer: ['developer'],
 	'review-core': REVIEW_ROLES,
 };
 
@@ -366,30 +371,18 @@ describe('generated role bodies', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('state the test-first order in the implementer and test-writer descriptions on both providers', () => {
+	test('generate one developer agent with a description and no implementer or test-writer agent on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
-		const descriptions = [
-			['Claude implementer', descriptionOf(fileOf(claude, `${CLAUDE_AGENTS_DIR}/implementer.md`)), 'implementer'],
-			['Codex implementer', descriptionOf(fileOf(codex, `${CODEX_AGENTS_DIR}/implementer.toml`)), 'implementer'],
-			['Claude test-writer', descriptionOf(fileOf(claude, `${CLAUDE_AGENTS_DIR}/test-writer.md`)), 'test-writer'],
-			['Codex test-writer', descriptionOf(fileOf(codex, `${CODEX_AGENTS_DIR}/test-writer.toml`)), 'test-writer'],
-		];
-		for (const [label, description, role] of descriptions) {
-			if (role === 'implementer') {
-				assert.match(
-					description,
-					/contract batch[^.]*before the test-writer(?:'s| writes the) red unit tests/,
-					`${label} lacks the contract-before-red order`,
-				);
-				assert.match(
-					description,
-					/green batch(?:es)? that makes? (?:them|those red tests) pass without ever editing them/,
-					`${label} lacks the never-edit-red rule`,
-				);
-			} else {
-				assert.match(description, /red unit tests[^.;]*before (?:its|the implementer's) green batches/, `${label} lacks the red-before-green order`);
-			}
+		assert.notEqual(descriptionOf(fileOf(claude, `${CLAUDE_AGENTS_DIR}/developer.md`)), '');
+		assert.notEqual(descriptionOf(fileOf(codex, `${CODEX_AGENTS_DIR}/developer.toml`)), '');
+		const paths = [...claude.files, ...codex.files].map((entry) => entry.path);
+		for (const retired of ['implementer', 'test-writer']) {
+			assert.deepEqual(
+				paths.filter((path) => path.includes(`/${retired}.`) || path.includes(`/${retired}/`)),
+				[],
+				`${retired} files are still generated`,
+			);
 		}
 	});
 
@@ -408,14 +401,12 @@ describe('generated role bodies', () => {
 		assert.ok(!codex.includes('{{include:'));
 	});
 
-	test('carry the search-before-create fragment text in the implementer and test-writer on both providers', () => {
+	test('carry the search-before-create fragment text in the developer on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
 		const bodies = [
-			['Claude implementer', fileOf(claude, `${CLAUDE_AGENTS_DIR}/implementer.md`)],
-			['Codex implementer', fileOf(codex, `${CODEX_AGENTS_DIR}/implementer.toml`)],
-			['Claude test-writer', fileOf(claude, `${CLAUDE_AGENTS_DIR}/test-writer.md`)],
-			['Codex test-writer', fileOf(codex, `${CODEX_AGENTS_DIR}/test-writer.toml`)],
+			['Claude developer', fileOf(claude, `${CLAUDE_AGENTS_DIR}/developer.md`)],
+			['Codex developer', fileOf(codex, `${CODEX_AGENTS_DIR}/developer.toml`)],
 		];
 		for (const [label, body] of bodies) {
 			assert.ok(body.includes(NEW_SYMBOL_MARKER), `${label} lacks the search-before-create fragment text`);
@@ -423,10 +414,10 @@ describe('generated role bodies', () => {
 		}
 	});
 
-	test('place the search-before-create section after Pattern Authority in the implementer on both providers', () => {
+	test('place the search-before-create section after Pattern Authority in the developer on both providers', () => {
 		const bodies = [
-			['Claude implementer', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/implementer.md`)],
-			['Codex implementer', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/implementer.toml`)],
+			['Claude developer', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/developer.md`)],
+			['Codex developer', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/developer.toml`)],
 		];
 		for (const [label, body] of bodies) {
 			const patternAuthority = body.indexOf('\n## Pattern Authority\n');
@@ -437,10 +428,10 @@ describe('generated role bodies', () => {
 		}
 	});
 
-	test('list New symbols right after Behaviour removed/changed in the implementer Report Format on both providers', () => {
+	test('list New symbols right after Behaviour removed/changed in the developer Report Format on both providers', () => {
 		const bodies = [
-			['Claude implementer', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/implementer.md`)],
-			['Codex implementer', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/implementer.toml`)],
+			['Claude developer', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/developer.md`)],
+			['Codex developer', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/developer.toml`)],
 		];
 		for (const [label, body] of bodies) {
 			const reportFormat = body.indexOf('\n## Report Format\n');
@@ -452,21 +443,6 @@ describe('generated role bodies', () => {
 				body.startsWith('\n### New symbols\n', nextSubheading),
 				`${label} Report Format does not list ### New symbols right after ### Behaviour removed/changed`,
 			);
-		}
-	});
-
-	test('carry the search-before-create section and a New symbols report section in the test-writer on both providers', () => {
-		const bodies = [
-			['Claude test-writer', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/test-writer.md`)],
-			['Codex test-writer', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/test-writer.toml`)],
-		];
-		for (const [label, body] of bodies) {
-			const searchBeforeCreate = body.indexOf('\n## Search Before Create\n');
-			assert.ok(searchBeforeCreate >= 0, `${label} lacks ## Search Before Create`);
-			assertFragmentInsideSection(label, body, searchBeforeCreate);
-			const reportFormat = body.indexOf('\n## Report Format\n');
-			assert.ok(reportFormat >= 0, `${label} lacks ## Report Format`);
-			assert.ok(body.indexOf('\n### New symbols\n', reportFormat) > reportFormat, `${label} Report Format lacks ### New symbols`);
 		}
 	});
 
@@ -579,7 +555,7 @@ describe('generated mode files', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should generate no test-writer restore mode file on either provider when the harness builds', () => {
+	test('should generate no implementer or test-writer mode file on either provider when the harness builds', () => {
 		const generated = [...buildClaudeManifest(REPO_ROOT).files, ...buildCodexManifest(REPO_ROOT).files].map((entry) => entry.path);
 		const problems = [];
 		for (const path of REMOVED_MODE_FILES) {
@@ -635,28 +611,34 @@ describe('generated mode files', () => {
 		const root = createRepoCopy();
 		writeHarnessRole(
 			root,
-			'modes/test-writer/close',
-			'Close reads {{modes-dir}}/test-writer/red.md and {{agents-dir}}/leader.md with {{explore}}.\n',
+			'modes/developer/green-close',
+			'Green reads {{modes-dir}}/developer/contract-red.md and {{agents-dir}}/leader.md with {{explore}}.\n',
 		);
-		const claude = buildClaudeManifest(root).files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/test-writer/close.md`);
-		const codex = buildCodexManifest(root).files.find((entry) => entry.path === `${CODEX_MODES_DIR}/test-writer/close.md`);
-		assert.equal(claude?.content.toString('utf8'), 'Close reads .claude/agent-modes/test-writer/red.md and .claude/agents/leader.md with Explore.\n');
-		assert.equal(codex?.content.toString('utf8'), 'Close reads .codex/agent-modes/test-writer/red.md and .codex/agents/leader.md with explore.\n');
+		const claude = buildClaudeManifest(root).files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/developer/green-close.md`);
+		const codex = buildCodexManifest(root).files.find((entry) => entry.path === `${CODEX_MODES_DIR}/developer/green-close.md`);
+		assert.equal(
+			claude?.content.toString('utf8'),
+			'Green reads .claude/agent-modes/developer/contract-red.md and .claude/agents/leader.md with Explore.\n',
+		);
+		assert.equal(
+			codex?.content.toString('utf8'),
+			'Green reads .codex/agent-modes/developer/contract-red.md and .codex/agents/leader.md with explore.\n',
+		);
 	});
 
 	test('should fail the build naming the mode source when it holds an unresolved token', () => {
 		const root = createRepoCopy();
-		writeHarnessRole(root, 'modes/test-writer/red', 'Red rules {{no-such-token}}\n');
-		assert.throws(() => buildClaudeManifest(root), /\.agent-factory\/core\/roles\/modes\/test-writer\/red\.md/);
-		assert.throws(() => buildCodexManifest(root), /\.agent-factory\/core\/roles\/modes\/test-writer\/red\.md/);
+		writeHarnessRole(root, 'modes/developer/contract-red', 'Red rules {{no-such-token}}\n');
+		assert.throws(() => buildClaudeManifest(root), /\.agent-factory\/core\/roles\/modes\/developer\/contract-red\.md/);
+		assert.throws(() => buildCodexManifest(root), /\.agent-factory\/core\/roles\/modes\/developer\/contract-red\.md/);
 	});
 
 	test('should report a hand-edited or stale mode file when the drift check runs', () => {
 		const root = createRepoCopy();
 		writeManifest(root, buildManifest(root));
 		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
-		const edited = [`${CLAUDE_MODES_DIR}/test-writer/red.md`, `${CODEX_MODES_DIR}/test-writer/red.md`];
-		const stale = `${CODEX_MODES_DIR}/test-writer/retired.md`;
+		const edited = [`${CLAUDE_MODES_DIR}/developer/contract-red.md`, `${CODEX_MODES_DIR}/developer/contract-red.md`];
+		const stale = `${CODEX_MODES_DIR}/developer/retired.md`;
 		for (const path of [...edited, stale]) {
 			mkdirSync(dirname(join(root, path)), { recursive: true });
 			appendFileSync(join(root, path), 'Hand-edited line.\n');
@@ -744,33 +726,24 @@ describe('generated mode files', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should point the Codex implementer platform notes at the contract and artifact mode files rather than at sections of its body', () => {
-		const body = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/implementer.toml`);
+	test('should point the Codex developer platform notes at the mode files rather than at sections of its body', () => {
+		const body = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/developer.toml`);
 		const start = body.indexOf('\n## Platform notes (Codex)\n');
-		assert.ok(start >= 0, 'Codex implementer lacks ## Platform notes (Codex)');
+		assert.ok(start >= 0, 'Codex developer lacks ## Platform notes (Codex)');
 		const end = body.indexOf('\n## ', start + 1);
 		const notes = end === -1 ? body.slice(start) : body.slice(start, end);
-		assert.ok(
-			notes.includes(
-				`In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\``,
-			),
-			'the platform notes do not send a contract batch to the contract mode file',
-		);
-		assert.ok(
-			notes.includes(
-				`In an artifact batch (the leader's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/implementer/artifact.md\``,
-			),
-			'the platform notes do not send an artifact batch to the artifact mode file',
-		);
-		assert.ok(!notes.includes('of your body'), 'the platform notes still point at a section of the implementer body');
+		for (const mode of ['contract-red', 'green-close', 'artifact']) {
+			assert.ok(notes.includes(`${CODEX_MODES_DIR}/developer/${mode}.md`), `the platform notes do not name the ${mode} mode file`);
+		}
+		assert.ok(!notes.includes('of your body'), 'the platform notes still point at a section of the developer body');
 	});
 
-	test('should confine the Codex implementer artifact batch to the exploration note when planning lives in Linear', () => {
-		const body = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/implementer.toml`);
+	test('should confine the Codex developer artifact batch to the exploration note when planning lives in Linear', () => {
+		const body = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/developer.toml`);
 		const start = body.indexOf('\n## Platform notes (Codex)\n');
 		const end = body.indexOf('\n## ', start + 1);
 		const notes = end === -1 ? body.slice(start) : body.slice(start, end);
-		const line = notes.split('\n').find((candidate) => candidate.includes('In an artifact batch')) ?? '';
+		const line = notes.split('\n').find((candidate) => candidate.includes(`${CODEX_MODES_DIR}/developer/artifact.md`)) ?? '';
 		assert.deepEqual(
 			[line.includes('.agent-runs/explorations/'), line.includes('openspec'), line.includes('openspec/progress/explorations/')],
 			[true, false, false],
@@ -785,17 +758,19 @@ describe('generated mode files', () => {
 		);
 	});
 
-	test('should select the implementer contract mode file in the leader contract template on both providers', () => {
+	test('should name the developer contract-red and green-close mode files in the generated leader on both providers', () => {
 		const bodies = [
 			['Claude leader', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`), CLAUDE_MODES_DIR],
 			['Codex leader', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`), CODEX_MODES_DIR],
 		];
 		const problems = [];
 		for (const [label, body, modesDir] of bodies) {
-			if (!body.includes(`The words \`contract batch\`, which select the implementer's contract mode (\`${modesDir}/implementer/contract.md\`)`))
-				problems.push(`${label} contract template does not name ${modesDir}/implementer/contract.md`);
-			if (body.includes("implementer's `## Contract Batch` section"))
-				problems.push(`${label} still selects the implementer's ## Contract Batch section`);
+			for (const mode of ['contract-red', 'green-close']) {
+				if (!body.includes(`${modesDir}/developer/${mode}.md`)) problems.push(`${label} does not name ${modesDir}/developer/${mode}.md`);
+			}
+			for (const retired of ['implementer', 'test-writer']) {
+				if (body.includes(`${modesDir}/${retired}/`)) problems.push(`${label} still names a ${retired} mode file`);
+			}
 		}
 		assert.deepEqual(problems, []);
 	});
@@ -803,8 +778,7 @@ describe('generated mode files', () => {
 
 describe('status block and verify-runner', () => {
 	const STATUS_BLOCK_ROLES = [
-		'implementer',
-		'test-writer',
+		'developer',
 		'reviewer',
 		'reviewer-security',
 		'design-reviewer',
@@ -1145,7 +1119,7 @@ describe('continue-agent token', () => {
 	const claudeContinuation = "`SendMessage` addressed to that agent's id (the id returned when you launched it)";
 	const codexContinuation = '`followup_task` addressed to that same agent';
 	const claudeForegroundLaunch = "an `Agent` call with its role's `model` (your role body › Rules) and `run_in_background: false`";
-	const roleNames = /\b(?:leader|implementer|test-writer|reviewer|lens|verifier|revert-planner)\b/;
+	const roleNames = /\b(?:leader|developer|reviewer|lens|verifier|revert-planner)\b/;
 
 	test('render a continuation that names no role, with each provider keeping its own mechanism', () => {
 		const root = createRepoCopy();
@@ -1162,7 +1136,7 @@ describe('continue-agent token', () => {
 		}
 	});
 
-	test('should reuse the red test-writer of the close phase through implement Agent reuse when the generated leader is built on both providers', () => {
+	test('should render the agent tokens and name the developer and no retired role when the generated leader is built on both providers', () => {
 		const leaders = [
 			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`), claudeForegroundLaunch],
 			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`), '`spawn_agent` followed by `wait_agent` on it'],
@@ -1171,13 +1145,8 @@ describe('continue-agent token', () => {
 		for (const [label, body, foregroundLaunch] of leaders) {
 			for (const token of ['{{continue-agent}}', '{{reuse-agent}}', '{{foreground-launch}}'])
 				if (body.includes(token)) problems.push(`${label} leader keeps the ${token} token`);
-			if (
-				!body.includes(
-					'reuse the red test-writer of the same entry in each environment the entry touches (`implement.md` › Agent reuse), in parallel in a single message, with `Mode: close`.',
-				)
-			)
-				problems.push(`${label} leader step 7 does not reuse the red test-writer through implement.md › Agent reuse`);
-			if (body.includes('continue the red test-writer')) problems.push(`${label} leader step 7 still continues the red test-writer`);
+			if (!body.includes('developer')) problems.push(`${label} leader does not name the developer`);
+			for (const retired of ['implementer', 'test-writer']) if (body.includes(retired)) problems.push(`${label} leader still names the ${retired}`);
 			if (!body.includes(`NEVER end your turn to wait for a sub-agent: every launch is ${foregroundLaunch},`))
 				problems.push(`${label} leader does not render its foreground launch`);
 		}
@@ -1336,8 +1305,7 @@ describe('explore-launch token', () => {
 
 describe('launch models', () => {
 	const launchedRoles = [
-		['implementer', 'implementer'],
-		['test-writer', 'test-writer'],
+		['developer', 'developer'],
 		['reviewer', 'reviewer'],
 		['reviewer-security', 'reviewer-security'],
 		['design-reviewer', 'design-reviewer'],
@@ -1391,8 +1359,7 @@ describe('launch models', () => {
 		const leader = fileOf(buildClaudeManifest(REPO_ROOT), claudeLeaderPath);
 		const found = Object.fromEntries(launchedRoles.map(([name]) => [name, launchModelOf(leader, name)]));
 		assert.deepEqual(found, {
-			implementer: 'sonnet',
-			'test-writer': 'sonnet',
+			developer: 'sonnet',
 			reviewer: 'opus',
 			'reviewer-security': 'opus',
 			'design-reviewer': 'sonnet',
@@ -1405,7 +1372,7 @@ describe('launch models', () => {
 		});
 	});
 
-	test('should launch implementer and test-writer on haiku and keep the other roles when the Claude builder tier maps to a haiku slug', () => {
+	test('should launch the developer on haiku and keep the other roles when the Claude builder tier maps to a haiku slug', () => {
 		const root = createRepoCopy();
 		const providerPath = join(root, 'agent-factory', 'providers', 'claude.yaml');
 		const provider = readFileSync(providerPath, 'utf8');
@@ -1413,8 +1380,7 @@ describe('launch models', () => {
 		writeFileSync(providerPath, provider.replace(/^ {2}builder: claude-sonnet-5-5$/m, '  builder: claude-haiku-5-5'));
 		const leader = contentOrError(() => fileOf(buildClaudeManifest(root), claudeLeaderPath));
 		const aliases = expectedAliases(root);
-		assert.equal(aliases.implementer, 'haiku');
-		assert.equal(aliases['test-writer'], 'haiku');
+		assert.equal(aliases.developer, 'haiku');
 		assert.equal(aliases.reviewer, 'opus');
 		assert.deepEqual(launchModelProblems(leader, aliases), []);
 	});
@@ -1425,7 +1391,7 @@ describe('launch models', () => {
 		const provider = readFileSync(providerPath, 'utf8');
 		assert.match(provider, /^ {2}builder: claude-sonnet-5-5$/m, 'fixture claude.yaml maps builder to sonnet');
 		writeFileSync(providerPath, provider.replace(/^ {2}builder: claude-sonnet-5-5$/m, '  builder: gpt-5-codex'));
-		assert.throws(() => buildClaudeManifest(root), /implementer tier to "gpt-5-codex", which names no Agent model alias/);
+		assert.throws(() => buildClaudeManifest(root), /developer tier to "gpt-5-codex", which names no Agent model alias/);
 	});
 
 	test('should drop the model override ban and keep the effort ban when the real Claude leader is built', () => {
@@ -1491,7 +1457,7 @@ describe('readBatchSkills', () => {
 	const neutralWith = (testWriter) => ({
 		roles: {
 			leader: { skills: ['alpha-skill'] },
-			'test-writer': { skills: ['alpha-skill', 'beta-skill', 'ghost-skill'], ...testWriter },
+			developer: { skills: ['alpha-skill', 'beta-skill', 'ghost-skill'], ...testWriter },
 		},
 	});
 
@@ -1499,21 +1465,21 @@ describe('readBatchSkills', () => {
 		const skillsDir = createSkillsDir(['alpha-skill', 'beta-skill']);
 		const neutral = neutralWith({ batch_skills: { close: ['alpha-skill', 'beta-skill'], contract: ['beta-skill'] } });
 		const result = contentOrError(() => readBatchSkills(neutral, skillsDir));
-		assert.deepEqual(result?.['test-writer'], { close: ['alpha-skill', 'beta-skill'], contract: ['beta-skill'] });
+		assert.deepEqual(result?.developer, { close: ['alpha-skill', 'beta-skill'], contract: ['beta-skill'] });
 	});
 
 	test('should declare no batch for a role when it has no batch_skills key', () => {
 		const skillsDir = createSkillsDir(['alpha-skill', 'beta-skill']);
 		const neutral = neutralWith({ batch_skills: { close: ['alpha-skill'] } });
 		const result = contentOrError(() => readBatchSkills(neutral, skillsDir));
-		assert.deepEqual(result, { leader: {}, 'test-writer': { close: ['alpha-skill'] } });
+		assert.deepEqual(result, { leader: {}, developer: { close: ['alpha-skill'] } });
 	});
 
 	test('should throw naming the role, batch and skill when a batch skill is not in the role skills list', () => {
 		const skillsDir = createSkillsDir(['alpha-skill', 'beta-skill', 'outsider-skill']);
 		const neutral = neutralWith({ batch_skills: { close: ['alpha-skill', 'outsider-skill'] } });
 		const message = thrownMessage(() => readBatchSkills(neutral, skillsDir));
-		assert.deepEqual(missingNames(message, ['test-writer', 'close', 'outsider-skill']), [], `message: ${message}`);
+		assert.deepEqual(missingNames(message, ['developer', 'close', 'outsider-skill']), [], `message: ${message}`);
 		assert.deepEqual(missingNames(message, ['alpha-skill']), ['alpha-skill'], `message names the registered skill: ${message}`);
 	});
 
@@ -1521,14 +1487,14 @@ describe('readBatchSkills', () => {
 		const skillsDir = createSkillsDir(['alpha-skill', 'beta-skill']);
 		const neutral = neutralWith({ batch_skills: { close: ['alpha-skill'], artifact: [] } });
 		const result = contentOrError(() => readBatchSkills(neutral, skillsDir));
-		assert.deepEqual(result?.['test-writer'], { close: ['alpha-skill'], artifact: [] });
+		assert.deepEqual(result?.developer, { close: ['alpha-skill'], artifact: [] });
 	});
 
 	test('should throw naming the role, batch and skill when the batch skill has no SKILL.md source', () => {
 		const skillsDir = createSkillsDir(['alpha-skill', 'beta-skill']);
 		const neutral = neutralWith({ batch_skills: { contract: ['ghost-skill'] } });
 		const message = thrownMessage(() => readBatchSkills(neutral, skillsDir));
-		assert.deepEqual(missingNames(message, ['test-writer', 'contract', 'ghost-skill']), [], `message: ${message}`);
+		assert.deepEqual(missingNames(message, ['developer', 'contract', 'ghost-skill']), [], `message: ${message}`);
 	});
 
 	test('should throw naming the role when batch_skills is a list instead of a mapping', () => {
@@ -1536,7 +1502,7 @@ describe('readBatchSkills', () => {
 		const neutral = neutralWith({ batch_skills: ['alpha-skill'] });
 		const message = thrownMessage(() => readBatchSkills(neutral, skillsDir));
 		assert.notEqual(message, '');
-		assert.deepEqual(missingNames(message, ['test-writer']), [], `message: ${message}`);
+		assert.deepEqual(missingNames(message, ['developer']), [], `message: ${message}`);
 	});
 
 	test('should throw naming the role when batch_skills is a scalar instead of a mapping', () => {
@@ -1544,7 +1510,7 @@ describe('readBatchSkills', () => {
 		const neutral = neutralWith({ batch_skills: 'alpha-skill' });
 		const message = thrownMessage(() => readBatchSkills(neutral, skillsDir));
 		assert.notEqual(message, '');
-		assert.deepEqual(missingNames(message, ['test-writer']), [], `message: ${message}`);
+		assert.deepEqual(missingNames(message, ['developer']), [], `message: ${message}`);
 	});
 
 	test('should throw naming the role and batch when a batch maps to a single name instead of a list', () => {
@@ -1552,7 +1518,7 @@ describe('readBatchSkills', () => {
 		const neutral = neutralWith({ batch_skills: { close: 'alpha-skill' } });
 		const message = thrownMessage(() => readBatchSkills(neutral, skillsDir));
 		assert.notEqual(message, '');
-		assert.deepEqual(missingNames(message, ['test-writer', 'close']), [], `message: ${message}`);
+		assert.deepEqual(missingNames(message, ['developer', 'close']), [], `message: ${message}`);
 	});
 
 	test('should throw naming the role and batch when a batch lists a skill that is not a string', () => {
@@ -1560,7 +1526,7 @@ describe('readBatchSkills', () => {
 		const neutral = neutralWith({ batch_skills: { contract: ['alpha-skill', 42] } });
 		const message = thrownMessage(() => readBatchSkills(neutral, skillsDir));
 		assert.notEqual(message, '');
-		assert.deepEqual(missingNames(message, ['test-writer', 'contract']), [], `message: ${message}`);
+		assert.deepEqual(missingNames(message, ['developer', 'contract']), [], `message: ${message}`);
 	});
 
 	test('should throw naming the role and batch when a batch lists a blank skill name', () => {
@@ -1568,30 +1534,30 @@ describe('readBatchSkills', () => {
 		const neutral = neutralWith({ batch_skills: { contract: ['  '] } });
 		const message = thrownMessage(() => readBatchSkills(neutral, skillsDir));
 		assert.notEqual(message, '');
-		assert.deepEqual(missingNames(message, ['test-writer', 'contract']), [], `message: ${message}`);
+		assert.deepEqual(missingNames(message, ['developer', 'contract']), [], `message: ${message}`);
 	});
 
 	test('should declare no batch for a role when its batch_skills is an empty mapping', () => {
 		const skillsDir = createSkillsDir(['alpha-skill', 'beta-skill']);
 		const neutral = neutralWith({ batch_skills: {} });
 		const result = contentOrError(() => readBatchSkills(neutral, skillsDir));
-		assert.deepEqual(result, { leader: {}, 'test-writer': {} });
+		assert.deepEqual(result, { leader: {}, developer: {} });
 	});
 });
 
 describe('renderBatchSkillsTokens', () => {
-	const batchSkills = { 'test-writer': { close: ['alpha-skill', 'beta-skill'], contract: ['beta-skill'] }, leader: { plan: ['alpha-skill'] } };
+	const batchSkills = { developer: { close: ['alpha-skill', 'beta-skill'], contract: ['beta-skill'] }, leader: { plan: ['alpha-skill'] } };
 
 	test('should replace the token by one skill path line per batch skill under the Claude skills directory', () => {
 		const rendered = contentOrError(() =>
-			renderBatchSkillsTokens('Before\n{{batch-skills:test-writer.close}}\nAfter\n', batchSkills, '.claude/skills', new Set()),
+			renderBatchSkillsTokens('Before\n{{batch-skills:developer.close}}\nAfter\n', batchSkills, '.claude/skills', new Set()),
 		);
 		assert.equal(rendered, `Before\n${skillLines('.claude/skills', ['alpha-skill', 'beta-skill'])}\nAfter\n`);
 	});
 
 	test('should replace the token by one skill path line per batch skill under the Codex skills directory', () => {
 		const rendered = contentOrError(() =>
-			renderBatchSkillsTokens('Before\n{{batch-skills:test-writer.close}}\nAfter\n', batchSkills, '.codex/skills', new Set()),
+			renderBatchSkillsTokens('Before\n{{batch-skills:developer.close}}\nAfter\n', batchSkills, '.codex/skills', new Set()),
 		);
 		assert.equal(rendered, `Before\n${skillLines('.codex/skills', ['alpha-skill', 'beta-skill'])}\nAfter\n`);
 	});
@@ -1600,14 +1566,14 @@ describe('renderBatchSkillsTokens', () => {
 		const referenced = new Set();
 		const rendered = contentOrError(() =>
 			renderBatchSkillsTokens(
-				'{{batch-skills:test-writer.contract}}\nMiddle\n{{batch-skills:leader.plan}}\n',
+				'{{batch-skills:developer.contract}}\nMiddle\n{{batch-skills:leader.plan}}\n',
 				batchSkills,
 				'.claude/skills',
 				referenced,
 			),
 		);
 		assert.equal(rendered, `${skillLines('.claude/skills', ['beta-skill'])}\nMiddle\n${skillLines('.claude/skills', ['alpha-skill'])}\n`);
-		assert.deepEqual([...referenced].sort(), ['leader.plan', 'test-writer.contract']);
+		assert.deepEqual([...referenced].sort(), ['developer.contract', 'leader.plan']);
 	});
 
 	test('should return the text unchanged and record no batch when the text holds no token', () => {
@@ -1625,46 +1591,46 @@ describe('renderBatchSkillsTokens', () => {
 	});
 
 	test('should throw naming the role and batch when the token names a batch the role does not declare', () => {
-		const message = thrownMessage(() => renderBatchSkillsTokens('{{batch-skills:test-writer.ghost}}\n', batchSkills, '.claude/skills', new Set()));
-		assert.deepEqual(missingNames(message, ['test-writer', 'ghost']), [], `message: ${message}`);
+		const message = thrownMessage(() => renderBatchSkillsTokens('{{batch-skills:developer.ghost}}\n', batchSkills, '.claude/skills', new Set()));
+		assert.deepEqual(missingNames(message, ['developer', 'ghost']), [], `message: ${message}`);
 	});
 
 	test('should keep the indent of the token line on every rendered skill line when the token stands alone on an indented line', () => {
 		const rendered = contentOrError(() =>
-			renderBatchSkillsTokens('- Step:\n   {{batch-skills:test-writer.close}}\nAfter\n', batchSkills, '.claude/skills', new Set()),
+			renderBatchSkillsTokens('- Step:\n   {{batch-skills:developer.close}}\nAfter\n', batchSkills, '.claude/skills', new Set()),
 		);
 		assert.equal(rendered, '- Step:\n   `.claude/skills/alpha-skill/SKILL.md`\n   `.claude/skills/beta-skill/SKILL.md`\nAfter\n');
 	});
 
 	test('should keep a tab indent on every rendered skill line when the token line is indented with a tab', () => {
-		const rendered = contentOrError(() => renderBatchSkillsTokens('\t{{batch-skills:test-writer.close}}\n', batchSkills, '.codex/skills', new Set()));
+		const rendered = contentOrError(() => renderBatchSkillsTokens('\t{{batch-skills:developer.close}}\n', batchSkills, '.codex/skills', new Set()));
 		assert.equal(rendered, '\t`.codex/skills/alpha-skill/SKILL.md`\n\t`.codex/skills/beta-skill/SKILL.md`\n');
 	});
 
 	test('should start the following skill lines at column zero when text precedes the token on its line', () => {
 		const rendered = contentOrError(() =>
-			renderBatchSkillsTokens('  Read: {{batch-skills:test-writer.close}}\n', batchSkills, '.claude/skills', new Set()),
+			renderBatchSkillsTokens('  Read: {{batch-skills:developer.close}}\n', batchSkills, '.claude/skills', new Set()),
 		);
 		assert.equal(rendered, '  Read: `.claude/skills/alpha-skill/SKILL.md`\n`.claude/skills/beta-skill/SKILL.md`\n');
 	});
 });
 
 describe('batch skills in the generated harness', () => {
-	const batchToken = '{{batch-skills:test-writer.close}}';
+	const batchToken = '{{batch-skills:developer.close}}';
 	const batchNames = ['api-handlers', 'web-views'];
 
 	test('should render the batch skill paths in a role body, a mode file and a process skill on both providers when sources use the token', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'test-writer', { close: batchNames });
-		appendToSource(root, 'agent-factory/roles/test-writer.md', `Batch skills:\n${batchToken}`);
-		appendToSource(root, 'agent-factory/roles/modes/test-writer/close.md', `Batch skills:\n${batchToken}`);
+		declareBatchSkills(root, 'developer', { close: batchNames });
+		appendToSource(root, 'agent-factory/roles/developer.md', `Batch skills:\n${batchToken}`);
+		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', `Batch skills:\n${batchToken}`);
 		appendToSource(root, 'agent-factory/skills/task/SKILL.md', `Batch skills:\n${batchToken}`);
 		const outputs = [
-			['Claude role body', () => fileOf(buildClaudeManifest(root), `${CLAUDE_AGENTS_DIR}/test-writer.md`), '.claude/skills'],
-			['Claude mode file', () => fileOf(buildClaudeManifest(root), `${CLAUDE_MODES_DIR}/test-writer/close.md`), '.claude/skills'],
+			['Claude role body', () => fileOf(buildClaudeManifest(root), `${CLAUDE_AGENTS_DIR}/developer.md`), '.claude/skills'],
+			['Claude mode file', () => fileOf(buildClaudeManifest(root), `${CLAUDE_MODES_DIR}/developer/green-close.md`), '.claude/skills'],
 			['Claude process skill', () => fileOf(buildClaudeManifest(root), '.claude/skills/task/SKILL.md'), '.claude/skills'],
-			['Codex role body', () => fileOf(buildCodexManifest(root), `${CODEX_AGENTS_DIR}/test-writer.toml`), '.codex/skills'],
-			['Codex mode file', () => fileOf(buildCodexManifest(root), `${CODEX_MODES_DIR}/test-writer/close.md`), '.codex/skills'],
+			['Codex role body', () => fileOf(buildCodexManifest(root), `${CODEX_AGENTS_DIR}/developer.toml`), '.codex/skills'],
+			['Codex mode file', () => fileOf(buildCodexManifest(root), `${CODEX_MODES_DIR}/developer/green-close.md`), '.codex/skills'],
 			['Codex process skill', () => fileOf(buildCodexManifest(root), '.codex/skills/task/SKILL.md'), '.codex/skills'],
 		];
 		const problems = [];
@@ -1679,31 +1645,31 @@ describe('batch skills in the generated harness', () => {
 
 	test('should fail the build naming the role and batch when a declared batch is referenced by no source', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'test-writer', { close: batchNames });
+		declareBatchSkills(root, 'developer', { close: batchNames });
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
-			assert.deepEqual(missingNames(message, ['test-writer', 'close']), [], `${build.name} message: ${message}`);
+			assert.deepEqual(missingNames(message, ['developer', 'close']), [], `${build.name} message: ${message}`);
 		}
 	});
 
 	test('should fail the build naming the role, batch and skill when a batch skill is not in the role skills list', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'test-writer', { close: ['api-handlers', 'test-impact'] }, ['api-handlers']);
-		appendToSource(root, 'agent-factory/roles/modes/test-writer/close.md', batchToken);
+		declareBatchSkills(root, 'developer', { close: ['api-handlers', 'test-impact'] }, ['api-handlers']);
+		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', batchToken);
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
-			assert.deepEqual(missingNames(message, ['test-writer', 'close', 'test-impact']), [], `${build.name} message: ${message}`);
+			assert.deepEqual(missingNames(message, ['developer', 'close', 'test-impact']), [], `${build.name} message: ${message}`);
 		}
 	});
 
 	test('should fail the build naming the role and batch when a source token names a batch the role does not declare', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'test-writer', { close: batchNames });
-		appendToSource(root, 'agent-factory/roles/modes/test-writer/close.md', batchToken);
-		appendToSource(root, 'agent-factory/roles/modes/test-writer/red.md', '{{batch-skills:test-writer.ghost}}');
+		declareBatchSkills(root, 'developer', { close: batchNames });
+		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', batchToken);
+		appendToSource(root, 'agent-factory/roles/modes/developer/contract-red.md', '{{batch-skills:developer.ghost}}');
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
-			assert.deepEqual(missingNames(message, ['test-writer', 'ghost']), [], `${build.name} message: ${message}`);
+			assert.deepEqual(missingNames(message, ['developer', 'ghost']), [], `${build.name} message: ${message}`);
 			assert.doesNotMatch(message, /unresolved/i, `${build.name} message: ${message}`);
 		}
 	});
@@ -1712,24 +1678,24 @@ describe('batch skills in the generated harness', () => {
 		const root = createRepoCopy();
 		const rolesPath = join(root, 'agent-factory', 'roles.yaml');
 		const roles = readFileSync(rolesPath, 'utf8');
-		assert.ok(roles.includes('\n  test-writer:\n'), 'fixture roles.yaml declares test-writer');
-		writeFileSync(rolesPath, roles.replace('\n  test-writer:\n', '\n  test-writer:\n    batch_skills:\n      close: api-handlers\n'));
-		appendToSource(root, 'agent-factory/roles/modes/test-writer/close.md', batchToken);
+		const artifactLine = /\n {6}artifact: \[[^\]\n]*\]\n/;
+		assert.match(roles, artifactLine, 'fixture roles.yaml declares developer.batch_skills.artifact');
+		writeFileSync(rolesPath, roles.replace(artifactLine, '\n      artifact: api-handlers\n'));
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
 			assert.notEqual(message, '', `${build.name} built without error`);
-			assert.deepEqual(missingNames(message, ['test-writer', 'close']), [], `${build.name} message: ${message}`);
+			assert.deepEqual(missingNames(message, ['developer', 'artifact']), [], `${build.name} message: ${message}`);
 		}
 	});
 
 	test('should indent every batch skill line of a generated mode file when the source token stands alone on an indented line', () => {
 		const root = createRepoCopy();
-		declareBatchSkills(root, 'test-writer', { close: batchNames });
-		appendToSource(root, 'agent-factory/roles/modes/test-writer/close.md', `- Batch skills:\n  ${batchToken}`);
+		declareBatchSkills(root, 'developer', { close: batchNames });
+		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', `- Batch skills:\n  ${batchToken}`);
 		const problems = [];
 		for (const [label, read, skillsDir] of [
-			['Claude', () => fileOf(buildClaudeManifest(root), `${CLAUDE_MODES_DIR}/test-writer/close.md`), '.claude/skills'],
-			['Codex', () => fileOf(buildCodexManifest(root), `${CODEX_MODES_DIR}/test-writer/close.md`), '.codex/skills'],
+			['Claude', () => fileOf(buildClaudeManifest(root), `${CLAUDE_MODES_DIR}/developer/green-close.md`), '.claude/skills'],
+			['Codex', () => fileOf(buildCodexManifest(root), `${CODEX_MODES_DIR}/developer/green-close.md`), '.codex/skills'],
 		]) {
 			const content = contentOrError(read);
 			const expected = `- Batch skills:\n${batchNames.map((name) => `  \`${skillsDir}/${name}/SKILL.md\``).join('\n')}`;
@@ -1743,15 +1709,15 @@ describe('batch skills in the generated harness', () => {
 		const rolesPath = join(root, 'agent-factory', 'roles.yaml');
 		const roles = readFileSync(rolesPath, 'utf8');
 		const artifactLine = /\n {6}artifact: \[[^\]\n]*\]\n/;
-		assert.match(roles, artifactLine, 'fixture roles.yaml declares implementer.batch_skills.artifact');
+		assert.match(roles, artifactLine, 'fixture roles.yaml declares developer.batch_skills.artifact');
 		writeFileSync(rolesPath, roles.replace(artifactLine, '\n      artifact: []\n'));
-		const artifactMode = readFileSync(join(root, 'agent-factory/roles/modes/implementer/artifact.md'), 'utf8');
-		assert.ok(artifactMode.includes('{{batch-skills:implementer.artifact}}'), 'fixture artifact.md keeps the token');
+		const artifactMode = readFileSync(join(root, 'agent-factory/roles/modes/developer/artifact.md'), 'utf8');
+		assert.ok(artifactMode.includes('{{batch-skills:developer.artifact}}'), 'fixture artifact.md keeps the token');
 		for (const [build, modesDir] of [
 			[buildClaudeManifest, CLAUDE_MODES_DIR],
 			[buildCodexManifest, CODEX_MODES_DIR],
 		]) {
-			const content = contentOrError(() => fileOf(build(root), `${modesDir}/implementer/artifact.md`));
+			const content = contentOrError(() => fileOf(build(root), `${modesDir}/developer/artifact.md`));
 			assert.ok(content.includes('Skills` lists every skill an artifact batch needs'), `${build.name} mode file: ${content.slice(0, 200)}`);
 			assert.match(content, /below[^\n]*:\nNone\n/, `${build.name} lists None for the empty batch`);
 		}
@@ -1916,7 +1882,7 @@ describe('agent-factory binding', () => {
 		assert.deepEqual(written.code_roots, ['zz-root/']);
 	});
 
-	describe('Codex platform notes of the implementer and the test-writer', () => {
+	describe('Codex platform notes of the developer', () => {
 		const FLUXPUT_LITERALS = ['exec vitest run', 'e2e:evidence', 'playwright test', 'vitest.config.integration.mts'];
 
 		function fixtureProjectBinding() {
@@ -1933,18 +1899,11 @@ describe('agent-factory binding', () => {
 			return binding;
 		}
 
-		test('should render the allowed runs of the implementer from the binding when it is a fixture', () => {
-			const note = renderCodexRoleAppendices(fixtureProjectBinding()).implementer;
-			for (const form of ['zz-unit <pkg> <file>', 'zz-types <pkg>', 'zz-shots <file>…']) {
-				assert.ok(note.includes(form), `implementer note lists ${form}`);
-			}
-			for (const absent of ['zz-checks', 'zz-never', 'zz-lint', ...FLUXPUT_LITERALS]) {
-				assert.equal(note.includes(absent), false, `implementer note has no ${absent}`);
-			}
-		});
-
-		test('should render the allowed runs of the test-writer from the binding when it is a fixture', () => {
-			const note = renderCodexRoleAppendices(fixtureProjectBinding())['test-writer'];
+		test('should render the allowed runs of the developer from the binding when it is a fixture', () => {
+			const appendices = renderCodexRoleAppendices(fixtureProjectBinding());
+			assert.equal('implementer' in appendices, false);
+			assert.equal('test-writer' in appendices, false);
+			const note = appendices.developer;
 			for (const form of [
 				'zz-unit <pkg> <file>',
 				'zz-types <pkg>',
@@ -1953,24 +1912,22 @@ describe('agent-factory binding', () => {
 				'zz-lint <file> <file> …',
 				'zz-format <file> <file> …',
 			]) {
-				assert.ok(note.includes(form), `test-writer note lists ${form}`);
+				assert.ok(note.includes(form), `developer note lists ${form}`);
 			}
 			for (const absent of ['zz-never', ...FLUXPUT_LITERALS]) {
-				assert.equal(note.includes(absent), false, `test-writer note has no ${absent}`);
+				assert.equal(note.includes(absent), false, `developer note has no ${absent}`);
 			}
 		});
 
-		test('should render the binding values in both notes when the binding declares the Stockroom kinds', () => {
+		test('should render the binding values in the note when the binding declares the Stockroom kinds', () => {
 			const binding = loadProjectBinding(KINDS_ROOT);
 			const notes = renderCodexRoleAppendices(binding);
-			for (const role of ['implementer', 'test-writer']) {
-				assert.ok(notes[role].includes(binding.tests.unit.run_file), `${role} note lists run_file`);
-				assert.ok(notes[role].includes(binding.tests.verification.package_typecheck), `${role} note lists the typecheck`);
-				assert.ok(notes[role].includes('pnpm e2e:evidence'), `${role} note lists the evidence run`);
-			}
-			assert.ok(notes['test-writer'].includes(binding.ci.lint_files));
-			assert.equal(notes['test-writer'].includes('vitest.config.integration.mts'), false);
-			assert.equal(notes['test-writer'].includes('playwright test'), false);
+			assert.ok(notes.developer.includes(binding.tests.unit.run_file), 'developer note lists run_file');
+			assert.ok(notes.developer.includes(binding.tests.verification.package_typecheck), 'developer note lists the typecheck');
+			assert.ok(notes.developer.includes('pnpm e2e:evidence'), 'developer note lists the evidence run');
+			assert.ok(notes.developer.includes(binding.ci.lint_files));
+			assert.equal(notes.developer.includes('vitest.config.integration.mts'), false);
+			assert.equal(notes.developer.includes('playwright test'), false);
 		});
 	});
 });
@@ -2017,7 +1974,7 @@ describe('mergeRoleSkills', () => {
 	test('should fail naming harness/project.yaml › role_skills when a project skill does not exist', () => {
 		const root = createRepoCopy();
 		addProjectSkills(root, (binding) => {
-			binding.role_skills = { implementer: ['no-such-skill'] };
+			binding.role_skills = { developer: ['no-such-skill'] };
 		});
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
@@ -2029,7 +1986,7 @@ describe('mergeRoleSkills', () => {
 	test('should fail naming harness/project.yaml › role_batch_skills when a project batch skill is outside the role skills', () => {
 		const root = createRepoCopy();
 		addProjectSkills(root, (binding) => {
-			binding.role_batch_skills = { implementer: { artifact: ['no-such-skill'] } };
+			binding.role_batch_skills = { developer: { artifact: ['no-such-skill'] } };
 		});
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
@@ -2065,13 +2022,13 @@ describe('mergeRoleSkills', () => {
 	test('should list a project skill in the generated Project skills section of its role', () => {
 		const root = createRepoCopy();
 		const rolesYaml = parseYaml(readFileSync(join(root, 'agent-factory', 'roles.yaml'), 'utf8'));
-		const registered = rolesYaml.roles.implementer.skills ?? [];
+		const registered = rolesYaml.roles.developer.skills ?? [];
 		const extra = readdirSync(join(root, '.agents', 'skills')).find((name) => !registered.includes(name));
-		assert.ok(extra, 'a skill outside the implementer skills exists');
+		assert.ok(extra, 'a skill outside the developer skills exists');
 		addProjectSkills(root, (binding) => {
-			binding.role_skills = { ...binding.role_skills, implementer: [extra] };
+			binding.role_skills = { ...binding.role_skills, developer: [extra] };
 		});
-		const agent = fileOf(buildClaudeManifest(root), '.claude/agents/implementer.md');
-		assert.ok(agent.includes(`.claude/skills/${extra}/SKILL.md`), `implementer lists ${extra}`);
+		const agent = fileOf(buildClaudeManifest(root), '.claude/agents/developer.md');
+		assert.ok(agent.includes(`.claude/skills/${extra}/SKILL.md`), `developer lists ${extra}`);
 	});
 });
