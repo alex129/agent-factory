@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, posix, resolve } from 'node:path';
 import { projectRoot } from './project-root.mjs';
 import { isNonEmptyString, readings, realPath, UNRESOLVED_TARGET, writeTargets } from './write-targets.mjs';
 
@@ -34,7 +34,8 @@ function lockedPaths(root, locks) {
 	return paths;
 }
 
-const GLOB = /[*?[]/;
+const GLOB = /[*?[{]/;
+const PATHSPEC_MAGIC = /(?<=^|\/):/;
 
 function ancestors(path) {
 	const chain = [];
@@ -46,23 +47,18 @@ function ancestors(path) {
 	return chain;
 }
 
-function matcher(candidate) {
-	if (!GLOB.test(candidate)) return (path) => path === candidate;
+function matches(candidate, path) {
+	if (candidate === path) return true;
+	if (!GLOB.test(candidate)) return false;
 	try {
-		const source = candidate
-			.replace(/[.+^${}()|\\]/g, '\\$&')
-			.replace(/\*/g, '.*')
-			.replace(/\?/g, '.');
-		const pattern = new RegExp(`^${source}$`);
-		return (path) => pattern.test(path);
+		return posix.matchesGlob(path, candidate);
 	} catch {
-		return () => true;
+		return true;
 	}
 }
 
 function reaches(candidate, wholeDirectory, paths) {
-	const matches = matcher(candidate);
-	return [...paths].some((path) => matches(path) || (wholeDirectory && ancestors(path).some(matches)));
+	return [...paths].some((path) => matches(candidate, path) || (wholeDirectory && ancestors(path).some((ancestor) => matches(candidate, ancestor))));
 }
 
 function isDirectory(path) {
@@ -74,7 +70,8 @@ function isDirectory(path) {
 }
 
 function rejection(target, cwd, { root, locked, locks }) {
-	const { path, directories, wholeDirectory, directory, sources = [], recursive, parents } = target;
+	const { path, directories, wholeDirectory, directory, sources = [], recursive, parents, pathspec } = target;
+	if (pathspec && PATHSPEC_MAGIC.test(path)) return LOCKED_FILE;
 	const reached = readings(path, directories, cwd);
 	if (reached === undefined) return UNRESOLVED_TARGET;
 	const real = reached.map(realPath);
@@ -82,7 +79,8 @@ function rejection(target, cwd, { root, locked, locks }) {
 	const copied = real
 		.filter((reading) => directory || isDirectory(reading))
 		.flatMap((reading) => sources.map((source) => ({ candidate: join(reading, parents ? source : basename(source)), whole: recursive })));
-	const candidates = [...real.map((candidate) => ({ candidate, whole: wholeDirectory })), ...copied];
+	const overwritten = recursive ? real.filter(isDirectory).map((candidate) => ({ candidate, whole: true })) : [];
+	const candidates = [...real.map((candidate) => ({ candidate, whole: wholeDirectory })), ...overwritten, ...copied];
 	const resolved = candidates.map(({ candidate, whole }) => ({ candidate: realPath(resolve(cwd, candidate)), whole }));
 	if (real.some((reading) => LOCK_FILE_NAME.test(basename(reading)) && dirname(reading) === runs)) return LOCK_WRITE;
 	if (resolved.some(({ candidate, whole }) => reaches(candidate, whole, locks))) return LOCK_WRITE;

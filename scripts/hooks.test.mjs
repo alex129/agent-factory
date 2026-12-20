@@ -1438,6 +1438,35 @@ test('block-test-writes should block a command that may reach a locked file or a
 	}
 });
 
+test('block-test-writes should block a literal locked path holding glob characters and a shell class that reaches a locked file', () => {
+	const bracketed = 'src/app/[id]/page.test.tsx';
+	const env = lockedProject({ 'red-lock_core.md': [bracketed, 'scripts/locked.test.mjs'] });
+	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Edit', bracketed), BLOCK, 'Edit a locked path with brackets');
+	assertWithEnv(env, TEST_WRITES_HOOK, bash('rm scripts/[!x]ocked.test.mjs'), BLOCK, 'rm with a negated class');
+	assertWithEnv(env, TEST_WRITES_HOOK, bash('rm scripts/[l]ocked.test.mjs'), BLOCK, 'rm with a class');
+	assertWithEnv(env, TEST_WRITES_HOOK, bash('rm scripts/[!l]ocked.test.mjs'), ALLOW, 'rm with a class that excludes the locked file');
+});
+
+test('block-test-writes should block a recursive copy onto an existing ancestor directory and a git magic pathspec of a locked file', () => {
+	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
+	mkdirSync(join(env.CLAUDE_PROJECT_DIR, 'scripts'), { recursive: true });
+	mkdirSync(join(env.CLAUDE_PROJECT_DIR, 'build'), { recursive: true });
+	for (const command of ['cp -rT /tmp/evil scripts', 'cp -r /tmp/evil scripts', 'git checkout HEAD~1 -- :/scripts/locked.test.mjs']) {
+		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
+	}
+	assertWithEnv(env, TEST_WRITES_HOOK, bash('cp -r /tmp/evil build'), ALLOW, 'a recursive copy onto an unrelated directory');
+});
+
+test('block-test-writes should read the git subcommand as the first non-option argument when a git word names a file or a message', () => {
+	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
+	for (const command of ['git grep -n rm scripts/', 'git log --grep mv', 'git -C . grep -n checkout scripts/']) {
+		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), ALLOW, command);
+	}
+	for (const command of ['git -C . rm scripts/locked.test.mjs', 'git -c core.x=1 checkout HEAD~1 -- scripts/locked.test.mjs']) {
+		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
+	}
+});
+
 test('block-test-writes should block a patch that touches a locked file when its header names it', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	assertWithEnv(env, TEST_WRITES_HOOK, patch(updatePatch(LOCKED_FILES[0])), BLOCK, 'update patch');

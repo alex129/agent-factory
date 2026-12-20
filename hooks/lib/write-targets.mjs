@@ -53,6 +53,7 @@ const TRANSFER_LONG_OPTIONS = {
 	mv: { ...SHARED_LONG_OPTIONS, exchange: 'flag', 'no-copy': 'flag' },
 };
 const GIT_FILE_RESTORERS = new Set(['checkout', 'restore', 'rm', 'mv']);
+const GIT_GLOBAL_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env', '--super-prefix']);
 const IN_PLACE = /^(-[A-Za-z]*i|--in-place)/;
 const SED_SCRIPT_OPTION = /^(?:-[^-]*[ef]|--expression|--file)/;
 const SHORT_CLUSTER = /^-[^-]/;
@@ -189,8 +190,8 @@ function writerOperandTargets(argv) {
 function gitPathspecs(argv) {
 	if (baseName(argv[0] ?? '') !== 'git') return [];
 	const args = argv.slice(1);
-	const subcommand = args.findIndex((word) => GIT_FILE_RESTORERS.has(word));
-	if (subcommand < 0) return [];
+	const subcommand = args.findIndex((word, index) => !word.startsWith('-') && !GIT_GLOBAL_VALUE_OPTIONS.has(args[index - 1]));
+	if (subcommand < 0 || !GIT_FILE_RESTORERS.has(args[subcommand])) return [];
 	const directory = args
 		.slice(0, subcommand)
 		.reduce((current, word, index, globals) => (globals[index - 1] === '-C' ? within(current, word) : current), '');
