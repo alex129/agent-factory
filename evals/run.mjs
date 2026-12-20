@@ -1,10 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, matchesGlob, resolve } from 'node:path';
+import { dirname, join, matchesGlob, posix, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { loadProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
+import { loadProjectBinding, parseProjectBinding, resolveBindingReferences } from '../scripts/project-binding.mjs';
 import { parseMetricsFile, registeredEntries } from '../scripts/run-metrics-block.mjs';
 import { RunMetricsError, estimateCost, parseRunMetrics, median as sortedMedian } from '../scripts/run-metrics.mjs';
 import { EMPTY_CELL, PHASES, bucketCost, bucketTotal, bucketsBy, priceOf } from '../scripts/run-metrics-tokens.mjs';
@@ -26,6 +27,9 @@ const BASE_BRANCH = 'main';
 const CORE_DIR_PREFIX = 'agent-factory/';
 const PACKAGE_EXCLUDED = ['evals/', 'harness/', '.agent-factory/', '.claude/', '.codex/', '.agents/', '.github/', 'CLAUDE.md', 'AGENTS.md'];
 const OUTSIDE_CHANGES = ['tasks/', '.agent-runs/'];
+const JUDGE_DIR = join(PACKAGE_ROOT, 'evals/judge');
+const DEFAULT_CALIBRATION_FILE = join(JUDGE_DIR, 'calibration.json');
+const JUDGE_TIMEOUT_MS = 15 * 60 * 1000;
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
 const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'agents', 'decisions', 'doubts'];
 const NON_SUBAGENT_ROLES = ['leader', 'auxiliary'];
@@ -157,7 +161,11 @@ function medianOrNull(values) {
 }
 
 const PROCESS_CHECK_IDS = ['P2', 'P4', 'P5', 'P7'];
-const PILLARS = ['quality', 'tokens', 'cost', 'time'];
+const PILLARS = ['quality', 'tokens', 'cost', 'time', 'code'];
+const NO_DATA_JUDGE_CHANGED = 'no data (judge changed)';
+const INFORMATIONAL = 'informational';
+const STALE_CALIBRATION = 'informational (stale calibration)';
+const COUNTING_GATE = { items: 10, yes: 2, no: 2, accuracy: 0.9, agreement: 0.9 };
 const SIGNIFICANCE = 0.05;
 const T_95 = [
 	12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08,
@@ -210,6 +218,16 @@ function sumChecks(results, spec) {
 	return checks;
 }
 
+export function judgeChecks(judges) {
+	const checks = {};
+	for (const { criteria } of judges) {
+		for (const [id, { pass }] of Object.entries(criteria)) {
+			checks[id] = { passed: (checks[id]?.passed ?? 0) + (pass ? 1 : 0), total: (checks[id]?.total ?? 0) + 1 };
+		}
+	}
+	return checks;
+}
+
 function sumHiddenTestCounts(results) {
 	const counted = results.map((result) => result.hiddenTestCounts).filter((counts) => counts !== null && counts !== undefined);
 	return counted.length === 0 ? null : { passed: sumOf(counted.map((counts) => counts.passed)), total: sumOf(counted.map((counts) => counts.total)) };
@@ -231,6 +249,8 @@ export function aggregateCase(results, { spec, costs = [] } = {}) {
 		passing: results.filter((result) => result.pass === true).length,
 		checks: spec === undefined ? undefined : sumChecks(results, spec),
 		hiddenTestCounts: sumHiddenTestCounts(results),
+		judges: results.flatMap((result) => (result.judge ? [result.judge] : [])),
+		judgeNull: results.filter((result) => result.judge === null).length,
 		repTokens: completed.map((result) => result.tokens).filter(isMeasure),
 		repTimeMs: completed.map((result) => result.timeMs).filter(isMeasure),
 		repCosts: completeIndexes.map((index) => costs[index]).filter(isMeasure),
@@ -293,7 +313,7 @@ export function fisherOneSided(failA, nA, failB, nB) {
 	return Math.min(1, probability);
 }
 
-const EXPECTATION_ITEM = /^(quality|tokens|cost|time)\s+(same|lower|higher)$/i;
+const EXPECTATION_ITEM = /^(quality|tokens|cost|time|code)\s+(same|lower|higher)$/i;
 
 export function parseExpectation(text) {
 	const trimmed = typeof text === 'string' ? text.trim().replace(/^Evals expect:\s*/i, '') : '';
@@ -308,8 +328,9 @@ export function parseExpectation(text) {
 }
 
 function directionOf(pillar, verdict) {
-	if (verdict === 'better') return pillar === 'quality' ? 'higher' : 'lower';
-	if (verdict === 'worse') return pillar === 'quality' ? 'lower' : 'higher';
+	const higherIsBetter = pillar === 'quality' || pillar === 'code';
+	if (verdict === 'better') return higherIsBetter ? 'higher' : 'lower';
+	if (verdict === 'worse') return higherIsBetter ? 'lower' : 'higher';
 	return null;
 }
 
@@ -352,12 +373,47 @@ function qualityPillar(current, baseline) {
 	return { verdict: worse.length > 0 ? 'worse' : better.length > 0 ? 'better' : 'no change detected', worse, better };
 }
 
+function countingCriteria(calibration) {
+	return Object.entries(calibration ?? {})
+		.filter(([id, entry]) => /^J\d+$/.test(id) && Object.entries(COUNTING_GATE).every(([key, minimum]) => entry[key] >= minimum))
+		.map(([id]) => id);
+}
+
+function codePillar(current, baseline, judge) {
+	const sides = [current, baseline].map((aggregates) => aggregates.flatMap((aggregate) => aggregate.judges ?? []));
+	const noJudge = sumOf([...current, ...baseline].map((aggregate) => aggregate.judgeNull ?? 0));
+	const result = { worse: [], better: [], notCounted: [], noJudge };
+	if (sides.some((judges) => judges.length === 0)) return { ...result, verdict: NO_DATA };
+	const matching = sides.map((judges) =>
+		judges.filter(
+			({ model, promptSha256, schemaSha256 }) => model === judge.model && promptSha256 === judge.promptSha256 && schemaSha256 === judge.schemaSha256,
+		),
+	);
+	if (matching.some((judges) => judges.length === 0)) return { ...result, verdict: NO_DATA_JUDGE_CHANGED };
+	const stale =
+		judge.calibration !== undefined &&
+		(judge.calibration.promptSha256 !== judge.promptSha256 || judge.calibration.schemaSha256 !== judge.schemaSha256);
+	const counting = stale ? [] : countingCriteria(judge.calibration);
+	const [now, before] = matching.map((judges) => failuresByCheck([{ checks: judgeChecks(judges) }]));
+	for (const id of Object.keys(now).filter((key) => before[key] !== undefined)) {
+		const text = `${id} ${now[id].failed}/${now[id].total} vs ${before[id].failed}/${before[id].total}`;
+		const isWorse = fisherOneSided(before[id].failed, before[id].total, now[id].failed, now[id].total) < SIGNIFICANCE;
+		const isBetter = !isWorse && fisherOneSided(now[id].failed, now[id].total, before[id].failed, before[id].total) < SIGNIFICANCE;
+		if (!isWorse && !isBetter) continue;
+		if (!counting.includes(id)) result.notCounted.push(text);
+		else if (isWorse) result.worse.push(text);
+		else result.better.push(text);
+	}
+	if (counting.length === 0) return { ...result, verdict: stale ? STALE_CALIBRATION : INFORMATIONAL };
+	return { ...result, verdict: result.worse.length > 0 ? 'worse' : result.better.length > 0 ? 'better' : 'no change detected' };
+}
+
 function efficiencyPillar(shared, current, baseline, field) {
 	const byCase = (aggregates) => Object.fromEntries(shared.map((id) => [id, aggregates[id][field]]));
 	return logRatioCi(byCase(current), byCase(baseline)) ?? { ratio: null, low: null, high: null, verdict: NO_DATA };
 }
 
-export function compareRuns(current, baseline) {
+export function compareRuns(current, baseline, judge = {}) {
 	const shared = Object.keys(current).filter((id) => baseline[id] !== undefined);
 	const cases = Object.fromEntries(
 		Object.keys(current).map((id) => [
@@ -381,6 +437,11 @@ export function compareRuns(current, baseline) {
 			tokens: efficiencyPillar(shared, current, baseline, 'repTokens'),
 			cost: efficiencyPillar(shared, current, baseline, 'repCosts'),
 			time: efficiencyPillar(shared, current, baseline, 'repTimeMs'),
+			code: codePillar(
+				shared.map((id) => current[id]),
+				shared.map((id) => baseline[id]),
+				judge,
+			),
 		},
 	};
 }
@@ -406,12 +467,19 @@ function pillarText(name, pillar) {
 		const details = [...pillar.worse, ...pillar.better];
 		return details.length === 0 ? pillar.verdict : `${pillar.verdict} (${details.join('; ')})`;
 	}
+	if (name === 'code') {
+		const details = [...pillar.worse, ...pillar.better];
+		const parts = [details.length === 0 ? pillar.verdict : `${pillar.verdict} (${details.join('; ')})`];
+		if (pillar.notCounted.length > 0) parts.push(`not counted: ${pillar.notCounted.join('; ')}`);
+		if (pillar.noJudge > 0) parts.push(`no judge ${pillar.noJudge}`);
+		return parts.join(' · ');
+	}
 	if (pillar.ratio === null) return pillar.verdict;
 	const interval = pillar.low === null ? '' : ` [${pillar.low.toFixed(2)}–${pillar.high.toFixed(2)}]`;
 	return `${ratioText(pillar.ratio)}${interval} ${pillar.verdict}`;
 }
 
-const PILLAR_LABELS = { quality: 'quality', tokens: 'tokens', cost: 'est. cost', time: 'time' };
+const PILLAR_LABELS = { quality: 'quality', tokens: 'tokens', cost: 'est. cost', time: 'time', code: 'code quality' };
 
 function pillarLines(pillars) {
 	return ['| pillar | verdict |', '|---|---|', ...PILLARS.map((name) => `| ${PILLAR_LABELS[name]} | ${pillarText(name, pillars[name])} |`)];
@@ -504,7 +572,7 @@ export function buildSummary({ commit, baseline, model, cases, comparison, block
 	else lines.push(NO_BASELINE_LINE, '');
 	if (expectation !== undefined) lines.push(expectationLine(expectation, overall), '');
 	if (comparison !== undefined) lines.push(...pillarLines(comparison.pillars), '');
-	const header = ['case', 'result', 'passing reps', 'checks', 'hidden tests', 'failed checks', 'tokens', 'time', 'review rounds', 'counters'];
+	const header = ['case', 'result', 'passing reps', 'checks', 'hidden tests', 'failed checks', 'code', 'tokens', 'time', 'review rounds', 'counters'];
 	lines.push(`| ${header.join(' | ')} |`, `|${header.map(() => '---').join('|')}|`);
 	for (const [id, data] of Object.entries(cases)) {
 		const diff = comparison?.cases[id];
@@ -516,6 +584,7 @@ export function buildSummary({ commit, baseline, model, cases, comparison, block
 				checksCell(data.checks),
 				hiddenTestsCell(data.hiddenTestCounts),
 				failedChecksCell(data.checks),
+				failedChecksCell(judgeChecks(data.judges ?? [])),
 				ratioCell(data.tokens, diff, 'tokensRatio', formatTokens),
 				ratioCell(data.timeMs, diff, 'timeRatio', formatDuration),
 				data.reviewRounds ?? '-',
@@ -578,9 +647,12 @@ export function formatDuration(ms) {
 	return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`;
 }
 
-const TERMINAL_PILLAR_LABELS = { quality: 'Calidad', tokens: 'Tokens', cost: 'Coste', time: 'Tiempo' };
+const TERMINAL_PILLAR_LABELS = { quality: 'Calidad', tokens: 'Tokens', cost: 'Coste', time: 'Tiempo', code: 'Código' };
 const TERMINAL_VERDICTS = [
 	['inconclusive (too few reps)', 'inconcluso (pocas repeticiones)'],
+	[STALE_CALIBRATION, 'informativo (calibración obsoleta)'],
+	[INFORMATIONAL, 'informativo'],
+	[NO_DATA_JUDGE_CHANGED, 'sin datos (juez cambiado)'],
 	['no change detected', 'sin cambios detectados'],
 	['inconclusive', 'inconcluso'],
 	['better', 'mejor'],
@@ -691,10 +763,15 @@ function hiddenTestCounts(workdir) {
 	}
 }
 
+function evalBase(workdir) {
+	const base = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
+	const head = git(workdir, ['rev-parse', 'HEAD']).trim();
+	return { base, head, unchanged: base === head };
+}
+
 export function gradeRep({ caseId, caseDir, workdir }) {
 	const spec = JSON.parse(readFileSync(join(caseDir, 'case.json'), 'utf8'));
-	const initial = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
-	const final = git(workdir, ['rev-parse', 'HEAD']).trim();
+	const { base: initial, head: final } = evalBase(workdir);
 	const records = readRunRecords(workdir);
 	const changedFiles = parseNameStatus(git(workdir, ['diff', '--no-renames', '--name-status', initial, final])).filter(
 		(file) => !isOutsideChanges(file),
@@ -948,8 +1025,7 @@ function gradeBranch({ repo, entry, install }) {
 	};
 	if (workdir === null) return timeout;
 	try {
-		const base = git(workdir, ['log', '--grep', '^eval base ', '--format=%H', '-1']).trim();
-		if (base === git(workdir, ['rev-parse', 'HEAD']).trim()) return timeout;
+		if (evalBase(workdir).unchanged) return timeout;
 		install(workdir);
 		const { metricsSection, initial, final, ...result } = gradeRep({ caseId: entry.caseId, caseDir, workdir });
 		return { result, metricsSection, gitLog: git(workdir, ['log', '--name-status', `${initial}..${final}`]) };
@@ -1232,14 +1308,37 @@ function writeHistory(mainDir, onMain, casesAt) {
 	writeFileSync(readmeFile, readme === '' ? section : `${readme.trimEnd()}\n\n${section}`);
 }
 
+function judgeOfRep(judgeDir, entry, result) {
+	const spec = JSON.parse(readFileSync(join(CASES_DIR, entry.caseId, 'case.json'), 'utf8'));
+	if (spec.kind === 'setup' || result.timedOut || result.changedFiles.length === 0) return {};
+	const file = join(judgeDir, `judge-${entry.caseId}-${entry.rep}`, 'judge.json');
+	if (!existsSync(file)) return { judge: null, judgeError: 'missing' };
+	try {
+		const { judge = null, judgeError } = JSON.parse(readFileSync(file, 'utf8'));
+		return { judge, ...(judgeError === undefined ? {} : { judgeError }) };
+	} catch (error) {
+		return { judge: null, judgeError: `unreadable: ${error.message}` };
+	}
+}
+
 export async function gradeRun({ argv, ...direct }) {
 	const parsed =
 		argv === undefined
 			? {}
-			: optionsFromArgv(argv, { run: { type: 'string' }, baseline: { type: 'string' }, repo: { type: 'string' }, expect: { type: 'string' } });
+			: optionsFromArgv(argv, {
+					run: { type: 'string' },
+					baseline: { type: 'string' },
+					repo: { type: 'string' },
+					expect: { type: 'string' },
+					'judge-dir': { type: 'string' },
+					'judge-model': { type: 'string' },
+				});
 	const {
 		run: runId = direct.runId,
 		baseline = direct.baseline,
+		'judge-dir': judgeDir = direct.judgeDir,
+		'judge-model': judgeModel = direct.judgeModel,
+		calibrationFile = DEFAULT_CALIBRATION_FILE,
 		repo = direct.repo ?? DEFAULT_REPO,
 		install = installDependencies,
 		onMain = defaultOnMain,
@@ -1264,10 +1363,19 @@ export async function gradeRun({ argv, ...direct }) {
 		}
 		for (const entry of branches) {
 			const { result, metricsSection, gitLog } = gradeBranch({ repo, entry, install });
+			if (judgeDir !== undefined) Object.assign(result, judgeOfRep(judgeDir, entry, result));
 			storeRep(join(mainDir, 'results', runId, entry.caseId, `rep-${entry.rep}`), { rep: entry.rep, model, result, gitLog, metricsSection });
 		}
 		const cases = aggregateRun(mainDir, runId, caseIds, reps, model);
-		const comparison = baselineCases === undefined ? undefined : compareRuns(cases, baselineCases);
+		const comparison =
+			baselineCases === undefined
+				? undefined
+				: compareRuns(cases, baselineCases, {
+						model: judgeModel,
+						promptSha256: sha256Of(join(JUDGE_DIR, 'prompt.md')),
+						schemaSha256: sha256Of(join(JUDGE_DIR, 'schema.json')),
+						calibration: existsSync(calibrationFile) ? JSON.parse(readFileSync(calibrationFile, 'utf8')) : undefined,
+					});
 		const overall = overallVerdict(expectation, comparison?.pillars);
 		writeFileSync(
 			join(mainDir, 'results', runId, 'summary.md'),
@@ -1300,12 +1408,194 @@ export async function gradeRun({ argv, ...direct }) {
 	}
 }
 
-const USAGE = 'usage: node evals/run.mjs <prepare|grade> [options]';
+function sha256Of(file) {
+	return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+function judgeInput(workdir, base, caseId) {
+	const binding = parseProjectBinding(git(workdir, ['show', `${base}:harness/project.yaml`]));
+	const tree = new Set(git(workdir, ['ls-tree', '-r', '--name-only', base]).split('\n'));
+	const docs = binding.environments
+		.map(({ id, docs: envDocs }) => ({ id, file: posix.join(envDocs.path, envDocs.conventions) }))
+		.filter(({ file }) => tree.has(file))
+		.map(({ id, file }) => `### ${id} (${file})\n${git(workdir, ['show', `${base}:${file}`])}`);
+	const task = git(workdir, ['show', `${base}:tasks/${taskIdOf(caseId)}.md`]);
+	const diff = git(workdir, ['diff', '--no-renames', base, 'HEAD', '--', '.', ...OUTSIDE_CHANGES.map((prefix) => `:(exclude)${prefix}`)]);
+	return [
+		'## Task',
+		task,
+		'## Project conventions',
+		...(binding.conventions ?? []).map((line) => `- ${line}`),
+		'## Environment conventions documents',
+		...docs,
+		'## Diff',
+		diff,
+	].join('\n');
+}
+
+function criteriaMatch(value, schema) {
+	const ids = Object.keys(schema.properties);
+	if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+	if (Object.keys(value).length !== ids.length || !ids.every((id) => id in value)) return false;
+	return ids.every((id) => {
+		const criterion = value[id];
+		return (
+			criterion !== null &&
+			typeof criterion === 'object' &&
+			Object.keys(criterion).sort().join() === 'pass,reason' &&
+			typeof criterion.pass === 'boolean' &&
+			typeof criterion.reason === 'string'
+		);
+	});
+}
+
+function runJudge({ claude, model, input }) {
+	const promptFile = join(JUDGE_DIR, 'prompt.md');
+	const schemaFile = join(JUDGE_DIR, 'schema.json');
+	const schemaText = readFileSync(schemaFile, 'utf8');
+	const cwd = mkdtempSync(join(tmpdir(), 'harness-eval-judge-'));
+	let run;
+	try {
+		run = spawnSync(
+			claude,
+			[
+				'-p',
+				'--model',
+				model,
+				'--tools',
+				'',
+				'--strict-mcp-config',
+				'--setting-sources',
+				'',
+				'--no-session-persistence',
+				'--system-prompt-file',
+				promptFile,
+				'--json-schema',
+				schemaText,
+				'--output-format',
+				'json',
+				'--max-budget-usd',
+				'1',
+			],
+			{ cwd, input, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: JUDGE_TIMEOUT_MS },
+		);
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+	if (run.error) return { judge: null, judgeError: `claude failed: ${run.error.message}` };
+	if (run.status !== 0) return { judge: null, judgeError: `claude exited with ${run.status}: ${(run.stderr ?? '').trim().slice(0, 500)}` };
+	let reply;
+	try {
+		reply = JSON.parse(run.stdout);
+	} catch (error) {
+		return { judge: null, judgeError: `claude printed invalid JSON: ${error.message}` };
+	}
+	const criteria = reply?.structured_output;
+	if (!criteriaMatch(criteria, JSON.parse(schemaText))) return { judge: null, judgeError: 'structured output does not match the schema' };
+	return { judge: { model, promptSha256: sha256Of(promptFile), schemaSha256: sha256Of(schemaFile), criteria } };
+}
+
+export async function judgeRep({ argv, ...direct }) {
+	const parsed =
+		argv === undefined
+			? {}
+			: optionsFromArgv(argv, {
+					run: { type: 'string' },
+					case: { type: 'string' },
+					rep: { type: 'string' },
+					model: { type: 'string' },
+					out: { type: 'string' },
+					repo: { type: 'string' },
+					calibrate: { type: 'string' },
+				});
+	const {
+		run: runId,
+		case: caseId,
+		rep,
+		model,
+		out,
+		repo = DEFAULT_REPO,
+		claude = 'claude',
+		calibrate,
+		calibrationFile = DEFAULT_CALIBRATION_FILE,
+	} = { ...direct, ...parsed };
+	if (calibrate !== undefined) {
+		if (model === undefined) throw new Error('--model is required');
+		return calibrateJudge({ labelsFile: calibrate, repo, model, claude, calibrationFile });
+	}
+	for (const [name, value] of [
+		['run', runId],
+		['case', caseId],
+		['rep', rep],
+		['model', model],
+		['out', out],
+	]) {
+		if (value === undefined) throw new Error(`--${name} is required`);
+	}
+	const spec = JSON.parse(readFileSync(join(CASES_DIR, caseId, 'case.json'), 'utf8'));
+	if (spec.kind === 'setup') return;
+	const judged = judgeBranch({ repo, branch: `run/${runId}/${caseId}/rep-${rep}`, caseId, model, claude });
+	if (judged !== undefined) writeFileSync(out, `${JSON.stringify(judged, null, 2)}\n`);
+}
+
+function judgeBranch({ repo, branch, caseId, model, claude }) {
+	const workdir = checkoutRep(repo, branch);
+	if (workdir === null) return undefined;
+	try {
+		const { base, unchanged } = evalBase(workdir);
+		if (unchanged) return undefined;
+		try {
+			return runJudge({ claude, model, input: judgeInput(workdir, base, caseId) });
+		} catch (error) {
+			return { judge: null, judgeError: error.message };
+		}
+	} finally {
+		rmSync(workdir, { recursive: true, force: true });
+	}
+}
+
+function calibrateJudge({ labelsFile, repo, model, claude, calibrationFile }) {
+	const promptFile = join(JUDGE_DIR, 'prompt.md');
+	const schemaFile = join(JUDGE_DIR, 'schema.json');
+	const ids = Object.keys(JSON.parse(readFileSync(schemaFile, 'utf8')).properties);
+	const labelled = JSON.parse(readFileSync(labelsFile, 'utf8')).map(({ branch, labels }) => {
+		const caseId = branch.split('/')[2];
+		const runs = [1, 2].map(() => judgeBranch({ repo, branch, caseId, model, claude }));
+		for (const judged of runs) {
+			if (!judged?.judge) throw new Error(`cannot judge ${branch}: ${judged?.judgeError ?? 'nothing to judge'}`);
+		}
+		return { branch, labels, runs: runs.map(({ judge }) => judge.criteria) };
+	});
+	const calibration = { promptSha256: sha256Of(promptFile), schemaSha256: sha256Of(schemaFile) };
+	const lines = [];
+	for (const id of ids) {
+		const items = labelled.filter(({ labels }) => id in labels);
+		const wrong = items.filter(({ labels, runs }) => runs.some((criteria) => criteria[id].pass !== labels[id])).map(({ branch }) => branch);
+		const correct = sumOf(items.map(({ labels, runs }) => runs.filter((criteria) => criteria[id].pass === labels[id]).length));
+		const agreed = items.filter(({ runs }) => runs[0][id].pass === runs[1][id].pass).length;
+		const yes = items.filter(({ labels }) => labels[id] === true).length;
+		calibration[id] = {
+			items: items.length,
+			yes,
+			no: items.length - yes,
+			accuracy: items.length === 0 ? 0 : correct / (2 * items.length),
+			agreement: items.length === 0 ? 0 : agreed / items.length,
+		};
+		lines.push(
+			`${id}  items ${items.length}  accuracy ${calibration[id].accuracy.toFixed(3)}  agreement ${calibration[id].agreement.toFixed(3)}  wrong: ${wrong.join(', ') || '-'}`,
+		);
+	}
+	writeFileSync(calibrationFile, `${JSON.stringify(calibration, null, 2)}\n`);
+	process.stdout.write(`${lines.join('\n')}\n`);
+}
+
+const USAGE = 'usage: node evals/run.mjs <prepare|grade|judge> [options]';
 
 export async function main(argv, deps = {}) {
 	const [subcommand, ...rest] = argv;
 	if (subcommand === 'prepare') return prepareRun({ ...deps, argv: rest });
 	if (subcommand === 'grade') return gradeRun({ ...deps, argv: rest });
+	if (subcommand === 'judge') return judgeRep({ ...deps, argv: rest });
 	throw new Error(USAGE);
 }
 

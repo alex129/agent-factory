@@ -25,6 +25,7 @@ permissions:
 
 env:
   EVAL_MODEL: claude-sonnet-5-5
+  JUDGE_MODEL: claude-opus-5-5
   CLAUDE_CODE_VERSION: 2.1.352
 
 jobs:
@@ -195,9 +196,75 @@ jobs:
           n="${CASE#C}"
           claude -p "${PROMPT//\{n\}/$n}" --model "$EVAL_MODEL" --permission-mode bypassPermissions
 
+  judge:
+    name: Judge ${{ matrix.case }} ${{ matrix.rep }}
+    needs: [prepare, rep]
+    if: always() && needs.prepare.outputs.run != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: App token
+        id: app
+        continue-on-error: true
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.HARNESS_EVALS_APP_ID }}
+          private-key: ${{ secrets.HARNESS_EVALS_APP_KEY }}
+          owner: alex129
+          repositories: harness-evals
+
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        continue-on-error: true
+
+      - uses: actions/setup-node@v4
+        continue-on-error: true
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        continue-on-error: true
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Claude Code
+        continue-on-error: true
+        run: npm i -g @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION
+
+      - name: Authenticate eval repo
+        continue-on-error: true
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: git config --global url."https://x-access-token:${APP_TOKEN}@github.com/alex129/harness-evals".insteadOf https://github.com/alex129/harness-evals
+
+      - name: Judge rep
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          RUN_ID: ${{ needs.prepare.outputs.run }}
+          CASE: ${{ matrix.case }}
+          REP: ${{ matrix.rep }}
+        run: node evals/run.mjs judge --run "$RUN_ID" --case "$CASE" --rep "$REP" --model "$JUDGE_MODEL" --out judge.json
+
+      - name: Upload judge
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: judge-${{ matrix.case }}-${{ matrix.rep }}
+          path: judge.json
+          if-no-files-found: ignore
+
   grade:
     name: Grade
-    needs: [prepare, rep]
+    needs: [prepare, rep, judge]
     if: always() && needs.prepare.outputs.run != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -236,12 +303,19 @@ jobs:
           APP_TOKEN: ${{ steps.app.outputs.token }}
         run: git config --global url."https://x-access-token:${APP_TOKEN}@github.com/alex129/harness-evals".insteadOf https://github.com/alex129/harness-evals
 
+      - name: Download judge
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: judge-*
+          path: judge
+
       - name: Grade run
         continue-on-error: true
         env:
           RUN_ID: ${{ needs.prepare.outputs.run }}
           EXPECT: ${{ needs.prepare.outputs.expect }}
-        run: node evals/run.mjs grade --run "$RUN_ID" --baseline main --expect "$EXPECT"
+        run: node evals/run.mjs grade --run "$RUN_ID" --baseline main --expect "$EXPECT" --judge-dir judge --judge-model "$JUDGE_MODEL"
 
       - name: Comment summary
         if: needs.prepare.outputs.pr != ''
