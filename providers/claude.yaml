@@ -31,16 +31,9 @@ roles:
     max_turns: 120
     disallowed_tools: "Write, Edit"
     notes: ""
-  implementer:
-    description: '"Implements one batch of a block: a contract batch (signatures, stubs, DI, routes, empty components) before the test-writer writes the red unit tests, then green batches that make those red tests pass without ever editing them. Invoked by the leader with a context digest. May run scoped checks on the files it touches; the leader runs the full verification gate."'
+  developer:
+    description: '"Develops one queue entry in one environment in two launches: contract-red (stubs, DI, routes and empty components, then the red unit tests, each failing for the right reason) and green-close (every green batch in order, making the red tests pass without touching them, then the close work). Also does review fix rounds (the repro test first, then the fix). Invoked by the leader with a context digest. May run scoped checks on the files it touches; the leader runs the full verification gate."'
     color: blue
-    max_turns: 150
-    permission_mode: acceptEdits
-    tools: "Read, Grep, Glob, Bash, Edit, Write"
-    notes: ""
-  test-writer:
-    description: '"Writes the tests of one queue entry around the implementer: the red unit tests before its green batches (each failing for the right reason, with a Red evidence table) and the backend and integrations hub integration, web and mobile e2e and UI evidence tests plus remaining coverage after them, with their support (Object Mothers, mocks, seeds); also writes fix-round Repro tests. Runs what it writes (integration/e2e three times with retries off) and never changes application code beyond data-testid attributes."'
-    color: cyan
     max_turns: 150
     permission_mode: acceptEdits
     tools: "Read, Grep, Glob, Bash, Edit, Write"

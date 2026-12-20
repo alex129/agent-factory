@@ -24,7 +24,7 @@ Blocked: verification commands belong to the verify-runner, not this agent.
 Command rejected: $CMD
 
 The leader launches one verify-runner per touched environment, after all
-implementer batches complete; it runs the tests/typecheck/linters and writes
+developer launches complete; it runs the tests/typecheck/linters and writes
 its report under .agent-runs/. Read that report instead of running them.
 EOF
   exit 2

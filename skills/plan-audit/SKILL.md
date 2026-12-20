@@ -77,7 +77,7 @@ Sort every finding of step 2, WARNINGs included:
 When the fix list is empty, skip to step 4.
 
 Otherwise launch one `implementer` whose prompt says `artifact batch`, with a digest: the same `## Intent`; `## Conventions` `None`; `## Skills` listing every one of these, the artifact batch skills of `.agent-factory/core/roles.yaml`:
-{{batch-skills:implementer.artifact}}
+{{batch-skills:developer.artifact}}
 
 The prompt also carries the note path, the fix list (each item: finding, `exploration.md:line`, suggested fix or the user's answer, and in `unattended` the Open Items to record with their conservative option) and the report path `.agent-runs/impl_{slug}_proposal-fix.md`. The batch writes only the note, and replies with a status block whose first line is `done -> <path>` or `blocked -> <path>`.
 

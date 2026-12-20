@@ -142,8 +142,8 @@ environments:
       - '{{project:environments.shared.test_command}}'
     batch:
       green_batches: '1'
-      strategy: 'Models+Schemas → close (shared-only exemption: the contract is the implementation); in a non-exempt entry, contract → red → Models+Schemas → close'
-      parallel: No (the test-writer depends on Models)
+      strategy: 'contract → red → Models+Schemas → close'
+      parallel: No (Models come first)
     rules_app: false
     security_review: false
     domain_design_paths: []
@@ -279,11 +279,7 @@ role_skills:
     - api-handlers
   deliverer:
     - test-impact
-  implementer:
-    - shared-schemas
-    - api-handlers
-    - web-views
-  test-writer:
+  developer:
     - shared-schemas
     - api-handlers
     - web-views

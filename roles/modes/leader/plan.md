@@ -42,7 +42,6 @@ Decide whether the plan depends on project-state knowledge you do not hold with 
 
 1. **No behaviour change** (a refactor, copy or style, a migration only): no contract batch and no red phase; the green batches, then close when a close task is left.
 2. **Harness prose** (an entry of the `harness` environment that changes prose only: roles, modes, skills, routines, instructions, docs, the text of `harness/project.yaml` or `.agent-factory/core/roles.yaml`): no contract, no red, no test-writer; the green batches, then the panel.
-{{project-if:environments.shared.paths}} 3. **Shared only** (the shared environment's paths alone: {{project:environments.shared.paths}}): the contract is the implementation; no red phase; then close when a close task is left, and step 7.5 onward as every entry.
 
 Harness code (hooks, harness scripts) follows the cycle: its red rows go in the hook's own `*.test.mjs` for a hook's decision, in the script's own `*.test.mjs` otherwise. An entry that mixes prose and code is harness code.
 
