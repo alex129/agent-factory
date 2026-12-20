@@ -1451,7 +1451,11 @@ test('block-test-writes should block a recursive copy onto an existing ancestor 
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	mkdirSync(join(env.CLAUDE_PROJECT_DIR, 'scripts'), { recursive: true });
 	mkdirSync(join(env.CLAUDE_PROJECT_DIR, 'build'), { recursive: true });
-	for (const command of ['cp -rT /tmp/evil scripts', 'cp -r /tmp/evil scripts', 'git checkout HEAD~1 -- :/scripts/locked.test.mjs']) {
+	for (const command of ['cp -rT /tmp/evil scripts', 'git checkout HEAD~1 -- :/scripts/locked.test.mjs']) {
+		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
+	}
+	assertWithEnv(env, TEST_WRITES_HOOK, bash('cp -r /tmp/evil scripts'), ALLOW, 'a recursive copy into a directory checks the copied candidate');
+	for (const command of ["git checkout HEAD~1 -- '*.test.mjs'", "git rm '*.test.mjs'", "git restore 'scripts/?ocked.test.mjs'"]) {
 		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
 	}
 	assertWithEnv(env, TEST_WRITES_HOOK, bash('cp -r /tmp/evil build'), ALLOW, 'a recursive copy onto an unrelated directory');
