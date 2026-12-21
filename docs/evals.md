@@ -10,7 +10,7 @@ The evals measure the whole flow, not a single prompt: they run the `leader` on 
 |---|---|
 | [`evals/fixture/`](../evals/fixture) | The reference project: a small pnpm monorepo (`apps/api`, `apps/web`, `packages/shared`) with its own binding, instructions, rules and skills |
 | [`evals/cases/<id>/`](../evals/cases) | One case each: `task.md` (the issue), `expected.md`, `hidden-tests/` and `case.json` |
-| [`evals/seeds/`](../evals/seeds) | Seeds shared by cases (`evals/seeds/orders/`); a seed folder may be shared by several cases and lives outside `evals/cases/`; the orders seed carries a correct `formatPrice`, so C1's planted bug does not leak into C8/C9 |
+| [`evals/seeds/`](../evals/seeds) | Seeds shared by cases (`evals/seeds/orders/`); a seed folder may be shared by several cases and lives outside `evals/cases/`; the orders seed carries a correct `formatPrice`, so C1's planted bug does not leak into C8/C9/C10 |
 | [`evals/run.mjs`](../evals/run.mjs) | The runner |
 | [`evals/build-fixture.sh`](../evals/build-fixture.sh) | `pnpm fixture:build`: renders the core against the fixture binding and checks it, with no agent |
 
@@ -27,6 +27,7 @@ The cases:
 | C5 | task | Reservations: quantity and backorders | An ambiguous request where the result must raise a Doubt; the expected end is `needs-decision` |
 | C8 | task | Partial refunds | A larger feature across the shared package, the API and the web app, in several batches (seed `evals/seeds/orders/`) |
 | C9 | task | Show the currency on every order amount | A change at about 8 call sites (seed `evals/seeds/orders/`) |
+| C10 | task | Customers act only on their own orders | An authorization rule the task text does not spell out (seed `evals/seeds/orders/`) |
 | C6 | setup | `/setup` on a project with no harness | A setup case: environments, tracker and cleanup from an answers file |
 | C7 | setup | `/setup` on a project with an old harness | A setup case: the old harness scripts and CI step are rewritten or removed |
 
@@ -128,7 +129,7 @@ Decision protocol:
 - The `run-evals` label runs 3 reps: a screen.
 - A big decision takes two dispatches on `main` with `reps: 5` on the same day (the pair measures the noise; the second becomes the baseline), then the pull request with `reps: 5`.
 - A PR verdict on a pillar counts only when the pair on `main` reads `inconclusive` on that pillar; otherwise the pair is repeated.
-- Cost: about 3 × 165 billed minutes with C8 and C9.
+- Cost: about 3 × 183 billed minutes with C8, C9 and C10.
 
 ## Running them
 
@@ -146,7 +147,7 @@ node evals/run.mjs judge --calibrate <labels.json> --model <id> [--repo <git url
 | Option | Default | Effect |
 |---|---|---|
 | `--commit <ref>` | required | The commit of this repository to evaluate |
-| `--cases` | every case (C8, C9 and the setup cases included) | Comma-separated case ids; wins over `--kinds` |
+| `--cases` | every case (C8, C9, C10 and the setup cases included) | Comma-separated case ids; wins over `--kinds` |
 | `--kinds` | every kind | Comma-separated kinds (`task`, `setup`); runs the cases of those kinds |
 | `--reps` | `3` | Repetitions per case |
 | `--model` | `claude-sonnet-5-5` | Model of the run |
@@ -185,7 +186,7 @@ The workflow `Evals` (`.github/workflows/evals.yml`) runs `prepare`, one job per
 - The check is informative: no step turns its job red, and the deliverer only watches `Tests`.
 - One batch at a time: the workflow runs under one concurrency group, so a second launch waits. GitHub keeps only one pending run per concurrency group: a third launch cancels the waiting one, and its PR must be relabelled (remove and add `run-evals`) or dispatched again.
 - The expectation `quality <v>, code <v>, tokens <v>, cost <v>, time <v>` is built from the `expect_*` inputs in the prepare job and goes to `grade --expect` through an environment variable.
-- Minutes: each job is billed separately, rounded up to the minute, plus its setup: about 56 min per batch today at 3 reps × 5 cases; with C8 and C9 a batch costs about 165 min. The Free plan gives 2000 min/month.
+- Minutes: each job is billed separately, rounded up to the minute, plus its setup: about 56 min per batch today at 3 reps × 5 cases; with C8, C9 and C10 a batch costs about 183 min. The Free plan gives 2000 min/month.
 - A dispatch on a pull request older than this change fails in `grade` (`no stored results for baseline main`): rebase that pull request on `main` first.
 
 The agent-free check of the core against the fixture is:

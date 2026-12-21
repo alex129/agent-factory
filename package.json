@@ -1,6 +1,6 @@
 {
 	"name": "agent-factory",
-	"version": "2.34.0",
+	"version": "2.35.0",
 	"description": "The core of an agent harness for Claude Code and Codex: specialised agent roles, guard-rail hooks and one flow from an idea to a reviewed pull request.",
 	"keywords": [
 		"agents",
