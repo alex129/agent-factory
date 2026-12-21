@@ -58,7 +58,7 @@ const BLOCK_OPERANDS = 2;
 const CONTEXT_COMMAND = 'context';
 const CONTEXT_OPERANDS = 2;
 const THRESHOLD_FLAG = '--threshold';
-const DEFAULT_CONTEXT_THRESHOLD = 100_000;
+const DEFAULT_CONTEXT_THRESHOLD = 350_000;
 const INTEGER_ARGUMENT = /^\d+$/;
 const USAGE = [
 	'usage: node .agent-factory/bin/run-metrics.mjs [--json] [--prices <file>]',

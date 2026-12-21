@@ -23,13 +23,13 @@
 | Message | Meaning |
 |---|---|
 | `Blocked: jq is not available…` / `node is not available…` | The hook needs that tool to inspect the call and refuses it rather than guess. Install it |
-| `Blocked: this agent must not write to source directories. Delegate to implementer.` | `block-source-writes`: a leader or read-only role tried to write a code root (the leader's fence applies only to the leader's own calls, not to its sub-agents) |
+| `Blocked: this agent must not write to source directories. Delegate to developer.` | `block-source-writes`: a leader or read-only role tried to write a code root (the leader's fence applies only to the leader's own calls, not to its sub-agents) |
 | `Blocked: this role may write only under .agent-runs/` | `block-non-progress-writes` |
 | `Blocked: verification commands belong to the verify-runner, not this agent.` | `block-verification` |
-| `Blocked: this is not a scoped run; …` | `block-unscoped-runs`: the implementer or test-writer ran a verification command outside the allowed scoped shapes |
-| `Blocked: the implementer never writes tests or test support…` | `block-test-writes` |
-| `Blocked: an implementation never changes the project conventions without the issue granting it…` | `block-convention-writes`: the implementer or test-writer wrote to a conventions doc or a project skill the run record's `conventions` line does not list. Keep the code on the convention, or add a line `Convention changes: <path>[, <path>]` to the issue and run it again. The sibling messages `generated copies and the project binding are never written…` (a generated copy or `harness/project.yaml`: change its source and rebuild) and `only the leader writes the run record…` (the run record or a `run-state.mjs` call) are never granted by an issue (only the `/setup` run record grants a generated path) |
-| `Blocked: no run record for this branch…` | `require-run-record`: the implementer or test-writer tried to write code with no `.agent-runs/metrics_none.md` of the current branch. The leader runs `run-state.mjs init` and relaunches the batch |
+| `Blocked: this is not a scoped run; …` | `block-unscoped-runs`: the developer ran a verification command outside the allowed scoped shapes |
+| `Blocked: the file is listed in a red lock file…` / `a red lock file belongs to the leader…` | `block-test-writes`: during the `green-close` launch the developer wrote, deleted or moved a red test file that `.agent-runs/red-lock_<env>.md` lists, or touched a lock file. Do not edit the red test: report it under `Disputed tests` and the leader decides (an upheld dispute removes it from the lock). With no lock file the hook never blocks; a stale lock left after a stopped run is deleted by the leader (`rm -f .agent-runs/red-lock_<env>.md`) |
+| `Blocked: an implementation never changes the project conventions without the issue granting it…` | `block-convention-writes`: the developer wrote to a conventions doc or a project skill the run record's `conventions` line does not list. Keep the code on the convention, or add a line `Convention changes: <path>[, <path>]` to the issue and run it again. The sibling messages `generated copies and the project binding are never written…` (a generated copy or `harness/project.yaml`: change its source and rebuild) and `only the leader writes the run record…` (the run record or a `run-state.mjs` call) are never granted by an issue (only the `/setup` run record grants a generated path) |
+| `Blocked: no run record for this branch…` | `require-run-record`: the developer tried to write code with no `.agent-runs/metrics_none.md` of the current branch. The leader runs `run-state.mjs init` and relaunches the launch |
 | `cd-with-redirection: …` | `danger-guard`: drop the `cd` and use absolute paths, `git -C`, `pnpm --dir` or `npm --prefix` |
 | `recursive-delete-unprovable: …` | `danger-guard`: write the literal path instead of a variable |
 
@@ -45,6 +45,12 @@ No: they are generated. Edit `harness/instructions.md`, `harness/rules/`, `.agen
 
 **Can I change a role's model?**
 Models come from the tiers in `.agent-factory/core/providers/*.yaml`, which is core: a change there is overwritten by the next `update` and fails `check` until then. Change it in this repository.
+
+**My binding names `implementer` or `test-writer` in `role_skills`, `role_batch_skills` or `hooks.roles`.**
+Those roles are now the single `developer`. `update` moves each key to `developer`, merging the lists without duplicates (per batch type in `role_batch_skills`) and printing `moved <section>.<old> -> <section>.developer`; run it and commit the binding.
+
+**The leader stopped continuing a developer and launched a new one.**
+The context cap: a developer is continued only while `run-metrics.mjs context` reports at most 350,000 tokens (`overThreshold: false`); above that the leader launches a fresh developer of the same environment with a handover, and the lock file is already written when it takes over `green-close`.
 
 **Where do the agents write their reports?**
 Under `.agent-runs/` in the project. Those are working files; the agents never commit them.

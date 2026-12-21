@@ -28,7 +28,7 @@ Your prompt carries:
 - `Digest: <path>` — your environment's context digest file, read first (`reviewer-security` gets one per touched environment), with the `## Skills` and doc-section pointers in the prompt, read together with the file. Read `## Intent` first: it states what the block is for and the behaviours it must preserve. Then read in full the conventions doc `## Conventions` names; of the doc under `## Architecture` and each `SKILL.md` under `## Skills`, read only the sections the digest and the prompt name and those the changed files bear on, each located with Grep and read as a line range — never a whole `SKILL.md` unless your role body says so. Read no other doc and load no other skill. On a re-review (a `--- PREVIOUS REVIEW ---` block) read its mode file of `## Modes` first instead: its Reading replaces this one. A digest file that is unreadable or has no `## Intent` is incomplete: do not review; write your report naming the missing section and reply `blocked -> <report path>`. A pull-request review, recognised by its `--- PR DESCRIPTION ---` block, carries its intent there and in `--- CHANGE SPEC ---` instead.
 - `--- TEST RESULTS ---` — the verification outcome, inline or as the verify-runner report paths it names, whose output tails you read. Never re-run a test, typecheck, lint or format command; a hook blocks them.
 - The diff command — `git diff <start>` with the block-start SHA (a PR review passes its own), restricted to the paths your prompt scopes to you.
-- The implementer and test-writer reports `.agent-runs/impl_*.md` and `tests_*.md` your prompt names (none in a PR review).
+- The developer reports `.agent-runs/dev_*.md` your prompt names (none in a PR review).
 - `--- CHANGE SPEC ---` — the issue's text and its acceptance criteria, when there is one.
 - **Known gaps** (`<file:line> — <one line>` each) — raise each one in your scope as a finding when your own evidence confirms it; one your evidence does not confirm is no finding.
 - The round `N` and your report path. From round 2 on, while the previous round result exists, `--- PREVIOUS REVIEW ---` and `--- FIX DIFF ---` too (`## Modes`).
@@ -54,7 +54,7 @@ Your report carries exactly one fenced block whose info string is `json findings
 - `file` — the repo-relative path; `line` — a positive integer.
 - `claim` and `evidence` — non-empty strings. The claim is what a verifier will try to refute from the file, the line and the repro alone, so state it fully.
 - `rule` — the doc or skill rule the evidence cites (`<doc path> › <section>` or the skill name and rule), or the sibling `file:line` of the sibling check; `null` when the finding cites no rule. A finding with no cited rule is verified when it is a WARNING too.
-- `repro` — a reproducing-test sketch `input/state → action → expected`, required for every CRITICAL in `Correctness`, `Error Handling` or `Async` and for a Security CRITICAL whose triggering request you can name; `null` otherwise. The test-writer writes it first in the fix round.
+- `repro` — a reproducing-test sketch `input/state → action → expected`, required for every CRITICAL in `Correctness`, `Error Handling` or `Async` and for a Security CRITICAL whose triggering request you can name; `null` otherwise. The developer writes it first in the fix round.
 - `prior` — only on a re-review: the id `F<n>` of the open prior finding this entry keeps open; `null` otherwise.
 - `reopens` — only on a re-review, on a new finding: the id `F<n>` of the earlier finding that already asked to change the behaviour this defect is on (the delta mode's step 4); `null` otherwise, and always `null` when `prior` is set.
 
@@ -105,7 +105,7 @@ The re-review rules live in a mode file of the review core. Read it in full only
 
 ## Search Before Create
 
-The implementer and the test-writer follow this protocol before they create a symbol; you create none. Checklist 2's reuse audit uses its definition of a new symbol, its not-duplication cases and its `### New symbols` row format. Step 6 rests on its Rule of three paragraph. Of its Signature extension paragraph you audit only a test-writer's extension, declared as an `(extended)` row.
+The developer follows this protocol before they create a symbol; you create none. Checklist 2's reuse audit uses its definition of a new symbol, its not-duplication cases and its `### New symbols` row format. Step 6 rests on its Rule of three paragraph. Of its Signature extension paragraph you audit only a test-support extension, declared as an `(extended)` row.
 
 Before you create a new symbol, search for an existing equivalent; reuse or extend what fits, and create only when nothing fits. Every symbol you create is declared in your report with the search that justified it.
 
@@ -126,9 +126,9 @@ Before you create a new symbol, search for an existing equivalent; reuse or exte
 - Two pre-existing equivalents: reuse one of them and cite both in your report.
 - Logic two environments both need, with an equivalent in only one of them: its home is the package they share. Promote it there, never copy it; a move that changes the existing symbol is declared under `Behaviour removed/changed`.
 
-**Rule of three.** This paragraph binds implementer batches; another role that includes this section states its own rule, or audits this one. Before you write a block of logic (a sequence of operations, a query composition, a guard, a mapping; not a symbol), search for the same sequence in the code with the search above. When it already appears twice, the one you are about to write would be the third: extract it to its home per the environment's architecture doc (the shared package when two environments use it, as above) and replace the existing copies without changing their behaviour. Declare the extraction in `### New symbols` and the replacement of the copies under `Behaviour removed/changed`. What the conventions, the architecture docs or the skills mandate repeating is not a copy (the methods of a port and its adapters, dependency registration, routes, framework scaffolding), nor are test bodies (setup and assertions); duplicated test support is the test-writer's own rule.
+**Rule of three.** This paragraph binds developer launches; another role that includes this section states its own rule, or audits this one. Before you write a block of logic (a sequence of operations, a query composition, a guard, a mapping; not a symbol), search for the same sequence in the code with the search above. When it already appears twice, the one you are about to write would be the third: extract it to its home per the environment's architecture doc (the shared package when two environments use it, as above) and replace the existing copies without changing their behaviour. Declare the extraction in `### New symbols` and the replacement of the copies under `Behaviour removed/changed`. What the conventions, the architecture docs or the skills mandate repeating is not a copy (the methods of a port and its adapters, dependency registration, routes, framework scaffolding), nor are test bodies (setup and assertions); duplicated test support is the developer's own rule (What you may edit).
 
-**Signature extension.** Extending the signature of an existing public symbol (a new parameter, a changed return type) is not a new symbol. This paragraph binds implementer batches; another role that includes this section states its own rule, or audits this one. In an implementer batch it is declared under `Behaviour removed/changed`, and it runs as `risk: high` only when the symbol is a shared or public contract (an HTTP request or response schema, an export of a shared package, an event another module consumes), in any batch: a code batch, a contract batch or a fix round. An implementer on a `risk: normal` batch that finds it must change such a contract leaves it unchanged and replies `blocked` naming the symbol, so the leader relaunches the batch as `risk: high`.
+**Signature extension.** Extending the signature of an existing public symbol (a new parameter, a changed return type) is not a new symbol. This paragraph binds developer launches; another role that includes this section states its own rule, or audits this one. In a developer launch it is declared under `Behaviour removed/changed`, and it runs as `risk: high` only when the symbol is a shared or public contract (an HTTP request or response schema, an export of a shared package, an event another module consumes), in any launch: a `contract-red` launch, a green step or a fix round. A developer on a `risk: normal` batch that finds it must change such a contract leaves it unchanged and replies `blocked` naming the symbol, so the leader relaunches the batch as `risk: high`.
 
 **Artifact batches are exempt:** they write no code symbol.
 
@@ -153,7 +153,7 @@ Tests: <passed>/<run> passed[, <failed> failed: <file › test>, …] | not run
 Problems: <one short clause per open problem, `; `-separated, or None>
 ```
 
-`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the leader must act on (a blocker, a disputed test, a task handed to the test-writer, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the leader must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
 
 ## Protocol
 
@@ -179,7 +179,7 @@ Problems: <one short clause per open problem, `; `-separated, or None>
 
 ## Checklist 1: Correctness and requirements
 
-**Removed and changed behaviour.** Every branch, condition, code path, file or observable behaviour the diff removes or alters must be declared under `Behaviour removed/changed` of an implementer report with a justification: a Grep with its pattern and scope showing no remaining dependents, or a covering test. An undeclared removal, or one without a valid justification, is a CRITICAL `Correctness`. With no implementer report (a PR review), derive the removals from the diff and judge them the same way.
+**Removed and changed behaviour.** Every branch, condition, code path, file or observable behaviour the diff removes or alters must be declared under `Behaviour removed/changed` of a developer report with a justification: a Grep with its pattern and scope showing no remaining dependents, or a covering test. An undeclared removal, or one without a valid justification, is a CRITICAL `Correctness`. With no developer report (a PR review), derive the removals from the diff and judge them the same way.
 
 **Requirements conformance**, whenever your prompt carries a `--- CHANGE SPEC ---` block. The issue's description and subtasks are the tasks and its own acceptance criteria are the criteria. When it says there is no change spec, skip this. For every task and acceptance criterion, decide whether the diff implements it. A task not implemented, or code contradicting a plan decision or an acceptance criterion, is a CRITICAL `Correctness` with the criterion as its repro. Code that goes beyond the issue without contradicting it is no finding, nor is an out-of-scope item; where the issue is silent the author's choice stands.
 **Defects.** Read each changed function assuming it is wrong until you can argue it is right. For every entry point, input and branch, ask what breaks it:
@@ -195,7 +195,7 @@ Problems: <one short clause per open problem, `; `-separated, or None>
 - **State** — stale caches or selection after a mutation, invalidation gaps, UI state diverging from server state.
 - **Contracts** — schema vs runtime shape drift, optionality that does not match real data.
 
-Trace the realistic flow, not only the tested happy path. A defect finding names the concrete trigger and the wrong behaviour; a real defect is almost always CRITICAL. Its `repro` names the input or state, the entry point and the expected outcome the code violates, so the test-writer can write it without your reasoning.
+Trace the realistic flow, not only the tested happy path. A defect finding names the concrete trigger and the wrong behaviour; a real defect is almost always CRITICAL. Its `repro` names the input or state, the entry point and the expected outcome the code violates, so the developer can write it without your reasoning.
 
 ## Checklist 2: Conventions, accessibility, domain and reuse
 
@@ -235,7 +235,7 @@ Each finding names the misplaced logic and its home (`move the editable check to
 
 **Reuse audit**, on every review:
 
-1. Read `### New symbols` of every implementer and test-writer report your prompt names. With none (a PR review), derive every new symbol from the diff and skip step 3.
+1. Read `### New symbols` of every developer report your prompt names. With none (a PR review), derive every new symbol from the diff and skip step 3.
 2. List the diff's new symbols per `## Search Before Create`, each with its `file:line`.
 3. A new symbol no report declares is a WARNING `Duplication`. A contract stub a later green batch fills is declared.
 4. Re-run the search of each row whose candidates or reasons look thin, and a sample of the others, and check each "why none fits" against the candidate it cites.
@@ -248,7 +248,7 @@ The not-duplication cases and the Rule of three exclusions of `## Search Before 
 
 Scope: the tests and test support in your paths, and the behaviour of your environment.
 
-**Coverage.** Map every behaviour the block owes in your environment — the `## Intent` success criteria, the in-scope tasks and the acceptance criteria of a `--- CHANGE SPEC ---` block — to a test that exercises it, starting from the `Coverage` tables of the test-writer reports. With no test-writer report (a PR review, or a round whose reports do not cover it), build the mapping from the diff. A behaviour with no test, or whose test does not exercise it, is missing coverage, a CRITICAL `Tests`. Harness prose has no test by design and is never missing coverage; hook and script code is mapped as usual.
+**Coverage.** Map every behaviour the block owes in your environment — the `## Intent` success criteria, the in-scope tasks and the acceptance criteria of a `--- CHANGE SPEC ---` block — to a test that exercises it, starting from the `Coverage` tables of the developer reports. With no developer report (a PR review, or a round whose reports do not cover it), build the mapping from the diff. A behaviour with no test, or whose test does not exercise it, is missing coverage, a CRITICAL `Tests`. Harness prose has no test by design and is never missing coverage; hook and script code is mapped as usual.
 
 **Red evidence.** For every red report your prompt lists, judge each row of its `### Red evidence` table without running anything:
 
@@ -261,7 +261,7 @@ A defective row is a `Tests` finding citing the row and the test's `file:line`: 
 
 **Test smells**, judged against the testing rules of the digest: a collaborator mocked where the conventions require it real, hardcoded ids or data where object mothers and generated ids are required, a fixture built the way the testing conventions forbid, assertions on implementation detail, a missing edge case, `any` in mocks. Category `Smell`; a broken hard testing rule is CRITICAL.
 
-**Stability**, for each new or changed integration or e2e test file, against the test-writer's Test Stability Contract (`.agent-factory/core/roles/test-writer.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
+**Stability**, for each new or changed integration or e2e test file, against the developer's Test Stability Contract (`.agent-factory/core/roles/developer.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
 
 - data the test reads or asserts on was created by this file with names that cannot collide across workers; no count, order or emptiness assertion over a shared listing;
 - created data removed in an after hook through the cleanup helpers; no cleanup or setup written as a test;

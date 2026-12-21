@@ -15,10 +15,10 @@ roles:
     skills:
       - plan-audit
       - deliver-pr
-  implementer:
+  developer:
     tier: builder
     effort: balanced
-    hooks: ["require-run-record", "block-unscoped-runs implementer", "block-test-writes", "block-convention-writes"]
+    hooks: ["require-run-record", "block-unscoped-runs developer", "block-test-writes", "block-convention-writes"]
     session_hooks: []
     can-edit-source: true
     can-verify: false
@@ -26,14 +26,6 @@ roles:
       - explore
     batch_skills:
       artifact: [explore]
-  test-writer:
-    tier: builder
-    effort: balanced
-    hooks: ["require-run-record", "block-unscoped-runs test-writer", "block-convention-writes"]
-    session_hooks: []
-    can-edit-source: true
-    can-verify: false
-    skills: []
   reviewer:
     tier: prime
     effort: rigorous

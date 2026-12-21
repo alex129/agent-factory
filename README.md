@@ -5,14 +5,14 @@
 [![Release](https://img.shields.io/github/v/release/alex129/agent-factory)](https://github.com/alex129/agent-factory/releases)
 [![Tests](https://github.com/alex129/agent-factory/actions/workflows/tests.yml/badge.svg)](https://github.com/alex129/agent-factory/actions/workflows/tests.yml)
 
-Agent Factory is the core of an agent harness. It installs a set of specialised agents into a repository (a leader that plans and orchestrates, implementers, a test-writer, a review panel, a deliverer), wires the hooks that keep each of them in its lane, and compiles everything from one source into the files Claude Code and Codex read.
+Agent Factory is the core of an agent harness. It installs a set of specialised agents into a repository (a leader that plans and orchestrates, a developer per environment, a review panel, a deliverer), wires the hooks that keep each of them in its lane, and compiles everything from one source into the files Claude Code and Codex read.
 
 ## Why
 
 A single coding agent writes the code, judges its own tests and reviews its own work. Agent Factory splits those jobs between agents that cannot overstep:
 
-- the agent that plans never edits code, and the agent that writes the code never writes its tests;
-- tests are written first and must fail for the right reason before any implementation;
+- the agent that plans never edits code;
+- tests are written first and must fail for the right reason before any implementation, and the implementation cannot edit, delete or move the red tests (a red-lock file the hooks enforce);
 - review is done by separate reviewers, and a verifier tries to refute their findings before they count;
 - the rules are enforced by hooks, not only asked for in a prompt.
 
@@ -23,7 +23,7 @@ The harness is generic. Everything specific to a project (paths, commands, track
 - **Plan before code.** `/explore` turns an idea into a plan, has an independent reviewer audit it and files a tracker issue with acceptance criteria.
 - **Test-first delivery.** `/task` runs a contract → red → green → close cycle per batch, then verification, a review panel and fix rounds, and opens the pull request.
 - **A review panel.** Correctness, conventions and tests per environment, a security reviewer, a design reviewer against the issue's design, and a finding verifier.
-- **Guard rails as hooks.** Read-only roles cannot write source, the implementer cannot write tests, the implementer and the test-writer cannot change the project conventions unless the issue's `Convention changes:` line grants it, nor the run record, and may run only scoped checks, and destructive shell commands are denied or need confirmation.
+- **Guard rails as hooks.** Read-only roles cannot write source, the developer cannot touch the red tests of its entry while the red-lock file lists them, cannot change the project conventions unless the issue's `Convention changes:` line grants it, nor the run record, and may run only scoped checks, and destructive shell commands are denied or need confirmation.
 - **Two providers, one source.** The same roles, modes and skills are generated for Claude Code (`CLAUDE.md`, `.claude/`) and Codex (`AGENTS.md`, `.codex/`).
 - **Project binding.** One YAML file holds every project fact, validated at build time; a drift check keeps the generated files honest in CI.
 - **Convention templates.** Optional TypeScript conventions docs with Biome GritQL rules for backend, web, mobile and shared packages.
@@ -50,7 +50,7 @@ flowchart LR
 ```
 
 1. **`/explore <idea>`** researches the product, writes an exploration note with a plan, has the `proposal-reviewer` audit it, and ends in a tracker issue (or an epic of independent sub-issues) with the plan in its agent notes.
-2. **`/task <issue>`** starts the `leader`. It detects the environments the issue touches, splits the work into batches and, per batch: an `implementer` writes the contract (signatures, stubs), the `test-writer` writes failing unit tests, `implementer` batches make them pass, and the `test-writer` closes with integration, e2e and UI-evidence tests.
+2. **`/task <issue>`** starts the `leader`. It detects the environments the issue touches, splits the work into batches and, per queue entry and environment, launches one `developer` twice. Launch 1 (`contract-red`) writes the contract (signatures, stubs) and the failing unit tests; the leader commits it as `red`. Right before launch 2 the leader writes `.agent-runs/red-lock_<env>.md` listing the red files; launch 2 (`green-close`, the same agent with its context) makes the red tests pass batch by batch without touching them and closes with integration, e2e and UI-evidence tests; the leader deletes the lock file once it accepts the launch and commits it as `green`.
 3. A `verify-runner` runs the verification; the review panel reviews the whole block; fix rounds repeat until the panel approves, stalls or needs a decision.
 4. The `deliverer` commits, pushes, opens the pull request (ready for review when approved, a draft otherwise), follows CI and updates the tracker. `/task <issue> --no-pr` stops at the final result instead.
 
@@ -89,8 +89,7 @@ Each role has a model tier and an effort in [`roles.yaml`](roles.yaml); [`provid
 | Role | Tier | Does | Cannot |
 |---|---|---|---|
 | `leader` | orchestrator | Plans, delegates every change, runs the verification and the review panel, delivers | Edit or write files (no Edit/Write tools); write to the code roots from the shell |
-| `implementer` | builder | Writes one batch of production code: the contract, then the green batches | Write tests or test support; run unscoped test, type-check or lint commands |
-| `test-writer` | builder | Writes the failing unit tests first, then the integration, e2e and evidence tests | Run unscoped test, type-check or lint commands |
+| `developer` | builder | Develops one queue entry in one environment: `contract-red` (the contract and the failing unit tests), then `green-close` (the green batches and the close tests), and the fix rounds | Edit, delete or move a file a red-lock file lists; run unscoped test, type-check or lint commands |
 | `verify-runner` | light | Runs the verification commands and reports PASS/FAIL | Write outside `.agent-runs/` |
 | `reviewer` | prime | Reviews one environment's diff: correctness, conventions, tests | Write outside `.agent-runs/`; run verification commands |
 | `reviewer-security` | prime | Reviews the diff for tenant isolation, authorization, injection, secrets | Write outside `.agent-runs/`; run verification commands |
@@ -192,18 +191,18 @@ The core is edited in the agent-factory repository, then copied into each projec
 | Piece | Where | What it holds |
 |---|---|---|
 | Binding | `harness/project.yaml` | Every project fact the generic flow reads (see Project binding) |
-| Instructions | `harness/instructions.md` | The repo-wide rules, rendered into `CLAUDE.md` and `AGENTS.md`; it carries the `## Simplicity` rule that implementer, reviewer, proposal-reviewer, `explore` and `create-issue` cite |
+| Instructions | `harness/instructions.md` | The repo-wide rules, rendered into `CLAUDE.md` and `AGENTS.md`; it carries the `## Simplicity` rule that developer, reviewer, proposal-reviewer, `explore` and `create-issue` cite |
 | Rules | `harness/rules/<env>.md` | Short pointers to the sections of an environment's conventions doc, rendered into `.claude/rules/<env>.md` and `apps/<env>/AGENTS.md`; an environment's `rules_app` (a rank, or `false`) enables it |
 | Skills | `.agents/skills/<name>/SKILL.md` | The how: recipes per environment. Registered per environment in `environments[].skills`, per role in `role_skills` and, for a batch type, in `role_batch_skills` (an empty list is valid and renders `None`) |
 | Hooks | `harness/hooks/<name>.sh` | Project hooks, wired by the binding `hooks:` section |
 | Slots | `harness/slots/<name>.md` | Project text inserted where the core carries `{{project-slot:<name>}}` |
 | Test kinds | `tests.kinds` of the binding | The project's integration, e2e and UI-evidence runs |
 
-**Hooks.** The core wires its own hooks by name from `.agent-factory/core/roles.yaml` (`global_hooks`, `global_post_hooks`, `global_session_hooks`, `global_stop_hooks`, `global_start_hooks`, `global_handback_hooks` and each role's `hooks`, optionally with arguments: `block-unscoped-runs implementer`). A project declares its own in the binding: `hooks.session_start` (SessionStart), `hooks.stop` (Stop, after any core Stop entry), `hooks.global` (every agent's PreToolUse, and the Codex dispatcher) and `hooks.roles.<role>` (that role's hooks); each name is `harness/hooks/<name>.sh`, and a name that exists in both roots fails the build. Claude runs core hooks from `$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks` and project hooks from `$CLAUDE_PROJECT_DIR/harness/hooks`; the Codex dispatcher (`.codex/hooks/dispatch.sh`, generated from the core's `codex-dispatch.sh`) does the same through `run_hook` and `run_project_hook`.
+**Hooks.** The core wires its own hooks by name from `.agent-factory/core/roles.yaml` (`global_hooks`, `global_post_hooks`, `global_session_hooks`, `global_stop_hooks`, `global_start_hooks`, `global_handback_hooks` and each role's `hooks`, optionally with arguments: `block-unscoped-runs developer`). A project declares its own in the binding: `hooks.session_start` (SessionStart), `hooks.stop` (Stop, after any core Stop entry), `hooks.global` (every agent's PreToolUse, and the Codex dispatcher) and `hooks.roles.<role>` (that role's hooks); each name is `harness/hooks/<name>.sh`, and a name that exists in both roots fails the build. Claude runs core hooks from `$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks` and project hooks from `$CLAUDE_PROJECT_DIR/harness/hooks`; the Codex dispatcher (`.codex/hooks/dispatch.sh`, generated from the core's `codex-dispatch.sh`) does the same through `run_hook` and `run_project_hook`.
 
 **Slots.** A line holding only `{{project-slot:<name>}}` is replaced by the content of `harness/slots/<name>.md`; a token inside a line is replaced inline; with no file (or no `harness/slots/`), the token and its line disappear. Slot names are lowercase letters, digits and hyphens. The core uses slots for guidance only some projects have (for instance the rules for imported third-party skill guides), so the generic text never names them.
 
-**Test kinds.** `tests.kinds` is the list of the project's own test kinds, each `{id, environment, files, skill, run, dir?, before?, checks?, captures, in_session}`: `run` always runs from the repository root with `<file>…` the kind's files and `dir` the directory those paths are written relative to; `before` commands run once before the first `run` that names them (deduplicated by text); `checks` are static commands that run when the block created or modified files of the kind (with `<files>`); `captures` marks a kind that produces UI captures; `in_session` marks one the test-writer runs once when it writes it, the others running only in the final run. `kinds: []` declares none.
+**Test kinds.** `tests.kinds` is the list of the project's own test kinds, each `{id, environment, files, skill, run, dir?, before?, checks?, captures, in_session}`: `run` always runs from the repository root with `<file>…` the kind's files and `dir` the directory those paths are written relative to; `before` commands run once before the first `run` that names them (deduplicated by text); `checks` are static commands that run when the block created or modified files of the kind (with `<files>`); `captures` marks a kind that produces UI captures; `in_session` marks one the developer runs once when it writes it, the others running only in the final run. `kinds: []` declares none.
 
 ## Project binding
 
@@ -239,6 +238,8 @@ npx github:alex129/agent-factory update
 Add `<tag>` to pin a version; without it the latest release is installed. `update` copies the core of that release (its tag is recorded in `.agent-factory/version`) and replaces `.agent-factory/core/`, `.agent-factory/bin/`, `core.sha256` and `version`, then runs `build` and `check`; it touches `harness/project.yaml` only through the migration below, never `.agents/skills/`, and the build never deletes `.agent-factory/`. Review the generated diff. `check` fails when the core copy was edited by hand.
 
 `update` also migrates `harness/project.yaml` with the `defaults.yaml` of the installed release, so a new release never breaks an existing binding: it adds every key of `defaults.yaml` the binding lacks (deep through mappings; a value the project already has always wins; lists and scalars are never merged), removes the keys the release retired (`RETIRED_KEYS` in `scripts/project-binding.mjs`) and renames the retired keys that have a replacement, unless the new key is already set (then it keeps both). When `tests.verification.harness` is set and the `harness` section is missing, it also adds the generic `harness.docs` (`added harness.docs`). A `{{project:<key>}}` reference to a retired key, anywhere in the binding, is inlined with the key's resolved value when the key is removed and repointed to the new key when it is renamed. It never deletes a key it does not know, keeps the comments and formatting of the rest of the file, writes only when something changed and prints `harness/project.yaml: <change>` per change (`added <key>`, `removed <key>`, `renamed <old> -> <new>`, `kept <old> (<new> already set)`, `rewrote <location>: <reference> -> <replacement>` per rewritten reference).
+
+The migration also moves the `implementer` and `test-writer` keys of `role_skills`, `role_batch_skills` and `hooks.roles` to `developer`, merging their lists without duplicates (`role_batch_skills` per batch type) and printing `moved <section>.<old> -> <section>.developer` per move; a section whose lists are not well shaped is left as it is.
 
 In `graph`, the migration renames `unpack` to `setup` and removes `branch` and `local` (retired keys), then removes every `graph` key valued `none` (`removed graph.<key> (none)`), inlining the references to it with its value, and the whole `graph` section when neither `setup` nor `install` remains (`removed graph (no setup or install)`). Validation stops, with the named fix (for example «renamed to `graph.setup`»), when a project source (`harness/instructions.md`, `harness/rules/*.md`, `harness/slots/*.md`) still cites a renamed or removed key: project sources are never rewritten. Project facts (tracker, environments, tests, ci) never have a default.
 
