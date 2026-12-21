@@ -21,7 +21,7 @@ Your prompt carries:
 
 ## Leader Claims
 
-When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation.
+When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists is never one.
 
 ## Findings
 
