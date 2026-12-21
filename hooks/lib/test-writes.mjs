@@ -8,8 +8,8 @@ const LOCK_FILE_NAME = /^red-lock_.+\.md$/;
 const BULLET = /^-\s+/;
 const BACKTICKS = /^`+|`+$/g;
 const LOCKED_FILE =
-	'the file is listed in a red lock file: the red tests of this entry are fixed until the orchestrator deletes the lock. Report a wrong red test under Disputed tests instead.';
-const LOCK_WRITE = 'a red lock file belongs to the orchestrator; the developer never writes, deletes or moves it.';
+	'the file is listed in a red lock file: the red tests of this entry are fixed until the orchestrator engine deletes the lock. Report a wrong red test under Disputed tests instead.';
+const LOCK_WRITE = 'a red lock file is written only by the `red` op of orchestrate.mjs; the developer never writes, deletes or moves it.';
 
 function lockFiles(root) {
 	try {

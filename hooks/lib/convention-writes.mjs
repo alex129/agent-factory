@@ -7,10 +7,13 @@ import { isNonEmptyString, readings, realPath, UNRESOLVED_TARGET, writeTargets }
 
 const METRICS_FILE = '.agent-runs/metrics_none.md';
 const RUN_STATE_SCRIPT = 'run-state.mjs';
+const ENGINE_SCRIPT = 'orchestrate.mjs';
+const DEVELOPER_ENGINE_OP = 'red';
 const CONVENTIONS_LINE = /^conventions (.*)$/m;
 const ISSUE_LINE = /^issue (.*)$/m;
 const SETUP_ISSUE = 'setup';
-const RUN_RECORD_WRITE = 'only the orchestrator writes the run record, through run-state.mjs; report what you need recorded under Issues instead.';
+const RUN_RECORD_WRITE =
+	'only the orchestrator and the `red` op of orchestrate.mjs write the run record; report what you need recorded under Issues instead.';
 const GENERATED_WRITE =
 	'generated copies and the project binding are never written by an implementation, only by the setup run when its record lists them; report it under Issues instead.';
 const CONVENTION_WRITE =
@@ -130,12 +133,15 @@ function rejection(target, cwd, context) {
 	return reached.map((reading) => reasonForTarget(target, reading, cwd, context)).find((reason) => reason !== undefined);
 }
 
-function runsRunState(command) {
-	return expand(command).some((argv) => {
-		const [first, ...rest] = argv;
-		const entry = baseName(first ?? '') === 'node' ? positionals(rest, new Set())[0] : first;
-		return baseName(entry ?? '') === RUN_STATE_SCRIPT;
-	});
+function runRecordScript(command) {
+	return expand(command)
+		.map((argv) => {
+			const [first, ...rest] = argv;
+			const [entry, operation] = baseName(first ?? '') === 'node' ? positionals(rest, new Set()) : [first, ...positionals(rest, new Set())];
+			const script = baseName(entry ?? '');
+			return script === RUN_STATE_SCRIPT || (script === ENGINE_SCRIPT && operation !== DEVELOPER_ENGINE_OP) ? script : undefined;
+		})
+		.find((script) => script !== undefined);
 }
 
 function run() {
@@ -150,8 +156,9 @@ function run() {
 		return;
 	}
 	const toolInput = payload?.tool_input ?? {};
-	if (isNonEmptyString(toolInput.command) && runsRunState(toolInput.command)) {
-		process.stderr.write(`Blocked: ${RUN_RECORD_WRITE}\nTarget rejected: run-state.mjs\n`);
+	const script = isNonEmptyString(toolInput.command) ? runRecordScript(toolInput.command) : undefined;
+	if (script !== undefined) {
+		process.stderr.write(`Blocked: ${RUN_RECORD_WRITE}\nTarget rejected: ${script}\n`);
 		process.exitCode = 2;
 		return;
 	}

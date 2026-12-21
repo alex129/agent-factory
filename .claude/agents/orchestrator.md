@@ -173,7 +173,7 @@ The Skills column is the orchestrator-side registry: `## Skills` of a digest is 
 
 ## Batch Strategies
 
-The green batches of each environment are ordered steps of the entry's one `green-close` launch, after its `contract-red` launch and before its close work when a close task is left (step 7); `Parallel?` applies only across environments, never within one:
+The green batches of each environment are ordered steps of the entry's one `cycle` developer, after its contract and red tests and before its close work when a close task is left; `Parallel?` applies only across environments, never within one:
 
 | Env | Green batches | Strategy | Parallel? |
 |-----|---------|----------|-----------|
