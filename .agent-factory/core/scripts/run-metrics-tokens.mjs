@@ -6,7 +6,7 @@ export const EMPTY_CELL = '—';
 export const MINUTE_MS = 60_000;
 const ONE_DECIMAL_FACTOR = 10;
 const TOKEN_FIELDS = ['input', 'output', 'cacheRead', 'cacheCreation'];
-const LEADER_ROLE = 'leader';
+const ORCHESTRATOR_ROLE = 'orchestrator';
 const AUXILIARY_ROLE = 'auxiliary';
 const UNKNOWN_LABEL = 'desconocido';
 const MODEL_ALIASES = ['opus', 'sonnet', 'haiku'];
@@ -139,7 +139,7 @@ export function isAuxiliaryQuery(event) {
 
 export function roleOf(event, agentTypes) {
 	if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
-	if (!hasAgentId(event)) return LEADER_ROLE;
+	if (!hasAgentId(event)) return ORCHESTRATOR_ROLE;
 	return agentTypes.get(agentKey(event.sessionId, event.agentId)) ?? UNKNOWN_LABEL;
 }
 

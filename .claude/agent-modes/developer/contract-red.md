@@ -1,6 +1,6 @@
 ## Contract-red launch
 
-When the leader's prompt says `contract-red`, you run launch 1 of one queue entry in one environment: first its contract, covering every layer it touches, then its red unit tests. The leader commits the launch as `red`. The rules below replace or add to the protocol steps they name; every other step, Scope: Tasks Only, Domain Design (its rules decide where each stub lives), Tests and the reply grammar apply unchanged.
+When the orchestrator's prompt says `contract-red`, you run launch 1 of one queue entry in one environment: first its contract, covering every layer it touches, then its red unit tests. The orchestrator commits the launch as `red`. The rules below replace or add to the protocol steps they name; every other step, Scope: Tasks Only, Domain Design (its rules decide where each stub lives), Tests and the reply grammar apply unchanged.
 
 ### 1. The contract
 
@@ -23,4 +23,4 @@ When the leader's prompt says `contract-red`, you run launch 1 of one queue entr
 
 ### Report
 
-`.agent-runs/dev_{change}[_{issue-id}]_red[_{env}].md` — the `_{env}` suffix when the entry runs in several environments — or the path the leader names. Use the Report Format with `### Contract`, `### Red evidence` and `### Runs`; `### Tests made green` and `### Disputed tests` are `None`. The reply is `done` with the `Tests` line counted as the Report Format says; the leader commits the launch as `red`.
+`.agent-runs/dev_{change}[_{issue-id}]_red[_{env}].md` — the `_{env}` suffix when the entry runs in several environments — or the path the orchestrator names. Use the Report Format with `### Contract`, `### Red evidence` and `### Runs`; `### Tests made green` and `### Disputed tests` are `None`. The reply is `done` with the `Tests` line counted as the Report Format says; the orchestrator commits the launch as `red`.

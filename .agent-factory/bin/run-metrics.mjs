@@ -7915,7 +7915,7 @@ var EMPTY_CELL = "\u2014";
 var MINUTE_MS = 6e4;
 var ONE_DECIMAL_FACTOR = 10;
 var TOKEN_FIELDS = ["input", "output", "cacheRead", "cacheCreation"];
-var LEADER_ROLE = "leader";
+var ORCHESTRATOR_ROLE = "orchestrator";
 var AUXILIARY_ROLE = "auxiliary";
 var UNKNOWN_LABEL = "desconocido";
 var MODEL_ALIASES = ["opus", "sonnet", "haiku"];
@@ -8023,7 +8023,7 @@ function isAuxiliaryQuery(event) {
 }
 function roleOf(event, agentTypes) {
   if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
-  if (!hasAgentId(event)) return LEADER_ROLE;
+  if (!hasAgentId(event)) return ORCHESTRATOR_ROLE;
   return agentTypes.get(agentKey(event.sessionId, event.agentId)) ?? UNKNOWN_LABEL;
 }
 function modelOf(event) {

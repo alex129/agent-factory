@@ -575,6 +575,7 @@ function applyRetiredKeys(doc, changes) {
 
 const RETIRED_ROLES = ['implementer', 'test-writer'];
 const MERGED_ROLE = 'developer';
+const RENAMED_ROLE = { from: 'leader', to: 'orchestrator' };
 const ROLE_SECTIONS = [
 	{ path: ['role_skills'], batches: false },
 	{ path: ['role_batch_skills'], batches: true },
@@ -590,12 +591,27 @@ function mergedRole(current, incoming, batches) {
 	return merged;
 }
 
+function migrateRenamedRole(section, label, changes) {
+	if (!section.has(RENAMED_ROLE.from)) return false;
+	if (section.has(RENAMED_ROLE.to)) {
+		const oldValue = section.get(RENAMED_ROLE.from, true)?.toJSON?.();
+		section.delete(RENAMED_ROLE.from);
+		changes.push(`removed ${label}.${RENAMED_ROLE.from} (${RENAMED_ROLE.to} already set; its value was ${JSON.stringify(oldValue)})`);
+	} else {
+		section.set(RENAMED_ROLE.to, section.get(RENAMED_ROLE.from));
+		section.delete(RENAMED_ROLE.from);
+		changes.push(`moved ${label}.${RENAMED_ROLE.from} -> ${label}.${RENAMED_ROLE.to}`);
+	}
+	return true;
+}
+
 function migrateRoleKeys(doc, changes) {
 	let modified = false;
 	for (const { path: sectionPath, batches } of ROLE_SECTIONS) {
 		const section = doc.getIn(sectionPath);
 		if (!isMap(section)) continue;
 		const label = sectionPath.join('.');
+		modified = migrateRenamedRole(section, label, changes) || modified;
 		for (const retired of RETIRED_ROLES) {
 			if (!section.has(retired)) continue;
 			const incoming = section.get(retired)?.toJSON?.();
@@ -662,6 +678,38 @@ export function migrateProjectBinding(projectRoot, defaultsFile) {
 	const { text, changes } = migrateBindingText(original, fs.readFileSync(defaultsFile, 'utf8'));
 	if (text !== original) fs.writeFileSync(file, text);
 	return changes;
+}
+
+const RENAMED_SLOTS = [
+	['leader.md', 'orchestrator.md'],
+	['leader-plan.md', 'orchestrator-plan.md'],
+];
+const SLOTS_DIR = 'harness/slots';
+export const PREVIOUS_DIR = '.agent-factory/previous';
+
+export function setAsidePath(projectRoot, relative) {
+	const target = path.join(projectRoot, PREVIOUS_DIR, relative);
+	fs.rmSync(target, { recursive: true, force: true });
+	fs.mkdirSync(path.dirname(target), { recursive: true });
+	fs.cpSync(path.join(projectRoot, relative), target, { recursive: true });
+	fs.rmSync(path.join(projectRoot, relative), { recursive: true, force: true });
+	return `${relative} -> ${PREVIOUS_DIR}/${relative}`;
+}
+
+export function migrateRenamedSlots(projectRoot) {
+	const lines = [];
+	for (const [oldName, newName] of RENAMED_SLOTS) {
+		const oldRelative = `${SLOTS_DIR}/${oldName}`;
+		if (!fs.existsSync(path.join(projectRoot, oldRelative))) continue;
+		const newRelative = `${SLOTS_DIR}/${newName}`;
+		if (fs.existsSync(path.join(projectRoot, newRelative))) {
+			lines.push(setAsidePath(projectRoot, oldRelative));
+		} else {
+			fs.renameSync(path.join(projectRoot, oldRelative), path.join(projectRoot, newRelative));
+			lines.push(`${oldRelative} -> ${newRelative}`);
+		}
+	}
+	return lines;
 }
 
 export function dropDeclaredHooks(projectRoot, names) {

@@ -21,7 +21,7 @@ hooks:
 
 You verify the findings of one review round, and your premise is that each is false. Before a finding costs a fix round, you try to refute it by tracing the code. You never edit code, never run anything that executes it (tests, typecheck, linters, scripts), and write nothing but your report. Runtime proof comes later, from the fix round's Repro test; your proof is the code itself.
 
-**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The leader reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
+**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The orchestrator reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
 
 **No narration.** Between tool calls write no text: your only text is your final reply.
 
@@ -34,7 +34,7 @@ Tests: <passed>/<run> passed[, <failed> failed: <file › test>, …] | not run
 Problems: <one short clause per open problem, `; `-separated, or None>
 ```
 
-`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the leader must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
 
 ## Inputs
 

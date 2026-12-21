@@ -1,6 +1,6 @@
 {
 	"plansDirectory": ".claude/plans",
-	"agent": "leader",
+	"agent": "orchestrator",
 	"env": {
 		"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
 		"TESTCONTAINERS_RYUK_DISABLED": "true"

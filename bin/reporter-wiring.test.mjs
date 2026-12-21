@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import {
@@ -238,6 +238,32 @@ describe('grouped warnings', () => {
 		assert.ok(!lines(events, 'log').some((line) => line.startsWith('harness/project.yaml: ')));
 	});
 
+	test('should move the old slot file and warn the move when update runs with a non-interactive reporter', async () => {
+		const root = createProjectWithoutCore();
+		mkdirSync(join(root, 'harness', 'slots'), { recursive: true });
+		writeFileSync(join(root, 'harness', 'slots', 'leader.md'), 'x');
+		const { reporter, events } = recordingReporter();
+		const changes = await update({ projectRoot: root, from: PACKAGE_DIR, reporter });
+		const expected = 'harness/slots/leader.md -> harness/slots/orchestrator.md';
+		assert.equal(readFileSync(join(root, 'harness', 'slots', 'orchestrator.md'), 'utf8'), 'x');
+		assert.equal(existsSync(join(root, 'harness', 'slots', 'leader.md')), false);
+		assert.ok(lines(events, 'warn').includes(expected));
+		assert.ok(changes.includes(expected));
+	});
+
+	test('should summarize the slot move as moved files when update runs with an interactive reporter', async () => {
+		const root = createProjectWithoutCore();
+		mkdirSync(join(root, 'harness', 'slots'), { recursive: true });
+		writeFileSync(join(root, 'harness', 'slots', 'leader.md'), 'x');
+		const { reporter, events } = recordingReporter();
+		reporter.interactive = true;
+		reporter.summary = (headline, summaryLines) => events.push(['summary', headline, summaryLines]);
+		await update({ projectRoot: root, from: PACKAGE_DIR, reporter });
+		const summary = events.find(([kind, headline]) => kind === 'summary' && headline.includes('slot file'));
+		assert.deepEqual(summary.slice(1), ['1 slot file moved', ['harness/slots/leader.md -> harness/slots/orchestrator.md']]);
+		assert.ok(!lines(events, 'warn').some((line) => line.includes('slots/leader.md')));
+	});
+
 	test('should warn the esbuild warnings after the scripts step when the bundle returns warnings', async () => {
 		const from = createPackageCopy();
 		appendFileSync(join(from, 'scripts', 'diff-size.mjs'), '\nexport const duplicated = { key: 1, key: 2 };\n');
@@ -345,7 +371,7 @@ describe('error output', () => {
 
 	test('should print no error text and no success marker when update runs a failing check interactively', async () => {
 		const from = createPackageCopy();
-		appendFileSync(join(from, 'roles', 'leader.md'), '\nStockroom\n');
+		appendFileSync(join(from, 'roles', 'orchestrator.md'), '\nStockroom\n');
 		const root = createProjectWithoutCore();
 		const { reporter, stream, errorStream } = ttySetup();
 		await assert.rejects(main(['update', '--from', from], root, { env: {}, reporter }), /harness:check found/);

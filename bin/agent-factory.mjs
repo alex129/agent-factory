@@ -14,7 +14,14 @@ import {
 	writeManifest,
 } from '../scripts/build.mjs';
 import { runChecks } from '../scripts/check.mjs';
-import { dropDeclaredHooks, loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
+import {
+	dropDeclaredHooks,
+	loadProjectBinding,
+	migrateProjectBinding,
+	migrateRenamedSlots,
+	PREVIOUS_DIR,
+	setAsidePath,
+} from '../scripts/project-binding.mjs';
 import { cleanupOldHarness } from './harness-cleanup.mjs';
 import { applyInitAnswers, askInitAnswers, createPrompter, defaultInitAnswers } from './init-answers.mjs';
 import { detectProject } from './project-detection.mjs';
@@ -27,7 +34,6 @@ const USAGE = `usage: agent-factory <${COMMANDS.join('|')}> [--from <dir>] [<tag
 const FACTORY_DIR = '.agent-factory';
 const BIN_DIR = `${FACTORY_DIR}/bin`;
 const VERSION_FILE = `${FACTORY_DIR}/version`;
-const PREVIOUS_DIR = `${FACTORY_DIR}/previous`;
 const LOCAL_VERSION = 'local';
 export const CORE_ENTRIES = ['roles', 'providers', 'hooks', 'skills', 'scripts', 'templates', 'roles.yaml', 'defaults.yaml'];
 const DEFAULTS_FILE = 'defaults.yaml';
@@ -145,7 +151,11 @@ export async function update({ projectRoot, from, version, reporter = createRepo
 		{ tag: 'core' },
 	);
 	reporter.log(`agent-factory update -> ${INSTALLED_CORE_DIR} at ${resolvedVersion}`);
-	return migrateBinding(source, projectRoot, reporter);
+	const bindingChanges = await migrateBinding(source, projectRoot, reporter);
+	const slotMoves = migrateRenamedSlots(projectRoot);
+	if (!reporter.interactive) for (const line of slotMoves) reporter.warn(line);
+	else if (slotMoves.length > 0) reporter.summary(`${plural(slotMoves.length, 'slot file')} moved`, slotMoves, { tag: 'migrate' });
+	return [...bindingChanges, ...slotMoves];
 }
 
 function keepPreviousFiles(projectRoot) {
@@ -170,24 +180,12 @@ function writeTemplate(source, projectRoot) {
 }
 
 function moveHarnessToPrevious(projectRoot) {
-	const previous = path.join(projectRoot, PREVIOUS_DIR, 'harness');
-	rmSync(previous, { recursive: true, force: true });
-	mkdirSync(path.dirname(previous), { recursive: true });
-	cpSync(path.join(projectRoot, 'harness'), previous, { recursive: true });
-	rmSync(path.join(projectRoot, 'harness'), { recursive: true, force: true });
-	return [`harness -> ${PREVIOUS_DIR}/harness`];
+	return [setAsidePath(projectRoot, 'harness')];
 }
 
 function setAsideCoreCollisions(projectRoot) {
 	const collisions = sourceCollisions(projectRoot);
-	const lines = collisions.map(({ path: relative }) => {
-		const target = path.join(projectRoot, PREVIOUS_DIR, relative);
-		rmSync(target, { recursive: true, force: true });
-		mkdirSync(path.dirname(target), { recursive: true });
-		cpSync(path.join(projectRoot, relative), target, { recursive: true });
-		rmSync(path.join(projectRoot, relative), { recursive: true, force: true });
-		return `${relative} -> ${PREVIOUS_DIR}/${relative}`;
-	});
+	const lines = collisions.map(({ path: relative }) => setAsidePath(projectRoot, relative));
 	const hookNames = collisions.filter(({ kind }) => kind === 'hook').map(({ name }) => name);
 	const removed = dropDeclaredHooks(projectRoot, hookNames).map((name) => `${BINDING_FILE}: removed hook ${name}`);
 	return { moves: lines, removed };

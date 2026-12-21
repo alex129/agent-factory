@@ -5,7 +5,7 @@ model_reasoning_effort = "high"
 max_depth = 1
 
 [agents.developer]
-description = "Develops one queue entry in one environment from the leader's context digest in two launches: contract-red (the contract, then the red unit tests) and green-close (every green batch in order without editing the red files, then the close work); also does review fix rounds, and reports to .agent-runs/."
+description = "Develops one queue entry in one environment from the orchestrator's context digest in two launches: contract-red (the contract, then the red unit tests) and green-close (every green batch in order without editing the red files, then the close work); also does review fix rounds, and reports to .agent-runs/."
 model = "gpt-5.6-terra"
 model_reasoning_effort = "high"
 config_file = "./agents/developer.toml"
@@ -41,13 +41,13 @@ model_reasoning_effort = "high"
 config_file = "./agents/proposal-reviewer.toml"
 
 [agents.revert-planner]
-description = "Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Rollback section, in the report language of the project, the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."
+description = "Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Rollback section, in the report language of the project, the orchestrator copies into its final result and the PR body. Launched by the orchestrator only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."
 model = "gpt-5.6-terra"
 model_reasoning_effort = "high"
 config_file = "./agents/revert-planner.toml"
 
 [agents.deliverer]
-description = "Delivers a block the leader has finished: runs deliver-pr from the commits to a watched pull request from the leader's result file, and hands back every failure that needs a code change. Writes only .agent-runs/; never edits code, tests or artifacts, never runs verification."
+description = "Delivers a block the orchestrator has finished: runs deliver-pr from the commits to a watched pull request from the orchestrator's result file, and hands back every failure that needs a code change. Writes only .agent-runs/; never edits code, tests or artifacts, never runs verification."
 model = "gpt-5.6-terra"
 model_reasoning_effort = "high"
 config_file = "./agents/deliverer.toml"
@@ -59,7 +59,7 @@ model_reasoning_effort = "high"
 config_file = "./agents/explore.toml"
 
 [agents.verify-runner]
-description = "Runs the verification commands of the environments the leader names for one block and writes per command its PASS/FAIL and output tail to .agent-runs/; replies with the report path and a short PASS/FAIL block with the first failures. Never edits code, tests or artifacts, never fixes a failure, never asks."
+description = "Runs the verification commands of the environments the orchestrator names for one block and writes per command its PASS/FAIL and output tail to .agent-runs/; replies with the report path and a short PASS/FAIL block with the first failures. Never edits code, tests or artifacts, never fixes a failure, never asks."
 model = "gpt-5.6-terra"
 model_reasoning_effort = "high"
 config_file = "./agents/verify-runner.toml"

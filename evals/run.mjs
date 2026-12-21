@@ -33,7 +33,7 @@ const DEFAULT_CALIBRATION_FILE = join(JUDGE_DIR, 'calibration.json');
 const JUDGE_TIMEOUT_MS = 15 * 60 * 1000;
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
 const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'agents', 'decisions', 'doubts'];
-const NON_SUBAGENT_ROLES = ['leader', 'auxiliary'];
+const NON_SUBAGENT_ROLES = ['orchestrator', 'leader', 'auxiliary'];
 const GIT_IDENTITY = ['-c', 'user.name=harness-eval', '-c', 'user.email=harness-eval@example.com'];
 
 function git(cwd, args, options = {}) {
@@ -504,7 +504,7 @@ function ratioCell(value, diff, field, format) {
 	return diff[field] === null ? format(value) : `${format(value)} (${ratioText(diff[field])})`;
 }
 
-const LEADER_ROLE = 'leader';
+const MAIN_SESSION_ROLES = ['orchestrator', 'leader'];
 
 function readPrices() {
 	return JSON.parse(readFileSync(join(PACKAGE_ROOT, 'scripts/model-prices.json'), 'utf8'));
@@ -1335,10 +1335,10 @@ function otherModelsOf(measured) {
 		const current = dominant.get(row.role);
 		if (current === undefined || bucketTotal(row) > current.tokens) dominant.set(row.role, { model: row.model, tokens: bucketTotal(row) });
 	}
-	const leaderModel = dominant.get(LEADER_ROLE)?.model;
+	const mainModel = MAIN_SESSION_ROLES.map((role) => dominant.get(role)?.model).find((model) => model !== undefined);
 	const others = {};
 	for (const [role, { model }] of [...dominant].sort(([a], [b]) => a.localeCompare(b))) {
-		if (model !== leaderModel) others[model] = [...(others[model] ?? []), role];
+		if (model !== mainModel) others[model] = [...(others[model] ?? []), role];
 	}
 	return Object.fromEntries(Object.entries(others).sort(([a], [b]) => a.localeCompare(b)));
 }

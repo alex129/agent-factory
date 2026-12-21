@@ -1567,7 +1567,7 @@ test('block-test-writes should allow a write again when the red lock file is del
 	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', LOCKED_FILES[0]), ALLOW, 'lock deleted');
 });
 
-test('block-source-writes with the leader argument should act only on calls whose agent_type is the leader or missing', () => {
+test('block-source-writes with the orchestrator argument should act only on calls whose agent_type is the orchestrator or missing', () => {
 	const commands = [
 		['redirect into a fixture root', 'echo x > services/a.ts'],
 		['cp into a fixture root', 'cp a.ts services/a.ts'],
@@ -1576,27 +1576,33 @@ test('block-source-writes with the leader argument should act only on calls whos
 		for (const agentType of ['developer']) {
 			assertWithEnv(
 				fixtureEnv,
-				'block-source-writes.sh leader',
+				'block-source-writes.sh orchestrator',
 				{ ...bash(command), agent_type: agentType },
 				ALLOW,
 				`${label}: agent_type ${agentType}`,
 			);
 		}
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...bash(command), agent_type: 'leader' }, BLOCK, `${label}: agent_type leader`);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash(command), BLOCK, `${label}: no agent_type`);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...bash(command), agent_type: '' }, BLOCK, `${label}: empty agent_type`);
+		assertWithEnv(
+			fixtureEnv,
+			'block-source-writes.sh orchestrator',
+			{ ...bash(command), agent_type: 'orchestrator' },
+			BLOCK,
+			`${label}: agent_type orchestrator`,
+		);
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, `${label}: no agent_type`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', { ...bash(command), agent_type: '' }, BLOCK, `${label}: empty agent_type`);
 	}
 });
 
-test('block-source-writes with the leader argument should apply the agent_type rule to an apply_patch payload into a code root', () => {
+test('block-source-writes with the orchestrator argument should apply the agent_type rule to an apply_patch payload into a code root', () => {
 	const payload = { tool_name: 'apply_patch', tool_input: { patch: updatePatch('services/a.ts') } };
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...payload, agent_type: 'leader' }, BLOCK, 'agent_type leader');
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...payload, agent_type: 'developer' }, ALLOW, 'agent_type developer');
+	assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', { ...payload, agent_type: 'orchestrator' }, BLOCK, 'agent_type orchestrator');
+	assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', { ...payload, agent_type: 'developer' }, ALLOW, 'agent_type developer');
 });
 
 test('block-source-writes without an argument should block whatever agent_type says', () => {
 	const command = 'echo x > services/a.ts';
-	for (const agentType of ['developer', 'leader', '']) {
+	for (const agentType of ['developer', 'orchestrator', '']) {
 		assertWithEnv(
 			fixtureEnv,
 			'block-source-writes.sh',
@@ -1664,14 +1670,20 @@ test('block-source-writes should allow progress writes when the binding code roo
 	assertWithEnv(rootEnv, 'block-source-writes.sh', bash("printf '%s\\n' x >> .agent-runs/metrics_none.md"), ALLOW, 'shell append into .agent-runs');
 });
 
-test('block-source-writes should allow a write of one tasks file for the leader under a source root', () => {
+test('block-source-writes should allow a write of one tasks file for the orchestrator under a source root', () => {
 	const heredoc = "cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF";
 	for (const [label, command] of [
 		['heredoc', heredoc],
 		['redirection', 'echo x > tasks/EVAL-1.md'],
 	]) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...bash(command), agent_type: 'leader' }, ALLOW, `${label}: agent_type leader`);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash(command), ALLOW, `${label}: no agent_type`);
+		assertWithEnv(
+			fixtureEnv,
+			'block-source-writes.sh orchestrator',
+			{ ...bash(command), agent_type: 'orchestrator' },
+			ALLOW,
+			`${label}: agent_type orchestrator`,
+		);
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), ALLOW, `${label}: no agent_type`);
 	}
 });
 
@@ -1683,7 +1695,7 @@ test('block-source-writes should allow a write of one tasks file under a source 
 test('block-source-writes should allow a write of one tasks file when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	const heredoc = "cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF";
-	for (const script of ['block-source-writes.sh', 'block-source-writes.sh leader']) {
+	for (const script of ['block-source-writes.sh', 'block-source-writes.sh orchestrator']) {
 		assertWithEnv(rootEnv, script, bash(heredoc), ALLOW, `${script}: heredoc`);
 		assertWithEnv(rootEnv, script, bash('echo x > tasks/EVAL-1.md'), ALLOW, `${script}: redirection`);
 	}
@@ -1694,8 +1706,14 @@ test('block-source-writes should allow a write of one tasks file whose command n
 		['heredoc', "cat > tasks/EVAL-1.md <<'EOF'\nTouch services/a.ts\nEOF"],
 		['redirection', 'echo services/a.ts > tasks/EVAL-1.md'],
 	]) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash(command), ALLOW, `leader: ${label}`);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', { ...bash(command), agent_type: 'leader' }, ALLOW, `leader agent_type: ${label}`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), ALLOW, `orchestrator: ${label}`);
+		assertWithEnv(
+			fixtureEnv,
+			'block-source-writes.sh orchestrator',
+			{ ...bash(command), agent_type: 'orchestrator' },
+			ALLOW,
+			`orchestrator agent_type: ${label}`,
+		);
 		assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash(command), ALLOW, `no argument: ${label}`);
 	}
 });
@@ -1703,7 +1721,7 @@ test('block-source-writes should allow a write of one tasks file whose command n
 test('block-source-writes should block a tasks write that follows a change of directory into a source root', () => {
 	for (const command of ['cd services/sub && echo x > tasks/a.md', 'pushd services/sub; echo x > tasks/a.md']) {
 		assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash(command), BLOCK, command);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash(command), BLOCK, `leader: ${command}`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, `orchestrator: ${command}`);
 	}
 });
 
@@ -1711,16 +1729,16 @@ test('block-source-writes should keep blocking other code-root writes next to th
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	for (const command of ['echo x > apps/web/src/a.ts', 'echo x > tasks/sub/EVAL-1.md', 'echo x > tasks/../x']) {
 		assertWithEnv(rootEnv, 'block-source-writes.sh', bash(command), BLOCK, `root: ${command}`);
-		assertWithEnv(rootEnv, 'block-source-writes.sh leader', bash(command), BLOCK, `root leader: ${command}`);
+		assertWithEnv(rootEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, `root orchestrator: ${command}`);
 	}
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh leader', bash('echo x > services/a.ts'), BLOCK, 'fixture root leader');
+	assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash('echo x > services/a.ts'), BLOCK, 'fixture root orchestrator');
 });
 
 test('block-source-writes should block an append to a tasks subpath and a tasks write chained with a code write when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	for (const command of ['echo x >> tasks/a/b.md', 'echo x > tasks/EVAL-1.md && echo y > src/a.ts', 'echo x > tasks/EVAL-1.md; echo y >> src/a.ts']) {
 		assertWithEnv(rootEnv, 'block-source-writes.sh', bash(command), BLOCK, `root: ${command}`);
-		assertWithEnv(rootEnv, 'block-source-writes.sh leader', bash(command), BLOCK, `root leader: ${command}`);
+		assertWithEnv(rootEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, `root orchestrator: ${command}`);
 	}
 });
 
@@ -1784,7 +1802,7 @@ test('block-source-writes decisions are unchanged', () => {
 	assertExit('block-source-writes.sh', patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch progress');
 });
 
-test('block-source-writes blocks a leader Bash write or move under a code root and allows a progress write', () => {
+test('block-source-writes blocks a orchestrator Bash write or move under a code root and allows a progress write', () => {
 	assertExit('block-source-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
 	assertExit('block-source-writes.sh', bash('mv apps/web/src/a.ts apps/web/src/b.ts'), BLOCK, 'mv source');
 	assertExit('block-source-writes.sh', bash('echo x > .agent-runs/report.md'), ALLOW, 'progress write');
@@ -1944,7 +1962,12 @@ test('block-source-writes still blocks a source-naming redirection whose target 
 });
 
 test('block-non-progress-writes denies a Write or Edit tool call whose file_path is outside .agent-runs/', () => {
-	const outside = ['apps/web/src/x.ts', 'harness/roles/leader.md', 'openspec/progress/review_x.md', join(repoRoot, 'apps', 'web', 'src', 'x.ts')];
+	const outside = [
+		'apps/web/src/x.ts',
+		'harness/roles/orchestrator.md',
+		'openspec/progress/review_x.md',
+		join(repoRoot, 'apps', 'web', 'src', 'x.ts'),
+	];
 	for (const filePath of outside) {
 		assertExit('block-non-progress-writes.sh', { tool_name: 'Write', tool_input: { file_path: filePath, content: 'x' } }, BLOCK, `Write ${filePath}`);
 		assertExit(
@@ -2714,7 +2737,7 @@ test('commandSpans extracts multi-backtick spans, nested fences and tilde fences
 test('prescribed commands of roles and process skills are scanned with their project tokens rendered', () => {
 	const prefix = loadRepositoryBinding().tracker.issue_prefix;
 	const text = 'Run `git log --grep {{project:tracker.issue_prefix}}1`.\n';
-	assert.deepEqual(commandSpans(prescribedText('agent-factory/roles/leader.md', text)), [`git log --grep ${prefix}1`]);
+	assert.deepEqual(commandSpans(prescribedText('agent-factory/roles/orchestrator.md', text)), [`git log --grep ${prefix}1`]);
 	assert.deepEqual(commandSpans(prescribedText('agent-factory/skills/deliver-pr/SKILL.md', text)), [`git log --grep ${prefix}1`]);
 	assert.deepEqual(commandSpans(prescribedText('.agents/skills/web-e2e-tests/SKILL.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
 	assert.deepEqual(commandSpans(prescribedText('.claude/routines/nightly-repair.md', text)), ['git log --grep {{project:tracker.issue_prefix}}1']);
@@ -3369,7 +3392,7 @@ test('require-verify-wrapper is wired into the verify-runner of the claude build
 });
 
 const REVIEW_PANEL_TYPES = ['reviewer', 'proposal-reviewer', 'reviewer-security', 'design-reviewer', 'finding-verifier'];
-const GUARD_AGENT_TYPES = ['leader', 'developer', 'explore', 'revert-planner', 'deliverer', 'verify-runner', ...REVIEW_PANEL_TYPES];
+const GUARD_AGENT_TYPES = ['orchestrator', 'developer', 'explore', 'revert-planner', 'deliverer', 'verify-runner', ...REVIEW_PANEL_TYPES];
 const PROGRESS_COMPOUND = 'rm -rf .agent-runs/x && git reset --hard';
 const GUARD_DENY_REASON = /^git-reset-hard: irreversible; ask the person in chat/;
 
@@ -3407,9 +3430,9 @@ test('codex-dispatch review-panel arms deny source writes and verification and a
 	}
 });
 
-test('codex-dispatch gives an unknown agent type the leader policy', () => {
-	assert.equal(runDispatch('reviewer-unknown', bash('pnpm test')).code, ALLOW, 'leader policy runs verification');
-	assert.equal(runDispatch('reviewer-unknown', bash('echo x > apps/backend/src/a.ts')).code, BLOCK, 'leader policy blocks source writes');
+test('codex-dispatch gives an unknown agent type the orchestrator policy', () => {
+	assert.equal(runDispatch('reviewer-unknown', bash('pnpm test')).code, ALLOW, 'orchestrator policy runs verification');
+	assert.equal(runDispatch('reviewer-unknown', bash('echo x > apps/backend/src/a.ts')).code, BLOCK, 'orchestrator policy blocks source writes');
 	assert.equal(runDispatch('reviewer-unknown', bash('git reset --hard')).code, BLOCK, 'guard still applies');
 });
 
@@ -3418,7 +3441,7 @@ const CONSOLIDATE_COMMANDS = [
 	'node .agent-factory/bin/review-consolidate.mjs finalize --change x --round 1',
 ];
 
-test('the leader claude hooks allow the review-consolidate check and finalize commands', () => {
+test('the orchestrator claude hooks allow the review-consolidate check and finalize commands', () => {
 	for (const command of CONSOLIDATE_COMMANDS) {
 		assertExit('block-source-writes.sh', bash(command), ALLOW, `block-source-writes: ${command}`);
 		const guard = runGuard(command, repoRoot);
@@ -3427,16 +3450,16 @@ test('the leader claude hooks allow the review-consolidate check and finalize co
 	}
 });
 
-test('codex-dispatch gives the leader the review-consolidate check and finalize commands', () => {
+test('codex-dispatch gives the orchestrator the review-consolidate check and finalize commands', () => {
 	for (const command of CONSOLIDATE_COMMANDS) {
-		assert.equal(runDispatch('leader', bash(command)).code, ALLOW, `leader: ${command}`);
+		assert.equal(runDispatch('orchestrator', bash(command)).code, ALLOW, `orchestrator: ${command}`);
 		assert.equal(runDispatch(undefined, bash(command)).code, ALLOW, `no agent_type: ${command}`);
 	}
 });
 
-test('the leader hooks allow the progress cleanup run at run start', () => {
+test('the orchestrator hooks allow the progress cleanup run at run start', () => {
 	assertExit('block-source-writes.sh', bash('pnpm progress:clean'), ALLOW, 'block-source-writes: pnpm progress:clean');
-	assert.equal(runDispatch('leader', bash('pnpm progress:clean')).code, ALLOW, 'leader: pnpm progress:clean');
+	assert.equal(runDispatch('orchestrator', bash('pnpm progress:clean')).code, ALLOW, 'orchestrator: pnpm progress:clean');
 	const guard = runGuard('pnpm progress:clean', repoRoot);
 	assert.equal(guard.code, ALLOW, 'danger-guard: pnpm progress:clean: exit 0');
 	assert.equal(guard.stdout.trim(), '', 'danger-guard: pnpm progress:clean: no decision');
@@ -3445,11 +3468,11 @@ test('the leader hooks allow the progress cleanup run at run start', () => {
 test('codex-dispatch ends an out-of-folder cleanup operand in the guard deny', () => {
 	const dangerous = ['rm -rf .agent-runs/x ~', 'find .agent-runs -exec rm -rf ~ {} + -delete'];
 	for (const command of dangerous) {
-		const { code, stderr } = runDispatch('leader', bash(command));
+		const { code, stderr } = runDispatch('orchestrator', bash(command));
 		assert.equal(code, BLOCK, `${command}: exit 2`);
 		assert.match(stderr, /^recursive-delete-dangerous:/, `${command}: guard reason`);
 	}
-	assert.equal(runDispatch('leader', bash('rm -rf .agent-runs/x')).code, ALLOW, 'pure cleanup passes dispatch');
+	assert.equal(runDispatch('orchestrator', bash('rm -rf .agent-runs/x')).code, ALLOW, 'pure cleanup passes dispatch');
 });
 
 test('the claude build throws when global_hooks names a hook with no script', () => {
@@ -3927,7 +3950,7 @@ test('the claude build renders no env key when env is missing or empty', () => {
 			const settings = builtSettings(root);
 
 			assert.equal('env' in settings, false, `${block}: env rendered`);
-			assert.equal(settings.agent, 'leader', `${block}: agent kept`);
+			assert.equal(settings.agent, 'orchestrator', `${block}: agent kept`);
 			assert.ok(settings.hooks.PreToolUse.length > 0, `${block}: PreToolUse kept`);
 		}
 	} finally {
@@ -4098,17 +4121,17 @@ test('should write the closed tools list of claude.yaml into the frontmatter whe
 	}
 });
 
-test('should keep the leader and deliverer frontmatter without a tools line when the claude build runs', () => {
+test('should keep the orchestrator and deliverer frontmatter without a tools line when the claude build runs', () => {
 	const root = harnessFixture('agent-tools-kept-');
 	try {
-		const leader = builtAgentFrontmatter(root, 'leader');
+		const orchestrator = builtAgentFrontmatter(root, 'orchestrator');
 		const deliverer = builtAgentFrontmatter(root, 'deliverer');
 		assert.deepEqual(
-			leader.filter((line) => line.startsWith('tools:')),
+			orchestrator.filter((line) => line.startsWith('tools:')),
 			[],
 		);
 		assert.deepEqual(
-			leader.filter((line) => line.startsWith('disallowedTools:')),
+			orchestrator.filter((line) => line.startsWith('disallowedTools:')),
 			['disallowedTools: Write, Edit'],
 		);
 		assert.deepEqual(
@@ -4205,7 +4228,7 @@ test('the claude build should wire require-run-record into the developer frontma
 });
 
 const RUN_RECORD_BLOCK_MESSAGE =
-	'Blocked: no run record for this branch (.agent-runs/metrics_none.md is missing or belongs to another branch), so no code can be written. Reply blocked naming the missing run record; the leader starts it with node .agent-factory/bin/run-state.mjs init (leader step 1) and relaunches you.';
+	'Blocked: no run record for this branch (.agent-runs/metrics_none.md is missing or belongs to another branch), so no code can be written. Reply blocked naming the missing run record; the orchestrator starts it with node .agent-factory/bin/run-state.mjs init (orchestrator step 1) and relaunches you.';
 
 function gitIn(root, ...args) {
 	const result = spawnSync('git', ['-c', 'user.name=tester', '-c', 'user.email=tester@example.test', '-c', 'commit.gpgsign=false', ...args], {
@@ -4627,7 +4650,7 @@ test('block-convention-writes should allow a Bash command that only names run-st
 	});
 });
 
-test('the claude build should wire block-convention-writes into the developer and not into the leader or the deliverer', () => {
+test('the claude build should wire block-convention-writes into the developer and not into the orchestrator or the deliverer', () => {
 	for (const role of ['developer']) {
 		const commands = frontmatterHookCommands(builtAgent(repoRoot, role));
 		assert.ok(
@@ -4635,7 +4658,7 @@ test('the claude build should wire block-convention-writes into the developer an
 			`${role} hook commands lack ${CONVENTION_WRITES_COMMAND_SUFFIX}: ${commands.join(', ')}`,
 		);
 	}
-	for (const role of ['leader', 'deliverer']) {
+	for (const role of ['orchestrator', 'deliverer']) {
 		const commands = frontmatterHookCommands(builtAgent(repoRoot, role));
 		assert.equal(
 			commands.some((command) => command.endsWith(CONVENTION_WRITES_COMMAND_SUFFIX)),
@@ -4828,7 +4851,7 @@ test('the claude build renders permissions_allow of the provider file as permiss
 		const settings = builtSettings(root);
 
 		assert.deepEqual(settings.permissions.allow, ['Bash(rm .agent-runs/*)', 'Bash(ls)']);
-		assert.equal(settings.agent, 'leader', 'agent kept');
+		assert.equal(settings.agent, 'orchestrator', 'agent kept');
 		assert.ok(settings.hooks.PreToolUse.length > 0, 'PreToolUse kept');
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -4844,7 +4867,7 @@ test('the claude build renders no permissions.allow key when permissions_allow i
 			const settings = builtSettings(root);
 
 			assert.equal(settings.permissions?.allow, undefined, `${block}: permissions.allow rendered`);
-			assert.equal(settings.agent, 'leader', `${block}: agent kept`);
+			assert.equal(settings.agent, 'orchestrator', `${block}: agent kept`);
 		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -4920,7 +4943,7 @@ test('the claude build renders permissions_deny of the provider file as permissi
 
 		assert.deepEqual(settings.permissions.deny, ['Edit(/x/**)', 'Read(.env)']);
 		assert.ok(Array.isArray(settings.permissions.allow), 'allow kept');
-		assert.equal(settings.agent, 'leader', 'agent kept');
+		assert.equal(settings.agent, 'orchestrator', 'agent kept');
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -4936,7 +4959,7 @@ test('the claude build renders no permissions.deny key when permissions_deny is 
 			const settings = builtSettings(root);
 
 			assert.equal(settings.permissions?.deny, undefined, `${block}: permissions.deny rendered`);
-			assert.equal(settings.agent, 'leader', `${block}: agent kept`);
+			assert.equal(settings.agent, 'orchestrator', `${block}: agent kept`);
 		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -5060,11 +5083,11 @@ test('the agent factory binding exports the base and main branches, each environ
 	}
 });
 
-test('the claude build of the package sources allows editing harness and wires the leader source-write hook with its role', () => {
+test('the claude build of the package sources allows editing harness and wires the orchestrator source-write hook with its role', () => {
 	const root = harnessFixture('harness-edit-allow-');
 	try {
 		const settings = builtSettings(root);
-		const leaderHooks = frontmatterHookCommands(builtAgent(root, 'leader'));
+		const orchestratorHooks = frontmatterHookCommands(builtAgent(root, 'orchestrator'));
 
 		assert.ok(settings.permissions.allow.includes('Edit(/harness/**)'), `allow: ${settings.permissions.allow.join(', ')}`);
 		assert.equal(
@@ -5073,8 +5096,8 @@ test('the claude build of the package sources allows editing harness and wires t
 			'no Write rule is allowed',
 		);
 		assert.ok(
-			leaderHooks.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh leader'),
-			`leader hooks: ${leaderHooks.join(', ')}`,
+			orchestratorHooks.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh orchestrator'),
+			`orchestrator hooks: ${orchestratorHooks.join(', ')}`,
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });

@@ -284,13 +284,13 @@ describe('gradeProcess', () => {
 		assert.deepEqual(result.counters, VALID_COUNTERS);
 	});
 
-	test('should count the sub-agents as the sum of the agents of every role but the leader and the auxiliary one when the metrics block carries tokens by role', () => {
+	test('should count the sub-agents as the sum of the agents of every role but the orchestrator and the auxiliary one when the metrics block carries tokens by role', () => {
 		const run = buildRun();
 		write(
 			run.workdir,
 			'.agent-runs/metrics.md',
 			runMetricsBlock({
-				leader: { ...AGENT_BUCKET, agents: 0 },
+				orchestrator: { ...AGENT_BUCKET, agents: 0 },
 				auxiliary: { ...AGENT_BUCKET, agents: 0 },
 				implementer: { ...AGENT_BUCKET, agents: 3 },
 				'test-writer': { ...AGENT_BUCKET, agents: 2 },
@@ -300,11 +300,42 @@ describe('gradeProcess', () => {
 		assert.equal(grade(run).counters.agents, 5);
 	});
 
+	test('should still not count the stored leader main session as sub-agents when the metrics block carries the old label', () => {
+		const run = buildRun();
+		write(
+			run.workdir,
+			'.agent-runs/metrics.md',
+			runMetricsBlock({
+				leader: { ...AGENT_BUCKET, agents: 0 },
+				auxiliary: { ...AGENT_BUCKET, agents: 0 },
+				implementer: { ...AGENT_BUCKET, agents: 3 },
+			}),
+		);
+
+		assert.equal(grade(run).counters.agents, 3);
+	});
+
+	test('should not count a main-session bucket without an agents field when its label is orchestrator or leader', () => {
+		for (const main of ['orchestrator', 'leader']) {
+			const run = buildRun();
+			write(
+				run.workdir,
+				'.agent-runs/metrics.md',
+				runMetricsBlock({
+					[main]: AGENT_BUCKET,
+					auxiliary: { ...AGENT_BUCKET, agents: 0 },
+					implementer: { ...AGENT_BUCKET, agents: 3 },
+				}),
+			);
+			assert.equal(grade(run).counters.agents, 3, main);
+		}
+	});
+
 	test('should give a null agents counter when the metrics block has no tokens by role, a role without agents or no metrics file', () => {
 		const unmeasured = buildRun();
 		write(unmeasured.workdir, '.agent-runs/metrics.md', runMetricsBlock(null));
 		const legacy = buildRun();
-		write(legacy.workdir, '.agent-runs/metrics.md', runMetricsBlock({ leader: { ...AGENT_BUCKET, agents: 0 }, implementer: AGENT_BUCKET }));
+		write(legacy.workdir, '.agent-runs/metrics.md', runMetricsBlock({ orchestrator: { ...AGENT_BUCKET, agents: 0 }, implementer: AGENT_BUCKET }));
 		const missing = buildRun();
 
 		assert.equal(grade(unmeasured).counters.agents, null);
@@ -627,8 +658,8 @@ describe('processChecksFromRecords fixed runs', () => {
 describe('selectGenericSources', () => {
 	test('should keep generic harness sources when the list also holds project files', () => {
 		const selected = selectGenericSources([
-			'roles/leader.md',
-			'roles/modes/leader/plan.md',
+			'roles/orchestrator.md',
+			'roles/modes/orchestrator/plan.md',
 			'skills/task/SKILL.md',
 			'harness/project.yaml',
 			'evals/fixture/package.json',
@@ -636,7 +667,7 @@ describe('selectGenericSources', () => {
 			'.claude/settings.json',
 			'CLAUDE.md',
 		]);
-		assert.deepEqual([...selected].sort(), ['roles/leader.md', 'roles/modes/leader/plan.md', 'skills/task/SKILL.md']);
+		assert.deepEqual([...selected].sort(), ['roles/modes/orchestrator/plan.md', 'roles/orchestrator.md', 'skills/task/SKILL.md']);
 	});
 
 	test('should leave out the repository own agent skills when the list holds them', () => {
@@ -1224,14 +1255,14 @@ describe('buildSummary by role and by phase', () => {
 	const firstBlock = () =>
 		measuredMetrics(
 			[
-				roleRow('leader', 'sonnet', 1_000_000, 100_000),
+				roleRow('orchestrator', 'sonnet', 1_000_000, 100_000),
 				roleRow('reviewer', 'opus', 500_000),
 				roleRow('verify-runner', 'haiku', 100_000),
 				roleRow('scribe', 'mystery-model', 800_000),
 			],
 			{ plan: [at(0), at(1)], implement: [at(1), at(6)], deliver: [at(6), null] },
 		);
-	const secondBlock = () => measuredMetrics([roleRow('leader', 'sonnet', 1_000_000, 100_000)], { plan: [at(0), at(2)], deliver: [null, null] });
+	const secondBlock = () => measuredMetrics([roleRow('orchestrator', 'sonnet', 1_000_000, 100_000)], { plan: [at(0), at(2)], deliver: [null, null] });
 	const summaryWith = (blocks) => buildSummary({ commit: 'abc123', cases: { C1: done }, blocks });
 
 	test('should not write the by role and by phase sections when no blocks are given', () => {
@@ -1243,14 +1274,14 @@ describe('buildSummary by role and by phase', () => {
 	test('should sum each role and model pair over the measured reps with readable tokens and the cost when blocks are given', () => {
 		const lines = sectionLines(summaryWith([firstBlock(), secondBlock(), null]), '## By role');
 		assert.ok(lines.includes('| role | model | tokens | est. cost (USD) |'));
-		assert.ok(lines.includes('| leader | sonnet | 2.20M | 6.00 |'));
+		assert.ok(lines.includes('| orchestrator | sonnet | 2.20M | 6.00 |'));
 		assert.ok(lines.includes('| reviewer | opus | 500k | 2.00 |'));
 		assert.ok(lines.includes('| verify-runner | haiku | 100k | 0.01 |'));
 	});
 
 	test('should sort the roles by cost descending with the unpriced rows last and a dash for their cost when blocks are given', () => {
 		const lines = sectionLines(summaryWith([firstBlock(), secondBlock()]), '## By role');
-		const order = ['| leader |', '| reviewer |', '| verify-runner |', '| scribe |'].map((prefix) =>
+		const order = ['| orchestrator |', '| reviewer |', '| verify-runner |', '| scribe |'].map((prefix) =>
 			lines.findIndex((line) => line.startsWith(prefix)),
 		);
 		assert.deepEqual(
@@ -1658,8 +1689,8 @@ describe('formatTerminalSummary', () => {
 
 describe('selectGenericSources project sources', () => {
 	test('should exclude the package binding and instructions when the list holds them', () => {
-		const selected = selectGenericSources(['harness/instructions.md', 'harness/project.yaml', 'roles/leader.md']);
-		assert.deepEqual(selected, ['roles/leader.md']);
+		const selected = selectGenericSources(['harness/instructions.md', 'harness/project.yaml', 'roles/orchestrator.md']);
+		assert.deepEqual(selected, ['roles/orchestrator.md']);
 	});
 
 	test('should take the package sources except evals when the list holds both', () => {
@@ -3932,13 +3963,13 @@ describe('buildHistory', () => {
 			reps: 7,
 			results: {
 				C1: [
-					{ metrics: measuredMetrics([roleRow('leader', 'sonnet', 1_000_000)]) },
-					{ metrics: measuredMetrics([roleRow('leader', 'sonnet', 617_000)]) },
+					{ metrics: measuredMetrics([roleRow('orchestrator', 'sonnet', 1_000_000)]) },
+					{ metrics: measuredMetrics([roleRow('orchestrator', 'sonnet', 617_000)]) },
 					{ metrics: unmeasured },
 					{},
 					{ metrics: rawBroken },
 					{ metrics: rawNoBlock },
-					{ metrics: measuredMetrics([roleRow('leader', 'mystery-model', 1_000_000)]) },
+					{ metrics: measuredMetrics([roleRow('orchestrator', 'mystery-model', 1_000_000)]) },
 				],
 			},
 		});
@@ -3960,7 +3991,7 @@ describe('buildHistory', () => {
 		stageHistoryRun(root, runId, {
 			cases: ['C1'],
 			reps: 3,
-			results: { C1: [{ metrics: v2 }, { metrics: v4 }, { metrics: measuredMetrics([roleRow('leader', 'sonnet', 1_000_000)]) }] },
+			results: { C1: [{ metrics: v2 }, { metrics: v4 }, { metrics: measuredMetrics([roleRow('orchestrator', 'sonnet', 1_000_000)]) }] },
 		});
 		const entry = entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId);
 		assert.equal(entry.measuredReps, 1);
@@ -3977,12 +4008,12 @@ describe('buildHistory', () => {
 		assert.deepEqual(entry.otherModels, {});
 	});
 
-	test('should group the roles whose dominant model differs from the leader by model sorted by model and role when it builds an entry', () => {
+	test('should group the roles whose dominant model differs from the orchestrator by model sorted by model and role when it builds an entry', () => {
 		const root = tempDir('history-models-');
 		const runId = '0123456789ab-20260101000500';
 		const rows = [
-			roleRow('leader', 'sonnet', 1_000_000),
-			roleRow('leader', 'haiku', 100_000),
+			roleRow('orchestrator', 'sonnet', 1_000_000),
+			roleRow('orchestrator', 'haiku', 100_000),
 			roleRow('implementer', 'sonnet', 300_000),
 			roleRow('verify-runner', 'haiku', 200_000),
 			roleRow('auditor', 'haiku', 100_000),
@@ -3997,6 +4028,19 @@ describe('buildHistory', () => {
 		const { otherModels } = entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId);
 		assert.deepEqual(otherModels, { haiku: ['auditor', 'verify-runner'], opus: ['reviewer'] });
 		assert.deepEqual(Object.keys(otherModels), ['haiku', 'opus']);
+	});
+
+	test('should group the roles by the model of a stored leader main session when it builds an entry', () => {
+		const root = tempDir('history-models-');
+		const runId = '0123456789ab-20260101000500';
+		const rows = [roleRow('leader', 'sonnet', 1_000_000), roleRow('reviewer', 'opus', 500_000), roleRow('verify-runner', 'sonnet', 100_000)];
+		stageHistoryRun(root, runId, {
+			cases: ['C1'],
+			reps: 1,
+			results: { C1: [{ metrics: measuredMetrics(rows) }] },
+		});
+		const { otherModels } = entryOf(runModule.buildHistory(root, { onMain, casesAt }), runId);
+		assert.deepEqual(otherModels, { opus: ['reviewer'] });
 	});
 
 	test('should include a run when its plan commit is on main', () => {
@@ -4153,7 +4197,7 @@ describe('renderHistorySection', () => {
 		});
 
 		test('should render the rounds, the cost with its measured reps and the other models when the run has metrics', () => {
-			const metrics = measuredMetrics([roleRow('leader', 'sonnet', 1_000_000), roleRow('reviewer', 'opus', 500_000)]);
+			const metrics = measuredMetrics([roleRow('orchestrator', 'sonnet', 1_000_000), roleRow('reviewer', 'opus', 500_000)]);
 			const { runId, section } = sectionOf({
 				cases: ['C1'],
 				reps: 2,
@@ -4170,9 +4214,9 @@ describe('renderHistorySection', () => {
 			assert.equal(cellOf(section, runId, 'Other models'), 'opus: reviewer');
 		});
 
-		test('should join the roles of one model and separate the models when several models differ from the leader', () => {
+		test('should join the roles of one model and separate the models when several models differ from the orchestrator', () => {
 			const metrics = measuredMetrics([
-				roleRow('leader', 'sonnet', 1_000_000),
+				roleRow('orchestrator', 'sonnet', 1_000_000),
 				roleRow('verify-runner', 'haiku', 200_000),
 				roleRow('auditor', 'haiku', 100_000),
 				roleRow('reviewer', 'opus', 500_000),

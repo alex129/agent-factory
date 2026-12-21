@@ -26,7 +26,7 @@ REL_INPUT=$(printf '%s' "$INPUT" | jq --arg root "$ROOT/" '
 for HOOK in block-non-progress-writes.sh block-source-writes.sh; do
   printf '%s' "$REL_INPUT" | bash "$HOOKS_DIR/$HOOK" >/dev/null 2>&1
   if [ $? -eq 2 ]; then
-    echo "Blocked: no run record for this branch (.agent-runs/metrics_none.md is missing or belongs to another branch), so no code can be written. Reply blocked naming the missing run record; the leader starts it with node .agent-factory/bin/run-state.mjs init (leader step 1) and relaunches you." >&2
+    echo "Blocked: no run record for this branch (.agent-runs/metrics_none.md is missing or belongs to another branch), so no code can be written. Reply blocked naming the missing run record; the orchestrator starts it with node .agent-factory/bin/run-state.mjs init (orchestrator step 1) and relaunches you." >&2
     exit 2
   fi
 done

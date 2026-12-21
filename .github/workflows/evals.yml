@@ -25,7 +25,7 @@ on:
         default: ''
         type: string
       model:
-        description: Model the leader runs on
+        description: Model the orchestrator runs on
         required: false
         default: claude-sonnet-5-5
         type: string

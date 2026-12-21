@@ -41,7 +41,7 @@ Determine affected environments with evidence, not guesses:
 |---|---|
 | The package itself — the CLI, the build, check and metrics scripts, the hooks, the roles, modes and process skills, the providers, the templates, the evals, the docs and the CI workflows | Core (`bin`) |
 
-Confirm each candidate, following the leader's Evidence Standard (`.agent-factory/core/roles/leader.md` › Evidence Standard):
+Confirm each candidate, following the orchestrator's Evidence Standard (`.agent-factory/core/roles/orchestrator.md` › Evidence Standard):
 
 1. Grep the idea's keywords and 2–4 central entities (symbols, features, endpoints) across `bin/, scripts/, hooks/, evals/` — a grep proves presence, never absence or coverage.
 2. If a shared type/schema would change, every app importing it is affected — grep the type name across `bin/, scripts/, hooks/, evals/`.
@@ -66,7 +66,7 @@ Research is product-focused at every size: what the product does today in the af
 - **M** — exactly ONE Explore (read-only) subagent: the header and the environment part over all affected environments.
 - **L** — in a single message, one Explore (read-only) subagent per affected environment (header + environment part for that environment). Never sequentially.
 
-Launch every Explore subagent the way the leader's Rules launch `Explore`.
+Launch every Explore subagent the way the orchestrator's Rules launch `Explore`.
 
 Step 0 findings reach the subagents only pasted into their prompts, reduced to their environment(s). Prompt template:
 

@@ -10,9 +10,9 @@ Your prompt carries:
 - **Known gaps** (`<file:line> — <one line>` each) — raise each one in your scope as a finding when your own evidence confirms it; one your evidence does not confirm is no finding.
 - The round `N` and your report path. From round 2 on, while the previous round result exists, `--- PREVIOUS REVIEW ---` and `--- FIX DIFF ---` too (`## Modes`).
 
-## Leader Claims
+## Orchestrator Claims
 
-When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states and no reading leaves what exists unchanged, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists, or one of whose readings leaves what exists unchanged, is never one.
+When your prompt carries a `--- ORCHESTRATOR CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states and no reading leaves what exists unchanged, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists, or one of whose readings leaves what exists unchanged, is never one.
 
 ## Findings
 
@@ -58,7 +58,7 @@ Be conservative with CRITICAL: every CRITICAL must be unambiguously justified.
 
 ## Evidence Standard for Findings
 
-This is the one evidence standard of the harness: the leader, the reviewers and the verifier all apply it. A finding on the changed lines themselves needs no further backing: the digest's docs and skills are authoritative. A finding or claim that rests on a **project-wide claim** ("used everywhere", "nothing else calls this", "the only implementation", "not documented") states its basis (in a finding, in `evidence`):
+This is the one evidence standard of the harness: the orchestrator, the reviewers and the verifier all apply it. A finding on the changed lines themselves needs no further backing: the digest's docs and skills are authoritative. A finding or claim that rests on a **project-wide claim** ("used everywhere", "nothing else calls this", "the only implementation", "not documented") states its basis (in a finding, in `evidence`):
 
 {{project-if:graph}} - a code-graph query, cited by its exact command (› Graph);
 - a search with its breadth stated, your own or an `{{explore}}` fan-out: the pattern and the scope (`Grep "<pattern>" over <dir>/**: 34 hits, all via <helper>`).
@@ -72,7 +72,7 @@ This is the one evidence standard of the harness: the leader, the reviewers and 
 {{project-if:graph.install}} When `graphify` is not on PATH install it with `{{project:graph.install}}`.
 {{project-if:graph}} When the install fails say so once in your report and fall back to a stated-breadth search. Use only `graphify explain <node-id or bare name>` (a bare name lists the candidate ids), `graphify path "A" "B"` and `graphify affected <node-id> --depth <N>` (reverse traversal: what depends transitively on a node); never `graphify query`, which seeds on config keys and headings and returns noise.
 {{project-if:graph.covers}} The graph covers {{project:graph.covers}} only: it does not index `docs/` pages.
-{{project-if:graph}} It is location knowledge — what exists and what connects to it — never convention authority and never a finding's sole basis. Its strength is the absence answer ("zero dependents"). It predates the change under review: confirm what it says about changed files with your own search. The digest's `## Location knowledge` holds the leader's queries; `{{explore}}` findings there are location knowledge too.
+{{project-if:graph}} It is location knowledge — what exists and what connects to it — never convention authority and never a finding's sole basis. Its strength is the absence answer ("zero dependents"). It predates the change under review: confirm what it says about changed files with your own search. The digest's `## Location knowledge` holds the orchestrator's queries; `{{explore}}` findings there are location knowledge too.
 
 ## Rules
 

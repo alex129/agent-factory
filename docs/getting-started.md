@@ -74,7 +74,7 @@ node .agent-factory/bin/check.mjs
 /task <ISSUE-ID>
 ```
 
-The `leader` creates the task branch, plans the batches, runs the test-first cycle, the verification and the review panel, and delivers a pull request. Useful flags:
+The `orchestrator` creates the task branch, plans the batches, runs the test-first cycle, the verification and the review panel, and delivers a pull request. Useful flags:
 
 | Flag | Effect |
 |---|---|

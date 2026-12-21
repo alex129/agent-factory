@@ -5,7 +5,7 @@ description: "Reviews an open GitHub pull request with the project's review pane
 
 # Code Review (Agent Factory PR)
 
-You run ONE round of the project's review panel, `.claude/agent-modes/leader/panel.md`, against a **GitHub pull request**: `<c>` = `pr-<number>`, `N` = 1, `<base>` = the merge-base SHA of step 6. The roles' contracts are fixed: you satisfy them, you never change them. Your output is exactly **one GitHub review with `event: COMMENT`** (inline comments + a summary body), which neither approves nor blocks.
+You run ONE round of the project's review panel, `.claude/agent-modes/orchestrator/panel.md`, against a **GitHub pull request**: `<c>` = `pr-<number>`, `N` = 1, `<base>` = the merge-base SHA of step 6. The roles' contracts are fixed: you satisfy them, you never change them. Your output is exactly **one GitHub review with `event: COMMENT`** (inline comments + a summary body), which neither approves nor blocks.
 
 Optional argument: a PR number.
 
@@ -98,9 +98,9 @@ A PR whose paths map to no environment, harness included, is the **zero-environm
 
 **Per touched environment**, one digest, written once with one Bash command and nothing chained, `cat > .agent-runs/digest_pr-<number>_<env>.md <<'EOF'` … `EOF` (the `block-source-writes` hook passes only that shape); the file holds what every reviewer of the environment shares (`## Intent`, `## Architecture`, `## Conventions`, `## Location knowledge`), and `panel.md` gets these paths and passes each as a `Digest: <path>` line with the reviewer's own `## Skills` in its prompt:
 
-- *Architecture* ← the `architecture.md` sections the PR's changed files there bear on (leader step 6 › Doc sections), else the environment's other docs read in full (the Harness Docs column of the leader's Environment Config), naming the substitution.
+- *Architecture* ← the `architecture.md` sections the PR's changed files there bear on (orchestrator step 6 › Doc sections), else the environment's other docs read in full (the Harness Docs column of the orchestrator's Environment Config), naming the substitution.
 - *Conventions* ← the full content of `conventions.md`.
-- *Skills* (in the prompt, not the file) ← the skills of the `reviewer` registry (`.agent-factory/core/roles.yaml`) among the environment's Skills column whose `description` matches the PR's changed files there, uncapped, each with the sections those files bear on (leader step 6 › Skills); its testing skills when the PR changes tests; its `domain_design_skills` when the diff touches its domain design paths. Read each candidate's `description`, never its body. `reviewer-security` gets every touched environment's digest path, and its prompt lists each Security-on environment's security review skill with no section.
+- *Skills* (in the prompt, not the file) ← the skills of the `reviewer` registry (`.agent-factory/core/roles.yaml`) among the environment's Skills column whose `description` matches the PR's changed files there, uncapped, each with the sections those files bear on (orchestrator step 6 › Skills); its testing skills when the PR changes tests; its `domain_design_skills` when the diff touches its domain design paths. Read each candidate's `description`, never its body. `reviewer-security` gets every touched environment's digest path, and its prompt lists each Security-on environment's security review skill with no section.
 - Nothing maps → `N/A — no such document in this environment's docs/`. Never leave a section silently empty.
 
 ```
@@ -187,7 +187,7 @@ Refer to the head by its SHA, never `FETCH_HEAD`. Never wrap these in `cd … &&
 
 Then run `panel.md` › Matrix, Prompt, Consolidate, Verify, Finalize and Relaunch with `<c>` = `pr-<number>`, `N` = 1 and `<base>` = `$BASE`, with these PR differences in every reviewer and verifier prompt:
 
-- `--- TEST RESULTS ---` is step 3's block; there is no `--- LEADER CLAIMS ---` block and no developer report: the reviewer derives removed behaviour and new symbols from the diff.
+- `--- TEST RESULTS ---` is step 3's block; there is no `--- ORCHESTRATOR CLAIMS ---` block and no developer report: the reviewer derives removed behaviour and new symbols from the diff.
 - **Diff.** The commands of step 6, scoped with `-- <its paths>` (security and the verifier as `panel.md` scopes them), replace the reviewer's "Get the diff" step. The working tree is `origin/main`, not the PR head: read a changed file with `git show <headRefOid>:<path>`, never `Read` on the working tree; untracked files play no part. The step-6 context output goes into every reviewer prompt as `--- CONTEXT (ctx.mjs at the PR head) ---` … `--- END CONTEXT ---`: it is the context command's output the reviewer would otherwise gather, and its `## siblings` section feeds the sibling check.
 - **UI line:** "This environment ({env}) {is / is not} a UI environment; the PR {changes / does not change} what a user sees here", with the UI states it introduces or changes and `ui-evidence/FRE-XXXX/` when it does.
 - **PR metadata**: number, title, author, branches, head SHA.
@@ -206,7 +206,7 @@ Then run `panel.md` › Matrix, Prompt, Consolidate, Verify, Finalize and Relaun
 
 - **PR rules**, on top of `.agent-factory/core/roles/review-core.md` › Severity: code outside the diff is a finding only when a changed line causes it; nothing the CHANGE SPEC or the PR DESCRIPTION places out of scope is a finding; the author's hooks are local and bypassable, so a type or lint error you notice is a finding.
 
-**Explicit model.** For every sub-agent, pass its role's alias as the leader's Rules list it (`.claude/agents/leader.md` › Rules) as the Agent tool's `model`, never the frontmatter `model` of its agent file (a full model ID, which the Agent tool does not take). State in the run output the model of each role.
+**Explicit model.** For every sub-agent, pass its role's alias as the orchestrator's Rules list it (`.claude/agents/orchestrator.md` › Rules) as the Agent tool's `model`, never the frontmatter `model` of its agent file (a full model ID, which the Agent tool does not take). State in the run output the model of each role.
 
 **A failed agent.** When `panel.md` › Relaunch ends the round, the review is posted **INCOMPLETE**, naming the agent that failed twice, never as an approval: with the round result when `finalize` ran, else with the findings of the reviewer reports that were written, all under `### Additional findings`.
 

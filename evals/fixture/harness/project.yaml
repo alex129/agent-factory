@@ -273,7 +273,7 @@ role_batch_skills:
     deliver: [test-impact]
 
 role_skills:
-  leader:
+  orchestrator:
     - test-impact
   revert-planner:
     - api-handlers

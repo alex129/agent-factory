@@ -39,8 +39,8 @@ Determine affected environments with evidence, not guesses:
 
 {{project-block:explore-environments}}
 
-{{project-if:graph}} Confirm each candidate, following `.agent-factory/core/roles/review-core.md` › Graph and the leader's Evidence Standard (`.agent-factory/core/roles/leader.md` › Evidence Standard) for how the graph is restored, queried and replaced when unavailable:
-{{project-unless:graph}} Confirm each candidate, following the leader's Evidence Standard (`.agent-factory/core/roles/leader.md` › Evidence Standard):
+{{project-if:graph}} Confirm each candidate, following `.agent-factory/core/roles/review-core.md` › Graph and the orchestrator's Evidence Standard (`.agent-factory/core/roles/orchestrator.md` › Evidence Standard) for how the graph is restored, queried and replaced when unavailable:
+{{project-unless:graph}} Confirm each candidate, following the orchestrator's Evidence Standard (`.agent-factory/core/roles/orchestrator.md` › Evidence Standard):
 
 {{project-if:graph}} 1. Run `graphify explain <name>` on the idea's 2–4 central entities (symbols, features, endpoints), `graphify path "A" "B"` to trace how two connect, and `graphify affected <name> --depth <N>` to size the reach. The graph answers what exists, where it lives, who depends on it, and proves absences no grep can.
 {{project-if:graph}} 2. Grep the idea's keywords across `{{project:code_roots}}` — a grep proves presence, never absence or coverage.
@@ -70,7 +70,7 @@ Research is product-focused at every size: what the product does today in the af
 - **M** — exactly ONE Explore (read-only) subagent: the header and the environment part over all affected environments.
 - **L** — in a single message, one Explore (read-only) subagent per affected environment (header + environment part for that environment). Never sequentially.
 
-Launch every Explore subagent the way the leader's Rules launch `Explore`.
+Launch every Explore subagent the way the orchestrator's Rules launch `Explore`.
 
 {{project-if:graph}} Subagents run no graph queries: Step 0 findings reach them only pasted into their prompts, reduced to their environment(s). Prompt template:
 {{project-unless:graph}} Step 0 findings reach the subagents only pasted into their prompts, reduced to their environment(s). Prompt template:

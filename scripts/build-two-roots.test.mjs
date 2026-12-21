@@ -115,8 +115,8 @@ describe('build with a skill folder without SKILL.md', () => {
 		mkdirSync(join(root, '.agents/skills/create-rule/references'), { recursive: true });
 		const file = join(root, 'harness', 'project.yaml');
 		const text = readFileSync(file, 'utf8');
-		assert.ok(text.includes('role_skills:\n  leader:\n'), 'fixture binding declares leader role_skills');
-		writeFileSync(file, text.replace('role_skills:\n  leader:\n', 'role_skills:\n  leader:\n    - create-rule\n'));
+		assert.ok(text.includes('role_skills:\n  orchestrator:\n'), 'fixture binding declares orchestrator role_skills');
+		writeFileSync(file, text.replace('role_skills:\n  orchestrator:\n', 'role_skills:\n  orchestrator:\n    - create-rule\n'));
 		await assert.rejects(
 			async () => build({ projectRoot: root }),
 			/registers skill "create-rule" but \.agents\/skills\/create-rule\/SKILL\.md does not exist/,
@@ -225,28 +225,28 @@ describe('build with batch skills', () => {
 });
 
 describe('build project slots in role sources', () => {
-	const SLOT_TOKEN = '{{project-slot:leader}}';
+	const SLOT_TOKEN = '{{project-slot:orchestrator}}';
 
 	async function projectWithSlotToken() {
 		const root = await createProject();
-		const file = join(root, '.agent-factory', 'core', 'roles', 'leader.md');
+		const file = join(root, '.agent-factory', 'core', 'roles', 'orchestrator.md');
 		writeFileSync(file, `${readFileSync(file, 'utf8').replace(/\s+$/, '')}\n\n${SLOT_TOKEN}\n`);
 		return root;
 	}
 
 	test('should insert the slot file content into the generated role when harness/slots/<role>.md exists', async () => {
 		const root = await projectWithSlotToken();
-		writeProjectFile(root, 'harness/slots/leader.md', 'Slot marker text for the leader.\n');
+		writeProjectFile(root, 'harness/slots/orchestrator.md', 'Slot marker text for the orchestrator.\n');
 		build({ projectRoot: root });
-		const generated = readText(root, '.codex/agents/leader.md');
-		assert.ok(generated.includes('Slot marker text for the leader.'));
+		const generated = readText(root, '.codex/agents/orchestrator.md');
+		assert.ok(generated.includes('Slot marker text for the orchestrator.'));
 		assert.ok(!generated.includes('project-slot'));
 	});
 
 	test('should insert nothing and leave no token when the slot file is absent', async () => {
 		const root = await projectWithSlotToken();
 		build({ projectRoot: root });
-		const generated = readText(root, '.codex/agents/leader.md');
+		const generated = readText(root, '.codex/agents/orchestrator.md');
 		assert.ok(!generated.includes('project-slot'));
 		assert.ok(!generated.includes('{{'));
 	});

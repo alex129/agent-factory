@@ -19,9 +19,9 @@ Your prompt carries:
 - **Known gaps** (`<file:line> — <one line>` each) — raise each one in your scope as a finding when your own evidence confirms it; one your evidence does not confirm is no finding.
 - The round `N` and your report path. From round 2 on, while the previous round result exists, `--- PREVIOUS REVIEW ---` and `--- FIX DIFF ---` too (`## Modes`).
 
-## Leader Claims
+## Orchestrator Claims
 
-When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states and no reading leaves what exists unchanged, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists, or one of whose readings leaves what exists unchanged, is never one.
+When your prompt carries a `--- ORCHESTRATOR CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states and no reading leaves what exists unchanged, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists, or one of whose readings leaves what exists unchanged, is never one.
 
 ## Findings
 
@@ -67,7 +67,7 @@ Be conservative with CRITICAL: every CRITICAL must be unambiguously justified.
 
 ## Evidence Standard for Findings
 
-This is the one evidence standard of the harness: the leader, the reviewers and the verifier all apply it. A finding on the changed lines themselves needs no further backing: the digest's docs and skills are authoritative. A finding or claim that rests on a **project-wide claim** ("used everywhere", "nothing else calls this", "the only implementation", "not documented") states its basis (in a finding, in `evidence`):
+This is the one evidence standard of the harness: the orchestrator, the reviewers and the verifier all apply it. A finding on the changed lines themselves needs no further backing: the digest's docs and skills are authoritative. A finding or claim that rests on a **project-wide claim** ("used everywhere", "nothing else calls this", "the only implementation", "not documented") states its basis (in a finding, in `evidence`):
 
 - a search with its breadth stated, your own or an `explore` fan-out: the pattern and the scope (`Grep "<pattern>" over <dir>/**: 34 hits, all via <helper>`).
 
@@ -99,7 +99,7 @@ Before you create a new symbol, search for an existing equivalent; reuse or exte
 
 **Search order.** Run it once per planned symbol, before writing it:
 
-1. The candidates the leader listed in the digest's `## Location knowledge`, and the new symbols of earlier batches of the block that your prompt lists (their `### New symbols` rows).
+1. The candidates the orchestrator listed in the digest's `## Location knowledge`, and the new symbols of earlier batches of the block that your prompt lists (their `### New symbols` rows).
 2. A filesystem search with Grep by entity name, contract type name (the entity's request or response contract), verb and suffix family (`*Helper`, `*Mother`, `use<Verb><Entity>` and the like), over the reusable layers named in the environment's architecture doc (the placement doc for the shared and UI packages) and over the touched entity's own module in each layer. For an environment whose docs name no reusable layers, search the touched module and the repository's shared libraries named in its docs.
 
 
@@ -114,7 +114,7 @@ Before you create a new symbol, search for an existing equivalent; reuse or exte
 
 **Rule of three.** This paragraph binds developer launches; another role that includes this section states its own rule, or audits this one. Before you write a block of logic (a sequence of operations, a query composition, a guard, a mapping; not a symbol), search for the same sequence in the code with the search above. When it already appears twice, the one you are about to write would be the third: extract it to its home per the environment's architecture doc (the shared package when two environments use it, as above) and replace the existing copies without changing their behaviour. Declare the extraction in `### New symbols` and the replacement of the copies under `Behaviour removed/changed`. What the conventions, the architecture docs or the skills mandate repeating is not a copy (the methods of a port and its adapters, dependency registration, routes, framework scaffolding), nor are test bodies (setup and assertions); duplicated test support is the developer's own rule (What you may edit).
 
-**Signature extension.** Extending the signature of an existing public symbol (a new parameter, a changed return type) is not a new symbol. This paragraph binds developer launches; another role that includes this section states its own rule, or audits this one. In a developer launch it is declared under `Behaviour removed/changed`, and it runs as `risk: high` only when the symbol is a shared or public contract (an HTTP request or response schema, an export of a shared package, an event another module consumes), in any launch: a `contract-red` launch, a green step or a fix round. A developer on a `risk: normal` batch that finds it must change such a contract leaves it unchanged and replies `blocked` naming the symbol, so the leader relaunches the batch as `risk: high`.
+**Signature extension.** Extending the signature of an existing public symbol (a new parameter, a changed return type) is not a new symbol. This paragraph binds developer launches; another role that includes this section states its own rule, or audits this one. In a developer launch it is declared under `Behaviour removed/changed`, and it runs as `risk: high` only when the symbol is a shared or public contract (an HTTP request or response schema, an export of a shared package, an event another module consumes), in any launch: a `contract-red` launch, a green step or a fix round. A developer on a `risk: normal` batch that finds it must change such a contract leaves it unchanged and replies `blocked` naming the symbol, so the orchestrator relaunches the batch as `risk: high`.
 
 **Artifact batches are exempt:** they write no code symbol.
 
@@ -126,7 +126,7 @@ Before you create a new symbol, search for an existing equivalent; reuse or exte
 
 Write literally `None` when you created no new symbol.
 
-**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The leader reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
+**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The orchestrator reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
 
 **No narration.** Between tool calls write no text: your only text is your final reply.
 
@@ -139,13 +139,13 @@ Tests: <passed>/<run> passed[, <failed> failed: <file › test>, …] | not run
 Problems: <one short clause per open problem, `; `-separated, or None>
 ```
 
-`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the leader must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
 
 ## Protocol
 
 1. Read the inputs as the core says.
 2. **Get the diff.**
-   - **Gather the diff's context in one call** before you read files one by one: `node .agent-factory/bin/ctx.mjs --diff <base> --siblings --rules`, with `<base>` the base of the diff command below (the `<start>` SHA the leader names, or the PR's base SHA). It prints the changed files, the other files that share a class string the diff adds, and the conventions lines whose backticked tokens the added lines mention. Put independent reads in one turn, and read a line range instead of a whole file when the range is enough. The output is a starting point, not evidence: every finding still needs the evidence the Evidence Standard requires, and the docs and skills the digest names stay mandatory.
+   - **Gather the diff's context in one call** before you read files one by one: `node .agent-factory/bin/ctx.mjs --diff <base> --siblings --rules`, with `<base>` the base of the diff command below (the `<start>` SHA the orchestrator names, or the PR's base SHA). It prints the changed files, the other files that share a class string the diff adds, and the conventions lines whose backticked tokens the added lines mention. Put independent reads in one turn, and read a line range instead of a whole file when the range is enough. The output is a starting point, not evidence: every finding still needs the evidence the Evidence Standard requires, and the docs and skills the digest names stay mandatory.
    - `git status --short` first: untracked files do not appear in the diff, so list them and read each one.
    - Run the diff command once (`git diff <start> --stat`, then `git diff <start>`), restricted to your paths. If it is truncated, read the changed files the reports list. Never re-fetch what you already have.
 3. Run checklists 1, 2 and 3 below over every changed file in your scope. On a re-review, the mode file decides the scope.
@@ -265,7 +265,7 @@ None registered for this role in `.agent-factory/core/roles.yaml` or `harness/pr
 
 ## Platform notes (Codex)
 
-- You are spawned by the leader with `agent_type = "reviewer"` as a reviewer of the review panel. You never edit code and never run verification: PreToolUse hooks block `apply_patch` writes outside `.agent-runs/`, shell writes to source (`bin/`, `scripts/`, `hooks/`, `evals/`) and verification commands. You may write only to `.agent-runs/`.
+- You are spawned by the orchestrator with `agent_type = "reviewer"` as a reviewer of the review panel. You never edit code and never run verification: PreToolUse hooks block `apply_patch` writes outside `.agent-runs/`, shell writes to source (`bin/`, `scripts/`, `hooks/`, `evals/`) and verification commands. You may write only to `.agent-runs/`.
 - File inspection with `rg`, `cat`, `ls`, `find` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell `grep`/`cat`/`ls` does not apply here. Read-only `git diff`/`log`/`show` are fine.
 - The repository root is `$(git rev-parse --show-toplevel)`; `$CLAUDE_PROJECT_DIR` does not exist on Codex.
 - Skills live under `.codex/skills/`; read directly the `SKILL.md` of each skill your digest's `## Skills` section names — .

@@ -52,8 +52,8 @@ import {
 	validateProjectBinding,
 } from './project-binding.mjs';
 
-const CLAUDE_LEADER = '.claude/agents/leader.md';
-const CODEX_LEADER = '.codex/agents/leader.md';
+const CLAUDE_ORCHESTRATOR = '.claude/agents/orchestrator.md';
+const CODEX_ORCHESTRATOR = '.codex/agents/orchestrator.md';
 const ENVIRONMENT_CONFIG_HEADING = '## Environment Config';
 const BATCH_STRATEGIES_HEADING = '## Batch Strategies';
 const TEST_COMMANDS_HEADING = '### Test commands';
@@ -63,7 +63,7 @@ const NEW_ENVIRONMENT = 'desktop';
 const NEW_ENVIRONMENT_LABEL = 'Desktop';
 const PACKAGE_ROW = { label: '@packages/integration-contract', command: 'pnpm --filter @packages/integration-contract test' };
 const CODEX_APPENDIX_ROLES = [
-	'leader',
+	'orchestrator',
 	'developer',
 	'reviewer',
 	'proposal-reviewer',
@@ -88,14 +88,14 @@ const BINDING_TEXT_BLOCKS = [
 	{ block: 'ci-local-hook-coverage', key: ['ci', 'templates', 'local_hook_coverage'] },
 ];
 const BLOCK_PLACEMENTS = [
-	{ block: 'report-summary-template', source: 'agent-factory/roles/leader.md', outputs: [CLAUDE_LEADER, CODEX_LEADER] },
-	{ block: 'report-follow-up-template', source: 'agent-factory/roles/leader.md', outputs: [CLAUDE_LEADER, CODEX_LEADER] },
+	{ block: 'report-summary-template', source: 'agent-factory/roles/orchestrator.md', outputs: [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR] },
+	{ block: 'report-follow-up-template', source: 'agent-factory/roles/orchestrator.md', outputs: [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR] },
 	{
 		block: 'report-follow-up-template',
 		source: 'agent-factory/skills/deliver-pr/SKILL.md',
 		outputs: ['.claude/skills/deliver-pr/SKILL.md', '.codex/skills/deliver-pr/SKILL.md'],
 	},
-	{ block: 'report-doubt-template', source: 'agent-factory/roles/leader.md', outputs: [CLAUDE_LEADER, CODEX_LEADER] },
+	{ block: 'report-doubt-template', source: 'agent-factory/roles/orchestrator.md', outputs: [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR] },
 	{
 		block: 'report-doubt-template',
 		source: 'agent-factory/skills/deliver-pr/SKILL.md',
@@ -1121,15 +1121,15 @@ describe('project blocks', () => {
 
 	test('should replace a line holding only a block token by the output of its renderer', () => {
 		assert.deepEqual(
-			outcome(() => renderProjectBlocks('Head\n{{project-block:demo}}\nTail\n', binding, renderers, 'agent-factory/roles/leader.md')),
+			outcome(() => renderProjectBlocks('Head\n{{project-block:demo}}\nTail\n', binding, renderers, 'agent-factory/roles/orchestrator.md')),
 			{ value: 'Head\n| demo | one |\n| demo | two |\nTail\n' },
 		);
 	});
 
 	test('should fail naming the file and the block when the block name is unknown', () => {
 		assertFailureNames(
-			failureMessage(() => renderProjectBlocks('Head\n{{project-block:no-such-block}}\n', binding, renderers, 'agent-factory/roles/leader.md')),
-			['agent-factory/roles/leader.md', 'no-such-block'],
+			failureMessage(() => renderProjectBlocks('Head\n{{project-block:no-such-block}}\n', binding, renderers, 'agent-factory/roles/orchestrator.md')),
+			['agent-factory/roles/orchestrator.md', 'no-such-block'],
 		);
 	});
 
@@ -1165,7 +1165,7 @@ describe('unresolved tokens', () => {
 
 	test('should pass a text without tokens', () => {
 		assert.deepEqual(
-			outcome(() => assertTokensResolved('Plain text.\n', 'agent-factory/roles/leader.md')),
+			outcome(() => assertTokensResolved('Plain text.\n', 'agent-factory/roles/orchestrator.md')),
 			{ value: undefined },
 		);
 	});
@@ -1356,7 +1356,7 @@ describe('generated roles, instructions and rules', () => {
 });
 
 describe('environment and test-command blocks', () => {
-	test('should give the Environment Config table of the regenerated leader one row per binding environment, then the harness row, with each value of the binding', () => {
+	test('should give the Environment Config table of the regenerated orchestrator one row per binding environment, then the harness row, with each value of the binding', () => {
 		const binding = loadProjectBinding(REPO_ROOT);
 		const harnessRow = { ...harnessEnvironmentOf(binding), test_command: binding.tests.verification.harness };
 		const expected = [...environmentsOf(binding), harnessRow].map((environment) => ({
@@ -1367,9 +1367,9 @@ describe('environment and test-command blocks', () => {
 			testCommand: backticked(environment.test_command),
 			paths: environment.paths.map(backticked).join(', '),
 		}));
-		for (const leader of [CLAUDE_LEADER, CODEX_LEADER]) {
+		for (const orchestrator of [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR]) {
 			const environments = [...environmentsOf(binding), harnessEnvironmentOf(binding)];
-			const rows = generatedRows(regenerated(leader), ENVIRONMENT_CONFIG_HEADING).map((cells, index) => ({
+			const rows = generatedRows(regenerated(orchestrator), ENVIRONMENT_CONFIG_HEADING).map((cells, index) => ({
 				id: cells[0],
 				docsPath: cells[1],
 				readInFull: cells[2],
@@ -1379,11 +1379,11 @@ describe('environment and test-command blocks', () => {
 				testCommand: cells[4],
 				paths: cells[5],
 			}));
-			assert.deepEqual(rows, expected, `${leader} Environment Config does not follow the binding`);
+			assert.deepEqual(rows, expected, `${orchestrator} Environment Config does not follow the binding`);
 		}
 	});
 
-	test('should give the Batch Strategies table of the regenerated leader one row per binding environment, then the harness row, with its batch values', () => {
+	test('should give the Batch Strategies table of the regenerated orchestrator one row per binding environment, then the harness row, with its batch values', () => {
 		const binding = rawRealBinding();
 		const expected = [...environmentsOf(binding), HARNESS_ENVIRONMENT].map(({ id, batch }) => [
 			id,
@@ -1391,11 +1391,11 @@ describe('environment and test-command blocks', () => {
 			batch.strategy,
 			batch.parallel,
 		]);
-		for (const leader of [CLAUDE_LEADER, CODEX_LEADER]) {
+		for (const orchestrator of [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR]) {
 			assert.deepEqual(
-				generatedRows(regenerated(leader), BATCH_STRATEGIES_HEADING),
+				generatedRows(regenerated(orchestrator), BATCH_STRATEGIES_HEADING),
 				expected,
-				`${leader} Batch Strategies does not follow the binding`,
+				`${orchestrator} Batch Strategies does not follow the binding`,
 			);
 		}
 	});
@@ -1407,12 +1407,12 @@ describe('environment and test-command blocks', () => {
 		);
 	});
 
-	test('should give the Batch Strategies section of the regenerated leader exactly one header row for every provider', () => {
+	test('should give the Batch Strategies section of the regenerated orchestrator exactly one header row for every provider', () => {
 		assert.deepEqual(
-			[CLAUDE_LEADER, CODEX_LEADER].map((path) => [path, headerRows(sectionLines(regenerated(path), BATCH_STRATEGIES_HEADING)).length]),
+			[CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR].map((path) => [path, headerRows(sectionLines(regenerated(path), BATCH_STRATEGIES_HEADING)).length]),
 			[
-				[CLAUDE_LEADER, 1],
-				[CODEX_LEADER, 1],
+				[CLAUDE_ORCHESTRATOR, 1],
+				[CODEX_ORCHESTRATOR, 1],
 			],
 		);
 	});
@@ -1424,15 +1424,15 @@ describe('environment and test-command blocks', () => {
 		}
 	});
 
-	test('should place a new environment row before the harness row in both leader tables for every provider', () => {
+	test('should place a new environment row before the harness row in both orchestrator tables for every provider', () => {
 		const root = createRepoCopy();
 		cpSync(join(root, 'harness', 'rules', 'web.md'), join(root, 'harness', 'rules', `${NEW_ENVIRONMENT}.md`));
 		editBindingAt(root, addDesktopEnvironment);
-		const leaders = [
-			['Claude leader', fileOf(buildClaudeManifest(root), CLAUDE_LEADER)],
-			['Codex leader', fileOf(buildCodexManifest(root), CODEX_LEADER)],
+		const orchestrators = [
+			['Claude orchestrator', fileOf(buildClaudeManifest(root), CLAUDE_ORCHESTRATOR)],
+			['Codex orchestrator', fileOf(buildCodexManifest(root), CODEX_ORCHESTRATOR)],
 		];
-		for (const [label, body] of leaders) {
+		for (const [label, body] of orchestrators) {
 			for (const heading of [ENVIRONMENT_CONFIG_HEADING, BATCH_STRATEGIES_HEADING]) {
 				const lines = sectionLines(body, heading);
 				const shared = rowIndex(lines, 'shared');
@@ -1509,25 +1509,25 @@ describe('values derived from the binding', () => {
 		);
 	});
 
-	test('should list the deliverer in the leader sub-agent allowlist of AGENTS.md and of the Codex leader appendix when the deliverer role exists', () => {
+	test('should list the deliverer in the orchestrator sub-agent allowlist of AGENTS.md and of the Codex orchestrator appendix when the deliverer role exists', () => {
 		const binding = loadProjectBinding(REPO_ROOT);
 		const allowlistNames = (text) => (/agent_type` ∈ \{([^}]*)\}/.exec(text)?.[1] ?? '').match(/"[^"]+"/g) ?? [];
 		assert.deepEqual(
 			outcome(() => [
 				allowlistNames(renderCodexAgentsAppendix(binding)).includes('"deliverer"'),
-				allowlistNames(renderCodexRoleAppendices(binding).leader ?? '').includes('"deliverer"'),
+				allowlistNames(renderCodexRoleAppendices(binding).orchestrator ?? '').includes('"deliverer"'),
 			]),
 			{ value: [true, true] },
 		);
 	});
 
-	test('should list the verify-runner in the leader sub-agent allowlist of AGENTS.md and of the Codex leader appendix when the verify-runner role exists', () => {
+	test('should list the verify-runner in the orchestrator sub-agent allowlist of AGENTS.md and of the Codex orchestrator appendix when the verify-runner role exists', () => {
 		const binding = loadProjectBinding(REPO_ROOT);
 		const allowlistNames = (text) => (/agent_type` ∈ \{([^}]*)\}/.exec(text)?.[1] ?? '').match(/"[^"]+"/g) ?? [];
 		assert.deepEqual(
 			outcome(() => [
 				allowlistNames(renderCodexAgentsAppendix(binding)).includes('"verify-runner"'),
-				allowlistNames(renderCodexRoleAppendices(binding).leader ?? '').includes('"verify-runner"'),
+				allowlistNames(renderCodexRoleAppendices(binding).orchestrator ?? '').includes('"verify-runner"'),
 			]),
 			{ value: [true, true] },
 		);
@@ -1805,21 +1805,21 @@ describe('project block indentation', () => {
 
 	test('should prefix every non-empty rendered line with the indentation of an indented block line', () => {
 		assert.deepEqual(
-			outcome(() => renderProjectBlocks('Head\n    {{project-block:demo}}\nTail\n', {}, renderers, 'agent-factory/roles/leader.md')),
+			outcome(() => renderProjectBlocks('Head\n    {{project-block:demo}}\nTail\n', {}, renderers, 'agent-factory/roles/orchestrator.md')),
 			{ value: 'Head\n    first\n\n      nested\n    last\nTail\n' },
 		);
 	});
 
 	test('should keep a tab indentation of the block line on every non-empty rendered line', () => {
 		assert.deepEqual(
-			outcome(() => renderProjectBlocks('\t{{project-block:demo}}\n', {}, renderers, 'agent-factory/roles/leader.md')),
+			outcome(() => renderProjectBlocks('\t{{project-block:demo}}\n', {}, renderers, 'agent-factory/roles/orchestrator.md')),
 			{ value: '\tfirst\n\n\t  nested\n\tlast\n' },
 		);
 	});
 
 	test('should render a column-0 block line unchanged', () => {
 		assert.deepEqual(
-			outcome(() => renderProjectBlocks('{{project-block:demo}}\n', {}, renderers, 'agent-factory/roles/leader.md')),
+			outcome(() => renderProjectBlocks('{{project-block:demo}}\n', {}, renderers, 'agent-factory/roles/orchestrator.md')),
 			{ value: 'first\n\n  nested\nlast\n' },
 		);
 	});
@@ -1870,7 +1870,7 @@ describe('blocks rendered from binding values', () => {
 		});
 	}
 
-	test('should render the follow-up template from the binding in the leader and deliver-pr for every provider', () => {
+	test('should render the follow-up template from the binding in the orchestrator and deliver-pr for every provider', () => {
 		const root = createRepoCopy();
 		const marker = '### N. <follow-up marker from the binding>';
 		editBindingAt(root, (binding) => {
@@ -1880,8 +1880,8 @@ describe('blocks rendered from binding values', () => {
 		const codex = buildCodexManifest(root);
 		assert.deepEqual(
 			[
-				fileOf(claude, CLAUDE_LEADER),
-				fileOf(codex, CODEX_LEADER),
+				fileOf(claude, CLAUDE_ORCHESTRATOR),
+				fileOf(codex, CODEX_ORCHESTRATOR),
 				fileOf(claude, '.claude/skills/deliver-pr/SKILL.md'),
 				fileOf(codex, '.codex/skills/deliver-pr/SKILL.md'),
 			].map((text) => text.includes(marker)),
@@ -1889,7 +1889,7 @@ describe('blocks rendered from binding values', () => {
 		);
 	});
 
-	test('should render the doubt template from the binding in the leader and deliver-pr for every provider', () => {
+	test('should render the doubt template from the binding in the orchestrator and deliver-pr for every provider', () => {
 		const root = createRepoCopy();
 		const marker = '### ❓ Doubt marker from the binding';
 		editBindingAt(root, (binding) => {
@@ -1899,8 +1899,8 @@ describe('blocks rendered from binding values', () => {
 		const codex = buildCodexManifest(root);
 		assert.deepEqual(
 			[
-				fileOf(claude, CLAUDE_LEADER),
-				fileOf(codex, CODEX_LEADER),
+				fileOf(claude, CLAUDE_ORCHESTRATOR),
+				fileOf(codex, CODEX_ORCHESTRATOR),
 				fileOf(claude, '.claude/skills/deliver-pr/SKILL.md'),
 				fileOf(codex, '.codex/skills/deliver-pr/SKILL.md'),
 			].map((text) => text.includes(marker)),
@@ -1927,8 +1927,8 @@ describe('blocks rendered from binding values', () => {
 		const codex = buildCodexManifest(root);
 		assert.deepEqual(
 			[
-				fileOf(claude, CLAUDE_LEADER).includes(summary),
-				fileOf(codex, CODEX_LEADER).includes(summary),
+				fileOf(claude, CLAUDE_ORCHESTRATOR).includes(summary),
+				fileOf(codex, CODEX_ORCHESTRATOR).includes(summary),
 				fileOf(claude, '.claude/skills/code-review-pr/SKILL.md').includes(coverage),
 				fileOf(codex, '.codex/skills/code-review-pr/SKILL.md').includes(coverage),
 			],
@@ -2185,13 +2185,13 @@ describe('Environment Config columns', () => {
 		);
 	});
 
-	test('should carry a distinct binding harness test command into the Environment Config of the generated leaders', () => {
+	test('should carry a distinct binding harness test command into the Environment Config of the generated orchestrators', () => {
 		const binding = structuredClone(loadProjectBinding(REPO_ROOT));
 		binding.tests.verification.harness = DISTINCT_HARNESS_COMMAND;
 		const harnessCommands = [
-			fileOf(buildClaudeManifest(REPO_ROOT, binding), CLAUDE_LEADER),
-			fileOf(buildCodexManifest(REPO_ROOT, binding), CODEX_LEADER),
-		].map((leader) => generatedRows(leader, ENVIRONMENT_CONFIG_HEADING).find((cells) => cells[0] === 'harness')?.[4]);
+			fileOf(buildClaudeManifest(REPO_ROOT, binding), CLAUDE_ORCHESTRATOR),
+			fileOf(buildCodexManifest(REPO_ROOT, binding), CODEX_ORCHESTRATOR),
+		].map((orchestrator) => generatedRows(orchestrator, ENVIRONMENT_CONFIG_HEADING).find((cells) => cells[0] === 'harness')?.[4]);
 		assert.deepEqual(harnessCommands, [backticked(DISTINCT_HARNESS_COMMAND), backticked(DISTINCT_HARNESS_COMMAND)]);
 	});
 });
@@ -2263,10 +2263,10 @@ describe('review line icons of the reports', () => {
 });
 
 describe('harness issues section of the reports', () => {
-	test('should carry the binding harness issues section in the regenerated leader and deliver-pr of every provider', () => {
+	test('should carry the binding harness issues section in the regenerated orchestrator and deliver-pr of every provider', () => {
 		const section = resolveProjectKey(rawRealBinding(), 'reports.sections.harness_issues');
-		for (const leader of [CLAUDE_LEADER, CODEX_LEADER]) {
-			assert.ok(regenerated(leader).includes(`    - **${section}** — `), `${leader} has no step 10 **${section}** section`);
+		for (const orchestrator of [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR]) {
+			assert.ok(regenerated(orchestrator).includes(`    - **${section}** — `), `${orchestrator} has no step 10 **${section}** section`);
 		}
 		for (const skill of ['.claude/skills/deliver-pr/SKILL.md', '.codex/skills/deliver-pr/SKILL.md']) {
 			assert.ok(regenerated(skill).includes(`under the heading \`## ${section}\``), `${skill} does not render the ## ${section} body section`);
@@ -2274,7 +2274,7 @@ describe('harness issues section of the reports', () => {
 		}
 	});
 
-	test('should render a changed harness issues section into the generated leader and deliver-pr for every provider', () => {
+	test('should render a changed harness issues section into the generated orchestrator and deliver-pr for every provider', () => {
 		const root = createRepoCopy();
 		const section = 'Tracker harness issues';
 		editBindingAt(root, (binding) => {
@@ -2282,9 +2282,9 @@ describe('harness issues section of the reports', () => {
 		});
 		const claude = buildClaudeManifest(root);
 		const codex = buildCodexManifest(root);
-		for (const leader of [fileOf(claude, CLAUDE_LEADER), fileOf(codex, CODEX_LEADER)]) {
-			assert.ok(leader.includes(`    - **${section}** — `), `a generated leader has no step 10 **${section}** section`);
-			assert.ok(leader.includes(`the ${section} when the run has any`), `a generated leader step 13 does not list the ${section}`);
+		for (const orchestrator of [fileOf(claude, CLAUDE_ORCHESTRATOR), fileOf(codex, CODEX_ORCHESTRATOR)]) {
+			assert.ok(orchestrator.includes(`    - **${section}** — `), `a generated orchestrator has no step 10 **${section}** section`);
+			assert.ok(orchestrator.includes(`the ${section} when the run has any`), `a generated orchestrator step 13 does not list the ${section}`);
 		}
 		for (const skill of [fileOf(claude, '.claude/skills/deliver-pr/SKILL.md'), fileOf(codex, '.codex/skills/deliver-pr/SKILL.md')]) {
 			assert.ok(skill.includes(`under the heading \`## ${section}\``), `a generated deliver-pr does not render the ## ${section} body section`);
@@ -2336,7 +2336,7 @@ describe('a project value changed once', () => {
 		});
 		const regeneratedAfter = manifestTexts(buildManifest(root));
 		const showing = outputsShowingCommand(regeneratedBefore, previous);
-		assert.ok(showing.includes(CLAUDE_LEADER), `the leader did not show ${previous} before the change`);
+		assert.ok(showing.includes(CLAUDE_ORCHESTRATOR), `the orchestrator did not show ${previous} before the change`);
 		assert.deepEqual(outputsContaining(regeneratedBefore, CHANGED_BACKEND_TEST_COMMAND), []);
 		assert.deepEqual(
 			{
@@ -2365,7 +2365,7 @@ describe('binding change not regenerated', () => {
 		const regeneratedAfter = manifestTexts(buildManifest(root));
 		const altered = [...regeneratedAfter.keys()].filter((path) => regeneratedAfter.get(path) !== regeneratedBefore.get(path)).sort();
 		assert.deepEqual(
-			[CLAUDE_LEADER, CODEX_LEADER].filter((path) => !altered.includes(path)),
+			[CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR].filter((path) => !altered.includes(path)),
 			[],
 		);
 		assert.deepEqual(
@@ -2430,7 +2430,7 @@ describe('Codex appendices and instruction headers follow the binding values', (
 		);
 	});
 
-	test('should name the binding code roots in the read-only Codex appendices and the Codex leader bootstrap', () => {
+	test('should name the binding code roots in the read-only Codex appendices and the Codex orchestrator bootstrap', () => {
 		const root = createRepoCopy();
 		let previous = [];
 		editBindingAt(root, (binding) => {
@@ -2462,7 +2462,7 @@ describe('Codex appendices and instruction headers follow the binding values', (
 		);
 	});
 
-	test('should name the binding connectors in the Codex leader, developer and AGENTS.md', () => {
+	test('should name the binding connectors in the Codex orchestrator, developer and AGENTS.md', () => {
 		const root = createRepoCopy();
 		editBindingAt(root, (binding) => {
 			binding.product.per_developer_connectors = ['Zzprevious'];
@@ -2479,16 +2479,18 @@ describe('Codex appendices and instruction headers follow the binding values', (
 		const perDeveloper = `${CHANGED_CONNECTORS.perDeveloper} is configured per developer`;
 		assert.deepEqual(
 			{
-				leaderPerDeveloper: (texts.get(CODEX_LEADER) ?? '').includes(perDeveloper),
-				leaderToolIds: (texts.get(CODEX_LEADER) ?? '').includes(`\`mcp__${CHANGED_CONNECTORS.tracker}__…\`, \`mcp__${CHANGED_CONNECTORS.forge}__…\``),
+				orchestratorPerDeveloper: (texts.get(CODEX_ORCHESTRATOR) ?? '').includes(perDeveloper),
+				orchestratorToolIds: (texts.get(CODEX_ORCHESTRATOR) ?? '').includes(
+					`\`mcp__${CHANGED_CONNECTORS.tracker}__…\`, \`mcp__${CHANGED_CONNECTORS.forge}__…\``,
+				),
 				developerConnectors: (texts.get('.codex/agents/developer.toml') ?? '').includes(named),
 				agentsConnectors: (texts.get('AGENTS.md') ?? '').includes(named),
 				agentsPerDeveloper: (texts.get('AGENTS.md') ?? '').includes(perDeveloper),
 				staleOutputs: outputsContaining(texts, `${previousPerDeveloper} is configured per developer`),
 			},
 			{
-				leaderPerDeveloper: true,
-				leaderToolIds: true,
+				orchestratorPerDeveloper: true,
+				orchestratorToolIds: true,
 				developerConnectors: true,
 				agentsConnectors: true,
 				agentsPerDeveloper: true,
@@ -2586,14 +2588,14 @@ describe('in-binding references that cannot resolve', () => {
 });
 
 describe('process-skill descriptions in the generated roles', () => {
-	test('should render the deliver-pr line of the Project skills of the regenerated leader with the binding tracker name and no project token', () => {
-		for (const leader of [CLAUDE_LEADER, CODEX_LEADER]) {
-			const line = sectionLines(regenerated(leader), PROJECT_SKILLS_HEADING).find((candidate) => candidate.startsWith(DELIVER_PR_SKILL_LINE));
-			assert.ok(line !== undefined, `${leader} has no deliver-pr line under ${PROJECT_SKILLS_HEADING}`);
+	test('should render the deliver-pr line of the Project skills of the regenerated orchestrator with the binding tracker name and no project token', () => {
+		for (const orchestrator of [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR]) {
+			const line = sectionLines(regenerated(orchestrator), PROJECT_SKILLS_HEADING).find((candidate) => candidate.startsWith(DELIVER_PR_SKILL_LINE));
+			assert.ok(line !== undefined, `${orchestrator} has no deliver-pr line under ${PROJECT_SKILLS_HEADING}`);
 			assert.deepEqual(
 				{ tracker: line.includes(loadProjectBinding(REPO_ROOT).tracker.name), unresolved: line.includes(UNRESOLVED_PROJECT_TOKEN) },
 				{ tracker: true, unresolved: false },
-				`${leader}: ${line}`,
+				`${orchestrator}: ${line}`,
 			);
 		}
 	});
@@ -2604,7 +2606,7 @@ describe('process-skill descriptions in the generated roles', () => {
 			(path) =>
 				(path.startsWith('.claude/agents/') || path.startsWith('.codex/agents/')) && texts.get(path).split('\n').includes(PROJECT_SKILLS_HEADING),
 		);
-		assert.ok(roles.includes(CLAUDE_LEADER) && roles.includes(CODEX_LEADER), 'no regenerated leader has a Project skills section');
+		assert.ok(roles.includes(CLAUDE_ORCHESTRATOR) && roles.includes(CODEX_ORCHESTRATOR), 'no regenerated orchestrator has a Project skills section');
 		assert.deepEqual(
 			roles.filter((path) => sectionLines(texts.get(path), PROJECT_SKILLS_HEADING).some((line) => line.includes(UNRESOLVED_PROJECT_TOKEN))),
 			[],
@@ -2822,6 +2824,47 @@ describe('migrateBindingText', () => {
 		assert.deepEqual(binding.role_skills.developer, ['a']);
 		assert.deepEqual(binding.role_skills.reviewer, ['r']);
 		assert.deepEqual(binding.hooks.roles.reviewer, ['rh']);
+	});
+
+	test('should move the leader key of role_skills, role_batch_skills and hooks.roles to orchestrator with a change line when the project has no orchestrator key', () => {
+		const { binding, changes } = migrateRoles({
+			role_skills: { leader: ['a', 'b'] },
+			role_batch_skills: { leader: { artifact: ['c'], code: ['d'] } },
+			hooks: { roles: { leader: ['h1'] } },
+		});
+		assert.deepEqual(binding.role_skills, { orchestrator: ['a', 'b'] });
+		assert.deepEqual(binding.role_batch_skills, { orchestrator: { artifact: ['c'], code: ['d'] } });
+		assert.deepEqual(binding.hooks.roles, { orchestrator: ['h1'] });
+		for (const section of ['role_skills', 'role_batch_skills', 'hooks.roles']) {
+			assert.ok(changes.includes(`moved ${section}.leader -> ${section}.orchestrator`), `${section} change missing in ${JSON.stringify(changes)}`);
+		}
+	});
+
+	test('should keep the orchestrator value unchanged, remove the leader key and report it when both keys are set', () => {
+		const { binding, changes } = migrateRoles({
+			role_skills: { leader: ['a', 'b'], orchestrator: ['own'] },
+			role_batch_skills: { leader: { artifact: ['c'] }, orchestrator: { code: ['own'] } },
+			hooks: { roles: { leader: ['h1'], orchestrator: ['own-hook'] } },
+		});
+		assert.deepEqual(binding.role_skills, { orchestrator: ['own'] });
+		assert.deepEqual(binding.role_batch_skills, { orchestrator: { code: ['own'] } });
+		assert.deepEqual(binding.hooks.roles, { orchestrator: ['own-hook'] });
+		const removedValues = { role_skills: ['a', 'b'], role_batch_skills: { artifact: ['c'] }, 'hooks.roles': ['h1'] };
+		for (const section of ['role_skills', 'role_batch_skills', 'hooks.roles']) {
+			assert.ok(
+				changes.includes(`removed ${section}.leader (orchestrator already set; its value was ${JSON.stringify(removedValues[section])})`),
+				`${section} change missing in ${JSON.stringify(changes)}`,
+			);
+		}
+	});
+
+	test('should still merge the implementer and test-writer keys into developer when the binding also has a leader key', () => {
+		const { binding } = migrateRoles({
+			role_skills: { leader: ['l'], implementer: ['a'], 'test-writer': ['b'] },
+		});
+		assert.deepEqual([...binding.role_skills.developer].sort(), ['a', 'b']);
+		assert.deepEqual(binding.role_skills.orchestrator, ['l']);
+		assert.equal('implementer' in binding.role_skills, false);
 	});
 
 	test('should leave a binding unchanged and report no role change when it has neither the implementer nor the test-writer key', () => {
@@ -3848,5 +3891,60 @@ describe('findMissingProjectKeys', () => {
 		const withoutGraph = parseYaml(readFileSync(join(PACKAGE_DIR, 'templates/project/harness/project.yaml'), 'utf8'));
 		delete withoutGraph.graph;
 		assert.doesNotThrow(() => validateProjectBinding(withoutGraph));
+	});
+});
+
+describe('migrateRenamedSlots', () => {
+	const roots = [];
+	after(() => {
+		for (const root of roots) rmSync(root, { recursive: true, force: true });
+	});
+
+	function projectWithSlots(files) {
+		const root = mkdtempSync(join(tmpdir(), 'af-renamed-slots-'));
+		roots.push(root);
+		mkdirSync(join(root, 'harness', 'slots'), { recursive: true });
+		for (const [name, content] of Object.entries(files)) writeFileSync(join(root, 'harness', 'slots', name), content);
+		return root;
+	}
+
+	function migrateSlots(root) {
+		try {
+			return projectBindingModule.migrateRenamedSlots(root);
+		} catch (error) {
+			return error.message;
+		}
+	}
+
+	const slotAt = (root, name) => join(root, 'harness', 'slots', name);
+	const asideAt = (root, name) => join(root, '.agent-factory', 'previous', 'harness', 'slots', name);
+
+	test('should move both slot files to their orchestrator names and print each move when no new file exists', () => {
+		const root = projectWithSlots({ 'leader.md': 'slot text\n', 'leader-plan.md': 'plan text\n' });
+		const lines = migrateSlots(root);
+		assert.equal(readFileSync(slotAt(root, 'orchestrator.md'), 'utf8'), 'slot text\n');
+		assert.equal(readFileSync(slotAt(root, 'orchestrator-plan.md'), 'utf8'), 'plan text\n');
+		assert.equal(existsSync(slotAt(root, 'leader.md')), false);
+		assert.equal(existsSync(slotAt(root, 'leader-plan.md')), false);
+		assert.equal(lines.length, 2);
+		assert.ok(lines.some((line) => line.includes('harness/slots/leader.md') && line.includes('harness/slots/orchestrator.md')));
+		assert.ok(lines.some((line) => line.includes('harness/slots/leader-plan.md') && line.includes('harness/slots/orchestrator-plan.md')));
+	});
+
+	test('should set the old slot file aside and leave the new one untouched when the new file already exists', () => {
+		const root = projectWithSlots({ 'leader.md': 'old text\n', 'orchestrator.md': 'new text\n' });
+		const lines = migrateSlots(root);
+		assert.equal(readFileSync(slotAt(root, 'orchestrator.md'), 'utf8'), 'new text\n');
+		assert.equal(existsSync(slotAt(root, 'leader.md')), false);
+		assert.equal(readFileSync(asideAt(root, 'leader.md'), 'utf8'), 'old text\n');
+		assert.equal(lines.length, 1);
+		assert.ok(lines[0].includes('harness/slots/leader.md') && lines[0].includes('.agent-factory/previous/harness/slots/leader.md'));
+	});
+
+	test('should print nothing and change no file when the project has no old slot file', () => {
+		const root = projectWithSlots({ 'orchestrator.md': 'new text\n', 'reviewer.md': 'r\n' });
+		assert.deepEqual(migrateSlots(root), []);
+		assert.equal(readFileSync(slotAt(root, 'orchestrator.md'), 'utf8'), 'new text\n');
+		assert.equal(readFileSync(slotAt(root, 'reviewer.md'), 'utf8'), 'r\n');
 	});
 });
