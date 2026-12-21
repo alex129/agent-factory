@@ -1271,12 +1271,20 @@ describe('init over an existing harness and its tracker answers', () => {
 
 describe('summarizeChanges', () => {
 	test('should count the renamed, removed and added changes and every change in the total', () => {
-		const counts = summarizeChanges(['renamed a -> b', 'removed c', 'removed d', 'added e', 'rewrote f', 'kept g (h already set)']);
-		assert.deepEqual(counts, { total: 6, renamed: 1, removed: 2, added: 1 });
+		const counts = summarizeChanges([
+			'renamed a -> b',
+			'removed c',
+			'removed d',
+			'added e',
+			'updated i (previous default)',
+			'rewrote f',
+			'kept g (h already set)',
+		]);
+		assert.deepEqual(counts, { total: 7, renamed: 1, removed: 2, added: 1, updated: 1 });
 	});
 
 	test('should count nothing when there are no changes', () => {
-		assert.deepEqual(summarizeChanges([]), { total: 0, renamed: 0, removed: 0, added: 0 });
+		assert.deepEqual(summarizeChanges([]), { total: 0, renamed: 0, removed: 0, added: 0, updated: 0 });
 	});
 });
 
@@ -1315,7 +1323,7 @@ describe('interactive console of init and update', () => {
 	test('should print the migrate tag column on the grouped migration line when update runs in a terminal', async () => {
 		const { reporter, output } = ttyConsole();
 		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
-		assert.match(output(), /^\S*\s+migrate {2}2 changes · 0 renamed · 1 removed · 0 added$/m);
+		assert.match(output(), /^\S*\s+migrate {2}2 changes · 0 renamed · 2 removed · 0 added · 0 updated$/m);
 	});
 
 	test('should print the intro with the version and the folder and the closing box with the next step when main runs update in a terminal', async () => {
@@ -1326,8 +1334,22 @@ describe('interactive console of init and update', () => {
 		assert.match(text, /agent-factory local/);
 		assert.ok(text.includes(root), text);
 		assert.match(text, /\d+ files? written in \d+(ms|\.\d+s|s)/);
-		assert.match(text, /Next: open Claude and run \/setup/);
+		assert.match(text, /Next: review the diff and commit harness\/, \.agent-factory\/ and the generated files/);
+		assert.doesNotMatch(text, /\/setup/);
 		assert.match(text, /Done/);
+	});
+
+	test('should close update with the number of changes to decide when the migration marks one in a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const file = join(root, 'harness', 'project.yaml');
+		const binding = parseYaml(readFileSync(file, 'utf8'));
+		binding.tests.red = 'yarn red';
+		writeFileSync(file, stringifyYaml(binding));
+		const { reporter, output } = ttyConsole();
+		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		const text = output();
+		assert.match(text, /Next: decide the 1 change marked «to decide» in harness\/project\.yaml, then commit/);
+		assert.doesNotMatch(text, /\/setup/);
 	});
 
 	test('should print the intro without a version when main runs update in a terminal with no tag and no --from', async () => {
@@ -1352,7 +1374,7 @@ describe('interactive console of init and update', () => {
 	test('should group the migration in one line with the counts and no warning marker when update runs in a terminal', async () => {
 		const { reporter, output } = ttyConsole();
 		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
-		assert.match(output(), /migrate {2}2 changes · 0 renamed · 1 removed · 0 added/);
+		assert.match(output(), /migrate {2}2 changes · 0 renamed · 2 removed · 0 added · 0 updated/);
 		assert.doesNotMatch(output(), /▲/);
 	});
 
@@ -1424,7 +1446,7 @@ describe('interactive console of init and update', () => {
 		};
 		await update({ projectRoot: createProjectWithOldBinding(), from: PACKAGE_DIR, reporter });
 		assert.equal(summaries.length, 1, JSON.stringify(summaries));
-		assert.match(summaries[0].headline, /2 changes · 0 renamed · 1 removed · 0 added/);
+		assert.match(summaries[0].headline, /2 changes · 0 renamed · 2 removed · 0 added · 0 updated/);
 		assert.ok(
 			summaries[0].details.some((line) => line.includes('tests.red')),
 			JSON.stringify(summaries[0].details),

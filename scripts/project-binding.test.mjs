@@ -2927,7 +2927,10 @@ describe('migrateBindingText', () => {
 		const { text, changes } = migrate(binding, 'reports: {}\n');
 		assert.equal(parseYaml(text).tests.red, undefined);
 		assert.equal(parseYaml(text).tests.verification.web, 'yarn web');
-		assert.ok(changes.includes('removed tests.red'), JSON.stringify(changes));
+		assert.ok(
+			changes.some((line) => line.startsWith('removed tests.red')),
+			JSON.stringify(changes),
+		);
 	});
 
 	test('should remove ci.watch_runner and report it when the project holds the key valued none', () => {
@@ -2966,13 +2969,153 @@ describe('migrateBindingText', () => {
 		assert.deepEqual(changes, []);
 	});
 
-	test('should keep both keys and report it when the rename target already exists', () => {
+	test('should remove the old key and print its value when the rename target already exists', () => {
 		const binding = ['environments:', '  - id: web', '    scoped_checks: old', '    checks: new', ''].join('\n');
 		const { text, changes } = migrate(binding, 'reports: {}\n');
 		const item = parseYaml(text).environments[0];
-		assert.equal(item.scoped_checks, 'old');
+		assert.equal(item.scoped_checks, undefined);
 		assert.equal(item.checks, 'new');
-		assert.ok(changes.includes('kept environments[web].scoped_checks (checks already set)'), JSON.stringify(changes));
+		assert.ok(changes.includes('removed environments[web].scoped_checks (checks already set; its value was "old")'), JSON.stringify(changes));
+	});
+
+	test('should repoint a reference to the old key when the rename target already exists', () => {
+		const binding = [
+			'tests:',
+			'  verification:',
+			'    unit_file_run: old run',
+			'  unit:',
+			'    run_file: new run',
+			'environments:',
+			'  - id: web',
+			'    file_command: "{{project:tests.verification.unit_file_run}} file"',
+			'',
+		].join('\n');
+		const { text, changes } = migrate(binding, 'reports: {}\n');
+		const parsed = parseYaml(text);
+		assert.equal(parsed.tests.verification?.unit_file_run, undefined);
+		assert.equal(parsed.environments[0].file_command, '{{project:tests.unit.run_file}} file');
+		assert.ok(
+			changes.some((line) => line.startsWith('rewrote') && line.includes('file_command')),
+			JSON.stringify(changes),
+		);
+	});
+
+	describe('previous defaults', () => {
+		const OLD_FOLLOW_UP = [
+			'### N. <short title> (<report and finding, or file:line and evidence>)',
+			'What: 1–2 lines and a concrete example.',
+			'Why not here: <the hard signal that applies>.',
+			'Options (best first):',
+			'  a) <option> — Recommended. Size <S/M/L>.',
+			'  b) <option>. Size <…>.',
+			'Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.',
+		].join('\n');
+		const OLD_ROLLBACK = '**Level: none** — the fixture has no migrations\n\nRollback procedure: revert the commit.';
+		const OLD_APPROVED = 'Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel.';
+		const NEW_DEFAULTS = [
+			'reports:',
+			'  language: en',
+			'  language_name: English',
+			'  texts:',
+			'    review_approved: new approved',
+			'  templates:',
+			'    follow_up: new follow up',
+			'    rollback: new rollback',
+			'',
+		].join('\n');
+
+		const withOld = (extra = []) =>
+			stringifyYaml({
+				reports: {
+					language: 'en',
+					texts: { review_approved: OLD_APPROVED },
+					templates: { follow_up: OLD_FOLLOW_UP, rollback: OLD_ROLLBACK },
+					...Object.fromEntries(extra),
+				},
+			});
+
+		test('should replace a value equal to a previous default with the current default', () => {
+			const { text, changes } = migrate(withOld(), NEW_DEFAULTS);
+			const reports = parseYaml(text).reports;
+			assert.equal(reports.texts.review_approved, 'new approved');
+			assert.equal(reports.templates.follow_up, 'new follow up');
+			assert.equal(reports.templates.rollback, 'new rollback');
+			for (const key of ['reports.texts.review_approved', 'reports.templates.follow_up', 'reports.templates.rollback']) {
+				assert.ok(changes.includes(`updated ${key} (previous default)`), JSON.stringify(changes));
+			}
+		});
+
+		test('should keep a value that differs from every previous default', () => {
+			const binding = stringifyYaml({
+				reports: {
+					language: 'en',
+					texts: { review_approved: `${OLD_APPROVED} Edited.` },
+					templates: { follow_up: 'my own', rollback: 'Reversión: revertir el commit.' },
+				},
+			});
+			const { text, changes } = migrate(binding, NEW_DEFAULTS);
+			const reports = parseYaml(text).reports;
+			assert.equal(reports.texts.review_approved, `${OLD_APPROVED} Edited.`);
+			assert.equal(reports.templates.follow_up, 'my own');
+			assert.equal(reports.templates.rollback, 'Reversión: revertir el commit.');
+			assert.ok(!changes.some((line) => line.startsWith('updated')), JSON.stringify(changes));
+		});
+
+		test('should give no changes on its own output when the binding held previous defaults', () => {
+			const first = migrate(withOld(), NEW_DEFAULTS);
+			assert.equal(parseYaml(first.text).reports.templates.rollback, 'new rollback');
+			const second = migrate(first.text, NEW_DEFAULTS);
+			assert.equal(second.text, first.text);
+			assert.deepEqual(second.changes, []);
+		});
+
+		test('should mark an updated previous default as to decide when the language is not en', () => {
+			const binding = withOld([
+				['language', 'es'],
+				['language_name', 'Español'],
+			]);
+			const { changes } = migrate(binding, NEW_DEFAULTS);
+			assert.ok(
+				changes.includes('updated reports.texts.review_approved (previous default) — to decide: translate it to Español'),
+				JSON.stringify(changes),
+			);
+		});
+
+		test('should not mark an updated previous default as to decide when the language is en', () => {
+			const { changes } = migrate(withOld(), NEW_DEFAULTS);
+			assert.ok(!changes.some((line) => line.includes('to decide')), JSON.stringify(changes));
+		});
+	});
+
+	test('should mark the reports keys it adds as to decide when the language is not en', () => {
+		const binding = stringifyYaml({
+			tracker: 'linear',
+			reports: { language: 'es', language_name: 'Español', templates: { summary: 'S' }, texts: { review_approved: 'x', items: ['z'] } },
+		});
+		const { text, changes } = migrate(binding);
+		assert.equal(parseYaml(text).reports.templates.doubt, 'D');
+		assert.ok(changes.includes('added reports.templates.doubt — to decide: translate it to Español'), JSON.stringify(changes));
+	});
+
+	test('should not mark the reports keys it adds as to decide when the language is en', () => {
+		const binding = stringifyYaml({
+			tracker: 'linear',
+			reports: { language: 'en', language_name: 'English', templates: { summary: 'S' }, texts: { review_approved: 'x', items: ['z'] } },
+		});
+		const { changes } = migrate(binding);
+		assert.ok(changes.includes('added reports.templates.doubt'), JSON.stringify(changes));
+	});
+
+	test('should mark a removed decide key as to decide with its hint', () => {
+		const binding = ['tests:', '  red: yarn red', ''].join('\n');
+		const { changes } = migrate(binding, 'reports: {}\n');
+		assert.ok(changes.includes("removed tests.red — to decide: declare the project's test runs in `tests.kinds`"), JSON.stringify(changes));
+	});
+
+	test('should not mark a removed key as to decide when its retirement needs no decision', () => {
+		const binding = ['ci:', '  watch_runner: none', ''].join('\n');
+		const { changes } = migrate(binding, 'reports: {}\n');
+		assert.ok(changes.includes('removed ci.watch_runner'), JSON.stringify(changes));
 	});
 
 	test('should never delete an unknown key that is not retired', () => {
@@ -3043,7 +3186,10 @@ describe('migrateBindingText', () => {
 
 		test('should keep the removed and renamed lines and add one line per rewritten reference', () => {
 			const { changes } = migrate(OLD_BINDING, 'reports: {}\n');
-			assert.ok(changes.includes('removed tests.verification.web_typecheck_lint'), JSON.stringify(changes));
+			assert.ok(
+				changes.some((line) => line.startsWith('removed tests.verification.web_typecheck_lint')),
+				JSON.stringify(changes),
+			);
 			assert.ok(
 				changes.some((line) => line.startsWith('renamed') && line.includes('unit_file_run')),
 				JSON.stringify(changes),
