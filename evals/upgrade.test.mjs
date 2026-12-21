@@ -78,14 +78,61 @@ function oldInstall(tag, fixture = FIXTURE) {
 	return oldInstalls.get(key);
 }
 
+const USER_READY_TO_MERGE = 'Ship it.';
+const BINDING_PATH = ['harness', 'project.yaml'];
+
+function readBinding(project) {
+	return parseYaml(readFileSync(join(project, ...BINDING_PATH), 'utf8'));
+}
+
+function setReadyToMerge(project) {
+	const file = join(project, ...BINDING_PATH);
+	const binding = parseYaml(readFileSync(file, 'utf8'));
+	binding.reports ??= {};
+	binding.reports.texts ??= {};
+	binding.reports.texts.ready_to_merge = USER_READY_TO_MERGE;
+	writeFileSync(file, stringifyYaml(binding));
+}
+
+function scalarLeaves(node, prefix = []) {
+	if (node === null || typeof node !== 'object') return [[prefix, node]];
+	if (Array.isArray(node)) return [];
+	return Object.entries(node).flatMap(([key, value]) => scalarLeaves(value, [...prefix, key]));
+}
+
+function assertReportsMatchDefaults(project, label) {
+	const defaults = parseYaml(readFileSync(join(CHECKOUT, 'defaults.yaml'), 'utf8'));
+	const reports = readBinding(project).reports;
+	assert.equal(reports.texts.ready_to_merge, USER_READY_TO_MERGE, `${label}: the user ready_to_merge value was not kept`);
+	for (const [path, expected] of scalarLeaves(defaults.reports)) {
+		if (path.join('.') === 'texts.ready_to_merge') continue;
+		const actual = path.reduce((node, key) => node?.[key], reports);
+		assert.equal(actual, expected, `${label}: reports.${path.join('.')} differs from defaults.yaml`);
+	}
+}
+
+function assertSecondUpdateIsSilent(project, label) {
+	const file = join(project, ...BINDING_PATH);
+	const before = readFileSync(file, 'utf8');
+	const second = run(process.execPath, [CLI, 'update', '--from', CHECKOUT], project);
+	assert.equal(second.status, 0, `${label}: second update failed\n${second.stdout}\n${second.stderr}`);
+	assert.doesNotMatch(`${second.stdout}${second.stderr}`, /harness\/project\.yaml:/, `${label}: second update printed a binding line`);
+	assert.equal(readFileSync(file, 'utf8'), before, `${label}: second update changed harness/project.yaml`);
+}
+
 function upgrade(tag, mode, fixture = FIXTURE) {
 	const target = freshDir(`${mode}-${tag}`);
 	cpSync(oldInstall(tag, fixture), target, { recursive: true });
+	if (mode === 'update') setReadyToMerge(target);
 	cli(mode, tag, target, CLI, [mode, '--from', CHECKOUT]);
 	cli('build', tag, target, CLI, ['build']);
 	cli('check', tag, target, CLI, ['check']);
 	const setAside = existsSync(join(target, '.agent-factory', 'previous', 'harness'));
 	assert.equal(setAside, mode === 'init', `${mode} from ${tag} ${setAside ? 'set' : 'did not set'} the harness aside`);
+	if (mode === 'update') {
+		assertReportsMatchDefaults(target, `update from ${tag}`);
+		assertSecondUpdateIsSilent(target, `update from ${tag}`);
+	}
 }
 
 const tags = run('git', ['tag', '--list', UPGRADE_TAG_PATTERN, '--sort=v:refname'], CHECKOUT)
@@ -110,6 +157,40 @@ for (const tag of tags) {
 	});
 	test(`should upgrade a single root environment project from ${tag} when running update over the old install`, () => {
 		upgrade(tag, 'update', ROOT_FIXTURE);
+	});
+}
+
+const RETIRED_ROLE_KEYS = ['implementer', 'test-writer'];
+
+function setupLikeCandidates(list) {
+	return list.length === 0 ? [] : [...new Set([list[0], list[list.length - 1]])];
+}
+
+for (const tag of setupLikeCandidates(tags)) {
+	test(`should update a multi-environment project written by ${tag} to the current core when it ran /setup`, () => {
+		const tagDir = tagDirOf(tag);
+		const project = fixtureCopy(`setup-${tag}`, join(tagDir, 'evals', 'fixture'));
+		cli('old-update', tag, project, join(tagDir, 'bin', 'agent-factory.mjs'), ['update', '--from', tagDir]);
+		setReadyToMerge(project);
+		const chosen = readBinding(project);
+		cli('update', tag, project, CLI, ['update', '--from', CHECKOUT]);
+		cli('build', tag, project, CLI, ['build']);
+		cli('check', tag, project, CLI, ['check']);
+		const updated = readBinding(project);
+		assert.equal(updated.reports.texts.ready_to_merge, USER_READY_TO_MERGE);
+		for (const section of ['product', 'tracker']) {
+			for (const [key, value] of Object.entries(chosen[section])) assert.deepEqual(updated[section][key], value, `${section}.${key} changed`);
+		}
+		assert.deepEqual(
+			updated.environments.map((environment) => [environment.id, environment.paths]),
+			chosen.environments.map((environment) => [environment.id, environment.paths]),
+		);
+		for (const section of [updated.role_skills, updated.role_batch_skills, updated.hooks?.roles]) {
+			for (const role of RETIRED_ROLE_KEYS) assert.equal(section?.[role], undefined, `${role} remains after the update`);
+		}
+		assert.equal(updated.graph?.unpack, undefined);
+		assertReportsMatchDefaults(project, `setup-like ${tag}`);
+		assertSecondUpdateIsSilent(project, `setup-like ${tag}`);
 	});
 }
 

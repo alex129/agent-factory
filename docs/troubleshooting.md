@@ -49,6 +49,9 @@ Models come from the tiers in `.agent-factory/core/providers/*.yaml`, which is c
 **My binding names `implementer` or `test-writer` in `role_skills`, `role_batch_skills` or `hooks.roles`.**
 Those roles are now the single `developer`. `update` moves each key to `developer`, merging the lists without duplicates (per batch type in `role_batch_skills`) and printing `moved <section>.<old> -> <section>.developer`; run it and commit the binding.
 
+**`update` printed «to decide».**
+The migration changed the binding and left one decision to you: a removed key with no automatic replacement (`tests.red`, `tests.close`, a removed `tests.verification.*` run, `ui.evidence`: declare the runs in `tests.kinds` or the environment's `checks`), or, when `reports.language` is not `en`, a `reports` text added or updated in English that you translate. Edit `harness/project.yaml`, then commit.
+
 **The leader stopped continuing a developer and launched a new one.**
 The context cap: a developer is continued only while `run-metrics.mjs context` reports at most 350,000 tokens (`overThreshold: false`); above that the leader launches a fresh developer of the same environment with a handover, and the lock file is already written when it takes over `green-close`.
 

@@ -7653,13 +7653,13 @@ var BINDING_SCHEMA = shape({
 });
 var RETIRED_KEYS = [
   { key: "environments[].scoped_checks", renamedTo: "checks" },
-  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`" },
-  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`" },
-  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`" },
-  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
-  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
-  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
-  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
+  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`", decide: true },
+  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
   { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
   { key: "tests.verification.stub_search_roots", hint: "removed: the stub search reads `code_roots`" },
   { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
@@ -7669,6 +7669,30 @@ var RETIRED_KEYS = [
   { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
   { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
   { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
+];
+var RETIRED_DEFAULTS = [
+  {
+    key: "reports.texts.review_approved",
+    previous: ["Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel."]
+  },
+  {
+    key: "reports.templates.follow_up",
+    previous: [
+      [
+        "### N. <short title> (<report and finding, or file:line and evidence>)",
+        "What: 1\u20132 lines and a concrete example.",
+        "Why not here: <the hard signal that applies>.",
+        "Options (best first):",
+        "  a) <option> \u2014 Recommended. Size <S/M/L>.",
+        "  b) <option>. Size <\u2026>.",
+        'Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.'
+      ].join("\n")
+    ]
+  },
+  {
+    key: "reports.templates.rollback",
+    previous: ["**Level: none** \u2014 the fixture has no migrations\n\nRollback procedure: revert the commit."]
+  }
 ];
 var UNKNOWN_KEY_HINTS = Object.fromEntries(
   RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
