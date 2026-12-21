@@ -1,4 +1,4 @@
-import { joinArgv, matchesCommandTemplate, withoutTrailingRedirections } from './command-template.mjs';
+import { matchesCommandTemplate, plainCommandText } from './command-template.mjs';
 import { baseName } from './shell-unwrap.mjs';
 
 export const matchesTemplate = matchesCommandTemplate;
@@ -22,6 +22,15 @@ export function verifiedCall(argv) {
 	if (baseName(argv[0]) !== 'node' || baseName(argv[1] ?? '') !== 'run-state.mjs' || argv[2] !== 'verify') return null;
 	const separator = argv.indexOf('--', 3);
 	if (separator < 0) return null;
-	const command = argv.slice(separator + 1);
-	return { command: command.join(' '), matched: joinArgv(withoutTrailingRedirections(command)) };
+	return { command: argv.slice(separator + 1).join(' ') };
 }
+
+const WRAPPED_SEGMENT = /^\s*(?:\S*\/)?node\s+(?:\S*\/)?run-state\.mjs\s+verify\s+\S+\s+--\s+([\s\S]*)$/;
+
+const WHOLE_SINGLE_QUOTED = /^'([^']*)'$/;
+
+export const wrappedCommandText = (segment) => {
+	const raw = WRAPPED_SEGMENT.exec(segment);
+	const plain = raw === null ? null : plainCommandText(raw[1]);
+	return plain?.replace(WHOLE_SINGLE_QUOTED, '$1') ?? null;
+};

@@ -95,21 +95,28 @@ function matchFrom(elements, argv, position, captures) {
 export const matchTemplate = (template, argv, lenient = false) => matchFrom(parseTemplate(template, lenient), argv, 0, { files: [] });
 
 const SPECIAL_WORD = /[*?[\]{}~&;|<>`$()'"\\]/;
-const GLUED_REDIRECTION = /^(?:\d*|&)>>?(?:&\d+-?|[^&<>].*)$/;
-const BARE_REDIRECTION = /^(?:\d*|&)>>?$/;
+const TRAILING_REDIRECTION = /\s*(?:\d*|&)>>?\s*(?:&\d+-?|[^\s<>&;|()$`*?[\]{}~'"]+)\s*$/;
+const UNSAFE_TEXT = /[$`*?[\]{}~()<>;|&'"]/;
+const EXPANDING_DOUBLE_QUOTE = /^"(?:\\.|[^"\\])*[$`]/;
 
 const quoteWord = (word) => (word === '' || (!/\s/.test(word) && SPECIAL_WORD.test(word)) ? `'${word.replaceAll("'", "'\\''")}'` : word);
 
 export const joinArgv = (argv) => argv.map(quoteWord).join(' ');
 
-export function withoutTrailingRedirections(argv) {
-	const kept = [...argv];
+export function plainCommandText(raw) {
+	let expands = false;
+	const masked = raw.replace(QUOTED_TEXT, (span) => {
+		if (EXPANDING_DOUBLE_QUOTE.test(span)) expands = true;
+		return 'Q'.repeat(span.length);
+	});
+	if (expands) return null;
+	let end = masked.length;
 	for (;;) {
-		const last = kept.at(-1);
-		if (last !== undefined && GLUED_REDIRECTION.test(last)) kept.pop();
-		else if (kept.length > 1 && BARE_REDIRECTION.test(kept.at(-2))) kept.length -= 2;
-		else return kept;
+		const cut = TRAILING_REDIRECTION.exec(masked.slice(0, end));
+		if (cut === null) break;
+		end = cut.index;
 	}
+	return UNSAFE_TEXT.test(masked.slice(0, end)) ? null : raw.slice(0, end).trim();
 }
 
 export function singleSimpleCommand(command) {

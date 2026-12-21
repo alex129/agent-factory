@@ -3189,6 +3189,39 @@ test('require-verify-wrapper Repro F9 should allow a quoted file path holding br
 	assert.equal(glob.code, BLOCK, 'an unquoted glob stays refused');
 });
 
+test('require-verify-wrapper Repro F10 should refuse unquoted expansions in the raw command text and keep the quoted and redirected forms', () => {
+	const unit = { run_file: 'pnpm --filter <pkg> exec vitest run <file>' };
+	const directory = wrapperProject({
+		unit,
+		kinds: [{ ...EVIDENCE_KIND, run: "pnpm --filter web e2e:evidence [--retries=0] <file>… [-g '<title>']" }],
+	});
+	const wrapped = `${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence`;
+	for (const command of [
+		`${wrapped} apps/web/e2e/a.test.ts -g $(pnpm test)`,
+		`${wrapped} apps/web/e2e/a.test.ts -g \`pnpm test\``,
+		`${wrapped} apps/web/e2e/a.test.ts -g "$(pnpm test)"`,
+		`${wrapped} apps/web/e2e/a.test.ts -g "\`pnpm test\`"`,
+		`${wrapped} apps/web/e2e/a.test.ts > x $(pnpm test)`,
+		'pnpm --filter $(pnpm test) exec vitest run a.test.ts',
+		'pnpm --filter `pnpm test` exec vitest run a.test.ts',
+		'pnpm --filter "$(pnpm test)" exec vitest run a.test.ts',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+	}
+	for (const command of [
+		`${wrapped} 'apps/web/app/[id]/a.test.ts'`,
+		`${wrapped} "apps/web/app/(group)/a.test.ts"`,
+		`${wrapped} apps/web/e2e/a.test.ts -g 'a title'`,
+		`${wrapped} apps/web/e2e/a.test.ts > .agent-runs/x.log 2>&1`,
+		`${wrapped} apps/web/e2e/a.test.ts 2> .agent-runs/x.err`,
+		`${wrapped} apps/web/e2e/a.test.ts >> .agent-runs/x.log`,
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
 test('require-verify-wrapper names the scoped unit run shape when it refuses a command that looks like one', () => {
 	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
 	const result = runWrapper('pnpm --filter api test', directory, {});
