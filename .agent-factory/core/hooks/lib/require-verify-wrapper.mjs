@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { joinArgv } from './command-template.mjs';
 import { projectRoot } from './project-root.mjs';
 import { expand, segments, withoutHeredocs, words } from './shell-unwrap.mjs';
 import { declaredTemplates, matchesTemplate, soloRunTemplates, verifiedCall } from './verify-wrapper.mjs';
@@ -25,20 +26,25 @@ function matchesVerificationPattern(text) {
 	return probe.status === 0;
 }
 
+const soloHint = (candidate, soloRuns) => {
+	const alike = soloRuns.filter((template) => template.split(' ')[0] === candidate.split(' ')[0]);
+	return alike.length === 0 ? '' : `; the scoped run of one unit file runs unwrapped, as declared: ${alike.join(' | ')}`;
+};
+
 function refusal(text, binding) {
 	const templates = declaredTemplates(binding, 'any');
 	const soloRuns = soloRunTemplates(binding);
 	for (const segment of segments(withoutHeredocs(text))) {
 		const call = verifiedCall(words(segment));
 		if (call !== null) {
-			if (matchesTemplate(call.command, templates)) continue;
+			if (matchesTemplate(call.matched, templates)) continue;
 			return `Blocked: "${call.command}" matches no check or test kind run the project declares, so run-state records nothing for it. Run the exact declared command through the wrapper: ${WRAPPER_SHAPE}`;
 		}
-		const candidates = [words(segment), ...expand(segment)].map((argv) => argv.join(' '));
+		const candidates = [words(segment), ...expand(segment)].map(joinArgv);
 		const declared = candidates.some((candidate) => matchesTemplate(candidate, templates));
 		if (!declared && matchesTemplate(candidates[0], soloRuns)) continue;
 		if (declared || candidates.some(matchesVerificationPattern)) {
-			return `Blocked: "${segment.trim()}" is a verification command, so it runs through the wrapper that records its result for the run: ${WRAPPER_SHAPE}`;
+			return `Blocked: "${segment.trim()}" is a verification command, so it runs through the wrapper that records its result for the run: ${WRAPPER_SHAPE}${soloHint(candidates[0], soloRuns)}`;
 		}
 	}
 	return null;

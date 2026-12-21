@@ -3151,6 +3151,51 @@ test('require-verify-wrapper Repro F4 should match a kind run with an optional g
 	assert.equal(refused.code, BLOCK, 'a chained command matches no template');
 });
 
+const EVIDENCE_KIND = {
+	id: 'web-evidence',
+	files: ['apps/web/e2e/**'],
+	run: 'pnpm --filter web e2e:evidence <file>…',
+	in_session: true,
+	captures: true,
+	checks: [],
+};
+
+test('require-verify-wrapper Repro F8 should allow a wrapped kind run with trailing redirections and keep refusing a substituted command', () => {
+	const directory = wrapperProject({ kinds: [EVIDENCE_KIND] });
+	const base = `${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence apps/web/e2e/a.evidence.test.ts`;
+	for (const redirection of [
+		'> .agent-runs/verify_x_final1_web.log 2>&1',
+		'>> .agent-runs/x.log',
+		'2> .agent-runs/x.err',
+		'>.agent-runs/x.log 2>&1',
+	]) {
+		const result = runWrapper(`${base} ${redirection}`, directory, {});
+		assert.equal(result.code, ALLOW, `${redirection}: exit 0, stderr: ${result.stderr}`);
+	}
+	for (const tail of ['$(rm -rf x)', '`rm -rf x`', '> x $(rm -rf x)']) {
+		const result = runWrapper(`${base} ${tail}`, directory, {});
+		assert.equal(result.code, BLOCK, `${tail}: exit 2`);
+	}
+});
+
+test('require-verify-wrapper Repro F9 should allow a quoted file path holding brackets or parentheses and keep refusing an unquoted glob', () => {
+	const directory = wrapperProject({ kinds: [EVIDENCE_KIND] });
+	const base = `${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence`;
+	for (const file of ["'apps/web/app/[id]/a.evidence.test.ts'", "'apps/web/app/(group)/a.evidence.test.ts'"]) {
+		const result = runWrapper(`${base} ${file}`, directory, {});
+		assert.equal(result.code, ALLOW, `${file}: exit 0, stderr: ${result.stderr}`);
+	}
+	const glob = runWrapper(`${base} apps/web/e2e/*.test.ts`, directory, {});
+	assert.equal(glob.code, BLOCK, 'an unquoted glob stays refused');
+});
+
+test('require-verify-wrapper names the scoped unit run shape when it refuses a command that looks like one', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	const result = runWrapper('pnpm --filter api test', directory, {});
+	assert.equal(result.code, BLOCK);
+	assert.ok(result.stderr.includes('pnpm --filter <pkg> exec vitest run <file>'), result.stderr);
+});
+
 test('require-verify-wrapper fails closed when node is missing or the stdin is malformed', () => {
 	const directory = wrapperProject();
 	const missingNode = spawnSync('/bin/bash', [join(hooksDir, WRAPPER_HOOK)], {

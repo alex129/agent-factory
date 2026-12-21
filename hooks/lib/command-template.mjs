@@ -94,6 +94,24 @@ function matchFrom(elements, argv, position, captures) {
 
 export const matchTemplate = (template, argv, lenient = false) => matchFrom(parseTemplate(template, lenient), argv, 0, { files: [] });
 
+const SPECIAL_WORD = /[*?[\]{}~&;|<>`$()'"\\]/;
+const GLUED_REDIRECTION = /^(?:\d*|&)>>?(?:&\d+-?|[^&<>].*)$/;
+const BARE_REDIRECTION = /^(?:\d*|&)>>?$/;
+
+const quoteWord = (word) => (word === '' || (!/\s/.test(word) && SPECIAL_WORD.test(word)) ? `'${word.replaceAll("'", "'\\''")}'` : word);
+
+export const joinArgv = (argv) => argv.map(quoteWord).join(' ');
+
+export function withoutTrailingRedirections(argv) {
+	const kept = [...argv];
+	for (;;) {
+		const last = kept.at(-1);
+		if (last !== undefined && GLUED_REDIRECTION.test(last)) kept.pop();
+		else if (kept.length > 1 && BARE_REDIRECTION.test(kept.at(-2))) kept.length -= 2;
+		else return kept;
+	}
+}
+
 export function singleSimpleCommand(command) {
 	if (UNQUOTED_GLOB.test(command.replace(QUOTED_TEXT, ''))) return undefined;
 	const parts = segments(withoutHeredocs(command));

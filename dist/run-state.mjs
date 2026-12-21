@@ -208,6 +208,9 @@ function matchFrom(elements, argv, position, captures) {
   return matched ? matchFrom(rest, argv, position + 1, { ...captures, ...matched.groups }) : void 0;
 }
 var matchTemplate = (template, argv, lenient = false) => matchFrom(parseTemplate(template, lenient), argv, 0, { files: [] });
+var SPECIAL_WORD = /[*?[\]{}~&;|<>`$()'"\\]/;
+var quoteWord = (word) => word === "" || !/\s/.test(word) && SPECIAL_WORD.test(word) ? `'${word.replaceAll("'", "'\\''")}'` : word;
+var joinArgv = (argv) => argv.map(quoteWord).join(" ");
 function singleSimpleCommand(command) {
   if (UNQUOTED_GLOB.test(command.replace(QUOTED_TEXT, ""))) return void 0;
   const parts = segments(withoutHeredocs(command));
@@ -434,7 +437,7 @@ function verify(args, { cwd }) {
   if (kind !== "gate" && kind !== "final" || separator !== 1 || separator === args.length - 1) {
     throw new Refusal("verify needs <gate|final> -- <command>");
   }
-  const command = args.slice(separator + 1).join(" ");
+  const command = joinArgv(args.slice(separator + 1));
   if (!matchesTemplate(command, declaredTemplates(readBinding(cwd), kind))) {
     throw new Refusal(`"${command}" matches no ${kind === "final" ? "test kind run" : "environment or test kind check"} the project declares`);
   }

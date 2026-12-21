@@ -1,4 +1,4 @@
-import { matchesCommandTemplate } from './command-template.mjs';
+import { joinArgv, matchesCommandTemplate, withoutTrailingRedirections } from './command-template.mjs';
 import { baseName } from './shell-unwrap.mjs';
 
 export const matchesTemplate = matchesCommandTemplate;
@@ -22,5 +22,6 @@ export function verifiedCall(argv) {
 	if (baseName(argv[0]) !== 'node' || baseName(argv[1] ?? '') !== 'run-state.mjs' || argv[2] !== 'verify') return null;
 	const separator = argv.indexOf('--', 3);
 	if (separator < 0) return null;
-	return { command: argv.slice(separator + 1).join(' ') };
+	const command = argv.slice(separator + 1);
+	return { command: command.join(' '), matched: joinArgv(withoutTrailingRedirections(command)) };
 }

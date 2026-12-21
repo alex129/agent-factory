@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { joinArgv } from '../hooks/lib/command-template.mjs';
 import { declaredTemplates, matchesTemplate } from '../hooks/lib/verify-wrapper.mjs';
 
 const PHASES = ['plan', 'implement', 'verify', 'review', 'deliver', 'ci'];
@@ -228,7 +229,7 @@ export function verify(args, { cwd }) {
 	if ((kind !== 'gate' && kind !== 'final') || separator !== 1 || separator === args.length - 1) {
 		throw new Refusal('verify needs <gate|final> -- <command>');
 	}
-	const command = args.slice(separator + 1).join(' ');
+	const command = joinArgv(args.slice(separator + 1));
 	if (!matchesTemplate(command, declaredTemplates(readBinding(cwd), kind))) {
 		throw new Refusal(`"${command}" matches no ${kind === 'final' ? 'test kind run' : 'environment or test kind check'} the project declares`);
 	}

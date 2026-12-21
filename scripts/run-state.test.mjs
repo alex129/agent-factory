@@ -1211,6 +1211,21 @@ describe('verify op', () => {
 		assert.equal(existsSync(marker), false, 'an undeclared command is never run');
 	});
 
+	test('should accept a quoted file path holding brackets for a file placeholder and keep refusing an unquoted glob', () => {
+		const root = gitProject('feature-x', ['issue FRE-58']);
+		mkdirSync(join(root, '.agent-factory'), { recursive: true });
+		writeFileSync(join(root, '.agent-factory', 'binding.json'), JSON.stringify({ tests: { kinds: [{ id: 'k', run: 'echo <file>…', checks: [] }] } }));
+
+		const quoted = run(root, 'verify', 'final', '--', 'echo', 'apps/web/app/[id]/a.evidence.test.ts');
+		const parenthesised = run(root, 'verify', 'final', '--', 'echo', 'apps/web/app/(group)/a.evidence.test.ts');
+
+		assert.equal(quoted.code, 0, quoted.stderr);
+		assert.equal(parenthesised.code, 0, parenthesised.stderr);
+		assert.equal(verifyLines(root).length, 2);
+		const glob = run(root, 'verify', 'final', '--', 'echo apps/web/*.ts');
+		assert.equal(glob.code, 1, 'an unquoted glob stays refused');
+	});
+
 	test('should change the tree when a tracked file is edited and when an untracked file is added', () => {
 		const root = verified();
 		writeFileSync(join(root, 'tracked.txt'), 'one\n');
