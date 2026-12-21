@@ -1,0 +1,798 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { after, describe, test } from 'node:test';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { createProjectWithoutCore, createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
+import { main as runState } from './run-state.mjs';
+
+const SCRIPT = join(PACKAGE_DIR, 'scripts', 'orchestrate.mjs');
+const NOW = () => new Date('2026-03-04T05:06:07Z');
+const STEP_FRAGMENTS = [
+	'plan',
+	'decide-developer',
+	'verify-fail',
+	'decide-findings',
+	'blast-radius',
+	'summary',
+	'deliver',
+	'design',
+	'migrations',
+	'epic',
+	'pr-events',
+];
+const LAUNCH_TEMPLATES = [
+	'cycle',
+	'fix',
+	'fix-tests',
+	'verify-runner',
+	'reviewer',
+	'reviewer-security',
+	'design-reviewer',
+	'finding-verifier',
+	'revert-planner',
+	'deliverer',
+	'final-run',
+];
+const EXISTING = 'apps/api/src/orders/legacy.ts';
+const PRODUCTION = 'apps/api/src/orders/total.ts';
+const RED_FILE = 'apps/api/src/orders/total.test.ts';
+const OTHER_RED_FILE = 'apps/api/src/orders/tax.test.ts';
+const LOCK = '.agent-runs/red-lock_backend.md';
+
+after(() => disposeFixtureProjects());
+
+function write(root, path, text) {
+	mkdirSync(dirname(join(root, path)), { recursive: true });
+	writeFileSync(join(root, path), text);
+}
+
+function read(root, path) {
+	return existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '';
+}
+
+function git(root, ...args) {
+	const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+	assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+	return result.stdout.trim();
+}
+
+function createModes() {
+	const modes = createTempDir('af-modes');
+	for (const name of STEP_FRAGMENTS) write(modes, `orchestrator/steps/${name}.md`, `FRAGMENT ${name}\n`);
+	for (const name of LAUNCH_TEMPLATES) {
+		const start = name === 'cycle' ? 'Start: <<start>>\n' : '';
+		write(modes, `orchestrator/launch/${name}.md`, `TEMPLATE ${name}\nReport: <<report>>\nDigest: <<digest>>\n${start}`);
+	}
+	return modes;
+}
+
+function editBinding(root, edit) {
+	const file = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(file, 'utf8'));
+	edit(binding);
+	writeFileSync(file, stringifyYaml(binding, { lineWidth: 0 }));
+}
+
+function backendEntry(overrides = {}) {
+	return {
+		env: 'backend',
+		exempt: false,
+		red: ['total test'],
+		green: [{ tasks: ['total'], risk: 'normal' }],
+		close: [],
+		ui: false,
+		skills: [],
+		docSections: [],
+		...overrides,
+	};
+}
+
+function planOf({ envs = [backendEntry()], environments } = {}) {
+	return {
+		issue: 'EVAL-1',
+		size: 'S',
+		environments: environments ?? envs.map((entry) => entry.env),
+		entries: [{ id: 'EVAL-1', title: 'Order total', type: 'feat', scope: 'orders', summary: 'order total', envs }],
+	};
+}
+
+function writePlan(root, plan) {
+	const text = typeof plan === 'string' ? plan : JSON.stringify(plan, null, 2);
+	write(root, '.agent-runs/plan_none.md', `# Plan\n\n\`\`\`json plan\n${text}\n\`\`\`\n`);
+}
+
+function createRun({ plan = planOf(), binding, environments = ['backend'] } = {}) {
+	const root = createProjectWithoutCore();
+	if (binding) editBinding(root, binding);
+	git(root, 'config', 'user.email', 'test@example.com');
+	git(root, 'config', 'user.name', 'Test');
+	git(root, 'config', 'commit.gpgsign', 'false');
+	write(root, '.gitignore', `${read(root, '.gitignore')}\n.agent-runs/\n`);
+	write(root, EXISTING, 'export function legacyTotal() {\n\treturn 0;\n}\n');
+	git(root, 'add', '-A');
+	git(root, 'commit', '--quiet', '-m', 'base');
+	git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+	git(root, 'checkout', '--quiet', '-b', 'eval-1');
+	const result = runState(
+		[
+			'init',
+			'issue=EVAL-1',
+			'size=S',
+			`environments=${environments.join(',')}`,
+			'context=unattended',
+			`harnessVersion=${git(root, 'rev-parse', '--short', 'HEAD')}`,
+		],
+		{ cwd: root, now: NOW },
+	);
+	assert.equal(result.code, 0, result.stderr);
+	for (const environment of environments) write(root, `.agent-runs/digest_none_${environment}.md`, `## Intent\n${environment}\n`);
+	if (plan !== null) writePlan(root, plan);
+	return { root, modes: createModes() };
+}
+
+function orchestrate(run, ...args) {
+	const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: run.root, encoding: 'utf8' });
+	return { code: result.status, stdout: result.stdout, stderr: result.stderr, all: `${result.stdout}\n${result.stderr}` };
+}
+
+const next = (run) => orchestrate(run, 'next', '--modes', run.modes);
+
+const panel = (run, change, round, base) =>
+	orchestrate(run, 'panel', '--change', change, '--round', String(round), '--base', base, '--modes', run.modes);
+
+function okNext(run) {
+	const result = next(run);
+	assert.equal(result.code, 0, result.stderr);
+	return result;
+}
+
+function launchesOf(stdout) {
+	return [...stdout.matchAll(/^Launch: (\S+) (\S+)/gm)].map(([, role, file]) => ({
+		role,
+		file,
+		name: file.replace(/^.*launch_(.*)\.md$/, '$1'),
+	}));
+}
+
+const rolesOf = (stdout) => launchesOf(stdout).map((launch) => launch.role);
+
+function launchOf(result, role) {
+	const launch = launchesOf(result.stdout).find((entry) => entry.role === role);
+	assert.ok(launch, `no Launch line for ${role}: ${result.all}`);
+	return launch;
+}
+
+function reportOf(run, launch) {
+	const path = read(run.root, launch.file).match(/^Report: (\S+)/m)?.[1];
+	assert.ok(path, `${launch.file} names no report`);
+	return path;
+}
+
+const metricsOf = (run) => read(run.root, '.agent-runs/metrics_none.md').split('\n').filter(Boolean);
+
+function appendMetrics(run, ...lines) {
+	const file = join(run.root, '.agent-runs', 'metrics_none.md');
+	writeFileSync(file, `${readFileSync(file, 'utf8').replace(/\n*$/, '')}\n${lines.join('\n')}\n`);
+}
+
+function cycleReport({ status = 'done', created = [PRODUCTION], disputed = 'None', issues = 'None' } = {}) {
+	return [
+		`Status: ${status}`,
+		'',
+		'## Report: none cycle EVAL-1',
+		'',
+		'### Files',
+		`- Created: ${created.join(', ')}`,
+		'- Modified: None',
+		'',
+		'### Disputed tests',
+		disputed,
+		'',
+		'### Issues',
+		issues,
+		'',
+	].join('\n');
+}
+
+function commitRed(run, files = [RED_FILE]) {
+	for (const file of files) write(run.root, file, 'export const red = 1;\n');
+	git(run.root, 'add', '--', ...files);
+	git(run.root, 'commit', '--quiet', '-m', 'test(orders): order total — red (EVAL-1)');
+	appendMetrics(run, `batch red ${git(run.root, 'rev-parse', 'HEAD')}`);
+	write(run.root, LOCK, `${files.join('\n')}\n`);
+}
+
+function startCycle(options) {
+	const run = createRun(options);
+	const launch = launchOf(okNext(run), 'developer');
+	return { run, launch };
+}
+
+function cycleDone(options) {
+	const { run, launch } = startCycle(options);
+	commitRed(run);
+	write(run.root, PRODUCTION, 'export const total = 1;\n');
+	write(run.root, reportOf(run, launch), cycleReport());
+	return { run, result: okNext(run) };
+}
+
+function worktreeTree(run) {
+	const directory = createTempDir('af-index');
+	const index = join(directory, 'index');
+	copyFileSync(resolve(run.root, git(run.root, 'rev-parse', '--git-path', 'index')), index);
+	const env = { ...process.env, GIT_INDEX_FILE: index };
+	const withIndex = (...args) => spawnSync('git', args, { cwd: run.root, env, encoding: 'utf8' }).stdout.trim();
+	withIndex('add', '-A');
+	withIndex('rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.agent-runs');
+	return withIndex('write-tree');
+}
+
+function verifyReport(run, launch, outcome) {
+	const tests = outcome === 'PASS' ? '' : '\n```text\nFAIL apps/api/src/orders/total.test.ts > should total\n```\n';
+	write(
+		run.root,
+		reportOf(run, launch),
+		`Status: done\n\n## Verify-Runner Report: none run 1\n\n### Commands\n| Command | Result | Output tail |\n|---|---|---|\n| \`pnpm test\` | ${outcome} | see below |\n${tests}`,
+	);
+	appendMetrics(run, `verify gate ${outcome} ${worktreeTree(run)} pnpm test`);
+}
+
+function verified(outcome, options) {
+	const { run, result } = cycleDone(options);
+	const launch = launchOf(result, 'verify-runner');
+	verifyReport(run, launch, outcome);
+	return { run, result: okNext(run) };
+}
+
+function finding(severity, overrides = {}) {
+	return {
+		severity,
+		category: 'Correctness',
+		file: PRODUCTION,
+		line: 1,
+		claim: 'the total ignores the tax of the order',
+		evidence: 'total.ts returns a constant',
+		rule: null,
+		repro: null,
+		prior: null,
+		reopens: null,
+		...overrides,
+	};
+}
+
+function reviewReport(findings = []) {
+	return `Status: done\n\n## Review\n\n\`\`\`json findings\n${JSON.stringify(findings)}\n\`\`\`\n`;
+}
+
+function reviewed(findings, options) {
+	const { run, result } = verified('PASS', options);
+	const launch = launchOf(result, 'reviewer');
+	write(run.root, reportOf(run, launch), reviewReport(findings));
+	return { run, result: okNext(run) };
+}
+
+function changesRequested() {
+	const { run, result } = reviewed([finding('CRITICAL')]);
+	const verifier = launchOf(result, 'finding-verifier');
+	write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+	return { run, result: okNext(run) };
+}
+
+describe('next: plan and first launch', () => {
+	test('should print the plan step with its fragment and no launch when the run has no plan', () => {
+		const run = createRun({ plan: null });
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /^Step: \S+ — .+$/m);
+		assert.match(result.stdout, /^FRAGMENT plan$/m);
+		assert.match(result.stdout, /^Then: node \.agent-factory\/bin\/orchestrate\.mjs next --modes /m);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+
+	test('should launch the cycle developer and record the milestones when the plan exists', () => {
+		const run = createRun();
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+		const launch = launchOf(result, 'developer');
+		assert.equal(launch.file, `.agent-runs/launch_${launch.name}.md`);
+		assert.match(read(run.root, launch.file), /^Report: \.agent-runs\/dev_none_cycle\.md$/m);
+		assert.match(read(run.root, launch.file), /^Digest: \.agent-runs\/digest_none_backend\.md$/m);
+		assert.match(read(run.root, launch.file), /^Start: contract$/m);
+		assert.doesNotMatch(result.stdout, /FRAGMENT/);
+		assert.ok(metricsOf(run).includes(`launch ${launch.name} 1`), metricsOf(run).join('\n'));
+		for (const line of [/^plan end /, /^implement start /])
+			assert.ok(
+				metricsOf(run).some((entry) => line.test(entry)),
+				`${line}`,
+			);
+	});
+
+	test('should print the same block when two copies of the same run directory take the next step', () => {
+		const run = createRun();
+		const twin = { root: createTempDir('af-twin'), modes: run.modes };
+		cpSync(run.root, twin.root, { recursive: true });
+
+		const first = next(run);
+		const second = next(twin);
+
+		assert.equal(first.code, 0, first.stderr);
+		assert.deepEqual(rolesOf(first.stdout), ['developer']);
+		assert.equal(second.stdout, first.stdout);
+	});
+
+	test('should print a launch again as attempt 2 and then stop when the sub-agent leaves no report', () => {
+		const { run, launch } = startCycle();
+		write(run.root, reportOf(run, launch), cycleReport({ status: 'in progress' }));
+
+		const second = next(run);
+		const third = next(run);
+
+		assert.equal(launchOf(second, 'developer').name, launch.name);
+		assert.ok(metricsOf(run).includes(`launch ${launch.name} 2`), metricsOf(run).join('\n'));
+		assert.match(third.all, /sub-agent failed again/i);
+		assert.deepEqual(rolesOf(third.stdout), []);
+	});
+
+	const refusals = [
+		['an unknown environment', planOf({ envs: [backendEntry({ env: 'moon' })] }), /moon/],
+		['an entry with no environment', planOf({ envs: [], environments: ['backend'] }), /no env/i],
+		['a green batch with no task', planOf({ envs: [backendEntry({ green: [{ tasks: [], risk: 'normal' }] })] }), /no task/i],
+		['another risk value', planOf({ envs: [backendEntry({ green: [{ tasks: ['total'], risk: 'medium' }] })] }), /medium/],
+		['a plan block that is not JSON', '{ nope', /plan_none\.md/],
+	];
+	for (const [name, plan, cause] of refusals) {
+		test(`should exit 1 naming the cause and launch nothing when the plan has ${name}`, () => {
+			const run = createRun({ plan });
+
+			const result = next(run);
+
+			assert.equal(result.code, 1);
+			assert.match(result.stderr, cause);
+			assert.match(result.stderr, /plan_none\.md/);
+			assert.deepEqual(rolesOf(result.stdout), []);
+		});
+	}
+});
+
+describe('next: developer replies', () => {
+	test('should delete the lock, commit the reported files as green and launch the verify-runner when the cycle is done', () => {
+		const { run, result } = cycleDone();
+
+		assert.equal(existsSync(join(run.root, LOCK)), false);
+		assert.equal(git(run.root, 'log', '-1', '--format=%s'), 'feat(orders): order total — green (EVAL-1)');
+		assert.equal(git(run.root, 'show', '--name-only', '--format=', 'HEAD'), PRODUCTION);
+		assert.ok(metricsOf(run).includes(`batch green ${git(run.root, 'rev-parse', 'HEAD')}`), metricsOf(run).join('\n'));
+		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
+		assert.match(result.stdout, /^Run: git push /m);
+	});
+
+	test('should commit an exempt entry as contract when its cycle is done', () => {
+		const exempt = backendEntry({ exempt: true, red: [] });
+		const { run, launch } = startCycle({ plan: planOf({ envs: [exempt] }) });
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, reportOf(run, launch), cycleReport());
+
+		okNext(run);
+
+		assert.ok(metricsOf(run).includes(`batch contract ${git(run.root, 'rev-parse', 'HEAD')}`), metricsOf(run).join('\n'));
+		assert.equal(git(run.root, 'log', '-1', '--format=%s'), 'feat(orders): order total — contract (EVAL-1)');
+	});
+
+	const decisions = [
+		['blocked', cycleReport({ status: 'blocked', issues: 'the task contradicts the spec' })],
+		['reporting a design deviation', cycleReport({ issues: 'Design deviation: home · empty — no icon' })],
+	];
+	for (const [name, report] of decisions) {
+		test(`should print the developer decision step and no launch when the developer is ${name}`, () => {
+			const { run, launch } = startCycle();
+			commitRed(run);
+			write(run.root, PRODUCTION, 'export const total = 1;\n');
+			write(run.root, reportOf(run, launch), report);
+
+			const result = next(run);
+
+			assert.equal(result.code, 0, result.stderr);
+			assert.match(result.stdout, /^FRAGMENT decide-developer$/m);
+			assert.deepEqual(rolesOf(result.stdout), []);
+		});
+	}
+
+	test('should print the developer decision step when the developer left an intent and no report', () => {
+		const risky = backendEntry({ green: [{ tasks: ['total'], risk: 'high' }] });
+		const { run } = startCycle({ plan: planOf({ envs: [risky] }) });
+		write(run.root, '.agent-runs/intent_none_batch1.md', 'Status: done\n\nI plan to change the contract.\n');
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /^FRAGMENT decide-developer$/m);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+
+	test('should rewrite the lock without the disputed file and continue the developer when the answer upholds the dispute', () => {
+		const { run, launch } = startCycle();
+		commitRed(run, [RED_FILE, OTHER_RED_FILE]);
+		const disputed = `Disputed test: ${RED_FILE} › should total — asserts no task`;
+		write(run.root, reportOf(run, launch), cycleReport({ status: 'blocked', disputed }));
+		assert.match(okNext(run).stdout, /^FRAGMENT decide-developer$/m);
+		write(run.root, `.agent-runs/answer_${launch.name}.md`, `Upheld: ${RED_FILE}\n`);
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(read(run.root, LOCK).split('\n').filter(Boolean), [OTHER_RED_FILE]);
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+	});
+
+	test('should relaunch the cycle at the first green step when the red commit and the lock exist and no report does', () => {
+		const { run, launch } = startCycle();
+		commitRed(run);
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(read(run.root, launchOf(result, 'developer').file), /^Start: green step 1$/m);
+		assert.ok(metricsOf(run).includes(`launch ${launch.name} 2`), metricsOf(run).join('\n'));
+	});
+});
+
+describe('next: verification and blast radius', () => {
+	test('should append the consumers to the digest and launch the panel with no fragment when nothing is deleted and there is no graph', () => {
+		const { run, result } = verified('PASS');
+
+		assert.match(read(run.root, '.agent-runs/digest_none_backend.md'), /^## Location knowledge \(step 7\.8\)$/m);
+		assert.doesNotMatch(result.stdout, /FRAGMENT/);
+		assert.deepEqual(rolesOf(result.stdout), ['reviewer']);
+		for (const line of [/^verify end /, /^review start /, /^round 1 first start /])
+			assert.ok(
+				metricsOf(run).some((entry) => line.test(entry)),
+				`${line}`,
+			);
+	});
+
+	test('should print the blast radius step after appending the consumers when the binding has a graph', () => {
+		const { run, result } = verified('PASS', {
+			binding: (binding) => {
+				binding.graph = { setup: 'true' };
+			},
+		});
+
+		assert.match(read(run.root, '.agent-runs/digest_none_backend.md'), /^## Location knowledge \(step 7\.8\)$/m);
+		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
+	});
+
+	test('should print the blast radius step when the block deletes a symbol', () => {
+		const { run, launch } = startCycle();
+		commitRed(run);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		rmSync(join(run.root, EXISTING));
+		write(run.root, reportOf(run, launch), cycleReport().replace('- Modified: None', `- Modified: ${EXISTING}`));
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
+	});
+
+	test('should launch a fix-tests developer and count the failure when the verification fails the first time', () => {
+		const { run, result } = verified('FAIL');
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+		assert.match(read(run.root, launchesOf(result.stdout)[0].file), /^TEMPLATE fix-tests$/m);
+		assert.ok(metricsOf(run).includes('verificationFailures 1'), metricsOf(run).join('\n'));
+	});
+
+	test('should print the verify failure step and launch no developer when the retry fails again', () => {
+		const { run, result } = verified('FAIL');
+		const fix = launchOf(result, 'developer');
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		write(run.root, reportOf(run, fix), cycleReport({ created: ['None'] }).replace('- Modified: None', `- Modified: ${PRODUCTION}`));
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'FAIL');
+
+		const again = next(run);
+
+		assert.match(again.all, /FRAGMENT verify-fail/);
+		assert.deepEqual(rolesOf(again.stdout), []);
+	});
+});
+
+describe('next: panel verdict and result', () => {
+	test('should print the summary step when the round is approved', () => {
+		const { result } = reviewed([]);
+
+		assert.match(result.stdout, /^FRAGMENT summary$/m);
+	});
+
+	test('should write the result and record end approved when the summary is written', () => {
+		const { run } = reviewed([]);
+		write(run.root, '.agent-runs/summary_none.md', '## Summary\n**What:** order total\n');
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(read(run.root, '.agent-runs/result_none.md'), /order total/);
+		assert.ok(metricsOf(run).includes('end approved'), metricsOf(run).join('\n'));
+	});
+
+	test('should print the findings decision step when the verdict requests changes', () => {
+		const { result } = changesRequested();
+
+		assert.match(result.stdout, /^FRAGMENT decide-findings$/m);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+
+	test('should launch a fix developer and count the round when the fix list is written', () => {
+		const { run } = changesRequested();
+		write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n');
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+		assert.ok(metricsOf(run).includes('fixRounds 1'), metricsOf(run).join('\n'));
+	});
+
+	test('should stop when the fix list of a round that requests changes is empty', () => {
+		const { run } = changesRequested();
+		write(run.root, '.agent-runs/fixlist_r1.md', '');
+
+		const result = next(run);
+
+		assert.match(result.all, /empty fix list/i);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+});
+
+const WEB_FILE = 'apps/web/src/total.ts';
+
+function panelRun({ files = [PRODUCTION], binding, design = 0 } = {}) {
+	const environments = ['backend', 'web'];
+	const run = createRun({ plan: null, binding, environments });
+	const base = git(run.root, 'rev-parse', 'HEAD');
+	for (const file of files) write(run.root, file, 'export const total = 1;\n');
+	git(run.root, 'add', '-A');
+	git(run.root, 'commit', '--quiet', '-m', 'change');
+	if (design > 0) {
+		const boards = Array.from({ length: design }, (_, index) => `- screen-${index + 1}.png`);
+		write(run.root, '.agent-runs/design_none/index.md', `${boards.join('\n')}\n`);
+	}
+	return { run, base };
+}
+
+function reportsFor(run, stdout, findings = []) {
+	for (const launch of launchesOf(stdout)) write(run.root, reportOf(run, launch), reviewReport(findings));
+}
+
+describe('panel', () => {
+	test('should launch one reviewer per touched environment and the security lens when a security environment is touched', () => {
+		const { run, base } = panelRun({
+			files: [PRODUCTION, WEB_FILE],
+			binding: (binding) => {
+				binding.environments.find((environment) => environment.id === 'backend').security_review = true;
+			},
+		});
+
+		const result = panel(run, 'none', 1, base);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(rolesOf(result.stdout).sort(), ['reviewer', 'reviewer', 'reviewer-security']);
+		const reports = launchesOf(result.stdout).map((launch) => reportOf(run, launch));
+		assert.deepEqual(reports.sort(), [
+			'.agent-runs/review_none_r1_reviewer_backend.md',
+			'.agent-runs/review_none_r1_reviewer_web.md',
+			'.agent-runs/review_none_r1_security.md',
+		]);
+	});
+
+	test('should launch one design reviewer per group of six artboards when a UI environment has a design pack', () => {
+		const { run, base } = panelRun({ files: [WEB_FILE], design: 7 });
+
+		const result = panel(run, 'none', 1, base);
+
+		assert.equal(result.code, 0, result.stderr);
+		const reports = launchesOf(result.stdout).map((launch) => reportOf(run, launch));
+		assert.deepEqual(reports.sort(), [
+			'.agent-runs/review_none_r1_design_web-g1.md',
+			'.agent-runs/review_none_r1_design_web-g2.md',
+			'.agent-runs/review_none_r1_reviewer_web.md',
+		]);
+	});
+
+	test('should consolidate and print the approved verdict when every report has no finding', () => {
+		const { run, base } = panelRun();
+		const launched = panel(run, 'none', 1, base);
+		assert.equal(launched.code, 0, launched.stderr);
+		reportsFor(run, launched.stdout);
+
+		const result = panel(run, 'none', 1, base);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /Verdict: APPROVED/);
+		assert.match(read(run.root, '.agent-runs/review_none.md'), /### Verdict: APPROVED/);
+	});
+
+	test('should launch the finding verifier and finalize after its report when a finding needs verification', () => {
+		const { run, base } = panelRun();
+		reportsFor(run, panel(run, 'none', 1, base).stdout, [finding('CRITICAL')]);
+
+		const checked = panel(run, 'none', 1, base);
+
+		const verifier = launchOf(checked, 'finding-verifier');
+		write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+		const finalized = panel(run, 'none', 1, base);
+		assert.equal(finalized.code, 0, finalized.stderr);
+		assert.match(finalized.stdout, /Verdict: CHANGES_REQUESTED/);
+	});
+
+	test('should relaunch only the reviewer of the environment holding an open finding when it is a re-review', () => {
+		const { run, base } = panelRun({ files: [PRODUCTION, WEB_FILE] });
+		for (const launch of launchesOf(panel(run, 'none', 1, base).stdout)) {
+			const report = reportOf(run, launch);
+			write(run.root, report, reviewReport(report.endsWith('_backend.md') ? [finding('CRITICAL')] : []));
+		}
+		const verifier = launchOf(panel(run, 'none', 1, base), 'finding-verifier');
+		write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+		assert.match(panel(run, 'none', 1, base).stdout, /CHANGES_REQUESTED/);
+		const snapshot = git(run.root, 'rev-parse', 'HEAD');
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+
+		const result = panel(run, 'none', 2, snapshot);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(
+			launchesOf(result.stdout).map((launch) => reportOf(run, launch)),
+			['.agent-runs/review_none_r2_reviewer_backend.md'],
+		);
+	});
+
+	test('should keep the launch record of a PR review in its own file and reach the verdict without a metrics file', () => {
+		const { run, base } = panelRun();
+		rmSync(join(run.root, '.agent-runs', 'metrics_none.md'));
+		write(run.root, '.agent-runs/digest_pr-7_backend.md', '## Intent\nbackend\n');
+
+		const launched = panel(run, 'pr-7', 1, base);
+
+		assert.equal(launched.code, 0, launched.stderr);
+		const [launch] = launchesOf(launched.stdout);
+		assert.ok(read(run.root, '.agent-runs/review_pr-7_r1_launches.md').split('\n').includes(`launch ${launch.name} 1`));
+		assert.equal(existsSync(join(run.root, '.agent-runs', 'metrics_none.md')), false);
+		reportsFor(run, launched.stdout, [finding('CRITICAL')]);
+		const verifier = launchOf(panel(run, 'pr-7', 1, base), 'finding-verifier');
+		write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"REFUTED","reason":"covered"}]\n```\n');
+		assert.match(panel(run, 'pr-7', 1, base).stdout, /Verdict: APPROVED/);
+	});
+
+	test('should print a panel launch again as attempt 2 and then stop when the reviewer leaves no report', () => {
+		const { run, base } = panelRun();
+		const [first] = launchesOf(panel(run, 'none', 1, base).stdout);
+
+		const second = panel(run, 'none', 1, base);
+		const third = panel(run, 'none', 1, base);
+
+		assert.ok(first, 'the first panel call prints a launch');
+		assert.equal(launchOf(second, 'reviewer').name, first.name);
+		assert.ok(metricsOf(run).includes(`launch ${first.name} 2`), metricsOf(run).join('\n'));
+		assert.match(third.all, /sub-agent failed again/i);
+		assert.deepEqual(rolesOf(third.stdout), []);
+	});
+});
+
+const red = (run, ...args) => orchestrate(run, 'red', ...args);
+const RED_ARGS = ['backend', '--contract', PRODUCTION, '--red', RED_FILE];
+
+function redRun(options) {
+	const run = createRun(options);
+	write(run.root, PRODUCTION, "export function total() {\n\tthrow new Error('not implemented: total');\n}\n");
+	write(run.root, RED_FILE, 'export const red = 1;\n');
+	return run;
+}
+
+function installHook(run, body) {
+	const file = join(run.root, '.git', 'hooks', 'pre-commit');
+	writeFileSync(file, `#!/bin/sh\n${body}\n`);
+	chmodSync(file, 0o755);
+}
+
+const committedIn = (run) => git(run.root, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort();
+
+describe('red', () => {
+	test('should commit exactly the listed paths, record batch red and lock only the red files', () => {
+		const run = redRun();
+		write(run.root, EXISTING, 'export function legacyTotal() {\n\treturn 1;\n}\n');
+
+		const result = red(run, ...RED_ARGS);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(git(run.root, 'log', '-1', '--format=%s'), 'feat(orders): order total — red (EVAL-1)');
+		assert.deepEqual(committedIn(run), [RED_FILE, PRODUCTION].sort());
+		assert.match(git(run.root, 'status', '--short'), new RegExp(EXISTING));
+		assert.ok(metricsOf(run).includes(`batch red ${git(run.root, 'rev-parse', 'HEAD')}`), metricsOf(run).join('\n'));
+		assert.deepEqual(read(run.root, LOCK).split('\n').filter(Boolean), [RED_FILE]);
+		assert.equal(existsSync(join(run.root, '.agent-runs', 'commit.lock')), false);
+	});
+
+	test('should keep what a pre-commit hook stages in the red commit when the commit takes no pathspec', () => {
+		const run = redRun();
+		installHook(run, 'echo generated >> gen.txt\ngit add gen.txt');
+
+		const result = red(run, ...RED_ARGS);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(committedIn(run), [RED_FILE, 'gen.txt', PRODUCTION].sort());
+		assert.equal(git(run.root, 'status', '--short'), '');
+	});
+
+	test('should exit non-zero with the hook output and write no lock or batch line when the pre-commit hook rejects', () => {
+		const run = redRun();
+		installHook(run, 'echo lint-says-no >&2\nexit 1');
+
+		const result = red(run, ...RED_ARGS);
+
+		assert.notEqual(result.code, 0);
+		assert.match(result.all, /lint-says-no/);
+		assert.equal(existsSync(join(run.root, LOCK)), false);
+		assert.equal(
+			metricsOf(run).some((line) => line.startsWith('batch red')),
+			false,
+		);
+		assert.equal(existsSync(join(run.root, '.agent-runs', 'commit.lock')), false);
+	});
+
+	test('should wait for the commit mutex and commit when the other holder releases it', async () => {
+		const run = redRun();
+		const mutex = join(run.root, '.agent-runs', 'commit.lock');
+		mkdirSync(mutex);
+		const released = setTimeout(() => rmSync(mutex, { recursive: true, force: true }), 1500);
+
+		const code = await new Promise((done) => {
+			spawn(process.execPath, [SCRIPT, 'red', ...RED_ARGS], { cwd: run.root, stdio: 'ignore' }).on('close', done);
+		});
+		clearTimeout(released);
+
+		assert.equal(code, 0);
+		assert.equal(git(run.root, 'log', '-1', '--format=%s'), 'feat(orders): order total — red (EVAL-1)');
+	});
+
+	const refusals = [
+		['a lock file already exists', (run) => write(run.root, LOCK, `${RED_FILE}\n`), RED_ARGS, /already exists/i],
+		['a red path is no unit test', () => {}, ['backend', '--contract', RED_FILE, '--red', PRODUCTION], /total\.ts.*unit test|unit test.*total\.ts/i],
+		[
+			'a path lies outside the paths of the environment',
+			(run) => write(run.root, WEB_FILE, 'export const total = 1;\n'),
+			['backend', '--contract', WEB_FILE, '--red', RED_FILE],
+			/apps\/web\/src\/total\.ts/,
+		],
+	];
+	for (const [name, arrange, args, cause] of refusals) {
+		test(`should refuse and commit nothing when ${name}`, () => {
+			const run = redRun();
+			arrange(run);
+			const head = git(run.root, 'rev-parse', 'HEAD');
+
+			const result = red(run, ...args);
+
+			assert.equal(result.code, 1);
+			assert.match(result.stderr, cause);
+			assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
+		});
+	}
+
+	test('should refuse and commit nothing when the entry is exempt', () => {
+		const run = redRun({ plan: planOf({ envs: [backendEntry({ exempt: true, red: [] })] }) });
+		const head = git(run.root, 'rev-parse', 'HEAD');
+
+		const result = red(run, ...RED_ARGS);
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /exempt/i);
+		assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
+		assert.equal(existsSync(join(run.root, LOCK)), false);
+	});
+});

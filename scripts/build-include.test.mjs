@@ -36,9 +36,34 @@ const NEW_SYMBOL_MARKER = 'any new public method added to an existing class';
 const CLAUDE_MODES_DIR = '.claude/agent-modes';
 const CODEX_MODES_DIR = '.codex/agent-modes';
 const MODE_FILES = {
-	developer: ['artifact', 'ui', 'contract-red', 'green-close', 'fix'],
+	developer: ['artifact', 'ui', 'cycle', 'stability', 'fix'],
 	'review-core': ['delta'],
-	orchestrator: ['plan', 'implement', 'verify', 'review', 'panel', 'deliver'],
+	'orchestrator/steps': [
+		'plan',
+		'decide-developer',
+		'verify-fail',
+		'decide-findings',
+		'blast-radius',
+		'summary',
+		'deliver',
+		'design',
+		'migrations',
+		'epic',
+		'pr-events',
+	],
+	'orchestrator/launch': [
+		'cycle',
+		'fix',
+		'fix-tests',
+		'verify-runner',
+		'reviewer',
+		'reviewer-security',
+		'design-reviewer',
+		'finding-verifier',
+		'revert-planner',
+		'deliverer',
+		'final-run',
+	],
 };
 const REMOVED_MODE_FILES = [
 	'implementer/artifact',
@@ -47,6 +72,14 @@ const REMOVED_MODE_FILES = [
 	'test-writer/red',
 	'test-writer/close',
 	'test-writer/fix',
+	'developer/contract-red',
+	'developer/green-close',
+	'orchestrator/plan',
+	'orchestrator/implement',
+	'orchestrator/verify',
+	'orchestrator/review',
+	'orchestrator/panel',
+	'orchestrator/deliver',
 ].flatMap((mode) => [`${CLAUDE_MODES_DIR}/${mode}.md`, `${CODEX_MODES_DIR}/${mode}.md`]);
 const MODE_INDEX_BODIES = {
 	developer: ['developer'],
@@ -609,35 +642,28 @@ describe('generated mode files', () => {
 
 	test('should render the provider tokens of a mode source for each provider when the harness builds', () => {
 		const root = createRepoCopy();
-		writeHarnessRole(
-			root,
-			'modes/developer/green-close',
-			'Green reads {{modes-dir}}/developer/contract-red.md and {{agents-dir}}/orchestrator.md with {{explore}}.\n',
-		);
-		const claude = buildClaudeManifest(root).files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/developer/green-close.md`);
-		const codex = buildCodexManifest(root).files.find((entry) => entry.path === `${CODEX_MODES_DIR}/developer/green-close.md`);
+		writeHarnessRole(root, 'modes/developer/fix', 'Green reads {{modes-dir}}/developer/ui.md and {{agents-dir}}/orchestrator.md with {{explore}}.\n');
+		const claude = buildClaudeManifest(root).files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/developer/fix.md`);
+		const codex = buildCodexManifest(root).files.find((entry) => entry.path === `${CODEX_MODES_DIR}/developer/fix.md`);
 		assert.equal(
 			claude?.content.toString('utf8'),
-			'Green reads .claude/agent-modes/developer/contract-red.md and .claude/agents/orchestrator.md with Explore.\n',
+			'Green reads .claude/agent-modes/developer/ui.md and .claude/agents/orchestrator.md with Explore.\n',
 		);
-		assert.equal(
-			codex?.content.toString('utf8'),
-			'Green reads .codex/agent-modes/developer/contract-red.md and .codex/agents/orchestrator.md with explore.\n',
-		);
+		assert.equal(codex?.content.toString('utf8'), 'Green reads .codex/agent-modes/developer/ui.md and .codex/agents/orchestrator.md with explore.\n');
 	});
 
 	test('should fail the build naming the mode source when it holds an unresolved token', () => {
 		const root = createRepoCopy();
-		writeHarnessRole(root, 'modes/developer/contract-red', 'Red rules {{no-such-token}}\n');
-		assert.throws(() => buildClaudeManifest(root), /\.agent-factory\/core\/roles\/modes\/developer\/contract-red\.md/);
-		assert.throws(() => buildCodexManifest(root), /\.agent-factory\/core\/roles\/modes\/developer\/contract-red\.md/);
+		writeHarnessRole(root, 'modes/developer/fix', 'Fix rules {{no-such-token}}\n');
+		assert.throws(() => buildClaudeManifest(root), /\.agent-factory\/core\/roles\/modes\/developer\/fix\.md/);
+		assert.throws(() => buildCodexManifest(root), /\.agent-factory\/core\/roles\/modes\/developer\/fix\.md/);
 	});
 
 	test('should report a hand-edited or stale mode file when the drift check runs', () => {
 		const root = createRepoCopy();
 		writeManifest(root, buildManifest(root));
 		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
-		const edited = [`${CLAUDE_MODES_DIR}/developer/contract-red.md`, `${CODEX_MODES_DIR}/developer/contract-red.md`];
+		const edited = [`${CLAUDE_MODES_DIR}/developer/cycle.md`, `${CODEX_MODES_DIR}/developer/cycle.md`];
 		const stale = `${CODEX_MODES_DIR}/developer/retired.md`;
 		for (const path of [...edited, stale]) {
 			mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -732,7 +758,7 @@ describe('generated mode files', () => {
 		assert.ok(start >= 0, 'Codex developer lacks ## Platform notes (Codex)');
 		const end = body.indexOf('\n## ', start + 1);
 		const notes = end === -1 ? body.slice(start) : body.slice(start, end);
-		for (const mode of ['contract-red', 'green-close', 'artifact']) {
+		for (const mode of ['cycle', 'artifact']) {
 			assert.ok(notes.includes(`${CODEX_MODES_DIR}/developer/${mode}.md`), `the platform notes do not name the ${mode} mode file`);
 		}
 		assert.ok(!notes.includes('of your body'), 'the platform notes still point at a section of the developer body');
@@ -758,18 +784,19 @@ describe('generated mode files', () => {
 		);
 	});
 
-	test('should name the developer contract-red and green-close mode files in the generated orchestrator on both providers', () => {
-		const bodies = [
-			['Claude orchestrator', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/orchestrator.md`), CLAUDE_MODES_DIR],
-			['Codex orchestrator', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/orchestrator.md`), CODEX_MODES_DIR],
+	test('should name the cycle mode in the cycle launch template and no retired developer mode in the orchestrator on both providers', () => {
+		const builds = [
+			['Claude', buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/orchestrator.md`, CLAUDE_MODES_DIR],
+			['Codex', buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/orchestrator.md`, CODEX_MODES_DIR],
 		];
 		const problems = [];
-		for (const [label, body, modesDir] of bodies) {
-			for (const mode of ['contract-red', 'green-close']) {
-				if (!body.includes(`${modesDir}/developer/${mode}.md`)) problems.push(`${label} does not name ${modesDir}/developer/${mode}.md`);
-			}
-			for (const retired of ['implementer', 'test-writer']) {
-				if (body.includes(`${modesDir}/${retired}/`)) problems.push(`${label} still names a ${retired} mode file`);
+		for (const [label, manifest, orchestrator, modesDir] of builds) {
+			const launch = manifest.files.find((entry) => entry.path === `${modesDir}/orchestrator/launch/cycle.md`);
+			if (launch === undefined) problems.push(`${label} generates no cycle launch template`);
+			else if (!/\bcycle\b/.test(launch.content.toString('utf8'))) problems.push(`${label} cycle launch template does not name the cycle mode`);
+			const body = fileOf(manifest, orchestrator);
+			for (const retired of ['contract-red', 'green-close', 'implementer', 'test-writer']) {
+				if (body.includes(`/${retired}`)) problems.push(`${label} orchestrator still names a ${retired} mode file`);
 			}
 		}
 		assert.deepEqual(problems, []);
@@ -829,7 +856,7 @@ describe('status block and verify-runner', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should launch verify-runner with no environment check in the orchestrator verify mode and carry the environment-checks and test-kinds tables in the verify-runner agent when the harness builds on both providers', () => {
+	test('should launch verify-runner with no environment check in the verify-runner launch template and carry the environment-checks and test-kinds tables in the verify-runner agent when the harness builds on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
 		const commands = environmentCheckCommands();
@@ -837,10 +864,9 @@ describe('status block and verify-runner', () => {
 		const tables = [renderEnvironmentChecksBlock(binding), renderTestKindsBlock(binding)];
 		const problems = [];
 		for (const [label, body] of [
-			['Claude orchestrator verify mode', fileOf(claude, `${CLAUDE_MODES_DIR}/orchestrator/verify.md`)],
-			['Codex orchestrator verify mode', fileOf(codex, `${CODEX_MODES_DIR}/orchestrator/verify.md`)],
+			['Claude verify-runner launch', fileOf(claude, `${CLAUDE_MODES_DIR}/orchestrator/launch/verify-runner.md`)],
+			['Codex verify-runner launch', fileOf(codex, `${CODEX_MODES_DIR}/orchestrator/launch/verify-runner.md`)],
 		]) {
-			if (!body.includes('one `verify-runner` per environment')) problems.push(`${label} does not launch one verify-runner per environment`);
 			for (const command of commands) if (body.includes(command)) problems.push(`${label} carries the verification command ${command}`);
 		}
 		for (const [label, body] of [
@@ -867,7 +893,7 @@ describe('status block and verify-runner', () => {
 			['Claude', buildClaudeManifest(KINDS_ROOT), CLAUDE_MODES_DIR],
 			['Codex', buildCodexManifest(KINDS_ROOT), CODEX_MODES_DIR],
 		]) {
-			const deliver = fileOf(manifest, `${modesDir}/orchestrator/deliver.md`);
+			const deliver = fileOf(manifest, `${modesDir}/orchestrator/steps/deliver.md`);
 			if (!deliver.includes(table)) problems.push(`${provider} deliver.md does not render the test-kinds table`);
 			const header = deliver.split('\n').find((line) => line.startsWith('| Kind |'));
 			const cells = (line) =>
@@ -883,9 +909,9 @@ describe('status block and verify-runner', () => {
 					const actual = row === undefined ? undefined : cells(row)[uiIndex];
 					if (actual !== expected) problems.push(`${provider} deliver.md ${id} UI is ${actual}, expected ${expected}`);
 				}
-			for (const name of ['deliver.md', 'review.md', 'verify.md']) {
+			for (const name of MODE_FILES['orchestrator/steps'].map((step) => `steps/${step}.md`)) {
 				const body = flat(fileOf(manifest, `${modesDir}/orchestrator/${name}`));
-				if (!/UI kinds?/.test(body)) problems.push(`${provider} ${name} does not mention the UI kind`);
+				if (name === 'steps/deliver.md' && !/UI kinds?/.test(body)) problems.push(`${provider} ${name} does not mention the UI kind`);
 				if (
 					/\bUI kinds? (is|are|means|=)\b[^.]{0,80}(\bIn session\b[^.]{0,20}\bno\b|environment[^.]{0,60}UI (root|source))/i.test(body) ||
 					/\bUI kinds? \((the kinds )?[^)]{0,80}(\bIn session\b[^)]{0,20}\bno\b|environment[^)]{0,60}UI (root|source))/i.test(body)
@@ -903,8 +929,8 @@ describe('status block and verify-runner', () => {
 	test('should mark only migrations and shared or public contracts as risk high in the orchestrator plan mode when the harness builds on both providers', () => {
 		const problems = [];
 		for (const [label, body] of [
-			['Claude orchestrator plan mode', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/orchestrator/plan.md`)],
-			['Codex orchestrator plan mode', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/orchestrator/plan.md`)],
+			['Claude orchestrator plan mode', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/orchestrator/steps/plan.md`)],
+			['Codex orchestrator plan mode', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/orchestrator/steps/plan.md`)],
 		]) {
 			const rule = riskRuleOf(body);
 			if (rule === '') {
@@ -1186,10 +1212,15 @@ describe('continue-agent token', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should render Agent reuse as a fresh foreground agent on Claude and as a waited continuation on Codex when the orchestrator implement mode is built', () => {
+	function orchestratorText(manifest, agentsDir, modesDir) {
+		const steps = manifest.files.filter((entry) => entry.path.startsWith(`${modesDir}/orchestrator/steps/`));
+		return [fileOf(manifest, `${agentsDir}/orchestrator.md`), ...steps.map((entry) => entry.content.toString('utf8'))].join('\n');
+	}
+
+	test('should render Agent reuse as a fresh foreground agent on Claude and as a waited continuation on Codex when the orchestrator body and its steps are built', () => {
 		const modes = [
-			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/orchestrator/implement.md`)],
-			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/orchestrator/implement.md`)],
+			['Claude', orchestratorText(buildClaudeManifest(REPO_ROOT), CLAUDE_AGENTS_DIR, CLAUDE_MODES_DIR)],
+			['Codex', orchestratorText(buildCodexManifest(REPO_ROOT), CODEX_AGENTS_DIR, CODEX_MODES_DIR)],
 		];
 		const reuseOf = (body) => body.match(/To reuse it, (.*?)\. A new entry/)?.[1] ?? '';
 		const [[, claude], [, codex]] = modes;
@@ -1198,7 +1229,7 @@ describe('continue-agent token', () => {
 		const problems = [];
 		for (const [label, body] of modes)
 			for (const token of ['{{continue-agent}}', '{{reuse-agent}}', '{{foreground-launch}}'])
-				if (body.includes(token)) problems.push(`${label} implement mode keeps the ${token} token`);
+				if (body.includes(token)) problems.push(`${label} orchestrator keeps the ${token} token`);
 		if (
 			!claudeReuse.startsWith(
 				'launch a fresh agent of the same role and environment in the foreground with its template, the `Digest: <path>` line and a handover',
@@ -1213,10 +1244,10 @@ describe('continue-agent token', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should keep the provider continuation for the risk high intent reply when the orchestrator implement mode is built on both providers', () => {
+	test('should keep the provider continuation for the risk high intent reply when the developer decision step is built on both providers', () => {
 		const modes = [
-			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/orchestrator/implement.md`), claudeContinuation],
-			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/orchestrator/implement.md`), codexContinuation],
+			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/orchestrator/steps/decide-developer.md`), claudeContinuation],
+			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/orchestrator/steps/decide-developer.md`), codexContinuation],
 		];
 		const problems = [];
 		for (const [label, body, expected] of modes)
@@ -1301,7 +1332,7 @@ describe('explore-launch token', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should carry the provider Explore launch in the orchestrator and its plan mode and leave no explore-launch token unrendered when the real harness is built on both providers', () => {
+	test('should carry the provider Explore launch in the orchestrator plan step and leave no explore-launch token unrendered when the real harness is built on both providers', () => {
 		const { claude, codex } = renderedLaunches();
 		const claudeLaunch = launchOf(claude);
 		const codexLaunch = launchOf(codex);
@@ -1309,8 +1340,8 @@ describe('explore-launch token', () => {
 		const codexManifest = buildCodexManifest(REPO_ROOT);
 		const problems = [];
 		for (const [label, launch, manifest, paths] of [
-			['Claude', claudeLaunch, claudeManifest, [`${CLAUDE_AGENTS_DIR}/orchestrator.md`, `${CLAUDE_MODES_DIR}/orchestrator/plan.md`]],
-			['Codex', codexLaunch, codexManifest, [`${CODEX_AGENTS_DIR}/orchestrator.md`, `${CODEX_MODES_DIR}/orchestrator/plan.md`]],
+			['Claude', claudeLaunch, claudeManifest, [`${CLAUDE_MODES_DIR}/orchestrator/steps/plan.md`]],
+			['Codex', codexLaunch, codexManifest, [`${CODEX_MODES_DIR}/orchestrator/steps/plan.md`]],
 		]) {
 			if (launch === '') problems.push(`${label} renders no Explore launch for the token`);
 			else
@@ -1643,14 +1674,14 @@ describe('batch skills in the generated harness', () => {
 		const root = createRepoCopy();
 		declareBatchSkills(root, 'developer', { close: batchNames, artifact: ['explore'] });
 		appendToSource(root, 'agent-factory/roles/developer.md', `Batch skills:\n${batchToken}`);
-		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', `Batch skills:\n${batchToken}`);
+		appendToSource(root, 'agent-factory/roles/modes/developer/fix.md', `Batch skills:\n${batchToken}`);
 		appendToSource(root, 'agent-factory/skills/task/SKILL.md', `Batch skills:\n${batchToken}`);
 		const outputs = [
 			['Claude role body', () => fileOf(buildClaudeManifest(root), `${CLAUDE_AGENTS_DIR}/developer.md`), '.claude/skills'],
-			['Claude mode file', () => fileOf(buildClaudeManifest(root), `${CLAUDE_MODES_DIR}/developer/green-close.md`), '.claude/skills'],
+			['Claude mode file', () => fileOf(buildClaudeManifest(root), `${CLAUDE_MODES_DIR}/developer/fix.md`), '.claude/skills'],
 			['Claude process skill', () => fileOf(buildClaudeManifest(root), '.claude/skills/task/SKILL.md'), '.claude/skills'],
 			['Codex role body', () => fileOf(buildCodexManifest(root), `${CODEX_AGENTS_DIR}/developer.toml`), '.codex/skills'],
-			['Codex mode file', () => fileOf(buildCodexManifest(root), `${CODEX_MODES_DIR}/developer/green-close.md`), '.codex/skills'],
+			['Codex mode file', () => fileOf(buildCodexManifest(root), `${CODEX_MODES_DIR}/developer/fix.md`), '.codex/skills'],
 			['Codex process skill', () => fileOf(buildCodexManifest(root), '.codex/skills/task/SKILL.md'), '.codex/skills'],
 		];
 		const problems = [];
@@ -1675,7 +1706,7 @@ describe('batch skills in the generated harness', () => {
 	test('should fail the build naming the role, batch and skill when a batch skill is not in the role skills list', () => {
 		const root = createRepoCopy();
 		declareBatchSkills(root, 'developer', { close: ['api-handlers', 'test-impact'], artifact: ['explore'] }, ['api-handlers', 'explore']);
-		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', batchToken);
+		appendToSource(root, 'agent-factory/roles/modes/developer/fix.md', batchToken);
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
 			assert.deepEqual(missingNames(message, ['developer', 'close', 'test-impact']), [], `${build.name} message: ${message}`);
@@ -1685,8 +1716,8 @@ describe('batch skills in the generated harness', () => {
 	test('should fail the build naming the role and batch when a source token names a batch the role does not declare', () => {
 		const root = createRepoCopy();
 		declareBatchSkills(root, 'developer', { close: batchNames, artifact: ['explore'] });
-		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', batchToken);
-		appendToSource(root, 'agent-factory/roles/modes/developer/contract-red.md', '{{batch-skills:developer.ghost}}');
+		appendToSource(root, 'agent-factory/roles/modes/developer/fix.md', batchToken);
+		appendToSource(root, 'agent-factory/roles/modes/developer/ui.md', '{{batch-skills:developer.ghost}}');
 		for (const build of [buildClaudeManifest, buildCodexManifest]) {
 			const message = thrownMessage(() => build(root));
 			assert.deepEqual(missingNames(message, ['developer', 'ghost']), [], `${build.name} message: ${message}`);
@@ -1711,11 +1742,11 @@ describe('batch skills in the generated harness', () => {
 	test('should indent every batch skill line of a generated mode file when the source token stands alone on an indented line', () => {
 		const root = createRepoCopy();
 		declareBatchSkills(root, 'developer', { close: batchNames, artifact: ['explore'] });
-		appendToSource(root, 'agent-factory/roles/modes/developer/green-close.md', `- Batch skills:\n  ${batchToken}`);
+		appendToSource(root, 'agent-factory/roles/modes/developer/fix.md', `- Batch skills:\n  ${batchToken}`);
 		const problems = [];
 		for (const [label, read, skillsDir] of [
-			['Claude', () => fileOf(buildClaudeManifest(root), `${CLAUDE_MODES_DIR}/developer/green-close.md`), '.claude/skills'],
-			['Codex', () => fileOf(buildCodexManifest(root), `${CODEX_MODES_DIR}/developer/green-close.md`), '.codex/skills'],
+			['Claude', () => fileOf(buildClaudeManifest(root), `${CLAUDE_MODES_DIR}/developer/fix.md`), '.claude/skills'],
+			['Codex', () => fileOf(buildCodexManifest(root), `${CODEX_MODES_DIR}/developer/fix.md`), '.codex/skills'],
 		]) {
 			const content = contentOrError(read);
 			const expected = `- Batch skills:\n${batchNames.map((name) => `  \`${skillsDir}/${name}/SKILL.md\``).join('\n')}`;
@@ -2060,5 +2091,70 @@ describe('mergeRoleSkills', () => {
 		});
 		const agent = fileOf(buildClaudeManifest(root), '.claude/agents/developer.md');
 		assert.ok(agent.includes(`.claude/skills/${extra}/SKILL.md`), `developer lists ${extra}`);
+	});
+});
+
+describe('launch prompts and the orchestrator body', () => {
+	const LAUNCHED_ROLES = [
+		'developer',
+		'reviewer',
+		'reviewer-security',
+		'design-reviewer',
+		'finding-verifier',
+		'verify-runner',
+		'revert-planner',
+		'deliverer',
+	];
+	const ORCHESTRATOR_BYTES = 12 * 1024;
+
+	const builds = () => [
+		['Claude', buildClaudeManifest(REPO_ROOT), CLAUDE_AGENTS_DIR, 'md'],
+		['Codex', buildCodexManifest(REPO_ROOT), CODEX_AGENTS_DIR, 'toml'],
+	];
+
+	test('should tell every launched role that its prompt is the one line naming its launch file on both providers', () => {
+		const problems = [];
+		for (const [label, manifest, agentsDir, extension] of builds()) {
+			for (const role of LAUNCHED_ROLES) {
+				const body = fileOf(manifest, `${agentsDir}/${role}.${extension}`);
+				if (!/your prompt is the one line `Prompt: <path>`/i.test(body)) problems.push(`${label} ${role} lacks the Prompt: <path> input rule`);
+			}
+		}
+		assert.deepEqual(problems, []);
+	});
+
+	test('should keep the generated orchestrator body at 12 KB or less on both providers', () => {
+		const problems = [];
+		for (const [label, manifest, agentsDir] of builds()) {
+			const [body] = fileOf(manifest, `${agentsDir}/orchestrator.md`).split('\n## Platform notes (Codex)');
+			const bytes = Buffer.byteLength(body);
+			if (bytes > ORCHESTRATOR_BYTES) problems.push(`${label} orchestrator body is ${bytes} bytes`);
+		}
+		assert.deepEqual(problems, []);
+	});
+});
+
+describe('the red evidence rule', () => {
+	const generatedTexts = () =>
+		[...buildClaudeManifest(REPO_ROOT).files, ...buildCodexManifest(REPO_ROOT).files].map((entry) => ({
+			path: entry.path,
+			text: entry.content.toString('utf8'),
+		}));
+	const statesStubThrowAsValid = (text) => text.split('\n').some((line) => line.includes('not implemented: <Symbol>') && /\bvalid\b/.test(line));
+
+	test('should tell no agent to catch the throw of a stub into a value', () => {
+		const offending = generatedTexts()
+			.filter((file) => /\.catch\b[^.]{0,20}into a value/.test(file.text))
+			.map((file) => file.path);
+		assert.deepEqual(offending, []);
+	});
+
+	test('should state in the reviewer and in the developer that the not implemented throw of the new symbol under test is valid red', () => {
+		const claude = buildClaudeManifest(REPO_ROOT);
+		const reviewer = fileOf(claude, `${CLAUDE_AGENTS_DIR}/reviewer.md`);
+		const developer = [`${CLAUDE_AGENTS_DIR}/developer.md`, `${CLAUDE_MODES_DIR}/developer/cycle.md`].map(
+			(path) => claude.files.find((entry) => entry.path === path)?.content.toString('utf8') ?? '',
+		);
+		assert.deepEqual([statesStubThrowAsValid(reviewer), developer.some(statesStubThrowAsValid)], [true, true]);
 	});
 });

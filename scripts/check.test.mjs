@@ -334,10 +334,10 @@ describe('findGenericTextProblems', () => {
 
 	test('should report the mode source line when a mode file names an environment path', () => {
 		const problems = genericTextProblemsOf({
-			'agent-factory/roles/modes/orchestrator/plan.md': '## Plan\n\nRead services/api/ first.\n',
+			'agent-factory/roles/modes/orchestrator/steps/plan.md': '## Plan\n\nRead services/api/ first.\n',
 		});
 
-		assert.deepEqual(problems, ['agent-factory/roles/modes/orchestrator/plan.md:3: names project term "services/api/"']);
+		assert.deepEqual(problems, ['agent-factory/roles/modes/orchestrator/steps/plan.md:3: names project term "services/api/"']);
 	});
 
 	test('should report the process skill line when a process skill file names a docs path', () => {
@@ -406,13 +406,13 @@ describe('findGenericTextProblems', () => {
 	test('should report one problem per occurrence when several generic files name project terms', () => {
 		const problems = genericTextProblemsOf({
 			'agent-factory/roles/developer.md': 'Edit clients/console/ only.\n',
-			'agent-factory/roles/modes/developer/contract-red.md': 'Plain line.\nRun the Orbitra suite.\n',
+			'agent-factory/roles/modes/developer/cycle.md': 'Plain line.\nRun the Orbitra suite.\n',
 			[`agent-factory/skills/${PROCESS_SKILL}/SKILL.md`]: 'Open ORB-1.\n',
 		});
 
 		assert.deepEqual(problems, [
 			'agent-factory/roles/developer.md:1: names project term "clients/console/"',
-			'agent-factory/roles/modes/developer/contract-red.md:2: names project term "Orbitra"',
+			'agent-factory/roles/modes/developer/cycle.md:2: names project term "Orbitra"',
 			`agent-factory/skills/${PROCESS_SKILL}/SKILL.md:1: names project term "ORB-"`,
 		]);
 	});
@@ -434,7 +434,7 @@ describe('findGenericTextProblems', () => {
 	test('should report no problem when no generic file names a project term', () => {
 		const problems = genericTextProblemsOf({
 			'agent-factory/roles/orchestrator.md': '# Orchestrator\n\nRun {{project:tracker.issue_prefix}}<n> through the pipeline.\n',
-			'agent-factory/roles/modes/orchestrator/plan.md': 'Name the environment paths with a token.\n',
+			'agent-factory/roles/modes/orchestrator/steps/plan.md': 'Name the environment paths with a token.\n',
 			[`agent-factory/skills/${PROCESS_SKILL}/SKILL.md`]: '---\nname: process\n---\n\nA generic step.\n',
 		});
 
@@ -469,10 +469,10 @@ describe('findGenericTextProblems toolchain terms', () => {
 
 	test('should report the mode source line naming the unit test runner when a mode file names a runner run line', () => {
 		const problems = toolchainProblemsOf({
-			'agent-factory/roles/modes/developer/contract-red.md': '## Contract\n\nPlain line.\nYou run no jest run over a test file.\n',
+			'agent-factory/roles/modes/developer/cycle.md': '## Contract\n\nPlain line.\nYou run no jest run over a test file.\n',
 		});
 
-		assert.deepEqual(problems, ['agent-factory/roles/modes/developer/contract-red.md:4 jest']);
+		assert.deepEqual(problems, ['agent-factory/roles/modes/developer/cycle.md:4 jest']);
 	});
 
 	test('should report one problem per toolchain term when a role line names both the package manager and the unit test runner', () => {

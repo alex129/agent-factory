@@ -182,6 +182,36 @@ describe('init --resume', () => {
 	});
 });
 
+describe('launch op', () => {
+	test('should append the launch name and attempt when a launch op runs', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'launch:cycle_backend:1');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(linesOf(root).at(-1), 'launch cycle_backend 1');
+	});
+
+	test('should keep one line per attempt when the same launch is recorded again', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'launch:fix-tests1:1', 'launch:fix-tests1:2');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(linesOf(root).slice(1), ['launch fix-tests1 1', 'launch fix-tests1 2']);
+	});
+
+	test('should refuse and write nothing when the attempt of a launch op is not a number', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'launch:cycle:again');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /launch:cycle:again/);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+});
+
 describe('phase operations', () => {
 	test('should append stamped start and end lines when phase ops run', () => {
 		const root = project(['issue FRE-58']);
