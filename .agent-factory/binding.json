@@ -53,6 +53,10 @@
 			]
 		}
 	],
+	"harness_checks": [
+		"node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test",
+		"pnpm biome lint harness scripts"
+	],
 	"tests": {
 		"unit": {
 			"files": [

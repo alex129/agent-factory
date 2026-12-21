@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { projectRoot } from './project-root.mjs';
 import { expand, segments, withoutHeredocs, words } from './shell-unwrap.mjs';
-import { declaredTemplates, matchesTemplate, verifiedCall } from './verify-wrapper.mjs';
+import { declaredTemplates, matchesTemplate, soloRunTemplates, verifiedCall } from './verify-wrapper.mjs';
 
 const BLOCK_STATUS = 2;
 const PATTERNS_FILE = join(dirname(fileURLToPath(import.meta.url)), 'verification-patterns.sh');
@@ -27,6 +27,7 @@ function matchesVerificationPattern(text) {
 
 function refusal(text, binding) {
 	const templates = declaredTemplates(binding, 'any');
+	const soloRuns = soloRunTemplates(binding);
 	for (const segment of segments(withoutHeredocs(text))) {
 		const call = verifiedCall(words(segment));
 		if (call !== null) {
@@ -34,7 +35,9 @@ function refusal(text, binding) {
 			return `Blocked: "${call.command}" matches no check or test kind run the project declares, so run-state records nothing for it. Run the exact declared command through the wrapper: ${WRAPPER_SHAPE}`;
 		}
 		const candidates = [words(segment), ...expand(segment)].map((argv) => argv.join(' '));
-		if (candidates.some((candidate) => matchesTemplate(candidate, templates) || matchesVerificationPattern(candidate))) {
+		const declared = candidates.some((candidate) => matchesTemplate(candidate, templates));
+		if (!declared && matchesTemplate(candidates[0], soloRuns)) continue;
+		if (declared || candidates.some(matchesVerificationPattern)) {
 			return `Blocked: "${segment.trim()}" is a verification command, so it runs through the wrapper that records its result for the run: ${WRAPPER_SHAPE}`;
 		}
 	}

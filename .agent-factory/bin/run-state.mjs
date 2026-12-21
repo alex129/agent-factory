@@ -3,10 +3,243 @@ const require = __createRequire(import.meta.url);
 
 // scripts/run-state.mjs
 import { spawnSync } from "node:child_process";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+
+// hooks/lib/shell-unwrap.mjs
+var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
+var SEPARATORS = /* @__PURE__ */ new Set([";", "\n", "|", "&"]);
+var SUBSHELL_PARENS = /* @__PURE__ */ new Set(["(", ")"]);
+var SUBSTITUTION_OPENERS = /* @__PURE__ */ new Set(["$", "<", ">"]);
+var withoutHeredocs = (command) => command.replace(HEREDOC, (_match, _quote, _tag, restOfLine) => restOfLine);
+var isRedirectAmpersand = (command, index) => command[index - 1] === ">" || command[index - 1] === "<" || command[index + 1] === ">";
+var isDoubledOperator = (command, index) => (command[index] === "&" || command[index] === "|") && command[index + 1] === command[index];
+var isPipeWithStderr = (command, index) => command[index] === "|" && command[index + 1] === "&";
+var opensSubstitution = (command, index) => command[index] === "(" && SUBSTITUTION_OPENERS.has(command[index - 1]);
+function segments(command) {
+  const out = [];
+  let current = "";
+  let quote = null;
+  let substitutionDepth = 0;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      current += c;
+      if (c === "\\" && quote === '"') {
+        current += command[i + 1] ?? "";
+        i++;
+      } else if (c === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      current += c;
+      continue;
+    }
+    if (c === "\\") {
+      const next = command[i + 1] ?? "";
+      current += next === "\n" ? " " : c + next;
+      i++;
+      continue;
+    }
+    if (c === "&" && isRedirectAmpersand(command, i)) {
+      current += c;
+      continue;
+    }
+    if (SUBSHELL_PARENS.has(c)) {
+      if (substitutionDepth > 0 || opensSubstitution(command, i)) {
+        substitutionDepth += c === "(" ? 1 : -1;
+        current += c;
+        continue;
+      }
+      out.push(current);
+      current = "";
+      continue;
+    }
+    if (SEPARATORS.has(c)) {
+      if (isDoubledOperator(command, i) || isPipeWithStderr(command, i)) i++;
+      out.push(current);
+      current = "";
+      continue;
+    }
+    current += c;
+  }
+  out.push(current);
+  return out.filter((segment) => segment.trim());
+}
+function words(segment) {
+  const out = [];
+  let i = 0;
+  const n = segment.length;
+  while (i < n) {
+    while (i < n && /\s/.test(segment[i])) i++;
+    if (i >= n) break;
+    let text = "";
+    while (i < n && !/\s/.test(segment[i])) {
+      const c = segment[i];
+      if (c === "'") {
+        const close = segment.indexOf("'", i + 1);
+        const end = close < 0 ? n : close;
+        text += segment.slice(i + 1, end);
+        i = end + 1;
+        continue;
+      }
+      if (c === '"') {
+        i++;
+        while (i < n && segment[i] !== '"') {
+          if (segment[i] === "\\" && /["\\$`]/.test(segment[i + 1] ?? "")) {
+            text += segment[i + 1];
+            i += 2;
+            continue;
+          }
+          text += segment[i++];
+        }
+        i++;
+        continue;
+      }
+      if (c === "\\") {
+        text += segment[i + 1] ?? "";
+        i += 2;
+        continue;
+      }
+      text += c;
+      i++;
+    }
+    out.push(text);
+  }
+  return out;
+}
+
+// hooks/lib/command-template.mjs
+var FILE_PLACEHOLDER = "<file>";
+var FILES_PLACEHOLDER = "<file>\u2026";
+var FILE_LIST_FORM = "<file> <file> \u2026";
+var PLACEHOLDER = /(<[^>]+>)/;
+var WHOLE_PLACEHOLDER = /^<[^>]+>$/;
+var FILE_WORD = /^[A-Za-z0-9_@][A-Za-z0-9_@/.+()[\]-]*$/;
+var CAPTURES = {
+  "<pkg>": "(?<pkg>[A-Za-z0-9@][A-Za-z0-9@_/-]*(?:\\.[A-Za-z0-9@_/-]+)*)",
+  "<unit project>": "(?<unit>[A-Za-z0-9_.-]+)",
+  "<title>": "(?<title>[A-Za-z0-9 _.,:+/@#-]+)"
+};
+var QUOTED_TEXT = /'[^']*'|"(?:\\.|[^"\\])*"/g;
+var UNQUOTED_GLOB = /[*?[\]{}~&;|<>`$()]/;
+var ESCAPABLE = /[.*+?^${}()|[\]\\]/g;
+var COMPOSITE_SEPARATOR = " && ";
+function readWord(text, start, closer) {
+  let word = "";
+  let i = start;
+  while (i < text.length && !/\s/.test(text[i]) && text[i] !== closer) {
+    if (text[i] === "<") {
+      const end = text.indexOf(">", i);
+      word += text.slice(i, end + 1);
+      i = end + 1;
+      continue;
+    }
+    if (text[i] !== "'") word += text[i];
+    i++;
+  }
+  return { word, next: i };
+}
+function wordElement(word, lenient) {
+  if (word === FILE_PLACEHOLDER || word === FILES_PLACEHOLDER) return { files: true };
+  if (lenient && WHOLE_PLACEHOLDER.test(word)) return { any: true };
+  return { pattern: wordPattern(word, lenient) };
+}
+function parseElements(text, start, closer, lenient) {
+  const elements = [];
+  let i = start;
+  while (i < text.length) {
+    if (/\s/.test(text[i])) {
+      i++;
+      continue;
+    }
+    if (text[i] === closer) return { elements, next: i + 1 };
+    if (text[i] === "[") {
+      const inner = parseElements(text, i + 1, "]", lenient);
+      elements.push({ optional: inner.elements });
+      i = inner.next;
+      continue;
+    }
+    const { word, next } = readWord(text, i, closer);
+    elements.push(wordElement(word, lenient));
+    i = next;
+  }
+  return { elements, next: i };
+}
+function wordPattern(word, lenient) {
+  const source = word.split(PLACEHOLDER).map((part) => {
+    if (lenient && WHOLE_PLACEHOLDER.test(part)) return ".+";
+    return CAPTURES[part] ?? part.replace(ESCAPABLE, "\\$&");
+  }).join("");
+  return new RegExp(`^${source}$`);
+}
+var parseTemplate = (template, lenient) => parseElements(template.replace(FILE_LIST_FORM, FILES_PLACEHOLDER), 0, void 0, lenient).elements;
+var isFileWord = (word) => FILE_WORD.test(word) && !word.split("/").includes("..");
+function matchFrom(elements, argv, position, captures) {
+  if (elements.length === 0) return position === argv.length ? captures : void 0;
+  const [element, ...rest] = elements;
+  if (element.optional) return matchFrom([...element.optional, ...rest], argv, position, captures) ?? matchFrom(rest, argv, position, captures);
+  if (element.files || element.any) {
+    let end = position;
+    while (end < argv.length && (element.any || isFileWord(argv[end]))) end++;
+    for (let stop = end; stop > position; stop--) {
+      const found = matchFrom(rest, argv, stop, element.files ? { ...captures, files: argv.slice(position, stop) } : captures);
+      if (found) return found;
+    }
+    return void 0;
+  }
+  const matched = position < argv.length ? element.pattern.exec(argv[position]) : null;
+  return matched ? matchFrom(rest, argv, position + 1, { ...captures, ...matched.groups }) : void 0;
+}
+var matchTemplate = (template, argv, lenient = false) => matchFrom(parseTemplate(template, lenient), argv, 0, { files: [] });
+function singleSimpleCommand(command) {
+  if (UNQUOTED_GLOB.test(command.replace(QUOTED_TEXT, ""))) return void 0;
+  const parts = segments(withoutHeredocs(command));
+  return parts.length === 1 ? words(parts[0]) : void 0;
+}
+function commandMatchesTemplate(template, command) {
+  const parts = template.split(COMPOSITE_SEPARATOR);
+  const commands = segments(withoutHeredocs(command));
+  if (parts.length !== commands.length) return false;
+  return parts.every((part, index) => {
+    const argv = singleSimpleCommand(commands[index]);
+    return argv !== void 0 && matchTemplate(part, argv, true) !== void 0;
+  });
+}
+var matchesCommandTemplate = (command, templates) => templates.some((template) => commandMatchesTemplate(template, command));
+
+// hooks/lib/verify-wrapper.mjs
+var matchesTemplate = matchesCommandTemplate;
+function declaredTemplates(binding, kind) {
+  const kinds = binding?.tests?.kinds ?? [];
+  const runs = kinds.map((item) => item.run).filter((run) => typeof run === "string");
+  const checks = [
+    ...(binding?.environments ?? []).flatMap((environment) => environment.checks ?? []),
+    ...binding?.harness_checks ?? [],
+    ...kinds.flatMap((item) => item.checks ?? [])
+  ];
+  if (kind === "final") return runs;
+  if (kind === "gate") return checks;
+  return [...checks, ...runs];
+}
+
+// scripts/run-state.mjs
 var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
 var COUNTERS = ["fixRounds", "verificationFailures"];
 var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
@@ -171,21 +404,6 @@ function readBinding(cwd) {
     return {};
   }
 }
-var TEMPLATE_PARTS = /(<[^>]*>…?|\s…)/;
-var REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
-function templatePattern(template) {
-  const source = template.split(TEMPLATE_PARTS).map((part, index) => {
-    if (index % 2 === 0) return part.replace(REGEX_SPECIALS, "\\$&");
-    return part.startsWith("<") ? ".+" : "(?: .+)?";
-  }).join("");
-  return new RegExp(`^${source}$`);
-}
-function declaredTemplates(binding, kind) {
-  const kinds = binding.tests?.kinds ?? [];
-  if (kind === "final") return kinds.map((item) => item.run).filter((run) => typeof run === "string");
-  return [...(binding.environments ?? []).flatMap((environment) => environment.checks ?? []), ...kinds.flatMap((item) => item.checks ?? [])];
-}
-var matchesTemplate = (command, templates) => templates.some((template) => templatePattern(template).test(command));
 function git(cwd, args, env = process.env) {
   return spawnSync("git", args, { cwd, env, encoding: "utf8" });
 }
@@ -238,7 +456,11 @@ function verifyAccept(args, { cwd }) {
   if (!existsSync(metricsPath(cwd))) throw new Refusal(".agent-runs/metrics_none.md is missing: run init first");
   const version = readMetrics(cwd).match(/^harnessVersion (\S+)\s*$/m)?.[1];
   if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
-  const target = posix.normalize(file);
+  const root = realpathSync(cwd);
+  const target = relative(root, resolve(root, file)).split(sep).join("/");
+  if (target === "" || target === ".." || target.startsWith("../") || isAbsolute(target)) {
+    throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
+  }
   if (changedSinceHarnessVersion(cwd, version).includes(target)) {
     throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
   }

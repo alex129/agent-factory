@@ -35,8 +35,19 @@ import {
 	PROCESS_SKILLS,
 	PROJECT_BLOCK_RENDERERS,
 } from './build.mjs';
+import { bundleEntryPoints } from './bundle.mjs';
 import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
+
+let bundledRunState;
+function bundledRunStatePath() {
+	if (bundledRunState === undefined) {
+		const outDir = mkdtempSync(join(tmpdir(), 'run-state-bundle-'));
+		bundleEntryPoints({ coreDir: PACKAGE_DIR, outDir });
+		bundledRunState = join(outDir, 'run-state.mjs');
+	}
+	return bundledRunState;
+}
 
 const SANDBOX_ENVIRONMENT_OVERLAY = {
 	backend: { paths: ['apps/backend/'], unit_projects: ['unit-fast', 'unit-isolated'] },
@@ -2991,7 +3002,7 @@ test('danger-guard stays silent on a run-state verify call whose inner command i
 const WRAPPER_HOOK = 'require-verify-wrapper.sh';
 const WRAPPER_RUN_STATE = 'node .agent-factory/bin/run-state.mjs';
 
-function wrapperProject() {
+function wrapperProject(overrides = {}) {
 	const directory = realpathSync(mkdtempSync(join(guardTmp, 'wrapper-project-')));
 	const generated = JSON.parse(readFileSync(generatedBindingPath, 'utf8'));
 	mkdirSync(join(directory, '.agent-factory'), { recursive: true });
@@ -2999,6 +3010,7 @@ function wrapperProject() {
 		join(directory, '.agent-factory', 'binding.json'),
 		JSON.stringify({
 			...generated,
+			harness_checks: overrides.harness_checks ?? [],
 			environments: [
 				{
 					id: 'core',
@@ -3009,7 +3021,8 @@ function wrapperProject() {
 			],
 			tests: {
 				...generated.tests,
-				kinds: [
+				unit: { ...generated.tests.unit, ...overrides.unit },
+				kinds: overrides.kinds ?? [
 					{
 						id: 'web-e2e',
 						files: ['e2e/**'],
@@ -3084,6 +3097,58 @@ test('require-verify-wrapper refuses a verify call whose command no declared tem
 		assert.equal(result.code, BLOCK, `${command}: exit 2`);
 		assert.match(result.stderr, /^Blocked:/, `${command}: blocked by the hook`);
 	}
+});
+
+test('require-verify-wrapper Repro F1 should allow the wrapped harness row checks, the composite command included, when the binding declares harness_checks', () => {
+	const directory = wrapperProject({
+		harness_checks: ['node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test', 'pnpm biome lint harness scripts'],
+	});
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify gate -- pnpm biome lint harness scripts`,
+		`${WRAPPER_RUN_STATE} verify gate -- 'node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test'`,
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+	const unwrapped = runWrapper('pnpm biome lint harness scripts', directory, {});
+	assert.equal(unwrapped.code, BLOCK, 'the unwrapped harness lint is still refused');
+});
+
+test('require-verify-wrapper Repro F2 should let the scoped solo re-run of a unit file run unwrapped and keep refusing the whole check', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	const solo = runWrapper('pnpm --filter api exec vitest run apps/api/src/a.test.ts', directory, {});
+	assert.equal(solo.code, ALLOW, `solo re-run exit 0, stderr: ${solo.stderr}`);
+	assert.equal(runWrapper('pnpm test', directory, {}).code, BLOCK, 'the whole check stays wrapped');
+	assert.equal(runWrapper('npx vitest run a.test.ts', directory, {}).code, BLOCK, 'an undeclared runner stays refused');
+});
+
+test('require-verify-wrapper Repro F4 should match a kind run with an optional group and a quoted placeholder', () => {
+	const directory = wrapperProject({
+		kinds: [
+			{
+				id: 'web-evidence',
+				files: ['apps/web/e2e/**'],
+				run: "pnpm --filter web e2e:evidence [--retries=0] <file>… [-g '<title>']",
+				in_session: true,
+				captures: true,
+				checks: [],
+			},
+		],
+	});
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence --retries=0 apps/web/e2e/a.evidence.test.ts`,
+		`${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence apps/web/e2e/a.evidence.test.ts`,
+		`${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence --retries=0 apps/web/e2e/a.evidence.test.ts -g 'a title'`,
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+	const refused = runWrapper(
+		`${WRAPPER_RUN_STATE} verify final -- 'pnpm --filter web e2e:evidence --retries=0 apps/web/e2e/a.evidence.test.ts; rm -rf x'`,
+		directory,
+		{},
+	);
+	assert.equal(refused.code, BLOCK, 'a chained command matches no template');
 });
 
 test('require-verify-wrapper fails closed when node is missing or the stdin is malformed', () => {
@@ -3967,7 +4032,7 @@ function runRecordProject({ record = 'none', branch = 'feature-x' } = {}) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'run-record-')));
 	mkdirSync(join(root, '.agent-runs'), { recursive: true });
 	mkdirSync(join(root, '.agent-factory', 'bin'), { recursive: true });
-	copyFileSync(join(PACKAGE_DIR, 'scripts', 'run-state.mjs'), join(root, '.agent-factory', 'bin', 'run-state.mjs'));
+	copyFileSync(bundledRunStatePath(), join(root, '.agent-factory', 'bin', 'run-state.mjs'));
 	const fullBinding = JSON.parse(readFileSync(generatedBindingPath, 'utf8'));
 	writeFileSync(join(root, '.agent-factory', 'binding.json'), JSON.stringify({ ...fullBinding, code_roots: ['apps/'] }));
 	gitIn(root, 'init', '-q');
@@ -6236,7 +6301,7 @@ function requireEndProject({ metrics = REQUIRE_END_OPEN, transcript = REQUIRE_EN
 	if (runState !== 'none') {
 		mkdirSync(join(root, '.agent-factory', 'bin'), { recursive: true });
 		const target = join(root, '.agent-factory', 'bin', 'run-state.mjs');
-		if (runState === 'real') copyFileSync(join(PACKAGE_DIR, 'scripts', 'run-state.mjs'), target);
+		if (runState === 'real') copyFileSync(bundledRunStatePath(), target);
 		else writeFileSync(target, runState);
 	}
 	if (metrics !== null) writeFileSync(join(root, '.agent-runs', 'metrics_none.md'), `${metrics.join('\n')}\n`);

@@ -59,7 +59,7 @@ You orchestrate the full lifecycle of a task: you plan, delegate every file chan
       {{project-block:report-summary-template}}
       ```
 
-      **What:** holds 2–4 lines; in Epic mode it holds exactly one line per child instead, and the ~15-line cap grows by the lines beyond 4. Build it only from `## Intent`, the developer reports, the review verdict and the files changed; claim nothing beyond them. No test status, decisions or follow-ups inside it. On an early or unapproved end it still comes first, and **What:** states that the run ended unapproved
+      **What:** holds 1–2 lines; in Epic mode it holds exactly one line per child instead, and the ~15-line cap grows by the lines beyond 2. Build it only from `## Intent`, the developer reports, the review verdict and the files changed; claim nothing beyond them. No test status, decisions or follow-ups inside it. On an early or unapproved end it still comes first, and **What:** states that the run ended unapproved
     - **Plan** — right after the {{project:reports.sections.summary}}, carried into the PR body as `## Plan`: the step-5 plan as recorded (environment, scope, queue and batches with their risk tags), with no prose copy of the entries
     - **Decisions** — the verbatim stdout of `node .agent-factory/bin/run-metrics.mjs entries .agent-runs/metrics_{change}.md decisions`, pasted unchanged, never written by hand
     - **Doubts** — the verbatim stdout of `node .agent-factory/bin/run-metrics.mjs entries .agent-runs/metrics_{change}.md doubts`, pasted unchanged, never written by hand: the open Doubts in registration order, each in the shape of its entry file (the `report-doubt-template` shape of the Entries bullet):

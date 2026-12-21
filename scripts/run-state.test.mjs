@@ -1277,6 +1277,35 @@ describe('verify op', () => {
 		rmSync(flag, { force: true });
 	});
 
+	test('Repro F4 should accept a kind run with an optional group and a quoted placeholder and record it', () => {
+		const root = verified();
+		writeFileSync(
+			join(root, '.agent-factory', 'binding.json'),
+			JSON.stringify({
+				environments: [],
+				tests: { kinds: [{ id: 'k', run: "echo e2e [--retries=0] <file>… [-g '<title>']", checks: [] }] },
+			}),
+		);
+
+		const result = run(root, 'verify', 'final', '--', 'echo', 'e2e', '--retries=0', 'apps/web/e2e/a.evidence.test.ts');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(verifyLines(root), [`verify final PASS ${expectedTree(root)} echo e2e --retries=0 apps/web/e2e/a.evidence.test.ts`]);
+	});
+
+	test('Repro F1 should accept the harness row checks of the binding, the composite one included, for gate', () => {
+		const root = verified();
+		writeFileSync(
+			join(root, '.agent-factory', 'binding.json'),
+			JSON.stringify({ environments: [], harness_checks: ['echo one && echo two', 'echo lint harness scripts'], tests: { kinds: [] } }),
+		);
+
+		assert.equal(run(root, 'verify', 'gate', '--', 'echo one && echo two').code, 0);
+		assert.equal(run(root, 'verify', 'gate', '--', 'echo', 'lint', 'harness', 'scripts').code, 0);
+		assert.equal(run(root, 'verify', 'gate', '--', 'echo', 'other').code, 1);
+		assert.equal(verifyLines(root).length, 2);
+	});
+
 	test('should exit with the code of the command when the script runs as a command', () => {
 		const root = verified();
 
@@ -1335,6 +1364,32 @@ describe('verify-accept op', () => {
 			assert.match(result.stderr, /\S/, file);
 			assert.deepEqual(linesOf(root), lines, file);
 		}
+	});
+
+	test('Repro F3 should refuse a file of the block given as an absolute path or from a subdirectory and a path outside the repository', () => {
+		const root = acceptProject();
+		const lines = linesOf(root);
+
+		for (const file of [
+			join(root, 'block.txt'),
+			join(root, 'untracked.txt'),
+			join(root, 'sub', '..', 'block.txt'),
+			'/etc/hostname',
+			'../outside.txt',
+		]) {
+			const result = run(root, 'verify-accept', 'exit 3', file);
+
+			assert.equal(result.code, 1, file);
+			assert.deepEqual(linesOf(root), lines, file);
+		}
+	});
+
+	test('Repro F3 should accept a foreign file given as an absolute path', () => {
+		const root = acceptProject();
+
+		const result = run(root, 'verify-accept', 'exit 3', join(root, 'foreign.txt'));
+
+		assert.equal(result.code, 0, result.stderr);
 	});
 
 	test('should refuse with exit 1 naming init when there is no metrics file', () => {

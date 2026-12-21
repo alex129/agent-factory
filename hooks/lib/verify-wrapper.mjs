@@ -1,29 +1,22 @@
+import { matchesCommandTemplate } from './command-template.mjs';
 import { baseName } from './shell-unwrap.mjs';
 
-const TEMPLATE_PARTS = /(<[^>]*>…?|\s…)/;
-const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
-
-function templatePattern(template) {
-	const source = template
-		.split(TEMPLATE_PARTS)
-		.map((part, index) => {
-			if (index % 2 === 0) return part.replace(REGEX_SPECIALS, '\\$&');
-			return part.startsWith('<') ? '.+' : '(?: .+)?';
-		})
-		.join('');
-	return new RegExp(`^${source}$`);
-}
-
-export const matchesTemplate = (command, templates) => templates.some((template) => templatePattern(template).test(command));
+export const matchesTemplate = matchesCommandTemplate;
 
 export function declaredTemplates(binding, kind) {
 	const kinds = binding?.tests?.kinds ?? [];
 	const runs = kinds.map((item) => item.run).filter((run) => typeof run === 'string');
-	const checks = [...(binding?.environments ?? []).flatMap((environment) => environment.checks ?? []), ...kinds.flatMap((item) => item.checks ?? [])];
+	const checks = [
+		...(binding?.environments ?? []).flatMap((environment) => environment.checks ?? []),
+		...(binding?.harness_checks ?? []),
+		...kinds.flatMap((item) => item.checks ?? []),
+	];
 	if (kind === 'final') return runs;
 	if (kind === 'gate') return checks;
 	return [...checks, ...runs];
 }
+
+export const soloRunTemplates = (binding) => (typeof binding?.tests?.unit?.run_file === 'string' ? [binding.tests.unit.run_file] : []);
 
 export function verifiedCall(argv) {
 	if (baseName(argv[0]) !== 'node' || baseName(argv[1] ?? '') !== 'run-state.mjs' || argv[2] !== 'verify') return null;

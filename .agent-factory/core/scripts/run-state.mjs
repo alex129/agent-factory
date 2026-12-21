@@ -1,8 +1,20 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { declaredTemplates, matchesTemplate } from '../hooks/lib/verify-wrapper.mjs';
 
 const PHASES = ['plan', 'implement', 'verify', 'review', 'deliver', 'ci'];
 const COUNTERS = ['fixRounds', 'verificationFailures'];
@@ -184,28 +196,6 @@ function readBinding(cwd) {
 	}
 }
 
-const TEMPLATE_PARTS = /(<[^>]*>…?|\s…)/;
-const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
-
-function templatePattern(template) {
-	const source = template
-		.split(TEMPLATE_PARTS)
-		.map((part, index) => {
-			if (index % 2 === 0) return part.replace(REGEX_SPECIALS, '\\$&');
-			return part.startsWith('<') ? '.+' : '(?: .+)?';
-		})
-		.join('');
-	return new RegExp(`^${source}$`);
-}
-
-function declaredTemplates(binding, kind) {
-	const kinds = binding.tests?.kinds ?? [];
-	if (kind === 'final') return kinds.map((item) => item.run).filter((run) => typeof run === 'string');
-	return [...(binding.environments ?? []).flatMap((environment) => environment.checks ?? []), ...kinds.flatMap((item) => item.checks ?? [])];
-}
-
-const matchesTemplate = (command, templates) => templates.some((template) => templatePattern(template).test(command));
-
 function git(cwd, args, env = process.env) {
 	return spawnSync('git', args, { cwd, env, encoding: 'utf8' });
 }
@@ -262,7 +252,11 @@ export function verifyAccept(args, { cwd }) {
 	if (!existsSync(metricsPath(cwd))) throw new Refusal('.agent-runs/metrics_none.md is missing: run init first');
 	const version = readMetrics(cwd).match(/^harnessVersion (\S+)\s*$/m)?.[1];
 	if (version === undefined) throw new Refusal('the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block');
-	const target = posix.normalize(file);
+	const root = realpathSync(cwd);
+	const target = relative(root, resolve(root, file)).split(sep).join('/');
+	if (target === '' || target === '..' || target.startsWith('../') || isAbsolute(target)) {
+		throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
+	}
 	if (changedSinceHarnessVersion(cwd, version).includes(target)) {
 		throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
 	}

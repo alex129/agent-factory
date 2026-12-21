@@ -8785,14 +8785,16 @@ function namedConnectors(binding) {
 function perDeveloperConnectors(binding) {
   return binding.product.per_developer_connectors.join(", ");
 }
+function perDeveloperClause(binding) {
+  return binding.product.per_developer_connectors.length === 0 ? "" : `; ${perDeveloperConnectors(binding)} is configured per developer`;
+}
 function connectorsNote(binding) {
   const { tracker, ci } = binding;
   const hasTracker = tracker.connector !== "none";
   const connectors = [...hasTracker ? [tracker.name] : [], ci.forge, ...binding.product.per_developer_connectors].join(", ");
   const trackerNaming = hasTracker ? `the ${tracker.name} connector \`${tracker.connector}\` and ` : "";
   const trackerIds = hasTracker ? `\`mcp__${tracker.connector}__\u2026\`, ` : "";
-  const perDeveloper = binding.product.per_developer_connectors.length === 0 ? "" : `; ${perDeveloperConnectors(binding)} is configured per developer`;
-  return `Connect your own MCP connectors (${connectors}) in Codex \u2014 the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__\u2026\`)${perDeveloper}.`;
+  return `Connect your own MCP connectors (${connectors}) in Codex \u2014 the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__\u2026\`)${perDeveloperClause(binding)}.`;
 }
 function reviewPanelLensAppendix(role, binding) {
   return `## Platform notes (Codex)
@@ -8896,7 +8898,7 @@ You are running on the main thread, which is the **leader** role. Before doing a
 - Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` \u2208 {\`"developer"\`, \`"reviewer"\`, \`"reviewer-security"\`, \`"design-reviewer"\`, \`"finding-verifier"\`, \`"proposal-reviewer"\`, \`"revert-planner"\`, \`"deliverer"\`, \`"verify-runner"\`, \`"explore"\`} \u2014 never role-less. Use \`"reviewer"\` (one per touched environment) and \`"reviewer-security"\` for the review panel (step 8), \`"finding-verifier"\` for its one verifier per round, and \`"proposal-reviewer"\` for the proposal audit. Use \`"developer"\` once per entry and environment for its \`contract-red\` launch, continue that same agent with \`followup_task\` for its \`green-close\` launch (step 7), and use it for fix-round batches. Use \`"verify-runner"\` for the verification (step 7.5), one per touched environment, \`"explore"\` for the read-only broad-exploration step before planning, \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened, and \`"deliverer"\` for the delivery. Continue a developer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the status block each sub-agent replies with, opening its report only when the leader body \u203A Rules says, never any other inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to ${sourceRootsList(binding)} on the main thread. Delegate every code change to the developer.
 - The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
-- Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them ${namedConnectors(binding)} so their tool ids match the skills; ${perDeveloperConnectors(binding)} is configured per developer.
+- Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them ${namedConnectors(binding)} so their tool ids match the skills${perDeveloperClause(binding)}.
 
 `;
 }
@@ -9179,6 +9181,7 @@ function buildAgentFactoryBinding(binding) {
       unit_projects: environment.tests.unit_projects,
       checks: environment.checks
     })),
+    harness_checks: binding.tests.verification.harness === void 0 ? [] : environmentsWithHarness(binding).at(-1).checks,
     tests: {
       unit: { files: binding.tests.unit.files, run_file: binding.tests.unit.run_file },
       support: binding.tests.support,

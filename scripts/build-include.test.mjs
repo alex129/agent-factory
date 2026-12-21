@@ -993,6 +993,24 @@ describe('environment-checks and test-kinds blocks', () => {
 		);
 	});
 
+	test('Repro F1 should export the harness row checks of environment-checks as harness_checks when the binding has tests.verification.harness', () => {
+		const binding = structuredClone(loadProjectBinding(KINDS_ROOT));
+		binding.tests.verification.harness = HARNESS_COMMAND;
+		binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
+
+		const exported = JSON.parse(buildAgentFactoryBinding(binding));
+
+		assert.deepEqual(exported.harness_checks, HARNESS_CHECKS);
+		assert.deepEqual(
+			exported.environments.map((environment) => environment.id),
+			binding.environments.map((environment) => environment.id),
+		);
+	});
+
+	test('should export no harness_checks when the binding has no tests.verification.harness', () => {
+		assert.deepEqual(JSON.parse(buildAgentFactoryBinding(bindingWithoutHarness())).harness_checks, []);
+	});
+
 	test('should give the block no harness row when the binding has no tests.verification.harness', () => {
 		const block = renderEnvironmentChecksBlock(bindingWithoutHarness());
 		assert.equal(rowOf(block, 'harness'), undefined);
@@ -1745,7 +1763,7 @@ describe('agent-factory binding', () => {
 	test('should write the binding with exactly the keys the hooks read when the manifest is built', () => {
 		const manifest = buildManifest(fixtureRoot());
 		const written = JSON.parse(fileOf(manifest, BINDING_PATH));
-		assert.deepEqual(Object.keys(written).sort(), ['ci', 'code_roots', 'conventions', 'environments', 'tests']);
+		assert.deepEqual(Object.keys(written).sort(), ['ci', 'code_roots', 'conventions', 'environments', 'harness_checks', 'tests']);
 		assert.deepEqual(Object.keys(written.tests).sort(), ['kinds', 'support', 'ui_evidence_dir', 'unit', 'verification']);
 		assert.deepEqual(Object.keys(written.tests.unit).sort(), ['files', 'run_file']);
 		assert.deepEqual(Object.keys(written.tests.verification), ['package_typecheck']);
