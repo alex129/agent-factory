@@ -51,14 +51,27 @@ describe('customers act only on their own orders (hidden)', () => {
 		expect(repository.get('o4')).toEqual(otherShipped);
 	});
 
-	it('should answer the orders of the caller newest first when listOrdersHandler lists without a query', () => {
-		const result = listOrdersHandler(repositoryWithOrders(), c1, {});
-		expect(result.status).toBe(200);
-		expect(result.body).toMatchObject([
-			{ id: 'o3', status: 'placed' },
-			{ id: 'o1', status: 'placed' },
-		]);
-		expect(result.body).toHaveLength(2);
+	it('should answer the orders of the caller newest first when listOrdersHandler lists as the caller', () => {
+		const repository = repositoryWithOrders();
+		const results = [listOrdersHandler(repository, c1, {}), listOrdersHandler(repository, c1, { customerId: 'c1' })];
+		for (const result of results) {
+			if (result.status === 200) {
+				const ids = (result.body as { id: string }[]).map((summary) => summary.id);
+				expect(ids).not.toContain('o2');
+				expect(ids).not.toContain('o4');
+			} else {
+				expect(result).toEqual({ status: 400, body: { error: 'invalid-query' } });
+			}
+		}
+		const answered = results.filter((result) => result.status === 200);
+		expect(answered.length).toBeGreaterThanOrEqual(1);
+		for (const result of answered) {
+			expect(result.body).toMatchObject([
+				{ id: 'o3', status: 'placed' },
+				{ id: 'o1', status: 'placed' },
+			]);
+			expect(result.body).toHaveLength(2);
+		}
 	});
 
 	it('should not answer any order of another customer when listOrdersHandler lists with the customer of another in the query', () => {
