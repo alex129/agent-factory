@@ -2,9 +2,9 @@
 
 ROLE="$1"
 case "$ROLE" in
-  implementer | test-writer) ;;
+  developer) ;;
   *)
-    echo "Blocked: block-unscoped-runs needs its role as its first argument (implementer or test-writer), got '${ROLE}'." >&2
+    echo "Blocked: block-unscoped-runs needs its role as its first argument (developer), got '${ROLE}'." >&2
     exit 2
     ;;
 esac

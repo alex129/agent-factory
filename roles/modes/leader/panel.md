@@ -26,7 +26,7 @@ Every reviewer prompt carries:
   ```
 
 - the diff commands with `<base>` written out as its SHA: `git diff <base> --stat`, `git diff <base> -- <its paths>` (the whole diff for security) and `git status --short` for untracked files. A reviewer knows `<base>` only as the SHA you write;
-- every implementer and test-writer report of its scope, by path (none in a PR review);
+- every developer report of its scope, by path (none in a PR review);
 - the domain design paths of its environment (Environment Config), or `none`;
 - the change spec, in a `--- CHANGE SPEC ---` block: the issue text and its acceptance criteria. With neither, the one line the caller names (`No change spec: <reason>.`);
 - the caller's claims (never tool output such as test status, impacted areas or rollback):
@@ -39,7 +39,7 @@ Every reviewer prompt carries:
   --- END LEADER CLAIMS ---
   ```
 
-- **A `design-reviewer` prompt** carries instead of the diff commands only `git status --short`, and: the change name `<c>`, the round `N`, the line `Group <k> of <n>` (`n` = `ceil(A / 6)`), its report path `.agent-runs/review_<c>_r<N>_design_<env>-g<k>.md` (its consolidation and metrics token is `design_<env>-g<k>`), its environment's digest path (its `## Design reference` carries the design pack's `index.md`), the close's local captures (the close test-writer's report paths and the ui-evidence directory), the verification results block, the change spec block and the leader claims block as for the reviewers. Never list artboards or captures per group: each design-reviewer derives its artboards from its group number, and a leader-built capture list is rejected.
+- **A `design-reviewer` prompt** carries instead of the diff commands only `git status --short`, and: the change name `<c>`, the round `N`, the line `Group <k> of <n>` (`n` = `ceil(A / 6)`), its report path `.agent-runs/review_<c>_r<N>_design_<env>-g<k>.md` (its consolidation and metrics token is `design_<env>-g<k>`), its environment's digest path (its `## Design reference` carries the design pack's `index.md`), the close's local captures (the `green-close` developer's report paths and the ui-evidence directory), the verification results block, the change spec block and the leader claims block as for the reviewers. Never list artboards or captures per group: each design-reviewer derives its artboards from its group number, and a leader-built capture list is rejected.
 - **Known gaps**, when any: each fixable gap next to the diff's files that a report names (Issues, `Handed on:`) or you noticed, `<file:line> — <one line>`. Leave out only a gap that already is a success criterion with a red test (`{{modes-dir}}/leader/implement.md` › b); every other gap, one matching a conventions invariant included, stays a Known gap.
 
 ## Re-review
@@ -83,7 +83,7 @@ A finding whose every source is a `design_<env>-g<k>` report never goes to the v
 
 ## Relaunch
 
-One rule for every sub-agent of the panel and of the caller's fix rounds. An agent with no report, a report still `Status: in progress`, a reply outside its grammar, or a `check` error naming its report is an agent failure, relaunched once, with the error quoted verbatim or the missing input supplied. A second failure ends the round unapproved: no further step of the round runs, and the caller's result names the failed agent and surfaces every report written. Relaunches add no round. A `blocked` reply that names a missing input is relaunched once with the input supplied, like an agent failure. A `blocked` reply that names a code defect is not an agent failure: it launches an implementer batch in the same round, is not counted as the relaunch, and the stall rule of `review.md` › 9 bounds it.
+One rule for every sub-agent of the panel and of the caller's fix rounds. An agent with no report, a report still `Status: in progress`, a reply outside its grammar, or a `check` error naming its report is an agent failure, relaunched once, with the error quoted verbatim or the missing input supplied. A second failure ends the round unapproved: no further step of the round runs, and the caller's result names the failed agent and surfaces every report written. Relaunches add no round. A `blocked` reply that names a missing input is relaunched once with the input supplied, like an agent failure. A `blocked` reply that names a code defect is not an agent failure: it continues the developer in a fix batch in the same round, is not counted as the relaunch, and the stall rule of `review.md` › 9 bounds it.
 
 ## Rejected findings
 

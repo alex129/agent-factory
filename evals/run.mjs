@@ -1540,8 +1540,9 @@ export async function gradeRun({ argv, ...direct }) {
 			const baselineId = baseline === 'main' ? mainEntry?.runId : baseline;
 			if (baselineId === undefined) continue;
 			const baselinePlanFile = join(mainDir, 'runs', baselineId, 'plan.json');
-			const baselineReps = existsSync(baselinePlanFile) ? JSON.parse(readFileSync(baselinePlanFile, 'utf8')).reps : Number.POSITIVE_INFINITY;
-			const cases = aggregateRun(mainDir, baselineId, idsOfKind(kind), baselineReps, mainEntry?.model ?? model);
+			const baselinePlan = existsSync(baselinePlanFile) ? JSON.parse(readFileSync(baselinePlanFile, 'utf8')) : undefined;
+			const baselineReps = baselinePlan?.reps ?? Number.POSITIVE_INFINITY;
+			const cases = aggregateRun(mainDir, baselineId, idsOfKind(kind), baselineReps, mainEntry?.model ?? baselinePlan?.model ?? model);
 			if (Object.keys(cases).length === 0) continue;
 			baselines[kind] = { id: baselineId, cases };
 		}

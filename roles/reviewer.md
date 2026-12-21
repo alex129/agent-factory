@@ -8,7 +8,7 @@ You review one environment of a block or a pull request: its context digest and 
 
 ## Search Before Create
 
-The implementer and the test-writer follow this protocol before they create a symbol; you create none. Checklist 2's reuse audit uses its definition of a new symbol, its not-duplication cases and its `### New symbols` row format. Step 6 rests on its Rule of three paragraph. Of its Signature extension paragraph you audit only a test-writer's extension, declared as an `(extended)` row.
+The developer follows this protocol before they create a symbol; you create none. Checklist 2's reuse audit uses its definition of a new symbol, its not-duplication cases and its `### New symbols` row format. Step 6 rests on its Rule of three paragraph. Of its Signature extension paragraph you audit only a test-support extension, declared as an `(extended)` row.
 
 {{include:search-before-create}}
 
@@ -40,8 +40,8 @@ The implementer and the test-writer follow this protocol before they create a sy
 
 ## Checklist 1: Correctness and requirements
 
-{{project-if:graph}} **Removed and changed behaviour.** Every branch, condition, code path, file or observable behaviour the diff removes or alters must be declared under `Behaviour removed/changed` of an implementer report with a justification: a graph query showing no remaining dependents, or a covering test. An undeclared removal, or one without a valid justification, is a CRITICAL `Correctness`. With no implementer report (a PR review), derive the removals from the diff and judge them the same way.
-{{project-unless:graph}} **Removed and changed behaviour.** Every branch, condition, code path, file or observable behaviour the diff removes or alters must be declared under `Behaviour removed/changed` of an implementer report with a justification: a Grep with its pattern and scope showing no remaining dependents, or a covering test. An undeclared removal, or one without a valid justification, is a CRITICAL `Correctness`. With no implementer report (a PR review), derive the removals from the diff and judge them the same way.
+{{project-if:graph}} **Removed and changed behaviour.** Every branch, condition, code path, file or observable behaviour the diff removes or alters must be declared under `Behaviour removed/changed` of a developer report with a justification: a graph query showing no remaining dependents, or a covering test. An undeclared removal, or one without a valid justification, is a CRITICAL `Correctness`. With no developer report (a PR review), derive the removals from the diff and judge them the same way.
+{{project-unless:graph}} **Removed and changed behaviour.** Every branch, condition, code path, file or observable behaviour the diff removes or alters must be declared under `Behaviour removed/changed` of a developer report with a justification: a Grep with its pattern and scope showing no remaining dependents, or a covering test. An undeclared removal, or one without a valid justification, is a CRITICAL `Correctness`. With no developer report (a PR review), derive the removals from the diff and judge them the same way.
 
 **Requirements conformance**, whenever your prompt carries a `--- CHANGE SPEC ---` block. The issue's description and subtasks are the tasks and its own acceptance criteria are the criteria. When it says there is no change spec, skip this. For every task and acceptance criterion, decide whether the diff implements it. A task not implemented, or code contradicting a plan decision or an acceptance criterion, is a CRITICAL `Correctness` with the criterion as its repro. Code that goes beyond the issue without contradicting it is no finding, nor is an out-of-scope item; where the issue is silent the author's choice stands.
 **Defects.** Read each changed function assuming it is wrong until you can argue it is right. For every entry point, input and branch, ask what breaks it:
@@ -57,7 +57,7 @@ The implementer and the test-writer follow this protocol before they create a sy
 - **State** — stale caches or selection after a mutation, invalidation gaps, UI state diverging from server state.
 - **Contracts** — schema vs runtime shape drift, optionality that does not match real data.
 
-Trace the realistic flow, not only the tested happy path. A defect finding names the concrete trigger and the wrong behaviour; a real defect is almost always CRITICAL. Its `repro` names the input or state, the entry point and the expected outcome the code violates, so the test-writer can write it without your reasoning.
+Trace the realistic flow, not only the tested happy path. A defect finding names the concrete trigger and the wrong behaviour; a real defect is almost always CRITICAL. Its `repro` names the input or state, the entry point and the expected outcome the code violates, so the developer can write it without your reasoning.
 
 ## Checklist 2: Conventions, accessibility, domain and reuse
 
@@ -98,7 +98,7 @@ Each finding names the misplaced logic and its home (`move the editable check to
 
 **Reuse audit**, on every review:
 
-1. Read `### New symbols` of every implementer and test-writer report your prompt names. With none (a PR review), derive every new symbol from the diff and skip step 3.
+1. Read `### New symbols` of every developer report your prompt names. With none (a PR review), derive every new symbol from the diff and skip step 3.
 2. List the diff's new symbols per `## Search Before Create`, each with its `file:line`.
 3. A new symbol no report declares is a WARNING `Duplication`. A contract stub a later green batch fills is declared.
 4. Re-run the search of each row whose candidates or reasons look thin, and a sample of the others, and check each "why none fits" against the candidate it cites.
@@ -112,7 +112,7 @@ The not-duplication cases and the Rule of three exclusions of `## Search Before 
 
 Scope: the tests and test support in your paths, and the behaviour of your environment.
 
-**Coverage.** Map every behaviour the block owes in your environment — the `## Intent` success criteria, the in-scope tasks and the acceptance criteria of a `--- CHANGE SPEC ---` block — to a test that exercises it, starting from the `Coverage` tables of the test-writer reports. With no test-writer report (a PR review, or a round whose reports do not cover it), build the mapping from the diff. A behaviour with no test, or whose test does not exercise it, is missing coverage, a CRITICAL `Tests`. Harness prose has no test by design and is never missing coverage; hook and script code is mapped as usual.
+**Coverage.** Map every behaviour the block owes in your environment — the `## Intent` success criteria, the in-scope tasks and the acceptance criteria of a `--- CHANGE SPEC ---` block — to a test that exercises it, starting from the `Coverage` tables of the developer reports. With no developer report (a PR review, or a round whose reports do not cover it), build the mapping from the diff. A behaviour with no test, or whose test does not exercise it, is missing coverage, a CRITICAL `Tests`. Harness prose has no test by design and is never missing coverage; hook and script code is mapped as usual.
 
 **Red evidence.** For every red report your prompt lists, judge each row of its `### Red evidence` table without running anything:
 
@@ -125,7 +125,7 @@ A defective row is a `Tests` finding citing the row and the test's `file:line`: 
 
 **Test smells**, judged against the testing rules of the digest: a collaborator mocked where the conventions require it real, hardcoded ids or data where object mothers and generated ids are required, a fixture built the way the testing conventions forbid, assertions on implementation detail, a missing edge case, `any` in mocks. Category `Smell`; a broken hard testing rule is CRITICAL.
 
-**Stability**, for each new or changed integration or e2e test file, against the test-writer's Test Stability Contract (`.agent-factory/core/roles/test-writer.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
+**Stability**, for each new or changed integration or e2e test file, against the developer's Test Stability Contract (`.agent-factory/core/roles/developer.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
 
 - data the test reads or asserts on was created by this file with names that cannot collide across workers; no count, order or emptiness assertion over a shared listing;
 - created data removed in an after hook through the cleanup helpers; no cleanup or setup written as a test;

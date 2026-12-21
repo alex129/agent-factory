@@ -21,9 +21,7 @@ tools:
 roles:
   leader:
     notes: ""
-  implementer:
-    notes: ""
-  test-writer:
+  developer:
     notes: ""
   reviewer:
     notes: ""

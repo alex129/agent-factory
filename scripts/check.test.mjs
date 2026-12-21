@@ -405,14 +405,14 @@ describe('findGenericTextProblems', () => {
 
 	test('should report one problem per occurrence when several generic files name project terms', () => {
 		const problems = genericTextProblemsOf({
-			'agent-factory/roles/implementer.md': 'Edit clients/console/ only.\n',
-			'agent-factory/roles/modes/test-writer/red.md': 'Plain line.\nRun the Orbitra suite.\n',
+			'agent-factory/roles/developer.md': 'Edit clients/console/ only.\n',
+			'agent-factory/roles/modes/developer/contract-red.md': 'Plain line.\nRun the Orbitra suite.\n',
 			[`agent-factory/skills/${PROCESS_SKILL}/SKILL.md`]: 'Open ORB-1.\n',
 		});
 
 		assert.deepEqual(problems, [
-			'agent-factory/roles/implementer.md:1: names project term "clients/console/"',
-			'agent-factory/roles/modes/test-writer/red.md:2: names project term "Orbitra"',
+			'agent-factory/roles/developer.md:1: names project term "clients/console/"',
+			'agent-factory/roles/modes/developer/contract-red.md:2: names project term "Orbitra"',
 			`agent-factory/skills/${PROCESS_SKILL}/SKILL.md:1: names project term "ORB-"`,
 		]);
 	});
@@ -461,26 +461,26 @@ describe('toolchainTermsOf', () => {
 describe('findGenericTextProblems toolchain terms', () => {
 	test('should report the role source line naming the package manager when a role body names a package typecheck command', () => {
 		const problems = toolchainProblemsOf({
-			'agent-factory/roles/implementer.md': '# Implementer\n\nRun yarn --filter <pkg> ts-check before done.\n',
+			'agent-factory/roles/developer.md': '# Developer\n\nRun yarn --filter <pkg> ts-check before done.\n',
 		});
 
-		assert.deepEqual(problems, ['agent-factory/roles/implementer.md:3 yarn']);
+		assert.deepEqual(problems, ['agent-factory/roles/developer.md:3 yarn']);
 	});
 
 	test('should report the mode source line naming the unit test runner when a mode file names a runner run line', () => {
 		const problems = toolchainProblemsOf({
-			'agent-factory/roles/modes/implementer/contract.md': '## Contract\n\nPlain line.\nYou run no jest run over a test file.\n',
+			'agent-factory/roles/modes/developer/contract-red.md': '## Contract\n\nPlain line.\nYou run no jest run over a test file.\n',
 		});
 
-		assert.deepEqual(problems, ['agent-factory/roles/modes/implementer/contract.md:4 jest']);
+		assert.deepEqual(problems, ['agent-factory/roles/modes/developer/contract-red.md:4 jest']);
 	});
 
 	test('should report one problem per toolchain term when a role line names both the package manager and the unit test runner', () => {
 		const problems = toolchainProblemsOf({
-			'agent-factory/roles/test-writer.md': 'Run yarn exec jest run <file> once.\n',
+			'agent-factory/roles/developer.md': 'Run yarn exec jest run <file> once.\n',
 		});
 
-		assert.deepEqual(problems, ['agent-factory/roles/test-writer.md:1 jest', 'agent-factory/roles/test-writer.md:1 yarn']);
+		assert.deepEqual(problems, ['agent-factory/roles/developer.md:1 jest', 'agent-factory/roles/developer.md:1 yarn']);
 	});
 
 	test('should report the toolchain term in the existing problem format when a role body names it', () => {

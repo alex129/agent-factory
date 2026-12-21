@@ -6,7 +6,6 @@ import { segments, withoutHeredocs, words } from './shell-unwrap.mjs';
 
 export const BINDING_RELATIVE_PATH = '.agent-factory/binding.json';
 
-const IMPLEMENTER = 'implementer';
 const FILE_PLACEHOLDER = '<file>';
 const FILES_PLACEHOLDER = '<file>…';
 const FILE_LIST_FORM = '<file> <file> …';
@@ -139,38 +138,36 @@ function kindFilesAllowed(kind, files) {
 	return files.every((file) => matchesAny(posix.join(kind.dir ?? '', file), kind.files));
 }
 
-function kindsFor(binding, role) {
-	return binding.tests.kinds.filter((kind) => kind.captures || (role !== IMPLEMENTER && kind.in_session));
+function kindsFor(binding) {
+	return binding.tests.kinds.filter((kind) => kind.captures || kind.in_session);
 }
 
-function forms(binding, role) {
-	const checks = role === IMPLEMENTER ? [] : [binding.ci.lint_files];
+function forms(binding) {
 	return [
 		binding.tests.unit.run_file,
 		binding.tests.verification.package_typecheck,
-		...kindsFor(binding, role).map((kind) => kind.run),
-		...checks,
+		...kindsFor(binding).map((kind) => kind.run),
+		binding.ci.lint_files,
 		binding.ci.format_files,
 	];
 }
 
 export function allowedFormsMessage(binding, role) {
-	return `the ${role} may run only, as a single command with no chaining, pipes, redirects or substitutions:\n${forms(binding, role)
+	return `the ${role} may run only, as a single command with no chaining, pipes, redirects or substitutions:\n${forms(binding)
 		.map((form) => `  ${form}`)
 		.join('\n')}`;
 }
 
-function isAllowed(binding, role, argv) {
+function isAllowed(binding, argv) {
 	const unit = matchTemplate(binding.tests.unit.run_file, argv);
 	if (unit?.files.length > 0 && unit.files.every((file) => unitFileAllowed(binding, unit, file))) return true;
 	if (matchTemplate(binding.tests.verification.package_typecheck, argv)) return true;
-	const kindAllowed = kindsFor(binding, role).some((kind) => {
+	const kindAllowed = kindsFor(binding).some((kind) => {
 		const matched = matchTemplate(kind.run, argv);
 		return matched?.files.length > 0 && kindFilesAllowed(kind, matched.files);
 	});
 	if (kindAllowed) return true;
-	const fileChecks = role === IMPLEMENTER ? [binding.ci.format_files] : [binding.ci.lint_files, binding.ci.format_files];
-	return fileChecks.some((template) => {
+	return [binding.ci.lint_files, binding.ci.format_files].some((template) => {
 		const matched = matchTemplate(template, argv);
 		return matched?.files.length > 0 && matched.files.every((file) => FILE_WITH_EXTENSION.test(file));
 	});
@@ -184,7 +181,7 @@ function singleSimpleCommand(command) {
 
 export function decideScopedRun(binding, role, command) {
 	const argv = singleSimpleCommand(command);
-	if (argv !== undefined && isAllowed(binding, role, argv)) return { allowed: true };
+	if (argv !== undefined && isAllowed(binding, argv)) return { allowed: true };
 	return {
 		allowed: false,
 		message: `this is not a scoped run; ${allowedFormsMessage(binding, role)}\n\nCommand rejected: ${command}\n\nScoped checks are feedback, not the gate. The leader runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, integration and e2e suites all belong to the leader.`,

@@ -8504,7 +8504,7 @@ var BLOCK_OPERANDS = 2;
 var CONTEXT_COMMAND = "context";
 var CONTEXT_OPERANDS = 2;
 var THRESHOLD_FLAG = "--threshold";
-var DEFAULT_CONTEXT_THRESHOLD = 1e5;
+var DEFAULT_CONTEXT_THRESHOLD = 35e4;
 var INTEGER_ARGUMENT = /^\d+$/;
 var USAGE = [
   "usage: node .agent-factory/bin/run-metrics.mjs [--json] [--prices <file>]",
