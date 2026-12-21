@@ -152,7 +152,13 @@ function deleteFiles(projectRoot, candidates, done, toDecide) {
 			toDecide.push(`${file} — to decide: not deleted outside a git repository, delete it when nothing references it`);
 			continue;
 		}
-		const referrers = referencesTo(projectRoot, file, ['-l']).filter((other) => !unique.includes(other));
+		let referrers;
+		try {
+			referrers = referencesTo(projectRoot, file, ['-l']).filter((other) => !unique.includes(other));
+		} catch (error) {
+			toDecide.push(`${file} — to decide: reference check failed (${error.message}), delete it when nothing references it`);
+			continue;
+		}
 		if (referrers.length > 0) {
 			toDecide.push(`${file} — to decide: still referenced by ${referrers.join(', ')}, update the references and delete it`);
 			continue;
@@ -182,7 +188,14 @@ function listOwnedScripts(remaining, directories, toDecide) {
 function listReferences(projectRoot, removed, toDecide) {
 	for (const name of removed) {
 		const matcher = new RegExp(`${name}(?![\\w:-])`);
-		for (const hit of referencesTo(projectRoot, name, ['-n'])) {
+		let hits;
+		try {
+			hits = referencesTo(projectRoot, name, ['-n']);
+		} catch (error) {
+			toDecide.push(`${name} — to decide: reference check failed (${error.message}), search the project for the removed script`);
+			continue;
+		}
+		for (const hit of hits) {
 			if (matcher.test(hit)) {
 				const [file, line] = hit.split(':');
 				toDecide.push(`${file}:${line} runs ${name}, which was removed — to decide: remove it or replace it with the bundled equivalent`);

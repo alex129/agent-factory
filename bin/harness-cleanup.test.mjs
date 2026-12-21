@@ -289,19 +289,27 @@ describe('cleanupOldHarness quoted globs, untouched manifests and git failures',
 		assert.equal(read(root, 'package.json'), text);
 	});
 
-	test('should throw and delete nothing when git grep fails', () => {
+	test('should keep and list each file and still write the record when git grep fails', () => {
 		const root = createProject(oldHarnessFiles());
 		const shims = createTempDir('af-git-shim');
 		const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
 		writeFileSync(join(shims, 'git'), `#!/bin/sh\nif [ "$1" = grep ]; then echo failing >&2; exit 128; fi\nexec ${realGit} "$@"\n`, { mode: 0o755 });
 		const originalPath = process.env.PATH;
 		process.env.PATH = `${shims}:${originalPath}`;
+		let result;
 		try {
-			assert.throws(() => run(root), /git grep failed/);
+			result = run(root);
 		} finally {
 			process.env.PATH = originalPath;
 		}
-		assert.ok(exists(root, `${DIR}/build.mjs`));
+		for (const file of ['build.mjs', 'run-metrics.mjs', 'build.test.mjs']) {
+			assert.ok(exists(root, `${DIR}/${file}`), file);
+			assert.ok(
+				result.toDecide.some((line) => line.includes(`${DIR}/${file}`) && line.includes('reference check failed') && line.includes('failing')),
+				result.toDecide.join('\n'),
+			);
+		}
+		assert.ok(exists(root, '.agent-factory/previous/harness-cleanup.md'));
 	});
 });
 
