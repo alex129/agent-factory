@@ -196,8 +196,9 @@ function worktreeTree(cwd) {
     const source = git(cwd, ["rev-parse", "--git-path", "index"]);
     if (source.status === 0 && existsSync(resolve(cwd, source.stdout.trim()))) copyFileSync(resolve(cwd, source.stdout.trim()), index);
     const env = { ...process.env, GIT_INDEX_FILE: index };
-    const added = git(cwd, ["add", "-A", "--", ".", ":(exclude).agent-runs"], env);
-    const written = added.status === 0 ? git(cwd, ["write-tree"], env) : added;
+    const added = git(cwd, ["add", "-A"], env);
+    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".agent-runs"], env) : added;
+    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
     if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
     return written.stdout.trim();
   } finally {

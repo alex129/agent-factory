@@ -1125,8 +1125,10 @@ function expectedTree(root) {
 	const index = join(directory, 'index');
 	if (existsSync(join(root, '.git', 'index'))) copyFileSync(join(root, '.git', 'index'), index);
 	const env = { ...process.env, GIT_INDEX_FILE: index };
-	const added = spawnSync('git', ['add', '-A', '--', '.', ':(exclude).agent-runs'], { cwd: root, env, encoding: 'utf8' });
+	const added = spawnSync('git', ['add', '-A'], { cwd: root, env, encoding: 'utf8' });
 	assert.equal(added.status, 0, added.stderr);
+	const pruned = spawnSync('git', ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.agent-runs'], { cwd: root, env, encoding: 'utf8' });
+	assert.equal(pruned.status, 0, pruned.stderr);
 	const written = spawnSync('git', ['write-tree'], { cwd: root, env, encoding: 'utf8' });
 	assert.equal(written.status, 0, written.stderr);
 	return written.stdout.trim();
@@ -1147,6 +1149,19 @@ describe('verify op', () => {
 		assert.equal(result.code, 0);
 		assert.deepEqual(verifyLines(root), [`verify gate PASS ${expectedTree(root)} exit 0`]);
 	});
+
+	for (const ignored of [true, false]) {
+		test(`should record PASS with the tree of the worktree and exit 0 when .agent-runs/ is ${ignored ? '' : 'not '}ignored by the project`, () => {
+			const root = verified();
+			if (ignored) writeFileSync(join(root, '.gitignore'), '.agent-runs/\n');
+			writeFileSync(join(root, 'untracked.txt'), 'content\n');
+
+			const result = run(root, 'verify', 'gate', '--', 'exit', '0');
+
+			assert.equal(result.code, 0, result.stderr);
+			assert.deepEqual(verifyLines(root), [`verify gate PASS ${expectedTree(root)} exit 0`]);
+		});
+	}
 
 	test('should append a FAIL line and exit with the code of the command when a declared check fails', () => {
 		const root = verified();
