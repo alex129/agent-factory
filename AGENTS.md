@@ -10,15 +10,15 @@ You are running on the main thread, which is the **leader** role. Before doing a
 - Delegate with the `spawn_agent` tool, ALWAYS passing `agent_type` ∈ {`"developer"`, `"reviewer"`, `"reviewer-security"`, `"design-reviewer"`, `"finding-verifier"`, `"proposal-reviewer"`, `"revert-planner"`, `"deliverer"`, `"verify-runner"`, `"explore"`} — never role-less. Use `"reviewer"` (one per touched environment) and `"reviewer-security"` for the review panel (step 8), `"finding-verifier"` for its one verifier per round, and `"proposal-reviewer"` for the proposal audit. Use `"developer"` once per entry and environment for its `contract-red` launch, continue that same agent with `followup_task` for its `green-close` launch (step 7), and use it for fix-round batches. Use `"verify-runner"` for the verification (step 7.5), one per touched environment, `"explore"` for the read-only broad-exploration step before planning, `"revert-planner"` when the block adds or modifies migration folders and a pull request will be opened, and `"deliverer"` for the delivery. Continue a developer that replied `intent -> <path>` with `followup_task` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with `wait_agent` and read the status block each sub-agent replies with, opening its report only when the leader body › Rules says, never any other inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to `bin/`, `scripts/`, `hooks/`, `evals/` on the main thread. Delegate every code change to the developer.
 - The repository root is `$(git rev-parse --show-toplevel)` (`$CLAUDE_PROJECT_DIR` does not exist on Codex). Skills live under `.codex/skills/`; the pipeline is invoked as `$task`.
-- Each role's model and reasoning effort are fixed in `.codex/config.toml` and `.codex/agents/*.toml`. Connect your own MCP connectors and name them `Linear` and `github` so their tool ids match the skills;  is configured per developer.
+- Each role's model and reasoning effort are fixed in `.codex/config.toml` and `.codex/agents/*.toml`. Connect your own MCP connectors and name them `Linear` and `github` so their tool ids match the skills.
 
-## Unbreakable rules
+## Rules
 
-- Conventional commits; the header (first line) is at most 100 characters: shorten the summary, never the type, the scope, the batch or the issue id
-- NEVER comments or JSDoc in code; the only exception is linter and compiler directives
-- The core (roles, modes, process skills, hooks, scripts) is generic: no project name, tracker name, path of a project or toolchain command in it; a project fact comes from the binding through a project token and a project-only text through a project slot (see `README.md`)
-- Node is the only requirement of the package: the scripts the agents run are bundled (esbuild, `yaml` inside) and run with no `node_modules`
-- NEVER `cd` and an output redirection (`>`, `>>`, `2>&1`) in the same command: it triggers a manual approval that cannot be silenced; use absolute paths, `git -C <dir>` or `pnpm --dir <dir>`
+- Conventional commits; the header (first line) is at most 100 characters: shorten the summary, never the type, the scope, the batch or the issue id, because the header is what tooling and reviewers read
+- Write no comments or JSDoc in code, except linter and compiler directives: names and tests carry the intent, and comments drift with nothing checking them
+- The core (roles, modes, process skills, hooks, scripts) is generic: no project name, tracker name, path of a project or toolchain command in it; a project fact comes from the binding through a project token and a project-only text through a project slot (see `README.md`), because the core is shared by every project that consumes the package
+- Node is the only requirement of the package: the scripts the agents run are bundled (esbuild, `yaml` inside) and run with no `node_modules`, so a consuming project installs nothing
+- Do not combine `cd` and an output redirection (`>`, `>>`, `2>&1`) in one command; the guard denies it because it would need a manual approval that cannot be silenced, so use absolute paths, `git -C <dir>` or `pnpm --dir <dir>`
 
 ## Simplicity
 
@@ -55,4 +55,4 @@ One lane for all work: `/explore` writes the exploration note (`.agent-runs/expl
 
 ## The agent harness
 
-This folder is the agent-factory package: its sources are the core (`roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `roles.yaml`), the CLI (`bin/`), the reference project (`evals/fixture/`) and the evals. Read `README.md` first. After a change to the core, run `pnpm test` and `pnpm fixture:build`: the package tests and a build of the fixture against the core. A project that consumes the package copies the core with `agent-factory update`; never edit a generated copy (`.agent-factory/`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`).
+This folder is the agent-factory package. Read `README.md` first. After a change to the core, run `pnpm test` and `pnpm fixture:build`: the package tests and a build of the fixture against the core. Generated copies come from `agent-factory build` and are denied to Edit; change their sources, because a hand edit is overwritten by the next build.

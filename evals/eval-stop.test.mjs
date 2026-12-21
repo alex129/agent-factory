@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { bundleEntryPoints } from '../scripts/bundle.mjs';
 
 const HOOKS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), 'fixture/harness/hooks');
 const STOP_HOOK = join(HOOKS_DIR, 'eval-stop.sh');
@@ -44,7 +45,10 @@ const textBlock = (text) => ({ type: 'text', text });
 const userLine = (text) => JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
 
 const REQUIRE_END_HOOK = resolve(dirname(fileURLToPath(import.meta.url)), '../hooks/require-end.sh');
-const RUN_STATE_SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), '../scripts/run-state.mjs');
+const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const BUNDLE_DIR = tempDir('eval-stop-bundle-');
+bundleEntryPoints({ coreDir: PACKAGE_DIR, outDir: BUNDLE_DIR });
+const RUN_STATE_SCRIPT = join(BUNDLE_DIR, 'run-state.mjs');
 const FINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'round 1 first end 2026-01-01T00:05:00Z', 'end approved'];
 const MISMATCHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'implement start 2026-01-01T00:02:00Z', 'end approved'];
 const UNFINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z'];

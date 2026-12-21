@@ -1,27 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { matchTemplate, singleSimpleCommand } from './command-template.mjs';
 import { projectRoot } from './project-root.mjs';
-import { segments, withoutHeredocs, words } from './shell-unwrap.mjs';
 
 export const BINDING_RELATIVE_PATH = '.agent-factory/binding.json';
 
-const FILE_PLACEHOLDER = '<file>';
-const FILES_PLACEHOLDER = '<file>…';
-const FILE_LIST_FORM = '<file> <file> …';
-const PLACEHOLDER = /(<[^>]+>)/;
-const FILE_WORD = /^[A-Za-z0-9_@][A-Za-z0-9_@/.+()[\]-]*$/;
 const FILE_WITH_EXTENSION = /\.[A-Za-z0-9]+$/;
-const CAPTURES = {
-	'<pkg>': '(?<pkg>[A-Za-z0-9@][A-Za-z0-9@_/-]*(?:\\.[A-Za-z0-9@_/-]+)*)',
-	'<unit project>': '(?<unit>[A-Za-z0-9_.-]+)',
-	'<title>': '(?<title>[A-Za-z0-9 _.,:+/@#-]+)',
-};
 const FILE_EXTENSION = /\.[A-Za-z0-9]+$/;
 const GLOB_WILDCARD = /[*?]/;
-const QUOTED_TEXT = /'[^']*'|"(?:\\.|[^"\\])*"/g;
-const UNQUOTED_GLOB = /[*?[\]{}~&;|<>`$()]/;
-const ESCAPABLE = /[.*+?^${}()|[\]\\]/g;
 
 export const bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or unreadable, so this hook cannot read the project binding; run \`pnpm harness:build\` to generate it.`;
 
@@ -43,75 +30,6 @@ export function loadAgentFactoryBinding(root) {
 	assertBindingShape(binding);
 	return binding;
 }
-
-function readWord(text, start, closer) {
-	let word = '';
-	let i = start;
-	while (i < text.length && !/\s/.test(text[i]) && text[i] !== closer) {
-		if (text[i] === '<') {
-			const end = text.indexOf('>', i);
-			word += text.slice(i, end + 1);
-			i = end + 1;
-			continue;
-		}
-		if (text[i] !== "'") word += text[i];
-		i++;
-	}
-	return { word, next: i };
-}
-
-function parseElements(text, start, closer) {
-	const elements = [];
-	let i = start;
-	while (i < text.length) {
-		if (/\s/.test(text[i])) {
-			i++;
-			continue;
-		}
-		if (text[i] === closer) return { elements, next: i + 1 };
-		if (text[i] === '[') {
-			const inner = parseElements(text, i + 1, ']');
-			elements.push({ optional: inner.elements });
-			i = inner.next;
-			continue;
-		}
-		const { word, next } = readWord(text, i, closer);
-		elements.push(word === FILE_PLACEHOLDER || word === FILES_PLACEHOLDER ? { files: true } : { pattern: wordPattern(word) });
-		i = next;
-	}
-	return { elements, next: i };
-}
-
-function wordPattern(word) {
-	const source = word
-		.split(PLACEHOLDER)
-		.map((part) => CAPTURES[part] ?? part.replace(ESCAPABLE, '\\$&'))
-		.join('');
-	return new RegExp(`^${source}$`);
-}
-
-const parseTemplate = (template) => parseElements(template.replace(FILE_LIST_FORM, FILES_PLACEHOLDER), 0, undefined).elements;
-
-const isFileWord = (word) => FILE_WORD.test(word) && !word.split('/').includes('..');
-
-function matchFrom(elements, argv, position, captures) {
-	if (elements.length === 0) return position === argv.length ? captures : undefined;
-	const [element, ...rest] = elements;
-	if (element.optional) return matchFrom([...element.optional, ...rest], argv, position, captures) ?? matchFrom(rest, argv, position, captures);
-	if (element.files) {
-		let end = position;
-		while (end < argv.length && isFileWord(argv[end])) end++;
-		for (let stop = end; stop > position; stop--) {
-			const found = matchFrom(rest, argv, stop, { ...captures, files: argv.slice(position, stop) });
-			if (found) return found;
-		}
-		return undefined;
-	}
-	const matched = position < argv.length ? element.pattern.exec(argv[position]) : null;
-	return matched ? matchFrom(rest, argv, position + 1, { ...captures, ...matched.groups }) : undefined;
-}
-
-const matchTemplate = (template, argv) => matchFrom(parseTemplate(template), argv, 0, { files: [] });
 
 const matchesAny = (path, globs) => globs.some((glob) => posix.matchesGlob(path, glob));
 
@@ -171,12 +89,6 @@ function isAllowed(binding, argv) {
 		const matched = matchTemplate(template, argv);
 		return matched?.files.length > 0 && matched.files.every((file) => FILE_WITH_EXTENSION.test(file));
 	});
-}
-
-function singleSimpleCommand(command) {
-	if (UNQUOTED_GLOB.test(command.replace(QUOTED_TEXT, ''))) return undefined;
-	const parts = segments(withoutHeredocs(command));
-	return parts.length === 1 ? words(parts[0]) : undefined;
 }
 
 export function decideScopedRun(binding, role, command) {

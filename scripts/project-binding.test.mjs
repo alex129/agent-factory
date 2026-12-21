@@ -2498,6 +2498,18 @@ describe('Codex appendices and instruction headers follow the binding values', (
 	});
 });
 
+describe('empty per-developer connectors', () => {
+	test('Repro F7 should leave the per-developer clause out of the Codex bootstrap and AGENTS.md when the binding lists none', () => {
+		const root = createRepoCopy();
+		editBindingAt(root, (binding) => {
+			binding.product.per_developer_connectors = [];
+		});
+		const texts = manifestTexts(buildManifest(root));
+		assert.deepEqual(outputsContaining(texts, 'is configured per developer'), []);
+		assert.equal((texts.get('AGENTS.md') ?? '').includes('skills;'), false);
+	});
+});
+
 const PROJECT_SKILLS_HEADING = '## Project skills (load on demand)';
 const DELIVER_PR_SKILL_LINE = '- `deliver-pr` — ';
 const UNRESOLVED_PROJECT_TOKEN = '{{project:';

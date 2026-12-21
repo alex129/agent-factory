@@ -7,8 +7,8 @@
 
 ## Code comments
 
-- Never write comments or JSDoc in code. The only exception is linter and compiler directives (`biome-ignore`, `eslint-disable`, `@ts-expect-error`, `@ts-ignore`, triple-slash directives and the equivalent of your language).
+- Write no comments or JSDoc in code: names and tests carry the intent, and a comment drifts from the code with nothing checking it. The only exception is linter and compiler directives (`biome-ignore`, `eslint-disable`, `@ts-expect-error`, `@ts-ignore`, triple-slash directives and the equivalent of your language).
 
 ## Commits
 
-- Use conventional commits. The header (first line) is at most 100 characters: shorten the summary, never the type, the scope or the issue id.
+- Use conventional commits, because changelog and version tools read the header. The header (first line) is at most 100 characters: shorten the summary, never the type, the scope or the issue id.

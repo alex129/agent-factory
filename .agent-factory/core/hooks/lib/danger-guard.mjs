@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, resolve, sep } from 'node:path';
-import { repositoryRoot } from './project-root.mjs';
+import { projectRoot, repositoryRoot } from './project-root.mjs';
+import { verifiedCall } from './verify-wrapper.mjs';
 import { baseName, expand, findStartPaths, isOption, positionals, skipOptions, withoutHeredocs } from './shell-unwrap.mjs';
 
 const GIT_GLOBAL_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix']);
@@ -67,6 +69,106 @@ const restoresWorktree = (args) => {
 const isGitCheckoutDiscardAll = gitRule(['checkout'], namesEveryPath);
 
 const isGitRestoreDiscardAll = gitRule(['restore'], (args) => restoresWorktree(args) && namesEveryPath(args));
+
+const GH_OPTIONS_WITH_VALUE = new Set([
+	'-R',
+	'--repo',
+	'-X',
+	'--method',
+	'-f',
+	'--raw-field',
+	'-F',
+	'--field',
+	'-H',
+	'--header',
+	'-q',
+	'--jq',
+	'-t',
+	'--template',
+	'--input',
+	'--hostname',
+	'--cache',
+	'-p',
+	'--preview',
+]);
+const MERGE_MUTATIONS = /\b(mergePullRequest|enablePullRequestAutoMerge)\b/;
+const MERGE_PATH = /\/(auto_)?merge$/;
+const REFS_HEADS = 'refs/heads/';
+
+function ghMethod(args) {
+	for (let i = 0; i < args.length; i++) {
+		const word = args[i];
+		if (word === '-X' || word === '--method') return args[i + 1]?.toUpperCase();
+		if (word.startsWith('--method=')) return word.slice('--method='.length).toUpperCase();
+		if (/^-X./.test(word)) return word.slice(2).toUpperCase();
+	}
+	return undefined;
+}
+
+function isGhApiMerge(args) {
+	if (MERGE_MUTATIONS.test(args.join(' '))) return true;
+	const [, path] = positionals(args, GH_OPTIONS_WITH_VALUE);
+	return path !== undefined && MERGE_PATH.test(path.replace(/\?.*$/, '')) && ghMethod(args) === 'PUT';
+}
+
+function isPullRequestMerge(argv) {
+	const program = baseName(argv[0]);
+	if (program !== 'gh' && program !== 'glab') return false;
+	const args = argv.slice(1);
+	const [group, action] = positionals(args, GH_OPTIONS_WITH_VALUE);
+	if (program === 'glab') return group === 'mr' && action === 'merge';
+	if (group === 'pr') return action === 'merge';
+	return group === 'api' && isGhApiMerge(args);
+}
+
+const isGitCommitAmend = gitRule(['commit'], (args) => hasLongFlag(args, '--amend'));
+
+const isGitStashDrop = gitRule(['stash'], (args) => ['drop', 'clear'].includes(positionals(args, new Set())[0]));
+
+function readProtectedBranches(projectDirectory) {
+	try {
+		const binding = JSON.parse(readFileSync(resolve(projectDirectory, '.agent-factory', 'binding.json'), 'utf8'));
+		return [binding?.ci?.base_branch, binding?.ci?.main_branch].filter((branch) => typeof branch === 'string' && branch !== '');
+	} catch {
+		return [];
+	}
+}
+
+function currentBranch(cwd) {
+	const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+	try {
+		return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+			cwd,
+			env,
+			encoding: 'utf8',
+			stdio: ['ignore', 'pipe', 'ignore'],
+			timeout: 2000,
+		}).trim();
+	} catch {
+		return '';
+	}
+}
+
+function destinationBranch(refspec) {
+	const unforced = refspec.replace(/^\+/, '');
+	const separator = unforced.indexOf(':');
+	const destination = separator < 0 ? unforced : unforced.slice(separator + 1);
+	return destination.startsWith(REFS_HEADS) ? destination.slice(REFS_HEADS.length) : destination;
+}
+
+const isGitPushProtected = (context) =>
+	gitRule(['push'], (args) => {
+		const protectedBranches = context.protectedBranches();
+		if (protectedBranches.length === 0) return false;
+		if (hasLongFlag(args, '--all') || hasLongFlag(args, '--mirror')) return true;
+		const [, ...refspecs] = positionals(args, GIT_PUSH_OPTIONS_WITH_VALUE);
+		const current = () => context.currentBranch();
+		const destinations =
+			refspecs.length === 0
+				? [current()]
+				: refspecs.map(destinationBranch).map((branch) => (branch === 'HEAD' || branch === '@' ? current() : branch));
+		return destinations.some((branch) => protectedBranches.includes(branch));
+	});
 
 const isGitDiscardAll = (argv) => isGitCheckoutDiscardAll(argv) || isGitRestoreDiscardAll(argv);
 
@@ -173,8 +275,9 @@ const isAncestorOrSelf = (candidate, path) => candidate === path || candidate ==
 
 const isStrictlyInside = (path, container) => path.startsWith(`${container}${sep}`);
 
-function targetContext(cwd) {
+function targetContext(cwd, projectDirectory) {
 	let root = null;
+	let branches = null;
 	const home = homedir();
 	return {
 		cwd,
@@ -185,6 +288,11 @@ function targetContext(cwd) {
 			root = root ?? canonical(repositoryRoot(cwd));
 			return root;
 		},
+		protectedBranches: () => {
+			branches = branches ?? readProtectedBranches(projectDirectory);
+			return branches;
+		},
+		currentBranch: () => currentBranch(cwd),
 	};
 }
 
@@ -309,6 +417,30 @@ const RULES = [
 		always: ALWAYS_DENY,
 	},
 	{
+		id: 'pr-merge',
+		why: 'publishes the change to its base branch',
+		alternative: 'leave the merge to a person and report the pull request as ready',
+		match: () => isPullRequestMerge,
+	},
+	{
+		id: 'git-push-protected',
+		why: 'pushes to the base or main branch and bypasses the pull request',
+		alternative: 'push the work branch and open a pull request',
+		match: (context) => isGitPushProtected(context),
+	},
+	{
+		id: 'git-commit-amend',
+		why: 'rewrites a commit that may already be pushed',
+		alternative: 'make a new commit',
+		match: () => isGitCommitAmend,
+	},
+	{
+		id: 'git-stash-drop',
+		why: 'deletes stashed work with no undo',
+		alternative: 'keep the stash and look at it with `git stash list`',
+		match: () => isGitStashDrop,
+	},
+	{
 		id: 'prisma-reset',
 		why: 'drops and recreates the database, losing all its data',
 		alternative: '`prisma migrate dev` or `prisma migrate deploy`',
@@ -341,9 +473,18 @@ function firstSegmentRule(rules, argvs, context) {
 
 const firstCommandRule = (rules, command, argvs) => rules.find((rule) => rule.matchCommand?.(command, argvs) === true) ?? null;
 
-function matchingRule(command, cwd) {
-	const context = targetContext(cwd);
-	const argvs = expand(command).filter((argv) => argv.length > 0);
+function expandVerified(command) {
+	return expand(command)
+		.filter((argv) => argv.length > 0)
+		.flatMap((argv) => {
+			const call = verifiedCall(argv);
+			return call === null ? [argv] : [argv, ...expandVerified(call.command)];
+		});
+}
+
+function matchingRule(command, cwd, root) {
+	const context = targetContext(cwd, root);
+	const argvs = expandVerified(command);
 	const confirmable = RULES.filter((rule) => !deniesAlways(rule));
 	const retryable = RULES.filter(deniesAlways);
 	return firstSegmentRule(confirmable, argvs, context) ?? firstSegmentRule(retryable, argvs, context) ?? firstCommandRule(retryable, command, argvs);
@@ -390,13 +531,14 @@ function run() {
 	const command = payload?.tool_input?.command;
 	if (typeof command !== 'string' || command.trim() === '') return;
 	const cwd = resolve(typeof payload.cwd === 'string' && payload.cwd !== '' ? payload.cwd : process.cwd());
-	const rule = matchingRule(command, cwd);
+	const rule = matchingRule(command, cwd, projectRoot(payload, process.env));
 	if (rule === null) return;
 	render(rule, process.env);
 }
 
 try {
 	run();
-} catch {
-	process.exitCode = 0;
+} catch (error) {
+	process.stderr.write(`danger-guard could not inspect the command: ${error instanceof Error ? error.message : String(error)}\n`);
+	process.exitCode = CODEX_EXIT_STATUS;
 }
