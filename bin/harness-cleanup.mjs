@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isMap, parseDocument, visit } from 'yaml';
+import { gitGrep } from '../scripts/context/ctx-git.mjs';
 
 const CORE_SCRIPTS = new Set(['build', 'check', 'ctx', 'run-metrics', 'watch-run', 'review-consolidate', 'otel-receiver', 'diff-size', 'run-state']);
 const BUNDLED_DIR = '.agent-factory/bin/';
@@ -58,6 +59,7 @@ function expandPath(projectRoot, token) {
 function filesOf(projectRoot, command) {
 	return command
 		.split(/\s+/)
+		.map((token) => token.replace(/^['"]|['"]$/g, ''))
 		.filter((token) => token !== 'node' && !token.startsWith('-') && /[./]/.test(token) && !normalize(token).startsWith(BUNDLED_DIR))
 		.flatMap((token) => expandPath(projectRoot, token));
 }
@@ -90,13 +92,14 @@ function editManifest(projectRoot, done) {
 			done.push(`package.json: rewrote ${name}`);
 		}
 	}
+	let added = false;
 	if ((scripts['harness:build'] !== undefined || scripts['harness:check'] !== undefined) && scripts['harness:update'] === undefined) {
 		scripts['harness:update'] = UPDATE_COMMAND;
+		added = true;
 		done.push('package.json: added harness:update');
 	}
-	if (result.removed.length > 0 || result.rewritten.length > 0 || scripts['harness:update'] === UPDATE_COMMAND) {
-		const text = JSON.stringify(loaded.manifest, null, loaded.indent) + (loaded.trailingNewline ? '\n' : '');
-		if (text !== readFileSync(loaded.file, 'utf8')) writeFileSync(loaded.file, text);
+	if (result.removed.length > 0 || result.rewritten.length > 0 || added) {
+		writeFileSync(loaded.file, JSON.stringify(loaded.manifest, null, loaded.indent) + (loaded.trailingNewline ? '\n' : ''));
 	}
 	result.remaining = scripts;
 	return result;
@@ -135,8 +138,9 @@ function editWorkflows(projectRoot, removed, done) {
 }
 
 function referencesTo(projectRoot, pattern, flags) {
-	const result = git(projectRoot, ['grep', ...flags, '--untracked', '--exclude-standard', '-F', pattern, '--', ':!.agent-factory']);
-	return result.status === 0 ? result.stdout.split('\n').filter(Boolean) : [];
+	return gitGrep(projectRoot, [...flags, '--untracked', '--exclude-standard', '-F', pattern, '--', ':!.agent-factory'])
+		.split('\n')
+		.filter(Boolean);
 }
 
 function deleteFiles(projectRoot, candidates, done, toDecide) {
@@ -190,6 +194,7 @@ function listReferences(projectRoot, removed, toDecide) {
 function writeRecord(projectRoot, done, toDecide) {
 	const section = (lines) => (lines.length === 0 ? 'None' : lines.map((line) => `- ${line}`).join('\n'));
 	const file = path.join(projectRoot, RECORD_FILE);
+	if (done.length === 0 && toDecide.length === 0 && existsSync(file)) return;
 	mkdirSync(path.dirname(file), { recursive: true });
 	writeFileSync(file, `## Done\n\n${section(done)}\n\n## To decide\n\n${section(toDecide)}\n`);
 }

@@ -58,11 +58,7 @@ function oldHarnessFiles(extra = {}) {
 }
 
 function run(root) {
-	try {
-		return cleanupOldHarness({ projectRoot: root });
-	} catch {
-		return { done: [], toDecide: [] };
-	}
+	return cleanupOldHarness({ projectRoot: root });
 }
 
 function read(root, file) {
@@ -272,6 +268,43 @@ describe('cleanupOldHarness deleted files (d)', () => {
 	});
 });
 
+describe('cleanupOldHarness quoted globs, untouched manifests and git failures', () => {
+	test('should delete the files of a removed test script whose glob is quoted', () => {
+		for (const quote of ["'", '"']) {
+			const root = createProject(
+				oldHarnessFiles({
+					'package.json': manifest({ 'harness:test': `node --test ${quote}${DIR}/*.test.mjs${quote}` }),
+				}),
+			);
+			const { done } = run(root);
+			assert.equal(exists(root, `${DIR}/build.test.mjs`), false, quote);
+			assert.ok(done.includes(`deleted ${DIR}/build.test.mjs`), done.join('\n'));
+		}
+	});
+
+	test('should leave package.json byte-identical when harness:update already equals the update command and nothing else changes', () => {
+		const text = `{\r\n  "name": "acme",\r\n  "files": ["bin", "dist"],\r\n  "scripts": {\r\n    "harness:build": "node .agent-factory/bin/build.mjs",\r\n    "harness:update": "npx --yes github:alex129/agent-factory update"\r\n  }\r\n}\r\n`;
+		const root = createProject({ 'package.json': text });
+		run(root);
+		assert.equal(read(root, 'package.json'), text);
+	});
+
+	test('should throw and delete nothing when git grep fails', () => {
+		const root = createProject(oldHarnessFiles());
+		const shims = createTempDir('af-git-shim');
+		const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+		writeFileSync(join(shims, 'git'), `#!/bin/sh\nif [ "$1" = grep ]; then echo failing >&2; exit 128; fi\nexec ${realGit} "$@"\n`, { mode: 0o755 });
+		const originalPath = process.env.PATH;
+		process.env.PATH = `${shims}:${originalPath}`;
+		try {
+			assert.throws(() => run(root), /git grep failed/);
+		} finally {
+			process.env.PATH = originalPath;
+		}
+		assert.ok(exists(root, `${DIR}/build.mjs`));
+	});
+});
+
 describe('cleanupOldHarness leftovers (e)', () => {
 	test('should leave a project-owned harness script naming the directory of a removed file and list it', () => {
 		const root = createProject(
@@ -331,6 +364,15 @@ describe('cleanupOldHarness record and repeat runs', () => {
 		assert.equal(read(root, 'package.json'), manifestAfter);
 		assert.equal(read(root, WORKFLOW), workflowAfter);
 		assert.deepEqual(second.done, []);
+	});
+
+	test('should keep the first record when a second run finds nothing to do', () => {
+		const root = createProject(oldHarnessFiles({ 'README.md': `Run ${DIR}/run-metrics.mjs by hand.\n` }));
+		const first = run(root);
+		const record = read(root, '.agent-factory/previous/harness-cleanup.md');
+		assert.ok(first.toDecide.length > 0);
+		run(root);
+		assert.equal(read(root, '.agent-factory/previous/harness-cleanup.md'), record);
 	});
 
 	test('should delete the files and keep package.json absent when the project has no package.json', () => {
