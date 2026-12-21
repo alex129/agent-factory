@@ -19,6 +19,51 @@ on:
         required: false
         default: ''
         type: string
+      cases:
+        description: Comma-separated case ids (empty = every case of the chosen kinds)
+        required: false
+        default: ''
+        type: string
+      model:
+        description: Model the leader runs on
+        required: false
+        default: claude-sonnet-5-5
+        type: string
+      baseline:
+        description: Baseline run id (empty compares with the latest same-model run on main)
+        required: false
+        default: ''
+        type: string
+      expect_quality:
+        description: Expected quality versus the baseline
+        required: false
+        default: same
+        type: choice
+        options: [same, lower, higher]
+      expect_code:
+        description: Expected code quality (judge criteria) versus the baseline
+        required: false
+        default: same
+        type: choice
+        options: [same, lower, higher]
+      expect_tokens:
+        description: Expected tokens versus the baseline
+        required: false
+        default: same
+        type: choice
+        options: [same, lower, higher]
+      expect_cost:
+        description: Expected cost versus the baseline
+        required: false
+        default: same
+        type: choice
+        options: [same, lower, higher]
+      expect_time:
+        description: Expected time versus the baseline
+        required: false
+        default: same
+        type: choice
+        options: [same, lower, higher]
 
 concurrency:
   group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-evals') && 'harness-evals' || github.run_id }}
@@ -44,6 +89,7 @@ jobs:
       pr: ${{ steps.target.outputs.pr }}
       sha: ${{ steps.target.outputs.sha }}
       expect: ${{ steps.target.outputs.expect }}
+      model: ${{ steps.prepare.outputs.model }}
       matrix: ${{ steps.prepare.outputs.matrix }}
       prompts: ${{ steps.prepare.outputs.prompts }}
     steps:
@@ -58,22 +104,23 @@ jobs:
           INPUT_PR: ${{ inputs.pr }}
           REPOSITORY: ${{ github.repository }}
           DEFAULT_SHA: ${{ github.sha }}
-          EVENT_BODY: ${{ github.event.pull_request.body }}
+          EXPECT_QUALITY: ${{ inputs.expect_quality }}
+          EXPECT_CODE: ${{ inputs.expect_code }}
+          EXPECT_TOKENS: ${{ inputs.expect_tokens }}
+          EXPECT_COST: ${{ inputs.expect_cost }}
+          EXPECT_TIME: ${{ inputs.expect_time }}
         run: |
-          body=""
           if [ "$EVENT_NAME" = "pull_request" ]; then
             pr="$EVENT_PR"
             sha="$EVENT_SHA"
-            body="$EVENT_BODY"
           elif [ -n "$INPUT_PR" ]; then
             pr="$INPUT_PR"
             sha=$(gh api "repos/$REPOSITORY/pulls/$pr" --jq .head.sha)
-            body=$(gh api "repos/$REPOSITORY/pulls/$pr" --jq .body)
           else
             pr=""
             sha="$DEFAULT_SHA"
           fi
-          expect=$(printf '%s\n' "$body" | tr -d '\r' | grep -m 1 '^Evals expect:' || true)
+          expect="quality ${EXPECT_QUALITY:-same}, code ${EXPECT_CODE:-same}, tokens ${EXPECT_TOKENS:-same}, cost ${EXPECT_COST:-same}, time ${EXPECT_TIME:-same}"
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           {
@@ -123,10 +170,15 @@ jobs:
           SHA: ${{ steps.target.outputs.sha }}
           REPS: ${{ inputs.reps || '3' }}
           KINDS: ${{ inputs.kinds }}
+          CASES: ${{ inputs.cases }}
+          INPUT_MODEL: ${{ inputs.model }}
         run: |
+          model="${INPUT_MODEL:-$EVAL_MODEL}"
           args=()
           if [ -n "$KINDS" ]; then args+=(--kinds "$KINDS"); fi
-          node evals/run.mjs prepare --commit "$SHA" --reps "$REPS" --model "$EVAL_MODEL" "${args[@]}" | tee prepare.log
+          if [ -n "$CASES" ]; then args+=(--cases "$CASES"); fi
+          node evals/run.mjs prepare --commit "$SHA" --reps "$REPS" --model "$model" "${args[@]}" | tee prepare.log
+          echo "model=$model" >> "$GITHUB_OUTPUT"
           run=$(sed -n 's/^run //p' prepare.log | head -n 1)
           matrix=$(sed -n 's/^matrix //p' prepare.log | head -n 1)
           prompts=$(sed -n 's/^prompts //p' prepare.log | head -n 1)
@@ -191,9 +243,10 @@ jobs:
           OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
           CASE: ${{ matrix.case }}
           PROMPT: ${{ fromJSON(needs.prepare.outputs.prompts)[matrix.kind] }}
+          MODEL: ${{ needs.prepare.outputs.model }}
         run: |
           n="${CASE#C}"
-          claude -p "${PROMPT//\{n\}/$n}" --model "$EVAL_MODEL" --permission-mode bypassPermissions
+          claude -p "${PROMPT//\{n\}/$n}" --model "$MODEL" --permission-mode bypassPermissions
 
   judge:
     name: Judge ${{ matrix.case }} ${{ matrix.rep }}
@@ -314,7 +367,8 @@ jobs:
         env:
           RUN_ID: ${{ needs.prepare.outputs.run }}
           EXPECT: ${{ needs.prepare.outputs.expect }}
-        run: node evals/run.mjs grade --run "$RUN_ID" --baseline main --expect "$EXPECT" --judge-dir judge --judge-model "$JUDGE_MODEL"
+          BASELINE: ${{ inputs.baseline || 'main' }}
+        run: node evals/run.mjs grade --run "$RUN_ID" --baseline "$BASELINE" --expect "$EXPECT" --judge-dir judge --judge-model "$JUDGE_MODEL"
 
       - name: Comment summary
         if: needs.prepare.outputs.pr != ''
