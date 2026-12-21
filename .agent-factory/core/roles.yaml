@@ -101,7 +101,7 @@ roles:
   verify-runner:
     tier: light
     effort: balanced
-    hooks: [block-source-writes, block-non-progress-writes]
+    hooks: [block-source-writes, block-non-progress-writes, require-verify-wrapper]
     session_hooks: []
     can-edit-source: false
     can-verify: true

@@ -3,9 +3,251 @@ const require = __createRequire(import.meta.url);
 
 // scripts/run-state.mjs
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+
+// hooks/lib/shell-unwrap.mjs
+var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
+var SEPARATORS = /* @__PURE__ */ new Set([";", "\n", "|", "&"]);
+var SUBSHELL_PARENS = /* @__PURE__ */ new Set(["(", ")"]);
+var SUBSTITUTION_OPENERS = /* @__PURE__ */ new Set(["$", "<", ">"]);
+var withoutHeredocs = (command) => command.replace(HEREDOC, (_match, _quote, _tag, restOfLine) => restOfLine);
+var isRedirectAmpersand = (command, index) => command[index - 1] === ">" || command[index - 1] === "<" || command[index + 1] === ">";
+var isDoubledOperator = (command, index) => (command[index] === "&" || command[index] === "|") && command[index + 1] === command[index];
+var isPipeWithStderr = (command, index) => command[index] === "|" && command[index + 1] === "&";
+var opensSubstitution = (command, index) => command[index] === "(" && SUBSTITUTION_OPENERS.has(command[index - 1]);
+function segments(command) {
+  const out = [];
+  let current = "";
+  let quote = null;
+  let substitutionDepth = 0;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      current += c;
+      if (c === "\\" && quote === '"') {
+        current += command[i + 1] ?? "";
+        i++;
+      } else if (c === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      current += c;
+      continue;
+    }
+    if (c === "\\") {
+      const next = command[i + 1] ?? "";
+      current += next === "\n" ? " " : c + next;
+      i++;
+      continue;
+    }
+    if (c === "&" && isRedirectAmpersand(command, i)) {
+      current += c;
+      continue;
+    }
+    if (SUBSHELL_PARENS.has(c)) {
+      if (substitutionDepth > 0 || opensSubstitution(command, i)) {
+        substitutionDepth += c === "(" ? 1 : -1;
+        current += c;
+        continue;
+      }
+      out.push(current);
+      current = "";
+      continue;
+    }
+    if (SEPARATORS.has(c)) {
+      if (isDoubledOperator(command, i) || isPipeWithStderr(command, i)) i++;
+      out.push(current);
+      current = "";
+      continue;
+    }
+    current += c;
+  }
+  out.push(current);
+  return out.filter((segment) => segment.trim());
+}
+function words(segment) {
+  const out = [];
+  let i = 0;
+  const n = segment.length;
+  while (i < n) {
+    while (i < n && /\s/.test(segment[i])) i++;
+    if (i >= n) break;
+    let text = "";
+    while (i < n && !/\s/.test(segment[i])) {
+      const c = segment[i];
+      if (c === "'") {
+        const close = segment.indexOf("'", i + 1);
+        const end = close < 0 ? n : close;
+        text += segment.slice(i + 1, end);
+        i = end + 1;
+        continue;
+      }
+      if (c === '"') {
+        i++;
+        while (i < n && segment[i] !== '"') {
+          if (segment[i] === "\\" && /["\\$`]/.test(segment[i + 1] ?? "")) {
+            text += segment[i + 1];
+            i += 2;
+            continue;
+          }
+          text += segment[i++];
+        }
+        i++;
+        continue;
+      }
+      if (c === "\\") {
+        text += segment[i + 1] ?? "";
+        i += 2;
+        continue;
+      }
+      text += c;
+      i++;
+    }
+    out.push(text);
+  }
+  return out;
+}
+
+// hooks/lib/command-template.mjs
+var FILE_PLACEHOLDER = "<file>";
+var FILES_PLACEHOLDER = "<file>\u2026";
+var FILE_LIST_FORM = "<file> <file> \u2026";
+var PLACEHOLDER = /(<[^>]+>)/;
+var WHOLE_PLACEHOLDER = /^<[^>]+>$/;
+var FILE_WORD = /^[A-Za-z0-9_@][A-Za-z0-9_@/.+()[\]-]*$/;
+var CAPTURES = {
+  "<pkg>": "(?<pkg>[A-Za-z0-9@][A-Za-z0-9@_/-]*(?:\\.[A-Za-z0-9@_/-]+)*)",
+  "<unit project>": "(?<unit>[A-Za-z0-9_.-]+)",
+  "<title>": "(?<title>[A-Za-z0-9 _.,:+/@#-]+)"
+};
+var QUOTED_TEXT = /'[^']*'|"(?:\\.|[^"\\])*"/g;
+var UNQUOTED_GLOB = /[*?[\]{}~&;|<>`$()]/;
+var ESCAPABLE = /[.*+?^${}()|[\]\\]/g;
+var COMPOSITE_SEPARATOR = " && ";
+function readWord(text, start, closer) {
+  let word = "";
+  let i = start;
+  while (i < text.length && !/\s/.test(text[i]) && text[i] !== closer) {
+    if (text[i] === "<") {
+      const end = text.indexOf(">", i);
+      word += text.slice(i, end + 1);
+      i = end + 1;
+      continue;
+    }
+    if (text[i] !== "'") word += text[i];
+    i++;
+  }
+  return { word, next: i };
+}
+function wordElement(word, lenient) {
+  if (word === FILE_PLACEHOLDER || word === FILES_PLACEHOLDER) return { files: true };
+  if (lenient && WHOLE_PLACEHOLDER.test(word)) return { any: true };
+  return { pattern: wordPattern(word, lenient) };
+}
+function parseElements(text, start, closer, lenient) {
+  const elements = [];
+  let i = start;
+  while (i < text.length) {
+    if (/\s/.test(text[i])) {
+      i++;
+      continue;
+    }
+    if (text[i] === closer) return { elements, next: i + 1 };
+    if (text[i] === "[") {
+      const inner = parseElements(text, i + 1, "]", lenient);
+      elements.push({ optional: inner.elements });
+      i = inner.next;
+      continue;
+    }
+    const { word, next } = readWord(text, i, closer);
+    elements.push(wordElement(word, lenient));
+    i = next;
+  }
+  return { elements, next: i };
+}
+function wordPattern(word, lenient) {
+  const source = word.split(PLACEHOLDER).map((part) => {
+    if (lenient && WHOLE_PLACEHOLDER.test(part)) return ".+";
+    return CAPTURES[part] ?? part.replace(ESCAPABLE, "\\$&");
+  }).join("");
+  return new RegExp(`^${source}$`);
+}
+var parseTemplate = (template, lenient) => parseElements(template.replace(FILE_LIST_FORM, FILES_PLACEHOLDER), 0, void 0, lenient).elements;
+var isFileWord = (word) => FILE_WORD.test(word) && !word.split("/").includes("..");
+function matchFrom(elements, argv, position, captures) {
+  if (elements.length === 0) return position === argv.length ? captures : void 0;
+  const [element, ...rest] = elements;
+  if (element.optional) return matchFrom([...element.optional, ...rest], argv, position, captures) ?? matchFrom(rest, argv, position, captures);
+  if (element.files || element.any) {
+    let end = position;
+    while (end < argv.length && (element.any || isFileWord(argv[end]))) end++;
+    for (let stop = end; stop > position; stop--) {
+      const found = matchFrom(rest, argv, stop, element.files ? { ...captures, files: argv.slice(position, stop) } : captures);
+      if (found) return found;
+    }
+    return void 0;
+  }
+  const matched = position < argv.length ? element.pattern.exec(argv[position]) : null;
+  return matched ? matchFrom(rest, argv, position + 1, { ...captures, ...matched.groups }) : void 0;
+}
+var matchTemplate = (template, argv, lenient = false) => matchFrom(parseTemplate(template, lenient), argv, 0, { files: [] });
+var SPECIAL_WORD = /[*?[\]{}~&;|<>`$()'"\\]/;
+var PLAIN_CHARACTERS = "[A-Za-z0-9_./:@%+=,-]";
+var ALLOWED_WORD = `(?:${PLAIN_CHARACTERS}|'[^']*')+(?![^\\s>])`;
+var ALLOWED_REDIRECTION = `\\s*(?:2?>>?\\s*${PLAIN_CHARACTERS}+|2>&1)`;
+var ALLOWED_TEXT = new RegExp(`^(${ALLOWED_WORD}(?:\\s+(?!\\d+>)${ALLOWED_WORD})*)(?:${ALLOWED_REDIRECTION})*\\s*$`);
+var quoteWord = (word) => word === "" || !/\s/.test(word) && SPECIAL_WORD.test(word) ? `'${word.replaceAll("'", "'\\''")}'` : word;
+var joinArgv = (argv) => argv.map(quoteWord).join(" ");
+function singleSimpleCommand(command) {
+  if (UNQUOTED_GLOB.test(command.replace(QUOTED_TEXT, ""))) return void 0;
+  const parts = segments(withoutHeredocs(command));
+  return parts.length === 1 ? words(parts[0]) : void 0;
+}
+function commandMatchesTemplate(template, command) {
+  const parts = template.split(COMPOSITE_SEPARATOR);
+  const commands = segments(withoutHeredocs(command));
+  if (parts.length !== commands.length) return false;
+  return parts.every((part, index) => {
+    const argv = singleSimpleCommand(commands[index]);
+    return argv !== void 0 && matchTemplate(part, argv, true) !== void 0;
+  });
+}
+var matchesCommandTemplate = (command, templates) => templates.some((template) => commandMatchesTemplate(template, command));
+
+// hooks/lib/verify-wrapper.mjs
+var matchesTemplate = matchesCommandTemplate;
+function declaredTemplates(binding, kind) {
+  const kinds = binding?.tests?.kinds ?? [];
+  const runs = kinds.map((item) => item.run).filter((run) => typeof run === "string");
+  const checks = [
+    ...(binding?.environments ?? []).flatMap((environment) => environment.checks ?? []),
+    ...binding?.harness_checks ?? [],
+    ...kinds.flatMap((item) => item.checks ?? [])
+  ];
+  if (kind === "final") return runs;
+  if (kind === "gate") return checks;
+  return [...checks, ...runs];
+}
+var WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
+
+// scripts/run-state.mjs
 var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
 var COUNTERS = ["fixRounds", "verificationFailures"];
 var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
@@ -109,7 +351,7 @@ function opLines(op, text, { now, cwd }) {
       return [`${key} ${Number(value)}`];
     }
     if (key === "end") {
-      const reason = endRule(text, value);
+      const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, cwd) : null);
       if (reason) throw new Refusal(reason);
       return [`end ${value}`];
     }
@@ -163,6 +405,93 @@ function init(args, { cwd, now }) {
 function readMetrics(cwd) {
   return existsSync(metricsPath(cwd)) ? readFileSync(metricsPath(cwd), "utf8") : "";
 }
+function readBinding(cwd) {
+  try {
+    return JSON.parse(readFileSync(join(cwd, ".agent-factory", "binding.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+function git(cwd, args, env = process.env) {
+  return spawnSync("git", args, { cwd, env, encoding: "utf8" });
+}
+function worktreeTree(cwd) {
+  const directory = mkdtempSync(join(tmpdir(), "run-state-index-"));
+  try {
+    const index = join(directory, "index");
+    const source = git(cwd, ["rev-parse", "--git-path", "index"]);
+    if (source.status === 0 && existsSync(resolve(cwd, source.stdout.trim()))) copyFileSync(resolve(cwd, source.stdout.trim()), index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    const added = git(cwd, ["add", "-A"], env);
+    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".agent-runs"], env) : added;
+    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
+    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
+    return written.stdout.trim();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+function appendMetrics(cwd, line) {
+  const text = readMetrics(cwd);
+  appendFileSync(metricsPath(cwd), `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}
+`);
+}
+function verify(args, { cwd }) {
+  const [kind] = args;
+  const separator = args.indexOf("--");
+  if (kind !== "gate" && kind !== "final" || separator !== 1 || separator === args.length - 1) {
+    throw new Refusal("verify needs <gate|final> -- <command>");
+  }
+  const command = joinArgv(args.slice(separator + 1));
+  if (!matchesTemplate(command, declaredTemplates(readBinding(cwd), kind))) {
+    throw new Refusal(`"${command}" matches no ${kind === "final" ? "test kind run" : "environment or test kind check"} the project declares`);
+  }
+  const ran = spawnSync("bash", ["-c", command], { cwd, stdio: "inherit" });
+  const code = ran.status ?? 1;
+  if (!existsSync(metricsPath(cwd))) return { code, stdout: "", stderr: "" };
+  appendMetrics(cwd, `verify ${kind} ${code === 0 ? "PASS" : "FAIL"} ${worktreeTree(cwd)} ${command}`);
+  return { code, stdout: "", stderr: "" };
+}
+function changedSinceHarnessVersion(cwd, version) {
+  const diff = git(cwd, ["diff", "--name-only", version]);
+  if (diff.status !== 0) throw new Refusal(`cannot read the changes since harnessVersion ${version}: ${diff.stderr.trim()}`);
+  const untracked = git(cwd, ["ls-files", "--others", "--exclude-standard"]);
+  return [...diff.stdout.split("\n"), ...untracked.stdout.split("\n").filter((name) => !name.startsWith(".agent-runs/"))].filter(Boolean);
+}
+function verifyAccept(args, { cwd }) {
+  const [command, file] = args;
+  if (args.length !== 2 || command === "" || file === "") throw new Refusal('verify-accept needs "<command>" <file>');
+  if (!existsSync(metricsPath(cwd))) throw new Refusal(".agent-runs/metrics_none.md is missing: run init first");
+  const version = readMetrics(cwd).match(/^harnessVersion (\S+)\s*$/m)?.[1];
+  if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
+  const root = realpathSync(cwd);
+  const target = relative(root, resolve(root, file)).split(sep).join("/");
+  if (target === "" || target === ".." || target.startsWith("../") || isAbsolute(target)) {
+    throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
+  }
+  if (changedSinceHarnessVersion(cwd, version).includes(target)) {
+    throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
+  }
+  appendMetrics(cwd, `verify accept ${worktreeTree(cwd)} ${command} ${file}`);
+  return { code: 0, stdout: "", stderr: "" };
+}
+function verificationRule(text, cwd) {
+  const tree = worktreeTree(cwd);
+  const state = /* @__PURE__ */ new Map();
+  for (const line of text.split("\n")) {
+    const gate = line.match(/^verify gate (PASS|FAIL) (\S+) (.+)$/);
+    if (gate !== null && gate[2] === tree) {
+      state.set(gate[3], gate[1]);
+      continue;
+    }
+    const accept = line.match(/^verify accept (\S+) (.+) \S+$/);
+    if (accept !== null && accept[1] === tree && state.get(accept[2]) === "FAIL") state.set(accept[2], "ACCEPTED");
+  }
+  if (state.size === 0)
+    return "end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate";
+  const red = [...state].find(([, status]) => status === "FAIL");
+  return red === void 0 ? null : `end approved needs a verified green: the latest gate verification of "${red[0]}" failed on the current code`;
+}
 function main(argv, { cwd, now }) {
   const result = (code, stderr = "") => ({ code, stdout: "", stderr: stderr && `${stderr}
 ` });
@@ -181,6 +510,8 @@ function main(argv, { cwd, now }) {
       const reason = checkEnd(readMetrics(cwd));
       return reason ? result(2, reason) : result(0);
     }
+    if (argv[0] === "verify") return verify(argv.slice(1), { cwd });
+    if (argv[0] === "verify-accept") return verifyAccept(argv.slice(1), { cwd });
     const text = readMetrics(cwd);
     const added = applyOps(text, argv, { now, cwd });
     mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
@@ -204,5 +535,7 @@ export {
   checkRun,
   endRule,
   init,
-  main
+  main,
+  verify,
+  verifyAccept
 };

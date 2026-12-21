@@ -60,6 +60,7 @@ case "$agent_type" in
   verify-runner)
     run_hook block-source-writes.sh
     run_hook block-non-progress-writes.sh
+    run_hook require-verify-wrapper.sh
     ;;
   *)
     run_hook block-source-writes.sh

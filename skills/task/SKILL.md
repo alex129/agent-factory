@@ -61,7 +61,7 @@ Launch each subtask with its own `/task <ID>` run (one pull request per subtask)
 ### Step 2: Detect Environment
 
 1. Check {{project:tracker.name}} task labels for an environment id of the leader's Environment Config table, or `{{project:tracker.labels.harness}}` for `harness`
-2. If no label, check description for keywords (e.g., "API endpoint" → backend, "component" → web/mobile, "domain model" → shared)
+2. If no label, check the description for the paths, folders or names an environment of that table owns
 3. If multi-environment (description mentions multiple areas): detect all affected environments
 4. If items 1-3 still leave it ambiguous, take every environment the evidence names and record the choice as a Doubt in the bootstrap summary's `**Doubts**:` line. No question.
 

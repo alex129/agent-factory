@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 
-command -v node >/dev/null 2>&1 || exit 0
+if ! command -v node >/dev/null 2>&1; then
+  echo "Blocked: node is not available, so this hook cannot inspect the command. Install node." >&2
+  exit 2
+fi
 
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
@@ -12,5 +15,8 @@ case "$status" in
     printf '%s\n' "$errors" >&2
     exit 2
     ;;
-  *) exit 0 ;;
+  *)
+    printf 'danger-guard could not inspect the command: node exited with status %s: %s\n' "$status" "$errors" >&2
+    exit 2
+    ;;
 esac

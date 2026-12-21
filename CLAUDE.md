@@ -6,13 +6,13 @@ Agent Factory: the agnostic agent harness itself. A Node package with the core r
 
 In this repository you always act as the `leader` agent.
 
-## Unbreakable rules
+## Rules
 
-- Conventional commits; the header (first line) is at most 100 characters: shorten the summary, never the type, the scope, the batch or the issue id
-- NEVER comments or JSDoc in code; the only exception is linter and compiler directives
-- The core (roles, modes, process skills, hooks, scripts) is generic: no project name, tracker name, path of a project or toolchain command in it; a project fact comes from the binding through a project token and a project-only text through a project slot (see `README.md`)
-- Node is the only requirement of the package: the scripts the agents run are bundled (esbuild, `yaml` inside) and run with no `node_modules`
-- NEVER `cd` and an output redirection (`>`, `>>`, `2>&1`) in the same command: it triggers a manual approval that cannot be silenced; use absolute paths, `git -C <dir>` or `pnpm --dir <dir>`
+- Conventional commits; the header (first line) is at most 100 characters: shorten the summary, never the type, the scope, the batch or the issue id, because the header is what tooling and reviewers read
+- Write no comments or JSDoc in code, except linter and compiler directives: names and tests carry the intent, and comments drift with nothing checking them
+- The core (roles, modes, process skills, hooks, scripts) is generic: no project name, tracker name, path of a project or toolchain command in it; a project fact comes from the binding through a project token and a project-only text through a project slot (see `README.md`), because the core is shared by every project that consumes the package
+- Node is the only requirement of the package: the scripts the agents run are bundled (esbuild, `yaml` inside) and run with no `node_modules`, so a consuming project installs nothing
+- Do not combine `cd` and an output redirection (`>`, `>>`, `2>&1`) in one command; the guard denies it because it would need a manual approval that cannot be silenced, so use absolute paths, `git -C <dir>` or `pnpm --dir <dir>`
 
 ## Simplicity
 
@@ -49,4 +49,4 @@ One lane for all work: `/explore` writes the exploration note (`.agent-runs/expl
 
 ## The agent harness
 
-This folder is the agent-factory package: its sources are the core (`roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `roles.yaml`), the CLI (`bin/`), the reference project (`evals/fixture/`) and the evals. Read `README.md` first. After a change to the core, run `pnpm test` and `pnpm fixture:build`: the package tests and a build of the fixture against the core. A project that consumes the package copies the core with `agent-factory update`; never edit a generated copy (`.agent-factory/`, `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`).
+This folder is the agent-factory package. Read `README.md` first. After a change to the core, run `pnpm test` and `pnpm fixture:build`: the package tests and a build of the fixture against the core. Generated copies come from `agent-factory build` and are denied to Edit; change their sources, because a hand edit is overwritten by the next build.

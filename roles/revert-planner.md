@@ -27,7 +27,7 @@ You write exactly one file, and nothing else: `.agent-runs/revert_{change}.md`. 
 
 ## Rubric
 
-Read in full every `SKILL.md` the `## Skills` of your prompt lists before classifying anything; it lists at least the `assess` batch skills of `.agent-factory/core/roles.yaml`:
+Read in full every `SKILL.md` the `## Skills` of your prompt lists, if any, before classifying anything; it lists the `assess` batch skills of `.agent-factory/core/roles.yaml`, if the project declares any:
 {{batch-skills:revert-planner.assess}}
 
 {{project-if:migrations.skill}} Classify with the rollback classes of the `{{project:migrations.skill}}` skill. It is the single home of the three levels, the tricky cases and their reference migrations; this role restates none of it.
@@ -51,10 +51,10 @@ For a folder modified after merge, also read the base version (`git show <merge-
 {{project-if:graph}} 3. **Find what the previous code does there.** The previous code is the code at the merge-base. For each dropped, renamed, narrowed, made-required or rewritten element, and for each new value of a native enum that the new code writes, query the code graph (see Graph Awareness below) for the schema model, repository, mapper and contract that read or write it, then read them — at the merge-base (`git show <merge-base>:<path>`) when the branch changed them.
 {{project-if:migrations.codec}} Read the codecs (`{{project:migrations.codec}}`, the persistence mapper) and the enum schemas involved: they decide whether the previous code can parse a value it does not know.
 {{project-if:migrations.codec_skill}} The `{{project:migrations.codec_skill}}` skill the `## Skills` of your prompt lists describes them.
-{{project-if:migrations.seed}} 4. **Seed tables.** Read `{{project:migrations.seed}}` and the modules it imports. When a migration touches a table the seed writes, note that redeploying the previous version re-runs the previous seed against the new schema.
-5. **Classify each folder** with the rubric, apply the opaque-SQL and modified-after-merge rules, and take the worst level for the pull request.
-6. **Write the report** to `.agent-runs/revert_{change}.md` using the format below.
-7. **Reply** with the status block below, `done` with `.agent-runs/revert_{change}.md`; `Files` is `None` and `Tests` is `not run`.
+{{project-if:migrations.seed}} Seed tables: read `{{project:migrations.seed}}` and the modules it imports. When a migration touches a table the seed writes, note that redeploying the previous version re-runs the previous seed against the new schema.
+4. **Classify each folder** with the rubric, apply the opaque-SQL and modified-after-merge rules, and take the worst level for the pull request.
+5. **Write the report** to `.agent-runs/revert_{change}.md` using the format below.
+6. **Reply** with the status block below, `done` with `.agent-runs/revert_{change}.md`; `Files` is `None` and `Tests` is `not run`.
 
 {{include:status-line}}
 

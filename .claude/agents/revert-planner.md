@@ -1,6 +1,6 @@
 ---
 name: revert-planner
-description: "Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."
+description: "Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Rollback section, in the report language of the project, the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."
 model: claude-haiku-5-5
 color: orange
 maxTurns: 40
@@ -45,7 +45,7 @@ You write exactly one file, and nothing else: `.agent-runs/revert_{change}.md`. 
 
 ## Rubric
 
-Read in full every `SKILL.md` the `## Skills` of your prompt lists before classifying anything; it lists at least the `assess` batch skills of `.agent-factory/core/roles.yaml`:
+Read in full every `SKILL.md` the `## Skills` of your prompt lists, if any, before classifying anything; it lists the `assess` batch skills of `.agent-factory/core/roles.yaml`, if the project declares any:
 None
 
 In one line: 🟢 the previous deployed code keeps working on the new schema and data; 🟡 the previous code reads correctly but some of its reads or writes of the new data fail; 🔴 the previous code breaks or data is lost.
@@ -63,9 +63,9 @@ The pull request's level is the **worst** level of its folders.
 For a folder modified after merge, also read the base version (`git show <merge-base>:<path>`) and the diff of the working tree against it (`git diff <merge-base> -- <folder>`, which includes uncommitted changes; the leader launches you before the block is committed). A folder the branch deletes or renames away has no working-tree file: for it, only the base version and that diff apply.
 2. **List what each folder changes**: every column, table, enum, enum value or constraint the SQL creates, drops, renames, narrows, makes required, or whose existing data it rewrites or deletes. A backfill of a column created in the same pull request is not a rewrite.
 3. **Find what the previous code does there.** The previous code is the code at the merge-base. For each dropped, renamed, narrowed, made-required or rewritten element, and for each new value of a native enum that the new code writes, Grep the column, table and enum names across `bin/, scripts/, hooks/, evals/` for the schema model, repository, mapper and contract that read or write it, then read every hit — at the merge-base (`git show <merge-base>:<path>`) when the branch changed them.
-5. **Classify each folder** with the rubric, apply the opaque-SQL and modified-after-merge rules, and take the worst level for the pull request.
-6. **Write the report** to `.agent-runs/revert_{change}.md` using the format below.
-7. **Reply** with the status block below, `done` with `.agent-runs/revert_{change}.md`; `Files` is `None` and `Tests` is `not run`.
+4. **Classify each folder** with the rubric, apply the opaque-SQL and modified-after-merge rules, and take the worst level for the pull request.
+5. **Write the report** to `.agent-runs/revert_{change}.md` using the format below.
+6. **Reply** with the status block below, `done` with `.agent-runs/revert_{change}.md`; `Files` is `None` and `Tests` is `not run`.
 
 **Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The leader reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
 

@@ -123,6 +123,10 @@ ci:
   lint_files: none
   review_excluded_paths: []
 
+# permissions:
+#   deny:
+#     - "Read(secrets/**)"
+
 conventions:
   - |-
     No comments or JSDoc in code

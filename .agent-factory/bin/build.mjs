@@ -7518,6 +7518,7 @@ var BINDING_SCHEMA = shape({
   tests: TESTS_SCHEMA,
   migrations: MIGRATIONS_SCHEMA,
   ci: shape({ forge: STRING, forge_connector: STRING }),
+  permissions: optional(shape({ deny: optional({ type: "list", of: { type: "string", nonEmpty: true } }) })),
   graph: optional(
     strictShape({
       setup: optional(STRING),
@@ -7638,6 +7639,10 @@ function missingKeyProblem(keyPath) {
 function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
   if (!hasType(value, schema.type)) {
     problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
+    return;
+  }
+  if (schema.nonEmpty === true && value.trim() === "") {
+    problems.push(bindingError(keyPath, "must not be empty").message);
     return;
   }
   const strict = inheritedStrict || schema.strict === true;
@@ -8724,14 +8729,26 @@ function readSettingsPermissionsAllow(claude) {
   }
   return allow;
 }
+function readSettingsPermissionsDeny(claude) {
+  const deny = claude.permissions_deny ?? [];
+  if (!Array.isArray(deny) || deny.some((rule) => typeof rule !== "string" || rule.trim() === "")) {
+    throw new Error(".agent-factory/core/providers/claude.yaml `permissions_deny` must be a list of permission rules");
+  }
+  return deny;
+}
+function settingsPermissionsDeny(claude, binding) {
+  const forgeRule = binding.ci.forge.toLowerCase() === "github" ? [`mcp__${binding.ci.forge_connector}__merge_pull_request`] : [];
+  return [...readSettingsPermissionsDeny(claude), ...binding.permissions?.deny ?? [], ...forgeRule];
+}
 function withStopHooks(events, stopHooks, claude) {
   if (stopHooks.length === 0) return events;
   return { ...events, [SETTINGS_STOP_EVENT]: [...events[SETTINGS_STOP_EVENT] ?? [], { hooks: commandHooks(stopHooks, claude) }] };
 }
-function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, handbackHooks = [], startHooks, stopHooks = [] }, claude) {
+function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, handbackHooks = [], startHooks, stopHooks = [] }, claude, binding) {
   const preToolHooks = [...globalHooks, ...neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? []];
   const env = readSettingsEnv(claude);
   const allow = readSettingsPermissionsAllow(claude);
+  const deny = settingsPermissionsDeny(claude, binding);
   const events = {
     PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
     ...postToolHookEvent([...postHooks, ...sessionHooks], claude),
@@ -8742,7 +8759,7 @@ function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, han
     plansDirectory: SETTINGS_PLANS_DIRECTORY,
     agent: SETTINGS_MAIN_AGENT,
     ...Object.keys(env).length > 0 ? { env } : {},
-    ...allow.length > 0 ? { permissions: { allow } } : {},
+    ...allow.length > 0 || deny.length > 0 ? { permissions: { ...allow.length > 0 ? { allow } : {}, ...deny.length > 0 ? { deny } : {} } } : {},
     hooks: withStopHooks(events, stopHooks, claude)
   };
   return `${JSON.stringify(settings, null, "	")}
@@ -8784,7 +8801,7 @@ var CODEX_ROLE_DESCRIPTIONS = {
   "reviewer-security": "Security reviewer of the review panel: reviews every block that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification.",
   "design-reviewer": "Design reviewer of the review panel: compares each close capture with its design artboard at every width of the design index and records the differences a user notices as CRITICAL Design findings, minor ones as WARNING, and every missing capture as CRITICAL; never edits code, never runs verification.",
   "finding-verifier": "Read-only verifier of one review round: takes every finding the consolidation lists for verification, assumes each is false, traces the code and records CONFIRMED, REFUTED or UNPROVEN with a file:line reason; never edits code, never runs anything.",
-  "revert-planner": "Assesses how reversible the database migrations a block or pull request adds or modifies are (\u{1F7E2}/\u{1F7E1}/\u{1F534}) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks.",
+  "revert-planner": "Assesses how reversible the database migrations a block or pull request adds or modifies are (\u{1F7E2}/\u{1F7E1}/\u{1F534}) and writes the Rollback section, in the report language of the project, the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks.",
   deliverer: "Delivers a block the leader has finished: runs deliver-pr from the commits to a watched pull request from the leader's result file, and hands back every failure that needs a code change. Writes only .agent-runs/; never edits code, tests or artifacts, never runs verification.",
   explore: "Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.",
   "verify-runner": "Runs the verification commands of the environments the leader names for one block and writes per command its PASS/FAIL and output tail to .agent-runs/; replies with the report path and a short PASS/FAIL block with the first failures. Never edits code, tests or artifacts, never fixes a failure, never asks."
@@ -8799,13 +8816,16 @@ function namedConnectors(binding) {
 function perDeveloperConnectors(binding) {
   return binding.product.per_developer_connectors.join(", ");
 }
+function perDeveloperClause(binding) {
+  return binding.product.per_developer_connectors.length === 0 ? "" : `; ${perDeveloperConnectors(binding)} is configured per developer`;
+}
 function connectorsNote(binding) {
   const { tracker, ci } = binding;
   const hasTracker = tracker.connector !== "none";
   const connectors = [...hasTracker ? [tracker.name] : [], ci.forge, ...binding.product.per_developer_connectors].join(", ");
   const trackerNaming = hasTracker ? `the ${tracker.name} connector \`${tracker.connector}\` and ` : "";
   const trackerIds = hasTracker ? `\`mcp__${tracker.connector}__\u2026\`, ` : "";
-  return `Connect your own MCP connectors (${connectors}) in Codex \u2014 the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__\u2026\`); ${perDeveloperConnectors(binding)} is configured per developer.`;
+  return `Connect your own MCP connectors (${connectors}) in Codex \u2014 the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__\u2026\`)${perDeveloperClause(binding)}.`;
 }
 function reviewPanelLensAppendix(role, binding) {
   return `## Platform notes (Codex)
@@ -8909,7 +8929,7 @@ You are running on the main thread, which is the **leader** role. Before doing a
 - Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` \u2208 {\`"developer"\`, \`"reviewer"\`, \`"reviewer-security"\`, \`"design-reviewer"\`, \`"finding-verifier"\`, \`"proposal-reviewer"\`, \`"revert-planner"\`, \`"deliverer"\`, \`"verify-runner"\`, \`"explore"\`} \u2014 never role-less. Use \`"reviewer"\` (one per touched environment) and \`"reviewer-security"\` for the review panel (step 8), \`"finding-verifier"\` for its one verifier per round, and \`"proposal-reviewer"\` for the proposal audit. Use \`"developer"\` once per entry and environment for its \`contract-red\` launch, continue that same agent with \`followup_task\` for its \`green-close\` launch (step 7), and use it for fix-round batches. Use \`"verify-runner"\` for the verification (step 7.5), one per touched environment, \`"explore"\` for the read-only broad-exploration step before planning, \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened, and \`"deliverer"\` for the delivery. Continue a developer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the status block each sub-agent replies with, opening its report only when the leader body \u203A Rules says, never any other inline chat text.
 - You never write source yourself: a PreToolUse hook blocks writes to ${sourceRootsList(binding)} on the main thread. Delegate every code change to the developer.
 - The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
-- Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them ${namedConnectors(binding)} so their tool ids match the skills; ${perDeveloperConnectors(binding)} is configured per developer.
+- Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them ${namedConnectors(binding)} so their tool ids match the skills${perDeveloperClause(binding)}.
 
 `;
 }
@@ -9145,7 +9165,8 @@ function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
           startHooks: readGlobalStartHooks(neutral, repoRoot),
           stopHooks: readProjectStopHooks(neutral, repoRoot)
         },
-        claude
+        claude,
+        binding
       ),
       "utf8"
     )
@@ -9188,8 +9209,10 @@ function buildAgentFactoryBinding(binding) {
     environments: binding.environments.map((environment) => ({
       id: environment.id,
       paths: environment.paths,
-      unit_projects: environment.tests.unit_projects
+      unit_projects: environment.tests.unit_projects,
+      checks: environment.checks
     })),
+    harness_checks: binding.tests.verification.harness === void 0 ? [] : environmentsWithHarness(binding).at(-1).checks,
     tests: {
       unit: { files: binding.tests.unit.files, run_file: binding.tests.unit.run_file },
       support: binding.tests.support,
@@ -9199,12 +9222,18 @@ function buildAgentFactoryBinding(binding) {
         files: kind.files,
         dir: kind.dir,
         run: kind.run,
+        checks: kind.checks,
         in_session: kind.in_session,
         captures: kind.captures
       })),
       verification: { package_typecheck: binding.tests.verification.package_typecheck }
     },
-    ci: { lint_files: binding.ci.lint_files, format_files: binding.ci.format_files }
+    ci: {
+      base_branch: binding.ci.base_branch,
+      main_branch: binding.ci.main_branch,
+      lint_files: binding.ci.lint_files,
+      format_files: binding.ci.format_files
+    }
   };
   return `${JSON.stringify(output, null, "	")}
 `;

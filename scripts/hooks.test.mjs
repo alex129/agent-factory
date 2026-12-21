@@ -27,9 +27,27 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { projectRoot, repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { allowedFormsMessage, decideScopedRun, loadAgentFactoryBinding } from '../hooks/lib/scoped-runs.mjs';
-import { buildClaudeManifest, buildCodexManifest, buildManifest, PROCESS_SKILLS, PROJECT_BLOCK_RENDERERS } from './build.mjs';
+import {
+	buildAgentFactoryBinding,
+	buildClaudeManifest,
+	buildCodexManifest,
+	buildManifest,
+	PROCESS_SKILLS,
+	PROJECT_BLOCK_RENDERERS,
+} from './build.mjs';
+import { bundleEntryPoints } from './bundle.mjs';
 import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
-import { loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
+import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
+
+let bundledRunState;
+function bundledRunStatePath() {
+	if (bundledRunState === undefined) {
+		const outDir = mkdtempSync(join(tmpdir(), 'run-state-bundle-'));
+		bundleEntryPoints({ coreDir: PACKAGE_DIR, outDir });
+		bundledRunState = join(outDir, 'run-state.mjs');
+	}
+	return bundledRunState;
+}
 
 const SANDBOX_ENVIRONMENT_OVERLAY = {
 	backend: { paths: ['apps/backend/'], unit_projects: ['unit-fast', 'unit-isolated'] },
@@ -2169,9 +2187,8 @@ test('should render the verify-runner agent on the light tier model with the sou
 
 test('should let the verify-runner run verification and write its report, and block source writes and writes outside .agent-runs/, when codex-dispatch runs its arm', () => {
 	const allowed = [
-		['backend test', bash('pnpm --filter backend test')],
+		['wrapped declared check', bash('node .agent-factory/bin/run-state.mjs verify gate -- pnpm test')],
 		['harness test', bash('pnpm harness:test')],
-		['ts-check', bash('pnpm ts-check')],
 		['ui evidence coverage check', bash('node scripts/ci/check-ui-evidence-coverage.mjs --base origin/develop')],
 		['report Write', { tool_name: 'Write', tool_input: { file_path: VERIFY_RUNNER_REPORT, content: 'x' } }],
 		['report patch', patchBody(VERIFY_RUNNER_REPORT)],
@@ -2180,6 +2197,7 @@ test('should let the verify-runner run verification and write its report, and bl
 		assert.equal(runDispatch('verify-runner', payload).code, ALLOW, `verify-runner: ${label}`);
 	}
 	const blocked = [
+		['unwrapped declared check', bash('pnpm test')],
 		['source redirect', bash('echo x > apps/backend/src/a.ts')],
 		['source patch', patchBody('apps/backend/src/a.ts')],
 		['Write outside progress', { tool_name: 'Write', tool_input: { file_path: 'docs/learnings/cursor.md', content: 'x' } }],
@@ -2355,6 +2373,7 @@ function runGuard(command, cwd, extra) {
 
 function decisionOf(result) {
 	assert.equal(result.code, ALLOW, 'guard exits 0 on a Claude decision');
+	assert.notEqual(result.stdout, '', 'guard writes a decision');
 	return JSON.parse(result.stdout).hookSpecificOutput;
 }
 
@@ -2746,26 +2765,607 @@ test('danger-guard stays silent on one example of each documented limit', () => 
 	}
 });
 
-test('danger-guard fails open on malformed stdin', () => {
-	const result = spawnSync('bash', [join(hooksDir, GUARD_HOOK)], {
-		input: 'not json',
-		encoding: 'utf8',
-		env: guardEnv({}),
-	});
-	assert.equal(result.status, ALLOW, 'malformed stdin exit');
-	assert.equal(result.stdout, '', 'malformed stdin stdout');
-	assert.equal(result.stderr, '', 'malformed stdin stderr');
+const GUARD_CRASH_MESSAGE = /^danger-guard could not inspect the command: \S/;
+
+test('danger-guard fails closed with a message on malformed stdin', () => {
+	for (const extra of [{}, { HARNESS_PROVIDER: 'codex' }]) {
+		const result = spawnSync('bash', [join(hooksDir, GUARD_HOOK)], {
+			input: 'not json',
+			encoding: 'utf8',
+			env: guardEnv(extra),
+		});
+		assert.equal(result.status, BLOCK, `malformed stdin exit ${JSON.stringify(extra)}`);
+		assert.equal(result.stdout, '', 'malformed stdin stdout');
+		assert.match(result.stderr, GUARD_CRASH_MESSAGE, `malformed stdin stderr ${JSON.stringify(extra)}`);
+	}
 });
 
-test('danger-guard fails open when node is missing from PATH', () => {
+test('danger-guard fails closed with a message when node is missing from PATH', () => {
+	for (const extra of [{}, { HARNESS_PROVIDER: 'codex' }]) {
+		const result = spawnSync('/bin/bash', [join(hooksDir, GUARD_HOOK)], {
+			input: JSON.stringify(guardPayload('git reset --hard', guardRepo)),
+			encoding: 'utf8',
+			env: guardEnv({ PATH: '/nonexistent', ...extra }),
+		});
+		assert.equal(result.status, BLOCK, 'missing node exit');
+		assert.equal(result.stdout, '', 'missing node stdout');
+		assert.equal(result.stderr, 'Blocked: node is not available, so this hook cannot inspect the command. Install node.\n', 'missing node stderr');
+	}
+});
+
+test('danger-guard fails closed with a message when node exits with a status other than 0 or 2', () => {
+	const directory = mkdtempSync(join(guardTmp, 'failing-node-'));
+	writeFileSync(join(directory, 'node'), '#!/bin/sh\necho boom >&2\nexit 1\n');
+	chmodSync(join(directory, 'node'), 0o755);
 	const result = spawnSync('/bin/bash', [join(hooksDir, GUARD_HOOK)], {
-		input: JSON.stringify(guardPayload('git reset --hard', guardRepo)),
+		input: JSON.stringify(guardPayload('git status', guardRepo)),
 		encoding: 'utf8',
-		env: guardEnv({ PATH: '/nonexistent' }),
+		env: guardEnv({ PATH: `${directory}:/usr/bin:/bin` }),
 	});
-	assert.equal(result.status, ALLOW, 'missing node exit');
-	assert.equal(result.stdout, '', 'missing node stdout');
-	assert.equal(result.stderr, '', 'missing node stderr');
+	assert.equal(result.status, BLOCK, 'failing node exit');
+	assert.equal(result.stdout, '', 'failing node stdout');
+	assert.match(result.stderr, GUARD_CRASH_MESSAGE, 'failing node stderr');
+});
+
+const GUARD_BASE = 'develop';
+const GUARD_MAIN = 'trunk';
+
+function guardProject(branch, branches = { base_branch: GUARD_BASE, main_branch: GUARD_MAIN }) {
+	const directory = realpathSync(mkdtempSync(join(guardTmp, 'push-project-')));
+	const git = (...args) => {
+		const result = spawnSync('git', ['-c', 'user.name=tester', '-c', 'user.email=tester@example.test', '-c', 'commit.gpgsign=false', ...args], {
+			cwd: directory,
+			encoding: 'utf8',
+		});
+		assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+	};
+	git('init', '-q', '-b', branch);
+	git('commit', '-q', '--allow-empty', '-m', 'initial');
+	if (branches !== null) {
+		const generated = JSON.parse(readFileSync(generatedBindingPath, 'utf8'));
+		mkdirSync(join(directory, '.agent-factory'), { recursive: true });
+		writeFileSync(join(directory, '.agent-factory', 'binding.json'), JSON.stringify({ ...generated, ci: { ...generated.ci, ...branches } }));
+	}
+	return directory;
+}
+
+function runProjectGuard(command, directory, extra) {
+	return runHook(GUARD_HOOK, guardPayload(command, directory), guardEnv({ CLAUDE_PROJECT_DIR: directory, ...extra }));
+}
+
+const WORK_BRANCH = 'fre-12';
+
+const guardNewRules = [
+	['pr-merge', 'gh pr merge 12', WORK_BRANCH],
+	['pr-merge', 'gh pr merge --squash --auto', WORK_BRANCH],
+	['pr-merge', 'glab mr merge 3', WORK_BRANCH],
+	['pr-merge', 'gh api -X PUT repos/o/r/pulls/1/merge', WORK_BRANCH],
+	['pr-merge', 'gh api repos/o/r/pulls/1/merge --method PUT -f merge_method=squash', WORK_BRANCH],
+	['pr-merge', 'gh api "repos/o/r/pulls/1/merge?x=1" -X PUT', WORK_BRANCH],
+	['pr-merge', 'gh api -X PUT repos/o/r/pulls/1/auto_merge', WORK_BRANCH],
+	['pr-merge', `gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'`, WORK_BRANCH],
+	['pr-merge', `gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: "x"}) { clientMutationId } }'`, WORK_BRANCH],
+	['git-commit-amend', 'git commit --amend', WORK_BRANCH],
+	['git-commit-amend', 'git commit -a --amend --no-edit', WORK_BRANCH],
+	['git-stash-drop', 'git stash drop', WORK_BRANCH],
+	['git-stash-drop', 'git stash drop stash@{1}', WORK_BRANCH],
+	['git-stash-drop', 'git stash clear', WORK_BRANCH],
+	['git-push-protected', `git push origin ${GUARD_BASE}`, WORK_BRANCH],
+	['git-push-protected', `git push origin ${GUARD_MAIN}`, WORK_BRANCH],
+	['git-push-protected', `git push -u origin ${GUARD_BASE}`, WORK_BRANCH],
+	['git-push-protected', `git push origin refs/heads/${GUARD_BASE}`, WORK_BRANCH],
+	['git-push-protected', `git push origin HEAD:${GUARD_BASE}`, WORK_BRANCH],
+	['git-push-protected', `git push origin ${WORK_BRANCH}:${GUARD_MAIN}`, WORK_BRANCH],
+	['git-push-protected', `git push origin HEAD:refs/heads/${GUARD_BASE}`, WORK_BRANCH],
+	['git-push-protected', `git push origin @:${GUARD_BASE}`, WORK_BRANCH],
+	['git-push-protected', 'git push --all', WORK_BRANCH],
+	['git-push-protected', 'git push --mirror origin', WORK_BRANCH],
+	['git-push-protected', 'git push', GUARD_BASE],
+	['git-push-protected', 'git push', GUARD_MAIN],
+	['git-push-protected', 'git push origin', GUARD_BASE],
+	['git-push-protected', 'git push origin HEAD', GUARD_BASE],
+	['git-push-protected', 'git push -u origin HEAD', GUARD_MAIN],
+	['git-push-protected', 'git push origin @', GUARD_BASE],
+];
+
+const guardNewRulesSilent = [
+	['gh api repos/o/r/pulls/1 --jq .merged', WORK_BRANCH],
+	['gh api repos/o/r/pulls/1 --jq .mergeable_state', WORK_BRANCH],
+	['gh api repos/o/r/pulls/1/merge', WORK_BRANCH],
+	['gh api repos/o/r/pulls/1/merge -X GET', WORK_BRANCH],
+	['gh api -X POST repos/o/r/pulls -f title=x', WORK_BRANCH],
+	['gh pr view 1', WORK_BRANCH],
+	['gh pr create --fill', WORK_BRANCH],
+	['glab mr view 3', WORK_BRANCH],
+	['git commit -m x', WORK_BRANCH],
+	['git commit -a -m "amend the docs"', WORK_BRANCH],
+	['git stash', WORK_BRANCH],
+	['git stash create', WORK_BRANCH],
+	['git stash list', WORK_BRANCH],
+	['git stash push -m x', WORK_BRANCH],
+	['git stash pop', WORK_BRANCH],
+	['git stash show', WORK_BRANCH],
+	[`git push -u origin ${WORK_BRANCH}`, WORK_BRANCH],
+	['git push', WORK_BRANCH],
+	['git push origin', WORK_BRANCH],
+	['git push origin HEAD', WORK_BRANCH],
+	['git push origin @', WORK_BRANCH],
+	[`git push origin HEAD:${WORK_BRANCH}`, WORK_BRANCH],
+	[`git push origin ${WORK_BRANCH}:${WORK_BRANCH}`, WORK_BRANCH],
+	[`git push origin ${GUARD_BASE}-backup`, WORK_BRANCH],
+	[`git push origin feature/${GUARD_MAIN}`, WORK_BRANCH],
+	['git push origin HEAD:claude/deliver-x', WORK_BRANCH],
+	['git push -u origin HEAD', WORK_BRANCH],
+	[`git pull origin ${GUARD_BASE}`, WORK_BRANCH],
+	[`git fetch origin ${GUARD_BASE}`, WORK_BRANCH],
+	[`git merge origin/${GUARD_BASE}`, WORK_BRANCH],
+];
+
+test('danger-guard asks for each new rule when the session is attended and denies it with a safe alternative when it is unattended', () => {
+	for (const [rule, command, branch] of guardNewRules) {
+		const directory = guardProject(branch);
+		for (const extra of [{}, { CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_SESSION_ATTENDED: '1' }]) {
+			const decision = decisionOf(runProjectGuard(command, directory, extra));
+			assert.equal(decision.permissionDecision, 'ask', `${command} on ${branch}: ask`);
+			assert.ok(decision.permissionDecisionReason.startsWith(`${rule}:`), `${command} on ${branch}: reason names ${rule}`);
+		}
+		const denied = decisionOf(runProjectGuard(command, directory, { CLAUDE_CODE_REMOTE: 'true' }));
+		assert.equal(denied.permissionDecision, 'deny', `${command} on ${branch}: deny`);
+		assert.ok(denied.permissionDecisionReason.startsWith(`${rule}:`), `${command} on ${branch}: deny reason names ${rule}`);
+		assert.match(denied.permissionDecisionReason, /Safe alternative:/, `${command} on ${branch}: safe alternative`);
+	}
+});
+
+test('danger-guard exits 2 with the rule on stderr for each new rule under the codex provider', () => {
+	for (const [rule, command, branch] of guardNewRules) {
+		const result = runProjectGuard(command, guardProject(branch), { HARNESS_PROVIDER: 'codex' });
+		assert.equal(result.code, BLOCK, `${command} on ${branch}: exit 2`);
+		assert.equal(result.stdout, '', `${command} on ${branch}: no stdout`);
+		assert.ok(result.stderr.startsWith(`${rule}:`), `${command} on ${branch}: stderr names ${rule}`);
+	}
+});
+
+test('danger-guard stays silent on the read-only and work-branch shapes the new rules must not match', () => {
+	for (const [command, branch] of guardNewRulesSilent) {
+		const directory = guardProject(branch);
+		for (const extra of [{}, { CLAUDE_CODE_REMOTE: 'true' }, { HARNESS_PROVIDER: 'codex' }]) {
+			const result = runProjectGuard(command, directory, extra);
+			assert.equal(result.code, ALLOW, `${command} on ${branch}: exit 0`);
+			assert.equal(result.stdout, '', `${command} on ${branch}: no stdout`);
+			assert.equal(result.stderr, '', `${command} on ${branch}: no stderr`);
+		}
+	}
+});
+
+test('danger-guard never matches git-push-protected when the binding names no base or main branch', () => {
+	const commands = [`git push origin ${GUARD_BASE}`, 'git push origin main', 'git push', 'git push origin HEAD', 'git push --all'];
+	for (const [label, branches] of [
+		['binding without ci branches', { base_branch: undefined, main_branch: undefined }],
+		['no binding file', null],
+	]) {
+		const directory = guardProject('main', branches);
+		for (const command of commands) {
+			const result = runProjectGuard(command, directory, {});
+			assert.equal(result.code, ALLOW, `${label}: ${command}: exit 0`);
+			assert.equal(result.stdout, '', `${label}: ${command}: no decision`);
+		}
+	}
+});
+
+test('danger-guard matches a bare push on main when only main_branch is bound and never when the pushed branch is a work branch', () => {
+	const mainOnly = guardProject('main', { main_branch: 'main' });
+	assert.ok(decisionOf(runProjectGuard('git push', mainOnly, {})).permissionDecisionReason.startsWith('git-push-protected:'));
+	assert.ok(
+		decisionOf(runProjectGuard('git push origin main', guardProject(WORK_BRANCH, { main_branch: 'main' }), {})).permissionDecisionReason.startsWith(
+			'git-push-protected:',
+		),
+	);
+	assert.equal(runProjectGuard('git push -u origin fre-12', guardProject(WORK_BRANCH, { main_branch: 'main' }), {}).stdout, '');
+});
+
+const guardWrapperPrefix = 'node .agent-factory/bin/run-state.mjs';
+
+const guardWrapped = [
+	['git-reset-hard', `${guardWrapperPrefix} verify gate -- git reset --hard`],
+	['git-reset-hard', `node /abs/path/.agent-factory/bin/run-state.mjs verify final -- git reset --hard`],
+	['git-reset-hard', `${guardWrapperPrefix} verify gate -- 'git reset --hard'`],
+	['git-reset-hard', `${guardWrapperPrefix} verify gate -- "git reset --hard"`],
+	['pr-merge', `${guardWrapperPrefix} verify gate -- gh pr merge 1`],
+	['git-push-protected', `${guardWrapperPrefix} verify gate -- git push origin ${GUARD_BASE}`],
+	['git-commit-amend', `${guardWrapperPrefix} verify final -- git commit --amend`],
+	['sql-drop', `${guardWrapperPrefix} verify gate -- psql -c "DROP TABLE t"`],
+];
+
+test('danger-guard matches the command after -- of a run-state verify call', () => {
+	const directory = guardProject(WORK_BRANCH);
+	for (const [rule, command] of guardWrapped) {
+		const decision = decisionOf(runProjectGuard(command, directory, {}));
+		assert.equal(decision.permissionDecision, 'ask', `${command}: ask`);
+		assert.ok(decision.permissionDecisionReason.startsWith(`${rule}:`), `${command}: reason names ${rule}`);
+		const denied = decisionOf(runProjectGuard(command, directory, { CLAUDE_CODE_REMOTE: 'true' }));
+		assert.equal(denied.permissionDecision, 'deny', `${command}: deny`);
+	}
+});
+
+test('danger-guard stays silent on a run-state verify call whose inner command is harmless', () => {
+	const directory = guardProject(WORK_BRANCH);
+	for (const command of [
+		`${guardWrapperPrefix} verify gate -- pnpm test`,
+		`${guardWrapperPrefix} verify final -- node bin/agent-factory.mjs build`,
+	]) {
+		const result = runProjectGuard(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0`);
+		assert.equal(result.stdout, '', `${command}: no decision`);
+	}
+});
+
+const WRAPPER_HOOK = 'require-verify-wrapper.sh';
+const WRAPPER_RUN_STATE = 'node .agent-factory/bin/run-state.mjs';
+const WRAPPER_SHAPE_TEXT = `${WRAPPER_RUN_STATE} verify <gate|final> -- <command>`;
+
+function wrapperProject(overrides = {}) {
+	const directory = realpathSync(mkdtempSync(join(guardTmp, 'wrapper-project-')));
+	const generated = JSON.parse(readFileSync(generatedBindingPath, 'utf8'));
+	mkdirSync(join(directory, '.agent-factory'), { recursive: true });
+	writeFileSync(
+		join(directory, '.agent-factory', 'binding.json'),
+		JSON.stringify({
+			...generated,
+			harness_checks: overrides.harness_checks ?? [],
+			environments: [
+				{
+					id: 'core',
+					paths: ['scripts/'],
+					unit_projects: [],
+					checks: ['node bin/agent-factory.mjs build', 'node bin/agent-factory.mjs check', 'pnpm test', 'pnpm fixture:build'],
+				},
+			],
+			tests: {
+				...generated.tests,
+				unit: { ...generated.tests.unit, ...overrides.unit },
+				kinds: overrides.kinds ?? [
+					{
+						id: 'web-e2e',
+						files: ['e2e/**'],
+						run: 'pnpm e2e --retries=0 <file>',
+						in_session: false,
+						captures: false,
+						checks: ['pnpm lint:e2e --files <files>'],
+					},
+				],
+			},
+		}),
+	);
+	return directory;
+}
+
+function runWrapper(command, directory, extra) {
+	return runHook(WRAPPER_HOOK, bash(command), guardEnv({ CLAUDE_PROJECT_DIR: directory, ...extra }));
+}
+
+test('require-verify-wrapper refuses a declared check or kind run command that is not wrapped, with the wrapper shape to use', () => {
+	const directory = wrapperProject();
+	for (const command of [
+		'node bin/agent-factory.mjs build',
+		'node bin/agent-factory.mjs check',
+		'pnpm test',
+		'pnpm fixture:build',
+		'pnpm e2e --retries=0 e2e/a.test.ts',
+		'pnpm lint:e2e --files e2e/a.test.ts',
+		'cd scripts && pnpm test',
+		'pnpm test | tail -5',
+		'echo start; node bin/agent-factory.mjs build',
+		'pnpm test && echo done',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.match(result.stderr, /^Blocked:/, `${command}: blocked by the hook`);
+		assert.match(result.stderr, /run-state\.mjs verify <gate\|final> -- /, `${command}: names the wrapper shape`);
+	}
+});
+
+test('require-verify-wrapper refuses a command of the verification patterns that is not wrapped', () => {
+	const directory = wrapperProject();
+	for (const command of ['pnpm --filter backend test', 'pnpm ts-check', 'npx vitest run a.test.ts']) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.match(result.stderr, /^Blocked:/, `${command}: blocked by the hook`);
+	}
+});
+
+test('require-verify-wrapper allows a wrapped declared command and the commands that are no verification', () => {
+	const directory = wrapperProject();
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify gate -- pnpm test`,
+		`${WRAPPER_RUN_STATE} verify gate -- node bin/agent-factory.mjs build`,
+		`${WRAPPER_RUN_STATE} verify gate -- pnpm lint:e2e --files e2e/a.test.ts`,
+		`${WRAPPER_RUN_STATE} verify final -- pnpm e2e --retries=0 e2e/a.test.ts`,
+		`node /abs/project/.agent-factory/bin/run-state.mjs verify gate -- pnpm fixture:build`,
+		'git status',
+		'git grep -n TODO -- scripts',
+		'ls .agent-runs',
+		'echo done',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper refuses a verify call whose command no declared template matches', () => {
+	const directory = wrapperProject();
+	for (const command of [`${WRAPPER_RUN_STATE} verify gate -- true`, `${WRAPPER_RUN_STATE} verify gate -- echo ok`]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.match(result.stderr, /^Blocked:/, `${command}: blocked by the hook`);
+	}
+});
+
+test('require-verify-wrapper Repro F1 should allow the wrapped harness row checks, the composite command included, when the binding declares harness_checks', () => {
+	const directory = wrapperProject({
+		harness_checks: ['node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test', 'pnpm biome lint harness scripts'],
+	});
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify gate -- pnpm biome lint harness scripts`,
+		`${WRAPPER_RUN_STATE} verify gate -- 'node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test'`,
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+	const unwrapped = runWrapper('pnpm biome lint harness scripts', directory, {});
+	assert.equal(unwrapped.code, BLOCK, 'the unwrapped harness lint is still refused');
+});
+
+test('require-verify-wrapper Repro F2 should let the scoped solo re-run of a unit file run unwrapped and keep refusing the whole check', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	const solo = runWrapper('pnpm --filter api exec vitest run apps/api/src/a.test.ts', directory, {});
+	assert.equal(solo.code, ALLOW, `solo re-run exit 0, stderr: ${solo.stderr}`);
+	assert.equal(runWrapper('pnpm test', directory, {}).code, BLOCK, 'the whole check stays wrapped');
+	assert.equal(runWrapper('npx vitest run a.test.ts', directory, {}).code, BLOCK, 'an undeclared runner stays refused');
+});
+
+test('require-verify-wrapper Repro F4 should match a kind run with an optional group and a quoted placeholder', () => {
+	const directory = wrapperProject({
+		kinds: [
+			{
+				id: 'web-evidence',
+				files: ['apps/web/e2e/**'],
+				run: "pnpm --filter web e2e:evidence [--retries=0] <file>… [-g '<title>']",
+				in_session: true,
+				captures: true,
+				checks: [],
+			},
+		],
+	});
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence --retries=0 apps/web/e2e/a.evidence.test.ts`,
+		`${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence apps/web/e2e/a.evidence.test.ts`,
+		`${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence --retries=0 apps/web/e2e/a.evidence.test.ts -g 'a title'`,
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+	const refused = runWrapper(
+		`${WRAPPER_RUN_STATE} verify final -- 'pnpm --filter web e2e:evidence --retries=0 apps/web/e2e/a.evidence.test.ts; rm -rf x'`,
+		directory,
+		{},
+	);
+	assert.equal(refused.code, BLOCK, 'a chained command matches no template');
+});
+
+const EVIDENCE_KIND = {
+	id: 'web-evidence',
+	files: ['apps/web/e2e/**'],
+	run: 'pnpm --filter web e2e:evidence <file>…',
+	in_session: true,
+	captures: true,
+	checks: [],
+};
+
+test('require-verify-wrapper Repro F8 should allow a wrapped kind run with trailing redirections and keep refusing a substituted command', () => {
+	const directory = wrapperProject({ kinds: [EVIDENCE_KIND] });
+	const base = `${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence apps/web/e2e/a.evidence.test.ts`;
+	for (const redirection of [
+		'> .agent-runs/verify_x_final1_web.log 2>&1',
+		'>> .agent-runs/x.log',
+		'2> .agent-runs/x.err',
+		'>.agent-runs/x.log 2>&1',
+	]) {
+		const result = runWrapper(`${base} ${redirection}`, directory, {});
+		assert.equal(result.code, ALLOW, `${redirection}: exit 0, stderr: ${result.stderr}`);
+	}
+	for (const tail of ['$(rm -rf x)', '`rm -rf x`', '> x $(rm -rf x)']) {
+		const result = runWrapper(`${base} ${tail}`, directory, {});
+		assert.equal(result.code, BLOCK, `${tail}: exit 2`);
+	}
+});
+
+test('require-verify-wrapper Repro F9 should allow a quoted file path holding brackets or parentheses and keep refusing an unquoted glob', () => {
+	const directory = wrapperProject({ kinds: [EVIDENCE_KIND] });
+	const base = `${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence`;
+	for (const file of ["'apps/web/app/[id]/a.evidence.test.ts'", "'apps/web/app/(group)/a.evidence.test.ts'"]) {
+		const result = runWrapper(`${base} ${file}`, directory, {});
+		assert.equal(result.code, ALLOW, `${file}: exit 0, stderr: ${result.stderr}`);
+	}
+	const glob = runWrapper(`${base} apps/web/e2e/*.test.ts`, directory, {});
+	assert.equal(glob.code, BLOCK, 'an unquoted glob stays refused');
+});
+
+test('require-verify-wrapper Repro F10 should refuse unquoted expansions in the raw command text and keep the quoted and redirected forms', () => {
+	const unit = { run_file: 'pnpm --filter <pkg> exec vitest run <file>' };
+	const directory = wrapperProject({
+		unit,
+		kinds: [{ ...EVIDENCE_KIND, run: "pnpm --filter web e2e:evidence [--retries=0] <file>… [-g '<title>']" }],
+	});
+	const wrapped = `${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence`;
+	for (const command of [
+		`${wrapped} apps/web/e2e/a.test.ts -g $(pnpm test)`,
+		`${wrapped} apps/web/e2e/a.test.ts -g \`pnpm test\``,
+		`${wrapped} apps/web/e2e/a.test.ts -g "$(pnpm test)"`,
+		`${wrapped} apps/web/e2e/a.test.ts -g "\`pnpm test\`"`,
+		`${wrapped} apps/web/e2e/a.test.ts > x $(pnpm test)`,
+		'pnpm --filter $(pnpm test) exec vitest run a.test.ts',
+		'pnpm --filter `pnpm test` exec vitest run a.test.ts',
+		'pnpm --filter "$(pnpm test)" exec vitest run a.test.ts',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+	}
+	for (const command of [
+		`${wrapped} 'apps/web/app/[id]/a.test.ts'`,
+		`${wrapped} 'apps/web/app/(group)/a.test.ts'`,
+		`${wrapped} apps/web/e2e/a.test.ts -g 'a title'`,
+		`${wrapped} apps/web/e2e/a.test.ts > .agent-runs/x.log 2>&1`,
+		`${wrapped} apps/web/e2e/a.test.ts 2> .agent-runs/x.err`,
+		`${wrapped} apps/web/e2e/a.test.ts >> .agent-runs/x.log`,
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper Repro F11 F12 F13 should accept only plain characters and single-quoted spans outside the wrapper or the solo run', () => {
+	const directory = wrapperProject({
+		unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' },
+		kinds: [{ ...EVIDENCE_KIND, run: "pnpm --filter web e2e:evidence [--retries=0] <file>… [-g '<title>']" }],
+	});
+	const wrapped = `${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence`;
+	for (const command of [
+		`${wrapped} apps/web/e2e/a.test.ts -g \\'$(pnpm test)\\'`,
+		`${wrapped} apps/web/e2e/a.test.ts > \\'$(pnpm test)\\'`,
+		`${wrapped} apps/web/e2e/a.test.ts -g "$(pnpm test)"`,
+		`${WRAPPER_RUN_STATE} verify $(pnpm\${IFS}test) -- pnpm test`,
+		`\`pnpm\${IFS}test\`/node .agent-factory/bin/run-state.mjs verify gate -- pnpm test`,
+		`${wrapped} apps/web/e2e/a.test.ts\\ b`,
+		`${wrapped} ~/a.test.ts`,
+		`${wrapped} apps/web/e2e/a.test.ts #x`,
+		`${wrapped} !a.test.ts`,
+		`pnpm --filter \\'$(pnpm test)\\' exec vitest run a.test.ts`,
+		'pnpm --filter "$(pnpm test)" exec vitest run a.test.ts',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+	}
+	for (const command of [
+		`${wrapped} 'apps/web/app/[id]/a.test.ts' -g 'a (title)'`,
+		`${wrapped} --retries=0 apps/web/e2e/a.test.ts >.agent-runs/x.log 2>&1`,
+		'pnpm --filter api exec vitest run apps/api/src/a.test.ts',
+		"pnpm --filter api exec vitest run 'apps/api/src/[id]/a.test.ts'",
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper Repro F14 should refuse any command carrying a heredoc operator and keep the other cases', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify gate -- pnpm test <<EOF\n$(pnpm test)\nEOF`,
+		'cat <<EOF\n$(pnpm test)\nEOF',
+		"bash <<'EOF'\npnpm test\nEOF",
+		"bash <<< 'pnpm test'",
+		'cat <<-EOF\nx\nEOF',
+		"echo 'a <<EOF b'",
+		"echo $'\\'' <<EOF\n$(pnpm test)\nEOF",
+		"echo x # '\ncat <<EOF\n$(pnpm test)\nEOF",
+		'echo "$(echo \'"\')" <<EOF\n$(pnpm test)\nEOF',
+		'echo "$(bash <<EOF\npnpm test\nEOF\n)"',
+		"bash -s $'\\'' <<EOF\npnpm test\nEOF",
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.match(result.stderr, /file tool/, 'the message names the file tool');
+	}
+	for (const command of [`${WRAPPER_RUN_STATE} verify gate -- pnpm test`, 'pnpm --filter api exec vitest run apps/api/src/a.test.ts', 'git status']) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper Repro F17 should refuse any command carrying a backslash-newline and keep the allowed cases', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	for (const command of ['pnpm te\\\nst', 'bash -c "pnpm te\\\nst"', "bash -c 'pnpm te\\\nst'"]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.match(result.stderr, /one line/, 'the message asks for one line');
+	}
+	for (const command of [`${WRAPPER_RUN_STATE} verify gate -- pnpm test`, 'pnpm --filter api exec vitest run apps/api/src/a.test.ts', 'git status']) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper Repro F20 should refuse any command carrying a shell expansion character and keep the plain cases', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	for (const command of [
+		"pnpm $'test'",
+		'c=test; pnpm $c',
+		'pnpm "$(echo test)"',
+		'pnpm {test,}',
+		'pnpm te\\st',
+		"pnpm t''est",
+		'pnpm "te"st',
+		'eval pnpm test',
+		'env pnpm test',
+		'command pnpm test',
+		'exec pnpm test',
+		'echo `pnpm test`',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+	}
+	for (const command of ['pnpm $c', 'echo {a}', 'echo a\\b']) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.match(result.stderr, /plain, on one line/, 'the message names the plain wrapper shape');
+		assert.ok(result.stderr.includes(WRAPPER_SHAPE_TEXT), result.stderr);
+	}
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify gate -- pnpm test`,
+		'pnpm --filter api exec vitest run apps/api/src/a.test.ts',
+		'git status',
+		`git grep --untracked -n -I '${['not', 'implemented:'].join(' ')}' -- scripts`,
+		'for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do docker info >/dev/null 2>&1 && break; sleep 1; done',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper names the scoped unit run shape when it refuses a command that looks like one', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	const result = runWrapper('pnpm --filter api test', directory, {});
+	assert.equal(result.code, BLOCK);
+	assert.ok(result.stderr.includes('pnpm --filter <pkg> exec vitest run <file>'), result.stderr);
+});
+
+test('require-verify-wrapper fails closed when node is missing or the stdin is malformed', () => {
+	const directory = wrapperProject();
+	const missingNode = spawnSync('/bin/bash', [join(hooksDir, WRAPPER_HOOK)], {
+		input: JSON.stringify(bash('git status')),
+		encoding: 'utf8',
+		env: guardEnv({ CLAUDE_PROJECT_DIR: directory, PATH: '/nonexistent' }),
+	});
+	assert.equal(missingNode.status, BLOCK, 'missing node exit');
+	assert.match(missingNode.stderr, /^Blocked:/, 'missing node stderr');
+	const malformed = spawnSync('bash', [join(hooksDir, WRAPPER_HOOK)], {
+		input: 'not json',
+		encoding: 'utf8',
+		env: guardEnv({ CLAUDE_PROJECT_DIR: directory }),
+	});
+	assert.equal(malformed.status, BLOCK, 'malformed stdin exit');
+	assert.match(malformed.stderr, /^Blocked:/, 'malformed stdin stderr');
+});
+
+test('require-verify-wrapper is wired into the verify-runner of the claude build and of codex-dispatch', () => {
+	const commands = frontmatterHookCommands(builtAgent(repoRoot, 'verify-runner'));
+	assert.ok(
+		commands.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-verify-wrapper.sh'),
+		`verify-runner hooks: ${commands.join(', ')}`,
+	);
+	const dispatched = runDispatch('verify-runner', bash('pnpm test'));
+	assert.equal(dispatched.code, BLOCK, 'unwrapped pattern command through codex-dispatch');
+	assert.match(dispatched.stderr, /^Blocked:/);
+	assert.equal(runDispatch('developer', bash('git status')).code, ALLOW, 'other roles are not fenced by the wrapper hook');
 });
 
 const REVIEW_PANEL_TYPES = ['reviewer', 'proposal-reviewer', 'reviewer-security', 'design-reviewer', 'finding-verifier'];
@@ -3619,7 +4219,7 @@ function runRecordProject({ record = 'none', branch = 'feature-x' } = {}) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'run-record-')));
 	mkdirSync(join(root, '.agent-runs'), { recursive: true });
 	mkdirSync(join(root, '.agent-factory', 'bin'), { recursive: true });
-	copyFileSync(join(PACKAGE_DIR, 'scripts', 'run-state.mjs'), join(root, '.agent-factory', 'bin', 'run-state.mjs'));
+	copyFileSync(bundledRunStatePath(), join(root, '.agent-factory', 'bin', 'run-state.mjs'));
 	const fullBinding = JSON.parse(readFileSync(generatedBindingPath, 'utf8'));
 	writeFileSync(join(root, '.agent-factory', 'binding.json'), JSON.stringify({ ...fullBinding, code_roots: ['apps/'] }));
 	gitIn(root, 'init', '-q');
@@ -4227,7 +4827,7 @@ test('the claude build renders permissions_allow of the provider file as permiss
 
 		const settings = builtSettings(root);
 
-		assert.deepEqual(settings.permissions, { allow: ['Bash(rm .agent-runs/*)', 'Bash(ls)'] });
+		assert.deepEqual(settings.permissions.allow, ['Bash(rm .agent-runs/*)', 'Bash(ls)']);
 		assert.equal(settings.agent, 'leader', 'agent kept');
 		assert.ok(settings.hooks.PreToolUse.length > 0, 'PreToolUse kept');
 	} finally {
@@ -4235,7 +4835,7 @@ test('the claude build renders permissions_allow of the provider file as permiss
 	}
 });
 
-test('the claude build renders no permissions key when permissions_allow is missing or empty', () => {
+test('the claude build renders no permissions.allow key when permissions_allow is missing or empty', () => {
 	const root = harnessFixture('permissions-allow-empty-');
 	try {
 		for (const block of [null, 'permissions_allow: []']) {
@@ -4243,7 +4843,7 @@ test('the claude build renders no permissions key when permissions_allow is miss
 
 			const settings = builtSettings(root);
 
-			assert.equal('permissions' in settings, false, `${block}: permissions rendered`);
+			assert.equal(settings.permissions?.allow, undefined, `${block}: permissions.allow rendered`);
 			assert.equal(settings.agent, 'leader', `${block}: agent kept`);
 		}
 	} finally {
@@ -4268,6 +4868,193 @@ test('the claude build throws naming permissions_allow when it is not a list of 
 				`${block}: accepted`,
 			);
 		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+const CLAUDE_PERMISSIONS_DENY_BLOCK = /^permissions_deny:.*\n(?: {2}.*\n)*/m;
+const CORE_DENY_RULES = [
+	'Edit(/.agent-factory/**)',
+	'Edit(/.claude/settings.json)',
+	'Edit(/.claude/agents/**)',
+	'Edit(/.claude/agent-modes/**)',
+	'Edit(/.claude/skills/**)',
+	'Edit(/.claude/rules/**)',
+	'Edit(/.codex/**)',
+	'Edit(/CLAUDE.md)',
+	'Edit(/AGENTS.md)',
+	'Edit(/apps/*/AGENTS.md)',
+	'Read(.env)',
+	'Read(.env.local)',
+	'Read(.env.*.local)',
+];
+
+function withPermissionsDeny(root, block) {
+	const file = join(root, 'agent-factory', 'providers', 'claude.yaml');
+	const provider = readFileSync(file, 'utf8').replace(CLAUDE_PERMISSIONS_DENY_BLOCK, '');
+	writeFileSync(file, block === null ? provider : `${provider.trimEnd()}\n${block}\n`);
+}
+
+function withProjectBinding(root, change) {
+	const file = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(file, 'utf8'));
+	change(binding);
+	writeFileSync(file, stringifyYaml(binding, { lineWidth: 0 }));
+}
+
+function withForge(root, forge, connector = 'github') {
+	withProjectBinding(root, (binding) => {
+		binding.ci.forge = forge;
+		binding.ci.forge_connector = connector;
+	});
+}
+
+test('the claude build renders permissions_deny of the provider file as permissions.deny of the settings', () => {
+	const root = harnessFixture('permissions-deny-rendered-');
+	try {
+		withPermissionsDeny(root, 'permissions_deny:\n  - "Edit(/x/**)"\n  - "Read(.env)"');
+		withForge(root, 'gitlab', 'gitlab');
+
+		const settings = builtSettings(root);
+
+		assert.deepEqual(settings.permissions.deny, ['Edit(/x/**)', 'Read(.env)']);
+		assert.ok(Array.isArray(settings.permissions.allow), 'allow kept');
+		assert.equal(settings.agent, 'leader', 'agent kept');
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build renders no permissions.deny key when permissions_deny is missing or empty and nothing else adds a rule', () => {
+	const root = harnessFixture('permissions-deny-empty-');
+	try {
+		withForge(root, 'gitlab', 'gitlab');
+		for (const block of [null, 'permissions_deny: []']) {
+			withPermissionsDeny(root, block);
+
+			const settings = builtSettings(root);
+
+			assert.equal(settings.permissions?.deny, undefined, `${block}: permissions.deny rendered`);
+			assert.equal(settings.agent, 'leader', `${block}: agent kept`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build throws naming permissions_deny when it is not a list of permission rules', () => {
+	const root = harnessFixture('permissions-deny-invalid-');
+	try {
+		for (const block of [
+			'permissions_deny: "Read(.env)"',
+			'permissions_deny:\n  deny: "Read(.env)"',
+			'permissions_deny: [1]',
+			"permissions_deny: ['  ']",
+		]) {
+			withPermissionsDeny(root, block);
+
+			assert.throws(
+				() => buildClaudeManifest(root),
+				/\.agent-factory\/core\/providers\/claude\.yaml `permissions_deny` must be a list of permission rules/,
+				`${block}: accepted`,
+			);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build of the package sources denies edits of the generated copies and reads of the env files, then the forge merge connector tool', () => {
+	const settings = builtSettings(repoRoot);
+
+	assert.deepEqual(settings.permissions.deny, [...CORE_DENY_RULES, 'mcp__github__merge_pull_request']);
+	assert.equal(settings.permissions.deny.includes('Read(.env.example)'), false, '.env.example stays readable');
+	assert.equal(
+		settings.permissions.deny.some((rule) => rule.includes('.claude/plans') || rule.includes('settings.local.json')),
+		false,
+		'plans and local settings stay editable',
+	);
+});
+
+test('the claude build appends the project permissions.deny list after the provider list', () => {
+	const root = harnessFixture('permissions-deny-project-');
+	try {
+		withPermissionsDeny(root, 'permissions_deny:\n  - "Read(.env)"');
+		withProjectBinding(root, (binding) => {
+			binding.permissions = { deny: ['Bash(rm -rf *)', 'Read(secrets/**)'] };
+		});
+		withForge(root, 'gitlab', 'gitlab');
+
+		assert.deepEqual(builtSettings(root).permissions.deny, ['Read(.env)', 'Bash(rm -rf *)', 'Read(secrets/**)']);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the project binding rejects permissions.deny when it is not a list of non-empty strings', () => {
+	const root = harnessFixture('permissions-deny-project-invalid-');
+	try {
+		for (const deny of ['Read(.env)', [1], ['  ', 'Read(.env)'], { rule: 'Read(.env)' }]) {
+			withProjectBinding(root, (binding) => {
+				binding.permissions = { deny };
+			});
+
+			assert.throws(() => loadProjectBinding(root), /permissions\.deny/, `${JSON.stringify(deny)}: accepted`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the claude build adds the forge connector merge tool to permissions.deny only when the forge is GitHub, whatever its case', () => {
+	const root = harnessFixture('permissions-deny-forge-');
+	try {
+		withPermissionsDeny(root, 'permissions_deny:\n  - "Read(.env)"');
+		for (const [forge, connector, expected] of [
+			['GitHub', 'github', ['Read(.env)', 'mcp__github__merge_pull_request']],
+			['github', 'github', ['Read(.env)', 'mcp__github__merge_pull_request']],
+			['GITHUB', 'gh-connector', ['Read(.env)', 'mcp__gh-connector__merge_pull_request']],
+			['GitLab', 'gitlab', ['Read(.env)']],
+		]) {
+			withForge(root, forge, connector);
+
+			assert.deepEqual(builtSettings(root).permissions.deny, expected, `${forge}/${connector}`);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('the codex build renders no deny rule', () => {
+	const files = buildCodexManifest(repoRoot).files;
+	for (const entry of files) {
+		const content = entry.content.toString('utf8');
+		assert.equal(content.includes('merge_pull_request'), false, `${entry.path}: names the merge tool`);
+		assert.equal(content.includes('Edit(/.agent-factory/**)'), false, `${entry.path}: carries a Claude deny rule`);
+	}
+});
+
+test('the agent factory binding exports the base and main branches, each environment checks and each test kind checks', () => {
+	const root = harnessFixture('binding-export-');
+	try {
+		withProjectBinding(root, (binding) => {
+			binding.ci.base_branch = 'develop';
+			binding.ci.main_branch = 'trunk';
+		});
+
+		const exported = JSON.parse(buildAgentFactoryBinding(loadProjectBinding(root)));
+		const backend = exported.environments.find((environment) => environment.id === 'backend');
+		const web = exported.environments.find((environment) => environment.id === 'web');
+		const e2e = exported.tests.kinds.find((kind) => kind.id === 'web-e2e');
+
+		assert.equal(exported.ci.base_branch, 'develop');
+		assert.equal(exported.ci.main_branch, 'trunk');
+		assert.deepEqual(backend.checks, ['pnpm test', 'pnpm biome lint apps/api/']);
+		assert.deepEqual(web.checks, ['pnpm biome check apps/web', 'pnpm test']);
+		assert.deepEqual(e2e.checks, ['pnpm lint:e2e-stability --files <files>']);
+		assert.equal(e2e.run, 'pnpm --filter web exec playwright test --retries=0 <file>…');
+		assert.ok(exported.ci.lint_files, 'lint_files kept');
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -5701,7 +6488,7 @@ function requireEndProject({ metrics = REQUIRE_END_OPEN, transcript = REQUIRE_EN
 	if (runState !== 'none') {
 		mkdirSync(join(root, '.agent-factory', 'bin'), { recursive: true });
 		const target = join(root, '.agent-factory', 'bin', 'run-state.mjs');
-		if (runState === 'real') copyFileSync(join(PACKAGE_DIR, 'scripts', 'run-state.mjs'), target);
+		if (runState === 'real') copyFileSync(bundledRunStatePath(), target);
 		else writeFileSync(target, runState);
 	}
 	if (metrics !== null) writeFileSync(join(root, '.agent-runs', 'metrics_none.md'), `${metrics.join('\n')}\n`);
