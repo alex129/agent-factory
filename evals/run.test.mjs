@@ -2022,6 +2022,25 @@ describe('prepareRun', () => {
 		assert.equal(files.includes('harness/project.yaml'), true);
 	});
 
+	test('should leave the results and runs of main out of the rep branches when the repo already holds them', async () => {
+		const bare = bareRepo();
+		pushToMain(bare, { 'results/old-run/summary.md': 'old summary\n', 'runs/old-run/plan.json': '{}\n' });
+		await withSilencedStdout(() =>
+			main(prepareArgs(bare, '--cases', 'C1', '--reps', '1', '--model', 'model-x'), { install: noop, build: standInHarness }),
+		);
+		const runId = remoteFiles(bare, 'main')
+			.map((file) => /^runs\/([^/]+)\/plan\.json$/.exec(file)?.[1])
+			.find((id) => id !== undefined && id !== 'old-run');
+		const branchFiles = remoteFiles(bare, branchOf(runId, 'C1', 1));
+		assert.deepEqual(
+			branchFiles.filter((file) => file.startsWith('results/') || file.startsWith('runs/')),
+			[],
+		);
+		assert.equal(branchFiles.includes('CLAUDE.md'), true);
+		assert.equal(remoteFile(bare, 'main', 'results/old-run/summary.md'), 'old summary\n');
+		assert.equal(remoteFile(bare, 'main', 'runs/old-run/plan.json'), '{}\n');
+	});
+
 	test('should leave no .agents path in the extracted core of the branch when the commit holds repository own agent skills', async () => {
 		await prepareShared();
 		const files = remoteFiles(prepared.bare, branchOf(prepared.runId, 'C1', 1));

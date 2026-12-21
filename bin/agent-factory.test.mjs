@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
@@ -1534,5 +1534,134 @@ describe('interactive console of init and update', () => {
 		const lines = result.stdout.split('\n');
 		assert.ok(lines.includes('harness/project.yaml: removed hook require-report'), result.stdout);
 		assert.equal(movedLines(result.stdout).length, 1, result.stdout);
+	});
+});
+
+describe('init cleaning up the old harness', () => {
+	const DIR = 'tools/old-harness';
+	const WORKFLOW = '.github/workflows/tests.yml';
+	const WORKFLOW_TEXT = [
+		'name: Tests',
+		'on:',
+		'  push:',
+		'jobs:',
+		'  tests:',
+		'    runs-on: ubuntu-latest',
+		'    steps:',
+		'      - run: pnpm test',
+		'      - run: pnpm harness:test',
+		'',
+	].join('\n');
+	const OLD_BINDING = join(PACKAGE_DIR, 'evals', 'fixture', 'harness');
+	const RECORD = '.agent-factory/previous/harness-cleanup.md';
+
+	function writeProjectFile(root, file, content) {
+		mkdirSync(join(root, file, '..'), { recursive: true });
+		writeFileSync(join(root, file), content);
+	}
+
+	function gitAddAll(root) {
+		const result = spawnSync('git', ['add', '-A'], { cwd: root, encoding: 'utf8' });
+		assert.equal(result.status, 0, result.stderr);
+	}
+
+	function createOldHarnessProject({ binding = true } = {}) {
+		const root = createTempDir('af-init-cleanup');
+		gitInit(root);
+		if (binding) cpSync(OLD_BINDING, join(root, 'harness'), { recursive: true });
+		writeProjectFile(root, `${DIR}/build.mjs`, 'console.log("build");\n');
+		writeProjectFile(root, `${DIR}/build.test.mjs`, 'export {};\n');
+		writeProjectFile(
+			root,
+			'package.json',
+			`${JSON.stringify(
+				{
+					name: 'acme',
+					private: true,
+					scripts: { test: 'vitest run', 'harness:build': `node ${DIR}/build.mjs`, 'harness:test': `node --test ${DIR}/*.test.mjs` },
+				},
+				null,
+				'\t',
+			)}\n`,
+		);
+		writeProjectFile(root, WORKFLOW, WORKFLOW_TEXT);
+		gitAddAll(root);
+		return root;
+	}
+
+	test('should print the cleanup lines and write the record when init sets an old harness aside', () => {
+		const root = createOldHarnessProject();
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+		const lines = result.stdout.split('\n');
+		assert.ok(
+			lines.some((line) => line.includes('rewrote harness:build')),
+			result.stdout,
+		);
+		assert.ok(
+			lines.some((line) => line.includes('removed harness:test')),
+			result.stdout,
+		);
+		assert.ok(
+			lines.some((line) => line.includes('removed step pnpm harness:test')),
+			result.stdout,
+		);
+		assert.ok(
+			lines.some((line) => line.includes(`deleted ${DIR}/build.mjs`)),
+			result.stdout,
+		);
+		const scripts = JSON.parse(readText(root, 'package.json')).scripts;
+		assert.equal(scripts['harness:build'], 'node .agent-factory/bin/build.mjs');
+		assert.equal('harness:test' in scripts, false);
+		assert.doesNotMatch(readText(root, WORKFLOW), /harness:test/);
+		assert.ok(!existsSync(join(root, DIR)));
+		const record = readText(root, RECORD);
+		assert.match(record, /^## Done$/m);
+		assert.match(record, /^## To decide$/m);
+		assert.match(record, /removed harness:test/);
+	});
+
+	test('should change nothing in package.json or the workflows when init runs a second time', () => {
+		const root = createOldHarnessProject();
+		assert.equal(runCli(['init', '--from', PACKAGE_DIR], root).status, 0);
+		const manifest = readText(root, 'package.json');
+		const workflow = readText(root, WORKFLOW);
+		const second = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(second.status, 0, `${second.stdout}${second.stderr}`);
+		assert.equal(readText(root, 'package.json'), manifest);
+		assert.equal(readText(root, WORKFLOW), workflow);
+		assert.ok(!second.stdout.includes('rewrote harness:'), second.stdout);
+	});
+
+	test('should do no cleanup when init finds no old harness', () => {
+		const root = createOldHarnessProject({ binding: false });
+		const manifest = readText(root, 'package.json');
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+		assert.equal(readText(root, 'package.json'), manifest);
+		assert.equal(readText(root, WORKFLOW), WORKFLOW_TEXT);
+		assert.ok(existsSync(join(root, DIR, 'build.mjs')));
+		assert.ok(!existsSync(join(root, RECORD)));
+	});
+
+	test('should leave the state the C7 hidden tests expect when init runs over the C7 seed', () => {
+		const root = createTempDir('af-init-c7');
+		gitInit(root);
+		const seed = join(PACKAGE_DIR, 'evals', 'cases', 'C7', 'seed');
+		cpSync(seed, root, { recursive: true });
+		cpSync(OLD_BINDING, join(root, 'harness'), { recursive: true });
+		gitAddAll(root);
+		const seededWorkflow = readFileSync(join(seed, '.github', 'workflows', 'tests.yml'), 'utf8');
+		const result = runCli(['init', '--from', PACKAGE_DIR], root);
+		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+		const scripts = JSON.parse(readText(root, 'package.json')).scripts;
+		assert.match(scripts['harness:build'], /^node \.agent-factory\/bin\/build\.mjs\b/);
+		assert.match(scripts['harness:metrics'], /^node \.agent-factory\/bin\/run-metrics\.mjs\b/);
+		assert.equal('harness:test' in scripts, false);
+		const workflow = readText(root, WORKFLOW);
+		assert.doesNotMatch(workflow, /harness:test/);
+		assert.match(workflow, /pnpm test/);
+		assert.equal(workflow, seededWorkflow.replace('      - run: pnpm harness:test\n', ''));
+		assert.ok(!existsSync(join(root, 'scripts', 'harness')));
 	});
 });
