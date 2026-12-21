@@ -149,7 +149,7 @@ describe('parseRunMetrics', () => {
 
 	test('should return the last block when the body quotes an example run-metrics comment before the real one', () => {
 		const run = runOf({ phases: { plan: span(12) } });
-		const body = `El leader escribe \`<!-- run-metrics {"v":1,…} -->\` en el PR.\n${bodyWith(`<!-- run-metrics ${JSON.stringify(run)} -->`)}`;
+		const body = `El orchestrator escribe \`<!-- run-metrics {"v":1,…} -->\` en el PR.\n${bodyWith(`<!-- run-metrics ${JSON.stringify(run)} -->`)}`;
 
 		assert.deepEqual(parseRunMetrics(body), run);
 	});
@@ -591,11 +591,11 @@ describe('summarizeTokens', () => {
 		});
 
 		assert.deepEqual(result.total, bucket(100, 10, 0, 0, 0));
-		assert.deepEqual(result.byRole, { leader: roleBucket(0, 100, 10, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { orchestrator: roleBucket(0, 100, 10, 0, 0, 0) });
 		assert.equal(result.unmeasuredReason, null);
 	});
 
-	test('should count an event without agentId for the leader whether its query source is main or sdk, and an auxiliary one in its own row', () => {
+	test('should count an event without agentId for the orchestrator whether its query source is main or sdk, and an auxiliary one in its own row', () => {
 		const result = summarizeRun({
 			events: [
 				tokenEvent('2026-11-05T08:01:00Z', { querySource: 'main', input: 100, output: 10, cacheRead: 300, cacheCreation: 100 }),
@@ -604,7 +604,7 @@ describe('summarizeTokens', () => {
 			],
 		});
 
-		assert.deepEqual(result.byRole, { leader: roleBucket(0, 150, 15, 300, 150, 0.5), auxiliary: roleBucket(0, 5, 1, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { orchestrator: roleBucket(0, 150, 15, 300, 150, 0.5), auxiliary: roleBucket(0, 5, 1, 0, 0, 0) });
 		assert.deepEqual(result.total, bucket(155, 16, 300, 150, 0.496));
 	});
 
@@ -647,7 +647,7 @@ describe('summarizeTokens', () => {
 		assert.equal(result.byRole.implementer.agents, 2);
 	});
 
-	test('should count the distinct agents of each role and none for the leader and the auxiliary role', () => {
+	test('should count the distinct agents of each role and none for the orchestrator and the auxiliary role', () => {
 		const result = summarizeRun({
 			sessionLog: sessionLogOf(
 				['s1'],
@@ -670,7 +670,7 @@ describe('summarizeTokens', () => {
 		assert.deepEqual(Object.fromEntries(Object.entries(result.byRole).map(([role, { agents }]) => [role, agents])), {
 			implementer: 2,
 			'test-writer': 1,
-			leader: 0,
+			orchestrator: 0,
 			auxiliary: 0,
 		});
 	});
@@ -702,7 +702,7 @@ describe('summarizeTokens', () => {
 		});
 
 		assert.deepEqual(result.total, bucket(400, 26, 100, 0, 0.2));
-		assert.deepEqual(result.byRole, { leader: roleBucket(0, 200, 6, 100, 0, 0.333), implementer: roleBucket(1, 200, 20, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { orchestrator: roleBucket(0, 200, 6, 100, 0, 0.333), implementer: roleBucket(1, 200, 20, 0, 0, 0) });
 		assert.deepEqual(result.byModel, { [opus]: bucket(200, 6, 100, 0, 0.333), [sonnet]: bucket(200, 20, 0, 0, 0) });
 	});
 
@@ -713,7 +713,7 @@ describe('summarizeTokens', () => {
 		});
 
 		assert.deepEqual(result.total, bucket(130, 0, 0, 0, 0));
-		assert.deepEqual(result.byRole, { leader: roleBucket(0, 130, 0, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { orchestrator: roleBucket(0, 130, 0, 0, 0, 0) });
 	});
 
 	test('should give the cache ratio as cache read over input plus cache read plus cache creation, rounded to three decimals', () => {
@@ -727,7 +727,7 @@ describe('summarizeTokens', () => {
 		const one = summarizeRun({ events: [tokenEvent('2026-11-05T08:05:00Z', { input: 1, output: 50 })] });
 
 		assert.deepEqual(zero.total, bucket(0, 50, 0, 0, null));
-		assert.deepEqual(zero.byRole, { leader: roleBucket(0, 0, 50, 0, 0, null) });
+		assert.deepEqual(zero.byRole, { orchestrator: roleBucket(0, 0, 50, 0, 0, null) });
 		assert.deepEqual(one.total, bucket(1, 50, 0, 0, 0));
 	});
 
@@ -820,36 +820,45 @@ function withTokensRun({ events, sessionLog = sessionLogOf(['s1']), metricsText 
 }
 
 describe('main tokens', () => {
-	const leaderEvent = tokenEvent('2026-11-05T08:05:00Z', { input: 100, output: 10, cacheRead: 300, cacheCreation: 100 });
-	const leaderBucket = bucket(100, 10, 300, 100, 0.6);
-	const leaderRoleBucket = roleBucket(0, 100, 10, 300, 100, 0.6);
+	const orchestratorEvent = tokenEvent('2026-11-05T08:05:00Z', { input: 100, output: 10, cacheRead: 300, cacheCreation: 100 });
+	const orchestratorBucket = bucket(100, 10, 300, 100, 0.6);
+	const orchestratorRoleBucket = roleBucket(0, 100, 10, 300, 100, 0.6);
 
 	test('should print the v3 tokens object of the run sessions read from the tokens.md next to the metrics file and exit 0', () => {
-		const { code, stdout, stderr } = withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+		const { code, stdout, stderr } = withTokensRun({ events: [orchestratorEvent] }, ({ log, metricsFile }) =>
 			runMain(['tokens', log, metricsFile], unreachableFetch),
 		);
 
 		assert.equal(code, 0, stderr);
 		assert.deepEqual(JSON.parse(stdout), {
-			total: leaderBucket,
-			byRole: { leader: leaderRoleBucket },
-			byModel: { [opus]: leaderBucket },
+			total: orchestratorBucket,
+			byRole: { orchestrator: orchestratorRoleBucket },
+			byModel: { [opus]: orchestratorBucket },
 			unmeasuredReason: null,
 		});
 	});
 
 	test('should print the Tokens markdown table when --table is passed', () => {
-		const { code, stdout } = withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+		const { code, stdout } = withTokensRun({ events: [orchestratorEvent] }, ({ log, metricsFile }) =>
 			runMain(['tokens', log, metricsFile, '--table'], unreachableFetch),
 		);
 
 		assert.equal(code, 0);
 		const rows = tableRows(stdout);
-		assert.deepEqual(rows.find((cells) => cells[0] === 'leader')?.slice(0, 8), ['leader', '0', '100', '10', '300', '100', '60.0%', '510']);
+		assert.deepEqual(rows.find((cells) => cells[0] === 'orchestrator')?.slice(0, 8), [
+			'orchestrator',
+			'0',
+			'100',
+			'10',
+			'300',
+			'100',
+			'60.0%',
+			'510',
+		]);
 	});
 
 	test('should print all-null tokens with the reason Codex and exit 0 when --codex is passed', () => {
-		const { code, stdout } = withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+		const { code, stdout } = withTokensRun({ events: [orchestratorEvent] }, ({ log, metricsFile }) =>
 			runMain(['tokens', log, metricsFile, '--codex'], unreachableFetch),
 		);
 
@@ -867,7 +876,7 @@ describe('main tokens', () => {
 	});
 
 	test('should print all-null tokens with the reason sin sesiones and exit 0 when tokens.md is missing', () => {
-		const { code, stdout } = withTokensRun({ events: [leaderEvent], sessionLog: null }, ({ log, metricsFile }) =>
+		const { code, stdout } = withTokensRun({ events: [orchestratorEvent], sessionLog: null }, ({ log, metricsFile }) =>
 			runMain(['tokens', log, metricsFile], unreachableFetch),
 		);
 
@@ -902,12 +911,12 @@ describe('main tokens', () => {
 	});
 
 	test('should print the tokens object when the tokens subcommand runs from the command line', () => {
-		const result = withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+		const result = withTokensRun({ events: [orchestratorEvent] }, ({ log, metricsFile }) =>
 			spawnSync(process.execPath, [scriptPath, 'tokens', log, metricsFile], { encoding: 'utf8' }),
 		);
 
 		assert.equal(result.status, 0, result.stderr);
-		assert.deepEqual(JSON.parse(result.stdout).total, leaderBucket);
+		assert.deepEqual(JSON.parse(result.stdout).total, orchestratorBucket);
 	});
 });
 
@@ -961,7 +970,7 @@ describe('main tokens table by role', () => {
 			{ session: 's1', agentId: 'a2', agentType: 'reviewer-tests' },
 		],
 	);
-	const planLeader = tokenEvent('2026-11-05T08:05:00Z', { input: 1_234_567, output: 123_457, cacheRead: 2_345_679, cacheCreation: 456_791 });
+	const planOrchestrator = tokenEvent('2026-11-05T08:05:00Z', { input: 1_234_567, output: 123_457, cacheRead: 2_345_679, cacheCreation: 456_791 });
 	const implementImplementer = tokenEvent('2026-11-05T08:20:00Z', {
 		agentId: 'a1',
 		model: sonnet,
@@ -969,7 +978,7 @@ describe('main tokens table by role', () => {
 		output: 51_237,
 		cacheRead: 1_012_347,
 	});
-	const gapLeader = tokenEvent('2026-11-05T08:35:00Z', { input: 203_457, output: 20_351 });
+	const gapOrchestrator = tokenEvent('2026-11-05T08:35:00Z', { input: 203_457, output: 20_351 });
 	const reviewImplementer = tokenEvent('2026-11-05T08:50:00Z', {
 		agentId: 'a1',
 		model: sonnet,
@@ -978,9 +987,9 @@ describe('main tokens table by role', () => {
 		cacheRead: 600_431,
 		cacheCreation: 100_237,
 	});
-	const reviewLeader = tokenEvent('2026-11-05T08:55:00Z', { input: 100_391, output: 10_217, cacheCreation: 50_129 });
+	const reviewOrchestrator = tokenEvent('2026-11-05T08:55:00Z', { input: 100_391, output: 10_217, cacheCreation: 50_129 });
 	const reviewUnpriced = tokenEvent('2026-11-05T08:57:00Z', { agentId: 'a2', model: 'acme-model-1', input: 10_000, output: 1_000 });
-	const gappedEvents = [planLeader, implementImplementer, gapLeader, reviewImplementer, reviewLeader];
+	const gappedEvents = [planOrchestrator, implementImplementer, gapOrchestrator, reviewImplementer, reviewOrchestrator];
 
 	function runTokensTable(events) {
 		return withTokensRun({ events, sessionLog: tableSessionLog }, ({ log, metricsFile }) =>
@@ -998,7 +1007,7 @@ describe('main tokens table by role', () => {
 		assert.deepEqual(roleRows[0], ['rol', ...tokenTableColumns]);
 		assert.deepEqual(
 			roleRows.slice(1).map(([label]) => label),
-			['leader', 'implementer', 'total'],
+			['orchestrator', 'implementer', 'total'],
 		);
 		const total = rowOf(roleRows, 'total');
 		assert.deepEqual(countCells(total), columnSums(roleRows.slice(1, -1)));
@@ -1025,7 +1034,7 @@ describe('main tokens table by role', () => {
 		assert.deepEqual(
 			roleRows.slice(1).map((cells) => cells.slice(0, 8)),
 			[
-				['leader', '0', '150', '15', '300', '150', '50.0%', '615'],
+				['orchestrator', '0', '150', '15', '300', '150', '50.0%', '615'],
 				['implementer', '1', '200', '20', '0', '0', '0.0%', '220'],
 				['auxiliary', '0', '0', '5', '0', '0', '—', '5'],
 				['total', '—', '350', '40', '300', '150', '37.5%', '840'],
@@ -1042,7 +1051,7 @@ describe('main tokens table by role', () => {
 		const { roleRows } = tokenTablesOf(stdout);
 		const costs = (rows) => Object.fromEntries(rows.slice(1).map((cells) => [cells[0], cells[8]]));
 		assert.deepEqual(costs(roleRows), {
-			leader: dollarCell([planLeader, gapLeader, reviewLeader]),
+			orchestrator: dollarCell([planOrchestrator, gapOrchestrator, reviewOrchestrator]),
 			implementer: dollarCell([implementImplementer, reviewImplementer]),
 			total: dollarCell(gappedEvents),
 		});
@@ -1058,7 +1067,7 @@ describe('main tokens table by role', () => {
 		const costs = (rows) => Object.fromEntries(rows.slice(1).map((cells) => [cells[0], cells[8]]));
 		const partialTotal = `${dollarCell(gappedEvents)} (parcial)`;
 		assert.deepEqual(costs(roleRows), {
-			leader: dollarCell([planLeader, gapLeader, reviewLeader]),
+			orchestrator: dollarCell([planOrchestrator, gapOrchestrator, reviewOrchestrator]),
 			implementer: dollarCell([implementImplementer, reviewImplementer]),
 			'reviewer-tests': 'sin precio',
 			total: partialTotal,
@@ -1093,9 +1102,9 @@ describe('costsOfRun and the cost cells of renderTokensTable', () => {
 	const planOpus = tokenEvent('2026-11-05T08:05:00Z', { input: 1_000_000 });
 	const implementSonnet = tokenEvent('2026-11-05T08:20:00Z', { agentId: 'a1', model: sonnet, input: 1_000_000, output: 100_000 });
 	const gapOpus = tokenEvent('2026-11-05T08:35:00Z', { output: 50_000 });
-	const reviewUnpricedLeader = tokenEvent('2026-11-05T08:50:00Z', { model: 'acme-model-1', input: 10 });
+	const reviewUnpricedOrchestrator = tokenEvent('2026-11-05T08:50:00Z', { model: 'acme-model-1', input: 10 });
 	const pricedEvents = [planOpus, implementSonnet, gapOpus];
-	const mixedEvents = [...pricedEvents, reviewUnpricedLeader];
+	const mixedEvents = [...pricedEvents, reviewUnpricedOrchestrator];
 
 	function collectedRun(events, codex = false) {
 		return collectRunEvents({ events, sessionLog: costSessionLog, metricsText: runMetricsText, codex });
@@ -1109,7 +1118,7 @@ describe('costsOfRun and the cost cells of renderTokensTable', () => {
 
 	test('should give the dollars of each role and a whole total when every model has a price', () => {
 		assert.deepEqual(costsOfRun(collectedRun(pricedEvents), priceTable), {
-			byRole: { leader: 6.25, implementer: 4.5 },
+			byRole: { orchestrator: 6.25, implementer: 4.5 },
 			byRoleModel: [6.25, 4.5],
 			total: { dollars: 10.75, partial: false },
 		});
@@ -1121,9 +1130,9 @@ describe('costsOfRun and the cost cells of renderTokensTable', () => {
 		assert.deepEqual(
 			roleModelGroupsOf(run.runEvents, run.agentTypes).map(({ role, model }) => [role, model]),
 			[
-				['leader', 'opus'],
+				['orchestrator', 'opus'],
 				['implementer', 'sonnet'],
-				['leader', 'desconocido'],
+				['orchestrator', 'desconocido'],
 			],
 		);
 		assert.deepEqual(costsOfRun(run, priceTable).byRoleModel, [6.25, 4.5, null]);
@@ -1133,12 +1142,12 @@ describe('costsOfRun and the cost cells of renderTokensTable', () => {
 		const run = collectedRun(mixedEvents);
 
 		assert.deepEqual(costsOfRun(run, priceTable), {
-			byRole: { leader: null, implementer: 4.5 },
+			byRole: { orchestrator: null, implementer: 4.5 },
 			byRoleModel: [6.25, 4.5, null],
 			total: { dollars: 10.75, partial: true },
 		});
 		assert.deepEqual(costCellsOf(renderTokensTable(summarizeCollectedRun(run), costsOfRun(run, priceTable))), [
-			['leader', 'sin precio'],
+			['orchestrator', 'sin precio'],
 			['implementer', '$4.50'],
 			['total', '$10.75 (parcial)'],
 		]);
@@ -1148,7 +1157,7 @@ describe('costsOfRun and the cost cells of renderTokensTable', () => {
 		const run = collectedRun(pricedEvents);
 
 		assert.deepEqual(costCellsOf(renderTokensTable(summarizeCollectedRun(run), costsOfRun(run, null))), [
-			['leader', 'sin precio'],
+			['orchestrator', 'sin precio'],
 			['implementer', 'sin precio'],
 			['total', 'sin precio'],
 		]);
@@ -1260,7 +1269,7 @@ describe('costsOfRun long-context pricing per request', () => {
 		]);
 
 		assert.deepEqual(roundedCosts(costsOfRun(run, defaultPrices)), {
-			byRole: { leader: 0.00075, implementer: 0.027125 },
+			byRole: { orchestrator: 0.00075, implementer: 0.027125 },
 			byRoleModel: [0.00075, 0.027125],
 			total: { dollars: 0.027875, partial: false },
 		});
@@ -1298,7 +1307,7 @@ describe('costsOfRun long-context pricing per request', () => {
 		]);
 
 		assert.deepEqual(roundedCosts(costsOfRun(run, tieredTable)), {
-			byRole: { leader: 1.9875 },
+			byRole: { orchestrator: 1.9875 },
 			byRoleModel: [1.9875],
 			total: { dollars: 1.9875, partial: false },
 		});
@@ -1343,7 +1352,7 @@ describe('costsOfRun long-context pricing per request', () => {
 			const run = longContextRun([tokenEvent('2026-11-05T08:05:00Z', { model: sonnet, input: 250_000, output: 1_000 })]);
 
 			assert.deepEqual(roundedCosts(costsOfRun(run, table)), {
-				byRole: { leader: 0.765 },
+				byRole: { orchestrator: 0.765 },
 				byRoleModel: [0.765],
 				total: { dollars: 0.765, partial: false },
 			});
@@ -1500,7 +1509,7 @@ describe('branchDiffSize and worktreeDiffSize', () => {
 function tokensOfTotal(total) {
 	return total === null
 		? unmeasuredTokens('telemetría no activada')
-		: { total, byRole: { leader: total }, byPhase: {}, byModel: { [opus]: total }, unmeasuredReason: null };
+		: { total, byRole: { orchestrator: total }, byPhase: {}, byModel: { [opus]: total }, unmeasuredReason: null };
 }
 
 function v3RunOf({ tokensTotal = bucket(200, 400, 300, 100, 0.5), diff = { files: 1, added: 10, removed: 0 }, ...options } = {}) {
@@ -1633,7 +1642,7 @@ describe('tokens edge cases', () => {
 		});
 
 		assert.deepEqual(result.total, bucket(40, 0, 0, 0, 0));
-		assert.deepEqual(result.byRole, { leader: roleBucket(0, 40, 0, 0, 0, 0) });
+		assert.deepEqual(result.byRole, { orchestrator: roleBucket(0, 40, 0, 0, 0, 0) });
 		assert.deepEqual(result.byModel, { [opus]: bucket(40, 0, 0, 0, 0) });
 	});
 
@@ -2107,12 +2116,12 @@ describe('buildRunMetricsBlock tokens', () => {
 		tokenEvent(isoAt('11:10'), { querySource: 'auxiliary', input: 5 }),
 	];
 
-	test('should give one row per role and model over every run event, leader and auxiliary included, with requests, peak context and tokens, in the order of its first event', async () => {
+	test('should give one row per role and model over every run event, orchestrator and auxiliary included, with requests, peak context and tokens, in the order of its first event', async () => {
 		const { tokens } = buildRunMetricsBlock(blockArgsOf({ metricsText, sessionLog, events }));
 
 		assert.deepEqual(tokens.byRoleModel, [
 			{
-				role: 'leader',
+				role: 'orchestrator',
 				model: 'opus',
 				requests: 2,
 				agents: 0,
@@ -2242,10 +2251,10 @@ describe('buildRunMetricsBlock tokens', () => {
 		assert.deepEqual(
 			tokens.byRoleModel?.map(({ role, model, requests, input }) => [role, model, requests, input]),
 			[
-				['leader', 'opus', 2, 30],
-				['leader', 'sonnet', 1, 30],
-				['leader', 'haiku', 1, 40],
-				['leader', 'desconocido', 1, 50],
+				['orchestrator', 'opus', 2, 30],
+				['orchestrator', 'sonnet', 1, 30],
+				['orchestrator', 'haiku', 1, 40],
+				['orchestrator', 'desconocido', 1, 50],
 			],
 		);
 	});
@@ -2402,7 +2411,7 @@ describe('roleModelGroupsOf', () => {
 		const run = groupsRun([first, second, third, fourth, fifth, sixth]);
 
 		assert.deepEqual(roleModelGroupsOf(run.runEvents, run.agentTypes), [
-			{ role: 'leader', model: 'opus', events: [first, fourth] },
+			{ role: 'orchestrator', model: 'opus', events: [first, fourth] },
 			{ role: 'implementer', model: 'sonnet', events: [second, third] },
 			{ role: 'implementer', model: 'haiku', events: [fifth] },
 			{ role: 'auxiliary', model: 'desconocido', events: [sixth] },
@@ -2431,21 +2440,21 @@ describe('renderRunMetricsComment', () => {
 });
 
 describe('main block', () => {
-	const leaderEvent = tokenEvent(isoAt('08:05'), { input: 100, output: 10, cacheRead: 300, cacheCreation: 100 });
-	const leaderBucket = bucket(100, 10, 300, 100, 0.6);
+	const orchestratorEvent = tokenEvent(isoAt('08:05'), { input: 100, output: 10, cacheRead: 300, cacheCreation: 100 });
+	const orchestratorBucket = bucket(100, 10, 300, 100, 0.6);
 
 	function runBlock(runOptions, extraArgs = []) {
 		return withTokensRun(runOptions, ({ log, metricsFile }) => runMain(['block', log, metricsFile, ...extraArgs], unreachableFetch));
 	}
 
 	test('should print the v5 block as one run-metrics comment line with the tokens of tokens.md, and exit 0', () => {
-		const { code, stdout, stderr } = runBlock({ events: [leaderEvent] });
+		const { code, stdout, stderr } = runBlock({ events: [orchestratorEvent] });
 
 		assert.equal(code, 0, stderr);
 		assert.match(stdout, /^<!-- run-metrics \{.*\} -->\n$/);
 		const block = parseRunMetrics(stdout);
 		assert.equal(block.v, 5);
-		assert.deepEqual(block.tokens.total, leaderBucket);
+		assert.deepEqual(block.tokens.total, orchestratorBucket);
 		assert.equal(block.diff, null);
 		assert.equal(block.nullReasons.diff, 'no medido');
 	});
@@ -2458,7 +2467,7 @@ describe('main block', () => {
 	});
 
 	test('should print a block whose tokens are unmeasured with the reason Codex when --codex is passed', () => {
-		const { code, stdout, stderr } = runBlock({ events: [leaderEvent] }, ['--codex']);
+		const { code, stdout, stderr } = runBlock({ events: [orchestratorEvent] }, ['--codex']);
 
 		assert.equal(code, 0, stderr);
 		assert.deepEqual(parseRunMetrics(stdout).tokens, unmeasuredBlockTokens('Codex'));
@@ -2470,8 +2479,8 @@ describe('main block', () => {
 			process.chdir(cwd);
 			try {
 				return {
-					measured: runBlock({ events: [leaderEvent] }, ['--base', 'base']),
-					failed: runBlock({ events: [leaderEvent] }, ['--base', 'no-such-ref']),
+					measured: runBlock({ events: [orchestratorEvent] }, ['--base', 'base']),
+					failed: runBlock({ events: [orchestratorEvent] }, ['--base', 'no-such-ref']),
 				};
 			} finally {
 				process.chdir(previousCwd);
@@ -2489,7 +2498,7 @@ describe('main block', () => {
 	test('should print the end reason in the run-metrics comment when the metrics file records an end line', () => {
 		const metricsText = `${runMetricsText}end stalled\n`;
 
-		const { code, stdout, stderr } = withTokensRun({ events: [leaderEvent], metricsText }, ({ log, metricsFile }) =>
+		const { code, stdout, stderr } = withTokensRun({ events: [orchestratorEvent], metricsText }, ({ log, metricsFile }) =>
 			runMain(['block', log, metricsFile], unreachableFetch),
 		);
 
@@ -2508,7 +2517,7 @@ describe('main block', () => {
 	});
 
 	test('should print the run-metrics comment when the block subcommand runs from the command line', () => {
-		const result = withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+		const result = withTokensRun({ events: [orchestratorEvent] }, ({ log, metricsFile }) =>
 			spawnSync(process.execPath, [scriptPath, 'block', log, metricsFile], { encoding: 'utf8' }),
 		);
 
@@ -2665,7 +2674,7 @@ describe('main section', () => {
 		'|---|---|---|---|---|---|---|---|---|---|',
 	];
 
-	test('should print the heading, the phases and rounds tables, the bullet lines, the tokens table and the run-metrics comment last, and exit 0, when a run with rounds and only leader events is measured', () => {
+	test('should print the heading, the phases and rounds tables, the bullet lines, the tokens table and the run-metrics comment last, and exit 0, when a run with rounds and only orchestrator events is measured', () => {
 		const { section, block, tokensTable } = runSection({ events: sectionEvents });
 
 		assert.equal(section.code, 0, section.stderr);
@@ -2697,7 +2706,7 @@ describe('main section', () => {
 			'',
 			roleModelHeader,
 			'|---|---|---|---|---|---|---|',
-			`| leader | opus | 0 | 8 | 180 | 100 | ${dollarCell(sectionEvents)} |`,
+			`| orchestrator | opus | 0 | 8 | 180 | 100 | ${dollarCell(sectionEvents)} |`,
 			'',
 			block.stdout,
 		].join('\n');
@@ -2817,7 +2826,7 @@ describe('main section', () => {
 		assert.equal(lines.at(-2)?.startsWith('<!-- run-metrics '), true);
 		assert.equal(table.header, roleModelHeader);
 		assert.deepEqual(table.rows, [
-			['leader', 'opus', '0', '8', '180', '100', dollarCell(sectionEvents)],
+			['orchestrator', 'opus', '0', '8', '180', '100', dollarCell(sectionEvents)],
 			['implementer', 'sonnet', '1', '1', '1100', '1000', dollarCell([agentEvents[8]])],
 			['reviewer-correctness', 'opus', '1', '1', '2200', '2000', dollarCell([agentEvents[9]])],
 		]);
@@ -2842,7 +2851,7 @@ describe('main section', () => {
 		assert.deepEqual(
 			captionedTableOf(section.stdout)?.rows.map((cells) => cells.slice(0, 4)),
 			[
-				['leader', 'opus', '0', '1'],
+				['orchestrator', 'opus', '0', '1'],
 				['implementer', 'sonnet', '1', '1'],
 				['reviewer-correctness', 'haiku', '1', '1'],
 				['reviewer-correctness', 'opus', '1', '1'],
@@ -2863,7 +2872,7 @@ describe('main section', () => {
 		assert.deepEqual(
 			captionedTableOf(section.stdout)?.rows.map((cells) => [cells[0], cells[1], cells.at(-1)]),
 			[
-				['leader', 'opus', dollarCell([events[0]])],
+				['orchestrator', 'opus', dollarCell([events[0]])],
 				['implementer', 'sonnet', dollarCell([events[1]])],
 				['reviewer-correctness', 'desconocido', 'sin precio'],
 			],
@@ -3026,7 +3035,7 @@ describe('renderMetricsSection', () => {
 		assert.deepEqual(
 			block.tokens.byRoleModel?.map(({ role, model }) => [role, model]),
 			[
-				['leader', 'opus'],
+				['orchestrator', 'opus'],
 				['implementer', 'opus'],
 				['reviewer-correctness', 'opus'],
 				['reviewer-correctness', 'sonnet'],
@@ -3051,7 +3060,7 @@ describe('renderMetricsSection', () => {
 		assert.equal(table.header, roleModelHeader);
 		assert.equal(lines[table.caption + 3], '|---|---|---|---|---|---|---|');
 		assert.deepEqual(table.rows, [
-			['leader', 'opus', '0', '1', '10', '10', '$0.00'],
+			['orchestrator', 'opus', '0', '1', '10', '10', '$0.00'],
 			['implementer', 'opus', '1', '1', '110000', '100000', '$0.75'],
 			['reviewer-correctness', 'opus', '1', '1', '300000', '300000', '$1.05'],
 			['reviewer-correctness', 'sonnet', '1', '1', '120000', '100000', '$0.60'],
@@ -3077,19 +3086,19 @@ describe('renderMetricsSection', () => {
 		assert.deepEqual(
 			captionedTableOf(section)?.rows.map((cells) => [cells[0], cells[1], cells.at(-1)]),
 			[
-				['leader', 'opus', '$0.00'],
+				['orchestrator', 'opus', '$0.00'],
 				['verify-runner', 'haiku', '$0.75'],
 			],
 		);
 		assert.deepEqual(fullModelIdsIn(section), []);
 	});
 
-	test('should print the role and model table with only the leader row, and no Tokens por agente table, Coste por table or omitted line, when only the leader ran', () => {
+	test('should print the role and model table with only the orchestrator row, and no Tokens por agente table, Coste por table or omitted line, when only the orchestrator ran', () => {
 		const block = buildRunMetricsBlock(blockArgsOf({ events: [tokenEvent(isoAt('08:05'), { input: 100 })] }));
 
 		const section = renderMetricsSection(block);
 
-		assert.deepEqual(captionedTableOf(section)?.rows, [['leader', 'opus', '0', '1', '100', '100', 'sin precio']]);
+		assert.deepEqual(captionedTableOf(section)?.rows, [['orchestrator', 'opus', '0', '1', '100', '100', 'sin precio']]);
 		assert.equal(section.includes('Tokens por agente'), false, section);
 		assert.equal(section.includes('Coste por'), false, section);
 		assert.equal(section.includes('omitidos'), false, section);
@@ -3357,9 +3366,9 @@ function v5RunOf({ tokensTotal = bucket(200, 400, 300, 100, 0.5), ...options } =
 	const run = v4RunOf(options);
 	const tokens = {
 		total: tokensTotal,
-		byRole: { leader: tokensTotal },
+		byRole: { orchestrator: tokensTotal },
 		byModel: { opus: tokensTotal },
-		byRoleModel: [{ role: 'leader', model: 'opus', requests: 1, peakContext: 400, ...tokensTotal }],
+		byRoleModel: [{ role: 'orchestrator', model: 'opus', requests: 1, peakContext: 400, ...tokensTotal }],
 		unmeasuredReason: null,
 	};
 	return { ...run, v: 5, tokens };
@@ -3474,7 +3483,7 @@ describe('renderRunMetricsComment escaping', () => {
 });
 
 describe('main block diff and missing files', () => {
-	const leaderEvent = tokenEvent(isoAt('08:05'), { input: 100 });
+	const orchestratorEvent = tokenEvent(isoAt('08:05'), { input: 100 });
 
 	test('should measure the worktree diff when --worktree is passed and keep a diff error off stderr', () => {
 		const results = withDiffRepo((cwd) => {
@@ -3482,7 +3491,7 @@ describe('main block diff and missing files', () => {
 			process.chdir(cwd);
 			try {
 				return ['--worktree', '--base no-such-ref'].map((flags) =>
-					withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+					withTokensRun({ events: [orchestratorEvent] }, ({ log, metricsFile }) =>
 						runMain(['block', log, metricsFile, ...flags.split(' ')], unreachableFetch),
 					),
 				);
@@ -3499,7 +3508,7 @@ describe('main block diff and missing files', () => {
 	});
 
 	test('should print a block with a null issue and its reason and exit 0 when the metrics file does not exist', () => {
-		const { code, stdout, stderr } = withTokensRun({ events: [leaderEvent] }, ({ log, metricsFile }) =>
+		const { code, stdout, stderr } = withTokensRun({ events: [orchestratorEvent] }, ({ log, metricsFile }) =>
 			runMain(['block', log, join(dirname(metricsFile), 'missing.md')], unreachableFetch),
 		);
 

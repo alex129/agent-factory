@@ -228,10 +228,10 @@ describe('the code graph in the generated text', () => {
 		assert.ok(GRAPH_WORD.test(fileAt(files, '.claude/skills/setup/SKILL.md')));
 	});
 
-	test('should keep graphify explain in the reviewer and in the leader plan mode when the binding has a graph section', async () => {
+	test('should keep graphify explain in the reviewer and in the orchestrator plan mode when the binding has a graph section', async () => {
 		const files = generatedFiles(await projectWith(fullBinding()));
 		assert.ok(fileAt(files, '.claude/agents/reviewer.md').includes('graphify explain'));
-		assert.ok(fileAt(files, '.claude/agent-modes/leader/plan.md').includes('graphify explain'));
+		assert.ok(fileAt(files, '.claude/agent-modes/orchestrator/plan.md').includes('graphify explain'));
 	});
 
 	test('should keep the Graph section of the review core when the binding has a graph section', async () => {
@@ -337,7 +337,7 @@ describe('binding values of none in the generated text', () => {
 		const binding = allNoneBinding();
 		binding.migrations.tool = 'none';
 		const root = await projectWith(binding);
-		writeProjectFile(root, 'harness/slots/leader.md', 'Migrations run with {{project:migrations.tool}}.\n');
+		writeProjectFile(root, 'harness/slots/orchestrator.md', 'Migrations run with {{project:migrations.tool}}.\n');
 		let message = 'no failure';
 		try {
 			buildManifest(root);
@@ -345,7 +345,7 @@ describe('binding values of none in the generated text', () => {
 			message = String(error?.message ?? error);
 		}
 		assert.ok(
-			message.includes('harness/slots/leader.md: {{project:migrations.tool}} is none here: guard the line with {{project-if:migrations.tool}}'),
+			message.includes('harness/slots/orchestrator.md: {{project:migrations.tool}} is none here: guard the line with {{project-if:migrations.tool}}'),
 			message,
 		);
 	});
@@ -353,7 +353,7 @@ describe('binding values of none in the generated text', () => {
 	test('should build when a project slot guards a token valued none with project-if', async () => {
 		const binding = allNoneBinding();
 		const root = await projectWith(binding);
-		writeProjectFile(root, 'harness/slots/leader.md', '{{project-if:migrations.tool}} Migrations run with {{project:migrations.tool}}.\n');
+		writeProjectFile(root, 'harness/slots/orchestrator.md', '{{project-if:migrations.tool}} Migrations run with {{project:migrations.tool}}.\n');
 		assert.doesNotThrow(() => buildManifest(root));
 	});
 });
@@ -372,7 +372,7 @@ describe('checkBindingPlaceholders', () => {
 		delete binding.ci.forge_cli;
 		const problems = JSON.stringify(checkBindingPlaceholders(root, binding));
 		assert.ok(problems.includes(MISSING_KEY), problems);
-		assert.ok(/roles\/leader\.md/.test(problems), problems);
+		assert.ok(/roles\/orchestrator\.md/.test(problems), problems);
 		assert.ok(problems.includes(`add \`${MISSING_KEY}\` to harness/project.yaml`), problems);
 	});
 
@@ -387,9 +387,9 @@ describe('checkBindingPlaceholders', () => {
 
 	test('should name the slot file when a project slot uses a key the binding lacks', async () => {
 		const root = await createProject();
-		writeProjectFile(root, 'harness/slots/leader.md', 'Slot uses {{project:tracker.no_such_key_zz}}.\n');
+		writeProjectFile(root, 'harness/slots/orchestrator.md', 'Slot uses {{project:tracker.no_such_key_zz}}.\n');
 		const problems = JSON.stringify(checkBindingPlaceholders(root, loadProjectBinding(root)));
 		assert.ok(problems.includes('tracker.no_such_key_zz'), problems);
-		assert.ok(problems.includes('harness/slots/leader.md'), problems);
+		assert.ok(problems.includes('harness/slots/orchestrator.md'), problems);
 	});
 });

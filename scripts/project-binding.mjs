@@ -664,6 +664,10 @@ export function migrateProjectBinding(projectRoot, defaultsFile) {
 	return changes;
 }
 
+export function migrateRenamedSlots(projectRoot) {
+	throw new Error('not implemented: migrateRenamedSlots');
+}
+
 export function dropDeclaredHooks(projectRoot, names) {
 	const file = path.join(projectRoot, PROJECT_BINDING_FILE);
 	if (!fs.existsSync(file)) return [];

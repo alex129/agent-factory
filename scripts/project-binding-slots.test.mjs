@@ -61,16 +61,16 @@ describe('renderProjectSlots', () => {
 	}
 
 	test('should replace the token with the content of the slot file when it exists', () => {
-		const dir = slotsDirWith({ leader: 'Leader slot content.\n' });
-		const rendered = renderProjectSlots('Before\n{{project-slot:leader}}\nAfter', dir);
-		assert.ok(rendered.includes('Leader slot content.'));
+		const dir = slotsDirWith({ orchestrator: 'Orchestrator slot content.\n' });
+		const rendered = renderProjectSlots('Before\n{{project-slot:orchestrator}}\nAfter', dir);
+		assert.ok(rendered.includes('Orchestrator slot content.'));
 		assert.ok(rendered.includes('Before') && rendered.includes('After'));
 		assert.ok(!rendered.includes('project-slot'));
 	});
 
 	test('should replace the token with nothing when the slot file is absent', () => {
 		const dir = slotsDirWith({ reviewer: 'Reviewer slot.\n' });
-		const rendered = renderProjectSlots('Before\n{{project-slot:leader}}\nAfter', dir);
+		const rendered = renderProjectSlots('Before\n{{project-slot:orchestrator}}\nAfter', dir);
 		assert.ok(rendered.includes('Before') && rendered.includes('After'));
 		assert.ok(!rendered.includes('project-slot'));
 		assert.ok(!rendered.includes('Reviewer slot.'));
@@ -78,14 +78,14 @@ describe('renderProjectSlots', () => {
 
 	test('should replace the token with nothing when the slots directory does not exist', () => {
 		const dir = join(createTempDir('af-slots-missing'), 'nope');
-		const rendered = renderProjectSlots('Before {{project-slot:leader}} After', dir);
+		const rendered = renderProjectSlots('Before {{project-slot:orchestrator}} After', dir);
 		assert.ok(!rendered.includes('project-slot'));
 	});
 
 	test('should resolve each token with the slot of its own role', () => {
-		const dir = slotsDirWith({ leader: 'LEADER-SLOT', reviewer: 'REVIEWER-SLOT' });
-		const rendered = renderProjectSlots('{{project-slot:leader}}\n{{project-slot:reviewer}}', dir);
-		assert.ok(rendered.includes('LEADER-SLOT') && rendered.includes('REVIEWER-SLOT'));
+		const dir = slotsDirWith({ orchestrator: 'ORCHESTRATOR-SLOT', reviewer: 'REVIEWER-SLOT' });
+		const rendered = renderProjectSlots('{{project-slot:orchestrator}}\n{{project-slot:reviewer}}', dir);
+		assert.ok(rendered.includes('ORCHESTRATOR-SLOT') && rendered.includes('REVIEWER-SLOT'));
 	});
 });
 

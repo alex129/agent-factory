@@ -345,7 +345,7 @@ describe('error output', () => {
 
 	test('should print no error text and no success marker when update runs a failing check interactively', async () => {
 		const from = createPackageCopy();
-		appendFileSync(join(from, 'roles', 'leader.md'), '\nStockroom\n');
+		appendFileSync(join(from, 'roles', 'orchestrator.md'), '\nStockroom\n');
 		const root = createProjectWithoutCore();
 		const { reporter, stream, errorStream } = ttySetup();
 		await assert.rejects(main(['update', '--from', from], root, { env: {}, reporter }), /harness:check found/);

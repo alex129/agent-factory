@@ -145,7 +145,7 @@ describe('harness:check command line', () => {
 
 			assert.equal(result.status, 1, result.stdout);
 			assert.ok(result.stderr.includes('ci.forge_cli'), result.stderr);
-			assert.match(result.stderr, /roles\/leader\.md/);
+			assert.match(result.stderr, /roles\/orchestrator\.md/);
 			assert.ok(result.stderr.includes('add `ci.forge_cli` to harness/project.yaml'), result.stderr);
 			assert.doesNotMatch(result.stderr, /unknown project key/);
 		} finally {
@@ -310,10 +310,10 @@ describe('findGenericTextProblems', () => {
 
 	test('should report the role source line when a role body names the tracker name', () => {
 		const problems = genericTextProblemsOf({
-			'agent-factory/roles/leader.md': '# Leader\n\nMove the issue on Skyboard after the run.\n',
+			'agent-factory/roles/orchestrator.md': '# Orchestrator\n\nMove the issue on Skyboard after the run.\n',
 		});
 
-		assert.deepEqual(problems, ['agent-factory/roles/leader.md:3: names project term "Skyboard"']);
+		assert.deepEqual(problems, ['agent-factory/roles/orchestrator.md:3: names project term "Skyboard"']);
 	});
 
 	test('should report the provider yaml line when a provider file names the tracker name', () => {
@@ -334,10 +334,10 @@ describe('findGenericTextProblems', () => {
 
 	test('should report the mode source line when a mode file names an environment path', () => {
 		const problems = genericTextProblemsOf({
-			'agent-factory/roles/modes/leader/plan.md': '## Plan\n\nRead services/api/ first.\n',
+			'agent-factory/roles/modes/orchestrator/plan.md': '## Plan\n\nRead services/api/ first.\n',
 		});
 
-		assert.deepEqual(problems, ['agent-factory/roles/modes/leader/plan.md:3: names project term "services/api/"']);
+		assert.deepEqual(problems, ['agent-factory/roles/modes/orchestrator/plan.md:3: names project term "services/api/"']);
 	});
 
 	test('should report the process skill line when a process skill file names a docs path', () => {
@@ -394,12 +394,12 @@ describe('findGenericTextProblems', () => {
 
 	test('should report the product name when a role body names it in another letter case', () => {
 		const problems = genericTextProblemsOf({
-			'agent-factory/roles/leader.md': 'You lead the ORBITRA pipeline.\nEvery orbitra run ends with a report.\n',
+			'agent-factory/roles/orchestrator.md': 'You lead the ORBITRA pipeline.\nEvery orbitra run ends with a report.\n',
 		});
 
 		assert.deepEqual(problems, [
-			'agent-factory/roles/leader.md:1: names project term "Orbitra"',
-			'agent-factory/roles/leader.md:2: names project term "Orbitra"',
+			'agent-factory/roles/orchestrator.md:1: names project term "Orbitra"',
+			'agent-factory/roles/orchestrator.md:2: names project term "Orbitra"',
 		]);
 	});
 
@@ -433,8 +433,8 @@ describe('findGenericTextProblems', () => {
 
 	test('should report no problem when no generic file names a project term', () => {
 		const problems = genericTextProblemsOf({
-			'agent-factory/roles/leader.md': '# Leader\n\nRun {{project:tracker.issue_prefix}}<n> through the pipeline.\n',
-			'agent-factory/roles/modes/leader/plan.md': 'Name the environment paths with a token.\n',
+			'agent-factory/roles/orchestrator.md': '# Orchestrator\n\nRun {{project:tracker.issue_prefix}}<n> through the pipeline.\n',
+			'agent-factory/roles/modes/orchestrator/plan.md': 'Name the environment paths with a token.\n',
 			[`agent-factory/skills/${PROCESS_SKILL}/SKILL.md`]: '---\nname: process\n---\n\nA generic step.\n',
 		});
 
@@ -503,12 +503,12 @@ describe('findGenericTextProblems toolchain terms', () => {
 
 	test('should report the project term and the toolchain term each with its own kind when one role line names both', () => {
 		const problems = genericTextProblemsOf({
-			'agent-factory/roles/leader.md': 'Run the Orbitra suite with jest.\n',
+			'agent-factory/roles/orchestrator.md': 'Run the Orbitra suite with jest.\n',
 		});
 
 		assert.deepEqual(problems, [
-			'agent-factory/roles/leader.md:1: names project term "Orbitra"',
-			'agent-factory/roles/leader.md:1: names toolchain term "jest"',
+			'agent-factory/roles/orchestrator.md:1: names project term "Orbitra"',
+			'agent-factory/roles/orchestrator.md:1: names toolchain term "jest"',
 		]);
 	});
 
@@ -623,7 +623,7 @@ describe('findGenericTextProblems core layout paths', () => {
 
 	test('should report no problem when a role names the installed bin folder and the docs folder of the repository', () => {
 		const problems = layoutProblemsOf({
-			'agent-factory/roles/leader.md': "Run `node .agent-factory/bin/ctx.mjs` first.\nRead the repository's `docs/` before the run.\n",
+			'agent-factory/roles/orchestrator.md': "Run `node .agent-factory/bin/ctx.mjs` first.\nRead the repository's `docs/` before the run.\n",
 		});
 
 		assert.deepEqual(problems, []);
@@ -631,9 +631,9 @@ describe('findGenericTextProblems core layout paths', () => {
 
 	test('should still report the role line when a role names the backend path', () => {
 		const problems = layoutProblemsOf({
-			'agent-factory/roles/leader.md': 'Edit backend/ only.\n',
+			'agent-factory/roles/orchestrator.md': 'Edit backend/ only.\n',
 		});
 
-		assert.deepEqual(problems, ['agent-factory/roles/leader.md:1: names project term "backend/"']);
+		assert.deepEqual(problems, ['agent-factory/roles/orchestrator.md:1: names project term "backend/"']);
 	});
 });

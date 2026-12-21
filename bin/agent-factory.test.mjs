@@ -444,8 +444,8 @@ describe('update command line', () => {
 
 	test('should exit 1 and report the check problems when the installed core fails the check after update --from', () => {
 		const from = createPackageCopy();
-		const leader = join(from, 'roles', 'leader.md');
-		writeFileSync(leader, `${readFileSync(leader, 'utf8')}\nStockroom is named here.\n`);
+		const orchestrator = join(from, 'roles', 'orchestrator.md');
+		writeFileSync(orchestrator, `${readFileSync(orchestrator, 'utf8')}\nStockroom is named here.\n`);
 		const root = createProjectWithoutCore();
 		const result = runCli(['update', '--from', from], root);
 		assert.equal(result.status, 1, result.stdout);

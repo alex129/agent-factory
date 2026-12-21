@@ -38,7 +38,7 @@ const CODEX_MODES_DIR = '.codex/agent-modes';
 const MODE_FILES = {
 	developer: ['artifact', 'ui', 'contract-red', 'green-close', 'fix'],
 	'review-core': ['delta'],
-	leader: ['plan', 'implement', 'verify', 'review', 'panel', 'deliver'],
+	orchestrator: ['plan', 'implement', 'verify', 'review', 'panel', 'deliver'],
 };
 const REMOVED_MODE_FILES = [
 	'implementer/artifact',
@@ -281,11 +281,11 @@ describe('resolveRoleIncludes', () => {
 describe('generated role bodies', () => {
 	test('render the tokens of an included file for each provider', () => {
 		const root = createRepoCopy();
-		writeHarnessRole(root, 'review-core', 'Core reads {{agents-dir}}/leader.md and uses {{explore}} fan-out.\n');
+		writeHarnessRole(root, 'review-core', 'Core reads {{agents-dir}}/orchestrator.md and uses {{explore}} fan-out.\n');
 		writeHarnessRole(root, 'reviewer', 'Reviewer intro\n{{include:review-core}}\nReviewer outro\n');
 
 		const claude = fileOf(buildClaudeManifest(root), '.claude/agents/reviewer.md');
-		assert.ok(claude.includes('Core reads .claude/agents/leader.md and uses Explore fan-out.'));
+		assert.ok(claude.includes('Core reads .claude/agents/orchestrator.md and uses Explore fan-out.'));
 		assert.ok(claude.includes('Reviewer intro\nCore reads'));
 		assert.ok(claude.includes('fan-out.\nReviewer outro'));
 		assert.ok(!claude.includes('{{include:'));
@@ -293,7 +293,7 @@ describe('generated role bodies', () => {
 		assert.ok(!claude.includes('{{explore}}'));
 
 		const codex = fileOf(buildCodexManifest(root), '.codex/agents/reviewer.toml');
-		assert.ok(codex.includes('Core reads .codex/agents/leader.md and uses explore fan-out.'));
+		assert.ok(codex.includes('Core reads .codex/agents/orchestrator.md and uses explore fan-out.'));
 		assert.ok(!codex.includes('{{include:'));
 		assert.ok(!codex.includes('{{agents-dir}}'));
 		assert.ok(!codex.includes('{{explore}}'));
@@ -459,7 +459,7 @@ describe('generated role bodies', () => {
 		}
 	});
 
-	test('carry the review core text with its Leader Claims section in the reviewer and the security reviewer on both providers', () => {
+	test('carry the review core text with its Orchestrator Claims section in the reviewer and the security reviewer on both providers', () => {
 		const core = readReviewCore(REPO_ROOT);
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
@@ -470,8 +470,8 @@ describe('generated role bodies', () => {
 			];
 			for (const [label, body, explore, agentsDir] of bodies) {
 				assert.ok(body.includes(renderCore(core, explore, agentsDir)), `${label} lacks the review core text`);
-				assert.ok(body.includes('\n## Leader Claims\n'), `${label} lacks ## Leader Claims`);
-				assert.ok(body.includes('`--- LEADER CLAIMS ---`'), `${label} lacks the LEADER CLAIMS rule`);
+				assert.ok(body.includes('\n## Orchestrator Claims\n'), `${label} lacks ## Orchestrator Claims`);
+				assert.ok(body.includes('`--- ORCHESTRATOR CLAIMS ---`'), `${label} lacks the ORCHESTRATOR CLAIMS rule`);
 				assert.ok(!body.includes('{{include:'), `${label} keeps an include token`);
 			}
 		}
@@ -612,17 +612,17 @@ describe('generated mode files', () => {
 		writeHarnessRole(
 			root,
 			'modes/developer/green-close',
-			'Green reads {{modes-dir}}/developer/contract-red.md and {{agents-dir}}/leader.md with {{explore}}.\n',
+			'Green reads {{modes-dir}}/developer/contract-red.md and {{agents-dir}}/orchestrator.md with {{explore}}.\n',
 		);
 		const claude = buildClaudeManifest(root).files.find((entry) => entry.path === `${CLAUDE_MODES_DIR}/developer/green-close.md`);
 		const codex = buildCodexManifest(root).files.find((entry) => entry.path === `${CODEX_MODES_DIR}/developer/green-close.md`);
 		assert.equal(
 			claude?.content.toString('utf8'),
-			'Green reads .claude/agent-modes/developer/contract-red.md and .claude/agents/leader.md with Explore.\n',
+			'Green reads .claude/agent-modes/developer/contract-red.md and .claude/agents/orchestrator.md with Explore.\n',
 		);
 		assert.equal(
 			codex?.content.toString('utf8'),
-			'Green reads .codex/agent-modes/developer/contract-red.md and .codex/agents/leader.md with explore.\n',
+			'Green reads .codex/agent-modes/developer/contract-red.md and .codex/agents/orchestrator.md with explore.\n',
 		);
 	});
 
@@ -758,10 +758,10 @@ describe('generated mode files', () => {
 		);
 	});
 
-	test('should name the developer contract-red and green-close mode files in the generated leader on both providers', () => {
+	test('should name the developer contract-red and green-close mode files in the generated orchestrator on both providers', () => {
 		const bodies = [
-			['Claude leader', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`), CLAUDE_MODES_DIR],
-			['Codex leader', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`), CODEX_MODES_DIR],
+			['Claude orchestrator', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/orchestrator.md`), CLAUDE_MODES_DIR],
+			['Codex orchestrator', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/orchestrator.md`), CODEX_MODES_DIR],
 		];
 		const problems = [];
 		for (const [label, body, modesDir] of bodies) {
@@ -807,7 +807,7 @@ describe('status block and verify-runner', () => {
 		return body.split('\n').find((line) => line.startsWith('- **Risk.**')) ?? '';
 	}
 
-	test('should carry the status block lines in every replying sub-agent and not in the leader when the harness builds on both providers', () => {
+	test('should carry the status block lines in every replying sub-agent and not in the orchestrator when the harness builds on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
 		const lines = statusBlockLines();
@@ -821,15 +821,15 @@ describe('status block and verify-runner', () => {
 			}
 		}
 		for (const [label, body] of [
-			['Claude leader', fileOf(claude, `${CLAUDE_AGENTS_DIR}/leader.md`)],
-			['Codex leader', fileOf(codex, `${CODEX_AGENTS_DIR}/leader.md`)],
+			['Claude orchestrator', fileOf(claude, `${CLAUDE_AGENTS_DIR}/orchestrator.md`)],
+			['Codex orchestrator', fileOf(codex, `${CODEX_AGENTS_DIR}/orchestrator.md`)],
 		]) {
 			for (const line of lines) if (body.includes(line)) problems.push(`${label} carries the status block line ${line}`);
 		}
 		assert.deepEqual(problems, []);
 	});
 
-	test('should launch verify-runner with no environment check in the leader verify mode and carry the environment-checks and test-kinds tables in the verify-runner agent when the harness builds on both providers', () => {
+	test('should launch verify-runner with no environment check in the orchestrator verify mode and carry the environment-checks and test-kinds tables in the verify-runner agent when the harness builds on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
 		const commands = environmentCheckCommands();
@@ -837,8 +837,8 @@ describe('status block and verify-runner', () => {
 		const tables = [renderEnvironmentChecksBlock(binding), renderTestKindsBlock(binding)];
 		const problems = [];
 		for (const [label, body] of [
-			['Claude leader verify mode', fileOf(claude, `${CLAUDE_MODES_DIR}/leader/verify.md`)],
-			['Codex leader verify mode', fileOf(codex, `${CODEX_MODES_DIR}/leader/verify.md`)],
+			['Claude orchestrator verify mode', fileOf(claude, `${CLAUDE_MODES_DIR}/orchestrator/verify.md`)],
+			['Codex orchestrator verify mode', fileOf(codex, `${CODEX_MODES_DIR}/orchestrator/verify.md`)],
 		]) {
 			if (!body.includes('one `verify-runner` per environment')) problems.push(`${label} does not launch one verify-runner per environment`);
 			for (const command of commands) if (body.includes(command)) problems.push(`${label} carries the verification command ${command}`);
@@ -852,7 +852,7 @@ describe('status block and verify-runner', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should render the test-kinds table with its UI column and define the UI kind by that column in every rendered leader mode when the harness builds on both providers', () => {
+	test('should render the test-kinds table with its UI column and define the UI kind by that column in every rendered orchestrator mode when the harness builds on both providers', () => {
 		const binding = loadProjectBinding(KINDS_ROOT);
 		const table = renderTestKindsBlock(binding);
 		const flat = (body) => body.replace(/\s+/g, ' ');
@@ -867,7 +867,7 @@ describe('status block and verify-runner', () => {
 			['Claude', buildClaudeManifest(KINDS_ROOT), CLAUDE_MODES_DIR],
 			['Codex', buildCodexManifest(KINDS_ROOT), CODEX_MODES_DIR],
 		]) {
-			const deliver = fileOf(manifest, `${modesDir}/leader/deliver.md`);
+			const deliver = fileOf(manifest, `${modesDir}/orchestrator/deliver.md`);
 			if (!deliver.includes(table)) problems.push(`${provider} deliver.md does not render the test-kinds table`);
 			const header = deliver.split('\n').find((line) => line.startsWith('| Kind |'));
 			const cells = (line) =>
@@ -884,7 +884,7 @@ describe('status block and verify-runner', () => {
 					if (actual !== expected) problems.push(`${provider} deliver.md ${id} UI is ${actual}, expected ${expected}`);
 				}
 			for (const name of ['deliver.md', 'review.md', 'verify.md']) {
-				const body = flat(fileOf(manifest, `${modesDir}/leader/${name}`));
+				const body = flat(fileOf(manifest, `${modesDir}/orchestrator/${name}`));
 				if (!/UI kinds?/.test(body)) problems.push(`${provider} ${name} does not mention the UI kind`);
 				if (
 					/\bUI kinds? (is|are|means|=)\b[^.]{0,80}(\bIn session\b[^.]{0,20}\bno\b|environment[^.]{0,60}UI (root|source))/i.test(body) ||
@@ -900,11 +900,11 @@ describe('status block and verify-runner', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should mark only migrations and shared or public contracts as risk high in the leader plan mode when the harness builds on both providers', () => {
+	test('should mark only migrations and shared or public contracts as risk high in the orchestrator plan mode when the harness builds on both providers', () => {
 		const problems = [];
 		for (const [label, body] of [
-			['Claude leader plan mode', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/leader/plan.md`)],
-			['Codex leader plan mode', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/leader/plan.md`)],
+			['Claude orchestrator plan mode', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/orchestrator/plan.md`)],
+			['Codex orchestrator plan mode', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/orchestrator/plan.md`)],
 		]) {
 			const rule = riskRuleOf(body);
 			if (rule === '') {
@@ -1137,7 +1137,7 @@ describe('continue-agent token', () => {
 	const claudeContinuation = "`SendMessage` addressed to that agent's id (the id returned when you launched it)";
 	const codexContinuation = '`followup_task` addressed to that same agent';
 	const claudeForegroundLaunch = "an `Agent` call with its role's `model` (your role body › Rules) and `run_in_background: false`";
-	const roleNames = /\b(?:leader|developer|reviewer|lens|verifier|revert-planner)\b/;
+	const roleNames = /\b(?:orchestrator|developer|reviewer|lens|verifier|revert-planner)\b/;
 
 	test('render a continuation that names no role, with each provider keeping its own mechanism', () => {
 		const root = createRepoCopy();
@@ -1154,41 +1154,42 @@ describe('continue-agent token', () => {
 		}
 	});
 
-	test('should render the agent tokens and name the developer and no retired role when the generated leader is built on both providers', () => {
-		const leaders = [
-			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`), claudeForegroundLaunch],
-			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`), '`spawn_agent` followed by `wait_agent` on it'],
+	test('should render the agent tokens and name the developer and no retired role when the generated orchestrator is built on both providers', () => {
+		const orchestrators = [
+			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/orchestrator.md`), claudeForegroundLaunch],
+			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/orchestrator.md`), '`spawn_agent` followed by `wait_agent` on it'],
 		];
 		const problems = [];
-		for (const [label, body, foregroundLaunch] of leaders) {
+		for (const [label, body, foregroundLaunch] of orchestrators) {
 			for (const token of ['{{continue-agent}}', '{{reuse-agent}}', '{{foreground-launch}}'])
-				if (body.includes(token)) problems.push(`${label} leader keeps the ${token} token`);
-			if (!body.includes('developer')) problems.push(`${label} leader does not name the developer`);
-			for (const retired of ['implementer', 'test-writer']) if (body.includes(retired)) problems.push(`${label} leader still names the ${retired}`);
+				if (body.includes(token)) problems.push(`${label} orchestrator keeps the ${token} token`);
+			if (!body.includes('developer')) problems.push(`${label} orchestrator does not name the developer`);
+			for (const retired of ['implementer', 'test-writer'])
+				if (body.includes(retired)) problems.push(`${label} orchestrator still names the ${retired}`);
 			if (!body.includes(`Do not end your turn to wait for a sub-agent: every launch is ${foregroundLaunch},`))
-				problems.push(`${label} leader does not render its foreground launch`);
+				problems.push(`${label} orchestrator does not render its foreground launch`);
 		}
 		assert.deepEqual(problems, []);
 	});
 
-	test('should state the tracker tool resolution rule and the later-turn pull request sentence when the generated leader is built on both providers', () => {
-		const leaders = [
-			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`)],
-			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`)],
+	test('should state the tracker tool resolution rule and the later-turn pull request sentence when the generated orchestrator is built on both providers', () => {
+		const orchestrators = [
+			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/orchestrator.md`)],
+			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/orchestrator.md`)],
 		];
 		const problems = [];
-		for (const [label, body] of leaders) {
-			if (!body.includes('Tracker: <issue> not moved to <state>')) problems.push(`${label} leader lacks the not moved report`);
-			if (!body.includes('the tool whose name ends with the same operation')) problems.push(`${label} leader lacks the tool resolution rule`);
-			if (!body.includes('Review comments in later turns')) problems.push(`${label} leader lacks the later-turn pull request sentence`);
+		for (const [label, body] of orchestrators) {
+			if (!body.includes('Tracker: <issue> not moved to <state>')) problems.push(`${label} orchestrator lacks the not moved report`);
+			if (!body.includes('the tool whose name ends with the same operation')) problems.push(`${label} orchestrator lacks the tool resolution rule`);
+			if (!body.includes('Review comments in later turns')) problems.push(`${label} orchestrator lacks the later-turn pull request sentence`);
 		}
 		assert.deepEqual(problems, []);
 	});
 
-	test('should render Agent reuse as a fresh foreground agent on Claude and as a waited continuation on Codex when the leader implement mode is built', () => {
+	test('should render Agent reuse as a fresh foreground agent on Claude and as a waited continuation on Codex when the orchestrator implement mode is built', () => {
 		const modes = [
-			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/leader/implement.md`)],
-			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/leader/implement.md`)],
+			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/orchestrator/implement.md`)],
+			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/orchestrator/implement.md`)],
 		];
 		const reuseOf = (body) => body.match(/To reuse it, (.*?)\. A new entry/)?.[1] ?? '';
 		const [[, claude], [, codex]] = modes;
@@ -1212,10 +1213,10 @@ describe('continue-agent token', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should keep the provider continuation for the risk high intent reply when the leader implement mode is built on both providers', () => {
+	test('should keep the provider continuation for the risk high intent reply when the orchestrator implement mode is built on both providers', () => {
 		const modes = [
-			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/leader/implement.md`), claudeContinuation],
-			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/leader/implement.md`), codexContinuation],
+			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/orchestrator/implement.md`), claudeContinuation],
+			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/orchestrator/implement.md`), codexContinuation],
 		];
 		const problems = [];
 		for (const [label, body, expected] of modes)
@@ -1300,7 +1301,7 @@ describe('explore-launch token', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should carry the provider Explore launch in the leader and its plan mode and leave no explore-launch token unrendered when the real harness is built on both providers', () => {
+	test('should carry the provider Explore launch in the orchestrator and its plan mode and leave no explore-launch token unrendered when the real harness is built on both providers', () => {
 		const { claude, codex } = renderedLaunches();
 		const claudeLaunch = launchOf(claude);
 		const codexLaunch = launchOf(codex);
@@ -1308,8 +1309,8 @@ describe('explore-launch token', () => {
 		const codexManifest = buildCodexManifest(REPO_ROOT);
 		const problems = [];
 		for (const [label, launch, manifest, paths] of [
-			['Claude', claudeLaunch, claudeManifest, [`${CLAUDE_AGENTS_DIR}/leader.md`, `${CLAUDE_MODES_DIR}/leader/plan.md`]],
-			['Codex', codexLaunch, codexManifest, [`${CODEX_AGENTS_DIR}/leader.md`, `${CODEX_MODES_DIR}/leader/plan.md`]],
+			['Claude', claudeLaunch, claudeManifest, [`${CLAUDE_AGENTS_DIR}/orchestrator.md`, `${CLAUDE_MODES_DIR}/orchestrator/plan.md`]],
+			['Codex', codexLaunch, codexManifest, [`${CODEX_AGENTS_DIR}/orchestrator.md`, `${CODEX_MODES_DIR}/orchestrator/plan.md`]],
 		]) {
 			if (launch === '') problems.push(`${label} renders no Explore launch for the token`);
 			else
@@ -1334,8 +1335,8 @@ describe('launch models', () => {
 		['verify-runner', 'verify-runner'],
 		[CLAUDE_EXPLORE, 'explore'],
 	];
-	const claudeLeaderPath = `${CLAUDE_AGENTS_DIR}/leader.md`;
-	const codexLeaderPath = `${CODEX_AGENTS_DIR}/leader.md`;
+	const claudeOrchestratorPath = `${CLAUDE_AGENTS_DIR}/orchestrator.md`;
+	const codexOrchestratorPath = `${CODEX_AGENTS_DIR}/orchestrator.md`;
 	const codeReviewSkill = 'skills/code-review-pr/SKILL.md';
 	const frontmatterModel = 'pass its frontmatter `model`';
 	const codexNeverOverride = 'NEVER pass a `model`, tier or effort override when launching a sub-agent';
@@ -1368,14 +1369,14 @@ describe('launch models', () => {
 		return problems;
 	}
 
-	test('should name each launched role with its tier model alias on the same line when the real Claude leader is built', () => {
-		const leader = fileOf(buildClaudeManifest(REPO_ROOT), claudeLeaderPath);
-		assert.deepEqual(launchModelProblems(leader, expectedAliases(REPO_ROOT)), []);
+	test('should name each launched role with its tier model alias on the same line when the real Claude orchestrator is built', () => {
+		const orchestrator = fileOf(buildClaudeManifest(REPO_ROOT), claudeOrchestratorPath);
+		assert.deepEqual(launchModelProblems(orchestrator, expectedAliases(REPO_ROOT)), []);
 	});
 
-	test('should launch builders on sonnet, prime roles on opus, the design-reviewer on sonnet and light roles on haiku when the Claude leader is built from the current tiers', () => {
-		const leader = fileOf(buildClaudeManifest(REPO_ROOT), claudeLeaderPath);
-		const found = Object.fromEntries(launchedRoles.map(([name]) => [name, launchModelOf(leader, name)]));
+	test('should launch builders on sonnet, prime roles on opus, the design-reviewer on sonnet and light roles on haiku when the Claude orchestrator is built from the current tiers', () => {
+		const orchestrator = fileOf(buildClaudeManifest(REPO_ROOT), claudeOrchestratorPath);
+		const found = Object.fromEntries(launchedRoles.map(([name]) => [name, launchModelOf(orchestrator, name)]));
 		assert.deepEqual(found, {
 			developer: 'sonnet',
 			reviewer: 'opus',
@@ -1396,11 +1397,11 @@ describe('launch models', () => {
 		const provider = readFileSync(providerPath, 'utf8');
 		assert.match(provider, /^ {2}builder: claude-sonnet-5-5$/m, 'fixture claude.yaml maps builder to sonnet');
 		writeFileSync(providerPath, provider.replace(/^ {2}builder: claude-sonnet-5-5$/m, '  builder: claude-haiku-5-5'));
-		const leader = contentOrError(() => fileOf(buildClaudeManifest(root), claudeLeaderPath));
+		const orchestrator = contentOrError(() => fileOf(buildClaudeManifest(root), claudeOrchestratorPath));
 		const aliases = expectedAliases(root);
 		assert.equal(aliases.developer, 'haiku');
 		assert.equal(aliases.reviewer, 'opus');
-		assert.deepEqual(launchModelProblems(leader, aliases), []);
+		assert.deepEqual(launchModelProblems(orchestrator, aliases), []);
 	});
 
 	test('should throw naming the launched role and its slug when its Claude tier maps to a slug with no Agent model alias', () => {
@@ -1412,12 +1413,13 @@ describe('launch models', () => {
 		assert.throws(() => buildClaudeManifest(root), /developer tier to "gpt-5-codex", which names no Agent model alias/);
 	});
 
-	test('should drop the model override ban and keep the effort ban when the real Claude leader is built', () => {
-		const leader = fileOf(buildClaudeManifest(REPO_ROOT), claudeLeaderPath);
+	test('should drop the model override ban and keep the effort ban when the real Claude orchestrator is built', () => {
+		const orchestrator = fileOf(buildClaudeManifest(REPO_ROOT), claudeOrchestratorPath);
 		const problems = [];
-		if (leader.includes('NEVER pass a `model`, tier or effort override')) problems.push('Claude leader still bans every model override');
-		if (leader.includes('is the only model override')) problems.push('Claude leader still calls the Explore model the only override');
-		if (!leader.split('\n').some((line) => /never pass .*effort/i.test(line))) problems.push('Claude leader no longer forbids an effort override');
+		if (orchestrator.includes('NEVER pass a `model`, tier or effort override')) problems.push('Claude orchestrator still bans every model override');
+		if (orchestrator.includes('is the only model override')) problems.push('Claude orchestrator still calls the Explore model the only override');
+		if (!orchestrator.split('\n').some((line) => /never pass .*effort/i.test(line)))
+			problems.push('Claude orchestrator no longer forbids an effort override');
 		assert.deepEqual(problems, []);
 	});
 
@@ -1438,12 +1440,12 @@ describe('launch models', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should keep the Codex leader model override ban and no model launch line when the real Codex leader is built', () => {
-		const leader = fileOf(buildCodexManifest(REPO_ROOT), codexLeaderPath);
+	test('should keep the Codex orchestrator model override ban and no model launch line when the real Codex orchestrator is built', () => {
+		const orchestrator = fileOf(buildCodexManifest(REPO_ROOT), codexOrchestratorPath);
 		const problems = [];
-		if (!leader.includes(codexNeverOverride)) problems.push('Codex leader lost its model override ban');
-		const modelLines = leader.split('\n').filter((line) => line.includes('model: "'));
-		if (modelLines.length > 0) problems.push(`Codex leader carries model launch lines: ${modelLines.join(' | ')}`);
+		if (!orchestrator.includes(codexNeverOverride)) problems.push('Codex orchestrator lost its model override ban');
+		const modelLines = orchestrator.split('\n').filter((line) => line.includes('model: "'));
+		if (modelLines.length > 0) problems.push(`Codex orchestrator carries model launch lines: ${modelLines.join(' | ')}`);
 		assert.deepEqual(problems, []);
 	});
 
@@ -1459,22 +1461,22 @@ describe('launch models', () => {
 	});
 });
 
-describe('token log instruction of the leader', () => {
-	test('should forbid --no-tokens and carry no Codex run sentence when the real Claude leader is built', () => {
-		const leader = fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/leader.md`);
-		assert.deepEqual([leader.includes('Never pass `--no-tokens` to `init`'), leader.includes('A Codex run')], [true, false]);
+describe('token log instruction of the orchestrator', () => {
+	test('should forbid --no-tokens and carry no Codex run sentence when the real Claude orchestrator is built', () => {
+		const orchestrator = fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/orchestrator.md`);
+		assert.deepEqual([orchestrator.includes('Never pass `--no-tokens` to `init`'), orchestrator.includes('A Codex run')], [true, false]);
 	});
 
-	test('should pass --no-tokens to init and carry no receiver script when the real Codex leader is built', () => {
-		const leader = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/leader.md`);
-		assert.deepEqual([leader.includes('pass `--no-tokens` to `init`'), leader.includes('start-otel-receiver.sh')], [true, false]);
+	test('should pass --no-tokens to init and carry no receiver script when the real Codex orchestrator is built', () => {
+		const orchestrator = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/orchestrator.md`);
+		assert.deepEqual([orchestrator.includes('pass `--no-tokens` to `init`'), orchestrator.includes('start-otel-receiver.sh')], [true, false]);
 	});
 });
 
 describe('readBatchSkills', () => {
 	const neutralWith = (testWriter) => ({
 		roles: {
-			leader: { skills: ['alpha-skill'] },
+			orchestrator: { skills: ['alpha-skill'] },
 			developer: { skills: ['alpha-skill', 'beta-skill', 'ghost-skill'], ...testWriter },
 		},
 	});
@@ -1490,7 +1492,7 @@ describe('readBatchSkills', () => {
 		const skillsDir = createSkillsDir(['alpha-skill', 'beta-skill']);
 		const neutral = neutralWith({ batch_skills: { close: ['alpha-skill'] } });
 		const result = contentOrError(() => readBatchSkills(neutral, skillsDir));
-		assert.deepEqual(result, { leader: {}, developer: { close: ['alpha-skill'] } });
+		assert.deepEqual(result, { orchestrator: {}, developer: { close: ['alpha-skill'] } });
 	});
 
 	test('should throw naming the role, batch and skill when a batch skill is not in the role skills list', () => {
@@ -1559,12 +1561,12 @@ describe('readBatchSkills', () => {
 		const skillsDir = createSkillsDir(['alpha-skill', 'beta-skill']);
 		const neutral = neutralWith({ batch_skills: {} });
 		const result = contentOrError(() => readBatchSkills(neutral, skillsDir));
-		assert.deepEqual(result, { leader: {}, developer: {} });
+		assert.deepEqual(result, { orchestrator: {}, developer: {} });
 	});
 });
 
 describe('renderBatchSkillsTokens', () => {
-	const batchSkills = { developer: { close: ['alpha-skill', 'beta-skill'], contract: ['beta-skill'] }, leader: { plan: ['alpha-skill'] } };
+	const batchSkills = { developer: { close: ['alpha-skill', 'beta-skill'], contract: ['beta-skill'] }, orchestrator: { plan: ['alpha-skill'] } };
 
 	test('should replace the token by one skill path line per batch skill under the Claude skills directory', () => {
 		const rendered = contentOrError(() =>
@@ -1584,14 +1586,14 @@ describe('renderBatchSkillsTokens', () => {
 		const referenced = new Set();
 		const rendered = contentOrError(() =>
 			renderBatchSkillsTokens(
-				'{{batch-skills:developer.contract}}\nMiddle\n{{batch-skills:leader.plan}}\n',
+				'{{batch-skills:developer.contract}}\nMiddle\n{{batch-skills:orchestrator.plan}}\n',
 				batchSkills,
 				'.claude/skills',
 				referenced,
 			),
 		);
 		assert.equal(rendered, `${skillLines('.claude/skills', ['beta-skill'])}\nMiddle\n${skillLines('.claude/skills', ['alpha-skill'])}\n`);
-		assert.deepEqual([...referenced].sort(), ['developer.contract', 'leader.plan']);
+		assert.deepEqual([...referenced].sort(), ['developer.contract', 'orchestrator.plan']);
 	});
 
 	test('should return the text unchanged and record no batch when the text holds no token', () => {

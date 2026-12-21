@@ -8,10 +8,10 @@ const binding = {
 };
 
 describe('renderClaudeInstructionsAppendix', () => {
-	test('should render the English mandatory leader role section when the appendix is built', () => {
+	test('should render the English mandatory orchestrator role section when the appendix is built', () => {
 		const output = renderClaudeInstructionsAppendix(binding);
 		assert.deepEqual(
-			[output.includes('## Mandatory role: leader'), output.includes('In this repository you always act as the `leader` agent.')],
+			[output.includes('## Mandatory role: orchestrator'), output.includes('In this repository you always act as the `orchestrator` agent.')],
 			[true, true],
 		);
 	});
