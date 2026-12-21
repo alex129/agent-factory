@@ -1297,12 +1297,12 @@ describe('interactive console of init and update', () => {
 
 	function closingBoxText(text) {
 		const lines = text.split('\n');
-		const top = lines.findLastIndex((line) => /^\S\s+-{5,}/.test(line));
-		const bottom = lines.findIndex((line, index) => index > top && /^\+-+\+$/.test(line));
+		const top = lines.findLastIndex((line) => /^\S\s+[-─]{5,}/.test(line));
+		const bottom = lines.findIndex((line, index) => index > top && /^(\+-+\+|├─+╯)$/.test(line));
 		assert.ok(top >= 0 && bottom > top, text);
 		return lines
 			.slice(top + 1, bottom)
-			.map((line) => line.replace(/^\|\s*|\s*\|$/g, ''))
+			.map((line) => line.replace(/^[|│]\s*|\s*[|│]$/g, ''))
 			.join(' ')
 			.replace(/\s+/g, ' ');
 	}
