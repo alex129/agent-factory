@@ -19,6 +19,11 @@ on:
         required: false
         default: ''
         type: string
+      cases:
+        description: Comma-separated case ids (empty = every case of the chosen kinds)
+        required: false
+        default: ''
+        type: string
       model:
         description: Model the leader runs on
         required: false
@@ -165,11 +170,13 @@ jobs:
           SHA: ${{ steps.target.outputs.sha }}
           REPS: ${{ inputs.reps || '3' }}
           KINDS: ${{ inputs.kinds }}
+          CASES: ${{ inputs.cases }}
           INPUT_MODEL: ${{ inputs.model }}
         run: |
           model="${INPUT_MODEL:-$EVAL_MODEL}"
           args=()
           if [ -n "$KINDS" ]; then args+=(--kinds "$KINDS"); fi
+          if [ -n "$CASES" ]; then args+=(--cases "$CASES"); fi
           node evals/run.mjs prepare --commit "$SHA" --reps "$REPS" --model "$model" "${args[@]}" | tee prepare.log
           echo "model=$model" >> "$GITHUB_OUTPUT"
           run=$(sed -n 's/^run //p' prepare.log | head -n 1)
