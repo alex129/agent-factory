@@ -1094,6 +1094,7 @@ export async function prepareRun({ argv, ...direct }) {
 				git(workdir, ['config', 'user.email', 'harness-eval@example.com']);
 				git(workdir, ['fetch', '-q', mainDir, BASE_BRANCH]);
 				git(workdir, ['reset', '-q', '--hard', 'FETCH_HEAD']);
+				for (const bookkeeping of ['results', 'runs']) rmSync(join(workdir, bookkeeping), { recursive: true, force: true });
 				mkdirSync(join(workdir, 'tasks'), { recursive: true });
 				writeFileSync(join(workdir, 'tasks', `${taskIdOf(caseId)}.md`), readFileSync(join(caseDir, 'task.md'), 'utf8'));
 				if (kind === 'setup') for (const path of spec.remove ?? []) rmSync(join(workdir, path), { recursive: true, force: true });
