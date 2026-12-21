@@ -8379,8 +8379,15 @@ function environmentsOf(binding) {
   return [...binding.environments, ...harness];
 }
 var environment = (run, id) => environmentsOf(run.binding).find((entry) => entry.id === id);
-var inPaths = (entry, file) => entry.paths.some((path2) => file === path2 || file.startsWith(path2.endsWith("/") ? path2 : `${path2}/`));
-var environmentOfFile = (run, file) => environmentsOf(run.binding).find((entry) => inPaths(entry, file))?.id;
+var isRoot = (path2) => [".", "./"].includes(posix.normalize(path2));
+var isUnder = (path2, file) => file === path2 || file.startsWith(path2.endsWith("/") ? path2 : `${path2}/`);
+var isInRepository = (file) => !file.startsWith("/") && !file.startsWith("../");
+var inPaths = (entry, file) => entry.paths.some((path2) => isRoot(path2) ? isInRepository(file) : isUnder(path2, file));
+function environmentOfFile(run, file) {
+  const all = environmentsOf(run.binding);
+  const narrower = all.find((entry) => entry.paths.some((path2) => !isRoot(path2) && isUnder(path2, file)));
+  return (narrower ?? all.find((entry) => inPaths(entry, file)))?.id;
+}
 function outsideRuns(files) {
   return unique(files.filter((file) => file !== "" && !file.startsWith(`${RUNS}/`)));
 }
@@ -8497,11 +8504,24 @@ function launchMissing(run, step, launches, extra = {}) {
   if (exhausted) throw failedAgain(exhausted);
   halt(run, { ...step, ...extra, launches: missing.map((launch) => prepare(run, launch)) });
 }
-function reportFiles(run, path2) {
-  const section = read(run, path2).split(/^### Files\s*$/m)[1]?.split(/^### /m)[0] ?? "";
-  const listed = [...section.matchAll(/^- (?:Created|Modified): (.*)$/gm)].flatMap((match) => match[1].split(","));
-  return outsideRuns(listed.map((item) => item.trim().replace(/`/g, "").split(" ")[0]).filter((item) => item !== "None"));
+var reportSection = (run, path2, heading) => read(run, path2).split(new RegExp(`^### ${heading}\\s*$`, "m"))[1]?.split(/^##/m)[0] ?? "";
+function listedEntries(run, path2) {
+  return [...reportSection(run, path2, "Files").matchAll(/^- (?:Created|Modified): (.*)$/gm)].flatMap((match) => match[1].split(",")).map((item) => item.trim().replace(/`/g, "").replace(/\.$/, "")).filter(Boolean);
 }
+var fileOfEntry = (item) => item.match(/^(\S+)(?:\s+\(.*)?$/)?.[1];
+function reportFiles(run, path2) {
+  return outsideRuns(
+    listedEntries(run, path2).map((item) => fileOfEntry(item) ?? "").filter((file) => file !== "None")
+  );
+}
+function checkReportFiles(run, path2) {
+  const known = (file) => file === "None" || file.startsWith(`${RUNS}/`) || has(run, file) || gitText(run, "ls-files", "--", file) !== "";
+  const unparsed = listedEntries(run, path2).find((item) => !known(fileOfEntry(item) ?? item));
+  if (unparsed !== void 0)
+    throw new Refusal2(`${path2}: "${unparsed}" under ### Files is no file of the repository; list plain comma-separated paths there, then run next`);
+}
+var issuesOf = (run, path2) => reportSection(run, path2, "Issues").split("\n").map((line) => line.replace(/^\s*-\s*/, "").trim()).filter((line) => line !== "" && !/^None\b/.test(line));
+var owedIn = (run, path2) => issuesOf(run, path2).filter((line) => /Needs UI evidence: |Criterion C\d+ uncovered/.test(line));
 function linesWith(run, paths, marker) {
   return paths.flatMap(
     (path2) => read(run, path2).split("\n").filter((line) => line.includes(marker) && !/:\s*None\b/.test(line)).map((line) => line.replace(/^\s*-\s*/, "").trim())
@@ -8547,7 +8567,10 @@ function commitPaths(run, paths, message) {
   if (added.status !== 0) return { error: added.stderr.trim() };
   if (git2(run, "diff", "--cached", "--quiet").status === 0) return { sha: null };
   const committed = git2(run, "commit", "-m", message);
-  if (committed.status !== 0) return { error: `${committed.stdout}${committed.stderr}`.trim() };
+  if (committed.status !== 0) {
+    git2(run, "reset", "--quiet", "--", ...known);
+    return { error: `${committed.stdout}${committed.stderr}`.trim() };
+  }
   return { sha: gitText(run, "rev-parse", "HEAD") };
 }
 var subject = (entry, batch) => `${entry.type}(${entry.scope}): ${entry.summary} \u2014 ${batch} (${entry.id})`;
@@ -8583,6 +8606,7 @@ function upholdDisputes(run, answer, env) {
 function developer(run, slot) {
   const names = [];
   const reports = [];
+  let owed = [];
   for (let turn = 1; ; turn += 1) {
     const name = turn === 1 ? slot.name : `${slot.name}-r${turn}`;
     const report = `${RUNS}/dev_none_${slot.stem}${turn === 1 ? "" : `-r${turn}`}.md`;
@@ -8604,7 +8628,12 @@ function developer(run, slot) {
         title: `${name} needs a decision: read ${intent ?? report} and answer in ${RUNS}/answer_${name}.md`,
         fragments: ["decide-developer"]
       });
-    if (state === "done") return { name, reports, fresh: true };
+    if (state === "done") {
+      const items = owedIn(run, report);
+      if (items.length === 0 || owed.length > 0) return { name, reports, fresh: true };
+      owed = items;
+      continue;
+    }
     return {
       name,
       reports,
@@ -8613,7 +8642,7 @@ function developer(run, slot) {
         name,
         report,
         stale: [`${RUNS}/answer_${name}.md`, ...turn === 1 ? slot.intents : []],
-        text: () => slot.text({ report, previous: reports, answers: answersOf(run, names) })
+        text: () => slot.text({ report, previous: reports, answers: answersOf(run, names), owed })
       }
     };
   }
@@ -8645,6 +8674,8 @@ function designReference(run, id) {
   return read(run, `${RUNS}/digest_none_${id}.md`).includes("## Design reference");
 }
 var digestOf = (run, id) => `${RUNS}/digest_${run.change}_${id}.md`;
+var digested = (run, ids) => ids.filter((id) => id && has(run, digestOf(run, id)));
+var owedList = (owed) => list("Owed items of your last report (the only work left)", owed);
 function cycleSlot(run, entry, env) {
   const issue = run.plan.entries.length > 1 ? `_${entry.id}` : "";
   const suffix = entry.envs.length > 1 ? `_${env.env}` : "";
@@ -8652,19 +8683,20 @@ function cycleSlot(run, entry, env) {
   const intents = batches.flatMap((batch, index) => batch.risk === "high" ? [`${RUNS}/intent_none${issue}_batch${index + 1}${suffix}.md`] : []);
   const name = `cycle${issue}${suffix}`;
   const needsClose = (env.close ?? []).length > 0 || (run.binding.tests.kinds ?? []).some((kind) => kind.environment === env.env);
-  const text = ({ report, previous, answers }) => {
+  const text = ({ report, previous, answers, owed }) => {
     const done = previous.flatMap((path2) => [...read(run, path2).matchAll(/^- (?:green )?step (\d+)\b/gim)].map((match) => Number(match[1])));
     const step = Math.max(0, ...done) + 1;
     const redDone = has(run, `${RUNS}/red-lock_${env.env}.md`);
     let start = "contract";
     if (env.exempt || redDone) start = step > batches.length ? "close" : `green step ${step}`;
-    if (!needsClose) register(run, "decision", `Close skipped in ${env.env}: nothing to close`);
+    if (owed.length > 0) start = "close";
+    if (!needsClose && owed.length === 0) register(run, "decision", `Close skipped in ${env.env}: nothing to close`);
     const handover = previous.filter((path2) => path2 !== report || status(run, path2) !== "absent" || has(run, path2));
     return [
       template(run, "cycle", { report, digest: digestOf(run, env.env), start }).trimEnd(),
       `Task: ${entry.id} \u2014 ${entry.title ?? entry.summary}; none \u2014 issue ${entry.id}, the tasks come from the issue description`,
       `Environment: ${env.env}`,
-      ...env.exempt ? ["Exempt entry: no contract, no red tests, no `red` op."] : [`Red op: ${ENGINE} red ${env.env} --contract <file>\u2026 --red <file>\u2026`],
+      ...env.exempt ? ["Exempt entry: no contract, no red tests, no `red` op."] : [`Red op: ${ENGINE} red ${env.env}${run.commits ? "" : " --no-commit"} --contract <file>\u2026 --red <file>\u2026`],
       ...list("Red tasks", env.exempt ? [] : env.red?.length ? env.red : ["no red task named"]),
       ...list(
         "Green batches, in order",
@@ -8675,7 +8707,8 @@ function cycleSlot(run, entry, env) {
       ),
       ...list("Close tasks", needsClose ? env.close?.length ? env.close : ["no close task named"] : []),
       ...(env.ui || environment(run, env.env)?.ui) && designReference(run, env.env) ? ["UI batch"] : [],
-      ...list("Handover reports", redDone || answers.length > 0 ? handover.filter((path2) => has(run, path2)) : []),
+      ...list("Handover reports", redDone || answers.length + owed.length > 0 ? handover.filter((path2) => has(run, path2)) : []),
+      ...owedList(owed),
       ...list("Reports of earlier entries (read their ### New symbols rows)", run.reports),
       ...list("Decisions of the orchestrator", answers),
       ...pointers([env])
@@ -8684,6 +8717,7 @@ function cycleSlot(run, entry, env) {
   return { name, stem: `${issue ? `${entry.id}_` : ""}cycle${suffix}`, env: env.env, intents, text, entry, plan: env };
 }
 function acceptDeveloper(run, result, { entry, batch, phase }) {
+  if (result.fresh) for (const path2 of result.reports) checkReportFiles(run, path2);
   const files = unique(result.reports.flatMap((path2) => reportFiles(run, path2)));
   run.files.push(...files);
   run.reports.push(...result.reports.filter((path2) => has(run, path2)));
@@ -8792,8 +8826,9 @@ function testFailureSlot(run, { name, stem, env, runNumber, reports }) {
     stem,
     env,
     intents: [],
-    text: ({ report, answers }) => [
+    text: ({ report, answers, owed }) => [
       template(run, "fix-tests", { report, digest: digestOf(run, env) }).trimEnd(),
+      ...owedList(owed),
       `Environment: ${env}`,
       "--- TEST FAILURE ---",
       `Verification run ${runNumber}`,
@@ -8877,13 +8912,17 @@ function captureChanged(run, report) {
     return !existsSync2(file) || createHash("sha256").update(readFileSync2(file)).digest("hex") !== sum;
   });
 }
+function detectedEnvironments(run) {
+  const first = runFiles(run, new RegExp(`^digest_${run.change}_[a-z0-9-]+\\.md$`))[0];
+  return first === void 0 ? [] : [first.match(/_([a-z0-9-]+)\.md$/)[1]];
+}
 function panelScope(run, change, round, base) {
   const files = changedSince(run, base);
-  const touched = unique(files.map((file) => environmentOfFile(run, file)).filter(Boolean));
+  const touched = digested(run, unique(files.map((file) => environmentOfFile(run, file))));
   const secured = (id) => environment(run, id)?.security_review === true;
+  const detected = detectedEnvironments(run);
   if (round === 1) {
-    const detected = runFiles(run, new RegExp(`^digest_${change}_[a-z0-9-]+\\.md$`))[0]?.match(/_([a-z0-9-]+)\.md$/)[1];
-    const reviewers2 = touched.length > 0 ? touched : [detected].filter(Boolean);
+    const reviewers2 = touched.length > 0 ? touched : detected;
     return { files, touched, reviewers: reviewers2, security: touched.some(secured), groups: designGroups(run, change, touched) };
   }
   const previous = roundFindings(run, change, round - 1);
@@ -8891,7 +8930,8 @@ function panelScope(run, change, round, base) {
     ...finding.sources.filter((source) => source.startsWith("reviewer_")).map((source) => source.slice("reviewer_".length)),
     environmentOfFile(run, finding.file)
   ]);
-  const reviewers = unique([...touched, ...open.filter(Boolean)]);
+  const holding = digested(run, unique([...touched, ...open]));
+  const reviewers = holding.length > 0 ? holding : detected;
   const security = touched.some(secured) || previous.some((finding) => finding.sources.includes("security"));
   const uiEnvs = environmentsOf(run.binding).map((entry) => entry.id);
   const groups = designGroups(run, change, uiEnvs).filter(({ env, group }) => {
@@ -8943,9 +8983,15 @@ function reviewContext(run) {
   const context = run.change === "none" ? "" : read(run, `${RUNS}/context_${run.change}.md`).trim();
   return context === "" ? [] : [context];
 }
+function stillRed(run, round) {
+  if (run.change !== "none" || round === 1) return [];
+  const finals = new RegExp(`^verify_none_(r${round - 1}b?|handback\\d+)_final2\\.md$`);
+  return runFiles(run, finals).flatMap((path2) => failedRows(read(run, path2)).map((command) => `Final run still red: ${command} (${path2})`));
+}
 function reviewerText(run, { name, report, envs, diffPaths, base, round, rejected }) {
   const digests = envs.map((id) => digestOf(run, id));
-  const gaps = unique(linesWith(run, devReports(run), "Handed on:"));
+  const developed = devReports(run);
+  const gaps = unique([...developed.flatMap((path2) => issuesOf(run, path2)), ...linesWith(run, developed, "Handed on:"), ...stillRed(run, round)]);
   const domains = envs.map((id) => `${id}: ${environment(run, id)?.domain_design_paths?.join(", ") || "none"}`);
   const refuted = devReports(run).flatMap(
     (path2) => [...read(run, path2).matchAll(/^\| *(F\d+) *\| *([^|]+?) *\| *passes\b/gm)].map((match) => `Refuted by repro: ${match[1]} \u2014 ${match[2]}`)
@@ -9085,7 +9131,8 @@ function panelRound(run, change, round, base) {
     const envs = unique(
       roundFindings(run, change, round).filter((item) => ids.includes(item.id)).map((item) => environmentOfFile(run, item.file))
     );
-    const holding = envs.filter(Boolean);
+    const owning = digested(run, envs);
+    const holding = owning.length > 0 ? owning : detectedEnvironments(run);
     const launch = {
       role: "finding-verifier",
       name: `${change === "none" ? "" : `${change}_`}r${round}_verify`,
@@ -9131,7 +9178,7 @@ function fixSlot(run, { label, env, several, items, source, list: listPath }) {
     stem: name,
     env,
     intents: high ? [intent] : [],
-    text: ({ report, answers }) => {
+    text: ({ report, answers, owed }) => {
       const captures = items.filter((item) => item.category === "Design").map((item) => item.file);
       return [
         template(run, "fix", { report, digest: digestOf(run, env) }).trimEnd(),
@@ -9145,6 +9192,7 @@ function fixSlot(run, { label, env, several, items, source, list: listPath }) {
         `Fix list notes: ${listPath}`,
         `risk: ${high ? `high; intent path ${intent}` : "normal"}`,
         ...captures.length > 0 && designReference(run, env) ? ["UI batch", ...list("Captures", captures)] : [],
+        ...owedList(owed),
         ...list("Decisions of the orchestrator", answers),
         ...pointers(planEnvs(run, env))
       ].join("\n");
@@ -9158,7 +9206,10 @@ function fixRound(run, { label, batch, source, listPath, findings }) {
     run,
     items.map((item) => item.file)
   );
-  const envOfItem = (item) => environmentOfFile(run, item.file) ?? item.sources?.find((s) => s.startsWith("design_"))?.slice(7).replace(/-g\d+$/, "") ?? planned[0];
+  const envOfItem = (item) => digested(run, [
+    environmentOfFile(run, item.file),
+    item.sources?.find((s) => s.startsWith("design_"))?.slice(7).replace(/-g\d+$/, "")
+  ])[0] ?? planned[0];
   const envs = items.length > 0 ? unique(items.map(envOfItem)) : planned;
   snapshotOf(run, listPath);
   if (!accepted(run, `${label}_started`)) {
@@ -9182,6 +9233,13 @@ function kindFiles(run, files, { inSession } = {}) {
 function chosenFiles(run, answer) {
   return read(run, answer).split("\n").map((line) => line.replace(/^\s*-\s*/, "").trim()).filter((line) => line !== "" && line !== "None" && has(run, line));
 }
+function failedFiles(run, report, files) {
+  const text = read(run, report);
+  const commands = failedRows(text);
+  const named = (lines) => files.filter((file) => lines.some((line) => line.includes(posix.basename(file))));
+  const failures = commands.flatMap((command) => text.split(`#### \`${command}\``)[1]?.split(/^##/m)[0].split("\n") ?? []).filter((line) => /FAIL|failed|Error|✘|✗|×/.test(line));
+  return [named(failures), named(commands), files].find((found) => found.length > 0);
+}
 function finalRunOfRound(run, label) {
   const nonInSession = (run.binding.tests.kinds ?? []).filter((kind) => !kind.in_session);
   if (nonInSession.length === 0) return;
@@ -9195,13 +9253,13 @@ function finalRunOfRound(run, label) {
   const files = unique([...kindFiles(run, unique(run.files), { inSession: false }).flatMap((kind) => kind.files), ...chosenFiles(run, answer)]);
   if (files.length === 0) return;
   const envs = environmentsTouched(run, files);
-  const launch = (number) => {
+  const launch = (number, listed) => {
     const name = `verify_${label}_final${number}`;
     const report = `${RUNS}/verify_none_${label.replace("fix", "r")}_final${number}.md`;
-    return verifyLaunch(run, { name, report, envs, extra: ["Final-run mode.", ...list("Files", files)] });
+    return verifyLaunch(run, { name, report, envs, extra: ["Final-run mode.", ...list("Files", listed)] });
   };
-  launchMissing(run, { id: "fix-round-run", title: `integration and e2e run of ${label}` }, [launch(1)]);
-  const first = launch(1).report;
+  launchMissing(run, { id: "fix-round-run", title: `integration and e2e run of ${label}` }, [launch(1, files)]);
+  const first = launch(1, files).report;
   if (failedRows(read(run, first)).length === 0) return;
   const slot = testFailureSlot(run, {
     name: `${label}-tests`,
@@ -9212,7 +9270,7 @@ function finalRunOfRound(run, label) {
   });
   const results = developers(run, { id: "fix-tests", title: `the run of ${label} failed` }, [slot]);
   for (const result of results) acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch: `${label}-tests`, phase: "fix-tests" });
-  launchMissing(run, { id: "fix-round-run", title: `re-run of the failed files of ${label}` }, [launch(2)]);
+  launchMissing(run, { id: "fix-round-run", title: `re-run of the failed files of ${label}` }, [launch(2, failedFiles(run, first, files))]);
 }
 function stalled(run, round) {
   const critical = (number) => Number(metrics(run).match(new RegExp(`^round ${number} findings critical=(\\d+)`, "m"))?.[1] ?? 0);
@@ -9576,17 +9634,18 @@ function panel(args, context) {
 function redArguments(args) {
   const [env, ...rest] = args;
   const paths = { "--contract": [], "--red": [] };
+  const commits = !rest.includes("--no-commit");
   let current;
-  for (const arg of rest) {
+  for (const arg of rest.filter((item) => item !== "--no-commit")) {
     if (Object.hasOwn(paths, arg)) current = paths[arg];
     else if (current === void 0) throw new Refusal2(`unknown argument "${arg}"`);
     else current.push(posix.normalize(arg));
   }
   if (!env || paths["--red"].length === 0) throw new Refusal2("red needs <env> --contract <file>\u2026 --red <file>\u2026");
-  return { env, contract: paths["--contract"], tests: paths["--red"] };
+  return { env, commits, contract: paths["--contract"], tests: paths["--red"] };
 }
 function red(args, context) {
-  const { env, contract, tests } = redArguments(args);
+  const { env, commits, contract, tests } = redArguments(args);
   const run = createRun(context, { modes: "" });
   const plan = readPlan(run);
   const entry = plan.entries.find((item) => {
@@ -9606,15 +9665,20 @@ function red(args, context) {
   const lock = `${RUNS}/red-lock_${env}.md`;
   return withMutex(run, () => {
     if (has(run, lock)) throw new Refusal2(`${lock} already exists: the red commit of this entry is made`);
+    const locked = () => {
+      write(run, lock, tests.map((path2) => `${path2}
+`).join(""));
+      return `locked ${tests.join(", ")} in ${lock}`;
+    };
+    if (!commits) return `commits are off: nothing committed
+${locked()}`;
     const result = commitPaths(run, paths, subject(entry, "red"));
     if (result.error) throw new Refusal2(`the red commit was rejected; fix it and call red again:
 ${result.error}`);
     if (!result.sha) throw new Refusal2("nothing to commit: none of the listed paths changed");
     ops(run, "batch:red");
-    write(run, lock, tests.map((path2) => `${path2}
-`).join(""));
     return `batch red ${result.sha}
-locked ${tests.join(", ")} in ${lock}`;
+${locked()}`;
   });
 }
 function main2(argv, context) {

@@ -36,7 +36,7 @@ The words of the orchestrator's prompt select a mode, whose rules live in a mode
 
 {{include:status-block}}
 
-Your `Problems` line also carries each `Disputed test`, `Needs UI evidence`, `Criterion C<n> uncovered (<outcome>) — <why>` (the `(<outcome>)` only when one outcome of the criterion is uncovered) and `Handed on:` entry of your report, and each `Design deviation: <screen · state> — <one line>` you list under `Issues`.
+Your `Problems` line also carries each `Disputed test`, `Needs UI evidence`, `Criterion C<n> uncovered (<outcome>) — <why>` (the `(<outcome>)` only when one outcome of the criterion is uncovered) and `Handed on:` entry of your report, and each `Design deviation: <screen · state> — <one line>` you list under `Issues`. Write each `Needs UI evidence` and `Criterion C<n> uncovered` still open under `Issues` of the report too: the orchestrator engine reads the report, not the reply.
 
 ```markdown
 Status: {in progress | done | blocked}

@@ -796,3 +796,294 @@ describe('red', () => {
 		assert.equal(existsSync(join(run.root, LOCK)), false);
 	});
 });
+
+const webEntry = () => backendEntry({ env: 'web' });
+const stagedIn = (run) => git(run.root, 'diff', '--cached', '--name-only');
+const fixReport = (issues = 'None') => cycleReport({ created: ['None'], issues }).replace('- Modified: None', `- Modified: ${PRODUCTION}`);
+
+function launchText(run, result, role = 'developer') {
+	return read(run.root, launchOf(result, role).file);
+}
+
+function finishCycle(run, launch, overrides = {}) {
+	commitRed(run);
+	write(run.root, PRODUCTION, 'export const total = 1;\n');
+	write(run.root, reportOf(run, launch), cycleReport(overrides));
+}
+
+function fixStarted() {
+	const { run } = changesRequested();
+	write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n');
+	const launch = launchOf(okNext(run), 'developer');
+	write(run.root, PRODUCTION, 'export const total = 2;\n');
+	return { run, launch };
+}
+
+describe('red after a rejected commit', () => {
+	test('should leave nothing staged so the next environment commits only its own paths', () => {
+		const run = createRun({ plan: planOf({ envs: [backendEntry(), webEntry()] }), environments: ['backend', 'web'] });
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, RED_FILE, 'export const red = 1;\n');
+		write(run.root, WEB_FILE, 'export const total = 1;\n');
+		write(run.root, 'apps/web/src/total.test.ts', 'export const red = 1;\n');
+		installHook(run, "if git diff --cached --name-only | grep -q '^apps/api/'; then exit 1; fi");
+
+		const rejected = red(run, ...RED_ARGS);
+		const staged = stagedIn(run);
+		const web = red(run, 'web', '--contract', WEB_FILE, '--red', 'apps/web/src/total.test.ts');
+
+		assert.equal(rejected.code, 1);
+		assert.equal(staged, '');
+		assert.equal(web.code, 0, web.stderr);
+		assert.deepEqual(committedIn(run), ['apps/web/src/total.test.ts', WEB_FILE]);
+	});
+});
+
+describe('an environment whose path is the repository root', () => {
+	const rooted = (binding) => {
+		binding.environments.find((entry) => entry.id === 'backend').paths = ['./'];
+		binding.tests.unit.files.push('src/**/*.test.ts');
+	};
+
+	test('should make the red commit when the paths lie anywhere in the repository', () => {
+		const run = createRun({ binding: rooted });
+		write(run.root, 'src/total.ts', 'export const total = 1;\n');
+		write(run.root, 'src/total.test.ts', 'export const red = 1;\n');
+
+		const result = red(run, 'backend', '--contract', 'src/total.ts', '--red', 'src/total.test.ts');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(committedIn(run), ['src/total.test.ts', 'src/total.ts']);
+	});
+
+	test('should review a file in it and leave a file of a narrower environment to that one', () => {
+		const { run, base } = panelRun({ files: ['src/total.ts', WEB_FILE], binding: rooted });
+
+		const result = panel(run, 'none', 1, base);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(
+			launchesOf(result.stdout)
+				.map((launch) => reportOf(run, launch))
+				.sort(),
+			['.agent-runs/review_none_r1_reviewer_backend.md', '.agent-runs/review_none_r1_reviewer_web.md'],
+		);
+	});
+});
+
+describe('an environment touched with no digest', () => {
+	test('should launch no reviewer for it when the diff touches a harness file outside the plan', () => {
+		const { run, base } = panelRun({
+			files: [PRODUCTION, '.agent-factory/bin/x.mjs'],
+			binding: (binding) => {
+				binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
+			},
+		});
+
+		const result = panel(run, 'none', 1, base);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(
+			launchesOf(result.stdout).map((launch) => reportOf(run, launch)),
+			['.agent-runs/review_none_r1_reviewer_backend.md'],
+		);
+	});
+});
+
+describe('red of a run with commits off', () => {
+	test('should hand the developer a red op that commits nothing when the run has --no-pr', () => {
+		const run = createRun();
+
+		const result = orchestrate(run, 'next', '--modes', run.modes, '--no-pr');
+
+		assert.match(launchText(run, result), /^Red op: .* red backend --no-commit /m);
+	});
+
+	test('should hand the developer a committing red op when local commits are ordered', () => {
+		const run = createRun();
+
+		const result = orchestrate(run, 'next', '--modes', run.modes, '--no-pr', '--commit');
+
+		assert.doesNotMatch(launchText(run, result), /--no-commit/);
+	});
+
+	test('should write the lock and commit nothing when red runs with --no-commit', () => {
+		const run = redRun();
+		const head = git(run.root, 'rev-parse', 'HEAD');
+
+		const result = red(run, 'backend', '--no-commit', '--contract', PRODUCTION, '--red', RED_FILE);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
+		assert.equal(stagedIn(run), '');
+		assert.deepEqual(read(run.root, LOCK).split('\n').filter(Boolean), [RED_FILE]);
+		assert.equal(
+			metricsOf(run).some((line) => line.startsWith('batch red')),
+			false,
+		);
+	});
+});
+
+describe('known gaps of the panel', () => {
+	test('should give the reviewer each gap a developer report names under Issues', () => {
+		const { run, launch } = startCycle();
+		finishCycle(run, launch, { issues: '- apps/api/src/orders/total.ts:1 — retry path unguarded' });
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+
+		const result = okNext(run);
+
+		assert.match(launchText(run, result, 'reviewer'), /^Known gaps:\n- apps\/api\/src\/orders\/total\.ts:1 — retry path unguarded$/m);
+	});
+});
+
+describe('owed items of a developer report', () => {
+	const owed = ['Needs UI evidence: order-total — empty', 'Criterion C2 uncovered (failure) — no harness for it'];
+	for (const item of owed) {
+		test(`should continue the developer once before verifying when the cycle report names "${item.split(':')[0]}"`, () => {
+			const { run, launch } = startCycle();
+			finishCycle(run, launch, { issues: `- ${item}` });
+
+			const continued = okNext(run);
+
+			assert.deepEqual(rolesOf(continued.stdout), ['developer']);
+			assert.ok(launchText(run, continued).includes(item), launchText(run, continued));
+			assert.match(launchText(run, continued), /^Start: close$/m);
+			write(run.root, reportOf(run, launchOf(continued, 'developer')), fixReport(`- ${item}`));
+			assert.deepEqual(rolesOf(okNext(run).stdout), ['verify-runner']);
+		});
+	}
+
+	test('should continue the fix developer before the verification when its report owes a capture', () => {
+		const { run, launch } = fixStarted();
+		write(run.root, reportOf(run, launch), fixReport('- Needs UI evidence: order-total — empty'));
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+		assert.match(launchText(run, result), /Needs UI evidence: order-total — empty/);
+	});
+});
+
+describe('a final run of a fix round', () => {
+	const PASSING = 'apps/api/integration/list.test.ts';
+	const FAILING = 'apps/api/integration/total.test.ts';
+	const integration = (binding) => {
+		binding.tests.kinds = [
+			{
+				id: 'integration',
+				environment: 'backend',
+				files: ['apps/api/integration/**/*.test.ts'],
+				skill: 'api-handlers',
+				run: 'pnpm vitest run <file>',
+				captures: false,
+				in_session: false,
+			},
+		];
+	};
+
+	function finalReport(run, launch) {
+		const command = `pnpm vitest run ${PASSING} ${FAILING}`;
+		write(
+			run.root,
+			reportOf(run, launch),
+			`Status: done\n\n### Commands\n| Command | Result | Output tail |\n|---|---|---|\n| \`${command}\` | FAIL | see below |\n\n#### \`${command}\`\n\`\`\`text\n ✓ integration/list.test.ts > lists\n FAIL  integration/total.test.ts > totals\n\`\`\`\n`,
+		);
+	}
+
+	test('should re-run only the failed files and hand the still red run to the re-review', () => {
+		const { run } = reviewed([finding('CRITICAL')], { binding: integration });
+		const verifier = launchOf({ stdout: okNext(run).stdout, all: '' }, 'finding-verifier');
+		write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+		okNext(run);
+		write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n');
+		const fix = launchOf(okNext(run), 'developer');
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		write(run.root, PASSING, 'export const list = 1;\n');
+		write(run.root, FAILING, 'export const total = 1;\n');
+		write(run.root, reportOf(run, fix), fixReport());
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+		okNext(run);
+		write(run.root, '.agent-runs/answer_run_fix1.md', `${PASSING}\n${FAILING}\n`);
+		finalReport(run, launchOf(okNext(run), 'verify-runner'));
+		const tests = launchOf(okNext(run), 'developer');
+		write(run.root, reportOf(run, tests), fixReport());
+
+		const rerun = okNext(run);
+		const text = launchText(run, rerun, 'verify-runner');
+		finalReport(run, launchOf(rerun, 'verify-runner'));
+		const review = okNext(run);
+
+		assert.match(text, /^Files:\n- apps\/api\/integration\/total\.test\.ts$/m);
+		assert.doesNotMatch(text, /^- apps\/api\/integration\/list\.test\.ts\nFiles|^Files:\n- apps\/api\/integration\/list/m);
+		assert.match(launchText(run, review, 'reviewer'), /^- Final run still red: pnpm vitest run .*verify_none_r1_final2\.md/m);
+	});
+});
+
+describe('the files of a developer report', () => {
+	const unparsed = [
+		['a brace glob', 'apps/api/src/orders/{total,tax}.ts'],
+		['prose', 'apps/api/src/orders/total.ts and the other one'],
+	];
+	for (const [name, entry] of unparsed) {
+		test(`should refuse naming the report and commit nothing when it lists ${name}`, () => {
+			const { run, launch } = startCycle();
+			finishCycle(run, launch, { created: [entry] });
+			const head = git(run.root, 'rev-parse', 'HEAD');
+
+			const result = next(run);
+
+			assert.equal(result.code, 1);
+			assert.ok(result.stderr.includes(reportOf(run, launch)), result.stderr);
+			assert.match(result.stderr, /apps\/api\/src\/orders/);
+			assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
+		});
+	}
+});
+
+describe('next: what a later step reads', () => {
+	test('should list the reports of earlier entries in the cycle launch of a later entry', () => {
+		const plan = planOf();
+		plan.entries.push({ ...plan.entries[0], id: 'EVAL-2', title: 'Order tax', summary: 'order tax' });
+		const { run, launch } = startCycle({ plan });
+		const report = reportOf(run, launch);
+		finishCycle(run, launch);
+
+		const result = okNext(run);
+
+		assert.ok(
+			launchText(run, result).includes(`Reports of earlier entries (read their ### New symbols rows):\n- ${report}`),
+			launchText(run, result),
+		);
+	});
+
+	function resultOf(options, arrange) {
+		const { run } = reviewed([], options);
+		arrange(run);
+		write(run.root, '.agent-runs/summary_none.md', '## Summary\n**What:** order total\n');
+		okNext(run);
+		return read(run.root, '.agent-runs/result_none.md');
+	}
+
+	test('should put a what-change doubt before the plan of the result', () => {
+		const text = resultOf(undefined, (run) => {
+			write(run.root, '.agent-runs/entry_q1.md', '### Doubt: the total (what-change)\n');
+			appendMetrics(run, 'doubt q1');
+		});
+
+		assert.ok(text.indexOf('the total (what-change)') >= 0, text);
+		assert.ok(text.indexOf('the total (what-change)') < text.indexOf('## Plan'), text);
+	});
+
+	test('should head the rollback section of the result with the title of the binding', () => {
+		const text = resultOf(
+			{
+				binding: (binding) => {
+					binding.reports.sections.rollback = 'Way back';
+				},
+			},
+			(run) => write(run.root, '.agent-runs/revert_none.md', 'Status: done\n\n### Rollback\nRevert the commit.\n'),
+		);
+
+		assert.match(text, /^## Way back\n\nRevert the commit\.$/m);
+	});
+});
