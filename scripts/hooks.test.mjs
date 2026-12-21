@@ -3255,6 +3255,30 @@ test('require-verify-wrapper Repro F11 F12 F13 should accept only plain characte
 	}
 });
 
+test('require-verify-wrapper Repro F14 should refuse any command carrying an unquoted heredoc operator and keep the other cases', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify gate -- pnpm test <<EOF\n$(pnpm test)\nEOF`,
+		'cat <<EOF\n$(pnpm test)\nEOF',
+		"bash <<'EOF'\npnpm test\nEOF",
+		"bash <<< 'pnpm test'",
+		'cat <<-EOF\nx\nEOF',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.match(result.stderr, /file tool/, 'the message names the file tool');
+	}
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify gate -- pnpm test`,
+		'pnpm --filter api exec vitest run apps/api/src/a.test.ts',
+		"echo 'a <<EOF b'",
+		'git status',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
 test('require-verify-wrapper names the scoped unit run shape when it refuses a command that looks like one', () => {
 	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
 	const result = runWrapper('pnpm --filter api test', directory, {});
