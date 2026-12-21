@@ -35,8 +35,8 @@ function refusal(text, binding) {
 	if (text.includes('<<')) {
 		return `Blocked: a heredoc or here-string (<<, <<-, <<<) can hide a command from the wrapper check. The verify-runner writes its report through the file tool, never through a heredoc. Run the exact declared command through the wrapper: ${WRAPPER_SHAPE}`;
 	}
-	if (text.includes('\\\n')) {
-		return `Blocked: a backslash followed by a newline can hide a command from the wrapper check. Write the declared command on one line through the wrapper: ${WRAPPER_SHAPE}`;
+	if (/[$`{}\\]/.test(text)) {
+		return `Blocked: a dollar sign, a backtick, a brace or a backslash (quoted or not) can hide a command from the wrapper check. Write the declared command plain, on one line, through the wrapper: ${WRAPPER_SHAPE}`;
 	}
 	const templates = declaredTemplates(binding, 'any');
 	const soloRuns = soloRunTemplates(binding);

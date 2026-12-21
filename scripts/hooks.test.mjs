@@ -3001,6 +3001,7 @@ test('danger-guard stays silent on a run-state verify call whose inner command i
 
 const WRAPPER_HOOK = 'require-verify-wrapper.sh';
 const WRAPPER_RUN_STATE = 'node .agent-factory/bin/run-state.mjs';
+const WRAPPER_SHAPE_TEXT = `${WRAPPER_RUN_STATE} verify <gate|final> -- <command>`;
 
 function wrapperProject(overrides = {}) {
 	const directory = realpathSync(mkdtempSync(join(guardTmp, 'wrapper-project-')));
@@ -3288,6 +3289,43 @@ test('require-verify-wrapper Repro F17 should refuse any command carrying a back
 		assert.match(result.stderr, /one line/, 'the message asks for one line');
 	}
 	for (const command of [`${WRAPPER_RUN_STATE} verify gate -- pnpm test`, 'pnpm --filter api exec vitest run apps/api/src/a.test.ts', 'git status']) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper Repro F20 should refuse any command carrying a shell expansion character and keep the plain cases', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	for (const command of [
+		"pnpm $'test'",
+		'c=test; pnpm $c',
+		'pnpm "$(echo test)"',
+		'pnpm {test,}',
+		'pnpm te\\st',
+		"pnpm t''est",
+		'pnpm "te"st',
+		'eval pnpm test',
+		'env pnpm test',
+		'command pnpm test',
+		'exec pnpm test',
+		'echo `pnpm test`',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+	}
+	for (const command of ['pnpm $c', 'echo {a}', 'echo a\\b']) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.match(result.stderr, /plain, on one line/, 'the message names the plain wrapper shape');
+		assert.ok(result.stderr.includes(WRAPPER_SHAPE_TEXT), result.stderr);
+	}
+	for (const command of [
+		`${WRAPPER_RUN_STATE} verify gate -- pnpm test`,
+		'pnpm --filter api exec vitest run apps/api/src/a.test.ts',
+		'git status',
+		"git grep --untracked -n -I 'not implemented:' -- scripts",
+		'for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do docker info >/dev/null 2>&1 && break; sleep 1; done',
+	]) {
 		const result = runWrapper(command, directory, {});
 		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
 	}

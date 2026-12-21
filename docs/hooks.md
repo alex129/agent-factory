@@ -97,7 +97,7 @@ The verify-runner's fence for the verified green. A Bash command that matches a 
 
 Any command carrying a heredoc operator (`<<`, `<<-`, `<<<`) is refused, checked on the raw command: the verify-runner writes its report through the file tool.
 
-Any command whose raw text holds a backslash immediately followed by a newline (quoted or not) is refused too: write the declared command on one line through the wrapper.
+Any command whose raw text holds a `$`, a backtick, a `{`, a `}` or a backslash (quoted or not, a backslash-newline included) is refused too: write the declared command plain, on one line, through the wrapper.
 
 ### `require-report`
 
