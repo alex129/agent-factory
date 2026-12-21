@@ -2929,7 +2929,7 @@ test('danger-guard stays silent on the read-only and work-branch shapes the new 
 test('danger-guard never matches git-push-protected when the binding names no base or main branch', () => {
 	const commands = [`git push origin ${GUARD_BASE}`, 'git push origin main', 'git push', 'git push origin HEAD', 'git push --all'];
 	for (const [label, branches] of [
-		['binding without ci branches', {}],
+		['binding without ci branches', { base_branch: undefined, main_branch: undefined }],
 		['no binding file', null],
 	]) {
 		const directory = guardProject('main', branches);

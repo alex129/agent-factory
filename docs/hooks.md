@@ -2,7 +2,9 @@
 
 Hooks are what make the roles' limits real: a prompt asks an agent to stay in its lane, a hook refuses the tool call when it does not. The core hooks live in [`hooks/`](../hooks) and are wired from [`roles.yaml`](../roles.yaml); the build writes them into `.claude/settings.json` (Claude Code) and into the dispatcher `.codex/hooks/dispatch.sh` (Codex). The guards refuse a call with exit code `2` and a `Blocked: …` message that tells the agent what to do instead (on Claude Code, `danger-guard` answers with a permission decision instead).
 
-Most hooks need `bash` and `jq`; those that inspect a write or a command block it when `jq` (or `node`, for the ones written in Node) is missing, instead of letting it through. The hooks that read project facts read the generated `.agent-factory/binding.json`.
+Most hooks need `bash` and `jq`; those that inspect a write or a command block it when `jq` (or `node`, for the ones written in Node) is missing or when they crash, instead of letting it through. `danger-guard` does the same: with `node` missing it exits 2 with `Blocked: node is not available…`, and on a crash (malformed input included) or an exit status other than 0 or 2 it exits 2 with `danger-guard could not inspect the command: …`. The hooks that read project facts read the generated `.agent-factory/binding.json`.
+
+`.claude/settings.json` also carries `permissions.deny` rules (Claude Code only; Codex gets none): edits of the generated copies, reads of the `.env` files and the forge's merge tool (see [Configuration › `permissions`](configuration.md#permissions)).
 
 ## Which hooks run where
 
@@ -20,6 +22,7 @@ Most hooks need `bash` and `jq`; those that inspect a write or a command block i
 | `block-test-writes` | before a tool call | `developer` |
 | `block-convention-writes` | before a tool call | `developer` |
 | `require-run-record` | before a tool call | `developer` |
+| `require-verify-wrapper` | before a tool call | `verify-runner` |
 
 ## What each hook blocks, and why
 
@@ -41,8 +44,12 @@ Irreversible shell commands. It unwraps the command (quotes, `bash -c`, chained 
 | `prisma-reset` | `prisma migrate reset`, `prisma db push --force-reset` or `--accept-data-loss` | Drops and recreates the database |
 | `sql-drop` | `DROP DATABASE/SCHEMA/TABLE` or `TRUNCATE` through `psql` / `mysql` | Drops or empties data |
 | `infra-destroy` | `terraform destroy`, removing Docker volumes, `docker compose down -v` | Destroys infrastructure or data volumes |
+| `pr-merge` | `gh pr merge`, `glab mr merge`, a `gh api` call that PUTs `…/merge` or `…/auto_merge`, or a GraphQL `mergePullRequest` / `enablePullRequestAutoMerge` | Publishes the change to its base branch; a read of the merge state is not matched |
+| `git-push-protected` | `git push` to the `ci.base_branch` or `ci.main_branch` of the binding (by destination ref, `--all`, `--mirror`, or no refspec or `HEAD` while on one of them) | Bypasses the pull request; with no branches in the binding it never matches |
+| `git-commit-amend` | `git commit --amend` | Rewrites a commit that may be pushed |
+| `git-stash-drop` | `git stash drop` and `git stash clear` | Deletes stashed work with no undo |
 
-Each message names a safe alternative. `recursive-delete-unprovable` and `cd-with-redirection` are always denied. On Claude Code the others ask for confirmation in an attended session and are denied in an unattended one (a cloud session without a person watching). On Codex, whose hooks can only deny, they are denied with a message telling the agent to ask the person in chat to run the command. When a command is denied, the leader records a Doubt and continues without it.
+A command run through `run-state.mjs verify <gate|final> -- <command>` is matched on its inner command. Each message names a safe alternative. `recursive-delete-unprovable` and `cd-with-redirection` are always denied. On Claude Code the others ask for confirmation in an attended session and are denied in an unattended one (a cloud session without a person watching). On Codex, whose hooks can only deny, they are denied with a message telling the agent to ask the person in chat to run the command. When a command is denied, the leader records a Doubt and continues without it.
 
 ### `block-source-writes <role>`
 
@@ -84,6 +91,10 @@ With a current record the hook exits 0 and delegates nothing. Without one it run
 
 Accepted limits: in Claude Code a built-in general-purpose sub-agent has no role hooks (the leader's rules forbid launching it); the Bash fence does not see writes by `node -e`, `python -c` or `perl -pi`, nor Bash writes outside the code roots. It lets the call through when `node` or `.agent-factory/bin/run-state.mjs` is missing.
 
+### `require-verify-wrapper`
+
+The verify-runner's fence for the verified green. A Bash command that matches a check or kind `run` template the binding declares (`environments[].checks`, `tests.kinds[].checks` and `.run` of `.agent-factory/binding.json`, each `<...>` placeholder matching any text), or one of the verification patterns of `block-verification`, and is not a `node .agent-factory/bin/run-state.mjs verify <gate|final> -- <command>` call, exits 2 with `Blocked: …` naming that shape. A wrapped call whose inner command matches no declared template is refused too, so `verify gate -- true` records nothing. The wrapper records each command's outcome against the worktree tree in the run record, and `run-state.mjs end=approved` refuses unless the current tree has a gate PASS for every command with a gate line (a failure of a file the block did not change is accepted with `verify-accept`). It blocks when `node` is missing or the call cannot be read.
+
 ### `require-report`
 
 A sub-agent handback that does not follow the reply contract: the first line must be `<done|blocked|intent|APPROVED|CHANGES_REQUESTED> -> <path>`, the path a `.md` report under `.agent-runs/` that exists and is no longer `Status: in progress`, and the message at most five lines. This keeps the leader reading reports, not chat.
@@ -99,6 +110,10 @@ It lets the stop through when `stop_hook_active` is true, when the metrics file 
 ### `record-agent-session` and `start-otel-receiver`
 
 They block nothing. `record-agent-session` records the session for the token metrics, and only while `.agent-runs/tokens.md` exists. `start-otel-receiver` starts the local OpenTelemetry receiver (`.agent-factory/bin/otel-receiver.mjs`) in the background when it is not already answering. Both exit quietly when `node` is missing.
+
+## Accepted limits
+
+Claude Code Project threads and multi-repository cloud sessions do not load the repository's `.claude/settings.json`, so neither the hooks nor the `permissions.deny` rules apply there. No canary checks for it: run the harness in sessions that load the repository's settings.
 
 ## Project hooks
 

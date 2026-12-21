@@ -38,6 +38,7 @@ The binding holds every fact of the project that the generic flow reads. The bui
 | `reports` | mapping | yes | Language, section titles, fixed sentences and templates of the final result and the pull request (`templates.doubt` is required and must be a string; other keys are free); the defaults come from `defaults.yaml`, see Defaults and retired keys |
 | `telemetry` | mapping | yes | `receiver_id`, `events_log` (literal strings) |
 | `hooks` | mapping (strict) | no | See [`hooks`](#hooks) |
+| `permissions` | mapping | no | See [`permissions`](#permissions) |
 | `harness` | mapping | no | `docs: {path, read_in_full}`: the docs of the built-in `harness` environment |
 | `role_skills` | mapping of list of string | no | Project skills per role, merged after the role's process skills (`developer` for the builder; `update` moves the old `implementer` and `test-writer` keys there) |
 | `role_batch_skills` | mapping of mapping of list of string | no | Project skills per role and batch type (`deliverer.deliver`, `revert-planner.assess`, `developer.artifact`; `update` moves the old `implementer` and `test-writer` keys to `developer`, merging per batch type) |
@@ -121,6 +122,10 @@ Optional and strict. Each value lists hook names; each name is the script `harne
 | `roles` | Mapping of role → hook names, for that role only (`update` moves the old `implementer` and `test-writer` keys to `developer`) |
 
 A name that exists both in the core and in `harness/hooks/` fails the build.
+
+## `permissions`
+
+Optional. `deny` is a list of non-empty strings, each a Claude Code permission rule (for example `Read(secrets/**)`). The build appends them to the `permissions.deny` of `.claude/settings.json`, after the core list (edits of the generated copies, reads of `.env`, `.env.local` and `.env.*.local`) and before the forge rule: when `ci.forge` is GitHub (compared case-insensitively), `mcp__<ci.forge_connector>__merge_pull_request` is denied too. The key is omitted when the list is empty. Codex gets no deny rules.
 
 ## Keys the core reads beyond the schema
 

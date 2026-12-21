@@ -1,7 +1,7 @@
-## Unbreakable rules
+## Rules
 
-- NEVER comments or JSDoc in code
-- NEVER commit without an explicit order from the user
+- Write no comments or JSDoc in code: names and tests carry the intent, and a comment drifts from the code with nothing checking it.
+- Commit only on an explicit order from the user, because a commit is shared history that is hard to take back.
 
 ## Simplicity
 
@@ -23,4 +23,4 @@ Sub-agents read on demand:
 
 ## Agent harness
 
-This agent configuration is generated from `harness/` (+ `.agents/skills/`). NEVER edit `.claude/`, `.codex/`, `CLAUDE.md` or `AGENTS.md` by hand: they are generated artefacts.
+This agent configuration is generated from `harness/` (+ `.agents/skills/`). Do not edit `.claude/`, `.codex/`, `CLAUDE.md` or `AGENTS.md` by hand: `agent-factory build` generates them and denies the Edit tool on them, so change their sources instead.

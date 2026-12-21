@@ -968,8 +968,17 @@ function readSettingsPermissionsAllow(claude) {
 	return allow;
 }
 
-function readSettingsPermissionsDeny() {
-	return [];
+function readSettingsPermissionsDeny(claude) {
+	const deny = claude.permissions_deny ?? [];
+	if (!Array.isArray(deny) || deny.some((rule) => typeof rule !== 'string' || rule.trim() === '')) {
+		throw new Error('.agent-factory/core/providers/claude.yaml `permissions_deny` must be a list of permission rules');
+	}
+	return deny;
+}
+
+function settingsPermissionsDeny(claude, binding) {
+	const forgeRule = binding.ci.forge.toLowerCase() === 'github' ? [`mcp__${binding.ci.forge_connector}__merge_pull_request`] : [];
+	return [...readSettingsPermissionsDeny(claude), ...(binding.permissions?.deny ?? []), ...forgeRule];
 }
 
 function withStopHooks(events, stopHooks, claude) {
@@ -977,11 +986,11 @@ function withStopHooks(events, stopHooks, claude) {
 	return { ...events, [SETTINGS_STOP_EVENT]: [...(events[SETTINGS_STOP_EVENT] ?? []), { hooks: commandHooks(stopHooks, claude) }] };
 }
 
-function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, handbackHooks = [], startHooks, stopHooks = [] }, claude) {
+function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, handbackHooks = [], startHooks, stopHooks = [] }, claude, binding) {
 	const preToolHooks = [...globalHooks, ...(neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
 	const env = readSettingsEnv(claude);
 	const allow = readSettingsPermissionsAllow(claude);
-	const deny = readSettingsPermissionsDeny(claude);
+	const deny = settingsPermissionsDeny(claude, binding);
 	const events = {
 		PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
 		...postToolHookEvent([...postHooks, ...sessionHooks], claude),
@@ -1041,7 +1050,7 @@ const CODEX_ROLE_DESCRIPTIONS = {
 	'finding-verifier':
 		'Read-only verifier of one review round: takes every finding the consolidation lists for verification, assumes each is false, traces the code and records CONFIRMED, REFUTED or UNPROVEN with a file:line reason; never edits code, never runs anything.',
 	'revert-planner':
-		'Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks.',
+		'Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Rollback section, in the report language of the project, the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks.',
 	deliverer:
 		"Delivers a block the leader has finished: runs deliver-pr from the commits to a watched pull request from the leader's result file, and hands back every failure that needs a code change. Writes only .agent-runs/; never edits code, tests or artifacts, never runs verification.",
 	explore:
@@ -1069,7 +1078,9 @@ function connectorsNote(binding) {
 	const connectors = [...(hasTracker ? [tracker.name] : []), ci.forge, ...binding.product.per_developer_connectors].join(', ');
 	const trackerNaming = hasTracker ? `the ${tracker.name} connector \`${tracker.connector}\` and ` : '';
 	const trackerIds = hasTracker ? `\`mcp__${tracker.connector}__…\`, ` : '';
-	return `Connect your own MCP connectors (${connectors}) in Codex — the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__…\`); ${perDeveloperConnectors(binding)} is configured per developer.`;
+	const perDeveloper =
+		binding.product.per_developer_connectors.length === 0 ? '' : `; ${perDeveloperConnectors(binding)} is configured per developer`;
+	return `Connect your own MCP connectors (${connectors}) in Codex — the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__…\`)${perDeveloper}.`;
 }
 
 function reviewPanelLensAppendix(role, binding) {
@@ -1442,6 +1453,7 @@ export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoR
 					stopHooks: readProjectStopHooks(neutral, repoRoot),
 				},
 				claude,
+				binding,
 			),
 			'utf8',
 		),
@@ -1493,6 +1505,7 @@ export function buildAgentFactoryBinding(binding) {
 			id: environment.id,
 			paths: environment.paths,
 			unit_projects: environment.tests.unit_projects,
+			checks: environment.checks,
 		})),
 		tests: {
 			unit: { files: binding.tests.unit.files, run_file: binding.tests.unit.run_file },
@@ -1503,12 +1516,18 @@ export function buildAgentFactoryBinding(binding) {
 				files: kind.files,
 				dir: kind.dir,
 				run: kind.run,
+				checks: kind.checks,
 				in_session: kind.in_session,
 				captures: kind.captures,
 			})),
 			verification: { package_typecheck: binding.tests.verification.package_typecheck },
 		},
-		ci: { lint_files: binding.ci.lint_files, format_files: binding.ci.format_files },
+		ci: {
+			base_branch: binding.ci.base_branch,
+			main_branch: binding.ci.main_branch,
+			lint_files: binding.ci.lint_files,
+			format_files: binding.ci.format_files,
+		},
 	};
 	return `${JSON.stringify(output, null, '\t')}\n`;
 }

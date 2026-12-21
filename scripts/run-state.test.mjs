@@ -1020,11 +1020,12 @@ describe('entry close ops', () => {
 
 	test('should refuse end=approved with an open Doubt and accept it when the Doubt closes in the same call', () => {
 		const lines = [...IMPLEMENTING, ROUND_END, 'doubt q1'];
-		const refused = project(lines);
+		const refused = approvable(lines);
+		const before = linesOf(refused);
 		assert.equal(run(refused, 'end=approved').code, 1);
-		assert.deepEqual(linesOf(refused), lines);
+		assert.deepEqual(linesOf(refused), before);
 
-		const accepted = project(lines);
+		const accepted = approvable(lines);
 		const result = run(accepted, 'close:q1:answered', 'end=approved');
 
 		assert.equal(result.code, 0);

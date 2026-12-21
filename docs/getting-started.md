@@ -81,6 +81,24 @@ The `leader` creates the task branch, plans the batches, runs the test-first cyc
 | `--no-pr` | Stop at the final result: commits only when you ask, no push, no pull request |
 | `--all` | On an epic of independent sub-issues, implement the whole epic in one block and one pull request instead of listing the sub-issues |
 
+## Running locally
+
+Run the agent in Claude Code's sandbox, so a command the hooks do not foresee is still confined. In your user settings (`~/.claude/settings.json`, never the repository's):
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": false,
+    "credentials": { "envVars": { "deny": ["GITHUB_TOKEN", "NPM_TOKEN"] } }
+  }
+}
+```
+
+List in `credentials.envVars` the variables your shell holds that no command of the run needs. On Linux and WSL2 the sandbox needs `bubblewrap` and `socat` installed.
+
 ## 7. Keep it up to date
 
 ```bash

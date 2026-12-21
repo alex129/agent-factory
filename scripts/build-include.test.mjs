@@ -1147,7 +1147,7 @@ describe('continue-agent token', () => {
 				if (body.includes(token)) problems.push(`${label} leader keeps the ${token} token`);
 			if (!body.includes('developer')) problems.push(`${label} leader does not name the developer`);
 			for (const retired of ['implementer', 'test-writer']) if (body.includes(retired)) problems.push(`${label} leader still names the ${retired}`);
-			if (!body.includes(`NEVER end your turn to wait for a sub-agent: every launch is ${foregroundLaunch},`))
+			if (!body.includes(`Do not end your turn to wait for a sub-agent: every launch is ${foregroundLaunch},`))
 				problems.push(`${label} leader does not render its foreground launch`);
 		}
 		assert.deepEqual(problems, []);
@@ -1726,7 +1726,7 @@ describe('batch skills in the generated harness', () => {
 
 describe('agent-factory binding', () => {
 	const BINDING_PATH = '.agent-factory/binding.json';
-	const KIND_KEYS = ['id', 'files', 'dir', 'run', 'in_session', 'captures'];
+	const KIND_KEYS = ['id', 'files', 'dir', 'run', 'checks', 'in_session', 'captures'];
 
 	function projectYaml() {
 		return parseYaml(readFileSync(join(FIXTURE_ROOT, 'harness', 'project.yaml'), 'utf8'));
@@ -1749,9 +1749,13 @@ describe('agent-factory binding', () => {
 		assert.deepEqual(Object.keys(written.tests).sort(), ['kinds', 'support', 'ui_evidence_dir', 'unit', 'verification']);
 		assert.deepEqual(Object.keys(written.tests.unit).sort(), ['files', 'run_file']);
 		assert.deepEqual(Object.keys(written.tests.verification), ['package_typecheck']);
-		assert.deepEqual(Object.keys(written.ci).sort(), ['format_files', 'lint_files']);
+		assert.deepEqual(Object.keys(written.ci).sort(), ['base_branch', 'format_files', 'lint_files', 'main_branch']);
 		for (const environment of written.environments) {
-			assert.deepEqual(Object.keys(environment).sort(), ['id', 'paths', 'unit_projects']);
+			assert.ok(
+				Object.keys(environment).every((key) => ['id', 'paths', 'unit_projects', 'checks'].includes(key)),
+				`environment ${environment.id} keys ${Object.keys(environment)}`,
+			);
+			for (const key of ['id', 'paths', 'unit_projects']) assert.ok(Object.hasOwn(environment, key), `environment ${environment.id} has ${key}`);
 		}
 		for (const kind of written.tests.kinds) {
 			assert.ok(
@@ -1774,13 +1778,19 @@ describe('agent-factory binding', () => {
 		assert.equal(written.tests.verification.package_typecheck, yaml.tests.verification.package_typecheck);
 		assert.equal(written.ci.lint_files, yaml.ci.lint_files);
 		assert.equal(written.ci.format_files, yaml.ci.format_files);
+		assert.equal(written.ci.base_branch, yaml.ci.base_branch);
+		assert.equal(written.ci.main_branch, yaml.ci.main_branch);
 		assert.deepEqual(
-			written.environments,
+			written.environments.map(({ checks: _checks, ...environment }) => environment),
 			yaml.environments.map((environment) => ({ id: environment.id, paths: environment.paths, unit_projects: environment.tests.unit_projects })),
 		);
 		assert.deepEqual(
-			written.tests.kinds.map((kind) => [kind.id, kind.files, kind.dir, kind.run, kind.in_session, kind.captures]),
-			yaml.tests.kinds.map((kind) => [kind.id, kind.files, kind.dir, kind.run, kind.in_session, kind.captures]),
+			written.environments.map((environment) => environment.checks !== undefined),
+			yaml.environments.map((environment) => environment.checks !== undefined),
+		);
+		assert.deepEqual(
+			written.tests.kinds.map((kind) => [kind.id, kind.files, kind.dir, kind.run, kind.checks, kind.in_session, kind.captures]),
+			yaml.tests.kinds.map((kind) => [kind.id, kind.files, kind.dir, kind.run, kind.checks, kind.in_session, kind.captures]),
 		);
 	});
 

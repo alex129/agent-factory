@@ -88,10 +88,10 @@ Environment(s): <each with its path from the Step 0 table, or harness sources>
 {{project-if:graph}} <the Step 0 findings for these environments: file paths, dependency edges, proven absences, each with its graphify command; or "N/A — graph unavailable, fallback stated">
 {{project-unless:graph}} <the Step 0 findings for these environments: file paths and dependents, each with its Grep pattern and scope>
 Do not read environment README, architecture or conventions docs or skills: this research is product-focused.
-1. Locate the surfaces the work touches: endpoints and the files behind them (backend), screens and their components (web/mobile), contracts, enums and error codes (shared).
+1. Locate the surfaces the work touches: entry points and the files behind them, screens and their components, contracts, enums and error codes.
 2. Describe in user terms what the product does today in that area.
 3. List integration points the work will touch or must not break.
-4. Enumerate edge cases visible in current behaviour: null/empty states, permissions, concurrency, i18n, offline (mobile).
+4. Enumerate edge cases visible in current behaviour: null/empty states, permissions, concurrency, i18n, offline.
 5. For each side effect the work adds (a write, a charge, an event, an external call): what happens when it fails halfway or runs twice (retry, redelivery), and how it stays at most once when it must.
 
 Return EXACTLY these sections (markdown, cite file paths everywhere):
@@ -148,7 +148,7 @@ change: <slug>
 status: exploring | ready
 date: YYYY-MM-DD
 size: S | M | L
-environments: [shared, backend, web, mobile]  # only the affected ones
+environments: [<environment id>, <environment id>]  # only the affected ones, ids of the Environment Config table
 ---
 
 # Exploration: <title>
