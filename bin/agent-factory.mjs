@@ -15,6 +15,7 @@ import {
 } from '../scripts/build.mjs';
 import { runChecks } from '../scripts/check.mjs';
 import { dropDeclaredHooks, loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
+import { cleanupOldHarness } from './harness-cleanup.mjs';
 import { applyInitAnswers, askInitAnswers, createPrompter, defaultInitAnswers } from './init-answers.mjs';
 import { detectProject } from './project-detection.mjs';
 import { createReporter } from './reporter.mjs';
@@ -292,6 +293,8 @@ export async function init({
 	if (existsSync(path.join(projectRoot, BINDING_FILE))) {
 		const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot), { tag: 'write' });
 		reportMoves(reporter, moved, setAside);
+		const cleanup = await reporter.step('Cleaning up the old harness', async () => cleanupOldHarness({ projectRoot }), { tag: 'write' });
+		for (const line of [...cleanup.done, ...cleanup.toDecide]) reporter.log(line);
 	}
 	await update({ projectRoot, from, version, reporter });
 	const kept = await reporter.step('Setting aside the previous files', async () => keepPreviousFiles(projectRoot), { tag: 'write' });
