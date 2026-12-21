@@ -352,7 +352,7 @@ reports:
   none: None
   templates:
     rollback: |-
-      **Level: none** — the fixture has no migrations
+      **Level: none** — no migrations
 
       Rollback procedure: revert the commit.
     summary: |-

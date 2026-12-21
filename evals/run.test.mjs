@@ -2141,10 +2141,21 @@ describe('prepareRun', () => {
 	test('should list every case, C6 and C7 with kind setup and the rest with kind task, in its matrix line when no --cases or --kinds is given', async () => {
 		const { bare, entries } = await prepareKinds();
 		const kindsByCase = Object.fromEntries(entries.map((entry) => [entry.case, entry.kind]));
-		assert.deepEqual(kindsByCase, { C1: 'task', C2: 'task', C3: 'task', C4: 'task', C5: 'task', C6: 'setup', C7: 'setup', C8: 'task', C9: 'task' });
+		assert.deepEqual(kindsByCase, {
+			C1: 'task',
+			C2: 'task',
+			C3: 'task',
+			C4: 'task',
+			C5: 'task',
+			C6: 'setup',
+			C7: 'setup',
+			C8: 'task',
+			C9: 'task',
+			C10: 'task',
+		});
 		for (const entry of entries) assert.deepEqual(Object.keys(entry).sort(), ['case', 'kind', 'rep']);
 		const { runId } = readPlan(bare);
-		for (const caseId of ['C6', 'C7', 'C8', 'C9']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
+		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
 
 	test('should list only C6 and C7 with kind setup in its matrix line when --kinds is setup', async () => {
@@ -2162,14 +2173,14 @@ describe('prepareRun', () => {
 		const { entries } = await prepareKinds('--kinds', 'task');
 		assert.deepEqual(
 			entries.map((entry) => entry.case),
-			['C1', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9'],
+			['C1', 'C10', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9'],
 		);
 		for (const entry of entries) assert.equal(entry.kind, 'task');
 	});
 
 	test('should list every case when --kinds names both kinds', async () => {
 		const { entries } = await prepareKinds('--kinds', 'task,setup');
-		assert.equal(entries.length, 9);
+		assert.equal(entries.length, 10);
 		assert.equal(entries.filter((entry) => entry.kind === 'setup').length, 2);
 	});
 
@@ -2547,6 +2558,30 @@ describe('gradeRun', () => {
 			() => withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: noop, onMain })),
 			/no stored results for baseline deadbeef0000-20260101000000/,
 		);
+	});
+
+	test('should grade against the stored results of a baseline run of another model when --baseline names it', async () => {
+		const bare = bareRepo();
+		const baselineId = newRunId();
+		const runId = newRunId();
+		const stored = {
+			rep: 1,
+			model: 'claude-opus-5-5',
+			pass: true,
+			graders: { hiddenTests: true },
+			timedOut: false,
+			tokens: 100,
+			timeMs: 7 * 60_000,
+			reviewRounds: 1,
+		};
+		stagePlan(bare, baselineId, [1], 'claude-opus-5-5');
+		pushToMain(bare, { [`results/${baselineId}/C1/rep-1/result.json`]: `${JSON.stringify(stored)}\n` });
+		pushRepBranch(bare, runId, 'C1', 1);
+		stagePlan(bare, runId, [1], 'claude-sonnet-5-5');
+		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop, onMain }));
+		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
+		assert.ok(summary.includes(`Baseline: ${baselineId}`));
+		assert.doesNotMatch(summary, /No baseline: no comparison/);
 	});
 
 	test('should reject a baseline without stored results before it installs or grades any rep when --baseline is given', async () => {
