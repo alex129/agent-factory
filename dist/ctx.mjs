@@ -7989,16 +7989,7 @@ function withProjectHooks(neutral, binding) {
   };
 }
 var REVIEW_PANEL_ROLES = ["reviewer", "reviewer-security", "design-reviewer", "finding-verifier"];
-var AGENT_ROLES = [
-  "leader",
-  "implementer",
-  "test-writer",
-  ...REVIEW_PANEL_ROLES,
-  "proposal-reviewer",
-  "revert-planner",
-  "deliverer",
-  "verify-runner"
-];
+var AGENT_ROLES = ["leader", "developer", ...REVIEW_PANEL_ROLES, "proposal-reviewer", "revert-planner", "deliverer", "verify-runner"];
 var CLAUDE_SKILLS_DIR = ".claude/skills";
 var CODEX_SKILLS_DIR = ".codex/skills";
 var CLAUDE_MODES_DIR = ".claude/agent-modes";
@@ -8231,7 +8222,7 @@ var ENVIRONMENT_CONFIG_HEADER = [
 var EMPTY_CELL = "\u2014";
 var SECURITY_LENS_ON = "yes";
 var BATCH_STRATEGIES_HEADER = [
-  "The green batches of each environment, framed by the entry's contract and red phases before them and its close phase after them when a close task is left (step 7):",
+  "The green batches of each environment are ordered steps of the entry's one `green-close` launch, after its `contract-red` launch and before its close work when a close task is left (step 7); `Parallel?` applies only across environments, never within one:",
   "",
   "| Env | Green batches | Strategy | Parallel? |",
   "|-----|---------|----------|-----------|"
@@ -8698,16 +8689,7 @@ function applyGitignore(current) {
   return `${base}
 ${block}`;
 }
-var CODEX_AGENT_ROLES = [
-  "implementer",
-  "test-writer",
-  ...REVIEW_PANEL_ROLES,
-  "proposal-reviewer",
-  "revert-planner",
-  "deliverer",
-  "explore",
-  "verify-runner"
-];
+var CODEX_AGENT_ROLES = ["developer", ...REVIEW_PANEL_ROLES, "proposal-reviewer", "revert-planner", "deliverer", "explore", "verify-runner"];
 var CODEX_MAIN_AGENT = "leader";
 var CODEX_SANDBOX_MODE = "workspace-write";
 var CODEX_READ_ONLY_SANDBOX_MODE = "read-only";
@@ -8718,9 +8700,8 @@ var CODEX_DISPATCH_COMMAND = 'bash "$(git rev-parse --show-toplevel)/.codex/hook
 var CODEX_DISPATCH_TIMEOUT = 30;
 var CODEX_EXECUTABLE_MODE = 493;
 var CODEX_ROLE_DESCRIPTIONS = {
-  leader: "Orchestrator. Reads the task, detects the environment, plans batches, delegates to implementer and reviewer, and never writes code directly.",
-  implementer: "Implements exactly one batch of tasks from the leader's context digest \u2014 a contract batch before the test-writer's red unit tests, or a green batch that makes them pass without ever editing them \u2014 and reports to .agent-runs/.",
-  "test-writer": "Writes the red unit tests of an entry before the implementer's green batches and its integration, e2e and UI evidence tests after them, with their support; writes fix-round Repro tests; runs what it writes and reports to .agent-runs/.",
+  leader: "Orchestrator. Reads the task, detects the environment, plans batches, delegates to developer and reviewer, and never writes code directly.",
+  developer: "Develops one queue entry in one environment from the leader's context digest in two launches: contract-red (the contract, then the red unit tests) and green-close (every green batch in order without editing the red files, then the close work); also does review fix rounds, and reports to .agent-runs/.",
   reviewer: "Reviews one environment's diff of a block or pull request with three checklists: correctness and requirements; conventions, accessibility, domain and reuse; tests and stability; never edits code, never runs verification.",
   "proposal-reviewer": "Reviews the plan of one exploration note before any issue or code depends on it; never edits the note or code, never runs verification.",
   "reviewer-security": "Security reviewer of the review panel: reviews every block that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification.",
@@ -8757,23 +8738,16 @@ function reviewPanelLensAppendix(role, binding) {
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`;
 }
-function capturingKindRuns(binding) {
-  return binding.tests.kinds.filter((kind) => kind.captures === true).map((kind) => kind.run);
-}
 function sessionKindRuns(binding) {
   return binding.tests.kinds.filter((kind) => kind.in_session === true || kind.captures === true).map((kind) => kind.run);
 }
-function implementerHarnessRunsNote(binding) {
+function developerHarnessRunsNote(binding) {
   const { harness_build: build, harness_check: check, harness_test: test } = binding.tests.verification;
   const commands = [build, check, test].filter((command) => command !== void 0).map((command) => `\`${command}\``);
   if (commands.length === 0) return "";
   const list = commands.length === 1 ? commands[0] : `${commands.slice(0, -1).join(", ")} and ${commands.at(-1)}`;
   const redRows = test === void 0 ? "" : `: a harness red row runs only through \`${test}\`, so that is how a harness green batch runs its red rows`;
   return ` In a batch of the \`harness\` environment you may also run ${list}${redRows}.`;
-}
-function testWriterHarnessRunNote(binding) {
-  const { harness_test: test } = binding.tests.verification;
-  return test === void 0 ? "" : ` On a harness test task you may also run \`${test}\`.`;
 }
 function allowedRunsList(runFile, packageTypecheck, kindRuns, extra = []) {
   return [runFile, packageTypecheck, ...kindRuns, ...extra].map((form) => `\`${form}\``).join(", ");
@@ -8782,33 +8756,28 @@ function renderCodexRoleAppendices(binding) {
   return {
     leader: `## Platform notes (Codex)
 
-- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` \u2208 {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"reviewer-security"\`, \`"design-reviewer"\`, \`"finding-verifier"\`, \`"proposal-reviewer"\`, \`"revert-planner"\`, \`"deliverer"\`, \`"verify-runner"\`, \`"explore"\`} \u2014 never role-less. Use \`"reviewer"\` (one per touched environment) and \`"reviewer-security"\` for the review panel (step 8), \`"finding-verifier"\` for its one verifier per round, and \`"proposal-reviewer"\` for the proposal audit. Use \`"test-writer"\` for an entry's red unit tests after its contract batch and before its green batches, for its close batch (integration, e2e, UI evidence) after them (step 7), and for fix-round batches. Use \`"verify-runner"\` for the verification (step 7.5), one per touched environment. Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. Use \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened (step 9.6), and \`"deliverer"\` for the delivery (step 13): when it replies \`blocked\`, run its handback and spawn a new deliverer. A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the status block each sub-agent replies with, opening its report only when your role body \u203A Rules says, never any other inline chat text.
-- When a high-risk implementer replies \`intent -> <path>\`, it has stopped and is waiting: after judging the intent report, continue that **same** agent with \`followup_task\`, sending \`OK\` or your correction, then \`wait_agent\` again for its \`done\`/\`blocked\` reply. Never spawn a new implementer to continue a pending intent.
+- You run on the main thread as the leader. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` \u2208 {\`"developer"\`, \`"reviewer"\`, \`"reviewer-security"\`, \`"design-reviewer"\`, \`"finding-verifier"\`, \`"proposal-reviewer"\`, \`"revert-planner"\`, \`"deliverer"\`, \`"verify-runner"\`, \`"explore"\`} \u2014 never role-less. Use \`"reviewer"\` (one per touched environment) and \`"reviewer-security"\` for the review panel (step 8), \`"finding-verifier"\` for its one verifier per round, and \`"proposal-reviewer"\` for the proposal audit. Use \`"developer"\` once per entry and environment for its \`contract-red\` launch (the contract, then the red unit tests), continue that same agent with \`followup_task\` for its \`green-close\` launch (every green batch in order, then the close work; step 7), and use it for fix-round batches. Use \`"verify-runner"\` for the verification (step 7.5), one per touched environment. Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. Use \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened (step 9.6), and \`"deliverer"\` for the delivery (step 13): when it replies \`blocked\`, run its handback and spawn a new deliverer. A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader (the most write-restricted policy). Wait with \`wait_agent\` and read the status block each sub-agent replies with, opening its report only when your role body \u203A Rules says, never any other inline chat text.
+- When a high-risk developer replies \`intent -> <path>\`, it has stopped and is waiting: after judging the intent report, continue that **same** agent with \`followup_task\`, sending \`OK\` or your correction, then \`wait_agent\` again for its \`done\`/\`blocked\` reply. Never spawn a new developer to continue a pending intent.
 - There is no \`AskUserQuestion\` tool: ask the user directly in chat and wait for the answer \u2014 the chat substitute for every skill that asks the user. From the issue to the final result of \`$task\`, the only question asked in chat is the relay of the destructive-command guard's deny in an attended session, as leader step 5 words it.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly when the protocol calls for one. The pipeline is invoked as \`$task\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Editing goes through \`apply_patch\`, and the source-write and verification hooks apply exactly as on Claude.
 - ${connectorsNote(binding)}`,
-    implementer: `## Platform notes (Codex)
+    developer: `## Platform notes (Codex)
 
-- You are spawned by the leader with \`agent_type = "implementer"\`. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(binding.tests.unit.run_file, binding.tests.verification.package_typecheck, capturingKindRuns(binding))}; the \`<file>\` paths are explicit test files that match the binding, never directories. It blocks every other verification command. Scoped checks are feedback for you; the leader runs the full verification gate.${implementerHarnessRunsNote(binding)} In a green batch the scoped vitest paths are the red files the leader lists: run them, never edit them.
-- In a contract batch (the leader's prompt says \`contract batch\`), follow the contract mode file \`${CODEX_MODES_DIR}/implementer/contract.md\`: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; \`pnpm --filter <pkg> ts-check\` must pass before you reply.
-- On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
-- In an artifact batch (the leader's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/implementer/artifact.md\`: write with \`apply_patch\` only the exploration note \`.agent-runs/explorations/<slug>.md\` and your report under \`.agent-runs/\`, never code, tests or any other path.
-- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
-- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
-    "test-writer": `## Platform notes (Codex)
-
-- You are spawned by the leader with \`agent_type = "test-writer"\` in the mode its \`Mode:\` line names: red (unit tests only, after the contract batch and before the green batches), close (integration, e2e, UI evidence and remaining coverage, after them) or fix round. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(
+- You are spawned by the leader with \`agent_type = "developer"\`, once per queue entry and environment, and continued with \`followup_task\` for the next launch. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(
       binding.tests.unit.run_file,
       binding.tests.verification.package_typecheck,
       sessionKindRuns(binding),
       [binding.ci.lint_files, binding.ci.format_files].filter((command) => command !== "none")
-    )}. Whole suites, directories, shards and package test/e2e scripts are blocked.${testWriterHarnessRunNote(binding)}
+    )}. Whole suites, directories, shards and package test/e2e scripts are blocked. Scoped checks are feedback for you; the leader runs the full verification gate.${developerHarnessRunsNote(binding)}
+- In a \`contract-red\` launch (the leader's prompt says \`contract-red\`), follow the contract-red mode file \`${CODEX_MODES_DIR}/developer/contract-red.md\`: signatures, stubs throwing \`new Error('not implemented: <Symbol>')\`, DI registrations, routes with their guards replying 501 and empty components with their \`data-testid\`s, no business rule; then the red unit tests, each failing for the right reason.
+- In a \`green-close\` launch (the leader's prompt says \`green-close\`), follow the green-close mode file \`${CODEX_MODES_DIR}/developer/green-close.md\`: every green batch in order, the red files never edited (a PreToolUse hook blocks the files listed in the red lock file), then the close work when a close task is left.
+- On a high-risk batch you reply \`intent -> <path>\` and stop; the leader continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
+- In an artifact batch (the leader's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/developer/artifact.md\`: write with \`apply_patch\` only the exploration note \`.agent-runs/explorations/<slug>.md\` and your report under \`.agent-runs/\`, never code, tests or any other path.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`,
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
     reviewer: reviewPanelLensAppendix("reviewer", binding),
     "proposal-reviewer": `## Platform notes (Codex)
 
@@ -8860,8 +8829,8 @@ ${productLine(binding)}
 You are running on the main thread, which is the **leader** role. Before doing any work, read \`.codex/agents/leader.md\` \u2014 it is the full leader Orchestration Protocol \u2014 and follow it step by step without skipping steps.
 
 - Record the batch plan (leader step 5), write in chat only its one short plan-ready line, and proceed without waiting. From the issue to the final result of \`$task\`, the only question in chat is the relay of the destructive-command guard's deny in an attended session (leader step 5). There is no \`AskUserQuestion\` tool: where a skill asks the user outside that run (for example \`explore\`), ask in chat and wait for the answer.
-- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` \u2208 {\`"implementer"\`, \`"test-writer"\`, \`"reviewer"\`, \`"reviewer-security"\`, \`"design-reviewer"\`, \`"finding-verifier"\`, \`"proposal-reviewer"\`, \`"revert-planner"\`, \`"deliverer"\`, \`"verify-runner"\`, \`"explore"\`} \u2014 never role-less. Use \`"reviewer"\` (one per touched environment) and \`"reviewer-security"\` for the review panel (step 8), \`"finding-verifier"\` for its one verifier per round, and \`"proposal-reviewer"\` for the proposal audit. Use \`"test-writer"\` for an entry's red unit tests after its contract batch and before its green batches, for its close batch (integration, e2e, UI evidence) after them (step 7), and for fix-round batches. Use \`"verify-runner"\` for the verification (step 7.5), one per touched environment, \`"explore"\` for the read-only broad-exploration step before planning, \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened, and \`"deliverer"\` for the delivery. Continue an implementer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the status block each sub-agent replies with, opening its report only when the leader body \u203A Rules says, never any other inline chat text.
-- You never write source yourself: a PreToolUse hook blocks writes to ${sourceRootsList(binding)} on the main thread. Delegate every code change to the implementer.
+- Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` \u2208 {\`"developer"\`, \`"reviewer"\`, \`"reviewer-security"\`, \`"design-reviewer"\`, \`"finding-verifier"\`, \`"proposal-reviewer"\`, \`"revert-planner"\`, \`"deliverer"\`, \`"verify-runner"\`, \`"explore"\`} \u2014 never role-less. Use \`"reviewer"\` (one per touched environment) and \`"reviewer-security"\` for the review panel (step 8), \`"finding-verifier"\` for its one verifier per round, and \`"proposal-reviewer"\` for the proposal audit. Use \`"developer"\` once per entry and environment for its \`contract-red\` launch, continue that same agent with \`followup_task\` for its \`green-close\` launch (step 7), and use it for fix-round batches. Use \`"verify-runner"\` for the verification (step 7.5), one per touched environment, \`"explore"\` for the read-only broad-exploration step before planning, \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened, and \`"deliverer"\` for the delivery. Continue a developer that replied \`intent -> <path>\` with \`followup_task\` to that same agent. A role-less sub-agent runs unrestricted, and the PreToolUse dispatcher treats a missing role as the leader. Wait with \`wait_agent\` and read the status block each sub-agent replies with, opening its report only when the leader body \u203A Rules says, never any other inline chat text.
+- You never write source yourself: a PreToolUse hook blocks writes to ${sourceRootsList(binding)} on the main thread. Delegate every code change to the developer.
 - The repository root is \`$(git rev-parse --show-toplevel)\` (\`$CLAUDE_PROJECT_DIR\` does not exist on Codex). Skills live under \`.codex/skills/\`; the pipeline is invoked as \`$task\`.
 - Each role's model and reasoning effort are fixed in \`.codex/config.toml\` and \`.codex/agents/*.toml\`. Connect your own MCP connectors and name them ${namedConnectors(binding)} so their tool ids match the skills; ${perDeveloperConnectors(binding)} is configured per developer.
 
