@@ -1,11 +1,11 @@
 ---
 name: plan-audit
-description: "Use when the plan of an exploration note (`.agent-runs/explorations/<slug>.md`) must be reviewed before its {{project:tracker.name}} issue is created — the `explore` gate before its readiness summary, and every run of a routine that runs unattended (`unattended`). Owns the plan review: size lookup from the note, one `proposal-reviewer` pass at every size, at most one implementer artifact fix batch that edits the note, the contexts `propose` and `unattended`, and the verdict reported to the caller. No implementation flow runs it."
+description: "Use when the plan of an exploration note (`.agent-runs/explorations/<slug>.md`) must be reviewed before its {{project:tracker.name}} issue is created — the `explore` gate before its readiness summary, and every run of a routine that runs unattended (`unattended`). Owns the plan review: size lookup from the note, one `proposal-reviewer` pass at every size, at most one developer artifact fix batch that edits the note, the contexts `propose` and `unattended`, and the verdict reported to the caller. No implementation flow runs it."
 ---
 
 # Plan Audit
 
-The leader session runs this plan review over one exploration note, `.agent-runs/explorations/<slug>.md` (a working note, never committed), before its {{project:tracker.name}} issue is created: one reviewer pass, at most one artifact fix batch, and the verdict reported to the caller (step 5). The exploring session wrote the note; during this review the reviewer never edits it and the session applies no finding itself: the one fix batch (an implementer `artifact batch`) does. The reviewer has no {{project:tracker.name}} tools, so it reviews the note before the issue exists.
+The leader session runs this plan review over one exploration note, `.agent-runs/explorations/<slug>.md` (a working note, never committed), before its {{project:tracker.name}} issue is created: one reviewer pass, at most one artifact fix batch, and the verdict reported to the caller (step 5). The exploring session wrote the note; during this review the reviewer never edits it and the session applies no finding itself: the one fix batch (a developer `artifact batch`) does. The reviewer has no {{project:tracker.name}} tools, so it reviews the note before the issue exists.
 
 The review belongs to the planning flow only. Implementation (`/task`, `task-runner`) never runs it: `{{modes-dir}}/leader/plan.md` › Explore before planning re-verifies the plan's facts against HEAD on its own.
 
@@ -29,7 +29,7 @@ In the `propose` context only an APPROVED verdict of a review of the note's curr
 | File | Written by |
 |---|---|
 | `.agent-runs/proposal-review_{slug}.md` | `proposal-reviewer`, in step 2 (default report path) |
-| `.agent-runs/impl_{slug}_proposal-fix.md` | implementer artifact batch, in step 3 |
+| `.agent-runs/dev_{slug}_proposal-fix.md` | developer artifact batch, in step 3 |
 
 Both progress files belong to one review and are removed in step 6, once the verdict is reported.
 
@@ -76,10 +76,10 @@ Sort every finding of step 2, WARNINGs included:
 
 When the fix list is empty, skip to step 4.
 
-Otherwise launch one `implementer` whose prompt says `artifact batch`, with a digest: the same `## Intent`; `## Conventions` `None`; `## Skills` listing every one of these, the artifact batch skills of `.agent-factory/core/roles.yaml`:
-{{batch-skills:implementer.artifact}}
+Otherwise launch one `developer` whose prompt says `artifact batch`, with a digest: the same `## Intent`; `## Conventions` `None`; `## Skills` listing every one of these, the artifact batch skills of `.agent-factory/core/roles.yaml`:
+{{batch-skills:developer.artifact}}
 
-The prompt also carries the note path, the fix list (each item: finding, `exploration.md:line`, suggested fix or the user's answer, and in `unattended` the Open Items to record with their conservative option) and the report path `.agent-runs/impl_{slug}_proposal-fix.md`. The batch writes only the note, and replies with a status block whose first line is `done -> <path>` or `blocked -> <path>`.
+The prompt also carries the note path, the fix list (each item: finding, `exploration.md:line`, suggested fix or the user's answer, and in `unattended` the Open Items to record with their conservative option) and the report path `.agent-runs/dev_{slug}_proposal-fix.md`. The batch writes only the note, and replies with a status block whose first line is `done -> <path>` or `blocked -> <path>`.
 
 This is the last action on the note: never a second fix batch, never a second reviewer pass, in the same review.
 
@@ -98,7 +98,7 @@ Hand back to the caller the verdict, the size, whether the reviewer pass ran, th
 Once the verdict is reported, remove the review's progress files:
 
 ```bash
-rm -f .agent-runs/proposal-review_{slug}.md .agent-runs/impl_{slug}_proposal-fix.md
+rm -f .agent-runs/proposal-review_{slug}.md .agent-runs/dev_{slug}_proposal-fix.md
 ```
 
 ## Guardrails

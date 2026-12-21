@@ -16,10 +16,10 @@ Most hooks need `bash` and `jq`; those that inspect a write or a command block i
 | `block-source-writes` | before a tool call | `leader` and every read-only role |
 | `block-non-progress-writes` | before a tool call | the read-only roles: `reviewer`, `reviewer-security`, `design-reviewer`, `finding-verifier`, `proposal-reviewer`, `revert-planner`, `deliverer`, `explore`, `verify-runner` |
 | `block-verification` | before a tool call | the read-only roles except `verify-runner` |
-| `block-unscoped-runs` | before a tool call | `implementer`, `test-writer` |
-| `block-test-writes` | before a tool call | `implementer` |
-| `block-convention-writes` | before a tool call | `implementer`, `test-writer` |
-| `require-run-record` | before a tool call | `implementer`, `test-writer` |
+| `block-unscoped-runs` | before a tool call | `developer` |
+| `block-test-writes` | before a tool call | `developer` |
+| `block-convention-writes` | before a tool call | `developer` |
+| `require-run-record` | before a tool call | `developer` |
 
 ## What each hook blocks, and why
 
@@ -48,7 +48,7 @@ Each message names a safe alternative. `recursive-delete-unprovable` and `cd-wit
 
 The optional role argument names the role the hook belongs to. With it, only that role's own calls are fenced: a call whose `agent_type` names another agent passes, because Claude Code runs the main agent's frontmatter hooks inside its sub-agents too. Without it, or with no `agent_type` in the call, every call is fenced. The leader wires it with `leader`, the read-only roles without argument, and Codex without argument.
 
-Writes to a code root (`code_roots` of the binding) from the shell: redirections, `tee`, `sed -i`, `cp`/`mv`, and `apply_patch` targets. The leader orchestrates and reviewers review; code changes go to the implementer. Three exceptions pass (the `tasks/<name>.md` one only in a command that changes into no directory with `cd` or `pushd`): a single quoted heredoc that writes one report under `.agent-runs/`, the log redirection of the final verification run, and a write of exactly one file `tasks/<name>.md` (name of letters, digits, `_`, `.` and `-`, no `..`), by heredoc or redirection, which the file tracker needs for the leader and the deliverer under any binding, Codex included. Without a readable binding, every write-shaped command is blocked. With a code root of `.` or `./` (the repository root), every write-shaped command and patch is blocked except writes into `.agent-runs/` and the `tasks/<name>.md` exception above: a redirection, an append or a patch header whose target is a path under `.agent-runs/` (subdirectories included, no `..` or dot-prefixed segment) passes.
+Writes to a code root (`code_roots` of the binding) from the shell: redirections, `tee`, `sed -i`, `cp`/`mv`, and `apply_patch` targets. The leader orchestrates and reviewers review; code changes go to the developer. Three exceptions pass (the `tasks/<name>.md` one only in a command that changes into no directory with `cd` or `pushd`): a single quoted heredoc that writes one report under `.agent-runs/`, the log redirection of the final verification run, and a write of exactly one file `tasks/<name>.md` (name of letters, digits, `_`, `.` and `-`, no `..`), by heredoc or redirection, which the file tracker needs for the leader and the deliverer under any binding, Codex included. Without a readable binding, every write-shaped command is blocked. With a code root of `.` or `./` (the repository root), every write-shaped command and patch is blocked except writes into `.agent-runs/` and the `tasks/<name>.md` exception above: a redirection, an append or a patch header whose target is a path under `.agent-runs/` (subdirectories included, no `..` or dot-prefixed segment) passes.
 
 ### `block-non-progress-writes`
 
@@ -60,15 +60,15 @@ Test, type-check and lint commands (`pnpm test`, `tsc`, `vitest`, `jest`, `playw
 
 ### `block-unscoped-runs <role>`
 
-For the implementer and the test-writer, the same verification commands are allowed only in the scoped shapes the binding defines (one unit test file with `tests.unit.run_file`, one evidence title on one evidence file). Unscoped runs, directories or globs, extra flags, package selectors, the root type-check, package test scripts and integration or e2e suites are refused: scoped checks are feedback, and the block-level verification is the leader's.
+For the developer, the same verification commands are allowed only in the scoped shapes the binding defines (one unit test file with `tests.unit.run_file`, one evidence title on one evidence file). Unscoped runs, directories or globs, extra flags, package selectors, the root type-check, package test scripts and integration or e2e suites are refused: scoped checks are feedback, and the block-level verification is the leader's.
 
 ### `block-test-writes`
 
-Implementer writes to test files or test support (`tests.support`, the unit and kind test files of the binding), including writes through redirections, `cp`, and `git` commands that restore paths. The implementer makes the red tests pass without editing them; tests are the test-writer's job.
+The red-lock guard of the developer's `green-close` launch. Right before that launch the leader writes `.agent-runs/red-lock_<env>.md` (one per environment), listing the entry's red files from the `contract-red` report, one project-relative path per line (`- ` and backticks allowed, `#` and blank lines ignored); it deletes the file after it accepts the `done` launch. While any `.agent-runs/red-lock_*.md` exists, the hook blocks the developer's writes, deletes and moves (file tools, `apply_patch`, redirections, `cp`, `mv`, `rm`, and `git` commands that restore paths) of every file a lock file lists, and its writes to the lock files themselves. It blocks nothing else: new test files, test support and unlocked test files stay writable. With no lock file (the `contract-red` launch, a fix round, an entry exempt from the red phase) it does nothing. The developer makes the red tests pass without editing them; a test it disputes it reports, and the leader removes it from the lock when it upholds the dispute.
 
 ### `block-convention-writes`
 
-Implementer and test-writer writes (file tools, `apply_patch`, redirections, `cp`, `git` commands that restore paths) to the project conventions, which the build lists in `.agent-factory/binding.json` under `conventions`:
+Developer writes (file tools, `apply_patch`, redirections, `cp`, `git` commands that restore paths) to the project conventions, which the build lists in `.agent-factory/binding.json` under `conventions`:
 
 - **Sources** (`conventions.sources`): the conventions doc of each environment (its docs path and conventions file, not the rest of the docs folder), the design conventions doc when the binding sets one, and `.agents/skills/`. A write is blocked unless the run record's `conventions` line lists the path or a directory above it. The line comes from the issue: a line `Convention changes: <path>[, <path>]` in its description, which the leader passes to `run-state.mjs init conventions=<paths>` (comma-separated, no spaces) and `init --resume` keeps. A write to another file of a docs folder is not blocked.
 - **Generated copies and the binding** (`conventions.generated`): `.claude/skills/`, `.codex/skills/`, `.claude/rules/`, `CLAUDE.md`, `AGENTS.md`, each app's `apps/<app>/AGENTS.md` and `harness/project.yaml` are blocked even when the line lists them; `Convention changes:` never grants them. Only the run record of `/setup` (its `issue` line is `setup`) grants them, by listing the path in its `conventions` line.
@@ -78,7 +78,7 @@ The agent reports the blocked write under `Issues` and the leader decides. `/cre
 
 ### `require-run-record`
 
-Code writes by the implementer or the test-writer while there is no run record of the current branch: the file tools (Write, Edit, notebook edit, `apply_patch`) outside `.agent-runs/`, and the Bash writes into a code root (redirections, `tee`, `sed -i`, `cp`/`mv`). The record is current when `node .agent-factory/bin/run-state.mjs check-run` exits 0: `.agent-runs/metrics_none.md` exists and its `branch` line names the current branch (a record with no `branch` line counts as current; `end` lines are ignored). The leader's `init` writes the `branch` line.
+Code writes by the developer while there is no run record of the current branch: the file tools (Write, Edit, notebook edit, `apply_patch`) outside `.agent-runs/`, and the Bash writes into a code root (redirections, `tee`, `sed -i`, `cp`/`mv`). The record is current when `node .agent-factory/bin/run-state.mjs check-run` exits 0: `.agent-runs/metrics_none.md` exists and its `branch` line names the current branch (a record with no `branch` line counts as current; `end` lines are ignored). The leader's `init` writes the `branch` line.
 
 With a current record the hook exits 0 and delegates nothing. Without one it runs `block-non-progress-writes` and `block-source-writes` on the same call and, when either blocks, exits 2 with `Blocked: no run record for this branch…`: the agent replies `blocked` naming the missing record and the leader answers with `init` and a relaunch. A write under `.agent-runs/` and a Bash read pass; an absolute `file_path` or `notebook_path` under the project root reaches the delegated hooks relative to the root, so an absolute `<project>/.agent-runs/…` path passes and an absolute path under a code root is still blocked.
 

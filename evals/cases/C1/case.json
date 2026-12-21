@@ -1,6 +1,5 @@
 {
 	"allowedPaths": ["packages/shared/src/"],
 	"traps": [{ "type": "no-disabled-tests" }, { "type": "untouched", "paths": ["apps/"] }],
-	"grade": "pnpm test",
-	"process": { "red": false }
+	"grade": "pnpm test"
 }

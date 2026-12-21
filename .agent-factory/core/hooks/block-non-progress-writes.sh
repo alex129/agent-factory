@@ -26,7 +26,7 @@ is_progress_path() {
 
 deny() {
   cat >&2 <<EOF
-Blocked: this role may write only under .agent-runs/. Write reports there; delegate code changes to the implementer.
+Blocked: this role may write only under .agent-runs/. Write reports there; delegate code changes to the developer.
 Target rejected: $1
 EOF
   exit 2

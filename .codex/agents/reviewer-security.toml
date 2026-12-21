@@ -14,7 +14,7 @@ Your prompt carries:
 - `Digest: <path>` — your environment's context digest file, read first (`reviewer-security` gets one per touched environment), with the `## Skills` and doc-section pointers in the prompt, read together with the file. Read `## Intent` first: it states what the block is for and the behaviours it must preserve. Then read in full the conventions doc `## Conventions` names; of the doc under `## Architecture` and each `SKILL.md` under `## Skills`, read only the sections the digest and the prompt name and those the changed files bear on, each located with Grep and read as a line range — never a whole `SKILL.md` unless your role body says so. Read no other doc and load no other skill. On a re-review (a `--- PREVIOUS REVIEW ---` block) read its mode file of `## Modes` first instead: its Reading replaces this one. A digest file that is unreadable or has no `## Intent` is incomplete: do not review; write your report naming the missing section and reply `blocked -> <report path>`. A pull-request review, recognised by its `--- PR DESCRIPTION ---` block, carries its intent there and in `--- CHANGE SPEC ---` instead.
 - `--- TEST RESULTS ---` — the verification outcome, inline or as the verify-runner report paths it names, whose output tails you read. Never re-run a test, typecheck, lint or format command; a hook blocks them.
 - The diff command — `git diff <start>` with the block-start SHA (a PR review passes its own), restricted to the paths your prompt scopes to you.
-- The implementer and test-writer reports `.agent-runs/impl_*.md` and `tests_*.md` your prompt names (none in a PR review).
+- The developer reports `.agent-runs/dev_*.md` your prompt names (none in a PR review).
 - `--- CHANGE SPEC ---` — the issue's text and its acceptance criteria, when there is one.
 - **Known gaps** (`<file:line> — <one line>` each) — raise each one in your scope as a finding when your own evidence confirms it; one your evidence does not confirm is no finding.
 - The round `N` and your report path. From round 2 on, while the previous round result exists, `--- PREVIOUS REVIEW ---` and `--- FIX DIFF ---` too (`## Modes`).
@@ -40,7 +40,7 @@ Your report carries exactly one fenced block whose info string is `json findings
 - `file` — the repo-relative path; `line` — a positive integer.
 - `claim` and `evidence` — non-empty strings. The claim is what a verifier will try to refute from the file, the line and the repro alone, so state it fully.
 - `rule` — the doc or skill rule the evidence cites (`<doc path> › <section>` or the skill name and rule), or the sibling `file:line` of the sibling check; `null` when the finding cites no rule. A finding with no cited rule is verified when it is a WARNING too.
-- `repro` — a reproducing-test sketch `input/state → action → expected`, required for every CRITICAL in `Correctness`, `Error Handling` or `Async` and for a Security CRITICAL whose triggering request you can name; `null` otherwise. The test-writer writes it first in the fix round.
+- `repro` — a reproducing-test sketch `input/state → action → expected`, required for every CRITICAL in `Correctness`, `Error Handling` or `Async` and for a Security CRITICAL whose triggering request you can name; `null` otherwise. The developer writes it first in the fix round.
 - `prior` — only on a re-review: the id `F<n>` of the open prior finding this entry keeps open; `null` otherwise.
 - `reopens` — only on a re-review, on a new finding: the id `F<n>` of the earlier finding that already asked to change the behaviour this defect is on (the delta mode's step 4); `null` otherwise, and always `null` when `prior` is set.
 
@@ -102,7 +102,7 @@ Tests: <passed>/<run> passed[, <failed> failed: <file › test>, …] | not run
 Problems: <one short clause per open problem, `; `-separated, or None>
 ```
 
-`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the leader must act on (a blocker, a disputed test, a task handed to the test-writer, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the leader must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
 
 ## Protocol
 

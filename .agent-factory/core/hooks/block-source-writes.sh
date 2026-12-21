@@ -74,7 +74,7 @@ if [ -n "$CMD" ]; then
       SCAN=$(echo "$SCAN" | sed -E 's# >>? \.agent-runs/[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*( |$)# #g')
     fi
     if ! is_progress_heredoc && echo "$SCAN" | grep -E '(\s>\s|\s>>\s|\|\s*tee|sed\s+-i|^(cp|mv)\s)' > /dev/null; then
-      echo "Blocked: this agent must not write to source directories. Delegate to implementer." >&2
+      echo "Blocked: this agent must not write to source directories. Delegate to developer." >&2
       exit 2
     fi
   fi
@@ -87,7 +87,7 @@ if [ -n "$PATCH" ]; then
     PATCH=$(echo "$PATCH" | grep -Ev '^\*\*\*[[:space:]]+(Add File:|Update File:|Delete File:|Move to:)[[:space:]]*\.agent-runs/[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*[[:space:]]*$')
   fi
   if echo "$PATCH" | grep -E "^\*\*\*[[:space:]]+(Add File:|Update File:|Delete File:|Move to:)[[:space:]]*${PATCH_TARGET_ROOTS}" > /dev/null; then
-    echo "Blocked: this agent must not write to source directories. Delegate to implementer." >&2
+    echo "Blocked: this agent must not write to source directories. Delegate to developer." >&2
     exit 2
   fi
 fi

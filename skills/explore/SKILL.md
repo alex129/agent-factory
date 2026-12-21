@@ -206,7 +206,7 @@ environments: [shared, backend, web, mobile]  # only the affected ones
 - Acceptance criteria: <Gherkin scenarios for product work, a decision with an observable effect (billing, permissions, state, limit) included, and for each side effect the group adds (a write, a charge, an event, an external call) what the user sees when it fails, when it is triggered again before the first one ends and, when it can wait (a queue, a pending change), what ends the wait; "n/a — non-product" otherwise>
 - Motion: <for a UI group, screen by screen, every interaction the user performs and how the UI responds («cambio de pestaña: el contenido se desliza», «abrir el panel: entra desde abajo», «enviar: el botón pasa a cargando y el mensaje aparece con un fundido»), and each artboard element that depends on data or user activity marked «en vivo: <qué lo mueve>» or «estático» («barras de grabación: en vivo, siguen el volumen del micrófono»); "none — <why>" only for a screen with no interaction>; omit for non-UI groups
 - Design: <boards of its Visual Reference (≤ ~15); with a base group (an epic with several screen groups and a cambia / en parte / nuevo component) add "consumes the base group's shared components"; always, for a shared component still unlike a board: "changes it in this issue, in its own batch before the screens" | the shared components it changes or creates, with their boards (base group)>; omit without a design
-- Tasks: <numbered tasks with the exact paths they touch; test tasks marked `(test-writer)`>
+- Tasks: <numbered tasks with the exact paths they touch; test tasks marked `(test)`>
 
 ## Open Risks
 <!-- Only items the user explicitly accepted as risks; otherwise "None" -->

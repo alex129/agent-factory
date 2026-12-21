@@ -17,8 +17,7 @@ A role is one agent with one job, defined in [`roles/<role>.md`](../roles) and c
 | Role | Job |
 |---|---|
 | `leader` | Orchestrates a `/task` run from plan to delivery; never edits files |
-| `implementer` | Writes production code for one batch |
-| `test-writer` | Writes the tests of one queue entry: red unit tests first, integration, e2e and evidence tests at the close |
+| `developer` | Develops one queue entry in one environment: the contract and the red unit tests, then the green batches and the close tests, and the fix rounds |
 | `verify-runner` | Runs the verification commands of the touched environments |
 | `reviewer` | Reviews one environment's diff with three checklists |
 | `reviewer-security` | Reviews the security of a diff that touches a security-reviewed environment |
@@ -29,7 +28,7 @@ A role is one agent with one job, defined in [`roles/<role>.md`](../roles) and c
 | `deliverer` | Delivers the block: commits, pull request, CI loop, tracker |
 | `explore` | The read-only search agent the leader uses for broad searches (on Claude Code, the built-in `Explore` agent; on Codex, a generated agent) |
 
-Agents never talk freely. Each sub-agent writes a report under `.agent-runs/` and replies with a short status block whose first line is `<word> -> <report path>` (for instance `done -> .agent-runs/impl_none_batch1.md`); the `require-report` hook rejects any other reply.
+Agents never talk freely. Each sub-agent writes a report under `.agent-runs/` and replies with a short status block whose first line is `<word> -> <report path>` (for instance `done -> .agent-runs/dev_none_red.md`); the `require-report` hook rejects any other reply.
 
 **Tiers and effort.** A role names a tier (`prime`, `orchestrator`, `builder`, `support`, `light`) and an effort (`swift`, `balanced`, `rigorous`). [`providers/claude.yaml`](../providers/claude.yaml) and [`providers/codex.yaml`](../providers/codex.yaml) map them to concrete models and effort values. Roles that share a tier move together when the mapping changes.
 
@@ -40,9 +39,20 @@ A long role is split into modes, loaded only when their phase starts. They live 
 | Role | Modes |
 |---|---|
 | `leader` | `plan`, `implement`, `verify`, `review`, `panel`, `deliver` |
-| `implementer` | `contract`, `ui`, `artifact` |
-| `test-writer` | `red`, `close`, `fix` |
+| `developer` | `contract-red`, `green-close`, `fix`, `artifact`, `ui` |
 | review roles | `delta` (re-review of a fix round) |
+
+## The developer cycle
+
+Per queue entry and environment the leader launches one `developer` twice. Developers of different environments run in parallel; never two in one environment.
+
+1. **`contract-red`.** The developer writes the contract (stubs, DI, routes, empty components), then the red unit tests, each failing for the right reason. The leader commits it as `red` and keeps the red files its report lists.
+2. **`green-close`.** The leader writes `.agent-runs/red-lock_<env>.md`, listing the red files, one path per line, and continues the same developer (it keeps its context). It makes every green batch of the entry pass in order, without editing, deleting or moving a red file, then writes the close tests (integration, e2e, UI evidence) when a close task is left. The leader deletes the lock file after it accepts a `done` launch and commits the launch as `green`. A red test the developer disputes comes back as `blocked`; when the leader upholds it, it removes that file from the lock and relaunches the developer.
+3. **Fix rounds** go to the same developer: the repro test first, then the fix. No lock file exists then.
+
+The lock file is the guard: the `block-test-writes` hook blocks the developer's writes, deletes and moves of every file a `.agent-runs/red-lock_*.md` lists and its writes to the lock files themselves; with no lock file the hook blocks nothing. An entry exempt from the red phase has no lock file and runs `green-close` only, its commit named `contract`.
+
+**Context cap.** The leader continues a developer only while its context stays at or below 350,000 tokens (`run-metrics.mjs context`); above that it launches a fresh developer with a handover.
 
 ## Process skills
 

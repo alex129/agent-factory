@@ -8,12 +8,11 @@ import {
 	buildCodexManifest,
 	buildManifest,
 	harnessEnvironmentOf,
-	PROJECT_BLOCK_RENDERERS,
 	renderCodexRoleAppendices,
 	renderEnvironmentChecksBlock,
 } from './build.mjs';
 import { createProject, disposeFixtureProjects } from './fixture-project.mjs';
-import { loadProjectBinding, parseProjectBinding, renderProjectBlocks } from './project-binding.mjs';
+import { loadProjectBinding, parseProjectBinding } from './project-binding.mjs';
 
 after(disposeFixtureProjects);
 
@@ -41,8 +40,8 @@ function dispatchOf(manifest) {
 describe('codex dispatch of the project hooks', () => {
 	test('should dispatch each project role hook inside an arm of its role after the core case when the binding declares per-role hooks', async () => {
 		const root = await createProject();
-		writeProbeHooks(root, ['probe-reviewer', 'probe-implementer', 'probe-second']);
-		appendToBinding(root, 'hooks:\n  roles:\n    reviewer: [probe-reviewer, probe-second]\n    implementer: [probe-implementer]');
+		writeProbeHooks(root, ['probe-reviewer', 'probe-developer', 'probe-second']);
+		appendToBinding(root, 'hooks:\n  roles:\n    reviewer: [probe-reviewer, probe-second]\n    developer: [probe-developer]');
 
 		const dispatch = dispatchOf(buildCodexManifest(root));
 
@@ -51,7 +50,7 @@ describe('codex dispatch of the project hooks', () => {
 		assert.ok(armsStart > dispatch.lastIndexOf('esac\n', armsStart - 1), 'the project arms come after the core case');
 		const arms = dispatch.slice(armsStart, dispatch.indexOf('esac\n', armsStart));
 		assert.ok(arms.includes('  reviewer)\n    run_project_hook probe-reviewer.sh\n    run_project_hook probe-second.sh\n    ;;\n'), arms);
-		assert.ok(arms.includes('  implementer)\n    run_project_hook probe-implementer.sh\n    ;;\n'), arms);
+		assert.ok(arms.includes('  developer)\n    run_project_hook probe-developer.sh\n    ;;\n'), arms);
 	});
 
 	test('should keep the arguments of a project role hook entry on its run_project_hook line when the entry carries arguments', async () => {
@@ -142,37 +141,36 @@ describe('Codex harness run notes', () => {
 		return binding;
 	}
 
-	test('should name the build, check and test commands in the implementer note and the test command in the test-writer note when the binding declares all three', () => {
+	test('should name the build, check and test commands in the developer note and keep no implementer or test-writer note when the binding declares all three', () => {
 		const notes = renderCodexRoleAppendices(bindingWith({ harness_build: 'zz-build', harness_check: 'zz-check', harness_test: 'zz-test' }));
 
-		assert.ok(
-			notes.implementer.includes('In a batch of the `harness` environment you may also run `zz-build`, `zz-check` and `zz-test`'),
-			notes.implementer,
-		);
-		assert.ok(notes.implementer.includes('a harness red row runs only through `zz-test`'), notes.implementer);
-		assert.ok(notes['test-writer'].includes('On a harness test task you may also run `zz-test`.'), notes['test-writer']);
+		for (const command of ['`zz-build`', '`zz-check`', '`zz-test`']) {
+			assert.ok(notes.developer.includes(command), `${command} missing in ${notes.developer}`);
+		}
+		assert.equal('implementer' in notes, false);
+		assert.equal('test-writer' in notes, false);
 	});
 
-	test('should name no harness test command and no red-row rule in either note when the binding declares no harness_test', () => {
+	test('should name no harness test command in the developer note when the binding declares no harness_test', () => {
 		const notes = renderCodexRoleAppendices(bindingWith({ harness_build: 'zz-build', harness_check: 'zz-check', harness_test: undefined }));
 
-		assert.ok(notes.implementer.includes('you may also run `zz-build` and `zz-check`.'), notes.implementer);
-		assert.equal(notes.implementer.includes('red row'), false);
-		assert.equal(notes['test-writer'].includes('harness test task'), false);
-		assert.equal(notes['test-writer'].includes('zz-'), false);
+		assert.ok(notes.developer.includes('`zz-build`'), notes.developer);
+		assert.ok(notes.developer.includes('`zz-check`'), notes.developer);
+		assert.equal(notes.developer.includes('zz-test'), false);
 	});
 
-	test('should render neither harness sentence when the binding declares no harness command at all', () => {
+	test('should render no harness command in the developer note when the binding declares no harness command at all', () => {
 		const notes = renderCodexRoleAppendices(bindingWith({ harness_build: undefined, harness_check: undefined, harness_test: undefined }));
 
-		assert.equal(notes.implementer.includes('`harness` environment'), false);
-		assert.equal(notes['test-writer'].includes('harness test task'), false);
+		assert.equal(notes.developer.includes('zz-'), false);
 	});
 
-	test('should list a single harness command without a conjunction when only harness_build is declared', () => {
+	test('should name only the declared harness command in the developer note when only harness_build is declared', () => {
 		const notes = renderCodexRoleAppendices(bindingWith({ harness_build: 'zz-build', harness_check: undefined, harness_test: undefined }));
 
-		assert.ok(notes.implementer.includes('you may also run `zz-build`.'), notes.implementer);
+		assert.ok(notes.developer.includes('`zz-build`'), notes.developer);
+		assert.equal(notes.developer.includes('zz-check'), false);
+		assert.equal(notes.developer.includes('zz-test'), false);
 	});
 });
 
@@ -224,32 +222,5 @@ describe('the harness environment of the binding', () => {
 
 	test('should reject a harness section whose docs lack the path when the binding is parsed', () => {
 		assert.throws(() => parseProjectBinding(`${bindingText()}\nharness:\n  docs:\n    read_in_full:\n      - README.md\n`));
-	});
-});
-
-describe('the shared-only batch line of the leader plan mode', () => {
-	const SHARED_ONLY = 'Shared only';
-	const fixtureRoot = join(import.meta.dirname, '..', 'evals', 'fixture');
-	const planSource = readFileSync(join(import.meta.dirname, '..', 'roles', 'modes', 'leader', 'plan.md'), 'utf8');
-
-	const renderLines = (binding) => renderProjectBlocks(planSource, binding, PROJECT_BLOCK_RENDERERS, 'plan.md');
-
-	test('should keep the shared-only line without its condition when the binding has a shared environment', () => {
-		const rendered = renderLines(loadProjectBinding(fixtureRoot));
-
-		const line = rendered.split('\n').find((candidate) => candidate.includes(SHARED_ONLY));
-
-		assert.ok(line?.startsWith('3. **Shared only**'), line);
-		assert.equal(rendered.includes('{{project-if'), false);
-	});
-
-	test('should drop the shared-only line when the binding has no shared environment', () => {
-		const binding = structuredClone(loadProjectBinding(fixtureRoot));
-		binding.environments = binding.environments.filter((environment) => environment.id !== 'shared');
-
-		const rendered = renderLines(binding);
-
-		assert.equal(rendered.includes(SHARED_ONLY), false);
-		assert.equal(rendered.includes('{{project-if'), false);
 	});
 });

@@ -3651,8 +3651,8 @@ describe('main context', () => {
 			requests: 3,
 			lastContext: 180_000,
 			peakContext: 250_000,
-			threshold: 100_000,
-			overThreshold: true,
+			threshold: 350_000,
+			overThreshold: false,
 		});
 	});
 
@@ -3669,14 +3669,22 @@ describe('main context', () => {
 		assert.equal(JSON.parse(belowLast.stdout).overThreshold, true);
 	});
 
-	test('should be over the default threshold only when the last context exceeds 100000', () => {
-		const atDefault = runContext([contextEvent(isoAt('08:05'), 'impl-1', 100_000)], ['impl-1']);
-		const overDefault = runContext([contextEvent(isoAt('08:05'), 'impl-1', 100_001)], ['impl-1']);
+	test('should be over the default threshold only when the last context exceeds 350000', () => {
+		const atDefault = runContext([contextEvent(isoAt('08:05'), 'impl-1', 350_000)], ['impl-1']);
+		const overDefault = runContext([contextEvent(isoAt('08:05'), 'impl-1', 350_001)], ['impl-1']);
 
 		assert.equal(atDefault.code, 0, atDefault.stderr);
+		assert.equal(JSON.parse(atDefault.stdout).threshold, 350_000);
 		assert.equal(JSON.parse(atDefault.stdout).overThreshold, false);
 		assert.equal(overDefault.code, 0, overDefault.stderr);
 		assert.equal(JSON.parse(overDefault.stdout).overThreshold, true);
+	});
+
+	test('should not be over the default threshold when the last context is the former default of 100001', () => {
+		const { code, stdout, stderr } = runContext([contextEvent(isoAt('08:05'), 'impl-1', 100_001)], ['impl-1']);
+
+		assert.equal(code, 0, stderr);
+		assert.equal(JSON.parse(stdout).overThreshold, false);
 	});
 
 	test('should print null contexts, zero requests and a reason and exit 0 when the agent made no request', () => {
@@ -3684,7 +3692,7 @@ describe('main context', () => {
 
 		assert.equal(code, 0, stderr);
 		const { reason, ...rest } = JSON.parse(stdout);
-		assert.deepEqual(rest, { agentId: 'nobody', requests: 0, lastContext: null, peakContext: null, threshold: 100_000, overThreshold: null });
+		assert.deepEqual(rest, { agentId: 'nobody', requests: 0, lastContext: null, peakContext: null, threshold: 350_000, overThreshold: null });
 		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
 	});
 
@@ -3693,7 +3701,7 @@ describe('main context', () => {
 
 		assert.equal(code, 0, stderr);
 		const { reason, ...rest } = JSON.parse(stdout);
-		assert.deepEqual(rest, { agentId: 'impl-1', requests: 0, lastContext: null, peakContext: null, threshold: 100_000, overThreshold: null });
+		assert.deepEqual(rest, { agentId: 'impl-1', requests: 0, lastContext: null, peakContext: null, threshold: 350_000, overThreshold: null });
 		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
 	});
 
@@ -3717,7 +3725,7 @@ describe('main context', () => {
 
 		assert.equal(code, 0, stderr);
 		const { reason, ...rest } = JSON.parse(stdout);
-		assert.deepEqual(rest, { agentId: 'impl-2', requests: 0, lastContext: null, peakContext: null, threshold: 100_000, overThreshold: null });
+		assert.deepEqual(rest, { agentId: 'impl-2', requests: 0, lastContext: null, peakContext: null, threshold: 350_000, overThreshold: null });
 		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
 	});
 
@@ -3768,7 +3776,7 @@ describe('main context', () => {
 		const logText = [
 			JSON.stringify(contextEvent(isoAt('08:05'), 'impl-1', 150_000)),
 			'{not json',
-			JSON.stringify(contextEvent(isoAt('08:10'), 'impl-1', 210_000)),
+			JSON.stringify(contextEvent(isoAt('08:10'), 'impl-1', 410_000)),
 			'',
 		].join('\n');
 
@@ -3777,7 +3785,7 @@ describe('main context', () => {
 		assert.equal(code, 0, stderr);
 		assert.deepEqual(
 			{ requests: JSON.parse(stdout).requests, lastContext: JSON.parse(stdout).lastContext, overThreshold: JSON.parse(stdout).overThreshold },
-			{ requests: 2, lastContext: 210_000, overThreshold: true },
+			{ requests: 2, lastContext: 410_000, overThreshold: true },
 		);
 	});
 
@@ -3788,7 +3796,7 @@ describe('main context', () => {
 
 		assert.equal(code, 0, stderr);
 		const { reason, ...rest } = JSON.parse(stdout);
-		assert.deepEqual(rest, { agentId: 'impl-1', requests: 0, lastContext: null, peakContext: null, threshold: 100_000, overThreshold: null });
+		assert.deepEqual(rest, { agentId: 'impl-1', requests: 0, lastContext: null, peakContext: null, threshold: 350_000, overThreshold: null });
 		assert.ok(typeof reason === 'string' && reason !== '', `received reason ${JSON.stringify(reason)}`);
 	});
 });

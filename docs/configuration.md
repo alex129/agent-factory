@@ -39,8 +39,8 @@ The binding holds every fact of the project that the generic flow reads. The bui
 | `telemetry` | mapping | yes | `receiver_id`, `events_log` (literal strings) |
 | `hooks` | mapping (strict) | no | See [`hooks`](#hooks) |
 | `harness` | mapping | no | `docs: {path, read_in_full}`: the docs of the built-in `harness` environment |
-| `role_skills` | mapping of list of string | no | Project skills per role, merged after the role's process skills |
-| `role_batch_skills` | mapping of mapping of list of string | no | Project skills per role and batch type (`deliverer.deliver`, `revert-planner.assess`) |
+| `role_skills` | mapping of list of string | no | Project skills per role, merged after the role's process skills (`developer` for the builder; `update` moves the old `implementer` and `test-writer` keys there) |
+| `role_batch_skills` | mapping of mapping of list of string | no | Project skills per role and batch type (`deliverer.deliver`, `revert-planner.assess`, `developer.artifact`; `update` moves the old `implementer` and `test-writer` keys to `developer`, merging per batch type) |
 
 ## `environments[]`
 
@@ -72,7 +72,7 @@ When `tests.verification.harness` exists, the build adds a built-in `harness` en
 | Key | Type | Required | Holds |
 |---|---|---|---|
 | `unit` | mapping | yes | `files` (list of string: globs of unit test files), `run_file` (string: the command for one file, with `<file>`) |
-| `support` | list of string | yes | Test support paths (mothers, mocks, fixtures) only the test-writer writes |
+| `support` | list of string | yes | Test support paths (mothers, mocks, fixtures) the developer writes with the tests; a file the red-lock file lists is the only one locked |
 | `ui_evidence_dir` | string | yes | Where UI evidence captures go |
 | `services_check` | string | no | Command that checks the services the integration tests need |
 | `kinds` | list | yes | The project's test kinds, see below; `[]` declares none |
@@ -91,7 +91,7 @@ When `tests.verification.harness` exists, the build adds a built-in `harness` en
 | `before` | list of string | no | Commands run once before the first `run` that names them |
 | `checks` | list of string | no | Static commands run when the block touched files of the kind (with `<files>`) |
 | `captures` | boolean | yes | The kind produces UI captures |
-| `in_session` | boolean | yes | The test-writer runs it when it writes it; otherwise only the final run does |
+| `in_session` | boolean | yes | The developer runs it when it writes it; otherwise only the final run does |
 
 **`tests.verification`**:
 
@@ -118,7 +118,7 @@ Optional and strict. Each value lists hook names; each name is the script `harne
 | `session_start` | On SessionStart |
 | `stop` | On Stop, after any core Stop entry |
 | `global` | Before every tool call of every agent (PreToolUse), and in the Codex dispatcher |
-| `roles` | Mapping of role → hook names, for that role only |
+| `roles` | Mapping of role → hook names, for that role only (`update` moves the old `implementer` and `test-writer` keys to `developer`) |
 
 A name that exists both in the core and in `harness/hooks/` fails the build.
 
