@@ -3293,14 +3293,19 @@ describe('migrateBindingText', () => {
 				result = migrate(binding, 'reports: {}\n');
 			});
 			assert.equal(parseYaml(result.text).note, 'run {{project:tests.verification.web_typecheck_lint}}');
-			assert.ok(result.changes.includes('removed tests.verification.web_typecheck_lint'), JSON.stringify(result.changes));
+			assert.ok(
+				result.changes.includes(
+					"removed tests.verification.web_typecheck_lint — to decide: declare the run in `tests.kinds` or the environment's `checks`",
+				),
+				JSON.stringify(result.changes),
+			);
 			assert.ok(!result.changes.some((line) => line.startsWith('rewrote')), JSON.stringify(result.changes));
 		});
 
 		test('should add no extra change line when the binding has no reference to a retired key', () => {
 			const binding = ['tests:', '  red: yarn red', 'other: x', 'note: "{{project:other}}"', ''].join('\n');
 			const { changes } = migrate(binding, 'other: x\n');
-			assert.deepEqual(changes, ['removed tests.red']);
+			assert.deepEqual(changes, ["removed tests.red — to decide: declare the project's test runs in `tests.kinds`"]);
 		});
 	});
 
@@ -3554,15 +3559,15 @@ describe('migration always leaves a valid binding', () => {
 		'renamed environments[backend].scoped_checks -> checks',
 		'renamed environments[web].scoped_checks -> checks',
 		'renamed environments[shared].scoped_checks -> checks',
-		'removed environments[backend].ui.evidence',
-		'removed environments[web].ui.evidence',
-		'removed environments[shared].ui.evidence',
-		'removed tests.red',
-		'removed tests.close',
-		'removed tests.verification.backend_unit',
-		'removed tests.verification.web_unit',
-		'removed tests.verification.shared',
-		'removed tests.verification.web_typecheck_lint',
+		...['backend', 'web', 'shared'].map(
+			(id) => `removed environments[${id}].ui.evidence — to decide: declare UI-evidence runs as a \`tests.kinds\` entry with \`captures: true\``,
+		),
+		"removed tests.red — to decide: declare the project's test runs in `tests.kinds`",
+		"removed tests.close — to decide: declare the project's test runs in `tests.kinds`",
+		"removed tests.verification.backend_unit — to decide: declare the run in `tests.kinds` or the environment's `checks`",
+		"removed tests.verification.web_unit — to decide: declare the run in `tests.kinds` or the environment's `checks`",
+		"removed tests.verification.shared — to decide: declare the run in `tests.kinds` or the environment's `checks`",
+		"removed tests.verification.web_typecheck_lint — to decide: declare the run in `tests.kinds` or the environment's `checks`",
 		'removed tests.verification.stub_search_roots',
 		'removed tests.verification.root_typecheck',
 		'removed tests.verification.package_filter_aliases',

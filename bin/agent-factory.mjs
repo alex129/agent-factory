@@ -78,7 +78,7 @@ function resolveVersion(from, version) {
 
 export function summarizeChanges(changes) {
 	const count = (verb) => changes.filter((change) => change.startsWith(`${verb} `)).length;
-	return { total: changes.length, renamed: count('renamed'), removed: count('removed'), added: count('added') };
+	return { total: changes.length, renamed: count('renamed'), removed: count('removed'), added: count('added'), updated: count('updated') };
 }
 
 function formatDuration(ms) {
@@ -106,11 +106,12 @@ async function migrateBinding(source, projectRoot, reporter) {
 	);
 	if (!reporter.interactive) {
 		for (const change of changes) reporter.warn(`${BINDING_FILE}: ${change}`);
-		return;
+		return changes;
 	}
-	if (changes.length === 0) return;
-	const { total, renamed, removed, added } = summarizeChanges(changes);
-	reporter.summary(`${total} changes · ${renamed} renamed · ${removed} removed · ${added} added`, changes, { tag: 'migrate' });
+	if (changes.length === 0) return changes;
+	const { total, renamed, removed, added, updated } = summarizeChanges(changes);
+	reporter.summary(`${total} changes · ${renamed} renamed · ${removed} removed · ${added} added · ${updated} updated`, changes, { tag: 'migrate' });
+	return changes;
 }
 
 export async function update({ projectRoot, from, version, reporter = createReporter() }) {
@@ -143,7 +144,7 @@ export async function update({ projectRoot, from, version, reporter = createRepo
 		{ tag: 'core' },
 	);
 	reporter.log(`agent-factory update -> ${INSTALLED_CORE_DIR} at ${resolvedVersion}`);
-	await migrateBinding(source, projectRoot, reporter);
+	return migrateBinding(source, projectRoot, reporter);
 }
 
 function keepPreviousFiles(projectRoot) {
@@ -356,7 +357,7 @@ export async function main(argv, cwd = process.cwd(), { env = process.env, run =
 	if (command === 'init') return init({ projectRoot, from, version: tag, reporter });
 	if (command === 'update') {
 		const started = Date.now();
-		await update({ projectRoot, from, version: tag, reporter });
+		const changes = await update({ projectRoot, from, version: tag, reporter });
 		const setAside = [];
 		const collisions = await reporter.step('Setting aside the files named like the core', async () => setAsideCoreCollisions(projectRoot), {
 			tag: 'write',
@@ -369,7 +370,13 @@ export async function main(argv, cwd = process.cwd(), { env = process.env, run =
 		}
 		const manifest = await buildStep(projectRoot, reporter);
 		await checkStep(projectRoot, reporter);
-		return reporter.outro(reporter.interactive ? 'Next: open Claude and run /setup' : undefined, closingDetails(manifest, started));
+		const toDecide = changes.filter((change) => change.includes(' — to decide: ')).length;
+		const next =
+			toDecide === 0
+				? 'Next: review the diff and commit harness/, .agent-factory/ and the generated files'
+				: `Next: decide the ${plural(toDecide, 'change')} marked «to decide» in harness/project.yaml, then commit`;
+		if (reporter.interactive) reporter.log(next);
+		return reporter.outro(undefined, closingDetails(manifest, started));
 	}
 	if (command === 'build') return build({ projectRoot, reporter });
 	return check({ projectRoot, reporter });

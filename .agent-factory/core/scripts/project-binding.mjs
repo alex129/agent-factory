@@ -176,13 +176,13 @@ export function optionalBindingKeys() {
 
 export const RETIRED_KEYS = [
 	{ key: 'environments[].scoped_checks', renamedTo: 'checks' },
-	{ key: 'environments[].ui.evidence', hint: 'removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`' },
-	{ key: 'tests.red', hint: "removed: declare the project's test runs in `tests.kinds`" },
-	{ key: 'tests.close', hint: "removed: declare the project's test runs in `tests.kinds`" },
-	{ key: 'tests.verification.backend_unit', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
-	{ key: 'tests.verification.web_unit', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
-	{ key: 'tests.verification.shared', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
-	{ key: 'tests.verification.web_typecheck_lint', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`" },
+	{ key: 'environments[].ui.evidence', hint: 'removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`', decide: true },
+	{ key: 'tests.red', hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+	{ key: 'tests.close', hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+	{ key: 'tests.verification.backend_unit', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+	{ key: 'tests.verification.web_unit', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+	{ key: 'tests.verification.shared', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+	{ key: 'tests.verification.web_typecheck_lint', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
 	{ key: 'tests.verification.unit_file_run', renamedTo: 'tests.unit.run_file' },
 	{ key: 'tests.verification.stub_search_roots', hint: 'removed: the stub search reads `code_roots`' },
 	{ key: 'tests.verification.root_typecheck', hint: 'removed: delete it' },
@@ -192,6 +192,31 @@ export const RETIRED_KEYS = [
 	{ key: 'graph.branch', hint: 'removed: `graph.setup` says how to obtain the graph' },
 	{ key: 'graph.local', hint: 'removed: `graph.setup` says how to obtain the graph' },
 	{ key: 'ci.watch_runner', hint: 'removed: the core runs its own watcher' },
+];
+
+const RETIRED_DEFAULTS = [
+	{
+		key: 'reports.texts.review_approved',
+		previous: ['Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel.'],
+	},
+	{
+		key: 'reports.templates.follow_up',
+		previous: [
+			[
+				'### N. <short title> (<report and finding, or file:line and evidence>)',
+				'What: 1–2 lines and a concrete example.',
+				'Why not here: <the hard signal that applies>.',
+				'Options (best first):',
+				'  a) <option> — Recommended. Size <S/M/L>.',
+				'  b) <option>. Size <…>.',
+				'Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.',
+			].join('\n'),
+		],
+	},
+	{
+		key: 'reports.templates.rollback',
+		previous: ['**Level: none** — the fixture has no migrations\n\nRollback procedure: revert the commit.'],
+	},
 ];
 
 const UNKNOWN_KEY_HINTS = Object.fromEntries(
@@ -476,20 +501,26 @@ function applyRetiredKeys(doc, changes) {
 					changes,
 				);
 				doc.deleteIn(oldPath);
-				changes.push(`removed ${label}`);
+				const decideNote = retired.decide === true ? ` — to decide: ${retired.hint.replace(/^removed: /, '')}` : '';
+				changes.push(`removed ${label}${decideNote}`);
 				modified = true;
 				continue;
 			}
 			const base = retired.key.includes('[]') ? holderPath : [];
 			const newPath = [...base, ...retired.renamedTo.split('.')];
+			const newKey = [...oldKey.split('.').slice(0, base.length === 0 ? 0 : -1), retired.renamedTo].join('.');
 			if (doc.hasIn(newPath)) {
-				changes.push(`kept ${label} (${retired.renamedTo} already set)`);
+				const oldNode = doc.getIn(oldPath, true);
+				const oldValue = isYamlScalar(oldNode) ? oldNode.value : oldNode?.toJSON?.();
+				doc.deleteIn(oldPath);
+				changes.push(`removed ${label} (${retired.renamedTo} already set; its value was ${JSON.stringify(oldValue)})`);
+				rewriteReferences(doc, (dottedKey) => (dottedKey === oldKey ? `{{project:${newKey}}}` : undefined), changes);
+				modified = true;
 				continue;
 			}
 			doc.setIn(newPath, doc.getIn(oldPath, true));
 			doc.deleteIn(oldPath);
 			changes.push(`renamed ${label} -> ${retired.renamedTo}`);
-			const newKey = [...oldKey.split('.').slice(0, base.length === 0 ? 0 : -1), retired.renamedTo].join('.');
 			rewriteReferences(doc, (dottedKey) => (dottedKey === oldKey ? `{{project:${newKey}}}` : undefined), changes);
 			modified = true;
 		}
@@ -570,6 +601,25 @@ function migrateRoleKeys(doc, changes) {
 	return modified;
 }
 
+function applyRetiredDefaults(doc, defaults, changes) {
+	for (const { key, previous } of RETIRED_DEFAULTS) {
+		const keyPath = key.split('.');
+		const current = doc.getIn(keyPath);
+		if (typeof current !== 'string' || !previous.includes(current) || !defaults.hasIn(keyPath)) continue;
+		doc.setIn(keyPath, defaults.getIn(keyPath, true));
+		changes.push(`updated ${key} (previous default)`);
+	}
+}
+
+function markReportsToTranslate(doc, changes, from) {
+	const language = doc.getIn(['reports', 'language']);
+	if (typeof language !== 'string' || language === 'en') return;
+	const languageName = doc.getIn(['reports', 'language_name']) ?? language;
+	for (let index = from; index < changes.length; index++) {
+		if (/^(added reports\.|updated reports\.)/.test(changes[index])) changes[index] += ` — to decide: translate it to ${languageName}`;
+	}
+}
+
 export function migrateBindingText(bindingText, defaultsText) {
 	const doc = parseDocument(bindingText);
 	if (doc.errors.length > 0) return { text: bindingText, changes: [] };
@@ -580,7 +630,9 @@ export function migrateBindingText(bindingText, defaultsText) {
 	if (doc.contents === null) doc.contents = new YAMLMap();
 	if (isMap(doc.contents) && isMap(defaults.contents)) {
 		const before = changes.length;
+		applyRetiredDefaults(doc, defaults, changes);
 		addMissingDefaults(doc, defaults.contents, [], changes);
+		markReportsToTranslate(doc, changes, before);
 		modified ||= changes.length > before;
 	}
 	if (isMap(doc.contents) && doc.hasIn(['tests', 'verification', 'harness']) && !doc.has('harness')) {
