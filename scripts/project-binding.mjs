@@ -460,7 +460,7 @@ function rewriteReferences(doc, replacementFor, changes) {
 		if (isYamlScalar(node)) {
 			if (typeof node.value !== 'string') return;
 			const value = node.value.replace(PROJECT_TOKEN, (token, dottedKey) => {
-				const replacement = replacementFor(dottedKey);
+				const replacement = replacementFor(dottedKey, location);
 				if (replacement === undefined) return token;
 				changes.push(`rewrote ${location}: ${token} -> ${replacement}`);
 				return replacement;
@@ -514,7 +514,15 @@ function applyRetiredKeys(doc, changes) {
 				const oldValue = isYamlScalar(oldNode) ? oldNode.value : oldNode?.toJSON?.();
 				doc.deleteIn(oldPath);
 				changes.push(`removed ${label} (${retired.renamedTo} already set; its value was ${JSON.stringify(oldValue)})`);
-				rewriteReferences(doc, (dottedKey) => (dottedKey === oldKey ? `{{project:${newKey}}}` : undefined), changes);
+				rewriteReferences(
+					doc,
+					(dottedKey, location) => {
+						if (dottedKey !== oldKey) return undefined;
+						if (dottedLabel(location) === newKey && typeof oldValue === 'string') return oldValue;
+						return `{{project:${newKey}}}`;
+					},
+					changes,
+				);
 				modified = true;
 				continue;
 			}

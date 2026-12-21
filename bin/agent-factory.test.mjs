@@ -1295,6 +1295,18 @@ describe('interactive console of init and update', () => {
 		return { reporter, output: () => stripVTControlCharacters(stream.text()) };
 	}
 
+	function closingBoxText(text) {
+		const lines = text.split('\n');
+		const top = lines.findLastIndex((line) => /^\S\s+-{5,}/.test(line));
+		const bottom = lines.findIndex((line, index) => index > top && /^\+-+\+$/.test(line));
+		assert.ok(top >= 0 && bottom > top, text);
+		return lines
+			.slice(top + 1, bottom)
+			.map((line) => line.replace(/^\|\s*|\s*\|$/g, ''))
+			.join(' ')
+			.replace(/\s+/g, ' ');
+	}
+
 	function createProjectWithOldBinding() {
 		const root = createProjectWithoutCore();
 		const file = join(root, 'harness', 'project.yaml');
@@ -1334,9 +1346,18 @@ describe('interactive console of init and update', () => {
 		assert.match(text, /agent-factory local/);
 		assert.ok(text.includes(root), text);
 		assert.match(text, /\d+ files? written in \d+(ms|\.\d+s|s)/);
-		assert.match(text, /Next: review the diff and commit harness\/, \.agent-factory\/ and the generated files/);
+		assert.match(closingBoxText(text), /Next: review the diff and commit harness\/, \.agent-factory\/ and the generated files/);
 		assert.doesNotMatch(text, /\/setup/);
 		assert.match(text, /Done/);
+	});
+
+	test('should put the next step inside the closing box with the files and the time when main runs update in a terminal', async () => {
+		const root = createProjectWithoutCore();
+		const { reporter, output } = ttyConsole();
+		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
+		const box = closingBoxText(output());
+		assert.match(box, /\d+ files? written in/);
+		assert.match(box, /Next: review the diff and commit harness\/, \.agent-factory\/ and the generated files/);
 	});
 
 	test('should close update with the number of changes to decide when the migration marks one in a terminal', async () => {
@@ -1348,7 +1369,7 @@ describe('interactive console of init and update', () => {
 		const { reporter, output } = ttyConsole();
 		await main(['update', '--from', PACKAGE_DIR], root, { env: {}, reporter });
 		const text = output();
-		assert.match(text, /Next: decide the 1 change marked «to decide» in harness\/project\.yaml, then commit/);
+		assert.match(closingBoxText(text), /Next: decide the 1 change marked «to decide» in harness\/project\.yaml, then commit/);
 		assert.doesNotMatch(text, /\/setup/);
 	});
 

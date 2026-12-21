@@ -3000,6 +3000,20 @@ describe('migrateBindingText', () => {
 		);
 	});
 
+	test('should inline the old value when the new key itself references the old key in a rename conflict', () => {
+		const binding = [
+			'tests:',
+			'  verification:',
+			'    unit_file_run: old run',
+			'  unit:',
+			'    run_file: "{{project:tests.verification.unit_file_run}} --watch"',
+			'',
+		].join('\n');
+		const { text } = migrate(binding, 'reports: {}\n');
+		const parsed = parseYaml(text);
+		assert.equal(parsed.tests.unit.run_file, 'old run --watch');
+	});
+
 	describe('previous defaults', () => {
 		const OLD_FOLLOW_UP = [
 			'### N. <short title> (<report and finding, or file:line and evidence>)',

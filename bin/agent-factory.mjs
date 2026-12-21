@@ -375,8 +375,7 @@ export async function main(argv, cwd = process.cwd(), { env = process.env, run =
 			toDecide === 0
 				? 'Next: review the diff and commit harness/, .agent-factory/ and the generated files'
 				: `Next: decide the ${plural(toDecide, 'change')} marked «to decide» in harness/project.yaml, then commit`;
-		if (reporter.interactive) reporter.log(next);
-		return reporter.outro(undefined, closingDetails(manifest, started));
+		return reporter.outro(reporter.interactive ? next : undefined, closingDetails(manifest, started));
 	}
 	if (command === 'build') return build({ projectRoot, reporter });
 	return check({ projectRoot, reporter });
