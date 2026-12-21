@@ -6,6 +6,20 @@ hook_matchers: [Bash, Write, Edit, MultiEdit, NotebookEdit]
 permissions_allow:
   - "Bash(pnpm progress:clean)"
   - "Edit(/harness/**)"
+permissions_deny:
+  - "Edit(/.agent-factory/**)"
+  - "Edit(/.claude/settings.json)"
+  - "Edit(/.claude/agents/**)"
+  - "Edit(/.claude/agent-modes/**)"
+  - "Edit(/.claude/skills/**)"
+  - "Edit(/.claude/rules/**)"
+  - "Edit(/.codex/**)"
+  - "Edit(/CLAUDE.md)"
+  - "Edit(/AGENTS.md)"
+  - "Edit(/apps/*/AGENTS.md)"
+  - "Read(.env)"
+  - "Read(.env.local)"
+  - "Read(.env.*.local)"
 env:
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
   TESTCONTAINERS_RYUK_DISABLED: "true"
@@ -26,7 +40,7 @@ tools:
 builtin_roles: [explore]
 roles:
   leader:
-    description: '"Orchestrator. Reads the task, detects environment, decomposes work, and delegates to developer/reviewer sub-agents. NEVER writes code directly.\n\nExamples:\n\n- user: \"/task PROJ-123\"\n  assistant: \"I''ll orchestrate the implementation of PROJ-123.\"\n\n- user: \"Implement the new catalog feature\"\n  assistant: \"This sounds like a task. Let me orchestrate the implementation.\""'
+    description: '"Orchestrator. Reads the task, detects environment, decomposes work, and delegates to developer/reviewer sub-agents. NEVER writes code directly."'
     color: purple
     max_turns: 120
     disallowed_tools: "Write, Edit"
@@ -69,7 +83,7 @@ roles:
     tools: "Read, Grep, Glob, Bash, Write"
     notes: ""
   revert-planner:
-    description: '"Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."'
+    description: '"Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Rollback section, in the report language of the project, the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."'
     color: orange
     max_turns: 40
     tools: "Read, Grep, Glob, Bash, Write"

@@ -3,8 +3,9 @@ const require = __createRequire(import.meta.url);
 
 // scripts/run-state.mjs
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
 var COUNTERS = ["fixRounds", "verificationFailures"];
@@ -109,7 +110,7 @@ function opLines(op, text, { now, cwd }) {
       return [`${key} ${Number(value)}`];
     }
     if (key === "end") {
-      const reason = endRule(text, value);
+      const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, cwd) : null);
       if (reason) throw new Refusal(reason);
       return [`end ${value}`];
     }
@@ -163,6 +164,103 @@ function init(args, { cwd, now }) {
 function readMetrics(cwd) {
   return existsSync(metricsPath(cwd)) ? readFileSync(metricsPath(cwd), "utf8") : "";
 }
+function readBinding(cwd) {
+  try {
+    return JSON.parse(readFileSync(join(cwd, ".agent-factory", "binding.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+var TEMPLATE_PARTS = /(<[^>]*>…?|\s…)/;
+var REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
+function templatePattern(template) {
+  const source = template.split(TEMPLATE_PARTS).map((part, index) => {
+    if (index % 2 === 0) return part.replace(REGEX_SPECIALS, "\\$&");
+    return part.startsWith("<") ? ".+" : "(?: .+)?";
+  }).join("");
+  return new RegExp(`^${source}$`);
+}
+function declaredTemplates(binding, kind) {
+  const kinds = binding.tests?.kinds ?? [];
+  if (kind === "final") return kinds.map((item) => item.run).filter((run) => typeof run === "string");
+  return [...(binding.environments ?? []).flatMap((environment) => environment.checks ?? []), ...kinds.flatMap((item) => item.checks ?? [])];
+}
+var matchesTemplate = (command, templates) => templates.some((template) => templatePattern(template).test(command));
+function git(cwd, args, env = process.env) {
+  return spawnSync("git", args, { cwd, env, encoding: "utf8" });
+}
+function worktreeTree(cwd) {
+  const directory = mkdtempSync(join(tmpdir(), "run-state-index-"));
+  try {
+    const index = join(directory, "index");
+    const source = git(cwd, ["rev-parse", "--git-path", "index"]);
+    if (source.status === 0 && existsSync(resolve(cwd, source.stdout.trim()))) copyFileSync(resolve(cwd, source.stdout.trim()), index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    const added = git(cwd, ["add", "-A", "--", ".", ":(exclude).agent-runs"], env);
+    const written = added.status === 0 ? git(cwd, ["write-tree"], env) : added;
+    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
+    return written.stdout.trim();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+function appendMetrics(cwd, line) {
+  const text = readMetrics(cwd);
+  appendFileSync(metricsPath(cwd), `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}
+`);
+}
+function verify(args, { cwd }) {
+  const [kind] = args;
+  const separator = args.indexOf("--");
+  if (kind !== "gate" && kind !== "final" || separator !== 1 || separator === args.length - 1) {
+    throw new Refusal("verify needs <gate|final> -- <command>");
+  }
+  const command = args.slice(separator + 1).join(" ");
+  if (!matchesTemplate(command, declaredTemplates(readBinding(cwd), kind))) {
+    throw new Refusal(`"${command}" matches no ${kind === "final" ? "test kind run" : "environment or test kind check"} the project declares`);
+  }
+  const ran = spawnSync("bash", ["-c", command], { cwd, stdio: "inherit" });
+  const code = ran.status ?? 1;
+  if (!existsSync(metricsPath(cwd))) return { code, stdout: "", stderr: "" };
+  appendMetrics(cwd, `verify ${kind} ${code === 0 ? "PASS" : "FAIL"} ${worktreeTree(cwd)} ${command}`);
+  return { code, stdout: "", stderr: "" };
+}
+function changedSinceHarnessVersion(cwd, version) {
+  const diff = git(cwd, ["diff", "--name-only", version]);
+  if (diff.status !== 0) throw new Refusal(`cannot read the changes since harnessVersion ${version}: ${diff.stderr.trim()}`);
+  const untracked = git(cwd, ["ls-files", "--others", "--exclude-standard"]);
+  return [...diff.stdout.split("\n"), ...untracked.stdout.split("\n").filter((name) => !name.startsWith(".agent-runs/"))].filter(Boolean);
+}
+function verifyAccept(args, { cwd }) {
+  const [command, file] = args;
+  if (args.length !== 2 || command === "" || file === "") throw new Refusal('verify-accept needs "<command>" <file>');
+  if (!existsSync(metricsPath(cwd))) throw new Refusal(".agent-runs/metrics_none.md is missing: run init first");
+  const version = readMetrics(cwd).match(/^harnessVersion (\S+)\s*$/m)?.[1];
+  if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
+  const target = posix.normalize(file);
+  if (changedSinceHarnessVersion(cwd, version).includes(target)) {
+    throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
+  }
+  appendMetrics(cwd, `verify accept ${worktreeTree(cwd)} ${command} ${file}`);
+  return { code: 0, stdout: "", stderr: "" };
+}
+function verificationRule(text, cwd) {
+  const tree = worktreeTree(cwd);
+  const state = /* @__PURE__ */ new Map();
+  for (const line of text.split("\n")) {
+    const gate = line.match(/^verify gate (PASS|FAIL) (\S+) (.+)$/);
+    if (gate !== null && gate[2] === tree) {
+      state.set(gate[3], gate[1]);
+      continue;
+    }
+    const accept = line.match(/^verify accept (\S+) (.+) \S+$/);
+    if (accept !== null && accept[1] === tree && state.get(accept[2]) === "FAIL") state.set(accept[2], "ACCEPTED");
+  }
+  if (state.size === 0)
+    return "end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate";
+  const red = [...state].find(([, status]) => status === "FAIL");
+  return red === void 0 ? null : `end approved needs a verified green: the latest gate verification of "${red[0]}" failed on the current code`;
+}
 function main(argv, { cwd, now }) {
   const result = (code, stderr = "") => ({ code, stdout: "", stderr: stderr && `${stderr}
 ` });
@@ -181,6 +279,8 @@ function main(argv, { cwd, now }) {
       const reason = checkEnd(readMetrics(cwd));
       return reason ? result(2, reason) : result(0);
     }
+    if (argv[0] === "verify") return verify(argv.slice(1), { cwd });
+    if (argv[0] === "verify-accept") return verifyAccept(argv.slice(1), { cwd });
     const text = readMetrics(cwd);
     const added = applyOps(text, argv, { now, cwd });
     mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
@@ -204,5 +304,7 @@ export {
   checkRun,
   endRule,
   init,
-  main
+  main,
+  verify,
+  verifyAccept
 };

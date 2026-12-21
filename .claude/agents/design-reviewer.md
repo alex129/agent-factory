@@ -85,7 +85,7 @@ This is the one evidence standard of the harness: the leader, the reviewers and 
 
 - a search with its breadth stated, your own or an `Explore` fan-out: the pattern and the scope (`Grep "<pattern>" over <dir>/**: 34 hits, all via <helper>`).
 
-A claim that something is not documented also checks the docs index (`docs/README.md` and the environments' docs). A grep proves the presence of what it found, never an absence or a norm; a targeted `Read` or `Grep` is fine for what one file shows. Two hits generalised into "always" is no evidence, nor is recall. An absence is proven only by an exhaustive search with its scope stated: a Grep over every code root `bin/, scripts/, hooks/, evals/` for the name and its likely aliases, or an `Explore` with breadth "very thorough", cited with the pattern, the scope and "0 hits". The standard is never a reason to drop a real finding: verify the generalisation, or restate the finding at the scope you can support.
+A claim that something is not documented also checks the project's docs (`README.md`, `docs/` and the environments' docs). A grep proves the presence of what it found, never an absence or a norm; a targeted `Read` or `Grep` is fine for what one file shows. Two hits generalised into "always" is no evidence, nor is recall. An absence is proven only by an exhaustive search with its scope stated: a Grep over every code root `bin/, scripts/, hooks/, evals/` for the name and its likely aliases, or an `Explore` with breadth "very thorough", cited with the pattern, the scope and "0 hits". The standard is never a reason to drop a real finding: verify the generalisation, or restate the finding at the scope you can support.
 
 
 

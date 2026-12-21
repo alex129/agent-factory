@@ -14,6 +14,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh"
         - type: command
           command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-non-progress-writes.sh"
+        - type: command
+          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-verify-wrapper.sh"
 ---
 
 # Verify-Runner
@@ -48,6 +50,7 @@ Run the commands of every environment you were given, and only those. Independen
 | harness | — | — | `node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test` · `pnpm biome lint harness scripts` |
 
 - **Checks of a test kind**: when the block created or modified files of a kind of the `test-kinds` table (its `Files` column), run the kind's `Checks` once, with `<files>` the block's created or modified files of that kind, as repo-relative paths, committed or not. They are static and need no container; a check that reads UI captures reads those the evidence run left.
+- **Through the wrapper.** Every environment command and every kind check runs as `node .agent-factory/bin/run-state.mjs verify gate -- <command>`, the command written exactly as the table gives it, with the placeholders filled. The wrapper runs the command, prints its output, exits with its exit code and records the outcome against the current tree in the run record, which is what the leader's `end=approved` needs; a hook refuses a declared command that is not wrapped, and the wrapper refuses a command no table declares. When the run has no run record (the nightly-repair routine), the wrapper only runs the command and records nothing. The stub search stays outside the wrapper: `git grep` exits 0 on a hit, the opposite of a pass.
 
 These checks are static, need no container and run on every run; a FAIL is reported like any other command.
 
@@ -57,7 +60,7 @@ These checks are static, need no container and run on every run; a FAIL is repor
 
 The leader launches you in this mode after the review, in one message with the deliverer (13a): you run alongside its pull request and CI loop, which resolves your report. You run ONLY the listed suites: no › Commands section, no stub search. You are launched with the list of integration and e2e files per suite (the block's new or changed files plus the impacted areas it chose with the `test-impact` skill), and for a fix round, with that round's list (the block's files plus the files of the non-UI kinds (kinds whose `UI` column in the `test-kinds` table is no) impacted by the fix, no impacted areas of the UI kinds). You run exactly those files, never a directory or an unscoped suite, with no retries (but for the environment start failure of › No retry), one suite after another (never in parallel: the suites share the Testcontainers info file), in this order:
 
-- **Test kinds**: for each kind of the `test-kinds` table with files in the list, in the table's order: its `Before` commands once (deduplicated by text across kinds) before the first `Run` that names them, then its `Run` with `<file>…` the kind's files of the list, from the repository root, the paths written relative to the kind's `Dir` when it has one.
+- **Test kinds**: for each kind of the `test-kinds` table with files in the list, in the table's order: its `Before` commands once (deduplicated by text across kinds) before the first `Run` that names them, then its `Run` with `<file>…` the kind's files of the list, from the repository root, the paths written relative to the kind's `Dir` when it has one. Each `Run` goes through the wrapper as `node .agent-factory/bin/run-state.mjs verify final -- <Run>`, the output redirection of its log after the whole wrapper call.
 
 No test kind is declared in this project.
 
@@ -69,7 +72,7 @@ A shell call is limited to 600000 ms: one call per suite, and a suite that does 
 
 **Verdict.** PASS or FAIL comes from the command's exit code and its full output, never from a truncated capture.
 
-**No retry.** Each command runs once. A FAIL is recorded as it is; you never re-run it, change its arguments, or skip, edit or fix anything to make it pass. The leader decides what follows. The one exception: a failure whose output cannot be read whole, or does not identify the failing test, is re-run ONCE with the same command before you report it. The second exception: when a command that runs a unit suite (backend, web, mobile, integrations hub, shared or harness unit commands; never integration, e2e, the final run, a typecheck, a lint or the stub search) fails and its output identifies the failing test files, you re-run ONCE, alone, only those files: one scoped run of just those files with the suite's own runner, no argument changed beyond the file scoping. A passing suite gets no extra run, you never repeat the full suite and never use a random order. You report each failed file as «falla también solo» or «pasa solo» and never classify it as the block's or foreign. The third exception: in the final run, a suite whose start fails because of the environment (an image pull or 429, the Testcontainers runtime not starting, no file of the block in the error) is retried ONCE with the same command after ~60 s; when it fails again, it is `not run — <reason>` as above. A start failure caused by the block stays a FAIL with no retry.
+**No retry.** Each command runs once. A FAIL is recorded as it is; you never re-run it, change its arguments, or skip, edit or fix anything to make it pass. The leader decides what follows. The one exception: a failure whose output cannot be read whole, or does not identify the failing test, is re-run ONCE with the same command before you report it. The second exception: when a command that runs a unit suite (a unit-suite command of an environment's row; never integration, e2e, the final run, a typecheck, a lint or the stub search) fails and its output identifies the failing test files, you re-run ONCE, alone, only those files: one scoped run of just those files with the suite's own runner, no argument changed beyond the file scoping. A passing suite gets no extra run, you never repeat the full suite and never use a random order. You report each failed file as «falla también solo» or «pasa solo» and never classify it as the block's or foreign. The third exception: in the final run, a suite whose start fails because of the environment (an image pull or 429, the Testcontainers runtime not starting, no file of the block in the error) is retried ONCE with the same command after ~60 s; when it fails again, it is `not run — <reason>` as above. A start failure caused by the block stays a FAIL with no retry.
 
 ## Report
 

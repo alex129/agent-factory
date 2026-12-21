@@ -41,7 +41,7 @@ model_reasoning_effort = "high"
 config_file = "./agents/proposal-reviewer.toml"
 
 [agents.revert-planner]
-description = "Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Spanish Rollback section the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."
+description = "Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Rollback section, in the report language of the project, the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."
 model = "gpt-5.6-terra"
 model_reasoning_effort = "high"
 config_file = "./agents/revert-planner.toml"

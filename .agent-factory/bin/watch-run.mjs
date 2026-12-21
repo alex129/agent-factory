@@ -7510,6 +7510,7 @@ var BINDING_SCHEMA = shape({
   tests: TESTS_SCHEMA,
   migrations: MIGRATIONS_SCHEMA,
   ci: shape({ forge: STRING, forge_connector: STRING }),
+  permissions: optional(shape({ deny: optional({ type: "list", of: { type: "string", nonEmpty: true } }) })),
   graph: optional(
     strictShape({
       setup: optional(STRING),
@@ -7603,6 +7604,10 @@ function missingKeyProblem(keyPath) {
 function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
   if (!hasType(value, schema.type)) {
     problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
+    return;
+  }
+  if (schema.nonEmpty === true && value.trim() === "") {
+    problems.push(bindingError(keyPath, "must not be empty").message);
     return;
   }
   const strict = inheritedStrict || schema.strict === true;

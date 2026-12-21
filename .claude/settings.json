@@ -9,6 +9,22 @@
 		"allow": [
 			"Bash(pnpm progress:clean)",
 			"Edit(/harness/**)"
+		],
+		"deny": [
+			"Edit(/.agent-factory/**)",
+			"Edit(/.claude/settings.json)",
+			"Edit(/.claude/agents/**)",
+			"Edit(/.claude/agent-modes/**)",
+			"Edit(/.claude/skills/**)",
+			"Edit(/.claude/rules/**)",
+			"Edit(/.codex/**)",
+			"Edit(/CLAUDE.md)",
+			"Edit(/AGENTS.md)",
+			"Edit(/apps/*/AGENTS.md)",
+			"Read(.env)",
+			"Read(.env.local)",
+			"Read(.env.*.local)",
+			"mcp__github__merge_pull_request"
 		]
 	},
 	"hooks": {
