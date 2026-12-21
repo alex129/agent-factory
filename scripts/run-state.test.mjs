@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -375,7 +375,7 @@ describe('end', () => {
 
 	test('should append the end line when end=approved|stalled|needs-decision and a round end line exists', () => {
 		for (const reason of ['approved', 'stalled', 'needs-decision']) {
-			const root = project([...IMPLEMENTING, ROUND_END]);
+			const root = approvable([...IMPLEMENTING, ROUND_END]);
 
 			const result = run(root, `end=${reason}`);
 
@@ -385,7 +385,7 @@ describe('end', () => {
 	});
 
 	test('should accept a fix round end line when end=approved runs', () => {
-		const root = project([...IMPLEMENTING, `round 2 fix end ${STAMP}`]);
+		const root = approvable([...IMPLEMENTING, `round 2 fix end ${STAMP}`]);
 
 		assert.equal(run(root, 'end=approved').code, 0);
 	});
@@ -452,8 +452,8 @@ describe('end', () => {
 	});
 
 	test('should refuse with exit 1, one reason naming needs-decision and write nothing when end=approved runs with an open Doubt', () => {
-		const lines = [...IMPLEMENTING, ROUND_END, 'doubt q1'];
-		const root = project(lines);
+		const root = approvable([...IMPLEMENTING, ROUND_END, 'doubt q1']);
+		const lines = linesOf(root);
 
 		const result = run(root, 'end=approved');
 
@@ -469,7 +469,7 @@ describe('end', () => {
 			['doubt q1', 'doubt q2', 'close q2 resolved', 'close q1 answered'],
 			['decision d1', 'followup f1'],
 		]) {
-			const root = project([...IMPLEMENTING, ROUND_END, ...extra]);
+			const root = approvable([...IMPLEMENTING, ROUND_END, ...extra]);
 
 			const result = run(root, 'end=approved');
 
@@ -488,8 +488,8 @@ describe('end', () => {
 	});
 
 	test('should refuse end=approved when a doubt op is written earlier in the same call', () => {
-		const lines = [...IMPLEMENTING, ROUND_END];
-		const root = project(lines);
+		const root = approvable([...IMPLEMENTING, ROUND_END]);
+		const lines = linesOf(root);
 		writeFileSync(join(root, '.agent-runs', 'entry_q1.md'), 'doubt text\n');
 
 		const result = run(root, 'doubt:q1', 'end=approved');
@@ -500,7 +500,7 @@ describe('end', () => {
 	});
 
 	test('should accept end=approved when close:q1:answered runs earlier in the same call', () => {
-		const root = project([...IMPLEMENTING, ROUND_END, 'doubt q1']);
+		const root = approvable([...IMPLEMENTING, ROUND_END, 'doubt q1']);
 
 		const result = run(root, 'close:q1:answered', 'end=approved');
 
@@ -1086,5 +1086,459 @@ describe('command line', () => {
 
 		assert.equal(result.status, 2);
 		assert.match(result.stderr, /\S/);
+	});
+});
+
+const FLAG_DIR = realpathSync(mkdtempSync(join(tmpdir(), 'run-state-flag-')));
+roots.push(FLAG_DIR);
+
+function declareChecks(root) {
+	mkdirSync(join(root, '.agent-factory'), { recursive: true });
+	writeFileSync(
+		join(root, '.agent-factory', 'binding.json'),
+		JSON.stringify({
+			environments: [{ id: 'core', paths: ['src/'], unit_projects: [], checks: ['exit <code>', 'test -e <flag>'] }],
+			tests: { kinds: [{ id: 'k', run: 'echo final <what>', checks: ['echo kindcheck'] }] },
+		}),
+	);
+}
+
+function approvable(lines) {
+	const root = gitProject('feature-x', lines);
+	declareChecks(root);
+	assert.equal(run(root, 'verify', 'gate', '--', 'exit', '0').code, 0);
+	return root;
+}
+
+function verifyLines(root) {
+	return linesOf(root).filter((line) => line.startsWith('verify '));
+}
+
+function treeOfLine(line) {
+	return line.split(' ')[3];
+}
+
+function expectedTree(root) {
+	const directory = realpathSync(mkdtempSync(join(tmpdir(), 'run-state-index-')));
+	roots.push(directory);
+	const index = join(directory, 'index');
+	if (existsSync(join(root, '.git', 'index'))) copyFileSync(join(root, '.git', 'index'), index);
+	const env = { ...process.env, GIT_INDEX_FILE: index };
+	const added = spawnSync('git', ['add', '-A', '--', '.', ':(exclude).agent-runs'], { cwd: root, env, encoding: 'utf8' });
+	assert.equal(added.status, 0, added.stderr);
+	const written = spawnSync('git', ['write-tree'], { cwd: root, env, encoding: 'utf8' });
+	assert.equal(written.status, 0, written.stderr);
+	return written.stdout.trim();
+}
+
+function verified(lines = ['issue FRE-58']) {
+	const root = gitProject('feature-x', lines);
+	declareChecks(root);
+	return root;
+}
+
+describe('verify op', () => {
+	test('should append a PASS line with the tree of the worktree and the command and exit 0 when a declared check passes', () => {
+		const root = verified();
+
+		const result = run(root, 'verify', 'gate', '--', 'exit', '0');
+
+		assert.equal(result.code, 0);
+		assert.deepEqual(verifyLines(root), [`verify gate PASS ${expectedTree(root)} exit 0`]);
+	});
+
+	test('should append a FAIL line and exit with the code of the command when a declared check fails', () => {
+		const root = verified();
+
+		const result = run(root, 'verify', 'gate', '--', 'exit', '3');
+
+		assert.equal(result.code, 3);
+		assert.deepEqual(verifyLines(root), [`verify gate FAIL ${expectedTree(root)} exit 3`]);
+	});
+
+	test('should record the command given as one word the same as the command given as several words', () => {
+		const root = verified();
+
+		run(root, 'verify', 'gate', '--', 'exit 0');
+
+		assert.deepEqual(verifyLines(root), [`verify gate PASS ${expectedTree(root)} exit 0`]);
+	});
+
+	test('should accept a kind check for gate and a kind run for final and record each kind word', () => {
+		const root = verified();
+
+		assert.equal(run(root, 'verify', 'gate', '--', 'echo', 'kindcheck').code, 0);
+		assert.equal(run(root, 'verify', 'final', '--', 'echo', 'final', 'x').code, 0);
+
+		const tree = expectedTree(root);
+		assert.deepEqual(verifyLines(root), [`verify gate PASS ${tree} echo kindcheck`, `verify final PASS ${tree} echo final x`]);
+	});
+
+	test('should refuse with exit 1 and record nothing when the command matches no declared template for its kind', () => {
+		const marker = join(FLAG_DIR, 'ran-undeclared');
+		for (const args of [
+			['gate', '--', 'true'],
+			['gate', '--', 'touch', marker],
+			['gate', '--', 'echo', 'final', 'x'],
+			['final', '--', 'exit', '0'],
+			['final', '--', 'echo', 'kindcheck'],
+			['final', '--', 'true'],
+		]) {
+			const root = verified();
+
+			const result = run(root, 'verify', ...args);
+
+			assert.equal(result.code, 1, args.join(' '));
+			assert.match(result.stderr, /\S/, args.join(' '));
+			assert.deepEqual(verifyLines(root), [], args.join(' '));
+		}
+		assert.equal(existsSync(marker), false, 'an undeclared command is never run');
+	});
+
+	test('should change the tree when a tracked file is edited and when an untracked file is added', () => {
+		const root = verified();
+		writeFileSync(join(root, 'tracked.txt'), 'one\n');
+		gitOut(root, 'add', 'tracked.txt');
+		gitOut(root, 'commit', '-q', '-m', 'add tracked');
+
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		writeFileSync(join(root, 'tracked.txt'), 'two\n');
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		writeFileSync(join(root, 'untracked.txt'), 'new\n');
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+
+		const [first, again, edited, added] = verifyLines(root).map(treeOfLine);
+		assert.equal(first, again, 'an unchanged worktree keeps its tree');
+		assert.notEqual(edited, first, 'an edit changes the tree');
+		assert.notEqual(added, edited, 'an untracked file changes the tree');
+		assert.equal(added, expectedTree(root));
+	});
+
+	test('should keep the tree when a file is written under .agent-runs/', () => {
+		const root = verified();
+
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		writeFileSync(join(root, '.agent-runs', 'report.md'), 'x\n');
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+
+		const [first, second] = verifyLines(root).map(treeOfLine);
+		assert.equal(first, second);
+		assert.ok(first, 'a tree was recorded');
+	});
+
+	test('should not change the index of the repository when it computes the tree of an untracked file', () => {
+		const root = verified();
+		writeFileSync(join(root, 'untracked.txt'), 'new\n');
+
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+
+		assert.equal(verifyLines(root).length, 1);
+		assert.equal(gitOut(root, 'status', '--porcelain', '--', 'untracked.txt'), '?? untracked.txt');
+	});
+
+	test('should run the command and exit with its code and record nothing when there is no metrics file', () => {
+		const root = gitProject('feature-x');
+		declareChecks(root);
+
+		assert.equal(run(root, 'verify', 'gate', '--', 'exit', '3').code, 3);
+		assert.equal(run(root, 'verify', 'gate', '--', 'exit', '0').code, 0);
+		assert.equal(existsSync(metricsPath(root)), false);
+	});
+
+	test('should run the command through bash and record FAIL then PASS as its outcome changes', () => {
+		const root = verified();
+		const flag = join(FLAG_DIR, 'present');
+
+		assert.equal(run(root, 'verify', 'gate', '--', 'test', '-e', flag).code, 1);
+		writeFileSync(flag, '');
+		assert.equal(run(root, 'verify', 'gate', '--', 'test', '-e', flag).code, 0);
+
+		assert.deepEqual(
+			verifyLines(root).map((line) => line.split(' ')[2]),
+			['FAIL', 'PASS'],
+		);
+		rmSync(flag, { force: true });
+	});
+
+	test('should exit with the code of the command when the script runs as a command', () => {
+		const root = verified();
+
+		const result = spawnSync(process.execPath, [SCRIPT, 'verify', 'gate', '--', 'exit', '3'], { cwd: root, encoding: 'utf8' });
+
+		assert.equal(result.status, 3);
+		assert.equal(verifyLines(root).length, 1);
+	});
+});
+
+describe('verify-accept op', () => {
+	function acceptProject() {
+		const root = gitProject('feature-x');
+		declareChecks(root);
+		writeFileSync(join(root, '.gitignore'), 'ignored.log\n');
+		writeFileSync(join(root, 'foreign.txt'), 'foreign\n');
+		gitOut(root, 'add', '.gitignore', 'foreign.txt');
+		gitOut(root, 'commit', '-q', '-m', 'base');
+		const base = gitOut(root, 'rev-parse', 'HEAD');
+		writeFileSync(metricsPath(root), `issue FRE-58\nharnessVersion ${base}\n`);
+		writeFileSync(join(root, 'block.txt'), 'block\n');
+		gitOut(root, 'add', 'block.txt');
+		gitOut(root, 'commit', '-q', '-m', 'block');
+		writeFileSync(join(root, 'untracked.txt'), 'untracked\n');
+		return root;
+	}
+
+	test('should append the accept line with the tree, the command and the file when the file is foreign to the block', () => {
+		const root = acceptProject();
+
+		const result = run(root, 'verify-accept', 'exit 3', 'foreign.txt');
+
+		assert.equal(result.code, 0);
+		assert.equal(linesOf(root).at(-1), `verify accept ${expectedTree(root)} exit 3 foreign.txt`);
+	});
+
+	test('should accept an ignored file because it is not a file of the block', () => {
+		const root = acceptProject();
+		writeFileSync(join(root, 'ignored.log'), 'log\n');
+
+		const result = run(root, 'verify-accept', 'exit 3', 'ignored.log');
+
+		assert.equal(result.code, 0);
+		assert.equal(linesOf(root).at(-1), `verify accept ${expectedTree(root)} exit 3 ignored.log`);
+	});
+
+	test('should refuse with exit 1 and write nothing when the file changed since the harness version, committed, edited or untracked', () => {
+		const root = acceptProject();
+		writeFileSync(join(root, 'foreign.txt'), 'edited\n');
+		const lines = linesOf(root);
+
+		for (const file of ['block.txt', 'untracked.txt', 'foreign.txt']) {
+			const result = run(root, 'verify-accept', 'exit 3', file);
+
+			assert.equal(result.code, 1, file);
+			assert.match(result.stderr, /\S/, file);
+			assert.deepEqual(linesOf(root), lines, file);
+		}
+	});
+
+	test('should refuse with exit 1 naming init when there is no metrics file', () => {
+		const root = gitProject('feature-x');
+		declareChecks(root);
+		writeFileSync(join(root, 'foreign.txt'), 'foreign\n');
+
+		const result = run(root, 'verify-accept', 'exit 3', 'foreign.txt');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /init/);
+		assert.equal(existsSync(metricsPath(root)), false);
+	});
+});
+
+describe('end=approved verification', () => {
+	const RECORD = ['issue FRE-58', `plan start ${STAMP}`, `implement start ${STAMP}`, `round 1 first end ${STAMP}`];
+
+	test('should refuse with exit 1 naming the missing gate verification and write nothing when no verify gate line exists', () => {
+		const root = verified(RECORD);
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /no gate verification ran on the current code/);
+		assert.equal(result.stderr.trimEnd().includes('\n'), false);
+		assert.deepEqual(linesOf(root), RECORD);
+	});
+
+	test('should append end approved when every command with a gate line has a PASS on the current tree', () => {
+		const root = verified(RECORD);
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		run(root, 'verify', 'gate', '--', 'echo', 'kindcheck');
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(verifyLines(root).length, 2);
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(linesOf(root).at(-1), 'end approved');
+	});
+
+	test('should refuse naming the red command when its latest gate line is FAIL', () => {
+		const root = verified(RECORD);
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+		const lines = linesOf(root);
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(verifyLines(root).length, 2);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /exit 3/);
+		assert.deepEqual(linesOf(root), lines);
+	});
+
+	test('should refuse when the only gate lines belong to an earlier tree', () => {
+		const root = verified(RECORD);
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		writeFileSync(join(root, 'edit.txt'), 'edited after verification\n');
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(verifyLines(root).length, 1);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /no gate verification ran on the current code/);
+	});
+
+	test('should count only the gate lines of the current tree when an earlier tree had a red command', () => {
+		const root = verified(RECORD);
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+		writeFileSync(join(root, 'fix.txt'), 'fix\n');
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(verifyLines(root).length, 2);
+		assert.equal(result.code, 0, result.stderr);
+	});
+
+	test('should accept when a flaky command fails then passes on the same tree', () => {
+		const root = verified(RECORD);
+		const flag = join(FLAG_DIR, 'flaky');
+		rmSync(flag, { force: true });
+		run(root, 'verify', 'gate', '--', 'test', '-e', flag);
+		writeFileSync(flag, '');
+		run(root, 'verify', 'gate', '--', 'test', '-e', flag);
+
+		const result = run(root, 'end=approved');
+
+		assert.deepEqual(
+			verifyLines(root).map((line) => line.split(' ')[2]),
+			['FAIL', 'PASS'],
+		);
+		assert.equal(result.code, 0, result.stderr);
+		rmSync(flag, { force: true });
+	});
+
+	test('should refuse when the latest line of a command is a FAIL after an earlier PASS on the same tree', () => {
+		const root = verified(RECORD);
+		const flag = join(FLAG_DIR, 'regressing');
+		writeFileSync(flag, '');
+		run(root, 'verify', 'gate', '--', 'test', '-e', flag);
+		rmSync(flag, { force: true });
+		run(root, 'verify', 'gate', '--', 'test', '-e', flag);
+
+		const result = run(root, 'end=approved');
+
+		assert.deepEqual(
+			verifyLines(root).map((line) => line.split(' ')[2]),
+			['PASS', 'FAIL'],
+		);
+		assert.equal(result.code, 1);
+	});
+
+	test('should never count a final line', () => {
+		const root = verified(RECORD);
+		run(root, 'verify', 'final', '--', 'echo', 'final', 'x');
+
+		const onlyFinal = run(root, 'end=approved');
+
+		assert.equal(verifyLines(root).length, 1);
+		assert.equal(onlyFinal.code, 1);
+		assert.match(onlyFinal.stderr, /no gate verification ran on the current code/);
+	});
+
+	test('should refuse when a final line passes while the gate line of another command is red', () => {
+		const root = verified(RECORD);
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+		run(root, 'verify', 'final', '--', 'echo', 'final', 'x');
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(verifyLines(root).length, 2);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /exit 3/);
+	});
+
+	test('should refuse when one command with a gate line is red while another passes', () => {
+		const root = verified(RECORD);
+		run(root, 'verify', 'gate', '--', 'echo', 'kindcheck');
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(verifyLines(root).length, 2);
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /exit 3/);
+	});
+
+	function acceptable() {
+		const root = verified(RECORD);
+		writeFileSync(join(root, 'foreign.txt'), 'foreign\n');
+		gitOut(root, 'add', 'foreign.txt');
+		gitOut(root, 'commit', '-q', '-m', 'base');
+		const base = gitOut(root, 'rev-parse', 'HEAD');
+		appendLine(root, `harnessVersion ${base}`);
+		return root;
+	}
+
+	function appendLine(root, line) {
+		writeFileSync(metricsPath(root), `${readFileSync(metricsPath(root), 'utf8')}${line}\n`);
+	}
+
+	test('should accept when a FAIL is followed by a verify accept line of the same command on the same tree', () => {
+		const root = acceptable();
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+		const accepted = run(root, 'verify-accept', 'exit 3', 'foreign.txt');
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(accepted.code, 0, accepted.stderr);
+		assert.ok(
+			linesOf(root).some((line) => line.startsWith('verify accept ')),
+			'accept line written',
+		);
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(linesOf(root).at(-1), 'end approved');
+	});
+
+	test('should refuse when the verify accept line belongs to another tree than the current one', () => {
+		const root = acceptable();
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+		run(root, 'verify-accept', 'exit 3', 'foreign.txt');
+		writeFileSync(join(root, 'edit.txt'), 'edit\n');
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+
+		const result = run(root, 'end=approved');
+
+		assert.ok(linesOf(root).some((line) => line.startsWith('verify accept ')));
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /exit 3/);
+	});
+
+	test('should refuse when the verify accept line comes before the FAIL it would cover', () => {
+		const root = acceptable();
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		run(root, 'verify-accept', 'exit 3', 'foreign.txt');
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+
+		const result = run(root, 'end=approved');
+
+		assert.ok(linesOf(root).some((line) => line.startsWith('verify accept ')));
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /exit 3/);
+	});
+
+	test('should leave end=stalled, end=needs-decision and end=early without a gate line as they are', () => {
+		for (const reason of ['stalled', 'needs-decision', 'early']) {
+			const root = verified(RECORD);
+
+			const result = run(root, `end=${reason}`);
+
+			assert.equal(result.code, 0, `${reason}: ${result.stderr}`);
+			assert.equal(linesOf(root).at(-1), `end ${reason}`);
+		}
+	});
+
+	test('should keep check-end as it is when the latest end is approved and no gate line exists', () => {
+		const root = verified([...RECORD, 'end approved']);
+
+		assert.equal(run(root, 'check-end').code, 0);
 	});
 });

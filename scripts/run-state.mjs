@@ -175,6 +175,14 @@ function readMetrics(cwd) {
 	return existsSync(metricsPath(cwd)) ? readFileSync(metricsPath(cwd), 'utf8') : '';
 }
 
+export function verify() {
+	return { code: 0, stdout: '', stderr: '' };
+}
+
+export function verifyAccept() {
+	return { code: 0, stdout: '', stderr: '' };
+}
+
 export function main(argv, { cwd, now }) {
 	const result = (code, stderr = '') => ({ code, stdout: '', stderr: stderr && `${stderr}\n` });
 	try {
@@ -192,6 +200,8 @@ export function main(argv, { cwd, now }) {
 			const reason = checkEnd(readMetrics(cwd));
 			return reason ? result(2, reason) : result(0);
 		}
+		if (argv[0] === 'verify') return verify(argv.slice(1), { cwd });
+		if (argv[0] === 'verify-accept') return verifyAccept(argv.slice(1), { cwd });
 		const text = readMetrics(cwd);
 		const added = applyOps(text, argv, { now, cwd });
 		mkdirSync(join(cwd, '.agent-runs'), { recursive: true });

@@ -968,6 +968,10 @@ function readSettingsPermissionsAllow(claude) {
 	return allow;
 }
 
+function readSettingsPermissionsDeny() {
+	return [];
+}
+
 function withStopHooks(events, stopHooks, claude) {
 	if (stopHooks.length === 0) return events;
 	return { ...events, [SETTINGS_STOP_EVENT]: [...(events[SETTINGS_STOP_EVENT] ?? []), { hooks: commandHooks(stopHooks, claude) }] };
@@ -977,6 +981,7 @@ function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, han
 	const preToolHooks = [...globalHooks, ...(neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
 	const env = readSettingsEnv(claude);
 	const allow = readSettingsPermissionsAllow(claude);
+	const deny = readSettingsPermissionsDeny(claude);
 	const events = {
 		PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
 		...postToolHookEvent([...postHooks, ...sessionHooks], claude),
@@ -987,7 +992,7 @@ function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, han
 		plansDirectory: SETTINGS_PLANS_DIRECTORY,
 		agent: SETTINGS_MAIN_AGENT,
 		...(Object.keys(env).length > 0 ? { env } : {}),
-		...(allow.length > 0 ? { permissions: { allow } } : {}),
+		...(allow.length > 0 || deny.length > 0 ? { permissions: { ...(allow.length > 0 ? { allow } : {}), ...(deny.length > 0 ? { deny } : {}) } } : {}),
 		hooks: withStopHooks(events, stopHooks, claude),
 	};
 	return `${JSON.stringify(settings, null, '\t')}\n`;
