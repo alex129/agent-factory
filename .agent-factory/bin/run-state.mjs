@@ -319,6 +319,10 @@ function opLines(op, text, { now, cwd }) {
     if (!CLOSE_REASONS[id[0]]?.includes(reason)) throw new Refusal(`reason "${reason}" in op "${op}" is not allowed for ${id}`);
     return [`close ${id} ${reason}`];
   }
+  const launch = op.match(/^launch:([\w-]+):(\d+)$/);
+  if (launch) return [`launch ${launch[1]} ${launch[2]}`];
+  const acceptance = op.match(/^accept:([\w-]+)$/);
+  if (acceptance) return [`accept ${acceptance[1]}`];
   const batch = op.match(/^batch:([\w-]*)$/);
   if (batch) {
     if (!BATCH_PHASES.includes(batch[1])) throw new Refusal(`unknown batch phase "${batch[1]}" in op "${op}"`);

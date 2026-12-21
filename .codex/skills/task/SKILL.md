@@ -14,7 +14,7 @@ You are the `/task` skill. You bootstrap the pipeline: gather context from Linea
 
 ## Input
 
-Receive `TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., `FRE-450`, `FRE-450 --no-pr` or `FRE-450 --all`). `--all` matters only on an epic of independent subtasks (Step 1.5): it runs the whole epic in one block and one pull request instead of listing its subtasks; on any other issue it changes nothing. Without `--no-pr` the run delivers automatically after its final result (`.agent-factory/core/roles/orchestrator.md` › Orchestration Protocol › Delivery, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result, commits only on the user's explicit order, and makes no push, pull request or Linear In Review move. Both flags are the user's choice per call and are never persisted: a resumed run takes them from the call that resumes it.
+Receive `TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., `FRE-450`, `FRE-450 --no-pr` or `FRE-450 --all`). `--all` matters only on an epic of independent subtasks (Step 1.5): it runs the whole epic in one block and one pull request instead of listing its subtasks; on any other issue it changes nothing. Without `--no-pr` the run delivers automatically after its final result (`.codex/agent-modes/orchestrator/steps/deliver.md`, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result, commits only on the user's explicit order, and makes no push, pull request or Linear In Review move. Both flags are the user's choice per call and are never persisted: a resumed run takes them from the call that resumes it.
 
 ## Workflow
 
@@ -23,7 +23,7 @@ Receive `TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., 
 Use MCP tools to read the Linear task (a tool name the session lacks is resolved by the orchestrator's tracker tool resolution rule, `.agent-factory/core/roles/orchestrator.md` › Rules):
 - ``mcp__Linear__get_issue`` with the task identifier
 - Extract: title, description, labels, priority, status, its parent issue when it has one, and the paths of the description's `Convention changes: <path>[, <path>]` line when it has one
-- **In Progress is NOT set by the bootstrap**: record it as pending, and the orchestrator applies it (`plan.md` step 6) once every early stop is ruled out. Never when Step 1.5 stops at the subtask listing. The pending move: if the current status is a pre-progress state (e.g., Todo, Backlog, Backlog), call ``mcp__Linear__save_issue`` with the issue identifier and `state: "In Progress"`. Do NOT update if the task is already In Progress, In Review, Done, or any later state — never regress status.
+- **In Progress is NOT set by the bootstrap**: record it as pending, and the orchestrator applies it (`.codex/agent-modes/orchestrator/steps/plan.md`) once every early stop is ruled out. Never when Step 1.5 stops at the subtask listing. The pending move: if the current status is a pre-progress state (e.g., Todo, Backlog, Backlog), call ``mcp__Linear__save_issue`` with the issue identifier and `state: "In Progress"`. Do NOT update if the task is already In Progress, In Review, Done, or any later state — never regress status.
 - **Parent epic with its first subtask**: when the issue is a subtask (it has a parent issue), record the same pending move, with the same pre-progress rule, for that parent epic, so the epic moves to In Progress with the run of its first subtask.
 
 ### Step 1.5: Detect Epic (Child Issues)
@@ -35,7 +35,7 @@ Check if the Linear task has child issues:
   - Type = **Epic**
   - Record: list of child issues with their identifiers (e.g., FRE-1212), titles, and current statuses
   - Read each child's relations (``mcp__Linear__get_issue`` with its relations included) and record whether any child is `blockedBy` another child of the same epic (a sibling blocker). A blocker outside the epic is no sibling blocker.
-  - **Independent epic** (no sibling blocker) and the call carries no `--all`: present the Subtask Listing below and STOP. Create no branch, update no status, implement nothing and deliver nothing; Steps 2–5 do not run, and the orchestrator starts no Orchestration Protocol. Each subtask is launched with its own `/task <subtask>` run and delivers its own pull request.
+  - **Independent epic** (no sibling blocker) and the call carries no `--all`: present the Subtask Listing below and STOP. Create no branch, update no status, implement nothing and deliver nothing; Steps 2–5 do not run, and the orchestrator starts no loop. Each subtask is launched with its own `/task <subtask>` run and delivers its own pull request.
   - **Independent epic with `--all`**, or **epic with a sibling blocker** (the legacy shape, with or without `--all`): continue as an Epic run, one block and one pull request for every child (Step 5's Epic mode).
 - If no children:
   - Type = **Task**. A subtask (an issue with a parent epic) is a Task, planned from its own description.
@@ -116,9 +116,9 @@ Present the gathered context and suggest next steps:
 **Convention changes**: {the paths of the issue's `Convention changes: <path>[, <path>]` line, or None}
 ```
 
-`.agent-factory/core/roles/orchestrator.md` › Orchestration Protocol › Read context and record metrics passes the `**Convention changes**:` paths to `init` as `conventions=<paths>`: it is the only permission an implementation has to change a conventions doc or a project skill.
+`.agent-factory/core/roles/orchestrator.md` › Run record passes the `**Convention changes**:` paths to `init` as `conventions=<paths>`: it is the only permission an implementation has to change a conventions doc or a project skill.
 
-`.agent-factory/core/roles/orchestrator.md` › Orchestration Protocol › Present and record the plan registers the `**Doubts**:` line's Doubts as `doubt` entries.
+`.codex/agent-modes/orchestrator/steps/plan.md` registers the `**Doubts**:` line's Doubts as `doubt` entries.
 
 If Type is **Epic**, append the child issues table:
 
@@ -133,8 +133,8 @@ If Type is **Epic**, append the child issues table:
 
 Then, based on what was found:
 
-- "Ready to proceed with implementation — start the Orchestration Protocol at `.codex/agent-modes/orchestrator/plan.md` › Explore before planning, planning from the issue description and the plan in its Agent notes. Its "Never skipped: the design's facts against HEAD" bullet checks the claims of the Agent notes; its "Never skipped: reuse check" bullet still applies when a task taken from the issue creates a new symbol."
+- "Ready to proceed with implementation — run the loop of `.agent-factory/core/roles/orchestrator.md` › The loop (`orchestrate.mjs next`), whose first step is `.codex/agent-modes/orchestrator/steps/plan.md`, planning from the issue description and the plan in its Agent notes. Its "Never skipped: the design's facts against HEAD" bullet checks the claims of the Agent notes; its "Never skipped: reuse check" bullet still applies when a task taken from the issue creates a new symbol."
 
-If Type is **Epic** (reached only with `--all` on an independent epic of two or more children, or on an epic with a sibling blocker, with or without `--all`; an independent epic without `--all` stopped at the Subtask Listing of Step 1.5, and an epic with exactly one child runs as that child's Task), append: "Epic mode — the Orchestration Protocol implements the children back to back with no per-child pauses: build the child queue (`.agent-factory/core/roles/orchestrator.md` › Orchestration Protocol › Build the work queue), explore before planning (`.codex/agent-modes/orchestrator/plan.md` › Explore before planning), implement every child, then run verification and a SINGLE review for the whole block. Without `--no-pr` each accepted batch of a child is committed and pushed as it is accepted (`.codex/agent-modes/orchestrator/implement.md` › Commit point), as part of the automatic delivery (`.agent-factory/core/roles/orchestrator.md` › Orchestration Protocol › Commit phase and › Delivery), with no order awaited; with `--no-pr` one commit per child is created at the end, only when the user explicitly asks to commit, and no push, pull request or Linear In Review move follows."
+If Type is **Epic** (reached only with `--all` on an independent epic of two or more children, or on an epic with a sibling blocker, with or without `--all`; an independent epic without `--all` stopped at the Subtask Listing of Step 1.5, and an epic with exactly one child runs as that child's Task), append: "Epic mode — the engine implements the children back to back with no per-child pauses: build the child queue into the plan (`.codex/agent-modes/orchestrator/steps/plan.md`), then one verification and a SINGLE review run for the whole block. Without `--no-pr` each accepted launch of a child is committed and pushed as it is accepted, as part of the automatic delivery (`.codex/agent-modes/orchestrator/steps/deliver.md`), with no order awaited; with `--no-pr` one commit per child is created at the end, only when the user explicitly asks to commit, and no push, pull request or Linear In Review move follows."
 
 **Bootstrap complete. Continuing as orchestrator.**

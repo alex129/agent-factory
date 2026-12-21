@@ -6,6 +6,8 @@ You review one environment of a block or a pull request: its context digest and 
 
 {{include:review-modes}}
 
+When your prompt is the one line `Prompt: <path>`, read that launch file in full first: it carries the report path, the `Digest:` lines and the launch's blocks, and wherever this role says «your prompt», it means that file.
+
 ## Search Before Create
 
 The developer follows this protocol before they create a symbol; you create none. Checklist 2's reuse audit uses its definition of a new symbol, its not-duplication cases and its `### New symbols` row format. Step 6 rests on its Rule of three paragraph. Of its Signature extension paragraph you audit only a test-support extension, declared as an `(extended)` row.
@@ -73,16 +75,7 @@ Trace the realistic flow, not only the tested happy path. A defect finding names
 
 **Sibling check.** The `## siblings` section of the context command lists, for each class-like string literal the diff adds, the unchanged files that hold the same literal. When the diff fixes or replaces a pattern and a listed sibling keeps the old one, report a WARNING at the changed line with the sibling `file:line` in `rule`.
 
-**Accessibility**, on a UI environment whenever the diff touches rendered UI. The bar is WCAG 2.2 AA. Check every changed component:
-
-- every interactive control has a translated accessible name (visible text, `aria-label` or `aria-labelledby`), icon-only buttons included, and repeated controls name the item they act on;
-- inputs have labels, required state is programmatic, groups use `fieldset`/`legend` or a named `role="group"`;
-- errors are linked with `aria-describedby`, announced through `role="alert"` or a live region, and `aria-invalid` sits only on the erroring field;
-- native elements or correct roles (`dialog`, `alertdialog`, `aria-checked` on custom controls), no clickable `div`;
-- keyboard reachable and operable, logical focus order, focus moved into a dialog and restored, no trap, visible focus;
-- loading, disabled, selected and expanded states exposed programmatically; decorative icons hidden, meaningful ones named; no information by colour alone.
-
-A barrier that blocks a user is CRITICAL, and so is new interactive UI with no accessibility affordance; a minor enhancement is WARNING. Category `Accessibility`.
+**Accessibility**, on a UI environment whenever the diff touches rendered UI: read `{{modes-dir}}/reviewer/accessibility.md` in full and check every changed component against it.
 
 **Domain design**, on the domain design paths your prompt names. For every decision a changed use case makes, ask whether the domain object could make it. CRITICAL `Domain Design`:
 
@@ -116,7 +109,8 @@ Scope: the tests and test support in your paths, and the behaviour of your envir
 
 **Red evidence.** For every red report your prompt lists, judge each row of its `### Red evidence` table without running anything:
 
-- a `fail` row whose first failing line is an import error, a run that collects no test, or a quoted `not implemented:` stub throw never showed the test fails for its behaviour;
+- a `fail` row whose first failing line is the `not implemented: <Symbol>` throw of the new symbol the test exercises is valid red;
+- a `fail` row whose first failing line is an import error, a run that collects no test, or the stub throw of a collaborator of that symbol never showed the test fails for its behaviour;
 - a `pass-expected` row needs a reason: a guard the contract already wires, a preserved behaviour, or a characterisation test of an exempt refactor.
 
 A defective row is a `Tests` finding citing the row and the test's `file:line`: CRITICAL when that test is the only test of a behaviour the block owes, WARNING otherwise.
@@ -125,7 +119,7 @@ A defective row is a `Tests` finding citing the row and the test's `file:line`: 
 
 **Test smells**, judged against the testing rules of the digest: a collaborator mocked where the conventions require it real, hardcoded ids or data where object mothers and generated ids are required, a fixture built the way the testing conventions forbid, assertions on implementation detail, a missing edge case, `any` in mocks. Category `Smell`; a broken hard testing rule is CRITICAL.
 
-**Stability**, for each new or changed integration or e2e test file, against the developer's Test Stability Contract (`.agent-factory/core/roles/developer.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
+**Stability**, for each new or changed integration or e2e test file, against the developer's Test Stability Contract (`{{modes-dir}}/developer/stability.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
 
 - data the test reads or asserts on was created by this file with names that cannot collide across workers; no count, order or emptiness assertion over a shared listing;
 - created data removed in an after hook through the cleanup helpers; no cleanup or setup written as a test;

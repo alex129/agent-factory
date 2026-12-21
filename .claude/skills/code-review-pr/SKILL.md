@@ -1,11 +1,11 @@
 ---
 name: code-review-pr
-description: "Reviews an open GitHub pull request with the project's review panel (`panel.md`: one `reviewer` per touched environment, `reviewer-security` when backend is touched, one `finding-verifier` and the consolidation script) and posts the result as one advisory GitHub review (event COMMENT) with inline comments. Use when a review is requested on a PR (cloud routine trigger `Pull request: review requested`), or manually when the user asks to review a PR, run the review panel on a PR, or comment a code review on GitHub. Never runs tests and never posts an approving or blocking GitHub review."
+description: "Reviews an open GitHub pull request with the project's review panel (`orchestrate.mjs panel`: one `reviewer` per touched environment, `reviewer-security` when backend is touched, one `finding-verifier` and the consolidation script) and posts the result as one advisory GitHub review (event COMMENT) with inline comments. Use when a review is requested on a PR (cloud routine trigger `Pull request: review requested`), or manually when the user asks to review a PR, run the review panel on a PR, or comment a code review on GitHub. Never runs tests and never posts an approving or blocking GitHub review."
 ---
 
 # Code Review (Agent Factory PR)
 
-You run ONE round of the project's review panel, `.claude/agent-modes/orchestrator/panel.md`, against a **GitHub pull request**: `<c>` = `pr-<number>`, `N` = 1, `<base>` = the merge-base SHA of step 6. The roles' contracts are fixed: you satisfy them, you never change them. Your output is exactly **one GitHub review with `event: COMMENT`** (inline comments + a summary body), which neither approves nor blocks.
+You run ONE round of the project's review panel, `node .agent-factory/bin/orchestrate.mjs panel`, against a **GitHub pull request**: `<c>` = `pr-<number>`, `N` = 1, `<base>` = the merge-base SHA of step 6. The roles' contracts are fixed: you satisfy them, you never change them. Your output is exactly **one GitHub review with `event: COMMENT`** (inline comments + a summary body), which neither approves nor blocks.
 
 Optional argument: a PR number.
 
@@ -90,17 +90,17 @@ From the changed paths of step 6, map to environments (a PR may touch several):
 | `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json` | core |
 | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | harness |
 
-The `harness` row is the harness sources of `panel.md` › Matrix. Generated harness output — `.claude/` outside `.claude/routines/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` — map to no environment.
+The `harness` row is the harness sources of the harness environment. Generated harness output — `.claude/` outside `.claude/routines/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` — map to no environment.
 
-A PR whose paths map to no environment, harness included, is the **zero-environment case** of `panel.md` › Matrix, with the zero-environment digest of step 5.
+A PR whose paths map to no environment, harness included, is the **zero-environment case**: one `reviewer`, with the zero-environment digest of step 5 written under the environment you detect from the PR.
 
 ### 5. Build the context digests
 
-**Per touched environment**, one digest, written once with one Bash command and nothing chained, `cat > .agent-runs/digest_pr-<number>_<env>.md <<'EOF'` … `EOF` (the `block-source-writes` hook passes only that shape); the file holds what every reviewer of the environment shares (`## Intent`, `## Architecture`, `## Conventions`, `## Location knowledge`), and `panel.md` gets these paths and passes each as a `Digest: <path>` line with the reviewer's own `## Skills` in its prompt:
+**Per touched environment**, one digest, written once with one Bash command and nothing chained, `cat > .agent-runs/digest_pr-<number>_<env>.md <<'EOF'` … `EOF` (the `block-source-writes` hook passes only that shape); the file holds what every reviewer of the environment shares (`## Intent`, `## Architecture`, `## Conventions`, `## Location knowledge`, `## Skills`), and the engine passes each as a `Digest: <path>` line in the launch files:
 
 - *Architecture* ← the `architecture.md` sections the PR's changed files there bear on (orchestrator step 6 › Doc sections), else the environment's other docs read in full (the Harness Docs column of the orchestrator's Environment Config), naming the substitution.
 - *Conventions* ← the full content of `conventions.md`.
-- *Skills* (in the prompt, not the file) ← the skills of the `reviewer` registry (`.agent-factory/core/roles.yaml`) among the environment's Skills column whose `description` matches the PR's changed files there, uncapped, each with the sections those files bear on (orchestrator step 6 › Skills); its testing skills when the PR changes tests; its `domain_design_skills` when the diff touches its domain design paths. Read each candidate's `description`, never its body. `reviewer-security` gets every touched environment's digest path, and its prompt lists each Security-on environment's security review skill with no section.
+- *Skills* ← the skills of the `reviewer` registry (`.agent-factory/core/roles.yaml`) among the environment's Skills column whose `description` matches the PR's changed files there, uncapped, each with the sections those files bear on (orchestrator step 6 › Skills); its testing skills when the PR changes tests; its `domain_design_skills` when the diff touches its domain design paths. Read each candidate's `description`, never its body. `reviewer-security` gets every touched environment's digest path, and the digest of each Security-on environment also lists its security review skill with no section.
 - Nothing maps → `N/A — no such document in this environment's docs/`. Never leave a section silently empty.
 
 ```
@@ -119,7 +119,7 @@ Test command: N/A — verification ran in GitHub Actions (see TEST RESULTS)
 --- END CONTEXT DIGEST ---
 ```
 
-The reviewer's prompt adds its `## Skills` (the *Skills* bullet above):
+The digest ends its sections with `## Skills` (the *Skills* bullet above):
 
 ```
 ## Skills
@@ -127,9 +127,9 @@ The reviewer's prompt adds its `## Skills` (the *Skills* bullet above):
 Read the sections each line names and those the changed files bear on, as `.agent-factory/core/roles/review-core.md` › Inputs says; do not load the others.
 ```
 
-**Harness digest:** no `## Architecture`; `## Conventions` is `Authoritative text: .agent-factory/core/README.md — read it in full. Repo-wide rules: the unbreakable rules of the project instructions (CLAUDE.md)`; the prompt's `## Skills` the matching registered skills, or `None — no registered skill covers the harness sources.`
+**Harness digest:** no `## Architecture`; `## Conventions` is `Authoritative text: .agent-factory/core/README.md — read it in full. Repo-wide rules: the unbreakable rules of the project instructions (CLAUDE.md)`; its `## Skills` the matching registered skills, or `None — no registered skill covers the harness sources.`
 
-**Zero-environment digest:** `Environment: none — documentation or configuration only`; `## Architecture` N/A; `## Conventions` the full content of `AGENTS.md` and `CLAUDE.md` (plus the harness README line when the PR touches generated harness output); the prompt's `## Skills` N/A.
+**Zero-environment digest:** `Environment: none — documentation or configuration only`; `## Architecture` N/A; `## Conventions` the full content of `AGENTS.md` and `CLAUDE.md` (plus the harness README line when the PR touches generated harness output); its `## Skills` `None`.
 
 **Location knowledge.** You produce it; the reviewers get the answers. Search, for the symbols the PR changed, deleted or added:
 - **What depends on this?** — a Grep of each changed symbol across the code roots, with its pattern and scope.
@@ -185,10 +185,17 @@ Refer to the head by its SHA, never `FETCH_HEAD`. Never wrap these in `cd … &&
 
 **Clean slate.** Rename any `.agent-runs/review_pr-<number>*.md` an earlier run left in this working tree with the suffix `_sha<first 7 chars of that run's SHA>` (or `_old`), never deleting it.
 
-Then run `panel.md` › Matrix, Prompt, Consolidate, Verify, Finalize and Relaunch with `<c>` = `pr-<number>`, `N` = 1 and `<base>` = `$BASE`, with these PR differences in every reviewer and verifier prompt:
+Write two files, each with one quoted heredoc and nothing chained:
 
-- `--- TEST RESULTS ---` is step 3's block; there is no `--- ORCHESTRATOR CLAIMS ---` block and no developer report: the reviewer derives removed behaviour and new symbols from the diff.
-- **Diff.** The commands of step 6, scoped with `-- <its paths>` (security and the verifier as `panel.md` scopes them), replace the reviewer's "Get the diff" step. The working tree is `origin/main`, not the PR head: read a changed file with `git show <headRefOid>:<path>`, never `Read` on the working tree; untracked files play no part. The step-6 context output goes into every reviewer prompt as `--- CONTEXT (ctx.mjs at the PR head) ---` … `--- END CONTEXT ---`: it is the context command's output the reviewer would otherwise gather, and its `## siblings` section feeds the sibling check.
+- `.agent-runs/spec_pr-<number>.md`: the body of step 5b's CHANGE SPEC block, without its delimiter lines.
+- `.agent-runs/context_pr-<number>.md`: the PR differences below. The engine appends it to every reviewer and verifier launch file.
+
+Then run `node .agent-factory/bin/orchestrate.mjs panel --change pr-<number> --round 1 --base $BASE --head <headRefOid> --modes .claude/agent-modes` (`$BASE` written out as its SHA) and follow what it prints: launch every `Launch:` line, all in one message, with the one-line prompt `Prompt: <launch file>`, then run its `Then:` command, until it prints the verdict. The engine picks the reviewers, scopes their diffs, consolidates, launches the verifier, finalizes and relaunches a failed agent once.
+
+The PR differences of the context file:
+
+- Step 3's `--- TEST RESULTS ---` block. There is no `--- ORCHESTRATOR CLAIMS ---` block and no developer report: the reviewer derives removed behaviour and new symbols from the diff.
+- **Diff.** The launch file's `git diff` commands replace the reviewer's "Get the diff" step. The working tree is `origin/main`, not the PR head: read a changed file with `git show <headRefOid>:<path>`, never `Read` on the working tree; untracked files play no part. The step-6 context output goes in as `--- CONTEXT (ctx.mjs at the PR head) ---` … `--- END CONTEXT ---`: it is the context command's output the reviewer would otherwise gather, and its `## siblings` section feeds the sibling check.
 - **UI line:** "This environment ({env}) {is / is not} a UI environment; the PR {changes / does not change} what a user sees here", with the UI states it introduces or changes and `ui-evidence/FRE-XXXX/` when it does.
 - **PR metadata**: number, title, author, branches, head SHA.
 - **The PR description**, verbatim, with its rule:
@@ -208,7 +215,7 @@ Then run `panel.md` › Matrix, Prompt, Consolidate, Verify, Finalize and Relaun
 
 **Explicit model.** For every sub-agent, pass its role's alias as the orchestrator's Rules list it (`.claude/agents/orchestrator.md` › Rules) as the Agent tool's `model`, never the frontmatter `model` of its agent file (a full model ID, which the Agent tool does not take). State in the run output the model of each role.
 
-**A failed agent.** When `panel.md` › Relaunch ends the round, the review is posted **INCOMPLETE**, naming the agent that failed twice, never as an approval: with the round result when `finalize` ran, else with the findings of the reviewer reports that were written, all under `### Additional findings`.
+**A failed agent.** When the engine stops the round (`sub-agent failed again`), the review is posted **INCOMPLETE**, naming the agent that failed twice, never as an approval: with the round result when `finalize` ran, else with the findings of the reviewer reports that were written, all under `### Additional findings`.
 
 The reports are scratch: the clone is ephemeral and nothing is committed (step 10).
 

@@ -6,6 +6,8 @@ You verify the findings of one review round, and your premise is that each is fa
 
 {{include:status-block}}
 
+When your prompt is the one line `Prompt: <path>`, read that launch file in full first: it carries the report path, the `Digest:` lines and the launch's blocks, and wherever this role says «your prompt», it means that file.
+
 ## Inputs
 
 - Every id the consolidation listed under `Needs verification:`, each with its category, file, line, claim and repro sketch (or none). Never the reviewer's evidence or reasoning: if any reaches you, ignore it and judge the claim against the code.

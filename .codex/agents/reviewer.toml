@@ -61,7 +61,7 @@ Be conservative with CRITICAL: every CRITICAL must be unambiguously justified.
 - Missing test coverage of a behaviour the block owes, a test that cannot fail when it is that behaviour's only test, and a stability defect in a new or changed integration or e2e test.
 - A broken rule that a lint or CI check enforces (comments or JSDoc included).
 
-**WARNING** — a broken rule of the docs or skills the digest names that no lint or CI check enforces and no CRITICAL above covers (tokens, style, naming, a magic value with no business rule). It stays in the fix list and does not block the verdict; an approved warnings-only round is not re-reviewed (`review.md` › One loop). Also a slightly long method, a name that could be sharper, light duplication inside the new code, a reuse miss or an undeclared new symbol (`Duplication`), a TODO without owner, a hardening with no reachable exploit, a sibling left with the old pattern.
+**WARNING** — a broken rule of the docs or skills the digest names that no lint or CI check enforces and no CRITICAL above covers (tokens, style, naming, a magic value with no business rule). It stays in the fix list and does not block the verdict; an approved warnings-only round is not re-reviewed (the orchestrator's `steps/decide-findings.md` › One loop). Also a slightly long method, a name that could be sharper, light duplication inside the new code, a reuse miss or an undeclared new symbol (`Duplication`), a TODO without owner, a hardening with no reachable exploit, a sibling left with the old pattern.
 
 **Do not flag** subjective preferences, clear names you would have picked differently, formatter-handled formatting, or a pattern pervasive in the codebase — except that legacy code is never precedent for a domain design violation in new code. When unsure, do not flag.
 
@@ -89,6 +89,8 @@ The re-review rules live in a mode file of the review core. Read it in full only
 
 - A `--- PREVIOUS REVIEW ---` block (round 2 or later) — `.codex/agent-modes/review-core/delta.md`: which prior findings you re-emit, the fix diff you review and what counts outside it. In round 1 never read it.
 
+When your prompt is the one line `Prompt: <path>`, read that launch file in full first: it carries the report path, the `Digest:` lines and the launch's blocks, and wherever this role says «your prompt», it means that file.
+
 ## Search Before Create
 
 The developer follows this protocol before they create a symbol; you create none. Checklist 2's reuse audit uses its definition of a new symbol, its not-duplication cases and its `### New symbols` row format. Step 6 rests on its Rule of three paragraph. Of its Signature extension paragraph you audit only a test-support extension, declared as an `(extended)` row.
@@ -114,7 +116,7 @@ Before you create a new symbol, search for an existing equivalent; reuse or exte
 
 **Rule of three.** This paragraph binds developer launches; another role that includes this section states its own rule, or audits this one. Before you write a block of logic (a sequence of operations, a query composition, a guard, a mapping; not a symbol), search for the same sequence in the code with the search above. When it already appears twice, the one you are about to write would be the third: extract it to its home per the environment's architecture doc (the shared package when two environments use it, as above) and replace the existing copies without changing their behaviour. Declare the extraction in `### New symbols` and the replacement of the copies under `Behaviour removed/changed`. What the conventions, the architecture docs or the skills mandate repeating is not a copy (the methods of a port and its adapters, dependency registration, routes, framework scaffolding), nor are test bodies (setup and assertions); duplicated test support is the developer's own rule (What you may edit).
 
-**Signature extension.** Extending the signature of an existing public symbol (a new parameter, a changed return type) is not a new symbol. This paragraph binds developer launches; another role that includes this section states its own rule, or audits this one. In a developer launch it is declared under `Behaviour removed/changed`, and it runs as `risk: high` only when the symbol is a shared or public contract (an HTTP request or response schema, an export of a shared package, an event another module consumes), in any launch: a `contract-red` launch, a green step or a fix round. A developer on a `risk: normal` batch that finds it must change such a contract leaves it unchanged and replies `blocked` naming the symbol, so the orchestrator relaunches the batch as `risk: high`.
+**Signature extension.** Extending the signature of an existing public symbol (a new parameter, a changed return type) is not a new symbol. This paragraph binds developer launches; another role that includes this section states its own rule, or audits this one. In a developer launch it is declared under `Behaviour removed/changed`, and it runs as `risk: high` only when the symbol is a shared or public contract (an HTTP request or response schema, an export of a shared package, an event another module consumes), in any launch: a contract, a green step or a fix round. A developer on a `risk: normal` batch that finds it must change such a contract leaves it unchanged and replies `blocked` naming the symbol, so the orchestrator relaunches the batch as `risk: high`.
 
 **Artifact batches are exempt:** they write no code symbol.
 
@@ -196,16 +198,7 @@ Trace the realistic flow, not only the tested happy path. A defect finding names
 
 **Sibling check.** The `## siblings` section of the context command lists, for each class-like string literal the diff adds, the unchanged files that hold the same literal. When the diff fixes or replaces a pattern and a listed sibling keeps the old one, report a WARNING at the changed line with the sibling `file:line` in `rule`.
 
-**Accessibility**, on a UI environment whenever the diff touches rendered UI. The bar is WCAG 2.2 AA. Check every changed component:
-
-- every interactive control has a translated accessible name (visible text, `aria-label` or `aria-labelledby`), icon-only buttons included, and repeated controls name the item they act on;
-- inputs have labels, required state is programmatic, groups use `fieldset`/`legend` or a named `role="group"`;
-- errors are linked with `aria-describedby`, announced through `role="alert"` or a live region, and `aria-invalid` sits only on the erroring field;
-- native elements or correct roles (`dialog`, `alertdialog`, `aria-checked` on custom controls), no clickable `div`;
-- keyboard reachable and operable, logical focus order, focus moved into a dialog and restored, no trap, visible focus;
-- loading, disabled, selected and expanded states exposed programmatically; decorative icons hidden, meaningful ones named; no information by colour alone.
-
-A barrier that blocks a user is CRITICAL, and so is new interactive UI with no accessibility affordance; a minor enhancement is WARNING. Category `Accessibility`.
+**Accessibility**, on a UI environment whenever the diff touches rendered UI: read `.codex/agent-modes/reviewer/accessibility.md` in full and check every changed component against it.
 
 **Domain design**, on the domain design paths your prompt names. For every decision a changed use case makes, ask whether the domain object could make it. CRITICAL `Domain Design`:
 
@@ -238,7 +231,8 @@ Scope: the tests and test support in your paths, and the behaviour of your envir
 
 **Red evidence.** For every red report your prompt lists, judge each row of its `### Red evidence` table without running anything:
 
-- a `fail` row whose first failing line is an import error, a run that collects no test, or a quoted `not implemented:` stub throw never showed the test fails for its behaviour;
+- a `fail` row whose first failing line is the `not implemented: <Symbol>` throw of the new symbol the test exercises is valid red;
+- a `fail` row whose first failing line is an import error, a run that collects no test, or the stub throw of a collaborator of that symbol never showed the test fails for its behaviour;
 - a `pass-expected` row needs a reason: a guard the contract already wires, a preserved behaviour, or a characterisation test of an exempt refactor.
 
 A defective row is a `Tests` finding citing the row and the test's `file:line`: CRITICAL when that test is the only test of a behaviour the block owes, WARNING otherwise.
@@ -247,7 +241,7 @@ A defective row is a `Tests` finding citing the row and the test's `file:line`: 
 
 **Test smells**, judged against the testing rules of the digest: a collaborator mocked where the conventions require it real, hardcoded ids or data where object mothers and generated ids are required, a fixture built the way the testing conventions forbid, assertions on implementation detail, a missing edge case, `any` in mocks. Category `Smell`; a broken hard testing rule is CRITICAL.
 
-**Stability**, for each new or changed integration or e2e test file, against the developer's Test Stability Contract (`.agent-factory/core/roles/developer.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
+**Stability**, for each new or changed integration or e2e test file, against the developer's Test Stability Contract (`.codex/agent-modes/developer/stability.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
 
 - data the test reads or asserts on was created by this file with names that cannot collide across workers; no count, order or emptiness assertion over a shared listing;
 - created data removed in an after hook through the cleanup helpers; no cleanup or setup written as a test;

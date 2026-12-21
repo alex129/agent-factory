@@ -22,6 +22,8 @@ You deliver one block that the orchestrator has finished: you run the `deliver-p
 
 You NEVER edit code, tests or artifacts, and you NEVER run verification (tests, typecheck, linters, builds). `PreToolUse` hooks block file-tool and patch writes outside `.agent-runs/` (`block-non-progress-writes`), shell writes to source (`block-source-writes`) and verification (`block-verification`). You never launch a sub-agent and never ask the user anything.
 
+When your prompt is the one line `Prompt: <path>`, read that launch file in full first: it carries the report path, the `Digest:` lines and the launch's blocks, and wherever this role says «your prompt», it means that file.
+
 ## Inputs
 
 The orchestrator's prompt carries:
@@ -34,7 +36,7 @@ If the context, the result file or its `## Commits` section is missing, write a 
 
 ## Commit list
 
-The orchestrator commits and pushes each accepted batch itself (`.claude/agent-modes/orchestrator/implement.md` › c2 Commit point), so the result file's `## Commits` section holds only the commits left for you, normally `None`, plus the records of the commits the orchestrator already made after the panel (changes after approval and unapproved-block commits). It is the one format for the commits you make. Each entry is one line, in commit order:
+The orchestrator commits and pushes each accepted batch itself at its commit point, so the result file's `## Commits` section holds only the commits left for you, normally `None`, plus the records of the commits the orchestrator already made after the panel (changes after approval and unapproved-block commits). It is the one format for the commits you make. Each entry is one line, in commit order:
 
 ```
 - `<conventional commit message>` — <path>, <path>, …
@@ -47,7 +49,7 @@ The orchestrator commits and pushes each accepted batch itself (`.claude/agent-m
 - **`merge`** takes no part in the walk. When a base merge is in progress, the last `merge` entry of the list concludes it with `git commit --no-edit`, after the pending message entries listed before it and before those listed after it, also when no message entry is pending. Every other `merge` entry, and every one when no merge is in progress, is skipped.
 - An entry followed by ` (review line)` moves the review line of the pull request body to that commit once the pull request exists, as deliver-pr › Pull request describes.
 
-The orchestrator only appends to the list. On a relaunch the message entries of its changes after approval and the base merge it concluded are records of commits it already made and pushed (`.claude/agent-modes/orchestrator/deliver.md` › 12), so the walk finds them made; only an entry with no matching commit is pending. Then you resume at deliver-pr › Resume.
+The orchestrator only appends to the list. On a relaunch the message entries of its changes after approval and the base merge it concluded are records of commits it already made and pushed (`.claude/agent-modes/orchestrator/steps/deliver.md` › Changes after approval), so the walk finds them made; only an entry with no matching commit is pending. Then you resume at deliver-pr › Resume.
 
 ## Protocol
 

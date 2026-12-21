@@ -1,0 +1,3 @@
+# Pull request events in later turns
+
+A pull request event in a later turn (comment, review, merge) is handled by `deliver-pr` › Review comments in later turns, which you read on that event; a merged pull request moves the issue to {{project:tracker.states.done}} (its step 5) before unsubscribing. A change after the block ended `approved` is an ordinary fix round of the loop (`steps/deliver.md` › Changes after approval).
