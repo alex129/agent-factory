@@ -1,4 +1,4 @@
-import { matchesCommandTemplate, plainCommandText } from './command-template.mjs';
+import { matchesCommandTemplate, PLAIN_CHARACTERS, plainCommandText } from './command-template.mjs';
 import { baseName } from './shell-unwrap.mjs';
 
 export const matchesTemplate = matchesCommandTemplate;
@@ -25,7 +25,9 @@ export function verifiedCall(argv) {
 	return { command: argv.slice(separator + 1).join(' ') };
 }
 
-const WRAPPED_SEGMENT = /^\s*(?:\S*\/)?node\s+(?:\S*\/)?run-state\.mjs\s+verify\s+\S+\s+--\s+([\s\S]*)$/;
+const WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
+
+export const mentionsVerifyCall = (segment) => /run-state\.mjs\s+verify\b/.test(segment);
 
 const WHOLE_SINGLE_QUOTED = /^'([^']*)'$/;
 

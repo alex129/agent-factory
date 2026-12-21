@@ -209,6 +209,10 @@ function matchFrom(elements, argv, position, captures) {
 }
 var matchTemplate = (template, argv, lenient = false) => matchFrom(parseTemplate(template, lenient), argv, 0, { files: [] });
 var SPECIAL_WORD = /[*?[\]{}~&;|<>`$()'"\\]/;
+var PLAIN_CHARACTERS = "[A-Za-z0-9_./:@%+=,-]";
+var ALLOWED_WORD = `(?:${PLAIN_CHARACTERS}|'[^']*')+(?![^\\s>])`;
+var ALLOWED_REDIRECTION = `\\s*(?:2?>>?\\s*${PLAIN_CHARACTERS}+|2>&1)`;
+var ALLOWED_TEXT = new RegExp(`^(${ALLOWED_WORD}(?:\\s+(?!\\d+>)${ALLOWED_WORD})*)(?:${ALLOWED_REDIRECTION})*\\s*$`);
 var quoteWord = (word) => word === "" || !/\s/.test(word) && SPECIAL_WORD.test(word) ? `'${word.replaceAll("'", "'\\''")}'` : word;
 var joinArgv = (argv) => argv.map(quoteWord).join(" ");
 function singleSimpleCommand(command) {
@@ -241,6 +245,7 @@ function declaredTemplates(binding, kind) {
   if (kind === "gate") return checks;
   return [...checks, ...runs];
 }
+var WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
 
 // scripts/run-state.mjs
 var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];

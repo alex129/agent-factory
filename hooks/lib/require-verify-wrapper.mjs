@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { joinArgv, plainCommandText } from './command-template.mjs';
 import { projectRoot } from './project-root.mjs';
 import { expand, segments, withoutHeredocs, words } from './shell-unwrap.mjs';
-import { declaredTemplates, matchesTemplate, soloRunTemplates, verifiedCall, wrappedCommandText } from './verify-wrapper.mjs';
+import { declaredTemplates, matchesTemplate, mentionsVerifyCall, soloRunTemplates, verifiedCall, wrappedCommandText } from './verify-wrapper.mjs';
 
 const BLOCK_STATUS = 2;
 const PATTERNS_FILE = join(dirname(fileURLToPath(import.meta.url)), 'verification-patterns.sh');
@@ -36,10 +36,10 @@ function refusal(text, binding) {
 	const soloRuns = soloRunTemplates(binding);
 	for (const segment of segments(withoutHeredocs(text))) {
 		const call = verifiedCall(words(segment));
-		if (call !== null) {
+		if (call !== null || mentionsVerifyCall(segment)) {
 			const plain = wrappedCommandText(segment);
 			if (plain !== null && matchesTemplate(plain, templates)) continue;
-			return `Blocked: "${call.command}" matches no check or test kind run the project declares, so run-state records nothing for it. Run the exact declared command through the wrapper: ${WRAPPER_SHAPE}`;
+			return `Blocked: "${call?.command ?? segment.trim()}" matches no check or test kind run the project declares, so run-state records nothing for it. Run the exact declared command through the wrapper: ${WRAPPER_SHAPE}`;
 		}
 		const candidates = [words(segment), ...expand(segment)].map(joinArgv);
 		const declared = candidates.some((candidate) => matchesTemplate(candidate, templates));

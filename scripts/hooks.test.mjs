@@ -3211,11 +3211,44 @@ test('require-verify-wrapper Repro F10 should refuse unquoted expansions in the 
 	}
 	for (const command of [
 		`${wrapped} 'apps/web/app/[id]/a.test.ts'`,
-		`${wrapped} "apps/web/app/(group)/a.test.ts"`,
+		`${wrapped} 'apps/web/app/(group)/a.test.ts'`,
 		`${wrapped} apps/web/e2e/a.test.ts -g 'a title'`,
 		`${wrapped} apps/web/e2e/a.test.ts > .agent-runs/x.log 2>&1`,
 		`${wrapped} apps/web/e2e/a.test.ts 2> .agent-runs/x.err`,
 		`${wrapped} apps/web/e2e/a.test.ts >> .agent-runs/x.log`,
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper Repro F11 F12 F13 should accept only plain characters and single-quoted spans outside the wrapper or the solo run', () => {
+	const directory = wrapperProject({
+		unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' },
+		kinds: [{ ...EVIDENCE_KIND, run: "pnpm --filter web e2e:evidence [--retries=0] <file>… [-g '<title>']" }],
+	});
+	const wrapped = `${WRAPPER_RUN_STATE} verify final -- pnpm --filter web e2e:evidence`;
+	for (const command of [
+		`${wrapped} apps/web/e2e/a.test.ts -g \\'$(pnpm test)\\'`,
+		`${wrapped} apps/web/e2e/a.test.ts > \\'$(pnpm test)\\'`,
+		`${wrapped} apps/web/e2e/a.test.ts -g "$(pnpm test)"`,
+		`${WRAPPER_RUN_STATE} verify $(pnpm\${IFS}test) -- pnpm test`,
+		`\`pnpm\${IFS}test\`/node .agent-factory/bin/run-state.mjs verify gate -- pnpm test`,
+		`${wrapped} apps/web/e2e/a.test.ts\\ b`,
+		`${wrapped} ~/a.test.ts`,
+		`${wrapped} apps/web/e2e/a.test.ts #x`,
+		`${wrapped} !a.test.ts`,
+		`pnpm --filter \\'$(pnpm test)\\' exec vitest run a.test.ts`,
+		'pnpm --filter "$(pnpm test)" exec vitest run a.test.ts',
+	]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+	}
+	for (const command of [
+		`${wrapped} 'apps/web/app/[id]/a.test.ts' -g 'a (title)'`,
+		`${wrapped} --retries=0 apps/web/e2e/a.test.ts >.agent-runs/x.log 2>&1`,
+		'pnpm --filter api exec vitest run apps/api/src/a.test.ts',
+		"pnpm --filter api exec vitest run 'apps/api/src/[id]/a.test.ts'",
 	]) {
 		const result = runWrapper(command, directory, {});
 		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);

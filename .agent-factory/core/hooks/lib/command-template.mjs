@@ -95,29 +95,16 @@ function matchFrom(elements, argv, position, captures) {
 export const matchTemplate = (template, argv, lenient = false) => matchFrom(parseTemplate(template, lenient), argv, 0, { files: [] });
 
 const SPECIAL_WORD = /[*?[\]{}~&;|<>`$()'"\\]/;
-const TRAILING_REDIRECTION = /\s*(?:\d*|&)>>?\s*(?:&\d+-?|[^\s<>&;|()$`*?[\]{}~'"]+)\s*$/;
-const UNSAFE_TEXT = /[$`*?[\]{}~()<>;|&'"]/;
-const EXPANDING_DOUBLE_QUOTE = /^"(?:\\.|[^"\\])*[$`]/;
+export const PLAIN_CHARACTERS = '[A-Za-z0-9_./:@%+=,-]';
+const ALLOWED_WORD = `(?:${PLAIN_CHARACTERS}|'[^']*')+(?![^\\s>])`;
+const ALLOWED_REDIRECTION = `\\s*(?:2?>>?\\s*${PLAIN_CHARACTERS}+|2>&1)`;
+const ALLOWED_TEXT = new RegExp(`^(${ALLOWED_WORD}(?:\\s+(?!\\d+>)${ALLOWED_WORD})*)(?:${ALLOWED_REDIRECTION})*\\s*$`);
 
 const quoteWord = (word) => (word === '' || (!/\s/.test(word) && SPECIAL_WORD.test(word)) ? `'${word.replaceAll("'", "'\\''")}'` : word);
 
 export const joinArgv = (argv) => argv.map(quoteWord).join(' ');
 
-export function plainCommandText(raw) {
-	let expands = false;
-	const masked = raw.replace(QUOTED_TEXT, (span) => {
-		if (EXPANDING_DOUBLE_QUOTE.test(span)) expands = true;
-		return 'Q'.repeat(span.length);
-	});
-	if (expands) return null;
-	let end = masked.length;
-	for (;;) {
-		const cut = TRAILING_REDIRECTION.exec(masked.slice(0, end));
-		if (cut === null) break;
-		end = cut.index;
-	}
-	return UNSAFE_TEXT.test(masked.slice(0, end)) ? null : raw.slice(0, end).trim();
-}
+export const plainCommandText = (raw) => ALLOWED_TEXT.exec(raw.trim())?.[1] ?? null;
 
 export function singleSimpleCommand(command) {
 	if (UNQUOTED_GLOB.test(command.replace(QUOTED_TEXT, ''))) return undefined;
