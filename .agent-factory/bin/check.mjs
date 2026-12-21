@@ -7772,8 +7772,6 @@ function loadProjectBinding(repoRoot) {
   }
   return parseProjectBinding(text);
 }
-var SLOTS_DIR = path.join("harness", "slots");
-var PREVIOUS_SLOTS_DIR = path.join(".agent-factory", "previous", "harness", "slots");
 function environmentsByTasksRank(binding) {
   return [...binding.environments].sort((first, second) => first.tasks_rank - second.tasks_rank);
 }

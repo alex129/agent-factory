@@ -315,6 +315,22 @@ describe('gradeProcess', () => {
 		assert.equal(grade(run).counters.agents, 3);
 	});
 
+	test('should not count a main-session bucket without an agents field when its label is orchestrator or leader', () => {
+		for (const main of ['orchestrator', 'leader']) {
+			const run = buildRun();
+			write(
+				run.workdir,
+				'.agent-runs/metrics.md',
+				runMetricsBlock({
+					[main]: AGENT_BUCKET,
+					auxiliary: { ...AGENT_BUCKET, agents: 0 },
+					implementer: { ...AGENT_BUCKET, agents: 3 },
+				}),
+			);
+			assert.equal(grade(run).counters.agents, 3, main);
+		}
+	});
+
 	test('should give a null agents counter when the metrics block has no tokens by role, a role without agents or no metrics file', () => {
 		const unmeasured = buildRun();
 		write(unmeasured.workdir, '.agent-runs/metrics.md', runMetricsBlock(null));

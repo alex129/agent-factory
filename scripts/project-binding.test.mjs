@@ -2849,8 +2849,12 @@ describe('migrateBindingText', () => {
 		assert.deepEqual(binding.role_skills, { orchestrator: ['own'] });
 		assert.deepEqual(binding.role_batch_skills, { orchestrator: { code: ['own'] } });
 		assert.deepEqual(binding.hooks.roles, { orchestrator: ['own-hook'] });
+		const removedValues = { role_skills: ['a', 'b'], role_batch_skills: { artifact: ['c'] }, 'hooks.roles': ['h1'] };
 		for (const section of ['role_skills', 'role_batch_skills', 'hooks.roles']) {
-			assert.ok(changes.includes(`removed ${section}.leader (orchestrator already set)`), `${section} change missing in ${JSON.stringify(changes)}`);
+			assert.ok(
+				changes.includes(`removed ${section}.leader (orchestrator already set; its value was ${JSON.stringify(removedValues[section])})`),
+				`${section} change missing in ${JSON.stringify(changes)}`,
+			);
 		}
 	});
 

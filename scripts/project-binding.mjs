@@ -594,8 +594,9 @@ function mergedRole(current, incoming, batches) {
 function migrateRenamedRole(section, label, changes) {
 	if (!section.has(RENAMED_ROLE.from)) return false;
 	if (section.has(RENAMED_ROLE.to)) {
+		const oldValue = section.get(RENAMED_ROLE.from, true)?.toJSON?.();
 		section.delete(RENAMED_ROLE.from);
-		changes.push(`removed ${label}.${RENAMED_ROLE.from} (${RENAMED_ROLE.to} already set)`);
+		changes.push(`removed ${label}.${RENAMED_ROLE.from} (${RENAMED_ROLE.to} already set; its value was ${JSON.stringify(oldValue)})`);
 	} else {
 		section.set(RENAMED_ROLE.to, section.get(RENAMED_ROLE.from));
 		section.delete(RENAMED_ROLE.from);
@@ -683,24 +684,29 @@ const RENAMED_SLOTS = [
 	['leader.md', 'orchestrator.md'],
 	['leader-plan.md', 'orchestrator-plan.md'],
 ];
-const SLOTS_DIR = path.join('harness', 'slots');
-const PREVIOUS_SLOTS_DIR = path.join('.agent-factory', 'previous', 'harness', 'slots');
+const SLOTS_DIR = 'harness/slots';
+export const PREVIOUS_DIR = '.agent-factory/previous';
+
+export function setAsidePath(projectRoot, relative) {
+	const target = path.join(projectRoot, PREVIOUS_DIR, relative);
+	fs.rmSync(target, { recursive: true, force: true });
+	fs.mkdirSync(path.dirname(target), { recursive: true });
+	fs.cpSync(path.join(projectRoot, relative), target, { recursive: true });
+	fs.rmSync(path.join(projectRoot, relative), { recursive: true, force: true });
+	return `${relative} -> ${PREVIOUS_DIR}/${relative}`;
+}
 
 export function migrateRenamedSlots(projectRoot) {
 	const lines = [];
 	for (const [oldName, newName] of RENAMED_SLOTS) {
-		const oldFile = path.join(projectRoot, SLOTS_DIR, oldName);
-		if (!fs.existsSync(oldFile)) continue;
-		const oldRelative = path.posix.join('harness/slots', oldName);
-		if (fs.existsSync(path.join(projectRoot, SLOTS_DIR, newName))) {
-			const aside = path.join(projectRoot, PREVIOUS_SLOTS_DIR, oldName);
-			fs.mkdirSync(path.dirname(aside), { recursive: true });
-			fs.copyFileSync(oldFile, aside);
-			fs.rmSync(oldFile);
-			lines.push(`${oldRelative} -> .agent-factory/previous/${oldRelative}`);
+		const oldRelative = `${SLOTS_DIR}/${oldName}`;
+		if (!fs.existsSync(path.join(projectRoot, oldRelative))) continue;
+		const newRelative = `${SLOTS_DIR}/${newName}`;
+		if (fs.existsSync(path.join(projectRoot, newRelative))) {
+			lines.push(setAsidePath(projectRoot, oldRelative));
 		} else {
-			fs.renameSync(oldFile, path.join(projectRoot, SLOTS_DIR, newName));
-			lines.push(`${oldRelative} -> ${path.posix.join('harness/slots', newName)}`);
+			fs.renameSync(path.join(projectRoot, oldRelative), path.join(projectRoot, newRelative));
+			lines.push(`${oldRelative} -> ${newRelative}`);
 		}
 	}
 	return lines;

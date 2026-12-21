@@ -7871,8 +7871,6 @@ function loadProjectBinding(repoRoot) {
   }
   return parseProjectBinding(text);
 }
-var SLOTS_DIR = path.join("harness", "slots");
-var PREVIOUS_SLOTS_DIR = path.join(".agent-factory", "previous", "harness", "slots");
 var repositoryBindingCache = /* @__PURE__ */ new Map();
 function loadRepositoryBinding() {
   const root = repositoryRoot(process.cwd());
