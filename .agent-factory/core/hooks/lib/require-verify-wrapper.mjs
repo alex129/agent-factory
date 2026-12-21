@@ -31,22 +31,8 @@ const soloHint = (candidate, soloRuns) => {
 	return alike.length === 0 ? '' : `; the scoped run of one unit file runs unwrapped, as declared: ${alike.join(' | ')}`;
 };
 
-function hasHeredocOperator(text) {
-	let quote = null;
-	for (let i = 0; i < text.length; i++) {
-		const c = text[i];
-		if (quote) {
-			if (c === '\\' && quote === '"') i++;
-			else if (c === quote) quote = null;
-		} else if (c === '"' || c === "'") quote = c;
-		else if (c === '\\') i++;
-		else if (c === '<' && text[i + 1] === '<') return true;
-	}
-	return false;
-}
-
 function refusal(text, binding) {
-	if (hasHeredocOperator(text)) {
+	if (text.includes('<<')) {
 		return `Blocked: a heredoc or here-string (<<, <<-, <<<) can hide a command from the wrapper check. The verify-runner writes its report through the file tool, never through a heredoc. Run the exact declared command through the wrapper: ${WRAPPER_SHAPE}`;
 	}
 	const templates = declaredTemplates(binding, 'any');

@@ -3255,7 +3255,7 @@ test('require-verify-wrapper Repro F11 F12 F13 should accept only plain characte
 	}
 });
 
-test('require-verify-wrapper Repro F14 should refuse any command carrying an unquoted heredoc operator and keep the other cases', () => {
+test('require-verify-wrapper Repro F14 should refuse any command carrying a heredoc operator and keep the other cases', () => {
 	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
 	for (const command of [
 		`${WRAPPER_RUN_STATE} verify gate -- pnpm test <<EOF\n$(pnpm test)\nEOF`,
@@ -3263,6 +3263,12 @@ test('require-verify-wrapper Repro F14 should refuse any command carrying an unq
 		"bash <<'EOF'\npnpm test\nEOF",
 		"bash <<< 'pnpm test'",
 		'cat <<-EOF\nx\nEOF',
+		"echo 'a <<EOF b'",
+		"echo $'\\'' <<EOF\n$(pnpm test)\nEOF",
+		"echo x # '\ncat <<EOF\n$(pnpm test)\nEOF",
+		'echo "$(echo \'"\')" <<EOF\n$(pnpm test)\nEOF',
+		'echo "$(bash <<EOF\npnpm test\nEOF\n)"',
+		"bash -s $'\\'' <<EOF\npnpm test\nEOF",
 	]) {
 		const result = runWrapper(command, directory, {});
 		assert.equal(result.code, BLOCK, `${command}: exit 2`);
@@ -3271,7 +3277,6 @@ test('require-verify-wrapper Repro F14 should refuse any command carrying an unq
 	for (const command of [
 		`${WRAPPER_RUN_STATE} verify gate -- pnpm test`,
 		'pnpm --filter api exec vitest run apps/api/src/a.test.ts',
-		"echo 'a <<EOF b'",
 		'git status',
 	]) {
 		const result = runWrapper(command, directory, {});

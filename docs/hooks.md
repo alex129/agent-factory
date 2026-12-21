@@ -95,7 +95,7 @@ Accepted limits: in Claude Code a built-in general-purpose sub-agent has no role
 
 The verify-runner's fence for the verified green. A Bash command that matches a check or kind `run` template the binding declares (`environments[].checks`, `tests.kinds[].checks` and `.run` of `.agent-factory/binding.json`, each `<...>` placeholder matching any text), or one of the verification patterns of `block-verification`, and is not a `node .agent-factory/bin/run-state.mjs verify <gate|final> -- <command>` call, exits 2 with `Blocked: …` naming that shape. A wrapped call whose inner command matches no declared template is refused too, so `verify gate -- true` records nothing. The wrapper records each command's outcome against the worktree tree in the run record, and `run-state.mjs end=approved` refuses unless the current tree has a gate PASS for every command with a gate line (a failure of a file the block did not change is accepted with `verify-accept`). It blocks when `node` is missing or the call cannot be read.
 
-Any command carrying an unquoted heredoc operator (`<<`, `<<-`, `<<<`) is refused, checked on the raw command: the verify-runner writes its report through the file tool.
+Any command carrying a heredoc operator (`<<`, `<<-`, `<<<`) is refused, checked on the raw command: the verify-runner writes its report through the file tool.
 
 ### `require-report`
 
