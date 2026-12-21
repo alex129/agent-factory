@@ -46,6 +46,7 @@ Status: {in progress | done | blocked}
 ### Files
 - Created: {list}
 - Modified: {list}
+- Deleted: {list, or "None"}
 - `data-testid` added: {`file:line` → id, or "None"}
 
 ### Design Decisions

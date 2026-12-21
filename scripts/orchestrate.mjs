@@ -259,13 +259,12 @@ function launchMissing(run, step, launches, extra = {}) {
 	halt(run, { ...step, ...extra, launches: missing.map((launch) => prepare(run, launch)) });
 }
 
-const reportSection = (run, path, heading) =>
-	read(run, path)
-		.split(new RegExp(`^### ${heading}\\s*$`, 'm'))[1]
-		?.split(/^##/m)[0] ?? '';
+const sectionOf = (text, heading) => text.split(new RegExp(`^### ${heading}\\s*$`, 'm'))[1]?.split(/^##/m)[0] ?? '';
 
-function listedEntries(run, path) {
-	return [...reportSection(run, path, 'Files').matchAll(/^- (?:Created|Modified): (.*)$/gm)]
+const reportSection = (run, path, heading) => sectionOf(read(run, path), heading);
+
+function listedEntries(run, path, kinds = 'Created|Modified|Deleted') {
+	return [...reportSection(run, path, 'Files').matchAll(new RegExp(`^- (?:${kinds}): (.*)$`, 'gm'))]
 		.flatMap((match) => match[1].split(','))
 		.map((item) => item.trim().replace(/`/g, '').replace(/\.$/, ''))
 		.filter(Boolean);
@@ -283,7 +282,9 @@ function reportFiles(run, path) {
 
 function checkReportFiles(run, path) {
 	const known = (file) => file === 'None' || file.startsWith(`${RUNS}/`) || has(run, file) || gitText(run, 'ls-files', '--', file) !== '';
-	const unparsed = listedEntries(run, path).find((item) => !known(fileOfEntry(item) ?? item));
+	const deleted = listedEntries(run, path, 'Deleted').map(fileOfEntry);
+	const committed = (file) => deleted.includes(file) && gitText(run, 'log', '-1', '--format=%h', '--', file) !== '';
+	const unparsed = listedEntries(run, path).find((item) => !known(fileOfEntry(item) ?? item) && !committed(fileOfEntry(item)));
 	if (unparsed !== undefined)
 		throw new Refusal(`${path}: "${unparsed}" under ### Files is no file of the repository; list plain comma-separated paths there, then run next`);
 }
@@ -547,16 +548,24 @@ function implement(run) {
 	once(run, /^implement end /m, 'implement:end', 'verify:start');
 }
 
-function failedRows(text) {
-	const section = text.split(/^### Commands\s*$/m)[1]?.split(/^##/m)[0] ?? '';
-	return [...section.matchAll(/^\| *`?(.+?)`? *\| *FAIL\b/gm)].map((match) => match[1]);
+function commandRows(text, outcome) {
+	const rows = new RegExp(`^\\| *\`?(.+?)\`? *\\| *${outcome}\\b`, 'gm');
+	return [...sectionOf(text, 'Commands').matchAll(rows)].map((match) => match[1]);
 }
+
+const failedRows = (text) => commandRows(text, 'FAIL');
 
 function soloFiles(text) {
 	return [...text.matchAll(/^- `([^`]+)`[^\n]*?: *(pasa solo|falla también solo)/gm)].map((match) => ({
 		file: match[1],
 		alone: match[2] === 'pasa solo',
 	}));
+}
+
+function presentFiles(run) {
+	const files = unique(run.files);
+	const present = files.filter((file) => has(run, file));
+	return present.length === 0 && files.length > 0 ? ['None (the block only deletes files)'] : present;
 }
 
 function verifyLaunch(run, { name, report, envs, extra = [] }) {
@@ -569,7 +578,7 @@ function verifyLaunch(run, { name, report, envs, extra = [] }) {
 				template(run, 'verify-runner', { report, digest: envs.map((id) => digestOf(run, id)).join('\nDigest: ') }).trimEnd(),
 				`Environments: ${envs.join(', ')}`,
 				`Base branch: ${run.binding.ci.base_branch ?? 'main'}`,
-				...list('Created/Modified files of the block', unique(run.files)),
+				...list('Created/Modified files of the block', presentFiles(run)),
 				...extra,
 			].join('\n'),
 	};
@@ -1111,14 +1120,27 @@ function chosenFiles(run, answer) {
 		.filter((line) => line !== '' && line !== 'None' && has(run, line));
 }
 
+function namesFile(file, files) {
+	const parts = file.split('/');
+	const suffixes = parts.map((_, index) => parts.slice(-(index + 1)).join('/'));
+	const own = suffixes.find((suffix) => files.every((other) => other === file || !`/${other}`.endsWith(`/${suffix}`))) ?? file;
+	const pattern = new RegExp(`(?<![\\w.-])${own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+	return (line) => pattern.test(line);
+}
+
 function failedFiles(run, report, files) {
 	const text = read(run, report);
-	const commands = failedRows(text);
-	const named = (lines) => files.filter((file) => lines.some((line) => line.includes(posix.basename(file))));
-	const failures = commands
-		.flatMap((command) => text.split(`#### \`${command}\``)[1]?.split(/^##/m)[0].split('\n') ?? [])
-		.filter((line) => /FAIL|failed|Error|✘|✗|×/.test(line));
-	return [named(failures), named(commands), files].find((found) => found.length > 0);
+	const failed = failedRows(text);
+	const passed = commandRows(text, 'PASS');
+	const output = failed.flatMap((command) => text.split(`#### \`${command}\``)[1]?.split(/^##/m)[0].split('\n') ?? []);
+	const failures = output.filter((line) => /FAIL|failed|Error|✘|✗|×/.test(line));
+	const passes = output.filter((line) => !failures.includes(line) && /✓|✔|\bPASS\b|\bpassed\b|^\s*ok\b/.test(line));
+	const remaining = files.filter((file) => {
+		const names = namesFile(file, files);
+		if (passed.some(names) && !failed.some(names)) return false;
+		return failures.some(names) || !passes.some(names);
+	});
+	return remaining.length > 0 ? remaining : files;
 }
 
 function finalRunOfRound(run, label) {
@@ -1264,11 +1286,7 @@ function writeResult(run, stop, end) {
 		.at(-1)
 		?.trim();
 	const rejected = runFiles(run, /^review_none_r\d+\.md$/).flatMap((path) =>
-		(
-			read(run, path)
-				.split(/^### Rejected$/m)[1]
-				?.split(/^### /m)[0] ?? ''
-		)
+		reportSection(run, path, 'Rejected')
 			.split('\n')
 			.filter((line) => line.startsWith('- ')),
 	);
@@ -1394,7 +1412,7 @@ function deliverLaunches(run, name, turn) {
 					digest: run.plan.environments.map((id) => digestOf(run, id)).join('\nDigest: '),
 				}).trimEnd(),
 				`Environments: ${environmentsTouched(run, listed).join(', ')}`,
-				...list('Created/Modified files of the block', unique(run.files)),
+				...list('Created/Modified files of the block', presentFiles(run)),
 				...list('Files', listed),
 			].join('\n'),
 	};

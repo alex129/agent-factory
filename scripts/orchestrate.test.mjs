@@ -981,16 +981,20 @@ describe('a final run of a fix round', () => {
 		];
 	};
 
-	function finalReport(run, launch) {
-		const command = `pnpm vitest run ${PASSING} ${FAILING}`;
+	const REPORTED = {
+		command: `pnpm vitest run ${PASSING} ${FAILING}`,
+		output: [' ✓ integration/list.test.ts > lists', ' FAIL  integration/total.test.ts > totals'],
+	};
+
+	function finalReport(run, launch, { command, output }) {
 		write(
 			run.root,
 			reportOf(run, launch),
-			`Status: done\n\n### Commands\n| Command | Result | Output tail |\n|---|---|---|\n| \`${command}\` | FAIL | see below |\n\n#### \`${command}\`\n\`\`\`text\n ✓ integration/list.test.ts > lists\n FAIL  integration/total.test.ts > totals\n\`\`\`\n`,
+			`Status: done\n\n### Commands\n| Command | Result | Output tail |\n|---|---|---|\n| \`${command}\` | FAIL | see below |\n\n#### \`${command}\`\n\`\`\`text\n${output.join('\n')}\n\`\`\`\n`,
 		);
 	}
 
-	test('should re-run only the failed files and hand the still red run to the re-review', () => {
+	function rerunOfFinalRun(files, reported) {
 		const { run } = reviewed([finding('CRITICAL')], { binding: integration });
 		const verifier = launchOf({ stdout: okNext(run).stdout, all: '' }, 'finding-verifier');
 		write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
@@ -998,24 +1002,57 @@ describe('a final run of a fix round', () => {
 		write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n');
 		const fix = launchOf(okNext(run), 'developer');
 		write(run.root, PRODUCTION, 'export const total = 2;\n');
-		write(run.root, PASSING, 'export const list = 1;\n');
-		write(run.root, FAILING, 'export const total = 1;\n');
+		for (const file of files) write(run.root, file, 'export const value = 1;\n');
 		write(run.root, reportOf(run, fix), fixReport());
 		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
 		okNext(run);
-		write(run.root, '.agent-runs/answer_run_fix1.md', `${PASSING}\n${FAILING}\n`);
-		finalReport(run, launchOf(okNext(run), 'verify-runner'));
+		write(run.root, '.agent-runs/answer_run_fix1.md', `${files.join('\n')}\n`);
+		finalReport(run, launchOf(okNext(run), 'verify-runner'), reported);
 		const tests = launchOf(okNext(run), 'developer');
 		write(run.root, reportOf(run, tests), fixReport());
-
 		const rerun = okNext(run);
-		const text = launchText(run, rerun, 'verify-runner');
-		finalReport(run, launchOf(rerun, 'verify-runner'));
+		return {
+			run,
+			rerun,
+			listed: launchText(run, rerun, 'verify-runner')
+				.split('\nFiles:\n')[1]
+				.split('\n')
+				.filter((line) => line.startsWith('- ')),
+		};
+	}
+
+	test('should re-run only the failed files and hand the still red run to the re-review', () => {
+		const { run, rerun, listed } = rerunOfFinalRun([PASSING, FAILING], REPORTED);
+		finalReport(run, launchOf(rerun, 'verify-runner'), REPORTED);
+
 		const review = okNext(run);
 
-		assert.match(text, /^Files:\n- apps\/api\/integration\/total\.test\.ts$/m);
-		assert.doesNotMatch(text, /^- apps\/api\/integration\/list\.test\.ts\nFiles|^Files:\n- apps\/api\/integration\/list/m);
+		assert.deepEqual(listed, [`- ${FAILING}`]);
 		assert.match(launchText(run, review, 'reviewer'), /^- Final run still red: pnpm vitest run .*verify_none_r1_final2\.md/m);
+	});
+
+	test('should re-run a failed file the output does not name along with the one it names as failed', () => {
+		const unnamed = 'apps/api/integration/tax.test.ts';
+
+		const { listed } = rerunOfFinalRun([FAILING, unnamed, PASSING], {
+			command: `pnpm jest ${FAILING} ${unnamed} ${PASSING}`,
+			output: [' FAIL  integration/total.test.ts', 'Error: expected 1, received 0', ' PASS  integration/list.test.ts'],
+		});
+
+		assert.deepEqual(listed, [`- ${FAILING}`, `- ${unnamed}`]);
+	});
+
+	test('should keep a failed file whose name a passing file also carries', () => {
+		const passing = 'apps/api/integration/orders/route.test.ts';
+		const unnamed = 'apps/api/integration/taxes/route.test.ts';
+		const longer = 'apps/api/integration/subtotal.test.ts';
+
+		const { listed } = rerunOfFinalRun([passing, unnamed, FAILING, longer], {
+			command: `pnpm jest ${passing} ${unnamed} ${FAILING} ${longer}`,
+			output: [' PASS  integration/orders/route.test.ts', ' PASS  integration/subtotal.test.ts', 'Error: boom'],
+		});
+
+		assert.deepEqual(listed, [`- ${unnamed}`, `- ${FAILING}`]);
 	});
 });
 
@@ -1038,6 +1075,37 @@ describe('the files of a developer report', () => {
 			assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
 		});
 	}
+});
+
+describe('a file a developer deletes', () => {
+	const deleting = (report, path) => report.replace('- Modified: ', `- Deleted: ${path}\n- Modified: `);
+
+	test('should commit the deletion with the green commit when the report lists it under Deleted', () => {
+		const { run, launch } = startCycle();
+		commitRed(run);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		rmSync(join(run.root, EXISTING));
+		write(run.root, reportOf(run, launch), deleting(cycleReport(), EXISTING));
+
+		const result = okNext(run);
+
+		assert.doesNotMatch(launchText(run, result, 'verify-runner'), /legacy\.ts/);
+		assert.ok(git(run.root, 'show', '--name-status', '--format=', 'HEAD').split('\n').includes(`D\t${EXISTING}`));
+		assert.equal(git(run.root, 'status', '--short'), '');
+	});
+
+	test('should accept the report when the red commit already holds the deletion', () => {
+		const { run, launch } = startCycle();
+		rmSync(join(run.root, EXISTING));
+		git(run.root, 'add', '--', EXISTING);
+		commitRed(run);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, reportOf(run, launch), deleting(cycleReport(), EXISTING));
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+	});
 });
 
 describe('next: what a later step reads', () => {
