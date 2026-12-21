@@ -5,9 +5,9 @@ description: "Use when the plan of an exploration note (`.agent-runs/exploration
 
 # Plan Audit
 
-The leader session runs this plan review over one exploration note, `.agent-runs/explorations/<slug>.md` (a working note, never committed), before its {{project:tracker.name}} issue is created: one reviewer pass, at most one artifact fix batch, and the verdict reported to the caller (step 5). The exploring session wrote the note; during this review the reviewer never edits it and the session applies no finding itself: the one fix batch (a developer `artifact batch`) does. The reviewer has no {{project:tracker.name}} tools, so it reviews the note before the issue exists.
+The orchestrator session runs this plan review over one exploration note, `.agent-runs/explorations/<slug>.md` (a working note, never committed), before its {{project:tracker.name}} issue is created: one reviewer pass, at most one artifact fix batch, and the verdict reported to the caller (step 5). The exploring session wrote the note; during this review the reviewer never edits it and the session applies no finding itself: the one fix batch (a developer `artifact batch`) does. The reviewer has no {{project:tracker.name}} tools, so it reviews the note before the issue exists.
 
-The review belongs to the planning flow only. Implementation (`/task`, `task-runner`) never runs it: `{{modes-dir}}/leader/plan.md` › Explore before planning re-verifies the plan's facts against HEAD on its own.
+The review belongs to the planning flow only. Implementation (`/task`, `task-runner`) never runs it: `{{modes-dir}}/orchestrator/plan.md` › Explore before planning re-verifies the plan's facts against HEAD on its own.
 
 ## Contexts
 
@@ -18,7 +18,7 @@ Every caller names one of two contexts:
 | `propose` | `explore` › Gate Before Issue › 2, before the readiness summary | Ask the user before the fix batch; the answer joins the fix list | Stop and show the findings; the user decides whether to edit the note (and run a new review) or to override |
 | `unattended` | A routine that runs unattended, with nobody present | Never asked: the fix batch records it as an Open Item with the conservative option applied (`.agent-factory/core/roles/proposal-reviewer.md` › Verdict counts it as resolved) | The non-APPROVED verdict goes to the caller, which records it on the issue |
 
-An artifact batch that needs a user input replies `blocked`. Only in the `propose` context does the leader ask the user and relaunch the batch with the answer; in `unattended` the blocked item becomes an Open Item with its conservative option applied.
+An artifact batch that needs a user input replies `blocked`. Only in the `propose` context does the orchestrator ask the user and relaunch the batch with the answer; in `unattended` the blocked item becomes an Open Item with its conservative option applied.
 
 A user override in the `propose` context is the caller's decision; the reported verdict stays the review's.
 

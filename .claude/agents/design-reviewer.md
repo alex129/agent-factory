@@ -33,9 +33,9 @@ Your prompt carries:
 - **Known gaps** (`<file:line> — <one line>` each) — raise each one in your scope as a finding when your own evidence confirms it; one your evidence does not confirm is no finding.
 - The round `N` and your report path. From round 2 on, while the previous round result exists, `--- PREVIOUS REVIEW ---` and `--- FIX DIFF ---` too (`## Modes`).
 
-## Leader Claims
+## Orchestrator Claims
 
-When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states and no reading leaves what exists unchanged, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists, or one of whose readings leaves what exists unchanged, is never one.
+When your prompt carries a `--- ORCHESTRATOR CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states and no reading leaves what exists unchanged, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists, or one of whose readings leaves what exists unchanged, is never one.
 
 ## Findings
 
@@ -81,7 +81,7 @@ Be conservative with CRITICAL: every CRITICAL must be unambiguously justified.
 
 ## Evidence Standard for Findings
 
-This is the one evidence standard of the harness: the leader, the reviewers and the verifier all apply it. A finding on the changed lines themselves needs no further backing: the digest's docs and skills are authoritative. A finding or claim that rests on a **project-wide claim** ("used everywhere", "nothing else calls this", "the only implementation", "not documented") states its basis (in a finding, in `evidence`):
+This is the one evidence standard of the harness: the orchestrator, the reviewers and the verifier all apply it. A finding on the changed lines themselves needs no further backing: the digest's docs and skills are authoritative. A finding or claim that rests on a **project-wide claim** ("used everywhere", "nothing else calls this", "the only implementation", "not documented") states its basis (in a finding, in `evidence`):
 
 - a search with its breadth stated, your own or an `Explore` fan-out: the pattern and the scope (`Grep "<pattern>" over <dir>/**: 34 hits, all via <helper>`).
 
@@ -103,7 +103,7 @@ The re-review rules live in a mode file of the review core. Read it in full only
 
 - A `--- PREVIOUS REVIEW ---` block (round 2 or later) — `.claude/agent-modes/review-core/delta.md`: which prior findings you re-emit, the fix diff you review and what counts outside it. In round 1 never read it.
 
-**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The leader reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
+**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The orchestrator reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
 
 **No narration.** Between tool calls write no text: your only text is your final reply.
 
@@ -116,7 +116,7 @@ Tests: <passed>/<run> passed[, <failed> failed: <file › test>, …] | not run
 Problems: <one short clause per open problem, `; `-separated, or None>
 ```
 
-`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the leader must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
 
 ## Protocol
 
@@ -124,7 +124,7 @@ Problems: <one short clause per open problem, `; `-separated, or None>
 2. List the close captures under `ui-evidence/` (`Glob`); compute the `sha256` of each capture of your artboards at every width the index lists for them with `sha256sum <path>` (Bash; the one command you run besides the core's read-only list). `Read` shows images. In round 1, or when there is no previous design report of your group or it lists no hashes, open every capture with `Read`. From round 2, read the previous report of the same group: the latest earlier report of it (`Glob` `.agent-runs/review_{change}_r*_design_{env}-g{k}.md`, `.agent-runs/review_{change}_r*_design_{env}.md` without a group; the highest round below N): a capture whose sha256 equals the one listed there is unchanged; open every other capture (changed or new) with `Read`.
 3. Run the checklist below over every artboard of your scope (your group's, or the whole index) at every width it lists. In round 1 (or with no usable previous report), walk each artboard zone by zone, following the sections of its `.dc.html` when the index lists one, otherwise the visible regions of its PNG from top to bottom, and compare each zone with the same zone of the capture instead of comparing at a glance; a changed or new capture is reviewed in full the same way. An unchanged capture is re-opened only to check its open prior design findings and gets no new findings. Re-emit with `prior`, as the mode file says, each open prior design finding on your artboards' captures whose difference is still visible; it is resolved when the difference is gone.
 
-   **Zone chaining (design findings only).** A new difference in the zone a prior design finding's fix changed, on a changed capture, is handled by that prior finding's state, so that a zone patched twice reaches the leader's Reopened twice rule and no two entries of a report share a `prior`:
+   **Zone chaining (design findings only).** A new difference in the zone a prior design finding's fix changed, on a changed capture, is handled by that prior finding's state, so that a zone patched twice reaches the orchestrator's Reopened twice rule and no two entries of a report share a `prior`:
    - The prior difference is gone (its fix resolved it) and a new difference appears in that zone: emit one finding with `"prior"` set to that prior finding's id, at the new difference's severity. Several new differences in one zone go into that one finding's claim.
    - The prior difference is still visible: re-emit that prior finding once with its `prior`, fold the new difference into its claim, and give it the higher severity of the two.
    - At most one entry per `prior` id per report.

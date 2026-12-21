@@ -39,14 +39,14 @@ tools:
   file_edit: Edit
 builtin_roles: [explore]
 roles:
-  leader:
+  orchestrator:
     description: '"Orchestrator. Reads the task, detects environment, decomposes work, and delegates to developer/reviewer sub-agents. NEVER writes code directly."'
     color: purple
     max_turns: 120
     disallowed_tools: "Write, Edit"
     notes: ""
   developer:
-    description: '"Develops one queue entry in one environment in two launches: contract-red (stubs, DI, routes and empty components, then the red unit tests, each failing for the right reason) and green-close (every green batch in order, making the red tests pass without touching them, then the close work). Also does review fix rounds (the repro test first, then the fix). Invoked by the leader with a context digest. May run scoped checks on the files it touches; the leader runs the full verification gate."'
+    description: '"Develops one queue entry in one environment in two launches: contract-red (stubs, DI, routes and empty components, then the red unit tests, each failing for the right reason) and green-close (every green batch in order, making the red tests pass without touching them, then the close work). Also does review fix rounds (the repro test first, then the fix). Invoked by the orchestrator with a context digest. May run scoped checks on the files it touches; the orchestrator runs the full verification gate."'
     color: blue
     max_turns: 150
     permission_mode: acceptEdits
@@ -83,18 +83,18 @@ roles:
     tools: "Read, Grep, Glob, Bash, Write"
     notes: ""
   revert-planner:
-    description: '"Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Rollback section, in the report language of the project, the leader copies into its final result and the PR body. Launched by the leader only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."'
+    description: '"Assesses how reversible the database migrations a block or pull request adds or modifies are (🟢/🟡/🔴) and writes the Rollback section, in the report language of the project, the orchestrator copies into its final result and the PR body. Launched by the orchestrator only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks."'
     color: orange
     max_turns: 40
     tools: "Read, Grep, Glob, Bash, Write"
     notes: ""
   deliverer:
-    description: '"Delivers a block the leader has finished: runs deliver-pr from the commits to a watched pull request (tracker, base sync, push, pull request, CI loop, UI evidence, comments, watch) from the leader''s result file. Hands back every failure that needs a code change. Writes only .agent-runs/; NEVER edits code, tests or artifacts, NEVER runs verification."'
+    description: '"Delivers a block the orchestrator has finished: runs deliver-pr from the commits to a watched pull request (tracker, base sync, push, pull request, CI loop, UI evidence, comments, watch) from the orchestrator''s result file. Hands back every failure that needs a code change. Writes only .agent-runs/; NEVER edits code, tests or artifacts, NEVER runs verification."'
     color: yellow
     max_turns: 150
     notes: ""
   verify-runner:
-    description: '"Runs the verification commands of the environments the leader names for one block (the surviving-stub search, then each environment''s commands, scoped integration and e2e runs) and writes per command its PASS/FAIL and output tail. Replies with the report path and a short PASS/FAIL block with the first failures. NEVER edits code, tests or artifacts, NEVER fixes a failure, NEVER asks."'
+    description: '"Runs the verification commands of the environments the orchestrator names for one block (the surviving-stub search, then each environment''s commands, scoped integration and e2e runs) and writes per command its PASS/FAIL and output tail. Replies with the report path and a short PASS/FAIL block with the first failures. NEVER edits code, tests or artifacts, NEVER fixes a failure, NEVER asks."'
     color: yellow
     max_turns: 60
     tools: "Read, Grep, Glob, Bash, Write"

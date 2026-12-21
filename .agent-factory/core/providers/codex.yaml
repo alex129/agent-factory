@@ -19,7 +19,7 @@ tools:
   file_write: apply_patch
   file_edit: apply_patch
 roles:
-  leader:
+  orchestrator:
     notes: ""
   developer:
     notes: ""

@@ -14,7 +14,7 @@ import {
 	writeManifest,
 } from '../scripts/build.mjs';
 import { runChecks } from '../scripts/check.mjs';
-import { dropDeclaredHooks, loadProjectBinding, migrateProjectBinding } from '../scripts/project-binding.mjs';
+import { dropDeclaredHooks, loadProjectBinding, migrateProjectBinding, migrateRenamedSlots } from '../scripts/project-binding.mjs';
 import { cleanupOldHarness } from './harness-cleanup.mjs';
 import { applyInitAnswers, askInitAnswers, createPrompter, defaultInitAnswers } from './init-answers.mjs';
 import { detectProject } from './project-detection.mjs';
@@ -145,7 +145,11 @@ export async function update({ projectRoot, from, version, reporter = createRepo
 		{ tag: 'core' },
 	);
 	reporter.log(`agent-factory update -> ${INSTALLED_CORE_DIR} at ${resolvedVersion}`);
-	return migrateBinding(source, projectRoot, reporter);
+	const bindingChanges = await migrateBinding(source, projectRoot, reporter);
+	const slotMoves = migrateRenamedSlots(projectRoot);
+	if (!reporter.interactive) for (const line of slotMoves) reporter.warn(line);
+	else if (slotMoves.length > 0) reporter.summary(`${plural(slotMoves.length, 'slot file')} renamed`, slotMoves, { tag: 'migrate' });
+	return [...bindingChanges, ...slotMoves];
 }
 
 function keepPreviousFiles(projectRoot) {

@@ -96,7 +96,7 @@ export function decideScopedRun(binding, role, command) {
 	if (argv !== undefined && isAllowed(binding, argv)) return { allowed: true };
 	return {
 		allowed: false,
-		message: `this is not a scoped run; ${allowedFormsMessage(binding, role)}\n\nCommand rejected: ${command}\n\nScoped checks are feedback, not the gate. The leader runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, integration and e2e suites all belong to the leader.`,
+		message: `this is not a scoped run; ${allowedFormsMessage(binding, role)}\n\nCommand rejected: ${command}\n\nScoped checks are feedback, not the gate. The orchestrator runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, integration and e2e suites all belong to the orchestrator.`,
 	};
 }
 

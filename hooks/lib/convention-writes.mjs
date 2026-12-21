@@ -10,7 +10,7 @@ const RUN_STATE_SCRIPT = 'run-state.mjs';
 const CONVENTIONS_LINE = /^conventions (.*)$/m;
 const ISSUE_LINE = /^issue (.*)$/m;
 const SETUP_ISSUE = 'setup';
-const RUN_RECORD_WRITE = 'only the leader writes the run record, through run-state.mjs; report what you need recorded under Issues instead.';
+const RUN_RECORD_WRITE = 'only the orchestrator writes the run record, through run-state.mjs; report what you need recorded under Issues instead.';
 const GENERATED_WRITE =
 	'generated copies and the project binding are never written by an implementation, only by the setup run when its record lists them; report it under Issues instead.';
 const CONVENTION_WRITE =

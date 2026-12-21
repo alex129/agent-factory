@@ -16,7 +16,7 @@ HOOK_DIR=$(resolve_core_hook_dir)
 PROJECT_HOOK_DIR="${ROOT:-.}/harness/hooks"
 
 agent_type=$(printf '%s' "$INPUT" | jq -r '.agent_type // .agentType // empty')
-[ -z "$agent_type" ] && agent_type=leader
+[ -z "$agent_type" ] && agent_type=orchestrator
 
 run_from() {
   local dir="$1"

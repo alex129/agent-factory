@@ -33,9 +33,9 @@ Your prompt carries:
 - **Known gaps** (`<file:line> — <one line>` each) — raise each one in your scope as a finding when your own evidence confirms it; one your evidence does not confirm is no finding.
 - The round `N` and your report path. From round 2 on, while the previous round result exists, `--- PREVIOUS REVIEW ---` and `--- FIX DIFF ---` too (`## Modes`).
 
-## Leader Claims
+## Orchestrator Claims
 
-When your prompt carries a `--- LEADER CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states and no reading leaves what exists unchanged, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists, or one of whose readings leaves what exists unchanged, is never one.
+When your prompt carries a `--- ORCHESTRATOR CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states and no reading leaves what exists unchanged, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists, or one of whose readings leaves what exists unchanged, is never one.
 
 ## Findings
 
@@ -81,7 +81,7 @@ Be conservative with CRITICAL: every CRITICAL must be unambiguously justified.
 
 ## Evidence Standard for Findings
 
-This is the one evidence standard of the harness: the leader, the reviewers and the verifier all apply it. A finding on the changed lines themselves needs no further backing: the digest's docs and skills are authoritative. A finding or claim that rests on a **project-wide claim** ("used everywhere", "nothing else calls this", "the only implementation", "not documented") states its basis (in a finding, in `evidence`):
+This is the one evidence standard of the harness: the orchestrator, the reviewers and the verifier all apply it. A finding on the changed lines themselves needs no further backing: the digest's docs and skills are authoritative. A finding or claim that rests on a **project-wide claim** ("used everywhere", "nothing else calls this", "the only implementation", "not documented") states its basis (in a finding, in `evidence`):
 
 - a search with its breadth stated, your own or an `Explore` fan-out: the pattern and the scope (`Grep "<pattern>" over <dir>/**: 34 hits, all via <helper>`).
 
@@ -103,7 +103,7 @@ The re-review rules live in a mode file of the review core. Read it in full only
 
 - A `--- PREVIOUS REVIEW ---` block (round 2 or later) — `.claude/agent-modes/review-core/delta.md`: which prior findings you re-emit, the fix diff you review and what counts outside it. In round 1 never read it.
 
-**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The leader reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
+**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The orchestrator reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
 
 **No narration.** Between tool calls write no text: your only text is your final reply.
 
@@ -116,13 +116,13 @@ Tests: <passed>/<run> passed[, <failed> failed: <file › test>, …] | not run
 Problems: <one short clause per open problem, `; `-separated, or None>
 ```
 
-`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the leader must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
 
 ## Protocol
 
 1. Read the inputs as the core says, and read in full the security skill the `## Skills` of your prompt lists: it defines each category below for this project. When it lists none, reply `blocked -> <report path>` naming it.
 2. **Get the diff.**
-   - **Gather the diff's context in one call** before you read files one by one: `node .agent-factory/bin/ctx.mjs --diff <base> --siblings --rules`, with `<base>` the base of the diff command below (the `<start>` SHA the leader names, or the PR's base SHA). It prints the changed files, the other files that share a class string the diff adds, and the conventions lines whose backticked tokens the added lines mention. Put independent reads in one turn, and read a line range instead of a whole file when the range is enough. The output is a starting point, not evidence: every finding still needs the evidence the Evidence Standard requires, and the docs and skills the digest names stay mandatory.
+   - **Gather the diff's context in one call** before you read files one by one: `node .agent-factory/bin/ctx.mjs --diff <base> --siblings --rules`, with `<base>` the base of the diff command below (the `<start>` SHA the orchestrator names, or the PR's base SHA). It prints the changed files, the other files that share a class string the diff adds, and the conventions lines whose backticked tokens the added lines mention. Put independent reads in one turn, and read a line range instead of a whole file when the range is enough. The output is a starting point, not evidence: every finding still needs the evidence the Evidence Standard requires, and the docs and skills the digest names stay mandatory.
    - `git status --short` first, and read every untracked file.
    - Run the diff command once over the whole block (`git diff <start> --stat`, then `git diff <start>`). Never re-fetch what you already have.
 3. Run the checklist below over every changed file of every environment. On a re-review, the mode file decides the scope.

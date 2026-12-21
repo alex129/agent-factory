@@ -5,10 +5,10 @@ global_stop_hooks: [require-end]
 global_handback_hooks: [require-report]
 global_start_hooks: [start-otel-receiver]
 roles:
-  leader:
+  orchestrator:
     tier: orchestrator
     effort: rigorous
-    hooks: ["block-source-writes leader"]
+    hooks: ["block-source-writes orchestrator"]
     session_hooks: []
     can-edit-source: false
     can-verify: false

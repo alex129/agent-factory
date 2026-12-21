@@ -14,7 +14,7 @@ Your prompt carries a review fix list by reference (the Fix Template: finding id
 - **UI evidence.** For each `Needs UI evidence: <id> — <state>` item of your prompt, add the assertion of that state (in a spec of the kind that captures, per the `test-kinds` table) and its capture under `ui-evidence/FRE-XXXX/<env>-NN-<slug>.png` in this round, as UI evidence captures says.
 - **Red files.** A fix round may add tests, Repro tests included, to any red file, and may change or remove an existing red test only when a finding of its list targets that test.
 
-**Fix-tests batch.** Verification failed. Fix the cause its `--- TEST FAILURE ---` block shows, in the production code or in the test or test support it names (an assertion, a fixture, a seed, a locator, a stability rule), never with retries, `skip`, `fixme` or wider timeouts. A red test that the output names may be changed. Run what you changed scoped; the leader re-runs verification.
+**Fix-tests batch.** Verification failed. Fix the cause its `--- TEST FAILURE ---` block shows, in the production code or in the test or test support it names (an assertion, a fixture, a seed, a locator, a stability rule), never with retries, `skip`, `fixme` or wider timeouts. A red test that the output names may be changed. Run what you changed scoped; the orchestrator re-runs verification.
 
 ### Report
 

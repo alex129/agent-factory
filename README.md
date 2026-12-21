@@ -5,7 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/alex129/agent-factory)](https://github.com/alex129/agent-factory/releases)
 [![Tests](https://github.com/alex129/agent-factory/actions/workflows/tests.yml/badge.svg)](https://github.com/alex129/agent-factory/actions/workflows/tests.yml)
 
-Agent Factory is the core of an agent harness. It installs a set of specialised agents into a repository (a leader that plans and orchestrates, a developer per environment, a review panel, a deliverer), wires the hooks that keep each of them in its lane, and compiles everything from one source into the files Claude Code and Codex read.
+Agent Factory is the core of an agent harness. It installs a set of specialised agents into a repository (an orchestrator that plans and orchestrates, a developer per environment, a review panel, a deliverer), wires the hooks that keep each of them in its lane, and compiles everything from one source into the files Claude Code and Codex read.
 
 ## Why
 
@@ -50,7 +50,7 @@ flowchart LR
 ```
 
 1. **`/explore <idea>`** researches the product, writes an exploration note with a plan, has the `proposal-reviewer` audit it, and ends in a tracker issue (or an epic of independent sub-issues) with the plan in its agent notes.
-2. **`/task <issue>`** starts the `leader`. It detects the environments the issue touches, splits the work into batches and, per queue entry and environment, launches one `developer` twice. Launch 1 (`contract-red`) writes the contract (signatures, stubs) and the failing unit tests; the leader commits it as `red`. Right before launch 2 the leader writes `.agent-runs/red-lock_<env>.md` listing the red files; launch 2 (`green-close`, the same agent with its context) makes the red tests pass batch by batch without touching them and closes with integration, e2e and UI-evidence tests; the leader deletes the lock file once it accepts the launch and commits it as `green`.
+2. **`/task <issue>`** starts the `orchestrator`. It detects the environments the issue touches, splits the work into batches and, per queue entry and environment, launches one `developer` twice. Launch 1 (`contract-red`) writes the contract (signatures, stubs) and the failing unit tests; the orchestrator commits it as `red`. Right before launch 2 the orchestrator writes `.agent-runs/red-lock_<env>.md` listing the red files; launch 2 (`green-close`, the same agent with its context) makes the red tests pass batch by batch without touching them and closes with integration, e2e and UI-evidence tests; the orchestrator deletes the lock file once it accepts the launch and commits it as `green`.
 3. A `verify-runner` runs the verification; the review panel reviews the whole block; fix rounds repeat until the panel approves, stalls or needs a decision.
 4. The `deliverer` commits, pushes, opens the pull request (ready for review when approved, a draft otherwise), follows CI and updates the tracker. `/task <issue> --no-pr` stops at the final result instead.
 
@@ -88,7 +88,7 @@ Each role has a model tier and an effort in [`roles.yaml`](roles.yaml); [`provid
 
 | Role | Tier | Does | Cannot |
 |---|---|---|---|
-| `leader` | orchestrator | Plans, delegates every change, runs the verification and the review panel, delivers | Edit or write files (no Edit/Write tools); write to the code roots from the shell |
+| `orchestrator` | orchestrator | Plans, delegates every change, runs the verification and the review panel, delivers | Edit or write files (no Edit/Write tools); write to the code roots from the shell |
 | `developer` | builder | Develops one queue entry in one environment: `contract-red` (the contract and the failing unit tests), then `green-close` (the green batches and the close tests), and the fix rounds | Edit, delete or move a file a red-lock file lists; run unscoped test, type-check or lint commands |
 | `verify-runner` | light | Runs the verification commands and reports PASS/FAIL | Write outside `.agent-runs/` |
 | `reviewer` | prime | Reviews one environment's diff: correctness, conventions, tests | Write outside `.agent-runs/`; run verification commands |
@@ -223,7 +223,7 @@ The hooks read the generated `.agent-factory/binding.json` (`conventions` (`sour
 
 ## Role skills and batch skills
 
-A role's `skills:` list in `.agent-factory/core/roles.yaml` holds the process skills; the project's `role_skills` and `role_batch_skills` hold the rest, merged after it with no duplicates. The build never preloads a skill: it renders each role's registry into a `## Project skills (load on demand)` section of the agent body, one line per skill with its description and path, and the leader's digest names the skills each batch reads. An unknown skill, or a batch skill outside the role's skills, fails the build naming `harness/project.yaml › role_skills` or `› role_batch_skills`. The process skills (`task`, `deliver-pr`, `code-review-pr`, `plan-audit`, `explore`, `create-issue`, `setup`) live in the core and take project facts from the binding; `setup` carries `disable-model-invocation: true` and is registered to no role.
+A role's `skills:` list in `.agent-factory/core/roles.yaml` holds the process skills; the project's `role_skills` and `role_batch_skills` hold the rest, merged after it with no duplicates. The build never preloads a skill: it renders each role's registry into a `## Project skills (load on demand)` section of the agent body, one line per skill with its description and path, and the orchestrator's digest names the skills each batch reads. An unknown skill, or a batch skill outside the role's skills, fails the build naming `harness/project.yaml › role_skills` or `› role_batch_skills`. The process skills (`task`, `deliver-pr`, `code-review-pr`, `plan-audit`, `explore`, `create-issue`, `setup`) live in the core and take project facts from the binding; `setup` carries `disable-model-invocation: true` and is registered to no role.
 
 ## Configuration
 
@@ -274,13 +274,13 @@ Each TS template also has `rule-tests/` (a failing and a passing sample per rule
 
 ## Design sources
 
-When an issue carries `## Visual Reference`, whatever its source, the leader builds a local **design pack** at plan time: `.agent-runs/design_{change}/`, never committed. It holds one PNG per screen and state and an `index.md` listing, per line, screen · state → PNG, width, source file if any, and the approximate parts, followed by the decided deviations of the issue's `Desviaciones decididas:` line. Roles consume the pack (the digest points to it), never the source. Without `## Visual Reference` there is no pack and nothing changes.
+When an issue carries `## Visual Reference`, whatever its source, the orchestrator builds a local **design pack** at plan time: `.agent-runs/design_{change}/`, never committed. It holds one PNG per screen and state and an `index.md` listing, per line, screen · state → PNG, width, source file if any, and the approximate parts, followed by the decided deviations of the issue's `Desviaciones decididas:` line. Roles consume the pack (the digest points to it), never the source. Without `## Visual Reference` there is no pack and nothing changes.
 
 Exploration splits screen groups above ~15 boards by zone and puts shared-component look changes and new shared components, in an epic with several screens, in a base issue that blocks the screen issues; a single-screen plan changes or creates the shared component in its own batch of the same issue, before the screens. `plan-audit` rejects a plan that does neither.
 
 One adapter per source (`Fuente` of `## Visual Reference`):
 
-- **artifact**: the leader downloads, with the Artifact tool's `paths` read (never Bash, curl or WebFetch), each Visual Reference artboard's `project/<path>.dc.html` and its `project/<path>.png` (same path, `.png` instead of `.dc.html`, published by the design session at approval) into `.agent-runs/design_{change}/`, and writes `index.md` (the `.dc.html` of each PNG). Nothing is rendered and no canvas runtime is stored. A missing PNG is the stop «diseño no legible: falta `project/X.png` en el artifact; publícalo desde la sesión de diseño», before implementing, never an attempt to paint it.
+- **artifact**: the orchestrator downloads, with the Artifact tool's `paths` read (never Bash, curl or WebFetch), each Visual Reference artboard's `project/<path>.dc.html` and its `project/<path>.png` (same path, `.png` instead of `.dc.html`, published by the design session at approval) into `.agent-runs/design_{change}/`, and writes `index.md` (the `.dc.html` of each PNG). Nothing is rendered and no canvas runtime is stored. A missing PNG is the stop «diseño no legible: falta `project/X.png` en el artifact; publícalo desde la sesión de diseño», before implementing, never an attempt to paint it.
 - **images**: attached tracker images, downloaded as they are, with no source.
 - **figma**: export the frames with the Figma connector.
 - **url**: Playwright screenshot.
