@@ -3274,11 +3274,20 @@ test('require-verify-wrapper Repro F14 should refuse any command carrying a here
 		assert.equal(result.code, BLOCK, `${command}: exit 2`);
 		assert.match(result.stderr, /file tool/, 'the message names the file tool');
 	}
-	for (const command of [
-		`${WRAPPER_RUN_STATE} verify gate -- pnpm test`,
-		'pnpm --filter api exec vitest run apps/api/src/a.test.ts',
-		'git status',
-	]) {
+	for (const command of [`${WRAPPER_RUN_STATE} verify gate -- pnpm test`, 'pnpm --filter api exec vitest run apps/api/src/a.test.ts', 'git status']) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
+	}
+});
+
+test('require-verify-wrapper Repro F17 should refuse any command carrying a backslash-newline and keep the allowed cases', () => {
+	const directory = wrapperProject({ unit: { run_file: 'pnpm --filter <pkg> exec vitest run <file>' } });
+	for (const command of ['pnpm te\\\nst', 'bash -c "pnpm te\\\nst"', "bash -c 'pnpm te\\\nst'"]) {
+		const result = runWrapper(command, directory, {});
+		assert.equal(result.code, BLOCK, `${command}: exit 2`);
+		assert.match(result.stderr, /one line/, 'the message asks for one line');
+	}
+	for (const command of [`${WRAPPER_RUN_STATE} verify gate -- pnpm test`, 'pnpm --filter api exec vitest run apps/api/src/a.test.ts', 'git status']) {
 		const result = runWrapper(command, directory, {});
 		assert.equal(result.code, ALLOW, `${command}: exit 0, stderr: ${result.stderr}`);
 	}

@@ -97,6 +97,8 @@ The verify-runner's fence for the verified green. A Bash command that matches a 
 
 Any command carrying a heredoc operator (`<<`, `<<-`, `<<<`) is refused, checked on the raw command: the verify-runner writes its report through the file tool.
 
+Any command whose raw text holds a backslash immediately followed by a newline (quoted or not) is refused too: write the declared command on one line through the wrapper.
+
 ### `require-report`
 
 A sub-agent handback that does not follow the reply contract: the first line must be `<done|blocked|intent|APPROVED|CHANGES_REQUESTED> -> <path>`, the path a `.md` report under `.agent-runs/` that exists and is no longer `Status: in progress`, and the message at most five lines. This keeps the leader reading reports, not chat.

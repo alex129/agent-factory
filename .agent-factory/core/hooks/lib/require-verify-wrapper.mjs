@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { joinArgv, plainCommandText } from './command-template.mjs';
 import { projectRoot } from './project-root.mjs';
-import { expand, segments, withoutHeredocs, words } from './shell-unwrap.mjs';
+import { expand, segments, words } from './shell-unwrap.mjs';
 import { declaredTemplates, matchesTemplate, mentionsVerifyCall, soloRunTemplates, verifiedCall, wrappedCommandText } from './verify-wrapper.mjs';
 
 const BLOCK_STATUS = 2;
@@ -35,9 +35,12 @@ function refusal(text, binding) {
 	if (text.includes('<<')) {
 		return `Blocked: a heredoc or here-string (<<, <<-, <<<) can hide a command from the wrapper check. The verify-runner writes its report through the file tool, never through a heredoc. Run the exact declared command through the wrapper: ${WRAPPER_SHAPE}`;
 	}
+	if (text.includes('\\\n')) {
+		return `Blocked: a backslash followed by a newline can hide a command from the wrapper check. Write the declared command on one line through the wrapper: ${WRAPPER_SHAPE}`;
+	}
 	const templates = declaredTemplates(binding, 'any');
 	const soloRuns = soloRunTemplates(binding);
-	for (const segment of segments(withoutHeredocs(text))) {
+	for (const segment of segments(text)) {
 		const call = verifiedCall(words(segment));
 		if (call !== null || mentionsVerifyCall(segment)) {
 			const plain = wrappedCommandText(segment);
