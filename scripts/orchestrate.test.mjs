@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, r
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { bundleEntryPoints } from './bundle.mjs';
 import { createProjectWithoutCore, createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
 import { main as runState } from './run-state.mjs';
 
@@ -1200,7 +1201,7 @@ describe('a final run of a fix round', () => {
 			output: [' FAIL  integration/total.test.ts', 'Error: expected 1, received 0', ' PASS  integration/list.test.ts'],
 		});
 
-		assert.deepEqual(listed, [`- ${FAILING}`, `- ${unnamed}`]);
+		assert.deepEqual(listed, [`- ${unnamed}`, `- ${FAILING}`]);
 	});
 
 	test('should keep a failed file whose name a passing file also carries', () => {
@@ -1217,31 +1218,78 @@ describe('a final run of a fix round', () => {
 	});
 });
 
-describe('the files of a developer report', () => {
-	const unparsed = [
-		['a brace glob', 'apps/api/src/orders/{total,tax}.ts'],
-		['prose', 'apps/api/src/orders/total.ts and the other one'],
+describe('the bundled engine', () => {
+	const commands = [
+		['an unknown command', ['bogus'], 1, 'orchestrate: unknown command "bogus": next, red or panel\n'],
+		['next', ['next', '--modes'], 0, ''],
 	];
-	for (const [name, entry] of unparsed) {
-		test(`should refuse naming the report and commit nothing when it lists ${name}`, () => {
-			const { run, launch } = startCycle();
-			finishCycle(run, launch, { created: [entry] });
-			const head = git(run.root, 'rev-parse', 'HEAD');
+	for (const [name, args, code, stderr] of commands) {
+		test(`should print no run-state output when it is run with ${name}`, () => {
+			const outDir = createTempDir('af-bundle');
+			bundleEntryPoints({ coreDir: PACKAGE_DIR, outDir });
+			const run = createRun();
+			const argv = args.at(-1) === '--modes' ? [...args, run.modes] : args;
 
-			const result = next(run);
+			const result = spawnSync(process.execPath, [join(outDir, 'orchestrate.mjs'), ...argv], { cwd: run.root, encoding: 'utf8' });
 
-			assert.equal(result.code, 1);
-			assert.ok(result.stderr.includes(reportOf(run, launch)), result.stderr);
-			assert.match(result.stderr, /apps\/api\/src\/orders/);
-			assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
+			assert.equal(result.stderr, stderr);
+			assert.equal(result.status, code);
 		});
 	}
+});
+
+describe('the files of a commit point', () => {
+	test('should commit a file the developer changed and did not list when the report names another', () => {
+		const { run, launch } = startCycle();
+		commitRed(run);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, EXISTING, 'export const legacy = 1;\n');
+		submit(run, launch, cycleReport());
+
+		const result = okNext(run);
+
+		assert.deepEqual(committedIn(run), [EXISTING, PRODUCTION].sort());
+		assert.match(launchText(run, result, 'verify-runner'), /legacy\.ts/);
+	});
+
+	test('should leave a file of another environment uncommitted when it commits the launch', () => {
+		const { run, launch } = startCycle();
+		commitRed(run);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, WEB_FILE, 'export const total = 1;\n');
+		submit(run, launch, cycleReport({ created: [PRODUCTION, WEB_FILE] }));
+
+		okNext(run);
+
+		assert.deepEqual(committedIn(run), [PRODUCTION]);
+		assert.match(git(run.root, 'status', '--short', '--untracked-files=all'), /apps\/web\/src\/total\.ts/);
+	});
+
+	test('should launch environments with overlapping paths one after the other when the entry names both', () => {
+		const run = createRun({
+			plan: planOf({ envs: [backendEntry(), webEntry()] }),
+			environments: ['backend', 'web'],
+			binding: (binding) => {
+				binding.environments.find((environment) => environment.id === 'web').paths.push('apps/api/src/orders/');
+			},
+		});
+		const first = launchesOf(okNext(run).stdout);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		submit(run, first[0], cycleReport());
+
+		const second = launchesOf(okNext(run).stdout);
+
+		assert.equal(first.length, 1);
+		assert.equal(second.length, 1);
+		assert.match(second[0].name, /web/);
+		assert.equal(git(run.root, 'log', '-1', '--format=%s'), 'feat(orders): order total — green (EVAL-1)');
+	});
 });
 
 describe('a file a developer deletes', () => {
 	const deleting = (report, path) => report.replace('- Modified: ', `- Deleted: ${path}\n- Modified: `);
 
-	test('should commit the deletion with the green commit when the report lists it under Deleted', () => {
+	test('should commit the deletion with the green commit when the launch is accepted', () => {
 		const { run, launch } = startCycle();
 		commitRed(run);
 		write(run.root, PRODUCTION, 'export const total = 1;\n');

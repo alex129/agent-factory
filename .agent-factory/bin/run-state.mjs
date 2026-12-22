@@ -2,6 +2,9 @@ import { createRequire as __createRequire } from 'node:module';
 const require = __createRequire(import.meta.url);
 
 // scripts/run-state.mjs
+import { pathToFileURL } from "node:url";
+
+// scripts/lib/run-state-ops.mjs
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -17,7 +20,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
 
 // hooks/lib/shell-unwrap.mjs
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -247,7 +249,7 @@ function declaredTemplates(binding, kind) {
 }
 var WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
 
-// scripts/run-state.mjs
+// scripts/lib/run-state-ops.mjs
 var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
 var COUNTERS = ["fixRounds", "verificationFailures"];
 var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
@@ -553,6 +555,8 @@ function main(argv, { cwd, now }) {
     throw error;
   }
 }
+
+// scripts/run-state.mjs
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { code, stdout, stderr } = main(process.argv.slice(2), { cwd: process.cwd(), now: () => /* @__PURE__ */ new Date() });
   if (stdout) process.stdout.write(stdout);

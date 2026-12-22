@@ -4,8 +4,8 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { homedir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { checkRun, REPLY_WORDS, main as runState } from './lib/run-state-ops.mjs';
 import { HARNESS_ENVIRONMENT_ID, HARNESS_ENVIRONMENT_PATHS, loadProjectBinding } from './project-binding.mjs';
-import { checkRun, REPLY_WORDS, main as runState } from './run-state.mjs';
 
 const RUNS = '.agent-runs';
 const PLAN = `${RUNS}/plan_none.md`;
@@ -117,9 +117,21 @@ const isInRepository = (file) => !file.startsWith('/') && !file.startsWith('../'
 
 const inPaths = (entry, file) => entry.paths.some((path) => (isRoot(path) ? isInRepository(file) : isUnder(path, file)));
 
+const claims = (entry, file) => entry.paths.some((path) => !isRoot(path) && isUnder(path, file));
+
+function owns(run, ids, file) {
+	const claimed = environmentsOf(run.binding).some((entry) => claims(entry, file));
+	return ids.map((id) => environment(run, id)).some((owner) => claims(owner, file) || (!claimed && inPaths(owner, file)));
+}
+
+const pathsOverlap = (first, second) =>
+	first.paths.some((left) =>
+		second.paths.some((right) => (isRoot(left) || isRoot(right) ? isRoot(left) && isRoot(right) : isUnder(left, right) || isUnder(right, left))),
+	);
+
 function environmentOfFile(run, file) {
 	const all = environmentsOf(run.binding);
-	const narrower = all.find((entry) => entry.paths.some((path) => !isRoot(path) && isUnder(path, file)));
+	const narrower = all.find((entry) => claims(entry, file));
 	return (narrower ?? all.find((entry) => inPaths(entry, file)))?.id;
 }
 
@@ -282,32 +294,6 @@ const sectionOf = (text, heading) => text.split(new RegExp(`^### ${heading}\\s*$
 
 const reportSection = (run, path, heading) => sectionOf(read(run, path), heading);
 
-function listedEntries(run, path, kinds = 'Created|Modified|Deleted') {
-	return [...reportSection(run, path, 'Files').matchAll(new RegExp(`^- (?:${kinds}): (.*)$`, 'gm'))]
-		.flatMap((match) => match[1].split(','))
-		.map((item) => item.trim().replace(/`/g, '').replace(/\.$/, ''))
-		.filter(Boolean);
-}
-
-const fileOfEntry = (item) => item.match(/^(\S+)(?:\s+\(.*)?$/)?.[1];
-
-function reportFiles(run, path) {
-	return outsideRuns(
-		listedEntries(run, path)
-			.map((item) => fileOfEntry(item) ?? '')
-			.filter((file) => file !== 'None'),
-	);
-}
-
-function checkReportFiles(run, path) {
-	const known = (file) => file === 'None' || file.startsWith(`${RUNS}/`) || has(run, file) || gitText(run, 'ls-files', '--', file) !== '';
-	const deleted = listedEntries(run, path, 'Deleted').map(fileOfEntry);
-	const committed = (file) => deleted.includes(file) && gitText(run, 'log', '-1', '--format=%h', '--', file) !== '';
-	const unparsed = listedEntries(run, path).find((item) => !known(fileOfEntry(item) ?? item) && !committed(fileOfEntry(item)));
-	if (unparsed !== undefined)
-		throw new Refusal(`${path}: "${unparsed}" under ### Files is no file of the repository; list plain comma-separated paths there, then run next`);
-}
-
 const issuesOf = (run, path) =>
 	reportSection(run, path, 'Issues')
 		.split('\n')
@@ -376,14 +362,27 @@ function commitPaths(run, paths, message) {
 
 const subject = (entry, batch) => `${entry.type}(${entry.scope}): ${entry.summary} — ${batch} (${entry.id})`;
 
-const committedBeforeResume = (run, files, message) =>
-	resumed(run) &&
-	gitText(run, 'log', '--format=%s', `${blockStart(run)}..HEAD`, '--', ...files)
-		.split('\n')
-		.includes(message);
+function dirtyFiles(run, envs) {
+	const status = git(run, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all').stdout;
+	return outsideRuns(status.split('\0').map((line) => line.slice(3))).filter((file) => owns(run, envs, file));
+}
 
-function commitPoint(run, { files, entry, batch, phase, name }) {
-	if (committedBeforeResume(run, files, subject(entry, batch))) return;
+function committedFiles(run, envs, messages) {
+	const log = gitText(
+		run,
+		...['-c', 'core.quotePath=false', 'log', '--no-renames', '--diff-merges=first-parent', '--name-only', '--format=%x01%s'],
+		`${blockStart(run)}..HEAD`,
+	);
+	const files = log.split('\x01').flatMap((commit) => {
+		const [message, ...changed] = commit.split('\n');
+		return messages.includes(message) ? changed : [];
+	});
+	return outsideRuns(files).filter((file) => owns(run, envs, file));
+}
+
+function commitPoint(run, { envs, entry, batch, phase, name }) {
+	if (resumed(run) && committedFiles(run, envs, [subject(entry, batch)]).length > 0) return;
+	const files = dirtyFiles(run, envs);
 	const result = withMutex(run, () => {
 		const committed = commitPaths(run, files, subject(entry, batch));
 		if (committed.sha) ops(run, `batch:${phase}`);
@@ -460,7 +459,17 @@ function developer(run, slot) {
 	}
 }
 
-function developers(run, step, slots) {
+function turnsOf(run, slots) {
+	const turns = [];
+	for (const slot of slots) {
+		const clashes = (other) => pathsOverlap(environment(run, slot.env), environment(run, other.env));
+		const turn = turns.findLastIndex((others) => others.some(clashes)) + 1;
+		turns[turn] = [...(turns[turn] ?? []), slot];
+	}
+	return turns;
+}
+
+function launchTogether(run, step, slots) {
 	const results = slots.map((slot) => ({ slot, ...developer(run, slot) }));
 	const waiting = results.filter((result) => result.launch);
 	if (waiting.length > 0)
@@ -470,6 +479,10 @@ function developers(run, step, slots) {
 			waiting.map((result) => result.launch),
 		);
 	return results;
+}
+
+function developers(run, step, slots, acceptResult) {
+	return turnsOf(run, slots).flatMap((turn) => launchTogether(run, step, turn).flatMap(acceptResult));
 }
 
 const list = (title, items) => (items.length === 0 ? [] : [`${title}:`, ...items.map((item) => `- ${item}`)]);
@@ -540,14 +553,20 @@ function cycleSlot(run, entry, env) {
 }
 
 function acceptDeveloper(run, result, { entry, batch, phase }) {
-	if (result.fresh) for (const path of result.reports) checkReportFiles(run, path);
-	const files = unique(result.reports.flatMap((path) => reportFiles(run, path)));
-	run.files.push(...files);
+	const { env, plan, owned = [env] } = result.slot;
 	run.reports.push(...result.reports.filter((path) => has(run, path)));
-	if (!result.fresh) return files;
-	commitPoint(run, { files, entry, batch, phase, name: result.name });
-	if (result.slot.plan) remove(run, `${RUNS}/red-lock_${result.slot.env}.md`);
-	accept(run, result.name);
+	if (result.fresh) {
+		commitPoint(run, { envs: owned, entry, batch, phase, name: result.name });
+		if (plan) remove(run, `${RUNS}/red-lock_${env}.md`);
+		accept(run, result.name);
+	}
+	const batches = plan ? ['red', batch] : [batch];
+	const files = committedFiles(
+		run,
+		owned,
+		batches.map((item) => subject(entry, item)),
+	);
+	run.files.push(...files);
 	return files;
 }
 
@@ -564,10 +583,10 @@ function implement(run) {
 			title: `cycle of ${entry.id} (${entry.envs.map((env) => env.env).join(', ')})`,
 			fragments: run.plan.entries.length > 1 && starting ? ['epic'] : [],
 		};
-		for (const result of developers(run, step, slots)) {
-			const exempt = result.slot.plan.exempt === true;
-			acceptDeveloper(run, result, { entry, batch: exempt ? 'contract' : 'green', phase: exempt ? 'contract' : 'green' });
-		}
+		developers(run, step, slots, (result) => {
+			const batch = result.slot.plan.exempt === true ? 'contract' : 'green';
+			return acceptDeveloper(run, result, { entry, batch, phase: batch });
+		});
 	}
 	once(run, /^implement end /m, 'implement:end', 'verify:start');
 }
@@ -697,8 +716,7 @@ function verifyWithRetry(run, envs) {
 		const name = `fix-tests${first.number}${suffix}`;
 		return testFailureSlot(run, { name, stem: name, env, runNumber: first.number, reports: first.reports });
 	});
-	const results = developers(run, { id: 'fix-tests', title: `verification run ${first.number} failed: one retry` }, slots);
-	const files = results.flatMap((result) =>
+	const files = developers(run, { id: 'fix-tests', title: `verification run ${first.number} failed: one retry` }, slots, (result) =>
 		acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch: `fix-tests${first.number}`, phase: 'fix-tests' }),
 	);
 	const second = verifyRun(run, environmentsTouched(run, files));
@@ -1126,8 +1144,9 @@ function fixRound(run, { label, batch, source, listPath, findings }) {
 	const slots = envs.map((env) =>
 		fixSlot(run, { label, env, several: envs.length > 1, items: items.filter((item) => envOfItem(item) === env), source, list: listPath }),
 	);
-	const results = developers(run, { id: 'fix', title: `fix round ${label}` }, slots);
-	const files = results.flatMap((result) => acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch, phase: 'fix' }));
+	const files = developers(run, { id: 'fix', title: `fix round ${label}` }, slots, (result) =>
+		acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch, phase: 'fix' }),
+	);
 	verifyWithRetry(run, environmentsTouched(run, files));
 	return { files, snapshot: snapshotOf(run, listPath) };
 }
@@ -1200,8 +1219,9 @@ function finalRunOfRound(run, label) {
 		runNumber: 1,
 		reports: [first],
 	});
-	const results = developers(run, { id: 'fix-tests', title: `the run of ${label} failed` }, [slot]);
-	for (const result of results) acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch: `${label}-tests`, phase: 'fix-tests' });
+	developers(run, { id: 'fix-tests', title: `the run of ${label} failed` }, [{ ...slot, owned: envs }], (result) =>
+		acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch: `${label}-tests`, phase: 'fix-tests' }),
+	);
 	launchMissing(run, { id: 'fix-round-run', title: `re-run of the failed files of ${label}` }, [launch(2, failedFiles(run, first, files))]);
 }
 

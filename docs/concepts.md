@@ -45,7 +45,7 @@ A long role is split into modes, loaded only when their phase starts. They live 
 
 ## The developer cycle
 
-Per queue entry and environment the orchestrator launches one `developer` in one `cycle`. Developers of different environments run in parallel; never two in one environment.
+Per queue entry and environment the orchestrator launches one `developer` in one `cycle`. Developers of different environments run in parallel, those of environments whose paths overlap one after the other; never two in one environment. At each commit point the engine commits every changed, deleted and untracked file under the environment's paths, outside `.agent-runs/`, whatever the report lists.
 
 1. **Contract and red.** The developer writes the contract (stubs, DI, routes, empty components), then the red unit tests, each failing for the right reason, and runs `orchestrate.mjs red`, which commits them as `red` and writes `.agent-runs/red-lock_<env>.md`, listing the red files, one path per line. A `--no-pr` run commits locally at every commit point, with no push or pull request.
 2. **Green and close.** The same developer makes every green batch of the entry pass in order, without editing, deleting or moving a red file, then writes the close tests (integration, e2e, UI evidence) when there is close work. The engine deletes the lock file and commits the launch as `green`. A red test the developer disputes comes back as `blocked`; when the orchestrator upholds it, the file leaves the lock and the developer is relaunched.
