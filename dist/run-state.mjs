@@ -2,6 +2,9 @@ import { createRequire as __createRequire } from 'node:module';
 const require = __createRequire(import.meta.url);
 
 // scripts/run-state.mjs
+import { pathToFileURL } from "node:url";
+
+// scripts/lib/run-state-ops.mjs
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -17,7 +20,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
 
 // hooks/lib/shell-unwrap.mjs
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -247,13 +249,14 @@ function declaredTemplates(binding, kind) {
 }
 var WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
 
-// scripts/run-state.mjs
+// scripts/lib/run-state-ops.mjs
 var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
 var COUNTERS = ["fixRounds", "verificationFailures"];
 var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
 var CLOSE_REASONS = { q: ["answered", "resolved"], f: ["fixed"] };
 var BATCH_PHASES = ["contract", "contract-fix", "red", "red-fix", "green", "close", "fix", "fix-tests"];
 var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
+var REPLY_WORDS = ["done", "blocked", "intent", "APPROVED", "CHANGES_REQUESTED"];
 var EARLY_FAILURES_MIN = 2;
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "environments", "context", "harnessVersion", "conventions"];
 var IDENTITY_FIXED = { change: "none", lane: "issue" };
@@ -319,6 +322,10 @@ function opLines(op, text, { now, cwd }) {
     if (!CLOSE_REASONS[id[0]]?.includes(reason)) throw new Refusal(`reason "${reason}" in op "${op}" is not allowed for ${id}`);
     return [`close ${id} ${reason}`];
   }
+  const launch = op.match(/^launch:([\w-]+):(\d+)$/);
+  if (launch) return [`launch ${launch[1]} ${launch[2]}`];
+  const acceptance = op.match(/^accept:([\w-]+)$/);
+  if (acceptance) return [`accept ${acceptance[1]}`];
   const batch = op.match(/^batch:([\w-]*)$/);
   if (batch) {
     if (!BATCH_PHASES.includes(batch[1])) throw new Refusal(`unknown batch phase "${batch[1]}" in op "${op}"`);
@@ -492,6 +499,30 @@ function verificationRule(text, cwd) {
   const red = [...state].find(([, status]) => status === "FAIL");
   return red === void 0 ? null : `end approved needs a verified green: the latest gate verification of "${red[0]}" failed on the current code`;
 }
+function runFile(cwd, path, label) {
+  const file = relative(cwd, resolve(cwd, path)).split(sep).join("/");
+  if (!file.startsWith(".agent-runs/") || !file.endsWith(".md") || !existsSync(join(cwd, file))) {
+    throw new Refusal(`${label} "${path}" is not an existing .md file under .agent-runs/`);
+  }
+  return file;
+}
+function reply(args, { cwd }) {
+  const [path, word, flag, record] = args;
+  const recorded = args.length === 4 && flag === "--record";
+  if (args.length !== 2 && !recorded) throw new Refusal("reply needs <report path> <word> [--record <record file>]");
+  if (!REPLY_WORDS.includes(word)) throw new Refusal(`reply word "${word}" is not one of ${REPLY_WORDS.join("|")}`);
+  const report = runFile(cwd, path, "report");
+  const recordFile = recorded ? runFile(cwd, record, "record") : null;
+  const lines = readFileSync(join(cwd, report), "utf8").split("\n");
+  lines.splice(0, lines[0].startsWith("Status: ") ? 1 : 0, `Status: ${word}`);
+  writeFileSync(join(cwd, report), lines.join("\n"));
+  if (recordFile !== null) {
+    const text = readFileSync(join(cwd, recordFile), "utf8");
+    appendFileSync(join(cwd, recordFile), `${text === "" || text.endsWith("\n") ? "" : "\n"}reply ${report} ${word}
+`);
+  }
+  return { code: 0, stdout: "", stderr: "" };
+}
 function main(argv, { cwd, now }) {
   const result = (code, stderr = "") => ({ code, stdout: "", stderr: stderr && `${stderr}
 ` });
@@ -510,6 +541,7 @@ function main(argv, { cwd, now }) {
       const reason = checkEnd(readMetrics(cwd));
       return reason ? result(2, reason) : result(0);
     }
+    if (argv[0] === "reply") return reply(argv.slice(1), { cwd });
     if (argv[0] === "verify") return verify(argv.slice(1), { cwd });
     if (argv[0] === "verify-accept") return verifyAccept(argv.slice(1), { cwd });
     const text = readMetrics(cwd);
@@ -523,6 +555,8 @@ function main(argv, { cwd, now }) {
     throw error;
   }
 }
+
+// scripts/run-state.mjs
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { code, stdout, stderr } = main(process.argv.slice(2), { cwd: process.cwd(), now: () => /* @__PURE__ */ new Date() });
   if (stdout) process.stdout.write(stdout);
@@ -530,12 +564,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.exitCode = code;
 }
 export {
+  REPLY_WORDS,
   applyOps,
   checkEnd,
   checkRun,
   endRule,
   init,
   main,
+  reply,
   verify,
   verifyAccept
 };
