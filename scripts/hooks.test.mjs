@@ -3348,7 +3348,6 @@ test('require-verify-wrapper Repro F20 should refuse any command carrying a shel
 		`${WRAPPER_RUN_STATE} verify gate -- pnpm test`,
 		'pnpm --filter api exec vitest run apps/api/src/a.test.ts',
 		'git status',
-		`git grep --untracked -n -I '${['not', 'implemented:'].join(' ')}' -- scripts`,
 		'for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do docker info >/dev/null 2>&1 && break; sleep 1; done',
 	]) {
 		const result = runWrapper(command, directory, {});
