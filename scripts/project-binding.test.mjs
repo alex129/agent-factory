@@ -2782,6 +2782,20 @@ describe('migrateBindingText', () => {
 		assert.deepEqual(changes, []);
 	});
 
+	test('should keep every original line and add only the lint_config lines when the binding has scalars longer than 80 columns', () => {
+		const original = [
+			'product:',
+			'  description: a plain scalar that runs well past the eightieth column so that a folding serialiser would wrap it onto more lines',
+			'  summary: "a quoted scalar that runs well past the eightieth column so that a folding serialiser would wrap it onto more lines"',
+			'ci:',
+			'  lint_files: none',
+			'reports: {}',
+			'',
+		];
+		const { text } = migrateLintConfig(original.join('\n'), ['biome.json']);
+		assert.equal(text, original.toSpliced(5, 0, '  lint_config:', '    - biome.json').join('\n'));
+	});
+
 	test('should add no ci.lint_config when the linter config argument is not given', () => {
 		const { text, changes } = migrate(WITHOUT_LINT_CONFIG, 'reports: {}\n');
 		assert.equal(text, WITHOUT_LINT_CONFIG);

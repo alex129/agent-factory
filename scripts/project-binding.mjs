@@ -685,7 +685,7 @@ export function migrateBindingText(bindingText, defaultsText, lintConfig) {
 		changes.push('added harness.docs');
 		modified = true;
 	}
-	return { text: modified ? String(doc) : bindingText, changes };
+	return { text: modified ? doc.toString({ lineWidth: 0 }) : bindingText, changes };
 }
 
 export function migrateProjectBinding(projectRoot, defaultsFile, lintConfig) {
