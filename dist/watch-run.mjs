@@ -7547,7 +7547,7 @@ var RETIRED_KEYS = [
   { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
   { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
   { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
-  { key: "tests.verification.stub_search_roots", hint: "removed: the stub search reads `code_roots`" },
+  { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
   { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
   { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
   { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
