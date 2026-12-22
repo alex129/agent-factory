@@ -33,7 +33,7 @@ The developer follows this protocol before they create a symbol; you create none
 
    Checked: Correctness and requirements — {what you traced}
    Checked: Conventions, accessibility, domain and reuse — {what you checked}
-   Checked: Tests and stability — {the tests and criteria you mapped}
+   Checked: Tests and stability — {each behaviour you mapped with the `file:line` of the test that exercises it; the changed tests you judged}
 
    {the json findings block}
    ```
@@ -105,7 +105,7 @@ The not-duplication cases and the Rule of three exclusions of `## Search Before 
 
 Scope: the tests and test support in your paths, and the behaviour of your environment.
 
-**Coverage.** Map every behaviour the block owes in your environment — the `## Intent` success criteria, the in-scope tasks and the acceptance criteria of a `--- CHANGE SPEC ---` block — to a test that exercises it, starting from the `Coverage` tables of the developer reports. With no developer report (a PR review, or a round whose reports do not cover it), build the mapping from the diff. A behaviour with no test, or whose test does not exercise it, is missing coverage, a CRITICAL `Tests`. Harness prose has no test by design and is never missing coverage; hook and script code is mapped as usual.
+**Coverage.** For every behaviour the block owes in your environment — the `## Intent` success criteria, the in-scope tasks and the acceptance criteria of a `--- CHANGE SPEC ---` block — find the test that exercises it: search the diff's test files first, then the existing ones, read the test and cite it as `file:line` in your `Checked: Tests and stability` line. The `### Red evidence` and `### Coverage` tables of the developer reports are claims, never proof: a row does not count until you have read its test. A behaviour with no test, or whose test does not exercise it, is missing coverage, a CRITICAL `Tests`. Harness prose has no test by design and is never missing coverage; hook and script code is mapped as usual.
 
 **Red evidence.** For every red report your prompt lists, judge each row of its `### Red evidence` table without running anything:
 
