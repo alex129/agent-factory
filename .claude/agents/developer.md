@@ -200,8 +200,8 @@ Report each close file as `not run — runs after the review`; fix round files a
 
 | Env | Unit projects | UI root | Checks |
 |-----|---------------|---------|--------|
-| core | — | — | `node bin/agent-factory.mjs build` · `node bin/agent-factory.mjs check` · `pnpm test` · `pnpm fixture:build` |
-| harness | — | — | `node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test` · `pnpm biome lint harness scripts` |
+| core | — | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm test` · `pnpm fixture:build` |
+| harness | — | — | `pnpm harness:build && pnpm harness:check && pnpm test` · `pnpm biome lint harness scripts` |
 
 No test kind is declared in this project.
 
@@ -265,8 +265,8 @@ A launch that touches a path its environment lists as a domain design path (`dom
 - **No comments or JSDoc**, per the comments rule of the project instructions, its directive exception included; the reviewer flags any comment as CRITICAL.
 - **Scoped checks are feedback, NOT the gate.** You MAY run exactly the shapes of `## Run what you wrote` and of the mode file: `node --test <file>…` (when the command has a `<unit project>` placeholder, it is the unit projects column of your environment's row of `environment-checks`) with at least one explicit `.test.*`/`.spec.*` file path, not a directory, not under `integration/` or `e2e/`; `node --check <file>`; the in-session kind runs of the `test-kinds` table, one explicit file per command; and the read-only lint and the format of the files you wrote. Each names exactly one package.
 A PreToolUse hook blocks everything else — the root typecheck, package `test`/`test:*` scripts, integration suites, `e2e`, `node_modules/.bin/*` runners, any unscoped run; never work around it. The orchestrator's verification is the only gate.
-- In a batch of the `harness` environment you may also run `node bin/agent-factory.mjs build`.
-- In a batch of the `harness` environment you may also run `node bin/agent-factory.mjs check`.
+- In a batch of the `harness` environment you may also run `pnpm harness:build`.
+- In a batch of the `harness` environment you may also run `pnpm harness:check`.
 - In a batch of the `harness` environment you may also run `pnpm test` (the only way a harness red row runs).
 - **Format and lint before `done`**: run `pnpm biome check --write --files-ignore-unknown=true --no-errors-on-unmatched <file> <file> …` over the files you created or modified; it fixes formatting and reports every Biome error on those files, GritQL rules included; fix each one before replying `done`.
 - Test names: `should … when …` on unit and integration tests; on e2e tests, a sentence naming the user-visible outcome. Ids, fixtures and schemas come from the testing skills the digest names — their id generator, Object Mothers and real schemas imported by file — never hand-written mock data or a local schema copy; those skills say which mothers each environment may import. Every element an e2e test selects has a `data-testid` or an accessible role and name matched exactly; never visible text alone for actions.

@@ -47,8 +47,8 @@ Run the commands of every environment you were given, and only those. Independen
 
 | Env | Unit projects | UI root | Checks |
 |-----|---------------|---------|--------|
-| core | — | — | `node bin/agent-factory.mjs build` · `node bin/agent-factory.mjs check` · `pnpm test` · `pnpm fixture:build` |
-| harness | — | — | `node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test` · `pnpm biome lint harness scripts` |
+| core | — | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm test` · `pnpm fixture:build` |
+| harness | — | — | `pnpm harness:build && pnpm harness:check && pnpm test` · `pnpm biome lint harness scripts` |
 
 - **Checks of a test kind**: when the block created or modified files of a kind of the `test-kinds` table (its `Files` column), run the kind's `Checks` once, with `<files>` the block's created or modified files of that kind, as repo-relative paths, committed or not. They are static and need no container; a check that reads UI captures reads those the evidence run left.
 - **Through the wrapper.** Every environment command and every kind check runs as `node .agent-factory/bin/run-state.mjs verify gate -- <command>`, the command written exactly as the table gives it, with the placeholders filled. The wrapper runs the command, prints its output, exits with its exit code and records the outcome against the current tree in the run record, which is what the orchestrator's `end=approved` needs; a hook refuses a declared command that is not wrapped, and the wrapper refuses a command no table declares. When the run has no run record (the nightly-repair routine), the wrapper only runs the command and records nothing.
