@@ -1420,18 +1420,20 @@ function delivered(word = 'done', options) {
 	return { run, result: okNext(run) };
 }
 
-function requestChange(run, file = PRODUCTION) {
-	write(run.root, DELIVER_ANSWER, '- apply the tax\n');
+const answerOfTurn = (turn) => (turn === 1 ? DELIVER_ANSWER : `.agent-runs/answer_deliver-r${turn}.md`);
+
+function requestChange(run, file = PRODUCTION, turn = 1) {
+	write(run.root, answerOfTurn(turn), '- apply the tax\n');
 	const launch = launchOf(okNext(run), 'developer');
-	write(run.root, file, 'export const total = 2;\n');
+	write(run.root, file, `export const total = ${turn + 1};\n`);
 	submit(run, launch, fixReport());
 	return { launch, verification: okNext(run) };
 }
 
-function assertRoundToTheEnd(run) {
-	const { launch, verification } = requestChange(run);
-	assert.equal(launch.name, 'handback1');
-	assert.deepEqual(launchNamesOf(verification), ['verify_run2_backend']);
+function assertRoundToTheEnd(run, turn = 1) {
+	const { launch, verification } = requestChange(run, PRODUCTION, turn);
+	assert.equal(launch.name, `handback${turn}`);
+	assert.deepEqual(launchNamesOf(verification), [`verify_run${turn + 1}_backend`]);
 	verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
 
 	const review = okNext(run);
@@ -1444,14 +1446,31 @@ function assertRoundToTheEnd(run) {
 	writeSummary(run);
 
 	const delivery = okNext(run);
-	assert.deepEqual(launchNamesOf(delivery), ['deliver-r2']);
+	assert.deepEqual(launchNamesOf(delivery), [`deliver-r${turn + 1}`]);
 	submit(run, launchOf(delivery, 'deliverer'), 'Status: done\n\n## Delivery\n');
 
 	const last = okNext(run);
 	assert.match(last.stdout, /^FRAGMENT pr-events$/m);
 	assert.doesNotMatch(last.stdout, /^FRAGMENT summary$/m);
 	assert.deepEqual(rolesOf(last.stdout), []);
-	assert.equal(launchesRecorded(run, /^launch verify_run/).length, 2);
+	assert.equal(launchesRecorded(run, /^launch verify_run/).length, turn + 1);
+}
+
+const RESULT_FILE = '.agent-runs/result_none.md';
+const FIX_LIST = '.agent-runs/fixlist_r1.md';
+
+function deliveredStopped(word = 'done') {
+	const { run } = changesRequested();
+	write(run.root, FIX_LIST, '');
+	okNext(run);
+	const { launch } = delivering({ run });
+	submit(run, launch, `Status: ${word}\n\n## Delivery\n`);
+	return { run, result: okNext(run) };
+}
+
+function assertApprovedResult(run) {
+	assert.equal(launchesRecorded(run, /^end /).at(-1), 'end approved');
+	assert.match(read(run.root, RESULT_FILE), /^Verdict: APPROVED$/m);
 }
 
 describe('next: a change requested after approval', () => {
@@ -1542,6 +1561,113 @@ describe('next: a change requested after approval', () => {
 		const result = okNext(run);
 
 		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+	});
+
+	test('should carry a second change to a third delivery when it follows the second done delivery', () => {
+		const { run } = delivered('done');
+
+		assertRoundToTheEnd(run, 1);
+		assertRoundToTheEnd(run, 2);
+	});
+
+	for (const word of ['done', 'blocked']) {
+		test(`should relaunch the deliverer of a stopped block when the answer after a ${word} delivery is Relaunch`, () => {
+			const { run } = deliveredStopped(word);
+			write(run.root, DELIVER_ANSWER, 'Relaunch\n');
+
+			const result = okNext(run);
+
+			assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+			assert.match(read(run.root, RESULT_FILE), /^Verdict: unapproved/m);
+		});
+
+		test(`should fix and relaunch the deliverer of a stopped block when a change follows a ${word} delivery`, () => {
+			const { run } = deliveredStopped(word);
+			const { launch, verification } = requestChange(run);
+			verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+
+			const result = okNext(run);
+
+			assert.equal(launch.name, 'handback1');
+			assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+			assert.match(read(run.root, RESULT_FILE), /^Verdict: unapproved/m);
+		});
+	}
+
+	test('should stop with no launch when the deliverer of a stopped block leaves no report twice', () => {
+		const { run } = changesRequested();
+		write(run.root, FIX_LIST, '');
+		okNext(run);
+		delivering({ run });
+		okNext(run);
+
+		const results = [okNext(run), okNext(run)];
+
+		for (const result of results) {
+			assert.match(result.stdout, /^Step: stopped — sub-agent failed again/m);
+			assert.deepEqual(rolesOf(result.stdout), []);
+		}
+	});
+
+	test('should record the approved end and rewrite the result when the doubt of a delivered block is answered', () => {
+		const { run } = reviewed([]);
+		write(run.root, '.agent-runs/entry_q1.md', '### Doubt: the tax\n');
+		appendMetrics(run, 'doubt q1');
+		const { launch } = delivering({ run });
+		submit(run, launch, 'Status: done\n\n## Delivery\n');
+		okNext(run);
+		const closed = runState(['close:q1:answered'], { cwd: run.root, now: NOW });
+
+		okNext(run);
+
+		assert.equal(closed.code, 0, closed.stderr);
+		assertApprovedResult(run);
+	});
+
+	test('should record the approved end and rewrite the result when a delivered stopped block is then approved', () => {
+		const { run } = deliveredStopped();
+		write(run.root, FIX_LIST, '- F1 apply the tax\n');
+		const fix = launchOf(okNext(run), 'developer');
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		submit(run, fix, fixReport());
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+
+		okNext(run);
+
+		assertApprovedResult(run);
+	});
+
+	test('should list only the commit after approval in the result when the deliverer is relaunched', () => {
+		const { run } = delivered('done');
+		const { verification } = requestChange(run);
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		okNext(run);
+		writeSummary(run);
+
+		const result = okNext(run);
+
+		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+		assert.equal(
+			read(run.root, RESULT_FILE).split('## Commits\n\n')[1],
+			`- \`feat(orders): order total — fix after approval 1 (EVAL-1)\` — ${PRODUCTION} (review line)\n`,
+		);
+	});
+
+	test('should verify the change when the end check run was recorded without its mark', () => {
+		const { run } = reviewed([]);
+		write(run.root, PRODUCTION, 'export const total = 3;\n');
+		writeSummary(run);
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'deliverer'), 'Status: done\n\n## Delivery\n');
+		okNext(run);
+		const unmarked = metricsOf(run).filter((line) => line !== 'accept end_run2');
+		write(run.root, '.agent-runs/metrics_none.md', `${unmarked.join('\n')}\n`);
+
+		const { verification } = requestChange(run);
+
+		assert.deepEqual(launchNamesOf(verification), ['verify_run3_backend']);
 	});
 
 	test('should deliver the stopped block when the review does not converge', () => {
