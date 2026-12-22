@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
-const FIXTURE_PATHS = ['apps/api/', 'apps/web/', 'packages/shared/'];
+const FIXTURE_PATHS = ['apps/api/', 'apps/web/', 'apps/storefront/', 'packages/shared/'];
 
 const binding = () => JSON.parse(readFileSync('.agent-factory/binding.json', 'utf8'));
 const source = () => readFileSync('harness/project.yaml', 'utf8');

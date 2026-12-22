@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, matchesGlob, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { filesUnder } from '../scripts/fixture-project.mjs';
@@ -3389,6 +3389,39 @@ describe('real setup case specs', () => {
 		assert.equal(fixture.playwright, '1.63.0');
 		assert.deepEqual(devDependencies('cases/C7/seed/package.json'), fixture);
 	});
+
+	test('should keep the evidence specs and only them out of the unit run of the fixture', () => {
+		const config = readFileSync(join(EVAL_DIR, 'fixture/vitest.config.mjs'), 'utf8');
+		const exclude = [...config.match(/exclude: \[(.*)\]/)[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+		const excluded = (file) => exclude.some((glob) => matchesGlob(file, glob));
+		const page = 'apps/storefront/src/pages/home/renderHomePage';
+		assert.equal(existsSync(join(EVAL_DIR, 'fixture', `${page}.evidence.test.ts`)), true);
+		assert.equal(excluded(`${page}.evidence.test.ts`), true);
+		assert.equal(excluded(`${page}.test.ts`), false);
+	});
+
+	const coverageOfSetup = (paths) => {
+		const root = tempDir('eval-setup-coverage-');
+		write(root, '.agent-factory/binding.json', JSON.stringify({ environments: paths.map((path) => ({ paths: [path] })) }));
+		write(root, 'hidden-tests/setup.test.mjs', readFileSync(join(EVAL_DIR, 'cases/C6/hidden-tests/setup.test.mjs'), 'utf8'));
+		return withoutNodeTestContext(() =>
+			spawnSync('node', ['--test', '--test-name-pattern=cover every app and package', 'hidden-tests/setup.test.mjs'], {
+				cwd: root,
+				encoding: 'utf8',
+			}),
+		);
+	};
+
+	test('should fail the C6 coverage test when the setup leaves the storefront out of the binding', () => {
+		const result = coverageOfSetup(['apps/api', 'apps/web', 'packages/shared']);
+		assert.notEqual(result.status, 0);
+		assert.match(result.stdout, /apps\/storefront\//);
+	});
+
+	test('should pass the C6 coverage test when the setup covers every app and package of the fixture', () => {
+		const result = coverageOfSetup(['apps/api', 'apps/web', 'apps/storefront', 'packages/shared']);
+		assert.equal(result.status, 0, result.stdout);
+	});
 });
 
 describe('setupHarness', () => {
@@ -3569,6 +3602,28 @@ describe('prepared repetition checkout biome', () => {
 		write(checkout, `runs/${plan.runId}/plan.json`, `${JSON.stringify(plan, null, 2)}\n`);
 		const result = spawnSync(join(PACKAGE_ROOT, 'node_modules/.bin/biome'), ['check', '.'], { cwd: checkout, encoding: 'utf8' });
 		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+	});
+});
+
+describe('prepareWorkdir default install', () => {
+	test('should install the dependencies and then Chromium when no install is given', () => {
+		const stubDir = tempDir('eval-stub-pnpm-install-');
+		const log = join(stubDir, 'argv.log');
+		write(stubDir, 'pnpm', `#!/bin/sh\necho "$*" >> "${log}"\n`);
+		chmodSync(join(stubDir, 'pnpm'), 0o755);
+		const caseDir = createCaseDir('node hidden-tests/check.mjs');
+		const originalPath = process.env.PATH;
+		const originalTmpdir = process.env.TMPDIR;
+		process.env.TMPDIR = tempDir('eval-run-install-tmp-');
+		process.env.PATH = `${stubDir}${delimiter}${originalPath}`;
+		try {
+			runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C1', caseDir, build: () => {} });
+			assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['install --frozen-lockfile', 'exec playwright install chromium']);
+		} finally {
+			process.env.PATH = originalPath;
+			if (originalTmpdir === undefined) delete process.env.TMPDIR;
+			else process.env.TMPDIR = originalTmpdir;
+		}
 	});
 });
 
