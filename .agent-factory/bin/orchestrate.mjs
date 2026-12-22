@@ -8486,7 +8486,15 @@ var launchFile = (name) => `${RUNS}/launch_${name}.md`;
 function record(run) {
   return run.recordFile === void 0 ? metrics(run) : read(run, run.recordFile);
 }
+function adoptResumedReport(run, name, report) {
+  if (run.recordFile !== void 0 || /^plan start /m.test(metrics(run)) || attempts(run, name) > 0) return;
+  const word = read(run, report).split("\n")[0].match(/^Status: (\S+)\s*$/)?.[1];
+  if (!REPLY_WORDS.includes(word)) return;
+  recordLaunch(run, name, 1);
+  ops(run, "reply", report, word, "--record", METRICS);
+}
 function status(run, name, report) {
+  adoptResumedReport(run, name, report);
   const lines = record(run).split("\n");
   const launched = lines.findLastIndex((line) => line.startsWith(`launch ${name} `));
   if (launched === -1 || !has(run, report)) return "absent";

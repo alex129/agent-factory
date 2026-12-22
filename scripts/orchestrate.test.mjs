@@ -218,6 +218,12 @@ function commitRed(run, files = [RED_FILE]) {
 	write(run.root, LOCK, `${files.join('\n')}\n`);
 }
 
+function resume(run) {
+	const identity = metricsOf(run).filter((line) => /^(issue|size|environments|context|harnessVersion) /.test(line));
+	const result = runState(['init', '--resume', ...identity.map((line) => line.replace(' ', '='))], { cwd: run.root, now: NOW });
+	assert.equal(result.code, 0, result.stderr);
+}
+
 function startCycle(options) {
 	const run = createRun(options);
 	const launch = launchOf(okNext(run), 'developer');
@@ -556,6 +562,42 @@ describe('next: what a sub-agent declares', () => {
 
 		assert.equal(launchOf(result, 'developer').name, launch.name);
 		assert.ok(metricsOf(run).includes(`launch ${launch.name} 2`), metricsOf(run).join('\n'));
+	});
+
+	test('should keep the finished report and record its launch and reply when a resumed record holds no launch line', () => {
+		const { run, launch } = startCycle();
+		commitRed(run);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		submit(run, launch, cycleReport());
+		resume(run);
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
+		assert.match(read(run.root, reportOf(run, launch)), /^Status: done\n/);
+		assert.ok(metricsOf(run).includes(`launch ${launch.name} 1`), metricsOf(run).join('\n'));
+		assert.ok(metricsOf(run).includes(`reply ${reportOf(run, launch)} done`), metricsOf(run).join('\n'));
+	});
+
+	test('should launch the developer again when a resumed report is still in progress', () => {
+		const { run, launch } = startCycle();
+		write(run.root, reportOf(run, launch), cycleReport({ status: 'in progress' }));
+		resume(run);
+
+		const result = okNext(run);
+
+		assert.equal(launchOf(result, 'developer').name, launch.name);
+		assert.ok(metricsOf(run).includes(`launch ${launch.name} 1`), metricsOf(run).join('\n'));
+	});
+
+	test('should not read a report left by an earlier run when the record is not a resumed one', () => {
+		const run = createRun();
+		write(run.root, '.agent-runs/dev_none_cycle.md', cycleReport());
+
+		const result = okNext(run);
+
+		assert.equal(launchOf(result, 'developer').name, 'cycle');
+		assert.equal(read(run.root, '.agent-runs/dev_none_cycle.md'), '');
 	});
 
 	test('should ignore a blocked reply recorded before the last launch of the sub-agent', () => {

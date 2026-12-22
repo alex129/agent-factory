@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { HARNESS_ENVIRONMENT_ID, HARNESS_ENVIRONMENT_PATHS, loadProjectBinding } from './project-binding.mjs';
-import { checkRun, main as runState } from './run-state.mjs';
+import { checkRun, REPLY_WORDS, main as runState } from './run-state.mjs';
 
 const RUNS = '.agent-runs';
 const PLAN = `${RUNS}/plan_none.md`;
@@ -211,7 +211,18 @@ function record(run) {
 	return run.recordFile === undefined ? metrics(run) : read(run, run.recordFile);
 }
 
+function adoptResumedReport(run, name, report) {
+	if (run.recordFile !== undefined || /^plan start /m.test(metrics(run)) || attempts(run, name) > 0) return;
+	const word = read(run, report)
+		.split('\n')[0]
+		.match(/^Status: (\S+)\s*$/)?.[1];
+	if (!REPLY_WORDS.includes(word)) return;
+	recordLaunch(run, name, 1);
+	ops(run, 'reply', report, word, '--record', METRICS);
+}
+
 function status(run, name, report) {
+	adoptResumedReport(run, name, report);
 	const lines = record(run).split('\n');
 	const launched = lines.findLastIndex((line) => line.startsWith(`launch ${name} `));
 	if (launched === -1 || !has(run, report)) return 'absent';
