@@ -4505,6 +4505,35 @@ test('block-convention-writes should block a generated path when the run is the 
 	});
 });
 
+const LINT_CONFIG = 'biome.json';
+
+function withLintConfigProject({ issue, conventionsLine }, check) {
+	const binding = loadProjectBinding(FIXTURE_DIR);
+	binding.ci.lint_config = [LINT_CONFIG];
+	const { conventions } = JSON.parse(buildAgentFactoryBinding(binding));
+	withGeneratedProject({ issue, conventionsLine }, (project) => {
+		const bindingFile = join(project.root, '.agent-factory', 'binding.json');
+		writeFileSync(bindingFile, JSON.stringify({ ...JSON.parse(readFileSync(bindingFile, 'utf8')), conventions }));
+		check(project);
+	});
+}
+
+test('block-convention-writes should block a linter config of ci.lint_config when the conventions line does not list it', () => {
+	for (const issue of ['FRE-66', 'setup']) {
+		withLintConfigProject({ issue }, (project) => {
+			assertConventionWrites(project, LINT_CONFIG, BLOCK);
+		});
+	}
+});
+
+test('block-convention-writes should allow a linter config of ci.lint_config when the conventions line lists it', () => {
+	for (const issue of ['FRE-66', 'setup']) {
+		withLintConfigProject({ issue, conventionsLine: LINT_CONFIG }, (project) => {
+			assertConventionWrites(project, LINT_CONFIG, ALLOW);
+		});
+	}
+});
+
 test('block-convention-writes should keep guarding the run record and run-state when the binding has no conventions key', () => {
 	withConventionProject(undefined, (project) => {
 		const bindingFile = join(project.root, '.agent-factory', 'binding.json');

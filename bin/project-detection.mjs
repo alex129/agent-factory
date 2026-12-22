@@ -40,6 +40,10 @@ function slugify(text) {
 		.replace(/^-+|-+$/g, '');
 }
 
+export function detectLintConfig(_projectRoot) {
+	throw new Error('not implemented: detectLintConfig');
+}
+
 function detectFormatter(projectRoot, manager) {
 	const has = (pattern) => readdirSync(projectRoot).some((name) => pattern.test(name));
 	const exec = EXEC_PREFIXES[manager] ?? EXEC_PREFIXES.npm;

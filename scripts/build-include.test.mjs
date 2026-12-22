@@ -1849,6 +1849,7 @@ describe('agent-factory binding', () => {
 		const written = JSON.parse(fileOf(buildManifest(fixtureRoot()), BINDING_PATH));
 		const expected = [
 			...projectYaml().environments.map((environment) => `${environment.docs.path}${environment.docs.conventions}`),
+			'biome.json',
 			'.agents/skills/',
 		];
 		assert.deepEqual([...written.conventions.sources].sort(), expected.sort());
@@ -1881,6 +1882,35 @@ describe('agent-factory binding', () => {
 			rulesAgents.filter((path) => !written.conventions.generated.includes(path)),
 			[],
 		);
+	});
+
+	function sourcesWithLintConfig(lintConfig) {
+		const root = createRepoCopy();
+		const file = join(root, 'harness', 'project.yaml');
+		const yaml = parseYaml(readFileSync(file, 'utf8'));
+		if (lintConfig === undefined) delete yaml.ci.lint_config;
+		else yaml.ci.lint_config = lintConfig;
+		writeFileSync(file, stringifyYaml(yaml));
+		return JSON.parse(fileOf(buildManifest(root), BINDING_PATH)).conventions.sources;
+	}
+
+	test('should add every ci.lint_config path to the sources when the binding lists linter configs', () => {
+		const sources = sourcesWithLintConfig(['biome.json', 'eslint.config.js']);
+		assert.deepEqual(
+			['biome.json', 'eslint.config.js'].filter((path) => !sources.includes(path)),
+			[],
+		);
+	});
+
+	test('should add no linter config to the sources when ci.lint_config is none or missing', () => {
+		for (const lintConfig of ['none', undefined]) {
+			const sources = sourcesWithLintConfig(lintConfig);
+			assert.deepEqual(
+				sources.filter((path) => path !== '.agents/skills/' && !path.endsWith('.md')),
+				[],
+				`lint_config ${lintConfig}`,
+			);
+		}
 	});
 
 	test('should add the design conventions to the sources only when design.conventions is not none', () => {

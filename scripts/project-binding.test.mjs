@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { parseDocument, parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
 	buildClaudeManifest,
 	buildCodexManifest,
@@ -37,7 +37,7 @@ import {
 	ruleAppsFromBinding,
 } from './build.mjs';
 import * as buildModule from './build.mjs';
-import { createProject, FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
+import { createProject, createProjectWithoutCore, FIXTURE_DIR, PACKAGE_DIR, runCli } from './fixture-project.mjs';
 import * as projectBindingModule from './project-binding.mjs';
 import {
 	assertTokensResolved,
@@ -2755,6 +2755,55 @@ describe('migrateBindingText', () => {
 		const { text, changes } = migrate(stringifyYaml(binding), 'reports: {}\n');
 		return { binding: parseYaml(text), changes };
 	}
+
+	const WITHOUT_LINT_CONFIG = ['ci:', '  lint_files: none', 'reports: {}', ''].join('\n');
+
+	function migrateLintConfig(bindingText, lintConfig) {
+		return projectBindingModule.migrateBindingText(bindingText, 'reports: {}\n', lintConfig);
+	}
+
+	test('should add the detected files as ci.lint_config when the binding lacks the key', () => {
+		const { text, changes } = migrateLintConfig(WITHOUT_LINT_CONFIG, ['biome.json', '.prettierrc']);
+		assert.deepEqual(parseYaml(text).ci.lint_config, ['biome.json', '.prettierrc']);
+		assert.ok(changes.includes('added ci.lint_config'), JSON.stringify(changes));
+	});
+
+	test('should add ci.lint_config as none when the binding lacks the key and no file matched', () => {
+		const { text, changes } = migrateLintConfig(WITHOUT_LINT_CONFIG, []);
+		assert.equal(parseYaml(text).ci.lint_config, 'none');
+		assert.ok(changes.includes('added ci.lint_config'), JSON.stringify(changes));
+	});
+
+	test('should leave the binding unchanged when it already has ci.lint_config', () => {
+		const binding = ['ci:', '  lint_config: none', 'reports: {}', ''].join('\n');
+		const { text, changes } = migrateLintConfig(binding, ['biome.json']);
+		assert.equal(text, binding);
+		assert.deepEqual(changes, []);
+	});
+
+	test('should add no ci.lint_config when the linter config argument is not given', () => {
+		const { text, changes } = migrate(WITHOUT_LINT_CONFIG, 'reports: {}\n');
+		assert.equal(text, WITHOUT_LINT_CONFIG);
+		assert.deepEqual(changes, []);
+	});
+
+	test('should add the root linter config and report it when update runs on a binding without ci.lint_config', () => {
+		const root = createProjectWithoutCore();
+		try {
+			const file = join(root, PROJECT_BINDING_FILE);
+			const doc = parseDocument(readFileSync(file, 'utf8'));
+			doc.deleteIn(['ci', 'lint_config']);
+			writeFileSync(file, String(doc));
+
+			const result = runCli(['update', '--from', PACKAGE_DIR], root);
+
+			assert.equal(result.status, 0, result.stderr);
+			assert.deepEqual(parseYaml(readFileSync(file, 'utf8')).ci.lint_config, ['biome.json']);
+			assert.match(`${result.stdout}${result.stderr}`, /added ci\.lint_config/);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
 
 	test('should move the implementer key of role_skills, role_batch_skills and hooks.roles to developer when the project has no developer key', () => {
 		const { binding, changes } = migrateRoles({
