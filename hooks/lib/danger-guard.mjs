@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -329,6 +330,7 @@ function targetVerdict(operand, context) {
 const recursiveDeleteRule = (verdict) => (context) => (argv) =>
 	[...rmTargets(argv), ...findDeleteTargets(argv)].some((target) => targetVerdict(target, context) === verdict);
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function hasUnquotedOutputRedirection(command) {
 	let quote = null;
 	for (let i = 0; i < command.length; i++) {

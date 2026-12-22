@@ -1729,6 +1729,7 @@ describe('generated .gitattributes', () => {
 });
 
 describe('domain design skills of the binding', () => {
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should give every environment with domain design paths registered domain design skills that exist', () => {
 		const problems = [];
 		for (const environment of environmentsOf(rawRealBinding())) {

@@ -293,7 +293,7 @@ A small design (few boards, no shared-component change) changes nothing: one gro
 - Data: <new or changed tables/fields and the migration, or "no migration">
 - Key decisions: <decision # — choice, why, alternative rejected>
 **Environments**: <e.g. Shared, Backend, Web>
-**Convention changes**: <the paths a plan task edits among the conventions docs and `.agents/skills/`, or "none">
+**Convention changes**: <the paths a plan task edits among the conventions docs, the linter configs of `ci.lint_config` and `.agents/skills/`, or "none">
 **Proposed groups** (one Linear issue each when there are several, as an epic with independent subtasks, at most 4):
 1. <outcome> — delivers: <scenario or goal, end to end> — independent because: <it consumes nothing another group creates and shares no file with another group; a screen group of a design may say "consumes only the base group's shared components">
 2. ...

@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import { spawnSync } from 'node:child_process';
 import {
 	appendFileSync,
@@ -81,6 +82,7 @@ function headSha(cwd) {
 	return sha === '' ? null : sha;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function opLines(op, text, { now, cwd }) {
 	if (op === 'ci-handback') return [`ci handback ${stamp(now)}`];
 	const register = op.match(/^(decision|followup|doubt):(\w+)$/);
@@ -312,6 +314,7 @@ export function reply(args, { cwd }) {
 	return { code: 0, stdout: '', stderr: '' };
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 export function main(argv, { cwd, now }) {
 	const result = (code, stderr = '') => ({ code, stdout: '', stderr: stderr && `${stderr}\n` });
 	try {

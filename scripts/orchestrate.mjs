@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -157,6 +158,7 @@ function blockStart(run) {
 	);
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function readPlan(run) {
 	const refuse = (cause) => {
 		throw new Refusal(`${PLAN}: ${cause}; fix the json plan block of that file`);
@@ -420,6 +422,7 @@ function upholdDisputes(run, answer, env) {
 	write(run, lock, kept.map((line) => `${line}\n`).join(''));
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function developer(run, slot) {
 	const names = [];
 	const reports = [];
@@ -523,6 +526,7 @@ function cycleSlot(run, entry, env) {
 	const intents = batches.flatMap((batch, index) => (batch.risk === 'high' ? [`${RUNS}/intent_none${issue}_batch${index + 1}${suffix}.md`] : []));
 	const name = `cycle${issue}${suffix}`;
 	const needsClose = (env.close ?? []).length > 0 || (run.binding.tests.kinds ?? []).some((kind) => kind.environment === env.env);
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	const text = ({ report, previous, answers, owed }) => {
 		const done = previous.flatMap((path) => [...read(run, path).matchAll(/^- (?:green )?step (\d+)\b/gim)].map((match) => Number(match[1])));
 		const step = Math.max(0, ...done) + 1;
@@ -538,6 +542,7 @@ function cycleSlot(run, entry, env) {
 			...(env.exempt
 				? ['Exempt entry: no contract, no red tests, no `red` op.']
 				: [`Red op: ${ENGINE} red ${env.env} --contract <file>… --red <file>…`]),
+			// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 			...list('Red tasks', env.exempt ? [] : env.red?.length ? env.red : ['no red task named']),
 			...list(
 				'Green batches, in order',
@@ -546,6 +551,7 @@ function cycleSlot(run, entry, env) {
 					return `step ${index + 1} (risk: ${batch.risk}${intent}): ${batch.tasks.join(' · ')}`;
 				}),
 			),
+			// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 			...list('Close tasks', needsClose ? (env.close?.length ? env.close : ['no close task named']) : []),
 			...((env.ui || environment(run, env.env)?.ui) && designReference(run, env.env) ? ['UI batch'] : []),
 			...list('Handover reports', redDone || answers.length + owed.length > 0 ? previous.filter((path) => has(run, path)) : []),
@@ -938,6 +944,8 @@ function reviewerText(run, { name, report, envs, diffPaths, base, round, rejecte
 	].join('\n');
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: pre-existing: removed by the refactor issue
 function panelLaunches(run, change, round, base, rejected) {
 	const scope = panelScope(run, change, round, base);
 	const prefix = change === 'none' ? '' : `${change}_`;
@@ -1031,6 +1039,7 @@ function consolidate(run, command, change, round) {
 	return tool(run, ['./review-consolidate.mjs'], [command, '--change', change, '--round', String(round)]);
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function panelRound(run, change, round, base) {
 	if (verdictOf(run, change, round)) return verdictOf(run, change, round);
 	const step = { id: 'panel', title: `review round ${round}` };
@@ -1253,6 +1262,7 @@ function decideFindings(run, round, title) {
 	});
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function reviewRounds(run, state) {
 	for (;;) {
 		const round = state.round;
@@ -1332,6 +1342,8 @@ function unresolvedFindings(run) {
 	return roundFindings(run, 'none', run.round).map((item) => `${item.id} ${item.severity} ${item.file}:${item.line} — ${item.claim}`);
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: pre-existing: removed by the refactor issue
 function writeResult(run, stop, end) {
 	const start = blockStart(run);
 	const branch = gitText(run, 'rev-parse', '--abbrev-ref', 'HEAD');
@@ -1518,6 +1530,7 @@ function deliver(run, state) {
 	state.review = true;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function walk(run) {
 	if (!has(run, PLAN)) {
 		if (!has(run, SUMMARY)) halt(run, { id: 'plan', title: `plan the issue and write ${PLAN}`, fragments: ['plan'] });

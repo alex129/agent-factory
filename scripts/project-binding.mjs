@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMap, isScalar as isYamlScalar, isSeq, parse as parseYamlText, parseDocument, YAMLMap } from 'yaml';
@@ -281,6 +282,8 @@ function missingKeyProblem(keyPath) {
 	return hint === undefined ? 'is missing' : `is missing — ${hint}`;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
 	if (!hasType(value, schema.type)) {
 		problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
@@ -461,6 +464,7 @@ function findRetiredKey(doc, segments) {
 }
 
 function rewriteReferences(doc, replacementFor, changes) {
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	const walk = (node, location) => {
 		if (isYamlScalar(node)) {
 			if (typeof node.value !== 'string') return;
@@ -486,6 +490,8 @@ function dottedLabel(label) {
 	return label.replace(/\[([^\]]*)\]/g, '.$1');
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: pre-existing: removed by the refactor issue
 function applyRetiredKeys(doc, changes) {
 	let modified = false;
 	for (const retired of RETIRED_KEYS) {
@@ -605,6 +611,7 @@ function migrateRenamedRole(section, label, changes) {
 	return true;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function migrateRoleKeys(doc, changes) {
 	let modified = false;
 	for (const { path: sectionPath, batches } of ROLE_SECTIONS) {
@@ -615,6 +622,7 @@ function migrateRoleKeys(doc, changes) {
 		for (const retired of RETIRED_ROLES) {
 			if (!section.has(retired)) continue;
 			const incoming = section.get(retired)?.toJSON?.();
+			// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 			const current = section.has(MERGED_ROLE) ? section.get(MERGED_ROLE)?.toJSON?.() : batches ? {} : [];
 			const wellShaped = (value) =>
 				batches
@@ -649,7 +657,14 @@ function markReportsToTranslate(doc, changes, from) {
 	}
 }
 
-export function migrateBindingText(bindingText, defaultsText) {
+function addLintConfig(doc, lintConfig, changes) {
+	if (lintConfig === undefined || !isMap(doc.get('ci')) || doc.hasIn(['ci', 'lint_config'])) return false;
+	doc.setIn(['ci', 'lint_config'], lintConfig.length === 0 ? 'none' : lintConfig);
+	changes.push('added ci.lint_config');
+	return true;
+}
+
+export function migrateBindingText(bindingText, defaultsText, lintConfig) {
 	const doc = parseDocument(bindingText);
 	if (doc.errors.length > 0) return { text: bindingText, changes: [] };
 	const changes = [];
@@ -657,6 +672,7 @@ export function migrateBindingText(bindingText, defaultsText) {
 	modified = migrateRoleKeys(doc, changes) || modified;
 	const defaults = parseDocument(defaultsText);
 	if (doc.contents === null) doc.contents = new YAMLMap();
+	modified = addLintConfig(doc, lintConfig, changes) || modified;
 	if (isMap(doc.contents) && isMap(defaults.contents)) {
 		const before = changes.length;
 		applyRetiredDefaults(doc, defaults, changes);
@@ -672,10 +688,10 @@ export function migrateBindingText(bindingText, defaultsText) {
 	return { text: modified ? String(doc) : bindingText, changes };
 }
 
-export function migrateProjectBinding(projectRoot, defaultsFile) {
+export function migrateProjectBinding(projectRoot, defaultsFile, lintConfig) {
 	const file = path.join(projectRoot, PROJECT_BINDING_FILE);
 	const original = fs.readFileSync(file, 'utf8');
-	const { text, changes } = migrateBindingText(original, fs.readFileSync(defaultsFile, 'utf8'));
+	const { text, changes } = migrateBindingText(original, fs.readFileSync(defaultsFile, 'utf8'), lintConfig);
 	if (text !== original) fs.writeFileSync(file, text);
 	return changes;
 }

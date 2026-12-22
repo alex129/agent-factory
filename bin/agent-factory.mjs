@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -24,7 +25,7 @@ import {
 } from '../scripts/project-binding.mjs';
 import { cleanupOldHarness } from './harness-cleanup.mjs';
 import { applyInitAnswers, askInitAnswers, createPrompter, defaultInitAnswers } from './init-answers.mjs';
-import { detectProject } from './project-detection.mjs';
+import { detectLintConfig, detectProject } from './project-detection.mjs';
 import { createReporter } from './reporter.mjs';
 
 export const COMMANDS = ['init', 'update', 'build', 'check'];
@@ -108,7 +109,10 @@ function reportSetAside(reporter, setAside) {
 async function migrateBinding(source, projectRoot, reporter) {
 	const changes = await reporter.step(
 		'Migrating configuration',
-		async () => (existsSync(path.join(projectRoot, BINDING_FILE)) ? migrateProjectBinding(projectRoot, path.join(source, DEFAULTS_FILE)) : []),
+		async () =>
+			existsSync(path.join(projectRoot, BINDING_FILE))
+				? migrateProjectBinding(projectRoot, path.join(source, DEFAULTS_FILE), detectLintConfig(projectRoot))
+				: [],
 		{ tag: 'migrate' },
 	);
 	if (!reporter.interactive) {
@@ -344,6 +348,7 @@ function relaunch({ command, tag, cwd, env, run }) {
 	process.exitCode = result.error !== undefined || result.status === null ? 1 : result.status;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 export async function main(argv, cwd = process.cwd(), { env = process.env, run = spawnSync, reporter = createReporter({ env }) } = {}) {
 	const { command, from, version } = parseArguments(argv);
 	const installs = command === 'init' || command === 'update';

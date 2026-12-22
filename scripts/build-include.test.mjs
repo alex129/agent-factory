@@ -375,6 +375,7 @@ describe('generated role bodies', () => {
 		assert.ok(!codex.includes('{{include:'));
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('render the project tokens of the included review core in the reviewer and every lens on both providers', () => {
 		const root = createRepoCopy();
 		const source = readFileSync(join(root, REVIEW_CORE_SOURCE), 'utf8');
@@ -562,6 +563,7 @@ describe('generated role bodies', () => {
 });
 
 describe('generated mode files', () => {
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should generate every mode file under each provider modes directory and none under the agents directory when the harness builds', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
@@ -673,6 +675,7 @@ describe('generated mode files', () => {
 		assert.deepEqual([...problems].sort(), [...edited.map((path) => `differs: ${path}`), `stale: ${stale}`].sort());
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should name every mode file of the role in the ## Modes index of each role body on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
@@ -732,6 +735,7 @@ describe('generated mode files', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should carry the review core mode index exactly once, right after the review core, in the reviewer and every lens on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
@@ -834,6 +838,7 @@ describe('status block and verify-runner', () => {
 		return body.split('\n').find((line) => line.startsWith('- **Risk.**')) ?? '';
 	}
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should carry the status block lines in every replying sub-agent and not in the orchestrator when the harness builds on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
@@ -856,6 +861,7 @@ describe('status block and verify-runner', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should launch verify-runner with no environment check in the verify-runner launch template and carry the environment-checks and test-kinds tables in the verify-runner agent when the harness builds on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
@@ -878,6 +884,7 @@ describe('status block and verify-runner', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should render the test-kinds table with its UI column and define the UI kind by that column in every rendered orchestrator mode when the harness builds on both providers', () => {
 		const binding = loadProjectBinding(KINDS_ROOT);
 		const table = renderTestKindsBlock(binding);
@@ -926,6 +933,7 @@ describe('status block and verify-runner', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should mark only migrations and shared or public contracts as risk high in the orchestrator plan mode when the harness builds on both providers', () => {
 		const problems = [];
 		for (const [label, body] of [
@@ -986,6 +994,7 @@ describe('environment-checks and test-kinds blocks', () => {
 		);
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should give each environment of the binding a row with its unit projects, its ui root and every check when the block renders the repository binding', () => {
 		const binding = loadProjectBinding(KINDS_ROOT);
 		const block = renderEnvironmentChecksBlock(binding);
@@ -1042,6 +1051,7 @@ describe('environment-checks and test-kinds blocks', () => {
 		assert.equal(rowOf(block, 'harness'), undefined);
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should render the Stockroom test kinds with their environment, files, skill, before, checks, run and dir when the block renders the repository binding', () => {
 		const binding = loadProjectBinding(KINDS_ROOT);
 		const block = renderTestKindsBlock(binding);
@@ -1180,6 +1190,7 @@ describe('continue-agent token', () => {
 		}
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should render the agent tokens and name the developer and no retired role when the generated orchestrator is built on both providers', () => {
 		const orchestrators = [
 			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/orchestrator.md`), claudeForegroundLaunch],
@@ -1217,6 +1228,7 @@ describe('continue-agent token', () => {
 		return [fileOf(manifest, `${agentsDir}/orchestrator.md`), ...steps.map((entry) => entry.content.toString('utf8'))].join('\n');
 	}
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should render Agent reuse as a fresh foreground agent on Claude and as a waited continuation on Codex when the orchestrator body and its steps are built', () => {
 		const modes = [
 			['Claude', orchestratorText(buildClaudeManifest(REPO_ROOT), CLAUDE_AGENTS_DIR, CLAUDE_MODES_DIR)],
@@ -1256,6 +1268,7 @@ describe('continue-agent token', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should render the foreground launch and the agent reuse of each provider when any role body carries the tokens', () => {
 		const root = createRepoCopy();
 		writeHarnessRole(root, 'reviewer', 'Launch with [{{foreground-launch}}] now.\nTo reuse it, [{{reuse-agent}}] now.\n');
@@ -1313,6 +1326,7 @@ describe('explore-launch token', () => {
 		};
 	}
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should render an Explore launch on the haiku model on Claude and the explore agent with no model argument on Codex when a role body carries the token', () => {
 		const { claude, codex } = renderedLaunches();
 		const claudeLaunch = launchOf(claude);
@@ -1332,6 +1346,7 @@ describe('explore-launch token', () => {
 		assert.deepEqual(problems, []);
 	});
 
+	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should carry the provider Explore launch in the orchestrator plan step and leave no explore-launch token unrendered when the real harness is built on both providers', () => {
 		const { claude, codex } = renderedLaunches();
 		const claudeLaunch = launchOf(claude);

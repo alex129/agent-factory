@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -370,6 +371,7 @@ function metricsLine(lenses, refutedCount) {
 	return [`Metrics: refuted=${refutedCount}`, ...tokens].join(' ');
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function appendRoundMetrics(cwd, { change, round }, kept, lenses, verdicts, refutedCount, verdict) {
 	const metrics = progressPath(cwd, `metrics_${change}.md`);
 	if (!fs.existsSync(metrics)) return;

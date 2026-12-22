@@ -63,7 +63,7 @@ Replaces the installed core:
 - `.agent-factory/core.sha256`: the manifest `check` verifies the core against;
 - `.agent-factory/version`: the installed tag, or `local` with `--from`.
 
-It prints `agent-factory update -> .agent-factory/core at <version>`, then, when `harness/project.yaml` exists, migrates it with the source `defaults.yaml` (adds the missing default keys, removes or renames the keys of `RETIRED_KEYS`, updates the values of `RETIRED_DEFAULTS` the project never changed, marks with `— to decide` what needs your decision, never deletes an unknown key; see [configuration](configuration.md)) and prints `harness/project.yaml: <change>` per change, then sets aside the project skills and hooks named like a core one, as `init` does (step 3), then runs `build` and `check`. It touches no other file of `.agents/skills/` or `harness/`.
+It prints `agent-factory update -> .agent-factory/core at <version>`, then, when `harness/project.yaml` exists, migrates it with the source `defaults.yaml` (adds the missing default keys and a missing `ci.lint_config`, removes or renames the keys of `RETIRED_KEYS`, updates the values of `RETIRED_DEFAULTS` the project never changed, marks with `— to decide` what needs your decision, never deletes an unknown key; see [configuration](configuration.md)) and prints `harness/project.yaml: <change>` per change, then sets aside the project skills and hooks named like a core one, as `init` does (step 3), then runs `build` and `check`. It touches no other file of `.agents/skills/` or `harness/`.
 
 ## `build`
 

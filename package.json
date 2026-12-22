@@ -43,7 +43,7 @@
 	],
 	"scripts": {
 		"build:scripts": "node scripts/bundle-release.mjs",
-		"test": "node --test --test-concurrency=2 scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs evals/eval-stop.test.mjs evals/upgrade.test.mjs templates/*.test.mjs",
+		"test": "biome ci . && node --test --test-concurrency=2 scripts/*.test.mjs scripts/context/*.test.mjs bin/*.test.mjs evals/run.test.mjs evals/eval-stop.test.mjs evals/upgrade.test.mjs templates/*.test.mjs",
 		"fixture:build": "sh evals/build-fixture.sh"
 	},
 	"engines": {

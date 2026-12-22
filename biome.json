@@ -10,7 +10,9 @@
 			"!.agent-runs",
 			"!evals/fixture",
 			"!templates",
-			"!dist"
+			"!dist",
+			"!evals/cases",
+			"!evals/seeds"
 		]
 	},
 	"assist": {
@@ -24,6 +26,37 @@
 		"indentStyle": "tab",
 		"lineWidth": 150
 	},
+	"linter": {
+		"rules": {
+			"complexity": {
+				"noExcessiveCognitiveComplexity": "error",
+				"noExcessiveLinesPerFunction": "error",
+				"useMaxParams": "error"
+			},
+			"style": {
+				"noExcessiveLinesPerFile": "error",
+				"noNestedTernary": "error"
+			},
+			"nursery": {
+				"noExcessiveNestedCallbacks": "error"
+			}
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["**/*.test.mjs"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveLinesPerFunction": "off"
+					},
+					"style": {
+						"noExcessiveLinesPerFile": "off"
+					}
+				}
+			}
+		}
+	],
 	"javascript": {
 		"formatter": {
 			"quoteStyle": "single",

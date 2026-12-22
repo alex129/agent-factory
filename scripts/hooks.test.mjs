@@ -1064,6 +1064,7 @@ const fixtureEnv = projectEnv(JSON.stringify(FIXTURE_BINDING));
 const missingBindingEnv = projectEnv(undefined);
 const unreadableBindingEnv = projectEnv('{ not json');
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function assertWithEnv(env, hook, payload, expected, label) {
 	const { code, stderr } = runHook(hook, payload, env);
 	assert.equal(code, expected, `${hook}: ${label}, stderr: ${stderr}`);
@@ -2620,6 +2621,7 @@ function markdownFiles(dir) {
 	return found;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function inlineSpans(line) {
 	const spans = [];
 	let index = 0;
@@ -5954,6 +5956,7 @@ function assertReceiverArgv(argv, root, port, label) {
 	assert.deepEqual(options, port === null ? [] : ['--port', String(port)], `${label}: receiver options`);
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 async function assertReceiverStartedDetached(result, record, root, label, detachment, port) {
 	assertSilentExit(result, label);
 	assert.ok(result.elapsed < START_HOOK_RETURN_MS, `${label}: hook returned after ${result.elapsed}ms`);

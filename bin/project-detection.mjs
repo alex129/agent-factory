@@ -20,6 +20,7 @@ const BASE_BRANCHES = ['main', 'master', 'develop', 'trunk'];
 const ORIGIN_PREFIX = 'refs/remotes/origin/';
 const GITHUB = { forge: 'GitHub', forge_cli: 'gh', forge_url: 'https://github.com' };
 const FILES = '<file> <file> …';
+const LINT_CONFIG_FILES = [/^biome\.jsonc?$/, /^eslint\.config\./, /^\.eslintrc/, /^\.prettierrc/, /^prettier\.config\./];
 const MIGRATION_FOLDERS = [
 	['prisma/migrations', 'prisma'],
 	['drizzle', 'drizzle'],
@@ -40,23 +41,26 @@ function slugify(text) {
 		.replace(/^-+|-+$/g, '');
 }
 
-export function detectLintConfig(_projectRoot) {
-	throw new Error('not implemented: detectLintConfig');
+export function detectLintConfig(projectRoot) {
+	return readdirSync(projectRoot).filter((name) => LINT_CONFIG_FILES.some((pattern) => pattern.test(name)));
 }
 
 function detectFormatter(projectRoot, manager) {
-	const has = (pattern) => readdirSync(projectRoot).some((name) => pattern.test(name));
+	const configs = detectLintConfig(projectRoot);
+	if (configs.length === 0) return {};
+	const has = (pattern) => configs.some((name) => pattern.test(name));
 	const exec = EXEC_PREFIXES[manager] ?? EXEC_PREFIXES.npm;
 	if (has(/^biome\.jsonc?$/)) {
 		return {
 			pre_commit_format: `${exec} biome format --write`,
 			format_files: `${exec} biome check --write --files-ignore-unknown=true --no-errors-on-unmatched ${FILES}`,
 			lint_files: `${exec} biome lint ${FILES}`,
+			lint_config: configs,
 		};
 	}
 	const eslint = has(/^eslint\.config\./) || has(/^\.eslintrc/);
 	const prettier = has(/^\.prettierrc/) || has(/^prettier\.config\./);
-	const formatter = {};
+	const formatter = { lint_config: configs };
 	if (prettier) formatter.pre_commit_format = `${exec} prettier --write`;
 	if (prettier) formatter.format_files = `${exec} prettier --write ${FILES}`;
 	else if (eslint) formatter.format_files = `${exec} eslint --fix ${FILES}`;

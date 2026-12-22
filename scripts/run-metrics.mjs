@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -423,6 +424,7 @@ function runContext(args, { stdout, stderr }) {
 	return EXIT_OK;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function parseBlockArgs(args) {
 	const operands = [];
 	const diffArgs = [];
