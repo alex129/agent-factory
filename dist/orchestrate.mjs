@@ -8633,7 +8633,6 @@ function commitPoint(run, { env, envs, entry, batch, phase, name }) {
       notes: [result.error]
     });
   if (result.sha === null) return;
-  run.afterPanel.push(`- \`${subject(entry, batch)}\` \u2014 ${files.join(", ")} (review line)`);
   if (!run.noPr) run.pushes.push(`git push -u origin ${gitText(run, "rev-parse", "--abbrev-ref", "HEAD")}`);
 }
 function answersOf(run, names) {
@@ -8782,13 +8781,14 @@ function acceptDeveloper(run, result, { entry, batch, phase }) {
     accept(run, result.name);
   }
   const batches = plan ? ["red", batch] : [batch];
-  const files = outsideRuns(
-    launchCommits(
-      run,
-      env,
-      batches.map((item) => subject(entry, item))
-    ).flat()
+  const commits = launchCommits(
+    run,
+    env,
+    batches.map((item) => subject(entry, item))
   );
+  if (run.afterApproval)
+    run.afterPanel.push(...commits.map((paths) => `- \`${subject(entry, batch)}\` \u2014 ${outsideRuns(paths).join(", ")} (review line)`));
+  const files = outsideRuns(commits.flat());
   run.files.push(...files);
   return files;
 }
@@ -8854,9 +8854,28 @@ function foreignOnly(run, reports) {
   }
   return accepts;
 }
-function verifyRun(run, envs) {
-  run.verifyRuns += 1;
-  const number = run.verifyRuns;
+function verificationNumber(run, label) {
+  if (label === void 0) return run.verifyRuns + 1;
+  const marks = [...metrics(run).matchAll(/^accept (\S+)_verification(\d+)$/gm)].map((match) => ({
+    label: match[1],
+    number: Number(match[2])
+  }));
+  const own = marks.find((mark) => mark.label === label && !run.takenVerifications.has(mark.number));
+  if (own) return own.number;
+  let number = run.verifyRuns + 1;
+  while (marks.some((mark) => mark.number === number)) number += 1;
+  return number;
+}
+function takeVerification(run, label) {
+  const number = verificationNumber(run, label);
+  run.verifyRuns = Math.max(run.verifyRuns, number);
+  if (label === void 0) return number;
+  run.takenVerifications.add(number);
+  accept(run, `${label}_verification${number}`);
+  return number;
+}
+function verifyRun(run, envs, label) {
+  const number = takeVerification(run, label);
   const launches = envs.map(
     (id) => verifyLaunch(run, {
       name: `verify_run${number}_${id}`,
@@ -8915,8 +8934,8 @@ function countFailure(run, number) {
   ops(run, "verificationFailures+1");
   accept(run, `verify_run${number}`);
 }
-function verifyWithRetry(run, envs) {
-  const first = verifyRun(run, envs);
+function verifyWithRetry(run, envs, label) {
+  const first = verifyRun(run, envs, label);
   if (first.failed.length === 0) return;
   countFailure(run, first.number);
   const slots = first.failed.map((env) => {
@@ -8930,7 +8949,7 @@ function verifyWithRetry(run, envs) {
     slots,
     (result) => acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch: `fix-tests${first.number}`, phase: "fix-tests" })
   );
-  const second = verifyRun(run, environmentsTouched(run, files));
+  const second = verifyRun(run, environmentsTouched(run, files), label);
   if (second.failed.length === 0) return;
   countFailure(run, second.number);
   throw new Stop(`verification run ${second.number} failed again after its retry`, "early", ["verify-fail"]);
@@ -9302,7 +9321,7 @@ function fixRound(run, { label, batch, source, listPath, findings }) {
     slots,
     (result) => acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch, phase: "fix" })
   );
-  verifyWithRetry(run, environmentsTouched(run, files));
+  verifyWithRetry(run, environmentsTouched(run, files), label);
   return { files, snapshot: snapshotOf(run, listPath) };
 }
 function kindFiles(run, files, { inSession } = {}) {
@@ -9512,8 +9531,28 @@ function recordEnd(run, end) {
   const result = main([`end=${end}`], { cwd: run.cwd, now: run.now });
   return result.code === 0 ? null : result.stderr.trim();
 }
-function terminal(run, stop, end, fragments = []) {
+var deliverName = (turn) => turn === 1 ? "deliver" : `deliver-r${turn}`;
+var nextEndRun = (run) => `end_run${run.verifyRuns + 1}`;
+function endRun(run) {
+  accept(run, nextEndRun(run));
+  verifyWithRetry(run, environmentsTouched(run, run.files));
+}
+function isEndRun(run, turn) {
+  if (accepted(run, nextEndRun(run))) return true;
+  const lines = metrics(run).split("\n");
+  const delivery = lines.findIndex((line) => line.startsWith(`launch ${deliverName(turn)} `));
+  return lines.slice(0, delivery + 1).some((line) => line.startsWith(`launch verify_run${run.verifyRuns + 1}_`));
+}
+function replayEndRuns(run, turn) {
+  while (isEndRun(run, turn)) endRun(run);
+}
+function isAnswered(run, turn) {
+  const name = deliverName(turn);
+  return attempts(run, name) > 0 && has(run, `${RUNS}/answer_${name}.md`);
+}
+function terminal(run, { stop, end, delivery }, fragments = []) {
   if (run.plan) revertPlanner(run);
+  if (isAnswered(run, delivery)) return replayEndRuns(run, delivery);
   if (!has(run, SUMMARY))
     halt(run, {
       id: "summary",
@@ -9522,8 +9561,8 @@ function terminal(run, stop, end, fragments = []) {
       notes: run.plan && /^round 1 /m.test(metrics(run)) ? describeVerdict(run, "none", run.round) : []
     });
   let refusal = recordEnd(run, end);
-  while (end === "approved" && run.plan && (refusal?.includes("verified green") || attempts(run, `verify_run${run.verifyRuns + 1}_${run.plan.environments[0]}`) > 0)) {
-    verifyWithRetry(run, environmentsTouched(run, run.files));
+  while (end === "approved" && run.plan && (refusal?.includes("verified green") || isEndRun(run, delivery))) {
+    endRun(run);
     refusal = recordEnd(run, end);
   }
   if (refusal && end !== "early") throw new Refusal2(refusal);
@@ -9550,6 +9589,7 @@ function deliverLaunches(run, name, turn) {
     role: "deliverer",
     name,
     report,
+    stale: [`${RUNS}/answer_${name}.md`],
     text: () => [
       template(run, "deliverer", { report, digest: "none" }).replace(/^Digest: none\n/m, "").trimEnd(),
       `Context: ${metrics(run).match(/^context (\S+)/m)?.[1] ?? "interactive"}`,
@@ -9587,7 +9627,7 @@ function deliverLaunches(run, name, turn) {
 }
 function deliver(run, state) {
   const turn = state.delivery;
-  const name = turn === 1 ? "deliver" : `deliver-r${turn}`;
+  const name = deliverName(turn);
   if (turn === 1 && attempts(run, name) === 0) {
     updateBase(run);
     once(run, /^deliver start /m, "deliver:start");
@@ -9599,7 +9639,7 @@ function deliver(run, state) {
     if (run.finalRun) writeResult(run, state.stop, state.end);
     launchMissing(run, { id: "deliver", title: "deliver the block" }, launches);
   }
-  if (state_ === "done")
+  if (state_ === "done" && !has(run, answer))
     return halt(run, {
       id: "done",
       title: `print the Delivery summary of ${deliverer.report}`,
@@ -9620,15 +9660,34 @@ function deliver(run, state) {
   const excluded = run.binding.ci.review_excluded_paths ?? [];
   const reviewable = done.files.filter((file) => !excluded.some((glob) => posix.matchesGlob(file, glob)));
   if (state.end !== "approved" || reviewable.length === 0) return;
-  remove(run, SUMMARY);
+  if (!accepted(run, `${fix.label}_summary`)) {
+    remove(run, SUMMARY);
+    accept(run, `${fix.label}_summary`);
+  }
   state.base = done.snapshot;
   state.round += 1;
   state.review = true;
 }
+function deliverStopped(run, state, error) {
+  const stopped = { ...state, end: error.end, stop: error.reason };
+  let { fragments } = error;
+  for (; ; ) {
+    const turn = stopped.delivery;
+    try {
+      terminal(run, stopped, fragments);
+      if (run.noPr) return block(run, { id: "done", title: `stopped: ${stopped.stop}; present ${RESULT}`, last: true });
+      deliver(run, stopped);
+    } catch (failure) {
+      if (!(failure instanceof Stop) || stopped.delivery === turn) throw failure;
+      Object.assign(stopped, { end: failure.end, stop: failure.reason });
+      ({ fragments } = failure);
+    }
+  }
+}
 function walk(run) {
   if (!has(run, PLAN)) {
     if (!has(run, SUMMARY)) halt(run, { id: "plan", title: `plan the issue and write ${PLAN}`, fragments: ["plan"] });
-    terminal(run, `stopped before implementing`, "early");
+    terminal(run, { stop: "stopped before implementing", end: "early", delivery: 1 });
     return block(run, { id: "done", title: `print ${RESULT}`, last: true });
   }
   if (!has(run, METRICS)) throw new Refusal2(`${METRICS} is missing: run node .agent-factory/bin/run-state.mjs init first`);
@@ -9652,17 +9711,14 @@ function walk(run) {
         state.review = false;
         state.stop = state.end === "needs-decision" ? "falta una decisi\xF3n" : null;
       }
-      terminal(run, state.stop, state.end);
+      terminal(run, state);
       if (run.noPr) return block(run, { id: "done", title: `present ${RESULT}`, fragments: ["summary"], last: true });
       deliver(run, state);
     }
   } catch (error) {
     if (!(error instanceof Stop)) throw error;
     run.round = state.round;
-    terminal(run, error.reason, error.end, error.fragments);
-    if (run.noPr) return block(run, { id: "done", title: `stopped: ${error.reason}; present ${RESULT}`, last: true });
-    deliver(run, { ...state, end: error.end, stop: error.reason });
-    return block(run, { id: "stopped", title: error.reason });
+    return deliverStopped(run, state, error);
   }
 }
 function createRun({ cwd, now }, { modes, noPr = false, change = "none" }) {
@@ -9680,6 +9736,7 @@ function createRun({ cwd, now }, { modes, noPr = false, change = "none" }) {
     afterPanel: [],
     afterApproval: false,
     verifyRuns: 0,
+    takenVerifications: /* @__PURE__ */ new Set(),
     round: 1
   };
 }
