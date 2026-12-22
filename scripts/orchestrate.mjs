@@ -211,8 +211,10 @@ function record(run) {
 	return run.recordFile === undefined ? metrics(run) : read(run, run.recordFile);
 }
 
+const resumed = (run) => !/^plan start /m.test(metrics(run));
+
 function adoptResumedReport(run, name, report) {
-	if (run.recordFile !== undefined || /^plan start /m.test(metrics(run)) || attempts(run, name) > 0) return;
+	if (run.recordFile !== undefined || !resumed(run) || attempts(run, name) > 0) return;
 	const word = read(run, report)
 		.split('\n')[0]
 		.match(/^Status: (\S+)\s*$/)?.[1];
@@ -374,7 +376,14 @@ function commitPaths(run, paths, message) {
 
 const subject = (entry, batch) => `${entry.type}(${entry.scope}): ${entry.summary} — ${batch} (${entry.id})`;
 
+const committedBeforeResume = (run, files, message) =>
+	resumed(run) &&
+	gitText(run, 'log', '--format=%s', `${blockStart(run)}..HEAD`, '--', ...files)
+		.split('\n')
+		.includes(message);
+
 function commitPoint(run, { files, entry, batch, phase, name }) {
+	if (committedBeforeResume(run, files, subject(entry, batch))) return;
 	const result = withMutex(run, () => {
 		const committed = commitPaths(run, files, subject(entry, batch));
 		if (committed.sha) ops(run, `batch:${phase}`);

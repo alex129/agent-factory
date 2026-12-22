@@ -8486,8 +8486,9 @@ var launchFile = (name) => `${RUNS}/launch_${name}.md`;
 function record(run) {
   return run.recordFile === void 0 ? metrics(run) : read(run, run.recordFile);
 }
+var resumed = (run) => !/^plan start /m.test(metrics(run));
 function adoptResumedReport(run, name, report) {
-  if (run.recordFile !== void 0 || /^plan start /m.test(metrics(run)) || attempts(run, name) > 0) return;
+  if (run.recordFile !== void 0 || !resumed(run) || attempts(run, name) > 0) return;
   const word = read(run, report).split("\n")[0].match(/^Status: (\S+)\s*$/)?.[1];
   if (!REPLY_WORDS.includes(word)) return;
   recordLaunch(run, name, 1);
@@ -8615,7 +8616,9 @@ function commitPaths(run, paths, message) {
   return { sha: gitText(run, "rev-parse", "HEAD") };
 }
 var subject = (entry, batch) => `${entry.type}(${entry.scope}): ${entry.summary} \u2014 ${batch} (${entry.id})`;
+var committedBeforeResume = (run, files, message) => resumed(run) && gitText(run, "log", "--format=%s", `${blockStart(run)}..HEAD`, "--", ...files).split("\n").includes(message);
 function commitPoint(run, { files, entry, batch, phase, name }) {
+  if (committedBeforeResume(run, files, subject(entry, batch))) return;
   const result = withMutex(run, () => {
     const committed = commitPaths(run, files, subject(entry, batch));
     if (committed.sha) ops(run, `batch:${phase}`);

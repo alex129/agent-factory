@@ -579,6 +579,34 @@ describe('next: what a sub-agent declares', () => {
 		assert.ok(metricsOf(run).includes(`reply ${reportOf(run, launch)} done`), metricsOf(run).join('\n'));
 	});
 
+	test('should create no commit and leave later edits in the worktree when a resumed cycle is already committed', () => {
+		const { run } = cycleDone();
+		const head = git(run.root, 'rev-parse', 'HEAD');
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		resume(run);
+
+		okNext(run);
+
+		assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
+		assert.equal(git(run.root, 'diff', '--name-only'), PRODUCTION);
+	});
+
+	test('should commit the finished environment that is not on the branch yet when another one with the same subject is', () => {
+		const run = createRun({ plan: planOf({ envs: [backendEntry(), webEntry()] }), environments: ['backend', 'web'] });
+		const [backend, web] = launchesOf(okNext(run).stdout);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, WEB_FILE, 'export const total = 1;\n');
+		submit(run, backend, cycleReport());
+		submit(run, web, cycleReport({ created: [WEB_FILE] }));
+		git(run.root, 'add', '--', PRODUCTION);
+		git(run.root, 'commit', '--quiet', '-m', 'feat(orders): order total — green (EVAL-1)');
+		resume(run);
+
+		okNext(run);
+
+		assert.deepEqual(committedIn(run), [WEB_FILE]);
+	});
+
 	test('should launch the developer again when a resumed report is still in progress', () => {
 		const { run, launch } = startCycle();
 		write(run.root, reportOf(run, launch), cycleReport({ status: 'in progress' }));
