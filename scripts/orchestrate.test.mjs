@@ -912,6 +912,30 @@ describe('panel', () => {
 		assert.deepEqual(rolesOf(third.stdout), []);
 		assert.deepEqual(failedLines(run), [`failed ${first.name}`]);
 	});
+
+	for (const [position, specLine] of [
+		['in the middle of a line', 'keeping a `The previous report was rejected: …` line'],
+		['at the start of a line', 'The previous report was rejected: quoted by the spec'],
+	]) {
+		test(`should keep the rejection line of attempt 2 when the spec quotes the phrase ${position}`, () => {
+			const { run, base } = panelRun();
+			write(run.root, '.agent-runs/spec_none.md', `## Design\n${specLine}\n`);
+			const [first] = launchesOf(panel(run, 'none', 1, base).stdout);
+			const rejectionLines = () =>
+				read(run.root, first.file)
+					.split('\n')
+					.filter((line) => line.startsWith('The previous report was rejected: ') && line !== specLine);
+			submit(run, first, 'Status: done\n\n## Review\n');
+			panel(run, 'none', 1, base);
+			const rejected = rejectionLines();
+
+			panel(run, 'none', 1, base);
+
+			assert.equal(rejected.length, 1, read(run.root, first.file));
+			assert.deepEqual(rejectionLines(), rejected);
+			assert.ok(read(run.root, first.file).split('\n').includes(specLine));
+		});
+	}
 });
 
 describe('a start from a subfolder', () => {

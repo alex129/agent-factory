@@ -35,6 +35,8 @@ const metricsPath = (cwd) => join(cwd, '.agent-runs', 'metrics_none.md');
 
 const entryPath = (cwd, id) => join(cwd, '.agent-runs', `entry_${id}.md`);
 
+const repositoryPath = (root, path) => relative(root, resolve(root, path)).split(sep).join('/');
+
 function stamp(now) {
 	return `${now().toISOString().slice(0, 19)}Z`;
 }
@@ -254,7 +256,7 @@ export function verifyAccept(args, { cwd }) {
 	const version = readMetrics(cwd).match(/^harnessVersion (\S+)\s*$/m)?.[1];
 	if (version === undefined) throw new Refusal('the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block');
 	const root = realpathSync(cwd);
-	const target = relative(root, resolve(root, file)).split(sep).join('/');
+	const target = repositoryPath(root, file);
 	if (target === '' || target === '..' || target.startsWith('../') || isAbsolute(target)) {
 		throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
 	}
@@ -284,7 +286,7 @@ function verificationRule(text, cwd) {
 }
 
 function runFile(cwd, path, label) {
-	const file = relative(cwd, resolve(cwd, path)).split(sep).join('/');
+	const file = repositoryPath(cwd, path);
 	if (!file.startsWith('.agent-runs/') || !file.endsWith('.md') || !existsSync(join(cwd, file))) {
 		throw new Refusal(`${label} "${path}" is not an existing .md file under .agent-runs/`);
 	}
@@ -310,7 +312,7 @@ export function reply(args, { cwd }) {
 
 export function entry(args, { cwd, input }) {
 	const [kind] = args;
-	if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind)) {
+	if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind) || !input?.trim()) {
 		throw new Refusal('entry needs <decision|followup|doubt> and the text on stdin');
 	}
 	const prefix = ENTRY_PREFIXES[kind];
@@ -339,7 +341,7 @@ function unrecordedReply(cwd, launchName, report, word) {
 export function checkReply(args, { cwd }) {
 	const [path, word] = args;
 	if (args.length !== 2) throw new Refusal('check-reply needs <report path> <word>');
-	const report = relative(cwd, resolve(cwd, path)).split(sep).join('/');
+	const report = repositoryPath(cwd, path);
 	const directory = join(cwd, '.agent-runs');
 	const names = existsSync(directory) ? readdirSync(directory).map((name) => name.match(/^launch_(.+)\.md$/)?.[1]) : [];
 	const reasons = names.filter(Boolean).map((name) => unrecordedReply(cwd, name, report, word));

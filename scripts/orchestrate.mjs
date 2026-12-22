@@ -282,10 +282,11 @@ function recordFailure(run, stop) {
 }
 
 function withKeptRejection(run, name, text) {
+	const written = text.split('\n');
 	const kept = read(run, launchFile(name))
 		.split('\n')
-		.find((line) => line.startsWith(REJECTED));
-	return kept === undefined || text.includes(REJECTED) ? text : `${text}\n${kept}`;
+		.find((line) => line.startsWith(REJECTED) && !written.includes(line));
+	return kept === undefined ? text : `${text}\n${kept}`;
 }
 
 function prepare(run, launch) {

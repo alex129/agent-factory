@@ -969,6 +969,21 @@ describe('entry', () => {
 		assert.deepEqual(linesOf(root), ['issue FRE-58']);
 	});
 
+	test('should refuse with exit 1 and write nothing when the text is empty or only whitespace', () => {
+		for (const [kind, id] of KINDS) {
+			for (const text of ['', ' \n\t\n']) {
+				const root = project(['issue FRE-58']);
+
+				const result = entry(root, kind, text);
+
+				assert.equal(result.code, 1, `${kind} ${JSON.stringify(text)}`);
+				assert.equal(result.stdout, '', kind);
+				assert.equal(existsSync(entryPath(root, id)), false, kind);
+				assert.deepEqual(linesOf(root), ['issue FRE-58'], kind);
+			}
+		}
+	});
+
 	test('should refuse the register op as unknown when its entry file exists', () => {
 		for (const [kind, id] of KINDS) {
 			const root = project(['issue FRE-58']);
