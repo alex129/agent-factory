@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parseDocument, parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { matchTemplate } from '../hooks/lib/command-template.mjs';
 import {
 	buildClaudeManifest,
 	buildCodexManifest,
@@ -855,10 +856,22 @@ describe('conditional project lines', () => {
 		);
 	});
 
-	test('should validate the eval fixture binding with no test kind and no none under tests', () => {
+	test('should validate the eval fixture binding with only the storefront ui-evidence kind and no none under tests', () => {
 		const binding = loadProjectBinding(join(REPO_ROOT, 'agent-factory', 'evals', 'fixture'));
-		assert.deepEqual(binding.tests.kinds, []);
+		assert.deepEqual(
+			binding.tests.kinds.map(({ id, environment, skill, captures, in_session }) => ({ id, environment, skill, captures, in_session })),
+			[{ id: 'ui-evidence', environment: 'storefront', skill: 'ui-evidence', captures: true, in_session: true }],
+		);
 		assert.equal(JSON.stringify(binding.tests).includes('"none"'), false);
+	});
+
+	test('should accept --retries=0 before the file and -g after it in the run of the eval fixture ui-evidence kind', () => {
+		const binding = loadProjectBinding(join(REPO_ROOT, 'agent-factory', 'evals', 'fixture'));
+		const template = binding.tests.kinds[0]?.run ?? '';
+		const file = 'apps/storefront/src/pages/home/renderHomePage.evidence.test.ts';
+		const command = ['pnpm', 'exec', 'playwright', 'test', '--config', 'playwright.evidence.config.mjs'];
+		assert.deepEqual(matchTemplate(template, [...command, file])?.files, [file]);
+		assert.deepEqual(matchTemplate(template, [...command, '--retries=0', file, '-g', 'shows the heading'])?.files, [file]);
 	});
 
 	test('should keep the rest of the line when the key is a non-empty list', () => {

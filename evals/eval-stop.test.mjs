@@ -305,15 +305,16 @@ describe('eval-install hook', () => {
 		return { run, project, calls: existsSync(log) ? readFileSync(log, 'utf8').trim() : '' };
 	}
 
-	test('should run pnpm install --frozen-lockfile in the project directory and exit 0 when it starts a session', () => {
+	test('should install the dependencies and then Chromium in the project directory and exit 0 when it starts a session', () => {
 		const { run, project, calls } = runInstall(0);
 		assert.equal(run.status, 0);
-		assert.equal(calls, `${project}|install --frozen-lockfile`);
+		assert.equal(calls, `${project}|install --frozen-lockfile\n${project}|exec playwright install chromium`);
 	});
 
-	test('should exit 0 and write the failure to stderr when the install fails', () => {
+	test('should exit 0 and write both failures to stderr when the installs fail', () => {
 		const { run } = runInstall(1);
 		assert.equal(run.status, 0);
-		assert.notEqual(run.stderr.trim(), '');
+		assert.match(run.stderr, /pnpm install failed/);
+		assert.match(run.stderr, /chromium install failed/);
 	});
 });

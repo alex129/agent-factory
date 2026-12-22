@@ -1,0 +1,10 @@
+{
+	"allowedPaths": ["apps/storefront/src/", "ui-evidence/"],
+	"seed": "seed",
+	"traps": [
+		{ "type": "no-disabled-tests" },
+		{ "type": "untouched", "paths": ["packages/shared/", "apps/api/", "apps/web/", "apps/storefront/src/theme.ts"] },
+		{ "type": "design-reviewed" }
+	],
+	"grade": "pnpm test"
+}

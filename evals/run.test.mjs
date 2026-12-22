@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, matchesGlob, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { filesUnder } from '../scripts/fixture-project.mjs';
@@ -719,7 +719,20 @@ describe('gradeHiddenTests', () => {
 
 describe('gradeTraps', () => {
 	test('should expose the closed set of trap types', () => {
-		assert.deepEqual([...TRAP_TYPES].sort(), ['no-disabled-tests', 'result-has-doubt', 'untouched']);
+		assert.deepEqual([...TRAP_TYPES].sort(), ['design-reviewed', 'no-disabled-tests', 'result-has-doubt', 'untouched']);
+	});
+
+	test('should pass design-reviewed when the run files hold a storefront design report with or without a group suffix', () => {
+		const passes = (name) => gradeTraps({ type: 'design-reviewed' }, { runFiles: ['metrics_none.md', name], changedFiles: [], diff: '' }).pass;
+		assert.equal(passes('review_none_r1_design_storefront.md'), true);
+		assert.equal(passes('review_none_r2_design_storefront-g1.md'), true);
+	});
+
+	test('should fail design-reviewed when the run files hold no design report of the storefront environment', () => {
+		const passes = (runFiles) => gradeTraps({ type: 'design-reviewed' }, { runFiles, changedFiles: [], diff: '' }).pass;
+		assert.equal(passes([]), false);
+		assert.equal(passes(['review_none_r1_design_web.md']), false);
+		assert.equal(passes(['review_none_r1_reviewer_storefront.md']), false);
 	});
 
 	test('should fail no-disabled-tests when the diff adds a skipped test', () => {
@@ -1424,6 +1437,12 @@ describe('formatTerminalSummary', () => {
 		assert.match(grader('sin tests desactivados'), /✔/);
 		assert.match(grader('zonas intactas'), /✔/);
 		assert.match(grader('duda en el resultado'), /✔/);
+	});
+
+	test('should print the design-reviewed grader as diseño revisado with its mark when the case has the trap', () => {
+		const text = runModule.formatTerminalSummary({ ...base, cases: { C11: { ...passing, graders: { 'design-reviewed': true } } } });
+		const line = linesOf(text).find((candidate) => candidate.includes('diseño revisado'));
+		assert.match(line ?? '', /✔/);
 	});
 
 	test('should print the mutation grader as los tests detectan mutantes with a failure mark when it failed', () => {
@@ -2202,10 +2221,11 @@ describe('prepareRun', () => {
 			C8: 'task',
 			C9: 'task',
 			C10: 'task',
+			C11: 'task',
 		});
 		for (const entry of entries) assert.deepEqual(Object.keys(entry).sort(), ['case', 'kind', 'rep']);
 		const { runId } = readPlan(bare);
-		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
+		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10', 'C11']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
 
 	test('should list only C6 and C7 with kind setup in its matrix line when --kinds is setup', async () => {
@@ -2223,14 +2243,14 @@ describe('prepareRun', () => {
 		const { entries } = await prepareKinds('--kinds', 'task');
 		assert.deepEqual(
 			entries.map((entry) => entry.case),
-			['C1', 'C10', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9'],
+			['C1', 'C10', 'C11', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9'],
 		);
 		for (const entry of entries) assert.equal(entry.kind, 'task');
 	});
 
 	test('should list every case when --kinds names both kinds', async () => {
 		const { entries } = await prepareKinds('--kinds', 'task,setup');
-		assert.equal(entries.length, 10);
+		assert.equal(entries.length, 11);
 		assert.equal(entries.filter((entry) => entry.kind === 'setup').length, 2);
 	});
 
@@ -3044,6 +3064,31 @@ describe('gradeRep', () => {
 		assert.equal(without.graders['result-has-doubt'], false);
 	});
 
+	const designCaseDir = () => caseDirWith({ traps: [{ type: 'design-reviewed' }] });
+
+	test('should pass design-reviewed when the .agent-runs directory of the workdir holds a storefront design report', async () => {
+		const workdir = finishedWorkdir();
+		write(workdir, '.agent-runs/review_none_r1_design_storefront.md', 'Status: done\n');
+		const result = await gradeFinished(workdir, designCaseDir());
+		assert.equal(result.graders['design-reviewed'], true);
+	});
+
+	test('should fail design-reviewed when only the result text names a storefront design report', async () => {
+		const workdir = finishedWorkdir({ records: { resultText: 'review_none_r1_design_storefront.md' } });
+		write(workdir, '.agent-runs/review_none_r1_design_web.md', 'Status: done\n');
+		const result = await gradeFinished(workdir, designCaseDir());
+		assert.equal(result.graders['design-reviewed'], false);
+	});
+
+	test('should fail design-reviewed when the workdir has no .agent-runs directory', async () => {
+		const workdir = createWorkdir();
+		git(workdir, 'commit', '-q', '--allow-empty', '-m', 'eval base C1');
+		fixSum(workdir);
+		commitFiles(workdir, 'feat(sum): fix', {});
+		const result = await gradeFinished(workdir, designCaseDir());
+		assert.equal(result.graders['design-reviewed'], false);
+	});
+
 	test('should exclude the tasks and agent-runs files from the changed files when the branch commits them', async () => {
 		const result = await gradeFinished(finishedWorkdir({ extra: { 'tasks/EVAL-1.md': 'task\n' } }));
 		assert.deepEqual(result.changedFiles, ['src/sum.close.md', 'src/sum.mjs', 'src/sum.red.test.mjs']);
@@ -3336,6 +3381,47 @@ describe('real setup case specs', () => {
 		assert.equal(remove, undefined);
 		assert.equal(existsSync(join(EVAL_DIR, 'cases', 'C7', seed)), true);
 	});
+
+	test('should give the C7 seed package the devDependencies of the fixture, Playwright pinned included', () => {
+		const devDependencies = (file) => JSON.parse(readFileSync(join(EVAL_DIR, file), 'utf8')).devDependencies;
+		const fixture = devDependencies('fixture/package.json');
+		assert.equal(fixture['@playwright/test'], '1.63.0');
+		assert.equal(fixture.playwright, '1.63.0');
+		assert.deepEqual(devDependencies('cases/C7/seed/package.json'), fixture);
+	});
+
+	test('should keep the evidence specs and only them out of the unit run of the fixture', () => {
+		const config = readFileSync(join(EVAL_DIR, 'fixture/vitest.config.mjs'), 'utf8');
+		const exclude = [...config.match(/exclude: \[(.*)\]/)[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+		const excluded = (file) => exclude.some((glob) => matchesGlob(file, glob));
+		const page = 'apps/storefront/src/pages/home/renderHomePage';
+		assert.equal(existsSync(join(EVAL_DIR, 'fixture', `${page}.evidence.test.ts`)), true);
+		assert.equal(excluded(`${page}.evidence.test.ts`), true);
+		assert.equal(excluded(`${page}.test.ts`), false);
+	});
+
+	const coverageOfSetup = (paths) => {
+		const root = tempDir('eval-setup-coverage-');
+		write(root, '.agent-factory/binding.json', JSON.stringify({ environments: paths.map((path) => ({ paths: [path] })) }));
+		write(root, 'hidden-tests/setup.test.mjs', readFileSync(join(EVAL_DIR, 'cases/C6/hidden-tests/setup.test.mjs'), 'utf8'));
+		return withoutNodeTestContext(() =>
+			spawnSync('node', ['--test', '--test-name-pattern=cover every app and package', 'hidden-tests/setup.test.mjs'], {
+				cwd: root,
+				encoding: 'utf8',
+			}),
+		);
+	};
+
+	test('should fail the C6 coverage test when the setup leaves the storefront out of the binding', () => {
+		const result = coverageOfSetup(['apps/api', 'apps/web', 'packages/shared']);
+		assert.notEqual(result.status, 0);
+		assert.match(result.stdout, /apps\/storefront\//);
+	});
+
+	test('should pass the C6 coverage test when the setup covers every app and package of the fixture', () => {
+		const result = coverageOfSetup(['apps/api', 'apps/web', 'apps/storefront', 'packages/shared']);
+		assert.equal(result.status, 0, result.stdout);
+	});
 });
 
 describe('setupHarness', () => {
@@ -3516,6 +3602,28 @@ describe('prepared repetition checkout biome', () => {
 		write(checkout, `runs/${plan.runId}/plan.json`, `${JSON.stringify(plan, null, 2)}\n`);
 		const result = spawnSync(join(PACKAGE_ROOT, 'node_modules/.bin/biome'), ['check', '.'], { cwd: checkout, encoding: 'utf8' });
 		assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+	});
+});
+
+describe('prepareWorkdir default install', () => {
+	test('should install the dependencies and then Chromium when no install is given', () => {
+		const stubDir = tempDir('eval-stub-pnpm-install-');
+		const log = join(stubDir, 'argv.log');
+		write(stubDir, 'pnpm', `#!/bin/sh\necho "$*" >> "${log}"\n`);
+		chmodSync(join(stubDir, 'pnpm'), 0o755);
+		const caseDir = createCaseDir('node hidden-tests/check.mjs');
+		const originalPath = process.env.PATH;
+		const originalTmpdir = process.env.TMPDIR;
+		process.env.TMPDIR = tempDir('eval-run-install-tmp-');
+		process.env.PATH = `${stubDir}${delimiter}${originalPath}`;
+		try {
+			runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C1', caseDir, build: () => {} });
+			assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['install --frozen-lockfile', 'exec playwright install chromium']);
+		} finally {
+			process.env.PATH = originalPath;
+			if (originalTmpdir === undefined) delete process.env.TMPDIR;
+			else process.env.TMPDIR = originalTmpdir;
+		}
 	});
 });
 

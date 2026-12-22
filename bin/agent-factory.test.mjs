@@ -1072,7 +1072,10 @@ describe('init detecting the project', () => {
 describe('init over an existing harness and its tracker answers', () => {
 	const OPERATIONS = ['read', 'children', 'find', 'set_state', 'create'];
 	const FIXTURE_BINDING = parseYaml(readFileSync(join(PACKAGE_DIR, 'evals', 'fixture', 'harness', 'project.yaml'), 'utf8'));
-	const FILE_OPERATIONS = Object.fromEntries(OPERATIONS.map((operation) => [operation, FIXTURE_BINDING.tracker[operation]]));
+	const FIXTURE_ONLY_READ_SUFFIX = '; its attached images are the files under tasks/<ID>/';
+	const FILE_OPERATIONS = Object.fromEntries(
+		OPERATIONS.map((operation) => [operation, FIXTURE_BINDING.tracker[operation].replace(FIXTURE_ONLY_READ_SUFFIX, '')]),
+	);
 
 	function interactiveReporterStub() {
 		return {

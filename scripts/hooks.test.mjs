@@ -53,6 +53,7 @@ const SANDBOX_ENVIRONMENT_OVERLAY = {
 	backend: { paths: ['apps/backend/'], unit_projects: ['unit-fast', 'unit-isolated'] },
 	integrations: { paths: ['apps/integrations/'], unit_projects: ['unit'] },
 	web: { paths: ['apps/web/'], unit_projects: ['unit'] },
+	storefront: { paths: ['apps/storefront/'], unit_projects: [] },
 	mobile: { paths: ['apps/mobile/'], unit_projects: [] },
 	shared: { paths: ['packages/shared/', 'packages/ui/'], unit_projects: [] },
 };
