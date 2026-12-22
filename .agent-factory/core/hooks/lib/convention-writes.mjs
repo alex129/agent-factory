@@ -89,6 +89,7 @@ function ancestors(entry) {
 	return parts.map((_, position) => parts.slice(0, position + 1).join('/'));
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function reasonForTarget(target, reading, cwd, context) {
 	const fromRoot = relativePath(context.root, reading);
 	if (fromRoot === undefined) return undefined;
@@ -114,6 +115,7 @@ function reasonForTarget(target, reading, cwd, context) {
 		.find((reason) => reason !== undefined);
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function reasonForSource(target, source, destination, cwd, context) {
 	const written = relativePath(context.root, destination);
 	if (written === undefined) return undefined;

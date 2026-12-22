@@ -8752,6 +8752,7 @@ function cycleSlot(run, entry, env) {
       `Task: ${entry.id} \u2014 ${entry.title ?? entry.summary}; none \u2014 issue ${entry.id}, the tasks come from the issue description`,
       `Environment: ${env.env}`,
       ...env.exempt ? ["Exempt entry: no contract, no red tests, no `red` op."] : [`Red op: ${ENGINE} red ${env.env} --contract <file>\u2026 --red <file>\u2026`],
+      // biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
       ...list("Red tasks", env.exempt ? [] : env.red?.length ? env.red : ["no red task named"]),
       ...list(
         "Green batches, in order",
@@ -8760,6 +8761,7 @@ function cycleSlot(run, entry, env) {
           return `step ${index + 1} (risk: ${batch.risk}${intent}): ${batch.tasks.join(" \xB7 ")}`;
         })
       ),
+      // biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
       ...list("Close tasks", needsClose ? env.close?.length ? env.close : ["no close task named"] : []),
       ...(env.ui || environment(run, env.env)?.ui) && designReference(run, env.env) ? ["UI batch"] : [],
       ...list("Handover reports", redDone || answers.length + owed.length > 0 ? previous.filter((path2) => has(run, path2)) : []),

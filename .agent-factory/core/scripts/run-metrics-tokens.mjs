@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
 import { AGENT_EVENT, SESSION_EVENT } from '../hooks/lib/usage-log.mjs';
 

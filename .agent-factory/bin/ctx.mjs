@@ -8024,6 +8024,7 @@ var CODEX_SKILLS_DIR = ".codex/skills";
 var CLAUDE_MODES_DIR = ".claude/agent-modes";
 var CODEX_MODES_DIR = ".codex/agent-modes";
 var MODE_SOURCES_DIR = "modes";
+var STUB_THROW_PREFIX = "not implemented";
 var CLAUDE_MODEL_ALIAS = /^claude-([a-z]+)-/;
 var CLAUDE_EXPLORE = "Explore";
 var LAUNCHED_ROLES = [...AGENT_ROLES.filter((role) => role !== "orchestrator"), "explore"];
@@ -8815,7 +8816,7 @@ function renderCodexRoleAppendices(binding) {
       sessionKindRuns(binding),
       [binding.ci.lint_files, binding.ci.format_files].filter((command) => command !== "none")
     )}. Whole suites, directories, shards and package test/e2e scripts are blocked. Scoped checks are feedback for you; the orchestrator runs the full verification gate.${developerHarnessRunsNote(binding)}
-- In a \`cycle\` launch (the launch file's first line is \`cycle\`), follow the cycle mode file \`${CODEX_MODES_DIR}/developer/cycle.md\`: the contract (stubs throwing \`new Error('not implemented: <Symbol>')\`), the red unit tests committed with the \`red\` op, every green batch in order with the red files never edited (a PreToolUse hook blocks the files listed in the red lock file), then the close work when a close task is left.
+- In a \`cycle\` launch (the launch file's first line is \`cycle\`), follow the cycle mode file \`${CODEX_MODES_DIR}/developer/cycle.md\`: the contract (stubs throwing \`new Error('${STUB_THROW_PREFIX}: <Symbol>')\`), the red unit tests committed with the \`red\` op, every green batch in order with the red files never edited (a PreToolUse hook blocks the files listed in the red lock file), then the close work when a close task is left.
 - On a high-risk batch you reply \`intent -> <path>\` and stop; the orchestrator continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - In an artifact batch (the orchestrator's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/developer/artifact.md\`: write with \`apply_patch\` only the exploration note \`.agent-runs/explorations/<slug>.md\` and your report under \`.agent-runs/\`, never code, tests or any other path.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
@@ -9143,7 +9144,8 @@ function conventionSources(binding) {
   const docs = binding.environments.filter((environment) => environment.docs.conventions !== "none").map((environment) => path2.posix.join(environment.docs.path, environment.docs.conventions));
   const designConventions = binding.design?.conventions;
   const design = designConventions === void 0 || designConventions === "none" ? [] : [path2.posix.normalize(designConventions)];
-  return [...docs, ...design, ".agents/skills/"];
+  const linters = [binding.ci.lint_config ?? "none"].flat().filter((file) => file !== "none").map((file) => path2.posix.normalize(file));
+  return [...docs, ...design, ...linters, ".agents/skills/"];
 }
 function buildAgentFactoryBinding(binding) {
   const output = {

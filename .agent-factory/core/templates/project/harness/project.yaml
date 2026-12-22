@@ -121,6 +121,7 @@ ci:
   pre_commit_format: none
   format_files: none
   lint_files: none
+  lint_config: none
   review_excluded_paths: []
 
 # permissions:

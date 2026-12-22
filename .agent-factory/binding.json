@@ -2,6 +2,7 @@
 	"conventions": {
 		"sources": [
 			"CONTRIBUTING.md",
+			"biome.json",
 			".agents/skills/"
 		],
 		"generated": [

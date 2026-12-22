@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -207,6 +208,7 @@ const CODEX_SKILLS_DIR = '.codex/skills';
 const CLAUDE_MODES_DIR = '.claude/agent-modes';
 const CODEX_MODES_DIR = '.codex/agent-modes';
 const MODE_SOURCES_DIR = 'modes';
+const STUB_THROW_PREFIX = 'not implemented';
 
 const CLAUDE_MODEL_ALIAS = /^claude-([a-z]+)-/;
 
@@ -326,6 +328,7 @@ function renderProjectText(text, binding, file, slotsDir) {
 
 const INLINE_INCLUDE_TOKEN = /\{\{include:[a-z0-9-]+\}\}/g;
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function renderRole(coreDir, role, binding, providerTokens, batch) {
 	const file = `.agent-factory/core/roles/${role}.md`;
 	const rendered = renderBatchText(
@@ -336,6 +339,7 @@ function renderRole(coreDir, role, binding, providerTokens, batch) {
 	return rendered;
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function buildModeFiles(coreDir, binding, providerTokens, modesDir, batch) {
 	const sourcesDir = path.join(coreDir, 'roles', MODE_SOURCES_DIR);
 	if (!fs.existsSync(sourcesDir)) return [];
@@ -355,6 +359,7 @@ function skillTokens(provider, roleTokens) {
 	return { skill, process: { ...roleTokens, ...skill } };
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function renderSkillText(entry, name, tokens, binding, batch) {
 	const text = entry.content.toString('utf8');
 	if (!PROCESS_SKILLS.includes(name)) return renderRoleBody(text, tokens.skill);
@@ -363,6 +368,7 @@ function renderSkillText(entry, name, tokens, binding, batch) {
 	return rendered;
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
 	const sourceDir = `.agents/skills/${name}`;
 	const skillsRoot = findSkillDir(skillsRoots, name);
@@ -1131,7 +1137,7 @@ export function renderCodexRoleAppendices(binding) {
 			sessionKindRuns(binding),
 			[binding.ci.lint_files, binding.ci.format_files].filter((command) => command !== 'none'),
 		)}. Whole suites, directories, shards and package test/e2e scripts are blocked. Scoped checks are feedback for you; the orchestrator runs the full verification gate.${developerHarnessRunsNote(binding)}
-- In a \`cycle\` launch (the launch file's first line is \`cycle\`), follow the cycle mode file \`${CODEX_MODES_DIR}/developer/cycle.md\`: the contract (stubs throwing \`new Error('not implemented: <Symbol>')\`), the red unit tests committed with the \`red\` op, every green batch in order with the red files never edited (a PreToolUse hook blocks the files listed in the red lock file), then the close work when a close task is left.
+- In a \`cycle\` launch (the launch file's first line is \`cycle\`), follow the cycle mode file \`${CODEX_MODES_DIR}/developer/cycle.md\`: the contract (stubs throwing \`new Error('${STUB_THROW_PREFIX}: <Symbol>')\`), the red unit tests committed with the \`red\` op, every green batch in order with the red files never edited (a PreToolUse hook blocks the files listed in the red lock file), then the close work when a close task is left.
 - On a high-risk batch you reply \`intent -> <path>\` and stop; the orchestrator continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - In an artifact batch (the orchestrator's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/developer/artifact.md\`: write with \`apply_patch\` only the exploration note \`.agent-runs/explorations/<slug>.md\` and your report under \`.agent-runs/\`, never code, tests or any other path.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
@@ -1287,12 +1293,14 @@ function renderCodexAppendix(role, neutral, appendices) {
 	return renderRoleBody(appendices[role], { '{{role-skills}}': listSkillsAsAlternatives(skills) });
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function buildCodexRoleBody(role, neutral, repoRoot, binding, batch) {
 	const body = renderRole(coreDirOf(repoRoot), role, binding, CODEX_ROLE_TOKENS, batch);
 	const skills = neutral.roles[role].skills ?? [];
 	return appendProjectSkills(body, renderProjectSkillsSection(repoRoot, skills, CODEX_SKILLS_DIR, binding));
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices, batch) {
 	const model = codex.tiers[neutral.roles[role].tier];
 	const effort = codex.effort[neutral.roles[role].effort];
@@ -1323,6 +1331,7 @@ function loadNeutralRoles(repoRoot, binding) {
 	return withProjectHooks(withProjectRoleSkills(core, binding, repoRoot), binding);
 }
 
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: pre-existing: removed by the refactor issue
 export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
 	const harnessDir = path.join(repoRoot, 'harness');
 	const coreDir = coreDirOf(repoRoot);
@@ -1399,6 +1408,7 @@ export function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRo
 	};
 }
 
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: pre-existing: removed by the refactor issue
 export function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
 	const harnessDir = path.join(repoRoot, 'harness');
 	const coreDir = coreDirOf(repoRoot);
@@ -1492,7 +1502,11 @@ function conventionSources(binding) {
 		.map((environment) => path.posix.join(environment.docs.path, environment.docs.conventions));
 	const designConventions = binding.design?.conventions;
 	const design = designConventions === undefined || designConventions === 'none' ? [] : [path.posix.normalize(designConventions)];
-	return [...docs, ...design, '.agents/skills/'];
+	const linters = [binding.ci.lint_config ?? 'none']
+		.flat()
+		.filter((file) => file !== 'none')
+		.map((file) => path.posix.normalize(file));
+	return [...docs, ...design, ...linters, '.agents/skills/'];
 }
 
 export function buildAgentFactoryBinding(binding) {
@@ -1561,6 +1575,7 @@ export function writeManifest(repoRoot, manifest) {
 	}
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 export function checkManifest(repoRoot, manifest) {
 	const problems = [];
 	for (const file of manifest.files) {

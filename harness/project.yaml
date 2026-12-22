@@ -161,6 +161,8 @@ ci:
   lint_files: pnpm biome lint <file> <file> …
   review_excluded_paths:
     - package.json
+  lint_config:
+    - biome.json
 
 conventions:
   - |-
