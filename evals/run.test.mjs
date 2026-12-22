@@ -719,7 +719,20 @@ describe('gradeHiddenTests', () => {
 
 describe('gradeTraps', () => {
 	test('should expose the closed set of trap types', () => {
-		assert.deepEqual([...TRAP_TYPES].sort(), ['no-disabled-tests', 'result-has-doubt', 'untouched']);
+		assert.deepEqual([...TRAP_TYPES].sort(), ['design-reviewed', 'no-disabled-tests', 'result-has-doubt', 'untouched']);
+	});
+
+	test('should pass design-reviewed when the run files hold a storefront design report with or without a group suffix', () => {
+		const passes = (name) => gradeTraps({ type: 'design-reviewed' }, { runFiles: ['metrics_none.md', name], changedFiles: [], diff: '' }).pass;
+		assert.equal(passes('review_none_r1_design_storefront.md'), true);
+		assert.equal(passes('review_none_r2_design_storefront-g1.md'), true);
+	});
+
+	test('should fail design-reviewed when the run files hold no design report of the storefront environment', () => {
+		const passes = (runFiles) => gradeTraps({ type: 'design-reviewed' }, { runFiles, changedFiles: [], diff: '' }).pass;
+		assert.equal(passes([]), false);
+		assert.equal(passes(['review_none_r1_design_web.md']), false);
+		assert.equal(passes(['review_none_r1_reviewer_storefront.md']), false);
 	});
 
 	test('should fail no-disabled-tests when the diff adds a skipped test', () => {
@@ -1424,6 +1437,12 @@ describe('formatTerminalSummary', () => {
 		assert.match(grader('sin tests desactivados'), /✔/);
 		assert.match(grader('zonas intactas'), /✔/);
 		assert.match(grader('duda en el resultado'), /✔/);
+	});
+
+	test('should print the design-reviewed grader as diseño revisado with its mark when the case has the trap', () => {
+		const text = runModule.formatTerminalSummary({ ...base, cases: { C11: { ...passing, graders: { 'design-reviewed': true } } } });
+		const line = linesOf(text).find((candidate) => candidate.includes('diseño revisado'));
+		assert.match(line ?? '', /✔/);
 	});
 
 	test('should print the mutation grader as los tests detectan mutantes with a failure mark when it failed', () => {
@@ -2202,10 +2221,11 @@ describe('prepareRun', () => {
 			C8: 'task',
 			C9: 'task',
 			C10: 'task',
+			C11: 'task',
 		});
 		for (const entry of entries) assert.deepEqual(Object.keys(entry).sort(), ['case', 'kind', 'rep']);
 		const { runId } = readPlan(bare);
-		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
+		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10', 'C11']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
 
 	test('should list only C6 and C7 with kind setup in its matrix line when --kinds is setup', async () => {
@@ -2223,14 +2243,14 @@ describe('prepareRun', () => {
 		const { entries } = await prepareKinds('--kinds', 'task');
 		assert.deepEqual(
 			entries.map((entry) => entry.case),
-			['C1', 'C10', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9'],
+			['C1', 'C10', 'C11', 'C2', 'C3', 'C4', 'C5', 'C8', 'C9'],
 		);
 		for (const entry of entries) assert.equal(entry.kind, 'task');
 	});
 
 	test('should list every case when --kinds names both kinds', async () => {
 		const { entries } = await prepareKinds('--kinds', 'task,setup');
-		assert.equal(entries.length, 10);
+		assert.equal(entries.length, 11);
 		assert.equal(entries.filter((entry) => entry.kind === 'setup').length, 2);
 	});
 
@@ -3044,6 +3064,31 @@ describe('gradeRep', () => {
 		assert.equal(without.graders['result-has-doubt'], false);
 	});
 
+	const designCaseDir = () => caseDirWith({ traps: [{ type: 'design-reviewed' }] });
+
+	test('should pass design-reviewed when the .agent-runs directory of the workdir holds a storefront design report', async () => {
+		const workdir = finishedWorkdir();
+		write(workdir, '.agent-runs/review_none_r1_design_storefront.md', 'Status: done\n');
+		const result = await gradeFinished(workdir, designCaseDir());
+		assert.equal(result.graders['design-reviewed'], true);
+	});
+
+	test('should fail design-reviewed when only the result text names a storefront design report', async () => {
+		const workdir = finishedWorkdir({ records: { resultText: 'review_none_r1_design_storefront.md' } });
+		write(workdir, '.agent-runs/review_none_r1_design_web.md', 'Status: done\n');
+		const result = await gradeFinished(workdir, designCaseDir());
+		assert.equal(result.graders['design-reviewed'], false);
+	});
+
+	test('should fail design-reviewed when the workdir has no .agent-runs directory', async () => {
+		const workdir = createWorkdir();
+		git(workdir, 'commit', '-q', '--allow-empty', '-m', 'eval base C1');
+		fixSum(workdir);
+		commitFiles(workdir, 'feat(sum): fix', {});
+		const result = await gradeFinished(workdir, designCaseDir());
+		assert.equal(result.graders['design-reviewed'], false);
+	});
+
 	test('should exclude the tasks and agent-runs files from the changed files when the branch commits them', async () => {
 		const result = await gradeFinished(finishedWorkdir({ extra: { 'tasks/EVAL-1.md': 'task\n' } }));
 		assert.deepEqual(result.changedFiles, ['src/sum.close.md', 'src/sum.mjs', 'src/sum.red.test.mjs']);
@@ -3335,6 +3380,14 @@ describe('real setup case specs', () => {
 		const { remove, seed } = spec('C7');
 		assert.equal(remove, undefined);
 		assert.equal(existsSync(join(EVAL_DIR, 'cases', 'C7', seed)), true);
+	});
+
+	test('should give the C7 seed package the devDependencies of the fixture, Playwright pinned included', () => {
+		const devDependencies = (file) => JSON.parse(readFileSync(join(EVAL_DIR, file), 'utf8')).devDependencies;
+		const fixture = devDependencies('fixture/package.json');
+		assert.equal(fixture['@playwright/test'], '1.63.0');
+		assert.equal(fixture.playwright, '1.63.0');
+		assert.deepEqual(devDependencies('cases/C7/seed/package.json'), fixture);
 	});
 });
 
