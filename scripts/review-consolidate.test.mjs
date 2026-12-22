@@ -1319,6 +1319,7 @@ describe('outside an installed repository', () => {
 	test('should check and finalize a round when it runs from a copy of the harness scripts with no installed dependencies', () => {
 		const root = createEnv();
 		cpSync(SCRIPT_DIR, join(root, 'scripts'), { recursive: true });
+		cpSync(join(SCRIPT_DIR, '..', 'hooks'), join(root, 'hooks'), { recursive: true });
 		mkdirSync(join(root, 'harness'), { recursive: true });
 		copyFileSync(join(FIXTURE_ROOT, 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
 		writeProgress(root, reviewerName(1, 'web'), report([finding()]));
@@ -1331,5 +1332,20 @@ describe('outside an installed repository', () => {
 		);
 
 		assert.deepEqual(statuses, [0, 0]);
+	});
+});
+
+describe('a start from a subfolder', () => {
+	test('should check a round with the reports at the repository root when it runs from a subfolder', () => {
+		const root = createEnv();
+		assert.equal(spawnSync('git', ['init', '--quiet'], { cwd: root }).status, 0);
+		mkdirSync(join(root, 'apps', 'api'), { recursive: true });
+		writeProgress(root, reviewerName(1), report([finding()]));
+
+		const result = spawnSync(process.execPath, [SCRIPT, ...roundArgs('check', 1)], { cwd: join(root, 'apps', 'api'), encoding: 'utf8' });
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(existsSync(join(root, PROGRESS, resultName(1))), true);
+		assert.equal(existsSync(join(root, 'apps', 'api', PROGRESS)), false);
 	});
 });

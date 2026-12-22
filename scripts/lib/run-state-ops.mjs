@@ -314,8 +314,16 @@ export function reply(args, { cwd }) {
 	return { code: 0, stdout: '', stderr: '' };
 }
 
+export function entry(_args, _context) {
+	throw new Error('not implemented: entry');
+}
+
+export function checkReply(_args, _context) {
+	throw new Error('not implemented: checkReply');
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
-export function main(argv, { cwd, now }) {
+export function main(argv, { cwd, now, input }) {
 	const result = (code, stderr = '') => ({ code, stdout: '', stderr: stderr && `${stderr}\n` });
 	try {
 		if (argv.length === 0) throw new Refusal('no op given');
@@ -333,6 +341,8 @@ export function main(argv, { cwd, now }) {
 			return reason ? result(2, reason) : result(0);
 		}
 		if (argv[0] === 'reply') return reply(argv.slice(1), { cwd });
+		if (argv[0] === 'entry') return entry(argv.slice(1), { cwd, input });
+		if (argv[0] === 'check-reply') return checkReply(argv.slice(1), { cwd });
 		if (argv[0] === 'verify') return verify(argv.slice(1), { cwd });
 		if (argv[0] === 'verify-accept') return verifyAccept(argv.slice(1), { cwd });
 		const text = readMetrics(cwd);

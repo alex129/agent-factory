@@ -519,10 +519,10 @@ describe('end', () => {
 
 	test('should refuse end=approved when a doubt op is written earlier in the same call', () => {
 		const root = approvable([...IMPLEMENTING, ROUND_END]);
+		entry(root, 'doubt', 'doubt text\n');
 		const lines = linesOf(root);
-		writeFileSync(join(root, '.agent-runs', 'entry_q1.md'), 'doubt text\n');
 
-		const result = run(root, 'doubt:q1', 'end=approved');
+		const result = run(root, 'end=approved');
 
 		assert.equal(result.code, 1);
 		assert.match(result.stderr, /needs-decision/);
@@ -916,70 +916,69 @@ function writeEntry(root, id) {
 	writeFileSync(entryPath(root, id), `entry ${id}\n`);
 }
 
-describe('entry register ops', () => {
-	test('should append the entry line when each register op runs with its entry file present', () => {
-		const cases = [
-			['decision:d1', 'd1', 'decision d1'],
-			['followup:f1', 'f1', 'followup f1'],
-			['doubt:q1', 'q1', 'doubt q1'],
-		];
-		for (const [op, id, line] of cases) {
+function entry(root, kind, text = 'text\n') {
+	return main(['entry', kind], { cwd: root, now: () => FIXED_NOW, input: text });
+}
+
+describe('entry', () => {
+	const KINDS = [
+		['decision', 'd1'],
+		['followup', 'f1'],
+		['doubt', 'q1'],
+	];
+
+	test('should write the entry file, append the kind line and print the id when the kind is a decision, a followup or a doubt', () => {
+		for (const [kind, id] of KINDS) {
 			const root = project(['issue FRE-58']);
-			writeEntry(root, id);
 
-			const result = run(root, op);
+			const result = entry(root, kind, `### ${kind}: services/a.ts > b\nsecond line\n`);
 
-			assert.equal(result.code, 0, op);
-			assert.deepEqual(linesOf(root), ['issue FRE-58', line], op);
+			assert.equal(result.code, 0, `${kind}: ${result.stderr}`);
+			assert.equal(result.stdout.trim(), id, kind);
+			assert.equal(readFileSync(entryPath(root, id), 'utf8'), `### ${kind}: services/a.ts > b\nsecond line\n`, kind);
+			assert.deepEqual(linesOf(root), ['issue FRE-58', `${kind} ${id}`], kind);
 		}
 	});
 
-	test('should refuse with exit 1 and write nothing when the entry file is missing', () => {
-		for (const op of ['decision:d1', 'followup:f1', 'doubt:q1']) {
-			const root = project(['issue FRE-58']);
+	test('should take the number after the highest one when the entry files are ahead of the registered ids', () => {
+		const root = project(['issue FRE-58', 'decision d2']);
+		writeEntry(root, 'd4');
 
-			const result = run(root, op);
+		const result = entry(root, 'decision');
 
-			assert.equal(result.code, 1, op);
-			assert.match(result.stderr, /entry_/, op);
-			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
-		}
+		assert.equal(result.stdout.trim(), 'd5');
+		assert.equal(readFileSync(entryPath(root, 'd4'), 'utf8'), 'entry d4\n');
 	});
 
-	test('should refuse with exit 1 and write nothing when the id is already registered', () => {
-		const cases = [
-			['decision:d1', 'decision d1', 'd1'],
-			['followup:f1', 'followup f1', 'f1'],
-			['doubt:q1', 'doubt q1', 'q1'],
-		];
-		for (const [op, existing, id] of cases) {
-			const root = project(['issue FRE-58', existing]);
-			writeEntry(root, id);
+	test('should take the number after the highest one when the registered ids are ahead of the entry files', () => {
+		const root = project(['issue FRE-58', 'followup f3', 'doubt q9']);
+		writeEntry(root, 'f1');
 
-			const result = run(root, op);
+		const result = entry(root, 'followup');
 
-			assert.equal(result.code, 1, op);
-			assert.match(result.stderr, new RegExp(`id "${id}" in op "${op}" is already registered`), op);
-			assert.deepEqual(linesOf(root), ['issue FRE-58', existing], op);
-		}
+		assert.equal(result.stdout.trim(), 'f4');
+		assert.equal(linesOf(root).at(-1), 'followup f4');
 	});
 
-	test('should refuse with exit 1 and write nothing when the id prefix is wrong for the op', () => {
-		const cases = [
-			['decision:q1', 'q1', 'd'],
-			['doubt:d1', 'd1', 'q'],
-			['followup:q1', 'q1', 'f'],
-			['followup:d1', 'd1', 'f'],
-		];
-		for (const [op, id, prefix] of cases) {
+	test('should refuse with exit 1 and write nothing when the kind is not one of the three', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = entry(root, 'note');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+
+	test('should refuse the register op as unknown when its entry file exists', () => {
+		for (const [kind, id] of KINDS) {
 			const root = project(['issue FRE-58']);
 			writeEntry(root, id);
 
-			const result = run(root, op);
+			const result = run(root, `${kind}:${id}`);
 
-			assert.equal(result.code, 1, op);
-			assert.match(result.stderr, new RegExp(`id "${id}" in op "${op}" must start with ${prefix}`), op);
-			assert.deepEqual(linesOf(root), ['issue FRE-58'], op);
+			assert.equal(result.code, 1, kind);
+			assert.match(result.stderr, /unknown op/, kind);
+			assert.deepEqual(linesOf(root), ['issue FRE-58'], kind);
 		}
 	});
 });
@@ -1077,16 +1076,16 @@ describe('entry files and init', () => {
 		assert.equal(existsSync(join(root, '.agent-runs', 'notes.md')), true);
 	});
 
-	test('should keep the entry files when init runs with --resume and let an id register over a kept file', () => {
+	test('should keep the entry files when init runs with --resume and allocate the id after them', () => {
 		const root = project(['issue FRE-1']);
 		writeEntry(root, 'q1');
 
 		run(root, 'init', '--resume', ...IDENTITY_ARGS);
-		const result = run(root, 'doubt:q1');
+		const result = entry(root, 'doubt');
 
 		assert.equal(existsSync(entryPath(root, 'q1')), true);
 		assert.equal(result.code, 0);
-		assert.equal(linesOf(root).at(-1), 'doubt q1');
+		assert.equal(linesOf(root).at(-1), 'doubt q2');
 	});
 });
 
@@ -1755,5 +1754,119 @@ describe('reply op', () => {
 		assert.equal(textOf(root, REPORT), 'Status: APPROVED\n\nbody\n');
 		assert.deepEqual(linesOf(root), ['issue FRE-1']);
 		assert.equal(textOf(root, RECORD_FILE), 'launch x 1\n');
+	});
+});
+
+const REPORT = '.agent-runs/dev.md';
+const RECORD = '.agent-runs/record.md';
+
+function launched(recordLines) {
+	const root = project();
+	writeFileSync(join(root, REPORT), 'Status: done\n');
+	writeFileSync(join(root, RECORD), `${recordLines.join('\n')}\n`);
+	writeFileSync(
+		join(root, '.agent-runs', 'launch_cycle.md'),
+		`cycle\nReply: node .agent-factory/bin/run-state.mjs reply ${REPORT} <word> --record ${RECORD}\n`,
+	);
+	return root;
+}
+
+describe('check-reply', () => {
+	test('should pass when no launch file names the report', () => {
+		const root = project();
+		writeFileSync(join(root, REPORT), 'Status: done\n');
+
+		const result = run(root, 'check-reply', REPORT, 'done');
+
+		assert.equal(result.code, 0, result.stderr);
+	});
+
+	test('should pass when the record holds the reply after the last launch line', () => {
+		const root = launched(['launch cycle 1', 'launch cycle 2', `reply ${REPORT} done`]);
+
+		for (const path of [REPORT, join(root, REPORT)]) {
+			const result = run(root, 'check-reply', path, 'done');
+
+			assert.equal(result.code, 0, `${path}: ${result.stderr}`);
+		}
+	});
+
+	test('should refuse with exit 2 when the record lacks the reply after the last launch line', () => {
+		const cases = [
+			['no reply', ['launch cycle 1']],
+			['reply of an earlier launch', ['launch cycle 1', `reply ${REPORT} done`, 'launch cycle 2']],
+			['another word', ['launch cycle 1', `reply ${REPORT} blocked`]],
+		];
+		for (const [label, lines] of cases) {
+			const root = launched(lines);
+
+			for (const path of [REPORT, join(root, REPORT)]) {
+				const result = run(root, 'check-reply', path, 'done');
+
+				assert.equal(result.code, 2, `${label}: ${path}`);
+				assert.match(result.stderr, /reply/, label);
+			}
+		}
+	});
+});
+
+describe('end early after a failed sub-agent', () => {
+	const IMPLEMENTING = ['issue FRE-58', `plan start ${STAMP}`, `implement start ${STAMP}`];
+
+	test('should append the failed line when the failed op names a launch', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'failed:cycle_web-r2');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(linesOf(root).at(-1), 'failed cycle_web-r2');
+	});
+
+	test('should accept end=early and check it when the record has a failed line', () => {
+		const root = project([...IMPLEMENTING, 'failed cycle']);
+
+		const written = run(root, 'end=early');
+		const checked = run(root, 'check-end');
+
+		assert.equal(written.code, 0, written.stderr);
+		assert.equal(checked.code, 0, checked.stderr);
+	});
+
+	test('should still refuse end=stalled when the record has a failed line and no round', () => {
+		const root = project([...IMPLEMENTING, 'failed cycle']);
+
+		const result = run(root, 'end=stalled');
+
+		assert.equal(result.code, 1);
+	});
+});
+
+describe('a start from a subfolder', () => {
+	function repositoryWithSubfolder() {
+		const root = gitProject('feature-x', ['issue FRE-58']);
+		const subfolder = join(root, 'apps', 'api');
+		mkdirSync(subfolder, { recursive: true });
+		return { root, subfolder };
+	}
+
+	test('should append to the record at the repository root when an op runs from a subfolder', () => {
+		const { root, subfolder } = repositoryWithSubfolder();
+
+		const result = spawnSync(process.execPath, [SCRIPT, 'plan:start'], { cwd: subfolder, encoding: 'utf8' });
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(linesOf(root).at(-1), /^plan start /);
+		assert.equal(existsSync(join(subfolder, '.agent-runs')), false);
+	});
+
+	test('should write the entry at the repository root when the text comes on stdin from a subfolder', () => {
+		const { root, subfolder } = repositoryWithSubfolder();
+
+		const result = spawnSync(process.execPath, [SCRIPT, 'entry', 'decision'], { cwd: subfolder, input: 'from stdin\n', encoding: 'utf8' });
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(result.stdout.trim(), 'd1');
+		assert.equal(readFileSync(entryPath(root, 'd1'), 'utf8'), 'from stdin\n');
+		assert.equal(existsSync(join(subfolder, '.agent-runs')), false);
 	});
 });
