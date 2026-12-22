@@ -2185,7 +2185,7 @@ describe('the red evidence rule', () => {
 			path: entry.path,
 			text: entry.content.toString('utf8'),
 		}));
-	const statesStubThrowAsValid = (text) => text.split('\n').some((line) => line.includes('not implemented: <Symbol>') && /\bvalid\b/.test(line));
+	const statesStubThrowAsValid = (text) => text.split('\n').some((line) => /not implemented[:] <Symbol>/.test(line) && /\bvalid\b/.test(line));
 
 	test('should tell no agent to catch the throw of a stub into a value', () => {
 		const offending = generatedTexts()
