@@ -1405,8 +1405,22 @@ function recordEnd(run, end) {
 	return result.code === 0 ? null : result.stderr.trim();
 }
 
-function terminal(run, stop, end, fragments = []) {
+const deliverName = (turn) => (turn === 1 ? 'deliver' : `deliver-r${turn}`);
+
+const nextEndRun = (run) => `end_run${run.verifyRuns + 1}`;
+
+function endRun(run) {
+	accept(run, nextEndRun(run));
+	verifyWithRetry(run, environmentsTouched(run, run.files));
+}
+
+function replayEndRuns(run) {
+	while (accepted(run, nextEndRun(run))) endRun(run);
+}
+
+function terminal(run, { stop, end, delivery }, fragments = []) {
 	if (run.plan) revertPlanner(run);
+	if (attempts(run, deliverName(delivery)) > 0) return replayEndRuns(run);
 	if (!has(run, SUMMARY))
 		halt(run, {
 			id: 'summary',
@@ -1415,12 +1429,8 @@ function terminal(run, stop, end, fragments = []) {
 			notes: run.plan && /^round 1 /m.test(metrics(run)) ? describeVerdict(run, 'none', run.round) : [],
 		});
 	let refusal = recordEnd(run, end);
-	while (
-		end === 'approved' &&
-		run.plan &&
-		(refusal?.includes('verified green') || attempts(run, `verify_run${run.verifyRuns + 1}_${run.plan.environments[0]}`) > 0)
-	) {
-		verifyWithRetry(run, environmentsTouched(run, run.files));
+	while (end === 'approved' && run.plan && (refusal?.includes('verified green') || accepted(run, nextEndRun(run)))) {
+		endRun(run);
 		refusal = recordEnd(run, end);
 	}
 	if (refusal && end !== 'early') throw new Refusal(refusal);
@@ -1449,6 +1459,7 @@ function deliverLaunches(run, name, turn) {
 		role: 'deliverer',
 		name,
 		report,
+		stale: [`${RUNS}/answer_${name}.md`],
 		text: () =>
 			[
 				template(run, 'deliverer', { report, digest: 'none' })
@@ -1491,7 +1502,7 @@ function deliverLaunches(run, name, turn) {
 
 function deliver(run, state) {
 	const turn = state.delivery;
-	const name = turn === 1 ? 'deliver' : `deliver-r${turn}`;
+	const name = deliverName(turn);
 	if (turn === 1 && attempts(run, name) === 0) {
 		updateBase(run);
 		once(run, /^deliver start /m, 'deliver:start');
@@ -1503,7 +1514,7 @@ function deliver(run, state) {
 		if (run.finalRun) writeResult(run, state.stop, state.end);
 		launchMissing(run, { id: 'deliver', title: 'deliver the block' }, launches);
 	}
-	if (state_ === 'done')
+	if (state_ === 'done' && !has(run, answer))
 		return halt(run, {
 			id: 'done',
 			title: `print the Delivery summary of ${deliverer.report}`,
@@ -1524,7 +1535,10 @@ function deliver(run, state) {
 	const excluded = run.binding.ci.review_excluded_paths ?? [];
 	const reviewable = done.files.filter((file) => !excluded.some((glob) => posix.matchesGlob(file, glob)));
 	if (state.end !== 'approved' || reviewable.length === 0) return;
-	remove(run, SUMMARY);
+	if (!accepted(run, `${fix.label}_summary`)) {
+		remove(run, SUMMARY);
+		accept(run, `${fix.label}_summary`);
+	}
 	state.base = done.snapshot;
 	state.round += 1;
 	state.review = true;
@@ -1534,7 +1548,7 @@ function deliver(run, state) {
 function walk(run) {
 	if (!has(run, PLAN)) {
 		if (!has(run, SUMMARY)) halt(run, { id: 'plan', title: `plan the issue and write ${PLAN}`, fragments: ['plan'] });
-		terminal(run, `stopped before implementing`, 'early');
+		terminal(run, { stop: 'stopped before implementing', end: 'early', delivery: 1 });
 		return block(run, { id: 'done', title: `print ${RESULT}`, last: true });
 	}
 	if (!has(run, METRICS)) throw new Refusal(`${METRICS} is missing: run node .agent-factory/bin/run-state.mjs init first`);
@@ -1558,16 +1572,17 @@ function walk(run) {
 				state.review = false;
 				state.stop = state.end === 'needs-decision' ? 'falta una decisión' : null;
 			}
-			terminal(run, state.stop, state.end);
+			terminal(run, state);
 			if (run.noPr) return block(run, { id: 'done', title: `present ${RESULT}`, fragments: ['summary'], last: true });
 			deliver(run, state);
 		}
 	} catch (error) {
 		if (!(error instanceof Stop)) throw error;
 		run.round = state.round;
-		terminal(run, error.reason, error.end, error.fragments);
+		const stopped = { ...state, end: error.end, stop: error.reason };
+		terminal(run, stopped, error.fragments);
 		if (run.noPr) return block(run, { id: 'done', title: `stopped: ${error.reason}; present ${RESULT}`, last: true });
-		deliver(run, { ...state, end: error.end, stop: error.reason });
+		deliver(run, stopped);
 		return block(run, { id: 'stopped', title: error.reason });
 	}
 }
