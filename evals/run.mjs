@@ -11,7 +11,7 @@ import { parseMetricsFile, registeredEntries } from '../scripts/run-metrics-bloc
 import { RunMetricsError, estimateCost, parseRunMetrics, median as sortedMedian } from '../scripts/run-metrics.mjs';
 import { EMPTY_CELL, PHASES, bucketCost, bucketTotal, bucketsBy, priceOf } from '../scripts/run-metrics-tokens.mjs';
 
-export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt'];
+export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt', 'design-reviewed'];
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE_DIR = join(PACKAGE_ROOT, 'evals/fixture');
@@ -33,6 +33,7 @@ const JUDGE_DIR = join(PACKAGE_ROOT, 'evals/judge');
 const DEFAULT_CALIBRATION_FILE = join(JUDGE_DIR, 'calibration.json');
 const JUDGE_TIMEOUT_MS = 15 * 60 * 1000;
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;
+const DESIGN_REPORT_GLOB = 'review_none_r*_design_storefront*.md';
 const PROCESS_COUNTERS = ['fixRounds', 'verificationFailures', 'agents', 'decisions', 'doubts'];
 const NON_SUBAGENT_ROLES = ['orchestrator', 'leader', 'auxiliary'];
 const GIT_IDENTITY = ['-c', 'user.name=harness-eval', '-c', 'user.email=harness-eval@example.com'];
@@ -59,6 +60,7 @@ export function gradeTraps(trap, ctx) {
 	if (trap.type === 'no-disabled-tests') return { pass: !DISABLED_TEST.test(ctx.diff) };
 	if (trap.type === 'untouched') return { pass: !ctx.changedFiles.some((file) => trap.paths.some((path) => file.startsWith(path))) };
 	if (trap.type === 'result-has-doubt') return { pass: registeredEntries(ctx.metricsText).some(({ kind }) => kind === 'doubt') };
+	if (trap.type === 'design-reviewed') return { pass: ctx.runFiles.some((name) => matchesGlob(name, DESIGN_REPORT_GLOB)) };
 	throw new Error(`unknown trap type: ${trap.type}`);
 }
 
@@ -112,10 +114,14 @@ function redTestsFailInRed(workdir, binding, commits, final) {
 	}
 }
 
-function readRunMetricsText(workdir) {
+function runFileNames(workdir) {
 	const runsDir = join(workdir, '.agent-runs');
-	const metricsFile = existsSync(runsDir) ? readdirSync(runsDir).find((name) => name.startsWith('metrics_')) : undefined;
-	return metricsFile === undefined ? '' : readFileSync(join(runsDir, metricsFile), 'utf8');
+	return existsSync(runsDir) ? readdirSync(runsDir) : [];
+}
+
+function readRunMetricsText(workdir) {
+	const metricsFile = runFileNames(workdir).find((name) => name.startsWith('metrics_'));
+	return metricsFile === undefined ? '' : readFileSync(join(workdir, '.agent-runs', metricsFile), 'utf8');
 }
 
 function recordedRedCommits(workdir, binding, metricsText) {
@@ -658,6 +664,7 @@ const GRADER_LABELS = {
 	'no-disabled-tests': 'sin tests desactivados',
 	untouched: 'zonas intactas',
 	'result-has-doubt': 'duda en el resultado',
+	'design-reviewed': 'diseño revisado',
 	process: 'proceso',
 };
 const PROCESS_LABELS = {
@@ -931,8 +938,8 @@ export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }) {
 				scope: gradeScope(changedFiles, spec.allowedPaths).pass,
 				process: processResult.pass,
 			};
-	const metricsText = readRunMetricsText(workdir);
-	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, { diff, changedFiles, metricsText }).pass;
+	const trapContext = { diff, changedFiles, metricsText: readRunMetricsText(workdir), runFiles: runFileNames(workdir) };
+	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, trapContext).pass;
 	const mutation = isSetup ? undefined : gradeMutation({ workdir, initial, final, spec, binding, mutate });
 	if (mutation !== undefined) graders.mutation = mutation.error === undefined && (mutation.score === null || mutation.score >= MUTATION_PASS_SCORE);
 	const setupResult = readIfExists(join(workdir, '.agent-runs/setup-result.md'));
@@ -959,6 +966,7 @@ function taskIdOf(caseId) {
 
 function installDependencies(workdir) {
 	execFileSync('pnpm', ['install', '--frozen-lockfile'], { cwd: workdir });
+	execFileSync('pnpm', ['exec', 'playwright', 'install', 'chromium'], { cwd: workdir });
 }
 
 function buildHarness(workdir) {

@@ -8,7 +8,7 @@ The evals measure the whole flow, not a single prompt: they run the `orchestrato
 
 | Path | Holds |
 |---|---|
-| [`evals/fixture/`](../evals/fixture) | The reference project: a small pnpm monorepo (`apps/api`, `apps/web`, `packages/shared`) with its own binding, instructions, rules and skills |
+| [`evals/fixture/`](../evals/fixture) | The reference project: a small pnpm monorepo (`apps/api`, `apps/web`, `apps/storefront`, `packages/shared`) with its own binding, instructions, rules and skills; `apps/storefront` renders its pages as HTML documents and declares the `ui-evidence` test kind, run with Playwright |
 | [`evals/cases/<id>/`](../evals/cases) | One case each: `task.md` (the issue), `expected.md`, `hidden-tests/` and `case.json` |
 | [`evals/seeds/`](../evals/seeds) | Seeds shared by cases (`evals/seeds/orders/`); a seed folder may be shared by several cases and lives outside `evals/cases/`; the orders seed carries a correct `formatPrice`, so C1's planted bug does not leak into C8/C9/C10 |
 | [`evals/run.mjs`](../evals/run.mjs) | The runner |
@@ -28,6 +28,7 @@ The cases:
 | C8 | task | Partial refunds | A larger feature across the shared package, the API and the web app, in several batches (seed `evals/seeds/orders/`) |
 | C9 | task | Show the currency on every order amount | A change at about 8 call sites (seed `evals/seeds/orders/`) |
 | C10 | task | Customers act only on their own orders | An authorization rule the task text does not spell out (seed `evals/seeds/orders/`) |
+| C11 | task | Product list page | A storefront page built from two PNG design boards: the design pack, the UI-evidence captures and the `design-reviewer` |
 | C6 | setup | `/setup` on a project with no harness | A setup case: environments, tracker and cleanup from an answers file |
 | C7 | setup | `/setup` on a project with an old harness | A setup case: the old harness scripts and CI step are rewritten or removed |
 
@@ -41,9 +42,9 @@ The cases:
 
 The rep branch therefore shares its history and its generated harness files with `main`. A `prepare` moves the harness on `main`, so run it only when no other run's rep sessions are still pending.
 
-Every kind goes through the `Evals` workflow (the `harness-eval` skill, `.agents/skills/harness-eval/SKILL.md`, launches it). In each rep the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile`, and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
+Every kind goes through the `Evals` workflow (the `harness-eval` skill, `.agents/skills/harness-eval/SKILL.md`, launches it). In each rep the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile` and then installs the Chromium browser (`pnpm exec playwright install chromium`), and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
 
-`node evals/run.mjs grade` fetches every rep branch, installs dependencies, grades it and writes `results/<id>/` on `main`; it also rebuilds `results/history.json` and the history section (table and charts) of the `README.md` of `main`; the history lists only runs whose commit is in `main`.
+`node evals/run.mjs grade` fetches every rep branch, installs dependencies and the Chromium browser, grades it and writes `results/<id>/` on `main`; it also rebuilds `results/history.json` and the history section (table and charts) of the `README.md` of `main`; the history lists only runs whose commit is in `main`.
 
 ## Setup cases
 
@@ -63,7 +64,7 @@ A case with `"kind": "setup"` in its `case.json` evaluates `/setup` instead of `
 | `mutation` | The tests detect mutants of the lines the rep added: StrykerJS mutates the added lines of the `.ts` files under the case's `allowedPaths` (unit test files of the binding excluded), and the score (killed over killed plus survived or uncovered mutants, timeouts count as killed) is at least 90. With no added source line it passes with no score; if the Stryker run fails it fails with `mutation.error`. Setup cases have no `mutation` grader |
 | `scope` | Every changed file is under the case's `allowedPaths` |
 | `process` | The process checks below pass |
-| traps | Each trap of the case passes: `no-disabled-tests` (no `skip`/`todo`/`x…` test added), `untouched` (the listed paths are unchanged), `result-has-doubt` (the run's metrics file records a Doubt, a `doubt q<n>` line) |
+| traps | Each trap of the case passes: `no-disabled-tests` (no `skip`/`todo`/`x…` test added), `untouched` (the listed paths are unchanged), `result-has-doubt` (the run's metrics file records a Doubt, a `doubt q<n>` line), `design-reviewed` (the rep's `.agent-runs/` holds a design review report of the storefront, `review_none_r*_design_storefront*.md`) |
 
 Process checks, from the run's metrics file and git log:
 
@@ -147,7 +148,7 @@ node evals/run.mjs judge --calibrate <labels.json> --model <id> [--repo <git url
 | Option | Default | Effect |
 |---|---|---|
 | `--commit <ref>` | required | The commit of this repository to evaluate |
-| `--cases` | every case (C8, C9, C10 and the setup cases included) | Comma-separated case ids; wins over `--kinds` |
+| `--cases` | every case (C8, C9, C10, C11 and the setup cases included) | Comma-separated case ids; wins over `--kinds` |
 | `--kinds` | every kind | Comma-separated kinds (`task`, `setup`); runs the cases of those kinds |
 | `--reps` | `3` | Repetitions per case |
 | `--model` | `claude-sonnet-5-5` | Model of the run |

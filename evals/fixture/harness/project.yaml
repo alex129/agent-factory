@@ -1,6 +1,6 @@
 product:
   name: Stockroom
-  description: reference project of the harness evals. A small pnpm monorepo with a shared contract package, an API and a web app.
+  description: reference project of the harness evals. A small pnpm monorepo with a shared contract package, an API, a web app and a storefront.
   agents_title: Stockroom Monorepo
   per_developer_connectors: []
 
@@ -70,6 +70,39 @@ environments:
     domain_design_skills: []
     ui:
       source: apps/web/src
+    tests:
+      unit_projects: []
+
+  - id: storefront
+    label: Storefront (web)
+    tasks_rank: 2
+    explore_signal: Storefront pages and the HTML documents they render
+    paths:
+      - apps/storefront/
+    docs:
+      path: apps/storefront/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills:
+      - topic: views
+        names: [ui-evidence]
+      - topic: tests
+        names: [ui-evidence]
+    test_command: pnpm test
+    checks:
+      - pnpm biome check apps/storefront
+      - pnpm test
+    batch:
+      green_batches: 1 fixed
+      strategy: Contract → red → Implementation → close
+      parallel: No (sequential dependencies)
+    rules_app: false
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    ui:
+      source: apps/storefront/src
     tests:
       unit_projects: []
 
@@ -166,7 +199,15 @@ tests:
   support:
     - hidden-tests/**
   ui_evidence_dir: ui-evidence/
-  kinds: []
+  kinds:
+    - id: ui-evidence
+      environment: storefront
+      files:
+        - apps/storefront/src/**/*.evidence.test.ts
+      skill: ui-evidence
+      run: "pnpm exec playwright test --config playwright.evidence.config.mjs [--retries=0] <file>… [-g '<title>']"
+      captures: true
+      in_session: true
   verification:
     package_typecheck: pnpm biome check <package paths>
     dist_packages: []
@@ -258,7 +299,7 @@ conventions:
 
 design:
   system: none
-  tokens: none
+  tokens: apps/storefront/src/theme.ts
   conventions: none
   components: none
   styles: none
@@ -284,10 +325,12 @@ role_skills:
     - shared-schemas
     - api-handlers
     - web-views
+    - ui-evidence
   reviewer:
     - shared-schemas
     - api-handlers
     - web-views
+    - ui-evidence
   reviewer-security:
     - shared-schemas
     - api-handlers
@@ -295,6 +338,7 @@ role_skills:
     - shared-schemas
     - api-handlers
     - web-views
+    - ui-evidence
 
 tracker:
   name: Task files
@@ -302,7 +346,7 @@ tracker:
   branch_prefix: eval-
   team: fixture
   connector: none
-  read: reading the file tasks/<ID>.md of the repository (its title, description and acceptance criteria), with no tracker call
+  read: reading the file tasks/<ID>.md of the repository (its title, description and acceptance criteria), with no tracker call; its attached images are the files under tasks/<ID>/
   children: listing the files under tasks/ whose front matter names the issue as parent, with no tracker call
   find: listing the files under tasks/ and matching their title line, with no tracker call
   set_state: writing the state line of the file tasks/<ID>.md, with no tracker call

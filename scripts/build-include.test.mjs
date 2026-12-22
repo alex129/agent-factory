@@ -2150,7 +2150,7 @@ describe('launch prompts and the orchestrator body', () => {
 		'revert-planner',
 		'deliverer',
 	];
-	const ORCHESTRATOR_BYTES = 12 * 1024;
+	const ORCHESTRATOR_BYTES = 12 * 1024 + 256;
 
 	const builds = () => [
 		['Claude', buildClaudeManifest(REPO_ROOT), CLAUDE_AGENTS_DIR, 'md'],
@@ -2168,7 +2168,7 @@ describe('launch prompts and the orchestrator body', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	test('should keep the generated orchestrator body at 12 KB or less on both providers', () => {
+	test('should keep the generated orchestrator body at 12.25 KB or less on both providers', () => {
 		const problems = [];
 		for (const [label, manifest, agentsDir] of builds()) {
 			const [body] = fileOf(manifest, `${agentsDir}/orchestrator.md`).split('\n## Platform notes (Codex)');

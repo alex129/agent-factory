@@ -25,6 +25,7 @@
 Sub-agents read on demand:
 - `{{project:environments.backend.docs.path}}` — {{project:environments.backend.label}}
 - `{{project:environments.web.docs.path}}` — {{project:environments.web.label}}
+- `apps/storefront/docs/` — Storefront (web)
 - `{{project:environments.shared.docs.path}}` — {{project:environments.shared.label}}
 
 ## Agent harness

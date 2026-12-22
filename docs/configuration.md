@@ -219,7 +219,7 @@ telemetry:
 
 ## Complete example
 
-The reference binding [`evals/fixture/harness/project.yaml`](../evals/fixture/harness/project.yaml) is a complete binding of a small pnpm monorepo with five environments; the neutral template `init` copies into a new project is [`templates/project/harness/project.yaml`](../templates/project/harness/project.yaml). One environment from the reference:
+The reference binding [`evals/fixture/harness/project.yaml`](../evals/fixture/harness/project.yaml) is a complete binding of a small pnpm monorepo with six environments; the neutral template `init` copies into a new project is [`templates/project/harness/project.yaml`](../templates/project/harness/project.yaml). One environment from the reference:
 
 ```yaml
 environments:

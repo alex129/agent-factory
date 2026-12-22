@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Products</title>
+<style>
+:root {
+	--color-text: #111827;
+	--color-muted: #6b7280;
+	--color-background: #ffffff;
+	--color-border: #e5e7eb;
+	--color-danger: #b91c1c;
+	--space-sm: 8px;
+	--space-md: 16px;
+	--space-lg: 32px;
+}
+body { margin: 0; padding: var(--space-lg); color: var(--color-text); background: var(--color-background); font-family: Arial, sans-serif; }
+h1 { margin: 0 0 var(--space-md); }
+ul { margin: 0; padding: 0; list-style: none; }
+li { display: flex; gap: var(--space-md); padding: var(--space-md) 0; border-bottom: 1px solid var(--color-border); }
+[role="status"] { color: var(--color-danger); }
+[data-testid="price"] { margin-left: auto; text-align: right; }
+</style>
+</head>
+<body>
+<h1>Products</h1>
+<ul>
+<li><span>USB-C cable</span><span data-testid="price">12.50</span></li>
+<li><span>Wireless mouse</span><span role="status">Out of stock</span><span data-testid="price">24.99</span></li>
+<li><span>Laptop stand</span><span data-testid="price">39.90</span></li>
+</ul>
+</body>
+</html>
