@@ -4530,6 +4530,7 @@ test('block-convention-writes should block a write to the run record and a Bash 
 			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
 			assert.equal(result.code, BLOCK, command);
 			assert.match(result.stderr, /^Blocked:/, command);
+			assert.match(result.stderr, /the `reply` op of run-state\.mjs write the run record/, command);
 		}
 	});
 });
@@ -6481,6 +6482,12 @@ test('require-report accepts a hand-back of exactly 5 lines with a complete repo
 	const message = [`done -> ${report}`, 'Files: None', 'Tests: not run', 'Problems: None', 'extra'].join('\n');
 
 	assertExit('require-report.sh', handbackPayload(hookSandbox, message), ALLOW, 'five lines');
+});
+
+test('require-report should point at the Reply command of the launch file before the bare reply form when it rejects a hand-back', () => {
+	const { stderr } = runHook('require-report.sh', handbackPayload(hookSandbox, 'All finished'));
+
+	assert.match(stderr, /`Reply:`.*run-state\.mjs reply <informe> <palabra>/);
 });
 
 test('require-report lets an Explore agent hand back free text', () => {

@@ -13,7 +13,7 @@ const CONVENTIONS_LINE = /^conventions (.*)$/m;
 const ISSUE_LINE = /^issue (.*)$/m;
 const SETUP_ISSUE = 'setup';
 const RUN_RECORD_WRITE =
-	'only the orchestrator and the `red` op of orchestrate.mjs write the run record; report what you need recorded under Issues instead.';
+	'only the orchestrator, the `red` op of orchestrate.mjs and the `reply` op of run-state.mjs write the run record; report what you need recorded under Issues instead.';
 const GENERATED_WRITE =
 	'generated copies and the project binding are never written by an implementation, only by the setup run when its record lists them; report it under Issues instead.';
 const CONVENTION_WRITE =
