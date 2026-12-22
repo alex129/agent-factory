@@ -1670,6 +1670,77 @@ describe('next: a change requested after approval', () => {
 		assert.deepEqual(launchNamesOf(verification), ['verify_run3_backend']);
 	});
 
+	function failChange(run) {
+		const { verification } = requestChange(run);
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'FAIL');
+		const retry = launchOf(okNext(run), 'developer');
+		write(run.root, PRODUCTION, 'export const total = 4;\n');
+		submit(run, retry, fixReport());
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'FAIL');
+		return okNext(run);
+	}
+
+	function exhaustDeveloper(run) {
+		write(run.root, DELIVER_ANSWER, '- apply the tax\n');
+		okNext(run);
+		okNext(run);
+		return okNext(run);
+	}
+
+	for (const [block, arrange] of [
+		['a stopped', deliveredStopped],
+		['an approved', delivered],
+	]) {
+		for (const [failure, fail] of [
+			['its verification fails again', failChange],
+			['its developer leaves no report twice', exhaustDeveloper],
+		]) {
+			test(`should deliver ${block} block as unapproved when a change is requested and ${failure}`, () => {
+				const { run } = arrange();
+
+				const result = fail(run);
+
+				assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+				assert.match(read(run.root, RESULT_FILE), /^Verdict: unapproved — (verification run|sub-agent failed again)/m);
+				submit(run, launchOf(result, 'deliverer'), 'Status: done\n\n## Delivery\n');
+				assert.match(okNext(run).stdout, /^Step: done — /m);
+			});
+		}
+	}
+
+	test('should stop with no launch when the deliverer of a failed change leaves no report twice', () => {
+		const { run } = deliveredStopped();
+		failChange(run);
+		okNext(run);
+
+		const results = [okNext(run), okNext(run)];
+
+		for (const result of results) {
+			assert.match(result.stdout, /^Step: stopped — sub-agent failed again/m);
+			assert.deepEqual(rolesOf(result.stdout), []);
+		}
+	});
+
+	test('should verify the continued fix round with a run of its own when a change was delivered before it', () => {
+		const { run } = deliveredStopped();
+		const { verification } = requestChange(run);
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'deliverer'), 'Status: done\n\n## Delivery\n');
+		okNext(run);
+		write(run.root, FIX_LIST, '- F1 apply the tax\n');
+		const fix = launchOf(okNext(run), 'developer');
+		write(run.root, PRODUCTION, 'export const total = 3;\n');
+		submit(run, fix, fixReport());
+
+		const continued = okNext(run);
+		assert.deepEqual(launchNamesOf(continued), ['verify_run3_backend']);
+		verifyReport(run, launchOf(continued, 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		okNext(run);
+
+		assert.equal(launchesRecorded(run, /^launch verify_run/).length, 3);
+	});
+
 	test('should deliver the stopped block when the review does not converge', () => {
 		const { run } = changesRequested();
 		write(run.root, '.agent-runs/fixlist_r1.md', '');
