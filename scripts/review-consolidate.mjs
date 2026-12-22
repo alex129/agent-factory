@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 
 const PROGRESS_DIR = '.agent-runs';
 const FENCE = '```';
@@ -457,7 +458,7 @@ function main(argv, cwd) {
 }
 
 try {
-	process.stdout.write(main(process.argv.slice(2), process.cwd()));
+	process.stdout.write(main(process.argv.slice(2), repositoryRoot(process.cwd())));
 } catch (error) {
 	process.stderr.write(`review-consolidate: ${error.message}\n`);
 	process.exitCode = 1;
