@@ -8854,9 +8854,28 @@ function foreignOnly(run, reports) {
   }
   return accepts;
 }
-function verifyRun(run, envs) {
-  run.verifyRuns += 1;
-  const number = run.verifyRuns;
+function verificationNumber(run, label) {
+  if (label === void 0) return run.verifyRuns + 1;
+  const marks = [...metrics(run).matchAll(/^accept (\S+)_verification(\d+)$/gm)].map((match) => ({
+    label: match[1],
+    number: Number(match[2])
+  }));
+  const own = marks.find((mark) => mark.label === label && !run.takenVerifications.has(mark.number));
+  if (own) return own.number;
+  let number = run.verifyRuns + 1;
+  while (marks.some((mark) => mark.number === number)) number += 1;
+  return number;
+}
+function takeVerification(run, label) {
+  const number = verificationNumber(run, label);
+  run.verifyRuns = Math.max(run.verifyRuns, number);
+  if (label === void 0) return number;
+  run.takenVerifications.add(number);
+  accept(run, `${label}_verification${number}`);
+  return number;
+}
+function verifyRun(run, envs, label) {
+  const number = takeVerification(run, label);
   const launches = envs.map(
     (id) => verifyLaunch(run, {
       name: `verify_run${number}_${id}`,
@@ -8915,8 +8934,8 @@ function countFailure(run, number) {
   ops(run, "verificationFailures+1");
   accept(run, `verify_run${number}`);
 }
-function verifyWithRetry(run, envs) {
-  const first = verifyRun(run, envs);
+function verifyWithRetry(run, envs, label) {
+  const first = verifyRun(run, envs, label);
   if (first.failed.length === 0) return;
   countFailure(run, first.number);
   const slots = first.failed.map((env) => {
@@ -8930,7 +8949,7 @@ function verifyWithRetry(run, envs) {
     slots,
     (result) => acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch: `fix-tests${first.number}`, phase: "fix-tests" })
   );
-  const second = verifyRun(run, environmentsTouched(run, files));
+  const second = verifyRun(run, environmentsTouched(run, files), label);
   if (second.failed.length === 0) return;
   countFailure(run, second.number);
   throw new Stop(`verification run ${second.number} failed again after its retry`, "early", ["verify-fail"]);
@@ -9302,7 +9321,7 @@ function fixRound(run, { label, batch, source, listPath, findings }) {
     slots,
     (result) => acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch, phase: "fix" })
   );
-  verifyWithRetry(run, environmentsTouched(run, files));
+  verifyWithRetry(run, environmentsTouched(run, files), label);
   return { files, snapshot: snapshotOf(run, listPath) };
 }
 function kindFiles(run, files, { inSession } = {}) {
@@ -9649,6 +9668,22 @@ function deliver(run, state) {
   state.round += 1;
   state.review = true;
 }
+function deliverStopped(run, state, error) {
+  const stopped = { ...state, end: error.end, stop: error.reason };
+  let { fragments } = error;
+  for (; ; ) {
+    const turn = stopped.delivery;
+    try {
+      terminal(run, stopped, fragments);
+      if (run.noPr) return block(run, { id: "done", title: `stopped: ${stopped.stop}; present ${RESULT}`, last: true });
+      deliver(run, stopped);
+    } catch (failure) {
+      if (!(failure instanceof Stop) || stopped.delivery === turn) throw failure;
+      Object.assign(stopped, { end: failure.end, stop: failure.reason });
+      ({ fragments } = failure);
+    }
+  }
+}
 function walk(run) {
   if (!has(run, PLAN)) {
     if (!has(run, SUMMARY)) halt(run, { id: "plan", title: `plan the issue and write ${PLAN}`, fragments: ["plan"] });
@@ -9683,12 +9718,7 @@ function walk(run) {
   } catch (error) {
     if (!(error instanceof Stop)) throw error;
     run.round = state.round;
-    const stopped = { ...state, end: error.end, stop: error.reason };
-    for (; ; ) {
-      terminal(run, stopped, error.fragments);
-      if (run.noPr) return block(run, { id: "done", title: `stopped: ${error.reason}; present ${RESULT}`, last: true });
-      deliver(run, stopped);
-    }
+    return deliverStopped(run, state, error);
   }
 }
 function createRun({ cwd, now }, { modes, noPr = false, change = "none" }) {
@@ -9706,6 +9736,7 @@ function createRun({ cwd, now }, { modes, noPr = false, change = "none" }) {
     afterPanel: [],
     afterApproval: false,
     verifyRuns: 0,
+    takenVerifications: /* @__PURE__ */ new Set(),
     round: 1
   };
 }
