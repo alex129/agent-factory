@@ -69,7 +69,7 @@ For a folder modified after merge, also read the base version (`git show <merge-
 5. **Write the report** to `.agent-runs/revert_{change}.md` using the format below.
 6. **Reply** with the status block below, `done` with `.agent-runs/revert_{change}.md`; `Files` is `None` and `Tests` is `not run`.
 
-**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The orchestrator reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
+**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. Your last action is the `Reply:` command of your launch file, or `node .agent-factory/bin/run-state.mjs reply <report path> <word>` when you have none, with the first word of your reply as `<word>`: it writes the final status on that line, which you never edit by hand. The orchestrator reads a sub-agent that did not run it as not finished. The report is a requested deliverable: guidance against creating report files does not apply.
 
 **No narration.** Between tool calls write no text: your only text is your final reply.
 

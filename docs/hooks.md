@@ -101,7 +101,7 @@ Any command whose raw text holds a `$`, a backtick, a `{`, a `}` or a backslash 
 
 ### `require-report`
 
-A sub-agent handback that does not follow the reply contract: the first line must be `<done|blocked|intent|APPROVED|CHANGES_REQUESTED> -> <path>`, the path a `.md` report under `.agent-runs/` that exists and is no longer `Status: in progress`, and the message at most five lines. This keeps the orchestrator reading reports, not chat.
+A sub-agent handback that does not follow the reply contract: the first line must be `<done|blocked|intent|APPROVED|CHANGES_REQUESTED> -> <path>`, the path a `.md` report under `.agent-runs/` that exists and is no longer `Status: in progress`, and the message at most five lines. A sub-agent declares the word with `node .agent-factory/bin/run-state.mjs reply <report path> <word>` (plus `--record <file>` as its launch file says), which writes the report's status line; the step engine reads the reply from that record, never from the report. This keeps the orchestrator reading reports, not chat.
 
 ### `require-end`
 

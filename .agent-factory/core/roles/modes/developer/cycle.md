@@ -25,7 +25,7 @@ An **exempt entry** (the launch file says so) has no contract, no red tests and 
 
 ### 3. The `red` commit
 
-Write the report with `### Contract` and `### Red evidence`, then run the `Red op` command of the launch file: `node .agent-factory/bin/orchestrate.mjs red <env> --contract <file>… --red <file>…`, `--red` listing the test files of `### Red evidence` and `--contract` every other file this phase wrote, test support included. It commits them as `red` and locks the red files; in a run with commits off the `Red op` carries `--no-commit` and only locks them. Keep every flag the `Red op` carries. Fix what a rejected commit reports and run it again. It is the only engine command you run.
+Write the report with `### Contract` and `### Red evidence`, then run the `Red op` command of the launch file: `node .agent-factory/bin/orchestrate.mjs red <env> --contract <file>… --red <file>…`, `--red` listing the test files of `### Red evidence` and `--contract` every other file this phase wrote, test support included. It commits them as `red` and locks the red files. Fix what a rejected commit reports and run it again. It is the only engine command you run.
 
 ### 4. Green steps
 

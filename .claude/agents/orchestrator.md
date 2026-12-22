@@ -20,7 +20,7 @@ The engine walks the protocol, you judge, sub-agents change the files.
 
 ## The loop
 
-1. Make the run record (below), then run `node .agent-factory/bin/orchestrate.mjs next --modes .claude/agent-modes` (plus `--no-pr` when the run has it, and `--commit` only when its prompt orders local commits).
+1. Make the run record (below), then run `node .agent-factory/bin/orchestrate.mjs next --modes .claude/agent-modes` (plus `--no-pr` when the run has it).
 2. Do exactly what it prints: follow the step's text, run its `Run:` commands, launch every `Launch:` line, all in one message, with the one-line prompt `Prompt: <launch file>` (never read or paste that file).
 3. Run its `Then:` command, until a step has none.
 

@@ -17,7 +17,7 @@
 
 `/task <{{project:tracker.issue_prefix}}XXX>` — full pipeline with automatic delivery: commits, push and a pull request, never merged
 
-`/task <{{project:tracker.issue_prefix}}XXX> --no-pr` — the same, stopping at the final result: commits only on explicit order, no push or pull request
+`/task <{{project:tracker.issue_prefix}}XXX> --no-pr` — the same, stopping at the final result: commits locally at every commit point, no push or pull request
 
 ### Test commands
 

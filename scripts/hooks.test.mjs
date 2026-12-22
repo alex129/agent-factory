@@ -4673,6 +4673,22 @@ test('block-convention-writes should block every other orchestrate.mjs subcomman
 	});
 });
 
+test('should let the reply op of run-state.mjs through the hooks of each role when the role declares its reply', () => {
+	const command = 'node .agent-factory/bin/run-state.mjs reply .agent-runs/x.md done --record .agent-runs/metrics_none.md';
+	withRunRecordProject({ record: 'current' }, (project) => {
+		const env = { ...process.env, CLAUDE_PROJECT_DIR: project.root };
+		for (const role of ['developer', 'reviewer', 'verify-runner', 'deliverer']) {
+			const hooks = frontmatterHookCommands(builtAgent(repoRoot, role));
+			assert.ok(hooks.length > 0, `${role} has no hook`);
+			for (const hook of hooks) {
+				const name = hook.split('/').at(-1);
+				const result = runHook(name, { cwd: project.root, tool_name: 'Bash', ...bash(command) }, env);
+				assert.equal(result.code, ALLOW, `${role}: ${name}: ${result.stderr}`);
+			}
+		}
+	});
+});
+
 test('block-test-writes should block the red files and the lock after the red op of orchestrate.mjs', () => {
 	const root = createProjectWithoutCore();
 	fixtureRoots.push(root);

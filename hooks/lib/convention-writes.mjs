@@ -8,7 +8,7 @@ import { isNonEmptyString, readings, realPath, UNRESOLVED_TARGET, writeTargets }
 const METRICS_FILE = '.agent-runs/metrics_none.md';
 const RUN_STATE_SCRIPT = 'run-state.mjs';
 const ENGINE_SCRIPT = 'orchestrate.mjs';
-const DEVELOPER_ENGINE_OP = 'red';
+const DEVELOPER_OPS = { [RUN_STATE_SCRIPT]: 'reply', [ENGINE_SCRIPT]: 'red' };
 const CONVENTIONS_LINE = /^conventions (.*)$/m;
 const ISSUE_LINE = /^issue (.*)$/m;
 const SETUP_ISSUE = 'setup';
@@ -139,7 +139,7 @@ function runRecordScript(command) {
 			const [first, ...rest] = argv;
 			const [entry, operation] = baseName(first ?? '') === 'node' ? positionals(rest, new Set()) : [first, ...positionals(rest, new Set())];
 			const script = baseName(entry ?? '');
-			return script === RUN_STATE_SCRIPT || (script === ENGINE_SCRIPT && operation !== DEVELOPER_ENGINE_OP) ? script : undefined;
+			return Object.hasOwn(DEVELOPER_OPS, script) && operation !== DEVELOPER_OPS[script] ? script : undefined;
 		})
 		.find((script) => script !== undefined);
 }

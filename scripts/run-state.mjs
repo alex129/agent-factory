@@ -23,6 +23,7 @@ const ENTRY_PREFIXES = { decision: 'd', followup: 'f', doubt: 'q' };
 const CLOSE_REASONS = { q: ['answered', 'resolved'], f: ['fixed'] };
 const BATCH_PHASES = ['contract', 'contract-fix', 'red', 'red-fix', 'green', 'close', 'fix', 'fix-tests'];
 const END_REASONS = ['approved', 'stalled', 'needs-decision', 'early'];
+const REPLY_WORDS = ['done', 'blocked', 'intent', 'APPROVED', 'CHANGES_REQUESTED'];
 const EARLY_FAILURES_MIN = 2;
 const IDENTITY_KEYS = ['issue', 'change', 'lane', 'size', 'environments', 'context', 'harnessVersion', 'conventions'];
 const IDENTITY_FIXED = { change: 'none', lane: 'issue' };
@@ -287,6 +288,31 @@ function verificationRule(text, cwd) {
 	return red === undefined ? null : `end approved needs a verified green: the latest gate verification of "${red[0]}" failed on the current code`;
 }
 
+function runFile(cwd, path, label) {
+	const file = relative(cwd, resolve(cwd, path)).split(sep).join('/');
+	if (!file.startsWith('.agent-runs/') || !file.endsWith('.md') || !existsSync(join(cwd, file))) {
+		throw new Refusal(`${label} "${path}" is not an existing .md file under .agent-runs/`);
+	}
+	return file;
+}
+
+export function reply(args, { cwd }) {
+	const [path, word, flag, record] = args;
+	const recorded = args.length === 4 && flag === '--record';
+	if (args.length !== 2 && !recorded) throw new Refusal('reply needs <report path> <word> [--record <record file>]');
+	if (!REPLY_WORDS.includes(word)) throw new Refusal(`reply word "${word}" is not one of ${REPLY_WORDS.join('|')}`);
+	const report = runFile(cwd, path, 'report');
+	const recordFile = recorded ? runFile(cwd, record, 'record') : null;
+	const lines = readFileSync(join(cwd, report), 'utf8').split('\n');
+	lines.splice(0, lines[0].startsWith('Status: ') ? 1 : 0, `Status: ${word}`);
+	writeFileSync(join(cwd, report), lines.join('\n'));
+	if (recordFile !== null) {
+		const text = readFileSync(join(cwd, recordFile), 'utf8');
+		appendFileSync(join(cwd, recordFile), `${text === '' || text.endsWith('\n') ? '' : '\n'}reply ${report} ${word}\n`);
+	}
+	return { code: 0, stdout: '', stderr: '' };
+}
+
 export function main(argv, { cwd, now }) {
 	const result = (code, stderr = '') => ({ code, stdout: '', stderr: stderr && `${stderr}\n` });
 	try {
@@ -304,6 +330,7 @@ export function main(argv, { cwd, now }) {
 			const reason = checkEnd(readMetrics(cwd));
 			return reason ? result(2, reason) : result(0);
 		}
+		if (argv[0] === 'reply') return reply(argv.slice(1), { cwd });
 		if (argv[0] === 'verify') return verify(argv.slice(1), { cwd });
 		if (argv[0] === 'verify-accept') return verifyAccept(argv.slice(1), { cwd });
 		const text = readMetrics(cwd);

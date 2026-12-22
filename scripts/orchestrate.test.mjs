@@ -137,7 +137,7 @@ function orchestrate(run, ...args) {
 	return { code: result.status, stdout: result.stdout, stderr: result.stderr, all: `${result.stdout}\n${result.stderr}` };
 }
 
-const next = (run) => orchestrate(run, 'next', '--modes', run.modes);
+const next = (run) => orchestrate(run, 'next', '--modes', run.modes, ...(run.flags ?? []));
 
 const panel = (run, change, round, base) =>
 	orchestrate(run, 'panel', '--change', change, '--round', String(round), '--base', base, '--modes', run.modes);
@@ -168,6 +168,20 @@ function reportOf(run, launch) {
 	const path = read(run.root, launch.file).match(/^Report: (\S+)/m)?.[1];
 	assert.ok(path, `${launch.file} names no report`);
 	return path;
+}
+
+function declare(run, launch, word) {
+	const report = reportOf(run, launch);
+	const record = read(run.root, launch.file).match(/^Reply: .* reply \S+ <word> --record (\S+)$/m)?.[1];
+	assert.ok(record, `${launch.file} has no Reply: line`);
+	const result = runState(['reply', report, word, '--record', record], { cwd: run.root, now: NOW });
+	assert.equal(result.code, 0, result.stderr);
+}
+
+function submit(run, launch, text) {
+	write(run.root, reportOf(run, launch), text);
+	const word = text.match(/^Status: (\S+)$/m)?.[1];
+	if (word) declare(run, launch, word);
 }
 
 const metricsOf = (run) => read(run.root, '.agent-runs/metrics_none.md').split('\n').filter(Boolean);
@@ -214,7 +228,7 @@ function cycleDone(options) {
 	const { run, launch } = startCycle(options);
 	commitRed(run);
 	write(run.root, PRODUCTION, 'export const total = 1;\n');
-	write(run.root, reportOf(run, launch), cycleReport());
+	submit(run, launch, cycleReport());
 	return { run, result: okNext(run) };
 }
 
@@ -231,9 +245,9 @@ function worktreeTree(run) {
 
 function verifyReport(run, launch, outcome) {
 	const tests = outcome === 'PASS' ? '' : '\n```text\nFAIL apps/api/src/orders/total.test.ts > should total\n```\n';
-	write(
-		run.root,
-		reportOf(run, launch),
+	submit(
+		run,
+		launch,
 		`Status: done\n\n## Verify-Runner Report: none run 1\n\n### Commands\n| Command | Result | Output tail |\n|---|---|---|\n| \`pnpm test\` | ${outcome} | see below |\n${tests}`,
 	);
 	appendMetrics(run, `verify gate ${outcome} ${worktreeTree(run)} pnpm test`);
@@ -269,14 +283,14 @@ function reviewReport(findings = []) {
 function reviewed(findings, options) {
 	const { run, result } = verified('PASS', options);
 	const launch = launchOf(result, 'reviewer');
-	write(run.root, reportOf(run, launch), reviewReport(findings));
+	submit(run, launch, reviewReport(findings));
 	return { run, result: okNext(run) };
 }
 
 function changesRequested() {
 	const { run, result } = reviewed([finding('CRITICAL')]);
 	const verifier = launchOf(result, 'finding-verifier');
-	write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+	submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
 	return { run, result: okNext(run) };
 }
 
@@ -328,7 +342,7 @@ describe('next: plan and first launch', () => {
 
 	test('should print a launch again as attempt 2 and then stop when the sub-agent leaves no report', () => {
 		const { run, launch } = startCycle();
-		write(run.root, reportOf(run, launch), cycleReport({ status: 'in progress' }));
+		submit(run, launch, cycleReport({ status: 'in progress' }));
 
 		const second = next(run);
 		const third = next(run);
@@ -376,7 +390,7 @@ describe('next: developer replies', () => {
 		const exempt = backendEntry({ exempt: true, red: [] });
 		const { run, launch } = startCycle({ plan: planOf({ envs: [exempt] }) });
 		write(run.root, PRODUCTION, 'export const total = 1;\n');
-		write(run.root, reportOf(run, launch), cycleReport());
+		submit(run, launch, cycleReport());
 
 		okNext(run);
 
@@ -393,7 +407,7 @@ describe('next: developer replies', () => {
 			const { run, launch } = startCycle();
 			commitRed(run);
 			write(run.root, PRODUCTION, 'export const total = 1;\n');
-			write(run.root, reportOf(run, launch), report);
+			submit(run, launch, report);
 
 			const result = next(run);
 
@@ -419,7 +433,7 @@ describe('next: developer replies', () => {
 		const { run, launch } = startCycle();
 		commitRed(run, [RED_FILE, OTHER_RED_FILE]);
 		const disputed = `Disputed test: ${RED_FILE} › should total — asserts no task`;
-		write(run.root, reportOf(run, launch), cycleReport({ status: 'blocked', disputed }));
+		submit(run, launch, cycleReport({ status: 'blocked', disputed }));
 		assert.match(okNext(run).stdout, /^FRAGMENT decide-developer$/m);
 		write(run.root, `.agent-runs/answer_${launch.name}.md`, `Upheld: ${RED_FILE}\n`);
 
@@ -472,7 +486,7 @@ describe('next: verification and blast radius', () => {
 		commitRed(run);
 		write(run.root, PRODUCTION, 'export const total = 1;\n');
 		rmSync(join(run.root, EXISTING));
-		write(run.root, reportOf(run, launch), cycleReport().replace('- Modified: None', `- Modified: ${EXISTING}`));
+		submit(run, launch, cycleReport().replace('- Modified: None', `- Modified: ${EXISTING}`));
 		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
 
 		const result = next(run);
@@ -493,13 +507,67 @@ describe('next: verification and blast radius', () => {
 		const { run, result } = verified('FAIL');
 		const fix = launchOf(result, 'developer');
 		write(run.root, PRODUCTION, 'export const total = 2;\n');
-		write(run.root, reportOf(run, fix), cycleReport({ created: ['None'] }).replace('- Modified: None', `- Modified: ${PRODUCTION}`));
+		submit(run, fix, cycleReport({ created: ['None'] }).replace('- Modified: None', `- Modified: ${PRODUCTION}`));
 		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'FAIL');
 
 		const again = next(run);
 
 		assert.match(again.all, /FRAGMENT verify-fail/);
 		assert.deepEqual(rolesOf(again.stdout), []);
+	});
+
+	test('should count the second failed run and record end early when the retry fails again', () => {
+		const { run, result } = verified('FAIL');
+		const fix = launchOf(result, 'developer');
+		write(run.root, PRODUCTION, 'export const total = 2;\n');
+		submit(run, fix, fixReport());
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'FAIL');
+		okNext(run);
+		write(run.root, '.agent-runs/summary_none.md', '## Summary\n**What:** order total\n');
+
+		okNext(run);
+		okNext(run);
+
+		assert.equal(metricsOf(run).filter((line) => line === 'verificationFailures 2').length, 1, metricsOf(run).join('\n'));
+		assert.ok(metricsOf(run).includes('end early'), metricsOf(run).join('\n'));
+	});
+});
+
+describe('next: what a sub-agent declares', () => {
+	test('should accept a report whose first line is Status: FAIL when a done reply is recorded', () => {
+		const { run, result } = cycleDone();
+		const launch = launchOf(result, 'verify-runner');
+		verifyReport(run, launch, 'PASS');
+		const report = reportOf(run, launch);
+		write(run.root, report, read(run.root, report).replace(/^Status: done$/m, 'Status: FAIL'));
+
+		const after = okNext(run);
+
+		assert.deepEqual(rolesOf(after.stdout), ['reviewer']);
+	});
+
+	test('should launch again when the report says done and no reply is recorded', () => {
+		const { run, launch } = startCycle();
+		commitRed(run);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, reportOf(run, launch), cycleReport());
+
+		const result = okNext(run);
+
+		assert.equal(launchOf(result, 'developer').name, launch.name);
+		assert.ok(metricsOf(run).includes(`launch ${launch.name} 2`), metricsOf(run).join('\n'));
+	});
+
+	test('should ignore a blocked reply recorded before the last launch of the sub-agent', () => {
+		const run = createRun();
+		appendMetrics(run, 'reply .agent-runs/dev_none_cycle.md blocked');
+		const launch = launchOf(okNext(run), 'developer');
+		write(run.root, reportOf(run, launch), cycleReport({ status: 'in progress' }));
+
+		const result = okNext(run);
+
+		assert.doesNotMatch(result.stdout, /FRAGMENT/);
+		assert.equal(launchOf(result, 'developer').name, launch.name);
 	});
 });
 
@@ -567,7 +635,7 @@ function panelRun({ files = [PRODUCTION], binding, design = 0 } = {}) {
 }
 
 function reportsFor(run, stdout, findings = []) {
-	for (const launch of launchesOf(stdout)) write(run.root, reportOf(run, launch), reviewReport(findings));
+	for (const launch of launchesOf(stdout)) submit(run, launch, reviewReport(findings));
 }
 
 describe('panel', () => {
@@ -625,7 +693,7 @@ describe('panel', () => {
 		const checked = panel(run, 'none', 1, base);
 
 		const verifier = launchOf(checked, 'finding-verifier');
-		write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+		submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
 		const finalized = panel(run, 'none', 1, base);
 		assert.equal(finalized.code, 0, finalized.stderr);
 		assert.match(finalized.stdout, /Verdict: CHANGES_REQUESTED/);
@@ -634,11 +702,10 @@ describe('panel', () => {
 	test('should relaunch only the reviewer of the environment holding an open finding when it is a re-review', () => {
 		const { run, base } = panelRun({ files: [PRODUCTION, WEB_FILE] });
 		for (const launch of launchesOf(panel(run, 'none', 1, base).stdout)) {
-			const report = reportOf(run, launch);
-			write(run.root, report, reviewReport(report.endsWith('_backend.md') ? [finding('CRITICAL')] : []));
+			submit(run, launch, reviewReport(reportOf(run, launch).endsWith('_backend.md') ? [finding('CRITICAL')] : []));
 		}
 		const verifier = launchOf(panel(run, 'none', 1, base), 'finding-verifier');
-		write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+		submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
 		assert.match(panel(run, 'none', 1, base).stdout, /CHANGES_REQUESTED/);
 		const snapshot = git(run.root, 'rev-parse', 'HEAD');
 		write(run.root, PRODUCTION, 'export const total = 2;\n');
@@ -655,18 +722,20 @@ describe('panel', () => {
 	test('should keep the launch record of a PR review in its own file and reach the verdict without a metrics file', () => {
 		const { run, base } = panelRun();
 		rmSync(join(run.root, '.agent-runs', 'metrics_none.md'));
-		write(run.root, '.agent-runs/digest_pr-7_backend.md', '## Intent\nbackend\n');
+		write(run.root, '.agent-runs/digest_pr-1_backend.md', '## Intent\nbackend\n');
 
-		const launched = panel(run, 'pr-7', 1, base);
+		const launched = panel(run, 'pr-1', 1, base);
 
 		assert.equal(launched.code, 0, launched.stderr);
 		const [launch] = launchesOf(launched.stdout);
-		assert.ok(read(run.root, '.agent-runs/review_pr-7_r1_launches.md').split('\n').includes(`launch ${launch.name} 1`));
+		assert.ok(read(run.root, '.agent-runs/review_pr-1_r1_launches.md').split('\n').includes(`launch ${launch.name} 1`));
+		const reply = `Reply: node .agent-factory/bin/run-state.mjs reply ${reportOf(run, launch)} <word> --record .agent-runs/review_pr-1_r1_launches.md`;
+		assert.ok(read(run.root, launch.file).split('\n').includes(reply), read(run.root, launch.file));
 		assert.equal(existsSync(join(run.root, '.agent-runs', 'metrics_none.md')), false);
 		reportsFor(run, launched.stdout, [finding('CRITICAL')]);
-		const verifier = launchOf(panel(run, 'pr-7', 1, base), 'finding-verifier');
-		write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"REFUTED","reason":"covered"}]\n```\n');
-		assert.match(panel(run, 'pr-7', 1, base).stdout, /Verdict: APPROVED/);
+		const verifier = launchOf(panel(run, 'pr-1', 1, base), 'finding-verifier');
+		submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"REFUTED","reason":"covered"}]\n```\n');
+		assert.match(panel(run, 'pr-1', 1, base).stdout, /Verdict: APPROVED/);
 	});
 
 	test('should print a panel launch again as attempt 2 and then stop when the reviewer leaves no report', () => {
@@ -808,7 +877,7 @@ function launchText(run, result, role = 'developer') {
 function finishCycle(run, launch, overrides = {}) {
 	commitRed(run);
 	write(run.root, PRODUCTION, 'export const total = 1;\n');
-	write(run.root, reportOf(run, launch), cycleReport(overrides));
+	submit(run, launch, cycleReport(overrides));
 }
 
 function fixStarted() {
@@ -890,38 +959,60 @@ describe('an environment touched with no digest', () => {
 	});
 });
 
-describe('red of a run with commits off', () => {
-	test('should hand the developer a red op that commits nothing when the run has --no-pr', () => {
-		const run = createRun();
-
-		const result = orchestrate(run, 'next', '--modes', run.modes, '--no-pr');
-
-		assert.match(launchText(run, result), /^Red op: .* red backend --no-commit /m);
-	});
-
-	test('should hand the developer a committing red op when local commits are ordered', () => {
-		const run = createRun();
-
-		const result = orchestrate(run, 'next', '--modes', run.modes, '--no-pr', '--commit');
-
-		assert.doesNotMatch(launchText(run, result), /--no-commit/);
-	});
-
-	test('should write the lock and commit nothing when red runs with --no-commit', () => {
+describe('a run with --no-pr', () => {
+	function committedRun() {
 		const run = redRun();
-		const head = git(run.root, 'rev-parse', 'HEAD');
+		run.flags = ['--no-pr'];
+		const launch = launchOf(okNext(run), 'developer');
+		const op = red(run, ...RED_ARGS);
+		assert.equal(op.code, 0, op.stderr);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		submit(run, launch, cycleReport());
+		return { run, launch, result: okNext(run) };
+	}
 
-		const result = red(run, 'backend', '--no-commit', '--contract', PRODUCTION, '--red', RED_FILE);
+	test('should commit the red and the green at their commit points and push nothing', () => {
+		const { run, launch, result } = committedRun();
 
-		assert.equal(result.code, 0, result.stderr);
-		assert.equal(git(run.root, 'rev-parse', 'HEAD'), head);
-		assert.equal(stagedIn(run), '');
-		assert.deepEqual(read(run.root, LOCK).split('\n').filter(Boolean), [RED_FILE]);
-		assert.equal(
-			metricsOf(run).some((line) => line.startsWith('batch red')),
-			false,
-		);
+		assert.doesNotMatch(read(run.root, launch.file), /--no-commit/);
+		assert.deepEqual(git(run.root, 'log', '-2', '--format=%s').split('\n'), [
+			'feat(orders): order total — green (EVAL-1)',
+			'feat(orders): order total — red (EVAL-1)',
+		]);
+		for (const phase of ['red', 'green'])
+			assert.ok(
+				metricsOf(run).some((line) => line.startsWith(`batch ${phase} `)),
+				metricsOf(run).join('\n'),
+			);
+		assert.doesNotMatch(result.stdout, /^Run: git push/m);
+		assert.match(result.stdout, /^Then: .* next --modes \S+ --no-pr$/m);
 	});
+
+	test('should count the committed batch in the Metrics diff of the result', () => {
+		const { run, result } = committedRun();
+		verifyReport(run, launchOf(result, 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		okNext(run);
+		write(run.root, '.agent-runs/summary_none.md', '## Summary\n**What:** order total\n');
+
+		okNext(run);
+
+		assert.match(read(run.root, '.agent-runs/result_none.md'), /^- Diff: 2 ficheros, \+2 \/ -0$/m);
+	});
+
+	for (const [command, args] of [
+		['next', ['--modes', 'modes', '--commit']],
+		['red', ['backend', '--no-commit', '--contract', PRODUCTION, '--red', RED_FILE]],
+	]) {
+		test(`should refuse the retired commit switch of ${command}`, () => {
+			const run = redRun();
+
+			const result = orchestrate(run, command, ...args);
+
+			assert.equal(result.code, 1);
+			assert.match(result.stderr, /unknown argument "--(no-)?commit"/);
+		});
+	}
 });
 
 describe('known gaps of the panel', () => {
@@ -948,14 +1039,14 @@ describe('owed items of a developer report', () => {
 			assert.deepEqual(rolesOf(continued.stdout), ['developer']);
 			assert.ok(launchText(run, continued).includes(item), launchText(run, continued));
 			assert.match(launchText(run, continued), /^Start: close$/m);
-			write(run.root, reportOf(run, launchOf(continued, 'developer')), fixReport(`- ${item}`));
+			submit(run, launchOf(continued, 'developer'), fixReport(`- ${item}`));
 			assert.deepEqual(rolesOf(okNext(run).stdout), ['verify-runner']);
 		});
 	}
 
 	test('should continue the fix developer before the verification when its report owes a capture', () => {
 		const { run, launch } = fixStarted();
-		write(run.root, reportOf(run, launch), fixReport('- Needs UI evidence: order-total — empty'));
+		submit(run, launch, fixReport('- Needs UI evidence: order-total — empty'));
 
 		const result = okNext(run);
 
@@ -987,9 +1078,9 @@ describe('a final run of a fix round', () => {
 	};
 
 	function finalReport(run, launch, { command, output }) {
-		write(
-			run.root,
-			reportOf(run, launch),
+		submit(
+			run,
+			launch,
 			`Status: done\n\n### Commands\n| Command | Result | Output tail |\n|---|---|---|\n| \`${command}\` | FAIL | see below |\n\n#### \`${command}\`\n\`\`\`text\n${output.join('\n')}\n\`\`\`\n`,
 		);
 	}
@@ -997,19 +1088,19 @@ describe('a final run of a fix round', () => {
 	function rerunOfFinalRun(files, reported) {
 		const { run } = reviewed([finding('CRITICAL')], { binding: integration });
 		const verifier = launchOf({ stdout: okNext(run).stdout, all: '' }, 'finding-verifier');
-		write(run.root, reportOf(run, verifier), 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+		submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
 		okNext(run);
 		write(run.root, '.agent-runs/fixlist_r1.md', '- F1 apply the tax\n');
 		const fix = launchOf(okNext(run), 'developer');
 		write(run.root, PRODUCTION, 'export const total = 2;\n');
 		for (const file of files) write(run.root, file, 'export const value = 1;\n');
-		write(run.root, reportOf(run, fix), fixReport());
+		submit(run, fix, fixReport());
 		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
 		okNext(run);
 		write(run.root, '.agent-runs/answer_run_fix1.md', `${files.join('\n')}\n`);
 		finalReport(run, launchOf(okNext(run), 'verify-runner'), reported);
 		const tests = launchOf(okNext(run), 'developer');
-		write(run.root, reportOf(run, tests), fixReport());
+		submit(run, tests, fixReport());
 		const rerun = okNext(run);
 		return {
 			run,
@@ -1085,7 +1176,7 @@ describe('a file a developer deletes', () => {
 		commitRed(run);
 		write(run.root, PRODUCTION, 'export const total = 1;\n');
 		rmSync(join(run.root, EXISTING));
-		write(run.root, reportOf(run, launch), deleting(cycleReport(), EXISTING));
+		submit(run, launch, deleting(cycleReport(), EXISTING));
 
 		const result = okNext(run);
 
@@ -1100,7 +1191,7 @@ describe('a file a developer deletes', () => {
 		git(run.root, 'add', '--', EXISTING);
 		commitRed(run);
 		write(run.root, PRODUCTION, 'export const total = 1;\n');
-		write(run.root, reportOf(run, launch), deleting(cycleReport(), EXISTING));
+		submit(run, launch, deleting(cycleReport(), EXISTING));
 
 		const result = next(run);
 

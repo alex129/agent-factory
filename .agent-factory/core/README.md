@@ -52,7 +52,7 @@ flowchart LR
 1. **`/explore <idea>`** researches the product, writes an exploration note with a plan, has the `proposal-reviewer` audit it, and ends in a tracker issue (or an epic of independent sub-issues) with the plan in its agent notes.
 2. **`/task <issue>`** starts the `orchestrator`, which walks the run with the step engine (`orchestrate.mjs next`): it prints each step, the launches and the commands. It detects the environments the issue touches, splits the work into batches and, per queue entry and environment, launches one `developer` in one `cycle`. The developer writes the contract (signatures, stubs) and the failing unit tests, commits them with `orchestrate.mjs red`, which locks the red files in `.agent-runs/red-lock_<env>.md`, then makes them pass batch by batch without touching them and closes with integration, e2e and UI-evidence tests; the engine deletes the lock file and commits the rest as `green`.
 3. A `verify-runner` runs the verification; the review panel reviews the whole block; fix rounds repeat until the panel approves, stalls or needs a decision.
-4. The `deliverer` commits, pushes, opens the pull request (ready for review when approved, a draft otherwise), follows CI and updates the tracker. `/task <issue> --no-pr` stops at the final result instead.
+4. The `deliverer` commits, pushes, opens the pull request (ready for review when approved, a draft otherwise), follows CI and updates the tracker. `/task <issue> --no-pr` stops at the final result instead: it commits locally at every commit point, no push or pull request.
 
 See [Concepts](docs/concepts.md) for the details.
 

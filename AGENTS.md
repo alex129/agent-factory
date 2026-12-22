@@ -31,7 +31,7 @@ You are running on the main thread, which is the **orchestrator** role. Before d
 
 `/task <FRE-XXX>` — full pipeline with automatic delivery: commits, push and a pull request, never merged
 
-`/task <FRE-XXX> --no-pr` — the same, stopping at the final result: commits only on explicit order, no push or pull request
+`/task <FRE-XXX> --no-pr` — the same, stopping at the final result: commits locally at every commit point, no push or pull request
 
 ### Test commands
 

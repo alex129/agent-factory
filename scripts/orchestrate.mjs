@@ -187,8 +187,7 @@ function template(run, name, values) {
 }
 
 function thenLine(run) {
-	const flags = [run.noPr ? ' --no-pr' : '', run.noPr && run.commits ? ' --commit' : ''].join('');
-	return `Then: ${ENGINE} next --modes ${run.modes}${flags}`;
+	return `Then: ${ENGINE} next --modes ${run.modes}${run.noPr ? ' --no-pr' : ''}`;
 }
 
 function block(run, { id, title, fragments = [], notes = [], launches = [], commands = [], last = false }) {
@@ -208,14 +207,20 @@ const halt = (run, step) => {
 
 const launchFile = (name) => `${RUNS}/launch_${name}.md`;
 
-function status(run, path) {
-	const first = read(run, path).split('\n', 1)[0].trim();
-	const value = first.match(/^Status: (.+)$/)?.[1] ?? '';
-	return value === 'done' || value === 'blocked' ? value : 'absent';
-}
-
 function record(run) {
 	return run.recordFile === undefined ? metrics(run) : read(run, run.recordFile);
+}
+
+function status(run, name, report) {
+	const lines = record(run).split('\n');
+	const launched = lines.findLastIndex((line) => line.startsWith(`launch ${name} `));
+	if (launched === -1 || !has(run, report)) return 'absent';
+	const prefix = `reply ${report} `;
+	const word = lines
+		.slice(launched + 1)
+		.findLast((line) => line.startsWith(prefix))
+		?.slice(prefix.length);
+	return word === 'done' || word === 'blocked' ? word : 'absent';
 }
 
 function attempts(run, name) {
@@ -241,17 +246,18 @@ function prepare(run, launch) {
 		remove(run, launch.report);
 		for (const path of launch.stale ?? []) remove(run, path);
 	}
-	write(run, launchFile(launch.name), text.endsWith('\n') ? text : `${text}\n`);
+	const reply = `Reply: node .agent-factory/bin/run-state.mjs reply ${launch.report} <word> --record ${run.recordFile ?? METRICS}`;
+	write(run, launchFile(launch.name), `${text.replace(/\n+$/, '')}\n${reply}\n`);
 	recordLaunch(run, launch.name, attempt);
 	return { role: launch.role, file: launchFile(launch.name), name: launch.name };
 }
 
 function launchMissing(run, step, launches, extra = {}) {
 	const missing = launches.filter((launch) => {
-		const state = status(run, launch.report);
+		const state = status(run, launch.name, launch.report);
 		if (state === 'blocked' && attempts(run, launch.name) < 2) remove(run, launch.report);
 		if (state === 'blocked' && attempts(run, launch.name) >= 2) throw failedAgain(launch);
-		return status(run, launch.report) === 'absent';
+		return status(run, launch.name, launch.report) === 'absent';
 	});
 	if (missing.length === 0) return;
 	const exhausted = missing.find((launch) => attempts(run, launch.name) >= 2);
@@ -358,7 +364,6 @@ function commitPaths(run, paths, message) {
 const subject = (entry, batch) => `${entry.type}(${entry.scope}): ${entry.summary} — ${batch} (${entry.id})`;
 
 function commitPoint(run, { files, entry, batch, phase, name }) {
-	if (!run.commits) return;
 	const result = withMutex(run, () => {
 		const committed = commitPaths(run, files, subject(entry, batch));
 		if (committed.sha) ops(run, `batch:${phase}`);
@@ -399,7 +404,7 @@ function developer(run, slot) {
 		const report = `${RUNS}/dev_none_${slot.stem}${turn === 1 ? '' : `-r${turn}`}.md`;
 		names.push(name);
 		reports.push(report);
-		const state = status(run, report);
+		const state = status(run, name, report);
 		const answer = read(run, `${RUNS}/answer_${name}.md`);
 		if (accepted(run, name)) return { name, reports, fresh: false };
 		if (state === 'blocked' && answer !== '') {
@@ -487,14 +492,13 @@ function cycleSlot(run, entry, env) {
 		if (env.exempt || redDone) start = step > batches.length ? 'close' : `green step ${step}`;
 		if (owed.length > 0) start = 'close';
 		if (!needsClose && owed.length === 0) register(run, 'decision', `Close skipped in ${env.env}: nothing to close`);
-		const handover = previous.filter((path) => path !== report || status(run, path) !== 'absent' || has(run, path));
 		return [
 			template(run, 'cycle', { report, digest: digestOf(run, env.env), start }).trimEnd(),
 			`Task: ${entry.id} — ${entry.title ?? entry.summary}; none — issue ${entry.id}, the tasks come from the issue description`,
 			`Environment: ${env.env}`,
 			...(env.exempt
 				? ['Exempt entry: no contract, no red tests, no `red` op.']
-				: [`Red op: ${ENGINE} red ${env.env}${run.commits ? '' : ' --no-commit'} --contract <file>… --red <file>…`]),
+				: [`Red op: ${ENGINE} red ${env.env} --contract <file>… --red <file>…`]),
 			...list('Red tasks', env.exempt ? [] : env.red?.length ? env.red : ['no red task named']),
 			...list(
 				'Green batches, in order',
@@ -505,7 +509,7 @@ function cycleSlot(run, entry, env) {
 			),
 			...list('Close tasks', needsClose ? (env.close?.length ? env.close : ['no close task named']) : []),
 			...((env.ui || environment(run, env.env)?.ui) && designReference(run, env.env) ? ['UI batch'] : []),
-			...list('Handover reports', redDone || answers.length + owed.length > 0 ? handover.filter((path) => has(run, path)) : []),
+			...list('Handover reports', redDone || answers.length + owed.length > 0 ? previous.filter((path) => has(run, path)) : []),
 			...owedList(owed),
 			...list('Reports of earlier entries (read their ### New symbols rows)', run.reports),
 			...list('Decisions of the orchestrator', answers),
@@ -658,13 +662,16 @@ function testFailureSlot(run, { name, stem, env, runNumber, reports }) {
 	};
 }
 
+function countFailure(run, number) {
+	if (accepted(run, `verify_run${number}`)) return;
+	ops(run, 'verificationFailures+1');
+	accept(run, `verify_run${number}`);
+}
+
 function verifyWithRetry(run, envs) {
 	const first = verifyRun(run, envs);
 	if (first.failed.length === 0) return;
-	if (!accepted(run, `verify_run${first.number}`)) {
-		ops(run, 'verificationFailures+1');
-		accept(run, `verify_run${first.number}`);
-	}
+	countFailure(run, first.number);
 	const slots = first.failed.map((env) => {
 		const suffix = first.failed.length > 1 ? `_${env}` : '';
 		const name = `fix-tests${first.number}${suffix}`;
@@ -675,7 +682,9 @@ function verifyWithRetry(run, envs) {
 		acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch: `fix-tests${first.number}`, phase: 'fix-tests' }),
 	);
 	const second = verifyRun(run, environmentsTouched(run, files));
-	if (second.failed.length > 0) throw new Stop(`verification run ${second.number} failed again after its retry`, 'early', ['verify-fail']);
+	if (second.failed.length === 0) return;
+	countFailure(run, second.number);
+	throw new Stop(`verification run ${second.number} failed again after its retry`, 'early', ['verify-fail']);
 }
 
 function deletesSymbols(run, base) {
@@ -1280,7 +1289,7 @@ function writeResult(run, stop, end) {
 	const branch = gitText(run, 'rev-parse', '--abbrev-ref', 'HEAD');
 	const base = run.binding.ci.base_branch ?? 'main';
 	const events = run.binding.telemetry.events_log.replace(/^~/, homedir());
-	const section = tool(run, ['./run-metrics.mjs'], ['section', events, METRICS, ...(run.noPr ? ['--worktree'] : ['--base', `origin/${base}`])]);
+	const section = tool(run, ['./run-metrics.mjs'], ['section', events, METRICS, '--base', start]);
 	const rollback = read(run, `${RUNS}/revert_none.md`)
 		.split(/^### [^\n]*$/m)
 		.at(-1)
@@ -1429,8 +1438,8 @@ function deliver(run, state) {
 	}
 	const { deliverer, launches } = deliverLaunches(run, name, turn);
 	const answer = `${RUNS}/answer_${name}.md`;
-	const state_ = status(run, deliverer.report);
-	if (state_ === 'absent' || (launches.length > 1 && status(run, launches[1].report) === 'absent')) {
+	const state_ = status(run, deliverer.name, deliverer.report);
+	if (state_ === 'absent' || (launches.length > 1 && status(run, launches[1].name, launches[1].report) === 'absent')) {
 		if (run.finalRun) writeResult(run, state.stop, state.end);
 		launchMissing(run, { id: 'deliver', title: 'deliver the block' }, launches);
 	}
@@ -1502,13 +1511,12 @@ function walk(run) {
 	}
 }
 
-function createRun({ cwd, now }, { modes, noPr = false, commit = false, change = 'none' }) {
+function createRun({ cwd, now }, { modes, noPr = false, change = 'none' }) {
 	return {
 		cwd,
 		now,
 		modes,
 		noPr,
-		commits: !noPr || commit,
 		change,
 		binding: loadProjectBinding(cwd),
 		plan: null,
@@ -1538,9 +1546,9 @@ function options(args, allowed) {
 }
 
 export function next(args, context) {
-	const values = options(args, { '--modes': 'value', '--no-pr': 'flag', '--commit': 'flag' });
+	const values = options(args, { '--modes': 'value', '--no-pr': 'flag' });
 	if (values.modes === undefined) throw new Refusal('next needs --modes <dir>');
-	const run = createRun(context, { modes: values.modes, noPr: values['no-pr'], commit: values.commit });
+	const run = createRun(context, { modes: values.modes, noPr: values['no-pr'] });
 	try {
 		return walk(run);
 	} catch (error) {
@@ -1574,19 +1582,18 @@ export function panel(args, context) {
 function redArguments(args) {
 	const [env, ...rest] = args;
 	const paths = { '--contract': [], '--red': [] };
-	const commits = !rest.includes('--no-commit');
 	let current;
-	for (const arg of rest.filter((item) => item !== '--no-commit')) {
+	for (const arg of rest) {
 		if (Object.hasOwn(paths, arg)) current = paths[arg];
 		else if (current === undefined) throw new Refusal(`unknown argument "${arg}"`);
 		else current.push(posix.normalize(arg));
 	}
 	if (!env || paths['--red'].length === 0) throw new Refusal('red needs <env> --contract <file>… --red <file>…');
-	return { env, commits, contract: paths['--contract'], tests: paths['--red'] };
+	return { env, contract: paths['--contract'], tests: paths['--red'] };
 }
 
 export function red(args, context) {
-	const { env, commits, contract, tests } = redArguments(args);
+	const { env, contract, tests } = redArguments(args);
 	const run = createRun(context, { modes: '' });
 	const plan = readPlan(run);
 	const entry = plan.entries.find((item) => {
@@ -1606,16 +1613,12 @@ export function red(args, context) {
 	const lock = `${RUNS}/red-lock_${env}.md`;
 	return withMutex(run, () => {
 		if (has(run, lock)) throw new Refusal(`${lock} already exists: the red commit of this entry is made`);
-		const locked = () => {
-			write(run, lock, tests.map((path) => `${path}\n`).join(''));
-			return `locked ${tests.join(', ')} in ${lock}`;
-		};
-		if (!commits) return `commits are off: nothing committed\n${locked()}`;
 		const result = commitPaths(run, paths, subject(entry, 'red'));
 		if (result.error) throw new Refusal(`the red commit was rejected; fix it and call red again:\n${result.error}`);
 		if (!result.sha) throw new Refusal('nothing to commit: none of the listed paths changed');
 		ops(run, 'batch:red');
-		return `batch red ${result.sha}\n${locked()}`;
+		write(run, lock, tests.map((path) => `${path}\n`).join(''));
+		return `batch red ${result.sha}\nlocked ${tests.join(', ')} in ${lock}`;
 	});
 }
 

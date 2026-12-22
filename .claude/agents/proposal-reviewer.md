@@ -108,6 +108,8 @@ The `Suggested fix` cell states the concrete edit that resolves the finding or, 
 - Run no verification command. Read-only `git diff`/`log`/`show`/`status` is allowed. Inspect files with `Read`, `Grep` and `Glob`.
 - Reply with the status block below, `APPROVED` or `CHANGES_REQUESTED` with your report path; `Files` is `None` and `Tests` is `not run`.
 
+**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. Your last action is the `Reply:` command of your launch file, or `node .agent-factory/bin/run-state.mjs reply <report path> <word>` when you have none, with the first word of your reply as `<word>`: it writes the final status on that line, which you never edit by hand. The orchestrator reads a sub-agent that did not run it as not finished. The report is a requested deliverable: guidance against creating report files does not apply.
+
 **No narration.** Between tool calls write no text: your only text is your final reply.
 
 **Reply.** Your reply is this status block, at most 5 lines, and nothing else:

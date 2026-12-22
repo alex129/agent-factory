@@ -91,4 +91,6 @@ The `Suggested fix` cell states the concrete edit that resolves the finding or, 
 {{project-unless:graph}} - Run no verification command. Read-only `git diff`/`log`/`show`/`status` is allowed. Inspect files with `Read`, `Grep` and `Glob`.
 - Reply with the status block below, `APPROVED` or `CHANGES_REQUESTED` with your report path; `Files` is `None` and `Tests` is `not run`.
 
+{{include:status-line}}
+
 {{include:status-block}}
