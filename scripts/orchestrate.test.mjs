@@ -1399,3 +1399,159 @@ describe('next: what a later step reads', () => {
 		assert.match(text, /^## Way back\n\nRevert the commit\.$/m);
 	});
 });
+
+const SUMMARY_FILE = '.agent-runs/summary_none.md';
+const DELIVER_ANSWER = '.agent-runs/answer_deliver.md';
+
+const writeSummary = (run) => write(run.root, SUMMARY_FILE, '## Summary\n**What:** order total\n');
+
+const launchNamesOf = (result) => launchesOf(result.stdout).map((launch) => launch.name);
+
+const launchesRecorded = (run, pattern) => metricsOf(run).filter((line) => pattern.test(line));
+
+function delivering({ run }) {
+	writeSummary(run);
+	return { run, launch: launchOf(okNext(run), 'deliverer') };
+}
+
+function delivered(word = 'done', options) {
+	const { run, launch } = delivering(reviewed([], options));
+	submit(run, launch, `Status: ${word}\n\n## Delivery\n`);
+	return { run, result: okNext(run) };
+}
+
+function requestChange(run, file = PRODUCTION) {
+	write(run.root, DELIVER_ANSWER, '- apply the tax\n');
+	const launch = launchOf(okNext(run), 'developer');
+	write(run.root, file, 'export const total = 2;\n');
+	submit(run, launch, fixReport());
+	return { launch, verification: okNext(run) };
+}
+
+function assertRoundToTheEnd(run) {
+	const { launch, verification } = requestChange(run);
+	assert.equal(launch.name, 'handback1');
+	assert.deepEqual(launchNamesOf(verification), ['verify_run2_backend']);
+	verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+
+	const review = okNext(run);
+	assert.deepEqual(rolesOf(review.stdout), ['reviewer']);
+	submit(run, launchOf(review, 'reviewer'), reviewReport());
+
+	const summary = okNext(run);
+	assert.match(summary.stdout, /^FRAGMENT summary$/m);
+	assert.deepEqual(rolesOf(summary.stdout), []);
+	writeSummary(run);
+
+	const delivery = okNext(run);
+	assert.deepEqual(launchNamesOf(delivery), ['deliver-r2']);
+	submit(run, launchOf(delivery, 'deliverer'), 'Status: done\n\n## Delivery\n');
+
+	const last = okNext(run);
+	assert.match(last.stdout, /^FRAGMENT pr-events$/m);
+	assert.doesNotMatch(last.stdout, /^FRAGMENT summary$/m);
+	assert.deepEqual(rolesOf(last.stdout), []);
+	assert.equal(launchesRecorded(run, /^launch verify_run/).length, 2);
+}
+
+describe('next: a change requested after approval', () => {
+	test('should carry the change to a second delivery when the answer file follows a done delivery', () => {
+		const { run } = delivered('done');
+
+		assertRoundToTheEnd(run);
+	});
+
+	test('should carry the change to a second delivery when the deliverer handed back a failure', () => {
+		const { run } = delivered('blocked');
+
+		assertRoundToTheEnd(run);
+	});
+
+	test('should print the last step when a done delivery has no answer file', () => {
+		const { result } = delivered('done');
+
+		assert.match(result.stdout, /^Step: done — /m);
+		assert.doesNotMatch(result.stdout, /^Then: /m);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+
+	test('should launch one verification for the end check and number the fix round after it when the code is unverified', () => {
+		const { run } = reviewed([]);
+		write(run.root, PRODUCTION, 'export const total = 3;\n');
+		writeSummary(run);
+		const check = okNext(run);
+		assert.deepEqual(launchNamesOf(check), ['verify_run2_backend']);
+		verifyReport(run, launchOf(check, 'verify-runner'), 'PASS');
+
+		const delivery = okNext(run);
+		assert.deepEqual(launchNamesOf(delivery), ['deliver']);
+		submit(run, launchOf(delivery, 'deliverer'), 'Status: done\n\n## Delivery\n');
+		const last = okNext(run);
+		const { verification } = requestChange(run);
+
+		assert.deepEqual(rolesOf(last.stdout), []);
+		assert.deepEqual(launchNamesOf(verification), ['verify_run3_backend']);
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+		assert.deepEqual(rolesOf(okNext(run).stdout), ['reviewer']);
+		assert.equal(launchesRecorded(run, /^launch verify_run/).length, 3);
+	});
+
+	test('should relaunch the deliverer with no fix round when the answer after a done delivery is Relaunch', () => {
+		const { run } = delivered('done');
+		write(run.root, DELIVER_ANSWER, 'Relaunch\n');
+
+		const result = okNext(run);
+
+		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+		assert.deepEqual(launchesRecorded(run, /^(launch handback|fixRounds )/), []);
+	});
+
+	test('should relaunch the deliverer with no fix round when the answer after a blocked delivery is Relaunch', () => {
+		const { run } = delivered('blocked');
+		write(run.root, DELIVER_ANSWER, 'Relaunch\n');
+
+		const result = okNext(run);
+
+		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+		assert.deepEqual(launchesRecorded(run, /^(launch handback|fixRounds )/), []);
+	});
+
+	test('should remove a leftover answer file when the deliverer is first launched', () => {
+		const { run } = reviewed([]);
+		write(run.root, DELIVER_ANSWER, '- a change of an earlier run\n');
+
+		const { launch } = delivering({ run });
+		const leftover = existsSync(join(run.root, DELIVER_ANSWER));
+		submit(run, launch, 'Status: done\n\n## Delivery\n');
+		const result = okNext(run);
+
+		assert.equal(leftover, false);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+
+	test('should deliver again with no re-review when the change lies only in excluded review paths', () => {
+		const excluded = 'apps/api/src/orders/notes/total.md';
+		const { run } = delivered('done', {
+			binding: (binding) => {
+				binding.ci.review_excluded_paths = ['apps/api/src/orders/notes/**'];
+			},
+		});
+		const { verification } = requestChange(run, excluded);
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+
+		const result = okNext(run);
+
+		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+	});
+
+	test('should deliver the stopped block when the review does not converge', () => {
+		const { run } = changesRequested();
+		write(run.root, '.agent-runs/fixlist_r1.md', '');
+		okNext(run);
+		writeSummary(run);
+
+		const result = okNext(run);
+
+		assert.deepEqual(launchNamesOf(result), ['deliver']);
+	});
+});
