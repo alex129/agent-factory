@@ -49,8 +49,8 @@ environments:
     skills: []
     test_command: pnpm test
     checks:
-      - node bin/agent-factory.mjs build
-      - node bin/agent-factory.mjs check
+      - pnpm harness:build
+      - pnpm harness:check
       - pnpm test
       - pnpm fixture:build
     batch:
@@ -84,8 +84,8 @@ tests:
   verification:
     package_typecheck: node --check <file>
     dist_packages: []
-    harness_build: node bin/agent-factory.mjs build
-    harness_check: node bin/agent-factory.mjs check
+    harness_build: pnpm harness:build
+    harness_check: pnpm harness:check
     harness_test: pnpm test
     harness: '{{project:tests.verification.harness_build}} && {{project:tests.verification.harness_check}} && {{project:tests.verification.harness_test}}'
 

@@ -47,15 +47,15 @@
 			],
 			"unit_projects": [],
 			"checks": [
-				"node bin/agent-factory.mjs build",
-				"node bin/agent-factory.mjs check",
+				"pnpm harness:build",
+				"pnpm harness:check",
 				"pnpm test",
 				"pnpm fixture:build"
 			]
 		}
 	],
 	"harness_checks": [
-		"node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test",
+		"pnpm harness:build && pnpm harness:check && pnpm test",
 		"pnpm biome lint harness scripts"
 	],
 	"tests": {

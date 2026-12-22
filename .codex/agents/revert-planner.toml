@@ -99,7 +99,7 @@ The `### Rollback` section is written in English, ready to paste: the orchestrat
 - ❌ Write or edit any file other than `.agent-runs/revert_{change}.md`
 - ❌ Edit code, migrations, the schema, tests, docs, skills, `harness/**` or a routine
 - ❌ Run verification commands (tests, typecheck, linters, builds)
-- ❌ Run `node bin/agent-factory.mjs build`
+- ❌ Run `pnpm harness:build`
 - ❌ Ask the user or the orchestrator a question — decide with evidence, or take the highest plausible level and say why
 - ❌ Block, gate or recommend holding the merge, or propose a fix round — the assessment is informative
 - ❌ Assess folders that are not in the orchestrator's lists — migrations that reached the branch by merging the base are not part of this pull request

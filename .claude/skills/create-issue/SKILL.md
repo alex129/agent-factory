@@ -118,7 +118,7 @@ Convention changes: <path>[, <path>]   (only when a task edits a protected path:
 
 ### Verify
 - <commands that prove it, e.g. the quick checks of the environment's row of Environment Config>
-- <for a harness change, `node bin/agent-factory.mjs build && node bin/agent-factory.mjs check && pnpm test`>
+- <for a harness change, `pnpm harness:build && pnpm harness:check && pnpm test`>
 
 ### Evidence
 - <searches the design rests on>
