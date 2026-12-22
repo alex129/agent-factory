@@ -1,10 +1,11 @@
 // biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { checkRun, REPLY_WORDS, main as runState } from './lib/run-state-ops.mjs';
 import { HARNESS_ENVIRONMENT_ID, HARNESS_ENVIRONMENT_PATHS, loadProjectBinding } from './project-binding.mjs';
 
@@ -18,6 +19,7 @@ const MUTEX_TIMEOUT_MS = 30_000;
 const MUTEX_RETRY_MS = 200;
 const ENGINE = 'node .agent-factory/bin/orchestrate.mjs';
 const RISKS = ['normal', 'high'];
+const REJECTED = 'The previous report was rejected: ';
 const HARNESS_TESTS = '**/*.test.mjs';
 const PLAN_BLOCK = /^```json plan\n([\s\S]*?)\n```/m;
 const BLAST_HEADING = '## Location knowledge (step 7.8)';
@@ -33,10 +35,11 @@ class Halt {
 }
 
 class Stop {
-	constructor(reason, end, fragments = []) {
+	constructor(reason, end, fragments = [], failed = null) {
 		this.reason = reason;
 		this.end = end;
 		this.fragments = fragments;
+		this.failed = failed;
 	}
 }
 
@@ -189,13 +192,13 @@ function readPlan(run) {
 }
 
 function fragment(run, name) {
-	const file = join(run.modes, 'orchestrator', 'steps', `${name}.md`);
+	const file = resolve(run.cwd, run.modes, 'orchestrator', 'steps', `${name}.md`);
 	if (!existsSync(file)) throw new Refusal(`step fragment ${file} is missing: run next with --modes <dir>`);
 	return readFileSync(file, 'utf8').replace(/\s+$/, '');
 }
 
 function template(run, name, values) {
-	const file = join(run.modes, 'orchestrator', 'launch', `${name}.md`);
+	const file = resolve(run.cwd, run.modes, 'orchestrator', 'launch', `${name}.md`);
 	if (!existsSync(file)) throw new Refusal(`launch template ${file} is missing: run next with --modes <dir>`);
 	return Object.entries(values).reduce((text, [key, value]) => text.split(`<<${key}>>`).join(value), readFileSync(file, 'utf8'));
 }
@@ -237,18 +240,27 @@ function adoptResumedReport(run, name, report) {
 	ops(run, 'reply', report, word, '--record', METRICS);
 }
 
-function status(run, name, report) {
-	adoptResumedReport(run, name, report);
+function replyOf(run, name, report) {
 	const lines = record(run).split('\n');
 	const launched = lines.findLastIndex((line) => line.startsWith(`launch ${name} `));
-	if (launched === -1 || !has(run, report)) return 'absent';
+	if (launched === -1) return undefined;
 	const prefix = `reply ${report} `;
-	const word = lines
+	return lines
 		.slice(launched + 1)
 		.findLast((line) => line.startsWith(prefix))
 		?.slice(prefix.length);
+}
+
+function status(run, name, report) {
+	adoptResumedReport(run, name, report);
+	if (!has(run, report)) return 'absent';
+	const word = replyOf(run, name, report);
 	return word === 'done' || word === 'blocked' ? word : 'absent';
 }
+
+const modifiedAt = (run, path) => statSync(join(run.cwd, path), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+
+const spent = (run, { name, report }) => replyOf(run, name, report) !== undefined || modifiedAt(run, report) > modifiedAt(run, launchFile(name));
 
 function attempts(run, name) {
 	const lines = record(run).matchAll(new RegExp(`^launch ${name} (\\d+)$`, 'gm'));
@@ -262,20 +274,31 @@ function recordLaunch(run, name, attempt) {
 }
 
 function failedAgain(launch) {
-	return new Stop(`sub-agent failed again: ${launch.name} left no report after one relaunch`, 'early');
+	return new Stop(`sub-agent failed again: ${launch.name} left no report after one relaunch`, 'early', [], launch.name);
+}
+
+function recordFailure(run, stop) {
+	if (stop.failed && run.recordFile === undefined) once(run, new RegExp(`^failed ${stop.failed}$`, 'm'), `failed:${stop.failed}`);
+}
+
+function withKeptRejection(run, name, text) {
+	const kept = read(run, launchFile(name))
+		.split('\n')
+		.find((line) => line.startsWith(REJECTED));
+	return kept === undefined || text.includes(REJECTED) ? text : `${text}\n${kept}`;
 }
 
 function prepare(run, launch) {
-	const attempt = attempts(run, launch.name) + 1;
-	if (attempt > 2) throw failedAgain(launch);
-	const text = launch.text();
-	if (attempt === 1) {
+	const last = attempts(run, launch.name);
+	const repeated = last > 0 && !spent(run, launch);
+	const text = launch.text().replace(/\n+$/, '');
+	if (last === 0) {
 		remove(run, launch.report);
 		for (const path of launch.stale ?? []) remove(run, path);
 	}
 	const reply = `Reply: node .agent-factory/bin/run-state.mjs reply ${launch.report} <word> --record ${run.recordFile ?? METRICS}`;
-	write(run, launchFile(launch.name), `${text.replace(/\n+$/, '')}\n${reply}\n`);
-	recordLaunch(run, launch.name, attempt);
+	write(run, launchFile(launch.name), `${repeated ? withKeptRejection(run, launch.name, text) : text}\n${reply}\n`);
+	if (!repeated) recordLaunch(run, launch.name, last + 1);
 	return { role: launch.role, file: launchFile(launch.name), name: launch.name };
 }
 
@@ -287,7 +310,7 @@ function launchMissing(run, step, launches, extra = {}) {
 		return status(run, launch.name, launch.report) === 'absent';
 	});
 	if (missing.length === 0) return;
-	const exhausted = missing.find((launch) => attempts(run, launch.name) >= 2);
+	const exhausted = missing.find((launch) => attempts(run, launch.name) >= 2 && spent(run, launch));
 	if (exhausted) throw failedAgain(exhausted);
 	halt(run, { ...step, ...extra, launches: missing.map((launch) => prepare(run, launch)) });
 }
@@ -317,9 +340,8 @@ function register(run, kind, text) {
 	const prefix = { decision: 'd', followup: 'f', doubt: 'q' }[kind];
 	const files = runFiles(run, new RegExp(`^entry_${prefix}\\d+\\.md$`));
 	if (files.some((file) => read(run, file).trim() === text)) return;
-	const id = `${prefix}${Math.max(0, ...files.map((file) => Number(file.match(/(\d+)\.md$/)[1]))) + 1}`;
-	write(run, `${RUNS}/entry_${id}.md`, `${text}\n`);
-	ops(run, `${kind}:${id}`);
+	const result = runState(['entry', kind], { cwd: run.cwd, now: run.now, input: text });
+	if (result.code !== 0) throw new Refusal(`run-state entry ${kind}: ${result.stderr.trim()}`);
 }
 
 function openDoubts(run) {
@@ -366,11 +388,9 @@ function commitPaths(run, paths, message, env) {
 
 const subject = (entry, batch) => `${entry.type}(${entry.scope}): ${entry.summary} — ${batch} (${entry.id})`;
 
-function dirtyFiles(run, envs) {
+function dirtyFiles(run, envs, held) {
 	const status = git(run, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all').stdout;
-	return outsideRuns(status.split('\0').map((line) => line.slice(3))).filter(
-		(file) => owns(run, envs, file) || environmentOfFile(run, file) === undefined,
-	);
+	return outsideRuns(status.split('\0').map((line) => line.slice(3))).filter((file) => owns(run, envs, file) || !owns(run, held, file));
 }
 
 function launchCommits(run, env, messages) {
@@ -388,9 +408,14 @@ function launchCommits(run, env, messages) {
 		.map(([, ...files]) => files);
 }
 
-function commitPoint(run, { env, envs, entry, batch, phase, name }) {
+function registerCrossing(run, { env, envs, entry, batch }, files) {
+	const foreign = files.filter((file) => environmentOfFile(run, file) !== undefined && !owns(run, envs, file));
+	if (foreign.length > 0) register(run, 'decision', `${subject(entry, batch)} [${env}] holds files of another environment: ${foreign.join(', ')}`);
+}
+
+function commitPoint(run, { env, envs, held, entry, batch, phase, name }) {
 	if (resumed(run) && launchCommits(run, env, [subject(entry, batch)]).length > 0) return;
-	const files = dirtyFiles(run, envs);
+	const files = dirtyFiles(run, envs, held);
 	const result = withMutex(run, () => {
 		const committed = commitPaths(run, files, subject(entry, batch), env);
 		if (committed.sha) ops(run, `batch:${phase}`);
@@ -404,6 +429,7 @@ function commitPoint(run, { env, envs, entry, batch, phase, name }) {
 			notes: [result.error],
 		});
 	if (result.sha === null) return;
+	registerCrossing(run, { env, envs, entry, batch }, files);
 	if (!run.noPr) run.pushes.push(`git push -u origin ${gitText(run, 'rev-parse', '--abbrev-ref', 'HEAD')}`);
 }
 
@@ -490,7 +516,11 @@ function launchTogether(run, step, slots) {
 }
 
 function developers(run, step, slots, acceptResult) {
-	return turnsOf(run, slots).flatMap((turn) => launchTogether(run, step, turn).flatMap(acceptResult));
+	return turnsOf(run, slots).flatMap((turn) =>
+		launchTogether(run, step, turn).flatMap((result, _, together) =>
+			acceptResult({ ...result, others: together.filter((other) => other !== result) }),
+		),
+	);
 }
 
 const list = (title, items) => (items.length === 0 ? [] : [`${title}:`, ...items.map((item) => `- ${item}`)]);
@@ -567,7 +597,8 @@ function acceptDeveloper(run, result, { entry, batch, phase }) {
 	const { env, plan, owned = [env] } = result.slot;
 	run.reports.push(...result.reports.filter((path) => has(run, path)));
 	if (result.fresh) {
-		commitPoint(run, { env, envs: owned, entry, batch, phase, name: result.name });
+		const held = result.others.filter((other) => !accepted(run, other.name)).flatMap((other) => other.slot.owned ?? [other.slot.env]);
+		commitPoint(run, { env, envs: owned, held, entry, batch, phase, name: result.name });
 		if (plan) remove(run, `${RUNS}/red-lock_${env}.md`);
 		accept(run, result.name);
 	}
@@ -960,7 +991,7 @@ function reviewerText(run, { name, report, envs, diffPaths, base, round, rejecte
 		...claimsBlock(run),
 		...rereview,
 		...list('Known gaps', gaps),
-		...(rejected ? [`The previous report was rejected: ${rejected}`] : []),
+		...(rejected ? [`${REJECTED}${rejected}`] : []),
 		...skillsOf(run, envs),
 	].join('\n');
 }
@@ -1022,7 +1053,7 @@ function panelLaunches(run, change, round, base, rejected) {
 					...resultsBlock(run),
 					...specBlock(run, change),
 					...claimsBlock(run),
-					...(rejected[path] ? [`The previous report was rejected: ${rejected[path]}`] : []),
+					...(rejected[path] ? [`${REJECTED}${rejected[path]}`] : []),
 				].join('\n'),
 		});
 	}
@@ -1074,7 +1105,7 @@ function panelRound(run, change, round, base) {
 		if (checked.status === 0) break;
 		const culprit = launches.find((launch) => checked.stderr.includes(launch.report));
 		if (culprit === undefined || rejected[culprit.report]) throw new Refusal(checked.stderr.trim());
-		rejected[culprit.report] = checked.stderr.trim();
+		rejected[culprit.report] = checked.stderr.trim().replace(/\s*\n\s*/g, ' ');
 		remove(run, culprit.report);
 	}
 	const needed = checked.stdout.match(/^Needs verification: (.*)$/m)?.[1] ?? 'none';
@@ -1587,6 +1618,7 @@ function deliverStopped(run, state, error) {
 			if (run.noPr) return block(run, { id: 'done', title: `stopped: ${stopped.stop}; present ${RESULT}`, last: true });
 			deliver(run, stopped);
 		} catch (failure) {
+			if (failure instanceof Stop) recordFailure(run, failure);
 			if (!(failure instanceof Stop) || stopped.delivery === turn) throw failure;
 			Object.assign(stopped, { end: failure.end, stop: failure.reason });
 			({ fragments } = failure);
@@ -1629,6 +1661,7 @@ function walk(run) {
 	} catch (error) {
 		if (!(error instanceof Stop)) throw error;
 		run.round = state.round;
+		recordFailure(run, error);
 		return deliverStopped(run, state, error);
 	}
 }
@@ -1697,8 +1730,9 @@ export function panel(args, context) {
 		return block(run, { id: 'verdict', title: `round ${number} is consolidated`, notes: describeVerdict(run, change, number), last: true });
 	} catch (error) {
 		if (error instanceof Halt) return error.block;
-		if (error instanceof Stop) return block(run, { id: 'stopped', title: error.reason, last: true });
-		throw error;
+		if (!(error instanceof Stop)) throw error;
+		recordFailure(run, error);
+		return block(run, { id: 'stopped', title: error.reason, last: true });
 	}
 }
 
@@ -1757,7 +1791,7 @@ export function main(argv, context) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	const { code, stdout, stderr } = main(process.argv.slice(2), { cwd: process.cwd(), now: () => new Date() });
+	const { code, stdout, stderr } = main(process.argv.slice(2), { cwd: repositoryRoot(process.cwd()), now: () => new Date() });
 	if (stdout) process.stdout.write(stdout);
 	if (stderr) process.stderr.write(stderr);
 	process.exitCode = code;

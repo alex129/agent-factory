@@ -2,7 +2,32 @@ import { createRequire as __createRequire } from 'node:module';
 const require = __createRequire(import.meta.url);
 
 // scripts/run-state.mjs
+import { readFileSync as readFileSync2 } from "node:fs";
 import { pathToFileURL } from "node:url";
+
+// hooks/lib/project-root.mjs
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+var GIT_ROOT_TIMEOUT_MS = 2e3;
+function gitTopLevel(cwd) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  try {
+    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ROOT_TIMEOUT_MS
+    }).trim();
+    return root || cwd;
+  } catch {
+    return cwd;
+  }
+}
+var isNonEmptyString = (value) => typeof value === "string" && value !== "";
+function repositoryRoot(cwd) {
+  return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
+}
 
 // scripts/lib/run-state-ops.mjs
 import { spawnSync } from "node:child_process";
@@ -19,7 +44,7 @@ import {
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve as resolve2, sep } from "node:path";
 
 // hooks/lib/shell-unwrap.mjs
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -290,7 +315,7 @@ function endRule(metricsText, reason) {
     return null;
   }
   if (reason !== "early") return `end ${reason} needs a "round N first|fix end" line in metrics_none.md: run the review panel first`;
-  if (!/^implement start /m.test(metricsText)) return null;
+  if (!/^implement start /m.test(metricsText) || /^failed /m.test(metricsText)) return null;
   if (latestCounter(metricsText, "verificationFailures") >= EARLY_FAILURES_MIN) return null;
   return 'end early after implement start needs verificationFailures of 2 or a "round N first|fix end" line in metrics_none.md';
 }
@@ -306,14 +331,6 @@ function headSha(cwd) {
 }
 function opLines(op, text, { now, cwd }) {
   if (op === "ci-handback") return [`ci handback ${stamp(now)}`];
-  const register = op.match(/^(decision|followup|doubt):(\w+)$/);
-  if (register) {
-    const [, kind, id] = register;
-    if (!new RegExp(`^${ENTRY_PREFIXES[kind]}\\d+$`).test(id)) throw new Refusal(`id "${id}" in op "${op}" must start with ${ENTRY_PREFIXES[kind]}`);
-    if (!existsSync(entryPath(cwd, id))) throw new Refusal(`entry file .agent-runs/entry_${id}.md is missing: write it before op "${op}"`);
-    if (registeredIds(text).includes(id)) throw new Refusal(`id "${id}" in op "${op}" is already registered`);
-    return [`${kind} ${id}`];
-  }
   const close = op.match(/^close:(\w+):(\w+)$/);
   if (close) {
     const [, id, reason] = close;
@@ -326,6 +343,8 @@ function opLines(op, text, { now, cwd }) {
   if (launch) return [`launch ${launch[1]} ${launch[2]}`];
   const acceptance = op.match(/^accept:([\w-]+)$/);
   if (acceptance) return [`accept ${acceptance[1]}`];
+  const failure = op.match(/^failed:([\w-]+)$/);
+  if (failure) return [`failed ${failure[1]}`];
   const batch = op.match(/^batch:([\w-]*)$/);
   if (batch) {
     if (!BATCH_PHASES.includes(batch[1])) throw new Refusal(`unknown batch phase "${batch[1]}" in op "${op}"`);
@@ -427,7 +446,7 @@ function worktreeTree(cwd) {
   try {
     const index = join(directory, "index");
     const source = git(cwd, ["rev-parse", "--git-path", "index"]);
-    if (source.status === 0 && existsSync(resolve(cwd, source.stdout.trim()))) copyFileSync(resolve(cwd, source.stdout.trim()), index);
+    if (source.status === 0 && existsSync(resolve2(cwd, source.stdout.trim()))) copyFileSync(resolve2(cwd, source.stdout.trim()), index);
     const env = { ...process.env, GIT_INDEX_FILE: index };
     const added = git(cwd, ["add", "-A"], env);
     const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".agent-runs"], env) : added;
@@ -472,7 +491,7 @@ function verifyAccept(args, { cwd }) {
   const version = readMetrics(cwd).match(/^harnessVersion (\S+)\s*$/m)?.[1];
   if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
   const root = realpathSync(cwd);
-  const target = relative(root, resolve(root, file)).split(sep).join("/");
+  const target = relative(root, resolve2(root, file)).split(sep).join("/");
   if (target === "" || target === ".." || target.startsWith("../") || isAbsolute(target)) {
     throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
   }
@@ -500,7 +519,7 @@ function verificationRule(text, cwd) {
   return red === void 0 ? null : `end approved needs a verified green: the latest gate verification of "${red[0]}" failed on the current code`;
 }
 function runFile(cwd, path, label) {
-  const file = relative(cwd, resolve(cwd, path)).split(sep).join("/");
+  const file = relative(cwd, resolve2(cwd, path)).split(sep).join("/");
   if (!file.startsWith(".agent-runs/") || !file.endsWith(".md") || !existsSync(join(cwd, file))) {
     throw new Refusal(`${label} "${path}" is not an existing .md file under .agent-runs/`);
   }
@@ -523,7 +542,44 @@ function reply(args, { cwd }) {
   }
   return { code: 0, stdout: "", stderr: "" };
 }
-function main(argv, { cwd, now }) {
+function entry(args, { cwd, input }) {
+  const [kind] = args;
+  if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind)) {
+    throw new Refusal("entry needs <decision|followup|doubt> and the text on stdin");
+  }
+  const prefix = ENTRY_PREFIXES[kind];
+  mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
+  const files = readdirSync(join(cwd, ".agent-runs")).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
+  const numbers = [...registeredIds(readMetrics(cwd)), ...files].filter((id2) => id2?.startsWith(prefix) && /^\d+$/.test(id2.slice(1))).map((id2) => Number(id2.slice(1)));
+  const id = `${prefix}${Math.max(0, ...numbers) + 1}`;
+  writeFileSync(entryPath(cwd, id), `${input.replace(/\n+$/, "")}
+`);
+  appendMetrics(cwd, `${kind} ${id}`);
+  return { code: 0, stdout: `${id}
+`, stderr: "" };
+}
+function unrecordedReply(cwd, launchName, report, word) {
+  const launch = readFileSync(join(cwd, ".agent-runs", `launch_${launchName}.md`), "utf8");
+  const declared = launch.match(/^Reply: .* reply (\S+) <word> --record (\S+)$/m);
+  if (declared?.[1] !== report) return null;
+  const record = declared[2];
+  const lines = existsSync(join(cwd, record)) ? readFileSync(join(cwd, record), "utf8").split("\n") : [];
+  const launched = lines.findLastIndex((line) => line.startsWith(`launch ${launchName} `));
+  if (lines.slice(launched + 1).includes(`reply ${report} ${word}`)) return null;
+  return `${record} holds no \`reply ${report} ${word}\` after the last launch of ${launchName}: run the \`Reply:\` command of .agent-runs/launch_${launchName}.md`;
+}
+function checkReply(args, { cwd }) {
+  const [path, word] = args;
+  if (args.length !== 2) throw new Refusal("check-reply needs <report path> <word>");
+  const report = relative(cwd, resolve2(cwd, path)).split(sep).join("/");
+  const directory = join(cwd, ".agent-runs");
+  const names = existsSync(directory) ? readdirSync(directory).map((name) => name.match(/^launch_(.+)\.md$/)?.[1]) : [];
+  const reasons = names.filter(Boolean).map((name) => unrecordedReply(cwd, name, report, word));
+  const reason = reasons.find(Boolean);
+  return reason ? { code: 2, stdout: "", stderr: `${reason}
+` } : { code: 0, stdout: "", stderr: "" };
+}
+function main(argv, { cwd, now, input }) {
   const result = (code, stderr = "") => ({ code, stdout: "", stderr: stderr && `${stderr}
 ` });
   try {
@@ -542,6 +598,8 @@ function main(argv, { cwd, now }) {
       return reason ? result(2, reason) : result(0);
     }
     if (argv[0] === "reply") return reply(argv.slice(1), { cwd });
+    if (argv[0] === "entry") return entry(argv.slice(1), { cwd, input });
+    if (argv[0] === "check-reply") return checkReply(argv.slice(1), { cwd });
     if (argv[0] === "verify") return verify(argv.slice(1), { cwd });
     if (argv[0] === "verify-accept") return verifyAccept(argv.slice(1), { cwd });
     const text = readMetrics(cwd);
@@ -558,7 +616,9 @@ function main(argv, { cwd, now }) {
 
 // scripts/run-state.mjs
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { code, stdout, stderr } = main(process.argv.slice(2), { cwd: process.cwd(), now: () => /* @__PURE__ */ new Date() });
+  const args = process.argv.slice(2);
+  const input = args[0] === "entry" ? readFileSync2(0, "utf8") : "";
+  const { code, stdout, stderr } = main(args, { cwd: repositoryRoot(process.cwd()), now: () => /* @__PURE__ */ new Date(), input });
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);
   process.exitCode = code;
@@ -567,8 +627,10 @@ export {
   REPLY_WORDS,
   applyOps,
   checkEnd,
+  checkReply,
   checkRun,
   endRule,
+  entry,
   init,
   main,
   reply,
