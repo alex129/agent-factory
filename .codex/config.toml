@@ -5,7 +5,7 @@ model_reasoning_effort = "high"
 max_depth = 1
 
 [agents.developer]
-description = "Develops one queue entry in one environment from the orchestrator's context digest in two launches: contract-red (the contract, then the red unit tests) and green-close (every green batch in order without editing the red files, then the close work); also does review fix rounds, and reports to .agent-runs/."
+description = "Develops one queue entry in one environment from the orchestrator's context digest in one cycle launch (the contract, then the red unit tests it commits, then every green batch in order without editing the red files, then the close work); also does review fix rounds, and reports to .agent-runs/."
 model = "gpt-5.6-terra"
 model_reasoning_effort = "high"
 config_file = "./agents/developer.toml"

@@ -23,7 +23,7 @@ The harness is generic. Everything specific to a project (paths, commands, track
 - **Plan before code.** `/explore` turns an idea into a plan, has an independent reviewer audit it and files a tracker issue with acceptance criteria.
 - **Test-first delivery.** `/task` runs a contract → red → green → close cycle per batch, then verification, a review panel and fix rounds, and opens the pull request.
 - **A review panel.** Correctness, conventions and tests per environment, a security reviewer, a design reviewer against the issue's design, and a finding verifier.
-- **Guard rails as hooks.** Read-only roles cannot write source, the developer cannot touch the red tests of its entry while the red-lock file lists them, cannot change the project conventions unless the issue's `Convention changes:` line grants it, nor the run record, and may run only scoped checks, and destructive shell commands are denied or need confirmation.
+- **Guard rails as hooks.** Read-only roles cannot write source, the developer cannot touch the red tests of its entry while the red-lock file lists them, cannot change the project conventions unless the issue's `Convention changes:` line grants it, nor the run record (beyond the reply line `run-state.mjs reply` appends), and may run only scoped checks, and destructive shell commands are denied or need confirmation.
 - **Two providers, one source.** The same roles, modes and skills are generated for Claude Code (`CLAUDE.md`, `.claude/`) and Codex (`AGENTS.md`, `.codex/`).
 - **Project binding.** One YAML file holds every project fact, validated at build time; a drift check keeps the generated files honest in CI.
 - **Convention templates.** Optional TypeScript conventions docs with Biome GritQL rules for backend, web, mobile and shared packages.
@@ -50,9 +50,9 @@ flowchart LR
 ```
 
 1. **`/explore <idea>`** researches the product, writes an exploration note with a plan, has the `proposal-reviewer` audit it, and ends in a tracker issue (or an epic of independent sub-issues) with the plan in its agent notes.
-2. **`/task <issue>`** starts the `orchestrator`. It detects the environments the issue touches, splits the work into batches and, per queue entry and environment, launches one `developer` twice. Launch 1 (`contract-red`) writes the contract (signatures, stubs) and the failing unit tests; the orchestrator commits it as `red`. Right before launch 2 the orchestrator writes `.agent-runs/red-lock_<env>.md` listing the red files; launch 2 (`green-close`, the same agent with its context) makes the red tests pass batch by batch without touching them and closes with integration, e2e and UI-evidence tests; the orchestrator deletes the lock file once it accepts the launch and commits it as `green`.
+2. **`/task <issue>`** starts the `orchestrator`, which walks the run with the step engine (`orchestrate.mjs next`): it prints each step, the launches and the commands. It detects the environments the issue touches, splits the work into batches and, per queue entry and environment, launches one `developer` in one `cycle`. The developer writes the contract (signatures, stubs) and the failing unit tests, commits them with `orchestrate.mjs red`, which locks the red files in `.agent-runs/red-lock_<env>.md`, then makes them pass batch by batch without touching them and closes with integration, e2e and UI-evidence tests; the engine deletes the lock file and commits the rest as `green`.
 3. A `verify-runner` runs the verification; the review panel reviews the whole block; fix rounds repeat until the panel approves, stalls or needs a decision.
-4. The `deliverer` commits, pushes, opens the pull request (ready for review when approved, a draft otherwise), follows CI and updates the tracker. `/task <issue> --no-pr` stops at the final result instead.
+4. The `deliverer` commits, pushes, opens the pull request (ready for review when approved, a draft otherwise), follows CI and updates the tracker. `/task <issue> --no-pr` stops at the final result instead: it commits locally at every commit point, no push or pull request.
 
 See [Concepts](docs/concepts.md) for the details.
 
@@ -89,7 +89,7 @@ Each role has a model tier and an effort in [`roles.yaml`](roles.yaml); [`provid
 | Role | Tier | Does | Cannot |
 |---|---|---|---|
 | `orchestrator` | orchestrator | Plans, delegates every change, runs the verification and the review panel, delivers | Edit or write files (no Edit/Write tools); write to the code roots from the shell |
-| `developer` | builder | Develops one queue entry in one environment: `contract-red` (the contract and the failing unit tests), then `green-close` (the green batches and the close tests), and the fix rounds | Edit, delete or move a file a red-lock file lists; run unscoped test, type-check or lint commands |
+| `developer` | builder | Develops one queue entry in one environment: one `cycle` (the contract and the failing unit tests, then the green batches and the close tests), and the fix rounds | Edit, delete or move a file a red-lock file lists; run unscoped test, type-check or lint commands |
 | `verify-runner` | light | Runs the verification commands and reports PASS/FAIL | Write outside `.agent-runs/` |
 | `reviewer` | prime | Reviews one environment's diff: correctness, conventions, tests | Write outside `.agent-runs/`; run verification commands |
 | `reviewer-security` | prime | Reviews the diff for tenant isolation, authorization, injection, secrets | Write outside `.agent-runs/`; run verification commands |
@@ -156,7 +156,7 @@ Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.
 | `agent-factory build` | Regenerates every output (the same as `node .agent-factory/bin/build.mjs`) |
 | `agent-factory check` | Fails on drift of the generated outputs, on a core that does not match `core.sha256`, on a truncated skill description and on project or toolchain terms in the generic text (the same as `node .agent-factory/bin/check.mjs`) |
 
-The project root is `git rev-parse --show-toplevel` of the working directory (the working directory itself outside a git repository). The scripts the agents and the hooks run are bundled entry points of `.agent-factory/bin/`: `build.mjs`, `check.mjs`, `ctx.mjs` (the context command), `run-metrics.mjs`, `review-consolidate.mjs`, `watch-run.mjs`, `otel-receiver.mjs`, `diff-size.mjs` and `run-state.mjs` (the run state file's writer).
+The project root is `git rev-parse --show-toplevel` of the working directory (the working directory itself outside a git repository). The scripts the agents and the hooks run are bundled entry points of `.agent-factory/bin/`: `build.mjs`, `check.mjs`, `ctx.mjs` (the context command), `run-metrics.mjs`, `review-consolidate.mjs`, `watch-run.mjs`, `otel-receiver.mjs`, `diff-size.mjs`, `run-state.mjs` (the run state file's writer) and `orchestrate.mjs` (the orchestrator's step engine: `next`, `red`, `panel`).
 
 ## Layout in a project
 

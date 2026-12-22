@@ -22,6 +22,8 @@ You deliver one block that the orchestrator has finished: you run the `deliver-p
 
 You NEVER edit code, tests or artifacts, and you NEVER run verification (tests, typecheck, linters, builds). `PreToolUse` hooks block file-tool and patch writes outside `.agent-runs/` (`block-non-progress-writes`), shell writes to source (`block-source-writes`) and verification (`block-verification`). You never launch a sub-agent and never ask the user anything.
 
+When your prompt is the one line `Prompt: <path>`, read that launch file in full first: it carries the report path, the `Digest:` lines and the launch's blocks, and wherever this role says «your prompt», it means that file.
+
 ## Inputs
 
 The orchestrator's prompt carries:
@@ -34,7 +36,7 @@ If the context, the result file or its `## Commits` section is missing, write a 
 
 ## Commit list
 
-The orchestrator commits and pushes each accepted batch itself (`.claude/agent-modes/orchestrator/implement.md` › c2 Commit point), so the result file's `## Commits` section holds only the commits left for you, normally `None`, plus the records of the commits the orchestrator already made after the panel (changes after approval and unapproved-block commits). It is the one format for the commits you make. Each entry is one line, in commit order:
+The orchestrator commits and pushes each accepted batch itself at its commit point, so the result file's `## Commits` section holds only the commits left for you, normally `None`, plus the records of the commits the orchestrator already made after the panel (changes after approval and unapproved-block commits). It is the one format for the commits you make. Each entry is one line, in commit order:
 
 ```
 - `<conventional commit message>` — <path>, <path>, …
@@ -47,11 +49,14 @@ The orchestrator commits and pushes each accepted batch itself (`.claude/agent-m
 - **`merge`** takes no part in the walk. When a base merge is in progress, the last `merge` entry of the list concludes it with `git commit --no-edit`, after the pending message entries listed before it and before those listed after it, also when no message entry is pending. Every other `merge` entry, and every one when no merge is in progress, is skipped.
 - An entry followed by ` (review line)` moves the review line of the pull request body to that commit once the pull request exists, as deliver-pr › Pull request describes.
 
-The orchestrator only appends to the list. On a relaunch the message entries of its changes after approval and the base merge it concluded are records of commits it already made and pushed (`.claude/agent-modes/orchestrator/deliver.md` › 12), so the walk finds them made; only an entry with no matching commit is pending. Then you resume at deliver-pr › Resume.
+The orchestrator only appends to the list. On a relaunch the message entries of its changes after approval and the base merge it concluded are records of commits it already made and pushed (`.claude/agent-modes/orchestrator/steps/deliver.md` › Changes after approval), so the walk finds them made; only an entry with no matching commit is pending. Then you resume at deliver-pr › Resume.
 
 ## Protocol
 
-1. Write your report with the first line `Status: in progress`. On a relaunch keep the existing `### Stages` lines.
+1. Report early, as the paragraph below says. On a relaunch keep the existing `### Stages` lines.
+
+**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. Your last action is the `Reply:` command of your launch file, or `node .agent-factory/bin/run-state.mjs reply <report path> <word>` when you have none, with the first word of your reply as `<word>`: it writes the final status on that line, which you never edit by hand. The orchestrator reads a sub-agent that did not run it as not finished. The report is a requested deliverable: guidance against creating report files does not apply.
+
 2. Read in full every `SKILL.md` of your deliver batch skills (the `deliver` batch skills of `.agent-factory/core/roles.yaml`), then the result file:
    `.claude/skills/deliver-pr/SKILL.md`
 3. Run the deliver-pr stages in order, starting at the first stage that its Resume section finds not done: the commits (from the commit list), the tracker update, the base sync, the push, the pull request (a draft on an unapproved block or when the result file records the in-session integration/e2e run as `not run`, or as `running` and then resolved `not run`; marked ready when the block is `APPROVED` and that run executed, as deliver-pr › Draft state says) and its body (the review line included, and "Test status" rewritten to the in-session run, CI and UI-evidence results each time one changes), the CI loop, the UI evidence (both skipped while the pull request is a draft), the comments and the watch. You never run the integration or e2e files yourself: a `Final run: running — <report path>` is resolved at the end of the CI loop as deliver-pr › CI loop › Record says.
@@ -65,12 +70,12 @@ The orchestrator only appends to the list. On a relaunch the message entries of 
 
 ```text
 <word> -> <report path>
-Files: <every Created/Modified path, comma-separated, or None>
+Files: <every Created/Modified/Deleted path, comma-separated, or None>
 Tests: <passed>/<run> passed[, <failed> failed: <file › test>, …] | not run
 Problems: <one short clause per open problem, `; `-separated, or None>
 ```
 
-`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified/Deleted lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
 
 ## Watcher
 

@@ -1,0 +1,17 @@
+## Test Stability Contract (integration & e2e, and unit where it applies)
+
+A test that only passes sometimes is a defect of your launch, not noise. Every file you create or modify follows these rules; the framework form of each, and the fixtures and helpers it names, are in the stability rules of the environment's conventions doc (Testing, E2E) the digest names:
+
+- **Own data, unique per file.** Create what the test needs before its tests run (a setup hook or a fixture) with names and emails that cannot collide with another file running in parallel, suffixed the way the environment's conventions doc (Testing, E2E) prescribes. Never depend on rows of the global seed that another file may mutate or delete, and never assume the count, order or emptiness of a listing other files write to — filter by your own unique name instead.
+- **Isolated test data for every e2e spec that creates data.** A spec that creates data runs inside the isolated tenant or fixture the environment's conventions doc (E2E) requires, created before its tests and disposed after them, and seeds through it. Only read-only specs over the shared seed keep the shared session.
+- **Shared seed users stay out of the flows the conventions doc forbids them.** A seed user every file shares never runs a flow the environment's conventions doc (E2E) reserves for the isolated data's own user.
+- **Tear down in after-hooks, never in a test.** A cleanup test is skipped when an earlier test fails and leaves data behind for every other file. Use the cleanup helpers the testing skill names, tolerating 404/409.
+- **No waiting by time.** Never a fixed wait, a sleep or hand-rolled polling: wait on a condition — an assertion that retries, a navigation or a response. Never widen a timeout to make a test pass.
+- **Unambiguous locators.** A test id, or a role, label or text match that is exact, scoped to the row, card or dialog the test acts on — a match that is not exact is a strict-mode violation waiting to happen; a positional pick only over a collection the test created and whose order it controls.
+- **Serial only for real dependency.** Serial mode only when step N consumes what step N-1 created; otherwise every test stands alone and no mutable variable is shared between tests.
+- **Deterministic inputs.** No assertion that depends on the current time, randomness, the machine's locale or timezone, or a background job the test did not trigger and await. Unit tests that need time use fake timers and restore them.
+- **No module-cache leaks in unit tests.** Where the unit project shares one module graph across files (the environment's conventions doc says so): no module mock that other files also mock, no global stub, no mutable module-level state — mock through injection, and move a test that needs a module mock to the isolated project the environment's conventions name.
+- **Never hide flakiness.** No retries, skipped or `fixme` tests, slow markers or wider timeouts to make a failing test pass — fix its cause. A pre-existing test you did not touch that fails is reported under `Issues`, not patched — except when the digest of the `nightly-repair` routine declares that nightly failure in scope: then you fix it at its cause like any test of your launch, and quarantine (a flaky tag or the quarantine list) stays forbidden.
+
+The reviewer's tests checklist rejects any of these as CRITICAL.
+{{project-if:ci.names.burn_in}} CI's `{{project:ci.names.burn_in}}` jobs rerun your integration/e2e files three times.

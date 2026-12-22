@@ -28,7 +28,7 @@ A role is one agent with one job, defined in [`roles/<role>.md`](../roles) and c
 | `deliverer` | Delivers the block: commits, pull request, CI loop, tracker |
 | `explore` | The read-only search agent the orchestrator uses for broad searches (on Claude Code, the built-in `Explore` agent; on Codex, a generated agent) |
 
-Agents never talk freely. Each sub-agent writes a report under `.agent-runs/` and replies with a short status block whose first line is `<word> -> <report path>` (for instance `done -> .agent-runs/dev_none_red.md`); the `require-report` hook rejects any other reply.
+Agents never talk freely. Each sub-agent writes a report under `.agent-runs/`, declares its reply word with `run-state.mjs reply <report path> <word>` (the `Reply:` line of its launch file adds the record the engine reads) and replies with a short status block whose first line is `<word> -> <report path>` (for instance `done -> .agent-runs/dev_none_red.md`); the `require-report` hook rejects any other reply.
 
 **Tiers and effort.** A role names a tier (`prime`, `orchestrator`, `builder`, `support`, `light`) and an effort (`swift`, `balanced`, `rigorous`). [`providers/claude.yaml`](../providers/claude.yaml) and [`providers/codex.yaml`](../providers/codex.yaml) map them to concrete models and effort values. Roles that share a tier move together when the mapping changes.
 
@@ -38,21 +38,22 @@ A long role is split into modes, loaded only when their phase starts. They live 
 
 | Role | Modes |
 |---|---|
-| `orchestrator` | `plan`, `implement`, `verify`, `review`, `panel`, `deliver` |
-| `developer` | `contract-red`, `green-close`, `fix`, `artifact`, `ui` |
+| `orchestrator` | `steps/` (the text the step engine prints) and `launch/` (the launch file templates) |
+| `developer` | `cycle`, `fix`, `artifact`, `ui`, `stability` |
+| `reviewer` | `accessibility` (UI environments) |
 | review roles | `delta` (re-review of a fix round) |
 
 ## The developer cycle
 
-Per queue entry and environment the orchestrator launches one `developer` twice. Developers of different environments run in parallel; never two in one environment.
+Per queue entry and environment the orchestrator launches one `developer` in one `cycle`. Developers of different environments run in parallel, those of environments whose paths overlap one after the other; never two in one environment. At each commit point the engine commits every changed, deleted and untracked file under the environment's paths or under no environment's paths, outside `.agent-runs/`, whatever the report lists. Each of these commits carries an `Agent-Environment: <env>` trailer in its message body.
 
-1. **`contract-red`.** The developer writes the contract (stubs, DI, routes, empty components), then the red unit tests, each failing for the right reason. The orchestrator commits it as `red` and keeps the red files its report lists.
-2. **`green-close`.** The orchestrator writes `.agent-runs/red-lock_<env>.md`, listing the red files, one path per line, and continues the same developer (it keeps its context). It makes every green batch of the entry pass in order, without editing, deleting or moving a red file, then writes the close tests (integration, e2e, UI evidence) when a close task is left. The orchestrator deletes the lock file after it accepts a `done` launch and commits the launch as `green`. A red test the developer disputes comes back as `blocked`; when the orchestrator upholds it, it removes that file from the lock and relaunches the developer.
-3. **Fix rounds** go to the same developer: the repro test first, then the fix. No lock file exists then.
+1. **Contract and red.** The developer writes the contract (stubs, DI, routes, empty components), then the red unit tests, each failing for the right reason, and runs `orchestrate.mjs red`, which commits them as `red` and writes `.agent-runs/red-lock_<env>.md`, listing the red files, one path per line. A `--no-pr` run commits locally at every commit point, with no push or pull request.
+2. **Green and close.** The same developer makes every green batch of the entry pass in order, without editing, deleting or moving a red file, then writes the close tests (integration, e2e, UI evidence) when there is close work. The engine deletes the lock file and commits the launch as `green`. A red test the developer disputes comes back as `blocked`; when the orchestrator upholds it, the file leaves the lock and the developer is relaunched.
+3. **Fix rounds** are `fix` launches: the repro test first, then the fix. No lock file exists then.
 
-The lock file is the guard: the `block-test-writes` hook blocks the developer's writes, deletes and moves of every file a `.agent-runs/red-lock_*.md` lists and its writes to the lock files themselves; with no lock file the hook blocks nothing. An entry exempt from the red phase has no lock file and runs `green-close` only, its commit named `contract`.
+The lock file is the guard: the `block-test-writes` hook blocks the developer's writes, deletes and moves of every file a `.agent-runs/red-lock_*.md` lists and its writes to the lock files themselves; with no lock file the hook blocks nothing. An entry exempt from the red phase has no lock file and starts at its first green step, its commit named `contract`.
 
-**Context cap.** The orchestrator continues a developer only while its context stays at or below 350,000 tokens (`run-metrics.mjs context`); above that it launches a fresh developer with a handover.
+**Context cap.** In fix rounds the orchestrator continues a developer only while its context stays at or below 350,000 tokens (`run-metrics.mjs context`); above that it launches a fresh developer with a handover.
 
 ## Process skills
 

@@ -27,6 +27,8 @@ Your assessment is **informative only**. It never blocks the merge, never stops 
 
 You NEVER write code, you NEVER ask the user or the orchestrator anything, and you NEVER run verification commands (tests, typecheck, linters, builds). `PreToolUse` hooks block file-tool and patch writes outside `.agent-runs/` (`block-non-progress-writes`), shell writes to source (`block-source-writes`) and verification (`block-verification`); of `.agent-runs/` you write only your report `.agent-runs/revert_{change}.md`.
 
+When your prompt is the one line `Prompt: <path>`, read that launch file in full first: it carries the report path, the `Digest:` lines and the launch's blocks, and wherever this role says «your prompt», it means that file.
+
 ## Inputs
 
 The orchestrator's prompt carries:
@@ -67,7 +69,7 @@ For a folder modified after merge, also read the base version (`git show <merge-
 5. **Write the report** to `.agent-runs/revert_{change}.md` using the format below.
 6. **Reply** with the status block below, `done` with `.agent-runs/revert_{change}.md`; `Files` is `None` and `Tests` is `not run`.
 
-**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The orchestrator reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
+**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. Your last action is the `Reply:` command of your launch file, or `node .agent-factory/bin/run-state.mjs reply <report path> <word>` when you have none, with the first word of your reply as `<word>`: it writes the final status on that line, which you never edit by hand. The orchestrator reads a sub-agent that did not run it as not finished. The report is a requested deliverable: guidance against creating report files does not apply.
 
 **No narration.** Between tool calls write no text: your only text is your final reply.
 
@@ -75,12 +77,12 @@ For a folder modified after merge, also read the base version (`git show <merge-
 
 ```text
 <word> -> <report path>
-Files: <every Created/Modified path, comma-separated, or None>
+Files: <every Created/Modified/Deleted path, comma-separated, or None>
 Tests: <passed>/<run> passed[, <failed> failed: <file › test>, …] | not run
 Problems: <one short clause per open problem, `; `-separated, or None>
 ```
 
-`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified/Deleted lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
 
 
 

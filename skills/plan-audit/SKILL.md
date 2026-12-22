@@ -7,7 +7,7 @@ description: "Use when the plan of an exploration note (`.agent-runs/exploration
 
 The orchestrator session runs this plan review over one exploration note, `.agent-runs/explorations/<slug>.md` (a working note, never committed), before its {{project:tracker.name}} issue is created: one reviewer pass, at most one artifact fix batch, and the verdict reported to the caller (step 5). The exploring session wrote the note; during this review the reviewer never edits it and the session applies no finding itself: the one fix batch (a developer `artifact batch`) does. The reviewer has no {{project:tracker.name}} tools, so it reviews the note before the issue exists.
 
-The review belongs to the planning flow only. Implementation (`/task`, `task-runner`) never runs it: `{{modes-dir}}/orchestrator/plan.md` › Explore before planning re-verifies the plan's facts against HEAD on its own.
+The review belongs to the planning flow only. Implementation (`/task`, `task-runner`) never runs it: `{{modes-dir}}/orchestrator/steps/plan.md` re-verifies the plan's facts against HEAD on its own.
 
 ## Contexts
 

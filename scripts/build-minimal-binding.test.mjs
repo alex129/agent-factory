@@ -228,10 +228,10 @@ describe('the code graph in the generated text', () => {
 		assert.ok(GRAPH_WORD.test(fileAt(files, '.claude/skills/setup/SKILL.md')));
 	});
 
-	test('should keep graphify explain in the reviewer and in the orchestrator plan mode when the binding has a graph section', async () => {
+	test('should keep graphify explain in the reviewer and in the orchestrator plan step when the binding has a graph section', async () => {
 		const files = generatedFiles(await projectWith(fullBinding()));
 		assert.ok(fileAt(files, '.claude/agents/reviewer.md').includes('graphify explain'));
-		assert.ok(fileAt(files, '.claude/agent-modes/orchestrator/plan.md').includes('graphify explain'));
+		assert.ok(fileAt(files, '.claude/agent-modes/orchestrator/steps/plan.md').includes('graphify explain'));
 	});
 
 	test('should keep the Graph section of the review core when the binding has a graph section', async () => {

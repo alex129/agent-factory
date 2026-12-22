@@ -10,6 +10,8 @@ You review the design fidelity of one block: whether what the evidence specs (th
 
 {{include:status-block}}
 
+When your prompt is the one line `Prompt: <path>`, read that launch file in full first: it carries the report path, the `Digest:` lines and the launch's blocks, and wherever this role says «your prompt», it means that file.
+
 ## Protocol
 
 1. Read the inputs as the core says. A prompt line `Group <k> of <n>` restricts the review to artboards 6(k−1)+1 to 6k of `index.md`, in index order, with their captures; without it the review covers the whole index. Your digest's `## Design reference` names the design pack's `index.md`: read it, and read the artboard PNGs it lists (and each artboard's `.dc.html` when the index lists one) with `Read`. When the digest has no `## Design reference`, or the index is unreadable, write your report naming the missing input and reply `blocked -> <report path>`.

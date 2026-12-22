@@ -75,7 +75,7 @@ Be conservative with CRITICAL: every CRITICAL must be unambiguously justified.
 - Missing test coverage of a behaviour the block owes, a test that cannot fail when it is that behaviour's only test, and a stability defect in a new or changed integration or e2e test.
 - A broken rule that a lint or CI check enforces (comments or JSDoc included).
 
-**WARNING** — a broken rule of the docs or skills the digest names that no lint or CI check enforces and no CRITICAL above covers (tokens, style, naming, a magic value with no business rule). It stays in the fix list and does not block the verdict; an approved warnings-only round is not re-reviewed (`review.md` › One loop). Also a slightly long method, a name that could be sharper, light duplication inside the new code, a reuse miss or an undeclared new symbol (`Duplication`), a TODO without owner, a hardening with no reachable exploit, a sibling left with the old pattern.
+**WARNING** — a broken rule of the docs or skills the digest names that no lint or CI check enforces and no CRITICAL above covers (tokens, style, naming, a magic value with no business rule). It stays in the fix list and does not block the verdict; an approved warnings-only round is not re-reviewed (the orchestrator's `steps/decide-findings.md` › One loop). Also a slightly long method, a name that could be sharper, light duplication inside the new code, a reuse miss or an undeclared new symbol (`Duplication`), a TODO without owner, a hardening with no reachable exploit, a sibling left with the old pattern.
 
 **Do not flag** subjective preferences, clear names you would have picked differently, formatter-handled formatting, or a pattern pervasive in the codebase — except that legacy code is never precedent for a domain design violation in new code. When unsure, do not flag.
 
@@ -103,7 +103,7 @@ The re-review rules live in a mode file of the review core. Read it in full only
 
 - A `--- PREVIOUS REVIEW ---` block (round 2 or later) — `.claude/agent-modes/review-core/delta.md`: which prior findings you re-emit, the fix diff you review and what counts outside it. In round 1 never read it.
 
-**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. As your last write to it, replace that line with `Status: ` plus the first word of your reply. The orchestrator reads a report whose first line is still `Status: in progress` as never written. The report is a requested deliverable: guidance against creating report files does not apply.
+**Report early.** Your first write is your report, at the path your prompt or role names, with the first line `Status: in progress`, kept first while you work. Your last action is the `Reply:` command of your launch file, or `node .agent-factory/bin/run-state.mjs reply <report path> <word>` when you have none, with the first word of your reply as `<word>`: it writes the final status on that line, which you never edit by hand. The orchestrator reads a sub-agent that did not run it as not finished. The report is a requested deliverable: guidance against creating report files does not apply.
 
 **No narration.** Between tool calls write no text: your only text is your final reply.
 
@@ -111,12 +111,14 @@ The re-review rules live in a mode file of the review core. Read it in full only
 
 ```text
 <word> -> <report path>
-Files: <every Created/Modified path, comma-separated, or None>
+Files: <every Created/Modified/Deleted path, comma-separated, or None>
 Tests: <passed>/<run> passed[, <failed> failed: <file › test>, …] | not run
 Problems: <one short clause per open problem, `; `-separated, or None>
 ```
 
-`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+`<word>` is the reply word your role body names. `Files` equals your report's Created/Modified/Deleted lists and never names a path under `.agent-runs/`: a role that writes only its report writes `None`. `Tests` counts the tests you ran in this batch; a role that runs none writes `not run`. `Problems` names each thing the orchestrator must act on (a blocker, a disputed test, a UI state that needs evidence, a `Handed on:` hit); a review finding is never a Problem, because the consolidation script reads findings from the report. The report on disk stays complete: the block never replaces it.
+
+When your prompt is the one line `Prompt: <path>`, read that launch file in full first: it carries the report path, the `Digest:` lines and the launch's blocks, and wherever this role says «your prompt», it means that file.
 
 ## Protocol
 

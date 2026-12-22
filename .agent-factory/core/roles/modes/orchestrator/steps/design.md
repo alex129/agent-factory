@@ -1,0 +1,8 @@
+# Design reference
+
+Read this when the issue has a `## Visual Reference`.
+
+- When the issue has a `## Visual Reference` (whatever its source), build the design pack at `.agent-runs/design_{change}/` now, through the adapter of its `Fuente` (`.agent-factory/core/README.md` › Design sources; for artifact each artboard's `.dc.html` and its PNG are downloaded with the Artifact tool's `paths` read, never Bash, curl or WebFetch, and nothing is rendered; a missing `project/X.png` is the stop «diseño no legible: falta `project/X.png` en el artifact; publícalo desde la sesión de diseño», with no other form tried): the PNGs, each artboard's `.dc.html` next to its PNG when the source has it, and `index.md`, which also lists the decided deviations of the Visual Reference's `Desviaciones decididas:` line; say where. The UI environment's digest points to its `index.md`.
+- A design you cannot read (a source with no adapter, a tool the provider lacks) is the stop «diseño no legible»: the run ends before implementing, in the final result; it is never a Decision that continues.
+- With a pack, the plan has one line per artboard × width, each assigned to a task; a shared component an artboard asks to look different changes in the same block, in its own batch before the screens that use it, and is no `what-change` Doubt (the reviewer checks its other consumers through the blast radius). Without `## Visual Reference` there is no pack.
+- With a `## Visual Reference` and a web or mobile environment, check now that the session's agent types include `design-reviewer`; if not, the run stops the same way before implementing (stop «sin design-reviewer»).

@@ -659,7 +659,7 @@ describe('selectGenericSources', () => {
 	test('should keep generic harness sources when the list also holds project files', () => {
 		const selected = selectGenericSources([
 			'roles/orchestrator.md',
-			'roles/modes/orchestrator/plan.md',
+			'roles/modes/orchestrator/steps/plan.md',
 			'skills/task/SKILL.md',
 			'harness/project.yaml',
 			'evals/fixture/package.json',
@@ -667,7 +667,7 @@ describe('selectGenericSources', () => {
 			'.claude/settings.json',
 			'CLAUDE.md',
 		]);
-		assert.deepEqual([...selected].sort(), ['roles/modes/orchestrator/plan.md', 'roles/orchestrator.md', 'skills/task/SKILL.md']);
+		assert.deepEqual([...selected].sort(), ['roles/modes/orchestrator/steps/plan.md', 'roles/orchestrator.md', 'skills/task/SKILL.md']);
 	});
 
 	test('should leave out the repository own agent skills when the list holds them', () => {

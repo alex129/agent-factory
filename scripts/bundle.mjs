@@ -13,6 +13,7 @@ const ENTRY_POINTS = [
 	'otel-receiver',
 	'diff-size',
 	'run-state',
+	'orchestrate',
 ].map((entry) => `${entry}.mjs`);
 const DATA_FILES = ['model-prices.json'];
 const SCRIPTS_DIR = 'scripts';

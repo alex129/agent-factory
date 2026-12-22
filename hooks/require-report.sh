@@ -11,7 +11,7 @@ MESSAGE=$(printf '%s' "$INPUT" | jq -r '.tool_input.message // empty' 2>/dev/nul
 BASE=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
 BASE="${BASE:-${CLAUDE_PROJECT_DIR:-$PWD}}"
 
-HINT='escribe el informe con Write en la ruta de tu prompt (primera línea `Status: <tu respuesta>`) y entrega solo el bloque de estado `<palabra> -> <ruta>`'
+HINT='escribe el informe con Write en la ruta de tu prompt, declara tu respuesta con el comando `Reply:` de tu fichero de lanzamiento (o, si no tienes ninguno, con `node .agent-factory/bin/run-state.mjs reply <informe> <palabra>`) y entrega solo el bloque de estado `<palabra> -> <ruta>`'
 
 reject() {
   echo "$1; $HINT" >&2

@@ -10,6 +10,8 @@ You review the whole block once, as an attacker would: a caller from another ten
 
 {{include:status-block}}
 
+When your prompt is the one line `Prompt: <path>`, read that launch file in full first: it carries the report path, the `Digest:` lines and the launch's blocks, and wherever this role says «your prompt», it means that file.
+
 ## Protocol
 
 1. Read the inputs as the core says, and read in full the security skill the `## Skills` of your prompt lists: it defines each category below for this project. When it lists none, reply `blocked -> <report path>` naming it.

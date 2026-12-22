@@ -78,7 +78,7 @@ The `orchestrator` creates the task branch, plans the batches, runs the test-fir
 
 | Flag | Effect |
 |---|---|
-| `--no-pr` | Stop at the final result: commits only when you ask, no push, no pull request |
+| `--no-pr` | Stop at the final result: commits locally at every commit point, no push or pull request |
 | `--all` | On an epic of independent sub-issues, implement the whole epic in one block and one pull request instead of listing the sub-issues |
 
 ## Running locally

@@ -36,7 +36,7 @@ import {
 	PROJECT_BLOCK_RENDERERS,
 } from './build.mjs';
 import { bundleEntryPoints } from './bundle.mjs';
-import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
+import { createProjectWithoutCore, FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 let bundledRunState;
@@ -4530,6 +4530,7 @@ test('block-convention-writes should block a write to the run record and a Bash 
 			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
 			assert.equal(result.code, BLOCK, command);
 			assert.match(result.stderr, /^Blocked:/, command);
+			assert.match(result.stderr, /the `reply` op of run-state\.mjs write the run record/, command);
 		}
 	});
 });
@@ -4648,6 +4649,83 @@ test('block-convention-writes should allow a Bash command that only names run-st
 			assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash(command) }).code, ALLOW, command);
 		}
 	});
+});
+
+const ORCHESTRATE = 'node .agent-factory/bin/orchestrate.mjs';
+
+test('block-convention-writes should allow the developer to run the red op of orchestrate.mjs', () => {
+	withConventionProject(undefined, (project) => {
+		const command = `${ORCHESTRATE} red backend --contract apps/api/src/x.ts --red apps/api/src/x.test.ts`;
+		assert.equal(runConventionWrites(project, { tool_name: 'Bash', ...bash(command) }).code, ALLOW, command);
+	});
+});
+
+test('block-convention-writes should block every other orchestrate.mjs subcommand of the developer', () => {
+	withConventionProject(undefined, (project) => {
+		for (const command of [
+			`${ORCHESTRATE} next --modes .claude/agent-modes`,
+			`${ORCHESTRATE} panel --change none --round 1 --base HEAD`,
+			`cd apps && ${ORCHESTRATE} next`,
+		]) {
+			const result = runConventionWrites(project, { tool_name: 'Bash', ...bash(command) });
+			assert.equal(result.code, BLOCK, command);
+			assert.match(result.stderr, /^Blocked:/, command);
+		}
+	});
+});
+
+test('should let the reply op of run-state.mjs through the hooks of each role when the role declares its reply', () => {
+	const command = 'node .agent-factory/bin/run-state.mjs reply .agent-runs/x.md done --record .agent-runs/metrics_none.md';
+	withRunRecordProject({ record: 'current' }, (project) => {
+		const env = { ...process.env, CLAUDE_PROJECT_DIR: project.root };
+		for (const role of ['developer', 'reviewer', 'verify-runner', 'deliverer']) {
+			const hooks = frontmatterHookCommands(builtAgent(repoRoot, role));
+			assert.ok(hooks.length > 0, `${role} has no hook`);
+			for (const hook of hooks) {
+				const name = hook.split('/').at(-1);
+				const result = runHook(name, { cwd: project.root, tool_name: 'Bash', ...bash(command) }, env);
+				assert.equal(result.code, ALLOW, `${role}: ${name}: ${result.stderr}`);
+			}
+		}
+	});
+});
+
+test('block-test-writes should block the red files and the lock after the red op of orchestrate.mjs', () => {
+	const root = createProjectWithoutCore();
+	fixtureRoots.push(root);
+	for (const args of [
+		['config', 'user.email', 'test@example.com'],
+		['config', 'user.name', 'Test'],
+		['config', 'commit.gpgsign', 'false'],
+		['add', '-A'],
+		['commit', '--quiet', '-m', 'base'],
+	])
+		assert.equal(spawnSync('git', args, { cwd: root }).status, 0, args.join(' '));
+	const production = 'apps/api/src/orders/total.ts';
+	const redFile = 'apps/api/src/orders/total.test.ts';
+	mkdirSync(join(root, 'apps', 'api', 'src', 'orders'), { recursive: true });
+	mkdirSync(join(root, '.agent-runs'), { recursive: true });
+	for (const file of [production, redFile]) writeFileSync(join(root, file), 'export const value = 1;\n');
+	const entry = { env: 'backend', exempt: false, red: ['total'], green: [{ tasks: ['total'], risk: 'normal' }], close: [], ui: false };
+	const plan = {
+		issue: 'EVAL-1',
+		size: 'S',
+		environments: ['backend'],
+		entries: [{ id: 'EVAL-1', title: 'Total', type: 'feat', scope: 'orders', summary: 'total', envs: [entry] }],
+	};
+	writeFileSync(join(root, '.agent-runs', 'plan_none.md'), `\`\`\`json plan\n${JSON.stringify(plan)}\n\`\`\`\n`);
+	writeFileSync(join(root, '.agent-runs', 'metrics_none.md'), 'issue EVAL-1\n');
+
+	const op = spawnSync(
+		process.execPath,
+		[join(repoRoot, 'agent-factory', 'scripts', 'orchestrate.mjs'), 'red', 'backend', '--contract', production, '--red', redFile],
+		{ cwd: root, encoding: 'utf8' },
+	);
+
+	assert.equal(op.status, 0, op.stderr);
+	const env = { ...process.env, CLAUDE_PROJECT_DIR: root };
+	for (const path of [redFile, '.agent-runs/red-lock_backend.md']) assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', path), BLOCK, path);
+	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', production), ALLOW, production);
 });
 
 test('the claude build should wire block-convention-writes into the developer and not into the orchestrator or the deliverer', () => {
@@ -6404,6 +6482,12 @@ test('require-report accepts a hand-back of exactly 5 lines with a complete repo
 	const message = [`done -> ${report}`, 'Files: None', 'Tests: not run', 'Problems: None', 'extra'].join('\n');
 
 	assertExit('require-report.sh', handbackPayload(hookSandbox, message), ALLOW, 'five lines');
+});
+
+test('require-report should point at the Reply command of the launch file before the bare reply form when it rejects a hand-back', () => {
+	const { stderr } = runHook('require-report.sh', handbackPayload(hookSandbox, 'All finished'));
+
+	assert.match(stderr, /`Reply:`.*run-state\.mjs reply <informe> <palabra>/);
 });
 
 test('require-report lets an Explore agent hand back free text', () => {

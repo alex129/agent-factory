@@ -182,6 +182,36 @@ describe('init --resume', () => {
 	});
 });
 
+describe('launch op', () => {
+	test('should append the launch name and attempt when a launch op runs', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'launch:cycle_backend:1');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(linesOf(root).at(-1), 'launch cycle_backend 1');
+	});
+
+	test('should keep one line per attempt when the same launch is recorded again', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'launch:fix-tests1:1', 'launch:fix-tests1:2');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(linesOf(root).slice(1), ['launch fix-tests1 1', 'launch fix-tests1 2']);
+	});
+
+	test('should refuse and write nothing when the attempt of a launch op is not a number', () => {
+		const root = project(['issue FRE-58']);
+
+		const result = run(root, 'launch:cycle:again');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /launch:cycle:again/);
+		assert.deepEqual(linesOf(root), ['issue FRE-58']);
+	});
+});
+
 describe('phase operations', () => {
 	test('should append stamped start and end lines when phase ops run', () => {
 		const root = project(['issue FRE-58']);
@@ -1626,5 +1656,104 @@ describe('end=approved verification', () => {
 		const root = verified([...RECORD, 'end approved']);
 
 		assert.equal(run(root, 'check-end').code, 0);
+	});
+});
+
+describe('reply op', () => {
+	const REPORT = '.agent-runs/dev_none_cycle.md';
+	const RECORD_FILE = '.agent-runs/review_pr-1_r1_launches.md';
+
+	function replying(report = 'Status: in progress\n\nbody\n') {
+		const root = project(['issue FRE-1']);
+		writeFileSync(join(root, REPORT), report);
+		writeFileSync(join(root, RECORD_FILE), 'launch x 1\n');
+		return root;
+	}
+
+	const textOf = (root, path) => readFileSync(join(root, path), 'utf8');
+
+	test('should refuse naming the valid words when the word is not one of them', () => {
+		const root = replying();
+
+		const result = run(root, 'reply', REPORT, 'FAIL', '--record', RECORD_FILE);
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /done\|blocked\|intent\|APPROVED\|CHANGES_REQUESTED/);
+		assert.equal(textOf(root, REPORT), 'Status: in progress\n\nbody\n');
+		assert.equal(textOf(root, RECORD_FILE), 'launch x 1\n');
+	});
+
+	const badPaths = [
+		['missing', '.agent-runs/none.md'],
+		['outside .agent-runs/', 'report.md'],
+		['escaping .agent-runs/', '.agent-runs/../report.md'],
+		['no .md file', '.agent-runs/report.txt'],
+	];
+	for (const [name, path] of badPaths) {
+		const arrange = (root) => {
+			writeFileSync(join(root, 'report.md'), 'body\n');
+			writeFileSync(join(root, '.agent-runs', 'report.txt'), 'body\n');
+		};
+
+		test(`should refuse when the report path is ${name}`, () => {
+			const root = replying();
+			arrange(root);
+
+			const result = run(root, 'reply', path, 'done');
+
+			assert.equal(result.code, 1);
+			assert.match(result.stderr, /report/);
+			assert.equal(textOf(root, 'report.md'), 'body\n');
+		});
+
+		test(`should refuse and write nothing when the --record path is ${name}`, () => {
+			const root = replying();
+			arrange(root);
+
+			const result = run(root, 'reply', REPORT, 'done', '--record', path);
+
+			assert.equal(result.code, 1);
+			assert.match(result.stderr, /record/);
+			assert.equal(textOf(root, REPORT), 'Status: in progress\n\nbody\n');
+		});
+	}
+
+	test('should replace the status line of the report and append the reply to the record file', () => {
+		const root = replying();
+
+		const result = run(root, 'reply', REPORT, 'done', '--record', RECORD_FILE);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(textOf(root, REPORT), 'Status: done\n\nbody\n');
+		assert.equal(textOf(root, RECORD_FILE), `launch x 1\nreply ${REPORT} done\n`);
+	});
+
+	test('should record the report path relative to the repository when the agent gives absolute paths', () => {
+		const root = replying();
+
+		const result = run(root, 'reply', join(root, REPORT), 'blocked', '--record', join(root, RECORD_FILE));
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(textOf(root, RECORD_FILE), `launch x 1\nreply ${REPORT} blocked\n`);
+	});
+
+	test('should insert the status line at the top and keep the old first line when the report has none', () => {
+		const root = replying('## Report\nbody\n');
+
+		const result = run(root, 'reply', REPORT, 'intent');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(textOf(root, REPORT), 'Status: intent\n## Report\nbody\n');
+	});
+
+	test('should write no record when --record is not given', () => {
+		const root = replying();
+
+		const result = run(root, 'reply', REPORT, 'APPROVED');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(textOf(root, REPORT), 'Status: APPROVED\n\nbody\n');
+		assert.deepEqual(linesOf(root), ['issue FRE-1']);
+		assert.equal(textOf(root, RECORD_FILE), 'launch x 1\n');
 	});
 });

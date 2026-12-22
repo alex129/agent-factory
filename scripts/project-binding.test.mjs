@@ -87,15 +87,30 @@ const BINDING_TEXT_BLOCKS = [
 	{ block: 'report-doubt-template', key: ['reports', 'templates', 'doubt'] },
 	{ block: 'ci-local-hook-coverage', key: ['ci', 'templates', 'local_hook_coverage'] },
 ];
+const CLAUDE_SUMMARY_STEP = '.claude/agent-modes/orchestrator/steps/summary.md';
+const CODEX_SUMMARY_STEP = '.codex/agent-modes/orchestrator/steps/summary.md';
+
 const BLOCK_PLACEMENTS = [
-	{ block: 'report-summary-template', source: 'agent-factory/roles/orchestrator.md', outputs: [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR] },
-	{ block: 'report-follow-up-template', source: 'agent-factory/roles/orchestrator.md', outputs: [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR] },
+	{
+		block: 'report-summary-template',
+		source: 'agent-factory/roles/modes/orchestrator/steps/summary.md',
+		outputs: [CLAUDE_SUMMARY_STEP, CODEX_SUMMARY_STEP],
+	},
+	{
+		block: 'report-follow-up-template',
+		source: 'agent-factory/roles/modes/orchestrator/steps/summary.md',
+		outputs: [CLAUDE_SUMMARY_STEP, CODEX_SUMMARY_STEP],
+	},
 	{
 		block: 'report-follow-up-template',
 		source: 'agent-factory/skills/deliver-pr/SKILL.md',
 		outputs: ['.claude/skills/deliver-pr/SKILL.md', '.codex/skills/deliver-pr/SKILL.md'],
 	},
-	{ block: 'report-doubt-template', source: 'agent-factory/roles/orchestrator.md', outputs: [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR] },
+	{
+		block: 'report-doubt-template',
+		source: 'agent-factory/roles/modes/orchestrator/steps/summary.md',
+		outputs: [CLAUDE_SUMMARY_STEP, CODEX_SUMMARY_STEP],
+	},
 	{
 		block: 'report-doubt-template',
 		source: 'agent-factory/skills/deliver-pr/SKILL.md',
@@ -1870,7 +1885,7 @@ describe('blocks rendered from binding values', () => {
 		});
 	}
 
-	test('should render the follow-up template from the binding in the orchestrator and deliver-pr for every provider', () => {
+	test('should render the follow-up template from the binding in the summary step and deliver-pr for every provider', () => {
 		const root = createRepoCopy();
 		const marker = '### N. <follow-up marker from the binding>';
 		editBindingAt(root, (binding) => {
@@ -1880,8 +1895,8 @@ describe('blocks rendered from binding values', () => {
 		const codex = buildCodexManifest(root);
 		assert.deepEqual(
 			[
-				fileOf(claude, CLAUDE_ORCHESTRATOR),
-				fileOf(codex, CODEX_ORCHESTRATOR),
+				fileOf(claude, CLAUDE_SUMMARY_STEP),
+				fileOf(codex, CODEX_SUMMARY_STEP),
 				fileOf(claude, '.claude/skills/deliver-pr/SKILL.md'),
 				fileOf(codex, '.codex/skills/deliver-pr/SKILL.md'),
 			].map((text) => text.includes(marker)),
@@ -1889,7 +1904,7 @@ describe('blocks rendered from binding values', () => {
 		);
 	});
 
-	test('should render the doubt template from the binding in the orchestrator and deliver-pr for every provider', () => {
+	test('should render the doubt template from the binding in the summary step and deliver-pr for every provider', () => {
 		const root = createRepoCopy();
 		const marker = '### ❓ Doubt marker from the binding';
 		editBindingAt(root, (binding) => {
@@ -1899,8 +1914,8 @@ describe('blocks rendered from binding values', () => {
 		const codex = buildCodexManifest(root);
 		assert.deepEqual(
 			[
-				fileOf(claude, CLAUDE_ORCHESTRATOR),
-				fileOf(codex, CODEX_ORCHESTRATOR),
+				fileOf(claude, CLAUDE_SUMMARY_STEP),
+				fileOf(codex, CODEX_SUMMARY_STEP),
 				fileOf(claude, '.claude/skills/deliver-pr/SKILL.md'),
 				fileOf(codex, '.codex/skills/deliver-pr/SKILL.md'),
 			].map((text) => text.includes(marker)),
@@ -1927,8 +1942,8 @@ describe('blocks rendered from binding values', () => {
 		const codex = buildCodexManifest(root);
 		assert.deepEqual(
 			[
-				fileOf(claude, CLAUDE_ORCHESTRATOR).includes(summary),
-				fileOf(codex, CODEX_ORCHESTRATOR).includes(summary),
+				fileOf(claude, CLAUDE_SUMMARY_STEP).includes(summary),
+				fileOf(codex, CODEX_SUMMARY_STEP).includes(summary),
 				fileOf(claude, '.claude/skills/code-review-pr/SKILL.md').includes(coverage),
 				fileOf(codex, '.codex/skills/code-review-pr/SKILL.md').includes(coverage),
 			],
@@ -2263,10 +2278,10 @@ describe('review line icons of the reports', () => {
 });
 
 describe('harness issues section of the reports', () => {
-	test('should carry the binding harness issues section in the regenerated orchestrator and deliver-pr of every provider', () => {
+	test('should carry the binding harness issues section in the regenerated summary step and deliver-pr of every provider', () => {
 		const section = resolveProjectKey(rawRealBinding(), 'reports.sections.harness_issues');
-		for (const orchestrator of [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR]) {
-			assert.ok(regenerated(orchestrator).includes(`    - **${section}** — `), `${orchestrator} has no step 10 **${section}** section`);
+		for (const summary of [CLAUDE_SUMMARY_STEP, CODEX_SUMMARY_STEP]) {
+			assert.ok(regenerated(summary).includes(`- **${section}** — `), `${summary} has no **${section}** section`);
 		}
 		for (const skill of ['.claude/skills/deliver-pr/SKILL.md', '.codex/skills/deliver-pr/SKILL.md']) {
 			assert.ok(regenerated(skill).includes(`under the heading \`## ${section}\``), `${skill} does not render the ## ${section} body section`);
@@ -2274,7 +2289,7 @@ describe('harness issues section of the reports', () => {
 		}
 	});
 
-	test('should render a changed harness issues section into the generated orchestrator and deliver-pr for every provider', () => {
+	test('should render a changed harness issues section into the generated summary step and deliver-pr for every provider', () => {
 		const root = createRepoCopy();
 		const section = 'Tracker harness issues';
 		editBindingAt(root, (binding) => {
@@ -2282,9 +2297,9 @@ describe('harness issues section of the reports', () => {
 		});
 		const claude = buildClaudeManifest(root);
 		const codex = buildCodexManifest(root);
-		for (const orchestrator of [fileOf(claude, CLAUDE_ORCHESTRATOR), fileOf(codex, CODEX_ORCHESTRATOR)]) {
-			assert.ok(orchestrator.includes(`    - **${section}** — `), `a generated orchestrator has no step 10 **${section}** section`);
-			assert.ok(orchestrator.includes(`the ${section} when the run has any`), `a generated orchestrator step 13 does not list the ${section}`);
+		for (const summary of [fileOf(claude, CLAUDE_SUMMARY_STEP), fileOf(codex, CODEX_SUMMARY_STEP)]) {
+			assert.ok(summary.includes(`- **${section}** — `), `a generated summary step has no **${section}** section`);
+			assert.ok(summary.includes(`when the run has any, the **${section}**`), `a generated summary step does not list the ${section}`);
 		}
 		for (const skill of [fileOf(claude, '.claude/skills/deliver-pr/SKILL.md'), fileOf(codex, '.codex/skills/deliver-pr/SKILL.md')]) {
 			assert.ok(skill.includes(`under the heading \`## ${section}\``), `a generated deliver-pr does not render the ## ${section} body section`);
