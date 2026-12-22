@@ -214,9 +214,13 @@ function cycleReport({ status = 'done', created = [PRODUCTION], disputed = 'None
 function commitRed(run, files = [RED_FILE]) {
 	for (const file of files) write(run.root, file, 'export const red = 1;\n');
 	git(run.root, 'add', '--', ...files);
-	git(run.root, 'commit', '--quiet', '-m', 'test(orders): order total — red (EVAL-1)');
+	git(run.root, 'commit', '--quiet', '-m', 'test(orders): order total — red (EVAL-1)', '-m', 'Agent-Environment: backend');
 	appendMetrics(run, `batch red ${git(run.root, 'rev-parse', 'HEAD')}`);
 	write(run.root, LOCK, `${files.join('\n')}\n`);
+}
+
+function overlappingWeb(binding) {
+	binding.environments.find((environment) => environment.id === 'web').paths.push('apps/api/src/orders/');
 }
 
 function resume(run) {
@@ -600,12 +604,32 @@ describe('next: what a sub-agent declares', () => {
 		submit(run, backend, cycleReport());
 		submit(run, web, cycleReport({ created: [WEB_FILE] }));
 		git(run.root, 'add', '--', PRODUCTION);
-		git(run.root, 'commit', '--quiet', '-m', 'feat(orders): order total — green (EVAL-1)');
+		git(run.root, 'commit', '--quiet', '-m', 'feat(orders): order total — green (EVAL-1)', '-m', 'Agent-Environment: backend');
 		resume(run);
 
 		okNext(run);
 
 		assert.deepEqual(committedIn(run), [WEB_FILE]);
+	});
+
+	test('should commit the second environment when the first one committed a shared path under the same subject', () => {
+		const run = createRun({
+			plan: planOf({ envs: [backendEntry(), webEntry()] }),
+			environments: ['backend', 'web'],
+			binding: overlappingWeb,
+		});
+		const [backend] = launchesOf(okNext(run).stdout);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		submit(run, backend, cycleReport());
+		const [web] = launchesOf(okNext(run).stdout);
+		resume(run);
+		write(run.root, WEB_FILE, 'export const total = 1;\n');
+		submit(run, web, cycleReport({ created: [WEB_FILE] }));
+
+		okNext(run);
+
+		assert.deepEqual(committedIn(run), [WEB_FILE]);
+		assert.equal(git(run.root, 'log', '-1', '--format=%(trailers:key=Agent-Environment,valueonly)').trim(), 'web');
 	});
 
 	test('should launch the developer again when a resumed report is still in progress', () => {
@@ -851,6 +875,7 @@ describe('red', () => {
 
 		assert.equal(result.code, 0, result.stderr);
 		assert.equal(git(run.root, 'log', '-1', '--format=%s'), 'feat(orders): order total — red (EVAL-1)');
+		assert.equal(git(run.root, 'log', '-1', '--format=%(trailers:key=Agent-Environment,valueonly)').trim(), 'backend');
 		assert.deepEqual(committedIn(run), [RED_FILE, PRODUCTION].sort());
 		assert.match(git(run.root, 'status', '--short'), new RegExp(EXISTING));
 		assert.ok(metricsOf(run).includes(`batch red ${git(run.root, 'rev-parse', 'HEAD')}`), metricsOf(run).join('\n'));
@@ -1239,6 +1264,18 @@ describe('the bundled engine', () => {
 });
 
 describe('the files of a commit point', () => {
+	test('should commit a changed file under no environment with the accepted launch', () => {
+		const { run, launch } = startCycle();
+		commitRed(run);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, 'root-lock.yaml', 'locked: 1\n');
+		submit(run, launch, cycleReport());
+
+		okNext(run);
+
+		assert.deepEqual(committedIn(run), [PRODUCTION, 'root-lock.yaml'].sort());
+	});
+
 	test('should commit a file the developer changed and did not list when the report names another', () => {
 		const { run, launch } = startCycle();
 		commitRed(run);
@@ -1269,9 +1306,7 @@ describe('the files of a commit point', () => {
 		const run = createRun({
 			plan: planOf({ envs: [backendEntry(), webEntry()] }),
 			environments: ['backend', 'web'],
-			binding: (binding) => {
-				binding.environments.find((environment) => environment.id === 'web').paths.push('apps/api/src/orders/');
-			},
+			binding: overlappingWeb,
 		});
 		const first = launchesOf(okNext(run).stdout);
 		write(run.root, PRODUCTION, 'export const total = 1;\n');

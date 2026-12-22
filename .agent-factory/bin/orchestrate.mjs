@@ -8586,13 +8586,14 @@ function withMutex(run, action) {
     rmSync2(mutex, { recursive: true, force: true });
   }
 }
-function commitPaths(run, paths, message) {
+var TRAILER = "Agent-Environment";
+function commitPaths(run, paths, message, env) {
   const known = paths.filter((path2) => has(run, path2) || gitText(run, "ls-files", "--", path2) !== "");
   if (known.length === 0) return { sha: null };
   const added = git2(run, "add", "--", ...known);
   if (added.status !== 0) return { error: added.stderr.trim() };
   if (git2(run, "diff", "--cached", "--quiet").status === 0) return { sha: null };
-  const committed = git2(run, "commit", "-m", message);
+  const committed = git2(run, "commit", "-m", message, "-m", `${TRAILER}: ${env}`);
   if (committed.status !== 0) {
     git2(run, "reset", "--quiet", "--", ...known);
     return { error: `${committed.stdout}${committed.stderr}`.trim() };
@@ -8602,25 +8603,25 @@ function commitPaths(run, paths, message) {
 var subject = (entry, batch) => `${entry.type}(${entry.scope}): ${entry.summary} \u2014 ${batch} (${entry.id})`;
 function dirtyFiles(run, envs) {
   const status2 = git2(run, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").stdout;
-  return outsideRuns(status2.split("\0").map((line) => line.slice(3))).filter((file) => owns(run, envs, file));
+  return outsideRuns(status2.split("\0").map((line) => line.slice(3))).filter(
+    (file) => owns(run, envs, file) || environmentOfFile(run, file) === void 0
+  );
 }
-function committedFiles(run, envs, messages) {
+function launchCommits(run, env, messages) {
   const log = gitText(
     run,
-    ...["-c", "core.quotePath=false", "log", "--no-renames", "--diff-merges=first-parent", "--name-only", "--format=%x01%s"],
+    ...["-c", "core.quotePath=false", "log", "--no-renames", "--diff-merges=first-parent", "--name-only"],
+    `--format=%x01%s%x02%(trailers:key=${TRAILER},valueonly,separator=%x2C)`,
     `${blockStart(run)}..HEAD`
   );
-  const files = log.split("").flatMap((commit) => {
-    const [message, ...changed] = commit.split("\n");
-    return messages.includes(message) ? changed : [];
-  });
-  return outsideRuns(files).filter((file) => owns(run, envs, file));
+  const wanted = messages.map((message) => `${message}${env}`);
+  return log.split("").map((commit) => commit.split("\n")).filter(([identity]) => wanted.includes(identity)).map(([, ...files]) => files);
 }
-function commitPoint(run, { envs, entry, batch, phase, name }) {
-  if (resumed(run) && committedFiles(run, envs, [subject(entry, batch)]).length > 0) return;
+function commitPoint(run, { env, envs, entry, batch, phase, name }) {
+  if (resumed(run) && launchCommits(run, env, [subject(entry, batch)]).length > 0) return;
   const files = dirtyFiles(run, envs);
   const result = withMutex(run, () => {
-    const committed = commitPaths(run, files, subject(entry, batch));
+    const committed = commitPaths(run, files, subject(entry, batch), env);
     if (committed.sha) ops(run, `batch:${phase}`);
     return committed;
   });
@@ -8774,15 +8775,17 @@ function acceptDeveloper(run, result, { entry, batch, phase }) {
   const { env, plan, owned = [env] } = result.slot;
   run.reports.push(...result.reports.filter((path2) => has(run, path2)));
   if (result.fresh) {
-    commitPoint(run, { envs: owned, entry, batch, phase, name: result.name });
+    commitPoint(run, { env, envs: owned, entry, batch, phase, name: result.name });
     if (plan) remove(run, `${RUNS}/red-lock_${env}.md`);
     accept(run, result.name);
   }
   const batches = plan ? ["red", batch] : [batch];
-  const files = committedFiles(
-    run,
-    owned,
-    batches.map((item) => subject(entry, item))
+  const files = outsideRuns(
+    launchCommits(
+      run,
+      env,
+      batches.map((item) => subject(entry, item))
+    ).flat()
   );
   run.files.push(...files);
   return files;
@@ -9757,7 +9760,7 @@ function red(args, context) {
   const lock = `${RUNS}/red-lock_${env}.md`;
   return withMutex(run, () => {
     if (has(run, lock)) throw new Refusal2(`${lock} already exists: the red commit of this entry is made`);
-    const result = commitPaths(run, paths, subject(entry, "red"));
+    const result = commitPaths(run, paths, subject(entry, "red"), env);
     if (result.error) throw new Refusal2(`the red commit was rejected; fix it and call red again:
 ${result.error}`);
     if (!result.sha) throw new Refusal2("nothing to commit: none of the listed paths changed");
