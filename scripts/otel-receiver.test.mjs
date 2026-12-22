@@ -861,6 +861,7 @@ const RECEIVER_REFERENCE = /(?<![\w-])otel-receiver(?=['"`])|receiver\.mjs/g;
 const HELPER_DEFINITION = new RegExp(`\\bfunction ${RECEIVER_HELPER}\\(`, 'g');
 const CLOSING = { '(': ')', '{': '}', '[': ']' };
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function closingIndex(source, openIndex) {
 	const open = source[openIndex];
 	const close = CLOSING[open];

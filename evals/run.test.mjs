@@ -2407,6 +2407,7 @@ function commitRecords(workdir, { metrics = VALID_METRICS, runMetrics = REP_METR
 	git(workdir, 'commit', '-q', '-m', 'chore: eval records');
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function pushRepBranch(
 	bare,
 	runId,
@@ -3762,6 +3763,7 @@ describe('buildHistory', () => {
 		const newPartialId = 'bbbbbbbbbbbb-20260101000200';
 		const newFullId = 'dddddddddddd-20260101000300';
 		const everyCase = [...FULL_CASES, 'C8', 'C9'];
+		// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 		const casesAtCommit = (commit, kind) => (kind === 'setup' ? [] : commit === 'aaaaaaaaaaaa' ? FULL_CASES : everyCase);
 		stageHistoryRun(root, oldId, { results: allCasesResults() });
 		stageHistoryRun(root, oldPartialId, { cases: ['C1', 'C2'], results: { C1: [{}, {}], C2: [{}, {}] } });
@@ -5254,6 +5256,7 @@ async function withFakeClaude(rules, body) {
 		.map((name) => JSON.parse(readFileSync(join(stubDir, name), 'utf8')));
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function pushJudgeRep(bare, runId, caseId, rep, { work = true, rewrite = true, marker = 'judged', missingDocs = [] } = {}) {
 	const workdir = tempDir('eval-judge-rep-');
 	const taskFile = `tasks/EVAL-${caseId.replace(/\D/g, '')}.md`;
@@ -5651,6 +5654,7 @@ describe('gradeRun code pillar', () => {
 	const calibrationOf = (entries, over = {}) => ({ promptSha256: PROMPT_SHA, schemaSha256: SCHEMA_SHA, ...entries, ...over });
 	const failing = (ids, count, total = 6, over = {}) => Array.from({ length: total }, (_, index) => judgeOf(index < count ? ids : [], over));
 	const clean = (over = {}) => failing([], 0, 6, over);
+	// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 	const repResult = (entry) => (entry === undefined ? {} : entry === null ? { judge: null, judgeError: 'claude failed' } : { judge: entry });
 
 	async function pair({ baseline, candidate, calibration, args = [] }) {

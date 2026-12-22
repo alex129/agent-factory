@@ -110,6 +110,7 @@ function longOption(table, name) {
 	return Object.keys(table).filter((candidate) => candidate.startsWith(name));
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function transferOperands(command, args) {
 	const table = TRANSFER_LONG_OPTIONS[command];
 	const operands = [];

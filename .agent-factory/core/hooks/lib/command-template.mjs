@@ -75,6 +75,7 @@ const parseTemplate = (template, lenient) => parseElements(template.replace(FILE
 
 const isFileWord = (word) => FILE_WORD.test(word) && !word.split('/').includes('..');
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function matchFrom(elements, argv, position, captures) {
 	if (elements.length === 0) return position === argv.length ? captures : undefined;
 	const [element, ...rest] = elements;

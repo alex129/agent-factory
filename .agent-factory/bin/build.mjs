@@ -7555,7 +7555,7 @@ var RETIRED_KEYS = [
   { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
   { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
   { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
-  { key: "tests.verification.stub_search_roots", hint: "removed: the stub search reads `code_roots`" },
+  { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
   { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
   { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
   { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
@@ -9196,7 +9196,8 @@ function conventionSources(binding) {
   const docs = binding.environments.filter((environment) => environment.docs.conventions !== "none").map((environment) => path2.posix.join(environment.docs.path, environment.docs.conventions));
   const designConventions = binding.design?.conventions;
   const design = designConventions === void 0 || designConventions === "none" ? [] : [path2.posix.normalize(designConventions)];
-  return [...docs, ...design, ".agents/skills/"];
+  const linters = [binding.ci.lint_config ?? "none"].flat().filter((file) => file !== "none").map((file) => path2.posix.normalize(file));
+  return [...docs, ...design, ...linters, ".agents/skills/"];
 }
 function buildAgentFactoryBinding(binding) {
   const output = {

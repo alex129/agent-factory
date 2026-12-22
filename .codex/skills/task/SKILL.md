@@ -116,7 +116,7 @@ Present the gathered context and suggest next steps:
 **Convention changes**: {the paths of the issue's `Convention changes: <path>[, <path>]` line, or None}
 ```
 
-`.agent-factory/core/roles/orchestrator.md` › Run record passes the `**Convention changes**:` paths to `init` as `conventions=<paths>`: it is the only permission an implementation has to change a conventions doc or a project skill.
+`.agent-factory/core/roles/orchestrator.md` › Run record passes the `**Convention changes**:` paths to `init` as `conventions=<paths>`: it is the only permission an implementation has to change a conventions doc, a linter config of `ci.lint_config` or a project skill.
 
 `.codex/agent-modes/orchestrator/steps/plan.md` registers the `**Doubts**:` line's Doubts as `doubt` entries.
 

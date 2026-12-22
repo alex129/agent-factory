@@ -1064,6 +1064,7 @@ const fixtureEnv = projectEnv(JSON.stringify(FIXTURE_BINDING));
 const missingBindingEnv = projectEnv(undefined);
 const unreadableBindingEnv = projectEnv('{ not json');
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function assertWithEnv(env, hook, payload, expected, label) {
 	const { code, stderr } = runHook(hook, payload, env);
 	assert.equal(code, expected, `${hook}: ${label}, stderr: ${stderr}`);
@@ -2620,6 +2621,7 @@ function markdownFiles(dir) {
 	return found;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function inlineSpans(line) {
 	const spans = [];
 	let index = 0;
@@ -3346,7 +3348,6 @@ test('require-verify-wrapper Repro F20 should refuse any command carrying a shel
 		`${WRAPPER_RUN_STATE} verify gate -- pnpm test`,
 		'pnpm --filter api exec vitest run apps/api/src/a.test.ts',
 		'git status',
-		`git grep --untracked -n -I '${['not', 'implemented:'].join(' ')}' -- scripts`,
 		'for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do docker info >/dev/null 2>&1 && break; sleep 1; done',
 	]) {
 		const result = runWrapper(command, directory, {});
@@ -4503,6 +4504,35 @@ test('block-convention-writes should block a generated path when the run is the 
 	withGeneratedProject({ issue: 'setup' }, (project) => {
 		for (const path of GENERATED_PATHS) assertConventionWrites(project, path, BLOCK);
 	});
+});
+
+const LINT_CONFIG = 'biome.json';
+
+function withLintConfigProject({ issue, conventionsLine }, check) {
+	const binding = loadProjectBinding(FIXTURE_DIR);
+	binding.ci.lint_config = [LINT_CONFIG];
+	const { conventions } = JSON.parse(buildAgentFactoryBinding(binding));
+	withGeneratedProject({ issue, conventionsLine }, (project) => {
+		const bindingFile = join(project.root, '.agent-factory', 'binding.json');
+		writeFileSync(bindingFile, JSON.stringify({ ...JSON.parse(readFileSync(bindingFile, 'utf8')), conventions }));
+		check(project);
+	});
+}
+
+test('block-convention-writes should block a linter config of ci.lint_config when the conventions line does not list it', () => {
+	for (const issue of ['FRE-66', 'setup']) {
+		withLintConfigProject({ issue }, (project) => {
+			assertConventionWrites(project, LINT_CONFIG, BLOCK);
+		});
+	}
+});
+
+test('block-convention-writes should allow a linter config of ci.lint_config when the conventions line lists it', () => {
+	for (const issue of ['FRE-66', 'setup']) {
+		withLintConfigProject({ issue, conventionsLine: LINT_CONFIG }, (project) => {
+			assertConventionWrites(project, LINT_CONFIG, ALLOW);
+		});
+	}
 });
 
 test('block-convention-writes should keep guarding the run record and run-state when the binding has no conventions key', () => {
@@ -5925,6 +5955,7 @@ function assertReceiverArgv(argv, root, port, label) {
 	assert.deepEqual(options, port === null ? [] : ['--port', String(port)], `${label}: receiver options`);
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 async function assertReceiverStartedDetached(result, record, root, label, detachment, port) {
 	assertSilentExit(result, label);
 	assert.ok(result.elapsed < START_HOOK_RETURN_MS, `${label}: hook returned after ${result.elapsed}ms`);

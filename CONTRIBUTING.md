@@ -56,6 +56,15 @@ A new binding key that has a default goes in `defaults.yaml` (not in the templat
 
 The README is copied into every project as `.agent-factory/core/README.md`, and core text cites some of its sections by title (`README.md` › Source vs generated, Design sources, What a project provides, Project binding). Keep those titles when you edit it, and search for `README` in `roles/`, `skills/`, `scripts/` and `hooks/` before renaming any section.
 
+## Code structure
+
+- One module per responsibility.
+- Keep the logic that decides separate from the code that reads or writes files, runs git or starts processes.
+- A name says what a function returns or does.
+- Split a function or file that hits a size or complexity rule; never suppress the rule. The suppressions marked `pre-existing` are the only ones allowed, and the refactor issue removes them.
+
+`pnpm test` starts with `biome ci .`, which enforces the size and complexity rules set in `biome.json`.
+
 ## Commit messages
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org): `<type>(<optional scope>): <summary>`, for example `fix(hooks): allow biome format in write mode`. The type decides the release:

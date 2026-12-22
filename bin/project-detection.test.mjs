@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { createTempDir, disposeFixtureProjects, gitInit } from '../scripts/fixture-project.mjs';
-import { deriveTelemetry, detectProject } from './project-detection.mjs';
+import { deriveTelemetry, detectLintConfig, detectProject } from './project-detection.mjs';
 
 after(disposeFixtureProjects);
 
@@ -196,6 +196,32 @@ describe('detectProject formatter and migrations', () => {
 		const { binding } = detectProject(createProject('af-detect-none', []));
 		assert.equal(binding.ci?.format_files, undefined);
 		assert.equal(binding.ci?.lint_files, undefined);
+	});
+
+	test('should list the Biome config as lint_config when the root has a Biome config', () => {
+		const { binding } = detectProject(createProject('af-detect-lint-biome', ['biome.json']));
+		assert.deepEqual(binding.ci.lint_config, ['biome.json']);
+	});
+
+	test('should list the ESLint and Prettier configs as lint_config when the root has both', () => {
+		const { binding } = detectProject(createProject('af-detect-lint-both', ['eslint.config.js', '.prettierrc']));
+		assert.deepEqual([...(binding.ci.lint_config ?? [])].sort(), ['.prettierrc', 'eslint.config.js']);
+	});
+
+	test('should leave lint_config out when the root has no linter config', () => {
+		const { binding } = detectProject(createProject('af-detect-lint-none', []));
+		assert.equal(Object.hasOwn(binding.ci ?? {}, 'lint_config'), false);
+	});
+
+	test('should return every linter and formatter config of the root when detectLintConfig reads it', () => {
+		const configs = ['biome.json', 'biome.jsonc', 'eslint.config.mjs', '.eslintrc.json', '.prettierrc', 'prettier.config.js'];
+		const others = ['tsconfig.json', 'apps/web/biome.json', 'my-biome.json'];
+		const found = detectLintConfig(createProject('af-detect-lint-all', [...configs, ...others]));
+		assert.deepEqual([...found].sort(), [...configs].sort());
+	});
+
+	test('should return an empty list when detectLintConfig finds no linter config', () => {
+		assert.deepEqual(detectLintConfig(createProject('af-detect-lint-empty', [])), []);
 	});
 
 	test('should detect prisma migrations when the prisma migrations folder exists', () => {

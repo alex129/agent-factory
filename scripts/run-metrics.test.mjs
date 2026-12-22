@@ -513,6 +513,7 @@ function sessionLogOf(sessions, agents = []) {
 		.join('');
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function bucket(input, output, cacheRead, cacheCreation, cacheRatio) {
 	return { input, output, cacheRead, cacheCreation, cacheRatio };
 }

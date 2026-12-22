@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 const HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
 const SEPARATORS = new Set([';', '\n', '|', '&']);
 const SUBSHELL_PARENS = new Set(['(', ')']);
@@ -126,6 +127,7 @@ const isPipeWithStderr = (command, index) => command[index] === '|' && command[i
 
 const opensSubstitution = (command, index) => command[index] === '(' && SUBSTITUTION_OPENERS.has(command[index - 1]);
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 export function segments(command) {
 	const out = [];
 	let current = '';
@@ -180,6 +182,7 @@ export function segments(command) {
 	return out.filter((segment) => segment.trim());
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 export function words(segment) {
 	const out = [];
 	let i = 0;
@@ -289,6 +292,7 @@ const opensCompoundAt = (argv, index) => SHELL_RESERVED_PREFIXES.has(argv[index]
 
 const coprocBodyStart = (argv, index) => (opensCompoundAt(argv, index + 2) ? index + 2 : index + 1);
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function peel(argv) {
 	let i = 0;
 	let fedByXargs = false;

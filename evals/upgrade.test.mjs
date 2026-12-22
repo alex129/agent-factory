@@ -30,11 +30,13 @@ function freshDir(name) {
 	return dir;
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function step(label, tag, cwd, command, args) {
 	const result = run(command, args, cwd);
 	assert.equal(result.status, 0, `upgrade from ${tag} failed at step ${label}\n${result.stdout}\n${result.stderr}`);
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function cli(label, tag, cwd, cliPath, args) {
 	step(label, tag, cwd, process.execPath, [cliPath, ...args]);
 }

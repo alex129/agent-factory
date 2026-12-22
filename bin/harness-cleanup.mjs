@@ -72,6 +72,7 @@ function readManifest(projectRoot) {
 	return { file, manifest: JSON.parse(text), indent, trailingNewline: text.endsWith('\n') };
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function editManifest(projectRoot, done) {
 	const loaded = readManifest(projectRoot);
 	const result = { removed: [], rewritten: [], files: [], remaining: {} };

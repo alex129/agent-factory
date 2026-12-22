@@ -1,3 +1,4 @@
+// biome-ignore lint/style/noExcessiveLinesPerFile: pre-existing: removed by the refactor issue
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -298,6 +299,7 @@ export function logRatioCi(candidateByCase, baselineByCase) {
 	const critical = degrees <= T_95.length ? T_95[degrees - 1] : Z_95;
 	const low = Math.exp(estimate - critical * standardError);
 	const high = Math.exp(estimate + critical * standardError);
+	// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 	return { ratio, low, high, verdict: high < 1 ? 'better' : low > 1 ? 'worse' : 'inconclusive' };
 }
 
@@ -377,6 +379,7 @@ function qualityPillar(current, baseline) {
 		else if (fisherOneSided(now[id].failed, now[id].total, before[id].failed, before[id].total) < SIGNIFICANCE) better.push(text);
 	}
 	if (Object.keys(now).length === 0) return { verdict: NO_DATA, worse, better };
+	// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 	return { verdict: worse.length > 0 ? 'worse' : better.length > 0 ? 'better' : 'no change detected', worse, better };
 }
 
@@ -386,6 +389,7 @@ function countingCriteria(calibration) {
 		.map(([id]) => id);
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function codePillar(current, baseline, judge) {
 	const sides = [current, baseline].map((aggregates) => aggregates.flatMap((aggregate) => aggregate.judges ?? []));
 	const noJudge = sumOf([...current, ...baseline].map((aggregate) => aggregate.judgeNull ?? 0));
@@ -412,6 +416,7 @@ function codePillar(current, baseline, judge) {
 		else result.better.push(text);
 	}
 	if (counting.length === 0) return { ...result, verdict: stale ? STALE_CALIBRATION : INFORMATIONAL };
+	// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 	return { ...result, verdict: result.worse.length > 0 ? 'worse' : result.better.length > 0 ? 'better' : 'no change detected' };
 }
 
@@ -599,6 +604,7 @@ export function buildSummary({ commit, model, blocks, expectation, overall, kind
 	return `${lines.join('\n').trimEnd()}\n`;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function caseTableLines(cases, comparison) {
 	const lines = [];
 	const header = [
@@ -621,6 +627,7 @@ function caseTableLines(cases, comparison) {
 		lines.push(
 			`| ${[
 				id,
+				// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 				data.pass ? 'pass' : data.timedOut > 0 ? 'fail (timeout)' : data.incomplete > 0 ? 'fail (incomplete)' : 'fail',
 				data.passing === undefined ? '-' : `${data.passing}/${data.reps}`,
 				checksCell(data.checks),
@@ -714,9 +721,11 @@ function terminalPillarLine(name, pillar) {
 	return `${TERMINAL_PILLAR_LABELS[name]}: ${text}`;
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function terminalCaseLines(cases) {
 	const lines = [];
 	for (const [id, data] of Object.entries(cases)) {
+		// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
 		const result = data.pass ? 'PASS' : data.timedOut > 0 ? 'FAIL (timeout)' : data.incomplete > 0 ? 'FAIL (incomplete)' : 'FAIL';
 		const parts = [
 			id,
@@ -1039,6 +1048,8 @@ function utcStamp(now) {
 	return now.toISOString().replace(/\D/g, '').slice(0, TIMESTAMP_LENGTH);
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: pre-existing: removed by the refactor issue
 export async function prepareRun({ argv, ...direct }) {
 	const parsed =
 		argv === undefined
@@ -1238,6 +1249,7 @@ function caseSpec(caseId) {
 	return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
 }
 
+// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function aggregateRun(mainDir, runId, caseIds, reps, model) {
 	const aggregates = {};
 	const prices = readPrices();
@@ -1498,6 +1510,8 @@ function judgeOfRep(judgeDir, entry, result) {
 	}
 }
 
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+// biome-ignore lint/complexity/noExcessiveLinesPerFunction: pre-existing: removed by the refactor issue
 export async function gradeRun({ argv, ...direct }) {
 	const parsed =
 		argv === undefined

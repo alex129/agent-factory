@@ -94,7 +94,7 @@ roles:
     max_turns: 150
     notes: ""
   verify-runner:
-    description: '"Runs the verification commands of the environments the orchestrator names for one block (the surviving-stub search, then each environment''s commands, scoped integration and e2e runs) and writes per command its PASS/FAIL and output tail. Replies with the report path and a short PASS/FAIL block with the first failures. NEVER edits code, tests or artifacts, NEVER fixes a failure, NEVER asks."'
+    description: '"Runs the verification commands of the environments the orchestrator names for one block (each environment''s commands, scoped integration and e2e runs) and writes per command its PASS/FAIL and output tail. Replies with the report path and a short PASS/FAIL block with the first failures. NEVER edits code, tests or artifacts, NEVER fixes a failure, NEVER asks."'
     color: yellow
     max_turns: 60
     tools: "Read, Grep, Glob, Bash, Write"

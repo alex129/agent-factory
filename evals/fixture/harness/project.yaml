@@ -242,6 +242,7 @@ ci:
   pre_commit_format: pnpm exec biome check --write --staged --files-ignore-unknown=true --no-errors-on-unmatched
   format_files: pnpm biome check --write --files-ignore-unknown=true --no-errors-on-unmatched <file> <file> …
   lint_files: pnpm biome lint <file> <file> …
+  lint_config: [biome.json]
   review_excluded_paths:
     - 'pnpm-lock.yaml'
 
