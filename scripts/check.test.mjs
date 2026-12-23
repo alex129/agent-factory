@@ -578,6 +578,8 @@ const CORE_LAYOUT_PATHS = [
 	'roles.yaml',
 	'README.md',
 	'package.json',
+	'biome.json',
+	'tsconfig.json',
 ];
 
 const PROJECT_PATHS = ['backend/', 'src/', 'api/', 'apps/web/'];

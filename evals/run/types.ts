@@ -13,6 +13,7 @@ export interface CaseSpec {
 	grade: string;
 	remove?: string[];
 	seed?: string;
+	mutationPassScore?: number;
 }
 
 export interface Check {

@@ -78,7 +78,7 @@ Verifies, in order, and stops at the first group that fails:
 1. the installed core matches `.agent-factory/core.sha256`;
 2. a fresh build in memory matches every committed generated file byte for byte (drift);
 3. no skill description is truncated by YAML (a plain scalar containing ` #`);
-4. no generic text (core roles, process skills, providers) names a project term of the binding (product, tracker, issue prefix, an environment or docs path; paths that are core folders or files, such as `bin/`, `docs/`, `roles/`, `skills/`, `hooks/`, `scripts/`, `providers/`, `templates/`, `roles.yaml`, `README.md` and `package.json`, are not terms), and no core role names a toolchain term (package manager, unit test runner).
+4. no generic text (core roles, process skills, providers) names a project term of the binding (product, tracker, issue prefix, an environment or docs path; paths that are core folders or files, such as `bin/`, `docs/`, `roles/`, `skills/`, `hooks/`, `scripts/`, `providers/`, `templates/`, `roles.yaml`, `README.md`, `package.json`, `biome.json` and `tsconfig.json`, are not terms), and no core role names a toolchain term (package manager, unit test runner).
 
 On success it prints three `harness:check ok -> …` lines. When the project has a root Biome config (`biome.json`, `biome.jsonc`, `.biome.json` or `.biome.jsonc`) that does not exclude `.agent-factory`, it then prints a `harness:check notice -> …` line with the entry to add; the check still passes and changes nothing.
 

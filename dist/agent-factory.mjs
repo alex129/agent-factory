@@ -7437,12 +7437,12 @@ var init_bundle = __esm({
       "check.mjs",
       "context/ctx.mjs",
       "run-metrics.mjs",
-      "watch-run.mjs",
-      "review-consolidate.mjs",
+      "watch-run.ts",
+      "review-consolidate.ts",
       "otel-receiver.mjs",
       "diff-size.mjs",
-      "run-state.mjs",
-      "orchestrate.mjs"
+      "run-state.ts",
+      "orchestrate.ts"
     ];
     CLI_ENTRY_POINT = "bin/agent-factory.ts";
     DATA_FILES = ["model-prices.json"];
@@ -9820,7 +9820,9 @@ var CORE_LAYOUT_PATHS = /* @__PURE__ */ new Set([
   "docs/",
   "roles.yaml",
   "README.md",
-  "package.json"
+  "package.json",
+  "biome.json",
+  "tsconfig.json"
 ]);
 function isCoreLayoutPath(term) {
   return CORE_LAYOUT_PATHS.has(term.startsWith("./") ? term.slice(2) : term);

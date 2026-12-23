@@ -87,7 +87,7 @@ From the changed paths of step 6, map to environments (a PR may touch several):
 
 | Path prefix | Environment |
 |---|---|
-| `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json` | core |
+| `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json`, `biome.json`, `tsconfig.json` | core |
 | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | harness |
 
 The `harness` row is the harness sources of the harness environment. Generated harness output — `.claude/` outside `.claude/routines/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` — map to no environment.

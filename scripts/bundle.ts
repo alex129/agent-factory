@@ -8,12 +8,12 @@ const ENTRY_POINTS = [
 	'check.mjs',
 	'context/ctx.mjs',
 	'run-metrics.mjs',
-	'watch-run.mjs',
-	'review-consolidate.mjs',
+	'watch-run.ts',
+	'review-consolidate.ts',
 	'otel-receiver.mjs',
 	'diff-size.mjs',
-	'run-state.mjs',
-	'orchestrate.mjs',
+	'run-state.ts',
+	'orchestrate.ts',
 ];
 const CLI_ENTRY_POINT = 'bin/agent-factory.ts';
 const DATA_FILES = ['model-prices.json'];

@@ -1,11 +1,29 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { PACKAGE_DIR } from './fixture-project.mjs';
 
 const FOLDERS = ['bin', 'evals'];
+
+const ENGINE_PATHS = [
+	'scripts/orchestrate.ts',
+	'scripts/orchestrate',
+	'scripts/run-state.ts',
+	'scripts/run-state',
+	'scripts/review-consolidate.ts',
+	'scripts/review-consolidate',
+	'scripts/watch-run.ts',
+];
+
+const REPLACED_SOURCES = [
+	'scripts/orchestrate.mjs',
+	'scripts/run-state.mjs',
+	'scripts/review-consolidate.mjs',
+	'scripts/watch-run.mjs',
+	'scripts/lib',
+];
 
 const RULES = [
 	'complexity/noExcessiveCognitiveComplexity',
@@ -25,10 +43,14 @@ function suppressionsIn(text) {
 	return text.split('\n').flatMap((line, index) => (SUPPRESSION.test(line) ? [`${index + 1}: ${line.trim()}`] : []));
 }
 
-function trackedFiles() {
-	return execFileSync('git', ['ls-files', '-z', '--', ...FOLDERS], { cwd: PACKAGE_DIR, encoding: 'utf8' })
+function trackedFiles(paths) {
+	return execFileSync('git', ['ls-files', '-z', '--', ...paths], { cwd: PACKAGE_DIR, encoding: 'utf8' })
 		.split('\0')
-		.filter(Boolean);
+		.filter((file) => file !== '' && existsSync(join(PACKAGE_DIR, file)));
+}
+
+function suppressionsUnder(paths) {
+	return trackedFiles(paths).flatMap((file) => suppressionsIn(readFileSync(join(PACKAGE_DIR, file), 'utf8')).map((hit) => `${file}:${hit}`));
 }
 
 const ignore = (form, target) => `// biome-${form} ${target}: sample reason`;
@@ -62,7 +84,23 @@ describe('suppression detector', () => {
 
 describe('suppressions in the converted folders', () => {
 	test('should find no suppression in the git-tracked files', () => {
-		const found = trackedFiles().flatMap((file) => suppressionsIn(readFileSync(join(PACKAGE_DIR, file), 'utf8')).map((hit) => `${file}:${hit}`));
-		assert.deepEqual(found, []);
+		assert.deepEqual(suppressionsUnder(FOLDERS), []);
+	});
+});
+
+describe('suppressions in the run engine', () => {
+	test('should match a git-tracked file for every listed path when the engine is converted', () => {
+		assert.deepEqual(
+			ENGINE_PATHS.filter((path) => trackedFiles([path]).length === 0),
+			[],
+		);
+	});
+
+	test('should leave no replaced source when the engine is converted', () => {
+		assert.deepEqual(trackedFiles(REPLACED_SOURCES), []);
+	});
+
+	test('should find no suppression in the git-tracked files of the engine', () => {
+		assert.deepEqual(suppressionsUnder(ENGINE_PATHS), []);
 	});
 });

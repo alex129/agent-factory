@@ -4749,7 +4749,7 @@ test('block-test-writes should block the red files and the lock after the red op
 
 	const op = spawnSync(
 		process.execPath,
-		[join(repoRoot, 'agent-factory', 'scripts', 'orchestrate.mjs'), 'red', 'backend', '--contract', production, '--red', redFile],
+		[join(repoRoot, 'agent-factory', 'scripts', 'orchestrate.ts'), 'red', 'backend', '--contract', production, '--red', redFile],
 		{ cwd: root, encoding: 'utf8' },
 	);
 

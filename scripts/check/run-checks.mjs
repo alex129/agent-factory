@@ -126,6 +126,8 @@ const CORE_LAYOUT_PATHS = new Set([
 	'roles.yaml',
 	'README.md',
 	'package.json',
+	'biome.json',
+	'tsconfig.json',
 ]);
 
 function isCoreLayoutPath(term) {

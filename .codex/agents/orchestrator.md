@@ -28,7 +28,7 @@ From the Linear task: (1) its labels name an environment id, or `harness` for `h
 
 | Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Paths | Domain design (paths → skills) | Security lens |
 |-----|-------------|-------------|--------------|--------------|-------|--------------|---------------|
-| core | `docs/` | ../README.md, ../CONTRIBUTING.md |  | `pnpm test` | `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json` | — | — |
+| core | `docs/` | ../README.md, ../CONTRIBUTING.md |  | `pnpm test` | `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json`, `biome.json`, `tsconfig.json` | — | — |
 | harness | `./` | README.md | plan review of the exploration note (orchestrator only): plan-audit | `pnpm harness:build && pnpm harness:check && pnpm test` | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | — | — |
 
 A doc its Harness Docs column does not list that only points elsewhere is an index: never cite it. Skills are generated into `.codex/skills/` (`.agent-factory/core/README.md` › Source vs generated). `## Skills` of a digest is chosen from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.

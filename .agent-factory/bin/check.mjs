@@ -9405,7 +9405,9 @@ var CORE_LAYOUT_PATHS = /* @__PURE__ */ new Set([
   "docs/",
   "roles.yaml",
   "README.md",
-  "package.json"
+  "package.json",
+  "biome.json",
+  "tsconfig.json"
 ]);
 function isCoreLayoutPath(term) {
   return CORE_LAYOUT_PATHS.has(term.startsWith("./") ? term.slice(2) : term);

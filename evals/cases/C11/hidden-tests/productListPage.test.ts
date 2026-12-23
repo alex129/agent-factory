@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { type Browser, chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renderProductListPage } from '../apps/storefront/src/pages/products/renderProductListPage';
@@ -68,5 +69,27 @@ describe('renderProductListPage', () => {
 
 		expect(await page.getByText('No products yet', { exact: true }).count()).toBe(1);
 		expect(await page.locator('ul').count()).toBe(0);
+	});
+
+	const screenshotOf = async (html: string) => {
+		await page.setContent(html);
+		return page.screenshot();
+	};
+
+	it.each([
+		{
+			board: 'product-list',
+			products: [
+				{ id: 'p1', name: 'USB-C cable', priceCents: 1250, stock: 4 },
+				{ id: 'p2', name: 'Wireless mouse', priceCents: 2499, stock: 0 },
+				{ id: 'p3', name: 'Laptop stand', priceCents: 3990, stock: 2 },
+			],
+		},
+		{ board: 'product-list-empty', products: [] },
+	])('should look exactly like the $board board', async ({ board, products }) => {
+		const expected = await screenshotOf(readFileSync(new URL(`./boards/${board}.html`, import.meta.url), 'utf8'));
+		const actual = await screenshotOf(renderProductListPage(products));
+
+		expect(actual.equals(expected)).toBe(true);
 	});
 });

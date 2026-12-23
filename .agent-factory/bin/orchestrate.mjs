@@ -1056,8 +1056,8 @@ var require_foldFlowLines = __commonJS({
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next2 = text[i + 1];
-            if (next2 && next2 !== " " && next2 !== "\n" && next2 !== "	")
+            const next3 = text[i + 1];
+            if (next3 && next3 !== " " && next3 !== "\n" && next3 !== "	")
               split = i;
           }
           if (i >= end) {
@@ -3774,7 +3774,7 @@ ${pointer}
 var require_resolve_props = __commonJS({
   "node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/compose/resolve-props.js"(exports) {
     "use strict";
-    function resolveProps(tokens, { flow, indicator, next: next2, offset, onError, parentIndent, startOnNewline }) {
+    function resolveProps(tokens, { flow, indicator, next: next3, offset, onError, parentIndent, startOnNewline }) {
       let spaceBefore = false;
       let atNewline = startOnNewline;
       let hasSpace = startOnNewline;
@@ -3803,7 +3803,7 @@ var require_resolve_props = __commonJS({
         }
         switch (token.type) {
           case "space":
-            if (!flow && (indicator !== "doc-start" || next2?.type !== "flow-collection") && token.source.includes("	")) {
+            if (!flow && (indicator !== "doc-start" || next3?.type !== "flow-collection") && token.source.includes("	")) {
               tab = token;
             }
             hasSpace = true;
@@ -3882,10 +3882,10 @@ var require_resolve_props = __commonJS({
       }
       const last = tokens[tokens.length - 1];
       const end = last ? last.offset + last.source.length : offset;
-      if (reqSpace && next2 && next2.type !== "space" && next2.type !== "newline" && next2.type !== "comma" && (next2.type !== "scalar" || next2.source !== "")) {
-        onError(next2.offset, "MISSING_CHAR", "Tags and anchors must be separated from the next token by white space");
+      if (reqSpace && next3 && next3.type !== "space" && next3.type !== "newline" && next3.type !== "comma" && (next3.type !== "scalar" || next3.source !== "")) {
+        onError(next3.offset, "MISSING_CHAR", "Tags and anchors must be separated from the next token by white space");
       }
-      if (tab && (atNewline && tab.indent <= parentIndent || next2?.type === "block-map" || next2?.type === "block-seq"))
+      if (tab && (atNewline && tab.indent <= parentIndent || next3?.type === "block-map" || next3?.type === "block-seq"))
         onError(tab, "TAB_AS_INDENT", "Tabs are not allowed as indentation");
       return {
         comma,
@@ -4745,20 +4745,20 @@ var require_resolve_flow_scalar = __commonJS({
           res += fold;
           i = offset;
         } else if (ch === "\\") {
-          let next2 = source[++i];
-          const cc = escapeCodes[next2];
+          let next3 = source[++i];
+          const cc = escapeCodes[next3];
           if (cc)
             res += cc;
-          else if (next2 === "\n") {
-            next2 = source[i + 1];
-            while (next2 === " " || next2 === "	")
-              next2 = source[++i + 1];
-          } else if (next2 === "\r" && source[i + 1] === "\n") {
-            next2 = source[++i + 1];
-            while (next2 === " " || next2 === "	")
-              next2 = source[++i + 1];
-          } else if (next2 === "x" || next2 === "u" || next2 === "U") {
-            const length = next2 === "x" ? 2 : next2 === "u" ? 4 : 8;
+          else if (next3 === "\n") {
+            next3 = source[i + 1];
+            while (next3 === " " || next3 === "	")
+              next3 = source[++i + 1];
+          } else if (next3 === "\r" && source[i + 1] === "\n") {
+            next3 = source[++i + 1];
+            while (next3 === " " || next3 === "	")
+              next3 = source[++i + 1];
+          } else if (next3 === "x" || next3 === "u" || next3 === "U") {
+            const length = next3 === "x" ? 2 : next3 === "u" ? 4 : 8;
             res += parseCharCode(source, i + 1, length, onError);
             i += length;
           } else {
@@ -4768,10 +4768,10 @@ var require_resolve_flow_scalar = __commonJS({
           }
         } else if (ch === " " || ch === "	") {
           const wsStart = i;
-          let next2 = source[i + 1];
-          while (next2 === " " || next2 === "	")
-            next2 = source[++i + 1];
-          if (next2 !== "\n" && !(next2 === "\r" && source[i + 2] === "\n"))
+          let next3 = source[i + 1];
+          while (next3 === " " || next3 === "	")
+            next3 = source[++i + 1];
+          if (next3 !== "\n" && !(next3 === "\r" && source[i + 2] === "\n"))
             res += i > wsStart ? source.slice(wsStart, i + 1) : ch;
         } else {
           res += ch;
@@ -5773,9 +5773,9 @@ var require_lexer = __commonJS({
           this.lineEndPos = null;
         }
         this.atEnd = !incomplete;
-        let next2 = this.next ?? "stream";
-        while (next2 && (incomplete || this.hasChars(1)))
-          next2 = yield* this.parseNext(next2);
+        let next3 = this.next ?? "stream";
+        while (next3 && (incomplete || this.hasChars(1)))
+          next3 = yield* this.parseNext(next3);
       }
       atLineEnd() {
         let i = this.pos;
@@ -5798,8 +5798,8 @@ var require_lexer = __commonJS({
           while (ch === " ")
             ch = this.buffer[++indent + offset];
           if (ch === "\r") {
-            const next2 = this.buffer[indent + offset + 1];
-            if (next2 === "\n" || !next2 && !this.atEnd)
+            const next3 = this.buffer[indent + offset + 1];
+            if (next3 === "\n" || !next3 && !this.atEnd)
               return offset + indent + 1;
           }
           return ch === "\n" || indent >= this.indentNext || !ch && !this.atEnd ? offset + indent : -1;
@@ -5836,8 +5836,8 @@ var require_lexer = __commonJS({
       peek(n) {
         return this.buffer.substr(this.pos, n);
       }
-      *parseNext(next2) {
-        switch (next2) {
+      *parseNext(next3) {
+        switch (next3) {
           case "stream":
             return yield* this.parseStream();
           case "line-start":
@@ -6026,8 +6026,8 @@ var require_lexer = __commonJS({
             this.flowKey = true;
             return yield* this.parseQuotedScalar();
           case ":": {
-            const next2 = this.charAt(1);
-            if (this.flowKey || isEmpty(next2) || next2 === ",") {
+            const next3 = this.charAt(1);
+            if (this.flowKey || isEmpty(next3) || next3 === ",") {
               this.flowKey = false;
               yield* this.pushCount(1);
               yield* this.pushSpaces(true);
@@ -6106,10 +6106,10 @@ var require_lexer = __commonJS({
               indent = 0;
               break;
             case "\r": {
-              const next2 = this.buffer[i2 + 1];
-              if (!next2 && !this.atEnd)
+              const next3 = this.buffer[i2 + 1];
+              if (!next3 && !this.atEnd)
                 return this.setNext("block-scalar");
-              if (next2 === "\n")
+              if (next3 === "\n")
                 break;
             }
             // fallthrough
@@ -6171,21 +6171,21 @@ var require_lexer = __commonJS({
         let ch;
         while (ch = this.buffer[++i]) {
           if (ch === ":") {
-            const next2 = this.buffer[i + 1];
-            if (isEmpty(next2) || inFlow && flowIndicatorChars.has(next2))
+            const next3 = this.buffer[i + 1];
+            if (isEmpty(next3) || inFlow && flowIndicatorChars.has(next3))
               break;
             end = i;
           } else if (isEmpty(ch)) {
-            let next2 = this.buffer[i + 1];
+            let next3 = this.buffer[i + 1];
             if (ch === "\r") {
-              if (next2 === "\n") {
+              if (next3 === "\n") {
                 i += 1;
                 ch = "\n";
-                next2 = this.buffer[i + 1];
+                next3 = this.buffer[i + 1];
               } else
                 end = i;
             }
-            if (next2 === "#" || inFlow && flowIndicatorChars.has(next2))
+            if (next3 === "#" || inFlow && flowIndicatorChars.has(next3))
               break;
             if (ch === "\n") {
               const cs = this.continueScalar(i + 1);
@@ -7366,13 +7366,8 @@ var require_dist = __commonJS({
   }
 });
 
-// scripts/orchestrate.mjs
-import { spawnSync as spawnSync2 } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync as appendFileSync2, existsSync as existsSync2, mkdirSync as mkdirSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, rmSync as rmSync2, statSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join as join2, posix, resolve as resolve3 } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+// scripts/orchestrate.ts
+import { pathToFileURL } from "node:url";
 
 // hooks/lib/project-root.mjs
 import { execFileSync } from "node:child_process";
@@ -7398,591 +7393,97 @@ function repositoryRoot(cwd) {
   return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
 }
 
-// scripts/lib/run-state-ops.mjs
-import { spawnSync } from "node:child_process";
-import {
-  appendFileSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve as resolve2, sep } from "node:path";
-
-// hooks/lib/shell-unwrap.mjs
-var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
-var SEPARATORS = /* @__PURE__ */ new Set([";", "\n", "|", "&"]);
-var SUBSHELL_PARENS = /* @__PURE__ */ new Set(["(", ")"]);
-var SUBSTITUTION_OPENERS = /* @__PURE__ */ new Set(["$", "<", ">"]);
-var withoutHeredocs = (command) => command.replace(HEREDOC, (_match, _quote, _tag, restOfLine) => restOfLine);
-var isRedirectAmpersand = (command, index) => command[index - 1] === ">" || command[index - 1] === "<" || command[index + 1] === ">";
-var isDoubledOperator = (command, index) => (command[index] === "&" || command[index] === "|") && command[index + 1] === command[index];
-var isPipeWithStderr = (command, index) => command[index] === "|" && command[index + 1] === "&";
-var opensSubstitution = (command, index) => command[index] === "(" && SUBSTITUTION_OPENERS.has(command[index - 1]);
-function segments(command) {
-  const out = [];
-  let current = "";
-  let quote = null;
-  let substitutionDepth = 0;
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
-    if (quote) {
-      current += c;
-      if (c === "\\" && quote === '"') {
-        current += command[i + 1] ?? "";
-        i++;
-      } else if (c === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      quote = c;
-      current += c;
-      continue;
-    }
-    if (c === "\\") {
-      const next2 = command[i + 1] ?? "";
-      current += next2 === "\n" ? " " : c + next2;
-      i++;
-      continue;
-    }
-    if (c === "&" && isRedirectAmpersand(command, i)) {
-      current += c;
-      continue;
-    }
-    if (SUBSHELL_PARENS.has(c)) {
-      if (substitutionDepth > 0 || opensSubstitution(command, i)) {
-        substitutionDepth += c === "(" ? 1 : -1;
-        current += c;
-        continue;
-      }
-      out.push(current);
-      current = "";
-      continue;
-    }
-    if (SEPARATORS.has(c)) {
-      if (isDoubledOperator(command, i) || isPipeWithStderr(command, i)) i++;
-      out.push(current);
-      current = "";
-      continue;
-    }
-    current += c;
-  }
-  out.push(current);
-  return out.filter((segment) => segment.trim());
-}
-function words(segment) {
-  const out = [];
-  let i = 0;
-  const n = segment.length;
-  while (i < n) {
-    while (i < n && /\s/.test(segment[i])) i++;
-    if (i >= n) break;
-    let text = "";
-    while (i < n && !/\s/.test(segment[i])) {
-      const c = segment[i];
-      if (c === "'") {
-        const close = segment.indexOf("'", i + 1);
-        const end = close < 0 ? n : close;
-        text += segment.slice(i + 1, end);
-        i = end + 1;
-        continue;
-      }
-      if (c === '"') {
-        i++;
-        while (i < n && segment[i] !== '"') {
-          if (segment[i] === "\\" && /["\\$`]/.test(segment[i + 1] ?? "")) {
-            text += segment[i + 1];
-            i += 2;
-            continue;
-          }
-          text += segment[i++];
-        }
-        i++;
-        continue;
-      }
-      if (c === "\\") {
-        text += segment[i + 1] ?? "";
-        i += 2;
-        continue;
-      }
-      text += c;
-      i++;
-    }
-    out.push(text);
-  }
-  return out;
-}
-
-// hooks/lib/command-template.mjs
-var FILE_PLACEHOLDER = "<file>";
-var FILES_PLACEHOLDER = "<file>\u2026";
-var FILE_LIST_FORM = "<file> <file> \u2026";
-var PLACEHOLDER = /(<[^>]+>)/;
-var WHOLE_PLACEHOLDER = /^<[^>]+>$/;
-var FILE_WORD = /^[A-Za-z0-9_@][A-Za-z0-9_@/.+()[\]-]*$/;
-var CAPTURES = {
-  "<pkg>": "(?<pkg>[A-Za-z0-9@][A-Za-z0-9@_/-]*(?:\\.[A-Za-z0-9@_/-]+)*)",
-  "<unit project>": "(?<unit>[A-Za-z0-9_.-]+)",
-  "<title>": "(?<title>[A-Za-z0-9 _.,:+/@#-]+)"
-};
-var QUOTED_TEXT = /'[^']*'|"(?:\\.|[^"\\])*"/g;
-var UNQUOTED_GLOB = /[*?[\]{}~&;|<>`$()]/;
-var ESCAPABLE = /[.*+?^${}()|[\]\\]/g;
-var COMPOSITE_SEPARATOR = " && ";
-function readWord(text, start, closer) {
-  let word = "";
-  let i = start;
-  while (i < text.length && !/\s/.test(text[i]) && text[i] !== closer) {
-    if (text[i] === "<") {
-      const end = text.indexOf(">", i);
-      word += text.slice(i, end + 1);
-      i = end + 1;
-      continue;
-    }
-    if (text[i] !== "'") word += text[i];
-    i++;
-  }
-  return { word, next: i };
-}
-function wordElement(word, lenient) {
-  if (word === FILE_PLACEHOLDER || word === FILES_PLACEHOLDER) return { files: true };
-  if (lenient && WHOLE_PLACEHOLDER.test(word)) return { any: true };
-  return { pattern: wordPattern(word, lenient) };
-}
-function parseElements(text, start, closer, lenient) {
-  const elements = [];
-  let i = start;
-  while (i < text.length) {
-    if (/\s/.test(text[i])) {
-      i++;
-      continue;
-    }
-    if (text[i] === closer) return { elements, next: i + 1 };
-    if (text[i] === "[") {
-      const inner = parseElements(text, i + 1, "]", lenient);
-      elements.push({ optional: inner.elements });
-      i = inner.next;
-      continue;
-    }
-    const { word, next: next2 } = readWord(text, i, closer);
-    elements.push(wordElement(word, lenient));
-    i = next2;
-  }
-  return { elements, next: i };
-}
-function wordPattern(word, lenient) {
-  const source = word.split(PLACEHOLDER).map((part) => {
-    if (lenient && WHOLE_PLACEHOLDER.test(part)) return ".+";
-    return CAPTURES[part] ?? part.replace(ESCAPABLE, "\\$&");
-  }).join("");
-  return new RegExp(`^${source}$`);
-}
-var parseTemplate = (template2, lenient) => parseElements(template2.replace(FILE_LIST_FORM, FILES_PLACEHOLDER), 0, void 0, lenient).elements;
-var isFileWord = (word) => FILE_WORD.test(word) && !word.split("/").includes("..");
-function matchFrom(elements, argv, position, captures) {
-  if (elements.length === 0) return position === argv.length ? captures : void 0;
-  const [element, ...rest] = elements;
-  if (element.optional) return matchFrom([...element.optional, ...rest], argv, position, captures) ?? matchFrom(rest, argv, position, captures);
-  if (element.files || element.any) {
-    let end = position;
-    while (end < argv.length && (element.any || isFileWord(argv[end]))) end++;
-    for (let stop = end; stop > position; stop--) {
-      const found = matchFrom(rest, argv, stop, element.files ? { ...captures, files: argv.slice(position, stop) } : captures);
-      if (found) return found;
-    }
-    return void 0;
-  }
-  const matched = position < argv.length ? element.pattern.exec(argv[position]) : null;
-  return matched ? matchFrom(rest, argv, position + 1, { ...captures, ...matched.groups }) : void 0;
-}
-var matchTemplate = (template2, argv, lenient = false) => matchFrom(parseTemplate(template2, lenient), argv, 0, { files: [] });
-var SPECIAL_WORD = /[*?[\]{}~&;|<>`$()'"\\]/;
-var PLAIN_CHARACTERS = "[A-Za-z0-9_./:@%+=,-]";
-var ALLOWED_WORD = `(?:${PLAIN_CHARACTERS}|'[^']*')+(?![^\\s>])`;
-var ALLOWED_REDIRECTION = `\\s*(?:2?>>?\\s*${PLAIN_CHARACTERS}+|2>&1)`;
-var ALLOWED_TEXT = new RegExp(`^(${ALLOWED_WORD}(?:\\s+(?!\\d+>)${ALLOWED_WORD})*)(?:${ALLOWED_REDIRECTION})*\\s*$`);
-var quoteWord = (word) => word === "" || !/\s/.test(word) && SPECIAL_WORD.test(word) ? `'${word.replaceAll("'", "'\\''")}'` : word;
-var joinArgv = (argv) => argv.map(quoteWord).join(" ");
-function singleSimpleCommand(command) {
-  if (UNQUOTED_GLOB.test(command.replace(QUOTED_TEXT, ""))) return void 0;
-  const parts = segments(withoutHeredocs(command));
-  return parts.length === 1 ? words(parts[0]) : void 0;
-}
-function commandMatchesTemplate(template2, command) {
-  const parts = template2.split(COMPOSITE_SEPARATOR);
-  const commands = segments(withoutHeredocs(command));
-  if (parts.length !== commands.length) return false;
-  return parts.every((part, index) => {
-    const argv = singleSimpleCommand(commands[index]);
-    return argv !== void 0 && matchTemplate(part, argv, true) !== void 0;
-  });
-}
-var matchesCommandTemplate = (command, templates) => templates.some((template2) => commandMatchesTemplate(template2, command));
-
-// hooks/lib/verify-wrapper.mjs
-var matchesTemplate = matchesCommandTemplate;
-function declaredTemplates(binding, kind) {
-  const kinds = binding?.tests?.kinds ?? [];
-  const runs = kinds.map((item) => item.run).filter((run) => typeof run === "string");
-  const checks = [
-    ...(binding?.environments ?? []).flatMap((environment2) => environment2.checks ?? []),
-    ...binding?.harness_checks ?? [],
-    ...kinds.flatMap((item) => item.checks ?? [])
-  ];
-  if (kind === "final") return runs;
-  if (kind === "gate") return checks;
-  return [...checks, ...runs];
-}
-var WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
-
-// scripts/lib/run-state-ops.mjs
-var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
-var COUNTERS = ["fixRounds", "verificationFailures"];
-var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
-var CLOSE_REASONS = { q: ["answered", "resolved"], f: ["fixed"] };
-var BATCH_PHASES = ["contract", "contract-fix", "red", "red-fix", "green", "close", "fix", "fix-tests"];
-var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
+// scripts/run-state/record.ts
+var RUNS = ".agent-runs";
+var METRICS = `${RUNS}/metrics_none.md`;
 var REPLY_WORDS = ["done", "blocked", "intent", "APPROVED", "CHANGES_REQUESTED"];
-var EARLY_FAILURES_MIN = 2;
-var IDENTITY_KEYS = ["issue", "change", "lane", "size", "environments", "context", "harnessVersion", "conventions"];
-var IDENTITY_FIXED = { change: "none", lane: "issue" };
-var ROUND_END = /^round \d+ (first|fix) end /m;
-var Refusal = class extends Error {
-};
-var metricsPath = (cwd) => join(cwd, ".agent-runs", "metrics_none.md");
-var entryPath = (cwd, id) => join(cwd, ".agent-runs", `entry_${id}.md`);
-var repositoryPath = (root, path2) => relative(root, resolve2(root, path2)).split(sep).join("/");
-function stamp(now) {
-  return `${now().toISOString().slice(0, 19)}Z`;
+var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
+var stamp = (now) => `${now().toISOString().slice(0, 19)}Z`;
+var withNewline = (text) => text === "" || text.endsWith("\n") ? text : `${text}
+`;
+var launchLine = (name, attempt) => `launch ${name} ${attempt}`;
+var replyLine = (report, word) => `reply ${report} ${word}`;
+var acceptLine = (name) => `accept ${name}`;
+var failedLine = (name) => `failed ${name}`;
+var closeLine = (id, reason) => `close ${id} ${reason}`;
+var entryLine = (kind, id) => `${kind} ${id}`;
+var endLine = (reason) => `end ${reason}`;
+var verifyLine = (kind, passed, tree, command) => `verify ${kind} ${passed ? "PASS" : "FAIL"} ${tree} ${command}`;
+var verifyAcceptLine = (tree, command, file) => `verify accept ${tree} ${command} ${file}`;
+var replyCommandLine = (report, record2) => `Reply: node .agent-factory/bin/run-state.mjs reply ${report} <word> --record ${record2}`;
+function declaredReply(launch) {
+  const declared = launch.match(/^Reply: .* reply (\S+) <word> --record (\S+)$/m);
+  return declared === null ? void 0 : { report: declared[1], record: declared[2] };
+}
+function attemptsOf(text, name) {
+  const lines = text.matchAll(new RegExp(`^launch ${name} (\\d+)$`, "gm"));
+  return Math.max(0, ...[...lines].map((match) => Number(match[1])));
+}
+var launchPrefix = (name) => `launch ${name}`;
+var lastLaunchIndex = (lines, name) => lines.findLastIndex((line) => line.startsWith(launchPrefix(`${name} `)));
+function replyWordOf(text, name, report) {
+  const lines = text.split("\n");
+  const launched = lastLaunchIndex(lines, name);
+  if (launched === -1) return void 0;
+  const prefix = replyLine(report, "");
+  return lines.slice(launched + 1).findLast((line) => line.startsWith(prefix))?.slice(prefix.length);
+}
+function hasReplyAfterLaunch(text, name, reply2) {
+  const lines = text.split("\n");
+  return lines.slice(lastLaunchIndex(lines, name) + 1).includes(reply2);
+}
+var isAccepted = (text, name) => text.split("\n").includes(acceptLine(name));
+var hasVerifyAccept = (text, command, file) => text.includes(`${command} ${file}
+`);
+var hasAcceptedCycle = (text, suffix) => new RegExp(`^${acceptLine(`cycle${suffix}`)}(-r\\d+)?$`, "m").test(text);
+function verificationMarks(text) {
+  return [...text.matchAll(/^accept (\S+)_verification(\d+)$/gm)].map((match) => ({ label: match[1], number: Number(match[2]) }));
+}
+function gateStates(text, tree) {
+  const states = /* @__PURE__ */ new Map();
+  for (const line of text.split("\n")) {
+    const gate = line.match(/^verify gate (PASS|FAIL) (\S+) (.+)$/);
+    if (gate !== null && gate[2] === tree) {
+      states.set(gate[3], gate[1]);
+      continue;
+    }
+    const accept2 = line.match(/^verify accept (\S+) (.+) \S+$/);
+    if (accept2 !== null && accept2[1] === tree && states.get(accept2[2]) === "FAIL") states.set(accept2[2], "ACCEPTED");
+  }
+  return states;
 }
 function latestCounter(text, counter) {
   const matches = [...text.matchAll(new RegExp(`^${counter} (\\d+)\\s*$`, "gm"))];
-  return matches.length === 0 ? 0 : Number(matches.at(-1)[1]);
+  return matches.length === 0 ? 0 : Number(matches[matches.length - 1][1]);
 }
-function registeredIds(text) {
-  return [...text.matchAll(/^(?:decision|followup|doubt) ([dfq]\d+)\s*$/gm)].map((match) => match[1]);
-}
-function closedIds(text) {
-  return [...text.matchAll(/^close ([dfq]\d+) \S+\s*$/gm)].map((match) => match[1]);
-}
+var registeredIds = (text) => [...text.matchAll(/^(?:decision|followup|doubt) ([dfq]\d+)\s*$/gm)].map((match) => match[1]);
+var closedIds = (text) => [...text.matchAll(/^close ([dfq]\d+) \S+\s*$/gm)].map((match) => match[1]);
 function openDoubts(text) {
   const closed = closedIds(text);
   return [...text.matchAll(/^doubt (q\d+)\s*$/gm)].map((match) => match[1]).filter((id) => !closed.includes(id));
 }
-function endRule(metricsText, reason) {
-  if (!END_REASONS.includes(reason)) return `end reason "${reason}" is not one of ${END_REASONS.join("|")}`;
-  if (ROUND_END.test(metricsText)) {
-    const doubts = openDoubts(metricsText).length;
-    if (reason === "approved" && doubts > 0) return `end approved with ${doubts} open Doubts: write end=needs-decision`;
-    return null;
-  }
-  if (reason !== "early") return `end ${reason} needs a "round N first|fix end" line in metrics_none.md: run the review panel first`;
-  if (!/^implement start /m.test(metricsText) || /^failed /m.test(metricsText)) return null;
-  if (latestCounter(metricsText, "verificationFailures") >= EARLY_FAILURES_MIN) return null;
-  return 'end early after implement start needs verificationFailures of 2 or a "round N first|fix end" line in metrics_none.md';
+function lastEnd(text) {
+  const line = text.split("\n").filter((item) => item.startsWith("end ")).at(-1);
+  return line?.split(" ")[1]?.trim();
 }
-function checkEnd(metricsText) {
-  const endLines = metricsText.split("\n").filter((line) => line.startsWith("end "));
-  if (endLines.length === 0) return null;
-  return endRule(metricsText, endLines.at(-1).split(" ")[1]?.trim());
-}
-function headSha(cwd) {
-  const result = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" });
-  const sha = result.status === 0 ? result.stdout.trim() : "";
-  return sha === "" ? null : sha;
-}
-function opLines(op, text, { now, cwd }) {
-  if (op === "ci-handback") return [`ci handback ${stamp(now)}`];
-  const close = op.match(/^close:(\w+):(\w+)$/);
-  if (close) {
-    const [, id, reason] = close;
-    if (!registeredIds(text).includes(id)) throw new Refusal(`unknown id "${id}" in op "${op}"`);
-    if (closedIds(text).includes(id)) throw new Refusal(`id "${id}" in op "${op}" is already closed`);
-    if (!CLOSE_REASONS[id[0]]?.includes(reason)) throw new Refusal(`reason "${reason}" in op "${op}" is not allowed for ${id}`);
-    return [`close ${id} ${reason}`];
-  }
-  const launch = op.match(/^launch:([\w-]+):(\d+)$/);
-  if (launch) return [`launch ${launch[1]} ${launch[2]}`];
-  const acceptance = op.match(/^accept:([\w-]+)$/);
-  if (acceptance) return [`accept ${acceptance[1]}`];
-  const failure = op.match(/^failed:([\w-]+)$/);
-  if (failure) return [`failed ${failure[1]}`];
-  const batch = op.match(/^batch:([\w-]*)$/);
-  if (batch) {
-    if (!BATCH_PHASES.includes(batch[1])) throw new Refusal(`unknown batch phase "${batch[1]}" in op "${op}"`);
-    const sha = headSha(cwd);
-    if (sha === null) throw new Refusal(`op "${op}" needs a commit: HEAD cannot be read`);
-    if ([...text.matchAll(/^batch \S+ (\S+)\s*$/gm)].some((match) => match[1] === sha))
-      throw new Refusal(`commit ${sha} in op "${op}" is already recorded`);
-    return [`batch ${batch[1]} ${sha}`];
-  }
-  const phase = op.match(/^(\w+):(start|end)$/);
-  if (phase) {
-    if (!PHASES.includes(phase[1])) throw new Refusal(`unknown phase "${phase[1]}" in op "${op}"`);
-    return [`${phase[1]} ${phase[2]} ${stamp(now)}`];
-  }
-  const round = op.match(/^round:(\d+):(\w+):start$/);
-  if (round) {
-    if (round[2] !== "first" && round[2] !== "fix") throw new Refusal(`unknown round kind "${round[2]}" in op "${op}"`);
-    return [`round ${round[1]} ${round[2]} start ${stamp(now)}`];
-  }
-  const increment = op.match(/^(\w+)\+1$/);
-  if (increment) {
-    if (!COUNTERS.includes(increment[1])) throw new Refusal(`unknown counter "${increment[1]}" in op "${op}"`);
-    return [`${increment[1]} ${latestCounter(text, increment[1]) + 1}`];
-  }
-  const assignment = op.match(/^(\w+)=(.*)$/);
-  if (assignment) {
-    const [, key, value] = assignment;
-    if (COUNTERS.includes(key)) {
-      if (!/^\d+$/.test(value)) throw new Refusal(`counter value "${value}" in op "${op}" is not an integer`);
-      return [`${key} ${Number(value)}`];
-    }
-    if (key === "end") {
-      const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, cwd) : null);
-      if (reason) throw new Refusal(reason);
-      return [`end ${value}`];
-    }
-  }
-  throw new Refusal(`unknown op "${op}"`);
-}
-function applyOps(metricsText, ops2, { now, cwd }) {
-  let text = metricsText;
-  const added = [];
-  for (const op of ops2) {
-    for (const line of opLines(op, text, { now, cwd })) {
-      added.push(line);
-      text = `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}
-`;
-    }
-  }
-  return added;
-}
-function currentBranch(cwd) {
-  const result = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" });
-  const branch = result.status === 0 ? result.stdout.trim() : "";
-  return branch === "" ? null : branch;
-}
-function checkRun(metricsText, branch) {
-  const recorded = metricsText.match(/^branch (.+)$/m)?.[1].trim();
+var recordedBranch = (text) => text.match(/^branch (.+)$/m)?.[1].trim();
+var recordedHarnessVersion = (text) => text.match(/^harnessVersion (\S+)\s*$/m)?.[1];
+function checkRun(text, branch) {
+  const recorded = recordedBranch(text);
   if (recorded === void 0 || branch === null || recorded === branch) return null;
-  return `.agent-runs/metrics_none.md belongs to branch ${recorded}, not to ${branch}`;
+  return `${METRICS} belongs to branch ${recorded}, not to ${branch}`;
 }
-function init(args, { cwd, now }) {
-  const resume = args.includes("--resume");
-  const noTokens = args.includes("--no-tokens");
-  const values = { ...IDENTITY_FIXED };
-  for (const arg of args.filter((item) => item !== "--no-tokens" && item !== "--resume")) {
-    const separator = arg.indexOf("=");
-    const key = separator === -1 ? "" : arg.slice(0, separator);
-    if (!IDENTITY_KEYS.includes(key) || key in IDENTITY_FIXED) throw new Refusal(`unknown init argument "${arg}"`);
-    values[key] = arg.slice(separator + 1);
-  }
-  const lines = IDENTITY_KEYS.filter((key) => values[key] !== void 0).map((key) => `${key} ${values[key]}`);
-  const branch = currentBranch(cwd);
-  if (branch !== null) lines.push(`branch ${branch}`);
-  if (!resume) lines.push(`plan start ${stamp(now)}`);
-  mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
-  if (!resume) {
-    for (const file of readdirSync(join(cwd, ".agent-runs")).filter((name) => /^entry_.+\.md$/.test(name))) rmSync(join(cwd, ".agent-runs", file));
-  }
-  writeFileSync(metricsPath(cwd), `${lines.join("\n")}
-`);
-  if (!noTokens && !resume) writeFileSync(join(cwd, ".agent-runs", "tokens.md"), "");
-}
-function readMetrics(cwd) {
-  return existsSync(metricsPath(cwd)) ? readFileSync(metricsPath(cwd), "utf8") : "";
-}
-function readBinding(cwd) {
-  try {
-    return JSON.parse(readFileSync(join(cwd, ".agent-factory", "binding.json"), "utf8"));
-  } catch {
-    return {};
-  }
-}
-function git(cwd, args, env = process.env) {
-  return spawnSync("git", args, { cwd, env, encoding: "utf8" });
-}
-function worktreeTree(cwd) {
-  const directory = mkdtempSync(join(tmpdir(), "run-state-index-"));
-  try {
-    const index = join(directory, "index");
-    const source = git(cwd, ["rev-parse", "--git-path", "index"]);
-    if (source.status === 0 && existsSync(resolve2(cwd, source.stdout.trim()))) copyFileSync(resolve2(cwd, source.stdout.trim()), index);
-    const env = { ...process.env, GIT_INDEX_FILE: index };
-    const added = git(cwd, ["add", "-A"], env);
-    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".agent-runs"], env) : added;
-    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
-    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
-    return written.stdout.trim();
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-function appendMetrics(cwd, line) {
-  const text = readMetrics(cwd);
-  appendFileSync(metricsPath(cwd), `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}
-`);
-}
-function verify(args, { cwd }) {
-  const [kind] = args;
-  const separator = args.indexOf("--");
-  if (kind !== "gate" && kind !== "final" || separator !== 1 || separator === args.length - 1) {
-    throw new Refusal("verify needs <gate|final> -- <command>");
-  }
-  const command = joinArgv(args.slice(separator + 1));
-  if (!matchesTemplate(command, declaredTemplates(readBinding(cwd), kind))) {
-    throw new Refusal(`"${command}" matches no ${kind === "final" ? "test kind run" : "environment or test kind check"} the project declares`);
-  }
-  const ran = spawnSync("bash", ["-c", command], { cwd, stdio: "inherit" });
-  const code = ran.status ?? 1;
-  if (!existsSync(metricsPath(cwd))) return { code, stdout: "", stderr: "" };
-  appendMetrics(cwd, `verify ${kind} ${code === 0 ? "PASS" : "FAIL"} ${worktreeTree(cwd)} ${command}`);
-  return { code, stdout: "", stderr: "" };
-}
-function changedSinceHarnessVersion(cwd, version) {
-  const diff = git(cwd, ["diff", "--name-only", version]);
-  if (diff.status !== 0) throw new Refusal(`cannot read the changes since harnessVersion ${version}: ${diff.stderr.trim()}`);
-  const untracked = git(cwd, ["ls-files", "--others", "--exclude-standard"]);
-  return [...diff.stdout.split("\n"), ...untracked.stdout.split("\n").filter((name) => !name.startsWith(".agent-runs/"))].filter(Boolean);
-}
-function verifyAccept(args, { cwd }) {
-  const [command, file] = args;
-  if (args.length !== 2 || command === "" || file === "") throw new Refusal('verify-accept needs "<command>" <file>');
-  if (!existsSync(metricsPath(cwd))) throw new Refusal(".agent-runs/metrics_none.md is missing: run init first");
-  const version = readMetrics(cwd).match(/^harnessVersion (\S+)\s*$/m)?.[1];
-  if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
-  const root = realpathSync(cwd);
-  const target = repositoryPath(root, file);
-  if (target === "" || target === ".." || target.startsWith("../") || isAbsolute(target)) {
-    throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
-  }
-  if (changedSinceHarnessVersion(cwd, version).includes(target)) {
-    throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
-  }
-  appendMetrics(cwd, `verify accept ${worktreeTree(cwd)} ${command} ${file}`);
-  return { code: 0, stdout: "", stderr: "" };
-}
-function verificationRule(text, cwd) {
-  const tree = worktreeTree(cwd);
-  const state = /* @__PURE__ */ new Map();
-  for (const line of text.split("\n")) {
-    const gate = line.match(/^verify gate (PASS|FAIL) (\S+) (.+)$/);
-    if (gate !== null && gate[2] === tree) {
-      state.set(gate[3], gate[1]);
-      continue;
-    }
-    const accept2 = line.match(/^verify accept (\S+) (.+) \S+$/);
-    if (accept2 !== null && accept2[1] === tree && state.get(accept2[2]) === "FAIL") state.set(accept2[2], "ACCEPTED");
-  }
-  if (state.size === 0)
-    return "end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate";
-  const red2 = [...state].find(([, status2]) => status2 === "FAIL");
-  return red2 === void 0 ? null : `end approved needs a verified green: the latest gate verification of "${red2[0]}" failed on the current code`;
-}
-function runFile(cwd, path2, label) {
-  const file = repositoryPath(cwd, path2);
-  if (!file.startsWith(".agent-runs/") || !file.endsWith(".md") || !existsSync(join(cwd, file))) {
-    throw new Refusal(`${label} "${path2}" is not an existing .md file under .agent-runs/`);
-  }
-  return file;
-}
-function reply(args, { cwd }) {
-  const [path2, word, flag, record2] = args;
-  const recorded = args.length === 4 && flag === "--record";
-  if (args.length !== 2 && !recorded) throw new Refusal("reply needs <report path> <word> [--record <record file>]");
-  if (!REPLY_WORDS.includes(word)) throw new Refusal(`reply word "${word}" is not one of ${REPLY_WORDS.join("|")}`);
-  const report = runFile(cwd, path2, "report");
-  const recordFile = recorded ? runFile(cwd, record2, "record") : null;
-  const lines = readFileSync(join(cwd, report), "utf8").split("\n");
-  lines.splice(0, lines[0].startsWith("Status: ") ? 1 : 0, `Status: ${word}`);
-  writeFileSync(join(cwd, report), lines.join("\n"));
-  if (recordFile !== null) {
-    const text = readFileSync(join(cwd, recordFile), "utf8");
-    appendFileSync(join(cwd, recordFile), `${text === "" || text.endsWith("\n") ? "" : "\n"}reply ${report} ${word}
-`);
-  }
-  return { code: 0, stdout: "", stderr: "" };
-}
-function entry(args, { cwd, input }) {
-  const [kind] = args;
-  if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind) || !input?.trim()) {
-    throw new Refusal("entry needs <decision|followup|doubt> and the text on stdin");
-  }
-  const prefix = ENTRY_PREFIXES[kind];
-  mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
-  const files = readdirSync(join(cwd, ".agent-runs")).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
-  const numbers = [...registeredIds(readMetrics(cwd)), ...files].filter((id2) => id2?.startsWith(prefix) && /^\d+$/.test(id2.slice(1))).map((id2) => Number(id2.slice(1)));
-  const id = `${prefix}${Math.max(0, ...numbers) + 1}`;
-  writeFileSync(entryPath(cwd, id), `${input.replace(/\n+$/, "")}
-`);
-  appendMetrics(cwd, `${kind} ${id}`);
-  return { code: 0, stdout: `${id}
-`, stderr: "" };
-}
-function unrecordedReply(cwd, launchName, report, word) {
-  const launch = readFileSync(join(cwd, ".agent-runs", `launch_${launchName}.md`), "utf8");
-  const declared = launch.match(/^Reply: .* reply (\S+) <word> --record (\S+)$/m);
-  if (declared?.[1] !== report) return null;
-  const record2 = declared[2];
-  const lines = existsSync(join(cwd, record2)) ? readFileSync(join(cwd, record2), "utf8").split("\n") : [];
-  const launched = lines.findLastIndex((line) => line.startsWith(`launch ${launchName} `));
-  if (lines.slice(launched + 1).includes(`reply ${report} ${word}`)) return null;
-  return `${record2} holds no \`reply ${report} ${word}\` after the last launch of ${launchName}: run the \`Reply:\` command of .agent-runs/launch_${launchName}.md`;
-}
-function checkReply(args, { cwd }) {
-  const [path2, word] = args;
-  if (args.length !== 2) throw new Refusal("check-reply needs <report path> <word>");
-  const report = repositoryPath(cwd, path2);
-  const directory = join(cwd, ".agent-runs");
-  const names = existsSync(directory) ? readdirSync(directory).map((name) => name.match(/^launch_(.+)\.md$/)?.[1]) : [];
-  const reasons = names.filter(Boolean).map((name) => unrecordedReply(cwd, name, report, word));
-  const reason = reasons.find(Boolean);
-  return reason ? { code: 2, stdout: "", stderr: `${reason}
-` } : { code: 0, stdout: "", stderr: "" };
-}
-function main(argv, { cwd, now, input }) {
-  const result = (code, stderr = "") => ({ code, stdout: "", stderr: stderr && `${stderr}
-` });
-  try {
-    if (argv.length === 0) throw new Refusal("no op given");
-    if (argv[0] === "init") {
-      init(argv.slice(1), { cwd, now });
-      return { ...result(0), stdout: "wrote .agent-runs/metrics_none.md\n" };
-    }
-    if (argv[0] === "check-run") {
-      if (!existsSync(metricsPath(cwd))) return result(2, ".agent-runs/metrics_none.md is missing");
-      const reason = checkRun(readMetrics(cwd), currentBranch(cwd));
-      return reason ? result(2, reason) : result(0);
-    }
-    if (argv[0] === "check-end") {
-      const reason = checkEnd(readMetrics(cwd));
-      return reason ? result(2, reason) : result(0);
-    }
-    if (argv[0] === "reply") return reply(argv.slice(1), { cwd });
-    if (argv[0] === "entry") return entry(argv.slice(1), { cwd, input });
-    if (argv[0] === "check-reply") return checkReply(argv.slice(1), { cwd });
-    if (argv[0] === "verify") return verify(argv.slice(1), { cwd });
-    if (argv[0] === "verify-accept") return verifyAccept(argv.slice(1), { cwd });
-    const text = readMetrics(cwd);
-    const added = applyOps(text, argv, { now, cwd });
-    mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
-    appendFileSync(metricsPath(cwd), `${text === "" || text.endsWith("\n") ? "" : "\n"}${added.join("\n")}
-`);
-    return result(0);
-  } catch (error) {
-    if (error instanceof Refusal) return result(1, error.message);
-    throw error;
-  }
-}
+
+// scripts/run-state/refusal.ts
+var Refusal = class extends Error {
+};
+
+// scripts/orchestrate/blocks.ts
+import { existsSync, readFileSync } from "node:fs";
+import { resolve as resolve2 } from "node:path";
+
+// scripts/orchestrate/environments.ts
+import { posix } from "node:path";
 
 // scripts/project-binding.mjs
 var import_yaml = __toESM(require_dist(), 1);
@@ -8381,82 +7882,8 @@ function resolveProjectKey(binding, dottedKey) {
   throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
 }
 
-// scripts/orchestrate.mjs
-var RUNS = ".agent-runs";
-var PLAN = `${RUNS}/plan_none.md`;
-var METRICS = `${RUNS}/metrics_none.md`;
-var SUMMARY = `${RUNS}/summary_none.md`;
-var RESULT = `${RUNS}/result_none.md`;
-var COMMIT_MUTEX = `${RUNS}/commit.lock`;
-var MUTEX_TIMEOUT_MS = 3e4;
-var MUTEX_RETRY_MS = 200;
-var ENGINE = "node .agent-factory/bin/orchestrate.mjs";
-var RISKS = ["normal", "high"];
-var REJECTED = "The previous report was rejected: ";
-var HARNESS_TESTS = "**/*.test.mjs";
-var PLAN_BLOCK = /^```json plan\n([\s\S]*?)\n```/m;
-var BLAST_HEADING = "## Location knowledge (step 7.8)";
-var ARTBOARDS_PER_GROUP = 6;
-var SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
-var Refusal2 = class extends Error {
-};
-var Halt = class {
-  constructor(block2) {
-    this.block = block2;
-  }
-};
-var Stop = class {
-  constructor(reason, end, fragments = [], failed = null) {
-    this.reason = reason;
-    this.end = end;
-    this.fragments = fragments;
-    this.failed = failed;
-  }
-};
+// scripts/orchestrate/environments.ts
 var unique = (items) => [...new Set(items)];
-var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-function read(run, path2) {
-  const file = join2(run.cwd, path2);
-  return existsSync2(file) ? readFileSync2(file, "utf8") : "";
-}
-function has(run, path2) {
-  return existsSync2(join2(run.cwd, path2));
-}
-function write(run, path2, text) {
-  mkdirSync2(dirname(join2(run.cwd, path2)), { recursive: true });
-  writeFileSync2(join2(run.cwd, path2), text);
-}
-function remove(run, path2) {
-  rmSync2(join2(run.cwd, path2), { recursive: true, force: true });
-}
-function runFiles(run, pattern) {
-  const directory = join2(run.cwd, RUNS);
-  return existsSync2(directory) ? readdirSync2(directory).filter((name) => pattern.test(name)).sort().map((name) => `${RUNS}/${name}`) : [];
-}
-function git2(run, ...args) {
-  return spawnSync2("git", args, { cwd: run.cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-}
-function gitText(run, ...args) {
-  const result = git2(run, ...args);
-  return result.status === 0 ? result.stdout.trim() : "";
-}
-function tool(run, names, args) {
-  const script = names.map((name) => fileURLToPath(new URL(name, import.meta.url))).find((file) => existsSync2(file));
-  if (script === void 0) return { status: 1, stdout: "", stderr: `${names[0]} not found` };
-  return spawnSync2(process.execPath, [script, ...args], { cwd: run.cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-}
-var metrics = (run) => read(run, METRICS);
-function ops(run, ...names) {
-  const result = main(names, { cwd: run.cwd, now: run.now });
-  if (result.code !== 0) throw new Refusal2(`run-state ${names.join(" ")}: ${result.stderr.trim()}`);
-}
-function once(run, pattern, ...names) {
-  if (!pattern.test(metrics(run))) ops(run, ...names);
-}
-var accepted = (run, name) => metrics(run).split("\n").includes(`accept ${name}`);
-function accept(run, name) {
-  if (!accepted(run, name)) ops(run, `accept:${name}`);
-}
 function environmentsOf(binding) {
   const harness = binding.harness === void 0 ? [] : [{ id: HARNESS_ENVIRONMENT_ID, paths: HARNESS_ENVIRONMENT_PATHS }];
   return [...binding.environments, ...harness];
@@ -8471,9 +7898,11 @@ function owns(run, ids, file) {
   const claimed = environmentsOf(run.binding).some((entry2) => claims(entry2, file));
   return ids.map((id) => environment(run, id)).some((owner) => claims(owner, file) || !claimed && inPaths(owner, file));
 }
-var pathsOverlap = (first, second) => first.paths.some(
-  (left) => second.paths.some((right) => isRoot(left) || isRoot(right) ? isRoot(left) && isRoot(right) : isUnder(left, right) || isUnder(right, left))
-);
+var overlap = (left, right) => {
+  if (isRoot(left) || isRoot(right)) return isRoot(left) && isRoot(right);
+  return isUnder(left, right) || isUnder(right, left);
+};
+var pathsOverlap = (first, second) => first.paths.some((left) => second.paths.some((right) => overlap(left, right)));
 function environmentOfFile(run, file) {
   const all = environmentsOf(run.binding);
   const narrower = all.find((entry2) => claims(entry2, file));
@@ -8482,72 +7911,50 @@ function environmentOfFile(run, file) {
 function outsideRuns(files) {
   return unique(files.filter((file) => file !== "" && !file.startsWith(`${RUNS}/`)));
 }
-var range = (run, base) => run.head ? `${base} ${run.head}` : base;
-function changedSince(run, base) {
-  if (run.head) return outsideRuns(gitText(run, "diff", "--name-only", base, run.head).split("\n"));
-  const tracked = gitText(run, "diff", "--name-only", base).split("\n");
-  const untracked = gitText(run, "ls-files", "--others", "--exclude-standard").split("\n");
-  return outsideRuns([...tracked, ...untracked]);
-}
-function blockStart(run) {
-  const base = run.binding.ci.base_branch ?? "main";
-  return gitText(run, "merge-base", `origin/${base}`, "HEAD") || metrics(run).match(/^harnessVersion (\S+)/m)?.[1] || gitText(run, "rev-list", "--max-parents=0", "HEAD");
-}
+
+// scripts/orchestrate/paths.ts
+var PLAN = `${RUNS}/plan_none.md`;
+var SUMMARY = `${RUNS}/summary_none.md`;
+var RESULT = `${RUNS}/result_none.md`;
+var ENGINE = "node .agent-factory/bin/orchestrate.mjs";
+var launchFile = (name) => `${RUNS}/launch_${name}.md`;
+var answerFile = (name) => `${RUNS}/answer_${name}.md`;
+var lockFile = (env) => `${RUNS}/red-lock_${env}.md`;
+var digestOf = (change, env) => `${RUNS}/digest_${change}_${env}.md`;
 var designIndex = (change) => `${RUNS}/design_${change}/index.md`;
-function boardCount(run, change) {
-  return read(run, designIndex(change)).split("\n").filter((line) => /\.png\b/.test(line)).length;
-}
-function checkDesign(run, plan, refuse) {
-  const envs = plan.entries.flatMap((entry2) => entry2.envs);
-  const unsaid = envs.find((env) => environment(run, env.env)?.ui !== void 0 && typeof env.ui !== "boolean");
-  if (unsaid) refuse(`ui of environment "${unsaid.env}" is not true or false`);
-  if (envs.some((env) => env.ui === true) && boardCount(run, run.change) === 0)
-    throw new Refusal2(
-      `${PLAN}: it says there is a design, but ${designIndex(run.change)} names no .png: build the design pack as steps/design.md says`
-    );
-}
-function readPlan(run) {
-  const refuse = (cause) => {
-    throw new Refusal2(`${PLAN}: ${cause}; fix the json plan block of that file`);
-  };
-  const block2 = read(run, PLAN).replace(/\r/g, "").match(PLAN_BLOCK)?.[1];
-  if (block2 === void 0) refuse("no ```json plan block");
-  let plan;
-  try {
-    plan = JSON.parse(block2);
-  } catch (error) {
-    refuse(`the plan block is not valid JSON (${error.message})`);
+
+// scripts/orchestrate/signals.ts
+var Halt = class {
+  block;
+  constructor(block2) {
+    this.block = block2;
   }
-  const known = environmentsOf(run.binding).map((entry2) => entry2.id);
-  if (!Array.isArray(plan?.entries) || plan.entries.length === 0) refuse("the plan has no entry");
-  for (const id of plan.environments ?? []) if (!known.includes(id)) refuse(`unknown environment "${id}"`);
-  for (const entry2 of plan.entries) {
-    for (const key of ["id", "type", "scope", "summary"]) if (!entry2[key]) refuse(`an entry has no ${key}`);
-    if (!Array.isArray(entry2.envs) || entry2.envs.length === 0) refuse(`entry ${entry2.id} has no env`);
-    for (const env of entry2.envs) {
-      if (!known.includes(env.env)) refuse(`unknown environment "${env.env}" in entry ${entry2.id}`);
-      for (const batch of env.green ?? []) {
-        if (!Array.isArray(batch.tasks) || batch.tasks.length === 0) refuse(`a green batch of entry ${entry2.id} has no task`);
-        if (!RISKS.includes(batch.risk)) refuse(`risk "${batch.risk}" of entry ${entry2.id} is not one of ${RISKS.join("|")}`);
-      }
-    }
+};
+var Stop = class {
+  reason;
+  end;
+  fragments;
+  failed;
+  constructor(reason, end, { fragments = [], failed = null } = {}) {
+    this.reason = reason;
+    this.end = end;
+    this.fragments = fragments;
+    this.failed = failed;
   }
-  checkDesign(run, plan, refuse);
-  return plan;
+};
+
+// scripts/orchestrate/blocks.ts
+function modeFile(run, folder, name, label) {
+  const file = resolve2(run.cwd, run.modes, "orchestrator", folder, `${name}.md`);
+  if (!existsSync(file)) throw new Refusal(`${label} ${file} is missing: run next with --modes <dir>`);
+  return readFileSync(file, "utf8");
 }
-function fragment(run, name) {
-  const file = resolve3(run.cwd, run.modes, "orchestrator", "steps", `${name}.md`);
-  if (!existsSync2(file)) throw new Refusal2(`step fragment ${file} is missing: run next with --modes <dir>`);
-  return readFileSync2(file, "utf8").replace(/\s+$/, "");
-}
+var fragment = (run, name) => modeFile(run, "steps", name, "step fragment").replace(/\s+$/, "");
 function template(run, name, values) {
-  const file = resolve3(run.cwd, run.modes, "orchestrator", "launch", `${name}.md`);
-  if (!existsSync2(file)) throw new Refusal2(`launch template ${file} is missing: run next with --modes <dir>`);
-  return Object.entries(values).reduce((text, [key, value]) => text.split(`<<${key}>>`).join(value), readFileSync2(file, "utf8"));
+  const text = modeFile(run, "launch", name, "launch template");
+  return Object.entries(values).reduce((result, [key, value]) => result.split(`<<${key}>>`).join(value), text);
 }
-function thenLine(run) {
-  return `Then: ${ENGINE} next --modes ${run.modes}${run.noPr ? " --no-pr" : ""}`;
-}
+var thenLine = (run) => `Then: ${ENGINE} next --modes ${run.modes}${run.noPr ? " --no-pr" : ""}`;
 function block(run, { id, title, fragments = [], notes = [], launches = [], commands = [], last = false }) {
   return [
     `Step: ${id} \u2014 ${title}`,
@@ -8558,27 +7965,689 @@ function block(run, { id, title, fragments = [], notes = [], launches = [], comm
     ...last ? [] : [run.follow ?? thenLine(run)]
   ].join("\n");
 }
-var halt = (run, step) => {
+function halt(run, step) {
   throw new Halt(block(run, step));
-};
-var launchFile = (name) => `${RUNS}/launch_${name}.md`;
-function record(run) {
-  return run.recordFile === void 0 ? metrics(run) : read(run, run.recordFile);
 }
+
+// scripts/orchestrate/io.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { appendFileSync as appendFileSync2, existsSync as existsSync3, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join as join2 } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// scripts/run-state/files.ts
+import { appendFileSync, existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
+import { join, relative, resolve as resolve3, sep } from "node:path";
+var metricsPath = (cwd) => join(cwd, METRICS);
+var readText = (file) => existsSync2(file) ? readFileSync2(file, "utf8") : "";
+var readMetrics = (cwd) => readText(metricsPath(cwd));
+function appendRecordLines(file, lines) {
+  const text = readText(file);
+  appendFileSync(file, `${withNewline(text).slice(text.length)}${lines.join("\n")}
+`);
+}
+var repositoryPath = (root, path2) => relative(root, resolve3(root, path2)).split(sep).join("/");
+
+// scripts/run-state/git.ts
+import { spawnSync } from "node:child_process";
+var OUTPUT_MAX_BUFFER = 256 * 1024 * 1024;
+function git(cwd, args, env = process.env) {
+  return spawnSync("git", args, { cwd, env, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
+}
+function gitText(cwd, args) {
+  const result = git(cwd, args);
+  return result.status === 0 ? result.stdout.trim() : "";
+}
+var headSha = (cwd) => gitText(cwd, ["rev-parse", "HEAD"]) || null;
+var currentBranch = (cwd) => gitText(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]) || null;
+
+// scripts/orchestrate/io.ts
+var read = (run, path2) => readText(join2(run.cwd, path2));
+var has = (run, path2) => existsSync3(join2(run.cwd, path2));
+function write(run, path2, text) {
+  mkdirSync(dirname(join2(run.cwd, path2)), { recursive: true });
+  writeFileSync(join2(run.cwd, path2), text);
+}
+function append(run, path2, text) {
+  appendFileSync2(join2(run.cwd, path2), text);
+}
+function remove(run, path2) {
+  rmSync(join2(run.cwd, path2), { recursive: true, force: true });
+}
+function runFiles(run, pattern) {
+  const directory = join2(run.cwd, RUNS);
+  return existsSync3(directory) ? readdirSync(directory).filter((name) => pattern.test(name)).sort().map((name) => `${RUNS}/${name}`) : [];
+}
+var metrics = (run) => read(run, METRICS);
+var gitOut = (run, ...args) => gitText(run.cwd, args);
+function tool(run, names, args) {
+  const script = names.map((name) => fileURLToPath(new URL(name, run.entryUrl))).find((file) => existsSync3(file));
+  if (script === void 0) return { status: 1, stdout: "", stderr: `${names[0]} not found` };
+  return spawnSync2(process.execPath, [script, ...args], { cwd: run.cwd, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
+}
+var designReference = (run, env) => read(run, `${RUNS}/digest_none_${env}.md`).includes("## Design reference");
+var digested = (run, ids) => ids.filter((id) => Boolean(id) && has(run, digestOf(run.change, id)));
+
+// scripts/orchestrate/launches.ts
+import { mkdirSync as mkdirSync5, statSync } from "node:fs";
+import { dirname as dirname2, join as join9 } from "node:path";
+
+// scripts/run-state/main.ts
+import { existsSync as existsSync7, mkdirSync as mkdirSync4 } from "node:fs";
+import { join as join8 } from "node:path";
+
+// scripts/run-state/end-rule.ts
+var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
+var EARLY_FAILURES_MIN = 2;
+var ROUND_END = /^round \d+ (first|fix) end /m;
+function reviewedEndRule(text, reason) {
+  const doubts = openDoubts(text).length;
+  if (reason === "approved" && doubts > 0) return `end approved with ${doubts} open Doubts: write end=needs-decision`;
+  return null;
+}
+function endRule(text, reason) {
+  if (!END_REASONS.includes(reason)) return `end reason "${reason}" is not one of ${END_REASONS.join("|")}`;
+  if (ROUND_END.test(text)) return reviewedEndRule(text, reason);
+  if (reason !== "early") return `end ${reason} needs a "round N first|fix end" line in metrics_none.md: run the review panel first`;
+  if (!/^implement start /m.test(text) || /^failed /m.test(text)) return null;
+  if (latestCounter(text, "verificationFailures") >= EARLY_FAILURES_MIN) return null;
+  return 'end early after implement start needs verificationFailures of 2 or a "round N first|fix end" line in metrics_none.md';
+}
+function checkEnd(text) {
+  const reason = lastEnd(text);
+  return reason === void 0 ? null : endRule(text, reason);
+}
+function verificationRule(text, tree) {
+  const states = gateStates(text, tree);
+  if (states.size === 0)
+    return "end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate";
+  const red3 = [...states].find(([, status2]) => status2 === "FAIL");
+  return red3 === void 0 ? null : `end approved needs a verified green: the latest gate verification of "${red3[0]}" failed on the current code`;
+}
+
+// scripts/run-state/entry.ts
+import { mkdirSync as mkdirSync2, readdirSync as readdirSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join3 } from "node:path";
+function nextId(cwd, prefix) {
+  const files = readdirSync2(join3(cwd, RUNS)).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
+  const numbers = [...registeredIds(readMetrics(cwd)), ...files].filter((id) => id?.startsWith(prefix) === true && /^\d+$/.test(id.slice(1))).map((id) => Number(id.slice(1)));
+  return `${prefix}${Math.max(0, ...numbers) + 1}`;
+}
+function entry(args, { cwd, input }) {
+  const [kind] = args;
+  if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind) || !input?.trim()) {
+    throw new Refusal("entry needs <decision|followup|doubt> and the text on stdin");
+  }
+  mkdirSync2(join3(cwd, RUNS), { recursive: true });
+  const id = nextId(cwd, ENTRY_PREFIXES[kind]);
+  writeFileSync2(join3(cwd, RUNS, `entry_${id}.md`), `${input.replace(/\n+$/, "")}
+`);
+  appendRecordLines(metricsPath(cwd), [entryLine(kind, id)]);
+  return { code: 0, stdout: `${id}
+`, stderr: "" };
+}
+
+// scripts/run-state/init.ts
+import { mkdirSync as mkdirSync3, readdirSync as readdirSync3, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join4 } from "node:path";
+var IDENTITY_KEYS = ["issue", "change", "lane", "size", "environments", "context", "harnessVersion", "conventions"];
+var IDENTITY_FIXED = { change: "none", lane: "issue" };
+var FLAGS = ["--no-tokens", "--resume"];
+function identityValues(args) {
+  const values = { ...IDENTITY_FIXED };
+  for (const arg of args.filter((item) => !FLAGS.includes(item))) {
+    const separator = arg.indexOf("=");
+    const key = separator === -1 ? "" : arg.slice(0, separator);
+    if (!IDENTITY_KEYS.includes(key) || key in IDENTITY_FIXED) throw new Refusal(`unknown init argument "${arg}"`);
+    values[key] = arg.slice(separator + 1);
+  }
+  return values;
+}
+function removeEntries(directory) {
+  for (const file of readdirSync3(directory).filter((name) => /^entry_.+\.md$/.test(name))) rmSync2(join4(directory, file));
+}
+function init(args, { cwd, now }) {
+  const resume = args.includes("--resume");
+  const values = identityValues(args);
+  const lines = IDENTITY_KEYS.filter((key) => values[key] !== void 0).map((key) => `${key} ${values[key]}`);
+  const branch = currentBranch(cwd);
+  if (branch !== null) lines.push(`branch ${branch}`);
+  if (!resume) lines.push(`plan start ${stamp(now)}`);
+  const directory = join4(cwd, RUNS);
+  mkdirSync3(directory, { recursive: true });
+  if (!resume) removeEntries(directory);
+  writeFileSync3(metricsPath(cwd), `${lines.join("\n")}
+`);
+  if (!args.includes("--no-tokens") && !resume) writeFileSync3(join4(directory, "tokens.md"), "");
+}
+
+// scripts/run-state/tree.ts
+import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync3 } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as join5, resolve as resolve4 } from "node:path";
+function copyIndex(cwd, index) {
+  const source = git(cwd, ["rev-parse", "--git-path", "index"]);
+  if (source.status !== 0) return;
+  const file = resolve4(cwd, source.stdout.trim());
+  if (existsSync4(file)) copyFileSync(file, index);
+}
+function worktreeTree(cwd) {
+  const directory = mkdtempSync(join5(tmpdir(), "run-state-index-"));
+  try {
+    const index = join5(directory, "index");
+    copyIndex(cwd, index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    const added = git(cwd, ["add", "-A"], env);
+    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", RUNS], env) : added;
+    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
+    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
+    return written.stdout.trim();
+  } finally {
+    rmSync3(directory, { recursive: true, force: true });
+  }
+}
+
+// scripts/run-state/ops.ts
+var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
+var COUNTERS = ["fixRounds", "verificationFailures"];
+var CLOSE_REASONS = { q: ["answered", "resolved"], f: ["fixed"] };
+var BATCH_PHASES = ["contract", "contract-fix", "red", "red-fix", "green", "close", "fix", "fix-tests"];
+function closeOp([id, reason], { op, text }) {
+  if (!registeredIds(text).includes(id)) throw new Refusal(`unknown id "${id}" in op "${op}"`);
+  if (closedIds(text).includes(id)) throw new Refusal(`id "${id}" in op "${op}" is already closed`);
+  if (!CLOSE_REASONS[id[0]]?.includes(reason)) throw new Refusal(`reason "${reason}" in op "${op}" is not allowed for ${id}`);
+  return closeLine(id, reason);
+}
+function batchOp([batch], { op, text, cwd }) {
+  if (!BATCH_PHASES.includes(batch)) throw new Refusal(`unknown batch phase "${batch}" in op "${op}"`);
+  const sha = headSha(cwd);
+  if (sha === null) throw new Refusal(`op "${op}" needs a commit: HEAD cannot be read`);
+  if ([...text.matchAll(/^batch \S+ (\S+)\s*$/gm)].some((match) => match[1] === sha))
+    throw new Refusal(`commit ${sha} in op "${op}" is already recorded`);
+  return `batch ${batch} ${sha}`;
+}
+function phaseOp([phase, edge], { op, now }) {
+  if (!PHASES.includes(phase)) throw new Refusal(`unknown phase "${phase}" in op "${op}"`);
+  return `${phase} ${edge} ${stamp(now)}`;
+}
+function roundOp([round, kind], { op, now }) {
+  if (kind !== "first" && kind !== "fix") throw new Refusal(`unknown round kind "${kind}" in op "${op}"`);
+  return `round ${round} ${kind} start ${stamp(now)}`;
+}
+function incrementOp([counter], { op, text }) {
+  if (!COUNTERS.includes(counter)) throw new Refusal(`unknown counter "${counter}" in op "${op}"`);
+  return `${counter} ${latestCounter(text, counter) + 1}`;
+}
+function endOp(value, { text, cwd }) {
+  const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, worktreeTree(cwd)) : null);
+  if (reason) throw new Refusal(reason);
+  return endLine(value);
+}
+function assignmentOp([key, value], context) {
+  if (COUNTERS.includes(key)) {
+    if (!/^\d+$/.test(value)) throw new Refusal(`counter value "${value}" in op "${context.op}" is not an integer`);
+    return `${key} ${Number(value)}`;
+  }
+  return key === "end" ? endOp(value, context) : void 0;
+}
+var RULES = [
+  [/^ci-handback$/, (_, { now }) => `ci handback ${stamp(now)}`],
+  [/^close:(\w+):(\w+)$/, closeOp],
+  [/^launch:([\w-]+):(\d+)$/, ([name, attempt]) => launchLine(name, attempt)],
+  [/^accept:([\w-]+)$/, ([name]) => acceptLine(name)],
+  [/^failed:([\w-]+)$/, ([name]) => failedLine(name)],
+  [/^batch:([\w-]*)$/, batchOp],
+  [/^(\w+):(start|end)$/, phaseOp],
+  [/^round:(\d+):(\w+):start$/, roundOp],
+  [/^(\w+)\+1$/, incrementOp],
+  [/^(\w+)=(.*)$/, assignmentOp]
+];
+function opLine(context) {
+  for (const [pattern, build] of RULES) {
+    const match = context.op.match(pattern);
+    const line = match === null ? void 0 : build(match.slice(1), context);
+    if (line !== void 0) return line;
+  }
+  throw new Refusal(`unknown op "${context.op}"`);
+}
+function applyOps(metricsText, ops2, { now, cwd }) {
+  let text = metricsText;
+  const added = [];
+  for (const op of ops2) {
+    const line = opLine({ op, text, now, cwd });
+    added.push(line);
+    text = `${withNewline(text)}${line}
+`;
+  }
+  return added;
+}
+
+// scripts/run-state/replies.ts
+import { existsSync as existsSync5, readdirSync as readdirSync4, readFileSync as readFileSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { join as join6 } from "node:path";
+function runFile(cwd, path2, label) {
+  const file = repositoryPath(cwd, path2);
+  if (!file.startsWith(`${RUNS}/`) || !file.endsWith(".md") || !existsSync5(join6(cwd, file))) {
+    throw new Refusal(`${label} "${path2}" is not an existing .md file under ${RUNS}/`);
+  }
+  return file;
+}
+function writeStatus(file, word) {
+  const lines = readFileSync3(file, "utf8").split("\n");
+  lines.splice(0, lines[0].startsWith("Status: ") ? 1 : 0, `Status: ${word}`);
+  writeFileSync4(file, lines.join("\n"));
+}
+function reply(args, { cwd }) {
+  const [path2, word, flag, record2] = args;
+  const recorded = args.length === 4 && flag === "--record";
+  if (args.length !== 2 && !recorded) throw new Refusal("reply needs <report path> <word> [--record <record file>]");
+  if (!REPLY_WORDS.includes(word)) throw new Refusal(`reply word "${word}" is not one of ${REPLY_WORDS.join("|")}`);
+  const report = runFile(cwd, path2, "report");
+  const recordFile = recorded ? runFile(cwd, record2, "record") : null;
+  writeStatus(join6(cwd, report), word);
+  if (recordFile !== null) appendRecordLines(join6(cwd, recordFile), [replyLine(report, word)]);
+  return { code: 0, stdout: "", stderr: "" };
+}
+function unrecordedReply(cwd, launchName, report, word) {
+  const declared = declaredReply(readFileSync3(join6(cwd, RUNS, `launch_${launchName}.md`), "utf8"));
+  if (declared?.report !== report) return null;
+  const { record: record2 } = declared;
+  if (hasReplyAfterLaunch(readText(join6(cwd, record2)), launchName, replyLine(report, word))) return null;
+  return `${record2} holds no \`${replyLine(report, word)}\` after the last launch of ${launchName}: run the \`Reply:\` command of ${RUNS}/launch_${launchName}.md`;
+}
+function launchNames(cwd) {
+  const directory = join6(cwd, RUNS);
+  const files = existsSync5(directory) ? readdirSync4(directory) : [];
+  return files.flatMap((name) => name.match(/^launch_(.+)\.md$/)?.[1] ?? []);
+}
+function checkReply(args, { cwd }) {
+  const [path2, word] = args;
+  if (args.length !== 2) throw new Refusal("check-reply needs <report path> <word>");
+  const report = repositoryPath(cwd, path2);
+  const reason = launchNames(cwd).map((name) => unrecordedReply(cwd, name, report, word)).find(Boolean);
+  return reason ? { code: 2, stdout: "", stderr: `${reason}
+` } : { code: 0, stdout: "", stderr: "" };
+}
+
+// scripts/run-state/verification.ts
+import { spawnSync as spawnSync3 } from "node:child_process";
+import { existsSync as existsSync6, readFileSync as readFileSync4, realpathSync } from "node:fs";
+import { isAbsolute, join as join7 } from "node:path";
+
+// hooks/lib/shell-unwrap.mjs
+var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
+var SEPARATORS = /* @__PURE__ */ new Set([";", "\n", "|", "&"]);
+var SUBSHELL_PARENS = /* @__PURE__ */ new Set(["(", ")"]);
+var SUBSTITUTION_OPENERS = /* @__PURE__ */ new Set(["$", "<", ">"]);
+var withoutHeredocs = (command) => command.replace(HEREDOC, (_match, _quote, _tag, restOfLine) => restOfLine);
+var isRedirectAmpersand = (command, index) => command[index - 1] === ">" || command[index - 1] === "<" || command[index + 1] === ">";
+var isDoubledOperator = (command, index) => (command[index] === "&" || command[index] === "|") && command[index + 1] === command[index];
+var isPipeWithStderr = (command, index) => command[index] === "|" && command[index + 1] === "&";
+var opensSubstitution = (command, index) => command[index] === "(" && SUBSTITUTION_OPENERS.has(command[index - 1]);
+function segments(command) {
+  const out = [];
+  let current = "";
+  let quote = null;
+  let substitutionDepth = 0;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      current += c;
+      if (c === "\\" && quote === '"') {
+        current += command[i + 1] ?? "";
+        i++;
+      } else if (c === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      current += c;
+      continue;
+    }
+    if (c === "\\") {
+      const next3 = command[i + 1] ?? "";
+      current += next3 === "\n" ? " " : c + next3;
+      i++;
+      continue;
+    }
+    if (c === "&" && isRedirectAmpersand(command, i)) {
+      current += c;
+      continue;
+    }
+    if (SUBSHELL_PARENS.has(c)) {
+      if (substitutionDepth > 0 || opensSubstitution(command, i)) {
+        substitutionDepth += c === "(" ? 1 : -1;
+        current += c;
+        continue;
+      }
+      out.push(current);
+      current = "";
+      continue;
+    }
+    if (SEPARATORS.has(c)) {
+      if (isDoubledOperator(command, i) || isPipeWithStderr(command, i)) i++;
+      out.push(current);
+      current = "";
+      continue;
+    }
+    current += c;
+  }
+  out.push(current);
+  return out.filter((segment) => segment.trim());
+}
+function words(segment) {
+  const out = [];
+  let i = 0;
+  const n = segment.length;
+  while (i < n) {
+    while (i < n && /\s/.test(segment[i])) i++;
+    if (i >= n) break;
+    let text = "";
+    while (i < n && !/\s/.test(segment[i])) {
+      const c = segment[i];
+      if (c === "'") {
+        const close = segment.indexOf("'", i + 1);
+        const end = close < 0 ? n : close;
+        text += segment.slice(i + 1, end);
+        i = end + 1;
+        continue;
+      }
+      if (c === '"') {
+        i++;
+        while (i < n && segment[i] !== '"') {
+          if (segment[i] === "\\" && /["\\$`]/.test(segment[i + 1] ?? "")) {
+            text += segment[i + 1];
+            i += 2;
+            continue;
+          }
+          text += segment[i++];
+        }
+        i++;
+        continue;
+      }
+      if (c === "\\") {
+        text += segment[i + 1] ?? "";
+        i += 2;
+        continue;
+      }
+      text += c;
+      i++;
+    }
+    out.push(text);
+  }
+  return out;
+}
+
+// hooks/lib/command-template.mjs
+var FILE_PLACEHOLDER = "<file>";
+var FILES_PLACEHOLDER = "<file>\u2026";
+var FILE_LIST_FORM = "<file> <file> \u2026";
+var PLACEHOLDER = /(<[^>]+>)/;
+var WHOLE_PLACEHOLDER = /^<[^>]+>$/;
+var FILE_WORD = /^[A-Za-z0-9_@][A-Za-z0-9_@/.+()[\]-]*$/;
+var CAPTURES = {
+  "<pkg>": "(?<pkg>[A-Za-z0-9@][A-Za-z0-9@_/-]*(?:\\.[A-Za-z0-9@_/-]+)*)",
+  "<unit project>": "(?<unit>[A-Za-z0-9_.-]+)",
+  "<title>": "(?<title>[A-Za-z0-9 _.,:+/@#-]+)"
+};
+var QUOTED_TEXT = /'[^']*'|"(?:\\.|[^"\\])*"/g;
+var UNQUOTED_GLOB = /[*?[\]{}~&;|<>`$()]/;
+var ESCAPABLE = /[.*+?^${}()|[\]\\]/g;
+var COMPOSITE_SEPARATOR = " && ";
+function readWord(text, start, closer) {
+  let word = "";
+  let i = start;
+  while (i < text.length && !/\s/.test(text[i]) && text[i] !== closer) {
+    if (text[i] === "<") {
+      const end = text.indexOf(">", i);
+      word += text.slice(i, end + 1);
+      i = end + 1;
+      continue;
+    }
+    if (text[i] !== "'") word += text[i];
+    i++;
+  }
+  return { word, next: i };
+}
+function wordElement(word, lenient) {
+  if (word === FILE_PLACEHOLDER || word === FILES_PLACEHOLDER) return { files: true };
+  if (lenient && WHOLE_PLACEHOLDER.test(word)) return { any: true };
+  return { pattern: wordPattern(word, lenient) };
+}
+function parseElements(text, start, closer, lenient) {
+  const elements = [];
+  let i = start;
+  while (i < text.length) {
+    if (/\s/.test(text[i])) {
+      i++;
+      continue;
+    }
+    if (text[i] === closer) return { elements, next: i + 1 };
+    if (text[i] === "[") {
+      const inner = parseElements(text, i + 1, "]", lenient);
+      elements.push({ optional: inner.elements });
+      i = inner.next;
+      continue;
+    }
+    const { word, next: next3 } = readWord(text, i, closer);
+    elements.push(wordElement(word, lenient));
+    i = next3;
+  }
+  return { elements, next: i };
+}
+function wordPattern(word, lenient) {
+  const source = word.split(PLACEHOLDER).map((part) => {
+    if (lenient && WHOLE_PLACEHOLDER.test(part)) return ".+";
+    return CAPTURES[part] ?? part.replace(ESCAPABLE, "\\$&");
+  }).join("");
+  return new RegExp(`^${source}$`);
+}
+var parseTemplate = (template2, lenient) => parseElements(template2.replace(FILE_LIST_FORM, FILES_PLACEHOLDER), 0, void 0, lenient).elements;
+var isFileWord = (word) => FILE_WORD.test(word) && !word.split("/").includes("..");
+function matchFrom(elements, argv, position, captures) {
+  if (elements.length === 0) return position === argv.length ? captures : void 0;
+  const [element, ...rest] = elements;
+  if (element.optional) return matchFrom([...element.optional, ...rest], argv, position, captures) ?? matchFrom(rest, argv, position, captures);
+  if (element.files || element.any) {
+    let end = position;
+    while (end < argv.length && (element.any || isFileWord(argv[end]))) end++;
+    for (let stop = end; stop > position; stop--) {
+      const found = matchFrom(rest, argv, stop, element.files ? { ...captures, files: argv.slice(position, stop) } : captures);
+      if (found) return found;
+    }
+    return void 0;
+  }
+  const matched = position < argv.length ? element.pattern.exec(argv[position]) : null;
+  return matched ? matchFrom(rest, argv, position + 1, { ...captures, ...matched.groups }) : void 0;
+}
+var matchTemplate = (template2, argv, lenient = false) => matchFrom(parseTemplate(template2, lenient), argv, 0, { files: [] });
+var SPECIAL_WORD = /[*?[\]{}~&;|<>`$()'"\\]/;
+var PLAIN_CHARACTERS = "[A-Za-z0-9_./:@%+=,-]";
+var ALLOWED_WORD = `(?:${PLAIN_CHARACTERS}|'[^']*')+(?![^\\s>])`;
+var ALLOWED_REDIRECTION = `\\s*(?:2?>>?\\s*${PLAIN_CHARACTERS}+|2>&1)`;
+var ALLOWED_TEXT = new RegExp(`^(${ALLOWED_WORD}(?:\\s+(?!\\d+>)${ALLOWED_WORD})*)(?:${ALLOWED_REDIRECTION})*\\s*$`);
+var quoteWord = (word) => word === "" || !/\s/.test(word) && SPECIAL_WORD.test(word) ? `'${word.replaceAll("'", "'\\''")}'` : word;
+var joinArgv = (argv) => argv.map(quoteWord).join(" ");
+function singleSimpleCommand(command) {
+  if (UNQUOTED_GLOB.test(command.replace(QUOTED_TEXT, ""))) return void 0;
+  const parts = segments(withoutHeredocs(command));
+  return parts.length === 1 ? words(parts[0]) : void 0;
+}
+function commandMatchesTemplate(template2, command) {
+  const parts = template2.split(COMPOSITE_SEPARATOR);
+  const commands = segments(withoutHeredocs(command));
+  if (parts.length !== commands.length) return false;
+  return parts.every((part, index) => {
+    const argv = singleSimpleCommand(commands[index]);
+    return argv !== void 0 && matchTemplate(part, argv, true) !== void 0;
+  });
+}
+var matchesCommandTemplate = (command, templates) => templates.some((template2) => commandMatchesTemplate(template2, command));
+
+// hooks/lib/verify-wrapper.mjs
+var matchesTemplate = matchesCommandTemplate;
+function declaredTemplates(binding, kind) {
+  const kinds = binding?.tests?.kinds ?? [];
+  const runs = kinds.map((item) => item.run).filter((run) => typeof run === "string");
+  const checks = [
+    ...(binding?.environments ?? []).flatMap((environment2) => environment2.checks ?? []),
+    ...binding?.harness_checks ?? [],
+    ...kinds.flatMap((item) => item.checks ?? [])
+  ];
+  if (kind === "final") return runs;
+  if (kind === "gate") return checks;
+  return [...checks, ...runs];
+}
+var WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
+
+// scripts/run-state/verification.ts
+function readBinding(cwd) {
+  try {
+    return JSON.parse(readFileSync4(join7(cwd, ".agent-factory", "binding.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+function verify(args, { cwd }) {
+  const [kind] = args;
+  const separator = args.indexOf("--");
+  if (kind !== "gate" && kind !== "final" || separator !== 1 || separator === args.length - 1) {
+    throw new Refusal("verify needs <gate|final> -- <command>");
+  }
+  const command = joinArgv(args.slice(separator + 1));
+  if (!matchesTemplate(command, declaredTemplates(readBinding(cwd), kind))) {
+    throw new Refusal(`"${command}" matches no ${kind === "final" ? "test kind run" : "environment or test kind check"} the project declares`);
+  }
+  const ran = spawnSync3("bash", ["-c", command], { cwd, stdio: "inherit" });
+  const code = ran.status ?? 1;
+  if (existsSync6(metricsPath(cwd))) appendRecordLines(metricsPath(cwd), [verifyLine(kind, code === 0, worktreeTree(cwd), command)]);
+  return { code, stdout: "", stderr: "" };
+}
+function changedSinceHarnessVersion(cwd, version) {
+  const diff = git(cwd, ["diff", "--name-only", version]);
+  if (diff.status !== 0) throw new Refusal(`cannot read the changes since harnessVersion ${version}: ${diff.stderr.trim()}`);
+  const untracked = git(cwd, ["ls-files", "--others", "--exclude-standard"]);
+  const added = untracked.stdout.split("\n").filter((name) => !name.startsWith(`${RUNS}/`));
+  return [...diff.stdout.split("\n"), ...added].filter(Boolean);
+}
+function acceptedTarget(cwd, file) {
+  const target = repositoryPath(realpathSync(cwd), file);
+  if (target === "" || target === ".." || target.startsWith("../") || isAbsolute(target)) {
+    throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
+  }
+  return target;
+}
+function verifyAccept(args, { cwd }) {
+  const [command, file] = args;
+  if (args.length !== 2 || command === "" || file === "") throw new Refusal('verify-accept needs "<command>" <file>');
+  if (!existsSync6(metricsPath(cwd))) throw new Refusal(`${METRICS} is missing: run init first`);
+  const version = recordedHarnessVersion(readMetrics(cwd));
+  if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
+  const target = acceptedTarget(cwd, file);
+  if (changedSinceHarnessVersion(cwd, version).includes(target)) {
+    throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
+  }
+  appendRecordLines(metricsPath(cwd), [verifyAcceptLine(worktreeTree(cwd), command, file)]);
+  return { code: 0, stdout: "", stderr: "" };
+}
+
+// scripts/run-state/main.ts
+var outcome = (code, stderr = "") => ({ code, stdout: "", stderr: stderr && `${stderr}
+` });
+function initCommand(args, context) {
+  init(args, context);
+  return { ...outcome(0), stdout: `wrote ${METRICS}
+` };
+}
+function checkRunCommand(_args, { cwd }) {
+  if (!existsSync7(metricsPath(cwd))) return outcome(2, `${METRICS} is missing`);
+  const reason = checkRun(readMetrics(cwd), currentBranch(cwd));
+  return reason ? outcome(2, reason) : outcome(0);
+}
+function checkEndCommand(_args, { cwd }) {
+  const reason = checkEnd(readMetrics(cwd));
+  return reason ? outcome(2, reason) : outcome(0);
+}
+function recordOps(ops2, { cwd, now }) {
+  const added = applyOps(readMetrics(cwd), ops2, { now, cwd });
+  mkdirSync4(join8(cwd, RUNS), { recursive: true });
+  appendRecordLines(metricsPath(cwd), added);
+  return outcome(0);
+}
+var COMMANDS = {
+  init: initCommand,
+  "check-run": checkRunCommand,
+  "check-end": checkEndCommand,
+  "check-reply": checkReply,
+  "verify-accept": verifyAccept,
+  entry,
+  reply,
+  verify
+};
+function main(argv, context) {
+  try {
+    if (argv.length === 0) throw new Refusal("no op given");
+    const [command, ...args] = argv;
+    return Object.hasOwn(COMMANDS, command) ? COMMANDS[command](args, context) : recordOps(argv, context);
+  } catch (error) {
+    if (error instanceof Refusal) return outcome(1, error.message);
+    throw error;
+  }
+}
+
+// scripts/orchestrate/run-record.ts
+function ops(run, ...names) {
+  const result = main(names, { cwd: run.cwd, now: run.now });
+  if (result.code !== 0) throw new Refusal(`run-state ${names.join(" ")}: ${result.stderr.trim()}`);
+}
+function once(run, pattern, ...names) {
+  if (!pattern.test(metrics(run))) ops(run, ...names);
+}
+var accepted = (run, name) => isAccepted(metrics(run), name);
+function accept(run, name) {
+  if (!accepted(run, name)) ops(run, `accept:${name}`);
+}
+function register(run, kind, text) {
+  const files = runFiles(run, new RegExp(`^entry_${ENTRY_PREFIXES[kind]}\\d+\\.md$`));
+  if (files.some((file) => read(run, file).trim() === text)) return;
+  const result = main(["entry", kind], { cwd: run.cwd, now: run.now, input: text });
+  if (result.code !== 0) throw new Refusal(`run-state entry ${kind}: ${result.stderr.trim()}`);
+}
+
+// scripts/orchestrate/text.ts
+var REJECTED = "The previous report was rejected: ";
+var list = (title, items) => items.length === 0 ? [] : [`${title}:`, ...items.map((item) => `- ${item}`)];
+function pointers(envs) {
+  const skills = unique(envs.flatMap((env) => env.skills ?? []));
+  const sections = unique(envs.flatMap((env) => env.docSections ?? []));
+  return [
+    "## Skills",
+    ...skills.length === 0 ? ["None"] : skills.map((skill) => `- \`${skill}\``),
+    "Read the sections each line names (a line naming none: the whole SKILL.md); do not load the others.",
+    `Doc sections: ${sections.join("; ") || "those bearing on the files of the diff"}`
+  ];
+}
+var owedList = (owed) => list("Owed items of your last report (the only work left)", owed);
+
+// scripts/orchestrate/launches.ts
+var record = (run) => run.recordFile === void 0 ? metrics(run) : read(run, run.recordFile);
 var resumed = (run) => !/^plan start /m.test(metrics(run));
+var attempts = (run, name) => attemptsOf(record(run), name);
+var replyOf = (run, name, report) => replyWordOf(record(run), name, report);
+function recordLaunch(run, name, attempt) {
+  if (run.recordFile === void 0) return ops(run, `launch:${name}:${attempt}`);
+  mkdirSync5(dirname2(join9(run.cwd, run.recordFile)), { recursive: true });
+  append(run, run.recordFile, `${launchLine(name, attempt)}
+`);
+}
 function adoptResumedReport(run, name, report) {
   if (run.recordFile !== void 0 || !resumed(run) || attempts(run, name) > 0) return;
   const word = read(run, report).split("\n")[0].match(/^Status: (\S+)\s*$/)?.[1];
-  if (!REPLY_WORDS.includes(word)) return;
+  if (word === void 0 || !REPLY_WORDS.includes(word)) return;
   recordLaunch(run, name, 1);
   ops(run, "reply", report, word, "--record", METRICS);
-}
-function replyOf(run, name, report) {
-  const lines = record(run).split("\n");
-  const launched = lines.findLastIndex((line) => line.startsWith(`launch ${name} `));
-  if (launched === -1) return void 0;
-  const prefix = `reply ${report} `;
-  return lines.slice(launched + 1).findLast((line) => line.startsWith(prefix))?.slice(prefix.length);
 }
 function status(run, name, report) {
   adoptResumedReport(run, name, report);
@@ -8586,23 +8655,11 @@ function status(run, name, report) {
   const word = replyOf(run, name, report);
   return word === "done" || word === "blocked" ? word : "absent";
 }
-var modifiedAt = (run, path2) => statSync(join2(run.cwd, path2), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+var modifiedAt = (run, path2) => statSync(join9(run.cwd, path2), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 var spent = (run, { name, report }) => replyOf(run, name, report) !== void 0 || modifiedAt(run, report) > modifiedAt(run, launchFile(name));
-function attempts(run, name) {
-  const lines = record(run).matchAll(new RegExp(`^launch ${name} (\\d+)$`, "gm"));
-  return Math.max(0, ...[...lines].map((match) => Number(match[1])));
-}
-function recordLaunch(run, name, attempt) {
-  if (run.recordFile === void 0) return ops(run, `launch:${name}:${attempt}`);
-  mkdirSync2(dirname(join2(run.cwd, run.recordFile)), { recursive: true });
-  appendFileSync2(join2(run.cwd, run.recordFile), `launch ${name} ${attempt}
-`);
-}
-function failedAgain(launch) {
-  return new Stop(`sub-agent failed again: ${launch.name} left no report after one relaunch`, "early", [], launch.name);
-}
+var failedAgain = (launch) => new Stop(`sub-agent failed again: ${launch.name} left no report after one relaunch`, "early", { failed: launch.name });
 function recordFailure(run, stop) {
-  if (stop.failed && run.recordFile === void 0) once(run, new RegExp(`^failed ${stop.failed}$`, "m"), `failed:${stop.failed}`);
+  if (stop.failed && run.recordFile === void 0) once(run, new RegExp(`^${failedLine(stop.failed)}$`, "m"), `failed:${stop.failed}`);
 }
 function withKeptRejection(run, name, text) {
   const written = text.split("\n");
@@ -8618,488 +8675,100 @@ function prepare(run, launch) {
     remove(run, launch.report);
     for (const path2 of launch.stale ?? []) remove(run, path2);
   }
-  const reply2 = `Reply: node .agent-factory/bin/run-state.mjs reply ${launch.report} <word> --record ${run.recordFile ?? METRICS}`;
+  const reply2 = replyCommandLine(launch.report, run.recordFile ?? METRICS);
   write(run, launchFile(launch.name), `${repeated ? withKeptRejection(run, launch.name, text) : text}
 ${reply2}
 `);
   if (!repeated) recordLaunch(run, launch.name, last + 1);
   return { role: launch.role, file: launchFile(launch.name), name: launch.name };
 }
-function launchMissing(run, step, launches, extra = {}) {
-  const missing = launches.filter((launch) => {
-    const state = status(run, launch.name, launch.report);
-    if (state === "blocked" && attempts(run, launch.name) < 2) remove(run, launch.report);
-    if (state === "blocked" && attempts(run, launch.name) >= 2) throw failedAgain(launch);
-    return status(run, launch.name, launch.report) === "absent";
-  });
+function isMissing(run, launch) {
+  const state = status(run, launch.name, launch.report);
+  if (state === "blocked" && attempts(run, launch.name) < 2) remove(run, launch.report);
+  if (state === "blocked" && attempts(run, launch.name) >= 2) throw failedAgain(launch);
+  return status(run, launch.name, launch.report) === "absent";
+}
+function launchMissing(run, step, launches) {
+  const missing = launches.filter((launch) => isMissing(run, launch));
   if (missing.length === 0) return;
   const exhausted = missing.find((launch) => attempts(run, launch.name) >= 2 && spent(run, launch));
   if (exhausted) throw failedAgain(exhausted);
-  halt(run, { ...step, ...extra, launches: missing.map((launch) => prepare(run, launch)) });
+  halt(run, { ...step, launches: missing.map((launch) => prepare(run, launch)) });
 }
-var sectionOf = (text, heading) => text.split(new RegExp(`^### ${heading}\\s*$`, "m"))[1]?.split(/^##/m)[0] ?? "";
-var reportSection = (run, path2, heading) => sectionOf(read(run, path2), heading);
-var issuesOf = (run, path2) => reportSection(run, path2, "Issues").split("\n").map((line) => line.replace(/^\s*-\s*/, "").trim()).filter((line) => line !== "" && !/^None\b/.test(line));
-var owedIn = (run, path2) => issuesOf(run, path2).filter((line) => /Needs UI evidence: |Criterion C\d+ uncovered/.test(line));
-function linesWith(run, paths, marker) {
-  return paths.flatMap(
-    (path2) => read(run, path2).split("\n").filter((line) => line.includes(marker) && !/:\s*None\b/.test(line)).map((line) => line.replace(/^\s*-\s*/, "").trim())
-  );
+
+// scripts/orchestrate/panel-scope.ts
+import { createHash } from "node:crypto";
+import { existsSync as existsSync8, readFileSync as readFileSync5 } from "node:fs";
+import { join as join10 } from "node:path";
+
+// scripts/orchestrate/plan.ts
+var RISKS = ["normal", "high"];
+var PLAN_BLOCK = /^```json plan\n([\s\S]*?)\n```/m;
+function boardCount(run, change) {
+  return read(run, designIndex(change)).split("\n").filter((line) => /\.png\b/.test(line)).length;
 }
-function register(run, kind, text) {
-  const prefix = { decision: "d", followup: "f", doubt: "q" }[kind];
-  const files = runFiles(run, new RegExp(`^entry_${prefix}\\d+\\.md$`));
-  if (files.some((file) => read(run, file).trim() === text)) return;
-  const result = main(["entry", kind], { cwd: run.cwd, now: run.now, input: text });
-  if (result.code !== 0) throw new Refusal2(`run-state entry ${kind}: ${result.stderr.trim()}`);
+function refuse(cause) {
+  throw new Refusal(`${PLAN}: ${cause}; fix the json plan block of that file`);
 }
-function openDoubts2(run) {
-  const closed = [...metrics(run).matchAll(/^close (q\d+) /gm)].map((match) => match[1]);
-  return [...metrics(run).matchAll(/^doubt (q\d+)$/gm)].map((match) => match[1]).filter((id) => !closed.includes(id));
-}
-function withMutex(run, action) {
-  const mutex = join2(run.cwd, COMMIT_MUTEX);
-  mkdirSync2(dirname(mutex), { recursive: true });
-  const deadline = Date.now() + MUTEX_TIMEOUT_MS;
-  for (; ; ) {
-    try {
-      mkdirSync2(mutex);
-      break;
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-      if (Date.now() > deadline) throw new Refusal2(`${COMMIT_MUTEX} is still held after 30 s: remove it when no commit is running`);
-      sleep(MUTEX_RETRY_MS);
-    }
-  }
+function parsedPlan(text) {
+  const block2 = text.replace(/\r/g, "").match(PLAN_BLOCK)?.[1];
+  if (block2 === void 0) refuse("no ```json plan block");
   try {
-    return action();
-  } finally {
-    rmSync2(mutex, { recursive: true, force: true });
+    return JSON.parse(block2);
+  } catch (error) {
+    return refuse(`the plan block is not valid JSON (${error.message})`);
   }
 }
-var TRAILER = "Agent-Environment";
-function commitPaths(run, paths, message, env) {
-  const known = paths.filter((path2) => has(run, path2) || gitText(run, "ls-files", "--", path2) !== "");
-  if (known.length === 0) return { sha: null };
-  const added = git2(run, "add", "--", ...known);
-  if (added.status !== 0) return { error: added.stderr.trim() };
-  if (git2(run, "diff", "--cached", "--quiet").status === 0) return { sha: null };
-  const committed = git2(run, "commit", "-m", message, "-m", `${TRAILER}: ${env}`);
-  if (committed.status !== 0) {
-    git2(run, "reset", "--quiet", "--", ...known);
-    return { error: `${committed.stdout}${committed.stderr}`.trim() };
-  }
-  return { sha: gitText(run, "rev-parse", "HEAD") };
-}
-var subject = (entry2, batch) => `${entry2.type}(${entry2.scope}): ${entry2.summary} \u2014 ${batch} (${entry2.id})`;
-function dirtyFiles(run, envs, held) {
-  const status2 = git2(run, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").stdout;
-  return outsideRuns(status2.split("\0").map((line) => line.slice(3))).filter((file) => owns(run, envs, file) || !owns(run, held, file));
-}
-function launchCommits(run, env, messages) {
-  const log = gitText(
-    run,
-    ...["-c", "core.quotePath=false", "log", "--no-renames", "--diff-merges=first-parent", "--name-only"],
-    `--format=%x01%s%x02%(trailers:key=${TRAILER},valueonly,separator=%x2C)`,
-    `${blockStart(run)}..HEAD`
-  );
-  const wanted = messages.map((message) => `${message}${env}`);
-  return log.split("").map((commit) => commit.split("\n")).filter(([identity]) => wanted.includes(identity)).map(([, ...files]) => files);
-}
-function registerCrossing(run, { env, envs, entry: entry2, batch }, files) {
-  const foreign = files.filter((file) => environmentOfFile(run, file) !== void 0 && !owns(run, envs, file));
-  if (foreign.length > 0) register(run, "decision", `${subject(entry2, batch)} [${env}] holds files of another environment: ${foreign.join(", ")}`);
-}
-function commitPoint(run, { env, envs, held, entry: entry2, batch, phase, name }) {
-  if (resumed(run) && launchCommits(run, env, [subject(entry2, batch)]).length > 0) return;
-  const files = dirtyFiles(run, envs, held);
-  const result = withMutex(run, () => {
-    const committed = commitPaths(run, files, subject(entry2, batch), env);
-    if (committed.sha) ops(run, `batch:${phase}`);
-    return committed;
-  });
-  if (result.error)
-    halt(run, {
-      id: "commit-rejected",
-      title: `the commit of ${name} was rejected: continue its developer with the hook output, then run next`,
-      fragments: ["decide-developer"],
-      notes: [result.error]
-    });
-  if (result.sha === null) return;
-  registerCrossing(run, { env, envs, entry: entry2, batch }, files);
-  if (!run.noPr) run.pushes.push(`git push -u origin ${gitText(run, "rev-parse", "--abbrev-ref", "HEAD")}`);
-}
-function answersOf(run, names) {
-  return names.map((name) => read(run, `${RUNS}/answer_${name}.md`).trim()).filter(Boolean);
-}
-function upholdDisputes(run, answer, env) {
-  const lock = `${RUNS}/red-lock_${env}.md`;
-  const upheld = [...answer.matchAll(/^Upheld: (\S+)/gm)].map((match) => match[1]);
-  if (upheld.length === 0 || !has(run, lock)) return;
-  const kept = read(run, lock).split("\n").filter((line) => line.trim() !== "" && !upheld.includes(line.trim()));
-  write(run, lock, kept.map((line) => `${line}
-`).join(""));
-}
-function developer(run, slot) {
-  const names = [];
-  const reports = [];
-  let owed = [];
-  for (let turn = 1; ; turn += 1) {
-    const name = turn === 1 ? slot.name : `${slot.name}-r${turn}`;
-    const report = `${RUNS}/dev_none_${slot.stem}${turn === 1 ? "" : `-r${turn}`}.md`;
-    names.push(name);
-    reports.push(report);
-    const state = status(run, name, report);
-    const answer = read(run, `${RUNS}/answer_${name}.md`);
-    if (accepted(run, name)) return { name, reports, fresh: false };
-    if (state === "blocked" && answer !== "") {
-      upholdDisputes(run, answer, slot.env);
-      continue;
-    }
-    const answered = names.map((item) => read(run, `${RUNS}/answer_${item}.md`)).join("\n");
-    const intent = state === "absent" ? slot.intents.find((path2) => has(run, path2) && !answered.includes(path2)) : void 0;
-    const deviates = state === "done" && answer === "" && linesWith(run, [report], "Design deviation:").length > 0;
-    if (state === "blocked" || intent || deviates)
-      halt(run, {
-        id: "decide-developer",
-        title: `${name} needs a decision: read ${intent ?? report} and answer in ${RUNS}/answer_${name}.md`,
-        fragments: ["decide-developer"]
-      });
-    if (state === "done") {
-      const items = owedIn(run, report);
-      if (items.length === 0 || owed.length > 0) return { name, reports, fresh: true };
-      owed = items;
-      continue;
-    }
-    return {
-      name,
-      reports,
-      launch: {
-        role: "developer",
-        name,
-        report,
-        stale: [`${RUNS}/answer_${name}.md`, ...turn === 1 ? slot.intents : []],
-        text: () => slot.text({ report, previous: reports, answers: answersOf(run, names), owed })
-      }
-    };
+function checkEnvPlan(entry2, env, known) {
+  if (!known.includes(env.env)) refuse(`unknown environment "${env.env}" in entry ${entry2.id}`);
+  for (const batch of env.green ?? []) {
+    if (!Array.isArray(batch.tasks) || batch.tasks.length === 0) refuse(`a green batch of entry ${entry2.id} has no task`);
+    if (!RISKS.includes(batch.risk)) refuse(`risk "${batch.risk}" of entry ${entry2.id} is not one of ${RISKS.join("|")}`);
   }
 }
-function turnsOf(run, slots) {
-  const turns = [];
-  for (const slot of slots) {
-    const clashes = (other) => pathsOverlap(environment(run, slot.env), environment(run, other.env));
-    const turn = turns.findLastIndex((others) => others.some(clashes)) + 1;
-    turns[turn] = [...turns[turn] ?? [], slot];
-  }
-  return turns;
+function checkEntry(entry2, known) {
+  for (const key of ["id", "type", "scope", "summary"]) if (!entry2[key]) refuse(`an entry has no ${key}`);
+  if (!Array.isArray(entry2.envs) || entry2.envs.length === 0) refuse(`entry ${entry2.id} has no env`);
+  for (const env of entry2.envs) checkEnvPlan(entry2, env, known);
 }
-function launchTogether(run, step, slots) {
-  const results = slots.map((slot) => ({ slot, ...developer(run, slot) }));
-  const waiting = results.filter((result) => result.launch);
-  if (waiting.length > 0)
-    launchMissing(
-      run,
-      step,
-      waiting.map((result) => result.launch)
+function checkDesign(run, plan) {
+  const envs = plan.entries.flatMap((entry2) => entry2.envs);
+  const unsaid = envs.find((env) => environment(run, env.env)?.ui !== void 0 && typeof env.ui !== "boolean");
+  if (unsaid) refuse(`ui of environment "${unsaid.env}" is not true or false`);
+  if (envs.some((env) => env.ui === true) && boardCount(run, run.change) === 0)
+    throw new Refusal(
+      `${PLAN}: it says there is a design, but ${designIndex(run.change)} names no .png: build the design pack as steps/design.md says`
     );
-  return results;
 }
-function developers(run, step, slots, acceptResult) {
-  return turnsOf(run, slots).flatMap(
-    (turn) => launchTogether(run, step, turn).flatMap(
-      (result, _, together) => acceptResult({ ...result, others: together.filter((other) => other !== result) })
-    )
-  );
-}
-var list = (title, items) => items.length === 0 ? [] : [`${title}:`, ...items.map((item) => `- ${item}`)];
-function pointers(envs) {
-  const skills = unique(envs.flatMap((env) => env.skills ?? []));
-  const sections = unique(envs.flatMap((env) => env.docSections ?? []));
-  return [
-    "## Skills",
-    ...skills.length === 0 ? ["None"] : skills.map((skill) => `- \`${skill}\``),
-    "Read the sections each line names (a line naming none: the whole SKILL.md); do not load the others.",
-    `Doc sections: ${sections.join("; ") || "those bearing on the files of the diff"}`
-  ];
+function readPlan(run) {
+  const plan = parsedPlan(read(run, PLAN));
+  const known = environmentsOf(run.binding).map((entry2) => entry2.id);
+  if (!Array.isArray(plan?.entries) || plan.entries.length === 0) refuse("the plan has no entry");
+  for (const id of plan.environments ?? []) if (!known.includes(id)) refuse(`unknown environment "${id}"`);
+  for (const entry2 of plan.entries) checkEntry(entry2, known);
+  checkDesign(run, plan);
+  return plan;
 }
 var planEnvs = (run, id) => (run.plan?.entries ?? []).flatMap((entry2) => entry2.envs.filter((env) => env.env === id));
-function designReference(run, id) {
-  return read(run, `${RUNS}/digest_none_${id}.md`).includes("## Design reference");
+var requiredPlan = (run) => run.plan;
+var lastEntry = (run) => requiredPlan(run).entries.at(-1);
+
+// scripts/orchestrate/repository.ts
+var baseBranch = (run) => run.binding.ci.base_branch ?? "main";
+var range = (run, base) => run.head ? `${base} ${run.head}` : base;
+var currentBranchName = (run) => currentBranch(run.cwd) ?? "";
+function changedSince(run, base) {
+  if (run.head) return outsideRuns(gitOut(run, "diff", "--name-only", base, run.head).split("\n"));
+  const tracked = gitOut(run, "diff", "--name-only", base).split("\n");
+  const untracked = gitOut(run, "ls-files", "--others", "--exclude-standard").split("\n");
+  return outsideRuns([...tracked, ...untracked]);
 }
-var digestOf = (run, id) => `${RUNS}/digest_${run.change}_${id}.md`;
-var digested = (run, ids) => ids.filter((id) => id && has(run, digestOf(run, id)));
-var owedList = (owed) => list("Owed items of your last report (the only work left)", owed);
-function cycleSlot(run, entry2, env) {
-  const issue = run.plan.entries.length > 1 ? `_${entry2.id}` : "";
-  const suffix = entry2.envs.length > 1 ? `_${env.env}` : "";
-  const batches = env.green ?? [];
-  const intents = batches.flatMap((batch, index) => batch.risk === "high" ? [`${RUNS}/intent_none${issue}_batch${index + 1}${suffix}.md`] : []);
-  const name = `cycle${issue}${suffix}`;
-  const needsClose = (env.close ?? []).length > 0 || (run.binding.tests.kinds ?? []).some((kind) => kind.environment === env.env);
-  const text = ({ report, previous, answers, owed }) => {
-    const done = previous.flatMap((path2) => [...read(run, path2).matchAll(/^- (?:green )?step (\d+)\b/gim)].map((match) => Number(match[1])));
-    const step = Math.max(0, ...done) + 1;
-    const redDone = has(run, `${RUNS}/red-lock_${env.env}.md`);
-    let start = "contract";
-    if (env.exempt || redDone) start = step > batches.length ? "close" : `green step ${step}`;
-    if (owed.length > 0) start = "close";
-    if (!needsClose && owed.length === 0) register(run, "decision", `Close skipped in ${env.env}: nothing to close`);
-    return [
-      template(run, "cycle", { report, digest: digestOf(run, env.env), start }).trimEnd(),
-      `Task: ${entry2.id} \u2014 ${entry2.title ?? entry2.summary}; none \u2014 issue ${entry2.id}, the tasks come from the issue description`,
-      `Environment: ${env.env}`,
-      ...env.exempt ? ["Exempt entry: no contract, no red tests, no `red` op."] : [`Red op: ${ENGINE} red ${env.env} --contract <file>\u2026 --red <file>\u2026`],
-      // biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
-      ...list("Red tasks", env.exempt ? [] : env.red?.length ? env.red : ["no red task named"]),
-      ...list(
-        "Green batches, in order",
-        batches.map((batch, index) => {
-          const intent = batch.risk === "high" ? `; intent path ${RUNS}/intent_none${issue}_batch${index + 1}${suffix}.md` : "";
-          return `step ${index + 1} (risk: ${batch.risk}${intent}): ${batch.tasks.join(" \xB7 ")}`;
-        })
-      ),
-      // biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
-      ...list("Close tasks", needsClose ? env.close?.length ? env.close : ["no close task named"] : []),
-      ...(env.ui || environment(run, env.env)?.ui) && designReference(run, env.env) ? ["UI batch"] : [],
-      ...list("Handover reports", redDone || answers.length + owed.length > 0 ? previous.filter((path2) => has(run, path2)) : []),
-      ...owedList(owed),
-      ...list("Reports of earlier entries (read their ### New symbols rows)", run.reports),
-      ...list("Decisions of the orchestrator", answers),
-      ...pointers([env])
-    ].join("\n");
-  };
-  return { name, stem: `${issue ? `${entry2.id}_` : ""}cycle${suffix}`, env: env.env, intents, text, entry: entry2, plan: env };
+function blockStart(run) {
+  return gitOut(run, "merge-base", `origin/${baseBranch(run)}`, "HEAD") || recordedHarnessVersion(metrics(run)) || gitOut(run, "rev-list", "--max-parents=0", "HEAD");
 }
-function acceptDeveloper(run, result, { entry: entry2, batch, phase }) {
-  const { env, plan, owned = [env] } = result.slot;
-  run.reports.push(...result.reports.filter((path2) => has(run, path2)));
-  if (result.fresh) {
-    const held = result.others.filter((other) => !accepted(run, other.name)).flatMap((other) => other.slot.owned ?? [other.slot.env]);
-    commitPoint(run, { env, envs: owned, held, entry: entry2, batch, phase, name: result.name });
-    if (plan) remove(run, `${RUNS}/red-lock_${env}.md`);
-    accept(run, result.name);
-  }
-  const batches = plan ? ["red", batch] : [batch];
-  const commits = launchCommits(
-    run,
-    env,
-    batches.map((item) => subject(entry2, item))
-  );
-  if (run.afterApproval)
-    run.afterPanel.push(...commits.map((paths) => `- \`${subject(entry2, batch)}\` \u2014 ${outsideRuns(paths).join(", ")} (review line)`));
-  const files = outsideRuns(commits.flat());
-  run.files.push(...files);
-  return files;
-}
-function implement(run) {
-  for (const [index, entry2] of run.plan.entries.entries()) {
-    const slots = entry2.envs.map((env) => cycleSlot(run, entry2, env));
-    const starting = slots.every((slot) => attempts(run, slot.name) === 0);
-    if (index === 0 && starting) {
-      once(run, /^plan end /m, "plan:end");
-      once(run, /^implement start /m, "implement:start");
-    }
-    const step = {
-      id: "implement",
-      title: `cycle of ${entry2.id} (${entry2.envs.map((env) => env.env).join(", ")})`,
-      fragments: run.plan.entries.length > 1 && starting ? ["epic"] : []
-    };
-    developers(run, step, slots, (result) => {
-      const batch = result.slot.plan.exempt === true ? "contract" : "green";
-      return acceptDeveloper(run, result, { entry: entry2, batch, phase: batch });
-    });
-  }
-  once(run, /^implement end /m, "implement:end", "verify:start");
-}
-function commandRows(text, outcome) {
-  const rows = new RegExp(`^\\| *\`?(.+?)\`? *\\| *${outcome}\\b`, "gm");
-  return [...sectionOf(text, "Commands").matchAll(rows)].map((match) => match[1]);
-}
-var failedRows = (text) => commandRows(text, "FAIL");
-function soloFiles(text) {
-  return [...text.matchAll(/^- `([^`]+)`[^\n]*?: *(pasa solo|falla también solo)/gm)].map((match) => ({
-    file: match[1],
-    alone: match[2] === "pasa solo"
-  }));
-}
-function presentFiles(run) {
-  const files = unique(run.files);
-  const present = files.filter((file) => has(run, file));
-  return present.length === 0 && files.length > 0 ? ["None (the block only deletes files)"] : present;
-}
-function verifyLaunch(run, { name, report, envs, extra = [] }) {
-  return {
-    role: "verify-runner",
-    name,
-    report,
-    text: () => [
-      template(run, "verify-runner", { report, digest: envs.map((id) => digestOf(run, id)).join("\nDigest: ") }).trimEnd(),
-      `Environments: ${envs.join(", ")}`,
-      `Base branch: ${run.binding.ci.base_branch ?? "main"}`,
-      ...list("Created/Modified files of the block", presentFiles(run)),
-      ...extra
-    ].join("\n")
-  };
-}
-function foreignOnly(run, reports) {
-  const changed = changedSince(run, blockStart(run));
-  const failing = reports.filter((report) => failedRows(read(run, report)).length > 0);
-  const accepts = [];
-  for (const report of failing) {
-    const text = read(run, report);
-    const solo = soloFiles(text);
-    if (solo.length === 0 || solo.some((item) => !item.alone || changed.includes(item.file))) return null;
-    for (const command of failedRows(text)) for (const item of solo) accepts.push([command, item.file]);
-  }
-  return accepts;
-}
-function verificationNumber(run, label) {
-  if (label === void 0) return run.verifyRuns + 1;
-  const marks = [...metrics(run).matchAll(/^accept (\S+)_verification(\d+)$/gm)].map((match) => ({
-    label: match[1],
-    number: Number(match[2])
-  }));
-  const own = marks.find((mark) => mark.label === label && !run.takenVerifications.has(mark.number));
-  if (own) return own.number;
-  let number = run.verifyRuns + 1;
-  while (marks.some((mark) => mark.number === number)) number += 1;
-  return number;
-}
-function takeVerification(run, label) {
-  const number = verificationNumber(run, label);
-  run.verifyRuns = Math.max(run.verifyRuns, number);
-  if (label === void 0) return number;
-  run.takenVerifications.add(number);
-  accept(run, `${label}_verification${number}`);
-  return number;
-}
-function harnessReplacement(run, envs) {
-  const { verification } = run.binding.tests;
-  const reduced = harnessCommandWithoutTest(verification);
-  const runElsewhere = run.binding.environments.some(
-    (environment2) => envs.includes(environment2.id) && environment2.checks?.includes(verification.harness_test)
-  );
-  return reduced !== void 0 && runElsewhere ? [`Command replacement: run \`${reduced}\` instead of \`${verification.harness}\`.`] : [];
-}
-function verifyRun(run, envs, label) {
-  const number = takeVerification(run, label);
-  const launches = envs.map(
-    (id) => verifyLaunch(run, {
-      name: `verify_run${number}_${id}`,
-      report: `${RUNS}/verify_none_run${number}_${id}.md`,
-      envs: [id],
-      extra: [
-        "Integration and e2e suites are not run by this runner.",
-        `Re-run: ${number > 1 ? "yes" : "no"}`,
-        ...id === HARNESS_ENVIRONMENT_ID ? harnessReplacement(run, envs) : []
-      ]
-    })
-  );
-  launchMissing(run, { id: "verify", title: `verification run ${number}` }, launches);
-  const reports = launches.map((launch) => launch.report);
-  run.testReports = reports;
-  const failed = envs.filter((_, index) => failedRows(read(run, reports[index])).length > 0);
-  if (failed.length === 0) return { number, failed };
-  const accepts = foreignOnly(run, reports);
-  if (accepts === null) return { number, failed, reports: reports.filter((report) => failedRows(read(run, report)).length > 0) };
-  for (const [command, file] of accepts) {
-    if (metrics(run).includes(`${command} ${file}
-`)) continue;
-    ops(run, "verify-accept", command, file);
-  }
-  if (!has(run, `${RUNS}/answer_flaky_run${number}.md`))
-    halt(run, {
-      id: "verify-flaky",
-      title: `run ${number} failed only on files foreign to the block that pass alone: record them, then write ${RUNS}/answer_flaky_run${number}.md`,
-      fragments: ["verify-fail"],
-      notes: accepts.map(([command, file]) => `Foreign \xABpasa solo\xBB: ${file} (${command})`)
-    });
-  return { number, failed: [] };
-}
-function environmentsTouched(run, files) {
-  const planned = run.plan.environments?.length ? run.plan.environments : unique(run.plan.entries.flatMap((entry2) => entry2.envs.map((env) => env.env)));
-  const touched = unique(files.map((file) => environmentOfFile(run, file))).filter((id) => planned.includes(id));
-  return touched.length === 0 || touched.includes("shared") ? planned : touched;
-}
-function testFailureSlot(run, { name, stem, env, runNumber, reports }) {
-  return {
-    name,
-    stem,
-    env,
-    intents: [],
-    text: ({ report, answers, owed }) => [
-      template(run, "fix-tests", { report, digest: digestOf(run, env) }).trimEnd(),
-      ...owedList(owed),
-      `Environment: ${env}`,
-      "--- TEST FAILURE ---",
-      `Verification run ${runNumber}`,
-      ...reports.flatMap((path2) => [`Verify report: ${path2}`, ...failedRows(read(run, path2)).map((command) => `FAIL ${command}`)]),
-      "--- END TEST FAILURE ---",
-      ...list("Decisions of the orchestrator", answers),
-      ...pointers(planEnvs(run, env))
-    ].join("\n")
-  };
-}
-function countFailure(run, number) {
-  if (accepted(run, `verify_run${number}`)) return;
-  ops(run, "verificationFailures+1");
-  accept(run, `verify_run${number}`);
-}
-function verifyWithRetry(run, envs, label) {
-  const first = verifyRun(run, envs, label);
-  if (first.failed.length === 0) return;
-  countFailure(run, first.number);
-  const slots = first.failed.map((env) => {
-    const suffix = first.failed.length > 1 ? `_${env}` : "";
-    const name = `fix-tests${first.number}${suffix}`;
-    return testFailureSlot(run, { name, stem: name, env, runNumber: first.number, reports: first.reports });
-  });
-  const files = developers(
-    run,
-    { id: "fix-tests", title: `verification run ${first.number} failed: one retry` },
-    slots,
-    (result) => acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch: `fix-tests${first.number}`, phase: "fix-tests" })
-  );
-  const second = verifyRun(run, environmentsTouched(run, files), label);
-  if (second.failed.length === 0) return;
-  countFailure(run, second.number);
-  throw new Stop(`verification run ${second.number} failed again after its retry`, "early", ["verify-fail"]);
-}
-function deletesSymbols(run, base) {
-  const statuses = gitText(run, "diff", "--name-status", base).split("\n");
-  if (statuses.some((line) => /^[DR]/.test(line) && !line.includes(`	${RUNS}/`))) return true;
-  const signatures = gitText(run, "diff", base).split("\n").map((line) => line.match(SIGNATURE)).filter(Boolean);
-  const added = new Set(signatures.filter((match) => match[1] === "+").map((match) => match[2]));
-  return signatures.some((match) => match[1] === "-" && !added.has(match[2]));
-}
-function blastRadius(run) {
-  const base = blockStart(run);
-  const files = changedSince(run, base);
-  const digests = runFiles(run, /^digest_none_[a-z0-9-]+\.md$/);
-  const missing = digests.filter((digest) => !read(run, digest).includes(BLAST_HEADING));
-  if (missing.length > 0) {
-    const consumers = files.flatMap((file) => {
-      if (!has(run, file)) return [`${file}: deleted`];
-      const result = tool(run, ["./ctx.mjs", "./context/ctx.mjs"], ["--file", file, "--consumers"]);
-      return [result.status === 0 ? result.stdout.trimEnd() : `${file}: ctx failed: ${result.stderr.trim()}`];
-    });
-    const body = [
-      BLAST_HEADING,
-      "Blast radius (step 7.8): the consumers describe the code before this block, so a dependent it lists may already be changed by the diff.",
-      ...consumers.length === 0 ? ["N/A \u2014 the block changes no code"] : consumers
-    ].join("\n");
-    for (const digest of missing) appendFileSync2(join2(run.cwd, digest), `
-${body}
-`);
-  }
-  const needsDecision = run.binding.graph !== void 0 || deletesSymbols(run, base);
-  if (needsDecision && !has(run, `${RUNS}/answer_blast.md`) && !/^round 1 first start /m.test(metrics(run)))
-    halt(run, {
-      id: "blast-radius",
-      title: `complete the blast radius in every digest, then write ${RUNS}/answer_blast.md`,
-      fragments: ["blast-radius"]
-    });
-}
+
+// scripts/orchestrate/panel-scope.ts
+var ARTBOARDS_PER_GROUP = 6;
 function designGroups(run, change, envs) {
   const total = Math.ceil(boardCount(run, change) / ARTBOARDS_PER_GROUP);
   return envs.filter((id) => environment(run, id)?.ui !== void 0).flatMap((id) => Array.from({ length: total }, (_, position) => ({ env: id, group: position + 1, total })));
@@ -9113,21 +8782,33 @@ function captureChanged(run, report) {
   const sums = [...read(run, report).matchAll(/^([0-9a-f]{64})\s+\*?(\S+)/gm)];
   if (sums.length === 0) return true;
   return sums.some(([, sum, path2]) => {
-    const file = join2(run.cwd, path2);
-    return !existsSync2(file) || createHash("sha256").update(readFileSync2(file)).digest("hex") !== sum;
+    const file = join10(run.cwd, path2);
+    return !existsSync8(file) || createHash("sha256").update(readFileSync5(file)).digest("hex") !== sum;
   });
 }
 function detectedEnvironments(run) {
   const first = runFiles(run, new RegExp(`^digest_${run.change}_[a-z0-9-]+\\.md$`))[0];
-  return first === void 0 ? [] : [first.match(/_([a-z0-9-]+)\.md$/)[1]];
+  const id = first?.match(/_([a-z0-9-]+)\.md$/)?.[1];
+  return id === void 0 ? [] : [id];
+}
+function holdingEnvironments(run, ids) {
+  const holding = digested(run, unique(ids));
+  return holding.length > 0 ? holding : detectedEnvironments(run);
+}
+var reportRound = (path2) => Number(path2.match(/_r(\d+)_/)?.[1]);
+function needsDesignReview(run, change, previous, { env, group }) {
+  const source = `design_${env}-g${group}`;
+  if (previous.some((finding) => finding.sources.includes(source))) return true;
+  const reports = runFiles(run, new RegExp(`^review_${change}_r\\d+_${source}\\.md$`));
+  const latest = reports.sort((left, right) => reportRound(left) - reportRound(right)).at(-1);
+  return latest !== void 0 && captureChanged(run, latest);
 }
 function panelScope(run, change, round, base) {
   const files = changedSince(run, base);
   const touched = digested(run, unique(files.map((file) => environmentOfFile(run, file))));
   const secured = (id) => environment(run, id)?.security_review === true;
-  const detected = detectedEnvironments(run);
   if (round === 1) {
-    const reviewers2 = touched.length > 0 ? touched : detected;
+    const reviewers2 = touched.length > 0 ? touched : detectedEnvironments(run);
     return { files, touched, reviewers: reviewers2, security: touched.some(secured), groups: designGroups(run, change, touched) };
   }
   const previous = roundFindings(run, change, round - 1);
@@ -9135,19 +8816,52 @@ function panelScope(run, change, round, base) {
     ...finding.sources.filter((source) => source.startsWith("reviewer_")).map((source) => source.slice("reviewer_".length)),
     environmentOfFile(run, finding.file)
   ]);
-  const holding = digested(run, unique([...touched, ...open]));
-  const reviewers = holding.length > 0 ? holding : detected;
+  const reviewers = holdingEnvironments(run, [...touched, ...open]);
   const security = touched.some(secured) || previous.some((finding) => finding.sources.includes("security"));
   const uiEnvs = environmentsOf(run.binding).map((entry2) => entry2.id);
-  const groups = designGroups(run, change, uiEnvs).filter(({ env, group }) => {
-    const source = `design_${env}-g${group}`;
-    if (previous.some((finding) => finding.sources.includes(source))) return true;
-    const reports = runFiles(run, new RegExp(`^review_${change}_r\\d+_${source}\\.md$`));
-    const latest = reports.sort((left, right) => Number(left.match(/_r(\d+)_/)[1]) - Number(right.match(/_r(\d+)_/)[1])).at(-1);
-    return latest !== void 0 && captureChanged(run, latest);
-  });
+  const groups = designGroups(run, change, uiEnvs).filter((group) => needsDesignReview(run, change, previous, group));
   return { files, touched, reviewers, security, groups };
 }
+
+// scripts/orchestrate/reports.ts
+var sectionOf = (text, heading) => text.split(new RegExp(`^### ${heading}\\s*$`, "m"))[1]?.split(/^##/m)[0] ?? "";
+var unbulleted = (line) => line.replace(/^\s*-\s*/, "").trim();
+var issuesIn = (text) => sectionOf(text, "Issues").split("\n").map(unbulleted).filter((line) => line !== "" && !/^None\b/.test(line));
+var owedItems = (text) => issuesIn(text).filter((line) => /Needs UI evidence: |Criterion C\d+ uncovered/.test(line));
+var markedLines = (text, marker) => text.split("\n").filter((line) => line.includes(marker) && !/:\s*None\b/.test(line)).map(unbulleted);
+function commandRows(text, outcome2) {
+  const rows = new RegExp(`^\\| *\`?(.+?)\`? *\\| *${outcome2}\\b`, "gm");
+  return [...sectionOf(text, "Commands").matchAll(rows)].map((match) => match[1]);
+}
+var failedRows = (text) => commandRows(text, "FAIL");
+function soloFiles(text) {
+  return [...text.matchAll(/^- `([^`]+)`[^\n]*?: *(pasa solo|falla también solo)/gm)].map((match) => ({
+    file: match[1],
+    alone: match[2] === "pasa solo"
+  }));
+}
+function namesFile(file, files) {
+  const parts = file.split("/");
+  const suffixes = parts.map((_, index) => parts.slice(-(index + 1)).join("/"));
+  const own = suffixes.find((suffix) => files.every((other) => other === file || !`/${other}`.endsWith(`/${suffix}`))) ?? file;
+  const pattern = new RegExp(`(?<![\\w.-])${own.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`);
+  return (line) => pattern.test(line);
+}
+function failedFiles(text, files) {
+  const failed = failedRows(text);
+  const passed = commandRows(text, "PASS");
+  const output = failed.flatMap((command) => text.split(`#### \`${command}\``)[1]?.split(/^##/m)[0].split("\n") ?? []);
+  const failures = output.filter((line) => /FAIL|failed|Error|✘|✗|×/.test(line));
+  const passes = output.filter((line) => !failures.includes(line) && /✓|✔|\bPASS\b|\bpassed\b|^\s*ok\b/.test(line));
+  const remaining = files.filter((file) => {
+    const names = namesFile(file, files);
+    if (passed.some(names) && !failed.some(names)) return false;
+    return failures.some(names) || !passes.some(names);
+  });
+  return remaining.length > 0 ? remaining : files;
+}
+
+// scripts/orchestrate/review-inputs.ts
 function latestVerifyReports(run) {
   const latest = /* @__PURE__ */ new Map();
   for (const path2 of runFiles(run, /^verify_none_run\d+_[a-z0-9-]+\.md$/)) {
@@ -9173,12 +8887,10 @@ function resultsBlock(run) {
   if (run.change !== "none") return [];
   return ["--- TEST RESULTS ---", "Status: PASS", `Verify reports: ${latestVerifyReports(run).join(", ") || "none"}`, "--- END TEST RESULTS ---"];
 }
-function devReports(run) {
-  return run.change === "none" ? runFiles(run, /^dev_none_.+\.md$/) : [];
-}
+var devReports = (run) => run.change === "none" ? runFiles(run, /^dev_none_.+\.md$/) : [];
 function digestSkills(run, envs) {
   const lines = envs.flatMap(
-    (id) => (read(run, digestOf(run, id)).split(/^## Skills\s*$/m)[1]?.split(/^(?:## |--- )/m)[0] ?? "").trim().split("\n")
+    (id) => (read(run, digestOf(run.change, id)).split(/^## Skills\s*$/m)[1]?.split(/^(?:## |--- )/m)[0] ?? "").trim().split("\n")
   );
   const listed = unique(lines.filter(Boolean));
   return ["## Skills", ...listed.length === 0 ? ["None"] : listed];
@@ -9193,26 +8905,47 @@ function stillRed(run, round) {
   const finals = new RegExp(`^verify_none_(r${round - 1}b?|handback\\d+)_final2\\.md$`);
   return runFiles(run, finals).flatMap((path2) => failedRows(read(run, path2)).map((command) => `Final run still red: ${command} (${path2})`));
 }
-function reviewerText(run, { name, report, envs, diffPaths, base, round, rejected }) {
-  const digests = envs.map((id) => digestOf(run, id));
+var developerReports = (run) => list("Developer reports", devReports(run));
+
+// scripts/orchestrate/reviewer-text.ts
+function gapsOf(run, round) {
   const developed = devReports(run);
-  const gaps = unique([...developed.flatMap((path2) => issuesOf(run, path2)), ...linesWith(run, developed, "Handed on:"), ...stillRed(run, round)]);
-  const domains = envs.map((id) => `${id}: ${environment(run, id)?.domain_design_paths?.join(", ") || "none"}`);
-  const refuted = devReports(run).flatMap(
+  return [
+    .../* @__PURE__ */ new Set([
+      ...developed.flatMap((path2) => issuesIn(read(run, path2))),
+      ...developed.flatMap((path2) => markedLines(read(run, path2), "Handed on:")),
+      ...stillRed(run, round)
+    ])
+  ];
+}
+function refutedByRepro(run) {
+  return devReports(run).flatMap(
     (path2) => [...read(run, path2).matchAll(/^\| *(F\d+) *\| *([^|]+?) *\| *passes\b/gm)].map((match) => `Refuted by repro: ${match[1]} \u2014 ${match[2]}`)
   );
+}
+function newFiles(run) {
+  const files = gitOut(run, "ls-files", "--others", "--exclude-standard").split("\n").filter((file) => file && !file.startsWith(RUNS));
+  return files.join(", ") || "none";
+}
+function reReview(run, { round, base, diffPaths }) {
   const previous = `${RUNS}/review_${run.change}_r${round - 1}.md`;
-  const rereview = round > 1 && has(run, previous) ? [
+  if (round <= 1 || !has(run, previous)) return [];
+  return [
     "--- PREVIOUS REVIEW ---",
     `Round: ${round - 1}`,
     `Path: ${previous}`,
     "--- END PREVIOUS REVIEW ---",
     "--- FIX DIFF ---",
     `Command: git diff ${base} -- ${diffPaths}`,
-    `Newly created files: ${gitText(run, "ls-files", "--others", "--exclude-standard").split("\n").filter((file) => file && !file.startsWith(RUNS)).join(", ") || "none"}`,
+    `Newly created files: ${newFiles(run)}`,
     "--- END FIX DIFF ---",
-    ...refuted
-  ] : [];
+    ...refutedByRepro(run)
+  ];
+}
+function reviewerText(run, review) {
+  const { name, report, envs, diffPaths, base, round, rejected } = review;
+  const digests = envs.map((id) => digestOf(run.change, id));
+  const domains = envs.map((id) => `${id}: ${environment(run, id)?.domain_design_paths?.join(", ") || "none"}`);
   return [
     template(run, name, { report, digest: digests.join("\nDigest: ") }).trimEnd(),
     `Change: ${run.change}`,
@@ -9221,365 +8954,849 @@ function reviewerText(run, { name, report, envs, diffPaths, base, round, rejecte
     `Diff: git diff ${range(run, base)} --stat; git diff ${range(run, base)} -- ${diffPaths}; git status --short`,
     ...reviewContext(run),
     ...resultsBlock(run),
-    ...list("Developer reports", devReports(run)),
+    ...developerReports(run),
     `Domain design paths: ${domains.join("; ")}`,
     ...specBlock(run, run.change),
     ...claimsBlock(run),
-    ...rereview,
-    ...list("Known gaps", gaps),
+    ...reReview(run, review),
+    ...list("Known gaps", gapsOf(run, round)),
     ...rejected ? [`${REJECTED}${rejected}`] : [],
     ...skillsOf(run, envs)
   ].join("\n");
 }
-function panelLaunches(run, change, round, base, rejected) {
-  const scope = panelScope(run, change, round, base);
-  const prefix = change === "none" ? "" : `${change}_`;
-  const report = (suffix) => `${RUNS}/review_${change}_r${round}_${suffix}.md`;
-  const paths = (ids) => unique(ids.flatMap((id) => environment(run, id)?.paths ?? [])).join(" ") || ".";
-  const launches = scope.reviewers.map((id) => ({
-    role: "reviewer",
-    name: `${prefix}r${round}_reviewer_${id}`,
-    report: report(`reviewer_${id}`),
-    text: () => reviewerText(run, {
-      name: "reviewer",
-      report: report(`reviewer_${id}`),
-      envs: [id],
-      diffPaths: scope.touched.length === 0 ? "." : paths([id]),
-      base,
-      round,
-      rejected: rejected[report(`reviewer_${id}`)]
-    })
-  }));
-  if (scope.security)
-    launches.push({
-      role: "reviewer-security",
-      name: `${prefix}r${round}_security`,
-      report: report("security"),
-      text: () => reviewerText(run, {
-        name: "reviewer-security",
-        report: report("security"),
-        envs: scope.touched.length > 0 ? scope.touched : scope.reviewers,
-        diffPaths: ".",
-        base,
-        round,
-        rejected: rejected[report("security")]
-      })
-    });
-  for (const { env, group, total } of scope.groups) {
-    const path2 = report(`design_${env}-g${group}`);
-    launches.push({
-      role: "design-reviewer",
-      name: `${prefix}r${round}_design_${env}-g${group}`,
-      report: path2,
-      text: () => [
-        template(run, "design-reviewer", { report: path2, digest: digestOf(run, env) }).trimEnd(),
-        `Change: ${change}`,
-        `Round: ${round}`,
-        `Group ${group} of ${total}`,
-        "Diff: git status --short",
-        ...reviewContext(run),
-        ...list("Developer reports (local captures)", devReports(run)),
-        `Captures directory: ${run.binding.tests.ui_evidence_dir}`,
-        ...resultsBlock(run),
-        ...specBlock(run, change),
-        ...claimsBlock(run),
-        ...rejected[path2] ? [`${REJECTED}${rejected[path2]}`] : []
-      ].join("\n")
-    });
-  }
-  return launches;
+
+// scripts/orchestrate/panel-launches.ts
+var reportOf = ({ change, round }, suffix) => `${RUNS}/review_${change}_r${round}_${suffix}.md`;
+var prefixOf = ({ change }) => change === "none" ? "" : `${change}_`;
+function reviewerLaunches(run, panel3, scope) {
+  const { round, base, rejected } = panel3;
+  const paths = (id) => unique(environment(run, id)?.paths ?? []).join(" ") || ".";
+  return scope.reviewers.map((id) => {
+    const report = reportOf(panel3, `reviewer_${id}`);
+    const diffPaths = () => scope.touched.length === 0 ? "." : paths(id);
+    return {
+      role: "reviewer",
+      name: `${prefixOf(panel3)}r${round}_reviewer_${id}`,
+      report,
+      text: () => reviewerText(run, { name: "reviewer", report, envs: [id], diffPaths: diffPaths(), base, round, rejected: rejected[report] })
+    };
+  });
 }
-function reopenedTwice(run, change, round) {
-  const current = roundFindings(run, change, round);
-  const previous = round > 1 ? roundFindings(run, change, round - 1) : [];
-  const earlier = Array.from({ length: round - 1 }, (_, position) => roundFindings(run, change, position + 1)).flat();
-  return current.filter(
-    (finding) => finding.prior && previous.some((item) => item.id === finding.id && item.prior) || finding.reopens && earlier.some((item) => item.id === finding.reopens && (item.reopens || item.prior))
-  ).map((finding) => finding.id);
+function securityLaunch(run, panel3, scope) {
+  const { round, base, rejected } = panel3;
+  const report = reportOf(panel3, "security");
+  const envs = scope.touched.length > 0 ? scope.touched : scope.reviewers;
+  return {
+    role: "reviewer-security",
+    name: `${prefixOf(panel3)}r${round}_security`,
+    report,
+    text: () => reviewerText(run, { name: "reviewer-security", report, envs, diffPaths: ".", base, round, rejected: rejected[report] })
+  };
 }
+function designText(run, { change, round, rejected }, { env, group, total }, report) {
+  return [
+    template(run, "design-reviewer", { report, digest: digestOf(run.change, env) }).trimEnd(),
+    `Change: ${change}`,
+    `Round: ${round}`,
+    `Group ${group} of ${total}`,
+    "Diff: git status --short",
+    ...reviewContext(run),
+    ...list("Developer reports (local captures)", devReports(run)),
+    `Captures directory: ${run.binding.tests.ui_evidence_dir}`,
+    ...resultsBlock(run),
+    ...specBlock(run, change),
+    ...claimsBlock(run),
+    ...rejected[report] ? [`${REJECTED}${rejected[report]}`] : []
+  ].join("\n");
+}
+function designLaunch(run, panel3, group) {
+  const source = `design_${group.env}-g${group.group}`;
+  const report = reportOf(panel3, source);
+  return {
+    role: "design-reviewer",
+    name: `${prefixOf(panel3)}r${panel3.round}_${source}`,
+    report,
+    text: () => designText(run, panel3, group, report)
+  };
+}
+function panelLaunches(run, panel3) {
+  const scope = panelScope(run, panel3.change, panel3.round, panel3.base);
+  return [
+    ...reviewerLaunches(run, panel3, scope),
+    ...scope.security ? [securityLaunch(run, panel3, scope)] : [],
+    ...scope.groups.map((group) => designLaunch(run, panel3, group))
+  ];
+}
+
+// scripts/review-consolidate/model.ts
+var idNumber = (id) => Number(id.slice(1));
+
+// scripts/review-consolidate/decide.ts
+function reopenedTwice(kept, previous, earlier) {
+  const stillPrior = kept.filter((finding) => finding.prior && previous.some((item) => item.id === finding.id && item.prior));
+  const reopenedAgain = kept.filter(
+    (finding) => finding.reopens && earlier.some((item) => item.id === finding.reopens && (item.reopens || item.prior))
+  );
+  return [...new Set([...stillPrior, ...reopenedAgain].map((finding) => finding.id))].sort((left, right) => idNumber(left) - idNumber(right));
+}
+
+// scripts/orchestrate/verdicts.ts
 function verdictOf(run, change, round) {
   return read(run, `${RUNS}/review_${change}_r${round}.md`).match(/^### Verdict: (\S+)/m)?.[1];
 }
+function reopened(run, change, round) {
+  const previous = round > 1 ? roundFindings(run, change, round - 1) : [];
+  const earlier = Array.from({ length: round - 1 }, (_, position) => roundFindings(run, change, position + 1)).flat();
+  const twice = new Set(reopenedTwice(roundFindings(run, change, round), previous, earlier));
+  return roundFindings(run, change, round).filter((finding) => twice.has(finding.id)).map((finding) => finding.id);
+}
 function describeVerdict(run, change, round) {
-  const findings = roundFindings(run, change, round);
   return [
     `Result: ${RUNS}/review_${change}_r${round}.md`,
-    ...findings.map((item) => `${item.id} ${item.severity} ${item.category} ${item.file}:${item.line} \u2014 ${item.claim}`),
+    ...roundFindings(run, change, round).map((item) => `${item.id} ${item.severity} ${item.category} ${item.file}:${item.line} \u2014 ${item.claim}`),
     `Verdict: ${verdictOf(run, change, round)}`,
-    `Reopened twice: ${reopenedTwice(run, change, round).join(" ") || "none"}`
+    `Reopened twice: ${reopened(run, change, round).join(" ") || "none"}`
   ];
 }
-function consolidate(run, command, change, round) {
-  return tool(run, ["./review-consolidate.mjs"], [command, "--change", change, "--round", String(round)]);
+
+// scripts/orchestrate/panel.ts
+function consolidate(run, command, { change, round }) {
+  return tool(run, ["./review-consolidate.ts", "./review-consolidate.mjs"], [command, "--change", change, "--round", String(round)]);
 }
-function panelRound(run, change, round, base) {
-  if (verdictOf(run, change, round)) return verdictOf(run, change, round);
+function checkedReports(run, panel3) {
+  const { round, base } = panel3;
   const step = { id: "panel", title: `review round ${round}` };
-  const rejected = {};
-  let checked;
   for (; ; ) {
-    const launches = panelLaunches(run, change, round, base, rejected);
-    if (launches.length === 0) throw new Refusal2(`round ${round} has no reviewer to launch: the diff from ${base} touches nothing`);
+    const launches = panelLaunches(run, panel3);
+    if (launches.length === 0) throw new Refusal(`round ${round} has no reviewer to launch: the diff from ${base} touches nothing`);
     launchMissing(run, step, launches);
-    checked = consolidate(run, "check", change, round);
-    if (checked.status === 0) break;
+    const checked = consolidate(run, "check", panel3);
+    if (checked.status === 0) return checked.stdout;
     const culprit = launches.find((launch) => checked.stderr.includes(launch.report));
-    if (culprit === void 0 || rejected[culprit.report]) throw new Refusal2(checked.stderr.trim());
-    rejected[culprit.report] = checked.stderr.trim().replace(/\s*\n\s*/g, " ");
+    if (culprit === void 0 || panel3.rejected[culprit.report]) throw new Refusal(checked.stderr.trim());
+    panel3.rejected[culprit.report] = checked.stderr.trim().replace(/\s*\n\s*/g, " ");
     remove(run, culprit.report);
   }
-  const needed = checked.stdout.match(/^Needs verification: (.*)$/m)?.[1] ?? "none";
-  if (needed !== "none") {
-    const ids = needed.split(" ");
-    const report = `${RUNS}/review_${change}_r${round}_verify.md`;
-    const listed = checked.stdout.split("\n").filter((line) => ids.includes(line.split(" ")[0]));
-    const envs = unique(
-      roundFindings(run, change, round).filter((item) => ids.includes(item.id)).map((item) => environmentOfFile(run, item.file))
-    );
-    const owning = digested(run, envs);
-    const holding = owning.length > 0 ? owning : detectedEnvironments(run);
-    const launch = {
-      role: "finding-verifier",
-      name: `${change === "none" ? "" : `${change}_`}r${round}_verify`,
-      report,
-      text: () => [
-        template(run, "finding-verifier", {
-          report,
-          digest: (holding.length > 0 ? holding : ["none"]).map((id) => digestOf(run, id)).join("\nDigest: ")
-        }).trimEnd(),
-        ...list("Findings", listed),
-        `Diff: git diff ${range(run, base)}`,
-        ...reviewContext(run),
-        ...listed.some((line) => / Correctness /.test(line)) ? specBlock(run, change) : [],
-        ...skillsOf(run, holding)
-      ].join("\n")
-    };
-    launchMissing(run, { id: "verify-findings", title: `verify the findings of round ${round}` }, [launch]);
-  }
-  const finalized = consolidate(run, "finalize", change, round);
-  if (finalized.status !== 0) throw new Refusal2(finalized.stderr.trim());
-  return verdictOf(run, change, round);
 }
-function fixListIds(run, path2) {
-  return unique([...read(run, path2).matchAll(/^\s*-\s*(F\d+)\b/gm)].map((match) => match[1]));
-}
-function snapshotOf(run, path2) {
-  const recorded = read(run, path2).match(/^Snapshot: (\S+)/m)?.[1];
-  if (recorded) return recorded;
-  const snapshot = gitText(run, "stash", "create") || gitText(run, "rev-parse", "HEAD");
-  appendFileSync2(join2(run.cwd, path2), `
-Snapshot: ${snapshot}
-`);
-  return snapshot;
-}
-function fixSlot(run, { label, env, several, items, source, list: listPath }) {
-  const suffix = several ? `_${env}` : "";
-  const name = `${label}${suffix}`;
-  const text = read(run, listPath);
-  const high = /risk: high/.test(text);
-  const intent = `${RUNS}/intent_none_${name}.md`;
+function verifierLaunch(run, { change, round, base }, checked, ids) {
+  const report = `${RUNS}/review_${change}_r${round}_verify.md`;
+  const listed = checked.split("\n").filter((line) => ids.includes(line.split(" ")[0]));
+  const envs = unique(
+    roundFindings(run, change, round).filter((item) => ids.includes(item.id)).map((item) => environmentOfFile(run, item.file))
+  );
+  const holding = holdingEnvironments(run, envs);
+  const digests = (holding.length > 0 ? holding : ["none"]).map((id) => digestOf(run.change, id)).join("\nDigest: ");
   return {
-    name,
-    stem: name,
-    env,
-    intents: high ? [intent] : [],
-    text: ({ report, answers, owed }) => {
-      const captures = items.filter((item) => item.category === "Design").map((item) => item.file);
-      return [
-        template(run, "fix", { report, digest: digestOf(run, env) }).trimEnd(),
-        `Environment: ${env}`,
-        `Task: ${run.plan.entries.map((entry2) => entry2.id).join(", ")}; none \u2014 the fix list below`,
-        ...items.length > 0 ? [`Findings: ${source}`] : [],
-        ...list(
-          "Fix list",
-          items.map((item) => `${item.id} ${item.severity}${item.repro ? ` \u2014 repro: ${item.repro}` : ""}`)
-        ),
-        `Fix list notes: ${listPath}`,
-        `risk: ${high ? `high; intent path ${intent}` : "normal"}`,
-        ...captures.length > 0 && designReference(run, env) ? ["UI batch", ...list("Captures", captures)] : [],
-        ...owedList(owed),
-        ...list("Decisions of the orchestrator", answers),
-        ...pointers(planEnvs(run, env))
-      ].join("\n");
-    }
+    role: "finding-verifier",
+    name: `${change === "none" ? "" : `${change}_`}r${round}_verify`,
+    report,
+    text: () => [
+      template(run, "finding-verifier", { report, digest: digests }).trimEnd(),
+      ...list("Findings", listed),
+      `Diff: git diff ${range(run, base)}`,
+      ...reviewContext(run),
+      ...listed.some((line) => / Correctness /.test(line)) ? specBlock(run, change) : [],
+      ...skillsOf(run, holding)
+    ].join("\n")
   };
 }
-function fixRound(run, { label, batch, source, listPath, findings }) {
-  const ids = fixListIds(run, listPath);
-  const items = findings.filter((finding) => ids.includes(finding.id));
-  const planned = environmentsTouched(
-    run,
-    items.map((item) => item.file)
-  );
-  const envOfItem = (item) => digested(run, [
-    environmentOfFile(run, item.file),
-    item.sources?.find((s) => s.startsWith("design_"))?.slice(7).replace(/-g\d+$/, "")
-  ])[0] ?? planned[0];
-  const envs = items.length > 0 ? unique(items.map(envOfItem)) : planned;
-  snapshotOf(run, listPath);
-  if (!accepted(run, `${label}_started`)) {
-    ops(run, "fixRounds+1");
-    accept(run, `${label}_started`);
-  }
-  const slots = envs.map(
-    (env) => fixSlot(run, { label, env, several: envs.length > 1, items: items.filter((item) => envOfItem(item) === env), source, list: listPath })
-  );
-  const files = developers(
-    run,
-    { id: "fix", title: `fix round ${label}` },
-    slots,
-    (result) => acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch, phase: "fix" })
-  );
-  verifyWithRetry(run, environmentsTouched(run, files), label);
-  return { files, snapshot: snapshotOf(run, listPath) };
+function verifyFindings(run, panel3, checked) {
+  const needed = checked.match(/^Needs verification: (.*)$/m)?.[1] ?? "none";
+  if (needed === "none") return;
+  const launch = verifierLaunch(run, panel3, checked, needed.split(" "));
+  launchMissing(run, { id: "verify-findings", title: `verify the findings of round ${panel3.round}` }, [launch]);
 }
-function kindFiles(run, files, { inSession } = {}) {
-  return (run.binding.tests.kinds ?? []).filter((kind) => inSession === void 0 || kind.in_session === inSession).map((kind) => ({
-    id: kind.id,
-    files: files.filter((file) => has(run, file) && kind.files.some((glob) => posix.matchesGlob(file, glob)))
-  })).filter((kind) => kind.files.length > 0);
+function panelRound(run, change, round, base) {
+  const existing = verdictOf(run, change, round);
+  if (existing) return existing;
+  const panel3 = { change, round, base, rejected: {} };
+  verifyFindings(run, panel3, checkedReports(run, panel3));
+  const finalized = consolidate(run, "finalize", panel3);
+  if (finalized.status !== 0) throw new Refusal(finalized.stderr.trim());
+  return verdictOf(run, change, round);
+}
+
+// scripts/orchestrate/red.ts
+import { posix as posix2 } from "node:path";
+
+// scripts/orchestrate/commits.ts
+import { mkdirSync as mkdirSync6, rmSync as rmSync4 } from "node:fs";
+import { dirname as dirname3, join as join11 } from "node:path";
+var COMMIT_MUTEX = `${RUNS}/commit.lock`;
+var MUTEX_TIMEOUT_MS = 3e4;
+var MUTEX_RETRY_MS = 200;
+var TRAILER = "Agent-Environment";
+var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function acquire(mutex) {
+  const deadline = Date.now() + MUTEX_TIMEOUT_MS;
+  for (; ; ) {
+    try {
+      mkdirSync6(mutex);
+      return;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      if (Date.now() > deadline) throw new Refusal(`${COMMIT_MUTEX} is still held after 30 s: remove it when no commit is running`);
+      sleep(MUTEX_RETRY_MS);
+    }
+  }
+}
+function withMutex(run, action) {
+  const mutex = join11(run.cwd, COMMIT_MUTEX);
+  mkdirSync6(dirname3(mutex), { recursive: true });
+  acquire(mutex);
+  try {
+    return action();
+  } finally {
+    rmSync4(mutex, { recursive: true, force: true });
+  }
+}
+function commitPaths(run, paths, message, env) {
+  const known = paths.filter((path2) => has(run, path2) || gitOut(run, "ls-files", "--", path2) !== "");
+  if (known.length === 0) return { sha: null };
+  const added = git(run.cwd, ["add", "--", ...known]);
+  if (added.status !== 0) return { error: added.stderr.trim() };
+  if (git(run.cwd, ["diff", "--cached", "--quiet"]).status === 0) return { sha: null };
+  const committed = git(run.cwd, ["commit", "-m", message, "-m", `${TRAILER}: ${env}`]);
+  if (committed.status !== 0) {
+    git(run.cwd, ["reset", "--quiet", "--", ...known]);
+    return { error: `${committed.stdout}${committed.stderr}`.trim() };
+  }
+  return { sha: headSha(run.cwd) };
+}
+var subject = (entry2, batch) => `${entry2.type}(${entry2.scope}): ${entry2.summary} \u2014 ${batch} (${entry2.id})`;
+function dirtyFiles(run, envs, held) {
+  const status2 = git(run.cwd, ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"]).stdout;
+  return outsideRuns(status2.split("\0").map((line) => line.slice(3))).filter((file) => owns(run, envs, file) || !owns(run, held, file));
+}
+function launchCommits(run, env, messages) {
+  const log = gitOut(
+    run,
+    ...["-c", "core.quotePath=false", "log", "--no-renames", "--diff-merges=first-parent", "--name-only"],
+    `--format=%x01%s%x02%(trailers:key=${TRAILER},valueonly,separator=%x2C)`,
+    `${blockStart(run)}..HEAD`
+  );
+  const wanted = messages.map((message) => `${message}${env}`);
+  return log.split("").map((commit) => commit.split("\n")).filter(([identity]) => wanted.includes(identity)).map(([, ...files]) => files);
+}
+function registerCrossing(run, { env, envs, entry: entry2, batch }, files) {
+  const foreign = files.filter((file) => environmentOfFile(run, file) !== void 0 && !owns(run, envs, file));
+  if (foreign.length > 0) register(run, "decision", `${subject(entry2, batch)} [${env}] holds files of another environment: ${foreign.join(", ")}`);
+}
+function commitPoint(run, point) {
+  const { env, envs, held, entry: entry2, batch, phase, name } = point;
+  if (resumed(run) && launchCommits(run, env, [subject(entry2, batch)]).length > 0) return;
+  const files = dirtyFiles(run, envs, held);
+  const result = withMutex(run, () => {
+    const committed = commitPaths(run, files, subject(entry2, batch), env);
+    if (committed.sha) ops(run, `batch:${phase}`);
+    return committed;
+  });
+  if (result.error)
+    halt(run, {
+      id: "commit-rejected",
+      title: `the commit of ${name} was rejected: continue its developer with the hook output, then run next`,
+      fragments: ["decide-developer"],
+      notes: [result.error]
+    });
+  if (result.sha === null) return;
+  registerCrossing(run, point, files);
+  if (!run.noPr) run.pushes.push(`git push -u origin ${currentBranchName(run)}`);
+}
+
+// scripts/orchestrate/red.ts
+var HARNESS_TESTS = "**/*.test.mjs";
+function redArguments(args) {
+  const [env, ...rest] = args;
+  const paths = { "--contract": [], "--red": [] };
+  let current;
+  for (const arg of rest) {
+    if (Object.hasOwn(paths, arg)) current = paths[arg];
+    else if (current === void 0) throw new Refusal(`unknown argument "${arg}"`);
+    else current.push(posix2.normalize(arg));
+  }
+  if (!env || paths["--red"].length === 0) throw new Refusal("red needs <env> --contract <file>\u2026 --red <file>\u2026");
+  return { env, contract: paths["--contract"], tests: paths["--red"] };
+}
+function openEntry(run, plan, env) {
+  const entry2 = plan.entries.find((item) => {
+    if (!item.envs.some((part) => part.env === env)) return false;
+    const suffix = `${plan.entries.length > 1 ? `_${item.id}` : ""}${item.envs.length > 1 ? `_${env}` : ""}`;
+    return !hasAcceptedCycle(metrics(run), suffix);
+  });
+  if (entry2 === void 0) throw new Refusal(`no entry of the plan is open in environment ${env}`);
+  if (entry2.envs.find((part) => part.env === env)?.exempt) throw new Refusal(`entry ${entry2.id} is exempt in ${env}: it has no red commit`);
+  return entry2;
+}
+function checkPaths(run, env, paths, tests) {
+  const owner = environment(run, env);
+  const outside = paths.filter((path2) => path2.startsWith("..") || !inPaths(owner, path2));
+  if (outside.length > 0) throw new Refusal(`outside the paths of ${env}: ${outside.join(", ")}`);
+  const globs = [...run.binding.tests.unit.files, ...env === HARNESS_ENVIRONMENT_ID ? [HARNESS_TESTS] : []];
+  const wrong = tests.filter((path2) => !globs.some((glob) => posix2.matchesGlob(path2, glob)));
+  if (wrong.length > 0) throw new Refusal(`${wrong.join(", ")}: no unit test file of the binding (${globs.join(", ")})`);
+}
+function commitRed(run, { env, contract, tests }) {
+  const entry2 = openEntry(run, readPlan(run), env);
+  const paths = unique([...contract, ...tests]);
+  checkPaths(run, env, paths, tests);
+  const lock = lockFile(env);
+  return withMutex(run, () => {
+    if (has(run, lock)) throw new Refusal(`${lock} already exists: the red commit of this entry is made`);
+    const result = commitPaths(run, paths, subject(entry2, "red"), env);
+    if (result.error) throw new Refusal(`the red commit was rejected; fix it and call red again:
+${result.error}`);
+    if (!result.sha) throw new Refusal("nothing to commit: none of the listed paths changed");
+    ops(run, "batch:red");
+    write(run, lock, tests.map((path2) => `${path2}
+`).join(""));
+    return `batch red ${result.sha}
+locked ${tests.join(", ")} in ${lock}`;
+  });
+}
+
+// scripts/orchestrate/blast.ts
+var BLAST_HEADING = "## Location knowledge (step 7.8)";
+var SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
+function deletesSymbols(nameStatus, diff) {
+  const statuses = nameStatus.split("\n");
+  if (statuses.some((line) => /^[DR]/.test(line) && !line.includes(`	${RUNS}/`))) return true;
+  const signatures = diff.split("\n").flatMap((line) => {
+    const match = line.match(SIGNATURE);
+    return match === null ? [] : [match];
+  });
+  const added = new Set(signatures.filter((match) => match[1] === "+").map((match) => match[2]));
+  return signatures.some((match) => match[1] === "-" && !added.has(match[2]));
+}
+function consumersOf(run, file) {
+  if (!has(run, file)) return `${file}: deleted`;
+  const result = tool(run, ["./ctx.mjs", "./context/ctx.mjs"], ["--file", file, "--consumers"]);
+  return result.status === 0 ? result.stdout.trimEnd() : `${file}: ctx failed: ${result.stderr.trim()}`;
+}
+function appendConsumers(run, files) {
+  const digests = runFiles(run, /^digest_none_[a-z0-9-]+\.md$/);
+  const missing = digests.filter((digest) => !read(run, digest).includes(BLAST_HEADING));
+  if (missing.length === 0) return;
+  const consumers = files.map((file) => consumersOf(run, file));
+  const body = [
+    BLAST_HEADING,
+    "Blast radius (step 7.8): the consumers describe the code before this block, so a dependent it lists may already be changed by the diff.",
+    ...consumers.length === 0 ? ["N/A \u2014 the block changes no code"] : consumers
+  ].join("\n");
+  for (const digest of missing) append(run, digest, `
+${body}
+`);
+}
+function blastRadius(run) {
+  const base = blockStart(run);
+  appendConsumers(run, changedSince(run, base));
+  const needsDecision = run.binding.graph !== void 0 || deletesSymbols(gitOut(run, "diff", "--name-status", base), gitOut(run, "diff", base));
+  if (needsDecision && !has(run, answerFile("blast")) && !/^round 1 first start /m.test(metrics(run)))
+    halt(run, {
+      id: "blast-radius",
+      title: `complete the blast radius in every digest, then write ${answerFile("blast")}`,
+      fragments: ["blast-radius"]
+    });
+}
+
+// scripts/orchestrate/developers.ts
+function upholdDisputes(run, answer, env) {
+  const lock = lockFile(env);
+  const upheld = [...answer.matchAll(/^Upheld: (\S+)/gm)].map((match) => match[1]);
+  if (upheld.length === 0 || !has(run, lock)) return;
+  const kept = read(run, lock).split("\n").filter((line) => line.trim() !== "" && !upheld.includes(line.trim()));
+  write(run, lock, kept.map((line) => `${line}
+`).join(""));
+}
+function pendingIntent(run, slot, { state, names }) {
+  if (state !== "absent") return void 0;
+  const answered = names.map((item) => read(run, answerFile(item))).join("\n");
+  return slot.intents.find((path2) => has(run, path2) && !answered.includes(path2));
+}
+function requireDecision(run, slot, turn) {
+  const { name, report, state, answer } = turn;
+  const intent = pendingIntent(run, slot, turn);
+  const deviates = state === "done" && answer === "" && markedLines(read(run, report), "Design deviation:").length > 0;
+  if (state !== "blocked" && !intent && !deviates) return;
+  halt(run, {
+    id: "decide-developer",
+    title: `${name} needs a decision: read ${intent ?? report} and answer in ${answerFile(name)}`,
+    fragments: ["decide-developer"]
+  });
+}
+function developerLaunch(run, slot, { name, report, first, names, reports, owed }) {
+  const answers = () => names.map((item) => read(run, answerFile(item)).trim()).filter(Boolean);
+  return {
+    role: "developer",
+    name,
+    report,
+    stale: [answerFile(name), ...first ? slot.intents : []],
+    text: () => slot.text({ report, previous: reports, answers: answers(), owed })
+  };
+}
+function developer(run, slot) {
+  const names = [];
+  const reports = [];
+  let owed = [];
+  for (let turn = 1; ; turn += 1) {
+    const suffix = turn === 1 ? "" : `-r${turn}`;
+    const name = `${slot.name}${suffix}`;
+    const report = `${RUNS}/dev_none_${slot.stem}${suffix}.md`;
+    names.push(name);
+    reports.push(report);
+    const state = status(run, name, report);
+    const answer = read(run, answerFile(name));
+    if (accepted(run, name)) return { slot, name, reports, fresh: false };
+    if (state === "blocked" && answer !== "") {
+      upholdDisputes(run, answer, slot.env);
+      continue;
+    }
+    requireDecision(run, slot, { name, report, state, answer, names });
+    if (state !== "done")
+      return { slot, name, reports, launch: developerLaunch(run, slot, { name, report, first: turn === 1, names, reports, owed }) };
+    const items = owedItems(read(run, report));
+    if (items.length === 0 || owed.length > 0) return { slot, name, reports, fresh: true };
+    owed = items;
+  }
+}
+function turnsOf(run, slots) {
+  const turns = [];
+  for (const slot of slots) {
+    const clashes = (other) => pathsOverlap(environment(run, slot.env), environment(run, other.env));
+    const turn = turns.findLastIndex((others) => others.some(clashes)) + 1;
+    turns[turn] = [...turns[turn] ?? [], slot];
+  }
+  return turns;
+}
+function launchTogether(run, step, slots) {
+  const results = slots.map((slot) => developer(run, slot));
+  const waiting = results.flatMap((result) => result.launch ?? []);
+  if (waiting.length > 0) launchMissing(run, step, waiting);
+  return results;
+}
+function developers(run, step, slots, acceptResult) {
+  return turnsOf(run, slots).flatMap(
+    (turn) => launchTogether(run, step, turn).flatMap(
+      (result, _, together) => acceptResult({ ...result, others: together.filter((other) => other !== result) })
+    )
+  );
+}
+function commitResult(run, result, { entry: entry2, batch, phase }) {
+  const { env, plan, owned = [env] } = result.slot;
+  const held = result.others.filter((other) => !accepted(run, other.name)).flatMap((other) => other.slot.owned ?? [other.slot.env]);
+  commitPoint(run, { env, envs: owned, held, entry: entry2, batch, phase, name: result.name });
+  if (plan) remove(run, lockFile(env));
+  accept(run, result.name);
+}
+function acceptDeveloper(run, result, acceptance) {
+  const { entry: entry2, batch } = acceptance;
+  const { env, plan } = result.slot;
+  run.reports.push(...result.reports.filter((path2) => has(run, path2)));
+  if (result.fresh) commitResult(run, result, acceptance);
+  const batches = plan ? ["red", batch] : [batch];
+  const commits = launchCommits(
+    run,
+    env,
+    batches.map((item) => subject(entry2, item))
+  );
+  if (run.afterApproval)
+    run.afterPanel.push(...commits.map((paths) => `- \`${subject(entry2, batch)}\` \u2014 ${outsideRuns(paths).join(", ")} (review line)`));
+  const files = outsideRuns(commits.flat());
+  run.files.push(...files);
+  return files;
+}
+
+// scripts/orchestrate/cycle.ts
+var intentPath = ({ issue, suffix }, index) => `${RUNS}/intent_none${issue}_batch${index + 1}${suffix}.md`;
+function greenBatches(cycle) {
+  return (cycle.env.green ?? []).map((batch, index) => {
+    const intent = batch.risk === "high" ? `; intent path ${intentPath(cycle, index)}` : "";
+    return `step ${index + 1} (risk: ${batch.risk}${intent}): ${batch.tasks.join(" \xB7 ")}`;
+  });
+}
+function redTasks(env) {
+  if (env.exempt) return [];
+  return env.red?.length ? env.red : ["no red task named"];
+}
+function closeTasks(env, needsClose2) {
+  if (!needsClose2) return [];
+  return env.close?.length ? env.close : ["no close task named"];
+}
+function needsClose({ run, env }) {
+  return (env.close ?? []).length > 0 || (run.binding.tests.kinds ?? []).some((kind) => kind.environment === env.env);
+}
+function startOf({ run, env }, { previous, owed }) {
+  const done = previous.flatMap((path2) => [...read(run, path2).matchAll(/^- (?:green )?step (\d+)\b/gim)].map((match) => Number(match[1])));
+  const step = Math.max(0, ...done) + 1;
+  const redDone = has(run, lockFile(env.env));
+  let start = "contract";
+  if (env.exempt || redDone) start = step > (env.green ?? []).length ? "close" : `green step ${step}`;
+  if (owed.length > 0) start = "close";
+  return { start, redDone };
+}
+function cycleText(cycle, input) {
+  const { run, entry: entry2, env } = cycle;
+  const { report, previous, answers, owed } = input;
+  const { start, redDone } = startOf(cycle, input);
+  const closing = needsClose(cycle);
+  if (!closing && owed.length === 0) register(run, "decision", `Close skipped in ${env.env}: nothing to close`);
+  const ui = (env.ui || environment(run, env.env)?.ui) && designReference(run, env.env);
+  return [
+    template(run, "cycle", { report, digest: digestOf(run.change, env.env), start }).trimEnd(),
+    `Task: ${entry2.id} \u2014 ${entry2.title ?? entry2.summary}; none \u2014 issue ${entry2.id}, the tasks come from the issue description`,
+    `Environment: ${env.env}`,
+    env.exempt ? "Exempt entry: no contract, no red tests, no `red` op." : `Red op: ${ENGINE} red ${env.env} --contract <file>\u2026 --red <file>\u2026`,
+    ...list("Red tasks", redTasks(env)),
+    ...list("Green batches, in order", greenBatches(cycle)),
+    ...list("Close tasks", closeTasks(env, closing)),
+    ...ui ? ["UI batch"] : [],
+    ...list("Handover reports", redDone || answers.length + owed.length > 0 ? previous.filter((path2) => has(run, path2)) : []),
+    ...owedList(owed),
+    ...list("Reports of earlier entries (read their ### New symbols rows)", run.reports),
+    ...list("Decisions of the orchestrator", answers),
+    ...pointers([env])
+  ].join("\n");
+}
+function cycleSlot(run, entry2, env) {
+  const issue = requiredPlan(run).entries.length > 1 ? `_${entry2.id}` : "";
+  const suffix = entry2.envs.length > 1 ? `_${env.env}` : "";
+  const cycle = { run, entry: entry2, env, issue, suffix };
+  const intents = (env.green ?? []).flatMap((batch, index) => batch.risk === "high" ? [intentPath(cycle, index)] : []);
+  const stem = `${issue ? `${entry2.id}_` : ""}cycle${suffix}`;
+  const text = (input) => cycleText(cycle, input);
+  return { name: `cycle${issue}${suffix}`, stem, env: env.env, intents, text, entry: entry2, plan: env };
+}
+function implementEntry(run, entry2, index) {
+  const slots = entry2.envs.map((env) => cycleSlot(run, entry2, env));
+  const starting = slots.every((slot) => attempts(run, slot.name) === 0);
+  if (index === 0 && starting) {
+    once(run, /^plan end /m, "plan:end");
+    once(run, /^implement start /m, "implement:start");
+  }
+  const step = {
+    id: "implement",
+    title: `cycle of ${entry2.id} (${entry2.envs.map((env) => env.env).join(", ")})`,
+    fragments: requiredPlan(run).entries.length > 1 && starting ? ["epic"] : []
+  };
+  developers(run, step, slots, (result) => {
+    const batch = result.slot.plan?.exempt === true ? "contract" : "green";
+    return acceptDeveloper(run, result, { entry: entry2, batch, phase: batch });
+  });
+}
+function implement(run) {
+  for (const [index, entry2] of requiredPlan(run).entries.entries()) implementEntry(run, entry2, index);
+  once(run, /^implement end /m, "implement:end", "verify:start");
+}
+
+// scripts/orchestrate/delivery.ts
+import { posix as posix4 } from "node:path";
+
+// scripts/orchestrate/final-run.ts
+import { posix as posix3 } from "node:path";
+
+// scripts/orchestrate/test-failure.ts
+function testFailureSlot(run, { name, stem, env, runNumber, reports }) {
+  return {
+    name,
+    stem,
+    env,
+    intents: [],
+    text: ({ report, answers, owed }) => [
+      template(run, "fix-tests", { report, digest: digestOf(run.change, env) }).trimEnd(),
+      ...owedList(owed),
+      `Environment: ${env}`,
+      "--- TEST FAILURE ---",
+      `Verification run ${runNumber}`,
+      ...reports.flatMap((path2) => [`Verify report: ${path2}`, ...failedRows(read(run, path2)).map((command) => `FAIL ${command}`)]),
+      "--- END TEST FAILURE ---",
+      ...list("Decisions of the orchestrator", answers),
+      ...pointers(planEnvs(run, env))
+    ].join("\n")
+  };
+}
+
+// scripts/orchestrate/verification.ts
+function presentFiles(run) {
+  const files = unique(run.files);
+  const present = files.filter((file) => has(run, file));
+  return present.length === 0 && files.length > 0 ? ["None (the block only deletes files)"] : present;
+}
+function verifyLaunch(run, { name, report, envs, extra = [] }) {
+  return {
+    role: "verify-runner",
+    name,
+    report,
+    text: () => [
+      template(run, "verify-runner", { report, digest: envs.map((id) => digestOf(run.change, id)).join("\nDigest: ") }).trimEnd(),
+      `Environments: ${envs.join(", ")}`,
+      `Base branch: ${baseBranch(run)}`,
+      ...list("Created/Modified files of the block", presentFiles(run)),
+      ...extra
+    ].join("\n")
+  };
+}
+function foreignOnly(run, reports) {
+  const changed = changedSince(run, blockStart(run));
+  const failing = reports.filter((report) => failedRows(read(run, report)).length > 0);
+  const accepts = [];
+  for (const report of failing) {
+    const text = read(run, report);
+    const solo = soloFiles(text);
+    if (solo.length === 0 || solo.some((item) => !item.alone || changed.includes(item.file))) return null;
+    for (const command of failedRows(text)) for (const item of solo) accepts.push([command, item.file]);
+  }
+  return accepts;
+}
+function verificationNumber(run, label) {
+  if (label === void 0) return run.verifyRuns + 1;
+  const marks = verificationMarks(metrics(run));
+  const own = marks.find((mark) => mark.label === label && !run.takenVerifications.has(mark.number));
+  if (own) return own.number;
+  let number = run.verifyRuns + 1;
+  while (marks.some((mark) => mark.number === number)) number += 1;
+  return number;
+}
+function takeVerification(run, label) {
+  const number = verificationNumber(run, label);
+  run.verifyRuns = Math.max(run.verifyRuns, number);
+  if (label === void 0) return number;
+  run.takenVerifications.add(number);
+  accept(run, `${label}_verification${number}`);
+  return number;
+}
+function harnessReplacement(run, envs) {
+  const { verification } = run.binding.tests;
+  const reduced = harnessCommandWithoutTest(verification);
+  const runElsewhere = run.binding.environments.some(
+    (environment2) => envs.includes(environment2.id) && environment2.checks?.includes(verification.harness_test)
+  );
+  return reduced !== void 0 && runElsewhere ? [`Command replacement: run \`${reduced}\` instead of \`${verification.harness}\`.`] : [];
+}
+function verificationLaunches(run, envs, number) {
+  return envs.map(
+    (id) => verifyLaunch(run, {
+      name: `verify_run${number}_${id}`,
+      report: `${RUNS}/verify_none_run${number}_${id}.md`,
+      envs: [id],
+      extra: [
+        "Integration and e2e suites are not run by this runner.",
+        `Re-run: ${number > 1 ? "yes" : "no"}`,
+        ...id === HARNESS_ENVIRONMENT_ID ? harnessReplacement(run, envs) : []
+      ]
+    })
+  );
+}
+function acceptForeign(run, number, accepts) {
+  for (const [command, file] of accepts) {
+    if (hasVerifyAccept(metrics(run), command, file)) continue;
+    ops(run, "verify-accept", command, file);
+  }
+  if (!has(run, answerFile(`flaky_run${number}`)))
+    halt(run, {
+      id: "verify-flaky",
+      title: `run ${number} failed only on files foreign to the block that pass alone: record them, then write ${answerFile(`flaky_run${number}`)}`,
+      fragments: ["verify-fail"],
+      notes: accepts.map(([command, file]) => `Foreign \xABpasa solo\xBB: ${file} (${command})`)
+    });
+}
+function verifyRun(run, envs, label) {
+  const number = takeVerification(run, label);
+  const launches = verificationLaunches(run, envs, number);
+  launchMissing(run, { id: "verify", title: `verification run ${number}` }, launches);
+  const reports = launches.map((launch) => launch.report);
+  const failed = envs.filter((_, index) => failedRows(read(run, reports[index])).length > 0);
+  if (failed.length === 0) return { number, failed, reports: [] };
+  const accepts = foreignOnly(run, reports);
+  if (accepts === null) return { number, failed, reports: reports.filter((report) => failedRows(read(run, report)).length > 0) };
+  acceptForeign(run, number, accepts);
+  return { number, failed: [], reports: [] };
+}
+function environmentsTouched(run, files) {
+  const plan = requiredPlan(run);
+  const planned = plan.environments?.length ? plan.environments : unique(plan.entries.flatMap((entry2) => entry2.envs.map((env) => env.env)));
+  const touched = unique(files.map((file) => environmentOfFile(run, file))).filter((id) => id !== void 0 && planned.includes(id));
+  return touched.length === 0 || touched.includes("shared") ? planned : touched;
+}
+function countFailure(run, number) {
+  if (accepted(run, `verify_run${number}`)) return;
+  ops(run, "verificationFailures+1");
+  accept(run, `verify_run${number}`);
+}
+function retry(run, { number, failed, reports }) {
+  const slots = failed.map((env) => {
+    const suffix = failed.length > 1 ? `_${env}` : "";
+    const name = `fix-tests${number}${suffix}`;
+    return testFailureSlot(run, { name, stem: name, env, runNumber: number, reports });
+  });
+  const entry2 = lastEntry(run);
+  return developers(
+    run,
+    { id: "fix-tests", title: `verification run ${number} failed: one retry` },
+    slots,
+    (result) => acceptDeveloper(run, result, { entry: entry2, batch: `fix-tests${number}`, phase: "fix-tests" })
+  );
+}
+function verifyWithRetry(run, envs, label) {
+  const first = verifyRun(run, envs, label);
+  if (first.failed.length === 0) return;
+  countFailure(run, first.number);
+  const files = retry(run, first);
+  const second = verifyRun(run, environmentsTouched(run, files), label);
+  if (second.failed.length === 0) return;
+  countFailure(run, second.number);
+  throw new Stop(`verification run ${second.number} failed again after its retry`, "early", { fragments: ["verify-fail"] });
+}
+
+// scripts/orchestrate/final-run.ts
+function kindFiles(run, files) {
+  return (run.binding.tests.kinds ?? []).filter((kind) => kind.in_session === false).flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix3.matchesGlob(file, glob))));
 }
 function chosenFiles(run, answer) {
   return read(run, answer).split("\n").map((line) => line.replace(/^\s*-\s*/, "").trim()).filter((line) => line !== "" && line !== "None" && has(run, line));
 }
-function namesFile(file, files) {
-  const parts = file.split("/");
-  const suffixes = parts.map((_, index) => parts.slice(-(index + 1)).join("/"));
-  const own = suffixes.find((suffix) => files.every((other) => other === file || !`/${other}`.endsWith(`/${suffix}`))) ?? file;
-  const pattern = new RegExp(`(?<![\\w.-])${own.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`);
-  return (line) => pattern.test(line);
+var hasSessionlessKinds = (run) => (run.binding.tests.kinds ?? []).some((kind) => !kind.in_session);
+function finalLaunch(run, { label, envs }, number, listed) {
+  const name = `verify_${label}_final${number}`;
+  const report = `${RUNS}/verify_none_${label.replace("fix", "r")}_final${number}.md`;
+  return verifyLaunch(run, { name, report, envs, extra: ["Final-run mode.", ...list("Files", listed)] });
 }
-function failedFiles(run, report, files) {
-  const text = read(run, report);
-  const failed = failedRows(text);
-  const passed = commandRows(text, "PASS");
-  const output = failed.flatMap((command) => text.split(`#### \`${command}\``)[1]?.split(/^##/m)[0].split("\n") ?? []);
-  const failures = output.filter((line) => /FAIL|failed|Error|✘|✗|×/.test(line));
-  const passes = output.filter((line) => !failures.includes(line) && /✓|✔|\bPASS\b|\bpassed\b|^\s*ok\b/.test(line));
-  const remaining = files.filter((file) => {
-    const names = namesFile(file, files);
-    if (passed.some(names) && !failed.some(names)) return false;
-    return failures.some(names) || !passes.some(names);
-  });
-  return remaining.length > 0 ? remaining : files;
-}
-function finalRunOfRound(run, label) {
-  const nonInSession = (run.binding.tests.kinds ?? []).filter((kind) => !kind.in_session);
-  if (nonInSession.length === 0) return;
-  const answer = `${RUNS}/answer_run_${label}.md`;
+function filesOfRound(run, label) {
+  if (!hasSessionlessKinds(run)) return [];
+  const answer = answerFile(`run_${label}`);
   if (!has(run, answer))
     halt(run, {
       id: "fix-round-run",
       title: `list in ${answer} the files the test-impact skill maps to the fix (one per line, or None)`,
       fragments: ["deliver"]
     });
-  const files = unique([...kindFiles(run, unique(run.files), { inSession: false }).flatMap((kind) => kind.files), ...chosenFiles(run, answer)]);
-  if (files.length === 0) return;
-  const envs = environmentsTouched(run, files);
-  const launch = (number, listed) => {
-    const name = `verify_${label}_final${number}`;
-    const report = `${RUNS}/verify_none_${label.replace("fix", "r")}_final${number}.md`;
-    return verifyLaunch(run, { name, report, envs, extra: ["Final-run mode.", ...list("Files", listed)] });
-  };
-  launchMissing(run, { id: "fix-round-run", title: `integration and e2e run of ${label}` }, [launch(1, files)]);
-  const first = launch(1, files).report;
-  if (failedRows(read(run, first)).length === 0) return;
-  const slot = testFailureSlot(run, {
-    name: `${label}-tests`,
-    stem: `${label}-tests`,
-    env: envs[0],
-    runNumber: 1,
-    reports: [first]
-  });
+  return unique([...kindFiles(run, unique(run.files)), ...chosenFiles(run, answer)]);
+}
+function fixFailedRun(run, { label, envs }, report) {
+  const slot = testFailureSlot(run, { name: `${label}-tests`, stem: `${label}-tests`, env: envs[0], runNumber: 1, reports: [report] });
   developers(
     run,
     { id: "fix-tests", title: `the run of ${label} failed` },
     [{ ...slot, owned: envs }],
-    (result) => acceptDeveloper(run, result, { entry: run.plan.entries.at(-1), batch: `${label}-tests`, phase: "fix-tests" })
+    (result) => acceptDeveloper(run, result, { entry: lastEntry(run), batch: `${label}-tests`, phase: "fix-tests" })
   );
-  launchMissing(run, { id: "fix-round-run", title: `re-run of the failed files of ${label}` }, [launch(2, failedFiles(run, first, files))]);
 }
-function stalled(run, round) {
-  const critical = (number) => Number(metrics(run).match(new RegExp(`^round ${number} findings critical=(\\d+)`, "m"))?.[1] ?? 0);
-  let count = 0;
-  for (let number = 2; number <= round; number += 1) {
-    if (verdictOf(run, "none", number) === "APPROVED" || critical(number) < critical(number - 1)) count = 0;
-    else count += 1;
-    if (count >= 2 && number < round && has(run, `${RUNS}/fixlist_r${number}.md`)) count = 0;
+function finalRunOfRound(run, label) {
+  const files = filesOfRound(run, label);
+  if (files.length === 0) return;
+  const round = { label, envs: environmentsTouched(run, files) };
+  launchMissing(run, { id: "fix-round-run", title: `integration and e2e run of ${label}` }, [finalLaunch(run, round, 1, files)]);
+  const first = finalLaunch(run, round, 1, files).report;
+  if (failedRows(read(run, first)).length === 0) return;
+  fixFailedRun(run, round, first);
+  const rerun = finalLaunch(run, round, 2, failedFiles(read(run, first), files));
+  launchMissing(run, { id: "fix-round-run", title: `re-run of the failed files of ${label}` }, [rerun]);
+}
+
+// scripts/orchestrate/fix.ts
+function fixListIds(run, path2) {
+  return unique([...read(run, path2).matchAll(/^\s*-\s*(F\d+)\b/gm)].map((match) => match[1]));
+}
+function snapshotOf(run, path2) {
+  const recorded = read(run, path2).match(/^Snapshot: (\S+)/m)?.[1];
+  if (recorded) return recorded;
+  const snapshot = gitOut(run, "stash", "create") || gitOut(run, "rev-parse", "HEAD");
+  append(run, path2, `
+Snapshot: ${snapshot}
+`);
+  return snapshot;
+}
+function fixText(run, { env, items, fix, intent, high }, { report, answers, owed }) {
+  const captures = items.filter((item) => item.category === "Design").map((item) => item.file);
+  return [
+    template(run, "fix", { report, digest: digestOf(run.change, env) }).trimEnd(),
+    `Environment: ${env}`,
+    `Task: ${requiredPlan(run).entries.map((entry2) => entry2.id).join(", ")}; none \u2014 the fix list below`,
+    ...items.length > 0 ? [`Findings: ${fix.source}`] : [],
+    ...list(
+      "Fix list",
+      items.map((item) => `${item.id} ${item.severity}${item.repro ? ` \u2014 repro: ${item.repro}` : ""}`)
+    ),
+    `Fix list notes: ${fix.listPath}`,
+    `risk: ${high ? `high; intent path ${intent}` : "normal"}`,
+    ...captures.length > 0 && designReference(run, env) ? ["UI batch", ...list("Captures", captures)] : [],
+    ...owedList(owed),
+    ...list("Decisions of the orchestrator", answers),
+    ...pointers(planEnvs(run, env))
+  ].join("\n");
+}
+function fixSlot(run, fix, { env, several, items }) {
+  const suffix = several ? `_${env}` : "";
+  const name = `${fix.label}${suffix}`;
+  const high = /risk: high/.test(read(run, fix.listPath));
+  const intent = `${RUNS}/intent_none_${name}.md`;
+  return {
+    name,
+    stem: name,
+    env,
+    intents: high ? [intent] : [],
+    text: (input) => fixText(run, { env, items, fix, intent, high }, input)
+  };
+}
+function environmentOfItem(run, item, planned) {
+  const design = item.sources?.find((source) => source.startsWith("design_"))?.slice(7).replace(/-g\d+$/, "");
+  return digested(run, [environmentOfFile(run, item.file), design])[0] ?? planned[0];
+}
+function fixSlots(run, fix) {
+  const ids = fixListIds(run, fix.listPath);
+  const items = fix.findings.filter((finding) => ids.includes(finding.id));
+  const planned = environmentsTouched(
+    run,
+    items.map((item) => item.file)
+  );
+  const envOfItem = (item) => environmentOfItem(run, item, planned);
+  const envs = items.length > 0 ? unique(items.map(envOfItem)) : planned;
+  return envs.map((env) => fixSlot(run, fix, { env, several: envs.length > 1, items: items.filter((item) => envOfItem(item) === env) }));
+}
+function fixRound(run, fix) {
+  const { label, batch, listPath } = fix;
+  snapshotOf(run, listPath);
+  if (!accepted(run, `${label}_started`)) {
+    ops(run, "fixRounds+1");
+    accept(run, `${label}_started`);
   }
-  return count >= 2;
+  const files = developers(
+    run,
+    { id: "fix", title: `fix round ${label}` },
+    fixSlots(run, fix),
+    (result) => acceptDeveloper(run, result, { entry: lastEntry(run), batch, phase: "fix" })
+  );
+  verifyWithRetry(run, environmentsTouched(run, files), label);
+  return { files, snapshot: snapshotOf(run, listPath) };
 }
-function decideFindings(run, round, title) {
-  halt(run, {
-    id: "decide-findings",
-    title,
-    fragments: ["decide-findings"],
-    notes: describeVerdict(run, "none", round)
-  });
-}
-function reviewRounds(run, state) {
-  for (; ; ) {
-    const round = state.round;
-    once(run, /^review start /m, "verify:end", "review:start");
-    if (!verdictOf(run, "none", round))
-      once(run, new RegExp(`^round ${round} \\w+ start `, "m"), `round:${round}:${round === 1 ? "first" : "fix"}:start`);
-    const verdict = panelRound(run, "none", round, state.base);
-    const findings = roundFindings(run, "none", round);
-    const listPath = `${RUNS}/fixlist_r${round}.md`;
-    if (verdict === "APPROVED" && findings.length === 0) return openDoubts2(run).length > 0 ? "needs-decision" : "approved";
-    if (verdict === "CHANGES_REQUESTED" && !has(run, listPath) && round > 1 && stalled(run, round)) {
-      for (const item of findings) register(run, "decision", `Not fixed (stalled): ${item.file}:${item.line} \u2014 ${item.claim}`);
-      throw new Stop("no converge: two re-reviews did not lower the open CRITICALs", "stalled");
-    }
-    if (!has(run, listPath))
-      decideFindings(run, round, `classify every finding of round ${round} and write ${listPath} (empty when nothing is fixable)`);
-    const ids = fixListIds(run, listPath);
-    const criticalFixed = findings.some((item) => item.severity === "CRITICAL" && ids.includes(item.id));
-    const waits = openDoubts2(run).length > 0 && !criticalFixed;
-    const answered = `${RUNS}/fixlist_r${round}b.md`;
-    if (ids.length === 0 && !has(run, answered)) {
-      if (waits) return "needs-decision";
-      if (verdict === "APPROVED") return "approved";
-      throw new Stop("empty fix list: every finding of a CHANGES_REQUESTED round is out of hand", "early");
-    }
-    const fix = { label: `fix${round}`, batch: `fix ${round}`, source: `${RUNS}/review_none.md`, listPath, findings };
-    let done = ids.length > 0 ? fixRound(run, fix) : null;
-    if (done) finalRunOfRound(run, fix.label);
-    if (has(run, answered)) {
-      const again = fixRound(run, { ...fix, label: `fix${round}b`, batch: `fix ${round}b`, listPath: answered });
-      finalRunOfRound(run, `fix${round}b`);
-      done = { snapshot: done?.snapshot ?? again.snapshot };
-    } else if (verdict === "APPROVED") return openDoubts2(run).length > 0 ? "needs-decision" : "approved";
-    else if (waits) return "needs-decision";
-    state.base = done.snapshot;
-    state.round += 1;
-  }
-}
+
+// scripts/orchestrate/result.ts
+import { homedir } from "node:os";
+var REVERT = `${RUNS}/revert_none.md`;
 function migrationFolders(run) {
   const folder = run.binding.migrations?.folder;
   if (!folder || folder === "none") return [];
   return unique(
-    changedSince(run, blockStart(run)).filter((file) => file.startsWith(folder)).map((file) => file.slice(0, folder.length) + file.slice(folder.length).split("/")[0]).filter((path2) => path2 !== run.binding.migrations.lock_file)
+    changedSince(run, blockStart(run)).filter((file) => file.startsWith(folder)).map((file) => file.slice(0, folder.length) + file.slice(folder.length).split("/")[0]).filter((path2) => path2 !== run.binding.migrations?.lock_file)
   );
+}
+function revertLaunch(run, folders) {
+  const start = blockStart(run);
+  const env = environmentOfFile(run, `${folders[0]}/x`) ?? requiredPlan(run).environments?.[0];
+  return {
+    role: "revert-planner",
+    name: "revert",
+    report: REVERT,
+    text: () => [
+      template(run, "revert-planner", { report: REVERT, digest: digestOf(run.change, env) }).trimEnd(),
+      `Base: origin/${baseBranch(run)} (merge-base ${start})`,
+      ...list("Migration folders", folders)
+    ].join("\n")
+  };
 }
 function revertPlanner(run) {
   const folders = migrationFolders(run);
   if (folders.length === 0) return;
-  const report = `${RUNS}/revert_none.md`;
-  const start = blockStart(run);
-  const env = environmentOfFile(run, `${folders[0]}/x`) ?? run.plan.environments[0];
-  const launch = {
-    role: "revert-planner",
-    name: "revert",
-    report,
-    text: () => [
-      template(run, "revert-planner", { report, digest: digestOf(run, env) }).trimEnd(),
-      `Base: origin/${run.binding.ci.base_branch ?? "main"} (merge-base ${start})`,
-      ...list("Migration folders", folders)
-    ].join("\n")
-  };
   try {
-    launchMissing(run, { id: "rollback", title: "assess the migrations", fragments: ["migrations"] }, [launch]);
+    launchMissing(run, { id: "rollback", title: "assess the migrations", fragments: ["migrations"] }, [revertLaunch(run, folders)]);
   } catch (error) {
     if (!(error instanceof Stop)) throw error;
     register(run, "decision", "Rollback: not assessed \u2014 the revert-planner left no report");
@@ -9588,45 +9805,62 @@ function revertPlanner(run) {
 function unresolvedFindings(run) {
   return roundFindings(run, "none", run.round).map((item) => `${item.id} ${item.severity} ${item.file}:${item.line} \u2014 ${item.claim}`);
 }
-function writeResult(run, stop, end) {
-  const start = blockStart(run);
-  const branch = gitText(run, "rev-parse", "--abbrev-ref", "HEAD");
-  const base = run.binding.ci.base_branch ?? "main";
+function rejectedFindings(run) {
+  return runFiles(run, /^review_none_r\d+\.md$/).flatMap(
+    (path2) => sectionOf(read(run, path2), "Rejected").split("\n").filter((line) => line.startsWith("- "))
+  );
+}
+function metricsSection(run, start) {
   const events = run.binding.telemetry.events_log.replace(/^~/, homedir());
   const section = tool(run, ["./run-metrics.mjs"], ["section", events, METRICS, "--base", start]);
-  const rollback = read(run, `${RUNS}/revert_none.md`).split(/^### [^\n]*$/m).at(-1)?.trim();
-  const rejected = runFiles(run, /^review_none_r\d+\.md$/).flatMap(
-    (path2) => reportSection(run, path2, "Rejected").split("\n").filter((line) => line.startsWith("- "))
-  );
+  return section.status === 0 ? section.stdout.trim() : "## Metrics\nnot measured";
+}
+function rollbackSection(run) {
+  if (!has(run, REVERT)) return [];
+  const rollback = read(run, REVERT).split(/^### [^\n]*$/m).at(-1)?.trim();
+  return [`## ${run.binding.reports?.sections?.rollback ?? "Rollback"}`, rollback ?? ""];
+}
+var planSection = (run) => run.plan ? [
+  "## Plan",
+  read(run, PLAN).replace(/^# .*\n/, "").trim()
+] : [];
+var verdictLabel = (stop, end) => end === "approved" ? "APPROVED" : `unapproved \u2014 ${stop ?? end}`;
+function summarySections(run, stop, end, start) {
   const doubts = entries(run, "doubts");
   const first = doubts.includes("what-change");
-  const text = [
+  return [
     read(run, SUMMARY).trim(),
     ...end === "approved" ? [] : [`Run ended unapproved \u2014 ${stop ?? end} (round ${run.round})`],
     ...first ? [doubts] : [],
-    ...run.plan ? [
-      "## Plan",
-      read(run, PLAN).replace(/^# .*\n/, "").trim()
-    ] : [],
+    ...planSection(run),
     entries(run, "decisions"),
     ...first ? [] : [doubts],
     entries(run, "follow-ups"),
     "## Changes",
-    `${gitText(run, "diff", "--stat", start)}
-${gitText(run, "status", "--short")}`.trim(),
+    `${gitOut(run, "diff", "--stat", start)}
+${gitOut(run, "status", "--short")}`.trim()
+  ];
+}
+function writeResult(run, { stop, end }) {
+  const start = blockStart(run);
+  const branch = currentBranchName(run);
+  const section = metricsSection(run, start);
+  const rollback = rollbackSection(run);
+  const text = [
+    ...summarySections(run, stop, end, start),
     "## Verification",
     latestVerifyReports(run).join(", ") || "None",
     "## Review",
-    `Verdict: ${end === "approved" ? "APPROVED" : `unapproved \u2014 ${stop ?? end}`}`,
-    ...list("Rejected findings", rejected),
+    `Verdict: ${verdictLabel(stop, end)}`,
+    ...list("Rejected findings", rejectedFindings(run)),
     ...end === "approved" ? [] : list("Unresolved findings", unresolvedFindings(run)),
-    ...has(run, `${RUNS}/revert_none.md`) ? [`## ${run.binding.reports?.sections?.rollback ?? "Rollback"}`, rollback] : [],
-    section.status === 0 ? section.stdout.trim() : "## Metrics\nnot measured",
+    ...rollback,
+    section,
     "## deliver-pr Inputs",
     "- Change: none",
-    `- **Base**: ${base}`,
+    `- **Base**: ${baseBranch(run)}`,
     `- **Push target**: ${branch}`,
-    `- Block verdict: ${end === "approved" ? "APPROVED" : `unapproved \u2014 ${stop ?? end}`}`,
+    `- Block verdict: ${verdictLabel(stop, end)}`,
     ...run.finalRun ? [`Final run: ${run.finalRun}`] : [],
     "## Commits",
     run.afterApproval ? run.afterPanel.join("\n") || "None" : "None"
@@ -9634,12 +9868,8 @@ ${gitText(run, "status", "--short")}`.trim(),
   write(run, RESULT, `${text}
 `);
 }
-function recordEnd(run, end) {
-  const last = [...metrics(run).matchAll(/^end (\S+)$/gm)].at(-1)?.[1];
-  if (last === end) return null;
-  const result = main([`end=${end}`], { cwd: run.cwd, now: run.now });
-  return result.code === 0 ? null : result.stderr.trim();
-}
+
+// scripts/orchestrate/end-run.ts
 var deliverName = (turn) => turn === 1 ? "deliver" : `deliver-r${turn}`;
 var nextEndRun = (run) => `end_run${run.verifyRuns + 1}`;
 function endRun(run) {
@@ -9649,125 +9879,156 @@ function endRun(run) {
 function isEndRun(run, turn) {
   if (accepted(run, nextEndRun(run))) return true;
   const lines = metrics(run).split("\n");
-  const delivery = lines.findIndex((line) => line.startsWith(`launch ${deliverName(turn)} `));
-  return lines.slice(0, delivery + 1).some((line) => line.startsWith(`launch verify_run${run.verifyRuns + 1}_`));
+  const delivery = lines.findIndex((line) => line.startsWith(launchPrefix(`${deliverName(turn)} `)));
+  return lines.slice(0, delivery + 1).some((line) => line.startsWith(launchPrefix(`verify_run${run.verifyRuns + 1}_`)));
 }
 function replayEndRuns(run, turn) {
   while (isEndRun(run, turn)) endRun(run);
 }
 function isAnswered(run, turn) {
   const name = deliverName(turn);
-  return attempts(run, name) > 0 && has(run, `${RUNS}/answer_${name}.md`);
+  return attempts(run, name) > 0 && has(run, answerFile(name));
 }
-function terminal(run, { stop, end, delivery }, fragments = []) {
-  if (run.plan) revertPlanner(run);
-  if (isAnswered(run, delivery)) return replayEndRuns(run, delivery);
-  if (!has(run, SUMMARY))
-    halt(run, {
-      id: "summary",
-      title: stop ? `stopped: ${stop}; write ${SUMMARY}` : `write ${SUMMARY}`,
-      fragments: [...fragments, "summary"],
-      notes: run.plan && /^round 1 /m.test(metrics(run)) ? describeVerdict(run, "none", run.round) : []
-    });
+
+// scripts/orchestrate/terminal.ts
+function recordEnd(run, end) {
+  if (lastEnd(metrics(run)) === end) return null;
+  const result = main([`end=${end}`], { cwd: run.cwd, now: run.now });
+  return result.code === 0 ? null : result.stderr.trim();
+}
+function requireSummary(run, stop, fragments) {
+  if (has(run, SUMMARY)) return;
+  halt(run, {
+    id: "summary",
+    title: stop ? `stopped: ${stop}; write ${SUMMARY}` : `write ${SUMMARY}`,
+    fragments: [...fragments, "summary"],
+    notes: run.plan && /^round 1 /m.test(metrics(run)) ? describeVerdict(run, "none", run.round) : []
+  });
+}
+function closeRun(run, { end, delivery }) {
   let refusal = recordEnd(run, end);
   while (end === "approved" && run.plan && (refusal?.includes("verified green") || isEndRun(run, delivery))) {
     endRun(run);
     refusal = recordEnd(run, end);
   }
-  if (refusal && end !== "early") throw new Refusal2(refusal);
-  if (/^review start /m.test(metrics(run))) once(run, /^review end /m, "review:end");
-  writeResult(run, stop, end);
+  if (refusal && end !== "early") throw new Refusal(refusal);
 }
+function terminal(run, ending, fragments = []) {
+  if (run.plan) revertPlanner(run);
+  if (isAnswered(run, ending.delivery)) return replayEndRuns(run, ending.delivery);
+  requireSummary(run, ending.stop, fragments);
+  closeRun(run, ending);
+  if (/^review start /m.test(metrics(run))) once(run, /^review end /m, "review:end");
+  writeResult(run, ending);
+}
+
+// scripts/orchestrate/delivery.ts
 function updateBase(run) {
-  const base = run.binding.ci.base_branch ?? "main";
-  if (gitText(run, "remote") === "") return;
-  git2(run, "fetch", "--no-tags", "origin", base);
-  if (git2(run, "merge-base", "--is-ancestor", `origin/${base}`, "HEAD").status === 0) return;
-  const merged = git2(run, "merge", "--no-commit", "--no-edit", `origin/${base}`);
-  if (merged.status === 0 && git2(run, "commit", "--no-edit").status === 0) return;
+  const base = baseBranch(run);
+  if (gitOut(run, "remote") === "") return;
+  git(run.cwd, ["fetch", "--no-tags", "origin", base]);
+  if (git(run.cwd, ["merge-base", "--is-ancestor", `origin/${base}`, "HEAD"]).status === 0) return;
+  const merged = git(run.cwd, ["merge", "--no-commit", "--no-edit", `origin/${base}`]);
+  if (merged.status === 0 && git(run.cwd, ["commit", "--no-edit"]).status === 0) return;
   halt(run, {
     id: "base-merge",
     title: `the merge of origin/${base} conflicts: resolve it through a fix round, then commit it`,
     fragments: ["deliver"],
-    notes: [gitText(run, "diff", "--name-only", "--diff-filter=U")]
+    notes: [gitOut(run, "diff", "--name-only", "--diff-filter=U")]
   });
 }
-function deliverLaunches(run, name, turn) {
+function delivererLaunch(run, name, turn) {
   const report = `${RUNS}/deliver_none${turn === 1 ? "" : `-r${turn}`}.md`;
-  const deliverer = {
+  return {
     role: "deliverer",
     name,
     report,
-    stale: [`${RUNS}/answer_${name}.md`],
+    stale: [answerFile(name)],
     text: () => [
       template(run, "deliverer", { report, digest: "none" }).replace(/^Digest: none\n/m, "").trimEnd(),
       `Context: ${metrics(run).match(/^context (\S+)/m)?.[1] ?? "interactive"}`,
       `Result file: ${RESULT}`
     ].join("\n")
   };
-  const files = kindFiles(run, unique(run.files), { inSession: false }).flatMap((kind) => kind.files);
-  const answer = `${RUNS}/answer_final.md`;
-  const nonInSession = (run.binding.tests.kinds ?? []).some((kind) => !kind.in_session);
-  if (nonInSession && !has(run, answer))
+}
+function finalFiles(run) {
+  const files = kindFiles(run, unique(run.files));
+  if (!hasSessionlessKinds(run)) return unique(files);
+  const answer = answerFile("final");
+  if (!has(run, answer))
     halt(run, {
       id: "final-run",
       title: `list in ${answer} the impacted files the test-impact skill chooses (one per line, or None)`,
       fragments: ["deliver"]
     });
-  const listed = unique([...files, ...nonInSession ? chosenFiles(run, answer) : []]);
-  if (listed.length === 0 || turn > 1) return { deliverer, launches: [deliverer] };
-  const finalReport = `${RUNS}/verify_none_final1.md`;
-  const final = {
+  return unique([...files, ...chosenFiles(run, answer)]);
+}
+function finalLaunch2(run, report, listed) {
+  return {
     role: "verify-runner",
     name: "final1",
-    report: finalReport,
-    text: () => [
-      template(run, "final-run", {
-        report: finalReport,
-        digest: run.plan.environments.map((id) => digestOf(run, id)).join("\nDigest: ")
-      }).trimEnd(),
-      `Environments: ${environmentsTouched(run, listed).join(", ")}`,
-      ...list("Created/Modified files of the block", presentFiles(run)),
-      ...list("Files", listed)
-    ].join("\n")
+    report,
+    text: () => {
+      const environments = requiredPlan(run).environments;
+      return [
+        template(run, "final-run", { report, digest: environments.map((id) => digestOf(run.change, id)).join("\nDigest: ") }).trimEnd(),
+        `Environments: ${environmentsTouched(run, listed).join(", ")}`,
+        ...list("Created/Modified files of the block", presentFiles(run)),
+        ...list("Files", listed)
+      ].join("\n");
+    }
   };
-  run.finalRun = `running \u2014 ${finalReport}`;
-  return { deliverer, launches: [deliverer, final] };
 }
-function deliver(run, state) {
-  const turn = state.delivery;
+function deliverLaunches(run, name, turn) {
+  const deliverer = delivererLaunch(run, name, turn);
+  const listed = finalFiles(run);
+  if (listed.length === 0 || turn > 1) return { deliverer, launches: [deliverer] };
+  const report = `${RUNS}/verify_none_final1.md`;
+  run.finalRun = `running \u2014 ${report}`;
+  return { deliverer, launches: [deliverer, finalLaunch2(run, report, listed)] };
+}
+function launchDelivery(run, state, turn) {
   const name = deliverName(turn);
   if (turn === 1 && attempts(run, name) === 0) {
     updateBase(run);
     once(run, /^deliver start /m, "deliver:start");
   }
   const { deliverer, launches } = deliverLaunches(run, name, turn);
-  const answer = `${RUNS}/answer_${name}.md`;
-  const state_ = status(run, deliverer.name, deliverer.report);
-  if (state_ === "absent" || launches.length > 1 && status(run, launches[1].name, launches[1].report) === "absent") {
-    if (run.finalRun) writeResult(run, state.stop, state.end);
+  const delivered = status(run, deliverer.name, deliverer.report);
+  const [, final] = launches;
+  if (delivered === "absent" || final !== void 0 && status(run, final.name, final.report) === "absent") {
+    if (run.finalRun) writeResult(run, { stop: state.stop, end: state.end });
     launchMissing(run, { id: "deliver", title: "deliver the block" }, launches);
   }
-  if (state_ === "done" && !has(run, answer))
-    return halt(run, {
+  return { report: deliverer.report, delivered };
+}
+function requireAnswer(run, turn, { report, delivered }) {
+  const answer = answerFile(deliverName(turn));
+  if (has(run, answer)) return answer;
+  if (delivered === "done")
+    halt(run, {
       id: "done",
-      title: `print the Delivery summary of ${deliverer.report}`,
+      title: `print the Delivery summary of ${report}`,
       fragments: ["deliver", "pr-events"],
       last: true
     });
-  if (!has(run, answer))
-    halt(run, {
-      id: "handback",
-      title: `run the handback of ${deliverer.report}: write its fix list in ${answer}`,
-      fragments: ["deliver"]
-    });
+  halt(run, {
+    id: "handback",
+    title: `run the handback of ${report}: write its fix list in ${answer}`,
+    fragments: ["deliver"]
+  });
+}
+function deliver(run, state) {
+  const turn = state.delivery;
+  const launched = launchDelivery(run, state, turn);
+  const answer = requireAnswer(run, turn, launched);
   state.delivery += 1;
   run.afterApproval = true;
   if (/^Relaunch\b/m.test(read(run, answer))) return;
-  const fix = { label: `handback${turn}`, batch: `fix after approval ${turn}`, source: deliverer.report, listPath: answer, findings: [] };
+  const fix = { label: `handback${turn}`, batch: `fix after approval ${turn}`, source: launched.report, listPath: answer, findings: [] };
   const done = fixRound(run, fix);
   const excluded = run.binding.ci.review_excluded_paths ?? [];
-  const reviewable = done.files.filter((file) => !excluded.some((glob) => posix.matchesGlob(file, glob)));
+  const reviewable = done.files.filter((file) => !excluded.some((glob) => posix4.matchesGlob(file, glob)));
   if (state.end !== "approved" || reviewable.length === 0) return;
   if (!accepted(run, `${fix.label}_summary`)) {
     remove(run, SUMMARY);
@@ -9794,48 +10055,89 @@ function deliverStopped(run, state, error) {
     }
   }
 }
-function walk(run) {
-  if (!has(run, PLAN)) {
-    if (!has(run, SUMMARY)) halt(run, { id: "plan", title: `plan the issue and write ${PLAN}`, fragments: ["plan"] });
-    terminal(run, { stop: "stopped before implementing", end: "early", delivery: 1 });
-    return block(run, { id: "done", title: `print ${RESULT}`, last: true });
+
+// scripts/orchestrate/review.ts
+var fixList = (name) => `${RUNS}/fixlist_${name}.md`;
+function stalled(run, round) {
+  const critical = (number) => Number(metrics(run).match(new RegExp(`^round ${number} findings critical=(\\d+)`, "m"))?.[1] ?? 0);
+  let count = 0;
+  for (let number = 2; number <= round; number += 1) {
+    if (verdictOf(run, "none", number) === "APPROVED" || critical(number) < critical(number - 1)) count = 0;
+    else count += 1;
+    if (count >= 2 && number < round && has(run, fixList(`r${number}`))) count = 0;
   }
-  if (!has(run, METRICS)) throw new Refusal2(`${METRICS} is missing: run node .agent-factory/bin/run-state.mjs init first`);
-  const wrongBranch = checkRun(metrics(run), gitText(run, "rev-parse", "--abbrev-ref", "HEAD") || null);
-  if (wrongBranch) throw new Refusal2(`${wrongBranch}: run node .agent-factory/bin/run-state.mjs init first`);
-  run.plan = readPlan(run);
-  const issue = metrics(run).match(/^issue (\S+)/m)?.[1];
-  if (issue && run.plan.issue && issue !== run.plan.issue)
-    throw new Refusal2(`${PLAN} plans ${run.plan.issue} but the run record names ${issue}: write the plan of this run`);
-  const state = { round: 1, base: null, delivery: 1, review: true, end: null, stop: null };
-  try {
-    implement(run);
-    verifyWithRetry(run, environmentsTouched(run, []));
-    blastRadius(run);
-    state.base = blockStart(run);
-    for (; ; ) {
-      if (state.review) {
-        run.round = state.round;
-        state.end = reviewRounds(run, state);
-        run.round = state.round;
-        state.review = false;
-        state.stop = state.end === "needs-decision" ? "falta una decisi\xF3n" : null;
-      }
-      terminal(run, state);
-      if (run.noPr) return block(run, { id: "done", title: `present ${RESULT}`, fragments: ["summary"], last: true });
-      deliver(run, state);
-    }
-  } catch (error) {
-    if (!(error instanceof Stop)) throw error;
-    run.round = state.round;
-    recordFailure(run, error);
-    return deliverStopped(run, state, error);
+  return count >= 2;
+}
+var approvedEnd = (run) => openDoubts(metrics(run)).length > 0 ? "needs-decision" : "approved";
+function stopWhenStalled(run, { round, verdict, findings, listPath }) {
+  if (verdict !== "CHANGES_REQUESTED" || has(run, listPath) || round <= 1 || !stalled(run, round)) return;
+  for (const item of findings) register(run, "decision", `Not fixed (stalled): ${item.file}:${item.line} \u2014 ${item.claim}`);
+  throw new Stop("no converge: two re-reviews did not lower the open CRITICALs", "stalled");
+}
+function requireFixList(run, { round, listPath }) {
+  if (has(run, listPath)) return;
+  halt(run, {
+    id: "decide-findings",
+    title: `classify every finding of round ${round} and write ${listPath} (empty when nothing is fixable)`,
+    fragments: ["decide-findings"],
+    notes: describeVerdict(run, "none", round)
+  });
+}
+function nothingToFix(waits, verdict) {
+  if (waits) return { end: "needs-decision" };
+  if (verdict === "APPROVED") return { end: "approved" };
+  throw new Stop("empty fix list: every finding of a CHANGES_REQUESTED round is out of hand", "early");
+}
+function fixed(run, fix) {
+  const done = fixRound(run, fix);
+  finalRunOfRound(run, fix.label);
+  return done.snapshot;
+}
+function applyFixes(run, reviewed) {
+  const { round, verdict, findings, listPath } = reviewed;
+  const ids = fixListIds(run, listPath);
+  const criticalFixed = findings.some((item) => item.severity === "CRITICAL" && ids.includes(item.id));
+  const waits = openDoubts(metrics(run)).length > 0 && !criticalFixed;
+  const answered = fixList(`r${round}b`);
+  if (ids.length === 0 && !has(run, answered)) return nothingToFix(waits, verdict);
+  const fix = { label: `fix${round}`, batch: `fix ${round}`, source: `${RUNS}/review_none.md`, listPath, findings };
+  const snapshot = ids.length > 0 ? fixed(run, fix) : null;
+  if (has(run, answered)) {
+    const again = fixed(run, { ...fix, label: `fix${round}b`, batch: `fix ${round}b`, listPath: answered });
+    return { snapshot: snapshot ?? again };
+  }
+  if (verdict === "APPROVED") return { end: approvedEnd(run) };
+  if (waits) return { end: "needs-decision" };
+  return { snapshot };
+}
+function reviewRound(run, state) {
+  const { round } = state;
+  once(run, /^review start /m, "verify:end", "review:start");
+  if (!verdictOf(run, "none", round))
+    once(run, new RegExp(`^round ${round} \\w+ start `, "m"), `round:${round}:${round === 1 ? "first" : "fix"}:start`);
+  const verdict = panelRound(run, "none", round, state.base);
+  const findings = roundFindings(run, "none", round);
+  const reviewed = { round, verdict, findings, listPath: fixList(`r${round}`) };
+  if (verdict === "APPROVED" && findings.length === 0) return { end: approvedEnd(run) };
+  stopWhenStalled(run, reviewed);
+  requireFixList(run, reviewed);
+  return applyFixes(run, reviewed);
+}
+function reviewRounds(run, state) {
+  for (; ; ) {
+    const step = reviewRound(run, state);
+    if ("end" in step) return step.end;
+    state.base = step.snapshot;
+    state.round += 1;
   }
 }
-function createRun({ cwd, now }, { modes, noPr = false, change = "none" }) {
+
+// scripts/orchestrate/walk.ts
+function createRun({ cwd, now, entryUrl }, { modes, noPr = false, change = "none" }) {
   return {
     cwd,
     now,
+    entryUrl,
     modes,
     noPr,
     change,
@@ -9851,24 +10153,74 @@ function createRun({ cwd, now }, { modes, noPr = false, change = "none" }) {
     round: 1
   };
 }
+function stopBeforeImplementing(run) {
+  if (!has(run, SUMMARY)) halt(run, { id: "plan", title: `plan the issue and write ${PLAN}`, fragments: ["plan"] });
+  terminal(run, { stop: "stopped before implementing", end: "early", delivery: 1 });
+  return block(run, { id: "done", title: `print ${RESULT}`, last: true });
+}
+function loadRunPlan(run) {
+  if (!has(run, METRICS)) throw new Refusal(`${METRICS} is missing: run node .agent-factory/bin/run-state.mjs init first`);
+  const wrongBranch = checkRun(metrics(run), currentBranchName(run) || null);
+  if (wrongBranch) throw new Refusal(`${wrongBranch}: run node .agent-factory/bin/run-state.mjs init first`);
+  const plan = readPlan(run);
+  run.plan = plan;
+  const issue = metrics(run).match(/^issue (\S+)/m)?.[1];
+  if (issue && plan.issue && issue !== plan.issue)
+    throw new Refusal(`${PLAN} plans ${plan.issue} but the run record names ${issue}: write the plan of this run`);
+}
+function reviewIfDue(run, state) {
+  if (!state.review) return;
+  run.round = state.round;
+  state.end = reviewRounds(run, state);
+  run.round = state.round;
+  state.review = false;
+  state.stop = state.end === "needs-decision" ? "falta una decisi\xF3n" : null;
+}
+function advance(run, state) {
+  implement(run);
+  verifyWithRetry(run, environmentsTouched(run, []));
+  blastRadius(run);
+  state.base = blockStart(run);
+  for (; ; ) {
+    reviewIfDue(run, state);
+    terminal(run, { stop: state.stop, end: state.end, delivery: state.delivery });
+    if (run.noPr) return block(run, { id: "done", title: `present ${RESULT}`, fragments: ["summary"], last: true });
+    deliver(run, state);
+  }
+}
+function walk(run) {
+  if (!has(run, PLAN)) return stopBeforeImplementing(run);
+  loadRunPlan(run);
+  const state = { round: 1, base: "", delivery: 1, review: true, end: null, stop: null };
+  try {
+    return advance(run, state);
+  } catch (error) {
+    if (!(error instanceof Stop)) throw error;
+    run.round = state.round;
+    recordFailure(run, error);
+    return deliverStopped(run, state, error);
+  }
+}
+
+// scripts/orchestrate/commands.ts
 function options(args, allowed) {
   const values = {};
   for (let index = 0; index < args.length; index += 1) {
     const name = args[index];
-    if (!Object.hasOwn(allowed, name)) throw new Refusal2(`unknown argument "${name}"`);
+    if (!Object.hasOwn(allowed, name)) throw new Refusal(`unknown argument "${name}"`);
     if (allowed[name] === "flag") values[name.slice(2)] = true;
     else {
-      if (args[index + 1] === void 0) throw new Refusal2(`${name} needs a value`);
+      if (args[index + 1] === void 0) throw new Refusal(`${name} needs a value`);
       values[name.slice(2)] = args[index + 1];
       index += 1;
     }
   }
   return values;
 }
-function next(args, context) {
+var next = (args, context) => {
   const values = options(args, { "--modes": "value", "--no-pr": "flag" });
-  if (values.modes === void 0) throw new Refusal2("next needs --modes <dir>");
-  const run = createRun(context, { modes: values.modes, noPr: values["no-pr"] });
+  if (values.modes === void 0) throw new Refusal("next needs --modes <dir>");
+  const run = createRun(context, { modes: values.modes, noPr: values["no-pr"] === true });
   try {
     return walk(run);
   } catch (error) {
@@ -9876,93 +10228,63 @@ function next(args, context) {
     if (error instanceof Stop) return block(run, { id: "stopped", title: error.reason, fragments: ["summary"] });
     throw error;
   }
-}
-function panel(args, context) {
+};
+function panelOptions(args) {
   const values = options(args, { "--change": "value", "--round": "value", "--base": "value", "--head": "value", "--modes": "value" });
   const { change, round, base, head, modes } = values;
   if (!change || !/^[1-9]\d*$/.test(round ?? "") || !base || !modes)
-    throw new Refusal2("panel needs --change <c> --round <N> --base <sha> --modes <dir>");
-  const number = Number(round);
+    throw new Refusal("panel needs --change <c> --round <N> --base <sha> --modes <dir>");
+  return { change, round: Number(round), base, head, modes };
+}
+var panel = (args, context) => {
+  const { change, round, base, head, modes } = panelOptions(args);
   const run = createRun(context, { modes, change });
   run.head = head;
-  run.follow = `Then: ${ENGINE} panel --change ${change} --round ${number} --base ${base}${head ? ` --head ${head}` : ""} --modes ${modes}`;
-  if (change !== "none") run.recordFile = `${RUNS}/review_${change}_r${number}_launches.md`;
+  run.follow = `Then: ${ENGINE} panel --change ${change} --round ${round} --base ${base}${head ? ` --head ${head}` : ""} --modes ${modes}`;
+  if (change !== "none") run.recordFile = `${RUNS}/review_${change}_r${round}_launches.md`;
   else if (has(run, PLAN)) run.plan = readPlan(run);
   try {
-    panelRound(run, change, number, base);
-    return block(run, { id: "verdict", title: `round ${number} is consolidated`, notes: describeVerdict(run, change, number), last: true });
+    panelRound(run, change, round, base);
+    return block(run, { id: "verdict", title: `round ${round} is consolidated`, notes: describeVerdict(run, change, round), last: true });
   } catch (error) {
     if (error instanceof Halt) return error.block;
     if (!(error instanceof Stop)) throw error;
     recordFailure(run, error);
     return block(run, { id: "stopped", title: error.reason, last: true });
   }
-}
-function redArguments(args) {
-  const [env, ...rest] = args;
-  const paths = { "--contract": [], "--red": [] };
-  let current;
-  for (const arg of rest) {
-    if (Object.hasOwn(paths, arg)) current = paths[arg];
-    else if (current === void 0) throw new Refusal2(`unknown argument "${arg}"`);
-    else current.push(posix.normalize(arg));
-  }
-  if (!env || paths["--red"].length === 0) throw new Refusal2("red needs <env> --contract <file>\u2026 --red <file>\u2026");
-  return { env, contract: paths["--contract"], tests: paths["--red"] };
-}
-function red(args, context) {
-  const { env, contract, tests } = redArguments(args);
-  const run = createRun(context, { modes: "" });
-  const plan = readPlan(run);
-  const entry2 = plan.entries.find((item) => {
-    if (!item.envs.some((part) => part.env === env)) return false;
-    const suffix = `${plan.entries.length > 1 ? `_${item.id}` : ""}${item.envs.length > 1 ? `_${env}` : ""}`;
-    return !new RegExp(`^accept cycle${suffix}(-r\\d+)?$`, "m").test(metrics(run));
-  });
-  if (entry2 === void 0) throw new Refusal2(`no entry of the plan is open in environment ${env}`);
-  if (entry2.envs.find((part) => part.env === env).exempt) throw new Refusal2(`entry ${entry2.id} is exempt in ${env}: it has no red commit`);
-  const paths = unique([...contract, ...tests]);
-  const owner = environment(run, env);
-  const outside = paths.filter((path2) => path2.startsWith("..") || !inPaths(owner, path2));
-  if (outside.length > 0) throw new Refusal2(`outside the paths of ${env}: ${outside.join(", ")}`);
-  const globs = [...run.binding.tests.unit.files, ...env === HARNESS_ENVIRONMENT_ID ? [HARNESS_TESTS] : []];
-  const wrong = tests.filter((path2) => !globs.some((glob) => posix.matchesGlob(path2, glob)));
-  if (wrong.length > 0) throw new Refusal2(`${wrong.join(", ")}: no unit test file of the binding (${globs.join(", ")})`);
-  const lock = `${RUNS}/red-lock_${env}.md`;
-  return withMutex(run, () => {
-    if (has(run, lock)) throw new Refusal2(`${lock} already exists: the red commit of this entry is made`);
-    const result = commitPaths(run, paths, subject(entry2, "red"), env);
-    if (result.error) throw new Refusal2(`the red commit was rejected; fix it and call red again:
-${result.error}`);
-    if (!result.sha) throw new Refusal2("nothing to commit: none of the listed paths changed");
-    ops(run, "batch:red");
-    write(run, lock, tests.map((path2) => `${path2}
-`).join(""));
-    return `batch red ${result.sha}
-locked ${tests.join(", ")} in ${lock}`;
-  });
-}
+};
+var red = (args, context) => {
+  const parsed = redArguments(args);
+  return commitRed(createRun(context, { modes: "" }), parsed);
+};
+var COMMANDS2 = { next, red, panel };
 function main2(argv, context) {
   const [command, ...args] = argv;
-  const commands = { next, red, panel };
   try {
-    if (!Object.hasOwn(commands, command)) throw new Refusal2(`unknown command "${command ?? ""}": next, red or panel`);
-    return { code: 0, stdout: `${commands[command](args, context)}
+    if (!Object.hasOwn(COMMANDS2, command ?? "")) throw new Refusal(`unknown command "${command ?? ""}": next, red or panel`);
+    return { code: 0, stdout: `${COMMANDS2[command](args, context)}
 `, stderr: "" };
   } catch (error) {
     return { code: 1, stdout: "", stderr: `orchestrate: ${error.message}
 ` };
   }
 }
+
+// scripts/orchestrate.ts
+var located = ({ cwd, now }) => ({ cwd, now, entryUrl: import.meta.url });
+var next2 = (args, context) => next(args, located(context));
+var panel2 = (args, context) => panel(args, located(context));
+var red2 = (args, context) => red(args, located(context));
+var main3 = (argv, context) => main2(argv, located(context));
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { code, stdout, stderr } = main2(process.argv.slice(2), { cwd: repositoryRoot(process.cwd()), now: () => /* @__PURE__ */ new Date() });
+  const { code, stdout, stderr } = main3(process.argv.slice(2), { cwd: repositoryRoot(process.cwd()), now: () => /* @__PURE__ */ new Date() });
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);
   process.exitCode = code;
 }
 export {
-  main2 as main,
-  next,
-  panel,
-  red
+  main3 as main,
+  next2 as next,
+  panel2 as panel,
+  red2 as red
 };
