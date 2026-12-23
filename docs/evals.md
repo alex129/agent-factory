@@ -50,10 +50,10 @@ Every kind goes through the `Evals` workflow (the `harness-eval` skill, `.agents
 
 A case with `"kind": "setup"` in its `case.json` evaluates `/setup` instead of `/task` (C6: a project with no harness; C7: a project with an old harness). Its keys: `kind`, `grade`, `traps`, and optionally `remove` (paths deleted from the rep workdir before anything else) and `seed`. Its `grade` is `node --test "hidden-tests/*.test.mjs"` (Node 22 rejects a directory argument).
 
-- `task.md` is the answers file of `/setup --answers`; `prepare` writes it to `tasks/EVAL-<n>.md`. Each line is `<n>: <answer>` (question n of step b1 for every environment), `<n>.<env id>: <answer>` (one environment, wins over the plain line), with a `;` follow-up, or `summary: yes`.
+- `task.md` is the answers file of `/setup --answers`; `prepare` writes it to `tasks/EVAL-<n>.md`. Each line is `<n>: <answer>` (question n of step b1 for every environment), `<n>.<env id>: <answer>` (one environment, wins over the plain line), with a `;` follow-up, or `summary: yes`. Line `7: all` or `7: none` answers which proposed lint rules to add.
 - `prepare` deletes the `remove` paths, copies the seed, runs `init --from` the extracted package in the workdir with no terminal, copies the `eval-install` and `eval-stop` hooks into `harness/hooks/`, declares them under `hooks:` in `harness/project.yaml` and builds, all before the `eval base` commit.
 - The prompt is `evals/prompts/setup.txt`: `Read .claude/skills/setup/SKILL.md and follow it with the argument "--answers tasks/EVAL-{n}.md".` plus the commit and no-push instruction and the notice that nobody answers questions.
-- `/setup` writes its final message to `.agent-runs/setup-result.md`. The rep is `complete` only when that file exists and contains neither `missing answer` nor `stopped:`; otherwise it is `incomplete` (`timeout` when nothing was pushed after the eval base).
+- `/setup` writes its final message to `.agent-runs/setup-result.md`, with the lines `Lint rules proposed: <names>` and `Lint rules added: <names>` (`none` when empty). The rep is `complete` only when that file exists and contains neither `missing answer` nor `stopped:`; otherwise it is `incomplete` (`timeout` when nothing was pushed after the eval base).
 - A setup case has no `process` and no `scope` grader: it passes on the hidden tests and the traps.
 
 ## What is graded

@@ -20,11 +20,12 @@ One answer per line:
 - `<n>.<env id>: <answer>` answers it for that environment only and wins over the plain `<n>` line.
 - A follow-up goes on the same line after the choice, separated by `;` (`3.web: a; vitest`).
 - `summary: yes` confirms the summary of step b2.
+- `7: all` or `7: none` answers the question of step g: add every proposed lint rule, or none. The list is not known in advance, so the line cannot name rules. It applies when the project has a linter or question 6 chose one.
 - A line for a question that does not apply is ignored.
 
 Nothing is guessed. The run stops, writes the reason to `.agent-runs/setup-result.md` and ends, when:
 
-- a question of step b1 applies and has no line: `missing answer: <n>`;
+- a question of step b1, or the one of step g, applies and has no line: `missing answer: <n>`;
 - step b2 has no line `summary: yes`: `missing answer: summary`;
 - a write is refused (step c): `stopped: refused write` plus the command of that step.
 
@@ -51,7 +52,7 @@ Ask one guided question per message, and only the choices the repository does no
 
 A value of `harness/project.yaml` that differs from the template was already answered or detected by `init`: it never gets a guided question; it goes to the summary as an editable default.
 
-In answers mode, take each answer from the file instead of asking (see Answers mode).
+In answers mode, take each answer from the file instead of asking (see Answers mode). Check line 7 here too, with the others, before anything is written: when it applies and is missing, stop with `missing answer: 7`.
 
 The questions, in this order, each only when it applies:
 
@@ -86,11 +87,11 @@ Nothing is written before «yes»: no drafts and no developer.
 
 You, the orchestrator, have no `Write` or `Edit`: you write the full content of each file below as a draft `.agent-runs/setup_<n>.md` (one draft per destination file) with a quoted-heredoc `cat > .agent-runs/setup_<n>.md <<'EOF'`. Steps c to e end in one `developer`, a `cycle` launch of an exempt entry (no contract, no red tests, no `red` op, no lock file), launched with an inline `--- CONTEXT DIGEST ---` (Intent, Conventions: None, Skills: None) whose tasks are the list `draft -> destination` and the copies of step d; it copies each draft to its destination and writes its report to `.agent-runs/setup_impl.md`. Never write a destination file yourself.
 
-**Run record.** The developer writes no code without a run record of the current branch (hook `require-run-record`). Right before launching that developer, run `node .agent-factory/bin/run-state.mjs init issue=setup conventions=<paths>` (comma-separated, no spaces) with `.agents/skills/`, `harness/project.yaml` (the only generated path the developer writes in step c; only setup's record, the one with `issue=setup`, can grant a generated path), the docs destination of each template the user accepted in step b1 (the environment's docs path of step d), the paths of `ci.lint_config` and every linter config file the developer creates or merges: the developer writes them, and the user's «yes» to the templates is the permission the `block-convention-writes` hook asks for; as soon as it replies, before step f, run `node .agent-factory/bin/run-state.mjs end=early`: the refused-write ending can stop the session before the final build, and `end=early` is accepted because the record has no `implement start` line. Later fix batches of step f still pass, since `check-run` ignores `end` lines.
+**Run record.** The developer writes no code without a run record of the current branch (hook `require-run-record`). Right before launching that developer, run `node .agent-factory/bin/run-state.mjs init issue=setup conventions=<paths>` (comma-separated, no spaces) with `.agents/skills/`, `harness/project.yaml` (the only generated path the developer writes in step c; only setup's record, the one with `issue=setup`, can grant a generated path), the docs destination of each template the user accepted in step b1 (the environment's docs path of step d), the paths of `ci.lint_config` and every linter config file the developer creates or merges: the developer writes them, and the user's «yes» to the templates is the permission the `block-convention-writes` hook asks for; as soon as it replies, before step f, run `node .agent-factory/bin/run-state.mjs end=early`: the refused-write ending can stop the session before the final build, and `end=early` is accepted because the record has no `implement start` line. Later launches (the fix batches of step f and the one of step g) still pass, since `check-run` ignores `end` lines.
 
 **A draft per file.** Write a draft `.agent-runs/setup_<n>.md` for every file the developer writes from authored or transformed content: the harness files below, the test-kind skill `.agents/skills/<env>-<kind>-tests/SKILL.md` of step e, and each template copy of step d with `@@DOCS@@` replaced. The developer only copies the drafts.
 
-**A refused write.** When a write is still refused, never ask the user to choose mid-setup: finish everything else, then end with exactly «Everything finished successfully. To finish, run this command:» and one exact command: per refused write `mkdir -p <destination dir> && cp <draft> <destination>`, all chained with `&&`. Once the user replies, run build and check (step f). In answers mode, record `stopped: refused write` and that command in `.agent-runs/setup-result.md` and end.
+**A refused write.** When a write is still refused, never ask the user to choose mid-setup: finish everything else, then end with exactly «Everything finished successfully. To finish, run this command:» and one exact command: per refused write `mkdir -p <destination dir> && cp <draft> <destination>`, all chained with `&&`. Once the user replies, run build and check (step f) and go on with the steps that follow it. In answers mode, record `stopped: refused write` and that command in `.agent-runs/setup-result.md` and end.
 
 - `harness/project.yaml`: keep every value that differs from the neutral template `.agent-factory/core/templates/project/harness/project.yaml` (`init` wrote it from detection and the answers) and list it as an editable default in the summary of step b2; replace the values that still equal the template with the project's. When `reports.language` is not `en`, translate the `reports` texts and templates to that language (`reports.language_name`). Keep the keys the template has; write the `reports` section from `.agent-factory/core/defaults.yaml` (every key it has, `reports.templates.doubt` included), its texts and templates translated to the report language; fill what step a and b1 found (for each test type of step b1, its `tests.kinds` entry with `id`, `environment`, `files`, `run`, `captures`, `in_session` and `skill`; for unit also `toolchain.unit_test_runner`, `tests.unit.files`, `tests.unit.run_file`, the environment's `test_command` and checks and its `test_commands` entry; for the installed or detected linter, `ci.lint_files` and, when it formats, `ci.format_files` and `ci.pre_commit_format`; `ci.lint_config` with the root-relative paths of its config files, keeping the value the binding has when they are already listed, or `none` when there is no linter config), and leave `role_skills` and `role_batch_skills` empty until step e. Follow › Project binding of the core README for the keys, the tokens and the literal-only keys. Write the `graph` section (`setup`, `install`, `install_fallback` when given, `covers`) only when the answer about the code graph is yes; otherwise the binding has no `graph` section. When the draft sets `tests.verification.harness`, it also writes `harness.docs` (`path: .agent-factory/core/`, `read_in_full: [README.md]`).
 - `harness/instructions.md`: the repo-wide rules the project already states (move them from the previous `CLAUDE.md` or `AGENTS.md`), including a `## Simplicity` section: the smallest change that meets the goal, the standard tool used as it is, and no scripts, checks, conditions, configuration or abstractions of its own unless the task declares a concrete need. The roles and the `explore` and `create-issue` skills cite that rule by name. Step d appends the `base` template to this file and its `## Simplicity` satisfies this requirement: keep one section, reconciling the two bullets when the project already had its own.
@@ -106,7 +107,7 @@ The templates live in `.agent-factory/core/templates/`: `base` (an `instructions
 
 - For each test type chosen in step b1: `add` the runner as a dev dependency with the package manager, with its minimal standard configuration or its non-interactive init, and run its `--version` (or equivalent) to prove it; no example tests.
 - For the linter chosen in step b1: the same (`add` as a dev dependency, minimal standard configuration or non-interactive init, a `--version` or lint run as proof), so that the `biome.json` merge and the `.grit` rules below apply when it is Biome 2.x.
-- On a failure or with no network the developer stops and replies `blocked`. You rewrite the binding draft without that test type (or without the linter), drop its skill and configuration, and relaunch the launch, telling it which installs its report shows as done so it skips them; step f lists the install command for the user.
+- On a failure or with no network the developer stops and replies `blocked`. You rewrite the binding draft without that test type (or without the linter), drop its skill and configuration, and relaunch the launch, telling it which installs its report shows as done so it skips them; step h lists the install command for the user.
 
 **Copy.**
 
@@ -118,7 +119,7 @@ The templates live in `.agent-factory/core/templates/`: `base` (an `instructions
 - Install the CodelyTV skills `deterministify` and `create-rule` with `npx -y skills@latest add codelytv/agent-harness -s deterministify -s create-rule -p -y -a codex --copy`, unless both already exist in `.agents/skills/`. With no network, say so and leave the command for the user. They update with `npx -y skills@latest update -p -y`.
 
 The copies and the commands of this step that write files are tasks of the same developer launch: the `add` of `query-criteria` and `named-di` into `package.json` and the lockfile, and the `npx -y skills@latest add ...` into `.agents/skills/`.
-Never run `deterministify`: it is `disable-model-invocation: true`, so you only recommend it in step f. Never install a linter the user did not accept in step b1.
+Never run `deterministify`: it is `disable-model-invocation: true`, so you only recommend it in step h. Never install a linter the user did not accept in step b1.
 
 ## e. Register skills, hooks and slots
 
@@ -128,8 +129,41 @@ Never run `deterministify`: it is `disable-model-invocation: true`, so you only 
 
 ## f. Build and check
 
-Run `node .agent-factory/bin/build.mjs`, then `node .agent-factory/bin/check.mjs`. A build or check error names the file and the key: send it to a developer launch (report `.agent-runs/setup_impl.md`, the same developer or a new one) to fix the source, and run both again until they pass. Then show the user the list of files you wrote and the points of the summary you left at their default, the install command of every runner or linter that failed to install, and list the lines of the `## To decide` section of `.agent-factory/previous/harness-cleanup.md` (none when the file is missing or the section says `None`), and tell them to review `harness/project.yaml` and commit the generated outputs together with `harness/` and `.agent-factory/`.
+Run `node .agent-factory/bin/build.mjs`, then `node .agent-factory/bin/check.mjs`. A build or check error names the file and the key: send it to a developer launch (report `.agent-runs/setup_impl.md`, the same developer or a new one) to fix the source, and run both again until they pass. Then go to step g.
 
-In answers mode, write this final message (files written, defaults kept, leftovers, final command) to `.agent-runs/setup-result.md` instead of showing it. The file carries a line `Leftovers: none` when the `## To decide` section of the cleanup record has no lines (or the record is missing), else a line `Leftovers:` followed by each of its lines.
+## g. Propose base lint rules
+
+Only now is the linter installed, the template rules merged and `ci.lint_files` of `.agent-factory/binding.json` set, the only lint command a developer may run.
+
+**Skip.** With no linter (none, declined or its install failed), skip this step. With no lint command that takes files (`ci.lint_files` is `none`, or the linter runs only on the whole project), skip it too and say why in the final message. Skipped, nothing is proposed or asked.
+
+**Propose.** Read the linter config that governs the files (`ci.lint_config`) and look briefly at the code and the stack. Propose, in this order:
+
+1. the linter's own recommended set, when it is off;
+2. at most 5 built-in rules of the installed version that are not already on, each justified by something seen in this project's code or stack. Check that each one exists in that version. No custom rule, plugin or new dependency: those belong to `deterministify` and `create-rule`.
+
+With no code yet, propose from the stack and the accepted template only, and say so in the reason. With several environments or configs, make one list whose lines say where each rule applies. With every sensible rule already on, say so and ask nothing.
+
+**Ask.** One numbered plain-text message, one line per rule: what it forbids, where, and why for this project. The user replies `all`, the numbers, or `none`. In answers mode, take line 7 instead of asking.
+
+**Write.** With at least one rule picked, one developer launch, like the one of step c and with the same report, adds the picked rules to the linter config that governs the files. It never changes or lowers an existing rule and never edits product code. Its tasks carry the picked rules, whether the project's lint command or CI job fails on warnings, and this procedure:
+
+- It runs `ci.lint_files` over the versioned code files the config governs, with no extra flag, once before any change. What already fails is reported, not touched and not counted against a new rule.
+- It adds the rules one at a time at the error level and runs the command after each. A rule that adds no violation stays an error. A rule that adds violations is lowered to the linter's warning level.
+- For the recommended set, it lowers on its own each rule of the set that adds violations, and runs the command again until nothing new fails.
+- When the lint command or the CI job fails on warnings, a rule that adds violations is removed instead of lowered, and one of the recommended set is turned off.
+- It reports each rule added, the ones at the warning level, removed or turned off, and for each of those the number of places that break it, taken from the linter's totals because it may not list every violation.
+
+**Linter with no config file** (`ci.lint_config: none`): the developer creates the standard one and adds its path to `ci.lint_config` in `harness/project.yaml`; then run build and check (step f) again.
+
+**A refused write** of the linter config follows «A refused write» of step c: the developer leaves the full intended config as a draft `.agent-runs/setup_<n>.md`, which the final command copies, and the message says the rules were not checked against the code. Once the user replies, run build and check and go to step h.
+
+## h. Final message
+
+Show the user the list of files you wrote and the points of the summary you left at their default, the install command of every runner or linter that failed to install, and list the lines of the `## To decide` section of `.agent-factory/previous/harness-cleanup.md` (none when the file is missing or the section says `None`), and tell them to review `harness/project.yaml` and commit the generated outputs together with `harness/` and `.agent-factory/`.
+
+Add the lint rules of step g: the ones added; the ones added as a warning, each with the number of places that break it; the ones not added (not picked, removed or turned off) and why; or why the step was skipped.
+
+In answers mode, write this final message (files written, defaults kept, leftovers, lint rules, final command) to `.agent-runs/setup-result.md` instead of showing it. The file carries a line `Leftovers: none` when the `## To decide` section of the cleanup record has no lines (or the record is missing), else a line `Leftovers:` followed by each of its lines. It also carries the lines `Lint rules proposed: <names>` and `Lint rules added: <names>`, each `none` when empty. Names are comma-separated, each the bare rule name as its key in the linter config, with no group prefix and no level; the recommended set, when it is itself proposed, is written `recommended`. A rule added as a warning counts as added.
 
 End by recommending that the user run `deterministify` in a new session: it validates the code the way the team programs it and lets the agent correct itself. Give the exact commands per environment and never run them: `/deterministify docs <docs paths>` for each new environment, and `/deterministify <paths>` for each half-built one (its code paths).
