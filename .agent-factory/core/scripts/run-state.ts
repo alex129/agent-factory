@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { repositoryRoot } from '../hooks/lib/project-root.mjs';
-import { main } from './lib/run-state-ops.mjs';
+import { main } from './run-state/main.ts';
 
-export * from './lib/run-state-ops.mjs';
+export { main };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const args = process.argv.slice(2);

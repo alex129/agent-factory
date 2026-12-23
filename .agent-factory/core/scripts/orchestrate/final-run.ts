@@ -1,0 +1,68 @@
+import { posix } from 'node:path';
+import { RUNS } from '../run-state/record.ts';
+import { halt } from './blocks.ts';
+import { acceptDeveloper, developers } from './developers.ts';
+import { unique } from './environments.ts';
+import { has, read } from './io.ts';
+import { launchMissing } from './launches.ts';
+import { answerFile } from './paths.ts';
+import { lastEntry } from './plan.ts';
+import { failedFiles, failedRows } from './reports.ts';
+import { testFailureSlot } from './test-failure.ts';
+import { list } from './text.ts';
+import type { Launch, Run } from './types.ts';
+import { environmentsTouched, verifyLaunch } from './verification.ts';
+
+export function kindFiles(run: Run, files: string[]): string[] {
+	return (run.binding.tests.kinds ?? [])
+		.filter((kind) => kind.in_session === false)
+		.flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix.matchesGlob(file, glob))));
+}
+
+export function chosenFiles(run: Run, answer: string): string[] {
+	return read(run, answer)
+		.split('\n')
+		.map((line) => line.replace(/^\s*-\s*/, '').trim())
+		.filter((line) => line !== '' && line !== 'None' && has(run, line));
+}
+
+export const hasSessionlessKinds = (run: Run) => (run.binding.tests.kinds ?? []).some((kind) => !kind.in_session);
+
+type FinalRun = { label: string; envs: string[] };
+
+function finalLaunch(run: Run, { label, envs }: FinalRun, number: number, listed: string[]): Launch {
+	const name = `verify_${label}_final${number}`;
+	const report = `${RUNS}/verify_none_${label.replace('fix', 'r')}_final${number}.md`;
+	return verifyLaunch(run, { name, report, envs, extra: ['Final-run mode.', ...list('Files', listed)] });
+}
+
+function filesOfRound(run: Run, label: string): string[] {
+	if (!hasSessionlessKinds(run)) return [];
+	const answer = answerFile(`run_${label}`);
+	if (!has(run, answer))
+		halt(run, {
+			id: 'fix-round-run',
+			title: `list in ${answer} the files the test-impact skill maps to the fix (one per line, or None)`,
+			fragments: ['deliver'],
+		});
+	return unique([...kindFiles(run, unique(run.files)), ...chosenFiles(run, answer)]);
+}
+
+function fixFailedRun(run: Run, { label, envs }: FinalRun, report: string) {
+	const slot = testFailureSlot(run, { name: `${label}-tests`, stem: `${label}-tests`, env: envs[0], runNumber: 1, reports: [report] });
+	developers(run, { id: 'fix-tests', title: `the run of ${label} failed` }, [{ ...slot, owned: envs }], (result) =>
+		acceptDeveloper(run, result, { entry: lastEntry(run), batch: `${label}-tests`, phase: 'fix-tests' }),
+	);
+}
+
+export function finalRunOfRound(run: Run, label: string) {
+	const files = filesOfRound(run, label);
+	if (files.length === 0) return;
+	const round = { label, envs: environmentsTouched(run, files) };
+	launchMissing(run, { id: 'fix-round-run', title: `integration and e2e run of ${label}` }, [finalLaunch(run, round, 1, files)]);
+	const first = finalLaunch(run, round, 1, files).report;
+	if (failedRows(read(run, first)).length === 0) return;
+	fixFailedRun(run, round, first);
+	const rerun = finalLaunch(run, round, 2, failedFiles(read(run, first), files));
+	launchMissing(run, { id: 'fix-round-run', title: `re-run of the failed files of ${label}` }, [rerun]);
+}

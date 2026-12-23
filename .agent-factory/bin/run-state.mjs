@@ -1,8 +1,8 @@
 import { createRequire as __createRequire } from 'node:module';
 const require = __createRequire(import.meta.url);
 
-// scripts/run-state.mjs
-import { readFileSync as readFileSync2 } from "node:fs";
+// scripts/run-state.ts
+import { readFileSync as readFileSync4 } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 // hooks/lib/project-root.mjs
@@ -29,22 +29,343 @@ function repositoryRoot(cwd) {
   return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
 }
 
-// scripts/lib/run-state-ops.mjs
-import { spawnSync } from "node:child_process";
-import {
-  appendFileSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync
-} from "node:fs";
+// scripts/run-state/main.ts
+import { existsSync as existsSync5, mkdirSync as mkdirSync3 } from "node:fs";
+import { join as join7 } from "node:path";
+
+// scripts/run-state/record.ts
+var RUNS = ".agent-runs";
+var METRICS = `${RUNS}/metrics_none.md`;
+var REPLY_WORDS = ["done", "blocked", "intent", "APPROVED", "CHANGES_REQUESTED"];
+var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
+var stamp = (now) => `${now().toISOString().slice(0, 19)}Z`;
+var withNewline = (text) => text === "" || text.endsWith("\n") ? text : `${text}
+`;
+var launchLine = (name, attempt) => `launch ${name} ${attempt}`;
+var replyLine = (report, word) => `reply ${report} ${word}`;
+var acceptLine = (name) => `accept ${name}`;
+var failedLine = (name) => `failed ${name}`;
+var closeLine = (id, reason) => `close ${id} ${reason}`;
+var entryLine = (kind, id) => `${kind} ${id}`;
+var endLine = (reason) => `end ${reason}`;
+var verifyLine = (kind, passed, tree, command) => `verify ${kind} ${passed ? "PASS" : "FAIL"} ${tree} ${command}`;
+var verifyAcceptLine = (tree, command, file) => `verify accept ${tree} ${command} ${file}`;
+function declaredReply(launch) {
+  const declared = launch.match(/^Reply: .* reply (\S+) <word> --record (\S+)$/m);
+  return declared === null ? void 0 : { report: declared[1], record: declared[2] };
+}
+var launchPrefix = (name) => `launch ${name}`;
+var lastLaunchIndex = (lines, name) => lines.findLastIndex((line) => line.startsWith(launchPrefix(`${name} `)));
+function hasReplyAfterLaunch(text, name, reply2) {
+  const lines = text.split("\n");
+  return lines.slice(lastLaunchIndex(lines, name) + 1).includes(reply2);
+}
+function gateStates(text, tree) {
+  const states = /* @__PURE__ */ new Map();
+  for (const line of text.split("\n")) {
+    const gate = line.match(/^verify gate (PASS|FAIL) (\S+) (.+)$/);
+    if (gate !== null && gate[2] === tree) {
+      states.set(gate[3], gate[1]);
+      continue;
+    }
+    const accept = line.match(/^verify accept (\S+) (.+) \S+$/);
+    if (accept !== null && accept[1] === tree && states.get(accept[2]) === "FAIL") states.set(accept[2], "ACCEPTED");
+  }
+  return states;
+}
+function latestCounter(text, counter) {
+  const matches = [...text.matchAll(new RegExp(`^${counter} (\\d+)\\s*$`, "gm"))];
+  return matches.length === 0 ? 0 : Number(matches[matches.length - 1][1]);
+}
+var registeredIds = (text) => [...text.matchAll(/^(?:decision|followup|doubt) ([dfq]\d+)\s*$/gm)].map((match) => match[1]);
+var closedIds = (text) => [...text.matchAll(/^close ([dfq]\d+) \S+\s*$/gm)].map((match) => match[1]);
+function openDoubts(text) {
+  const closed = closedIds(text);
+  return [...text.matchAll(/^doubt (q\d+)\s*$/gm)].map((match) => match[1]).filter((id) => !closed.includes(id));
+}
+function lastEnd(text) {
+  const line = text.split("\n").filter((item) => item.startsWith("end ")).at(-1);
+  return line?.split(" ")[1]?.trim();
+}
+var recordedBranch = (text) => text.match(/^branch (.+)$/m)?.[1].trim();
+var recordedHarnessVersion = (text) => text.match(/^harnessVersion (\S+)\s*$/m)?.[1];
+function checkRun(text, branch) {
+  const recorded = recordedBranch(text);
+  if (recorded === void 0 || branch === null || recorded === branch) return null;
+  return `${METRICS} belongs to branch ${recorded}, not to ${branch}`;
+}
+
+// scripts/run-state/tree.ts
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve as resolve2, sep } from "node:path";
+import { join, resolve as resolve2 } from "node:path";
+
+// scripts/run-state/git.ts
+import { spawnSync } from "node:child_process";
+var OUTPUT_MAX_BUFFER = 256 * 1024 * 1024;
+function git(cwd, args, env = process.env) {
+  return spawnSync("git", args, { cwd, env, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
+}
+function gitText(cwd, args) {
+  const result = git(cwd, args);
+  return result.status === 0 ? result.stdout.trim() : "";
+}
+var headSha = (cwd) => gitText(cwd, ["rev-parse", "HEAD"]) || null;
+var currentBranch = (cwd) => gitText(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]) || null;
+
+// scripts/run-state/refusal.ts
+var Refusal = class extends Error {
+};
+
+// scripts/run-state/tree.ts
+function copyIndex(cwd, index) {
+  const source = git(cwd, ["rev-parse", "--git-path", "index"]);
+  if (source.status !== 0) return;
+  const file = resolve2(cwd, source.stdout.trim());
+  if (existsSync(file)) copyFileSync(file, index);
+}
+function worktreeTree(cwd) {
+  const directory = mkdtempSync(join(tmpdir(), "run-state-index-"));
+  try {
+    const index = join(directory, "index");
+    copyIndex(cwd, index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    const added = git(cwd, ["add", "-A"], env);
+    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", RUNS], env) : added;
+    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
+    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
+    return written.stdout.trim();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+// scripts/run-state/end-rule.ts
+var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
+var EARLY_FAILURES_MIN = 2;
+var ROUND_END = /^round \d+ (first|fix) end /m;
+function reviewedEndRule(text, reason) {
+  const doubts = openDoubts(text).length;
+  if (reason === "approved" && doubts > 0) return `end approved with ${doubts} open Doubts: write end=needs-decision`;
+  return null;
+}
+function endRule(text, reason) {
+  if (!END_REASONS.includes(reason)) return `end reason "${reason}" is not one of ${END_REASONS.join("|")}`;
+  if (ROUND_END.test(text)) return reviewedEndRule(text, reason);
+  if (reason !== "early") return `end ${reason} needs a "round N first|fix end" line in metrics_none.md: run the review panel first`;
+  if (!/^implement start /m.test(text) || /^failed /m.test(text)) return null;
+  if (latestCounter(text, "verificationFailures") >= EARLY_FAILURES_MIN) return null;
+  return 'end early after implement start needs verificationFailures of 2 or a "round N first|fix end" line in metrics_none.md';
+}
+function checkEnd(text) {
+  const reason = lastEnd(text);
+  return reason === void 0 ? null : endRule(text, reason);
+}
+function verificationRule(text, cwd) {
+  const states = gateStates(text, worktreeTree(cwd));
+  if (states.size === 0)
+    return "end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate";
+  const red = [...states].find(([, status]) => status === "FAIL");
+  return red === void 0 ? null : `end approved needs a verified green: the latest gate verification of "${red[0]}" failed on the current code`;
+}
+
+// scripts/run-state/entry.ts
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join as join3 } from "node:path";
+
+// scripts/run-state/files.ts
+import { appendFileSync, existsSync as existsSync2, readFileSync } from "node:fs";
+import { join as join2, relative, resolve as resolve3, sep } from "node:path";
+var metricsPath = (cwd) => join2(cwd, METRICS);
+var readText = (file) => existsSync2(file) ? readFileSync(file, "utf8") : "";
+var readMetrics = (cwd) => readText(metricsPath(cwd));
+function appendRecordLines(file, lines) {
+  const text = readText(file);
+  appendFileSync(file, `${withNewline(text).slice(text.length)}${lines.join("\n")}
+`);
+}
+var repositoryPath = (root, path) => relative(root, resolve3(root, path)).split(sep).join("/");
+
+// scripts/run-state/entry.ts
+function nextId(cwd, prefix) {
+  const files = readdirSync(join3(cwd, RUNS)).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
+  const numbers = [...registeredIds(readMetrics(cwd)), ...files].filter((id) => id?.startsWith(prefix) === true && /^\d+$/.test(id.slice(1))).map((id) => Number(id.slice(1)));
+  return `${prefix}${Math.max(0, ...numbers) + 1}`;
+}
+function entry(args, { cwd, input }) {
+  const [kind] = args;
+  if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind) || !input?.trim()) {
+    throw new Refusal("entry needs <decision|followup|doubt> and the text on stdin");
+  }
+  mkdirSync(join3(cwd, RUNS), { recursive: true });
+  const id = nextId(cwd, ENTRY_PREFIXES[kind]);
+  writeFileSync(join3(cwd, RUNS, `entry_${id}.md`), `${input.replace(/\n+$/, "")}
+`);
+  appendRecordLines(metricsPath(cwd), [entryLine(kind, id)]);
+  return { code: 0, stdout: `${id}
+`, stderr: "" };
+}
+
+// scripts/run-state/init.ts
+import { mkdirSync as mkdirSync2, readdirSync as readdirSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join4 } from "node:path";
+var IDENTITY_KEYS = ["issue", "change", "lane", "size", "environments", "context", "harnessVersion", "conventions"];
+var IDENTITY_FIXED = { change: "none", lane: "issue" };
+var FLAGS = ["--no-tokens", "--resume"];
+function identityValues(args) {
+  const values = { ...IDENTITY_FIXED };
+  for (const arg of args.filter((item) => !FLAGS.includes(item))) {
+    const separator = arg.indexOf("=");
+    const key = separator === -1 ? "" : arg.slice(0, separator);
+    if (!IDENTITY_KEYS.includes(key) || key in IDENTITY_FIXED) throw new Refusal(`unknown init argument "${arg}"`);
+    values[key] = arg.slice(separator + 1);
+  }
+  return values;
+}
+function removeEntries(directory) {
+  for (const file of readdirSync2(directory).filter((name) => /^entry_.+\.md$/.test(name))) rmSync2(join4(directory, file));
+}
+function init(args, { cwd, now }) {
+  const resume = args.includes("--resume");
+  const values = identityValues(args);
+  const lines = IDENTITY_KEYS.filter((key) => values[key] !== void 0).map((key) => `${key} ${values[key]}`);
+  const branch = currentBranch(cwd);
+  if (branch !== null) lines.push(`branch ${branch}`);
+  if (!resume) lines.push(`plan start ${stamp(now)}`);
+  const directory = join4(cwd, RUNS);
+  mkdirSync2(directory, { recursive: true });
+  if (!resume) removeEntries(directory);
+  writeFileSync2(metricsPath(cwd), `${lines.join("\n")}
+`);
+  if (!args.includes("--no-tokens") && !resume) writeFileSync2(join4(directory, "tokens.md"), "");
+}
+
+// scripts/run-state/ops.ts
+var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
+var COUNTERS = ["fixRounds", "verificationFailures"];
+var CLOSE_REASONS = { q: ["answered", "resolved"], f: ["fixed"] };
+var BATCH_PHASES = ["contract", "contract-fix", "red", "red-fix", "green", "close", "fix", "fix-tests"];
+function closeOp([id, reason], { op, text }) {
+  if (!registeredIds(text).includes(id)) throw new Refusal(`unknown id "${id}" in op "${op}"`);
+  if (closedIds(text).includes(id)) throw new Refusal(`id "${id}" in op "${op}" is already closed`);
+  if (!CLOSE_REASONS[id[0]]?.includes(reason)) throw new Refusal(`reason "${reason}" in op "${op}" is not allowed for ${id}`);
+  return closeLine(id, reason);
+}
+function batchOp([batch], { op, text, cwd }) {
+  if (!BATCH_PHASES.includes(batch)) throw new Refusal(`unknown batch phase "${batch}" in op "${op}"`);
+  const sha = headSha(cwd);
+  if (sha === null) throw new Refusal(`op "${op}" needs a commit: HEAD cannot be read`);
+  if ([...text.matchAll(/^batch \S+ (\S+)\s*$/gm)].some((match) => match[1] === sha))
+    throw new Refusal(`commit ${sha} in op "${op}" is already recorded`);
+  return `batch ${batch} ${sha}`;
+}
+function phaseOp([phase, edge], { op, now }) {
+  if (!PHASES.includes(phase)) throw new Refusal(`unknown phase "${phase}" in op "${op}"`);
+  return `${phase} ${edge} ${stamp(now)}`;
+}
+function roundOp([round, kind], { op, now }) {
+  if (kind !== "first" && kind !== "fix") throw new Refusal(`unknown round kind "${kind}" in op "${op}"`);
+  return `round ${round} ${kind} start ${stamp(now)}`;
+}
+function incrementOp([counter], { op, text }) {
+  if (!COUNTERS.includes(counter)) throw new Refusal(`unknown counter "${counter}" in op "${op}"`);
+  return `${counter} ${latestCounter(text, counter) + 1}`;
+}
+function endOp(value, { text, cwd }) {
+  const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, cwd) : null);
+  if (reason) throw new Refusal(reason);
+  return endLine(value);
+}
+function assignmentOp([key, value], context) {
+  if (COUNTERS.includes(key)) {
+    if (!/^\d+$/.test(value)) throw new Refusal(`counter value "${value}" in op "${context.op}" is not an integer`);
+    return `${key} ${Number(value)}`;
+  }
+  return key === "end" ? endOp(value, context) : void 0;
+}
+var RULES = [
+  [/^ci-handback$/, (_, { now }) => `ci handback ${stamp(now)}`],
+  [/^close:(\w+):(\w+)$/, closeOp],
+  [/^launch:([\w-]+):(\d+)$/, ([name, attempt]) => launchLine(name, attempt)],
+  [/^accept:([\w-]+)$/, ([name]) => acceptLine(name)],
+  [/^failed:([\w-]+)$/, ([name]) => failedLine(name)],
+  [/^batch:([\w-]*)$/, batchOp],
+  [/^(\w+):(start|end)$/, phaseOp],
+  [/^round:(\d+):(\w+):start$/, roundOp],
+  [/^(\w+)\+1$/, incrementOp],
+  [/^(\w+)=(.*)$/, assignmentOp]
+];
+function opLine(context) {
+  for (const [pattern, build] of RULES) {
+    const match = context.op.match(pattern);
+    const line = match === null ? void 0 : build(match.slice(1), context);
+    if (line !== void 0) return line;
+  }
+  throw new Refusal(`unknown op "${context.op}"`);
+}
+function applyOps(metricsText, ops, { now, cwd }) {
+  let text = metricsText;
+  const added = [];
+  for (const op of ops) {
+    const line = opLine({ op, text, now, cwd });
+    added.push(line);
+    text = `${withNewline(text)}${line}
+`;
+  }
+  return added;
+}
+
+// scripts/run-state/replies.ts
+import { existsSync as existsSync3, readdirSync as readdirSync3, readFileSync as readFileSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join5 } from "node:path";
+function runFile(cwd, path, label) {
+  const file = repositoryPath(cwd, path);
+  if (!file.startsWith(`${RUNS}/`) || !file.endsWith(".md") || !existsSync3(join5(cwd, file))) {
+    throw new Refusal(`${label} "${path}" is not an existing .md file under ${RUNS}/`);
+  }
+  return file;
+}
+function writeStatus(file, word) {
+  const lines = readFileSync2(file, "utf8").split("\n");
+  lines.splice(0, lines[0].startsWith("Status: ") ? 1 : 0, `Status: ${word}`);
+  writeFileSync3(file, lines.join("\n"));
+}
+function reply(args, { cwd }) {
+  const [path, word, flag, record] = args;
+  const recorded = args.length === 4 && flag === "--record";
+  if (args.length !== 2 && !recorded) throw new Refusal("reply needs <report path> <word> [--record <record file>]");
+  if (!REPLY_WORDS.includes(word)) throw new Refusal(`reply word "${word}" is not one of ${REPLY_WORDS.join("|")}`);
+  const report = runFile(cwd, path, "report");
+  const recordFile = recorded ? runFile(cwd, record, "record") : null;
+  writeStatus(join5(cwd, report), word);
+  if (recordFile !== null) appendRecordLines(join5(cwd, recordFile), [replyLine(report, word)]);
+  return { code: 0, stdout: "", stderr: "" };
+}
+function unrecordedReply(cwd, launchName, report, word) {
+  const declared = declaredReply(readFileSync2(join5(cwd, RUNS, `launch_${launchName}.md`), "utf8"));
+  if (declared?.report !== report) return null;
+  const { record } = declared;
+  if (hasReplyAfterLaunch(readText(join5(cwd, record)), launchName, replyLine(report, word))) return null;
+  return `${record} holds no \`${replyLine(report, word)}\` after the last launch of ${launchName}: run the \`Reply:\` command of ${RUNS}/launch_${launchName}.md`;
+}
+function launchNames(cwd) {
+  const directory = join5(cwd, RUNS);
+  const files = existsSync3(directory) ? readdirSync3(directory) : [];
+  return files.flatMap((name) => name.match(/^launch_(.+)\.md$/)?.[1] ?? []);
+}
+function checkReply(args, { cwd }) {
+  const [path, word] = args;
+  if (args.length !== 2) throw new Refusal("check-reply needs <report path> <word>");
+  const report = repositoryPath(cwd, path);
+  const reason = launchNames(cwd).map((name) => unrecordedReply(cwd, name, report, word)).find(Boolean);
+  return reason ? { code: 2, stdout: "", stderr: `${reason}
+` } : { code: 0, stdout: "", stderr: "" };
+}
+
+// scripts/run-state/verification.ts
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { existsSync as existsSync4, readFileSync as readFileSync3, realpathSync } from "node:fs";
+import { isAbsolute, join as join6 } from "node:path";
 
 // hooks/lib/shell-unwrap.mjs
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -274,194 +595,13 @@ function declaredTemplates(binding, kind) {
 }
 var WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
 
-// scripts/lib/run-state-ops.mjs
-var PHASES = ["plan", "implement", "verify", "review", "deliver", "ci"];
-var COUNTERS = ["fixRounds", "verificationFailures"];
-var ENTRY_PREFIXES = { decision: "d", followup: "f", doubt: "q" };
-var CLOSE_REASONS = { q: ["answered", "resolved"], f: ["fixed"] };
-var BATCH_PHASES = ["contract", "contract-fix", "red", "red-fix", "green", "close", "fix", "fix-tests"];
-var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
-var REPLY_WORDS = ["done", "blocked", "intent", "APPROVED", "CHANGES_REQUESTED"];
-var EARLY_FAILURES_MIN = 2;
-var IDENTITY_KEYS = ["issue", "change", "lane", "size", "environments", "context", "harnessVersion", "conventions"];
-var IDENTITY_FIXED = { change: "none", lane: "issue" };
-var ROUND_END = /^round \d+ (first|fix) end /m;
-var Refusal = class extends Error {
-};
-var metricsPath = (cwd) => join(cwd, ".agent-runs", "metrics_none.md");
-var entryPath = (cwd, id) => join(cwd, ".agent-runs", `entry_${id}.md`);
-var repositoryPath = (root, path) => relative(root, resolve2(root, path)).split(sep).join("/");
-function stamp(now) {
-  return `${now().toISOString().slice(0, 19)}Z`;
-}
-function latestCounter(text, counter) {
-  const matches = [...text.matchAll(new RegExp(`^${counter} (\\d+)\\s*$`, "gm"))];
-  return matches.length === 0 ? 0 : Number(matches.at(-1)[1]);
-}
-function registeredIds(text) {
-  return [...text.matchAll(/^(?:decision|followup|doubt) ([dfq]\d+)\s*$/gm)].map((match) => match[1]);
-}
-function closedIds(text) {
-  return [...text.matchAll(/^close ([dfq]\d+) \S+\s*$/gm)].map((match) => match[1]);
-}
-function openDoubts(text) {
-  const closed = closedIds(text);
-  return [...text.matchAll(/^doubt (q\d+)\s*$/gm)].map((match) => match[1]).filter((id) => !closed.includes(id));
-}
-function endRule(metricsText, reason) {
-  if (!END_REASONS.includes(reason)) return `end reason "${reason}" is not one of ${END_REASONS.join("|")}`;
-  if (ROUND_END.test(metricsText)) {
-    const doubts = openDoubts(metricsText).length;
-    if (reason === "approved" && doubts > 0) return `end approved with ${doubts} open Doubts: write end=needs-decision`;
-    return null;
-  }
-  if (reason !== "early") return `end ${reason} needs a "round N first|fix end" line in metrics_none.md: run the review panel first`;
-  if (!/^implement start /m.test(metricsText) || /^failed /m.test(metricsText)) return null;
-  if (latestCounter(metricsText, "verificationFailures") >= EARLY_FAILURES_MIN) return null;
-  return 'end early after implement start needs verificationFailures of 2 or a "round N first|fix end" line in metrics_none.md';
-}
-function checkEnd(metricsText) {
-  const endLines = metricsText.split("\n").filter((line) => line.startsWith("end "));
-  if (endLines.length === 0) return null;
-  return endRule(metricsText, endLines.at(-1).split(" ")[1]?.trim());
-}
-function headSha(cwd) {
-  const result = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" });
-  const sha = result.status === 0 ? result.stdout.trim() : "";
-  return sha === "" ? null : sha;
-}
-function opLines(op, text, { now, cwd }) {
-  if (op === "ci-handback") return [`ci handback ${stamp(now)}`];
-  const close = op.match(/^close:(\w+):(\w+)$/);
-  if (close) {
-    const [, id, reason] = close;
-    if (!registeredIds(text).includes(id)) throw new Refusal(`unknown id "${id}" in op "${op}"`);
-    if (closedIds(text).includes(id)) throw new Refusal(`id "${id}" in op "${op}" is already closed`);
-    if (!CLOSE_REASONS[id[0]]?.includes(reason)) throw new Refusal(`reason "${reason}" in op "${op}" is not allowed for ${id}`);
-    return [`close ${id} ${reason}`];
-  }
-  const launch = op.match(/^launch:([\w-]+):(\d+)$/);
-  if (launch) return [`launch ${launch[1]} ${launch[2]}`];
-  const acceptance = op.match(/^accept:([\w-]+)$/);
-  if (acceptance) return [`accept ${acceptance[1]}`];
-  const failure = op.match(/^failed:([\w-]+)$/);
-  if (failure) return [`failed ${failure[1]}`];
-  const batch = op.match(/^batch:([\w-]*)$/);
-  if (batch) {
-    if (!BATCH_PHASES.includes(batch[1])) throw new Refusal(`unknown batch phase "${batch[1]}" in op "${op}"`);
-    const sha = headSha(cwd);
-    if (sha === null) throw new Refusal(`op "${op}" needs a commit: HEAD cannot be read`);
-    if ([...text.matchAll(/^batch \S+ (\S+)\s*$/gm)].some((match) => match[1] === sha))
-      throw new Refusal(`commit ${sha} in op "${op}" is already recorded`);
-    return [`batch ${batch[1]} ${sha}`];
-  }
-  const phase = op.match(/^(\w+):(start|end)$/);
-  if (phase) {
-    if (!PHASES.includes(phase[1])) throw new Refusal(`unknown phase "${phase[1]}" in op "${op}"`);
-    return [`${phase[1]} ${phase[2]} ${stamp(now)}`];
-  }
-  const round = op.match(/^round:(\d+):(\w+):start$/);
-  if (round) {
-    if (round[2] !== "first" && round[2] !== "fix") throw new Refusal(`unknown round kind "${round[2]}" in op "${op}"`);
-    return [`round ${round[1]} ${round[2]} start ${stamp(now)}`];
-  }
-  const increment = op.match(/^(\w+)\+1$/);
-  if (increment) {
-    if (!COUNTERS.includes(increment[1])) throw new Refusal(`unknown counter "${increment[1]}" in op "${op}"`);
-    return [`${increment[1]} ${latestCounter(text, increment[1]) + 1}`];
-  }
-  const assignment = op.match(/^(\w+)=(.*)$/);
-  if (assignment) {
-    const [, key, value] = assignment;
-    if (COUNTERS.includes(key)) {
-      if (!/^\d+$/.test(value)) throw new Refusal(`counter value "${value}" in op "${op}" is not an integer`);
-      return [`${key} ${Number(value)}`];
-    }
-    if (key === "end") {
-      const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, cwd) : null);
-      if (reason) throw new Refusal(reason);
-      return [`end ${value}`];
-    }
-  }
-  throw new Refusal(`unknown op "${op}"`);
-}
-function applyOps(metricsText, ops, { now, cwd }) {
-  let text = metricsText;
-  const added = [];
-  for (const op of ops) {
-    for (const line of opLines(op, text, { now, cwd })) {
-      added.push(line);
-      text = `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}
-`;
-    }
-  }
-  return added;
-}
-function currentBranch(cwd) {
-  const result = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, encoding: "utf8" });
-  const branch = result.status === 0 ? result.stdout.trim() : "";
-  return branch === "" ? null : branch;
-}
-function checkRun(metricsText, branch) {
-  const recorded = metricsText.match(/^branch (.+)$/m)?.[1].trim();
-  if (recorded === void 0 || branch === null || recorded === branch) return null;
-  return `.agent-runs/metrics_none.md belongs to branch ${recorded}, not to ${branch}`;
-}
-function init(args, { cwd, now }) {
-  const resume = args.includes("--resume");
-  const noTokens = args.includes("--no-tokens");
-  const values = { ...IDENTITY_FIXED };
-  for (const arg of args.filter((item) => item !== "--no-tokens" && item !== "--resume")) {
-    const separator = arg.indexOf("=");
-    const key = separator === -1 ? "" : arg.slice(0, separator);
-    if (!IDENTITY_KEYS.includes(key) || key in IDENTITY_FIXED) throw new Refusal(`unknown init argument "${arg}"`);
-    values[key] = arg.slice(separator + 1);
-  }
-  const lines = IDENTITY_KEYS.filter((key) => values[key] !== void 0).map((key) => `${key} ${values[key]}`);
-  const branch = currentBranch(cwd);
-  if (branch !== null) lines.push(`branch ${branch}`);
-  if (!resume) lines.push(`plan start ${stamp(now)}`);
-  mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
-  if (!resume) {
-    for (const file of readdirSync(join(cwd, ".agent-runs")).filter((name) => /^entry_.+\.md$/.test(name))) rmSync(join(cwd, ".agent-runs", file));
-  }
-  writeFileSync(metricsPath(cwd), `${lines.join("\n")}
-`);
-  if (!noTokens && !resume) writeFileSync(join(cwd, ".agent-runs", "tokens.md"), "");
-}
-function readMetrics(cwd) {
-  return existsSync(metricsPath(cwd)) ? readFileSync(metricsPath(cwd), "utf8") : "";
-}
+// scripts/run-state/verification.ts
 function readBinding(cwd) {
   try {
-    return JSON.parse(readFileSync(join(cwd, ".agent-factory", "binding.json"), "utf8"));
+    return JSON.parse(readFileSync3(join6(cwd, ".agent-factory", "binding.json"), "utf8"));
   } catch {
     return {};
   }
-}
-function git(cwd, args, env = process.env) {
-  return spawnSync("git", args, { cwd, env, encoding: "utf8" });
-}
-function worktreeTree(cwd) {
-  const directory = mkdtempSync(join(tmpdir(), "run-state-index-"));
-  try {
-    const index = join(directory, "index");
-    const source = git(cwd, ["rev-parse", "--git-path", "index"]);
-    if (source.status === 0 && existsSync(resolve2(cwd, source.stdout.trim()))) copyFileSync(resolve2(cwd, source.stdout.trim()), index);
-    const env = { ...process.env, GIT_INDEX_FILE: index };
-    const added = git(cwd, ["add", "-A"], env);
-    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ".agent-runs"], env) : added;
-    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
-    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
-    return written.stdout.trim();
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-function appendMetrics(cwd, line) {
-  const text = readMetrics(cwd);
-  appendFileSync(metricsPath(cwd), `${text === "" || text.endsWith("\n") ? "" : "\n"}${line}
-`);
 }
 function verify(args, { cwd }) {
   const [kind] = args;
@@ -473,168 +613,91 @@ function verify(args, { cwd }) {
   if (!matchesTemplate(command, declaredTemplates(readBinding(cwd), kind))) {
     throw new Refusal(`"${command}" matches no ${kind === "final" ? "test kind run" : "environment or test kind check"} the project declares`);
   }
-  const ran = spawnSync("bash", ["-c", command], { cwd, stdio: "inherit" });
+  const ran = spawnSync2("bash", ["-c", command], { cwd, stdio: "inherit" });
   const code = ran.status ?? 1;
-  if (!existsSync(metricsPath(cwd))) return { code, stdout: "", stderr: "" };
-  appendMetrics(cwd, `verify ${kind} ${code === 0 ? "PASS" : "FAIL"} ${worktreeTree(cwd)} ${command}`);
+  if (existsSync4(metricsPath(cwd))) appendRecordLines(metricsPath(cwd), [verifyLine(kind, code === 0, worktreeTree(cwd), command)]);
   return { code, stdout: "", stderr: "" };
 }
 function changedSinceHarnessVersion(cwd, version) {
   const diff = git(cwd, ["diff", "--name-only", version]);
   if (diff.status !== 0) throw new Refusal(`cannot read the changes since harnessVersion ${version}: ${diff.stderr.trim()}`);
   const untracked = git(cwd, ["ls-files", "--others", "--exclude-standard"]);
-  return [...diff.stdout.split("\n"), ...untracked.stdout.split("\n").filter((name) => !name.startsWith(".agent-runs/"))].filter(Boolean);
+  const added = untracked.stdout.split("\n").filter((name) => !name.startsWith(`${RUNS}/`));
+  return [...diff.stdout.split("\n"), ...added].filter(Boolean);
+}
+function acceptedTarget(cwd, file) {
+  const target = repositoryPath(realpathSync(cwd), file);
+  if (target === "" || target === ".." || target.startsWith("../") || isAbsolute(target)) {
+    throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
+  }
+  return target;
 }
 function verifyAccept(args, { cwd }) {
   const [command, file] = args;
   if (args.length !== 2 || command === "" || file === "") throw new Refusal('verify-accept needs "<command>" <file>');
-  if (!existsSync(metricsPath(cwd))) throw new Refusal(".agent-runs/metrics_none.md is missing: run init first");
-  const version = readMetrics(cwd).match(/^harnessVersion (\S+)\s*$/m)?.[1];
+  if (!existsSync4(metricsPath(cwd))) throw new Refusal(`${METRICS} is missing: run init first`);
+  const version = recordedHarnessVersion(readMetrics(cwd));
   if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
-  const root = realpathSync(cwd);
-  const target = repositoryPath(root, file);
-  if (target === "" || target === ".." || target.startsWith("../") || isAbsolute(target)) {
-    throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
-  }
-  if (changedSinceHarnessVersion(cwd, version).includes(target)) {
+  if (changedSinceHarnessVersion(cwd, version).includes(acceptedTarget(cwd, file))) {
     throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
   }
-  appendMetrics(cwd, `verify accept ${worktreeTree(cwd)} ${command} ${file}`);
+  appendRecordLines(metricsPath(cwd), [verifyAcceptLine(worktreeTree(cwd), command, file)]);
   return { code: 0, stdout: "", stderr: "" };
 }
-function verificationRule(text, cwd) {
-  const tree = worktreeTree(cwd);
-  const state = /* @__PURE__ */ new Map();
-  for (const line of text.split("\n")) {
-    const gate = line.match(/^verify gate (PASS|FAIL) (\S+) (.+)$/);
-    if (gate !== null && gate[2] === tree) {
-      state.set(gate[3], gate[1]);
-      continue;
-    }
-    const accept = line.match(/^verify accept (\S+) (.+) \S+$/);
-    if (accept !== null && accept[1] === tree && state.get(accept[2]) === "FAIL") state.set(accept[2], "ACCEPTED");
-  }
-  if (state.size === 0)
-    return "end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate";
-  const red = [...state].find(([, status]) => status === "FAIL");
-  return red === void 0 ? null : `end approved needs a verified green: the latest gate verification of "${red[0]}" failed on the current code`;
-}
-function runFile(cwd, path, label) {
-  const file = repositoryPath(cwd, path);
-  if (!file.startsWith(".agent-runs/") || !file.endsWith(".md") || !existsSync(join(cwd, file))) {
-    throw new Refusal(`${label} "${path}" is not an existing .md file under .agent-runs/`);
-  }
-  return file;
-}
-function reply(args, { cwd }) {
-  const [path, word, flag, record] = args;
-  const recorded = args.length === 4 && flag === "--record";
-  if (args.length !== 2 && !recorded) throw new Refusal("reply needs <report path> <word> [--record <record file>]");
-  if (!REPLY_WORDS.includes(word)) throw new Refusal(`reply word "${word}" is not one of ${REPLY_WORDS.join("|")}`);
-  const report = runFile(cwd, path, "report");
-  const recordFile = recorded ? runFile(cwd, record, "record") : null;
-  const lines = readFileSync(join(cwd, report), "utf8").split("\n");
-  lines.splice(0, lines[0].startsWith("Status: ") ? 1 : 0, `Status: ${word}`);
-  writeFileSync(join(cwd, report), lines.join("\n"));
-  if (recordFile !== null) {
-    const text = readFileSync(join(cwd, recordFile), "utf8");
-    appendFileSync(join(cwd, recordFile), `${text === "" || text.endsWith("\n") ? "" : "\n"}reply ${report} ${word}
-`);
-  }
-  return { code: 0, stdout: "", stderr: "" };
-}
-function entry(args, { cwd, input }) {
-  const [kind] = args;
-  if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind) || !input?.trim()) {
-    throw new Refusal("entry needs <decision|followup|doubt> and the text on stdin");
-  }
-  const prefix = ENTRY_PREFIXES[kind];
-  mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
-  const files = readdirSync(join(cwd, ".agent-runs")).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
-  const numbers = [...registeredIds(readMetrics(cwd)), ...files].filter((id2) => id2?.startsWith(prefix) && /^\d+$/.test(id2.slice(1))).map((id2) => Number(id2.slice(1)));
-  const id = `${prefix}${Math.max(0, ...numbers) + 1}`;
-  writeFileSync(entryPath(cwd, id), `${input.replace(/\n+$/, "")}
-`);
-  appendMetrics(cwd, `${kind} ${id}`);
-  return { code: 0, stdout: `${id}
-`, stderr: "" };
-}
-function unrecordedReply(cwd, launchName, report, word) {
-  const launch = readFileSync(join(cwd, ".agent-runs", `launch_${launchName}.md`), "utf8");
-  const declared = launch.match(/^Reply: .* reply (\S+) <word> --record (\S+)$/m);
-  if (declared?.[1] !== report) return null;
-  const record = declared[2];
-  const lines = existsSync(join(cwd, record)) ? readFileSync(join(cwd, record), "utf8").split("\n") : [];
-  const launched = lines.findLastIndex((line) => line.startsWith(`launch ${launchName} `));
-  if (lines.slice(launched + 1).includes(`reply ${report} ${word}`)) return null;
-  return `${record} holds no \`reply ${report} ${word}\` after the last launch of ${launchName}: run the \`Reply:\` command of .agent-runs/launch_${launchName}.md`;
-}
-function checkReply(args, { cwd }) {
-  const [path, word] = args;
-  if (args.length !== 2) throw new Refusal("check-reply needs <report path> <word>");
-  const report = repositoryPath(cwd, path);
-  const directory = join(cwd, ".agent-runs");
-  const names = existsSync(directory) ? readdirSync(directory).map((name) => name.match(/^launch_(.+)\.md$/)?.[1]) : [];
-  const reasons = names.filter(Boolean).map((name) => unrecordedReply(cwd, name, report, word));
-  const reason = reasons.find(Boolean);
-  return reason ? { code: 2, stdout: "", stderr: `${reason}
-` } : { code: 0, stdout: "", stderr: "" };
-}
-function main(argv, { cwd, now, input }) {
-  const result = (code, stderr = "") => ({ code, stdout: "", stderr: stderr && `${stderr}
+
+// scripts/run-state/main.ts
+var outcome = (code, stderr = "") => ({ code, stdout: "", stderr: stderr && `${stderr}
 ` });
+function initCommand(args, context) {
+  init(args, context);
+  return { ...outcome(0), stdout: `wrote ${METRICS}
+` };
+}
+function checkRunCommand(_args, { cwd }) {
+  if (!existsSync5(metricsPath(cwd))) return outcome(2, `${METRICS} is missing`);
+  const reason = checkRun(readMetrics(cwd), currentBranch(cwd));
+  return reason ? outcome(2, reason) : outcome(0);
+}
+function checkEndCommand(_args, { cwd }) {
+  const reason = checkEnd(readMetrics(cwd));
+  return reason ? outcome(2, reason) : outcome(0);
+}
+function recordOps(ops, { cwd, now }) {
+  const added = applyOps(readMetrics(cwd), ops, { now, cwd });
+  mkdirSync3(join7(cwd, RUNS), { recursive: true });
+  appendRecordLines(metricsPath(cwd), added);
+  return outcome(0);
+}
+var COMMANDS = {
+  init: initCommand,
+  "check-run": checkRunCommand,
+  "check-end": checkEndCommand,
+  "check-reply": checkReply,
+  "verify-accept": verifyAccept,
+  entry,
+  reply,
+  verify
+};
+function main(argv, context) {
   try {
     if (argv.length === 0) throw new Refusal("no op given");
-    if (argv[0] === "init") {
-      init(argv.slice(1), { cwd, now });
-      return { ...result(0), stdout: "wrote .agent-runs/metrics_none.md\n" };
-    }
-    if (argv[0] === "check-run") {
-      if (!existsSync(metricsPath(cwd))) return result(2, ".agent-runs/metrics_none.md is missing");
-      const reason = checkRun(readMetrics(cwd), currentBranch(cwd));
-      return reason ? result(2, reason) : result(0);
-    }
-    if (argv[0] === "check-end") {
-      const reason = checkEnd(readMetrics(cwd));
-      return reason ? result(2, reason) : result(0);
-    }
-    if (argv[0] === "reply") return reply(argv.slice(1), { cwd });
-    if (argv[0] === "entry") return entry(argv.slice(1), { cwd, input });
-    if (argv[0] === "check-reply") return checkReply(argv.slice(1), { cwd });
-    if (argv[0] === "verify") return verify(argv.slice(1), { cwd });
-    if (argv[0] === "verify-accept") return verifyAccept(argv.slice(1), { cwd });
-    const text = readMetrics(cwd);
-    const added = applyOps(text, argv, { now, cwd });
-    mkdirSync(join(cwd, ".agent-runs"), { recursive: true });
-    appendFileSync(metricsPath(cwd), `${text === "" || text.endsWith("\n") ? "" : "\n"}${added.join("\n")}
-`);
-    return result(0);
+    const [command, ...args] = argv;
+    return Object.hasOwn(COMMANDS, command) ? COMMANDS[command](args, context) : recordOps(argv, context);
   } catch (error) {
-    if (error instanceof Refusal) return result(1, error.message);
+    if (error instanceof Refusal) return outcome(1, error.message);
     throw error;
   }
 }
 
-// scripts/run-state.mjs
+// scripts/run-state.ts
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
-  const input = args[0] === "entry" ? readFileSync2(0, "utf8") : "";
+  const input = args[0] === "entry" ? readFileSync4(0, "utf8") : "";
   const { code, stdout, stderr } = main(args, { cwd: repositoryRoot(process.cwd()), now: () => /* @__PURE__ */ new Date(), input });
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);
   process.exitCode = code;
 }
 export {
-  REPLY_WORDS,
-  applyOps,
-  checkEnd,
-  checkReply,
-  checkRun,
-  endRule,
-  entry,
-  init,
-  main,
-  reply,
-  verify,
-  verifyAccept
+  main
 };
