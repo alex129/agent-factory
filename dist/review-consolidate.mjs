@@ -5,6 +5,32 @@ const require = __createRequire(import.meta.url);
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+
+// hooks/lib/project-root.mjs
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+var GIT_ROOT_TIMEOUT_MS = 2e3;
+function gitTopLevel(cwd) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  try {
+    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ROOT_TIMEOUT_MS
+    }).trim();
+    return root || cwd;
+  } catch {
+    return cwd;
+  }
+}
+var isNonEmptyString = (value) => typeof value === "string" && value !== "";
+function repositoryRoot(cwd) {
+  return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
+}
+
+// scripts/review-consolidate.mjs
 var PROGRESS_DIR = ".agent-runs";
 var FENCE = "```";
 var FINDINGS_BLOCK = "json findings";
@@ -409,7 +435,7 @@ function main(argv, cwd) {
   return fail(`unknown command ${command ?? "(none)"}; ${USAGE}`);
 }
 try {
-  process.stdout.write(main(process.argv.slice(2), process.cwd()));
+  process.stdout.write(main(process.argv.slice(2), repositoryRoot(process.cwd())));
 } catch (error) {
   process.stderr.write(`review-consolidate: ${error.message}
 `);
