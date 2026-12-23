@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { main } from './run-state.mjs';
+import { main } from './run-state.ts';
 
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'run-state.mjs');
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'run-state.ts');
 const FIXED_NOW = new Date('2026-03-04T05:06:07.890Z');
 const STAMP = '2026-03-04T05:06:07Z';
 const STAMPED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
