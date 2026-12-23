@@ -3190,6 +3190,17 @@ describe('gradeRep', () => {
 			assert.equal(result.graders.mutation, true);
 		});
 
+		test('should pass at a score of 85 and fail at 80 when the case sets mutationPassScore to 85', async () => {
+			const gradeAt = (killed, survived) =>
+				gradeWith(recording(reportWith(killed, survived)).mutate, undefined, caseDirWith({ mutationPassScore: 85 }));
+			const atBar = await gradeAt(17, 3);
+			const below = await gradeAt(16, 4);
+			assert.equal(atBar.mutation.score, 85);
+			assert.equal(atBar.graders.mutation, true);
+			assert.equal(below.mutation.score, 80);
+			assert.equal(below.graders.mutation, false);
+		});
+
 		test('should call mutate once with the workdir and the added ranges of the ts files when the rep added source lines', async () => {
 			const workdir = finishedWorkdir({ extra: ADDED });
 			const { calls, mutate } = recording(reportWith(2, 0));
