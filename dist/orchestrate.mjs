@@ -8493,6 +8493,19 @@ function blockStart(run) {
   const base = run.binding.ci.base_branch ?? "main";
   return gitText(run, "merge-base", `origin/${base}`, "HEAD") || metrics(run).match(/^harnessVersion (\S+)/m)?.[1] || gitText(run, "rev-list", "--max-parents=0", "HEAD");
 }
+var designIndex = (change) => `${RUNS}/design_${change}/index.md`;
+function boardCount(run, change) {
+  return read(run, designIndex(change)).split("\n").filter((line) => /\.png\b/.test(line)).length;
+}
+function checkDesign(run, plan, refuse) {
+  const envs = plan.entries.flatMap((entry2) => entry2.envs);
+  const unsaid = envs.find((env) => environment(run, env.env)?.ui !== void 0 && typeof env.ui !== "boolean");
+  if (unsaid) refuse(`ui of environment "${unsaid.env}" is not true or false`);
+  if (envs.some((env) => env.ui === true) && boardCount(run, run.change) === 0)
+    throw new Refusal2(
+      `${PLAN}: it says there is a design, but ${designIndex(run.change)} names no .png: build the design pack as steps/design.md says`
+    );
+}
 function readPlan(run) {
   const refuse = (cause) => {
     throw new Refusal2(`${PLAN}: ${cause}; fix the json plan block of that file`);
@@ -8519,6 +8532,7 @@ function readPlan(run) {
       }
     }
   }
+  checkDesign(run, plan, refuse);
   return plan;
 }
 function fragment(run, name) {
@@ -9087,9 +9101,7 @@ ${body}
     });
 }
 function designGroups(run, change, envs) {
-  const index = read(run, `${RUNS}/design_${change}/index.md`);
-  const boards = index.split("\n").filter((line) => /\.png\b/.test(line)).length;
-  const total = Math.ceil(boards / ARTBOARDS_PER_GROUP);
+  const total = Math.ceil(boardCount(run, change) / ARTBOARDS_PER_GROUP);
   return envs.filter((id) => environment(run, id)?.ui !== void 0).flatMap((id) => Array.from({ length: total }, (_, position) => ({ env: id, group: position + 1, total })));
 }
 function roundFindings(run, change, round) {
