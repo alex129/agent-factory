@@ -71,6 +71,7 @@ Show one numbered summary with a line per fact or group you will write or keep:
 - the tracker (name, team, issue prefix, branch prefix, project, connection result and connector, labels, states, tools);
 - each environment, with its paths, state (new or half-built), test command, quick checks and whether it has a UI;
 - the test types and their runners, the templates, the graph, the forge CLI, the base branch, the pre-commit formatter, the lint command, `product.per_developer_connectors`, `toolchain.package_manager` and `toolchain.unit_test_runner`;
+- the exclusion of `.agent-factory/` in each linter and formatter config, with the file;
 - the cleanup of the old harness, already done by `init`: one numbered point showing the `## Done` and `## To decide` sections of `.agent-factory/previous/harness-cleanup.md`, or «no old harness» when that file is missing.
 
 In answers mode, show the summary without waiting: it writes only with the line `summary: yes`, and reply handling does not apply.
@@ -115,6 +116,11 @@ The templates live in `.agent-factory/core/templates/`: `base` (an `instructions
 - A half-built environment that already has conventions docs gets nothing from its template.
 - Where the environment receives the `ts-backend` docs (a new environment, or a half-built one with no conventions docs), accepting it includes, in the same proposal, adding `query-criteria@0.1.1` and `named-di@0.1.1` (exact versions) to the environment's `package.json` `dependencies` with the `add` command of the package manager of step a. Already there: nothing is done. No network: say so and leave the command for the user. Mention the optional peer `@prisma/client-runtime-utils ^7` (only for `query-criteria/prisma`) only when the project's Prisma is older than 7.
 - On a new environment whose root or own `package.json` `devDependencies` have `@biomejs/biome` 2.x: merge the template's `biome.json` into the `biome.json` that governs the environment (its own, or the root one), making the `includes` relative to that file, or create it when none exists; copy the template's `biome/*.grit` into `biome/<env>/` next to it (one folder per environment, so environments sharing one `biome.json` never overwrite each other's rules), replace `@@DOCS@@` in them with that environment's docs path, and point that environment's overrides at `biome/<env>/`; never copy `rule-tests/`. Otherwise copy only the docs and delete their `Enforced by` lines.
+- Whatever the templates answer, keep the project's root linter and formatter out of `.agent-factory/`. Every existing value stays, and nothing is added when the exclusion is already there.
+  - Biome 2.x: `"!.agent-factory"` as the last entry of `files.includes` in the root config; `["**", "!.agent-factory"]` when it has no `files.includes`; a root `biome.json` with only that when the project has no Biome config at all; nothing when its only configs are inside environment folders.
+  - ESLint flat config: a first object `{ ignores: ['.agent-factory/'] }`.
+  - Prettier: the line `.agent-factory/` in `.prettierignore`.
+  - Any other linter or formatter: `.agent-factory/` in its own ignore setting, confirmed in the help or docs of the installed version, then one lint run over the project that shows nothing from that folder. When the hook refuses the run, the final message gives the user the command; when the tool has no ignore setting, the final message says so.
 - Append `templates/base/instructions.md` to `harness/instructions.md`; its `## Simplicity` is the one of step c, with no duplicate section.
 - Install the CodelyTV skills `deterministify` and `create-rule` with `npx -y skills@latest add codelytv/agent-harness -s deterministify -s create-rule -p -y -a codex --copy`, unless both already exist in `.agents/skills/`. With no network, say so and leave the command for the user. They update with `npx -y skills@latest update -p -y`.
 

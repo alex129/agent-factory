@@ -12,6 +12,7 @@ import {
 	readCoreHashes,
 } from '../build.mjs';
 import { loadProjectBinding } from '../project-binding.mjs';
+import { linterExclusionNotice } from './linter-exclusion.mjs';
 
 const SKILLS_DIR = '.agents/skills';
 const YAML_EXTENSION = '.yaml';
@@ -251,6 +252,14 @@ export function runChecks(repoRoot, { log = console.log, error = console.error }
 
 	log(`harness:check ok -> no skill description under ${SKILLS_DIR}/ is truncated by " #"`);
 
+	if (!checkGenericText(repoRoot, layout, { log, error })) return false;
+
+	const notice = linterExclusionNotice(repoRoot);
+	if (notice !== undefined) log(notice);
+	return true;
+}
+
+function checkGenericText(repoRoot, layout, { log, error }) {
 	const genericTextProblems = findGenericTextProblems(repoRoot, loadProjectBinding(repoRoot));
 
 	if (genericTextProblems.length > 0) {

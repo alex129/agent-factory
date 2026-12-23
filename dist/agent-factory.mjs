@@ -126,17 +126,17 @@ var require_visit = __commonJS({
     visit2.BREAK = BREAK;
     visit2.SKIP = SKIP;
     visit2.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path14) {
-      const ctrl = callVisitor(key, node, visitor, path14);
+    function visit_(key, node, visitor, path15) {
+      const ctrl = callVisitor(key, node, visitor, path15);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path14, ctrl);
-        return visit_(key, ctrl, visitor, path14);
+        replaceNode(key, path15, ctrl);
+        return visit_(key, ctrl, visitor, path15);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path14 = Object.freeze(path14.concat(node));
+          path15 = Object.freeze(path15.concat(node));
           for (let i2 = 0; i2 < node.items.length; ++i2) {
-            const ci = visit_(i2, node.items[i2], visitor, path14);
+            const ci = visit_(i2, node.items[i2], visitor, path15);
             if (typeof ci === "number")
               i2 = ci - 1;
             else if (ci === BREAK)
@@ -147,13 +147,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path14 = Object.freeze(path14.concat(node));
-          const ck = visit_("key", node.key, visitor, path14);
+          path15 = Object.freeze(path15.concat(node));
+          const ck = visit_("key", node.key, visitor, path15);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path14);
+          const cv = visit_("value", node.value, visitor, path15);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -174,17 +174,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path14) {
-      const ctrl = await callVisitor(key, node, visitor, path14);
+    async function visitAsync_(key, node, visitor, path15) {
+      const ctrl = await callVisitor(key, node, visitor, path15);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path14, ctrl);
-        return visitAsync_(key, ctrl, visitor, path14);
+        replaceNode(key, path15, ctrl);
+        return visitAsync_(key, ctrl, visitor, path15);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path14 = Object.freeze(path14.concat(node));
+          path15 = Object.freeze(path15.concat(node));
           for (let i2 = 0; i2 < node.items.length; ++i2) {
-            const ci = await visitAsync_(i2, node.items[i2], visitor, path14);
+            const ci = await visitAsync_(i2, node.items[i2], visitor, path15);
             if (typeof ci === "number")
               i2 = ci - 1;
             else if (ci === BREAK)
@@ -195,13 +195,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path14 = Object.freeze(path14.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path14);
+          path15 = Object.freeze(path15.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path15);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path14);
+          const cv = await visitAsync_("value", node.value, visitor, path15);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -228,23 +228,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path14) {
+    function callVisitor(key, node, visitor, path15) {
       if (typeof visitor === "function")
-        return visitor(key, node, path14);
+        return visitor(key, node, path15);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path14);
+        return visitor.Map?.(key, node, path15);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path14);
+        return visitor.Seq?.(key, node, path15);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path14);
+        return visitor.Pair?.(key, node, path15);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path14);
+        return visitor.Scalar?.(key, node, path15);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path14);
+        return visitor.Alias?.(key, node, path15);
       return void 0;
     }
-    function replaceNode(key, path14, node) {
-      const parent = path14[path14.length - 1];
+    function replaceNode(key, path15, node) {
+      const parent = path15[path15.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -856,10 +856,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path14, value) {
+    function collectionFromPath(schema, path15, value) {
       let v = value;
-      for (let i2 = path14.length - 1; i2 >= 0; --i2) {
-        const k = path14[i2];
+      for (let i2 = path15.length - 1; i2 >= 0; --i2) {
+        const k = path15[i2];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a2 = [];
           a2[k] = v;
@@ -878,7 +878,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path14) => path14 == null || typeof path14 === "object" && !!path14[Symbol.iterator]().next().done;
+    var isEmptyPath = (path15) => path15 == null || typeof path15 === "object" && !!path15[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -908,11 +908,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path14, value) {
-        if (isEmptyPath(path14))
+      addIn(path15, value) {
+        if (isEmptyPath(path15))
           this.add(value);
         else {
-          const [key, ...rest] = path14;
+          const [key, ...rest] = path15;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -926,8 +926,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path14) {
-        const [key, ...rest] = path14;
+      deleteIn(path15) {
+        const [key, ...rest] = path15;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -941,8 +941,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path14, keepScalar) {
-        const [key, ...rest] = path14;
+      getIn(path15, keepScalar) {
+        const [key, ...rest] = path15;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -960,8 +960,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path14) {
-        const [key, ...rest] = path14;
+      hasIn(path15) {
+        const [key, ...rest] = path15;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -971,8 +971,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path14, value) {
-        const [key, ...rest] = path14;
+      setIn(path15, value) {
+        const [key, ...rest] = path15;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -3487,9 +3487,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path14, value) {
+      addIn(path15, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path14, value);
+          this.contents.addIn(path15, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3564,14 +3564,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path14) {
-        if (Collection.isEmptyPath(path14)) {
+      deleteIn(path15) {
+        if (Collection.isEmptyPath(path15)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path14) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path15) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3586,10 +3586,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path14, keepScalar) {
-        if (Collection.isEmptyPath(path14))
+      getIn(path15, keepScalar) {
+        if (Collection.isEmptyPath(path15))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path14, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path15, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3600,10 +3600,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path14) {
-        if (Collection.isEmptyPath(path14))
+      hasIn(path15) {
+        if (Collection.isEmptyPath(path15))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path14) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path15) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3620,13 +3620,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path14, value) {
-        if (Collection.isEmptyPath(path14)) {
+      setIn(path15, value) {
+        if (Collection.isEmptyPath(path15)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path14), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path15), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path14, value);
+          this.contents.setIn(path15, value);
         }
       }
       /**
@@ -5587,9 +5587,9 @@ var require_cst_visit = __commonJS({
     visit2.BREAK = BREAK;
     visit2.SKIP = SKIP;
     visit2.REMOVE = REMOVE;
-    visit2.itemAtPath = (cst, path14) => {
+    visit2.itemAtPath = (cst, path15) => {
       let item = cst;
-      for (const [field, index] of path14) {
+      for (const [field, index] of path15) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5598,23 +5598,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit2.parentCollection = (cst, path14) => {
-      const parent = visit2.itemAtPath(cst, path14.slice(0, -1));
-      const field = path14[path14.length - 1][0];
+    visit2.parentCollection = (cst, path15) => {
+      const parent = visit2.itemAtPath(cst, path15.slice(0, -1));
+      const field = path15[path15.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path14, item, visitor) {
-      let ctrl = visitor(item, path14);
+    function _visit(path15, item, visitor) {
+      let ctrl = visitor(item, path15);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i2 = 0; i2 < token.items.length; ++i2) {
-            const ci = _visit(Object.freeze(path14.concat([[field, i2]])), token.items[i2], visitor);
+            const ci = _visit(Object.freeze(path15.concat([[field, i2]])), token.items[i2], visitor);
             if (typeof ci === "number")
               i2 = ci - 1;
             else if (ci === BREAK)
@@ -5625,10 +5625,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path14);
+            ctrl = ctrl(item, path15);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path14) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path15) : ctrl;
     }
     exports.visit = visit2;
   }
@@ -6930,14 +6930,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs4 = this.flowScalar(this.type);
+              const fs5 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs4, sep: [] });
+                map.items.push({ start, key: fs5, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs4);
+                this.stack.push(fs5);
               } else {
-                Object.assign(it, { key: fs4, sep: [] });
+                Object.assign(it, { key: fs5, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7065,13 +7065,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs4 = this.flowScalar(this.type);
+              const fs5 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs4, sep: [] });
+                fc.items.push({ start: [], key: fs5, sep: [] });
               else if (it.sep)
-                this.stack.push(fs4);
+                this.stack.push(fs5);
               else
-                Object.assign(it, { key: fs4, sep: [] });
+                Object.assign(it, { key: fs5, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7387,12 +7387,12 @@ __export(bundle_exports, {
 });
 import { copyFileSync, mkdirSync as mkdirSync2 } from "node:fs";
 import { createRequire } from "node:module";
-import path10 from "node:path";
+import path11 from "node:path";
 function loadEsbuild() {
   return load("esbuild");
 }
 function dependenciesDir() {
-  return path10.dirname(path10.dirname(load.resolve("yaml/package.json")));
+  return path11.dirname(path11.dirname(load.resolve("yaml/package.json")));
 }
 function bundleOptions(logLevel) {
   return {
@@ -7407,23 +7407,23 @@ function bundleOptions(logLevel) {
 }
 function bundleEntryPoints({ coreDir, outDir, logLevel = "silent" }) {
   const { buildSync, formatMessagesSync } = loadEsbuild();
-  const sourcesDir = path10.join(coreDir, SCRIPTS_DIR);
+  const sourcesDir = path11.join(coreDir, SCRIPTS_DIR);
   mkdirSync2(outDir, { recursive: true });
   const result = buildSync({
     ...bundleOptions(logLevel),
-    entryPoints: ENTRY_POINTS.map((entry) => path10.join(sourcesDir, entry)),
+    entryPoints: ENTRY_POINTS.map((entry) => path11.join(sourcesDir, entry)),
     outdir: outDir,
     entryNames: "[name]",
     outExtension: { ".js": ".mjs" }
   });
-  for (const file of DATA_FILES) copyFileSync(path10.join(sourcesDir, file), path10.join(outDir, file));
+  for (const file of DATA_FILES) copyFileSync(path11.join(sourcesDir, file), path11.join(outDir, file));
   return formatMessagesSync(result.warnings, { kind: "warning" });
 }
 function bundleCli({ packageDir, outFile }) {
   loadEsbuild().buildSync({
     ...bundleOptions("warning"),
     absWorkingDir: packageDir,
-    entryPoints: [path10.join(packageDir, CLI_ENTRY_POINT)],
+    entryPoints: [path11.join(packageDir, CLI_ENTRY_POINT)],
     outfile: outFile,
     external: ["esbuild"]
   });
@@ -9719,8 +9719,21 @@ if (isMain()) {
 }
 
 // scripts/check/run-checks.mjs
+import fs4 from "node:fs";
+import path4 from "node:path";
+
+// scripts/check/linter-exclusion.mjs
 import fs3 from "node:fs";
 import path3 from "node:path";
+var ROOT_BIOME_CONFIGS = ["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
+var EXCLUSION_ENTRY = /"!!?(?:\*\*\/)?\.agent-factory(?:\/\*\*)?"/;
+function linterExclusionNotice(projectRoot) {
+  const configFile = ROOT_BIOME_CONFIGS.find((file) => fs3.existsSync(path3.join(projectRoot, file)));
+  if (configFile === void 0 || EXCLUSION_ENTRY.test(fs3.readFileSync(path3.join(projectRoot, configFile), "utf8"))) return void 0;
+  return `harness:check notice -> ${configFile} does not exclude .agent-factory, and Biome 2.x stops on the templates in it: add "!.agent-factory" as the last entry of files.includes (with no files.includes: "files": { "includes": ["**", "!.agent-factory"] })`;
+}
+
+// scripts/check/run-checks.mjs
 var SKILLS_DIR = ".agents/skills";
 var YAML_EXTENSION = ".yaml";
 var MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
@@ -9735,14 +9748,14 @@ var LEADING_NODE_PROPERTIES = /^(?:[!&]\S*[ \t]+)+/;
 var DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE = 'description is an unquoted plain scalar containing " #"; YAML drops the rest as a comment \u2014 quote it or use a ">" block scalar';
 function readManifestHashes(manifestFile) {
   return new Map(
-    fs3.readFileSync(manifestFile, "utf8").split("\n").map((line) => line.match(MANIFEST_LINE)).filter((match) => match !== null).map((match) => [match[2], match[1]])
+    fs4.readFileSync(manifestFile, "utf8").split("\n").map((line) => line.match(MANIFEST_LINE)).filter((match) => match !== null).map((match) => [match[2], match[1]])
   );
 }
 function checkCoreManifest(projectRoot) {
-  const installedDir = path3.join(projectRoot, INSTALLED_CORE_DIR);
-  if (!fs3.existsSync(installedDir)) return [];
-  const manifestFile = path3.join(projectRoot, CORE_MANIFEST_FILE);
-  if (!fs3.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
+  const installedDir = path4.join(projectRoot, INSTALLED_CORE_DIR);
+  if (!fs4.existsSync(installedDir)) return [];
+  const manifestFile = path4.join(projectRoot, CORE_MANIFEST_FILE);
+  if (!fs4.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
   const expected = readManifestHashes(manifestFile);
   const actual = readCoreHashes(projectRoot);
   const problems = [];
@@ -9786,15 +9799,15 @@ function isDescriptionTruncatedByComment(frontmatterBlock) {
   return fragments.some((fragment) => INLINE_COMMENT_MARKER.test(fragment));
 }
 function skillFileOf(skillsDir, name) {
-  return path3.join(skillsDir, name, SKILL_FILE);
+  return path4.join(skillsDir, name, SKILL_FILE);
 }
 function hasTruncatedDescription(skillFile) {
-  const frontmatter = fs3.readFileSync(skillFile, "utf8").match(FRONTMATTER_BLOCK);
+  const frontmatter = fs4.readFileSync(skillFile, "utf8").match(FRONTMATTER_BLOCK);
   return frontmatter !== null && isDescriptionTruncatedByComment(frontmatter[1]);
 }
 function findSkillDescriptionProblems(skillsDir) {
-  if (!fs3.existsSync(skillsDir)) return [];
-  return fs3.readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort().filter((name) => fs3.existsSync(skillFileOf(skillsDir, name)) && hasTruncatedDescription(skillFileOf(skillsDir, name))).map((name) => `${name}/${SKILL_FILE}: ${DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE}`);
+  if (!fs4.existsSync(skillsDir)) return [];
+  return fs4.readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort().filter((name) => fs4.existsSync(skillFileOf(skillsDir, name)) && hasTruncatedDescription(skillFileOf(skillsDir, name))).map((name) => `${name}/${SKILL_FILE}: ${DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE}`);
 }
 var CORE_LAYOUT_PATHS = /* @__PURE__ */ new Set([
   "roles/",
@@ -9823,23 +9836,23 @@ function toolchainTermsOf(binding) {
   return [binding.toolchain.package_manager, binding.toolchain.unit_test_runner];
 }
 function markdownFilesUnder(repoRoot, relativeDir) {
-  return markdownFilesIn(path3.join(repoRoot, relativeDir)).map((entry) => path3.posix.join(relativeDir, entry.path));
+  return markdownFilesIn(path4.join(repoRoot, relativeDir)).map((entry) => path4.posix.join(relativeDir, entry.path));
 }
 function coreLayout(repoRoot) {
-  const coreDir = path3.relative(repoRoot, coreDirOf(repoRoot)).split(path3.sep).join(PATH_SEPARATOR);
+  const coreDir = path4.relative(repoRoot, coreDirOf(repoRoot)).split(path4.sep).join(PATH_SEPARATOR);
   return {
-    skills: path3.posix.join(coreDir, "skills"),
-    roles: path3.posix.join(coreDir, "roles"),
-    providers: path3.posix.join(coreDir, "providers")
+    skills: path4.posix.join(coreDir, "skills"),
+    roles: path4.posix.join(coreDir, "roles"),
+    providers: path4.posix.join(coreDir, "providers")
   };
 }
 function providerFiles(repoRoot, providersDir) {
-  const dir = path3.join(repoRoot, providersDir);
-  if (!fs3.existsSync(dir)) return [];
-  return fs3.readdirSync(dir).filter((entry) => entry.endsWith(YAML_EXTENSION)).sort().map((entry) => path3.posix.join(providersDir, entry));
+  const dir = path4.join(repoRoot, providersDir);
+  if (!fs4.existsSync(dir)) return [];
+  return fs4.readdirSync(dir).filter((entry) => entry.endsWith(YAML_EXTENSION)).sort().map((entry) => path4.posix.join(providersDir, entry));
 }
 function genericTextFiles(repoRoot, layout) {
-  const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path3.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
+  const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path4.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
   return [...markdownFiles, ...providerFiles(repoRoot, layout.providers)];
 }
 function escapeRegExp2(text2) {
@@ -9865,7 +9878,7 @@ function findGenericTextProblems(repoRoot, binding) {
   const toolchainMatchers = toolchainTermsOf(binding).map((term) => ({ kind: "toolchain", term, matches: wholeWordMatcher(term) }));
   return genericTextFiles(repoRoot, layout).flatMap((file) => {
     const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...projectMatchers, ...toolchainMatchers] : projectMatchers;
-    return fs3.readFileSync(path3.join(repoRoot, file), "utf8").split(/\r?\n/).flatMap(
+    return fs4.readFileSync(path4.join(repoRoot, file), "utf8").split(/\r?\n/).flatMap(
       (line, index) => matchers.filter(({ matches }) => matches(line)).map(({ kind, term }) => `${file}:${index + 1}: names ${kind} term "${term}"`)
     );
   });
@@ -9894,13 +9907,19 @@ function runChecks(repoRoot, { log: log2 = console.log, error = console.error } 
     return false;
   }
   log2(`harness:check ok -> ${manifest.files.length} generated files match harness/ source`);
-  const descriptionProblems = [layout.skills, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path3.join(repoRoot, dir)));
+  const descriptionProblems = [layout.skills, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path4.join(repoRoot, dir)));
   if (descriptionProblems.length > 0) {
     error(`harness:check found skill descriptions YAML truncates under ${SKILLS_DIR}/:`);
     for (const problem of descriptionProblems) error(`  - ${problem}`);
     return false;
   }
   log2(`harness:check ok -> no skill description under ${SKILLS_DIR}/ is truncated by " #"`);
+  if (!checkGenericText(repoRoot, layout, { log: log2, error })) return false;
+  const notice = linterExclusionNotice(repoRoot);
+  if (notice !== void 0) log2(notice);
+  return true;
+}
+function checkGenericText(repoRoot, layout, { log: log2, error }) {
   const genericTextProblems = findGenericTextProblems(repoRoot, loadProjectBinding(repoRoot));
   if (genericTextProblems.length > 0) {
     error(
@@ -11415,12 +11434,12 @@ async function checkStep(projectRoot, reporter) {
 
 // bin/init.ts
 import { cpSync as cpSync3, existsSync as existsSync6, rmSync as rmSync3 } from "node:fs";
-import path13 from "node:path";
+import path14 from "node:path";
 
 // bin/harness-cleanup.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import path5 from "node:path";
+import path6 from "node:path";
 
 // scripts/context/ctx-git.mjs
 import { spawnSync } from "node:child_process";
@@ -11438,7 +11457,7 @@ function gitGrep(root, args) {
 
 // bin/harness-scripts.ts
 var import_yaml3 = __toESM(require_dist(), 1);
-import path4 from "node:path";
+import path5 from "node:path";
 var CORE_SCRIPTS = /* @__PURE__ */ new Set(["build", "check", "ctx", "run-metrics", "watch-run", "review-consolidate", "otel-receiver", "diff-size", "run-state"]);
 var BUNDLED_DIR = ".agent-factory/bin/";
 var UPDATE_COMMAND = "npx --yes github:alex129/agent-factory update";
@@ -11447,7 +11466,7 @@ function normalize(file) {
   return file.replace(/^\.\//, "");
 }
 function bundledName(token) {
-  return token.endsWith(".mjs") && CORE_SCRIPTS.has(path4.posix.basename(token, ".mjs")) ? path4.posix.basename(token, ".mjs") : void 0;
+  return token.endsWith(".mjs") && CORE_SCRIPTS.has(path5.posix.basename(token, ".mjs")) ? path5.posix.basename(token, ".mjs") : void 0;
 }
 function classify(command) {
   const tokens = command.trim().split(/\s+/);
@@ -11555,15 +11574,15 @@ function isGitRepository(projectRoot) {
 }
 function expandPath(projectRoot, token) {
   const relative = normalize(token);
-  if (!relative.includes("*")) return existsSync(path5.join(projectRoot, relative)) ? [relative] : [];
-  const directory = path5.posix.dirname(relative);
-  const pattern = globPattern(path5.posix.basename(relative));
-  const absolute = path5.join(projectRoot, directory);
+  if (!relative.includes("*")) return existsSync(path6.join(projectRoot, relative)) ? [relative] : [];
+  const directory = path6.posix.dirname(relative);
+  const pattern = globPattern(path6.posix.basename(relative));
+  const absolute = path6.join(projectRoot, directory);
   if (!existsSync(absolute)) return [];
-  return readdirSync(absolute, { withFileTypes: true }).filter((entry) => entry.isFile() && pattern.test(entry.name)).map((entry) => path5.posix.join(directory, entry.name));
+  return readdirSync(absolute, { withFileTypes: true }).filter((entry) => entry.isFile() && pattern.test(entry.name)).map((entry) => path6.posix.join(directory, entry.name));
 }
 function readManifest(projectRoot) {
-  const file = path5.join(projectRoot, "package.json");
+  const file = path6.join(projectRoot, "package.json");
   if (!existsSync(file)) return void 0;
   const text2 = readFileSync(file, "utf8");
   const indent = text2.match(/^\{\r?\n([ \t]+)"/)?.[1] ?? "	";
@@ -11583,10 +11602,10 @@ function editManifest(projectRoot, done) {
   return { removed: edit.removed, files, remaining: scripts };
 }
 function editWorkflows(projectRoot, removed, done) {
-  const directory = path5.join(projectRoot, ".github", "workflows");
+  const directory = path6.join(projectRoot, ".github", "workflows");
   if (removed.length === 0 || !existsSync(directory)) return;
   for (const name of readdirSync(directory).filter((file) => /\.ya?ml$/.test(file))) {
-    const file = path5.join(directory, name);
+    const file = path6.join(directory, name);
     const { text: text2, commands } = withoutSteps(readFileSync(file, "utf8"), removed);
     for (const command of commands) done.push(`.github/workflows/${name}: removed step ${command}`);
     if (commands.length > 0) writeFileSync(file, text2);
@@ -11605,10 +11624,10 @@ function keptReason(projectRoot, file, candidates) {
   }
 }
 function removeEmptyDirectories(projectRoot, file) {
-  let directory = path5.dirname(file);
-  while (directory !== "." && existsSync(path5.join(projectRoot, directory)) && readdirSync(path5.join(projectRoot, directory)).length === 0) {
-    rmdirSync(path5.join(projectRoot, directory));
-    directory = path5.dirname(directory);
+  let directory = path6.dirname(file);
+  while (directory !== "." && existsSync(path6.join(projectRoot, directory)) && readdirSync(path6.join(projectRoot, directory)).length === 0) {
+    rmdirSync(path6.join(projectRoot, directory));
+    directory = path6.dirname(directory);
   }
 }
 function deleteFiles(projectRoot, candidates, { done, toDecide }) {
@@ -11621,7 +11640,7 @@ function deleteFiles(projectRoot, candidates, { done, toDecide }) {
       toDecide.push(`${file} \u2014 to decide: ${reason}`);
       continue;
     }
-    rmSync(path5.join(projectRoot, file), { force: true });
+    rmSync(path6.join(projectRoot, file), { force: true });
     deleted.push(file);
     done.push(`deleted ${file}`);
   }
@@ -11637,16 +11656,16 @@ function listReferences(projectRoot, removed, toDecide) {
   }
 }
 function writeRecord(projectRoot, { done, toDecide }) {
-  const file = path5.join(projectRoot, RECORD_FILE);
+  const file = path6.join(projectRoot, RECORD_FILE);
   if (done.length === 0 && toDecide.length === 0 && existsSync(file)) return;
-  mkdirSync(path5.dirname(file), { recursive: true });
+  mkdirSync(path6.dirname(file), { recursive: true });
   writeFileSync(file, recordText(done, toDecide));
 }
 function cleanupOldHarness({ projectRoot }) {
   const notes = { done: [], toDecide: [] };
   const edit = editManifest(projectRoot, notes.done);
   editWorkflows(projectRoot, edit.removed, notes.done);
-  const directories = [...new Set(edit.files.map((file) => path5.posix.dirname(file)).filter((directory) => directory !== "."))];
+  const directories = [...new Set(edit.files.map((file) => path6.posix.dirname(file)).filter((directory) => directory !== "."))];
   deleteFiles(projectRoot, edit.files, notes);
   notes.toDecide.push(...ownedScriptNotes(edit.remaining, directories));
   if (isGitRepository(projectRoot)) listReferences(projectRoot, edit.removed, notes.toDecide);
@@ -11656,7 +11675,7 @@ function cleanupOldHarness({ projectRoot }) {
 
 // bin/init-answers.ts
 import { readFileSync as readFileSync3, writeFileSync as writeFileSync2 } from "node:fs";
-import path7 from "node:path";
+import path8 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var import_yaml5 = __toESM(require_dist(), 1);
 
@@ -11773,7 +11792,7 @@ function setInitValues(doc, { detected, answers, hasTestScript }) {
 // bin/project-detection.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
 import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2 } from "node:fs";
-import path6 from "node:path";
+import path7 from "node:path";
 var LOCKFILES = [
   ["pnpm-lock.yaml", "pnpm"],
   ["package-lock.json", "npm"],
@@ -11806,7 +11825,7 @@ function detectLintConfig(projectRoot) {
   return readdirSync2(projectRoot).filter((name) => LINT_CONFIG_FILES.some((pattern) => pattern.test(name)));
 }
 function detectMigrations(projectRoot) {
-  const found = MIGRATION_FOLDERS.find(([folder]) => existsSync2(path6.join(projectRoot, folder)));
+  const found = MIGRATION_FOLDERS.find(([folder]) => existsSync2(path7.join(projectRoot, folder)));
   return found === void 0 ? void 0 : { tool: found[1], folder: `${found[0]}/` };
 }
 function detectGit(projectRoot, run) {
@@ -11826,10 +11845,10 @@ function detectProject(projectRoot, { run = spawnSync3 } = {}) {
     if (value === void 0) return;
     binding[section] = { ...binding[section], [key]: value };
   };
-  const manager = LOCKFILES.find(([file]) => existsSync2(path6.join(projectRoot, file)))?.[1];
+  const manager = LOCKFILES.find(([file]) => existsSync2(path7.join(projectRoot, file)))?.[1];
   put("toolchain", "package_manager", manager);
   const { remote, resolved, candidates } = detectGit(projectRoot, run);
-  const githubWorkflows = existsSync2(path6.join(projectRoot, ".github", "workflows"));
+  const githubWorkflows = existsSync2(path7.join(projectRoot, ".github", "workflows"));
   if (githubWorkflows || /github\.com/.test(remote ?? "")) for (const [key, value] of Object.entries(GITHUB)) put("ci", key, value);
   put("ci", "install", INSTALL_COMMANDS[manager ?? ""]);
   put("ci", "base_branch", resolved ?? (candidates.length === 1 ? candidates[0] : void 0));
@@ -11840,7 +11859,7 @@ function detectProject(projectRoot, { run = spawnSync3 } = {}) {
 }
 
 // bin/init-answers.ts
-var DEFAULTS_FILE = path7.join(path7.dirname(fileURLToPath2(import.meta.url)), "..", "defaults.yaml");
+var DEFAULTS_FILE = path8.join(path8.dirname(fileURLToPath2(import.meta.url)), "..", "defaults.yaml");
 var DEFAULT_BASE_BRANCH = "main";
 function unwrap(value) {
   if (isCancel(value)) {
@@ -11867,12 +11886,12 @@ async function askBaseBranch(detected, prompter) {
   return prompter.text({ message: "Base branch", initialValue: DEFAULT_BASE_BRANCH });
 }
 function readMigratedDocument(projectRoot) {
-  const current = readFileSync3(path7.join(projectRoot, PROJECT_BINDING_FILE), "utf8");
+  const current = readFileSync3(path8.join(projectRoot, PROJECT_BINDING_FILE), "utf8");
   return (0, import_yaml5.parseDocument)(migrateBindingText(current, readFileSync3(DEFAULTS_FILE, "utf8")).text);
 }
 async function askProduct(projectRoot, prompter) {
-  const manifest = readJson(path7.join(projectRoot, "package.json")) ?? {};
-  const name = await prompter.text({ message: "Product name", initialValue: manifest.name ?? path7.basename(projectRoot) });
+  const manifest = readJson(path8.join(projectRoot, "package.json")) ?? {};
+  const name = await prompter.text({ message: "Product name", initialValue: manifest.name ?? path8.basename(projectRoot) });
   const description = await prompter.text({ message: "Product description", initialValue: manifest.description ?? "" });
   const language = await prompter.text({ message: "Report language (code)", initialValue: DEFAULT_LANGUAGE });
   const languageName = await prompter.text({
@@ -11894,9 +11913,9 @@ async function askInitAnswers({ detected, prompter, projectRoot }) {
   return answers;
 }
 function applyInitAnswers(projectRoot, detected, answers) {
-  const file = path7.join(projectRoot, PROJECT_BINDING_FILE);
+  const file = path8.join(projectRoot, PROJECT_BINDING_FILE);
   const doc = readMigratedDocument(projectRoot);
-  const hasTestScript = readJson(path7.join(projectRoot, "package.json"))?.scripts?.test !== void 0;
+  const hasTestScript = readJson(path8.join(projectRoot, "package.json"))?.scripts?.test !== void 0;
   setInitValues(doc, { detected, answers, hasTestScript });
   parseProjectBinding(doc.toString());
   writeFileSync2(file, doc.toString());
@@ -11904,11 +11923,11 @@ function applyInitAnswers(projectRoot, detected, answers) {
 
 // bin/package-info.ts
 import { readFileSync as readFileSync4 } from "node:fs";
-import path8 from "node:path";
+import path9 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-var PACKAGE_DIR = path8.resolve(path8.dirname(fileURLToPath3(import.meta.url)), "..");
+var PACKAGE_DIR = path9.resolve(path9.dirname(fileURLToPath3(import.meta.url)), "..");
 function readPackageManifest() {
-  return JSON.parse(readFileSync4(path8.join(PACKAGE_DIR, "package.json"), "utf8"));
+  return JSON.parse(readFileSync4(path9.join(PACKAGE_DIR, "package.json"), "utf8"));
 }
 function packageVersion() {
   return readPackageManifest().version;
@@ -11919,16 +11938,16 @@ function repositoryUrl() {
 
 // bin/set-aside.ts
 import { cpSync, existsSync as existsSync3, readdirSync as readdirSync3 } from "node:fs";
-import path9 from "node:path";
+import path10 from "node:path";
 var PREVIOUS_FILES = ["CLAUDE.md", "AGENTS.md", ".claude", ".codex"];
 function keepPreviousFiles(projectRoot) {
-  const appsDir = path9.join(projectRoot, "apps");
-  const appRules = existsSync3(appsDir) ? readdirSync3(appsDir).map((app) => path9.join("apps", app, "AGENTS.md")) : [];
+  const appsDir = path10.join(projectRoot, "apps");
+  const appRules = existsSync3(appsDir) ? readdirSync3(appsDir).map((app) => path10.join("apps", app, "AGENTS.md")) : [];
   const moved = [];
   for (const relative of [...PREVIOUS_FILES, ...appRules]) {
-    const origin = path9.join(projectRoot, relative);
+    const origin = path10.join(projectRoot, relative);
     if (!existsSync3(origin)) continue;
-    cpSync(origin, path9.join(projectRoot, PREVIOUS_DIR, relative), {
+    cpSync(origin, path10.join(projectRoot, PREVIOUS_DIR, relative), {
       recursive: true
     });
     moved.push(`${relative} -> ${PREVIOUS_DIR}/${relative}`);
@@ -11961,35 +11980,35 @@ function reportRemovedHooks(reporter, lines) {
 
 // bin/update.ts
 import { existsSync as existsSync5, writeFileSync as writeFileSync3 } from "node:fs";
-import path12 from "node:path";
+import path13 from "node:path";
 
 // bin/core-copy.ts
 import { cpSync as cpSync2, existsSync as existsSync4, mkdirSync as mkdirSync3, rmSync as rmSync2 } from "node:fs";
-import path11 from "node:path";
+import path12 from "node:path";
 var CORE_ENTRIES = ["roles", "providers", "hooks", "skills", "scripts", "templates", "roles.yaml", "defaults.yaml"];
 var CORE_README = "README.md";
-var PREBUILT_DIR = path11.join("dist", "bin");
+var PREBUILT_DIR = path12.join("dist", "bin");
 var NOT_CORE_FILES = ["bundle.ts", "bundle-release.ts", "fixture-project.mjs", "node_modules"];
 var TEST_FILE_SUFFIX = ".test.mjs";
 function isCoreSource(source) {
-  const name = path11.basename(source);
+  const name = path12.basename(source);
   return !name.endsWith(TEST_FILE_SUFFIX) && !NOT_CORE_FILES.includes(name);
 }
 function writeCore(source, projectRoot) {
-  const coreDir = path11.join(projectRoot, INSTALLED_CORE_DIR);
+  const coreDir = path12.join(projectRoot, INSTALLED_CORE_DIR);
   rmSync2(coreDir, { recursive: true, force: true });
   mkdirSync3(coreDir, { recursive: true });
   for (const entry of CORE_ENTRIES) {
-    cpSync2(path11.join(source, entry), path11.join(coreDir, entry), {
+    cpSync2(path12.join(source, entry), path12.join(coreDir, entry), {
       recursive: true,
       filter: isCoreSource
     });
   }
-  if (existsSync4(path11.join(source, CORE_README))) cpSync2(path11.join(source, CORE_README), path11.join(coreDir, CORE_README));
+  if (existsSync4(path12.join(source, CORE_README))) cpSync2(path12.join(source, CORE_README), path12.join(coreDir, CORE_README));
 }
 async function writeScripts({ source, binDir, usePrebuilt, logLevel }) {
   rmSync2(binDir, { recursive: true, force: true });
-  const prebuilt = path11.join(source, PREBUILT_DIR);
+  const prebuilt = path12.join(source, PREBUILT_DIR);
   if (usePrebuilt && existsSync4(prebuilt)) {
     cpSync2(prebuilt, binDir, { recursive: true });
     return [];
@@ -12005,7 +12024,7 @@ var DEFAULTS_FILE2 = "defaults.yaml";
 async function migrateBinding(source, projectRoot, reporter) {
   const changes = await reporter.step(
     "Migrating configuration",
-    async () => existsSync5(path12.join(projectRoot, PROJECT_BINDING_FILE)) ? migrateProjectBinding(projectRoot, path12.join(source, DEFAULTS_FILE2), detectLintConfig(projectRoot)) : [],
+    async () => existsSync5(path13.join(projectRoot, PROJECT_BINDING_FILE)) ? migrateProjectBinding(projectRoot, path13.join(source, DEFAULTS_FILE2), detectLintConfig(projectRoot)) : [],
     { tag: "migrate" }
   );
   if (!reporter.interactive) {
@@ -12024,13 +12043,13 @@ function moveSlots(projectRoot, reporter) {
   return slotMoves;
 }
 async function update({ projectRoot, from, version, reporter = createReporter() }) {
-  const source = from === void 0 ? PACKAGE_DIR : path12.resolve(from);
+  const source = from === void 0 ? PACKAGE_DIR : path13.resolve(from);
   await reporter.step("Downloading the core", async () => writeCore(source, projectRoot), { tag: "core" });
   const bundleWarnings = await reporter.step(
     "Preparing the scripts",
     async () => writeScripts({
       source,
-      binDir: path12.join(projectRoot, BIN_DIR),
+      binDir: path13.join(projectRoot, BIN_DIR),
       usePrebuilt: from === void 0,
       logLevel: reporter.interactive ? "silent" : "warning"
     }),
@@ -12042,7 +12061,7 @@ async function update({ projectRoot, from, version, reporter = createReporter() 
     async () => {
       writeCoreManifest(projectRoot);
       const resolved = resolveVersion(from, version, packageVersion);
-      writeFileSync3(path12.join(projectRoot, VERSION_FILE), `${resolved}
+      writeFileSync3(path13.join(projectRoot, VERSION_FILE), `${resolved}
 `);
       return resolved;
     },
@@ -12054,10 +12073,10 @@ async function update({ projectRoot, from, version, reporter = createReporter() 
 }
 
 // bin/init.ts
-var TEMPLATE_DIR = path13.join("templates", "project", "harness");
+var TEMPLATE_DIR = path14.join("templates", "project", "harness");
 var SETUP_HINT = "agent-factory init -> open Claude and run /setup";
 function writeTemplate(source, projectRoot) {
-  cpSync3(path13.join(source, TEMPLATE_DIR), path13.join(projectRoot, "harness"), {
+  cpSync3(path14.join(source, TEMPLATE_DIR), path14.join(projectRoot, "harness"), {
     recursive: true
   });
 }
@@ -12074,12 +12093,12 @@ async function writeAnswers({ projectRoot, reporter, detected, answers }) {
   try {
     await reporter.step("Writing the answers", async () => applyInitAnswers(projectRoot, detected, answers), { tag: "write" });
   } catch (error) {
-    for (const file of ["project.yaml", "instructions.md"]) rmSync3(path13.join(projectRoot, "harness", file), { force: true });
+    for (const file of ["project.yaml", "instructions.md"]) rmSync3(path14.join(projectRoot, "harness", file), { force: true });
     throw error;
   }
 }
 async function retirePreviousHarness(projectRoot, reporter, setAside) {
-  if (!existsSync6(path13.join(projectRoot, PROJECT_BINDING_FILE))) return;
+  if (!existsSync6(path14.join(projectRoot, PROJECT_BINDING_FILE))) return;
   const moved = await reporter.step("Setting aside the previous harness", async () => moveHarnessToPrevious(projectRoot), { tag: "write" });
   reportMoves(reporter, moved, setAside);
   const cleanup = await reporter.step("Cleaning up the old harness", async () => cleanupOldHarness({ projectRoot }), { tag: "write" });
@@ -12093,7 +12112,7 @@ async function init({
   prompter = process.stdin.isTTY ? createPrompter() : void 0
 }) {
   const started = Date.now();
-  const source = from === void 0 ? PACKAGE_DIR : path13.resolve(from);
+  const source = from === void 0 ? PACKAGE_DIR : path14.resolve(from);
   const setAside = [];
   const basics = await askBasics({ projectRoot, reporter, prompter });
   await retirePreviousHarness(projectRoot, reporter, setAside);
