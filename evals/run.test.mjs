@@ -6,8 +6,7 @@ import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join, matchesGlob, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { createProject, disposeFixtureProjects, filesUnder } from '../scripts/fixture-project.mjs';
+import { configureSecurityReview, createProject, disposeFixtureProjects, filesUnder } from '../scripts/fixture-project.mjs';
 import { main as mainRaw } from './run.ts';
 import { aggregateCase } from './run/aggregate.ts';
 import { casesAtCommit, kindsOfCases } from './run/cases.ts';
@@ -3452,13 +3451,7 @@ describe('real setup case specs', () => {
 
 	const builtSetupProject = async ({ reviewOn }) => {
 		const root = await createProject();
-		const bindingFile = join(root, 'harness/project.yaml');
-		const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
-		const backend = binding.environments.find(({ id }) => id === 'backend');
-		backend.security_review = reviewOn;
-		backend.skills = [...backend.skills, { topic: 'security review', names: ['security-review'] }];
-		binding.role_skills = { ...binding.role_skills, 'reviewer-security': ['security-review'] };
-		writeFileSync(bindingFile, stringifyYaml(binding));
+		configureSecurityReview(root, { review: reviewOn, inRoleSkills: true, inEnvironmentSkills: true });
 		write(
 			root,
 			'.agents/skills/security-review/SKILL.md',

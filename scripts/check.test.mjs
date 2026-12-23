@@ -8,7 +8,7 @@ import { describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { buildManifest, PROCESS_SKILLS, writeManifest } from './build.mjs';
 import { findGenericTextProblems, findSkillDescriptionProblems, projectTermsOf, toolchainTermsOf } from './check/run-checks.mjs';
-import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
+import { configureSecurityReview, FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 
 const DESCRIPTION_ROWS = [
@@ -214,16 +214,6 @@ const SECURITY_TEMPLATE = join(PACKAGE_DIR, 'templates', SECURITY_SKILL, 'SKILL.
 const NOTICE_PREFIX = 'harness:check notice -> ';
 const UNREGISTERED_PROBLEM = 'backend: security_review is true but no security-review skill is registered';
 const MISSING_FILE_PROBLEM = 'backend: security_review is true but .agents/skills/security-review/SKILL.md does not exist';
-
-function configureSecurityReview(root, { review, inRoleSkills, inEnvironmentSkills }) {
-	const bindingFile = join(root, 'harness', 'project.yaml');
-	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
-	const backend = binding.environments.find(({ id }) => id === 'backend');
-	backend.security_review = review;
-	if (inRoleSkills) binding.role_skills['reviewer-security'].push(SECURITY_SKILL);
-	if (inEnvironmentSkills) backend.skills.push({ topic: 'security review', names: [SECURITY_SKILL] });
-	writeFileSync(bindingFile, stringifyYaml(binding));
-}
 
 function runSecurityCheck({ review = true, inRoleSkills = false, inEnvironmentSkills = false, withSkillFile = false } = {}) {
 	const root = checkFixture();

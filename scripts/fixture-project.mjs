@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { update } from '../bin/update.ts';
 
 export const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -52,6 +53,16 @@ export async function createProject({ from = PACKAGE_DIR } = {}) {
 	const root = createProjectWithoutCore();
 	await update({ projectRoot: root, from });
 	return root;
+}
+
+export function configureSecurityReview(root, { review = true, inRoleSkills = false, inEnvironmentSkills = false } = {}) {
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	const backend = binding.environments.find(({ id }) => id === 'backend');
+	backend.security_review = review;
+	if (inRoleSkills) binding.role_skills['reviewer-security'].push('security-review');
+	if (inEnvironmentSkills) backend.skills.push({ topic: 'security review', names: ['security-review'] });
+	writeFileSync(bindingFile, stringifyYaml(binding));
 }
 
 export function captureStream(isTTY) {
