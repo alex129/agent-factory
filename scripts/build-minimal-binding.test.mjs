@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { build } from '../bin/agent-factory.mjs';
+import { build } from '../bin/generate.ts';
 import {
 	buildManifest,
 	checkBindingPlaceholders,

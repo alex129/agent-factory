@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { bundleEntryPoints } from './bundle.mjs';
+import { bundleEntryPoints } from './bundle.ts';
 import { createPackageCopy, createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
 
 after(disposeFixtureProjects);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { bundleEntryPoints } from '../scripts/bundle.mjs';
+import { bundleEntryPoints } from '../scripts/bundle.ts';
 
 const HOOKS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), 'fixture/harness/hooks');
 const STOP_HOOK = join(HOOKS_DIR, 'eval-stop.sh');

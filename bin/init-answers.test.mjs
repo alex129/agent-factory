@@ -6,7 +6,8 @@ import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { loadProjectBinding, validateProjectBinding } from '../scripts/project-binding.mjs';
 import { createTempDir, disposeFixtureProjects, PACKAGE_DIR } from '../scripts/fixture-project.mjs';
-import { applyInitAnswers, askInitAnswers, defaultInitAnswers } from './init-answers.mjs';
+import { applyInitAnswers, askInitAnswers } from './init-answers.ts';
+import { defaultInitAnswers } from './init-values.ts';
 
 after(disposeFixtureProjects);
 
@@ -272,7 +273,7 @@ describe('applyInitAnswers', () => {
 describe('createPrompter', () => {
 	test('should throw cancelled when the user cancels a prompt', () => {
 		const script =
-			"import('./bin/init-answers.mjs').then(async (m) => { try { await m.createPrompter().text({ message: 'x' }); } catch (error) { console.log('ERR:' + error.message); } })";
+			"import('./bin/init-answers.ts').then(async (m) => { try { await m.createPrompter().text({ message: 'x' }); } catch (error) { console.log('ERR:' + error.message); } })";
 		const result = spawnSync(process.execPath, ['-e', script], { cwd: PACKAGE_DIR, input: '\x03', encoding: 'utf8' });
 		assert.match(result.stdout, /ERR:init cancelled/);
 	});

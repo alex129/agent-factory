@@ -177,7 +177,7 @@ jobs:
           args=()
           if [ -n "$KINDS" ]; then args+=(--kinds "$KINDS"); fi
           if [ -n "$CASES" ]; then args+=(--cases "$CASES"); fi
-          node evals/run.mjs prepare --commit "$SHA" --reps "$REPS" --model "$model" "${args[@]}" | tee prepare.log
+          node evals/run.ts prepare --commit "$SHA" --reps "$REPS" --model "$model" "${args[@]}" | tee prepare.log
           echo "model=$model" >> "$GITHUB_OUTPUT"
           run=$(sed -n 's/^run //p' prepare.log | head -n 1)
           matrix=$(sed -n 's/^matrix //p' prepare.log | head -n 1)
@@ -304,7 +304,7 @@ jobs:
           RUN_ID: ${{ needs.prepare.outputs.run }}
           CASE: ${{ matrix.case }}
           REP: ${{ matrix.rep }}
-        run: node evals/run.mjs judge --run "$RUN_ID" --case "$CASE" --rep "$REP" --model "$JUDGE_MODEL" --out judge.json
+        run: node evals/run.ts judge --run "$RUN_ID" --case "$CASE" --rep "$REP" --model "$JUDGE_MODEL" --out judge.json
 
       - name: Upload judge
         continue-on-error: true
@@ -368,7 +368,7 @@ jobs:
           RUN_ID: ${{ needs.prepare.outputs.run }}
           EXPECT: ${{ needs.prepare.outputs.expect }}
           BASELINE: ${{ inputs.baseline || 'main' }}
-        run: node evals/run.mjs grade --run "$RUN_ID" --baseline "$BASELINE" --expect "$EXPECT" --judge-dir judge --judge-model "$JUDGE_MODEL"
+        run: node evals/run.ts grade --run "$RUN_ID" --baseline "$BASELINE" --expect "$EXPECT" --judge-dir judge --judge-model "$JUDGE_MODEL"
 
       - name: Comment summary
         if: needs.prepare.outputs.pr != ''

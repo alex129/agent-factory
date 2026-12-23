@@ -59,7 +59,7 @@ Each change prints a line (`package.json: rewrote harness:build`, `package.json:
 Replaces the installed core:
 
 - `.agent-factory/core/`: `roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `templates/`, `roles.yaml`, `defaults.yaml` and `README.md` of the source, without test files (`*.test.mjs`);
-- `.agent-factory/bin/`: the bundled entry points `build.mjs`, `check.mjs`, `ctx.mjs`, `run-metrics.mjs`, `watch-run.mjs`, `review-consolidate.mjs`, `otel-receiver.mjs`, `diff-size.mjs`, `run-state.mjs` (`yaml` included), copied from the prebuilt `dist/` of the release (esbuild bundles them from a `--from` source checkout);
+- `.agent-factory/bin/`: the bundled entry points `build.mjs`, `check.mjs`, `ctx.mjs`, `run-metrics.mjs`, `watch-run.mjs`, `review-consolidate.mjs`, `otel-receiver.mjs`, `diff-size.mjs`, `run-state.mjs` (`yaml` included), copied from the prebuilt `dist/bin/` of the release (esbuild bundles them from a `--from` source checkout);
 - `.agent-factory/core.sha256`: the manifest `check` verifies the core against;
 - `.agent-factory/version`: the installed tag, or `local` with `--from`.
 
