@@ -34,7 +34,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/danger-guard.sh"
+						"command": "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/danger-guard.mjs\""
 					}
 				]
 			},
@@ -43,7 +43,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-report.sh"
+						"command": "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/require-report.mjs\""
 					}
 				]
 			}
@@ -54,7 +54,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+						"command": "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/record-agent-session.mjs\""
 					}
 				]
 			}
@@ -64,7 +64,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+						"command": "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/record-agent-session.mjs\""
 					}
 				]
 			}
@@ -74,7 +74,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+						"command": "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/record-agent-session.mjs\""
 					}
 				]
 			},
@@ -82,7 +82,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-end.sh"
+						"command": "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/require-end.mjs\""
 					}
 				]
 			}
@@ -92,7 +92,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+						"command": "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/record-agent-session.mjs\""
 					}
 				]
 			}
@@ -102,7 +102,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh"
+						"command": "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/record-agent-session.mjs\""
 					}
 				]
 			}
@@ -112,7 +112,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/start-otel-receiver.sh"
+						"command": "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/start-otel-receiver.mjs\""
 					}
 				]
 			}

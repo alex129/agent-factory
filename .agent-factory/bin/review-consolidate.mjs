@@ -5,28 +5,23 @@ const require = __createRequire(import.meta.url);
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-// hooks/lib/project-root.mjs
+// hooks/lib/project-root.ts
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-var GIT_ROOT_TIMEOUT_MS = 2e3;
-function gitTopLevel(cwd) {
+var GIT_TIMEOUT_MS = 2e3;
+function gitOutput(cwd, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   try {
-    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: GIT_ROOT_TIMEOUT_MS
-    }).trim();
-    return root || cwd;
+    return execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: GIT_TIMEOUT_MS }).trim();
   } catch {
-    return cwd;
+    return "";
   }
 }
+var gitTopLevel = (cwd) => gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
 var isNonEmptyString = (value) => typeof value === "string" && value !== "";
 function repositoryRoot(cwd) {
-  return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
+  const directory = resolve(isNonEmptyString(cwd) ? cwd : process.cwd());
+  return gitTopLevel(directory) || directory;
 }
 
 // scripts/review-consolidate/commands.ts

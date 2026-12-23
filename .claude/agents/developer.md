@@ -12,13 +12,13 @@ hooks:
     - matcher: "Bash|Write|Edit|MultiEdit|NotebookEdit"
       hooks:
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-run-record.sh"
+          command: "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/require-run-record.mjs\""
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-unscoped-runs.sh developer"
+          command: "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/block-unscoped-runs.mjs\" developer"
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-test-writes.sh"
+          command: "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/block-test-writes.mjs\""
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-convention-writes.sh"
+          command: "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/block-convention-writes.mjs\""
 ---
 
 # Developer
