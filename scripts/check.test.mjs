@@ -297,6 +297,26 @@ describe('harness:check security review skill', () => {
 		});
 	}
 
+	test('should exit 1 with the missing file line and the fix when a batch also lists the skill and its file does not exist', () => {
+		const root = checkFixture();
+		try {
+			configureSecurityReview(root, { review: true, inRoleSkills: true });
+			const bindingFile = join(root, 'harness', 'project.yaml');
+			const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+			binding.role_skills.developer.push(SECURITY_SKILL);
+			binding.role_batch_skills.developer = { artifact: [SECURITY_SKILL] };
+			writeFileSync(bindingFile, stringifyYaml(binding));
+
+			const result = runFixtureCheck(root);
+
+			assert.equal(result.status, 1, result.stdout);
+			assert.ok(result.stderr.includes(MISSING_FILE_PROBLEM), result.stderr);
+			assert.ok(result.stderr.includes('.agent-factory/core/templates/security-review/SKILL.md'), result.stderr);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	test('should exit 1 with the drift and the missing file line when the skill file is deleted after the build', () => {
 		const root = checkFixture();
 		try {
