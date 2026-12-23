@@ -19,7 +19,26 @@ const SCRIPT_ENTRIES = [
 	'run-state',
 	'orchestrate',
 ];
-const BIN_FILES = [...SCRIPT_ENTRIES.map((entry) => `${entry}.mjs`), 'model-prices.json'].sort();
+const HOOK_ENTRIES = [
+	'block-convention-writes',
+	'block-non-progress-writes',
+	'block-source-writes',
+	'block-test-writes',
+	'block-unscoped-runs',
+	'block-verification',
+	'codex-dispatch',
+	'danger-guard',
+	'record-agent-session',
+	'require-end',
+	'require-report',
+	'require-run-record',
+	'require-verify-wrapper',
+	'start-otel-receiver',
+];
+const HOOK_FILES = [...HOOK_ENTRIES.map((entry) => `${entry}.mjs`), 'LICENSE.rsc-harness'].sort();
+const SCRIPT_FILES = [...SCRIPT_ENTRIES.map((entry) => `${entry}.mjs`), 'model-prices.json'];
+const BIN_FILES = [...SCRIPT_FILES, ...HOOK_FILES.map((name) => `hooks/${name}`)];
+const BIN_LISTING = [...SCRIPT_FILES, 'hooks'].sort();
 
 function readJson(file) {
 	return JSON.parse(readFileSync(join(PACKAGE_DIR, file), 'utf8'));
@@ -98,7 +117,8 @@ describe('release build and packed install', () => {
 	test('should write the script bundles to dist/bin and the CLI bundle to dist, removing stale files', () => {
 		assert.equal(built.status, 0, built.stderr);
 		assert.deepEqual(readdirSync(join(pkg, 'dist')).sort(), ['agent-factory.mjs', 'bin']);
-		assert.deepEqual(readdirSync(join(pkg, 'dist', 'bin')).sort(), BIN_FILES);
+		assert.deepEqual(readdirSync(join(pkg, 'dist', 'bin')).sort(), BIN_LISTING);
+		assert.deepEqual(readdirSync(join(pkg, 'dist', 'bin', 'hooks')).sort(), HOOK_FILES);
 	});
 
 	test('should pack the launcher, the CLI bundle and every script bundle', () => {
@@ -128,7 +148,8 @@ describe('release build and packed install', () => {
 		});
 		assert.equal(result.status, 0, result.stderr);
 		const binDir = join(project, '.agent-factory', 'bin');
-		assert.deepEqual(readdirSync(binDir).sort(), BIN_FILES);
+		assert.deepEqual(readdirSync(binDir).sort(), BIN_LISTING);
+		assert.deepEqual(readdirSync(join(binDir, 'hooks')).sort(), HOOK_FILES);
 		for (const name of BIN_FILES) {
 			assert.equal(readFileSync(join(binDir, name), 'utf8'), readFileSync(join(installed, 'dist', 'bin', name), 'utf8'), `${name} differs`);
 		}

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { PACKAGE_DIR } from './fixture-project.mjs';
 
-const FOLDERS = ['bin', 'evals'];
+const FOLDERS = ['bin', 'evals', 'hooks'];
 
 const ENGINE_PATHS = [
 	'scripts/orchestrate.ts',
@@ -23,6 +23,22 @@ const REPLACED_SOURCES = [
 	'scripts/review-consolidate.mjs',
 	'scripts/watch-run.mjs',
 	'scripts/lib',
+	'hooks/block-convention-writes.sh',
+	'hooks/block-non-progress-writes.sh',
+	'hooks/block-source-writes.sh',
+	'hooks/block-test-writes.sh',
+	'hooks/block-unscoped-runs.sh',
+	'hooks/block-verification.sh',
+	'hooks/codex-dispatch.sh',
+	'hooks/danger-guard.sh',
+	'hooks/record-agent-session.sh',
+	'hooks/require-end.sh',
+	'hooks/require-report.sh',
+	'hooks/require-run-record.sh',
+	'hooks/require-verify-wrapper.sh',
+	'hooks/start-otel-receiver.sh',
+	'hooks/lib/*.mjs',
+	'hooks/lib/verification-patterns.sh',
 ];
 
 const RULES = [
@@ -96,7 +112,7 @@ describe('suppressions in the run engine', () => {
 		);
 	});
 
-	test('should leave no replaced source when the engine is converted', () => {
+	test('should leave no replaced source when the engine and the hooks are converted', () => {
 		assert.deepEqual(trackedFiles(REPLACED_SOURCES), []);
 	});
 

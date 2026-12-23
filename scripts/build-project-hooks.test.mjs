@@ -17,9 +17,6 @@ import { loadProjectBinding, parseProjectBinding } from './project-binding.mjs';
 after(disposeFixtureProjects);
 
 const PROBE_HOOK = '#!/usr/bin/env bash\nexit 0\n';
-const GLOBAL_MARKER = '# project-global-hooks\n';
-const ROLE_MARKER = '# project-role-hooks\n';
-const DISPATCH_SOURCE = join('.agent-factory', 'core', 'hooks', 'codex-dispatch.sh');
 
 function appendToBinding(root, text) {
 	const file = join(root, 'harness', 'project.yaml');
@@ -33,79 +30,54 @@ function writeProbeHooks(root, names) {
 }
 
 function dispatchOf(manifest) {
-	const entry = manifest.files.find((file) => file.path === '.codex/hooks/dispatch.sh');
-	return entry.content.toString('utf8');
+	const entry = manifest.files.find((file) => file.path === '.codex/hooks/dispatch.json');
+	assert.ok(entry, 'the codex build writes .codex/hooks/dispatch.json');
+	return JSON.parse(entry.content.toString('utf8'));
 }
 
 describe('codex dispatch of the project hooks', () => {
-	test('should dispatch each project role hook inside an arm of its role after the core case when the binding declares per-role hooks', async () => {
+	test('should list the core global and role hooks apart from the project ones when the binding declares project hooks', async () => {
 		const root = await createProject();
-		writeProbeHooks(root, ['probe-reviewer', 'probe-developer', 'probe-second']);
-		appendToBinding(root, 'hooks:\n  roles:\n    reviewer: [probe-reviewer, probe-second]\n    developer: [probe-developer]');
+		writeProbeHooks(root, ['probe-global', 'probe-reviewer', 'probe-developer', 'probe-second']);
+		appendToBinding(
+			root,
+			'hooks:\n  global: [probe-global]\n  roles:\n    reviewer: [probe-reviewer, probe-second]\n    developer: [probe-developer]',
+		);
 
 		const dispatch = dispatchOf(buildCodexManifest(root));
 
-		const armsStart = dispatch.indexOf('case "$agent_type" in\n  reviewer)\n');
-		assert.notEqual(armsStart, -1, dispatch);
-		assert.ok(armsStart > dispatch.lastIndexOf('esac\n', armsStart - 1), 'the project arms come after the core case');
-		const arms = dispatch.slice(armsStart, dispatch.indexOf('esac\n', armsStart));
-		assert.ok(arms.includes('  reviewer)\n    run_project_hook probe-reviewer.sh\n    run_project_hook probe-second.sh\n    ;;\n'), arms);
-		assert.ok(arms.includes('  developer)\n    run_project_hook probe-developer.sh\n    ;;\n'), arms);
+		assert.deepEqual(dispatch.global, ['danger-guard']);
+		assert.deepEqual(dispatch.project_global, ['probe-global']);
+		assert.deepEqual(dispatch.project_roles, { reviewer: ['probe-reviewer', 'probe-second'], developer: ['probe-developer'] });
+		assert.deepEqual(dispatch.roles.developer, [
+			'require-run-record',
+			'block-unscoped-runs developer',
+			'block-test-writes',
+			'block-convention-writes',
+		]);
+		assert.deepEqual(dispatch.roles.reviewer, ['block-source-writes', 'block-non-progress-writes', 'block-verification']);
+		assert.deepEqual(dispatch.roles.orchestrator, ['block-source-writes']);
 	});
 
-	test('should keep the arguments of a project role hook entry on its run_project_hook line when the entry carries arguments', async () => {
+	test('should keep the arguments of a project role hook entry when the entry carries arguments', async () => {
 		const root = await createProject();
 		writeProbeHooks(root, ['probe-args']);
 		appendToBinding(root, 'hooks:\n  roles:\n    reviewer: ["probe-args one two"]');
 
-		const dispatch = dispatchOf(buildCodexManifest(root));
-
-		assert.ok(dispatch.includes('  reviewer)\n    run_project_hook probe-args.sh one two\n    ;;\n'), dispatch);
+		assert.deepEqual(dispatchOf(buildCodexManifest(root)).project_roles, { reviewer: ['probe-args one two'] });
 	});
 
-	test('should leave the role marker line out of the arms and add no extra case when the binding declares no per-role hooks', async () => {
+	test('should list no project hook and write no dispatch script when the binding declares none', async () => {
 		const root = await createProject();
 
-		const dispatch = dispatchOf(buildCodexManifest(root));
+		const manifest = buildCodexManifest(root);
 
-		assert.equal(dispatch.includes('run_project_hook probe'), false);
-		assert.equal((dispatch.match(/case "\$agent_type" in/g) ?? []).length, 1, 'only the core case remains');
-	});
-
-	test('should fail the build naming the role marker when the core dispatch has no role marker line and the binding declares a role hook', async () => {
-		const root = await createProject();
-		writeProbeHooks(root, ['probe-reviewer']);
-		appendToBinding(root, 'hooks:\n  roles:\n    reviewer: [probe-reviewer]');
-		const dispatchFile = join(root, DISPATCH_SOURCE);
-		const source = readFileSync(dispatchFile, 'utf8');
-		assert.ok(source.includes(ROLE_MARKER), 'the core dispatch declares the role marker');
-		writeFileSync(dispatchFile, source.replace(ROLE_MARKER, ''));
-
-		assert.throws(
-			() => buildCodexManifest(root),
-			(error) => error.message.includes('project-role-hooks') && error.message.includes('codex-dispatch.sh'),
+		assert.deepEqual(dispatchOf(manifest).project_global, []);
+		assert.deepEqual(dispatchOf(manifest).project_roles, {});
+		assert.equal(
+			manifest.files.some((file) => file.path === '.codex/hooks/dispatch.sh'),
+			false,
 		);
-	});
-
-	test('should fail the build naming the global marker when the core dispatch has no global marker line and the binding declares a global hook', async () => {
-		const root = await createProject();
-		writeProbeHooks(root, ['probe-global']);
-		appendToBinding(root, 'hooks:\n  global: [probe-global]');
-		const dispatchFile = join(root, DISPATCH_SOURCE);
-		writeFileSync(dispatchFile, readFileSync(dispatchFile, 'utf8').replace(GLOBAL_MARKER, ''));
-
-		assert.throws(
-			() => buildCodexManifest(root),
-			(error) => error.message.includes('project-global-hooks') && error.message.includes('codex-dispatch.sh'),
-		);
-	});
-
-	test('should not require the markers when the binding declares no project hook that needs them', async () => {
-		const root = await createProject();
-		const dispatchFile = join(root, DISPATCH_SOURCE);
-		writeFileSync(dispatchFile, readFileSync(dispatchFile, 'utf8').replace(GLOBAL_MARKER, '').replace(ROLE_MARKER, ''));
-
-		assert.doesNotThrow(() => buildCodexManifest(root));
 	});
 });
 

@@ -1537,7 +1537,7 @@ describe('token log instruction of the orchestrator', () => {
 
 	test('should pass --no-tokens to init and carry no receiver script when the real Codex orchestrator is built', () => {
 		const orchestrator = fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/orchestrator.md`);
-		assert.deepEqual([orchestrator.includes('pass `--no-tokens` to `init`'), orchestrator.includes('start-otel-receiver.sh')], [true, false]);
+		assert.deepEqual([orchestrator.includes('pass `--no-tokens` to `init`'), orchestrator.includes('start-otel-receiver')], [true, false]);
 	});
 });
 

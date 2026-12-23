@@ -1929,7 +1929,8 @@ describe('prepareWorkdir', () => {
 		const caseDir = createCaseDir('node hidden-tests/check.mjs');
 		const prepared = runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C1', caseDir, install: noop });
 		roots.push(prepared.workdir);
-		assert.equal(existsSync(join(prepared.workdir, '.agent-factory/core/hooks')), true);
+		assert.equal(existsSync(join(prepared.workdir, '.agent-factory/bin/hooks/danger-guard.mjs')), true);
+		assert.equal(existsSync(join(prepared.workdir, '.agent-factory/core/hooks')), false);
 		assert.equal(existsSync(join(prepared.workdir, '.agent-factory/bin/review-consolidate.mjs')), true);
 	});
 

@@ -43,6 +43,8 @@ describe('update --from', () => {
 		await update({ projectRoot: root, from });
 		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
 		assert.equal(readText(root, '.agent-factory/core/README.md'), README_TEXT);
+		assert.ok(existsSync(join(root, '.agent-factory', 'bin', 'hooks', 'danger-guard.mjs')));
+		assert.ok(!existsSync(join(root, '.agent-factory', 'core', 'hooks')));
 	});
 
 	test('should write the bundled entry points into .agent-factory/bin', async () => {
