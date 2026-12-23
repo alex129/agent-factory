@@ -414,8 +414,9 @@ export function parseProjectBinding(text) {
 	return binding;
 }
 
-export function harnessCommandWithoutTest(_verification) {
-	throw new Error('not implemented: harnessCommandWithoutTest');
+export function harnessCommandWithoutTest({ harness, harness_test: test }) {
+	const suffix = ` && ${test}`;
+	return test !== undefined && harness?.endsWith(suffix) ? harness.slice(0, -suffix.length) : undefined;
 }
 
 export function loadProjectBinding(repoRoot) {
