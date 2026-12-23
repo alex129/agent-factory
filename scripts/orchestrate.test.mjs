@@ -1012,7 +1012,7 @@ describe('a start from a subfolder', () => {
 		cpSync(run.modes, join(run.root, MODES), { recursive: true });
 		const cwd = join(run.root, 'apps', 'api');
 		mkdirSync(cwd, { recursive: true });
-		return { ...run, modes: MODES, cwd };
+		return { ...run, modes: MODES, cwd, script: SCRIPT };
 	}
 
 	test('should resolve a relative modes path against the repository root and print it as given when next runs from a subfolder', () => {
