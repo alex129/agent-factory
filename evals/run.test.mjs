@@ -7,37 +7,54 @@ import { delimiter, dirname, join, matchesGlob, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { filesUnder } from '../scripts/fixture-project.mjs';
-import * as runModuleExports from './run.mjs';
-import {
-	aggregateCase,
-	buildSummary as buildSummaryRaw,
-	checkIdsOf,
-	checksOf,
-	fisherOneSided,
-	gradeHiddenTests as gradeHiddenTestsRaw,
-	gradeProcess as gradeProcessRaw,
-	gradeScope,
-	gradeTraps,
-	main as mainRaw,
-	median,
-	mutateRanges,
-	mutationRecord,
-	parseExpectation,
-	processChecksFromRecords,
-	gradeRep as gradeRepRaw,
-	gradeRun as gradeRunRaw,
-	prepareRun as prepareRunRaw,
-	readRunRecords,
-	selectGenericSources,
-	TRAP_TYPES,
-} from './run.mjs';
+import { main as mainRaw } from './run.ts';
+import { aggregateCase } from './run/aggregate.ts';
+import { casesAtCommit } from './run/cases.ts';
+import { checksOf } from './run/checks.ts';
+import { compareRuns } from './run/compare.ts';
+import { overallVerdict, parseExpectation } from './run/expectation.ts';
+import { formatDuration, formatTokens } from './run/format.ts';
+import { gradeProcess as gradeProcessRaw } from './run/grade-process.ts';
+import { gradeRep as gradeRepRaw } from './run/grade-rep.ts';
+import { gradeRun as gradeRunRaw } from './run/grade-run.ts';
+import { gradeScope, gradeTraps, processChecksFromRecords } from './run/graders.ts';
+import { setupHarness } from './run/harness.ts';
+import { gradeHiddenTests as gradeHiddenTestsRaw } from './run/hidden-tests.ts';
+import { buildHistory } from './run/history.ts';
+import { findMainBaseline } from './run/history-rules.ts';
+import { renderHistorySection } from './run/history-section.ts';
+import { mutateRanges, runMutation } from './run/mutation.ts';
+import { mutationRecord } from './run/mutation-report.ts';
+import { median } from './run/numbers.ts';
+import { prepareRun as prepareRunRaw } from './run/prepare.ts';
+import { readRunRecords } from './run/records.ts';
+import { defaultOnMain } from './run/repo.ts';
+import { selectGenericSources } from './run/sources.ts';
+import { checkIdsOf, KINDS, kindOf, TRAP_TYPES } from './run/spec.ts';
+import { fisherOneSided } from './run/statistics.ts';
+import { buildSummary as buildSummaryRaw } from './run/summary.ts';
+import { formatTerminalSummary } from './run/terminal.ts';
+import { prepareWorkdir } from './run/workdir.ts';
 
 const buildSummary = ({ cases, baseline, comparison, ...rest }) => buildSummaryRaw({ ...rest, kinds: { task: { cases, baseline, comparison } } });
 
 const runModule = {
-	...runModuleExports,
-	formatTerminalSummary: ({ cases, baseline, pillars, ...rest }) =>
-		runModuleExports.formatTerminalSummary({ ...rest, kinds: { task: { cases, baseline, pillars } } }),
+	KINDS,
+	aggregateCase,
+	buildHistory,
+	casesAtCommit,
+	compareRuns,
+	defaultOnMain,
+	findMainBaseline,
+	formatDuration,
+	formatTokens,
+	kindOf,
+	overallVerdict,
+	prepareWorkdir,
+	renderHistorySection,
+	runMutation,
+	setupHarness,
+	formatTerminalSummary: ({ cases, baseline, pillars, ...rest }) => formatTerminalSummary({ ...rest, kinds: { task: { cases, baseline, pillars } } }),
 };
 
 const GIT_ENV = {
@@ -1649,7 +1666,7 @@ describe('formatTerminalSummary', () => {
 		const setupCase = { ...passing, graders: { hiddenTests: true }, tokens: null, timeMs: null, reviewRounds: null };
 		const noData = { ratio: null, low: null, high: null, verdict: 'no data' };
 		const setupPillars = pillarsOf({ tokens: noData, cost: noData, time: noData });
-		const terminal = (kinds, extra = {}) => runModuleExports.formatTerminalSummary({ ...base, kinds, ...extra });
+		const terminal = (kinds, extra = {}) => formatTerminalSummary({ ...base, kinds, ...extra });
 
 		test('should print one section per kind of the run in KINDS order when the kinds are given in another order', () => {
 			const lines = linesOf(terminal({ setup: { cases: { C6: setupCase } }, task: { cases: { C1: passing } } }));
@@ -2427,13 +2444,11 @@ function commitRecords(workdir, { metrics = VALID_METRICS, runMetrics = REP_METR
 	git(workdir, 'commit', '-q', '-m', 'chore: eval records');
 }
 
-// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
 function pushRepBranch(
 	bare,
 	runId,
 	caseId,
-	rep,
-	{ work = true, records = true, metrics = VALID_METRICS, runMetrics = REP_METRICS, resultText = 'All done', extra = {} } = {},
+	{ rep, work = true, records = true, metrics = VALID_METRICS, runMetrics = REP_METRICS, resultText = 'All done', extra = {} } = {},
 ) {
 	const workdir = baseWorkdir(caseId);
 	if (work)
@@ -2461,7 +2476,7 @@ describe('gradeRun', () => {
 		const bare = bareRepo();
 		const runId = newRunId();
 		reps.forEach((spec, index) => {
-			if (spec !== 'missing') pushRepBranch(bare, runId, 'C1', index + 1, spec);
+			if (spec !== 'missing') pushRepBranch(bare, runId, 'C1', { rep: index + 1, ...spec });
 		});
 		stagePlan(
 			bare,
@@ -2611,7 +2626,7 @@ describe('gradeRun', () => {
 			reviewRounds: 1,
 		};
 		pushToMain(bare, { [`results/${baselineId}/C1/rep-1/result.json`]: `${JSON.stringify(stored)}\n` });
-		pushRepBranch(bare, runId, 'C1', 1, { work: false, runMetrics: `${RUN_METRICS_COMMENT.replace('"input":10', '"input":60')}\n` });
+		pushRepBranch(bare, runId, 'C1', { rep: 1, work: false, runMetrics: `${RUN_METRICS_COMMENT.replace('"input":10', '"input":60')}\n` });
 		stagePlan(bare, runId, [1]);
 		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop, onMain }));
 		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
@@ -2623,7 +2638,7 @@ describe('gradeRun', () => {
 	test('should fail naming the baseline when it has no stored results', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
 		stagePlan(bare, runId, [1]);
 		await assert.rejects(
 			() => withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', 'deadbeef0000-20260101000000'), { install: noop, onMain })),
@@ -2647,7 +2662,7 @@ describe('gradeRun', () => {
 		};
 		stagePlan(bare, baselineId, [1], 'claude-opus-5-5');
 		pushToMain(bare, { [`results/${baselineId}/C1/rep-1/result.json`]: `${JSON.stringify(stored)}\n` });
-		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
 		stagePlan(bare, runId, [1], 'claude-sonnet-5-5');
 		await withSilencedStdout(() => main(gradeArgs(bare, runId, '--baseline', baselineId), { install: noop, onMain }));
 		const summary = remoteFile(bare, 'main', `results/${runId}/summary.md`);
@@ -2658,8 +2673,8 @@ describe('gradeRun', () => {
 	test('should reject a baseline without stored results before it installs or grades any rep when --baseline is given', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
-		pushRepBranch(bare, runId, 'C1', 2);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
+		pushRepBranch(bare, runId, 'C1', { rep: 2 });
 		stagePlan(bare, runId, [1, 2]);
 		const installs = [];
 		await assert.rejects(
@@ -2679,7 +2694,7 @@ describe('gradeRun', () => {
 	test('should succeed and print the summary when the same run is graded a second time', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
 		stagePlan(bare, runId, [1]);
 		await withSilencedStdout(() => main(gradeArgs(bare, runId), { install: noop, onMain }));
 		const tip = git(bare, 'rev-parse', 'main').trim();
@@ -2692,7 +2707,7 @@ describe('gradeRun', () => {
 	test('should reject instead of marking the rep timed out when fetching a rep branch fails for another reason than a missing branch', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
 		stagePlan(bare, runId, [1]);
 		const own = git(bare, 'rev-list', '--objects', `run/${runId}/C1/rep-1`, '--not', 'main')
 			.split('\n')
@@ -2712,8 +2727,8 @@ describe('gradeRun', () => {
 	test('should record the rep as failed with its error and still store the other reps and the summary when grading one rep throws', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
-		pushRepBranch(bare, runId, 'C1', 2);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
+		pushRepBranch(bare, runId, 'C1', { rep: 2 });
 		stagePlan(bare, runId, [1, 2]);
 		let calls = 0;
 		await withSilencedStdout(() =>
@@ -2741,7 +2756,7 @@ describe('gradeRun', () => {
 		assert.equal(resultOf(bare, runId, 2).state, 'timeout');
 		const other = bareRepo();
 		const otherRunId = newRunId();
-		pushRepBranch(other, otherRunId, 'C1', 1);
+		pushRepBranch(other, otherRunId, 'C1', { rep: 1 });
 		stagePlan(other, otherRunId, [1]);
 		await withSilencedStdout(() =>
 			main(gradeArgs(other, otherRunId), {
@@ -2760,8 +2775,8 @@ describe('gradeRun', () => {
 	test('should leave the errored rep out of the medians and keep it stored as failed with its error when its install throws', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
-		pushRepBranch(bare, runId, 'C1', 2);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
+		pushRepBranch(bare, runId, 'C1', { rep: 2 });
 		stagePlan(bare, runId, [1, 2]);
 		let calls = 0;
 		await withSilencedStdout(() =>
@@ -2790,7 +2805,7 @@ describe('gradeRun', () => {
 	test('should store mutation null on the errored rep when its install throws', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
 		stagePlan(bare, runId, [1]);
 		await withSilencedStdout(() =>
 			main(gradeArgs(bare, runId), {
@@ -2808,7 +2823,7 @@ describe('gradeRun', () => {
 		const bare = bareRepo();
 		const runId = newRunId();
 		const file = 'packages/shared/src/price.ts';
-		pushRepBranch(bare, runId, 'C1', 1, { extra: { [file]: 'export const p = 1;\nexport const q = 2;\n' } });
+		pushRepBranch(bare, runId, 'C1', { rep: 1, extra: { [file]: 'export const p = 1;\nexport const q = 2;\n' } });
 		stagePlan(bare, runId, [1]);
 		const calls = [];
 		const mutate = (args) => {
@@ -2830,7 +2845,7 @@ describe('gradeRun', () => {
 	test('should write the results on main when gradeRun is called directly', async () => {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
 		stagePlan(bare, runId, [1]);
 		await withSilencedStdout(() => gradeRun({ runId, repo: bare, install: noop, onMain }));
 		assert.ok(remoteFiles(bare, 'main').includes(`results/${runId}/summary.md`));
@@ -3871,8 +3886,10 @@ describe('buildHistory', () => {
 		const newPartialId = 'bbbbbbbbbbbb-20260101000200';
 		const newFullId = 'dddddddddddd-20260101000300';
 		const everyCase = [...FULL_CASES, 'C8', 'C9'];
-		// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
-		const casesAtCommit = (commit, kind) => (kind === 'setup' ? [] : commit === 'aaaaaaaaaaaa' ? FULL_CASES : everyCase);
+		const casesAtCommit = (commit, kind) => {
+			if (kind === 'setup') return [];
+			return commit === 'aaaaaaaaaaaa' ? FULL_CASES : everyCase;
+		};
 		stageHistoryRun(root, oldId, { results: allCasesResults() });
 		stageHistoryRun(root, oldPartialId, { cases: ['C1', 'C2'], results: { C1: [{}, {}], C2: [{}, {}] } });
 		stageHistoryRun(root, newPartialId, { results: allCasesResults() });
@@ -4445,7 +4462,7 @@ describe('gradeRun history', () => {
 	async function stageAndGrade({ readme = '# Evals\n\nintro text\n', extra = {} } = {}) {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
 		stagePlan(bare, runId, [1]);
 		if (readme !== null || Object.keys(extra).length > 0) pushToMain(bare, { ...(readme === null ? {} : { 'README.md': readme }), ...extra });
 		const before = commitCount(bare);
@@ -4584,7 +4601,7 @@ describe('gradeRun --baseline main', () => {
 	async function gradeAgainst(specs, deps = {}) {
 		const bare = bareRepo();
 		const runId = newRunId();
-		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
 		pushToMain(bare, stagedHistoryFiles(specs));
 		stagePlan(bare, runId, [1]);
 		const failure = await withSilencedStdout(() =>
@@ -4684,7 +4701,7 @@ describe('gradeRun per-kind baselines', () => {
 		const bare = bareRepo();
 		const runId = newRunId();
 		const branches = caseIds.map((caseId) => ({ caseId, rep: 1, branch: `run/${runId}/${caseId}/rep-1` }));
-		for (const { caseId } of branches) pushRepBranch(bare, runId, caseId, 1, caseId === 'C6' ? { records: false } : {});
+		for (const { caseId } of branches) pushRepBranch(bare, runId, caseId, { rep: 1, ...(caseId === 'C6' ? { records: false } : {}) });
 		const plan = { runId, commit: runId.slice(0, 12), model: 'claude-sonnet-5-5', cases: caseIds, reps: 1, branches };
 		pushToMain(bare, { ...stagedFiles(specs), [`runs/${runId}/plan.json`]: `${JSON.stringify(plan, null, 2)}\n` });
 		const printed = await withSilencedStdout(() =>
@@ -5364,8 +5381,7 @@ async function withFakeClaude(rules, body) {
 		.map((name) => JSON.parse(readFileSync(join(stubDir, name), 'utf8')));
 }
 
-// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
-function pushJudgeRep(bare, runId, caseId, rep, { work = true, rewrite = true, marker = 'judged', missingDocs = [] } = {}) {
+function pushJudgeRep(bare, runId, caseId, { rep, work = true, rewrite = true, marker = 'judged', missingDocs = [] } = {}) {
 	const workdir = tempDir('eval-judge-rep-');
 	const taskFile = `tasks/EVAL-${caseId.replace(/\D/g, '')}.md`;
 	git(workdir, 'init', '-q', '-b', 'main');
@@ -5401,7 +5417,7 @@ describe('judge subcommand', () => {
 	async function judgeOnce({ reply = okReply(criteriaOf()), caseId = 'C1', repOptions = {}, branch = true } = {}) {
 		const bare = bareRepo();
 		const runId = newRunId();
-		if (branch) pushJudgeRep(bare, runId, caseId, 1, repOptions);
+		if (branch) pushJudgeRep(bare, runId, caseId, { rep: 1, ...repOptions });
 		const out = join(tempDir('eval-judge-out-'), 'judge.json');
 		const calls = await withFakeClaude([{ match: '', replies: [reply] }], () =>
 			main(['judge', '--run', runId, '--case', caseId, '--rep', '1', '--model', JUDGE_MODEL, '--out', out, '--repo', bare]).catch(() => {}),
@@ -5544,7 +5560,7 @@ describe('gradeRun judge', () => {
 		const bare = bareRepo();
 		const runId = `abcdef012345-2026010103000${counter++}`;
 		reps.forEach((spec, index) => {
-			if (spec !== 'missing') pushRepBranch(bare, runId, 'C1', index + 1, spec);
+			if (spec !== 'missing') pushRepBranch(bare, runId, 'C1', { rep: index + 1, ...spec });
 		});
 		stagePlan(
 			bare,
@@ -5594,7 +5610,7 @@ describe('gradeRun judge', () => {
 	test('should store judge null and an unreadable judgeError when the judge file is not valid JSON', async () => {
 		const bare = bareRepo();
 		const runId = `abcdef012345-2026010104000${counter++}`;
-		pushRepBranch(bare, runId, 'C1', 1);
+		pushRepBranch(bare, runId, 'C1', { rep: 1 });
 		stagePlan(bare, runId, [1]);
 		const judgeDir = tempDir('eval-judge-dir-');
 		write(judgeDir, 'judge-C1-1/judge.json', '{not json');
@@ -5614,7 +5630,7 @@ describe('gradeRun judge', () => {
 	test('should store no judge key when the case is a setup case and --judge-dir holds a judge file for it', async () => {
 		const bare = bareRepo();
 		const runId = `abcdef012345-2026010105000${counter++}`;
-		pushRepBranch(bare, runId, 'C6', 1, { records: false });
+		pushRepBranch(bare, runId, 'C6', { rep: 1, records: false });
 		const entry = { caseId: 'C6', rep: 1, branch: `run/${runId}/C6/rep-1` };
 		const plan = { runId, commit: runId.slice(0, 12), model: 'claude-sonnet-5-5', cases: ['C6'], reps: 1, branches: [entry] };
 		pushToMain(bare, { [`runs/${runId}/plan.json`]: `${JSON.stringify(plan, null, 2)}\n` });
@@ -5762,8 +5778,10 @@ describe('gradeRun code pillar', () => {
 	const calibrationOf = (entries, over = {}) => ({ promptSha256: PROMPT_SHA, schemaSha256: SCHEMA_SHA, ...entries, ...over });
 	const failing = (ids, count, total = 6, over = {}) => Array.from({ length: total }, (_, index) => judgeOf(index < count ? ids : [], over));
 	const clean = (over = {}) => failing([], 0, 6, over);
-	// biome-ignore lint/style/noNestedTernary: pre-existing: removed by the refactor issue
-	const repResult = (entry) => (entry === undefined ? {} : entry === null ? { judge: null, judgeError: 'claude failed' } : { judge: entry });
+	const repResult = (entry) => {
+		if (entry === undefined) return {};
+		return entry === null ? { judge: null, judgeError: 'claude failed' } : { judge: entry };
+	};
 
 	async function pair({ baseline, candidate, calibration, args = [] }) {
 		const root = tempDir('code-pillar-');
@@ -6018,7 +6036,7 @@ describe('judge --calibrate', () => {
 	async function calibrate() {
 		const bare = bareRepo();
 		const runId = 'abcdef012345-20260101040000';
-		for (const rep of [1, 2, 3, 4]) pushJudgeRep(bare, runId, 'C1', rep, { rewrite: false, marker: `marker-rep-${rep}` });
+		for (const rep of [1, 2, 3, 4]) pushJudgeRep(bare, runId, 'C1', { rep, rewrite: false, marker: `marker-rep-${rep}` });
 		const labelsFile = join(tempDir('eval-judge-labels-'), 'labels.json');
 		writeFileSync(labelsFile, JSON.stringify([1, 2, 3, 4].map((rep) => ({ branch: `run/${runId}/C1/rep-${rep}`, labels: LABELS[rep] }))));
 		const calibrationFile = join(tempDir('eval-judge-calibration-'), 'calibration.json');
@@ -6057,7 +6075,7 @@ describe('judge --calibrate', () => {
 	test('should write no calibration file and reject naming the branch when claude fails on a labelled branch', async () => {
 		const bare = bareRepo();
 		const runId = 'abcdef012345-20260101050000';
-		pushJudgeRep(bare, runId, 'C1', 1, { rewrite: false, marker: 'marker-rep-1' });
+		pushJudgeRep(bare, runId, 'C1', { rep: 1, rewrite: false, marker: 'marker-rep-1' });
 		const branch = `run/${runId}/C1/rep-1`;
 		const labelsFile = join(tempDir('eval-judge-labels-'), 'labels.json');
 		writeFileSync(labelsFile, JSON.stringify([{ branch, labels: LABELS[1] }]));

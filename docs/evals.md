@@ -11,7 +11,7 @@ The evals measure the whole flow, not a single prompt: they run the `orchestrato
 | [`evals/fixture/`](../evals/fixture) | The reference project: a small pnpm monorepo (`apps/api`, `apps/web`, `apps/storefront`, `packages/shared`) with its own binding, instructions, rules and skills; `apps/storefront` renders its pages as HTML documents and declares the `ui-evidence` test kind, run with Playwright |
 | [`evals/cases/<id>/`](../evals/cases) | One case each: `task.md` (the issue), `expected.md`, `hidden-tests/` and `case.json` |
 | [`evals/seeds/`](../evals/seeds) | Seeds shared by cases (`evals/seeds/orders/`); a seed folder may be shared by several cases and lives outside `evals/cases/`; the orders seed carries a correct `formatPrice`, so C1's planted bug does not leak into C8/C9/C10 |
-| [`evals/run.mjs`](../evals/run.mjs) | The runner |
+| [`evals/run.ts`](../evals/run.ts), [`evals/run/`](../evals/run) | The runner |
 | [`evals/build-fixture.sh`](../evals/build-fixture.sh) | `pnpm fixture:build`: renders the core against the fixture binding and checks it, with no agent |
 
 Each case has a kind, the `kind` key of its `case.json` (`task` when absent; the allowed kinds are `task` and `setup`; any other value makes `prepare` and `grade` fail). The kind decides the prompt a rep runs (`evals/prompts/<kind>.txt`), the baseline the run is compared with, and its section and verdict in the summary.
@@ -34,7 +34,7 @@ The cases:
 
 ## How a rep runs
 
-`node evals/run.mjs prepare`:
+`node evals/run.ts prepare`:
 
 1. once per run, copies the fixture into a temporary folder, extracts the package sources of the commit under test into `agent-factory/` (without `evals/`, `.agents/`), installs dependencies and builds the harness (one install and one build per `prepare`);
 2. commits that tree as `fixture with harness` on top of `main` of the eval repo (`alex129/harness-evals`, created when empty; `runs/` and `results/` are kept) together with `runs/<id>/plan.json` (run id, commit, model, cases, reps and one `{ caseId, rep, branch }` entry per rep), and pushes `main`;
@@ -44,7 +44,7 @@ The rep branch therefore shares its history and its generated harness files with
 
 Every kind goes through the `Evals` workflow (the `harness-eval` skill, `.agents/skills/harness-eval/SKILL.md`, launches it). In each rep the fixture hooks do the plumbing: `eval-install` (session start) runs `pnpm install --frozen-lockfile` and then installs the Chromium browser (`pnpm exec playwright install chromium`), and `eval-stop` (stop) runs on every stop: it writes `.agent-runs/metrics.md` (when `metrics_none.md` exists) and `.agent-runs/result.txt`, commits `.agent-runs` when something is staged, and pushes to the rep branch whenever `HEAD` is past the eval base.
 
-`node evals/run.mjs grade` fetches every rep branch, installs dependencies and the Chromium browser, grades it and writes `results/<id>/` on `main`; it also rebuilds `results/history.json` and the history section (table and charts) of the `README.md` of `main`; the history lists only runs whose commit is in `main`.
+`node evals/run.ts grade` fetches every rep branch, installs dependencies and the Chromium browser, grades it and writes `results/<id>/` on `main`; it also rebuilds `results/history.json` and the history section (table and charts) of the `README.md` of `main`; the history lists only runs whose commit is in `main`.
 
 ## Setup cases
 
@@ -137,10 +137,10 @@ Decision protocol:
 From the package root, with `git` authenticated against the eval repo and `pnpm` available. Batches run through the `Evals` workflow (see below); the CLI stays usable by hand:
 
 ```bash
-node evals/run.mjs prepare --commit <ref> [--cases C1,C3] [--kinds task,setup] [--reps 3] [--model <id>] [--repo <git url>]
-node evals/run.mjs grade --run <id> [--baseline <run id|main>] [--expect "<text>"] [--judge-dir <dir> --judge-model <id>] [--repo <git url>]
-node evals/run.mjs judge --run <id> --case <case> --rep <n> --model <id> --out <file> [--repo <git url>]
-node evals/run.mjs judge --calibrate <labels.json> --model <id> [--repo <git url>]
+node evals/run.ts prepare --commit <ref> [--cases C1,C3] [--kinds task,setup] [--reps 3] [--model <id>] [--repo <git url>]
+node evals/run.ts grade --run <id> [--baseline <run id|main>] [--expect "<text>"] [--judge-dir <dir> --judge-model <id>] [--repo <git url>]
+node evals/run.ts judge --run <id> --case <case> --rep <n> --model <id> --out <file> [--repo <git url>]
+node evals/run.ts judge --calibrate <labels.json> --model <id> [--repo <git url>]
 ```
 
 `prepare` options:

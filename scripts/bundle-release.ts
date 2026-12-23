@@ -1,9 +1,10 @@
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bundleEntryPoints } from './bundle.mjs';
+import { bundleCli, bundleEntryPoints } from './bundle.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = path.join(root, 'dist');
 rmSync(outDir, { recursive: true, force: true });
-bundleEntryPoints({ coreDir: root, outDir });
+bundleEntryPoints({ coreDir: root, outDir: path.join(outDir, 'bin') });
+bundleCli({ packageDir: root, outFile: path.join(outDir, 'agent-factory.mjs') });

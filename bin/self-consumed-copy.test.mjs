@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { after, test } from 'node:test';
 import { captureStream, createTempDir, disposeFixtureProjects, filesUnder, gitInit, PACKAGE_DIR } from '../scripts/fixture-project.mjs';
-import { update } from './agent-factory.mjs';
-import { createReporter } from './reporter.mjs';
+import { createReporter } from './reporter.ts';
+import { update } from './update.ts';
 
 after(disposeFixtureProjects);
 
 const COMPARED_DIRS = ['.agent-factory/core', '.agent-factory/bin'];
-const FIX_INSTRUCTIONS = 'Run `node bin/agent-factory.mjs update --from .`, then `node .agent-factory/bin/build.mjs`, and commit the result.';
+const FIX_INSTRUCTIONS = 'Run `node bin/agent-factory.ts update --from .`, then `node .agent-factory/bin/build.mjs`, and commit the result.';
 
 function relativeFilesUnder(root, relativeDir) {
 	return filesUnder(join(root, relativeDir))

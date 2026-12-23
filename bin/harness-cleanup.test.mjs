@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { createTempDir, disposeFixtureProjects, gitInit } from '../scripts/fixture-project.mjs';
-import { cleanupOldHarness } from './harness-cleanup.mjs';
+import { cleanupOldHarness } from './harness-cleanup.ts';
 
 after(disposeFixtureProjects);
 

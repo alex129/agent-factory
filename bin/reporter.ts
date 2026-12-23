@@ -1,3 +1,4 @@
+import type { Writable } from 'node:stream';
 import { styleText } from 'node:util';
 import { intro, log, note, outro, spinner } from '@clack/prompts';
 
@@ -5,15 +6,30 @@ const TAG_WIDTH = 7;
 const CANCEL_EXIT_CODE = 130;
 const FIRST_FRAME_MS = 90;
 
-export function isInteractive({ stream = process.stdout, env = process.env } = {}) {
+interface Tagged {
+	tag?: string;
+}
+
+export interface Reporter {
+	interactive: boolean;
+	intro(version?: string, folder?: string): void;
+	step<Result>(label: string, run: () => Promise<Result>, options?: Tagged): Promise<Result>;
+	summary(headline: string, details?: string[], options?: Tagged): void;
+	log(line: string, options?: Tagged): void;
+	warn(line: string): void;
+	error(line: string): void;
+	outro(next?: string, details?: string[]): void;
+}
+
+export function isInteractive({ stream = process.stdout, env = process.env }: { stream?: { isTTY?: boolean }; env?: NodeJS.ProcessEnv } = {}) {
 	return Boolean(stream.isTTY && !env.CI && !env.NO_COLOR);
 }
 
-function tagPrefix(tag) {
+function tagPrefix(tag: string | undefined) {
 	return tag === undefined ? '' : `${styleText('cyan', tag.padStart(TAG_WIDTH))}  `;
 }
 
-function plainReporter(stream, errorStream) {
+function plainReporter(stream: Writable, errorStream: Writable): Reporter {
 	return {
 		interactive: false,
 		intro() {},
@@ -36,8 +52,8 @@ function plainReporter(stream, errorStream) {
 	};
 }
 
-function interactiveReporter(stream, errorStream) {
-	const closingBox = (lines) => note(lines.join('\n'), undefined, { output: stream });
+function interactiveReporter(stream: Writable, errorStream: Writable): Reporter {
+	const closingBox = (lines: string[]) => note(lines.join('\n'), undefined, { output: stream });
 	return {
 		interactive: true,
 		intro(version, folder) {
@@ -51,7 +67,7 @@ function interactiveReporter(stream, errorStream) {
 		},
 		async step(label, run, { tag } = {}) {
 			const indicator = spinner({ output: stream });
-			const onCancelExit = (code) => {
+			const onCancelExit = (code: number) => {
 				if (code === 0) process.exitCode = CANCEL_EXIT_CODE;
 			};
 			const prefix = tagPrefix(tag);
@@ -89,6 +105,12 @@ function interactiveReporter(stream, errorStream) {
 	};
 }
 
-export function createReporter({ stream = process.stdout, errorStream = process.stderr, env = process.env } = {}) {
+interface Streams {
+	stream?: Writable & { isTTY?: boolean };
+	errorStream?: Writable;
+	env?: NodeJS.ProcessEnv;
+}
+
+export function createReporter({ stream = process.stdout, errorStream = process.stderr, env = process.env }: Streams = {}): Reporter {
 	return isInteractive({ stream, env }) ? interactiveReporter(stream, errorStream) : plainReporter(stream, errorStream);
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
 import { captureStream } from '../scripts/fixture-project.mjs';
-import { createReporter, isInteractive } from './reporter.mjs';
+import { createReporter, isInteractive } from './reporter.ts';
 
 const stripAnsi = stripVTControlCharacters;
 

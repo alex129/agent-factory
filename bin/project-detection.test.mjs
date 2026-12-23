@@ -4,7 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { createTempDir, disposeFixtureProjects, gitInit } from '../scripts/fixture-project.mjs';
-import { deriveTelemetry, detectLintConfig, detectProject } from './project-detection.mjs';
+import { detectLintConfig, detectProject } from './project-detection.ts';
+import { deriveTelemetry } from './project-values.ts';
 
 after(disposeFixtureProjects);
 
