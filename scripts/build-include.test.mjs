@@ -1830,7 +1830,7 @@ describe('agent-factory binding', () => {
 		return fixtureCopy;
 	};
 
-	test('should write the binding with exactly the keys the hooks read when the manifest is built', () => {
+	test('should write the binding with its exact key set when the manifest is built', () => {
 		const manifest = buildManifest(fixtureRoot());
 		const written = JSON.parse(fileOf(manifest, BINDING_PATH));
 		assert.deepEqual(Object.keys(written).sort(), ['ci', 'code_roots', 'conventions', 'environments', 'harness_checks', 'tests', 'tracker']);

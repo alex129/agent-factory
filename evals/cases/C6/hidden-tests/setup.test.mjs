@@ -50,7 +50,7 @@ describe('setup of a project with no harness', () => {
 	});
 
 	test('should give each environment its test command when the harness is set up', () => {
-		for (const environment of binding().environments) assert.match(environment.test_command, /pnpm/, environment.name);
+		for (const environment of binding().environments) assert.match(environment.test_command, /pnpm/, environment.id);
 	});
 
 	test('should use the file tracker when the answer is none', () => {
