@@ -414,6 +414,10 @@ export function parseProjectBinding(text) {
 	return binding;
 }
 
+export function harnessCommandWithoutTest(_verification) {
+	throw new Error('not implemented: harnessCommandWithoutTest');
+}
+
 export function loadProjectBinding(repoRoot) {
 	const file = path.join(repoRoot, PROJECT_BINDING_FILE);
 	if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
