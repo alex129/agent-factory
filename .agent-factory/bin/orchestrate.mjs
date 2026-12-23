@@ -8024,7 +8024,7 @@ var designReference = (run, env) => read(run, `${RUNS}/digest_none_${env}.md`).i
 var digested = (run, ids) => ids.filter((id) => Boolean(id) && has(run, digestOf(run.change, id)));
 
 // scripts/orchestrate/launches.ts
-import { mkdirSync as mkdirSync5, statSync } from "node:fs";
+import { mkdirSync as mkdirSync5, statSync as statSync2 } from "node:fs";
 import { dirname as dirname2, join as join9 } from "node:path";
 
 // scripts/run-state/main.ts
@@ -8117,14 +8117,17 @@ function init(args, { cwd, now }) {
 }
 
 // scripts/run-state/tree.ts
-import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync3 } from "node:fs";
+import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync3, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join5, resolve as resolve4 } from "node:path";
 function copyIndex(cwd, index) {
   const source = git(cwd, ["rev-parse", "--git-path", "index"]);
   if (source.status !== 0) return;
   const file = resolve4(cwd, source.stdout.trim());
-  if (existsSync4(file)) copyFileSync(file, index);
+  if (!existsSync4(file)) return;
+  const seconds = Number(statSync(file, { bigint: true }).mtimeMs / 1000n);
+  copyFileSync(file, index);
+  utimesSync(index, seconds, seconds);
 }
 function worktreeTree(cwd) {
   const directory = mkdtempSync(join5(tmpdir(), "run-state-index-"));
@@ -8661,7 +8664,7 @@ function status(run, name, report) {
   const word = replyOf(run, name, report);
   return word === "done" || word === "blocked" ? word : "absent";
 }
-var modifiedAt = (run, path2) => statSync(join9(run.cwd, path2), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+var modifiedAt = (run, path2) => statSync2(join9(run.cwd, path2), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 var spent = (run, { name, report }) => replyOf(run, name, report) !== void 0 || modifiedAt(run, report) > modifiedAt(run, launchFile(name));
 var failedAgain = (launch) => new Stop(`sub-agent failed again: ${launch.name} left no report after one relaunch`, "early", { failed: launch.name });
 function recordFailure(run, stop) {
