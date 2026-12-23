@@ -1161,6 +1161,68 @@ function fixStarted() {
 	return { run, launch };
 }
 
+describe('design pack', () => {
+	const webRun = (ui) => createRun({ plan: planOf({ envs: [backendEntry({ env: 'web', ui })] }), environments: ['web'] });
+	const writeIndex = (run, text) => write(run.root, '.agent-runs/design_none/index.md', text);
+
+	function assertRefusedForThePack(result) {
+		assert.equal(result.code, 1, result.all);
+		assert.match(result.stderr, /\.agent-runs\/design_none\/index\.md/);
+		assert.match(result.stderr, /steps\/design\.md/);
+		assert.doesNotMatch(result.stderr, /fix the json plan block/);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	}
+
+	test('should refuse the plan before any launch when it says there is a design and the pack has no index', () => {
+		const run = webRun(true);
+
+		const result = next(run);
+
+		assertRefusedForThePack(result);
+	});
+
+	test('should refuse the plan before any launch when the index of the pack names no board', () => {
+		const run = webRun(true);
+		writeIndex(run, '# Design pack\n\nBoards pending.\n');
+
+		const result = next(run);
+
+		assertRefusedForThePack(result);
+	});
+
+	test('should launch the developer when the index of the pack names a board', () => {
+		const run = webRun(true);
+		writeIndex(run, '- orders.png\n');
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+	});
+
+	test('should launch the developer when the plan of a UI environment says there is no design', () => {
+		const run = webRun(false);
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+	});
+
+	for (const [label, ui] of [
+		['has no ui value', undefined],
+		['has a ui value that is not true or false', 'yes'],
+	]) {
+		test(`should refuse the plan when a UI environment ${label}`, () => {
+			const run = webRun(ui);
+
+			const result = next(run);
+
+			assert.equal(result.code, 1, result.all);
+			assert.match(result.stderr, /\bui\b/);
+			assert.deepEqual(rolesOf(result.stdout), []);
+		});
+	}
+});
+
 describe('red after a rejected commit', () => {
 	test('should leave nothing staged so the next environment commits only its own paths', () => {
 		const run = createRun({ plan: planOf({ envs: [backendEntry(), webEntry()] }), environments: ['backend', 'web'] });
