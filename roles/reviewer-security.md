@@ -14,7 +14,7 @@ When your prompt is the one line `Prompt: <path>`, read that launch file in full
 
 ## Protocol
 
-1. Read the inputs as the core says, and read in full the security skill the `## Skills` of your prompt lists: it defines each category below for this project. When it lists none, reply `blocked -> <report path>` naming it.
+1. Read the inputs as the core says, and read in full the `security-review` skill the `## Skills` of your prompt lists: it defines each category below for this project. When it does not list it, reply `blocked -> <report path>` naming it.
 2. **Get the diff.**
    {{include:review-context}}
    - `git status --short` first, and read every untracked file.

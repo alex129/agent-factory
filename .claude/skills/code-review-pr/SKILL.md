@@ -100,7 +100,7 @@ A PR whose paths map to no environment, harness included, is the **zero-environm
 
 - *Architecture* ← the `architecture.md` sections the PR's changed files there bear on (orchestrator step 6 › Doc sections), else the environment's other docs read in full (the Harness Docs column of the orchestrator's Environment Config), naming the substitution.
 - *Conventions* ← the full content of `conventions.md`.
-- *Skills* ← the skills of the `reviewer` registry (`.agent-factory/core/roles.yaml`) among the environment's Skills column whose `description` matches the PR's changed files there, uncapped, each with the sections those files bear on (orchestrator step 6 › Skills); its testing skills when the PR changes tests; its `domain_design_skills` when the diff touches its domain design paths. Read each candidate's `description`, never its body. `reviewer-security` gets every touched environment's digest path, and the digest of each Security-on environment also lists its security review skill with no section.
+- *Skills* ← the skills of the `reviewer` registry (`.agent-factory/core/roles.yaml`) among the environment's Skills column whose `description` matches the PR's changed files there, uncapped, each with the sections those files bear on (orchestrator step 6 › Skills); its testing skills when the PR changes tests; its `domain_design_skills` when the diff touches its domain design paths. Read each candidate's `description`, never its body. `reviewer-security` gets every touched environment's digest path, and the digest of each Security-on environment also lists the `security-review` skill with no section.
 - Nothing maps → `N/A — no such document in this environment's docs/`. Never leave a section silently empty.
 
 ```

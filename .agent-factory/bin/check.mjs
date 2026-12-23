@@ -113,17 +113,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path5) {
-      const ctrl = callVisitor(key, node, visitor, path5);
+    function visit_(key, node, visitor, path6) {
+      const ctrl = callVisitor(key, node, visitor, path6);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path5, ctrl);
-        return visit_(key, ctrl, visitor, path5);
+        replaceNode(key, path6, ctrl);
+        return visit_(key, ctrl, visitor, path6);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path5 = Object.freeze(path5.concat(node));
+          path6 = Object.freeze(path6.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path5);
+            const ci = visit_(i, node.items[i], visitor, path6);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -134,13 +134,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path5 = Object.freeze(path5.concat(node));
-          const ck = visit_("key", node.key, visitor, path5);
+          path6 = Object.freeze(path6.concat(node));
+          const ck = visit_("key", node.key, visitor, path6);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path5);
+          const cv = visit_("value", node.value, visitor, path6);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -161,17 +161,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path5) {
-      const ctrl = await callVisitor(key, node, visitor, path5);
+    async function visitAsync_(key, node, visitor, path6) {
+      const ctrl = await callVisitor(key, node, visitor, path6);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path5, ctrl);
-        return visitAsync_(key, ctrl, visitor, path5);
+        replaceNode(key, path6, ctrl);
+        return visitAsync_(key, ctrl, visitor, path6);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path5 = Object.freeze(path5.concat(node));
+          path6 = Object.freeze(path6.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path5);
+            const ci = await visitAsync_(i, node.items[i], visitor, path6);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -182,13 +182,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path5 = Object.freeze(path5.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path5);
+          path6 = Object.freeze(path6.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path6);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path5);
+          const cv = await visitAsync_("value", node.value, visitor, path6);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -215,23 +215,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path5) {
+    function callVisitor(key, node, visitor, path6) {
       if (typeof visitor === "function")
-        return visitor(key, node, path5);
+        return visitor(key, node, path6);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path5);
+        return visitor.Map?.(key, node, path6);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path5);
+        return visitor.Seq?.(key, node, path6);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path5);
+        return visitor.Pair?.(key, node, path6);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path5);
+        return visitor.Scalar?.(key, node, path6);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path5);
+        return visitor.Alias?.(key, node, path6);
       return void 0;
     }
-    function replaceNode(key, path5, node) {
-      const parent = path5[path5.length - 1];
+    function replaceNode(key, path6, node) {
+      const parent = path6[path6.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -843,10 +843,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path5, value) {
+    function collectionFromPath(schema, path6, value) {
       let v = value;
-      for (let i = path5.length - 1; i >= 0; --i) {
-        const k = path5[i];
+      for (let i = path6.length - 1; i >= 0; --i) {
+        const k = path6[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -865,7 +865,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path5) => path5 == null || typeof path5 === "object" && !!path5[Symbol.iterator]().next().done;
+    var isEmptyPath = (path6) => path6 == null || typeof path6 === "object" && !!path6[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -895,11 +895,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path5, value) {
-        if (isEmptyPath(path5))
+      addIn(path6, value) {
+        if (isEmptyPath(path6))
           this.add(value);
         else {
-          const [key, ...rest] = path5;
+          const [key, ...rest] = path6;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -913,8 +913,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path5) {
-        const [key, ...rest] = path5;
+      deleteIn(path6) {
+        const [key, ...rest] = path6;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -928,8 +928,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path5, keepScalar) {
-        const [key, ...rest] = path5;
+      getIn(path6, keepScalar) {
+        const [key, ...rest] = path6;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -947,8 +947,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path5) {
-        const [key, ...rest] = path5;
+      hasIn(path6) {
+        const [key, ...rest] = path6;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -958,8 +958,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path5, value) {
-        const [key, ...rest] = path5;
+      setIn(path6, value) {
+        const [key, ...rest] = path6;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -3474,9 +3474,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path5, value) {
+      addIn(path6, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path5, value);
+          this.contents.addIn(path6, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3551,14 +3551,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path5) {
-        if (Collection.isEmptyPath(path5)) {
+      deleteIn(path6) {
+        if (Collection.isEmptyPath(path6)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path5) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path6) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3573,10 +3573,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path5, keepScalar) {
-        if (Collection.isEmptyPath(path5))
+      getIn(path6, keepScalar) {
+        if (Collection.isEmptyPath(path6))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path5, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path6, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3587,10 +3587,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path5) {
-        if (Collection.isEmptyPath(path5))
+      hasIn(path6) {
+        if (Collection.isEmptyPath(path6))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path5) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path6) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3607,13 +3607,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path5, value) {
-        if (Collection.isEmptyPath(path5)) {
+      setIn(path6, value) {
+        if (Collection.isEmptyPath(path6)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path5), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path6), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path5, value);
+          this.contents.setIn(path6, value);
         }
       }
       /**
@@ -5574,9 +5574,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path5) => {
+    visit.itemAtPath = (cst, path6) => {
       let item = cst;
-      for (const [field, index] of path5) {
+      for (const [field, index] of path6) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5585,23 +5585,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path5) => {
-      const parent = visit.itemAtPath(cst, path5.slice(0, -1));
-      const field = path5[path5.length - 1][0];
+    visit.parentCollection = (cst, path6) => {
+      const parent = visit.itemAtPath(cst, path6.slice(0, -1));
+      const field = path6[path6.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path5, item, visitor) {
-      let ctrl = visitor(item, path5);
+    function _visit(path6, item, visitor) {
+      let ctrl = visitor(item, path6);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path5.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path6.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5612,10 +5612,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path5);
+            ctrl = ctrl(item, path6);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path5) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path6) : ctrl;
     }
     exports.visit = visit;
   }
@@ -6917,14 +6917,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs5 = this.flowScalar(this.type);
+              const fs6 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs5, sep: [] });
+                map.items.push({ start, key: fs6, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs5);
+                this.stack.push(fs6);
               } else {
-                Object.assign(it, { key: fs5, sep: [] });
+                Object.assign(it, { key: fs6, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7052,13 +7052,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs5 = this.flowScalar(this.type);
+              const fs6 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs5, sep: [] });
+                fc.items.push({ start: [], key: fs6, sep: [] });
               else if (it.sep)
-                this.stack.push(fs5);
+                this.stack.push(fs6);
               else
-                Object.assign(it, { key: fs5, sep: [] });
+                Object.assign(it, { key: fs6, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7394,8 +7394,8 @@ function repositoryRoot(cwd) {
 }
 
 // scripts/check/run-checks.mjs
-import fs4 from "node:fs";
-import path4 from "node:path";
+import fs5 from "node:fs";
+import path5 from "node:path";
 
 // scripts/build.mjs
 var import_yaml2 = __toESM(require_dist(), 1);
@@ -9318,8 +9318,41 @@ function linterExclusionNotice(projectRoot) {
   return `harness:check notice -> ${configFile} does not exclude .agent-factory, and Biome 2.x stops on the templates in it: add "!.agent-factory" as the last entry of files.includes (with no files.includes: "files": { "includes": ["**", "!.agent-factory"] })`;
 }
 
+// scripts/check/security-skill.mjs
+import fs4 from "node:fs";
+import path4 from "node:path";
+var SECURITY_SKILL = "security-review";
+var SECURITY_SKILL_FILE = `.agents/skills/${SECURITY_SKILL}/SKILL.md`;
+var SECURITY_ROLE = "reviewer-security";
+function missingPlaceOf({ inRoleSkills, inEnvironmentSkills }) {
+  if (!inRoleSkills) return `role_skills.${SECURITY_ROLE}`;
+  if (!inEnvironmentSkills) return "the environment's `skills`";
+  return void 0;
+}
+function findingOf(environment, { inRoleSkills, hasSkillFile }) {
+  const inEnvironmentSkills = environment.skills.some(({ names }) => names.includes(SECURITY_SKILL));
+  const review = `${environment.id}: security_review is true but`;
+  if (!inRoleSkills && !inEnvironmentSkills) return { problem: `${review} no ${SECURITY_SKILL} skill is registered` };
+  if (!hasSkillFile) return { problem: `${review} ${SECURITY_SKILL_FILE} does not exist` };
+  const missingPlace = missingPlaceOf({ inRoleSkills, inEnvironmentSkills });
+  if (missingPlace === void 0) return {};
+  return { notice: `harness:check notice -> ${environment.id}: ${SECURITY_SKILL} is not listed in ${missingPlace}; list it there too` };
+}
+function findSecuritySkillFindings(projectRoot, binding) {
+  const registration = {
+    inRoleSkills: binding.role_skills?.[SECURITY_ROLE]?.includes(SECURITY_SKILL) === true,
+    hasSkillFile: fs4.existsSync(path4.join(projectRoot, SECURITY_SKILL_FILE))
+  };
+  const findings = binding.environments.filter((environment) => environment.security_review).map((environment) => findingOf(environment, registration));
+  return {
+    problems: findings.flatMap(({ problem }) => problem ?? []),
+    notices: findings.flatMap(({ notice }) => notice ?? [])
+  };
+}
+
 // scripts/check/run-checks.mjs
 var SKILLS_DIR = ".agents/skills";
+var SECURITY_SKILL_FIX = "Create `.agents/skills/security-review/SKILL.md` from `.agent-factory/core/templates/security-review/SKILL.md` (or rename your security skill to `security-review` when it has another name), list it in `role_skills.reviewer-security` and in the environment's `skills`, or set `security_review: false`; then run the build.";
 var YAML_EXTENSION = ".yaml";
 var MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
 var PATH_SEPARATOR = "/";
@@ -9333,14 +9366,14 @@ var LEADING_NODE_PROPERTIES = /^(?:[!&]\S*[ \t]+)+/;
 var DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE = 'description is an unquoted plain scalar containing " #"; YAML drops the rest as a comment \u2014 quote it or use a ">" block scalar';
 function readManifestHashes(manifestFile) {
   return new Map(
-    fs4.readFileSync(manifestFile, "utf8").split("\n").map((line) => line.match(MANIFEST_LINE)).filter((match) => match !== null).map((match) => [match[2], match[1]])
+    fs5.readFileSync(manifestFile, "utf8").split("\n").map((line) => line.match(MANIFEST_LINE)).filter((match) => match !== null).map((match) => [match[2], match[1]])
   );
 }
 function checkCoreManifest(projectRoot) {
-  const installedDir = path4.join(projectRoot, INSTALLED_CORE_DIR);
-  if (!fs4.existsSync(installedDir)) return [];
-  const manifestFile = path4.join(projectRoot, CORE_MANIFEST_FILE);
-  if (!fs4.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
+  const installedDir = path5.join(projectRoot, INSTALLED_CORE_DIR);
+  if (!fs5.existsSync(installedDir)) return [];
+  const manifestFile = path5.join(projectRoot, CORE_MANIFEST_FILE);
+  if (!fs5.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
   const expected = readManifestHashes(manifestFile);
   const actual = readCoreHashes(projectRoot);
   const problems = [];
@@ -9384,15 +9417,15 @@ function isDescriptionTruncatedByComment(frontmatterBlock) {
   return fragments.some((fragment) => INLINE_COMMENT_MARKER.test(fragment));
 }
 function skillFileOf(skillsDir, name) {
-  return path4.join(skillsDir, name, SKILL_FILE);
+  return path5.join(skillsDir, name, SKILL_FILE);
 }
 function hasTruncatedDescription(skillFile) {
-  const frontmatter = fs4.readFileSync(skillFile, "utf8").match(FRONTMATTER_BLOCK);
+  const frontmatter = fs5.readFileSync(skillFile, "utf8").match(FRONTMATTER_BLOCK);
   return frontmatter !== null && isDescriptionTruncatedByComment(frontmatter[1]);
 }
 function findSkillDescriptionProblems(skillsDir) {
-  if (!fs4.existsSync(skillsDir)) return [];
-  return fs4.readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort().filter((name) => fs4.existsSync(skillFileOf(skillsDir, name)) && hasTruncatedDescription(skillFileOf(skillsDir, name))).map((name) => `${name}/${SKILL_FILE}: ${DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE}`);
+  if (!fs5.existsSync(skillsDir)) return [];
+  return fs5.readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort().filter((name) => fs5.existsSync(skillFileOf(skillsDir, name)) && hasTruncatedDescription(skillFileOf(skillsDir, name))).map((name) => `${name}/${SKILL_FILE}: ${DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE}`);
 }
 var CORE_LAYOUT_PATHS = /* @__PURE__ */ new Set([
   "roles/",
@@ -9423,23 +9456,23 @@ function toolchainTermsOf(binding) {
   return [binding.toolchain.package_manager, binding.toolchain.unit_test_runner];
 }
 function markdownFilesUnder(repoRoot, relativeDir) {
-  return markdownFilesIn(path4.join(repoRoot, relativeDir)).map((entry) => path4.posix.join(relativeDir, entry.path));
+  return markdownFilesIn(path5.join(repoRoot, relativeDir)).map((entry) => path5.posix.join(relativeDir, entry.path));
 }
 function coreLayout(repoRoot) {
-  const coreDir = path4.relative(repoRoot, coreDirOf(repoRoot)).split(path4.sep).join(PATH_SEPARATOR);
+  const coreDir = path5.relative(repoRoot, coreDirOf(repoRoot)).split(path5.sep).join(PATH_SEPARATOR);
   return {
-    skills: path4.posix.join(coreDir, "skills"),
-    roles: path4.posix.join(coreDir, "roles"),
-    providers: path4.posix.join(coreDir, "providers")
+    skills: path5.posix.join(coreDir, "skills"),
+    roles: path5.posix.join(coreDir, "roles"),
+    providers: path5.posix.join(coreDir, "providers")
   };
 }
 function providerFiles(repoRoot, providersDir) {
-  const dir = path4.join(repoRoot, providersDir);
-  if (!fs4.existsSync(dir)) return [];
-  return fs4.readdirSync(dir).filter((entry) => entry.endsWith(YAML_EXTENSION)).sort().map((entry) => path4.posix.join(providersDir, entry));
+  const dir = path5.join(repoRoot, providersDir);
+  if (!fs5.existsSync(dir)) return [];
+  return fs5.readdirSync(dir).filter((entry) => entry.endsWith(YAML_EXTENSION)).sort().map((entry) => path5.posix.join(providersDir, entry));
 }
 function genericTextFiles(repoRoot, layout) {
-  const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path4.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
+  const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path5.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
   return [...markdownFiles, ...providerFiles(repoRoot, layout.providers)];
 }
 function escapeRegExp2(text) {
@@ -9465,7 +9498,7 @@ function findGenericTextProblems(repoRoot, binding) {
   const toolchainMatchers = toolchainTermsOf(binding).map((term) => ({ kind: "toolchain", term, matches: wholeWordMatcher(term) }));
   return genericTextFiles(repoRoot, layout).flatMap((file) => {
     const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...projectMatchers, ...toolchainMatchers] : projectMatchers;
-    return fs4.readFileSync(path4.join(repoRoot, file), "utf8").split(/\r?\n/).flatMap(
+    return fs5.readFileSync(path5.join(repoRoot, file), "utf8").split(/\r?\n/).flatMap(
       (line, index) => matchers.filter(({ matches }) => matches(line)).map(({ kind, term }) => `${file}:${index + 1}: names ${kind} term "${term}"`)
     );
   });
@@ -9494,7 +9527,7 @@ function runChecks(repoRoot, { log = console.log, error = console.error } = {}) 
     return false;
   }
   log(`harness:check ok -> ${manifest.files.length} generated files match harness/ source`);
-  const descriptionProblems = [layout.skills, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path4.join(repoRoot, dir)));
+  const descriptionProblems = [layout.skills, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path5.join(repoRoot, dir)));
   if (descriptionProblems.length > 0) {
     error(`harness:check found skill descriptions YAML truncates under ${SKILLS_DIR}/:`);
     for (const problem of descriptionProblems) error(`  - ${problem}`);
@@ -9502,8 +9535,17 @@ function runChecks(repoRoot, { log = console.log, error = console.error } = {}) 
   }
   log(`harness:check ok -> no skill description under ${SKILLS_DIR}/ is truncated by " #"`);
   if (!checkGenericText(repoRoot, layout, { log, error })) return false;
-  const notice = linterExclusionNotice(repoRoot);
-  if (notice !== void 0) log(notice);
+  return checkSecuritySkill(repoRoot, { log, error });
+}
+function checkSecuritySkill(repoRoot, { log, error }) {
+  const { problems, notices } = findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot));
+  if (problems.length > 0) {
+    error("harness:check found environments whose security review lacks its skill:");
+    for (const problem of problems) error(`  - ${problem}`);
+    error(SECURITY_SKILL_FIX);
+    return false;
+  }
+  for (const notice of [linterExclusionNotice(repoRoot), ...notices].filter((line) => line !== void 0)) log(notice);
   return true;
 }
 function checkGenericText(repoRoot, layout, { log, error }) {

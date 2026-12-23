@@ -40,7 +40,7 @@ The binding holds every fact of the project that the generic flow reads. The bui
 | `hooks` | mapping (strict) | no | See [`hooks`](#hooks) |
 | `permissions` | mapping | no | See [`permissions`](#permissions) |
 | `harness` | mapping | no | `docs: {path, read_in_full}`: the docs of the built-in `harness` environment |
-| `role_skills` | mapping of list of string | no | Project skills per role, merged after the role's process skills (`developer` for the builder; `update` moves the old `implementer` and `test-writer` keys there) |
+| `role_skills` | mapping of list of string | no | Project skills per role, merged after the role's process skills (`developer` for the builder; `update` moves the old `implementer` and `test-writer` keys there). `reviewer-security` lists `security-review` when an environment has `security_review: true` |
 | `role_batch_skills` | mapping of mapping of list of string | no | Project skills per role and batch type (`deliverer.deliver`, `revert-planner.assess`, `developer.artifact`; `update` moves the old `implementer` and `test-writer` keys to `developer`, merging per batch type) |
 
 ## `environments[]`
@@ -60,7 +60,7 @@ Every key is required unless marked optional; an unknown key fails the build.
 | `checks` | list of string, optional | Extra verification commands of the environment (listed in the generated environment-checks table) |
 | `batch` | mapping | `green_batches`, `strategy`, `parallel` (strings): how the orchestrator splits the green phase |
 | `rules_app` | rank | `false` for no path rules, or the rank of `harness/rules/<id>.md` among the rendered rules |
-| `security_review` | boolean | Whether a diff here launches `reviewer-security` |
+| `security_review` | boolean | Whether a diff here launches `reviewer-security`. `true` needs the `security-review` skill, listed in `role_skills.reviewer-security` and in the environment's `skills`: `check` fails when neither lists it or `.agents/skills/security-review/SKILL.md` is missing, and prints a notice when only one does |
 | `domain_design_paths` | list of string | Paths whose design the domain skills govern |
 | `domain_design_skills` | list of string | Those skills |
 | `ui` | mapping, optional | `source` (string): the UI source folder, for environments with screens |

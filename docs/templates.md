@@ -1,6 +1,6 @@
 # Templates
 
-`update` copies [`templates/`](../templates) into `.agent-factory/core/templates/`. `/setup` (step d) offers them per environment and copies only what you accept. Nothing is installed without your answer. `templates/project/harness` is not one of them: it is the neutral binding `init` writes, and `/setup` never offers it.
+`update` copies [`templates/`](../templates) into `.agent-factory/core/templates/`. `/setup` (step d) offers the convention templates per environment and copies only what you accept. Nothing is installed without your answer. Two are not offered there: `security-review`, which `/setup` fills on question 8, and `templates/project/harness`, the neutral binding `init` writes, which `/setup` never offers.
 
 | Template | Ships | For |
 |---|---|---|
@@ -9,6 +9,7 @@
 | `ts-web` | `docs/architecture.md`, `docs/conventions.md`, `biome.json`, 13 GritQL rules | A TypeScript web app |
 | `ts-mobile` | `docs/architecture.md`, `docs/conventions.md`, `biome.json`, 11 GritQL rules | A TypeScript mobile app |
 | `ts-shared` | `docs/conventions.md`, `biome.json`, 4 GritQL rules | A shared TypeScript package |
+| `security-review` | `SKILL.md`, one section per category of the security checklist | The security review of any environment; `/setup` fills it from the code, you review it |
 
 Each TypeScript template also has `rule-tests/`, a failing and a passing sample per rule, which the package tests run and `/setup` never copies.
 

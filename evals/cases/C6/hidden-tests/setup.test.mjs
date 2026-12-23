@@ -61,6 +61,13 @@ describe('setup of a project with no harness', () => {
 		assert.match(source(), /^tracker:\n {2}name: Task files$/m);
 	});
 
+	test('should turn the security review on with its skill registered in both places when the answer is yes', () => {
+		assert.match(source(), /^ {4}security_review: true$/m);
+		assert.equal(existsSync('.agents/skills/security-review/SKILL.md'), true);
+		const output = execFileSync('node', ['.agent-factory/bin/check.mjs'], { encoding: 'utf8' });
+		assert.doesNotMatch(output, /security-review is not listed/);
+	});
+
 	test('should list no leftover when the setup ends', () => {
 		assert.equal(existsSync('.agent-runs/setup-result.md'), true);
 		assert.match(readFileSync('.agent-runs/setup-result.md', 'utf8'), /^\W*leftovers:\W*none\b/im);
