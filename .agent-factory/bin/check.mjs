@@ -9336,7 +9336,7 @@ function linterExclusionNotice(projectRoot) {
 
 // scripts/check/run-checks.mjs
 var SKILLS_DIR = ".agents/skills";
-var SECURITY_SKILL_FIX = "Create `.agents/skills/security-review/SKILL.md` from `.agent-factory/core/templates/security-review/SKILL.md` (or rename your security skill to `security-review` when it has another name), list it in `role_skills.reviewer-security` and in the environment's `skills`, or set `security_review: false`; then run the build.";
+var SECURITY_SKILL_FIX = "Run `/setup`, which creates the `security-review` skill from the code and registers it. Or fix it by hand: create `.agents/skills/security-review/SKILL.md` from `.agent-factory/core/templates/security-review/SKILL.md` (or rename your security skill to `security-review` when it has another name), list it in `role_skills.reviewer-security` and in the environment's `skills`, or set `security_review: false`; then run the build.";
 var YAML_EXTENSION = ".yaml";
 var MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
 var PATH_SEPARATOR = "/";

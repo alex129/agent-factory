@@ -81,7 +81,7 @@ Verifies, in order, and stops at the first group that fails:
 2. a fresh build in memory matches every committed generated file byte for byte (drift);
 3. no skill description is truncated by YAML (a plain scalar containing ` #`);
 4. no generic text (core roles, process skills, providers) names a project term of the binding (product, tracker, issue prefix, an environment or docs path; paths that are core folders or files, such as `bin/`, `docs/`, `roles/`, `skills/`, `hooks/`, `scripts/`, `providers/`, `templates/`, `roles.yaml`, `README.md`, `package.json`, `biome.json` and `tsconfig.json`, are not terms), and no core role names a toolchain term (package manager, unit test runner);
-5. every environment with `security_review: true` has the project skill `security-review`: `role_skills.reviewer-security` or the environment's `skills` lists it and `.agents/skills/security-review/SKILL.md` exists. The error names each environment and says how to fix it.
+5. every environment with `security_review: true` has the project skill `security-review`: `role_skills.reviewer-security` or the environment's `skills` lists it and `.agents/skills/security-review/SKILL.md` exists. The error names each environment and says how to fix it: run `/setup`, which creates the `security-review` skill from the code and registers it, or fix it by hand.
 
 When group 2 fails, it also prints the errors of group 5.
 

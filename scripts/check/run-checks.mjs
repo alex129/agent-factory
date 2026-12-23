@@ -18,7 +18,7 @@ import { findSecuritySkillFindings } from './security-skill.mjs';
 
 const SKILLS_DIR = '.agents/skills';
 const SECURITY_SKILL_FIX =
-	"Create `.agents/skills/security-review/SKILL.md` from `.agent-factory/core/templates/security-review/SKILL.md` (or rename your security skill to `security-review` when it has another name), list it in `role_skills.reviewer-security` and in the environment's `skills`, or set `security_review: false`; then run the build.";
+	"Run `/setup`, which creates the `security-review` skill from the code and registers it. Or fix it by hand: create `.agents/skills/security-review/SKILL.md` from `.agent-factory/core/templates/security-review/SKILL.md` (or rename your security skill to `security-review` when it has another name), list it in `role_skills.reviewer-security` and in the environment's `skills`, or set `security_review: false`; then run the build.";
 const YAML_EXTENSION = '.yaml';
 const MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
 const PATH_SEPARATOR = '/';
