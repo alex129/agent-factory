@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
@@ -503,7 +503,86 @@ describe('next: developer replies', () => {
 	});
 });
 
+const BLAST_SENTENCE =
+	'Blast radius (step 7.8): the consumers describe the code before this block, so a dependent it lists may already be changed by the diff.';
+
+const blastSectionOf = (run) => read(run.root, '.agent-runs/digest_none_backend.md').split('## Location knowledge (step 7.8)\n')[1] ?? '';
+
+function verifiedBlock({ arrange, created = [] }) {
+	const { run, launch } = startCycle();
+	commitRed(run);
+	write(run.root, PRODUCTION, 'export const total = 1;\n');
+	arrange(run);
+	submit(run, launch, cycleReport({ created: [PRODUCTION, ...created] }));
+	verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+	return { run, result: okNext(run) };
+}
+
 describe('next: verification and blast radius', () => {
+	test('should append the path and consumers of a changed file and not its content when the block is verified', () => {
+		const { run } = verified('PASS');
+
+		const section = blastSectionOf(run);
+
+		assert.ok(section.startsWith(`${BLAST_SENTENCE}\n`), section);
+		assert.ok(section.includes(`## file ${PRODUCTION}\n## consumers\n`), section);
+		assert.doesNotMatch(section, /export const total/);
+	});
+
+	test('should not list a changed file that git marks as generated', () => {
+		const directory = dirname(PRODUCTION);
+		const generated = [`${directory}/generated.ts`, `${directory}/bare.ts`];
+		const attributes = `${directory}/.gitattributes`;
+
+		const { run } = verifiedBlock({
+			created: [...generated, attributes],
+			arrange: (run) => {
+				write(run.root, attributes, 'generated.ts linguist-generated=true\nbare.ts linguist-generated\n');
+				for (const file of generated) write(run.root, file, 'export const built = 1;\n');
+			},
+		});
+
+		const section = blastSectionOf(run);
+		assert.ok(section.includes(PRODUCTION), section);
+		for (const file of generated) assert.ok(!section.includes(file), section);
+	});
+
+	test('should say the block changes no code when every changed file is generated', () => {
+		const { run } = verifiedBlock({
+			arrange: (run) => write(run.root, '.git/info/attributes', 'apps/** linguist-generated=true\n'),
+		});
+
+		assert.equal(blastSectionOf(run).trim(), `${BLAST_SENTENCE}\nN/A — the block changes no code`);
+	});
+
+	test('should list a deleted file as deleted and still ask for a decision when the block deletes one', () => {
+		const { run, result } = verifiedBlock({ arrange: (run) => rmSync(join(run.root, EXISTING)) });
+
+		assert.ok(blastSectionOf(run).includes(`${EXISTING}: deleted`), blastSectionOf(run));
+		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
+	});
+
+	test('should show the failure of ctx when it cannot read a changed file', () => {
+		const link = `${dirname(PRODUCTION)}/linked`;
+
+		const { run } = verifiedBlock({
+			created: [link],
+			arrange: (run) => symlinkSync('.', join(run.root, link)),
+		});
+
+		assert.ok(blastSectionOf(run).includes(`${link}: ctx failed: `), blastSectionOf(run));
+	});
+
+	test('should not append a second section when the digest already has one', () => {
+		const written = '## Location knowledge (step 7.8)\nalready written\n';
+
+		const { run } = verifiedBlock({
+			arrange: (run) => write(run.root, '.agent-runs/digest_none_backend.md', `## Intent\nbackend\n\n${written}`),
+		});
+
+		assert.equal(blastSectionOf(run), 'already written\n');
+	});
+
 	test('should append the consumers to the digest and launch the panel with no fragment when nothing is deleted and there is no graph', () => {
 		const { run, result } = verified('PASS');
 
