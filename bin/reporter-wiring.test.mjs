@@ -13,8 +13,11 @@ import {
 	PACKAGE_DIR,
 	runCli,
 } from '../scripts/fixture-project.mjs';
-import { check, init, main, update } from './agent-factory.mjs';
-import { createReporter } from './reporter.mjs';
+import { main } from './agent-factory.ts';
+import { check } from './generate.ts';
+import { init } from './init.ts';
+import { createReporter } from './reporter.ts';
+import { update } from './update.ts';
 
 after(disposeFixtureProjects);
 

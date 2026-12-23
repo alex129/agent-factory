@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { buildManifest, PROCESS_SKILLS, writeManifest } from './build.mjs';
-import { findGenericTextProblems, findSkillDescriptionProblems, projectTermsOf, toolchainTermsOf } from './check.mjs';
+import { findGenericTextProblems, findSkillDescriptionProblems, projectTermsOf, toolchainTermsOf } from './check/run-checks.mjs';
 import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import { loadProjectBinding } from './project-binding.mjs';
 

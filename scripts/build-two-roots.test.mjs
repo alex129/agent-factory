@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { build } from '../bin/agent-factory.mjs';
+import { build } from '../bin/generate.ts';
 import { assertNoSourceCollision, readBatchSkills, renderBatchSkillsTokens, sourceCollisions } from './build.mjs';
 import { createProject, disposeFixtureProjects } from './fixture-project.mjs';
 

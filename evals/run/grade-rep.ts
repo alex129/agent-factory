@@ -1,0 +1,95 @@
+import { cpSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadProjectBinding, resolveBindingReferences } from '../../scripts/project-binding.mjs';
+import { changedFilesIn, WITHOUT_OUTSIDE_CHANGES } from './diff.ts';
+import { readIfExists, readJsonFile } from './files.ts';
+import { git } from './git.ts';
+import { gradeProcess } from './grade-process.ts';
+import { gradeScope, gradeTraps } from './graders.ts';
+import { gradeHiddenTests, hiddenTestCounts } from './hidden-tests.ts';
+import { gradeMutation, runMutation } from './mutation.ts';
+import { readRunMetricsText, readRunRecords, runFileNames } from './records.ts';
+import { evalBase } from './repo.ts';
+import { kindOf } from './spec.ts';
+import type { Binding, CaseSpec, Mutate, MutationResult } from './types.ts';
+
+const MUTATION_PASS_SCORE = 90;
+
+function bindingOf(workdir: string): Binding | null {
+	try {
+		return resolveBindingReferences(loadProjectBinding(workdir)) as Binding;
+	} catch {
+		return null;
+	}
+}
+
+interface Change {
+	workdir: string;
+	initial: string;
+	final: string;
+}
+
+function changeOf({ workdir, initial, final }: Change) {
+	const changedFiles = changedFilesIn(git(workdir, ['diff', '--no-renames', '--name-status', initial, final]));
+	const diff = git(workdir, ['diff', '--no-renames', initial, final, ...WITHOUT_OUTSIDE_CHANGES]);
+	return { changedFiles, diff };
+}
+
+function runHiddenTests(workdir: string, caseDir: string, { spec, isSetup }: { spec: CaseSpec; isSetup: boolean }) {
+	cpSync(join(caseDir, 'hidden-tests'), join(workdir, 'hidden-tests'), { recursive: true });
+	const pass = gradeHiddenTests({ workdir, command: spec.grade }).pass;
+	const counts = isSetup ? undefined : hiddenTestCounts(workdir);
+	rmSync(join(workdir, 'hidden-tests'), { recursive: true, force: true });
+	return { pass, counts };
+}
+
+function mutationPasses(mutation: MutationResult) {
+	const { error, score } = mutation;
+	return error === undefined && (score === null || (score ?? 0) >= MUTATION_PASS_SCORE);
+}
+
+function hasEnded(workdir: string, isSetup: boolean, recordedEnd: boolean) {
+	if (!isSetup) return recordedEnd;
+	const setupResult = readIfExists(join(workdir, '.agent-runs/setup-result.md'));
+	return setupResult !== undefined && !/missing answer|stopped:/.test(setupResult);
+}
+
+interface Repetition {
+	caseId: string;
+	caseDir: string;
+	workdir: string;
+	mutate?: Mutate;
+}
+
+export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }: Repetition) {
+	const spec: CaseSpec = readJsonFile(join(caseDir, 'case.json'));
+	const { base: initial, head: final } = evalBase(workdir);
+	const records = readRunRecords(workdir);
+	const { changedFiles, diff } = changeOf({ workdir, initial, final });
+	const binding = bindingOf(workdir);
+	const isSetup = kindOf(spec, caseId) === 'setup';
+	const hidden = runHiddenTests(workdir, caseDir, { spec, isSetup });
+	const processResult = isSetup ? null : gradeProcess({ workdir, final, spec, binding });
+	const graders: Record<string, boolean> =
+		processResult === null
+			? { hiddenTests: hidden.pass }
+			: { hiddenTests: hidden.pass, scope: gradeScope(changedFiles, spec.allowedPaths).pass, process: processResult.pass };
+	const trapContext = { diff, changedFiles, metricsText: readRunMetricsText(workdir), runFiles: runFileNames(workdir) };
+	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, trapContext).pass;
+	const mutation = isSetup ? undefined : gradeMutation({ workdir, initial, final, spec, binding, mutate });
+	if (mutation !== undefined) graders.mutation = mutationPasses(mutation);
+	const state = hasEnded(workdir, isSetup, records.ended) ? 'complete' : 'incomplete';
+
+	return {
+		caseId,
+		pass: state === 'complete' && Object.values(graders).every(Boolean),
+		state,
+		timedOut: false,
+		graders,
+		...(isSetup ? {} : { process: processResult, hiddenTestCounts: hidden.counts, mutation }),
+		...records,
+		changedFiles,
+		initial,
+		final,
+	};
+}

@@ -35,7 +35,7 @@ import {
 	PROCESS_SKILLS,
 	PROJECT_BLOCK_RENDERERS,
 } from './build.mjs';
-import { bundleEntryPoints } from './bundle.mjs';
+import { bundleEntryPoints } from './bundle.ts';
 import { createProjectWithoutCore, FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
 import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
@@ -195,7 +195,7 @@ function createSandboxProject() {
 	cpSync(PACKAGE_DIR, join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
 	symlinkSync(join(PACKAGE_DIR, 'node_modules'), join(root, 'agent-factory', 'node_modules'), 'dir');
 	spawnSync('git', ['init', '--quiet'], { cwd: root });
-	const updated = spawnSync(process.execPath, [join(root, 'agent-factory', 'bin', 'agent-factory.mjs'), 'update', '--from', 'agent-factory'], {
+	const updated = spawnSync(process.execPath, [join(root, 'agent-factory', 'bin', 'agent-factory.ts'), 'update', '--from', 'agent-factory'], {
 		cwd: root,
 		encoding: 'utf8',
 	});

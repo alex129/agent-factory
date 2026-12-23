@@ -39,6 +39,10 @@
 			},
 			"nursery": {
 				"noExcessiveNestedCallbacks": "error"
+			},
+			"suspicious": {
+				"noExplicitAny": "error",
+				"noTsIgnore": "error"
 			}
 		}
 	},

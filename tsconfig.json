@@ -1,0 +1,26 @@
+{
+	"compilerOptions": {
+		"strict": true,
+		"noEmit": true,
+		"erasableSyntaxOnly": true,
+		"verbatimModuleSyntax": true,
+		"allowImportingTsExtensions": true,
+		"module": "nodenext",
+		"moduleResolution": "nodenext",
+		"allowJs": true,
+		"types": ["node"],
+		"skipLibCheck": true
+	},
+	"include": ["bin", "scripts", "hooks", "evals/run.ts", "evals/run"],
+	"exclude": [
+		"**/*.test.mjs",
+		"evals/fixture",
+		"evals/seeds",
+		"evals/cases",
+		"evals/upgrade-fixture",
+		"evals/upgrade-root-fixture",
+		"templates",
+		".agent-factory",
+		"dist"
+	]
+}

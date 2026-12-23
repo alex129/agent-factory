@@ -12,7 +12,7 @@ const FIXTURE = join(CHECKOUT, 'evals', 'upgrade-fixture');
 const ROOT_FIXTURE = join(CHECKOUT, 'evals', 'upgrade-root-fixture');
 const UPGRADE_TAG_PATTERN = 'v*';
 const NO_INIT_TAG = 'v1.0.0';
-const CLI = join(CHECKOUT, 'bin', 'agent-factory.mjs');
+const CLI = join(CHECKOUT, 'bin', 'agent-factory.ts');
 
 const root = mkdtempSync(join(tmpdir(), 'upgrade-test-'));
 let counter = 0;
@@ -30,21 +30,19 @@ function freshDir(name) {
 	return dir;
 }
 
-// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
-function step(label, tag, cwd, command, args) {
+function step(label, tag, cwd, [command, ...args]) {
 	const result = run(command, args, cwd);
 	assert.equal(result.status, 0, `upgrade from ${tag} failed at step ${label}\n${result.stdout}\n${result.stderr}`);
 }
 
-// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
-function cli(label, tag, cwd, cliPath, args) {
-	step(label, tag, cwd, process.execPath, [cliPath, ...args]);
+function cli(label, tag, cwd, [cliPath, ...args]) {
+	step(label, tag, cwd, [process.execPath, cliPath, ...args]);
 }
 
 function fixtureCopy(name, fixture = FIXTURE) {
 	const dir = freshDir(name);
 	cpSync(fixture, dir, { recursive: true });
-	step('git-init', 'fixture', dir, 'git', ['init', '-q']);
+	step('git-init', 'fixture', dir, ['git', 'init', '-q']);
 	return dir;
 }
 
@@ -56,6 +54,11 @@ function extractTag(tag) {
 	assert.equal(extract.status, 0, `tar extract ${tag} failed\n${extract.stderr}`);
 	symlinkSync(join(CHECKOUT, 'node_modules'), join(dir, 'node_modules'));
 	return dir;
+}
+
+function tagCli(tagDir) {
+	const script = join(tagDir, 'bin', 'agent-factory.mjs');
+	return existsSync(script) ? script : join(tagDir, 'bin', 'agent-factory.ts');
 }
 
 const tagDirs = new Map();
@@ -74,7 +77,7 @@ function oldInstall(tag, fixture = FIXTURE) {
 	if (!oldInstalls.has(key)) {
 		const tagDir = tagDirOf(tag);
 		const project = fixtureCopy(`old-${tag}`, fixture);
-		cli('old-init', tag, project, join(tagDir, 'bin', 'agent-factory.mjs'), ['init', '--from', tagDir]);
+		cli('old-init', tag, project, [tagCli(tagDir), 'init', '--from', tagDir]);
 		oldInstalls.set(key, project);
 	}
 	return oldInstalls.get(key);
@@ -126,9 +129,9 @@ function upgrade(tag, mode, fixture = FIXTURE) {
 	const target = freshDir(`${mode}-${tag}`);
 	cpSync(oldInstall(tag, fixture), target, { recursive: true });
 	if (mode === 'update') setReadyToMerge(target);
-	cli(mode, tag, target, CLI, [mode, '--from', CHECKOUT]);
-	cli('build', tag, target, CLI, ['build']);
-	cli('check', tag, target, CLI, ['check']);
+	cli(mode, tag, target, [CLI, mode, '--from', CHECKOUT]);
+	cli('build', tag, target, [CLI, 'build']);
+	cli('check', tag, target, [CLI, 'check']);
 	const setAside = existsSync(join(target, '.agent-factory', 'previous', 'harness'));
 	assert.equal(setAside, mode === 'init', `${mode} from ${tag} ${setAside ? 'set' : 'did not set'} the harness aside`);
 	if (mode === 'update') {
@@ -172,12 +175,12 @@ for (const tag of setupLikeCandidates(tags)) {
 	test(`should update a multi-environment project written by ${tag} to the current core when it ran /setup`, () => {
 		const tagDir = tagDirOf(tag);
 		const project = fixtureCopy(`setup-${tag}`, join(tagDir, 'evals', 'fixture'));
-		cli('old-update', tag, project, join(tagDir, 'bin', 'agent-factory.mjs'), ['update', '--from', tagDir]);
+		cli('old-update', tag, project, [tagCli(tagDir), 'update', '--from', tagDir]);
 		setReadyToMerge(project);
 		const chosen = readBinding(project);
-		cli('update', tag, project, CLI, ['update', '--from', CHECKOUT]);
-		cli('build', tag, project, CLI, ['build']);
-		cli('check', tag, project, CLI, ['check']);
+		cli('update', tag, project, [CLI, 'update', '--from', CHECKOUT]);
+		cli('build', tag, project, [CLI, 'build']);
+		cli('check', tag, project, [CLI, 'check']);
 		const updated = readBinding(project);
 		assert.equal(updated.reports.texts.ready_to_merge, USER_READY_TO_MERGE);
 		for (const section of ['product', 'tracker']) {
@@ -198,9 +201,9 @@ for (const tag of setupLikeCandidates(tags)) {
 
 test('should install fresh when running init on the fixture', () => {
 	const project = fixtureCopy('fresh');
-	cli('init', 'fresh', project, CLI, ['init', '--from', CHECKOUT]);
-	cli('build', 'fresh', project, CLI, ['build']);
-	cli('check', 'fresh', project, CLI, ['check']);
+	cli('init', 'fresh', project, [CLI, 'init', '--from', CHECKOUT]);
+	cli('build', 'fresh', project, [CLI, 'build']);
+	cli('check', 'fresh', project, [CLI, 'check']);
 });
 
 test('should migrate, validate and build when the binding has a graph section without unpack', () => {
@@ -217,7 +220,7 @@ test('should migrate, validate and build when the binding has a graph section wi
 	mkdirSync(join(project, 'harness'), { recursive: true });
 	writeFileSync(join(project, 'harness', 'project.yaml'), stringifyYaml(binding));
 	cpSync(join(CHECKOUT, 'templates', 'project', 'harness', 'instructions.md'), join(project, 'harness', 'instructions.md'));
-	cli('update', 'graph-without-unpack', project, CLI, ['update', '--from', CHECKOUT]);
+	cli('update', 'graph-without-unpack', project, [CLI, 'update', '--from', CHECKOUT]);
 	const kept = parseYaml(readFileSync(join(project, 'harness', 'project.yaml'), 'utf8'));
 	assert.equal(kept.graph.unpack, undefined);
 	assert.deepEqual(kept.graph, {
@@ -227,13 +230,13 @@ test('should migrate, validate and build when the binding has a graph section wi
 	assert.equal(kept.graph.branch, undefined);
 	assert.equal(kept.graph.local, undefined);
 	assert.ok(!existsSync(join(project, '.agent-factory', 'previous', 'harness')));
-	cli('build', 'graph-without-unpack', project, CLI, ['build']);
-	cli('check', 'graph-without-unpack', project, CLI, ['check']);
+	cli('build', 'graph-without-unpack', project, [CLI, 'build']);
+	cli('check', 'graph-without-unpack', project, [CLI, 'check']);
 });
 
 test('should install fresh when running init on the single root environment project', () => {
 	const project = fixtureCopy('fresh-root', ROOT_FIXTURE);
-	cli('init', 'fresh-root', project, CLI, ['init', '--from', CHECKOUT]);
-	cli('build', 'fresh-root', project, CLI, ['build']);
-	cli('check', 'fresh-root', project, CLI, ['check']);
+	cli('init', 'fresh-root', project, [CLI, 'init', '--from', CHECKOUT]);
+	cli('build', 'fresh-root', project, [CLI, 'build']);
+	cli('check', 'fresh-root', project, [CLI, 'check']);
 });

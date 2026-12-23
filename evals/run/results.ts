@@ -1,0 +1,66 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { estimateCost, parseRunMetrics, RunMetricsError } from '../../scripts/run-metrics.mjs';
+import { aggregateCase } from './aggregate.ts';
+import { caseSpec } from './cases.ts';
+import { readJsonFile } from './files.ts';
+import { readPrices } from './prices.ts';
+import type { Aggregates, MetricsBlock, Prices, RepResult } from './types.ts';
+
+export interface Selection {
+	reps: number;
+	model: string;
+}
+
+export function storedReps(resultsDir: string, caseId: string, { reps, model }: Selection) {
+	const caseDir = join(resultsDir, caseId);
+	if (!existsSync(caseDir)) return [];
+	return readdirSync(caseDir)
+		.filter((name) => Number(name.replace('rep-', '')) <= reps && existsSync(join(caseDir, name, 'result.json')))
+		.map((name) => ({ dir: join(caseDir, name), result: readJsonFile(join(caseDir, name, 'result.json')) as RepResult }))
+		.filter(({ result }) => (result.model ?? model) === model);
+}
+
+function readBlock(file: string) {
+	try {
+		return parseRunMetrics(readFileSync(file, 'utf8'));
+	} catch (error) {
+		if (error instanceof RunMetricsError) return null;
+		throw error;
+	}
+}
+
+function isMeasured(block: MetricsBlock, prices: Prices) {
+	const { tokens } = block;
+	return tokens !== undefined && Array.isArray(tokens.byRoleModel) && tokens.unmeasuredReason === null && estimateCost(tokens, prices) !== null;
+}
+
+function measuredBlock(repDir: string, prices: Prices): MetricsBlock | null {
+	const file = join(repDir, 'metrics.md');
+	if (!existsSync(file)) return null;
+	const block = readBlock(file);
+	return block === null || !isMeasured(block, prices) ? null : block;
+}
+
+export function storedBlocks(resultsDir: string, caseIds: string[], selection: Selection) {
+	const prices = readPrices();
+	return caseIds.flatMap((id) => storedReps(resultsDir, id, selection).map(({ dir }) => measuredBlock(dir, prices)));
+}
+
+export function aggregateRun(resultsDir: string, caseIds: string[], selection: Selection) {
+	const aggregates: Aggregates = {};
+	const prices = readPrices();
+	for (const id of caseIds) {
+		const stored = storedReps(resultsDir, id, selection);
+		if (stored.length === 0) continue;
+		const costs = stored.map(({ dir }) => {
+			const block = measuredBlock(dir, prices);
+			return block === null ? null : estimateCost(block.tokens, prices);
+		});
+		aggregates[id] = aggregateCase(
+			stored.map(({ result }) => result),
+			{ spec: caseSpec(id), costs },
+		);
+	}
+	return aggregates;
+}

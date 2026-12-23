@@ -4,7 +4,7 @@ Thanks for helping improve Agent Factory. This guide covers the local setup, the
 
 ## Local setup
 
-Requirements: Node `>=22`, pnpm (the version pinned in `package.json` › `packageManager`, for instance through Corepack), git, bash and `jq`.
+Requirements: Node `>=22.18` (it runs the TypeScript sources directly; the package's `engines` stays `>=22`, because projects run only bundles), pnpm (the version pinned in `package.json` › `packageManager`, for instance through Corepack), git, bash and `jq`.
 
 ```bash
 git clone https://github.com/alex129/agent-factory.git
@@ -35,9 +35,10 @@ pnpm install --frozen-lockfile
 3. Refresh the self-consumed copy and the generated outputs, and commit them with the change:
 
    ```bash
-   node bin/agent-factory.mjs update --from .
+   node bin/agent-factory.ts update --from .
    node .agent-factory/bin/build.mjs
    node .agent-factory/bin/check.mjs
+   pnpm build:scripts
    ```
 
    `pnpm test` fails when this step is skipped.
@@ -61,9 +62,13 @@ The README is copied into every project as `.agent-factory/core/README.md`, and 
 - One module per responsibility.
 - Keep the logic that decides separate from the code that reads or writes files, runs git or starts processes.
 - A name says what a function returns or does.
-- Split a function or file that hits a size or complexity rule; never suppress the rule. The suppressions marked `pre-existing` are the only ones allowed, and the refactor issue removes them.
+- Split a function or file that hits a size or complexity rule; never suppress the rule. The suppressions marked `pre-existing` are the only ones allowed, and the refactor issue removes them. `bin/` and `evals/` have none, and `scripts/no-suppressions.test.mjs` fails on a suppression there.
+- The sources of the CLI, the evals runner and the bundling scripts are TypeScript (`.ts`); tests stay `*.test.mjs` and import them with the `.ts` extension.
+- Node runs the sources by stripping their types, so use no TypeScript-only syntax that needs a transform (`enum`, `namespace`, parameter properties); `erasableSyntaxOnly` in `tsconfig.json` rejects it. `any` and `@ts-ignore` are errors.
+- Only an entry file runs code on import, behind `import.meta.url === pathToFileURL(process.argv[1]).href` (the CLI resolves the symlink of `process.argv[1]` first), and no module imports an entry file: every module inlined in a bundle shares its `import.meta.url`.
+- A module of `bin/` that derives a path from `import.meta.url` stays directly in `bin/`, one level below the package root like the bundle `dist/agent-factory.mjs`.
 
-`pnpm test` starts with `biome ci .`, which enforces the size and complexity rules set in `biome.json`.
+`pnpm test` starts with `biome ci .`, which enforces the size and complexity rules set in `biome.json`, then type-checks with `tsc -p .`, then runs the tests.
 
 ## Commit messages
 

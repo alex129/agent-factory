@@ -13,7 +13,7 @@ This guide installs Agent Factory into an existing repository and takes it to a 
 | Read access to `alex129/agent-factory` | `npx github:alex129/agent-factory` fetches the package from GitHub |
 | A tracker and a forge reachable by the agents | The binding names the tools that read and move issues and the forge CLI (for instance `gh`) the delivery uses |
 
-The project itself needs no dependency for the harness: the scripts are bundled with their dependencies and ship prebuilt in `dist/`, built at release.
+The project itself needs no dependency for the harness: the scripts are bundled with their dependencies and ship prebuilt in `dist/bin/`, built at release.
 
 ## 2. Install the core
 
