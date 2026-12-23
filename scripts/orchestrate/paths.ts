@@ -1,0 +1,16 @@
+import { RUNS } from '../run-state/record.ts';
+
+export const PLAN = `${RUNS}/plan_none.md`;
+export const SUMMARY = `${RUNS}/summary_none.md`;
+export const RESULT = `${RUNS}/result_none.md`;
+export const ENGINE = 'node .agent-factory/bin/orchestrate.mjs';
+
+export const launchFile = (name: string) => `${RUNS}/launch_${name}.md`;
+
+export const answerFile = (name: string) => `${RUNS}/answer_${name}.md`;
+
+export const lockFile = (env: string) => `${RUNS}/red-lock_${env}.md`;
+
+export const digestOf = (change: string, env: string) => `${RUNS}/digest_${change}_${env}.md`;
+
+export const designIndex = (change: string) => `${RUNS}/design_${change}/index.md`;

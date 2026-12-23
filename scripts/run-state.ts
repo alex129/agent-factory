@@ -1,11 +1,15 @@
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { main } from './run-state/main.ts';
 
-export type CommandContext = { cwd: string; now: () => Date; input?: string };
-
-export function main(_argv: string[], _context: CommandContext): { code: number; stdout: string; stderr: string } {
-	throw new Error('not implemented: main');
-}
+export { main };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	main(process.argv.slice(2), { cwd: process.cwd(), now: () => new Date() });
+	const args = process.argv.slice(2);
+	const input = args[0] === 'entry' ? readFileSync(0, 'utf8') : '';
+	const { code, stdout, stderr } = main(args, { cwd: repositoryRoot(process.cwd()), now: () => new Date(), input });
+	if (stdout) process.stdout.write(stdout);
+	if (stderr) process.stderr.write(stderr);
+	process.exitCode = code;
 }
