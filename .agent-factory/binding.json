@@ -3,6 +3,7 @@
 		"sources": [
 			"CONTRIBUTING.md",
 			"biome.json",
+			"tsconfig.json",
 			".agents/skills/"
 		],
 		"generated": [
@@ -43,7 +44,9 @@
 				"pnpm-lock.yaml",
 				"pnpm-workspace.yaml",
 				"roles.yaml",
-				".releaserc.json"
+				".releaserc.json",
+				"biome.json",
+				"tsconfig.json"
 			],
 			"unit_projects": [],
 			"checks": [
