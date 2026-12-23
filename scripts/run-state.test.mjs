@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -1167,7 +1167,12 @@ function expectedTree(root) {
 	const directory = realpathSync(mkdtempSync(join(tmpdir(), 'run-state-index-')));
 	roots.push(directory);
 	const index = join(directory, 'index');
-	if (existsSync(join(root, '.git', 'index'))) copyFileSync(join(root, '.git', 'index'), index);
+	const source = join(root, '.git', 'index');
+	if (existsSync(source)) {
+		const seconds = Number(statSync(source, { bigint: true }).mtimeMs / 1000n);
+		copyFileSync(source, index);
+		utimesSync(index, seconds, seconds);
+	}
 	const env = { ...process.env, GIT_INDEX_FILE: index };
 	const added = spawnSync('git', ['add', '-A'], { cwd: root, env, encoding: 'utf8' });
 	assert.equal(added.status, 0, added.stderr);
@@ -1288,6 +1293,26 @@ describe('verify op', () => {
 		assert.notEqual(edited, first, 'an edit changes the tree');
 		assert.notEqual(added, edited, 'an untracked file changes the tree');
 		assert.equal(added, expectedTree(root));
+	});
+
+	test('should change the tree when an edit keeps the size and the timestamp of the file', () => {
+		const root = verified();
+		const tracked = join(root, 'tracked.txt');
+		const past = Date.UTC(2020, 0, 1) / 1000;
+		gitOut(root, 'config', 'core.trustctime', 'false');
+		writeFileSync(tracked, 'one\n');
+		utimesSync(tracked, past, past);
+		gitOut(root, 'add', 'tracked.txt');
+		utimesSync(join(root, '.git', 'index'), past + 0.9996, past + 0.9996);
+
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		writeFileSync(tracked, 'two\n');
+		utimesSync(tracked, past, past);
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+
+		const [first, edited] = verifyLines(root).map(treeOfLine);
+		assert.notEqual(edited, first, 'an edit changes the tree');
+		assert.equal(edited, expectedTree(root));
 	});
 
 	test('should keep the tree when a file is written under .agent-runs/', () => {

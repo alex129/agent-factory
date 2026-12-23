@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
@@ -263,7 +263,10 @@ function cycleDone(options) {
 function worktreeTree(run) {
 	const directory = createTempDir('af-index');
 	const index = join(directory, 'index');
-	copyFileSync(resolve(run.root, git(run.root, 'rev-parse', '--git-path', 'index')), index);
+	const source = resolve(run.root, git(run.root, 'rev-parse', '--git-path', 'index'));
+	const seconds = Number(statSync(source, { bigint: true }).mtimeMs / 1000n);
+	copyFileSync(source, index);
+	utimesSync(index, seconds, seconds);
 	const env = { ...process.env, GIT_INDEX_FILE: index };
 	const withIndex = (...args) => spawnSync('git', args, { cwd: run.root, env, encoding: 'utf8' }).stdout.trim();
 	withIndex('add', '-A');
