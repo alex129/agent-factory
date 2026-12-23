@@ -213,14 +213,17 @@ function init(args, { cwd, now }) {
 }
 
 // scripts/run-state/tree.ts
-import { copyFileSync, existsSync as existsSync2, mkdtempSync, rmSync as rmSync2 } from "node:fs";
+import { copyFileSync, existsSync as existsSync2, mkdtempSync, rmSync as rmSync2, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join4, resolve as resolve3 } from "node:path";
 function copyIndex(cwd, index) {
   const source = git(cwd, ["rev-parse", "--git-path", "index"]);
   if (source.status !== 0) return;
   const file = resolve3(cwd, source.stdout.trim());
-  if (existsSync2(file)) copyFileSync(file, index);
+  if (!existsSync2(file)) return;
+  const seconds = Number(statSync(file, { bigint: true }).mtimeMs / 1000n);
+  copyFileSync(file, index);
+  utimesSync(index, seconds, seconds);
 }
 function worktreeTree(cwd) {
   const directory = mkdtempSync(join4(tmpdir(), "run-state-index-"));
