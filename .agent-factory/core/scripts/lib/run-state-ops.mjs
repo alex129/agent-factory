@@ -35,6 +35,8 @@ const metricsPath = (cwd) => join(cwd, '.agent-runs', 'metrics_none.md');
 
 const entryPath = (cwd, id) => join(cwd, '.agent-runs', `entry_${id}.md`);
 
+const repositoryPath = (root, path) => relative(root, resolve(root, path)).split(sep).join('/');
+
 function stamp(now) {
 	return `${now().toISOString().slice(0, 19)}Z`;
 }
@@ -65,7 +67,7 @@ export function endRule(metricsText, reason) {
 		return null;
 	}
 	if (reason !== 'early') return `end ${reason} needs a "round N first|fix end" line in metrics_none.md: run the review panel first`;
-	if (!/^implement start /m.test(metricsText)) return null;
+	if (!/^implement start /m.test(metricsText) || /^failed /m.test(metricsText)) return null;
 	if (latestCounter(metricsText, 'verificationFailures') >= EARLY_FAILURES_MIN) return null;
 	return 'end early after implement start needs verificationFailures of 2 or a "round N first|fix end" line in metrics_none.md';
 }
@@ -85,14 +87,6 @@ function headSha(cwd) {
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function opLines(op, text, { now, cwd }) {
 	if (op === 'ci-handback') return [`ci handback ${stamp(now)}`];
-	const register = op.match(/^(decision|followup|doubt):(\w+)$/);
-	if (register) {
-		const [, kind, id] = register;
-		if (!new RegExp(`^${ENTRY_PREFIXES[kind]}\\d+$`).test(id)) throw new Refusal(`id "${id}" in op "${op}" must start with ${ENTRY_PREFIXES[kind]}`);
-		if (!existsSync(entryPath(cwd, id))) throw new Refusal(`entry file .agent-runs/entry_${id}.md is missing: write it before op "${op}"`);
-		if (registeredIds(text).includes(id)) throw new Refusal(`id "${id}" in op "${op}" is already registered`);
-		return [`${kind} ${id}`];
-	}
 	const close = op.match(/^close:(\w+):(\w+)$/);
 	if (close) {
 		const [, id, reason] = close;
@@ -105,6 +99,8 @@ function opLines(op, text, { now, cwd }) {
 	if (launch) return [`launch ${launch[1]} ${launch[2]}`];
 	const acceptance = op.match(/^accept:([\w-]+)$/);
 	if (acceptance) return [`accept ${acceptance[1]}`];
+	const failure = op.match(/^failed:([\w-]+)$/);
+	if (failure) return [`failed ${failure[1]}`];
 	const batch = op.match(/^batch:([\w-]*)$/);
 	if (batch) {
 		if (!BATCH_PHASES.includes(batch[1])) throw new Refusal(`unknown batch phase "${batch[1]}" in op "${op}"`);
@@ -260,7 +256,7 @@ export function verifyAccept(args, { cwd }) {
 	const version = readMetrics(cwd).match(/^harnessVersion (\S+)\s*$/m)?.[1];
 	if (version === undefined) throw new Refusal('the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block');
 	const root = realpathSync(cwd);
-	const target = relative(root, resolve(root, file)).split(sep).join('/');
+	const target = repositoryPath(root, file);
 	if (target === '' || target === '..' || target.startsWith('../') || isAbsolute(target)) {
 		throw new Refusal(`${file} is outside the repository: only a file of the repository can be accepted`);
 	}
@@ -290,7 +286,7 @@ function verificationRule(text, cwd) {
 }
 
 function runFile(cwd, path, label) {
-	const file = relative(cwd, resolve(cwd, path)).split(sep).join('/');
+	const file = repositoryPath(cwd, path);
 	if (!file.startsWith('.agent-runs/') || !file.endsWith('.md') || !existsSync(join(cwd, file))) {
 		throw new Refusal(`${label} "${path}" is not an existing .md file under .agent-runs/`);
 	}
@@ -314,8 +310,47 @@ export function reply(args, { cwd }) {
 	return { code: 0, stdout: '', stderr: '' };
 }
 
+export function entry(args, { cwd, input }) {
+	const [kind] = args;
+	if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind) || !input?.trim()) {
+		throw new Refusal('entry needs <decision|followup|doubt> and the text on stdin');
+	}
+	const prefix = ENTRY_PREFIXES[kind];
+	mkdirSync(join(cwd, '.agent-runs'), { recursive: true });
+	const files = readdirSync(join(cwd, '.agent-runs')).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
+	const numbers = [...registeredIds(readMetrics(cwd)), ...files]
+		.filter((id) => id?.startsWith(prefix) && /^\d+$/.test(id.slice(1)))
+		.map((id) => Number(id.slice(1)));
+	const id = `${prefix}${Math.max(0, ...numbers) + 1}`;
+	writeFileSync(entryPath(cwd, id), `${input.replace(/\n+$/, '')}\n`);
+	appendMetrics(cwd, `${kind} ${id}`);
+	return { code: 0, stdout: `${id}\n`, stderr: '' };
+}
+
+function unrecordedReply(cwd, launchName, report, word) {
+	const launch = readFileSync(join(cwd, '.agent-runs', `launch_${launchName}.md`), 'utf8');
+	const declared = launch.match(/^Reply: .* reply (\S+) <word> --record (\S+)$/m);
+	if (declared?.[1] !== report) return null;
+	const record = declared[2];
+	const lines = existsSync(join(cwd, record)) ? readFileSync(join(cwd, record), 'utf8').split('\n') : [];
+	const launched = lines.findLastIndex((line) => line.startsWith(`launch ${launchName} `));
+	if (lines.slice(launched + 1).includes(`reply ${report} ${word}`)) return null;
+	return `${record} holds no \`reply ${report} ${word}\` after the last launch of ${launchName}: run the \`Reply:\` command of .agent-runs/launch_${launchName}.md`;
+}
+
+export function checkReply(args, { cwd }) {
+	const [path, word] = args;
+	if (args.length !== 2) throw new Refusal('check-reply needs <report path> <word>');
+	const report = repositoryPath(cwd, path);
+	const directory = join(cwd, '.agent-runs');
+	const names = existsSync(directory) ? readdirSync(directory).map((name) => name.match(/^launch_(.+)\.md$/)?.[1]) : [];
+	const reasons = names.filter(Boolean).map((name) => unrecordedReply(cwd, name, report, word));
+	const reason = reasons.find(Boolean);
+	return reason ? { code: 2, stdout: '', stderr: `${reason}\n` } : { code: 0, stdout: '', stderr: '' };
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
-export function main(argv, { cwd, now }) {
+export function main(argv, { cwd, now, input }) {
 	const result = (code, stderr = '') => ({ code, stdout: '', stderr: stderr && `${stderr}\n` });
 	try {
 		if (argv.length === 0) throw new Refusal('no op given');
@@ -333,6 +368,8 @@ export function main(argv, { cwd, now }) {
 			return reason ? result(2, reason) : result(0);
 		}
 		if (argv[0] === 'reply') return reply(argv.slice(1), { cwd });
+		if (argv[0] === 'entry') return entry(argv.slice(1), { cwd, input });
+		if (argv[0] === 'check-reply') return checkReply(argv.slice(1), { cwd });
 		if (argv[0] === 'verify') return verify(argv.slice(1), { cwd });
 		if (argv[0] === 'verify-accept') return verifyAccept(argv.slice(1), { cwd });
 		const text = readMetrics(cwd);

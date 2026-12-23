@@ -7014,3 +7014,84 @@ test('the claude build throws when global_stop_hooks names a hook with no script
 		rmSync(root, { recursive: true, force: true });
 	}
 });
+
+function launchedProject(recordLines) {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), 'require-report-')));
+	const report = '.agent-runs/dev.md';
+	const subfolder = join(root, 'apps', 'api');
+	mkdirSync(join(root, '.agent-runs'), { recursive: true });
+	mkdirSync(join(root, '.agent-factory', 'bin'), { recursive: true });
+	mkdirSync(subfolder, { recursive: true });
+	copyFileSync(bundledRunStatePath(), join(root, '.agent-factory', 'bin', 'run-state.mjs'));
+	gitIn(root, 'init', '-q');
+	writeFileSync(join(root, report), 'Status: done\n');
+	if (recordLines !== null) {
+		writeFileSync(join(root, '.agent-runs', 'record.md'), `${recordLines.join('\n')}\n`);
+		writeFileSync(
+			join(root, '.agent-runs', 'launch_cycle.md'),
+			`cycle\nReply: node .agent-factory/bin/run-state.mjs reply ${report} <word> --record .agent-runs/record.md\n`,
+		);
+	}
+	return { root, subfolder, report };
+}
+
+test('require-report refuses a hand-back whose launch record holds no reply, from the root and from a subfolder', () => {
+	const { root, subfolder, report } = launchedProject(['launch cycle 1']);
+	try {
+		for (const cwd of [root, subfolder]) {
+			const { code, stderr } = runHook('require-report.sh', handbackPayload(cwd, `done -> ${report}`));
+
+			assert.equal(code, BLOCK, `${cwd}: ${stderr}`);
+			assert.match(stderr, /holds no `reply /, cwd);
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('require-report accepts a hand-back with its recorded reply or with no launch file, from a subfolder too', () => {
+	for (const lines of [['launch cycle 1', 'reply .agent-runs/dev.md done'], null]) {
+		const { root, subfolder, report } = launchedProject(lines);
+		try {
+			for (const cwd of [root, subfolder]) {
+				const { code, stderr } = runHook('require-report.sh', handbackPayload(cwd, `done -> ${report}`));
+
+				assert.equal(code, ALLOW, `${cwd}: ${stderr}`);
+			}
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	}
+});
+
+test('require-end lets end early through after implement start when the record has a failed line', () => {
+	withRequireEndProject({ metrics: [...REQUIRE_END_IMPLEMENTING, 'failed cycle', 'end early'] }, (project) => {
+		const result = runRequireEnd(project);
+
+		assert.equal(result.code, 0, result.stderr);
+	});
+});
+
+const ENTRY_COMMAND = 'node .agent-factory/bin/run-state.mjs entry';
+const ENTRY_TEXT = '### Follow-up: services/a.ts\ntotal > 0 > services/b.ts';
+
+test('block-source-writes should allow the entry heredoc of each kind when its text names a code root and holds >', () => {
+	for (const kind of ['decision', 'followup', 'doubt']) {
+		for (const quote of ["'", '"']) {
+			const command = `${ENTRY_COMMAND} ${kind} <<${quote}EOF${quote}\n${ENTRY_TEXT}\nEOF`;
+			assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), ALLOW, `${kind} ${quote}`);
+		}
+	}
+});
+
+test('block-source-writes should block every other shape of the entry heredoc', () => {
+	for (const [label, command] of [
+		['another kind', `${ENTRY_COMMAND} note <<'EOF'\n${ENTRY_TEXT}\nEOF`],
+		['an unquoted word', `${ENTRY_COMMAND} followup <<EOF\n${ENTRY_TEXT}\nEOF`],
+		['a command after the last line', `${ENTRY_COMMAND} followup <<'EOF'\n${ENTRY_TEXT}\nEOF\necho x > services/a.ts`],
+		['an earlier line equal to the word', `${ENTRY_COMMAND} followup <<'EOF'\nEOF\necho x > services/a.ts\nEOF`],
+		['a redirection on the first line', `${ENTRY_COMMAND} followup > services/a.ts <<'EOF'\n${ENTRY_TEXT}\nEOF`],
+	]) {
+		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, label);
+	}
+});

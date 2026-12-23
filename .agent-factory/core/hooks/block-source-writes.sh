@@ -4,7 +4,7 @@
 # Without that file or with it unreadable, it blocks every write-shaped command and patch; reads pass.
 # The Bash fence of the orchestrator and of every read-only role; never source. Optional first argument: the role it belongs to; with it, a call whose agent_type names another agent passes.
 # One exception to the Bash rule: a command that is exactly one quoted-heredoc write into .agent-runs/
-# (first line `cat > .agent-runs/<name>.md <<'WORD'` or `>>`, <name> only letters, digits, `_`, `.` and `-` with no `..`, last line exactly WORD, no earlier line equal to WORD) passes.
+# (first line `cat > .agent-runs/<name>.md <<'WORD'` or `>>`, <name> only letters, digits, `_`, `.` and `-` with no `..`, last line exactly WORD, no earlier line equal to WORD) passes; so does the same shape with the first line `node .agent-factory/bin/run-state.mjs entry <decision|followup|doubt> <<'WORD'`.
 # Another: a redirection ` > .agent-runs/verify_<change>_final<K>_<suite>.log` (optionally followed by ` 2>&1`) is not counted as a write.
 # Another: a write of exactly one file tasks/<name>.md (quoted heredoc or ` > ` / ` >> ` redirection) is not counted as a write; the redirection form is not counted unless the command contains `cd ` or `pushd `.
 
@@ -21,10 +21,12 @@ PATCH=$(echo "$INPUT" | jq -r '.tool_input.patch // empty')
 is_progress_heredoc() {
   local first=${CMD%%$'\n'*} last=${CMD##*$'\n'} body word
   [ "$first" != "$CMD" ] || return 1
-  local single="^cat >>? (\\.agent-runs|tasks)/[A-Za-z0-9_.-]+\\.md <<'([A-Za-z_][A-Za-z0-9_]*)'\$"
-  local double="^cat >>? (\\.agent-runs|tasks)/[A-Za-z0-9_.-]+\\.md <<\"([A-Za-z_][A-Za-z0-9_]*)\"\$"
+  local write='cat >>? (\.agent-runs|tasks)/[A-Za-z0-9_.-]+\.md'
+  local entry='node \.agent-factory/bin/run-state\.mjs entry (decision|followup|doubt)'
+  local single="^($write|$entry) <<'([A-Za-z_][A-Za-z0-9_]*)'\$"
+  local double="^($write|$entry) <<\"([A-Za-z_][A-Za-z0-9_]*)\"\$"
   if [[ $first =~ $single ]] || [[ $first =~ $double ]]; then
-    word=${BASH_REMATCH[2]}
+    word=${BASH_REMATCH[4]}
   else
     return 1
   fi

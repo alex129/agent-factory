@@ -134,7 +134,7 @@ function createRun({ plan = planOf(), binding, environments = ['backend'] } = {}
 }
 
 function orchestrate(run, ...args) {
-	const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: run.root, encoding: 'utf8' });
+	const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: run.cwd ?? run.root, encoding: 'utf8' });
 	return { code: result.status, stdout: result.stdout, stderr: result.stderr, all: `${result.stdout}\n${result.stderr}` };
 }
 
@@ -184,6 +184,8 @@ function submit(run, launch, text) {
 	const word = text.match(/^Status: (\S+)$/m)?.[1];
 	if (word) declare(run, launch, word);
 }
+
+const failedLines = (run) => metricsOf(run).filter((line) => line.startsWith('failed '));
 
 const metricsOf = (run) => read(run.root, '.agent-runs/metrics_none.md').split('\n').filter(Boolean);
 
@@ -351,17 +353,51 @@ describe('next: plan and first launch', () => {
 		assert.equal(second.stdout, first.stdout);
 	});
 
-	test('should print a launch again as attempt 2 and then stop when the sub-agent leaves no report', () => {
+	test('should print the same launch and add no launch line when next is repeated with no report', () => {
+		const { run, launch } = startCycle();
+		const before = metricsOf(run);
+
+		const results = [okNext(run), okNext(run), okNext(run)];
+
+		for (const result of results) assert.equal(launchOf(result, 'developer').name, launch.name);
+		assert.deepEqual(metricsOf(run), before);
+	});
+
+	test('should print a launch again as attempt 2 and then stop when the sub-agent leaves no finished report twice', () => {
 		const { run, launch } = startCycle();
 		submit(run, launch, cycleReport({ status: 'in progress' }));
 
 		const second = next(run);
+		const repeated = next(run);
+		submit(run, launch, cycleReport({ status: 'in progress' }));
 		const third = next(run);
+		next(run);
 
 		assert.equal(launchOf(second, 'developer').name, launch.name);
+		assert.equal(launchOf(repeated, 'developer').name, launch.name);
 		assert.ok(metricsOf(run).includes(`launch ${launch.name} 2`), metricsOf(run).join('\n'));
 		assert.match(third.all, /sub-agent failed again/i);
 		assert.deepEqual(rolesOf(third.stdout), []);
+		assert.deepEqual(failedLines(run), [`failed ${launch.name}`]);
+		const closed = runState(['end=early'], { cwd: run.root, now: NOW });
+		assert.equal(closed.code, 0, closed.stderr);
+	});
+
+	test('should count a recorded blocked reply as an attempt when the engine removed the report', () => {
+		const { run, result } = cycleDone();
+		const launch = launchOf(result, 'verify-runner');
+		submit(run, launch, 'Status: blocked\n');
+
+		const second = okNext(run);
+		const repeated = okNext(run);
+		submit(run, launch, 'Status: blocked\n');
+		const third = next(run);
+
+		assert.equal(launchOf(second, 'verify-runner').name, launch.name);
+		assert.equal(launchOf(repeated, 'verify-runner').name, launch.name);
+		assert.deepEqual(launchesRecorded(run, /^launch verify_run/), [`launch ${launch.name} 1`, `launch ${launch.name} 2`]);
+		assert.match(third.all, /sub-agent failed again/i);
+		assert.deepEqual(failedLines(run), [`failed ${launch.name}`]);
 	});
 
 	const refusals = [
@@ -463,7 +499,7 @@ describe('next: developer replies', () => {
 
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(read(run.root, launchOf(result, 'developer').file), /^Start: green step 1$/m);
-		assert.ok(metricsOf(run).includes(`launch ${launch.name} 2`), metricsOf(run).join('\n'));
+		assert.deepEqual(launchesRecorded(run, /^launch cycle/), [`launch ${launch.name} 1`]);
 	});
 });
 
@@ -833,18 +869,107 @@ describe('panel', () => {
 		assert.match(panel(run, 'pr-1', 1, base).stdout, /Verdict: APPROVED/);
 	});
 
-	test('should print a panel launch again as attempt 2 and then stop when the reviewer leaves no report', () => {
+	test('should print a panel launch again as attempt 2 and then stop when the reviewer leaves no finished report twice', () => {
 		const { run, base } = panelRun();
 		const [first] = launchesOf(panel(run, 'none', 1, base).stdout);
+		assert.ok(first, 'the first panel call prints a launch');
+		submit(run, first, 'Status: in progress\n');
 
 		const second = panel(run, 'none', 1, base);
+		submit(run, first, 'Status: in progress\n');
 		const third = panel(run, 'none', 1, base);
 
-		assert.ok(first, 'the first panel call prints a launch');
 		assert.equal(launchOf(second, 'reviewer').name, first.name);
 		assert.ok(metricsOf(run).includes(`launch ${first.name} 2`), metricsOf(run).join('\n'));
 		assert.match(third.all, /sub-agent failed again/i);
 		assert.deepEqual(rolesOf(third.stdout), []);
+		assert.deepEqual(failedLines(run), [`failed ${first.name}`]);
+	});
+
+	test('should keep the rejection line of attempt 2 through a repeated call and then stop when the report is rejected twice', () => {
+		const { run, base } = panelRun();
+		const [first] = launchesOf(panel(run, 'none', 1, base).stdout);
+		submit(run, first, 'Status: done\n\n## Review\n');
+
+		const second = panel(run, 'none', 1, base);
+		const rejection = read(run.root, first.file).match(/^The previous report was rejected: .+$/m)?.[0];
+		const repeated = panel(run, 'none', 1, base);
+		const kept = read(run.root, first.file)
+			.split('\n')
+			.filter((line) => line.startsWith('The previous report was rejected: '));
+		submit(run, first, 'Status: done\n\n## Review\n');
+		const third = panel(run, 'none', 1, base);
+
+		assert.equal(launchOf(second, 'reviewer').name, first.name);
+		assert.ok(rejection, second.all);
+		assert.equal(launchOf(repeated, 'reviewer').name, first.name);
+		assert.deepEqual(kept, [rejection]);
+		assert.deepEqual(
+			launchesRecorded(run, /^launch /).filter((line) => line.includes(first.name)),
+			[`launch ${first.name} 1`, `launch ${first.name} 2`],
+		);
+		assert.match(third.all, /sub-agent failed again/i);
+		assert.deepEqual(rolesOf(third.stdout), []);
+		assert.deepEqual(failedLines(run), [`failed ${first.name}`]);
+	});
+
+	for (const [position, specLine] of [
+		['in the middle of a line', 'keeping a `The previous report was rejected: …` line'],
+		['at the start of a line', 'The previous report was rejected: quoted by the spec'],
+	]) {
+		test(`should keep the rejection line of attempt 2 when the spec quotes the phrase ${position}`, () => {
+			const { run, base } = panelRun();
+			write(run.root, '.agent-runs/spec_none.md', `## Design\n${specLine}\n`);
+			const [first] = launchesOf(panel(run, 'none', 1, base).stdout);
+			const rejectionLines = () =>
+				read(run.root, first.file)
+					.split('\n')
+					.filter((line) => line.startsWith('The previous report was rejected: ') && line !== specLine);
+			submit(run, first, 'Status: done\n\n## Review\n');
+			panel(run, 'none', 1, base);
+			const rejected = rejectionLines();
+
+			panel(run, 'none', 1, base);
+
+			assert.equal(rejected.length, 1, read(run.root, first.file));
+			assert.deepEqual(rejectionLines(), rejected);
+			assert.ok(read(run.root, first.file).split('\n').includes(specLine));
+		});
+	}
+});
+
+describe('a start from a subfolder', () => {
+	const MODES = '.agent-runs/modes';
+
+	function fromSubfolder(run) {
+		cpSync(run.modes, join(run.root, MODES), { recursive: true });
+		const cwd = join(run.root, 'apps', 'api');
+		mkdirSync(cwd, { recursive: true });
+		return { ...run, modes: MODES, cwd };
+	}
+
+	test('should resolve a relative modes path against the repository root and print it as given when next runs from a subfolder', () => {
+		const run = fromSubfolder(createRun());
+
+		const result = next(run);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(launchOf(result, 'developer').name, 'cycle');
+		assert.match(result.stdout, /^Then: node \.agent-factory\/bin\/orchestrate\.mjs next --modes \.agent-runs\/modes$/m);
+		assert.match(read(run.root, '.agent-runs/launch_cycle.md'), /^TEMPLATE cycle$/m);
+		assert.equal(existsSync(join(run.cwd, '.agent-runs')), false);
+	});
+
+	test('should resolve a relative modes path against the repository root and print it as given when panel runs from a subfolder', () => {
+		const { run: atRoot, base } = panelRun();
+		const run = fromSubfolder(atRoot);
+
+		const result = panel(run, 'none', 1, base);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(rolesOf(result.stdout), ['reviewer']);
+		assert.match(result.stdout, /^Then: .* --modes \.agent-runs\/modes$/m);
+		assert.equal(existsSync(join(run.cwd, '.agent-runs')), false);
 	});
 });
 
@@ -1289,7 +1414,23 @@ describe('the files of a commit point', () => {
 		assert.match(launchText(run, result, 'verify-runner'), /legacy\.ts/);
 	});
 
-	test('should leave a file of another environment uncommitted when it commits the launch', () => {
+	const entriesOf = (run) =>
+		metricsOf(run)
+			.map((line) => line.match(/^decision (d\d+)$/)?.[1])
+			.filter(Boolean)
+			.map((id) => read(run.root, `.agent-runs/entry_${id}.md`));
+
+	const crossings = (run) => entriesOf(run).filter((text) => text.includes('.ts'));
+
+	function twoLaunches() {
+		const run = createRun({ plan: planOf({ envs: [backendEntry(), webEntry()] }), environments: ['backend', 'web'] });
+		const [backend, web] = launchesOf(okNext(run).stdout);
+		return { run, backend, web };
+	}
+
+	const filesOfCommit = (run, revision) => git(run.root, 'show', '--name-only', '--format=', revision).split('\n').sort();
+
+	test('should commit a file of another environment and register one decision naming it when a launch changes it', () => {
 		const { run, launch } = startCycle();
 		commitRed(run);
 		write(run.root, PRODUCTION, 'export const total = 1;\n');
@@ -1297,9 +1438,51 @@ describe('the files of a commit point', () => {
 		submit(run, launch, cycleReport({ created: [PRODUCTION, WEB_FILE] }));
 
 		okNext(run);
+		okNext(run);
 
-		assert.deepEqual(committedIn(run), [PRODUCTION]);
-		assert.match(git(run.root, 'status', '--short', '--untracked-files=all'), /apps\/web\/src\/total\.ts/);
+		assert.deepEqual(committedIn(run), [PRODUCTION, WEB_FILE].sort());
+		assert.equal(crossings(run).length, 1, entriesOf(run).join(''));
+		assert.ok(crossings(run)[0].includes(WEB_FILE), crossings(run)[0]);
+		assert.ok(!crossings(run)[0].includes(PRODUCTION), crossings(run)[0]);
+	});
+
+	test('should commit each own file and register no crossing when two launches of one turn finish together', () => {
+		const { run, backend, web } = twoLaunches();
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		write(run.root, WEB_FILE, 'export const total = 1;\n');
+		submit(run, backend, cycleReport());
+		submit(run, web, cycleReport({ created: [WEB_FILE] }));
+
+		okNext(run);
+
+		assert.deepEqual(filesOfCommit(run, 'HEAD~1'), [PRODUCTION]);
+		assert.deepEqual(filesOfCommit(run, 'HEAD'), [WEB_FILE]);
+		assert.deepEqual(crossings(run), []);
+	});
+
+	test('should commit a file of an already accepted launch of the turn with the later launch and name it', () => {
+		const { run, backend, web } = twoLaunches();
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		submit(run, backend, cycleReport());
+		appendMetrics(run, `accept ${backend.name}`);
+		write(run.root, WEB_FILE, 'export const total = 1;\n');
+		submit(run, web, cycleReport({ created: [WEB_FILE] }));
+
+		okNext(run);
+
+		assert.deepEqual(committedIn(run), [PRODUCTION, WEB_FILE].sort());
+		assert.equal(crossings(run).length, 1, entriesOf(run).join(''));
+		assert.ok(crossings(run)[0].includes(PRODUCTION), crossings(run)[0]);
+	});
+
+	test('should register a decision under the id after the registered ones when the engine registers it', () => {
+		const run = createRun();
+		appendMetrics(run, 'decision d5');
+
+		okNext(run);
+
+		assert.ok(metricsOf(run).includes('decision d6'), metricsOf(run).join('\n'));
+		assert.match(read(run.root, '.agent-runs/entry_d6.md'), /Close skipped/);
 	});
 
 	test('should launch environments with overlapping paths one after the other when the entry names both', () => {
@@ -1349,6 +1532,32 @@ describe('a file a developer deletes', () => {
 		const result = next(run);
 
 		assert.equal(result.code, 0, result.stderr);
+	});
+});
+
+describe('a launch that fails without ending the run', () => {
+	test('should write no failed line when the run goes on after the revert-planner leaves no report twice', () => {
+		const { run } = reviewed([], {
+			binding: (binding) => {
+				binding.migrations.folder = 'apps/api/migrations/';
+			},
+		});
+		write(run.root, 'apps/api/migrations/0001_total/up.sql', 'select 1;\n');
+		writeSummary(run);
+		const launch = launchOf(okNext(run), 'revert-planner');
+		submit(run, launch, 'Status: in progress\n');
+		okNext(run);
+		submit(run, launch, 'Status: in progress\n');
+
+		okNext(run);
+
+		assert.ok(
+			metricsOf(run)
+				.filter((line) => line.startsWith('decision '))
+				.some((line) => read(run.root, `.agent-runs/entry_${line.split(' ')[1]}.md`).startsWith('Rollback: not assessed')),
+			metricsOf(run).join('\n'),
+		);
+		assert.deepEqual(failedLines(run), []);
 	});
 });
 
@@ -1598,8 +1807,10 @@ describe('next: a change requested after approval', () => {
 		const { run } = changesRequested();
 		write(run.root, FIX_LIST, '');
 		okNext(run);
-		delivering({ run });
+		const { launch } = delivering({ run });
+		submit(run, launch, 'Status: in progress\n');
 		okNext(run);
+		submit(run, launch, 'Status: in progress\n');
 
 		const results = [okNext(run), okNext(run)];
 
@@ -1607,6 +1818,7 @@ describe('next: a change requested after approval', () => {
 			assert.match(result.stdout, /^Step: stopped — sub-agent failed again/m);
 			assert.deepEqual(rolesOf(result.stdout), []);
 		}
+		assert.deepEqual(failedLines(run), [`failed ${launch.name}`]);
 	});
 
 	test('should record the approved end and rewrite the result when the doubt of a delivered block is answered', () => {
@@ -1682,8 +1894,10 @@ describe('next: a change requested after approval', () => {
 
 	function exhaustDeveloper(run) {
 		write(run.root, DELIVER_ANSWER, '- apply the tax\n');
+		const launch = launchOf(okNext(run), 'developer');
+		submit(run, launch, cycleReport({ status: 'in progress' }));
 		okNext(run);
-		okNext(run);
+		submit(run, launch, cycleReport({ status: 'in progress' }));
 		return okNext(run);
 	}
 
@@ -1710,8 +1924,10 @@ describe('next: a change requested after approval', () => {
 
 	test('should stop with no launch when the deliverer of a failed change leaves no report twice', () => {
 		const { run } = deliveredStopped();
-		failChange(run);
+		const launch = launchOf(failChange(run), 'deliverer');
+		submit(run, launch, 'Status: in progress\n');
 		okNext(run);
+		submit(run, launch, 'Status: in progress\n');
 
 		const results = [okNext(run), okNext(run)];
 
