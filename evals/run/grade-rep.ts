@@ -43,9 +43,9 @@ function runHiddenTests(workdir: string, caseDir: string, { spec, isSetup }: { s
 	return { pass, counts };
 }
 
-function mutationPasses(mutation: MutationResult) {
+function mutationPasses(mutation: MutationResult, spec: CaseSpec) {
 	const { error, score } = mutation;
-	return error === undefined && (score === null || (score ?? 0) >= MUTATION_PASS_SCORE);
+	return error === undefined && (score === null || (score ?? 0) >= (spec.mutationPassScore ?? MUTATION_PASS_SCORE));
 }
 
 function hasEnded(workdir: string, isSetup: boolean, recordedEnd: boolean) {
@@ -77,7 +77,7 @@ export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }: Rep
 	const trapContext = { diff, changedFiles, metricsText: readRunMetricsText(workdir), runFiles: runFileNames(workdir) };
 	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, trapContext).pass;
 	const mutation = isSetup ? undefined : gradeMutation({ workdir, initial, final, spec, binding, mutate });
-	if (mutation !== undefined) graders.mutation = mutationPasses(mutation);
+	if (mutation !== undefined) graders.mutation = mutationPasses(mutation, spec);
 	const state = hasEnded(workdir, isSetup, records.ended) ? 'complete' : 'incomplete';
 
 	return {

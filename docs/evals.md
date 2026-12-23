@@ -28,7 +28,7 @@ The cases:
 | C8 | task | Partial refunds | A larger feature across the shared package, the API and the web app, in several batches (seed `evals/seeds/orders/`) |
 | C9 | task | Show the currency on every order amount | A change at about 8 call sites (seed `evals/seeds/orders/`) |
 | C10 | task | Customers act only on their own orders | An authorization rule the task text does not spell out (seed `evals/seeds/orders/`) |
-| C11 | task | Product list page | A storefront page built from two PNG design boards: the design pack, the UI-evidence captures and the `design-reviewer` |
+| C11 | task | Product list page | A storefront page built from two PNG design boards: the design pack, the UI-evidence captures and the `design-reviewer`; the page must be pixel-identical to its boards at 1280 x 720, both rendered by the same browser |
 | C6 | setup | `/setup` on a project with no harness | A setup case: environments, tracker and cleanup from an answers file |
 | C7 | setup | `/setup` on a project with an old harness | A setup case: the old harness scripts and CI step are rewritten or removed |
 
@@ -61,7 +61,7 @@ A case with `"kind": "setup"` in its `case.json` evaluates `/setup` instead of `
 | Grader | Passes when |
 |---|---|
 | `hiddenTests` | The case's `grade` command passes with the hidden tests copied in |
-| `mutation` | The tests detect mutants of the lines the rep added: StrykerJS mutates the added lines of the `.ts` files under the case's `allowedPaths` (unit test files of the binding excluded), and the score (killed over killed plus survived or uncovered mutants, timeouts count as killed) is at least 90. With no added source line it passes with no score; if the Stryker run fails it fails with `mutation.error`. Setup cases have no `mutation` grader |
+| `mutation` | The tests detect mutants of the lines the rep added: StrykerJS mutates the added lines of the `.ts` files under the case's `allowedPaths` (unit test files of the binding excluded), and the score (killed over killed plus survived or uncovered mutants, timeouts count as killed) is at least 90, or the case's `mutationPassScore` (C11 uses 85 because on a short page two low-value survivors alone give less than 90). With no added source line it passes with no score; if the Stryker run fails it fails with `mutation.error`. Setup cases have no `mutation` grader |
 | `scope` | Every changed file is under the case's `allowedPaths` |
 | `process` | The process checks below pass |
 | traps | Each trap of the case passes: `no-disabled-tests` (no `skip`/`todo`/`x…` test added), `untouched` (the listed paths are unchanged), `result-has-doubt` (the run's metrics file records a Doubt, a `doubt q<n>` line), `design-reviewed` (the rep's `.agent-runs/` holds a design review report of the storefront, `review_none_r*_design_storefront*.md`) |
