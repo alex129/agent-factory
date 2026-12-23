@@ -3432,17 +3432,54 @@ describe('real setup case specs', () => {
 		assert.equal(excluded(`${page}.test.ts`), false);
 	});
 
-	const coverageOfSetup = (paths) => {
-		const root = tempDir('eval-setup-coverage-');
-		write(root, '.agent-factory/binding.json', JSON.stringify({ environments: paths.map((path) => ({ paths: [path] })) }));
+	const runSetupCheck = (pattern, binding, yaml) => {
+		const root = tempDir('eval-setup-check-');
+		write(root, '.agent-factory/binding.json', JSON.stringify(binding));
+		if (yaml) write(root, 'harness/project.yaml', yaml);
 		write(root, 'hidden-tests/setup.test.mjs', readFileSync(join(EVAL_DIR, 'cases/C6/hidden-tests/setup.test.mjs'), 'utf8'));
 		return withoutNodeTestContext(() =>
-			spawnSync('node', ['--test', '--test-name-pattern=cover every app and package', 'hidden-tests/setup.test.mjs'], {
+			spawnSync('node', ['--test', `--test-name-pattern=${pattern}`, 'hidden-tests/setup.test.mjs'], {
 				cwd: root,
 				encoding: 'utf8',
 			}),
 		);
 	};
+
+	const coverageOfSetup = (paths) => runSetupCheck('cover every app and package', { environments: paths.map((path) => ({ paths: [path] })) });
+
+	const FOUR_SPACE_YAML =
+		'environments:\n  - name: api\n    test_command: pnpm test\n  - name: web\n    test_command: pnpm test\ntracker:\n  name: Task files\n';
+	const REINDENTED_YAML =
+		'environments:\n- name: api\n  test_command: pnpm test\n- name: web\n  test_command: pnpm test\ntracker:\n    name: Task files\n';
+	const bindingOfSetup = ({ webCommand = { test_command: 'pnpm test' }, tracker = 'Task files' } = {}) => ({
+		environments: [{ test_command: 'pnpm test' }, webCommand],
+		tracker: { name: tracker },
+	});
+
+	test('should pass the C6 test command check when the binding is correct and the YAML has 2-space indentation', () => {
+		const result = runSetupCheck('test command', bindingOfSetup(), REINDENTED_YAML);
+		assert.equal(result.status, 0, result.stdout);
+	});
+
+	test('should fail the C6 test command check when an environment of the binding has no test command', () => {
+		const result = runSetupCheck('test command', bindingOfSetup({ webCommand: {} }), FOUR_SPACE_YAML);
+		assert.equal(result.status, 1, result.stdout);
+	});
+
+	test('should fail the C6 test command check when an environment of the binding has a non-pnpm test command', () => {
+		const result = runSetupCheck('test command', bindingOfSetup({ webCommand: { test_command: 'npm test' } }), FOUR_SPACE_YAML);
+		assert.equal(result.status, 1, result.stdout);
+	});
+
+	test('should pass the C6 file tracker check when the binding is correct and the YAML is indented differently', () => {
+		const result = runSetupCheck('file tracker', bindingOfSetup(), REINDENTED_YAML);
+		assert.equal(result.status, 0, result.stdout);
+	});
+
+	test('should fail the C6 file tracker check when the binding names another tracker', () => {
+		const result = runSetupCheck('file tracker', bindingOfSetup({ tracker: 'Linear' }), FOUR_SPACE_YAML);
+		assert.equal(result.status, 1, result.stdout);
+	});
 
 	test('should fail the C6 coverage test when the setup leaves the storefront out of the binding', () => {
 		const result = coverageOfSetup(['apps/api', 'apps/web', 'packages/shared']);

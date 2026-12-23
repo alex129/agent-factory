@@ -6,7 +6,6 @@ import { describe, test } from 'node:test';
 const FIXTURE_PATHS = ['apps/api/', 'apps/web/', 'apps/storefront/', 'packages/shared/'];
 
 const binding = () => JSON.parse(readFileSync('.agent-factory/binding.json', 'utf8'));
-const source = () => readFileSync('harness/project.yaml', 'utf8');
 const normalized = (path) => (path.endsWith('/') ? path : `${path}/`);
 const FIXTURE_RULES = ['noNonNullAssertion', 'noBarrelFile', 'noReExportAll'];
 
@@ -51,14 +50,11 @@ describe('setup of a project with no harness', () => {
 	});
 
 	test('should give each environment its test command when the harness is set up', () => {
-		const text = source();
-		const commands = [...text.matchAll(/^ {4}test_command: (.+)$/gm)].map((match) => match[1].trim());
-		assert.equal(commands.length, binding().environments.length);
-		for (const command of commands) assert.match(command, /pnpm/);
+		for (const environment of binding().environments) assert.match(environment.test_command, /pnpm/, environment.id);
 	});
 
 	test('should use the file tracker when the answer is none', () => {
-		assert.match(source(), /^tracker:\n {2}name: Task files$/m);
+		assert.equal(binding().tracker.name, 'Task files');
 	});
 
 	test('should list no leftover when the setup ends', () => {

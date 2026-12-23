@@ -9191,8 +9191,10 @@ function buildAgentFactoryBinding(binding) {
       id: environment.id,
       paths: environment.paths,
       unit_projects: environment.tests.unit_projects,
-      checks: environment.checks
+      checks: environment.checks,
+      test_command: environment.test_command
     })),
+    tracker: { name: binding.tracker.name },
     harness_checks: declaredHarnessChecks(binding),
     tests: {
       unit: { files: binding.tests.unit.files, run_file: binding.tests.unit.run_file },

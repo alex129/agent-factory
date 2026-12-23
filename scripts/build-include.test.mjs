@@ -1830,20 +1830,22 @@ describe('agent-factory binding', () => {
 		return fixtureCopy;
 	};
 
-	test('should write the binding with exactly the keys the hooks read when the manifest is built', () => {
+	test('should write the binding with its exact key set when the manifest is built', () => {
 		const manifest = buildManifest(fixtureRoot());
 		const written = JSON.parse(fileOf(manifest, BINDING_PATH));
-		assert.deepEqual(Object.keys(written).sort(), ['ci', 'code_roots', 'conventions', 'environments', 'harness_checks', 'tests']);
+		assert.deepEqual(Object.keys(written).sort(), ['ci', 'code_roots', 'conventions', 'environments', 'harness_checks', 'tests', 'tracker']);
+		assert.deepEqual(Object.keys(written.tracker), ['name']);
 		assert.deepEqual(Object.keys(written.tests).sort(), ['kinds', 'support', 'ui_evidence_dir', 'unit', 'verification']);
 		assert.deepEqual(Object.keys(written.tests.unit).sort(), ['files', 'run_file']);
 		assert.deepEqual(Object.keys(written.tests.verification), ['package_typecheck']);
 		assert.deepEqual(Object.keys(written.ci).sort(), ['base_branch', 'format_files', 'lint_files', 'main_branch']);
 		for (const environment of written.environments) {
 			assert.ok(
-				Object.keys(environment).every((key) => ['id', 'paths', 'unit_projects', 'checks'].includes(key)),
+				Object.keys(environment).every((key) => ['id', 'paths', 'unit_projects', 'checks', 'test_command'].includes(key)),
 				`environment ${environment.id} keys ${Object.keys(environment)}`,
 			);
-			for (const key of ['id', 'paths', 'unit_projects']) assert.ok(Object.hasOwn(environment, key), `environment ${environment.id} has ${key}`);
+			for (const key of ['id', 'paths', 'unit_projects', 'test_command'])
+				assert.ok(Object.hasOwn(environment, key), `environment ${environment.id} has ${key}`);
 		}
 		for (const kind of written.tests.kinds) {
 			assert.ok(
@@ -1870,8 +1872,14 @@ describe('agent-factory binding', () => {
 		assert.equal(written.ci.main_branch, yaml.ci.main_branch);
 		assert.deepEqual(
 			written.environments.map(({ checks: _checks, ...environment }) => environment),
-			yaml.environments.map((environment) => ({ id: environment.id, paths: environment.paths, unit_projects: environment.tests.unit_projects })),
+			yaml.environments.map((environment) => ({
+				id: environment.id,
+				paths: environment.paths,
+				unit_projects: environment.tests.unit_projects,
+				test_command: environment.test_command,
+			})),
 		);
+		assert.deepEqual(written.tracker, { name: yaml.tracker.name });
 		assert.deepEqual(
 			written.environments.map((environment) => environment.checks !== undefined),
 			yaml.environments.map((environment) => environment.checks !== undefined),
@@ -1981,6 +1989,20 @@ describe('agent-factory binding', () => {
 	test('should return from buildAgentFactoryBinding what the manifest writes when the same project binding is given', () => {
 		const built = asObject(buildAgentFactoryBinding(loadProjectBinding(fixtureRoot())));
 		assert.deepEqual(built, JSON.parse(fileOf(buildManifest(fixtureRoot()), BINDING_PATH)));
+	});
+
+	test('should carry each environment test command and only the tracker name when buildAgentFactoryBinding is given a project binding', () => {
+		const binding = structuredClone(loadProjectBinding(fixtureRoot()));
+		for (const environment of binding.environments) environment.test_command = `zz-test ${environment.id}`;
+		binding.tracker.name = 'zz-tracker';
+
+		const built = asObject(buildAgentFactoryBinding(binding));
+
+		assert.deepEqual(
+			built.environments.map((environment) => environment.test_command),
+			binding.environments.map((environment) => `zz-test ${environment.id}`),
+		);
+		assert.deepEqual(built.tracker, { name: 'zz-tracker' });
 	});
 
 	test('should mark the binding as generated when the manifest is built', () => {
