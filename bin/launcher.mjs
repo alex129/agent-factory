@@ -18,6 +18,9 @@ function launch(args) {
 				env: { ...process.env, npm_config_allow_remote: 'all' },
 				shell: process.platform === 'win32',
 			});
+	if (result.error) {
+		process.stderr.write(`agent-factory: could not start: ${result.error.message}\n`);
+	}
 	process.exitCode = result.status ?? 1;
 }
 

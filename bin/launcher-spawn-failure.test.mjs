@@ -7,7 +7,7 @@ import { createPackageCopy, createTempDir, disposeFixtureProjects } from '../scr
 
 after(disposeFixtureProjects);
 
-test('should exit with code 1 when npx cannot be started', () => {
+test('should report on stderr and exit with code 1 when npx cannot be started', () => {
 	const pkg = createPackageCopy();
 	rmSync(join(pkg, 'dist'), { recursive: true, force: true });
 	const result = spawnSync(process.execPath, [join(pkg, 'bin', 'launcher.mjs'), 'update'], {
@@ -16,4 +16,5 @@ test('should exit with code 1 when npx cannot be started', () => {
 		env: { ...process.env, PATH: createTempDir('af-empty-path') },
 	});
 	assert.equal(result.status, 1, result.stderr);
+	assert.match(result.stderr, /^agent-factory: could not start: spawnSync npx ENOENT$/m);
 });
