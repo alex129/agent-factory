@@ -149,9 +149,9 @@ Only now is the linter installed, the template rules merged and `ci.lint_files` 
 1. the linter's own recommended set, when it is off;
 2. at most 5 built-in rules of the installed version that are not already on, each justified by something seen in this project's code or stack. Check that each one exists in that version. No custom rule, plugin or new dependency: those belong to `deterministify` and `create-rule`.
 
-With no code yet, propose from the stack and the accepted template only, and say so in the reason. With several environments or configs, make one list whose lines say where each rule applies. With every sensible rule already on, say so and ask nothing.
+With no code yet, propose from the stack and the accepted template only, and say so in the reason. With several environments or configs, make one list whose lines say where each rule applies. The recommended set being on does not end the search: point 2 looks for the rules it leaves off. Only when both points give nothing, say so and ask nothing.
 
-**Ask.** One numbered plain-text message, one line per rule: what it forbids, where, and why for this project. The user replies `all`, the numbers, or `none`. In answers mode, take line 7 instead of asking.
+**Ask.** One numbered plain-text message, one line per rule: what it forbids, where, and why for this project. The user replies `all`, the numbers, or `none`. In answers mode, take line 7 instead of asking, once the list is built: it decides only which rules are added, so with `7: none` the rules are still proposed and named in the result.
 
 **Write.** With at least one rule picked, one developer launch, like the one of step c and with the same report, adds the picked rules to the linter config that governs the files. It never changes or lowers an existing rule and never edits product code. Its tasks carry the picked rules, whether the project's lint command or CI job fails on warnings, and this procedure:
 
