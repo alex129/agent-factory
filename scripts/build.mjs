@@ -11,6 +11,7 @@ import {
 	findMissingProjectKeys,
 	HARNESS_ENVIRONMENT_ID,
 	HARNESS_ENVIRONMENT_PATHS,
+	harnessCommandWithoutTest,
 	loadProjectBinding,
 	renderProjectBlocks,
 	renderProjectSlots,
@@ -1508,6 +1509,14 @@ function conventionSources(binding) {
 	return [...docs, ...design, ...linters, '.agents/skills/'];
 }
 
+function declaredHarnessChecks(binding) {
+	const { verification } = binding.tests;
+	if (verification.harness === undefined) return [];
+	const { checks } = environmentsWithHarness(binding).at(-1);
+	const reduced = harnessCommandWithoutTest(verification);
+	return reduced === undefined ? checks : [...checks, reduced];
+}
+
 export function buildAgentFactoryBinding(binding) {
 	const output = {
 		conventions: {
@@ -1521,7 +1530,7 @@ export function buildAgentFactoryBinding(binding) {
 			unit_projects: environment.tests.unit_projects,
 			checks: environment.checks,
 		})),
-		harness_checks: binding.tests.verification.harness === undefined ? [] : environmentsWithHarness(binding).at(-1).checks,
+		harness_checks: declaredHarnessChecks(binding),
 		tests: {
 			unit: { files: binding.tests.unit.files, run_file: binding.tests.unit.run_file },
 			support: binding.tests.support,

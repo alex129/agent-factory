@@ -106,6 +106,8 @@ When `tests.verification.harness` exists, the build adds a built-in `harness` en
 
 A key left out means «not configured»: the step that would use it does not run.
 
+When `harness` ends with ` && <harness_test>`, the command without that ending is also a declared verification command, and a verification that launches the `harness` environment together with an environment whose `checks` include `harness_test` tells the harness runner to run it instead of `harness`, so that command runs once.
+
 ## `migrations`
 
 All strings, all required (use `none` when the project has no migrations): `tool`, `folder`, `migration_file`, `lock_file`, `applied_table`, `schema`, `seed`, `codec`, `codec_skill`, `migrate_command`, `skill`, `rollback_runbook`, `rollback_runbook_url`.

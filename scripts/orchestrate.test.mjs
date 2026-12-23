@@ -580,6 +580,58 @@ describe('next: verification and blast radius', () => {
 	});
 });
 
+describe('next: the harness command in a verification', () => {
+	const HARNESS_TEST = 'pnpm test';
+	const REDUCED = 'zz-build && zz-check';
+	const FULL = `${REDUCED} && ${HARNESS_TEST}`;
+	const HARNESS_FILE = 'harness/notes.md';
+	const REPLACEMENT = `run \`${REDUCED}\` instead of \`${FULL}\``;
+
+	const exemptEntry = (env) => backendEntry({ env, exempt: true, red: [] });
+
+	function verificationLaunches(envs, verification = {}) {
+		const run = createRun({
+			plan: planOf({ envs: envs.map(exemptEntry) }),
+			environments: envs,
+			binding: (binding) => {
+				binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
+				Object.assign(binding.tests.verification, { harness: FULL, harness_test: HARNESS_TEST, ...verification });
+			},
+		});
+		for (const [index, launch] of launchesOf(okNext(run).stdout).entries()) {
+			const file = envs[index] === 'harness' ? HARNESS_FILE : PRODUCTION;
+			write(run.root, file, 'export const total = 1;\n');
+			submit(run, launch, cycleReport({ created: [file] }));
+		}
+		const launches = launchesOf(okNext(run).stdout);
+		assert.deepEqual(
+			launches.map((launch) => launch.name),
+			envs.map((env) => `verify_run1_${env}`),
+		);
+		return Object.fromEntries(launches.map((launch, index) => [envs[index], read(run.root, launch.file)]));
+	}
+
+	test('should tell the harness runner to run the harness command without its test when another environment already runs it', () => {
+		const launches = verificationLaunches(['backend', 'harness']);
+
+		assert.ok(launches.harness.includes(REPLACEMENT), launches.harness);
+		assert.ok(!launches.backend.includes('zz-'), launches.backend);
+	});
+
+	for (const [title, envs, verification] of [
+		['the harness environment is verified alone', ['harness'], {}],
+		['the binding declares no harness test', ['backend', 'harness'], { harness_test: undefined }],
+		['the harness command does not end with the harness test', ['backend', 'harness'], { harness: `${HARNESS_TEST} && zz-check` }],
+		['no other environment checks run the harness test', ['backend', 'harness'], { harness: `${REDUCED} && zz-test`, harness_test: 'zz-test' }],
+	]) {
+		test(`should leave the harness launch unchanged when ${title}`, () => {
+			const launches = verificationLaunches(envs, verification);
+
+			assert.doesNotMatch(launches.harness, /instead of/);
+		});
+	}
+});
+
 describe('next: what a sub-agent declares', () => {
 	test('should accept a report whose first line is Status: FAIL when a done reply is recorded', () => {
 		const { run, result } = cycleDone();

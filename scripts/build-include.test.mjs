@@ -1042,6 +1042,28 @@ describe('environment-checks and test-kinds blocks', () => {
 		);
 	});
 
+	function exportedHarnessChecks(harness, harnessTest) {
+		const binding = structuredClone(loadProjectBinding(KINDS_ROOT));
+		Object.assign(binding.tests.verification, { harness, harness_test: harnessTest });
+		binding.harness = { docs: { path: '.agent-factory/core/', read_in_full: ['README.md'] } };
+		return JSON.parse(buildAgentFactoryBinding(binding)).harness_checks;
+	}
+
+	test('should also declare the harness command without its trailing test when the harness command ends with it', () => {
+		const checks = exportedHarnessChecks(`${HARNESS_COMMAND} && zz-test`, 'zz-test');
+
+		assert.deepEqual([...checks].sort(), [`${HARNESS_COMMAND} && zz-test`, HARNESS_COMMAND, 'pnpm biome lint harness scripts'].sort());
+	});
+
+	for (const [title, harnessTest] of [
+		['the binding declares no harness test', undefined],
+		['the harness test is not the last command', 'zz-build'],
+	]) {
+		test(`should declare the harness row checks unchanged when ${title}`, () => {
+			assert.deepEqual(exportedHarnessChecks(HARNESS_COMMAND, harnessTest), HARNESS_CHECKS);
+		});
+	}
+
 	test('should export no harness_checks when the binding has no tests.verification.harness', () => {
 		assert.deepEqual(JSON.parse(buildAgentFactoryBinding(bindingWithoutHarness())).harness_checks, []);
 	});

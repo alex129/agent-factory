@@ -8334,6 +8334,10 @@ function parseProjectBinding(text) {
   validateProjectBinding(binding);
   return binding;
 }
+function harnessCommandWithoutTest({ harness, harness_test: test }) {
+  const suffix = ` && ${test}`;
+  return test !== void 0 && harness?.endsWith(suffix) ? harness.slice(0, -suffix.length) : void 0;
+}
 function loadProjectBinding(repoRoot) {
   const file = path.join(repoRoot, PROJECT_BINDING_FILE);
   if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
@@ -8955,6 +8959,14 @@ function takeVerification(run, label) {
   accept(run, `${label}_verification${number}`);
   return number;
 }
+function harnessReplacement(run, envs) {
+  const { verification } = run.binding.tests;
+  const reduced = harnessCommandWithoutTest(verification);
+  const runElsewhere = run.binding.environments.some(
+    (environment2) => envs.includes(environment2.id) && environment2.checks?.includes(verification.harness_test)
+  );
+  return reduced !== void 0 && runElsewhere ? [`Command replacement: run \`${reduced}\` instead of \`${verification.harness}\`.`] : [];
+}
 function verifyRun(run, envs, label) {
   const number = takeVerification(run, label);
   const launches = envs.map(
@@ -8962,7 +8974,11 @@ function verifyRun(run, envs, label) {
       name: `verify_run${number}_${id}`,
       report: `${RUNS}/verify_none_run${number}_${id}.md`,
       envs: [id],
-      extra: ["Integration and e2e suites are not run by this runner.", `Re-run: ${number > 1 ? "yes" : "no"}`]
+      extra: [
+        "Integration and e2e suites are not run by this runner.",
+        `Re-run: ${number > 1 ? "yes" : "no"}`,
+        ...id === HARNESS_ENVIRONMENT_ID ? harnessReplacement(run, envs) : []
+      ]
     })
   );
   launchMissing(run, { id: "verify", title: `verification run ${number}` }, launches);

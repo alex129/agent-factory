@@ -7,7 +7,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { checkRun, REPLY_WORDS, main as runState } from './lib/run-state-ops.mjs';
-import { HARNESS_ENVIRONMENT_ID, HARNESS_ENVIRONMENT_PATHS, loadProjectBinding } from './project-binding.mjs';
+import { HARNESS_ENVIRONMENT_ID, HARNESS_ENVIRONMENT_PATHS, harnessCommandWithoutTest, loadProjectBinding } from './project-binding.mjs';
 
 const RUNS = '.agent-runs';
 const PLAN = `${RUNS}/plan_none.md`;
@@ -708,6 +708,15 @@ function takeVerification(run, label) {
 	return number;
 }
 
+function harnessReplacement(run, envs) {
+	const { verification } = run.binding.tests;
+	const reduced = harnessCommandWithoutTest(verification);
+	const runElsewhere = run.binding.environments.some(
+		(environment) => envs.includes(environment.id) && environment.checks?.includes(verification.harness_test),
+	);
+	return reduced !== undefined && runElsewhere ? [`Command replacement: run \`${reduced}\` instead of \`${verification.harness}\`.`] : [];
+}
+
 function verifyRun(run, envs, label) {
 	const number = takeVerification(run, label);
 	const launches = envs.map((id) =>
@@ -715,7 +724,11 @@ function verifyRun(run, envs, label) {
 			name: `verify_run${number}_${id}`,
 			report: `${RUNS}/verify_none_run${number}_${id}.md`,
 			envs: [id],
-			extra: ['Integration and e2e suites are not run by this runner.', `Re-run: ${number > 1 ? 'yes' : 'no'}`],
+			extra: [
+				'Integration and e2e suites are not run by this runner.',
+				`Re-run: ${number > 1 ? 'yes' : 'no'}`,
+				...(id === HARNESS_ENVIRONMENT_ID ? harnessReplacement(run, envs) : []),
+			],
 		}),
 	);
 	launchMissing(run, { id: 'verify', title: `verification run ${number}` }, launches);
