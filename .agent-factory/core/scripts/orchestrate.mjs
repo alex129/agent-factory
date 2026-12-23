@@ -161,6 +161,24 @@ function blockStart(run) {
 	);
 }
 
+const designIndex = (change) => `${RUNS}/design_${change}/index.md`;
+
+function boardCount(run, change) {
+	return read(run, designIndex(change))
+		.split('\n')
+		.filter((line) => /\.png\b/.test(line)).length;
+}
+
+function checkDesign(run, plan, refuse) {
+	const envs = plan.entries.flatMap((entry) => entry.envs);
+	const unsaid = envs.find((env) => environment(run, env.env)?.ui !== undefined && typeof env.ui !== 'boolean');
+	if (unsaid) refuse(`ui of environment "${unsaid.env}" is not true or false`);
+	if (envs.some((env) => env.ui === true) && boardCount(run, run.change) === 0)
+		throw new Refusal(
+			`${PLAN}: it says there is a design, but ${designIndex(run.change)} names no .png: build the design pack as steps/design.md says`,
+		);
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 function readPlan(run) {
 	const refuse = (cause) => {
@@ -188,6 +206,7 @@ function readPlan(run) {
 			}
 		}
 	}
+	checkDesign(run, plan, refuse);
 	return plan;
 }
 
@@ -844,9 +863,7 @@ function blastRadius(run) {
 }
 
 function designGroups(run, change, envs) {
-	const index = read(run, `${RUNS}/design_${change}/index.md`);
-	const boards = index.split('\n').filter((line) => /\.png\b/.test(line)).length;
-	const total = Math.ceil(boards / ARTBOARDS_PER_GROUP);
+	const total = Math.ceil(boardCount(run, change) / ARTBOARDS_PER_GROUP);
 	return envs
 		.filter((id) => environment(run, id)?.ui !== undefined)
 		.flatMap((id) => Array.from({ length: total }, (_, position) => ({ env: id, group: position + 1, total })));
