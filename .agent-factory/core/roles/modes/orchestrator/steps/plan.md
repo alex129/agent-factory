@@ -51,7 +51,7 @@ Decide whether the plan depends on project-state knowledge you do not hold with 
 
 Harness code (hooks, harness scripts) follows the cycle: its red rows go in the hook's own `*.test.mjs` for a hook's decision, in the script's own `*.test.mjs` otherwise. An entry that mixes prose and code is harness code.
 
-**Test tasks**, classified by path without editing the issue: a task naming unit test files ({{project:tests.unit.files}}) is `(red)`, one naming files of a kind of the `test-kinds` table or captures under `{{project:tests.ui_evidence_dir}}` is `(close)`; a task naming both is split. **Empty contract:** the contract writes only new symbols, so an entry with none has an empty contract in its `cycle` launch, recorded in the plan, and its red tests run against the current implementation.
+**Test tasks**, classified by path without editing the issue: a task naming unit test files ({{project:tests.unit.files}}) is `(red)`, one naming files of a kind of the `test-kinds` table or captures under `{{project:tests.ui_evidence_dir}}` is `(close)`; a task naming both is split. **Empty contract:** the contract writes only new symbols and changed parameters, so an entry with neither has an empty contract in its `cycle` launch, recorded in the plan, and its red tests run against the current implementation.
 
 ## Present and record the plan (no stop)
 
