@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +34,58 @@ export function gitInit(root) {
 }
 
 const notDependencies = (source) => !source.includes('node_modules') && !source.includes(`${join('evals', 'results')}`);
+
+export function writeFakeReceiver(directory, source) {
+	mkdirSync(directory, { recursive: true });
+	const script = join(directory, 'otel-receiver.mjs');
+	writeFileSync(script, source);
+	return script;
+}
+
+export const FAKE_RECEIVER_SOURCE = [
+	"import { renameSync, writeFileSync } from 'node:fs';",
+	'const record = process.env.FAKE_RECEIVER_RECORD;',
+	"writeFileSync(record + '.tmp', [process.pid, ...process.argv.slice(1)].join('\\n'));",
+	"renameSync(record + '.tmp', record);",
+	'setTimeout(() => {}, 60000);',
+	'',
+].join('\n');
+
+export function fileAppears(file, timeoutMs) {
+	return new Promise((resolveWait) => {
+		let settled = false;
+		const finish = (found) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			watcher.close();
+			resolveWait(found);
+		};
+		const watcher = watch(dirname(file), () => {
+			if (existsSync(file)) finish(true);
+		});
+		const timer = setTimeout(() => finish(existsSync(file)), timeoutMs);
+		if (existsSync(file)) finish(true);
+	});
+}
+
+export function startedReceiver(record) {
+	const [pid, ...argv] = readFileSync(record, 'utf8')
+		.split('\n')
+		.filter((line) => line !== '');
+	return { pid: Number(pid), argv };
+}
+
+export function stopFakeReceiver(record) {
+	if (!existsSync(record)) return;
+	const { pid } = startedReceiver(record);
+	if (!(pid > 0)) return;
+	try {
+		process.kill(pid, 'SIGKILL');
+	} catch (error) {
+		if (error.code !== 'ESRCH') throw error;
+	}
+}
 
 export function createPackageCopy(readme = '# Agent factory package README\n') {
 	const root = createTempDir('af-package');

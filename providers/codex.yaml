@@ -1,9 +1,9 @@
 provider: codex
 attribution: "Generated with OpenAI Codex"
 agent_name: "OpenAI Codex"
-hook_path: "$(git rev-parse --show-toplevel)/.agent-factory/core/hooks"
+hook_path: "$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks"
 hook_matchers: [Bash, apply_patch]
-dispatch: codex-dispatch.sh
+dispatch: codex-dispatch.mjs
 tiers:
   prime: gpt-5.6-sol
   orchestrator: gpt-5.6-terra

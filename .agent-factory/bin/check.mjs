@@ -7369,28 +7369,23 @@ var require_dist = __commonJS({
 // scripts/check.mjs
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 
-// hooks/lib/project-root.mjs
+// hooks/lib/project-root.ts
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-var GIT_ROOT_TIMEOUT_MS = 2e3;
-function gitTopLevel(cwd) {
+var GIT_TIMEOUT_MS = 2e3;
+function gitOutput(cwd, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   try {
-    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: GIT_ROOT_TIMEOUT_MS
-    }).trim();
-    return root || cwd;
+    return execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: GIT_TIMEOUT_MS }).trim();
   } catch {
-    return cwd;
+    return "";
   }
 }
+var gitTopLevel = (cwd) => gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
 var isNonEmptyString = (value) => typeof value === "string" && value !== "";
 function repositoryRoot(cwd) {
-  return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
+  const directory = resolve(isNonEmptyString(cwd) ? cwd : process.cwd());
+  return gitTopLevel(directory) || directory;
 }
 
 // scripts/check/run-checks.mjs
@@ -7973,14 +7968,19 @@ function findSecuritySkillFindings(projectRoot, binding) {
 // scripts/build.mjs
 var SCRIPT_DIR = path3.dirname(fileURLToPath(import.meta.url));
 var CORE_DIR_NAME = "agent-factory";
+var INSTALLED_DIR = ".agent-factory";
 var INSTALLED_CORE_DIR = ".agent-factory/core";
+var MANIFEST_DIRS = ["bin", "core"];
 var CORE_MANIFEST_FILE = ".agent-factory/core.sha256";
 var PROJECT_HOOKS_DIR = path3.join("harness", "hooks");
 var PROJECT_SKILLS_DIR = path3.join(".agents", "skills");
 var PROJECT_SLOTS_DIR = path3.join("harness", "slots");
 var PROJECT_HOOK_PATH = "$CLAUDE_PROJECT_DIR/harness/hooks";
 var PROJECT_HOOKS_ORIGIN = "harness/project.yaml \u203A hooks";
-var HOOK_EXTENSION = ".sh";
+var PROJECT_HOOK_EXTENSION = ".sh";
+var CORE_HOOK_EXTENSION = ".mjs";
+var SOURCE_HOOK_EXTENSION = ".ts";
+var INSTALLED_HOOKS_DIR = ".agent-factory/bin/hooks";
 function coreDirOf(repoRoot) {
   const installed = path3.join(repoRoot, INSTALLED_CORE_DIR);
   return fs3.existsSync(installed) ? installed : path3.join(repoRoot, CORE_DIR_NAME);
@@ -8014,9 +8014,13 @@ function collisionError(kind, names) {
   return new Error(`${kind} name collision: ${names.join(", ")} exists in both the core and the project
 Fix: rename the project ${kind}`);
 }
-function hookNamesIn(dir) {
+function coreHooksOf(repoRoot) {
+  const installed = path3.join(repoRoot, INSTALLED_HOOKS_DIR);
+  return fs3.existsSync(installed) ? { dir: installed, extension: CORE_HOOK_EXTENSION } : { dir: path3.join(coreDirOf(repoRoot), "hooks"), extension: SOURCE_HOOK_EXTENSION };
+}
+function hookNamesIn(dir, extension = PROJECT_HOOK_EXTENSION) {
   if (!fs3.existsSync(dir)) return [];
-  return fs3.readdirSync(dir).filter((file) => file.endsWith(HOOK_EXTENSION)).map((file) => file.slice(0, -HOOK_EXTENSION.length));
+  return fs3.readdirSync(dir).filter((file) => file.endsWith(extension)).map((file) => file.slice(0, -extension.length));
 }
 function skillNamesIn(dir) {
   if (!fs3.existsSync(dir)) return [];
@@ -8024,14 +8028,15 @@ function skillNamesIn(dir) {
 }
 function sourceCollisions(repoRoot) {
   const coreDir = coreDirOf(repoRoot);
+  const coreHooks = coreHooksOf(repoRoot);
   const kinds = [
     { kind: "skill", coreNames: skillNamesIn(path3.join(coreDir, "skills")), projectDir: PROJECT_SKILLS_DIR, namesIn: skillNamesIn, suffix: "" },
     {
       kind: "hook",
-      coreNames: hookNamesIn(path3.join(coreDir, "hooks")),
+      coreNames: hookNamesIn(coreHooks.dir, coreHooks.extension),
       projectDir: PROJECT_HOOKS_DIR,
       namesIn: hookNamesIn,
-      suffix: HOOK_EXTENSION
+      suffix: PROJECT_HOOK_EXTENSION
     }
   ];
   return kinds.flatMap(
@@ -8047,8 +8052,9 @@ function assertSourceRootsDisjoint(repoRoot) {
     collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name)
   );
 }
-function readCoreHashes(projectRoot) {
-  const entries = readDirFiles(path3.join(projectRoot, INSTALLED_CORE_DIR), "").map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
+function readInstalledHashes(projectRoot) {
+  const installed = path3.join(projectRoot, INSTALLED_DIR);
+  const entries = MANIFEST_DIRS.filter((dir) => fs3.existsSync(path3.join(installed, dir))).flatMap((dir) => readDirFiles(path3.join(installed, dir), dir)).map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
   return new Map(entries);
 }
 function skillRoots(repoRoot) {
@@ -8065,18 +8071,18 @@ function hookNameOf(hook) {
   return hook.trim().split(/\s+/)[0];
 }
 function hookFileOf(repoRoot, projectHooks, name) {
-  const dir = projectHooks.has(name) ? path3.join(repoRoot, PROJECT_HOOKS_DIR) : path3.join(coreDirOf(repoRoot), "hooks");
-  const file = path3.join(dir, `${name}${HOOK_EXTENSION}`);
+  const { dir, extension } = projectHooks.has(name) ? { dir: path3.join(repoRoot, PROJECT_HOOKS_DIR), extension: PROJECT_HOOK_EXTENSION } : coreHooksOf(repoRoot);
+  const file = path3.join(dir, `${name}${extension}`);
   return fs3.existsSync(file) ? file : void 0;
 }
 function hookOrigin(projectHooks, name) {
   return projectHooks.has(name) ? PROJECT_HOOKS_ORIGIN : ".agent-factory/core/roles.yaml";
 }
-function hookDirLabel(projectHooks, name) {
-  return projectHooks.has(name) ? "harness/hooks" : `${INSTALLED_CORE_DIR}/hooks`;
+function hookFileLabel(projectHooks, name) {
+  return projectHooks.has(name) ? `harness/hooks/${name}${PROJECT_HOOK_EXTENSION}` : `${INSTALLED_HOOKS_DIR}/${name}${CORE_HOOK_EXTENSION}`;
 }
-function hookCommandPath(name, claude) {
-  return claude.project_hooks?.has(name) ? PROJECT_HOOK_PATH : claude.hook_path;
+function hookCommand(name, claude) {
+  return claude.project_hooks?.has(name) ? `${PROJECT_HOOK_PATH}/${name}${PROJECT_HOOK_EXTENSION}` : `node "${claude.hook_path}/${name}${CORE_HOOK_EXTENSION}"`;
 }
 function mergeHookList(core, project) {
   return core === void 0 || Array.isArray(core) ? [...core ?? [], ...project ?? []] : core;
@@ -8101,6 +8107,7 @@ function withProjectHooks(neutral, binding) {
     project_stop_hooks: mergeHookList(neutral.global_stop_hooks, declared.stop),
     project_global_hooks: declared.global ?? [],
     project_role_hooks: roleHooks,
+    core_role_hooks: Object.fromEntries(Object.entries(neutral.roles).map(([role, config]) => [role, config.hooks ?? []])),
     project_hooks: projectHooks
   };
 }
@@ -8140,7 +8147,7 @@ var claudeRoleTokens = (launchModels) => ({
   "{{continue-agent}}": "`SendMessage` addressed to that agent's id (the id returned when you launched it)",
   "{{foreground-launch}}": "an `Agent` call with its role's `model` (your role body \u203A Rules) and `run_in_background: false`",
   "{{reuse-agent}}": "launch a fresh agent of the same role and environment in the foreground with its template, the `Digest: <path>` line and a handover (the report paths of the batches done, the files they changed, the Decisions that bear on its work), never a continuation: a `SendMessage` returns at once and its reply arrives only after you end your turn",
-  "{{token-log}}": "Run `.agent-factory/core/hooks/start-otel-receiver.sh </dev/null` as a plain foreground command, never with the shell tool's background option; it starts nothing when this project's receiver already answers. Never pass `--no-tokens` to `init`.",
+  "{{token-log}}": "Run `node .agent-factory/bin/hooks/start-otel-receiver.mjs </dev/null` as a foreground command, never with the shell tool's background option; it starts nothing when this project's receiver answers. Never pass `--no-tokens` to `init`.",
   "{{explicit-model}}": "For every sub-agent, pass its role's alias as the orchestrator's Rules list it (`.claude/agents/orchestrator.md` \u203A Rules) as the Agent tool's `model`, never the frontmatter `model` of its agent file (a full model ID, which the Agent tool does not take). State in the run output the model of each role."
 });
 var CODEX_EXPLORE_LAUNCH = "`spawn_agent` of the `explore` agent followed by `wait_agent` on it, on its `roles.yaml` tier with no model argument";
@@ -8513,10 +8520,10 @@ function roleHookCommand(hook, claude, repoRoot) {
   const [name, ...args] = hook.trim().split(/\s+/);
   if (hookFileOf(repoRoot, claude.project_hooks, name) === void 0) {
     throw new Error(
-      `${hookOrigin(claude.project_hooks, name)} lists role hook "${name}" but ${hookDirLabel(claude.project_hooks, name)}/${name}.sh does not exist`
+      `${hookOrigin(claude.project_hooks, name)} lists role hook "${name}" but ${hookFileLabel(claude.project_hooks, name)} does not exist`
     );
   }
-  return [`${hookCommandPath(name, claude)}/${name}.sh`, ...args].join(" ");
+  return [hookCommand(name, claude), ...args].join(" ");
 }
 function buildAgentFrontmatter(role, neutral, claude, repoRoot) {
   const roleConfig = claude.roles[role];
@@ -8538,7 +8545,7 @@ function buildAgentFrontmatter(role, neutral, claude, repoRoot) {
   lines.push("      hooks:");
   for (const hook of neutral.hooks) {
     lines.push("        - type: command");
-    lines.push(`          command: "${roleHookCommand(hook, claude, repoRoot)}"`);
+    lines.push(`          command: ${JSON.stringify(roleHookCommand(hook, claude, repoRoot))}`);
   }
   return `---
 ${lines.join("\n")}
@@ -8672,7 +8679,7 @@ function readHookList(neutral, repoRoot, key, label) {
   for (const name of hooks) {
     if (hookFileOf(repoRoot, neutral.project_hooks, name) === void 0) {
       throw new Error(
-        `${hookOrigin(neutral.project_hooks, name)} lists ${label} "${name}" but ${hookDirLabel(neutral.project_hooks, name)}/${name}.sh does not exist`
+        `${hookOrigin(neutral.project_hooks, name)} lists ${label} "${name}" but ${hookFileLabel(neutral.project_hooks, name)} does not exist`
       );
     }
   }
@@ -8680,49 +8687,19 @@ function readHookList(neutral, repoRoot, key, label) {
 }
 var readGlobalHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_hooks", "global hook");
 var readGlobalPostHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_post_hooks", "global post hook");
-var CODEX_DISPATCH_SOURCE = `${INSTALLED_CORE_DIR}/hooks/codex-dispatch.sh`;
-var CODEX_DISPATCH_CASE = /^\s*case\s/m;
-var CODEX_DISPATCH_GLOBAL_MARKER = "# project-global-hooks\n";
-var CODEX_DISPATCH_ROLE_MARKER = "# project-role-hooks\n";
-function dispatchProjectHookLine(hook) {
-  const [name, ...args] = hook.trim().split(/\s+/);
-  return ["run_project_hook", `${name}${HOOK_EXTENSION}`, ...args].join(" ");
-}
-function dispatchRoleArms(roleHooks) {
-  const arms = Object.entries(roleHooks).filter(([, hooks]) => hooks.length > 0).map(([role, hooks]) => [`  ${role})`, ...hooks.map((hook) => `    ${dispatchProjectHookLine(hook)}`), "    ;;"].join("\n"));
-  return arms.length === 0 ? "" : `case "$agent_type" in
-${arms.join("\n")}
-esac
+var CODEX_MAIN_ROLE = "orchestrator";
+function renderCodexDispatch(globalHooks, neutral) {
+  const roles = Object.fromEntries(
+    Object.entries(neutral.core_role_hooks).map(([role, hooks]) => [role, role === CODEX_MAIN_ROLE ? hooks.map(hookNameOf) : hooks])
+  );
+  const dispatch = {
+    global: globalHooks.filter((name) => !neutral.project_hooks.has(name)),
+    project_global: neutral.project_global_hooks,
+    roles,
+    project_roles: neutral.project_role_hooks
+  };
+  return `${JSON.stringify(dispatch, null, "	")}
 `;
-}
-function renderCodexDispatch(dispatch, neutral) {
-  const globalLines = neutral.project_global_hooks.map((hook) => `${dispatchProjectHookLine(hook)}
-`).join("");
-  const roleArms = dispatchRoleArms(neutral.project_role_hooks);
-  for (const [marker, content] of [
-    [CODEX_DISPATCH_GLOBAL_MARKER, globalLines],
-    [CODEX_DISPATCH_ROLE_MARKER, roleArms]
-  ]) {
-    if (content !== "" && !dispatch.includes(marker)) {
-      throw new Error(`${CODEX_DISPATCH_SOURCE} has no \`${marker.trim()}\` line where the project hooks of ${PROJECT_HOOKS_ORIGIN} are dispatched`);
-    }
-  }
-  return dispatch.replace(CODEX_DISPATCH_GLOBAL_MARKER, () => globalLines).replace(CODEX_DISPATCH_ROLE_MARKER, () => roleArms);
-}
-function codexDispatchRunsHook(dispatch, name) {
-  const caseStart = dispatch.search(CODEX_DISPATCH_CASE);
-  const beforeCase = caseStart < 0 ? dispatch : dispatch.slice(0, caseStart);
-  const hookLine = new RegExp(`^\\s*(?:[A-Za-z_]\\w*=\\S*\\s+)*run_hook\\s+${escapeRegExp(name)}\\.sh\\s*$`, "m");
-  return hookLine.test(beforeCase);
-}
-function assertCodexDispatchRunsGlobalHooks(globalHooks, dispatch) {
-  for (const name of globalHooks) {
-    if (!codexDispatchRunsHook(dispatch, name)) {
-      throw new Error(
-        `.agent-factory/core/roles.yaml lists global hook "${name}" but ${CODEX_DISPATCH_SOURCE} (codex-dispatch) does not run \`run_hook ${name}.sh\` before its \`case\``
-      );
-    }
-  }
 }
 var readGlobalSessionHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_session_hooks", "global session hook");
 var readGlobalStartHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_start_hooks", "global start hook");
@@ -8735,7 +8712,7 @@ var SETTINGS_STOP_EVENT = "Stop";
 function commandHooks(hookNames, claude) {
   return hookNames.map((hook) => ({
     type: "command",
-    command: `${hookCommandPath(hook, claude)}/${hook}.sh`
+    command: hookCommand(hook, claude)
   }));
 }
 function settingsHookEntry(hookNames, claude) {
@@ -8833,9 +8810,8 @@ var CODEX_READ_ONLY_SANDBOX_MODE = "read-only";
 var CODEX_READ_ONLY_ROLES = ["explore"];
 var CODEX_NETWORK_ROLES = ["deliverer"];
 var CODEX_AGENTS_MAX_DEPTH = 1;
-var CODEX_DISPATCH_COMMAND = 'bash "$(git rev-parse --show-toplevel)/.codex/hooks/dispatch.sh"';
+var CODEX_DISPATCH_COMMAND = 'node "$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/codex-dispatch.mjs"';
 var CODEX_DISPATCH_TIMEOUT = 30;
-var CODEX_EXECUTABLE_MODE = 493;
 var CODEX_ROLE_DESCRIPTIONS = {
   orchestrator: "Orchestrator. Reads the task, detects the environment, plans batches, delegates to developer and reviewer, and never writes code directly.",
   developer: "Develops one queue entry in one environment from the orchestrator's context digest in one cycle launch (the contract, then the red unit tests it commits, then every green batch in order without editing the red files, then the close work); also does review fix rounds, and reports to .agent-runs/.",
@@ -8975,7 +8951,7 @@ You are running on the main thread, which is the **orchestrator** role. Before d
 
 `;
 }
-var CODEX_REQUIRE_END_COMMAND = 'bash "$(git rev-parse --show-toplevel)/.agent-factory/core/hooks/require-end.sh"';
+var CODEX_REQUIRE_END_COMMAND = 'node "$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/require-end.mjs"';
 var CODEX_HOOKS_JSON = `{
 	"hooks": {
 		"PreToolUse": [
@@ -9122,15 +9098,9 @@ function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
     path: ".codex/hooks.json",
     content: Buffer.from(CODEX_HOOKS_JSON, "utf8")
   });
-  const dispatch = readText(path3.join(coreDir, "hooks", "codex-dispatch.sh"));
-  assertCodexDispatchRunsGlobalHooks(
-    readGlobalHooks(neutral, repoRoot).filter((name) => !neutral.project_hooks.has(name)),
-    dispatch
-  );
   files.push({
-    path: ".codex/hooks/dispatch.sh",
-    content: Buffer.from(renderCodexDispatch(dispatch, neutral), "utf8"),
-    mode: CODEX_EXECUTABLE_MODE
+    path: ".codex/hooks/dispatch.json",
+    content: Buffer.from(renderCodexDispatch(readGlobalHooks(neutral, repoRoot), neutral), "utf8")
   });
   const skillsRoots = skillRoots(repoRoot);
   const codexSkillTokens = skillTokens(codex, CODEX_ROLE_TOKENS);
@@ -9389,14 +9359,14 @@ function checkCoreManifest(projectRoot) {
   const manifestFile = path5.join(projectRoot, CORE_MANIFEST_FILE);
   if (!fs5.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
   const expected = readManifestHashes(manifestFile);
-  const actual = readCoreHashes(projectRoot);
+  const actual = readInstalledHashes(projectRoot);
   const problems = [];
   for (const [file, hash] of expected) {
-    if (!actual.has(file)) problems.push(`${INSTALLED_CORE_DIR}/${file} is missing but ${CORE_MANIFEST_FILE} lists it`);
-    else if (actual.get(file) !== hash) problems.push(`${INSTALLED_CORE_DIR}/${file} differs from ${CORE_MANIFEST_FILE}`);
+    if (!actual.has(file)) problems.push(`${INSTALLED_DIR}/${file} is missing but ${CORE_MANIFEST_FILE} lists it`);
+    else if (actual.get(file) !== hash) problems.push(`${INSTALLED_DIR}/${file} differs from ${CORE_MANIFEST_FILE}`);
   }
   for (const file of actual.keys()) {
-    if (!expected.has(file)) problems.push(`${INSTALLED_CORE_DIR}/${file} is not listed in ${CORE_MANIFEST_FILE}`);
+    if (!expected.has(file)) problems.push(`${INSTALLED_DIR}/${file} is not listed in ${CORE_MANIFEST_FILE}`);
   }
   return problems;
 }
@@ -9521,9 +9491,9 @@ function runChecks(repoRoot, { log = console.log, error = console.error } = {}) 
   const layout = coreLayout(repoRoot);
   const coreProblems = checkCoreManifest(repoRoot);
   if (coreProblems.length > 0) {
-    error(`harness:check found ${INSTALLED_CORE_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
+    error(`harness:check found ${INSTALLED_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
     for (const problem of coreProblems) error(`  - ${problem}`);
-    error("Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core.");
+    error("Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core and the scripts.");
     return false;
   }
   const unresolved = checkBindingPlaceholders(repoRoot, loadProjectBinding(repoRoot));

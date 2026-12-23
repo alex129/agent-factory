@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.ts';
 import { parseArguments, resolveVersion } from './arguments.ts';
 import { build, check } from './generate.ts';
 import { init } from './init.ts';

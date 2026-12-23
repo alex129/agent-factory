@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.ts';
 import { main } from './run-state/main.ts';
 
 export { main };

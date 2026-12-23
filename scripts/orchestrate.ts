@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.ts';
 import * as commands from './orchestrate/commands.ts';
 
 type Context = { cwd: string; now: () => Date };

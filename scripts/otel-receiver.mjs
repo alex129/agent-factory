@@ -4,12 +4,10 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BindingShapeError, mappingScalars, PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
+import { HEALTH_ROUTE, PORT_RANGE, portFrom, RECEIVER_HOST, RECEIVER_PORT } from './otel-receiver-address.mjs';
 
-export const RECEIVER_HOST = 'localhost';
-export const RECEIVER_PORT = 4318;
-export const RECEIVER_PORT_VARIABLE = 'HARNESS_OTEL_RECEIVER_PORT';
-export const HEALTH_ROUTE = '/health';
-const PORT_DIGITS = /^[1-9]\d*$/;
+export { HEALTH_ROUTE, portFrom, RECEIVER_HOST, RECEIVER_PORT, RECEIVER_PORT_VARIABLE, receiverPort } from './otel-receiver-address.mjs';
+
 const EVENTS_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 const LOGS_ROUTE = '/v1/logs';
@@ -24,8 +22,6 @@ const SCRIPT_NAME = 'otel-receiver';
 
 const PORT_OPTION = '--port';
 const LOG_OPTION = '--log';
-const MIN_PORT = 1;
-const MAX_PORT = 65535;
 const EXIT_USAGE = 2;
 const USAGE = `usage: node .agent-factory/bin/otel-receiver.mjs [${PORT_OPTION} <n>] [${LOG_OPTION} <path>]`;
 
@@ -188,15 +184,9 @@ export function createReceiver({ logPath = bindingTelemetry().eventsLog }) {
 	});
 }
 
-export function portFrom(text) {
-	if (typeof text !== 'string' || !PORT_DIGITS.test(text)) return null;
-	const port = Number(text);
-	return port >= MIN_PORT && port <= MAX_PORT ? port : null;
-}
-
 function parsePort(text) {
 	const port = portFrom(text);
-	if (port === null) throw new UsageError(`${PORT_OPTION} needs an integer from ${MIN_PORT} to ${MAX_PORT}, got ${text}`);
+	if (port === null) throw new UsageError(`${PORT_OPTION} needs an integer ${PORT_RANGE}, got ${text}`);
 	return port;
 }
 
@@ -215,10 +205,6 @@ function parseCliOptions(args) {
 		else throw new UsageError(`unknown argument: ${option}`);
 	}
 	return options;
-}
-
-export function receiverPort(env) {
-	return portFrom(env[RECEIVER_PORT_VARIABLE]) ?? RECEIVER_PORT;
 }
 
 function isRetainedEvent(event, oldestKept) {

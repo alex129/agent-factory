@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parseDocument, parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { matchTemplate } from '../hooks/lib/command-template.mjs';
+import { matchTemplate } from '../hooks/lib/command-template.ts';
 import {
 	buildClaudeManifest,
 	buildCodexManifest,

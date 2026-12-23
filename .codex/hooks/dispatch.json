@@ -1,0 +1,63 @@
+{
+	"global": [
+		"danger-guard"
+	],
+	"project_global": [],
+	"roles": {
+		"orchestrator": [
+			"block-source-writes"
+		],
+		"developer": [
+			"require-run-record",
+			"block-unscoped-runs developer",
+			"block-test-writes",
+			"block-convention-writes"
+		],
+		"reviewer": [
+			"block-source-writes",
+			"block-non-progress-writes",
+			"block-verification"
+		],
+		"design-reviewer": [
+			"block-source-writes",
+			"block-non-progress-writes",
+			"block-verification"
+		],
+		"proposal-reviewer": [
+			"block-source-writes",
+			"block-non-progress-writes",
+			"block-verification"
+		],
+		"reviewer-security": [
+			"block-source-writes",
+			"block-non-progress-writes",
+			"block-verification"
+		],
+		"finding-verifier": [
+			"block-source-writes",
+			"block-non-progress-writes",
+			"block-verification"
+		],
+		"revert-planner": [
+			"block-source-writes",
+			"block-non-progress-writes",
+			"block-verification"
+		],
+		"deliverer": [
+			"block-source-writes",
+			"block-non-progress-writes",
+			"block-verification"
+		],
+		"explore": [
+			"block-source-writes",
+			"block-non-progress-writes",
+			"block-verification"
+		],
+		"verify-runner": [
+			"block-source-writes",
+			"block-non-progress-writes",
+			"require-verify-wrapper"
+		]
+	},
+	"project_roles": {}
+}

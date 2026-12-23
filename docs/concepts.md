@@ -73,7 +73,7 @@ A process skill is a procedure of the flow itself, kept in the core under [`skil
 
 ## Hooks
 
-Hooks are shell scripts the provider runs around tool calls. The core wires its own from `roles.yaml` (the global ones run for every agent, the per-role ones only for that role); a project adds its own in `harness/hooks/` through the binding's `hooks:` section. See [Hooks](hooks.md).
+Hooks are scripts the provider runs around tool calls: the core ones are Node bundles, the project ones shell scripts. The core wires its own from `roles.yaml` (the global ones run for every agent, the per-role ones only for that role); a project adds its own in `harness/hooks/` through the binding's `hooks:` section. See [Hooks](hooks.md).
 
 ## The binding
 
@@ -86,7 +86,7 @@ Besides the binding, a project provides:
 | Instructions | `harness/instructions.md` | `CLAUDE.md`, `AGENTS.md` |
 | Rules | `harness/rules/<env>.md` | `.claude/rules/<env>.md`, `apps/<env>/AGENTS.md` |
 | Slots | `harness/slots/<name>.md` | The core text where `{{project-slot:<name>}}` appears |
-| Project hooks | `harness/hooks/<name>.sh` | `.claude/settings.json`, `.codex/hooks/dispatch.sh` |
+| Project hooks | `harness/hooks/<name>.sh` | `.claude/settings.json`, `.codex/hooks/dispatch.json` |
 | Skills | `.agents/skills/<name>/` | `.claude/skills/`, `.codex/skills/` |
 
 ## Generated outputs

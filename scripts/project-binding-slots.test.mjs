@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.ts';
 import { createTempDir, disposeFixtureProjects, FIXTURE_DIR, gitInit } from './fixture-project.mjs';
 import { loadProjectBinding, renderProjectSlots, validateProjectBinding } from './project-binding.mjs';
 

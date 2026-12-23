@@ -83,12 +83,25 @@ function mappingScalars(text, key, fields) {
   return scalarFieldsAt(section, fields, ownerLine);
 }
 
-// scripts/otel-receiver.mjs
+// scripts/otel-receiver-address.mjs
 var RECEIVER_HOST = "localhost";
 var RECEIVER_PORT = 4318;
 var RECEIVER_PORT_VARIABLE = "HARNESS_OTEL_RECEIVER_PORT";
 var HEALTH_ROUTE = "/health";
 var PORT_DIGITS = /^[1-9]\d*$/;
+var MIN_PORT = 1;
+var MAX_PORT = 65535;
+var PORT_RANGE = `from ${MIN_PORT} to ${MAX_PORT}`;
+function portFrom(text) {
+  if (typeof text !== "string" || !PORT_DIGITS.test(text)) return null;
+  const port = Number(text);
+  return port >= MIN_PORT && port <= MAX_PORT ? port : null;
+}
+function receiverPort(env) {
+  return portFrom(env[RECEIVER_PORT_VARIABLE]) ?? RECEIVER_PORT;
+}
+
+// scripts/otel-receiver.mjs
 var EVENTS_RETENTION_MS = 30 * 24 * 60 * 60 * 1e3;
 var LOGS_ROUTE = "/v1/logs";
 var OTLP_ROUTE_PREFIX = "/v1/";
@@ -101,8 +114,6 @@ var HOME_PREFIX = "~/";
 var SCRIPT_NAME = "otel-receiver";
 var PORT_OPTION = "--port";
 var LOG_OPTION = "--log";
-var MIN_PORT = 1;
-var MAX_PORT = 65535;
 var EXIT_USAGE = 2;
 var USAGE = `usage: node .agent-factory/bin/otel-receiver.mjs [${PORT_OPTION} <n>] [${LOG_OPTION} <path>]`;
 var UsageError = class extends Error {
@@ -235,14 +246,9 @@ function createReceiver({ logPath = bindingTelemetry().eventsLog }) {
     sendJson(response, 404, JSON.stringify({ receiver: receiverId, error: "not found" }));
   });
 }
-function portFrom(text) {
-  if (typeof text !== "string" || !PORT_DIGITS.test(text)) return null;
-  const port = Number(text);
-  return port >= MIN_PORT && port <= MAX_PORT ? port : null;
-}
 function parsePort(text) {
   const port = portFrom(text);
-  if (port === null) throw new UsageError(`${PORT_OPTION} needs an integer from ${MIN_PORT} to ${MAX_PORT}, got ${text}`);
+  if (port === null) throw new UsageError(`${PORT_OPTION} needs an integer ${PORT_RANGE}, got ${text}`);
   return port;
 }
 function optionValue(args, index) {
@@ -259,9 +265,6 @@ function parseCliOptions(args) {
     else throw new UsageError(`unknown argument: ${option}`);
   }
   return options;
-}
-function receiverPort(env) {
-  return portFrom(env[RECEIVER_PORT_VARIABLE]) ?? RECEIVER_PORT;
 }
 function isRetainedEvent(event, oldestKept) {
   if (!isObject(event)) return false;

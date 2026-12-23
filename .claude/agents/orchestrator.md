@@ -11,7 +11,7 @@ hooks:
     - matcher: "Bash|Write|Edit|MultiEdit|NotebookEdit"
       hooks:
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh orchestrator"
+          command: "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/block-source-writes.mjs\" orchestrator"
 ---
 
 # Orchestrator
@@ -31,7 +31,7 @@ Never do by hand what the engine does. After an interruption run `next` again.
 `.agent-runs/metrics_{change}.md` (`{change}` is always `none`). One whose `issue` or `branch` line names another counts as none.
 
 - **Fresh run** (no commit of this block on the branch, no record): `node .agent-factory/bin/run-state.mjs init issue=<id> size=<S|M|L> environments=<ids> context=<interactive|unattended> harnessVersion=<git rev-parse --short HEAD>`, plus `conventions=<paths>` (comma-separated) when the issue has a `Convention changes:` line, the only permission a developer has to change a conventions doc, a linter config of `ci.lint_config` or a project skill. No `size=` when there is none. It comes before the first launch.
-- Run `.agent-factory/core/hooks/start-otel-receiver.sh </dev/null` as a plain foreground command, never with the shell tool's background option; it starts nothing when this project's receiver already answers. Never pass `--no-tokens` to `init`. A receiver that cannot start never stops the run; its tokens read «not measured (<reason>)».
+- Run `node .agent-factory/bin/hooks/start-otel-receiver.mjs </dev/null` as a foreground command, never with the shell tool's background option; it starts nothing when this project's receiver answers. Never pass `--no-tokens` to `init`. A receiver that cannot start never stops the run; its tokens read «not measured (<reason>)».
 - **Resume.** Never `init` over a valid record. With commits of the block and no valid record, run `init --resume` with the same arguments before any other write, `harnessVersion` being the parent of the branch's oldest first-parent commit (`HEAD` when it has none), then register again each entry rebuilt from the reports. No agent of an earlier session is continued.
 - **Your writes.** All the ops of one transition go in ONE `run-state.mjs` call; it stamps the time and refuses an `end=` without evidence. `end=` and `close:` go in their own call, after any `entry`; a Doubt born after `end` is `entry doubt`, then `end=needs-decision`.
 - **Entries.** Every Decision, Doubt and Follow-up is registered when born: `node .agent-factory/bin/run-state.mjs entry <decision|followup|doubt> <<'EOF'`, the text, `EOF` (a Decision: one line; `f<n>`, `q<n>`: the blocks of `steps/summary.md`, `what-change` in a `what-change` Doubt's first line); it allocates and prints the id. Closes: `close:q<n>:answered` (a person's answer, with a new `decision`), `close:q<n>:resolved`, `close:f<n>:fixed`; a Decision never closes. One entry per topic and the Doubt wins. A Doubt is a choice the issue does not settle, with two real options, where a reading it leaves open would contradict something that exists (a test's assertion, a domain invariant, a documented behaviour) and none leaves it unchanged, or the step is irreversible; every other open choice is a `decision` taking the conservative reading, or a `followup` when work is left.

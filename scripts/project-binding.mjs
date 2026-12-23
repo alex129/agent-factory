@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMap, isScalar as isYamlScalar, isSeq, parse as parseYamlText, parseDocument, YAMLMap } from 'yaml';
-import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.ts';
 import { PROJECT_BINDING_FILE } from './binding-text-reader.mjs';
 
 export { PROJECT_BINDING_FILE };

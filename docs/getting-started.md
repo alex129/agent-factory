@@ -8,7 +8,7 @@ This guide installs Agent Factory into an existing repository and takes it to a 
 |---|---|
 | Node `>=22` | Runs the CLI (`init`, `update`, `build`, `check`) and the bundled scripts in `.agent-factory/bin/` |
 | git | The project root is `git rev-parse --show-toplevel` of the working directory |
-| bash and `jq` | The hooks are bash scripts; the write and verification guards read the tool input with `jq` and block when it is missing |
+| bash | Runs the project hooks (`harness/hooks/<name>.sh`); the core hooks are Node scripts and block only when `node` is on `PATH` |
 | Claude Code and/or Codex | They run the agents |
 | Read access to `alex129/agent-factory` | `npx github:alex129/agent-factory` fetches the package from GitHub and downloads the built CLI from the release asset `agent-factory.tgz` |
 | A tracker and a forge reachable by the agents | The binding names the tools that read and move issues and the forge CLI (for instance `gh`) the delivery uses |

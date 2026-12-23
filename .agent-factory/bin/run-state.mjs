@@ -5,28 +5,23 @@ const require = __createRequire(import.meta.url);
 import { readFileSync as readFileSync4 } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-// hooks/lib/project-root.mjs
+// hooks/lib/project-root.ts
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-var GIT_ROOT_TIMEOUT_MS = 2e3;
-function gitTopLevel(cwd) {
+var GIT_TIMEOUT_MS = 2e3;
+function gitOutput(cwd, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   try {
-    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: GIT_ROOT_TIMEOUT_MS
-    }).trim();
-    return root || cwd;
+    return execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: GIT_TIMEOUT_MS }).trim();
   } catch {
-    return cwd;
+    return "";
   }
 }
+var gitTopLevel = (cwd) => gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
 var isNonEmptyString = (value) => typeof value === "string" && value !== "";
 function repositoryRoot(cwd) {
-  return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
+  const directory = resolve(isNonEmptyString(cwd) ? cwd : process.cwd());
+  return gitTopLevel(directory) || directory;
 }
 
 // scripts/run-state/main.ts
@@ -368,7 +363,7 @@ import { spawnSync as spawnSync2 } from "node:child_process";
 import { existsSync as existsSync4, readFileSync as readFileSync3, realpathSync } from "node:fs";
 import { isAbsolute, join as join6 } from "node:path";
 
-// hooks/lib/shell-unwrap.mjs
+// hooks/lib/shell-words.ts
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
 var SEPARATORS = /* @__PURE__ */ new Set([";", "\n", "|", "&"]);
 var SUBSHELL_PARENS = /* @__PURE__ */ new Set(["(", ")"]);
@@ -378,103 +373,108 @@ var isRedirectAmpersand = (command, index) => command[index - 1] === ">" || comm
 var isDoubledOperator = (command, index) => (command[index] === "&" || command[index] === "|") && command[index + 1] === command[index];
 var isPipeWithStderr = (command, index) => command[index] === "|" && command[index + 1] === "&";
 var opensSubstitution = (command, index) => command[index] === "(" && SUBSTITUTION_OPENERS.has(command[index - 1]);
-function segments(command) {
-  const out = [];
-  let current = "";
-  let quote = null;
-  let substitutionDepth = 0;
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
-    if (quote) {
-      current += c;
-      if (c === "\\" && quote === '"') {
-        current += command[i + 1] ?? "";
-        i++;
-      } else if (c === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      quote = c;
-      current += c;
-      continue;
-    }
-    if (c === "\\") {
-      const next = command[i + 1] ?? "";
-      current += next === "\n" ? " " : c + next;
-      i++;
-      continue;
-    }
-    if (c === "&" && isRedirectAmpersand(command, i)) {
-      current += c;
-      continue;
-    }
-    if (SUBSHELL_PARENS.has(c)) {
-      if (substitutionDepth > 0 || opensSubstitution(command, i)) {
-        substitutionDepth += c === "(" ? 1 : -1;
-        current += c;
-        continue;
-      }
-      out.push(current);
-      current = "";
-      continue;
-    }
-    if (SEPARATORS.has(c)) {
-      if (isDoubledOperator(command, i) || isPipeWithStderr(command, i)) i++;
-      out.push(current);
-      current = "";
-      continue;
-    }
-    current += c;
+function cut(state) {
+  state.out.push(state.current);
+  state.current = "";
+}
+function takeQuoted(state, command, index) {
+  const c = command[index];
+  state.current += c;
+  if (c === "\\" && state.quote === '"') {
+    state.current += command[index + 1] ?? "";
+    return index + 1;
   }
-  out.push(current);
-  return out.filter((segment) => segment.trim());
+  if (c === state.quote) state.quote = null;
+  return index;
+}
+function takeParen(state, command, index) {
+  const c = command[index];
+  if (state.substitutionDepth === 0 && !opensSubstitution(command, index)) {
+    cut(state);
+    return;
+  }
+  state.substitutionDepth += c === "(" ? 1 : -1;
+  state.current += c;
+}
+function takeEscape(state, command, index) {
+  const next = command[index + 1] ?? "";
+  state.current += next === "\n" ? " " : command[index] + next;
+  return index + 1;
+}
+function takeSeparator(state, command, index) {
+  cut(state);
+  return isDoubledOperator(command, index) || isPipeWithStderr(command, index) ? index + 1 : index;
+}
+function takeUnquoted(state, command, index) {
+  const c = command[index];
+  if (c === "\\") return takeEscape(state, command, index);
+  if (c === '"' || c === "'") {
+    state.quote = c;
+    state.current += c;
+    return index;
+  }
+  if (c === "&" && isRedirectAmpersand(command, index)) {
+    state.current += c;
+    return index;
+  }
+  if (SUBSHELL_PARENS.has(c)) {
+    takeParen(state, command, index);
+    return index;
+  }
+  if (SEPARATORS.has(c)) return takeSeparator(state, command, index);
+  state.current += c;
+  return index;
+}
+function segments(command) {
+  const state = { out: [], current: "", quote: null, substitutionDepth: 0 };
+  for (let i = 0; i < command.length; i++) {
+    i = state.quote ? takeQuoted(state, command, i) : takeUnquoted(state, command, i);
+  }
+  cut(state);
+  return state.out.filter((segment) => segment.trim());
+}
+function doubleQuoted(segment, start) {
+  let text = "";
+  let i = start;
+  while (i < segment.length && segment[i] !== '"') {
+    if (segment[i] === "\\" && /["\\$`]/.test(segment[i + 1] ?? "")) {
+      text += segment[i + 1];
+      i += 2;
+      continue;
+    }
+    text += segment[i++];
+  }
+  return { text, next: i + 1 };
+}
+function wordPiece(segment, i) {
+  const c = segment[i];
+  if (c === "'") {
+    const close = segment.indexOf("'", i + 1);
+    const end = close < 0 ? segment.length : close;
+    return { text: segment.slice(i + 1, end), next: end + 1 };
+  }
+  if (c === '"') return doubleQuoted(segment, i + 1);
+  if (c === "\\") return { text: segment[i + 1] ?? "", next: i + 2 };
+  return { text: c, next: i + 1 };
 }
 function words(segment) {
   const out = [];
   let i = 0;
-  const n = segment.length;
-  while (i < n) {
-    while (i < n && /\s/.test(segment[i])) i++;
-    if (i >= n) break;
+  while (i < segment.length) {
+    while (i < segment.length && /\s/.test(segment[i])) i++;
+    if (i >= segment.length) break;
     let text = "";
-    while (i < n && !/\s/.test(segment[i])) {
-      const c = segment[i];
-      if (c === "'") {
-        const close = segment.indexOf("'", i + 1);
-        const end = close < 0 ? n : close;
-        text += segment.slice(i + 1, end);
-        i = end + 1;
-        continue;
-      }
-      if (c === '"') {
-        i++;
-        while (i < n && segment[i] !== '"') {
-          if (segment[i] === "\\" && /["\\$`]/.test(segment[i + 1] ?? "")) {
-            text += segment[i + 1];
-            i += 2;
-            continue;
-          }
-          text += segment[i++];
-        }
-        i++;
-        continue;
-      }
-      if (c === "\\") {
-        text += segment[i + 1] ?? "";
-        i += 2;
-        continue;
-      }
-      text += c;
-      i++;
+    while (i < segment.length && !/\s/.test(segment[i])) {
+      const piece = wordPiece(segment, i);
+      text += piece.text;
+      i = piece.next;
     }
     out.push(text);
   }
   return out;
 }
 
-// hooks/lib/command-template.mjs
+// hooks/lib/command-template.ts
 var FILE_PLACEHOLDER = "<file>";
 var FILES_PLACEHOLDER = "<file>\u2026";
 var FILE_LIST_FORM = "<file> <file> \u2026";
@@ -505,6 +505,13 @@ function readWord(text, start, closer) {
   }
   return { word, next: i };
 }
+function wordPattern(word, lenient) {
+  const source = word.split(PLACEHOLDER).map((part) => {
+    if (lenient && WHOLE_PLACEHOLDER.test(part)) return ".+";
+    return CAPTURES[part] ?? part.replace(ESCAPABLE, "\\$&");
+  }).join("");
+  return new RegExp(`^${source}$`);
+}
 function wordElement(word, lenient) {
   if (word === FILE_PLACEHOLDER || word === FILES_PLACEHOLDER) return { files: true };
   if (lenient && WHOLE_PLACEHOLDER.test(word)) return { any: true };
@@ -531,32 +538,31 @@ function parseElements(text, start, closer, lenient) {
   }
   return { elements, next: i };
 }
-function wordPattern(word, lenient) {
-  const source = word.split(PLACEHOLDER).map((part) => {
-    if (lenient && WHOLE_PLACEHOLDER.test(part)) return ".+";
-    return CAPTURES[part] ?? part.replace(ESCAPABLE, "\\$&");
-  }).join("");
-  return new RegExp(`^${source}$`);
-}
 var parseTemplate = (template, lenient) => parseElements(template.replace(FILE_LIST_FORM, FILES_PLACEHOLDER), 0, void 0, lenient).elements;
 var isFileWord = (word) => FILE_WORD.test(word) && !word.split("/").includes("..");
-function matchFrom(elements, argv, position, captures) {
+function matchRun({ elements, argv, position, captures }) {
+  const [element, ...rest] = elements;
+  let end = position;
+  while (end < argv.length && (element.any || isFileWord(argv[end]))) end++;
+  for (let stop = end; stop > position; stop--) {
+    const next = element.files ? { ...captures, files: argv.slice(position, stop) } : captures;
+    const found = matchFrom({ elements: rest, argv, position: stop, captures: next });
+    if (found) return found;
+  }
+  return void 0;
+}
+function matchFrom(match) {
+  const { elements, argv, position, captures } = match;
   if (elements.length === 0) return position === argv.length ? captures : void 0;
   const [element, ...rest] = elements;
-  if (element.optional) return matchFrom([...element.optional, ...rest], argv, position, captures) ?? matchFrom(rest, argv, position, captures);
-  if (element.files || element.any) {
-    let end = position;
-    while (end < argv.length && (element.any || isFileWord(argv[end]))) end++;
-    for (let stop = end; stop > position; stop--) {
-      const found = matchFrom(rest, argv, stop, element.files ? { ...captures, files: argv.slice(position, stop) } : captures);
-      if (found) return found;
-    }
-    return void 0;
+  if (element.optional) {
+    return matchFrom({ ...match, elements: [...element.optional, ...rest] }) ?? matchFrom({ ...match, elements: rest });
   }
-  const matched = position < argv.length ? element.pattern.exec(argv[position]) : null;
-  return matched ? matchFrom(rest, argv, position + 1, { ...captures, ...matched.groups }) : void 0;
+  if (element.files || element.any) return matchRun(match);
+  const matched = position < argv.length ? element.pattern?.exec(argv[position]) : null;
+  return matched ? matchFrom({ elements: rest, argv, position: position + 1, captures: { ...captures, ...matched.groups } }) : void 0;
 }
-var matchTemplate = (template, argv, lenient = false) => matchFrom(parseTemplate(template, lenient), argv, 0, { files: [] });
+var matchTemplate = (template, argv, lenient = false) => matchFrom({ elements: parseTemplate(template, lenient), argv, position: 0, captures: { files: [] } });
 var SPECIAL_WORD = /[*?[\]{}~&;|<>`$()'"\\]/;
 var PLAIN_CHARACTERS = "[A-Za-z0-9_./:@%+=,-]";
 var ALLOWED_WORD = `(?:${PLAIN_CHARACTERS}|'[^']*')+(?![^\\s>])`;
@@ -580,7 +586,7 @@ function commandMatchesTemplate(template, command) {
 }
 var matchesCommandTemplate = (command, templates) => templates.some((template) => commandMatchesTemplate(template, command));
 
-// hooks/lib/verify-wrapper.mjs
+// hooks/lib/verify-wrapper.ts
 var matchesTemplate = matchesCommandTemplate;
 function declaredTemplates(binding, kind) {
   const kinds = binding?.tests?.kinds ?? [];
