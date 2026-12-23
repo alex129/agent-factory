@@ -120,7 +120,7 @@ Status: {in progress | done | blocked}
 | Finding | Test | Result against the current code |
 |---------|------|---------------------------------|
 | F1 | {file › test name} | fails / passes / not run — the round's verification runs it (integration or e2e Repro) |
-{`fix` rounds only, one row per finding with a `Repro test` sketch.}
+{`fix` rounds only, one row per finding with a `Repro test` sketch or about red evidence.}
 
 ### Runs
 | File | Result | Runs |
