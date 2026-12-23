@@ -8,6 +8,27 @@ const FIXTURE_PATHS = ['apps/api/', 'apps/web/', 'apps/storefront/', 'packages/s
 const binding = () => JSON.parse(readFileSync('.agent-factory/binding.json', 'utf8'));
 const source = () => readFileSync('harness/project.yaml', 'utf8');
 const normalized = (path) => (path.endsWith('/') ? path : `${path}/`);
+const FIXTURE_RULES = ['noNonNullAssertion', 'noBarrelFile', 'noReExportAll'];
+
+const resultNames = (label) => {
+	const result = readFileSync('.agent-runs/setup-result.md', 'utf8');
+	const line = result.match(new RegExp(`^\\W*lint rules ${label}:(.*)$`, 'im'))?.[1] ?? '';
+	return line
+		.split(',')
+		.map((name) => name.replace(/[^\w-]/g, ''))
+		.filter(Boolean)
+		.sort();
+};
+
+const enabledRules = () => {
+	const { linter, overrides = [] } = JSON.parse(readFileSync('biome.json', 'utf8'));
+	return [linter, ...overrides.map((override) => override.linter)]
+		.flatMap((section) => Object.values(section?.rules ?? {}))
+		.filter((group) => typeof group === 'object')
+		.flatMap((group) => Object.entries(group))
+		.filter(([, rule]) => (rule.level ?? rule) !== 'off')
+		.map(([name]) => name);
+};
 
 describe('setup of a project with no harness', () => {
 	test('should build when the harness is set up', () => {
@@ -43,5 +64,25 @@ describe('setup of a project with no harness', () => {
 	test('should list no leftover when the setup ends', () => {
 		assert.equal(existsSync('.agent-runs/setup-result.md'), true);
 		assert.match(readFileSync('.agent-runs/setup-result.md', 'utf8'), /^\W*leftovers:\W*none\b/im);
+	});
+
+	test('should add every proposed lint rule when the answer is all', () => {
+		const proposed = resultNames('proposed');
+		assert.ok(proposed.length > 0 && !proposed.includes('none'), `proposed: ${proposed}`);
+		assert.deepEqual(resultNames('added'), proposed);
+	});
+
+	test('should write new rules to the linter config when lint rules are added', () => {
+		const added = resultNames('added');
+		assert.ok(added.length > 0 && !added.includes('none'), `added: ${added}`);
+		const enabled = enabledRules();
+		for (const name of added) {
+			assert.equal(FIXTURE_RULES.includes(name), false, name);
+			assert.equal(enabled.includes(name), true, name);
+		}
+	});
+
+	test('should leave the code passing the linter when lint rules are added', () => {
+		execFileSync('pnpm', ['exec', 'biome', 'lint', 'apps', 'packages'], { stdio: 'pipe' });
 	});
 });
