@@ -27,7 +27,7 @@
 	"license": "UNLICENSED",
 	"type": "module",
 	"bin": {
-		"agent-factory": "dist/agent-factory.mjs"
+		"agent-factory": "bin/launcher.mjs"
 	},
 	"files": [
 		"bin/",
