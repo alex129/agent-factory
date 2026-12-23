@@ -73,7 +73,7 @@ Then open Claude Code in the repository and run:
 /setup
 ```
 
-`/setup` reads the project, asks one guided question at a time for what it cannot read (tracker, test runners, linter, conventions), confirms a numbered summary of the defaults, writes the binding, the instructions and the rules, offers the convention templates, and rebuilds. Commit the result. Your first run:
+`/setup` reads the project, asks one guided question at a time for what it cannot read (tracker, test runners, linter, conventions), confirms a numbered summary of the defaults, writes the binding, the instructions and the rules, offers the convention templates, rebuilds and, with a linter, proposes a few base lint rules for you to pick. Commit the result. Your first run:
 
 ```text
 /explore add a CSV export to the orders list
@@ -262,7 +262,7 @@ Each TS template also has `rule-tests/` (a failing and a passing sample per rule
 
 `/setup` picks the stack from the dependencies (`fastify` or `@prisma/client` → `ts-backend`, `next` → `ts-web`, `@capacitor/core` → `ts-mobile`, a package with only `zod` → `ts-shared`; otherwise only `base`). It copies the docs and sets `docs.read_in_full` and `docs.conventions`. Where Biome 2.x is a devDependency it merges the `biome.json` into the one governing the environment and copies the rules; otherwise it copies only the docs without their `Enforced by` lines. A half-built environment that already has conventions docs gets nothing. Where the environment receives the `ts-backend` docs, accepting it also adds `query-criteria@0.1.1` and `named-di@0.1.1` to the environment's `dependencies` with the detected package manager (nothing when already present).
 
-`/setup` installs the skills `deterministify` and `create-rule` from [CodelyTV/agent-harness](https://github.com/CodelyTV/agent-harness) (MIT) with the `skills` CLI (`npx -y skills@latest add codelytv/agent-harness -s deterministify -s create-rule -p -y -a codex --copy`), recorded in `skills-lock.json`; they update with `npx -y skills@latest update -p -y`. It may also install a linter, with your consent, when the project has none. It ends by recommending `/deterministify docs <paths>` for new environments and `/deterministify <paths>` for half-built ones, and never runs it.
+`/setup` installs the skills `deterministify` and `create-rule` from [CodelyTV/agent-harness](https://github.com/CodelyTV/agent-harness) (MIT) with the `skills` CLI (`npx -y skills@latest add codelytv/agent-harness -s deterministify -s create-rule -p -y -a codex --copy`), recorded in `skills-lock.json`; they update with `npx -y skills@latest update -p -y`. It may also install a linter, with your consent, when the project has none. After the build, when the linter has a command that takes files, it proposes base lint rules (the linter's recommended set when off, and at most 5 built-in rules) and adds the ones you pick; a rule the code already breaks goes in as a warning (left out or turned off when warnings fail the lint command or CI). It ends by recommending `/deterministify docs <paths>` for new environments and `/deterministify <paths>` for half-built ones, and never runs it.
 
 ## Build, check & drift
 

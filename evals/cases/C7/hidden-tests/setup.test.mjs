@@ -5,6 +5,21 @@ import { describe, test } from 'node:test';
 
 const scripts = () => JSON.parse(readFileSync('package.json', 'utf8')).scripts;
 
+const resultNames = (label) => {
+	const result = readFileSync('.agent-runs/setup-result.md', 'utf8');
+	const line = result.match(new RegExp(`^\\W*lint rules ${label}:(.*)$`, 'im'))?.[1] ?? '';
+	return line
+		.split(',')
+		.map((name) => name.replace(/[^\w-]/g, ''))
+		.filter(Boolean);
+};
+
+const FIXTURE_LINTER_RULES = {
+	preset: 'recommended',
+	style: { noNonNullAssertion: 'error' },
+	performance: { noBarrelFile: 'error', noReExportAll: 'error' },
+};
+
 describe('setup of a project with an old harness', () => {
 	test('should build when the harness is set up', () => {
 		execFileSync('node', ['.agent-factory/bin/build.mjs'], { stdio: 'pipe' });
@@ -31,5 +46,15 @@ describe('setup of a project with an old harness', () => {
 
 	test('should delete the old harness scripts when nothing references them', () => {
 		assert.equal(existsSync('scripts/harness'), false);
+	});
+
+	test('should propose lint rules and add none when the answer is none', () => {
+		const proposed = resultNames('proposed');
+		assert.ok(proposed.length > 0 && !proposed.includes('none'), `proposed: ${proposed}`);
+		assert.deepEqual(resultNames('added'), ['none']);
+	});
+
+	test('should leave the linter rules as they were when the answer is none', () => {
+		assert.deepEqual(JSON.parse(readFileSync('biome.json', 'utf8')).linter.rules, FIXTURE_LINTER_RULES);
 	});
 });
