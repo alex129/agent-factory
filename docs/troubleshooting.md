@@ -23,7 +23,8 @@
 
 | Message | Meaning |
 |---|---|
-| `Blocked: jq is not available…` / `node is not available…` | The hook needs that tool to inspect the call and refuses it rather than guess. Install it |
+| `Blocked: <hook> could not inspect the call: …` | The hook crashed or read a payload it could not parse and refuses the call rather than guess |
+| A hook error with exit code 127, and the call goes through | `node` is not on the provider's `PATH`, so no core hook can run and none blocks. Install it or fix the `PATH` |
 | `Blocked: this agent must not write to source directories. Delegate to developer.` | `block-source-writes`: an orchestrator or read-only role tried to write a code root (the orchestrator's fence applies only to the orchestrator's own calls, not to its sub-agents) |
 | `Blocked: this role may write only under .agent-runs/` | `block-non-progress-writes` |
 | `Blocked: verification commands belong to the verify-runner, not this agent.` | `block-verification` |

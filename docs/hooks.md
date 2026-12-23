@@ -1,8 +1,8 @@
 # Hooks
 
-Hooks are what make the roles' limits real: a prompt asks an agent to stay in its lane, a hook refuses the tool call when it does not. The core hooks live in [`hooks/`](../hooks) and are wired from [`roles.yaml`](../roles.yaml); the build writes them into `.claude/settings.json` (Claude Code) and into the dispatcher `.codex/hooks/dispatch.sh` (Codex). The guards refuse a call with exit code `2` and a `Blocked: …` message that tells the agent what to do instead (on Claude Code, `danger-guard` answers with a permission decision instead).
+Hooks are what make the roles' limits real: a prompt asks an agent to stay in its lane, a hook refuses the tool call when it does not. The core hooks live in [`hooks/`](../hooks) and are wired from [`roles.yaml`](../roles.yaml); the build writes them into `.claude/settings.json` (Claude Code) and into the lists `.codex/hooks/dispatch.json` that the dispatcher `codex-dispatch` reads (Codex). The guards refuse a call with exit code `2` and a `Blocked: …` message that tells the agent what to do instead (on Claude Code, `danger-guard` answers with a permission decision instead).
 
-Most hooks need `bash` and `jq`; those that inspect a write or a command block it when `jq` (or `node`, for the ones written in Node) is missing or when they crash, instead of letting it through. `danger-guard` does the same: with `node` missing it exits 2 with `Blocked: node is not available…`, and on a crash (malformed input included) or an exit status other than 0 or 2 it exits 2 with `danger-guard could not inspect the command: …`. The hooks that read project facts read the generated `.agent-factory/binding.json`.
+The core hooks are TypeScript sources bundled to `.agent-factory/bin/hooks/<name>.mjs` and need only Node and git. Node is required for them to block: without `node` on `PATH` the command exits 127, which the provider treats as a non-blocking error. Those that inspect a write or a command exit 2 when they crash, instead of letting the call through (`block-source-writes` reads a payload it cannot parse as an empty one and lets it through). `danger-guard` answers a crash, malformed input included, with `danger-guard could not inspect the command: …`. The hooks that read project facts read the generated `.agent-factory/binding.json`.
 
 `.claude/settings.json` also carries `permissions.deny` rules (Claude Code only; Codex gets none): edits of the generated copies, reads of the `.env` files and the forge's merge tool (see [Configuration › `permissions`](configuration.md#permissions)).
 
@@ -109,11 +109,11 @@ A stop of the main session while `.agent-runs/metrics_none.md` exists, belongs t
 
 With an `end ` line, the hook runs `node .agent-factory/bin/run-state.mjs check-end` from the project root, which checks the latest `end` line against the same file (never `review_none.md`). `end approved`, `end stalled` and `end needs-decision` need a line matching `^round [0-9]+ (first|fix) end ` (the one `finalize` appends); `end approved` also needs no open Doubt (a `doubt q<n>` line with no `close q<n>` line). `end early` needs no `implement start` line, or a `verificationFailures` counter (the latest line wins) of 2 or more, a `round … end` line, or a `failed <name>` line (the engine writes one per launch whose second failure ends the run); any other reason fails. `run-state.mjs` applies the same rule when it writes an `end=` op. When `check-end` passes the hook lets the stop through; otherwise `check-end` exits 2 and the hook exits 2 with its reason on stderr.
 
-It lets the stop through when `stop_hook_active` is true, when the metrics file is missing, when the transcript is missing or never mentions the file, when `jq` is missing, and when `.agent-factory/bin/run-state.mjs` is missing. It is declared in `global_stop_hooks` of `roles.yaml`.
+It lets the stop through when `stop_hook_active` is true, when the metrics file is missing, when the transcript is missing or never mentions the file, when the payload cannot be read, and when `.agent-factory/bin/run-state.mjs` is missing. It is declared in `global_stop_hooks` of `roles.yaml`.
 
 ### `record-agent-session` and `start-otel-receiver`
 
-They block nothing. `record-agent-session` records the session for the token metrics, and only while `.agent-runs/tokens.md` exists. `start-otel-receiver` starts the local OpenTelemetry receiver (`.agent-factory/bin/otel-receiver.mjs`) in the background when it is not already answering. Both exit quietly when `node` is missing.
+They block nothing. `record-agent-session` records the session for the token metrics, and only while `.agent-runs/tokens.md` exists. `start-otel-receiver` starts the local OpenTelemetry receiver (`.agent-factory/bin/otel-receiver.mjs`) in the background when it is not already answering. Both exit quietly when they fail.
 
 ## Accepted limits
 
@@ -121,8 +121,8 @@ Claude Code Project threads and multi-repository cloud sessions do not load the 
 
 ## Project hooks
 
-A project adds its own hooks as `harness/hooks/<name>.sh` and declares them in the binding (`hooks.session_start`, `hooks.stop`, `hooks.global`, `hooks.roles.<role>`; see [Configuration › `hooks`](configuration.md#hooks)). Claude Code runs core hooks from `$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks` and project hooks from `$CLAUDE_PROJECT_DIR/harness/hooks`; the Codex dispatcher does the same. A name in both places fails the build.
+A project adds its own hooks as `harness/hooks/<name>.sh` and declares them in the binding (`hooks.session_start`, `hooks.stop`, `hooks.global`, `hooks.roles.<role>`; see [Configuration › `hooks`](configuration.md#hooks)). Claude Code runs core hooks with `node` from `$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks` and project hooks from `$CLAUDE_PROJECT_DIR/harness/hooks`; the Codex dispatcher does the same. A name in both places fails the build.
 
 ## Third-party code
 
-`hooks/lib/danger-guard.mjs` and `hooks/lib/shell-unwrap.mjs` are ported from `rsc-harness` (MIT); see [`hooks/lib/LICENSE.rsc-harness`](../hooks/lib/LICENSE.rsc-harness) and the README's [Third-party code in the guard](../README.md#third-party-code-in-the-guard).
+The guard and shell parsing libraries of `hooks/lib/` are ported from `rsc-harness` (MIT), and the notice ships as `.agent-factory/bin/hooks/LICENSE.rsc-harness`; see [`hooks/lib/LICENSE.rsc-harness`](../hooks/lib/LICENSE.rsc-harness) and the README's [Third-party code in the guard](../README.md#third-party-code-in-the-guard).

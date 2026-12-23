@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { LogLevel } from 'esbuild';
 import { INSTALLED_CORE_DIR } from '../scripts/build.mjs';
 
-export const CORE_ENTRIES = ['roles', 'providers', 'hooks', 'skills', 'scripts', 'templates', 'roles.yaml', 'defaults.yaml'];
+export const CORE_ENTRIES = ['roles', 'providers', 'skills', 'scripts', 'templates', 'roles.yaml', 'defaults.yaml'];
 const CORE_README = 'README.md';
 const PREBUILT_DIR = path.join('dist', 'bin');
 const NOT_CORE_FILES = ['bundle.ts', 'bundle-release.ts', 'fixture-project.mjs', 'node_modules'];

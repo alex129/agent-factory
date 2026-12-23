@@ -21,9 +21,9 @@ process.stdin.on("end", () => {
   try { process.stdout.write(JSON.parse(data).transcript_path ?? ""); } catch {}
 });
 ')
-require_end=.agent-factory/core/hooks/require-end.sh
+require_end=.agent-factory/bin/hooks/require-end.mjs
 if [ -f "$require_end" ]; then
-  printf '%s' "$input" | bash "$require_end" >/dev/null 2>&1
+  printf '%s' "$input" | node "$require_end" >/dev/null 2>&1
   [ $? -ne 2 ] || exit 0
 fi
 

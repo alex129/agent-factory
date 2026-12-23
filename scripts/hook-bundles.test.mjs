@@ -7,7 +7,7 @@ import { after, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { bundleEntryPoints } from './bundle.ts';
-import { PACKAGE_DIR } from './fixture-project.mjs';
+import { PACKAGE_DIR, writeFakeReceiver } from './fixture-project.mjs';
 
 const HOOKS = [
 	'block-convention-writes',
@@ -245,21 +245,22 @@ async function waitForFile(file) {
 }
 
 describe('the start-otel-receiver bundle', () => {
+	const hook = 'start-otel-receiver';
+
 	test('should hold no server of its own', () => {
-		assert.doesNotMatch(readFileSync(join(bundledHooks, 'start-otel-receiver.mjs'), 'utf8'), /createServer/);
+		assert.doesNotMatch(readFileSync(join(bundledHooks, `${hook}.mjs`), 'utf8'), /createServer/);
 	});
 
 	test('should return while the receiver it started is still running', async () => {
 		const root = installedProject();
 		const record = join(root, 'receiver-pid');
 		write(root, 'harness/project.yaml', 'telemetry:\n  receiver_id: hook-bundles-test\n');
-		write(
-			root,
-			'.agent-factory/bin/otel-receiver.mjs',
+		writeFakeReceiver(
+			join(root, '.agent-factory', 'bin'),
 			`import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(record)}, String(process.pid));\nsetTimeout(() => {}, 60000);\n`,
 		);
 
-		const result = runInstalled(root, 'start-otel-receiver', {}, { env: environmentFor(root, { HARNESS_OTEL_RECEIVER_PORT: '1' }) });
+		const result = runInstalled(root, hook, {}, { env: environmentFor(root, { HARNESS_OTEL_RECEIVER_PORT: '1' }) });
 
 		assert.equal(result.code, 0, result.stderr);
 		assert.equal(await waitForFile(record), true, 'the receiver was started');

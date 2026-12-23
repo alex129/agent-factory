@@ -450,8 +450,9 @@ const REPOSITORY_ROOT = PROJECT_ROOT;
 
 async function runReceiverCli(args, { cwd, root = REPOSITORY_ROOT, exitDeadlineMs = CLI_EXIT_DEADLINE_MS, seedHome = () => {} } = {}) {
 	const script = join(root, 'agent-factory', 'scripts', 'otel-receiver.mjs');
-	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(readFileSync(script, 'utf8'));
-	assert.notEqual(declared, null, `${script} no longer declares RECEIVER_PORT`);
+	const address = join(dirname(script), 'otel-receiver-address.mjs');
+	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(readFileSync(address, 'utf8'));
+	assert.notEqual(declared, null, `${address} no longer declares RECEIVER_PORT`);
 	const productionPort = Number(declared[1]);
 	const givenPorts = args.flatMap((arg, index) => (arg === '--port' ? [args[index + 1]] : []));
 	assert.ok(
@@ -945,9 +946,9 @@ function receiverScriptViolations(file, source, { holdsHelper, productionPort })
 }
 
 test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
-	const receiverSource = readFileSync(fileURLToPath(new URL('./otel-receiver.mjs', import.meta.url)), 'utf8');
+	const receiverSource = readFileSync(fileURLToPath(new URL('./otel-receiver-address.mjs', import.meta.url)), 'utf8');
 	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(receiverSource);
-	assert.notEqual(declared, null, 'scripts/otel-receiver.mjs no longer declares RECEIVER_PORT');
+	assert.notEqual(declared, null, 'scripts/otel-receiver-address.mjs no longer declares RECEIVER_PORT');
 	const port = declared[1];
 	const scan = (file, source, holdsHelper = false) => receiverScriptViolations(file, source, { holdsHelper, productionPort: port });
 	const outside = (file, lines) => lines.map((line) => `${file}:${line}: names the receiver script outside ${RECEIVER_HELPER}`);

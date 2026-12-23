@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +33,13 @@ export function gitInit(root) {
 }
 
 const notDependencies = (source) => !source.includes('node_modules') && !source.includes(`${join('evals', 'results')}`);
+
+export function writeFakeReceiver(directory, source) {
+	mkdirSync(directory, { recursive: true });
+	const script = join(directory, 'otel-receiver.mjs');
+	writeFileSync(script, source);
+	return script;
+}
 
 export function createPackageCopy(readme = '# Agent factory package README\n') {
 	const root = createTempDir('af-package');

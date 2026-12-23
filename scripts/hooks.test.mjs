@@ -36,7 +36,7 @@ import {
 	PROJECT_BLOCK_RENDERERS,
 } from './build.mjs';
 import { bundleEntryPoints } from './bundle.ts';
-import { createProjectWithoutCore, FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
+import { createProjectWithoutCore, FIXTURE_DIR, PACKAGE_DIR, writeFakeReceiver } from './fixture-project.mjs';
 import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 let bundledRunState;
@@ -1966,7 +1966,7 @@ test('block-non-progress-writes allows writes and patches of a progress report a
 		['patch new report', patchBody(REVERT_REPORT)],
 		['patch existing report', patch(updatePatch(REVERT_REPORT))],
 		['dot-slash patch report', patchBody(`./${REVERT_REPORT}`)],
-		['absolute patch report', patchBody(join(repoRoot, REVERT_REPORT))],
+		['absolute patch report', patchBody(join(hookSandbox, REVERT_REPORT))],
 		['apply_patch heredoc report', applyPatchHeredoc(updatePatch(REVERT_REPORT))],
 		['rm report', `rm ${REVERT_REPORT}`],
 		['changed migrations', 'git diff --name-only --diff-filter=AM abc1234...HEAD -- apps/backend/prisma/migrations'],
@@ -2207,14 +2207,14 @@ test('should give only the codex deliverer agent network access in its workspace
 	}
 });
 
-test('block-non-progress-writes denies a file-tool or patch target that leaves .agent-runs/ through a parent segment, .git or an absolute path outside the repository', () => {
+test('block-non-progress-writes denies a file-tool or patch target that leaves .agent-runs/ through a parent segment, .git or an absolute path outside the project', () => {
 	const escaping = [
 		['parent segment', '.agent-runs/../../apps/web/src/x.ts'],
 		['parent segment back into progress', '.agent-runs/../.agent-runs/x.md'],
 		['git directory under progress', '.agent-runs/.git/config'],
 		['nested git directory under progress', '.agent-runs/sub/.git/hooks/pre-commit'],
 		['absolute path outside the repository', '/etc/.agent-runs/x.md'],
-		['absolute temp path outside the repository', join(hookSandbox, '.agent-runs', 'x.md')],
+		['absolute temp path outside the project', join(repoRoot, '.agent-runs', 'x.md')],
 	];
 	for (const [label, target] of escaping) {
 		assertExit(REVERT_HOOK, { tool_name: 'Write', tool_input: { file_path: target, content: 'x' } }, BLOCK, `Write ${label}`);
@@ -2224,8 +2224,8 @@ test('block-non-progress-writes denies a file-tool or patch target that leaves .
 	}
 });
 
-test('block-non-progress-writes allows a file-tool or patch target given as an absolute path under the repository .agent-runs/', () => {
-	const target = join(realRepoRoot, '.agent-runs', 'review_x.md');
+test('block-non-progress-writes allows a file-tool or patch target given as an absolute path under the project .agent-runs/', () => {
+	const target = join(hookSandbox, '.agent-runs', 'review_x.md');
 	assertExit(REVERT_HOOK, { tool_name: 'Write', tool_input: { file_path: target, content: 'x' } }, ALLOW, 'Write absolute progress report');
 	assertExit(
 		REVERT_HOOK,
@@ -5615,13 +5615,14 @@ const FAKE_RECEIVER_SOURCE = [
 	'',
 ].join('\n');
 
+const receiverScripts = new Map();
+
 function receiverProject({ git = false, scripts = true } = {}) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'start-otel-receiver-')));
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	copyFileSync(join(repoRoot, 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
 	if (scripts) {
-		mkdirSync(join(root, ...HARNESS_SCRIPTS), { recursive: true });
-		writeFileSync(join(root, ...HARNESS_SCRIPTS, 'otel-receiver.mjs'), FAKE_RECEIVER_SOURCE);
+		receiverScripts.set(root, writeFakeReceiver(join(root, ...HARNESS_SCRIPTS), FAKE_RECEIVER_SOURCE));
 	}
 	if (git) spawnSync('git', ['init', '--quiet', root], { encoding: 'utf8' });
 	return root;
@@ -5633,6 +5634,11 @@ function sessionStartPayload(cwd) {
 
 function receiverRecordDirectory() {
 	return realpathSync(mkdtempSync(join(tmpdir(), 'start-hook-record-')));
+}
+
+function linkGit(directory) {
+	const git = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+	symlinkSync(git, join(directory, 'git'));
 }
 
 function receiverRecord(directory) {
@@ -5713,7 +5719,7 @@ function sessionOf(pid) {
 
 function assertReceiverArgv(argv, root, port, label) {
 	const [script, ...options] = argv;
-	assert.equal(script, join(root, ...HARNESS_SCRIPTS, 'otel-receiver.mjs'), `${label}: receiver script of the project`);
+	assert.equal(script, receiverScripts.get(root), `${label}: receiver script of the project`);
 	assert.deepEqual(options, port === null ? [] : ['--port', String(port)], `${label}: receiver options`);
 }
 
@@ -5789,6 +5795,7 @@ test('start-otel-receiver starts the receiver of the git top-level of the payloa
 	const directory = receiverRecordDirectory();
 	const record = receiverRecord(directory);
 	const port = await freePort();
+	linkGit(directory);
 	try {
 		const result = await runStartHook({
 			env: startHookEnv(directory, port),
@@ -5895,6 +5902,7 @@ test('start-otel-receiver starts the receiver of the git top-level of its proces
 			const directory = receiverRecordDirectory();
 			const record = receiverRecord(directory);
 			const port = await freePort();
+			linkGit(directory);
 			try {
 				const result = await runStartHook({ env: startHookEnv(directory, port), input, cwd: subdirectory });
 
