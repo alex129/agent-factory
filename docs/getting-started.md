@@ -35,14 +35,17 @@ What `init` could not detect or ask keeps the template placeholders. It builds, 
 
 ## 3. Run `/setup`
 
-Open Claude Code in the repository and run `/setup`. It runs only when you call it (`disable-model-invocation: true`) and completes what `init` did not answer, keeping the values `init` wrote as defaults, in six steps:
+Open Claude Code in the repository and run `/setup`. It runs only when you call it (`disable-model-invocation: true`) and completes what `init` did not answer, keeping the values `init` wrote as defaults, in seven steps:
 
 1. **Read the project and discover the environments**: manifests, workspaces, test configuration, commands, CI, docs, dependencies; it proposes the environments and replaces or splits the root one after your answer.
 2. **Ask** for what it could not read, one guided question per message (options a) b) c) and always «other: describe it»): the issue tracker (and whether a connector is connected), the missing test types with two or three runners to choose from (installed and verified before anything is written; an existing test method is respected as is), the linter when the project has none (installed only with your consent), the convention template per environment. Then it shows a numbered summary of every default: reply «yes» to write, or «N: value» (several per reply) to change a point; nothing is written before «yes».
 3. **Write** `harness/project.yaml`, `harness/instructions.md` and `harness/rules/<env>.md` with the facts it found.
 4. **Offer the convention templates** (see [Templates](templates.md)) and copy only what you accept.
 5. **Register** skills, hooks and slots.
-6. **Build and check**. It ends by recommending, for a new session, `deterministify` (it validates the code the way your team programs it and lets the agent self-correct) with the exact commands per environment; `/setup` never runs it.
+6. **Build and check**.
+7. **Propose base lint rules**, when the linter has a command that takes files: each with what it forbids, where and why; reply `all`, the numbers or `none`. A rule the code already breaks goes in as a warning (left out or turned off when warnings fail the lint command or CI) and the closing message says how many places break it. No product code is changed.
+
+It ends by recommending, for a new session, `deterministify` (it validates the code the way your team programs it and lets the agent self-correct) with the exact commands per environment; `/setup` never runs it.
 
 Review the result as you would any configuration change: every value of `harness/project.yaml` is described in [Configuration](configuration.md).
 

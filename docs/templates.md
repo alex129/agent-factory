@@ -49,4 +49,4 @@ They are recorded in `skills-lock.json` and update with:
 npx -y skills@latest update -p -y
 ```
 
-`deterministify` turns the conventions into deterministic rules; `create-rule` comes with it. `deterministify` only runs when you call it (`disable-model-invocation: true`), so `/setup` never runs it, although it may install a linter, with your consent, when the project has none: it ends by recommending, for a new session, `/deterministify docs <docs paths>` for each new environment and `/deterministify <paths>` for each half-built one.
+`/setup` itself only proposes base rules, taken from the linter and the stack; `deterministify` turns the conventions into deterministic rules; `create-rule` comes with it. `deterministify` only runs when you call it (`disable-model-invocation: true`), so `/setup` never runs it, although it may install a linter, with your consent, when the project has none: it ends by recommending, for a new session, `/deterministify docs <docs paths>` for each new environment and `/deterministify <paths>` for each half-built one.
