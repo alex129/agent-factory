@@ -38,7 +38,6 @@ pnpm install --frozen-lockfile
    node bin/agent-factory.ts update --from .
    node .agent-factory/bin/build.mjs
    node .agent-factory/bin/check.mjs
-   pnpm build:scripts
    ```
 
    `pnpm test` fails when this step is skipped.
@@ -64,6 +63,7 @@ The README is copied into every project as `.agent-factory/core/README.md`, and 
 - A name says what a function returns or does.
 - Split a function or file that hits a size or complexity rule; never suppress the rule. The suppressions marked `pre-existing` are the only ones allowed, and the refactor issue removes them. `bin/` and `evals/` have none, and `scripts/no-suppressions.test.mjs` fails on a suppression there.
 - The sources of the CLI, the evals runner and the bundling scripts are TypeScript (`.ts`); tests stay `*.test.mjs` and import them with the `.ts` extension.
+- The launcher, `bin/launcher.mjs` (the package `bin`), is the one plain JavaScript file of the CLI, because Node strips no types under `node_modules`.
 - Node runs the sources by stripping their types, so use no TypeScript-only syntax that needs a transform (`enum`, `namespace`, parameter properties); `erasableSyntaxOnly` in `tsconfig.json` rejects it. `any` and `@ts-ignore` are errors.
 - Only an entry file runs code on import, behind `import.meta.url === pathToFileURL(process.argv[1]).href` (the CLI resolves the symlink of `process.argv[1]` first), and no module imports an entry file: every module inlined in a bundle shares its `import.meta.url`.
 - A module of `bin/` that derives a path from `import.meta.url` stays directly in `bin/`, one level below the package root like the bundle `dist/agent-factory.mjs`.
@@ -88,10 +88,24 @@ A change is breaking when existing projects must change their binding, their lay
 Every push to `main` runs `.github/workflows/release.yml`, which runs [semantic-release](https://semantic-release.gitbook.io) with `GITHUB_TOKEN` only (no other secret). It reads the commits since the last tag, and when one of them triggers a release it:
 
 1. computes the next version and tags `v<version>`;
-2. writes the version to `package.json` and pushes `chore(release): <version> [skip ci]`;
-3. publishes a GitHub release with the generated notes and comments on the released issues and pull requests.
+2. writes the version to `package.json`, packs the built package with `npm pack` into `dist/` and pushes `chore(release): <version> [skip ci]`, a commit that holds only `package.json`;
+3. publishes a GitHub release with the generated notes and the asset `agent-factory.tgz`, and comments on the released issues and pull requests.
 
-Nothing is published to npm (`npmPublish: false`, `"private": true`). Projects install the latest tag, or the one they pin, with `npx github:alex129/agent-factory update [<tag>]`.
+`dist/` is not in git: the workflow builds it (`pnpm build:scripts`) before the release, and the launcher of the package downloads the asset of its own version. Nothing is published to npm (`npmPublish: false`, `"private": true`). Projects install the latest tag, or the one they pin, with `npx github:alex129/agent-factory update [<tag>]`.
+
+When the asset upload fails, the tag is pushed and the release is left as a draft, or not created. Fix it by hand:
+
+```bash
+git checkout v<version>
+pnpm install --frozen-lockfile
+pnpm build:scripts
+npm pack
+mv agent-factory-<version>.tgz agent-factory.tgz
+gh release upload v<version> agent-factory.tgz
+gh release edit v<version> --draft=false
+```
+
+When the tag has no release, replace the upload with `gh release create v<version> agent-factory.tgz --verify-tag --generate-notes`. The last command publishes a draft release.
 
 Merge pull requests with a merge commit, or keep the conventional title (and any `BREAKING CHANGE` footer) in the squash message, so the release sees the right commit type.
 
