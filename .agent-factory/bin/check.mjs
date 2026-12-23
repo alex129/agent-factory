@@ -7367,8 +7367,6 @@ var require_dist = __commonJS({
 });
 
 // scripts/check.mjs
-import fs3 from "node:fs";
-import path3 from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 
 // hooks/lib/project-root.mjs
@@ -7394,6 +7392,10 @@ var isNonEmptyString = (value) => typeof value === "string" && value !== "";
 function repositoryRoot(cwd) {
   return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
 }
+
+// scripts/check/run-checks.mjs
+import fs3 from "node:fs";
+import path3 from "node:path";
 
 // scripts/build.mjs
 var import_yaml2 = __toESM(require_dist(), 1);
@@ -9294,7 +9296,7 @@ if (isMain()) {
   console.log(`harness:build -> ${manifest.files.length} files written, retired ${manifest.deletions.join(", ")}`);
 }
 
-// scripts/check.mjs
+// scripts/check/run-checks.mjs
 var SKILLS_DIR = ".agents/skills";
 var YAML_EXTENSION = ".yaml";
 var MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
@@ -9489,14 +9491,8 @@ function runChecks(repoRoot, { log = console.log, error = console.error } = {}) 
   );
   return true;
 }
+
+// scripts/check.mjs
 if (process.argv[1] && import.meta.url === pathToFileURL2(process.argv[1]).href) {
   if (!runChecks(repositoryRoot(process.cwd()))) process.exit(1);
 }
-export {
-  checkCoreManifest,
-  findGenericTextProblems,
-  findSkillDescriptionProblems,
-  projectTermsOf,
-  runChecks,
-  toolchainTermsOf
-};
