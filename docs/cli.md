@@ -30,6 +30,8 @@ The project root is `git rev-parse --show-toplevel` of the working directory, or
 
 Without `--from`, `init` and `update` resolve the tag (the one given, or the latest release read with `git ls-remote --tags` without prompting for credentials) and relaunch themselves as `npx --yes <repository url>#<tag> <command> <tag>` with `AGENT_FACTORY_TAG=<tag>`, so exactly that tag is installed. The process whose `AGENT_FACTORY_TAG` equals the tag runs locally and does not relaunch again. Without read access to the tags, the no-tag form fails with `agent-factory: cannot read release tags from <url>` and exit code `1`. The no-tag form needs https read access to the repository; with SSH only, pass the tag (`update <tag>`), which needs no tag lookup. `<url>` is the repository url without the `git+` prefix. `npx github:alex129/agent-factory#<tag> update` without the positional tag no longer pins: it installs the latest release. Pin by passing the tag: `npx github:alex129/agent-factory update <tag>`.
 
+The CLI is not committed to the repository: it ships in the asset `agent-factory.tgz` of each release. The package `bin` is `bin/launcher.mjs`, which runs `dist/agent-factory.mjs` when the package holds it, and otherwise, as when `npx` fetched the package from GitHub, runs `npx --yes https://github.com/alex129/agent-factory/releases/download/v<version>/agent-factory.tgz` for its own version, with `npm_config_allow_remote=all`, passing the arguments, standard streams and exit code through. A tag with a committed `dist/` runs its CLI directly.
+
 ## `init`
 
 Installs the core into a project.
@@ -59,7 +61,7 @@ Each change prints a line (`package.json: rewrote harness:build`, `package.json:
 Replaces the installed core:
 
 - `.agent-factory/core/`: `roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `templates/`, `roles.yaml`, `defaults.yaml` and `README.md` of the source, without test files (`*.test.mjs`);
-- `.agent-factory/bin/`: the bundled entry points `build.mjs`, `check.mjs`, `ctx.mjs`, `run-metrics.mjs`, `watch-run.mjs`, `review-consolidate.mjs`, `otel-receiver.mjs`, `diff-size.mjs`, `run-state.mjs` (`yaml` included), copied from the prebuilt `dist/bin/` of the release (esbuild bundles them from a `--from` source checkout);
+- `.agent-factory/bin/`: the bundled entry points `build.mjs`, `check.mjs`, `ctx.mjs`, `run-metrics.mjs`, `watch-run.mjs`, `review-consolidate.mjs`, `otel-receiver.mjs`, `diff-size.mjs`, `run-state.mjs` (`yaml` included), copied from the prebuilt `dist/bin/` of the release asset (esbuild bundles them from a `--from` source checkout);
 - `.agent-factory/core.sha256`: the manifest `check` verifies the core against;
 - `.agent-factory/version`: the installed tag, or `local` with `--from`.
 
