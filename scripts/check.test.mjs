@@ -209,6 +209,95 @@ describe('harness:check command line', () => {
 	});
 });
 
+const SECURITY_SKILL = 'security-review';
+const SECURITY_TEMPLATE = join(PACKAGE_DIR, 'templates', SECURITY_SKILL, 'SKILL.md');
+const NOTICE_PREFIX = 'harness:check notice -> ';
+const UNREGISTERED_PROBLEM = 'backend: security_review is true but no security-review skill is registered';
+const MISSING_FILE_PROBLEM = 'backend: security_review is true but .agents/skills/security-review/SKILL.md does not exist';
+
+function configureSecurityReview(root, { review, inRoleSkills, inEnvironmentSkills }) {
+	const bindingFile = join(root, 'harness', 'project.yaml');
+	const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+	const backend = binding.environments.find(({ id }) => id === 'backend');
+	backend.security_review = review;
+	if (inRoleSkills) binding.role_skills['reviewer-security'].push(SECURITY_SKILL);
+	if (inEnvironmentSkills) backend.skills.push({ topic: 'security review', names: [SECURITY_SKILL] });
+	writeFileSync(bindingFile, stringifyYaml(binding));
+}
+
+function runSecurityCheck({ review = true, inRoleSkills = false, inEnvironmentSkills = false, withSkillFile = false } = {}) {
+	const root = checkFixture();
+	try {
+		if (withSkillFile) cpSync(SECURITY_TEMPLATE, join(root, '.agents', 'skills', SECURITY_SKILL, 'SKILL.md'));
+		configureSecurityReview(root, { review, inRoleSkills, inEnvironmentSkills });
+		return runFixtureCheck(root);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+}
+
+function noticesOf(result) {
+	return result.stdout.split('\n').filter((line) => line.startsWith(NOTICE_PREFIX));
+}
+
+describe('harness:check security review skill', () => {
+	test('should exit 1 naming the environment and the fix when the review is on and the skill is registered in neither place', () => {
+		const result = runSecurityCheck();
+
+		assert.equal(result.status, 1, result.stdout);
+		assert.ok(result.stderr.includes(UNREGISTERED_PROBLEM), result.stderr);
+		assert.ok(result.stderr.includes('.agents/skills/security-review/SKILL.md'), result.stderr);
+		assert.ok(result.stderr.includes('.agent-factory/core/templates/security-review/SKILL.md'), result.stderr);
+		assert.ok(result.stderr.includes('role_skills.reviewer-security'), result.stderr);
+		assert.ok(result.stderr.includes('security_review: false'), result.stderr);
+		assert.match(result.stderr, /rename/);
+		assert.match(result.stderr, /run the build/);
+	});
+
+	test('should exit 0 with a notice naming the environment skills when the skill is registered only in role_skills', () => {
+		const result = runSecurityCheck({ inRoleSkills: true, withSkillFile: true });
+
+		assert.equal(result.status, 0, result.stderr);
+		const notices = noticesOf(result);
+		assert.equal(notices.length, 1, result.stdout);
+		assert.match(notices[0], /backend/);
+		assert.match(notices[0], /not listed in [^;]*`skills`/);
+		assert.doesNotMatch(notices[0], /not listed in role_skills/);
+	});
+
+	test('should exit 0 with a notice naming role_skills when the skill is registered only in the environment skills', () => {
+		const result = runSecurityCheck({ inEnvironmentSkills: true, withSkillFile: true });
+
+		assert.equal(result.status, 0, result.stderr);
+		const notices = noticesOf(result);
+		assert.equal(notices.length, 1, result.stdout);
+		assert.match(notices[0], /backend/);
+		assert.match(notices[0], /not listed in role_skills\.reviewer-security/);
+	});
+
+	test('should exit 1 with the missing file line when the environment lists the skill and its file does not exist', () => {
+		const result = runSecurityCheck({ inEnvironmentSkills: true });
+
+		assert.equal(result.status, 1, result.stdout);
+		assert.ok(result.stderr.includes(MISSING_FILE_PROBLEM), result.stderr);
+		assert.ok(result.stderr.includes('.agent-factory/core/templates/security-review/SKILL.md'), result.stderr);
+	});
+
+	test('should exit 0 with no notice when the skill from the template is registered in both places', () => {
+		const result = runSecurityCheck({ inRoleSkills: true, inEnvironmentSkills: true, withSkillFile: true });
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(noticesOf(result), []);
+	});
+
+	test('should exit 0 with no notice when the review is off and there is no skill', () => {
+		const result = runSecurityCheck({ review: false });
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(noticesOf(result), []);
+	});
+});
+
 const ORBIT_BINDING = {
 	product: { name: 'Orbitra' },
 	tracker: { issue_prefix: 'ORB-', name: 'Skyboard' },
