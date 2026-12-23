@@ -250,7 +250,7 @@ function cycleDone({ arrange = () => {}, created = [], ...options } = {}) {
 function worktreeTree(run) {
 	const directory = createTempDir('af-index');
 	const index = join(directory, 'index');
-	copyFileSync(resolve(run.root, git(run.root, 'rev-parse', '--git-path', 'index')), index);
+	cpSync(resolve(run.root, git(run.root, 'rev-parse', '--git-path', 'index')), index, { preserveTimestamps: true });
 	const env = { ...process.env, GIT_INDEX_FILE: index };
 	const withIndex = (...args) => spawnSync('git', args, { cwd: run.root, env, encoding: 'utf8' }).stdout.trim();
 	withIndex('add', '-A');

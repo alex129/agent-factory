@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { git } from './git.ts';
@@ -9,7 +9,7 @@ function copyIndex(cwd: string, index: string) {
 	const source = git(cwd, ['rev-parse', '--git-path', 'index']);
 	if (source.status !== 0) return;
 	const file = resolve(cwd, source.stdout.trim());
-	if (existsSync(file)) copyFileSync(file, index);
+	if (existsSync(file)) cpSync(file, index, { preserveTimestamps: true });
 }
 
 export function worktreeTree(cwd: string): string {

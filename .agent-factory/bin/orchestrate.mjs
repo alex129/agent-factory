@@ -8122,14 +8122,14 @@ function init(args, { cwd, now }) {
 }
 
 // scripts/run-state/tree.ts
-import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync3 } from "node:fs";
+import { cpSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync3 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join5, resolve as resolve4 } from "node:path";
 function copyIndex(cwd, index) {
   const source = git(cwd, ["rev-parse", "--git-path", "index"]);
   if (source.status !== 0) return;
   const file = resolve4(cwd, source.stdout.trim());
-  if (existsSync4(file)) copyFileSync(file, index);
+  if (existsSync4(file)) cpSync(file, index, { preserveTimestamps: true });
 }
 function worktreeTree(cwd) {
   const directory = mkdtempSync(join5(tmpdir(), "run-state-index-"));
