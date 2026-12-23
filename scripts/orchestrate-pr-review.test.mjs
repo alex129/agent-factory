@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { createProjectWithoutCore, createTempDir, disposeFixtureProjects } from './fixture-project.mjs';
-import { panel } from './orchestrate.mjs';
+import { panel } from './orchestrate.ts';
 
 const NOW = () => new Date('2026-03-04T05:06:07Z');
 

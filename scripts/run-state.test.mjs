@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { main } from './run-state.mjs';
+import { main } from './run-state.ts';
 
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'run-state.mjs');
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'run-state.ts');
 const FIXED_NOW = new Date('2026-03-04T05:06:07.890Z');
 const STAMP = '2026-03-04T05:06:07Z';
 const STAMPED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
@@ -1449,6 +1449,18 @@ describe('verify-accept op', () => {
 		const result = run(root, 'verify-accept', 'exit 3', join(root, 'foreign.txt'));
 
 		assert.equal(result.code, 0, result.stderr);
+	});
+
+	test('Repro F1 should say the file is outside the repository when the harness version names no commit', () => {
+		const root = acceptProject();
+		writeFileSync(metricsPath(root), 'issue FRE-58\nharnessVersion 0000000\n');
+		const lines = linesOf(root);
+
+		const result = run(root, 'verify-accept', 'exit 3', '../outside.txt');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /\.\.\/outside\.txt is outside the repository/);
+		assert.deepEqual(linesOf(root), lines);
 	});
 
 	test('should refuse with exit 1 naming init when there is no metrics file', () => {

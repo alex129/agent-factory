@@ -7366,7 +7366,7 @@ var require_dist = __commonJS({
   }
 });
 
-// scripts/watch-run.mjs
+// scripts/watch-run.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
@@ -7794,7 +7794,7 @@ function resolveProjectKey(binding, dottedKey) {
   throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
 }
 
-// scripts/watch-run.mjs
+// scripts/watch-run.ts
 var TESTS_KIND = "tests";
 var KINDS = [TESTS_KIND];
 var DEFAULT_DEADLINE_MINUTES = { [TESTS_KIND]: 45 };
@@ -7869,7 +7869,8 @@ async function watchUntil({ poll, deadlineMs, intervalMs, sleep, now }) {
   }
 }
 function isServerError(error) {
-  return SERVER_ERROR.test(String(error?.stderr ?? "")) || SERVER_ERROR.test(String(error?.message ?? ""));
+  const failure = error;
+  return SERVER_ERROR.test(String(failure?.stderr ?? "")) || SERVER_ERROR.test(String(failure?.message ?? ""));
 }
 async function ghApiWithRetry(path2, { exec, sleep, retries = API_RETRIES, pauseMs = API_PAUSE_MS }) {
   for (let attempt = 0; ; attempt += 1) {
@@ -7931,7 +7932,7 @@ function gateFields(checkRun) {
   return { id: checkRun.id, status: checkRun.status, conclusion: checkRun.conclusion ?? null, html_url: checkRun.html_url ?? null };
 }
 function hasFinishedGate(checkRuns, run) {
-  const attemptStart = Date.parse(run.run_started_at);
+  const attemptStart = Date.parse(run.run_started_at ?? "");
   return checkRuns.some(
     (checkRun) => isCheckOfRun(checkRun, run.id) && checkRun.status === COMPLETED_STATUS && Date.parse(checkRun.started_at ?? "") >= attemptStart
   );
@@ -7946,7 +7947,7 @@ async function watchTests(options, names, context) {
     poll: async () => {
       latest = testsRunState((await api(listing)).workflow_runs ?? [], names.testsWorkflowName);
       const missingTooLong = latest.state === "missing" && context.elapsedMs() >= notFoundMs;
-      const gateDone = latest.state === "pending" && latest.run.run_started_at !== void 0 && hasFinishedGate((await api(gateListing)).check_runs ?? [], latest.run);
+      const gateDone = latest.state === "pending" && latest.run?.run_started_at !== void 0 && hasFinishedGate((await api(gateListing)).check_runs ?? [], latest.run);
       return { done: latest.state === "completed" || gateDone || missingTooLong, value: latest };
     },
     deadlineMs: context.remainingMs(),
@@ -7954,12 +7955,13 @@ async function watchTests(options, names, context) {
     sleep: context.sleep,
     now: context.now
   });
-  if (latest.state === "missing")
+  const { run, state } = latest;
+  if (state === "missing" || run === void 0)
     return { outcome: "not-found", polls: watch.polls, reason: `no ${names.testsWorkflowName} run of the sha appeared` };
   if (watch.outcome === "deadline")
-    return { outcome: "deadline", run: latest.run, polls: watch.polls, reason: "the run did not complete before the watch deadline" };
+    return { outcome: "deadline", run, polls: watch.polls, reason: "the run did not complete before the watch deadline" };
   const checks = await api(gateListing);
-  return { outcome: "completed", run: latest.run, polls: watch.polls, gate: gateFields(latestGateCheck(checks.check_runs ?? [], latest.run.id)) };
+  return { outcome: "completed", run, polls: watch.polls, gate: gateFields(latestGateCheck(checks.check_runs ?? [], run.id)) };
 }
 function roundedMinutes(ms) {
   return Math.round(ms / MS_PER_MINUTE * 10) / 10;
@@ -7969,7 +7971,14 @@ function resultLine(options, result, elapsedMs) {
   return `${JSON.stringify({ kind: options.kind, ...rest, ...runFields(run), elapsedMinutes: roundedMinutes(elapsedMs) })}
 `;
 }
-async function main(argv, { exec = ghCommand, sleep = sleepFor, now = Date.now, loadBinding = loadRepositoryBinding, stdout = process.stdout, stderr = process.stderr } = {}) {
+async function main(argv, {
+  exec = ghCommand,
+  sleep = sleepFor,
+  now = Date.now,
+  loadBinding = loadRepositoryBinding,
+  stdout = process.stdout,
+  stderr = process.stderr
+} = {}) {
   let options;
   try {
     options = parseWatchArgs(argv);
@@ -7996,7 +8005,8 @@ ${USAGE}
     stdout.write(resultLine(options, result, context.elapsedMs()));
     return EXIT_OUTCOME;
   } catch (error) {
-    const reason = String(error?.stderr ?? "").trim() || String(error?.message ?? error);
+    const failure = error;
+    const reason = String(failure?.stderr ?? "").trim() || String(failure?.message ?? error);
     stdout.write(resultLine(options, { outcome: "error", reason }, context.elapsedMs()));
     return EXIT_API_ERROR;
   }

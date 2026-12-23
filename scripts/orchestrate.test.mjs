@@ -6,9 +6,9 @@ import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { bundleEntryPoints } from './bundle.ts';
 import { createProjectWithoutCore, createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
-import { main as runState } from './run-state.mjs';
+import { main as runState } from './run-state.ts';
 
-const SCRIPT = join(PACKAGE_DIR, 'scripts', 'orchestrate.mjs');
+const SCRIPT = join(PACKAGE_DIR, 'scripts', 'orchestrate.ts');
 const NOW = () => new Date('2026-03-04T05:06:07Z');
 const STEP_FRAGMENTS = [
 	'plan',
@@ -104,7 +104,7 @@ function writePlan(root, plan) {
 	write(root, '.agent-runs/plan_none.md', `# Plan\n\n\`\`\`json plan\n${text}\n\`\`\`\n`);
 }
 
-function createRun({ plan = planOf(), binding, environments = ['backend'] } = {}) {
+function createRun({ plan = planOf(), binding, environments = ['backend'], script = SCRIPT } = {}) {
 	const root = createProjectWithoutCore();
 	if (binding) editBinding(root, binding);
 	git(root, 'config', 'user.email', 'test@example.com');
@@ -130,11 +130,11 @@ function createRun({ plan = planOf(), binding, environments = ['backend'] } = {}
 	assert.equal(result.code, 0, result.stderr);
 	for (const environment of environments) write(root, `.agent-runs/digest_none_${environment}.md`, `## Intent\n${environment}\n`);
 	if (plan !== null) writePlan(root, plan);
-	return { root, modes: createModes() };
+	return { root, modes: createModes(), script };
 }
 
 function orchestrate(run, ...args) {
-	const result = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: run.cwd ?? run.root, encoding: 'utf8' });
+	const result = spawnSync(process.execPath, [run.script ?? SCRIPT, ...args], { cwd: run.cwd ?? run.root, encoding: 'utf8' });
 	return { code: result.status, stdout: result.stdout, stderr: result.stderr, all: `${result.stdout}\n${result.stderr}` };
 }
 
@@ -803,9 +803,9 @@ describe('next: panel verdict and result', () => {
 
 const WEB_FILE = 'apps/web/src/total.ts';
 
-function panelRun({ files = [PRODUCTION], binding, design = 0 } = {}) {
+function panelRun({ files = [PRODUCTION], binding, design = 0, script } = {}) {
 	const environments = ['backend', 'web'];
-	const run = createRun({ plan: null, binding, environments });
+	const run = createRun({ plan: null, binding, environments, script });
 	const base = git(run.root, 'rev-parse', 'HEAD');
 	for (const file of files) write(run.root, file, 'export const total = 1;\n');
 	git(run.root, 'add', '-A');
@@ -1044,6 +1044,18 @@ function installHook(run, body) {
 const committedIn = (run) => git(run.root, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort();
 
 describe('red', () => {
+	test('should refuse the red commit when the cycle of the only entry is already accepted', () => {
+		const run = redRun();
+		const accepted = runState(['accept:cycle'], { cwd: run.root, now: NOW });
+		assert.equal(accepted.code, 0, accepted.stderr);
+
+		const result = red(run, ...RED_ARGS);
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /no entry of the plan is open in environment backend/);
+		assert.equal(existsSync(join(run.root, LOCK)), false);
+	});
+
 	test('should commit exactly the listed paths, record batch red and lock only the red files', () => {
 		const run = redRun();
 		write(run.root, EXISTING, 'export function legacyTotal() {\n\treturn 1;\n}\n');
@@ -1498,6 +1510,50 @@ describe('the bundled engine', () => {
 
 			assert.equal(result.stderr, stderr);
 			assert.equal(result.status, code);
+		});
+	}
+});
+
+describe('the sibling scripts of the engine', () => {
+	const engines = [
+		['the source', () => SCRIPT],
+		[
+			'the bundle',
+			() => {
+				const outDir = createTempDir('af-bundle');
+				bundleEntryPoints({ coreDir: PACKAGE_DIR, outDir });
+				return join(outDir, 'orchestrate.mjs');
+			},
+		],
+	];
+	for (const [name, engine] of engines) {
+		test(`should find review-consolidate when the engine runs from ${name}`, () => {
+			const { run, base } = panelRun({ script: engine() });
+			reportsFor(run, panel(run, 'none', 1, base).stdout);
+
+			const result = panel(run, 'none', 1, base);
+
+			assert.equal(result.code, 0, result.stderr);
+			assert.match(result.stdout, /Verdict: APPROVED/);
+		});
+
+		test(`should find run-metrics when the engine runs from ${name}`, () => {
+			const { run, base } = panelRun({ script: engine() });
+
+			const result = panel(run, 'none', 1, base);
+
+			const launch = read(run.root, launchOf(result, 'reviewer').file);
+			assert.match(launch, /^--- ORCHESTRATOR CLAIMS ---$/m);
+			assert.doesNotMatch(launch, /unavailable|not found/);
+		});
+
+		test(`should find ctx when the engine runs from ${name}`, () => {
+			const { run } = verified('PASS', { script: engine() });
+
+			const digest = read(run.root, '.agent-runs/digest_none_backend.md');
+			assert.match(digest, /^## Location knowledge \(step 7\.8\)$/m);
+			assert.match(digest, /total\.ts/);
+			assert.doesNotMatch(digest, /ctx failed|not found/);
 		});
 	}
 });

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { bundleEntryPoints } from './bundle.ts';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-const SCRIPT = join(SCRIPT_DIR, 'review-consolidate.mjs');
+const SCRIPT = join(SCRIPT_DIR, 'review-consolidate.ts');
 const FIXTURE_ROOT = join(SCRIPT_DIR, '..', 'evals', 'fixture');
 const CHANGE = 'c';
 const PROGRESS = '.agent-runs';
@@ -1316,16 +1317,15 @@ describe('deleted surface', () => {
 });
 
 describe('outside an installed repository', () => {
-	test('should check and finalize a round when it runs from a copy of the harness scripts with no installed dependencies', () => {
+	test('should check and finalize a round when it runs from the bundled scripts with no installed dependencies', () => {
 		const root = createEnv();
-		cpSync(SCRIPT_DIR, join(root, 'scripts'), { recursive: true });
-		cpSync(join(SCRIPT_DIR, '..', 'hooks'), join(root, 'hooks'), { recursive: true });
+		bundleEntryPoints({ coreDir: join(SCRIPT_DIR, '..'), outDir: join(root, 'bin') });
 		mkdirSync(join(root, 'harness'), { recursive: true });
 		copyFileSync(join(FIXTURE_ROOT, 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
 		writeProgress(root, reviewerName(1, 'web'), report([finding()]));
 		const env = { ...process.env };
 		delete env.NODE_PATH;
-		const copy = join(root, 'scripts', 'review-consolidate.mjs');
+		const copy = join(root, 'bin', 'review-consolidate.mjs');
 
 		const statuses = ['check', 'finalize'].map(
 			(command) => spawnSync(process.execPath, [copy, ...roundArgs(command, 1)], { cwd: root, env, encoding: 'utf8' }).status,
