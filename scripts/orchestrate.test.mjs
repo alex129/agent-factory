@@ -104,7 +104,7 @@ function writePlan(root, plan) {
 	write(root, '.agent-runs/plan_none.md', `# Plan\n\n\`\`\`json plan\n${text}\n\`\`\`\n`);
 }
 
-function createRun({ plan = planOf(), binding, environments = ['backend'], script = SCRIPT } = {}) {
+function createRun({ plan = planOf(), binding, environments = ['backend'], script = SCRIPT, baseFiles = {} } = {}) {
 	const root = createProjectWithoutCore();
 	if (binding) editBinding(root, binding);
 	git(root, 'config', 'user.email', 'test@example.com');
@@ -112,6 +112,7 @@ function createRun({ plan = planOf(), binding, environments = ['backend'], scrip
 	git(root, 'config', 'commit.gpgsign', 'false');
 	write(root, '.gitignore', `${read(root, '.gitignore')}\n.agent-runs/\n`);
 	write(root, EXISTING, 'export function legacyTotal() {\n\treturn 0;\n}\n');
+	for (const [path, text] of Object.entries(baseFiles)) write(root, path, text);
 	git(root, 'add', '-A');
 	git(root, 'commit', '--quiet', '-m', 'base');
 	git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -237,11 +238,12 @@ function startCycle(options) {
 	return { run, launch };
 }
 
-function cycleDone(options) {
+function cycleDone({ arrange = () => {}, created = [], ...options } = {}) {
 	const { run, launch } = startCycle(options);
 	commitRed(run);
 	write(run.root, PRODUCTION, 'export const total = 1;\n');
-	submit(run, launch, cycleReport());
+	arrange(run);
+	submit(run, launch, cycleReport({ created: [PRODUCTION, ...created] }));
 	return { run, result: okNext(run) };
 }
 
@@ -508,24 +510,17 @@ const BLAST_SENTENCE =
 
 const blastSectionOf = (run) => read(run.root, '.agent-runs/digest_none_backend.md').split('## Location knowledge (step 7.8)\n')[1] ?? '';
 
-function verifiedBlock({ arrange, created = [] }) {
-	const { run, launch } = startCycle();
-	commitRed(run);
-	write(run.root, PRODUCTION, 'export const total = 1;\n');
-	arrange(run);
-	submit(run, launch, cycleReport({ created: [PRODUCTION, ...created] }));
-	verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
-	return { run, result: okNext(run) };
-}
-
 describe('next: verification and blast radius', () => {
 	test('should append the path and consumers of a changed file and not its content when the block is verified', () => {
-		const { run } = verified('PASS');
+		const importer = `${dirname(PRODUCTION)}/invoice.ts`;
+
+		const { run } = verified('PASS', { baseFiles: { [importer]: "import { total } from './total';\n\nexport const invoice = total;\n" } });
 
 		const section = blastSectionOf(run);
+		const consumers = section.split(`## file ${PRODUCTION}\n## consumers\n`)[1]?.split('\n## file ')[0].split('\n') ?? [];
 
 		assert.ok(section.startsWith(`${BLAST_SENTENCE}\n`), section);
-		assert.ok(section.includes(`## file ${PRODUCTION}\n## consumers\n`), section);
+		assert.ok(consumers.includes(importer), section);
 		assert.doesNotMatch(section, /export const total/);
 	});
 
@@ -534,7 +529,7 @@ describe('next: verification and blast radius', () => {
 		const generated = [`${directory}/generated.ts`, `${directory}/bare.ts`];
 		const attributes = `${directory}/.gitattributes`;
 
-		const { run } = verifiedBlock({
+		const { run } = verified('PASS', {
 			created: [...generated, attributes],
 			arrange: (run) => {
 				write(run.root, attributes, 'generated.ts linguist-generated=true\nbare.ts linguist-generated\n');
@@ -547,8 +542,24 @@ describe('next: verification and blast radius', () => {
 		for (const file of generated) assert.ok(!section.includes(file), section);
 	});
 
+	test('should not list a rebuilt bundle that the gitattributes of this repository marks as generated', () => {
+		const bundles = ['dist/agent-factory.mjs', 'dist/bin/ctx.mjs'];
+
+		const { run } = verified('PASS', {
+			created: [...bundles, '.gitattributes'],
+			arrange: (run) => {
+				copyFileSync(join(PACKAGE_DIR, '.gitattributes'), join(run.root, '.gitattributes'));
+				for (const file of bundles) write(run.root, file, 'export const built = 1;\n');
+			},
+		});
+
+		const section = blastSectionOf(run);
+		assert.ok(section.includes(PRODUCTION), section);
+		for (const file of bundles) assert.ok(!section.includes(`## file ${file}`), section);
+	});
+
 	test('should say the block changes no code when every changed file is generated', () => {
-		const { run } = verifiedBlock({
+		const { run } = verified('PASS', {
 			arrange: (run) => write(run.root, '.git/info/attributes', 'apps/** linguist-generated=true\n'),
 		});
 
@@ -556,7 +567,7 @@ describe('next: verification and blast radius', () => {
 	});
 
 	test('should list a deleted file as deleted and still ask for a decision when the block deletes one', () => {
-		const { run, result } = verifiedBlock({ arrange: (run) => rmSync(join(run.root, EXISTING)) });
+		const { run, result } = verified('PASS', { arrange: (run) => rmSync(join(run.root, EXISTING)) });
 
 		assert.ok(blastSectionOf(run).includes(`${EXISTING}: deleted`), blastSectionOf(run));
 		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
@@ -565,7 +576,7 @@ describe('next: verification and blast radius', () => {
 	test('should show the failure of ctx when it cannot read a changed file', () => {
 		const link = `${dirname(PRODUCTION)}/linked`;
 
-		const { run } = verifiedBlock({
+		const { run } = verified('PASS', {
 			created: [link],
 			arrange: (run) => symlinkSync('.', join(run.root, link)),
 		});
@@ -576,7 +587,7 @@ describe('next: verification and blast radius', () => {
 	test('should not append a second section when the digest already has one', () => {
 		const written = '## Location knowledge (step 7.8)\nalready written\n';
 
-		const { run } = verifiedBlock({
+		const { run } = verified('PASS', {
 			arrange: (run) => write(run.root, '.agent-runs/digest_none_backend.md', `## Intent\nbackend\n\n${written}`),
 		});
 
@@ -608,16 +619,8 @@ describe('next: verification and blast radius', () => {
 	});
 
 	test('should print the blast radius step when the block deletes a symbol', () => {
-		const { run, launch } = startCycle();
-		commitRed(run);
-		write(run.root, PRODUCTION, 'export const total = 1;\n');
-		rmSync(join(run.root, EXISTING));
-		submit(run, launch, cycleReport().replace('- Modified: None', `- Modified: ${EXISTING}`));
-		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+		const { result } = verified('PASS', { arrange: (run) => rmSync(join(run.root, EXISTING)) });
 
-		const result = next(run);
-
-		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
 	});
 

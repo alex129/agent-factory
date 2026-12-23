@@ -1,4 +1,4 @@
-
+dist/** linguist-generated=true
 
 # BEGIN harness-generated (managed by .agent-factory/bin/build.mjs)
 .claude/agents/** linguist-generated=true
