@@ -4,6 +4,7 @@ import type { Baselines } from './baselines.ts';
 import { compareRuns } from './compare.ts';
 import { overallVerdict } from './expectation.ts';
 import { expectationLine } from './format.ts';
+import { readPrices } from './prices.ts';
 import { aggregateRun, storedBlocks } from './results.ts';
 import { buildSummary, type KindSummary } from './summary.ts';
 import { formatTerminalSummary } from './terminal.ts';
@@ -40,7 +41,7 @@ export function writeSummary(report: Report) {
 		Object.fromEntries(Object.entries(kinds).flatMap(([kind, { comparison }]) => (comparison === undefined ? [] : [[kind, comparison.pillars]]))),
 	);
 	const blocks = storedBlocks(runDir, caseIds, { reps, model });
-	writeFileSync(join(runDir, 'summary.md'), buildSummary({ commit: runId, model, blocks, expectation, overall, kinds }));
+	writeFileSync(join(runDir, 'summary.md'), buildSummary({ commit: runId, model, blocks, prices: readPrices(), expectation, overall, kinds }));
 	return { kinds, overall };
 }
 

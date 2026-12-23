@@ -12,7 +12,7 @@
 ## Checklist
 
 - [ ] The pull request title follows Conventional Commits
-- [ ] `node bin/agent-factory.ts update --from .`, `node .agent-factory/bin/build.mjs` and `node .agent-factory/bin/check.mjs` ran, and the regenerated files are committed
+- [ ] `node bin/agent-factory.ts update --from .`, `node .agent-factory/bin/build.mjs`, `node .agent-factory/bin/check.mjs` and `pnpm build:scripts` ran, and the regenerated files are committed
 - [ ] `pnpm test` passes
 - [ ] `pnpm fixture:build` passes
 - [ ] The core stays generic (no project names, paths or toolchain commands in roles, process skills or providers)

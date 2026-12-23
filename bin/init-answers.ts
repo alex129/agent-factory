@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cancel, confirm, isCancel, select, text } from '@clack/prompts';
 import { parseDocument } from 'yaml';
-import { migrateBindingText, parseProjectBinding } from '../scripts/project-binding.mjs';
+import { migrateBindingText, PROJECT_BINDING_FILE, parseProjectBinding } from '../scripts/project-binding.mjs';
 import {
 	DEFAULT_LANGUAGE,
 	DEFAULT_LANGUAGE_NAME,
@@ -16,7 +16,6 @@ import {
 import { readJson } from './project-detection.ts';
 import type { Detected } from './project-values.ts';
 
-const BINDING_FILE = path.join('harness', 'project.yaml');
 const DEFAULTS_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'defaults.yaml');
 const DEFAULT_BASE_BRANCH = 'main';
 
@@ -68,7 +67,7 @@ async function askBaseBranch(detected: Detected, prompter: Prompter) {
 }
 
 function readMigratedDocument(projectRoot: string) {
-	const current = readFileSync(path.join(projectRoot, BINDING_FILE), 'utf8');
+	const current = readFileSync(path.join(projectRoot, PROJECT_BINDING_FILE), 'utf8');
 	return parseDocument(migrateBindingText(current, readFileSync(DEFAULTS_FILE, 'utf8')).text);
 }
 
@@ -104,7 +103,7 @@ export async function askInitAnswers({ detected, prompter, projectRoot }: Questi
 }
 
 export function applyInitAnswers(projectRoot: string, detected: Detected, answers: InitAnswers) {
-	const file = path.join(projectRoot, BINDING_FILE);
+	const file = path.join(projectRoot, PROJECT_BINDING_FILE);
 	const doc = readMigratedDocument(projectRoot);
 	const hasTestScript = readJson(path.join(projectRoot, 'package.json'))?.scripts?.test !== undefined;
 	setInitValues(doc, { detected, answers, hasTestScript });

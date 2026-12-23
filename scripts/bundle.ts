@@ -60,6 +60,7 @@ export function bundleEntryPoints({ coreDir, outDir, logLevel = 'silent' }: { co
 export function bundleCli({ packageDir, outFile }: { packageDir: string; outFile: string }) {
 	loadEsbuild().buildSync({
 		...bundleOptions('warning'),
+		absWorkingDir: packageDir,
 		entryPoints: [path.join(packageDir, CLI_ENTRY_POINT)],
 		outfile: outFile,
 		external: ['esbuild'],

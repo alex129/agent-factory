@@ -7422,6 +7422,7 @@ function bundleEntryPoints({ coreDir, outDir, logLevel = "silent" }) {
 function bundleCli({ packageDir, outFile }) {
   loadEsbuild().buildSync({
     ...bundleOptions("warning"),
+    absWorkingDir: packageDir,
     entryPoints: [path10.join(packageDir, CLI_ENTRY_POINT)],
     outfile: outFile,
     external: ["esbuild"]
@@ -11839,7 +11840,6 @@ function detectProject(projectRoot, { run = spawnSync3 } = {}) {
 }
 
 // bin/init-answers.ts
-var BINDING_FILE = path7.join("harness", "project.yaml");
 var DEFAULTS_FILE = path7.join(path7.dirname(fileURLToPath2(import.meta.url)), "..", "defaults.yaml");
 var DEFAULT_BASE_BRANCH = "main";
 function unwrap(value) {
@@ -11867,7 +11867,7 @@ async function askBaseBranch(detected, prompter) {
   return prompter.text({ message: "Base branch", initialValue: DEFAULT_BASE_BRANCH });
 }
 function readMigratedDocument(projectRoot) {
-  const current = readFileSync3(path7.join(projectRoot, BINDING_FILE), "utf8");
+  const current = readFileSync3(path7.join(projectRoot, PROJECT_BINDING_FILE), "utf8");
   return (0, import_yaml5.parseDocument)(migrateBindingText(current, readFileSync3(DEFAULTS_FILE, "utf8")).text);
 }
 async function askProduct(projectRoot, prompter) {
@@ -11894,7 +11894,7 @@ async function askInitAnswers({ detected, prompter, projectRoot }) {
   return answers;
 }
 function applyInitAnswers(projectRoot, detected, answers) {
-  const file = path7.join(projectRoot, BINDING_FILE);
+  const file = path7.join(projectRoot, PROJECT_BINDING_FILE);
   const doc = readMigratedDocument(projectRoot);
   const hasTestScript = readJson(path7.join(projectRoot, "package.json"))?.scripts?.test !== void 0;
   setInitValues(doc, { detected, answers, hasTestScript });
@@ -11920,7 +11920,6 @@ function repositoryUrl() {
 // bin/set-aside.ts
 import { cpSync, existsSync as existsSync3, readdirSync as readdirSync3 } from "node:fs";
 import path9 from "node:path";
-var BINDING_FILE2 = path9.join("harness", "project.yaml");
 var PREVIOUS_FILES = ["CLAUDE.md", "AGENTS.md", ".claude", ".codex"];
 function keepPreviousFiles(projectRoot) {
   const appsDir = path9.join(projectRoot, "apps");
@@ -11943,7 +11942,7 @@ function setAsideCoreCollisions(projectRoot) {
   const collisions = sourceCollisions(projectRoot);
   const moves = collisions.map(({ path: relative }) => setAsidePath(projectRoot, relative));
   const hookNames = collisions.filter(({ kind }) => kind === "hook").map(({ name }) => name);
-  const removed = dropDeclaredHooks(projectRoot, hookNames).map((name) => `${BINDING_FILE2}: removed hook ${name}`);
+  const removed = dropDeclaredHooks(projectRoot, hookNames).map((name) => `${PROJECT_BINDING_FILE}: removed hook ${name}`);
   return { moves, removed };
 }
 function reportMoves(reporter, lines, setAside) {
@@ -12000,18 +11999,17 @@ async function writeScripts({ source, binDir, usePrebuilt, logLevel }) {
 }
 
 // bin/update.ts
-var BINDING_FILE3 = path12.join("harness", "project.yaml");
 var BIN_DIR = ".agent-factory/bin";
 var VERSION_FILE = ".agent-factory/version";
 var DEFAULTS_FILE2 = "defaults.yaml";
 async function migrateBinding(source, projectRoot, reporter) {
   const changes = await reporter.step(
     "Migrating configuration",
-    async () => existsSync5(path12.join(projectRoot, BINDING_FILE3)) ? migrateProjectBinding(projectRoot, path12.join(source, DEFAULTS_FILE2), detectLintConfig(projectRoot)) : [],
+    async () => existsSync5(path12.join(projectRoot, PROJECT_BINDING_FILE)) ? migrateProjectBinding(projectRoot, path12.join(source, DEFAULTS_FILE2), detectLintConfig(projectRoot)) : [],
     { tag: "migrate" }
   );
   if (!reporter.interactive) {
-    for (const change of changes) reporter.warn(`${BINDING_FILE3}: ${change}`);
+    for (const change of changes) reporter.warn(`${PROJECT_BINDING_FILE}: ${change}`);
     return changes;
   }
   if (changes.length === 0) return changes;
@@ -12056,7 +12054,6 @@ async function update({ projectRoot, from, version, reporter = createReporter() 
 }
 
 // bin/init.ts
-var BINDING_FILE4 = path13.join("harness", "project.yaml");
 var TEMPLATE_DIR = path13.join("templates", "project", "harness");
 var SETUP_HINT = "agent-factory init -> open Claude and run /setup";
 function writeTemplate(source, projectRoot) {
@@ -12082,7 +12079,7 @@ async function writeAnswers({ projectRoot, reporter, detected, answers }) {
   }
 }
 async function retirePreviousHarness(projectRoot, reporter, setAside) {
-  if (!existsSync6(path13.join(projectRoot, BINDING_FILE4))) return;
+  if (!existsSync6(path13.join(projectRoot, PROJECT_BINDING_FILE))) return;
   const moved = await reporter.step("Setting aside the previous harness", async () => moveHarnessToPrevious(projectRoot), { tag: "write" });
   reportMoves(reporter, moved, setAside);
   const cleanup = await reporter.step("Cleaning up the old harness", async () => cleanupOldHarness({ projectRoot }), { tag: "write" });

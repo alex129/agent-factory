@@ -1,11 +1,10 @@
 import { cpSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { sourceCollisions } from '../scripts/build.mjs';
-import { dropDeclaredHooks, PREVIOUS_DIR, setAsidePath } from '../scripts/project-binding.mjs';
+import { dropDeclaredHooks, PREVIOUS_DIR, PROJECT_BINDING_FILE, setAsidePath } from '../scripts/project-binding.mjs';
 import type { Reporter } from './reporter.ts';
 import { plural } from './summary.ts';
 
-const BINDING_FILE = path.join('harness', 'project.yaml');
 const PREVIOUS_FILES = ['CLAUDE.md', 'AGENTS.md', '.claude', '.codex'];
 
 export function keepPreviousFiles(projectRoot: string) {
@@ -31,7 +30,7 @@ export function setAsideCoreCollisions(projectRoot: string) {
 	const collisions = sourceCollisions(projectRoot);
 	const moves = collisions.map(({ path: relative }) => setAsidePath(projectRoot, relative));
 	const hookNames = collisions.filter(({ kind }) => kind === 'hook').map(({ name }) => name);
-	const removed = dropDeclaredHooks(projectRoot, hookNames).map((name) => `${BINDING_FILE}: removed hook ${name}`);
+	const removed = dropDeclaredHooks(projectRoot, hookNames).map((name) => `${PROJECT_BINDING_FILE}: removed hook ${name}`);
 	return { moves, removed };
 }
 

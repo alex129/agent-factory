@@ -1,10 +1,9 @@
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { readJsonFile } from './files.ts';
 import { buildHistory, type HistorySources } from './history.ts';
 import { findMainBaseline } from './history-rules.ts';
+import { readPlan } from './plan-file.ts';
 import { aggregateRun } from './results.ts';
-import type { Aggregates, Kind, Plan } from './types.ts';
+import type { Aggregates, Kind } from './types.ts';
 
 export type Baselines = Record<Kind, { id: string; cases: Aggregates }>;
 
@@ -16,11 +15,6 @@ interface Request {
 	runKinds: Kind[];
 	idsOfKind: (kind: Kind) => string[];
 	sources: HistorySources;
-}
-
-function readPlan(mainDir: string, runId: string): Plan | undefined {
-	const file = join(mainDir, 'runs', runId, 'plan.json');
-	return existsSync(file) ? readJsonFile(file) : undefined;
 }
 
 export function loadBaselines({ mainDir, baseline, runId, model, runKinds, idsOfKind, sources }: Request) {

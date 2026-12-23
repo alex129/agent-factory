@@ -1,7 +1,6 @@
 import { bucketCost, bucketTotal, PHASES, priceOf } from '../../scripts/run-metrics-tokens.mjs';
 import { formatDuration, formatTokens } from './format.ts';
 import { median } from './numbers.ts';
-import { readPrices } from './prices.ts';
 import { sumRoleModels } from './role-models.ts';
 import type { MetricsBlock, Prices } from './types.ts';
 
@@ -34,12 +33,12 @@ function byPhaseLines(blocks: MetricsBlock[]) {
 	];
 }
 
-function sectionsOf(measured: MetricsBlock[], total: number) {
+function sectionsOf(measured: MetricsBlock[], total: number, prices: Prices) {
 	if (measured.length === 0) return ['## By role', '', 'No measured reps.', '', '## By phase', '', 'No measured reps.'];
 	return [
 		'## By role',
 		'',
-		...byRoleLines(measured, readPrices()),
+		...byRoleLines(measured, prices),
 		'',
 		`Measured reps: ${measured.length}/${total}`,
 		'',
@@ -49,7 +48,7 @@ function sectionsOf(measured: MetricsBlock[], total: number) {
 	];
 }
 
-export function metricsSections(blocks: (MetricsBlock | null)[]) {
+export function metricsSections(blocks: (MetricsBlock | null)[], prices: Prices) {
 	const measured = blocks.filter((block) => block !== null);
-	return ['', '<details>', '<summary>By role and by phase</summary>', '', ...sectionsOf(measured, blocks.length), '', '</details>'];
+	return ['', '<details>', '<summary>By role and by phase</summary>', '', ...sectionsOf(measured, blocks.length, prices), '', '</details>'];
 }

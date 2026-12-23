@@ -1,12 +1,12 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { estimateCost } from '../../scripts/run-metrics.mjs';
-import { casesAtCommit } from './cases.ts';
+import { casesAtCommit, kindsOfCases } from './cases.ts';
 import { checksTotals } from './checks.ts';
-import { readJsonFile } from './files.ts';
 import { byRunTime, runDate } from './history-rules.ts';
 import { renderHistorySection, withHistorySection } from './history-section.ts';
 import { geometricMean, sumOf } from './numbers.ts';
+import { readPlan } from './plan-file.ts';
 import { readPrices } from './prices.ts';
 import { defaultOnMain, describeVersion } from './repo.ts';
 import { aggregateRun, type Selection, storedBlocks, storedReps } from './results.ts';
@@ -77,9 +77,8 @@ export function buildHistory(mainDir: string, { onMain = defaultOnMain, casesAt 
 	if (!existsSync(resultsRoot)) return [];
 	const history: HistoryEntry[] = [];
 	for (const runId of readdirSync(resultsRoot).sort(byRunTime)) {
-		const planFile = join(mainDir, 'runs', runId, 'plan.json');
-		if (!existsSync(planFile)) continue;
-		const plan: Plan = readJsonFile(planFile);
+		const plan = readPlan(mainDir, runId);
+		if (plan === undefined) continue;
 		if (!onMain(plan.commit)) continue;
 		const runDir = join(resultsRoot, runId);
 		const aggregates = aggregateRun(runDir, plan.cases, { reps: plan.reps, model: plan.model });
@@ -94,5 +93,6 @@ export function writeHistory(mainDir: string, sources: HistorySources) {
 	writeFileSync(join(mainDir, 'results', 'history.json'), `${JSON.stringify(history, null, 2)}\n`);
 	const readmeFile = join(mainDir, 'README.md');
 	const readme = existsSync(readmeFile) ? readFileSync(readmeFile, 'utf8') : '';
-	writeFileSync(readmeFile, withHistorySection(readme, renderHistorySection(history)));
+	const kinds = kindsOfCases(history.flatMap((entry) => entry.cases));
+	writeFileSync(readmeFile, withHistorySection(readme, renderHistorySection(history, kinds)));
 }

@@ -1,5 +1,6 @@
 import { cpSync, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { PROJECT_BINDING_FILE } from '../scripts/project-binding.mjs';
 import { cleanupOldHarness } from './harness-cleanup.ts';
 import { applyInitAnswers, askInitAnswers, createPrompter, type Prompter } from './init-answers.ts';
 import { defaultInitAnswers, type InitAnswers } from './init-values.ts';
@@ -12,7 +13,6 @@ import { keepPreviousFiles, moveHarnessToPrevious, reportMoves, reportRemovedHoo
 import { closingDetails, detectedLine } from './summary.ts';
 import { type Installation, update } from './update.ts';
 
-const BINDING_FILE = path.join('harness', 'project.yaml');
 const TEMPLATE_DIR = path.join('templates', 'project', 'harness');
 const SETUP_HINT = 'agent-factory init -> open Claude and run /setup';
 
@@ -49,7 +49,7 @@ async function writeAnswers({ projectRoot, reporter, detected, answers }: Answer
 }
 
 async function retirePreviousHarness(projectRoot: string, reporter: Reporter, setAside: string[]) {
-	if (!existsSync(path.join(projectRoot, BINDING_FILE))) return;
+	if (!existsSync(path.join(projectRoot, PROJECT_BINDING_FILE))) return;
 	const moved = await reporter.step('Setting aside the previous harness', async () => moveHarnessToPrevious(projectRoot), { tag: 'write' });
 	reportMoves(reporter, moved, setAside);
 	const cleanup = await reporter.step('Cleaning up the old harness', async () => cleanupOldHarness({ projectRoot }), { tag: 'write' });

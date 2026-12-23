@@ -1,7 +1,6 @@
-import { caseSpec } from './cases.ts';
 import { formatDuration, formatTokens, THOUSAND } from './format.ts';
-import { KINDS, kindOf } from './spec.ts';
-import type { HistoryEntry } from './types.ts';
+import { KINDS } from './spec.ts';
+import type { HistoryEntry, Kind } from './types.ts';
 
 const HISTORY_START = '<!-- history:start -->';
 const HISTORY_END = '<!-- history:end -->';
@@ -23,14 +22,14 @@ function renderChart(title: string, labels: string[], values: number[]) {
 	].join('\n');
 }
 
-function kindsCell(entry: HistoryEntry) {
-	const inRun = new Set(entry.cases.map((id) => kindOf(caseSpec(id) ?? {}, id)));
+function kindsCell(entry: HistoryEntry, kindsById: Record<string, Kind>) {
+	const inRun = new Set(entry.cases.map((id) => kindsById[id]));
 	return KINDS.filter((kind) => inRun.has(kind))
 		.map((kind) => `${kind} ${entry.fullKinds.includes(kind) ? 'full' : 'partial'}`)
 		.join(', ');
 }
 
-function historyRow(entry: HistoryEntry) {
+function historyRow(entry: HistoryEntry, kindsById: Record<string, Kind>) {
 	const total = entry.cases.length * entry.reps;
 	const cost = entry.costUsd === null ? '-' : `${entry.costUsd.toFixed(2)} (${entry.measuredReps}/${total})`;
 	const models =
@@ -39,7 +38,7 @@ function historyRow(entry: HistoryEntry) {
 			.join(' · ') || '-';
 	const date = `[${entry.date}](results/${entry.runId}/summary.md)`;
 	const checks = entry.checksTotal > 0 ? `${entry.checksPassed}/${entry.checksTotal}` : '-';
-	return `| ${date} | ${entry.version} | ${entry.model} | ${entry.cases.length} x ${entry.reps} | ${entry.passingTotal}/${total} | ${checks} | ${formatTokens(entry.tokensPerRep)} | ${formatDuration(entry.timePerRep)} | ${entry.reviewRounds} | ${entry.fixRounds} | ${cost} | ${models} | ${kindsCell(entry)} |`;
+	return `| ${date} | ${entry.version} | ${entry.model} | ${entry.cases.length} x ${entry.reps} | ${entry.passingTotal}/${total} | ${checks} | ${formatTokens(entry.tokensPerRep)} | ${formatDuration(entry.timePerRep)} | ${entry.reviewRounds} | ${entry.fixRounds} | ${cost} | ${models} | ${kindsCell(entry, kindsById)} |`;
 }
 
 function tokensChart(full: HistoryEntry[]) {
@@ -57,14 +56,14 @@ function chartLines(history: HistoryEntry[]) {
 	return ['', renderChart('Pass rate (%)', full.map(chartLabel), rates), ...tokensChart(full)];
 }
 
-export function renderHistorySection(history: HistoryEntry[]) {
+export function renderHistorySection(history: HistoryEntry[], kindsById: Record<string, Kind>) {
 	const lines = [
 		HISTORY_START,
 		'## History',
 		'',
 		'| Date | Version | Model | Cases x reps | Passing reps | Checks passed | Tokens/rep | Time/rep | Review rounds | Fix rounds | Est. cost (USD) | Other models | Kinds |',
 		'|------|---------|-------|--------------|--------------|---------------|------------|----------|---------------|------------|-----------------|--------------|-------|',
-		...history.map(historyRow),
+		...history.map((entry) => historyRow(entry, kindsById)),
 		...chartLines(history),
 		HISTORY_END,
 		'',

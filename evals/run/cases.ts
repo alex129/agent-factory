@@ -18,6 +18,10 @@ export function caseSpec(caseId: string) {
 	return existsSync(caseFile(caseId)) ? readCaseSpec(caseId) : undefined;
 }
 
+export function kindsOfCases(caseIds: string[]): Record<string, Kind> {
+	return Object.fromEntries(caseIds.map((id) => [id, kindOf(caseSpec(id) ?? {}, id)]));
+}
+
 export function fullRunCaseIds(kinds: Kind[] = KINDS) {
 	return readdirSync(CASES_DIR)
 		.filter((id) => kinds.includes(kindOf(readCaseSpec(id), id)))

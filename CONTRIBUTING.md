@@ -38,6 +38,7 @@ pnpm install --frozen-lockfile
    node bin/agent-factory.ts update --from .
    node .agent-factory/bin/build.mjs
    node .agent-factory/bin/check.mjs
+   pnpm build:scripts
    ```
 
    `pnpm test` fails when this step is skipped.

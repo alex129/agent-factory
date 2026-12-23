@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { INSTALLED_CORE_DIR, writeCoreManifest } from '../scripts/build.mjs';
-import { migrateProjectBinding, migrateRenamedSlots } from '../scripts/project-binding.mjs';
+import { migrateProjectBinding, migrateRenamedSlots, PROJECT_BINDING_FILE } from '../scripts/project-binding.mjs';
 import { resolveVersion } from './arguments.ts';
 import { writeCore, writeScripts } from './core-copy.ts';
 import { PACKAGE_DIR, packageVersion } from './package-info.ts';
@@ -9,7 +9,6 @@ import { detectLintConfig } from './project-detection.ts';
 import { createReporter, type Reporter } from './reporter.ts';
 import { plural, summarizeChanges } from './summary.ts';
 
-const BINDING_FILE = path.join('harness', 'project.yaml');
 const BIN_DIR = '.agent-factory/bin';
 const VERSION_FILE = '.agent-factory/version';
 const DEFAULTS_FILE = 'defaults.yaml';
@@ -25,13 +24,13 @@ async function migrateBinding(source: string, projectRoot: string, reporter: Rep
 	const changes: string[] = await reporter.step(
 		'Migrating configuration',
 		async () =>
-			existsSync(path.join(projectRoot, BINDING_FILE))
+			existsSync(path.join(projectRoot, PROJECT_BINDING_FILE))
 				? migrateProjectBinding(projectRoot, path.join(source, DEFAULTS_FILE), detectLintConfig(projectRoot))
 				: [],
 		{ tag: 'migrate' },
 	);
 	if (!reporter.interactive) {
-		for (const change of changes) reporter.warn(`${BINDING_FILE}: ${change}`);
+		for (const change of changes) reporter.warn(`${PROJECT_BINDING_FILE}: ${change}`);
 		return changes;
 	}
 	if (changes.length === 0) return changes;

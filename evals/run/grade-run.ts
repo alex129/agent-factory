@@ -9,6 +9,7 @@ import { writeHistory } from './history.ts';
 import { runMutation } from './mutation.ts';
 import { parseExpectation } from './expectation.ts';
 import { optionsFromArgv } from './options.ts';
+import { readPlan } from './plan-file.ts';
 import { DEFAULT_CALIBRATION_FILE, DEFAULT_REPO, JUDGE_PROMPT_FILE, JUDGE_SCHEMA_FILE } from './paths.ts';
 import { checkoutMain, defaultOnMain, pushMain } from './repo.ts';
 import { terminalReport, writeSummary } from './report.ts';
@@ -58,12 +59,6 @@ function gradeOptions({ argv, ...direct }: GradeRequest) {
 
 type Options = ReturnType<typeof gradeOptions>;
 
-function readPlan(mainDir: string, runId: string): Plan {
-	const file = join(mainDir, 'runs', runId, 'plan.json');
-	if (!existsSync(file)) throw new Error(`no plan for run ${runId}`);
-	return readJsonFile(file);
-}
-
 function kindsOfRun(caseIds: string[]) {
 	for (const id of caseIds) {
 		const spec = caseSpec(id);
@@ -100,6 +95,7 @@ export async function gradeRun(request: GradeRequest) {
 	const mainDir = checkoutMain(repo);
 	try {
 		const plan = readPlan(mainDir, runId);
+		if (plan === undefined) throw new Error(`no plan for run ${runId}`);
 		const { runKinds, idsOfKind } = kindsOfRun(plan.cases);
 		const baselines = loadBaselines({ mainDir, baseline, runId, model: plan.model, runKinds, idsOfKind, sources });
 		const runDir = join(mainDir, 'results', runId);

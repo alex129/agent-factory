@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { filesUnder } from '../scripts/fixture-project.mjs';
 import { main as mainRaw } from './run.ts';
 import { aggregateCase } from './run/aggregate.ts';
-import { casesAtCommit } from './run/cases.ts';
+import { casesAtCommit, kindsOfCases } from './run/cases.ts';
 import { checksOf } from './run/checks.ts';
 import { compareRuns } from './run/compare.ts';
 import { overallVerdict, parseExpectation } from './run/expectation.ts';
@@ -22,11 +22,12 @@ import { setupHarness } from './run/harness.ts';
 import { gradeHiddenTests as gradeHiddenTestsRaw } from './run/hidden-tests.ts';
 import { buildHistory } from './run/history.ts';
 import { findMainBaseline } from './run/history-rules.ts';
-import { renderHistorySection } from './run/history-section.ts';
+import { renderHistorySection as renderHistorySectionRaw } from './run/history-section.ts';
 import { mutateRanges, runMutation } from './run/mutation.ts';
 import { mutationRecord } from './run/mutation-report.ts';
 import { median } from './run/numbers.ts';
 import { prepareRun as prepareRunRaw } from './run/prepare.ts';
+import { readPrices } from './run/prices.ts';
 import { readRunRecords } from './run/records.ts';
 import { defaultOnMain } from './run/repo.ts';
 import { selectGenericSources } from './run/sources.ts';
@@ -36,7 +37,9 @@ import { buildSummary as buildSummaryRaw } from './run/summary.ts';
 import { formatTerminalSummary } from './run/terminal.ts';
 import { prepareWorkdir } from './run/workdir.ts';
 
-const buildSummary = ({ cases, baseline, comparison, ...rest }) => buildSummaryRaw({ ...rest, kinds: { task: { cases, baseline, comparison } } });
+const buildSummary = ({ cases, baseline, comparison, ...rest }) =>
+	buildSummaryRaw({ ...rest, prices: readPrices(), kinds: { task: { cases, baseline, comparison } } });
+const renderHistorySection = (history) => renderHistorySectionRaw(history, kindsOfCases(history.flatMap((entry) => entry.cases)));
 
 const runModule = {
 	KINDS,
