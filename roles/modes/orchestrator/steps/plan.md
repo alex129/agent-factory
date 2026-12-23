@@ -123,4 +123,4 @@ Write `.agent-runs/plan_{change}.md` with one quoted heredoc: a ```json plan blo
       "close": ["<task>"], "ui": false, "skills": ["<skill path> › § <section>"], "docSections": ["<doc>: read: § <section> | in full"] } ] } ] }
 ```
 
-The batches follow Batch Strategies (your role body); `ui` marks a UI environment with a design reference; `next` refuses an unknown environment, an entry with no env, a green batch with no task or another `risk` value. Write too `.agent-runs/spec_{change}.md` with the issue text and its acceptance criteria, which the panel prompts carry as their change spec. Then run `next`.
+The batches follow Batch Strategies (your role body); `ui` marks a UI environment with a design reference; `next` refuses an unknown environment, an entry with no env, a green batch with no task, another `risk` value, a UI environment whose `ui` is not `true` or `false`, and a `"ui": true` whose design pack index names no `.png`. Write too `.agent-runs/spec_{change}.md` with the issue text and its acceptance criteria, which the panel prompts carry as their change spec. Then run `next`.
