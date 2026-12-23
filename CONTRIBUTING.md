@@ -21,7 +21,7 @@ pnpm install --frozen-lockfile
 | `hooks/` | The core hooks and their libraries |
 | `skills/` | The process skills |
 | `scripts/` | Build, check, metrics, review consolidation, context command and their tests |
-| `templates/` | The convention templates `/setup` offers, and `templates/project/harness`, the neutral binding `init` writes (never offered by `/setup`) |
+| `templates/` | The convention templates `/setup` offers; `templates/security-review`, the skill skeleton `/setup` fills on question 8; and `templates/project/harness`, the neutral binding `init` writes (never offered by `/setup`) |
 | `bin/` | The `agent-factory` CLI |
 | `evals/` | The reference project, the cases and the eval runner |
 | `docs/` | The user guides |

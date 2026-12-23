@@ -283,6 +283,59 @@ describe('harness:check security review skill', () => {
 		assert.ok(result.stderr.includes('.agent-factory/core/templates/security-review/SKILL.md'), result.stderr);
 	});
 
+	for (const [places, inEnvironmentSkills] of [
+		['only role_skills', false],
+		['both places', true],
+	]) {
+		test(`should exit 1 with the missing file line and the fix when ${places} list the skill and its file does not exist`, () => {
+			const result = runSecurityCheck({ inRoleSkills: true, inEnvironmentSkills });
+
+			assert.equal(result.status, 1, result.stdout);
+			assert.ok(result.stderr.includes(MISSING_FILE_PROBLEM), result.stderr);
+			assert.ok(result.stderr.includes('.agent-factory/core/templates/security-review/SKILL.md'), result.stderr);
+			assert.doesNotMatch(result.stderr, /drift/);
+		});
+	}
+
+	test('should exit 1 with the drift and the missing file line when the skill file is deleted after the build', () => {
+		const root = checkFixture();
+		try {
+			const skillDir = join(root, '.agents', 'skills', SECURITY_SKILL);
+			cpSync(SECURITY_TEMPLATE, join(skillDir, 'SKILL.md'));
+			configureSecurityReview(root, { review: true, inRoleSkills: true, inEnvironmentSkills: true });
+			writeManifest(root, buildManifest(root));
+			rmSync(skillDir, { recursive: true });
+
+			const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.mjs')], { encoding: 'utf8', cwd: root });
+
+			assert.equal(result.status, 1, result.stdout);
+			assert.match(result.stderr, /drift/);
+			assert.ok(result.stderr.includes(MISSING_FILE_PROBLEM), result.stderr);
+			assert.ok(result.stderr.includes('.agent-factory/core/templates/security-review/SKILL.md'), result.stderr);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test('should fail the build when role_skills lists the skill with no file and no environment has the review on', () => {
+		assert.throws(() => runSecurityCheck({ review: false, inRoleSkills: true }), /registers skill "security-review" but/);
+	});
+
+	test('should fail the build when role_skills lists another skill with no file and the review is on', () => {
+		const root = checkFixture();
+		try {
+			configureSecurityReview(root, { review: true, inRoleSkills: true, inEnvironmentSkills: true });
+			const bindingFile = join(root, 'harness', 'project.yaml');
+			const binding = parseYaml(readFileSync(bindingFile, 'utf8'));
+			binding.role_skills['reviewer-security'].push('no-such-skill');
+			writeFileSync(bindingFile, stringifyYaml(binding));
+
+			assert.throws(() => buildManifest(root), /registers skill "no-such-skill" but/);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	test('should exit 0 with no notice when the skill from the template is registered in both places', () => {
 		const result = runSecurityCheck({ inRoleSkills: true, inEnvironmentSkills: true, withSkillFile: true });
 

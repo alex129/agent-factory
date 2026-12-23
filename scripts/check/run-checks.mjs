@@ -242,6 +242,7 @@ export function runChecks(repoRoot, { log = console.log, error = console.error }
 		error('harness:check found drift between harness/ source and generated files:');
 		for (const problem of problems) error(`  - ${problem}`);
 		error('Run `pnpm harness:build` and commit the regenerated files.');
+		reportSecuritySkillProblems(findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot)).problems, error);
 		return false;
 	}
 
@@ -262,15 +263,18 @@ export function runChecks(repoRoot, { log = console.log, error = console.error }
 	return checkSecuritySkill(repoRoot, { log, error });
 }
 
+function reportSecuritySkillProblems(problems, error) {
+	if (problems.length === 0) return false;
+	error('harness:check found environments whose security review lacks its skill:');
+	for (const problem of problems) error(`  - ${problem}`);
+	error(SECURITY_SKILL_FIX);
+	return true;
+}
+
 function checkSecuritySkill(repoRoot, { log, error }) {
 	const { problems, notices } = findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot));
 
-	if (problems.length > 0) {
-		error('harness:check found environments whose security review lacks its skill:');
-		for (const problem of problems) error(`  - ${problem}`);
-		error(SECURITY_SKILL_FIX);
-		return false;
-	}
+	if (reportSecuritySkillProblems(problems, error)) return false;
 
 	for (const notice of [linterExclusionNotice(repoRoot), ...notices].filter((line) => line !== undefined)) log(notice);
 	return true;

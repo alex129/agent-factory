@@ -5,6 +5,10 @@ const SECURITY_SKILL = 'security-review';
 const SECURITY_SKILL_FILE = `.agents/skills/${SECURITY_SKILL}/SKILL.md`;
 const SECURITY_ROLE = 'reviewer-security';
 
+export function isMissingSkillLeftToCheck(name, binding) {
+	return name === SECURITY_SKILL && binding.environments.some((environment) => environment.security_review);
+}
+
 function missingPlaceOf({ inRoleSkills, inEnvironmentSkills }) {
 	if (!inRoleSkills) return `role_skills.${SECURITY_ROLE}`;
 	if (!inEnvironmentSkills) return "the environment's `skills`";
