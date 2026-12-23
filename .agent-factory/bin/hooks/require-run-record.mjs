@@ -76,6 +76,39 @@ function projectRoot(payload, env) {
   return repositoryRoot(payload?.cwd);
 }
 
+// hooks/lib/verification-patterns.ts
+var SPACE = "[ \\t\\n\\v\\f\\r]";
+var WORD = "[^ \\t\\n\\v\\f\\r]";
+var LEADING_CD = new RegExp(`^${SPACE}*cd${SPACE}+[^&]+${SPACE}*&&${SPACE}*`);
+var LEADING_ASSIGNMENTS = new RegExp(`^([A-Z_][A-Z0-9_]*=${WORD}+${SPACE}+)+`);
+var FILTER_EQUALS = new RegExp(`--filter=(${WORD}+)`, "g");
+var FILTER_SHORT = new RegExp(`(^|${SPACE})-F${SPACE}+(${WORD}+)`, "g");
+var PACKAGE_SCRIPT_PREFIX = `(pnpm|npm|yarn)(${SPACE}+(-${WORD}*(${SPACE}+[^- \\t\\n\\v\\f\\r]${WORD}*)?|run|run-script))*${SPACE}+`;
+var VERIFICATION_SCRIPT = `(test${WORD}*|tst([^A-Za-z0-9_:-]|$)|t([^A-Za-z0-9_:-]|$)|e2e${WORD}*|ts-check)`;
+var WORKSPACE_NAME = "[^ \\t\\n\\v\\f\\r|;&]+";
+var YARN_WORKSPACE_PREFIX = `yarn(${SPACE}+-${WORD}*)*${SPACE}+(workspace${SPACE}+${WORKSPACE_NAME}|workspaces${SPACE}+(foreach|run)(${SPACE}+${WORKSPACE_NAME})*)${SPACE}+(run${SPACE}+)?`;
+var RUNNERS = "(vitest|tsc|jest|eslint|biome|prettier|playwright)";
+var ALTERNATIVES = [
+  `tsc(${SPACE}|$)`,
+  `${PACKAGE_SCRIPT_PREFIX}${VERIFICATION_SCRIPT}`,
+  `${YARN_WORKSPACE_PREFIX}${VERIFICATION_SCRIPT}`,
+  `npx${SPACE}+(jest|vitest|tsc|eslint|biome|prettier|playwright)`,
+  `(\\./)?node_modules/\\.bin/${RUNNERS}`,
+  `playwright${SPACE}+test`,
+  `bun${SPACE}+test`,
+  `jest(${SPACE}|$)`,
+  `vitest(${SPACE}|$)`,
+  `biome${SPACE}+(check|ci|lint)`,
+  `eslint(${SPACE}|$)`,
+  `prettier${SPACE}+--(check|write)`,
+  `pytest(${SPACE}|$)`,
+  `cargo${SPACE}+test`,
+  `go${SPACE}+test`,
+  `mypy(${SPACE}|$)`,
+  `ruff${SPACE}+check`
+];
+var BLOCKED = new RegExp(`(^|[|;&(\` \\t\\n\\v\\f\\r])(${ALTERNATIVES.join("|")})`);
+
 // hooks/lib/write-targets.ts
 import { realpathSync as realpathSync2 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve as resolve2 } from "node:path";
@@ -144,7 +177,8 @@ function realPath(path) {
 
 // hooks/lib/non-progress-writes.ts
 var PROGRESS_PATH = /^\.agent-runs\/[^/]/;
-var PATCH_TARGET = /^\*\*\*\s+(Add File:|Update File:|Delete File:|Move to:)\s*/;
+var PATCH_TARGET = new RegExp(`^\\*\\*\\*${SPACE}+(Add File:|Update File:|Delete File:|Move to:)${SPACE}*`);
+var TRAILING_SPACE = new RegExp(`${SPACE}+$`);
 function isProgressPath(path, roots) {
   const root = roots.find((candidate) => path.startsWith(`${candidate}/`));
   const fromRoot = (root === void 0 ? path : path.slice(root.length + 1)).replace(/^\.\//, "");
@@ -154,7 +188,7 @@ function isProgressPath(path, roots) {
 function patchTargets(text) {
   return text.split("\n").flatMap((line) => {
     const header = PATCH_TARGET.exec(line);
-    return header ? [line.slice(header[0].length).trimEnd()] : [];
+    return header ? [line.slice(header[0].length).replace(TRAILING_SPACE, "")] : [];
   });
 }
 function writtenPaths(payload) {
@@ -196,10 +230,10 @@ var VERIFY_LOG = / > \.agent-runs\/verify_[A-Za-z0-9_-]+_final[0-9]+_[A-Za-z0-9_
 var TASK_FILE = / >>? tasks\/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.md( |$)/g;
 var RUNS_PATH = "\\.agent-runs/[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*";
 var RUNS_REDIRECTION = new RegExp(` >>? ${RUNS_PATH}( |$)`, "g");
-var CHANGES_DIRECTORY = /(^|[^A-Za-z0-9_])(cd|pushd)\s/;
-var WRITE_SHAPE = /(\s>\s|\s>>\s|\|\s*tee|sed\s+-i|^(cp|mv)\s)/;
-var PATCH_HEADER = "^\\*\\*\\*\\s+(Add File:|Update File:|Delete File:|Move to:)\\s*";
-var RUNS_PATCH_TARGET = new RegExp(`${PATCH_HEADER}${RUNS_PATH}\\s*$`);
+var CHANGES_DIRECTORY = new RegExp(`(^|[^A-Za-z0-9_])(cd|pushd)${SPACE}`);
+var WRITE_SHAPE = new RegExp(`(${SPACE}>${SPACE}|${SPACE}>>${SPACE}|\\|${SPACE}*tee|sed${SPACE}+-i|^(cp|mv)${SPACE})`);
+var PATCH_HEADER = `^\\*\\*\\*${SPACE}+(Add File:|Update File:|Delete File:|Move to:)${SPACE}*`;
+var RUNS_PATCH_TARGET = new RegExp(`${PATCH_HEADER}${RUNS_PATH}${SPACE}*$`);
 var WRITE_LINE = "cat >>? (\\.agent-runs|tasks)/[A-Za-z0-9_.-]+\\.md";
 var ENTRY_LINE = "node \\.agent-factory/bin/run-state\\.mjs entry (decision|followup|doubt)";
 var HEREDOC_LINE = new RegExp(`^(?:${WRITE_LINE}|${ENTRY_LINE}) <<(['"])([A-Za-z_][A-Za-z0-9_]*)\\3$`);

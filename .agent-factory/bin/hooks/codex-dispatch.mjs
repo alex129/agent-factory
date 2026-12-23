@@ -69,6 +69,7 @@ var gitTopLevel = (cwd) => gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
 // hooks/codex-dispatch.ts
 var DEFAULT_ROLE = "orchestrator";
 var CODEX_GUARD = "danger-guard";
+var MISSING_HOOK_STATUS = 127;
 var own = (lists, role) => Object.hasOwn(lists, role) ? lists[role] : void 0;
 function coreHooks(root) {
   const installed = join(root, ".agent-factory", "bin", "hooks");
@@ -97,7 +98,9 @@ function stepsFor(root, role) {
 }
 function runStep({ program, script, args, env }, input) {
   if (!existsSync(script)) {
-    block(`codex-dispatch cannot run the missing hook ${script}`);
+    process.stderr.write(`codex-dispatch cannot run the missing hook ${script}
+`);
+    process.exitCode = MISSING_HOOK_STATUS;
     return true;
   }
   const result = spawnSync(program, [script, ...args], { input, env, encoding: "utf8", stdio: ["pipe", "pipe", "inherit"] });

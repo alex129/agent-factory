@@ -64,6 +64,39 @@ function projectRoot(payload, env) {
   return repositoryRoot(payload?.cwd);
 }
 
+// hooks/lib/verification-patterns.ts
+var SPACE = "[ \\t\\n\\v\\f\\r]";
+var WORD = "[^ \\t\\n\\v\\f\\r]";
+var LEADING_CD = new RegExp(`^${SPACE}*cd${SPACE}+[^&]+${SPACE}*&&${SPACE}*`);
+var LEADING_ASSIGNMENTS = new RegExp(`^([A-Z_][A-Z0-9_]*=${WORD}+${SPACE}+)+`);
+var FILTER_EQUALS = new RegExp(`--filter=(${WORD}+)`, "g");
+var FILTER_SHORT = new RegExp(`(^|${SPACE})-F${SPACE}+(${WORD}+)`, "g");
+var PACKAGE_SCRIPT_PREFIX = `(pnpm|npm|yarn)(${SPACE}+(-${WORD}*(${SPACE}+[^- \\t\\n\\v\\f\\r]${WORD}*)?|run|run-script))*${SPACE}+`;
+var VERIFICATION_SCRIPT = `(test${WORD}*|tst([^A-Za-z0-9_:-]|$)|t([^A-Za-z0-9_:-]|$)|e2e${WORD}*|ts-check)`;
+var WORKSPACE_NAME = "[^ \\t\\n\\v\\f\\r|;&]+";
+var YARN_WORKSPACE_PREFIX = `yarn(${SPACE}+-${WORD}*)*${SPACE}+(workspace${SPACE}+${WORKSPACE_NAME}|workspaces${SPACE}+(foreach|run)(${SPACE}+${WORKSPACE_NAME})*)${SPACE}+(run${SPACE}+)?`;
+var RUNNERS = "(vitest|tsc|jest|eslint|biome|prettier|playwright)";
+var ALTERNATIVES = [
+  `tsc(${SPACE}|$)`,
+  `${PACKAGE_SCRIPT_PREFIX}${VERIFICATION_SCRIPT}`,
+  `${YARN_WORKSPACE_PREFIX}${VERIFICATION_SCRIPT}`,
+  `npx${SPACE}+(jest|vitest|tsc|eslint|biome|prettier|playwright)`,
+  `(\\./)?node_modules/\\.bin/${RUNNERS}`,
+  `playwright${SPACE}+test`,
+  `bun${SPACE}+test`,
+  `jest(${SPACE}|$)`,
+  `vitest(${SPACE}|$)`,
+  `biome${SPACE}+(check|ci|lint)`,
+  `eslint(${SPACE}|$)`,
+  `prettier${SPACE}+--(check|write)`,
+  `pytest(${SPACE}|$)`,
+  `cargo${SPACE}+test`,
+  `go${SPACE}+test`,
+  `mypy(${SPACE}|$)`,
+  `ruff${SPACE}+check`
+];
+var BLOCKED = new RegExp(`(^|[|;&(\` \\t\\n\\v\\f\\r])(${ALTERNATIVES.join("|")})`);
+
 // hooks/lib/write-targets.ts
 import { realpathSync as realpathSync2 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve as resolve2 } from "node:path";
@@ -132,7 +165,8 @@ function realPath(path) {
 
 // hooks/lib/non-progress-writes.ts
 var PROGRESS_PATH = /^\.agent-runs\/[^/]/;
-var PATCH_TARGET = /^\*\*\*\s+(Add File:|Update File:|Delete File:|Move to:)\s*/;
+var PATCH_TARGET = new RegExp(`^\\*\\*\\*${SPACE}+(Add File:|Update File:|Delete File:|Move to:)${SPACE}*`);
+var TRAILING_SPACE = new RegExp(`${SPACE}+$`);
 function isProgressPath(path, roots) {
   const root = roots.find((candidate) => path.startsWith(`${candidate}/`));
   const fromRoot = (root === void 0 ? path : path.slice(root.length + 1)).replace(/^\.\//, "");
@@ -142,7 +176,7 @@ function isProgressPath(path, roots) {
 function patchTargets(text) {
   return text.split("\n").flatMap((line) => {
     const header = PATCH_TARGET.exec(line);
-    return header ? [line.slice(header[0].length).trimEnd()] : [];
+    return header ? [line.slice(header[0].length).replace(TRAILING_SPACE, "")] : [];
   });
 }
 function writtenPaths(payload) {
