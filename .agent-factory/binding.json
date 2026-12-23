@@ -56,7 +56,8 @@
 	],
 	"harness_checks": [
 		"pnpm harness:build && pnpm harness:check && pnpm test",
-		"pnpm biome lint harness scripts"
+		"pnpm biome lint harness scripts",
+		"pnpm harness:build && pnpm harness:check"
 	],
 	"tests": {
 		"unit": {

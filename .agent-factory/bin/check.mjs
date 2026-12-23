@@ -7761,6 +7761,10 @@ function parseProjectBinding(text) {
   validateProjectBinding(binding);
   return binding;
 }
+function harnessCommandWithoutTest({ harness, harness_test: test }) {
+  const suffix = ` && ${test}`;
+  return test !== void 0 && harness?.endsWith(suffix) ? harness.slice(0, -suffix.length) : void 0;
+}
 function loadProjectBinding(repoRoot) {
   const file = path.join(repoRoot, PROJECT_BINDING_FILE);
   if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
@@ -9192,6 +9196,13 @@ function conventionSources(binding) {
   const linters = [binding.ci.lint_config ?? "none"].flat().filter((file) => file !== "none").map((file) => path2.posix.normalize(file));
   return [...docs, ...design, ...linters, ".agents/skills/"];
 }
+function declaredHarnessChecks(binding) {
+  const { verification } = binding.tests;
+  if (verification.harness === void 0) return [];
+  const { checks } = environmentsWithHarness(binding).at(-1);
+  const reduced = harnessCommandWithoutTest(verification);
+  return reduced === void 0 ? checks : [...checks, reduced];
+}
 function buildAgentFactoryBinding(binding) {
   const output = {
     conventions: {
@@ -9205,7 +9216,7 @@ function buildAgentFactoryBinding(binding) {
       unit_projects: environment.tests.unit_projects,
       checks: environment.checks
     })),
-    harness_checks: binding.tests.verification.harness === void 0 ? [] : environmentsWithHarness(binding).at(-1).checks,
+    harness_checks: declaredHarnessChecks(binding),
     tests: {
       unit: { files: binding.tests.unit.files, run_file: binding.tests.unit.run_file },
       support: binding.tests.support,

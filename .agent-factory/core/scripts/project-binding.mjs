@@ -414,6 +414,11 @@ export function parseProjectBinding(text) {
 	return binding;
 }
 
+export function harnessCommandWithoutTest({ harness, harness_test: test }) {
+	const suffix = ` && ${test}`;
+	return test !== undefined && harness?.endsWith(suffix) ? harness.slice(0, -suffix.length) : undefined;
+}
+
 export function loadProjectBinding(repoRoot) {
 	const file = path.join(repoRoot, PROJECT_BINDING_FILE);
 	if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
