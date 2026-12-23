@@ -27,7 +27,9 @@ export function getRepoRoot() {
 }
 
 export const CORE_DIR_NAME = 'agent-factory';
+export const INSTALLED_DIR = '.agent-factory';
 export const INSTALLED_CORE_DIR = '.agent-factory/core';
+const MANIFEST_DIRS = ['bin', 'core'];
 export const CORE_MANIFEST_FILE = '.agent-factory/core.sha256';
 const PROJECT_HOOKS_DIR = path.join('harness', 'hooks');
 const PROJECT_SKILLS_DIR = path.join('.agents', 'skills');
@@ -136,15 +138,17 @@ function assertSourceRootsDisjoint(repoRoot) {
 	);
 }
 
-export function readCoreHashes(projectRoot) {
-	const entries = readDirFiles(path.join(projectRoot, INSTALLED_CORE_DIR), '')
+export function readInstalledHashes(projectRoot) {
+	const installed = path.join(projectRoot, INSTALLED_DIR);
+	const entries = MANIFEST_DIRS.filter((dir) => fs.existsSync(path.join(installed, dir)))
+		.flatMap((dir) => readDirFiles(path.join(installed, dir), dir))
 		.map((entry) => [entry.path, createHash('sha256').update(entry.content).digest('hex')])
 		.sort(([first], [second]) => (first < second ? -1 : 1));
 	return new Map(entries);
 }
 
 export function writeCoreManifest(projectRoot) {
-	const lines = [...readCoreHashes(projectRoot)].map(([file, hash]) => `${hash}  ${file}`);
+	const lines = [...readInstalledHashes(projectRoot)].map(([file, hash]) => `${hash}  ${file}`);
 	fs.writeFileSync(path.join(projectRoot, CORE_MANIFEST_FILE), `${lines.join('\n')}\n`);
 }
 

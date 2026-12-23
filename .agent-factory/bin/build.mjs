@@ -7929,7 +7929,9 @@ function getRepoRoot() {
   return path2.resolve(SCRIPT_DIR, "..", "..");
 }
 var CORE_DIR_NAME = "agent-factory";
+var INSTALLED_DIR = ".agent-factory";
 var INSTALLED_CORE_DIR = ".agent-factory/core";
+var MANIFEST_DIRS = ["bin", "core"];
 var CORE_MANIFEST_FILE = ".agent-factory/core.sha256";
 var PROJECT_HOOKS_DIR = path2.join("harness", "hooks");
 var PROJECT_SKILLS_DIR = path2.join(".agents", "skills");
@@ -8015,12 +8017,13 @@ function assertSourceRootsDisjoint(repoRoot) {
     collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name)
   );
 }
-function readCoreHashes(projectRoot) {
-  const entries = readDirFiles(path2.join(projectRoot, INSTALLED_CORE_DIR), "").map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
+function readInstalledHashes(projectRoot) {
+  const installed = path2.join(projectRoot, INSTALLED_DIR);
+  const entries = MANIFEST_DIRS.filter((dir) => fs2.existsSync(path2.join(installed, dir))).flatMap((dir) => readDirFiles(path2.join(installed, dir), dir)).map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
   return new Map(entries);
 }
 function writeCoreManifest(projectRoot) {
-  const lines = [...readCoreHashes(projectRoot)].map(([file, hash]) => `${hash}  ${file}`);
+  const lines = [...readInstalledHashes(projectRoot)].map(([file, hash]) => `${hash}  ${file}`);
   fs2.writeFileSync(path2.join(projectRoot, CORE_MANIFEST_FILE), `${lines.join("\n")}
 `);
 }
@@ -9283,6 +9286,7 @@ export {
   CORE_MANIFEST_FILE,
   HARNESS_ENVIRONMENT,
   INSTALLED_CORE_DIR,
+  INSTALLED_DIR,
   PROCESS_SKILLS,
   PROJECT_BLOCK_RENDERERS,
   assertNoSourceCollision,
@@ -9300,7 +9304,7 @@ export {
   markdownFilesIn,
   mergeRoleSkills,
   readBatchSkills,
-  readCoreHashes,
+  readInstalledHashes,
   renderBatchSkillsTokens,
   renderBatchStrategiesBlock,
   renderClaudeInstructionsAppendix,

@@ -166,7 +166,7 @@ describe('update --from with templates', () => {
 	test('should list the copied templates in core.sha256', async () => {
 		const root = await updateFromPackageWithTemplates();
 		const manifest = readText(root, '.agent-factory/core.sha256');
-		assert.match(manifest, /^[0-9a-f]{64} {2}templates\/ts-demo\/docs\/conventions\.md$/m);
+		assert.match(manifest, /^[0-9a-f]{64} {2}core\/templates\/ts-demo\/docs\/conventions\.md$/m);
 		assert.doesNotMatch(manifest, /\.test\.mjs/);
 	});
 });
@@ -231,6 +231,44 @@ describe('check', () => {
 		build({ projectRoot: root });
 		writeFileSync(join(root, '.agent-factory', 'core', 'extra.md'), 'extra\n');
 		await assert.rejects(async () => check({ projectRoot: root }), /core\.sha256|extra\.md/);
+	});
+
+	async function checkFailureAfter(tamper) {
+		const root = await createProject();
+		build({ projectRoot: root });
+		tamper(join(root, '.agent-factory', 'bin'));
+		let message = '';
+		await assert.rejects(
+			async () => check({ projectRoot: root }),
+			(error) => {
+				message = error.message;
+				return true;
+			},
+		);
+		return message;
+	}
+
+	test('should fail naming the bundle when a hook under .agent-factory/bin differs from core.sha256', async () => {
+		const message = await checkFailureAfter((bin) => {
+			const file = join(bin, 'hooks', 'block-source-writes.mjs');
+			writeFileSync(file, `${readFileSync(file, 'utf8')}\n// tampered\n`);
+		});
+		assert.match(message, /\.agent-factory\/bin\/hooks\/block-source-writes\.mjs differs from \.agent-factory\/core\.sha256/);
+	});
+
+	test('should fail naming the bundle when a hook under .agent-factory/bin was removed', async () => {
+		const message = await checkFailureAfter((bin) => rmSync(join(bin, 'hooks', 'danger-guard.mjs')));
+		assert.match(message, /\.agent-factory\/bin\/hooks\/danger-guard\.mjs is missing but \.agent-factory\/core\.sha256 lists it/);
+	});
+
+	test('should fail naming the file when a file was added under .agent-factory/bin', async () => {
+		const message = await checkFailureAfter((bin) => writeFileSync(join(bin, 'hooks', 'extra.mjs'), 'export {};\n'));
+		assert.match(message, /\.agent-factory\/bin\/hooks\/extra\.mjs is not listed in \.agent-factory\/core\.sha256/);
+	});
+
+	test('should report the listed bundles as missing when .agent-factory/bin does not exist', async () => {
+		const message = await checkFailureAfter((bin) => rmSync(bin, { recursive: true }));
+		assert.match(message, /\.agent-factory\/bin\/check\.mjs is missing but \.agent-factory\/core\.sha256 lists it/);
 	});
 });
 

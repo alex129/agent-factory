@@ -7933,7 +7933,9 @@ function renderProjectSlots(text, slotsDir, renderSlot = (slot) => slot) {
 // scripts/build.mjs
 var SCRIPT_DIR = path2.dirname(fileURLToPath(import.meta.url));
 var CORE_DIR_NAME = "agent-factory";
+var INSTALLED_DIR = ".agent-factory";
 var INSTALLED_CORE_DIR = ".agent-factory/core";
+var MANIFEST_DIRS = ["bin", "core"];
 var CORE_MANIFEST_FILE = ".agent-factory/core.sha256";
 var PROJECT_HOOKS_DIR = path2.join("harness", "hooks");
 var PROJECT_SKILLS_DIR = path2.join(".agents", "skills");
@@ -8015,8 +8017,9 @@ function assertSourceRootsDisjoint(repoRoot) {
     collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name)
   );
 }
-function readCoreHashes(projectRoot) {
-  const entries = readDirFiles(path2.join(projectRoot, INSTALLED_CORE_DIR), "").map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
+function readInstalledHashes(projectRoot) {
+  const installed = path2.join(projectRoot, INSTALLED_DIR);
+  const entries = MANIFEST_DIRS.filter((dir) => fs2.existsSync(path2.join(installed, dir))).flatMap((dir) => readDirFiles(path2.join(installed, dir), dir)).map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
   return new Map(entries);
 }
 function skillRoots(repoRoot) {
@@ -9309,14 +9312,14 @@ function checkCoreManifest(projectRoot) {
   const manifestFile = path4.join(projectRoot, CORE_MANIFEST_FILE);
   if (!fs4.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
   const expected = readManifestHashes(manifestFile);
-  const actual = readCoreHashes(projectRoot);
+  const actual = readInstalledHashes(projectRoot);
   const problems = [];
   for (const [file, hash] of expected) {
-    if (!actual.has(file)) problems.push(`${INSTALLED_CORE_DIR}/${file} is missing but ${CORE_MANIFEST_FILE} lists it`);
-    else if (actual.get(file) !== hash) problems.push(`${INSTALLED_CORE_DIR}/${file} differs from ${CORE_MANIFEST_FILE}`);
+    if (!actual.has(file)) problems.push(`${INSTALLED_DIR}/${file} is missing but ${CORE_MANIFEST_FILE} lists it`);
+    else if (actual.get(file) !== hash) problems.push(`${INSTALLED_DIR}/${file} differs from ${CORE_MANIFEST_FILE}`);
   }
   for (const file of actual.keys()) {
-    if (!expected.has(file)) problems.push(`${INSTALLED_CORE_DIR}/${file} is not listed in ${CORE_MANIFEST_FILE}`);
+    if (!expected.has(file)) problems.push(`${INSTALLED_DIR}/${file} is not listed in ${CORE_MANIFEST_FILE}`);
   }
   return problems;
 }
@@ -9441,9 +9444,9 @@ function runChecks(repoRoot, { log = console.log, error = console.error } = {}) 
   const layout = coreLayout(repoRoot);
   const coreProblems = checkCoreManifest(repoRoot);
   if (coreProblems.length > 0) {
-    error(`harness:check found ${INSTALLED_CORE_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
+    error(`harness:check found ${INSTALLED_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
     for (const problem of coreProblems) error(`  - ${problem}`);
-    error("Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core.");
+    error("Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core and the scripts.");
     return false;
   }
   const unresolved = checkBindingPlaceholders(repoRoot, loadProjectBinding(repoRoot));
