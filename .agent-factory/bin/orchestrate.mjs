@@ -9256,6 +9256,7 @@ locked ${tests.join(", ")} in ${lock}`;
 
 // scripts/orchestrate/blast.ts
 var BLAST_HEADING = "## Location knowledge (step 7.8)";
+var CONSUMERS_HEADING = "## consumers";
 var SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
 function deletesSymbols(nameStatus, diff) {
   const statuses = nameStatus.split("\n");
@@ -9270,13 +9271,23 @@ function deletesSymbols(nameStatus, diff) {
 function consumersOf(run, file) {
   if (!has(run, file)) return `${file}: deleted`;
   const result = tool(run, ["./ctx.mjs", "./context/ctx.mjs"], ["--file", file, "--consumers"]);
-  return result.status === 0 ? result.stdout.trimEnd() : `${file}: ctx failed: ${result.stderr.trim()}`;
+  if (result.status !== 0) return `${file}: ctx failed: ${result.stderr.trim()}`;
+  const consumers = result.stdout.slice(result.stdout.lastIndexOf(`
+${CONSUMERS_HEADING}
+`) + 1).trimEnd();
+  return `## file ${file}
+${consumers}`;
+}
+function withoutGenerated(run, files) {
+  const fields = gitOut(run, "check-attr", "-z", "linguist-generated", "--", ...files).split("\0");
+  const generated = new Set(fields.filter((_, index) => index % 3 === 0 && ["set", "true"].includes(fields[index + 2])));
+  return files.filter((file) => !generated.has(file));
 }
 function appendConsumers(run, files) {
   const digests = runFiles(run, /^digest_none_[a-z0-9-]+\.md$/);
   const missing = digests.filter((digest) => !read(run, digest).includes(BLAST_HEADING));
   if (missing.length === 0) return;
-  const consumers = files.map((file) => consumersOf(run, file));
+  const consumers = withoutGenerated(run, files).map((file) => consumersOf(run, file));
   const body = [
     BLAST_HEADING,
     "Blast radius (step 7.8): the consumers describe the code before this block, so a dependent it lists may already be changed by the diff.",

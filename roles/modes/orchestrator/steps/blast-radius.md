@@ -1,6 +1,6 @@
 # Step 7.8: blast radius before the panel
 
-The engine appended the `ctx.mjs --consumers` output of every changed file to every environment's digest, as its `## Location knowledge (step 7.8)` section. Name the changed files from `git diff <start> --name-status` plus the untracked files of `git status --short`, and in them the symbols the block changed, deleted or renamed. Then add what follows to each digest and write `.agent-runs/answer_blast.md`, then run `next`.
+The engine appended to every environment's digest, as its `## Location knowledge (step 7.8)` section, the path and the consumers (`ctx.mjs --consumers`, without the content) of every changed file git does not mark `linguist-generated`; a deleted one is listed as deleted and one `ctx.mjs` fails on with its error. Name the changed files from `git diff <start> --name-status` plus the untracked files of `git status --short`, and in them the symbols the block changed, deleted or renamed. Then add what follows to each digest and write `.agent-runs/answer_blast.md`, then run `next`.
 
 {{project-if:graph}} - **Graph set-up** as in `steps/plan.md` (the pinned install). When the install fails, say so once and answer the same questions by `{{explore}}` with its breadth stated, labelled as exploration results.
 {{project-if:graph.setup}} - **Graph restore.** Restore the graph with `{{project:graph.setup}}` before the first query.
