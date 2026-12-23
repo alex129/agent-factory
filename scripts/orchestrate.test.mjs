@@ -1044,6 +1044,18 @@ function installHook(run, body) {
 const committedIn = (run) => git(run.root, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort();
 
 describe('red', () => {
+	test('should refuse the red commit when the cycle of the only entry is already accepted', () => {
+		const run = redRun();
+		const accepted = runState(['accept:cycle'], { cwd: run.root, now: NOW });
+		assert.equal(accepted.code, 0, accepted.stderr);
+
+		const result = red(run, ...RED_ARGS);
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /no entry of the plan is open in environment backend/);
+		assert.equal(existsSync(join(run.root, LOCK)), false);
+	});
+
 	test('should commit exactly the listed paths, record batch red and lock only the red files', () => {
 		const run = redRun();
 		write(run.root, EXISTING, 'export function legacyTotal() {\n\treturn 1;\n}\n');

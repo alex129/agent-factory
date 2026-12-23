@@ -55,6 +55,8 @@ export const isAccepted = (text: string, name: string) => text.split('\n').inclu
 
 export const hasVerifyAccept = (text: string, command: string, file: string) => text.includes(`${command} ${file}\n`);
 
+export const hasAcceptedCycle = (text: string, suffix: string) => new RegExp(`^${acceptLine(`cycle${suffix}`)}(-r\\d+)?$`, 'm').test(text);
+
 export function verificationMarks(text: string) {
 	return [...text.matchAll(/^accept (\S+)_verification(\d+)$/gm)].map((match) => ({ label: match[1], number: Number(match[2]) }));
 }

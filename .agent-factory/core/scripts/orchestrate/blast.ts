@@ -8,15 +8,13 @@ import type { Run } from './types.ts';
 const BLAST_HEADING = '## Location knowledge (step 7.8)';
 const SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
 
-function deletesSymbols(run: Run, base: string): boolean {
-	const statuses = gitOut(run, 'diff', '--name-status', base).split('\n');
+function deletesSymbols(nameStatus: string, diff: string): boolean {
+	const statuses = nameStatus.split('\n');
 	if (statuses.some((line) => /^[DR]/.test(line) && !line.includes(`\t${RUNS}/`))) return true;
-	const signatures = gitOut(run, 'diff', base)
-		.split('\n')
-		.flatMap((line) => {
-			const match = line.match(SIGNATURE);
-			return match === null ? [] : [match];
-		});
+	const signatures = diff.split('\n').flatMap((line) => {
+		const match = line.match(SIGNATURE);
+		return match === null ? [] : [match];
+	});
 	const added = new Set(signatures.filter((match) => match[1] === '+').map((match) => match[2]));
 	return signatures.some((match) => match[1] === '-' && !added.has(match[2]));
 }
@@ -43,7 +41,7 @@ function appendConsumers(run: Run, files: string[]) {
 export function blastRadius(run: Run) {
 	const base = blockStart(run);
 	appendConsumers(run, changedSince(run, base));
-	const needsDecision = run.binding.graph !== undefined || deletesSymbols(run, base);
+	const needsDecision = run.binding.graph !== undefined || deletesSymbols(gitOut(run, 'diff', '--name-status', base), gitOut(run, 'diff', base));
 	if (needsDecision && !has(run, answerFile('blast')) && !/^round 1 first start /m.test(metrics(run)))
 		halt(run, {
 			id: 'blast-radius',

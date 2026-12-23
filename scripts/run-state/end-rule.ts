@@ -1,5 +1,4 @@
 import { gateStates, lastEnd, latestCounter, openDoubts } from './record.ts';
-import { worktreeTree } from './tree.ts';
 
 const END_REASONS = ['approved', 'stalled', 'needs-decision', 'early'];
 const EARLY_FAILURES_MIN = 2;
@@ -25,8 +24,8 @@ export function checkEnd(text: string): string | null {
 	return reason === undefined ? null : endRule(text, reason);
 }
 
-export function verificationRule(text: string, cwd: string): string | null {
-	const states = gateStates(text, worktreeTree(cwd));
+export function verificationRule(text: string, tree: string): string | null {
+	const states = gateStates(text, tree);
 	if (states.size === 0)
 		return 'end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate';
 	const red = [...states].find(([, status]) => status === 'FAIL');

@@ -7435,6 +7435,7 @@ function hasReplyAfterLaunch(text, name, reply2) {
 var isAccepted = (text, name) => text.split("\n").includes(acceptLine(name));
 var hasVerifyAccept = (text, command, file) => text.includes(`${command} ${file}
 `);
+var hasAcceptedCycle = (text, suffix) => new RegExp(`^${acceptLine(`cycle${suffix}`)}(-r\\d+)?$`, "m").test(text);
 function verificationMarks(text) {
   return [...text.matchAll(/^accept (\S+)_verification(\d+)$/gm)].map((match) => ({ label: match[1], number: Number(match[2]) }));
 }
@@ -8035,32 +8036,6 @@ import { dirname as dirname2, join as join9 } from "node:path";
 import { existsSync as existsSync7, mkdirSync as mkdirSync4 } from "node:fs";
 import { join as join8 } from "node:path";
 
-// scripts/run-state/tree.ts
-import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync2 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join as join3, resolve as resolve4 } from "node:path";
-function copyIndex(cwd, index) {
-  const source = git(cwd, ["rev-parse", "--git-path", "index"]);
-  if (source.status !== 0) return;
-  const file = resolve4(cwd, source.stdout.trim());
-  if (existsSync4(file)) copyFileSync(file, index);
-}
-function worktreeTree(cwd) {
-  const directory = mkdtempSync(join3(tmpdir(), "run-state-index-"));
-  try {
-    const index = join3(directory, "index");
-    copyIndex(cwd, index);
-    const env = { ...process.env, GIT_INDEX_FILE: index };
-    const added = git(cwd, ["add", "-A"], env);
-    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", RUNS], env) : added;
-    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
-    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
-    return written.stdout.trim();
-  } finally {
-    rmSync2(directory, { recursive: true, force: true });
-  }
-}
-
 // scripts/run-state/end-rule.ts
 var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
 var EARLY_FAILURES_MIN = 2;
@@ -8082,8 +8057,8 @@ function checkEnd(text) {
   const reason = lastEnd(text);
   return reason === void 0 ? null : endRule(text, reason);
 }
-function verificationRule(text, cwd) {
-  const states = gateStates(text, worktreeTree(cwd));
+function verificationRule(text, tree) {
+  const states = gateStates(text, tree);
   if (states.size === 0)
     return "end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate";
   const red3 = [...states].find(([, status2]) => status2 === "FAIL");
@@ -8092,9 +8067,9 @@ function verificationRule(text, cwd) {
 
 // scripts/run-state/entry.ts
 import { mkdirSync as mkdirSync2, readdirSync as readdirSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join4 } from "node:path";
+import { join as join3 } from "node:path";
 function nextId(cwd, prefix) {
-  const files = readdirSync2(join4(cwd, RUNS)).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
+  const files = readdirSync2(join3(cwd, RUNS)).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
   const numbers = [...registeredIds(readMetrics(cwd)), ...files].filter((id) => id?.startsWith(prefix) === true && /^\d+$/.test(id.slice(1))).map((id) => Number(id.slice(1)));
   return `${prefix}${Math.max(0, ...numbers) + 1}`;
 }
@@ -8103,9 +8078,9 @@ function entry(args, { cwd, input }) {
   if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind) || !input?.trim()) {
     throw new Refusal("entry needs <decision|followup|doubt> and the text on stdin");
   }
-  mkdirSync2(join4(cwd, RUNS), { recursive: true });
+  mkdirSync2(join3(cwd, RUNS), { recursive: true });
   const id = nextId(cwd, ENTRY_PREFIXES[kind]);
-  writeFileSync2(join4(cwd, RUNS, `entry_${id}.md`), `${input.replace(/\n+$/, "")}
+  writeFileSync2(join3(cwd, RUNS, `entry_${id}.md`), `${input.replace(/\n+$/, "")}
 `);
   appendRecordLines(metricsPath(cwd), [entryLine(kind, id)]);
   return { code: 0, stdout: `${id}
@@ -8113,8 +8088,8 @@ function entry(args, { cwd, input }) {
 }
 
 // scripts/run-state/init.ts
-import { mkdirSync as mkdirSync3, readdirSync as readdirSync3, rmSync as rmSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join5 } from "node:path";
+import { mkdirSync as mkdirSync3, readdirSync as readdirSync3, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join4 } from "node:path";
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "environments", "context", "harnessVersion", "conventions"];
 var IDENTITY_FIXED = { change: "none", lane: "issue" };
 var FLAGS = ["--no-tokens", "--resume"];
@@ -8129,7 +8104,7 @@ function identityValues(args) {
   return values;
 }
 function removeEntries(directory) {
-  for (const file of readdirSync3(directory).filter((name) => /^entry_.+\.md$/.test(name))) rmSync3(join5(directory, file));
+  for (const file of readdirSync3(directory).filter((name) => /^entry_.+\.md$/.test(name))) rmSync2(join4(directory, file));
 }
 function init(args, { cwd, now }) {
   const resume = args.includes("--resume");
@@ -8138,12 +8113,38 @@ function init(args, { cwd, now }) {
   const branch = currentBranch(cwd);
   if (branch !== null) lines.push(`branch ${branch}`);
   if (!resume) lines.push(`plan start ${stamp(now)}`);
-  const directory = join5(cwd, RUNS);
+  const directory = join4(cwd, RUNS);
   mkdirSync3(directory, { recursive: true });
   if (!resume) removeEntries(directory);
   writeFileSync3(metricsPath(cwd), `${lines.join("\n")}
 `);
-  if (!args.includes("--no-tokens") && !resume) writeFileSync3(join5(directory, "tokens.md"), "");
+  if (!args.includes("--no-tokens") && !resume) writeFileSync3(join4(directory, "tokens.md"), "");
+}
+
+// scripts/run-state/tree.ts
+import { copyFileSync, existsSync as existsSync4, mkdtempSync, rmSync as rmSync3 } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as join5, resolve as resolve4 } from "node:path";
+function copyIndex(cwd, index) {
+  const source = git(cwd, ["rev-parse", "--git-path", "index"]);
+  if (source.status !== 0) return;
+  const file = resolve4(cwd, source.stdout.trim());
+  if (existsSync4(file)) copyFileSync(file, index);
+}
+function worktreeTree(cwd) {
+  const directory = mkdtempSync(join5(tmpdir(), "run-state-index-"));
+  try {
+    const index = join5(directory, "index");
+    copyIndex(cwd, index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    const added = git(cwd, ["add", "-A"], env);
+    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", RUNS], env) : added;
+    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
+    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
+    return written.stdout.trim();
+  } finally {
+    rmSync3(directory, { recursive: true, force: true });
+  }
 }
 
 // scripts/run-state/ops.ts
@@ -8178,7 +8179,7 @@ function incrementOp([counter], { op, text }) {
   return `${counter} ${latestCounter(text, counter) + 1}`;
 }
 function endOp(value, { text, cwd }) {
-  const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, cwd) : null);
+  const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, worktreeTree(cwd)) : null);
   if (reason) throw new Refusal(reason);
   return endLine(value);
 }
@@ -8544,7 +8545,8 @@ function verifyAccept(args, { cwd }) {
   if (!existsSync6(metricsPath(cwd))) throw new Refusal(`${METRICS} is missing: run init first`);
   const version = recordedHarnessVersion(readMetrics(cwd));
   if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
-  if (changedSinceHarnessVersion(cwd, version).includes(acceptedTarget(cwd, file))) {
+  const target = acceptedTarget(cwd, file);
+  if (changedSinceHarnessVersion(cwd, version).includes(target)) {
     throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
   }
   appendRecordLines(metricsPath(cwd), [verifyAcceptLine(worktreeTree(cwd), command, file)]);
@@ -9219,7 +9221,7 @@ function openEntry(run, plan, env) {
   const entry2 = plan.entries.find((item) => {
     if (!item.envs.some((part) => part.env === env)) return false;
     const suffix = `${plan.entries.length > 1 ? `_${item.id}` : ""}${item.envs.length > 1 ? `_${env}` : ""}`;
-    return !new RegExp(`^accept cycle${suffix}(-r\\d+)?$`, "m").test(metrics(run));
+    return !hasAcceptedCycle(metrics(run), suffix);
   });
   if (entry2 === void 0) throw new Refusal(`no entry of the plan is open in environment ${env}`);
   if (entry2.envs.find((part) => part.env === env)?.exempt) throw new Refusal(`entry ${entry2.id} is exempt in ${env}: it has no red commit`);
@@ -9255,10 +9257,10 @@ locked ${tests.join(", ")} in ${lock}`;
 // scripts/orchestrate/blast.ts
 var BLAST_HEADING = "## Location knowledge (step 7.8)";
 var SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
-function deletesSymbols(run, base) {
-  const statuses = gitOut(run, "diff", "--name-status", base).split("\n");
+function deletesSymbols(nameStatus, diff) {
+  const statuses = nameStatus.split("\n");
   if (statuses.some((line) => /^[DR]/.test(line) && !line.includes(`	${RUNS}/`))) return true;
-  const signatures = gitOut(run, "diff", base).split("\n").flatMap((line) => {
+  const signatures = diff.split("\n").flatMap((line) => {
     const match = line.match(SIGNATURE);
     return match === null ? [] : [match];
   });
@@ -9287,7 +9289,7 @@ ${body}
 function blastRadius(run) {
   const base = blockStart(run);
   appendConsumers(run, changedSince(run, base));
-  const needsDecision = run.binding.graph !== void 0 || deletesSymbols(run, base);
+  const needsDecision = run.binding.graph !== void 0 || deletesSymbols(gitOut(run, "diff", "--name-status", base), gitOut(run, "diff", base));
   if (needsDecision && !has(run, answerFile("blast")) && !/^round 1 first start /m.test(metrics(run)))
     halt(run, {
       id: "blast-radius",

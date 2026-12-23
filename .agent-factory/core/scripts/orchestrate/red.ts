@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import { HARNESS_ENVIRONMENT_ID } from '../project-binding.mjs';
+import { hasAcceptedCycle } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { commitPaths, subject, withMutex } from './commits.ts';
 import { environment, inPaths, unique } from './environments.ts';
@@ -30,7 +31,7 @@ function openEntry(run: Run, plan: Plan, env: string): Entry {
 	const entry = plan.entries.find((item) => {
 		if (!item.envs.some((part) => part.env === env)) return false;
 		const suffix = `${plan.entries.length > 1 ? `_${item.id}` : ''}${item.envs.length > 1 ? `_${env}` : ''}`;
-		return !new RegExp(`^accept cycle${suffix}(-r\\d+)?$`, 'm').test(metrics(run));
+		return !hasAcceptedCycle(metrics(run), suffix);
 	});
 	if (entry === undefined) throw new Refusal(`no entry of the plan is open in environment ${env}`);
 	if (entry.envs.find((part) => part.env === env)?.exempt) throw new Refusal(`entry ${entry.id} is exempt in ${env}: it has no red commit`);

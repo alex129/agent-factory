@@ -1451,6 +1451,18 @@ describe('verify-accept op', () => {
 		assert.equal(result.code, 0, result.stderr);
 	});
 
+	test('Repro F1 should say the file is outside the repository when the harness version names no commit', () => {
+		const root = acceptProject();
+		writeFileSync(metricsPath(root), 'issue FRE-58\nharnessVersion 0000000\n');
+		const lines = linesOf(root);
+
+		const result = run(root, 'verify-accept', 'exit 3', '../outside.txt');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /\.\.\/outside\.txt is outside the repository/);
+		assert.deepEqual(linesOf(root), lines);
+	});
+
 	test('should refuse with exit 1 naming init when there is no metrics file', () => {
 		const root = gitProject('feature-x');
 		declareChecks(root);

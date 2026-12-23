@@ -95,51 +95,6 @@ function checkRun(text, branch) {
   return `${METRICS} belongs to branch ${recorded}, not to ${branch}`;
 }
 
-// scripts/run-state/tree.ts
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve as resolve2 } from "node:path";
-
-// scripts/run-state/git.ts
-import { spawnSync } from "node:child_process";
-var OUTPUT_MAX_BUFFER = 256 * 1024 * 1024;
-function git(cwd, args, env = process.env) {
-  return spawnSync("git", args, { cwd, env, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
-}
-function gitText(cwd, args) {
-  const result = git(cwd, args);
-  return result.status === 0 ? result.stdout.trim() : "";
-}
-var headSha = (cwd) => gitText(cwd, ["rev-parse", "HEAD"]) || null;
-var currentBranch = (cwd) => gitText(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]) || null;
-
-// scripts/run-state/refusal.ts
-var Refusal = class extends Error {
-};
-
-// scripts/run-state/tree.ts
-function copyIndex(cwd, index) {
-  const source = git(cwd, ["rev-parse", "--git-path", "index"]);
-  if (source.status !== 0) return;
-  const file = resolve2(cwd, source.stdout.trim());
-  if (existsSync(file)) copyFileSync(file, index);
-}
-function worktreeTree(cwd) {
-  const directory = mkdtempSync(join(tmpdir(), "run-state-index-"));
-  try {
-    const index = join(directory, "index");
-    copyIndex(cwd, index);
-    const env = { ...process.env, GIT_INDEX_FILE: index };
-    const added = git(cwd, ["add", "-A"], env);
-    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", RUNS], env) : added;
-    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
-    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
-    return written.stdout.trim();
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
 // scripts/run-state/end-rule.ts
 var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
 var EARLY_FAILURES_MIN = 2;
@@ -161,8 +116,8 @@ function checkEnd(text) {
   const reason = lastEnd(text);
   return reason === void 0 ? null : endRule(text, reason);
 }
-function verificationRule(text, cwd) {
-  const states = gateStates(text, worktreeTree(cwd));
+function verificationRule(text, tree) {
+  const states = gateStates(text, tree);
   if (states.size === 0)
     return "end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate";
   const red = [...states].find(([, status]) => status === "FAIL");
@@ -171,24 +126,28 @@ function verificationRule(text, cwd) {
 
 // scripts/run-state/entry.ts
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join as join3 } from "node:path";
+import { join as join2 } from "node:path";
 
 // scripts/run-state/files.ts
-import { appendFileSync, existsSync as existsSync2, readFileSync } from "node:fs";
-import { join as join2, relative, resolve as resolve3, sep } from "node:path";
-var metricsPath = (cwd) => join2(cwd, METRICS);
-var readText = (file) => existsSync2(file) ? readFileSync(file, "utf8") : "";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { join, relative, resolve as resolve2, sep } from "node:path";
+var metricsPath = (cwd) => join(cwd, METRICS);
+var readText = (file) => existsSync(file) ? readFileSync(file, "utf8") : "";
 var readMetrics = (cwd) => readText(metricsPath(cwd));
 function appendRecordLines(file, lines) {
   const text = readText(file);
   appendFileSync(file, `${withNewline(text).slice(text.length)}${lines.join("\n")}
 `);
 }
-var repositoryPath = (root, path) => relative(root, resolve3(root, path)).split(sep).join("/");
+var repositoryPath = (root, path) => relative(root, resolve2(root, path)).split(sep).join("/");
+
+// scripts/run-state/refusal.ts
+var Refusal = class extends Error {
+};
 
 // scripts/run-state/entry.ts
 function nextId(cwd, prefix) {
-  const files = readdirSync(join3(cwd, RUNS)).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
+  const files = readdirSync(join2(cwd, RUNS)).map((name) => name.match(/^entry_(.+)\.md$/)?.[1]);
   const numbers = [...registeredIds(readMetrics(cwd)), ...files].filter((id) => id?.startsWith(prefix) === true && /^\d+$/.test(id.slice(1))).map((id) => Number(id.slice(1)));
   return `${prefix}${Math.max(0, ...numbers) + 1}`;
 }
@@ -197,18 +156,31 @@ function entry(args, { cwd, input }) {
   if (args.length !== 1 || !Object.hasOwn(ENTRY_PREFIXES, kind) || !input?.trim()) {
     throw new Refusal("entry needs <decision|followup|doubt> and the text on stdin");
   }
-  mkdirSync(join3(cwd, RUNS), { recursive: true });
+  mkdirSync(join2(cwd, RUNS), { recursive: true });
   const id = nextId(cwd, ENTRY_PREFIXES[kind]);
-  writeFileSync(join3(cwd, RUNS, `entry_${id}.md`), `${input.replace(/\n+$/, "")}
+  writeFileSync(join2(cwd, RUNS, `entry_${id}.md`), `${input.replace(/\n+$/, "")}
 `);
   appendRecordLines(metricsPath(cwd), [entryLine(kind, id)]);
   return { code: 0, stdout: `${id}
 `, stderr: "" };
 }
 
+// scripts/run-state/git.ts
+import { spawnSync } from "node:child_process";
+var OUTPUT_MAX_BUFFER = 256 * 1024 * 1024;
+function git(cwd, args, env = process.env) {
+  return spawnSync("git", args, { cwd, env, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
+}
+function gitText(cwd, args) {
+  const result = git(cwd, args);
+  return result.status === 0 ? result.stdout.trim() : "";
+}
+var headSha = (cwd) => gitText(cwd, ["rev-parse", "HEAD"]) || null;
+var currentBranch = (cwd) => gitText(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]) || null;
+
 // scripts/run-state/init.ts
-import { mkdirSync as mkdirSync2, readdirSync as readdirSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join4 } from "node:path";
+import { mkdirSync as mkdirSync2, readdirSync as readdirSync2, rmSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join3 } from "node:path";
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "environments", "context", "harnessVersion", "conventions"];
 var IDENTITY_FIXED = { change: "none", lane: "issue" };
 var FLAGS = ["--no-tokens", "--resume"];
@@ -223,7 +195,7 @@ function identityValues(args) {
   return values;
 }
 function removeEntries(directory) {
-  for (const file of readdirSync2(directory).filter((name) => /^entry_.+\.md$/.test(name))) rmSync2(join4(directory, file));
+  for (const file of readdirSync2(directory).filter((name) => /^entry_.+\.md$/.test(name))) rmSync(join3(directory, file));
 }
 function init(args, { cwd, now }) {
   const resume = args.includes("--resume");
@@ -232,12 +204,38 @@ function init(args, { cwd, now }) {
   const branch = currentBranch(cwd);
   if (branch !== null) lines.push(`branch ${branch}`);
   if (!resume) lines.push(`plan start ${stamp(now)}`);
-  const directory = join4(cwd, RUNS);
+  const directory = join3(cwd, RUNS);
   mkdirSync2(directory, { recursive: true });
   if (!resume) removeEntries(directory);
   writeFileSync2(metricsPath(cwd), `${lines.join("\n")}
 `);
-  if (!args.includes("--no-tokens") && !resume) writeFileSync2(join4(directory, "tokens.md"), "");
+  if (!args.includes("--no-tokens") && !resume) writeFileSync2(join3(directory, "tokens.md"), "");
+}
+
+// scripts/run-state/tree.ts
+import { copyFileSync, existsSync as existsSync2, mkdtempSync, rmSync as rmSync2 } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as join4, resolve as resolve3 } from "node:path";
+function copyIndex(cwd, index) {
+  const source = git(cwd, ["rev-parse", "--git-path", "index"]);
+  if (source.status !== 0) return;
+  const file = resolve3(cwd, source.stdout.trim());
+  if (existsSync2(file)) copyFileSync(file, index);
+}
+function worktreeTree(cwd) {
+  const directory = mkdtempSync(join4(tmpdir(), "run-state-index-"));
+  try {
+    const index = join4(directory, "index");
+    copyIndex(cwd, index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    const added = git(cwd, ["add", "-A"], env);
+    const pruned = added.status === 0 ? git(cwd, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", RUNS], env) : added;
+    const written = pruned.status === 0 ? git(cwd, ["write-tree"], env) : pruned;
+    if (written.status !== 0) throw new Refusal(`cannot compute the tree of the worktree: ${written.stderr.trim()}`);
+    return written.stdout.trim();
+  } finally {
+    rmSync2(directory, { recursive: true, force: true });
+  }
 }
 
 // scripts/run-state/ops.ts
@@ -272,7 +270,7 @@ function incrementOp([counter], { op, text }) {
   return `${counter} ${latestCounter(text, counter) + 1}`;
 }
 function endOp(value, { text, cwd }) {
-  const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, cwd) : null);
+  const reason = endRule(text, value) ?? (value === "approved" ? verificationRule(text, worktreeTree(cwd)) : null);
   if (reason) throw new Refusal(reason);
   return endLine(value);
 }
@@ -638,7 +636,8 @@ function verifyAccept(args, { cwd }) {
   if (!existsSync4(metricsPath(cwd))) throw new Refusal(`${METRICS} is missing: run init first`);
   const version = recordedHarnessVersion(readMetrics(cwd));
   if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
-  if (changedSinceHarnessVersion(cwd, version).includes(acceptedTarget(cwd, file))) {
+  const target = acceptedTarget(cwd, file);
+  if (changedSinceHarnessVersion(cwd, version).includes(target)) {
     throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
   }
   appendRecordLines(metricsPath(cwd), [verifyAcceptLine(worktreeTree(cwd), command, file)]);

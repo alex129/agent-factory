@@ -2,6 +2,7 @@ import { endRule, verificationRule } from './end-rule.ts';
 import { headSha } from './git.ts';
 import { acceptLine, closedIds, closeLine, endLine, failedLine, latestCounter, launchLine, registeredIds, stamp, withNewline } from './record.ts';
 import { Refusal } from './refusal.ts';
+import { worktreeTree } from './tree.ts';
 import type { Clock } from './types.ts';
 
 type OpContext = Clock & { op: string; text: string };
@@ -45,7 +46,7 @@ function incrementOp([counter]: string[], { op, text }: OpContext) {
 }
 
 function endOp(value: string, { text, cwd }: OpContext) {
-	const reason = endRule(text, value) ?? (value === 'approved' ? verificationRule(text, cwd) : null);
+	const reason = endRule(text, value) ?? (value === 'approved' ? verificationRule(text, worktreeTree(cwd)) : null);
 	if (reason) throw new Refusal(reason);
 	return endLine(value);
 }

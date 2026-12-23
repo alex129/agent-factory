@@ -56,7 +56,8 @@ export function verifyAccept(args: string[], { cwd }: CommandContext): CommandRe
 	if (!existsSync(metricsPath(cwd))) throw new Refusal(`${METRICS} is missing: run init first`);
 	const version = recordedHarnessVersion(readMetrics(cwd));
 	if (version === undefined) throw new Refusal('the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block');
-	if (changedSinceHarnessVersion(cwd, version).includes(acceptedTarget(cwd, file))) {
+	const target = acceptedTarget(cwd, file);
+	if (changedSinceHarnessVersion(cwd, version).includes(target)) {
 		throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
 	}
 	appendRecordLines(metricsPath(cwd), [verifyAcceptLine(worktreeTree(cwd), command, file)]);
