@@ -8,6 +8,7 @@ import { gitTopLevel } from './lib/project-root.ts';
 
 const DEFAULT_ROLE = 'orchestrator';
 const CODEX_GUARD = 'danger-guard';
+const MISSING_HOOK_STATUS = 127;
 
 type Dispatch = {
 	global: string[];
@@ -49,7 +50,8 @@ function stepsFor(root: string, role: string): Step[] {
 
 function runStep({ program, script, args, env }: Step, input: string): boolean {
 	if (!existsSync(script)) {
-		block(`codex-dispatch cannot run the missing hook ${script}`);
+		process.stderr.write(`codex-dispatch cannot run the missing hook ${script}\n`);
+		process.exitCode = MISSING_HOOK_STATUS;
 		return true;
 	}
 	const result = spawnSync(program, [script, ...args], { input, env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] });

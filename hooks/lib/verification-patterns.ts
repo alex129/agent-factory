@@ -1,4 +1,4 @@
-const SPACE = '[ \\t\\n\\v\\f\\r]';
+export const SPACE = '[ \\t\\n\\v\\f\\r]';
 const WORD = '[^ \\t\\n\\v\\f\\r]';
 const LEADING_CD = new RegExp(`^${SPACE}*cd${SPACE}+[^&]+${SPACE}*&&${SPACE}*`);
 const LEADING_ASSIGNMENTS = new RegExp(`^([A-Z_][A-Z0-9_]*=${WORD}+${SPACE}+)+`);

@@ -14,7 +14,6 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
-	watch,
 	writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -36,7 +35,16 @@ import {
 	PROJECT_BLOCK_RENDERERS,
 } from './build.mjs';
 import { bundleEntryPoints } from './bundle.ts';
-import { createProjectWithoutCore, FIXTURE_DIR, PACKAGE_DIR, writeFakeReceiver } from './fixture-project.mjs';
+import {
+	createProjectWithoutCore,
+	FAKE_RECEIVER_SOURCE,
+	fileAppears,
+	FIXTURE_DIR,
+	PACKAGE_DIR,
+	startedReceiver,
+	stopFakeReceiver,
+	writeFakeReceiver,
+} from './fixture-project.mjs';
 import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 let bundledRunState;
@@ -5606,15 +5614,6 @@ test('the claude build renders the binding session_start hooks after the global_
 	}
 });
 
-const FAKE_RECEIVER_SOURCE = [
-	"import { renameSync, writeFileSync } from 'node:fs';",
-	'const record = process.env.FAKE_RECEIVER_RECORD;',
-	"writeFileSync(record + '.tmp', [process.pid, ...process.argv.slice(1)].join('\\n'));",
-	"renameSync(record + '.tmp', record);",
-	'setTimeout(() => {}, 60000);',
-	'',
-].join('\n');
-
 const receiverScripts = new Map();
 
 function receiverProject({ git = false, scripts = true } = {}) {
@@ -5668,40 +5667,6 @@ function runStartHook({ env, payload, cwd, input = JSON.stringify(payload) }) {
 	});
 }
 
-function fileAppears(file, timeoutMs) {
-	return new Promise((resolveWait) => {
-		let settled = false;
-		const finish = (found) => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timer);
-			watcher.close();
-			resolveWait(found);
-		};
-		const watcher = watch(dirname(file), () => {
-			if (existsSync(file)) finish(true);
-		});
-		const timer = setTimeout(() => finish(existsSync(file)), timeoutMs);
-		if (existsSync(file)) finish(true);
-	});
-}
-
-function startedReceiver(record) {
-	const [pid, ...argv] = readFileSync(record, 'utf8')
-		.split('\n')
-		.filter((line) => line !== '');
-	return { pid: Number(pid), argv };
-}
-
-function stopFakeReceiver(record) {
-	if (!existsSync(record)) return;
-	try {
-		process.kill(startedReceiver(record).pid, 'SIGKILL');
-	} catch (error) {
-		if (error.code !== 'ESRCH') throw error;
-	}
-}
-
 function isAlive(pid) {
 	try {
 		process.kill(pid, 0);
@@ -5724,7 +5689,7 @@ function assertReceiverArgv(argv, root, port, label) {
 }
 
 // biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
-async function assertReceiverStartedDetached(result, record, root, label, _detachment, port) {
+async function assertReceiverStartedDetached(result, record, root, label, port) {
 	assertSilentExit(result, label);
 	assert.ok(result.elapsed < START_HOOK_RETURN_MS, `${label}: hook returned after ${result.elapsed}ms`);
 	assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, `${label}: receiver started`);
@@ -5779,7 +5744,7 @@ test('start-otel-receiver starts node on the receiver of CLAUDE_PROJECT_DIR in i
 			cwd: root,
 		});
 
-		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR', 'session', port);
+		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR', port);
 	} finally {
 		stopFakeReceiver(record);
 		rmSync(directory, { recursive: true, force: true });
@@ -5803,7 +5768,7 @@ test('start-otel-receiver starts the receiver of the git top-level of the payloa
 			cwd: elsewhere,
 		});
 
-		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR unset', 'session', port);
+		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR unset', port);
 	} finally {
 		stopFakeReceiver(record);
 		rmSync(directory, { recursive: true, force: true });
@@ -5878,7 +5843,7 @@ test('start-otel-receiver prints nothing, exits 0 and still starts the receiver 
 					cwd: elsewhere,
 				});
 
-				await assertReceiverStartedDetached(result, record, root, label, 'session', port);
+				await assertReceiverStartedDetached(result, record, root, label, port);
 			} finally {
 				stopFakeReceiver(record);
 				rmSync(directory, { recursive: true, force: true });
@@ -5906,7 +5871,7 @@ test('start-otel-receiver starts the receiver of the git top-level of its proces
 			try {
 				const result = await runStartHook({ env: startHookEnv(directory, port), input, cwd: subdirectory });
 
-				await assertReceiverStartedDetached(result, record, root, label, 'session', port);
+				await assertReceiverStartedDetached(result, record, root, label, port);
 			} finally {
 				stopFakeReceiver(record);
 				rmSync(directory, { recursive: true, force: true });
@@ -5929,7 +5894,7 @@ test('start-otel-receiver gives up on a listener that accepts and never answers,
 			cwd: root,
 		});
 
-		await assertReceiverStartedDetached(result, record, root, 'silent listener', 'session', listener.port);
+		await assertReceiverStartedDetached(result, record, root, 'silent listener', listener.port);
 	} finally {
 		stopFakeReceiver(record);
 		await listener.close();
@@ -5940,6 +5905,7 @@ test('start-otel-receiver gives up on a listener that accepts and never answers,
 
 test('start-otel-receiver starts exactly the receiver script with no --port when HARNESS_OTEL_RECEIVER_PORT is unset or invalid', async () => {
 	const root = receiverProject();
+	withReceiverId(root, `start-hook-default-port-${randomUUID()}`);
 	try {
 		for (const value of [undefined, '', '0', '01', '-1', '1.5', 'abc', '65536']) {
 			const label = `port ${JSON.stringify(value)}`;
@@ -5955,7 +5921,7 @@ test('start-otel-receiver starts exactly the receiver script with no --port when
 
 				const result = await runStartHook({ env, payload: sessionStartPayload(root), cwd: root });
 
-				await assertReceiverStartedDetached(result, record, root, label, 'session', null);
+				await assertReceiverStartedDetached(result, record, root, label, null);
 			} finally {
 				stopFakeReceiver(record);
 				rmSync(directory, { recursive: true, force: true });

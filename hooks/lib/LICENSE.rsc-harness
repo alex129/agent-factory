@@ -22,8 +22,10 @@ SOFTWARE.
 
 ---
 
-hooks/lib/danger-guard.mjs and hooks/lib/shell-unwrap.mjs are ported from
-the files targets/danger-guard.mjs and targets/shell-unwrap.mjs of rsc-harness
+hooks/lib/danger-guard.ts, danger-rules.ts, danger-context.ts, git-rules.ts,
+command-rules.ts, delete-rules.ts, shell-unwrap.ts, shell-words.ts and
+shell-tables.ts are ported from the files targets/danger-guard.mjs and
+targets/shell-unwrap.mjs of rsc-harness
 (https://github.com/alex129/harnest, commit cb9e051d2fd4bafb3919dd0b9fb4a3ae5f0b5955),
 distributed under the MIT License above.
 

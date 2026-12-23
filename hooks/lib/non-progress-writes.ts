@@ -1,9 +1,11 @@
 import { type Payload, textOf, valueAt } from './payload.ts';
 import { projectRoot } from './project-root.ts';
+import { SPACE } from './verification-patterns.ts';
 import { realPath } from './write-targets.ts';
 
 const PROGRESS_PATH = /^\.agent-runs\/[^/]/;
-const PATCH_TARGET = /^\*\*\*\s+(Add File:|Update File:|Delete File:|Move to:)\s*/;
+const PATCH_TARGET = new RegExp(`^\\*\\*\\*${SPACE}+(Add File:|Update File:|Delete File:|Move to:)${SPACE}*`);
+const TRAILING_SPACE = new RegExp(`${SPACE}+$`);
 
 function isProgressPath(path: string, roots: string[]) {
 	const root = roots.find((candidate) => path.startsWith(`${candidate}/`));
@@ -15,7 +17,7 @@ function isProgressPath(path: string, roots: string[]) {
 function patchTargets(text: string) {
 	return text.split('\n').flatMap((line) => {
 		const header = PATCH_TARGET.exec(line);
-		return header ? [line.slice(header[0].length).trimEnd()] : [];
+		return header ? [line.slice(header[0].length).replace(TRAILING_SPACE, '')] : [];
 	});
 }
 

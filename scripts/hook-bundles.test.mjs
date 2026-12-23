@@ -4,10 +4,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { bundleEntryPoints } from './bundle.ts';
-import { PACKAGE_DIR, writeFakeReceiver } from './fixture-project.mjs';
+import { FAKE_RECEIVER_SOURCE, fileAppears, PACKAGE_DIR, startedReceiver, stopFakeReceiver, writeFakeReceiver } from './fixture-project.mjs';
 
 const HOOKS = [
 	'block-convention-writes',
@@ -220,6 +219,44 @@ describe('block-non-progress-writes from the installed bundle', () => {
 		assert.equal(runInstalled(root, 'block-non-progress-writes', fileWrite(join(elsewhere, '.agent-runs', 'x.md'))).code, 2);
 		assert.equal(runInstalled(root, 'block-non-progress-writes', fileWrite(join(root, 'apps', 'x.ts'))).code, 2);
 	});
+
+	test('should take the git top level of the payload cwd when CLAUDE_PROJECT_DIR is unset', () => {
+		const root = installedProject();
+		const subfolder = join(root, 'apps', 'web');
+		mkdirSync(subfolder, { recursive: true });
+		const elsewhere = temporaryDirectory('hook-elsewhere-');
+		const env = environmentFor(root, { CLAUDE_PROJECT_DIR: undefined });
+		const run = (file) => runInstalled(root, 'block-non-progress-writes', { cwd: subfolder, ...fileWrite(file) }, { env, cwd: elsewhere });
+
+		const own = run(join(root, '.agent-runs', 'x.md'));
+		const other = run(join(elsewhere, '.agent-runs', 'x.md'));
+
+		assert.equal(own.code, 0, own.stderr);
+		assert.equal(other.code, 2, other.stderr);
+	});
+});
+
+describe('the ASCII space class of the write guards', () => {
+	const space = '\u00a0';
+	const patch = (text) => ({ tool_name: 'apply_patch', tool_input: { patch: text } });
+
+	const cases = [
+		['block-source-writes', 'a redirection between no-break spaces', command(`git log --grep '${space}>${space}' -- apps/web`)],
+		['block-source-writes', 'a tee after a pipe and a no-break space', command(`echo apps/web '|${space}tee'`)],
+		['block-source-writes', 'a patch header spaced with a no-break space', patch(`***${space}Add File: apps/a.ts`)],
+		['block-non-progress-writes', 'a patch header spaced with a no-break space', patch(`***${space}Add File: apps/a.ts`)],
+		['block-non-progress-writes', 'a progress path ending in a no-break space', patch(`*** Add File: .agent-runs/${space}`)],
+	];
+
+	for (const [hook, label, payload] of cases) {
+		test(`should let ${label} through when ${hook} reads it`, () => {
+			const root = installedProject();
+
+			const result = runInstalled(root, hook, payload);
+
+			assert.equal(result.code, 0, result.stderr);
+		});
+	}
 });
 
 describe('require-run-record from the installed bundle', () => {
@@ -239,10 +276,19 @@ describe('require-run-record from the installed bundle', () => {
 	});
 });
 
-async function waitForFile(file) {
-	for (let attempt = 0; attempt < 100 && !existsSync(file); attempt++) await sleep(50);
-	return existsSync(file);
-}
+describe('the fake receiver test support', () => {
+	test('should kill nothing when the receiver record is still empty', (context) => {
+		const record = join(temporaryDirectory('hook-record-'), 'receiver-pid');
+		writeFileSync(record, '');
+		const kill = context.mock.method(process, 'kill', () => true);
+
+		stopFakeReceiver(record);
+
+		assert.equal(kill.mock.callCount(), 0);
+	});
+});
+
+const RECEIVER_START_WAIT_MS = 5000;
 
 describe('the start-otel-receiver bundle', () => {
 	const hook = 'start-otel-receiver';
@@ -255,18 +301,20 @@ describe('the start-otel-receiver bundle', () => {
 		const root = installedProject();
 		const record = join(root, 'receiver-pid');
 		write(root, 'harness/project.yaml', 'telemetry:\n  receiver_id: hook-bundles-test\n');
-		writeFakeReceiver(
-			join(root, '.agent-factory', 'bin'),
-			`import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(record)}, String(process.pid));\nsetTimeout(() => {}, 60000);\n`,
-		);
+		writeFakeReceiver(join(root, '.agent-factory', 'bin'), FAKE_RECEIVER_SOURCE);
+		const env = environmentFor(root, { HARNESS_OTEL_RECEIVER_PORT: '1', FAKE_RECEIVER_RECORD: record });
 
-		const result = runInstalled(root, hook, {}, { env: environmentFor(root, { HARNESS_OTEL_RECEIVER_PORT: '1' }) });
+		try {
+			const result = runInstalled(root, hook, {}, { env });
 
-		assert.equal(result.code, 0, result.stderr);
-		assert.equal(await waitForFile(record), true, 'the receiver was started');
-		const pid = Number(readFileSync(record, 'utf8'));
-		assert.doesNotThrow(() => process.kill(pid, 0));
-		process.kill(pid, 'SIGKILL');
+			assert.equal(result.code, 0, result.stderr);
+			assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, 'the receiver was started');
+			const { pid } = startedReceiver(record);
+			assert.ok(pid > 0, `the receiver recorded its pid, got ${pid}`);
+			assert.doesNotThrow(() => process.kill(pid, 0));
+		} finally {
+			stopFakeReceiver(record);
+		}
 	});
 });
 
@@ -344,11 +392,19 @@ describe('codex-dispatch', () => {
 		assert.deepEqual(result.ran, ['danger-guard codex']);
 	});
 
-	test('should exit 2 when a listed core hook is not installed', () => {
-		const root = dispatchProject({ ...DISPATCH, global: ['absent-hook'] }, PROBES);
+	for (const [kind, list, missing] of [
+		['core', 'global', 'absent-hook.mjs'],
+		['project', 'project_global', 'absent-hook.sh'],
+	]) {
+		test(`should exit 127 and name the file when a listed ${kind} hook is missing`, () => {
+			const root = dispatchProject({ ...DISPATCH, [list]: ['absent-hook'] }, PROBES);
 
-		assert.equal(dispatch(root, { agent_type: 'developer' }).code, 2);
-	});
+			const result = dispatch(root, { agent_type: 'developer' });
+
+			assert.equal(result.code, 127);
+			assert.match(result.stderr, new RegExp(missing.replace('.', '\\.')));
+		});
+	}
 
 	test('should exit 2 when dispatch.json is missing', () => {
 		const root = installedProject({ hooks: ['codex-dispatch'] });
