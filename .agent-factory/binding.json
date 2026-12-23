@@ -54,9 +54,13 @@
 				"pnpm harness:check",
 				"pnpm test",
 				"pnpm fixture:build"
-			]
+			],
+			"test_command": "pnpm test"
 		}
 	],
+	"tracker": {
+		"name": "Linear"
+	},
 	"harness_checks": [
 		"pnpm harness:build && pnpm harness:check && pnpm test",
 		"pnpm biome lint harness scripts",
