@@ -1,6 +1,5 @@
 node_modules/
-dist/*
-!dist/agent-factory.mjs
+dist/
 .agent-runs/
 
 # BEGIN harness-generated (managed by .agent-factory/bin/build.mjs)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -1167,7 +1167,12 @@ function expectedTree(root) {
 	const directory = realpathSync(mkdtempSync(join(tmpdir(), 'run-state-index-')));
 	roots.push(directory);
 	const index = join(directory, 'index');
-	if (existsSync(join(root, '.git', 'index'))) cpSync(join(root, '.git', 'index'), index, { preserveTimestamps: true });
+	const source = join(root, '.git', 'index');
+	if (existsSync(source)) {
+		const seconds = Number(statSync(source, { bigint: true }).mtimeMs / 1000n);
+		copyFileSync(source, index);
+		utimesSync(index, seconds, seconds);
+	}
 	const env = { ...process.env, GIT_INDEX_FILE: index };
 	const added = spawnSync('git', ['add', '-A'], { cwd: root, env, encoding: 'utf8' });
 	assert.equal(added.status, 0, added.stderr);
@@ -1290,24 +1295,24 @@ describe('verify op', () => {
 		assert.equal(added, expectedTree(root));
 	});
 
-	test('should change the tree when a same size edit falls within the timestamp the index records', () => {
+	test('should change the tree when an edit keeps the size and the timestamp of the file', () => {
 		const root = verified();
 		const tracked = join(root, 'tracked.txt');
-		const recorded = new Date('2026-01-01T00:00:00Z');
+		const past = Date.UTC(2020, 0, 1) / 1000;
 		gitOut(root, 'config', 'core.trustctime', 'false');
 		writeFileSync(tracked, 'one\n');
-		utimesSync(tracked, recorded, recorded);
+		utimesSync(tracked, past, past);
 		gitOut(root, 'add', 'tracked.txt');
-		gitOut(root, 'commit', '-q', '-m', 'add tracked');
-		utimesSync(join(root, '.git', 'index'), recorded, recorded);
+		utimesSync(join(root, '.git', 'index'), past + 0.9996, past + 0.9996);
 
 		run(root, 'verify', 'gate', '--', 'exit', '0');
 		writeFileSync(tracked, 'two\n');
-		utimesSync(tracked, recorded, recorded);
+		utimesSync(tracked, past, past);
 		run(root, 'verify', 'gate', '--', 'exit', '0');
 
-		const [unedited, edited] = verifyLines(root).map(treeOfLine);
-		assert.notEqual(edited, unedited);
+		const [first, edited] = verifyLines(root).map(treeOfLine);
+		assert.notEqual(edited, first, 'an edit changes the tree');
+		assert.equal(edited, expectedTree(root));
 	});
 
 	test('should keep the tree when a file is written under .agent-runs/', () => {

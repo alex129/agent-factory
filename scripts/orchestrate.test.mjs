@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	copyFileSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { repositoryRoot } from '../hooks/lib/project-root.mjs';
 import { bundleEntryPoints } from './bundle.ts';
 import { createProjectWithoutCore, createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
+import { main as runEngine } from './orchestrate.ts';
 import { main as runState } from './run-state.ts';
 
 const SCRIPT = join(PACKAGE_DIR, 'scripts', 'orchestrate.ts');
@@ -104,7 +118,7 @@ function writePlan(root, plan) {
 	write(root, '.agent-runs/plan_none.md', `# Plan\n\n\`\`\`json plan\n${text}\n\`\`\`\n`);
 }
 
-function createRun({ plan = planOf(), binding, environments = ['backend'], script = SCRIPT, baseFiles = {} } = {}) {
+function createRun({ plan = planOf(), binding, environments = ['backend'], script, baseFiles = {} } = {}) {
 	const root = createProjectWithoutCore();
 	if (binding) editBinding(root, binding);
 	git(root, 'config', 'user.email', 'test@example.com');
@@ -134,9 +148,15 @@ function createRun({ plan = planOf(), binding, environments = ['backend'], scrip
 	return { root, modes: createModes(), script };
 }
 
+function spawnEngine(script, cwd, args) {
+	const { status, stdout, stderr } = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' });
+	return { code: status, stdout, stderr };
+}
+
 function orchestrate(run, ...args) {
-	const result = spawnSync(process.execPath, [run.script ?? SCRIPT, ...args], { cwd: run.cwd ?? run.root, encoding: 'utf8' });
-	return { code: result.status, stdout: result.stdout, stderr: result.stderr, all: `${result.stdout}\n${result.stderr}` };
+	const cwd = run.cwd ?? run.root;
+	const result = run.script ? spawnEngine(run.script, cwd, args) : runEngine(args, { cwd: repositoryRoot(cwd), now: () => new Date() });
+	return { ...result, all: `${result.stdout}\n${result.stderr}` };
 }
 
 const next = (run) => orchestrate(run, 'next', '--modes', run.modes, ...(run.flags ?? []));
@@ -180,8 +200,15 @@ function declare(run, launch, word) {
 	assert.equal(result.code, 0, result.stderr);
 }
 
+function writeReport(run, launch, text) {
+	const report = reportOf(run, launch);
+	const launched = statSync(join(run.root, launch.file)).mtimeMs;
+	do write(run.root, report, text);
+	while (statSync(join(run.root, report)).mtimeMs <= launched);
+}
+
 function submit(run, launch, text) {
-	write(run.root, reportOf(run, launch), text);
+	writeReport(run, launch, text);
 	const word = text.match(/^Status: (\S+)$/m)?.[1];
 	if (word) declare(run, launch, word);
 }
@@ -250,7 +277,10 @@ function cycleDone({ arrange = () => {}, created = [], ...options } = {}) {
 function worktreeTree(run) {
 	const directory = createTempDir('af-index');
 	const index = join(directory, 'index');
-	cpSync(resolve(run.root, git(run.root, 'rev-parse', '--git-path', 'index')), index, { preserveTimestamps: true });
+	const source = resolve(run.root, git(run.root, 'rev-parse', '--git-path', 'index'));
+	const seconds = Number(statSync(source, { bigint: true }).mtimeMs / 1000n);
+	copyFileSync(source, index);
+	utimesSync(index, seconds, seconds);
 	const env = { ...process.env, GIT_INDEX_FILE: index };
 	const withIndex = (...args) => spawnSync('git', args, { cwd: run.root, env, encoding: 'utf8' }).stdout.trim();
 	withIndex('add', '-A');
@@ -542,22 +572,6 @@ describe('next: verification and blast radius', () => {
 		for (const file of generated) assert.ok(!section.includes(file), section);
 	});
 
-	test('should not list a rebuilt bundle that the gitattributes of this repository marks as generated', () => {
-		const bundles = ['dist/agent-factory.mjs', 'dist/bin/ctx.mjs'];
-
-		const { run } = verified('PASS', {
-			created: [...bundles, '.gitattributes'],
-			arrange: (run) => {
-				copyFileSync(join(PACKAGE_DIR, '.gitattributes'), join(run.root, '.gitattributes'));
-				for (const file of bundles) write(run.root, file, 'export const built = 1;\n');
-			},
-		});
-
-		const section = blastSectionOf(run);
-		assert.ok(section.includes(PRODUCTION), section);
-		for (const file of bundles) assert.ok(!section.includes(`## file ${file}`), section);
-	});
-
 	test('should say the block changes no code when every changed file is generated', () => {
 		const { run } = verified('PASS', {
 			arrange: (run) => write(run.root, '.git/info/attributes', 'apps/** linguist-generated=true\n'),
@@ -733,7 +747,7 @@ describe('next: what a sub-agent declares', () => {
 		const { run, launch } = startCycle();
 		commitRed(run);
 		write(run.root, PRODUCTION, 'export const total = 1;\n');
-		write(run.root, reportOf(run, launch), cycleReport());
+		writeReport(run, launch, cycleReport());
 
 		const result = okNext(run);
 
@@ -1081,7 +1095,7 @@ describe('a start from a subfolder', () => {
 		cpSync(run.modes, join(run.root, MODES), { recursive: true });
 		const cwd = join(run.root, 'apps', 'api');
 		mkdirSync(cwd, { recursive: true });
-		return { ...run, modes: MODES, cwd };
+		return { ...run, modes: MODES, cwd, script: SCRIPT };
 	}
 
 	test('should resolve a relative modes path against the repository root and print it as given when next runs from a subfolder', () => {

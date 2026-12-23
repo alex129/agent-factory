@@ -36,8 +36,35 @@ describe('type checking setup', () => {
 		assert.equal(suspicious?.noTsIgnore, 'error');
 	});
 
-	test('should declare the bundle of dist as the package bin', () => {
-		assert.deepEqual(readJson('package.json').bin, { 'agent-factory': 'dist/agent-factory.mjs' });
+	test('should declare the launcher as the package bin', () => {
+		assert.deepEqual(readJson('package.json').bin, { 'agent-factory': 'bin/launcher.mjs' });
+	});
+});
+
+function releaseOptions(name) {
+	const plugin = readJson('.releaserc.json').plugins.find((entry) => [entry].flat()[0] === name);
+	return [plugin].flat()[1] ?? {};
+}
+
+describe('release assets and tracked files', () => {
+	test('should pack the npm tarball into dist when a release runs', () => {
+		assert.equal(releaseOptions('@semantic-release/npm').tarballDir, 'dist');
+	});
+
+	test('should attach the tarball of dist as agent-factory.tgz when a release is published', () => {
+		assert.deepEqual(releaseOptions('@semantic-release/github').assets, [{ path: 'dist/*.tgz', name: 'agent-factory.tgz' }]);
+	});
+
+	test('should commit only package.json when a release commits', () => {
+		assert.deepEqual(releaseOptions('@semantic-release/git').assets, ['package.json']);
+	});
+
+	test('should build the scripts in the release workflow', () => {
+		assert.match(readFileSync(join(PACKAGE_DIR, '.github', 'workflows', 'release.yml'), 'utf8'), /run: pnpm build:scripts\n/);
+	});
+
+	test('should track no file under dist when git lists the checkout', () => {
+		assert.equal(execFileSync('git', ['ls-files', 'dist'], { cwd: PACKAGE_DIR, encoding: 'utf8' }), '');
 	});
 });
 
@@ -74,15 +101,15 @@ describe('release build and packed install', () => {
 		assert.deepEqual(readdirSync(join(pkg, 'dist', 'bin')).sort(), BIN_FILES);
 	});
 
-	test('should pack the CLI bundle and every script bundle', () => {
-		for (const file of ['dist/agent-factory.mjs', ...BIN_FILES.map((name) => `dist/bin/${name}`)]) {
+	test('should pack the launcher, the CLI bundle and every script bundle', () => {
+		for (const file of ['bin/launcher.mjs', 'dist/agent-factory.mjs', ...BIN_FILES.map((name) => `dist/bin/${name}`)]) {
 			assert.ok(packed.includes(file), `${file} is missing from the package`);
 		}
 	});
 
 	test('should print only the CLI usage when the packed CLI runs with no argument and no dependency installed', () => {
 		assert.ok(!existsSync(join(installed, 'node_modules')));
-		const result = spawnSync(process.execPath, [join(installed, 'dist', 'agent-factory.mjs')], {
+		const result = spawnSync(process.execPath, [join(installed, 'bin', 'launcher.mjs')], {
 			cwd: createTempDir('af-run'),
 			encoding: 'utf8',
 		});
@@ -94,7 +121,7 @@ describe('release build and packed install', () => {
 	test('should install the prebuilt script bundles when the packed CLI runs update', () => {
 		const project = createProjectWithoutCore();
 		const tag = 'v9.9.9';
-		const result = spawnSync(process.execPath, [join(installed, 'dist', 'agent-factory.mjs'), 'update', tag], {
+		const result = spawnSync(process.execPath, [join(installed, 'bin', 'launcher.mjs'), 'update', tag], {
 			cwd: project,
 			encoding: 'utf8',
 			env: { ...process.env, AGENT_FACTORY_TAG: tag },

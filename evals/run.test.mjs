@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join, matchesGlob, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +59,8 @@ const runModule = {
 	setupHarness,
 	formatTerminalSummary: ({ cases, baseline, pillars, ...rest }) => formatTerminalSummary({ ...rest, kinds: { task: { cases, baseline, pillars } } }),
 };
+
+process.env.GIT_CONFIG_GLOBAL = devNull;
 
 const GIT_ENV = {
 	...process.env,

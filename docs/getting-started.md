@@ -10,10 +10,10 @@ This guide installs Agent Factory into an existing repository and takes it to a 
 | git | The project root is `git rev-parse --show-toplevel` of the working directory |
 | bash and `jq` | The hooks are bash scripts; the write and verification guards read the tool input with `jq` and block when it is missing |
 | Claude Code and/or Codex | They run the agents |
-| Read access to `alex129/agent-factory` | `npx github:alex129/agent-factory` fetches the package from GitHub |
+| Read access to `alex129/agent-factory` | `npx github:alex129/agent-factory` fetches the package from GitHub and downloads the built CLI from the release asset `agent-factory.tgz` |
 | A tracker and a forge reachable by the agents | The binding names the tools that read and move issues and the forge CLI (for instance `gh`) the delivery uses |
 
-The project itself needs no dependency for the harness: the scripts are bundled with their dependencies and ship prebuilt in `dist/bin/`, built at release.
+The project itself needs no dependency for the harness: the scripts are bundled with their dependencies and ship prebuilt in `dist/bin/` of the release asset `agent-factory.tgz`, built at release.
 
 ## 2. Install the core
 
@@ -40,7 +40,7 @@ Open Claude Code in the repository and run `/setup`. It runs only when you call 
 1. **Read the project and discover the environments**: manifests, workspaces, test configuration, commands, CI, docs, dependencies; it proposes the environments and replaces or splits the root one after your answer.
 2. **Ask** for what it could not read, one guided question per message (options a) b) c) and always «other: describe it»): the issue tracker (and whether a connector is connected), the missing test types with two or three runners to choose from (installed and verified before anything is written; an existing test method is respected as is), the linter when the project has none (installed only with your consent), the convention template per environment. Then it shows a numbered summary of every default: reply «yes» to write, or «N: value» (several per reply) to change a point; nothing is written before «yes».
 3. **Write** `harness/project.yaml`, `harness/instructions.md` and `harness/rules/<env>.md` with the facts it found.
-4. **Offer the convention templates** (see [Templates](templates.md)) and copy only what you accept.
+4. **Offer the convention templates** (see [Templates](templates.md)) and copy only what you accept. Whatever you accept, it also excludes `.agent-factory/` in the ignore setting of your linter and formatter.
 5. **Register** skills, hooks and slots.
 6. **Build and check**.
 7. **Propose base lint rules**, when the linter has a command that takes files: each with what it forbids, where and why; reply `all`, the numbers or `none`. A rule the code already breaks goes in as a warning (left out or turned off when warnings fail the lint command or CI) and the closing message says how many places break it. No product code is changed.

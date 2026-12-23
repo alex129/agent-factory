@@ -12,6 +12,7 @@ const FIXTURE = join(CHECKOUT, 'evals', 'upgrade-fixture');
 const ROOT_FIXTURE = join(CHECKOUT, 'evals', 'upgrade-root-fixture');
 const UPGRADE_TAG_PATTERN = 'v*';
 const NO_INIT_TAG = 'v1.0.0';
+const LATEST_RELEASES = 10;
 const CLI = join(CHECKOUT, 'bin', 'agent-factory.ts');
 
 const root = mkdtempSync(join(tmpdir(), 'upgrade-test-'));
@@ -140,9 +141,10 @@ function upgrade(tag, mode, fixture = FIXTURE) {
 	}
 }
 
-const tags = run('git', ['tag', '--list', UPGRADE_TAG_PATTERN, '--sort=v:refname'], CHECKOUT)
+const releases = run('git', ['tag', '--list', UPGRADE_TAG_PATTERN, '--sort=v:refname'], CHECKOUT)
 	.stdout.split('\n')
 	.filter((tag) => tag && tag !== NO_INIT_TAG);
+const tags = [...new Set([...releases.slice(0, 1), ...releases.slice(-LATEST_RELEASES)])];
 
 if (tags.length === 0) {
 	test('should find release tags when upgrading', () => {

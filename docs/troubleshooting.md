@@ -16,6 +16,7 @@
 | `… names batch "<batch>", which role "<role>" does not declare in its batch_skills` | `role_batch_skills` lacks a batch type the core uses | Add the role and batch with a list (empty is fine), as the template does |
 | `ENOENT … harness/rules/<env>.md` | An environment has `rules_app` set to a rank but no rules file | Write `harness/rules/<env>.md`, or set `rules_app: false` |
 | `skill descriptions YAML truncates` | A plain YAML `description:` contains ` #` | Quote the description |
+| `harness:check notice -> <config file> does not exclude .agent-factory`, or Biome's «Found a nested root configuration» | The root Biome config includes `.agent-factory/`, and Biome 2.x stops on the templates in it. The notice never fails the check | Add `"!.agent-factory"` as the last entry of `files.includes`; with no `files.includes`, add `"files": { "includes": ["**", "!.agent-factory"] }` |
 | `agent-factory: unknown command <x>` | A command other than `init`, `update`, `build`, `check` | See [CLI](cli.md) |
 
 ## Hook messages
@@ -59,7 +60,7 @@ The context cap: in fix rounds a developer is continued only while `run-metrics.
 Under `.agent-runs/` in the project. Those are working files; the agents never commit them.
 
 **`npx github:alex129/agent-factory` fails to fetch, or prints `cannot read release tags`.**
-`npx` and `git ls-remote` use your git credentials: check that your account can read the repository over https and that the tag exists on the [releases page](https://github.com/alex129/agent-factory/releases). With SSH only, pass the tag (`update <tag>`).
+`npx` and `git ls-remote` use your git credentials: check that your account can read the repository over https and that the tag exists on the [releases page](https://github.com/alex129/agent-factory/releases). With SSH only, pass the tag (`update <tag>`). The command then downloads the asset `agent-factory.tgz` of that release over https from GitHub: check that the release has the asset and that the download is reachable. npm 12 refuses git dependencies by default: run `npx --allow-git=all github:alex129/agent-factory <command>`.
 
 **What does `init` do to my existing `CLAUDE.md` and `.claude/`?**
 It copies them to `.agent-factory/previous/` (git-ignored) before writing its own, together with an existing `harness/`, valid or not, set aside untouched (only `update` migrates a binding), so `/setup` can read what you had; it prints one `<path> -> .agent-factory/previous/<path>` line for each path it sets aside. Whatever the binding, `init` and `update` also set aside the project skills in `.agents/skills/` and the project hooks in `harness/hooks/` named like a core skill or hook into `.agent-factory/previous/`, and remove a moved hook from the `hooks` declarations of `harness/project.yaml` (printing `harness/project.yaml: removed hook <name>`).
