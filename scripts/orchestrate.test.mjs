@@ -619,7 +619,9 @@ describe('next: verification and blast radius', () => {
 	});
 
 	test('should print the blast radius step when the block deletes a symbol', () => {
-		const { result } = verified('PASS', { arrange: (run) => rmSync(join(run.root, EXISTING)) });
+		const { result } = verified('PASS', {
+			arrange: (run) => write(run.root, EXISTING, 'function legacyTotal() {\n\treturn 0;\n}\n'),
+		});
 
 		assert.match(result.stdout, /^FRAGMENT blast-radius$/m);
 	});
