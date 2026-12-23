@@ -7368,11 +7368,11 @@ var require_dist = __commonJS({
 
 // scripts/run-metrics.mjs
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { readFileSync as readFileSync3 } from "node:fs";
-import { dirname, join as join3 } from "node:path";
-import { fileURLToPath, pathToFileURL as pathToFileURL2 } from "node:url";
+import { readFileSync as readFileSync2 } from "node:fs";
+import { dirname, join as join2 } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-// hooks/lib/json-lines.mjs
+// hooks/lib/json-lines.ts
 function parseJsonLines(text) {
   return text.split("\n").flatMap((line) => {
     try {
@@ -7384,89 +7384,34 @@ function parseJsonLines(text) {
   });
 }
 
-// hooks/lib/usage-log.mjs
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-
-// hooks/lib/project-root.mjs
+// hooks/lib/project-root.ts
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-var GIT_ROOT_TIMEOUT_MS = 2e3;
-function gitTopLevel(cwd) {
+var GIT_TIMEOUT_MS = 2e3;
+function gitOutput(cwd, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
   try {
-    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      cwd,
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: GIT_ROOT_TIMEOUT_MS
-    }).trim();
-    return root || cwd;
+    return execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: GIT_TIMEOUT_MS }).trim();
   } catch {
-    return cwd;
+    return "";
   }
 }
+var gitTopLevel = (cwd) => gitOutput(cwd, ["rev-parse", "--show-toplevel"]);
 var isNonEmptyString = (value) => typeof value === "string" && value !== "";
 function repositoryRoot(cwd) {
-  return gitTopLevel(resolve(isNonEmptyString(cwd) ? cwd : process.cwd()));
-}
-function projectRoot(payload, env) {
-  if (isNonEmptyString(env.CLAUDE_PROJECT_DIR)) return env.CLAUDE_PROJECT_DIR;
-  return repositoryRoot(payload?.cwd);
+  const directory = resolve(isNonEmptyString(cwd) ? cwd : process.cwd());
+  return gitTopLevel(directory) || directory;
 }
 
-// hooks/lib/usage-log.mjs
-var RECORD_MODE = "record";
+// hooks/lib/usage-log.ts
 var SESSION_EVENT = "session";
 var AGENT_EVENT = "agent";
 var USAGE_LOG_NAME = "tokens.md";
-var AGENT_RECORDING_EVENTS = /* @__PURE__ */ new Set(["SubagentStart", "SubagentStop"]);
-function usageLogPath(root) {
-  return join(root, ".agent-runs", USAGE_LOG_NAME);
-}
-var isSessionRecordOf = (session) => (record) => record.event === SESSION_EVENT && record.session === session;
-var isAgentRecordOf = (session, agentId) => (record) => record.event === AGENT_EVENT && record.session === session && record.agentId === agentId;
-function agentOf(payload) {
-  if (!AGENT_RECORDING_EVENTS.has(payload?.hook_event_name)) return null;
-  if (!isNonEmptyString(payload.agent_id) || !isNonEmptyString(payload.agent_type)) return null;
-  return { agentId: payload.agent_id, agentType: payload.agent_type };
-}
-function missingRecords(records, session, agent) {
-  const missing = [];
-  if (!records.some(isSessionRecordOf(session))) missing.push({ event: SESSION_EVENT, session });
-  if (agent !== null && !records.some(isAgentRecordOf(session, agent.agentId))) {
-    missing.push({ event: AGENT_EVENT, session, agentId: agent.agentId, agentType: agent.agentType });
-  }
-  return missing;
-}
-function recordSession(payload, { root }) {
-  const session = payload?.session_id;
-  if (!isNonEmptyString(session)) return;
-  const log = usageLogPath(root);
-  if (!existsSync(log)) return;
-  const missing = missingRecords(parseJsonLines(readFileSync(log, "utf8")), session, agentOf(payload));
-  if (missing.length === 0) return;
-  appendFileSync(log, missing.map((record) => `${JSON.stringify(record)}
-`).join(""));
-}
-function runRecord() {
-  const payload = JSON.parse(readFileSync(0, "utf8"));
-  recordSession(payload, { root: projectRoot(payload, process.env) });
-}
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === RECORD_MODE) {
-  try {
-    runRecord();
-  } catch {
-    process.exitCode = 0;
-  }
-}
 
 // scripts/diff-size.mjs
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { readFileSync as readFileSync2, statSync } from "node:fs";
-import { join as join2 } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 var NUMSTAT_BINARY = "-";
 var NUMSTAT_SEPARATOR = "	";
 var NUL_BYTE = 0;
@@ -7493,13 +7438,13 @@ function lineCount(content) {
 }
 function readableFileContent(path2) {
   try {
-    return statSync(path2).isFile() ? readFileSync2(path2) : null;
+    return statSync(path2).isFile() ? readFileSync(path2) : null;
   } catch {
     return null;
   }
 }
 function untrackedSize(cwd) {
-  const contents = runGit(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter((file) => file !== "").map((file) => readableFileContent(join2(cwd, file))).filter((content) => content !== null);
+  const contents = runGit(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter((file) => file !== "").map((file) => readableFileContent(join(cwd, file))).filter((content) => content !== null);
   return { files: contents.length, added: contents.reduce((sum, content) => sum + lineCount(content), 0), removed: 0 };
 }
 function addSizes(left, right) {
@@ -8505,7 +8450,7 @@ var TOKENS_SCHEMA_VERSIONS = [3, 4, 5];
 var MISSING_METRICS_REASON = "sin fichero de m\xE9tricas";
 var EMPTY_METRICS_REASON = "fichero de m\xE9tricas vac\xEDo";
 var TWO_DECIMALS_FACTOR = 100;
-var DEFAULT_PRICES_FILE = join3(dirname(fileURLToPath(import.meta.url)), "model-prices.json");
+var DEFAULT_PRICES_FILE = join2(dirname(fileURLToPath(import.meta.url)), "model-prices.json");
 var REPORTED_WORKFLOWS = [{ label: "CI", nameKey: "ci.names.tests" }];
 var BLOCK_COMMAND = "block";
 var SECTION_COMMAND = "section";
@@ -8777,7 +8722,7 @@ function formatTables(measured, { prices, workflowRuns }) {
 }
 function readOptionalText(file) {
   try {
-    return readFileSync3(file, "utf8");
+    return readFileSync2(file, "utf8");
   } catch {
     return null;
   }
@@ -8797,7 +8742,7 @@ ${USAGE}
   const [log, metricsFile] = operands;
   const run = collectRunEvents({
     events: args.includes(CODEX_FLAG) ? null : readEventsLog(log),
-    sessionLog: readOptionalText(join3(dirname(metricsFile), USAGE_LOG_NAME)),
+    sessionLog: readOptionalText(join2(dirname(metricsFile), USAGE_LOG_NAME)),
     metricsText: readOptionalText(metricsFile) ?? "",
     codex: args.includes(CODEX_FLAG)
   });
@@ -8893,7 +8838,7 @@ function runInputsOf({ operands, codex }) {
   return {
     metricsText: readOptionalText(metricsFile),
     events: codex ? null : readEventsLog(log),
-    sessionLog: readOptionalText(join3(dirname(metricsFile), USAGE_LOG_NAME)),
+    sessionLog: readOptionalText(join2(dirname(metricsFile), USAGE_LOG_NAME)),
     codex
   };
 }
@@ -8957,7 +8902,7 @@ ${USAGE}
   const open = registeredEntries(metricsText).filter((entry) => entry.kind === kind && (kind === "decision" || !entry.closed));
   const bodies = [];
   for (const { id } of open) {
-    const text = readOptionalText(join3(dirname(metricsFile), `entry_${id}.md`));
+    const text = readOptionalText(join2(dirname(metricsFile), `entry_${id}.md`));
     if (text === null) {
       stderr.write(`run-metrics: missing entry file entry_${id}.md next to ${metricsFile}
 `);
@@ -8987,7 +8932,7 @@ function parseAggregatorArgs(argv) {
 }
 function readPriceTable(file) {
   try {
-    return { prices: JSON.parse(readFileSync3(file, "utf8")), error: null };
+    return { prices: JSON.parse(readFileSync2(file, "utf8")), error: null };
   } catch (error) {
     return { prices: null, error: errorDetail(error) };
   }
@@ -9043,7 +8988,7 @@ function main(argv, {
   if (argv[0] === CONTEXT_COMMAND) return runContext(argv.slice(1), { stdout, stderr });
   return runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, stdout, stderr });
 }
-if (process.argv[1] && import.meta.url === pathToFileURL2(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.exitCode = main(process.argv.slice(2));
 }
 export {

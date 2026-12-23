@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.ts';
 import { checkReport, checkRound, finalizeRound } from './review-consolidate/commands.ts';
 import { fail, type Round } from './review-consolidate/model.ts';
 

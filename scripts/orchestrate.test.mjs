@@ -16,7 +16,7 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { repositoryRoot } from '../hooks/lib/project-root.mjs';
+import { repositoryRoot } from '../hooks/lib/project-root.ts';
 import { bundleEntryPoints } from './bundle.ts';
 import { createProjectWithoutCore, createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
 import { main as runEngine } from './orchestrate.ts';

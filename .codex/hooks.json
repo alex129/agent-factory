@@ -6,7 +6,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "bash \"$(git rev-parse --show-toplevel)/.codex/hooks/dispatch.sh\"",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/codex-dispatch.mjs\"",
 						"timeout": 30,
 						"statusMessage": "Evaluating Bash command against harness policy"
 					}
@@ -17,7 +17,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "bash \"$(git rev-parse --show-toplevel)/.codex/hooks/dispatch.sh\"",
+						"command": "node \"$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/codex-dispatch.mjs\"",
 						"timeout": 30,
 						"statusMessage": "Evaluating apply_patch target against harness policy"
 					}
@@ -29,7 +29,7 @@
 				"hooks": [
 					{
 						"type": "command",
-						"command": "bash \"$(git rev-parse --show-toplevel)/.agent-factory/core/hooks/require-end.sh\""
+						"command": "node \"$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/require-end.mjs\""
 					}
 				]
 			}

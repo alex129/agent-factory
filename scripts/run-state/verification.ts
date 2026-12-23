@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { joinArgv } from '../../hooks/lib/command-template.mjs';
-import { declaredTemplates, matchesTemplate } from '../../hooks/lib/verify-wrapper.mjs';
+import { joinArgv } from '../../hooks/lib/command-template.ts';
+import type { Binding } from '../../hooks/lib/scoped-runs.ts';
+import { declaredTemplates, matchesTemplate } from '../../hooks/lib/verify-wrapper.ts';
 import { appendRecordLines, metricsPath, readMetrics, repositoryPath } from './files.ts';
 import { git } from './git.ts';
 import { METRICS, RUNS, recordedHarnessVersion, verifyAcceptLine, verifyLine } from './record.ts';
@@ -10,7 +11,7 @@ import { Refusal } from './refusal.ts';
 import { worktreeTree } from './tree.ts';
 import type { CommandContext, CommandResult } from './types.ts';
 
-function readBinding(cwd: string): unknown {
+function readBinding(cwd: string): Partial<Binding> {
 	try {
 		return JSON.parse(readFileSync(join(cwd, '.agent-factory', 'binding.json'), 'utf8'));
 	} catch {

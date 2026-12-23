@@ -8,8 +8,9 @@ import {
 	coreDirOf,
 	coreTextDirectories,
 	INSTALLED_CORE_DIR,
+	INSTALLED_DIR,
 	markdownFilesIn,
-	readCoreHashes,
+	readInstalledHashes,
 } from '../build.mjs';
 import { loadProjectBinding } from '../project-binding.mjs';
 import { linterExclusionNotice } from './linter-exclusion.mjs';
@@ -45,14 +46,14 @@ export function checkCoreManifest(projectRoot) {
 	const manifestFile = path.join(projectRoot, CORE_MANIFEST_FILE);
 	if (!fs.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
 	const expected = readManifestHashes(manifestFile);
-	const actual = readCoreHashes(projectRoot);
+	const actual = readInstalledHashes(projectRoot);
 	const problems = [];
 	for (const [file, hash] of expected) {
-		if (!actual.has(file)) problems.push(`${INSTALLED_CORE_DIR}/${file} is missing but ${CORE_MANIFEST_FILE} lists it`);
-		else if (actual.get(file) !== hash) problems.push(`${INSTALLED_CORE_DIR}/${file} differs from ${CORE_MANIFEST_FILE}`);
+		if (!actual.has(file)) problems.push(`${INSTALLED_DIR}/${file} is missing but ${CORE_MANIFEST_FILE} lists it`);
+		else if (actual.get(file) !== hash) problems.push(`${INSTALLED_DIR}/${file} differs from ${CORE_MANIFEST_FILE}`);
 	}
 	for (const file of actual.keys()) {
-		if (!expected.has(file)) problems.push(`${INSTALLED_CORE_DIR}/${file} is not listed in ${CORE_MANIFEST_FILE}`);
+		if (!expected.has(file)) problems.push(`${INSTALLED_DIR}/${file} is not listed in ${CORE_MANIFEST_FILE}`);
 	}
 	return problems;
 }
@@ -218,9 +219,9 @@ export function runChecks(repoRoot, { log = console.log, error = console.error }
 	const coreProblems = checkCoreManifest(repoRoot);
 
 	if (coreProblems.length > 0) {
-		error(`harness:check found ${INSTALLED_CORE_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
+		error(`harness:check found ${INSTALLED_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
 		for (const problem of coreProblems) error(`  - ${problem}`);
-		error('Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core.');
+		error('Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core and the scripts.');
 		return false;
 	}
 

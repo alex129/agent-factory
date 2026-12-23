@@ -60,9 +60,9 @@ Each change prints a line (`package.json: rewrote harness:build`, `package.json:
 
 Replaces the installed core:
 
-- `.agent-factory/core/`: `roles/`, `providers/`, `hooks/`, `skills/`, `scripts/`, `templates/`, `roles.yaml`, `defaults.yaml` and `README.md` of the source, without test files (`*.test.mjs`);
-- `.agent-factory/bin/`: the bundled entry points `build.mjs`, `check.mjs`, `ctx.mjs`, `run-metrics.mjs`, `watch-run.mjs`, `review-consolidate.mjs`, `otel-receiver.mjs`, `diff-size.mjs`, `run-state.mjs` (`yaml` included), copied from the prebuilt `dist/bin/` of the release asset (esbuild bundles them from a `--from` source checkout);
-- `.agent-factory/core.sha256`: the manifest `check` verifies the core against;
+- `.agent-factory/core/`: `roles/`, `providers/`, `skills/`, `scripts/`, `templates/`, `roles.yaml`, `defaults.yaml` and `README.md` of the source, without test files (`*.test.mjs`);
+- `.agent-factory/bin/`: the bundled entry points `build.mjs`, `check.mjs`, `ctx.mjs`, `run-metrics.mjs`, `watch-run.mjs`, `review-consolidate.mjs`, `otel-receiver.mjs`, `diff-size.mjs`, `run-state.mjs` (`yaml` included), the core hooks under `hooks/` with `LICENSE.rsc-harness`, copied from the prebuilt `dist/bin/` of the release asset (esbuild bundles them from a `--from` source checkout);
+- `.agent-factory/core.sha256`: the manifest `check` verifies `.agent-factory/core/` and `.agent-factory/bin/` against, its paths relative to `.agent-factory/`;
 - `.agent-factory/version`: the installed tag, or `local` with `--from`.
 
 It prints `agent-factory update -> .agent-factory/core at <version>`, then, when `harness/project.yaml` exists, migrates it with the source `defaults.yaml` (adds the missing default keys and a missing `ci.lint_config`, removes or renames the keys of `RETIRED_KEYS`, updates the values of `RETIRED_DEFAULTS` the project never changed, marks with `— to decide` what needs your decision, never deletes an unknown key; see [configuration](configuration.md)) and prints `harness/project.yaml: <change>` per change, then sets aside the project skills and hooks named like a core one, as `init` does (step 3), then runs `build` and `check`. It touches no other file of `.agents/skills/` or `harness/`.
@@ -77,7 +77,7 @@ It fails, naming the file and the key or token, on an invalid binding, an unknow
 
 Verifies, in order, and stops at the first group that fails:
 
-1. the installed core matches `.agent-factory/core.sha256`;
+1. the installed core and bundled scripts (`.agent-factory/core/`, `.agent-factory/bin/`) match `.agent-factory/core.sha256`;
 2. a fresh build in memory matches every committed generated file byte for byte (drift);
 3. no skill description is truncated by YAML (a plain scalar containing ` #`);
 4. no generic text (core roles, process skills, providers) names a project term of the binding (product, tracker, issue prefix, an environment or docs path; paths that are core folders or files, such as `bin/`, `docs/`, `roles/`, `skills/`, `hooks/`, `scripts/`, `providers/`, `templates/`, `roles.yaml`, `README.md`, `package.json`, `biome.json` and `tsconfig.json`, are not terms), and no core role names a toolchain term (package manager, unit test runner).

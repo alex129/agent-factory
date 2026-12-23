@@ -3,7 +3,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
 	appendFileSync,
-	chmodSync,
 	copyFileSync,
 	cpSync,
 	existsSync,
@@ -15,7 +14,6 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
-	watch,
 	writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -24,9 +22,10 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { projectRoot, repositoryRoot } from '../hooks/lib/project-root.mjs';
-import { parseJsonLines } from '../hooks/lib/json-lines.mjs';
-import { allowedFormsMessage, decideScopedRun, loadAgentFactoryBinding } from '../hooks/lib/scoped-runs.mjs';
+import { projectRoot, repositoryRoot } from '../hooks/lib/project-root.ts';
+import { parseJsonLines } from '../hooks/lib/json-lines.ts';
+import { receiverAnswers } from '../hooks/lib/receiver-health.ts';
+import { allowedFormsMessage, decideScopedRun, loadAgentFactoryBinding } from '../hooks/lib/scoped-runs.ts';
 import {
 	buildAgentFactoryBinding,
 	buildClaudeManifest,
@@ -36,7 +35,16 @@ import {
 	PROJECT_BLOCK_RENDERERS,
 } from './build.mjs';
 import { bundleEntryPoints } from './bundle.ts';
-import { createProjectWithoutCore, FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
+import {
+	createProjectWithoutCore,
+	FAKE_RECEIVER_SOURCE,
+	fileAppears,
+	FIXTURE_DIR,
+	PACKAGE_DIR,
+	startedReceiver,
+	stopFakeReceiver,
+	writeFakeReceiver,
+} from './fixture-project.mjs';
 import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
 
 let bundledRunState;
@@ -251,7 +259,7 @@ function assertDisposableProjectRoot(payload, env) {
 }
 
 function isRepositoryRootRun(hook, payload, env) {
-	return env === undefined && hook === 'block-test-writes.sh' && typeof payload?.cwd === 'string' && isInsideRepository(payload.cwd);
+	return env === undefined && hook === 'block-test-writes.ts' && typeof payload?.cwd === 'string' && isInsideRepository(payload.cwd);
 }
 
 function runHook(hook, payload, env) {
@@ -259,12 +267,18 @@ function runHook(hook, payload, env) {
 	const effectiveEnv = repositoryRun ? { ...process.env, CLAUDE_PROJECT_DIR: realRepoRoot } : env;
 	if (!repositoryRun) assertDisposableProjectRoot(payload, env ?? process.env);
 	const [script, ...args] = hook.split(' ');
-	const result = spawnSync('bash', [join(hooksDir, script), ...args], {
+	const result = spawnSync(process.execPath, [join(hooksDir, script), ...args], {
 		input: JSON.stringify(payload),
 		encoding: 'utf8',
 		...(effectiveEnv ? { env: effectiveEnv } : {}),
 	});
 	return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function coreCommand(hook) {
+	const [name, ...args] = hook.split(' ');
+	const bundle = name.replace(/\.(sh|ts)$/, '');
+	return [`node "$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/${bundle}.mjs"`, ...args].join(' ');
 }
 
 function bash(command) {
@@ -285,8 +299,8 @@ function patchBody(path) {
 
 const BLOCK = 2;
 const ALLOW = 0;
-const DEVELOPER_RUNS = 'block-unscoped-runs.sh developer';
-const RETIRED_ROLE_RUNS = ['block-unscoped-runs.sh implementer', 'block-unscoped-runs.sh test-writer'];
+const DEVELOPER_RUNS = 'block-unscoped-runs.ts developer';
+const RETIRED_ROLE_RUNS = ['block-unscoped-runs.ts implementer', 'block-unscoped-runs.ts test-writer'];
 
 function assertExit(hook, payload, expected, label) {
 	const { code, stderr } = runHook(hook, payload);
@@ -321,7 +335,7 @@ test('block-verification blocks every measured bypass', () => {
 		['env prefix', 'CI=true pnpm test'],
 	];
 	for (const [label, command] of blocked) {
-		assertExit('block-verification.sh', bash(command), BLOCK, label);
+		assertExit('block-verification.ts', bash(command), BLOCK, label);
 	}
 });
 
@@ -337,7 +351,7 @@ test('block-verification allows biome --write and ordinary commands', () => {
 		['empty', ''],
 	];
 	for (const [label, command] of allowed) {
-		assertExit('block-verification.sh', bash(command), ALLOW, label);
+		assertExit('block-verification.ts', bash(command), ALLOW, label);
 	}
 });
 
@@ -369,7 +383,7 @@ const PACKAGE_SCRIPT_SPELLINGS = [
 
 test('block-verification blocks an operator directly after test (C2) and every package-script spelling (C3)', () => {
 	for (const [label, command] of [...OPERATOR_AFTER_TEST, ...PACKAGE_SCRIPT_SPELLINGS]) {
-		assertExit('block-verification.sh', bash(command), BLOCK, label);
+		assertExit('block-verification.ts', bash(command), BLOCK, label);
 	}
 });
 
@@ -380,13 +394,13 @@ test('block-unscoped-runs developer blocks an operator directly after test (C2) 
 });
 
 test('block-unscoped-runs should block the implementer and the test-writer as role arguments like any unknown role', () => {
-	for (const hook of [...RETIRED_ROLE_RUNS, 'block-unscoped-runs.sh nobody']) {
+	for (const hook of [...RETIRED_ROLE_RUNS, 'block-unscoped-runs.ts nobody']) {
 		assertExit(hook, bash('pnpm --filter web exec vitest run --project=unit src/a.test.ts'), BLOCK, `${hook} scoped unit run`);
 		assertExit(hook, bash('git status'), BLOCK, `${hook} git status`);
 	}
 });
 
-const VERIFICATION_HOOKS = ['block-verification.sh', DEVELOPER_RUNS];
+const VERIFICATION_HOOKS = ['block-verification.ts', DEVELOPER_RUNS];
 
 const E2E_READS = [
 	['rg for e2e', 'rg -n e2e apps/web'],
@@ -425,7 +439,7 @@ test('verification hooks allow e2e reads and block e2e runs (W4)', () => {
 
 test('verification block hook blocks evidence runs with a file', () => {
 	for (const [label, command] of E2E_EVIDENCE_FILE_RUNS) {
-		assertExit('block-verification.sh', bash(command), BLOCK, label);
+		assertExit('block-verification.ts', bash(command), BLOCK, label);
 	}
 });
 
@@ -905,7 +919,7 @@ test('block-unscoped-runs reproduces the decisions of the hooks it merges when g
 		['developer', 'integration directory', 'pnpm test:backend:integration:debug tests/integration/asset/', BLOCK],
 	];
 	for (const [role, label, command, expected] of cases) {
-		assertExit(`block-unscoped-runs.sh ${role}`, bash(command), expected, label);
+		assertExit(`block-unscoped-runs.ts ${role}`, bash(command), expected, label);
 	}
 });
 
@@ -923,9 +937,9 @@ test('block-unscoped-runs allows the scoped integrations unit run and type check
 });
 
 test('block-unscoped-runs denies every run when no known role is given as its first argument', () => {
-	const mergedHook = join(hooksDir, 'block-unscoped-runs.sh');
+	const mergedHook = join(hooksDir, 'block-unscoped-runs.ts');
 	for (const args of [[], ['reviewer']]) {
-		const result = spawnSync('bash', [mergedHook, ...args], {
+		const result = spawnSync(process.execPath, [mergedHook, ...args], {
 			input: JSON.stringify(bash('pnpm --filter web exec vitest run --project=unit src/a.test.ts')),
 			encoding: 'utf8',
 		});
@@ -952,53 +966,6 @@ function updatePatch(path, extraLines = []) {
 function applyPatchHeredoc(body) {
 	return `apply_patch <<'EOF'\n${body}\nEOF`;
 }
-
-function pathWithout(excluded) {
-	const directory = mkdtempSync(join(tmpdir(), 'hooks-path-'));
-	const tools = ['bash', 'cat', 'dirname', 'grep', 'sed', 'tr', 'jq'].filter((tool) => !excluded.includes(tool));
-	for (const tool of tools) {
-		const located = spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
-		if (located) {
-			symlinkSync(located, join(directory, tool));
-		}
-	}
-	return directory;
-}
-
-test('verification hooks fail closed without jq', () => {
-	const directory = pathWithout(['jq']);
-	try {
-		for (const hook of ['block-verification.sh', DEVELOPER_RUNS]) {
-			const [script, ...args] = hook.split(' ');
-			const result = spawnSync(join(directory, 'bash'), [join(hooksDir, script), ...args], {
-				input: JSON.stringify(bash('git status')),
-				encoding: 'utf8',
-				env: { PATH: directory },
-			});
-			assert.equal(result.status, BLOCK, `${hook}: missing jq`);
-			assert.match(result.stderr, /jq/, `${hook}: names jq`);
-		}
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
-});
-
-test('verification hooks fail closed when the shared library is missing', () => {
-	const directory = mkdtempSync(join(tmpdir(), 'hooks-lib-'));
-	try {
-		for (const hook of ['block-verification.sh', DEVELOPER_RUNS]) {
-			const [script, ...args] = hook.split(' ');
-			copyFileSync(join(hooksDir, script), join(directory, script));
-			const result = spawnSync('bash', [join(directory, script), ...args], {
-				input: JSON.stringify(bash('git status')),
-				encoding: 'utf8',
-			});
-			assert.equal(result.status, BLOCK, `${hook}: missing library`);
-		}
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
-});
 
 const FIXTURE_BINDING = {
 	code_roots: ['services/', 'lib/'],
@@ -1305,7 +1272,7 @@ test('block-unscoped-runs should allow every scoped run the generated developer 
 			`${role}.md lists the evidence run`,
 		);
 		for (const run of runs) {
-			assertExit(`block-unscoped-runs.sh ${role}`, bash(filled(run)), ALLOW, `${role}.md form: ${run}`);
+			assertExit(`block-unscoped-runs.ts ${role}`, bash(filled(run)), ALLOW, `${role}.md form: ${run}`);
 		}
 	}
 });
@@ -1390,7 +1357,7 @@ test('block-unscoped-runs should deny a verification-shaped command and name pnp
 	}
 });
 
-const TEST_WRITES_HOOK = 'block-test-writes.sh';
+const TEST_WRITES_HOOK = 'block-test-writes.ts';
 const LOCK_FILE = '.agent-runs/red-lock_core.md';
 const LOCKED_FILES = ['apps/api/src/application/Foo.ts', 'scripts/locked.test.mjs', 'apps/api/tests/mocks/FooMother.ts'];
 const UNLOCKED_PRODUCTION_FILE = 'apps/api/src/application/Bar.ts';
@@ -1578,7 +1545,7 @@ test('block-source-writes with the orchestrator argument should act only on call
 		for (const agentType of ['developer']) {
 			assertWithEnv(
 				fixtureEnv,
-				'block-source-writes.sh orchestrator',
+				'block-source-writes.ts orchestrator',
 				{ ...bash(command), agent_type: agentType },
 				ALLOW,
 				`${label}: agent_type ${agentType}`,
@@ -1586,20 +1553,20 @@ test('block-source-writes with the orchestrator argument should act only on call
 		}
 		assertWithEnv(
 			fixtureEnv,
-			'block-source-writes.sh orchestrator',
+			'block-source-writes.ts orchestrator',
 			{ ...bash(command), agent_type: 'orchestrator' },
 			BLOCK,
 			`${label}: agent_type orchestrator`,
 		);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, `${label}: no agent_type`);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', { ...bash(command), agent_type: '' }, BLOCK, `${label}: empty agent_type`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, `${label}: no agent_type`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', { ...bash(command), agent_type: '' }, BLOCK, `${label}: empty agent_type`);
 	}
 });
 
 test('block-source-writes with the orchestrator argument should apply the agent_type rule to an apply_patch payload into a code root', () => {
 	const payload = { tool_name: 'apply_patch', tool_input: { patch: updatePatch('services/a.ts') } };
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', { ...payload, agent_type: 'orchestrator' }, BLOCK, 'agent_type orchestrator');
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', { ...payload, agent_type: 'developer' }, ALLOW, 'agent_type developer');
+	assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', { ...payload, agent_type: 'orchestrator' }, BLOCK, 'agent_type orchestrator');
+	assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', { ...payload, agent_type: 'developer' }, ALLOW, 'agent_type developer');
 });
 
 test('block-source-writes without an argument should block whatever agent_type says', () => {
@@ -1607,13 +1574,13 @@ test('block-source-writes without an argument should block whatever agent_type s
 	for (const agentType of ['developer', 'orchestrator', '']) {
 		assertWithEnv(
 			fixtureEnv,
-			'block-source-writes.sh',
+			'block-source-writes.ts',
 			{ ...bash(command), agent_type: agentType },
 			BLOCK,
 			`agent_type ${JSON.stringify(agentType)}`,
 		);
 	}
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash(command), BLOCK, 'no agent_type');
+	assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), BLOCK, 'no agent_type');
 });
 
 test('block-source-writes should take its code roots from the binding when the project is a fixture', () => {
@@ -1623,7 +1590,7 @@ test('block-source-writes should take its code roots from the binding when the p
 		['mv into a fixture root', 'mv a.ts services/a.ts'],
 	];
 	for (const [label, command] of blocked) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash(command), BLOCK, label);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), BLOCK, label);
 	}
 	const allowed = [
 		['redirect into a Fluxput root that is no fixture root', 'echo x > apps/web/src/a.ts'],
@@ -1632,10 +1599,10 @@ test('block-source-writes should take its code roots from the binding when the p
 		['git status', 'git status'],
 	];
 	for (const [label, command] of allowed) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash(command), ALLOW, label);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), ALLOW, label);
 	}
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh', patch(patchHeader('services/a.ts')), BLOCK, 'patch into a fixture root');
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh', patch(patchHeader('apps/web/src/a.ts')), ALLOW, 'patch into a Fluxput root');
+	assertWithEnv(fixtureEnv, 'block-source-writes.ts', patch(patchHeader('services/a.ts')), BLOCK, 'patch into a fixture root');
+	assertWithEnv(fixtureEnv, 'block-source-writes.ts', patch(patchHeader('apps/web/src/a.ts')), ALLOW, 'patch into a Fluxput root');
 });
 
 test('block-source-writes should deny only write-shaped commands when the binding is missing or unreadable', () => {
@@ -1643,24 +1610,24 @@ test('block-source-writes should deny only write-shaped commands when the bindin
 		['missing', missingBindingEnv],
 		['unreadable', unreadableBindingEnv],
 	]) {
-		assertWithEnv(env, 'block-source-writes.sh', bash('pnpm harness:build'), ALLOW, `${label}: harness build`);
-		assertWithEnv(env, 'block-source-writes.sh', bash('git status'), ALLOW, `${label}: git status`);
-		assertWithEnv(env, 'block-source-writes.sh', bash('cat apps/web/src/a.ts'), ALLOW, `${label}: read`);
-		assertWithEnv(env, 'block-source-writes.sh', bash('echo x > notes.md'), BLOCK, `${label}: redirect`);
-		assertWithEnv(env, 'block-source-writes.sh', bash('echo x > apps/web/src/a.ts'), BLOCK, `${label}: redirect into source`);
-		assertWithEnv(env, 'block-source-writes.sh', bash('sed -i s/a/b/ docs/a.md'), BLOCK, `${label}: sed -i`);
+		assertWithEnv(env, 'block-source-writes.ts', bash('pnpm harness:build'), ALLOW, `${label}: harness build`);
+		assertWithEnv(env, 'block-source-writes.ts', bash('git status'), ALLOW, `${label}: git status`);
+		assertWithEnv(env, 'block-source-writes.ts', bash('cat apps/web/src/a.ts'), ALLOW, `${label}: read`);
+		assertWithEnv(env, 'block-source-writes.ts', bash('echo x > notes.md'), BLOCK, `${label}: redirect`);
+		assertWithEnv(env, 'block-source-writes.ts', bash('echo x > apps/web/src/a.ts'), BLOCK, `${label}: redirect into source`);
+		assertWithEnv(env, 'block-source-writes.ts', bash('sed -i s/a/b/ docs/a.md'), BLOCK, `${label}: sed -i`);
 	}
 });
 
 test('block-source-writes should block writes anywhere when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
-	assertWithEnv(rootEnv, 'block-source-writes.sh', bash('echo x > apps/web/src/a.ts'), BLOCK, 'redirect into a nested path');
-	assertWithEnv(rootEnv, 'block-source-writes.sh', patch(patchHeader('apps/web/src/a.ts')), BLOCK, 'patch into a nested path');
-	assertWithEnv(rootEnv, 'block-source-writes.sh', bash('cat apps/web/src/a.ts'), ALLOW, 'read of a nested path');
-	assertWithEnv(rootEnv, 'block-source-writes.sh', bash('echo x > docs/a.md'), BLOCK, 'redirect into docs');
+	assertWithEnv(rootEnv, 'block-source-writes.ts', bash('echo x > apps/web/src/a.ts'), BLOCK, 'redirect into a nested path');
+	assertWithEnv(rootEnv, 'block-source-writes.ts', patch(patchHeader('apps/web/src/a.ts')), BLOCK, 'patch into a nested path');
+	assertWithEnv(rootEnv, 'block-source-writes.ts', bash('cat apps/web/src/a.ts'), ALLOW, 'read of a nested path');
+	assertWithEnv(rootEnv, 'block-source-writes.ts', bash('echo x > docs/a.md'), BLOCK, 'redirect into docs');
 	assertWithEnv(
 		rootEnv,
-		'block-source-writes.sh',
+		'block-source-writes.ts',
 		bash('echo x > .agent-runs/a.md && echo y > src/b.ts'),
 		BLOCK,
 		'progress write chained with a source write',
@@ -1669,7 +1636,7 @@ test('block-source-writes should block writes anywhere when the binding code roo
 
 test('block-source-writes should allow progress writes when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
-	assertWithEnv(rootEnv, 'block-source-writes.sh', bash("printf '%s\\n' x >> .agent-runs/metrics_none.md"), ALLOW, 'shell append into .agent-runs');
+	assertWithEnv(rootEnv, 'block-source-writes.ts', bash("printf '%s\\n' x >> .agent-runs/metrics_none.md"), ALLOW, 'shell append into .agent-runs');
 });
 
 test('block-source-writes should allow a write of one tasks file for the orchestrator under a source root', () => {
@@ -1680,24 +1647,24 @@ test('block-source-writes should allow a write of one tasks file for the orchest
 	]) {
 		assertWithEnv(
 			fixtureEnv,
-			'block-source-writes.sh orchestrator',
+			'block-source-writes.ts orchestrator',
 			{ ...bash(command), agent_type: 'orchestrator' },
 			ALLOW,
 			`${label}: agent_type orchestrator`,
 		);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), ALLOW, `${label}: no agent_type`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), ALLOW, `${label}: no agent_type`);
 	}
 });
 
 test('block-source-writes should allow a write of one tasks file under a source root without an argument', () => {
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash("cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF"), ALLOW, 'heredoc');
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash('echo x > tasks/EVAL-1.md'), ALLOW, 'redirection');
+	assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash("cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF"), ALLOW, 'heredoc');
+	assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash('echo x > tasks/EVAL-1.md'), ALLOW, 'redirection');
 });
 
 test('block-source-writes should allow a write of one tasks file when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	const heredoc = "cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF";
-	for (const script of ['block-source-writes.sh', 'block-source-writes.sh orchestrator']) {
+	for (const script of ['block-source-writes.ts', 'block-source-writes.ts orchestrator']) {
 		assertWithEnv(rootEnv, script, bash(heredoc), ALLOW, `${script}: heredoc`);
 		assertWithEnv(rootEnv, script, bash('echo x > tasks/EVAL-1.md'), ALLOW, `${script}: redirection`);
 	}
@@ -1708,78 +1675,78 @@ test('block-source-writes should allow a write of one tasks file whose command n
 		['heredoc', "cat > tasks/EVAL-1.md <<'EOF'\nTouch services/a.ts\nEOF"],
 		['redirection', 'echo services/a.ts > tasks/EVAL-1.md'],
 	]) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), ALLOW, `orchestrator: ${label}`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), ALLOW, `orchestrator: ${label}`);
 		assertWithEnv(
 			fixtureEnv,
-			'block-source-writes.sh orchestrator',
+			'block-source-writes.ts orchestrator',
 			{ ...bash(command), agent_type: 'orchestrator' },
 			ALLOW,
 			`orchestrator agent_type: ${label}`,
 		);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash(command), ALLOW, `no argument: ${label}`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), ALLOW, `no argument: ${label}`);
 	}
 });
 
 test('block-source-writes should block a tasks write that follows a change of directory into a source root', () => {
 	for (const command of ['cd services/sub && echo x > tasks/a.md', 'pushd services/sub; echo x > tasks/a.md']) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh', bash(command), BLOCK, command);
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, `orchestrator: ${command}`);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), BLOCK, command);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, `orchestrator: ${command}`);
 	}
 });
 
 test('block-source-writes should keep blocking other code-root writes next to the tasks exception', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	for (const command of ['echo x > apps/web/src/a.ts', 'echo x > tasks/sub/EVAL-1.md', 'echo x > tasks/../x']) {
-		assertWithEnv(rootEnv, 'block-source-writes.sh', bash(command), BLOCK, `root: ${command}`);
-		assertWithEnv(rootEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, `root orchestrator: ${command}`);
+		assertWithEnv(rootEnv, 'block-source-writes.ts', bash(command), BLOCK, `root: ${command}`);
+		assertWithEnv(rootEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, `root orchestrator: ${command}`);
 	}
-	assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash('echo x > services/a.ts'), BLOCK, 'fixture root orchestrator');
+	assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash('echo x > services/a.ts'), BLOCK, 'fixture root orchestrator');
 });
 
 test('block-source-writes should block an append to a tasks subpath and a tasks write chained with a code write when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	for (const command of ['echo x >> tasks/a/b.md', 'echo x > tasks/EVAL-1.md && echo y > src/a.ts', 'echo x > tasks/EVAL-1.md; echo y >> src/a.ts']) {
-		assertWithEnv(rootEnv, 'block-source-writes.sh', bash(command), BLOCK, `root: ${command}`);
-		assertWithEnv(rootEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, `root orchestrator: ${command}`);
+		assertWithEnv(rootEnv, 'block-source-writes.ts', bash(command), BLOCK, `root: ${command}`);
+		assertWithEnv(rootEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, `root orchestrator: ${command}`);
 	}
 });
 
 test('block-source-writes should allow a patch into progress files when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
-	assertWithEnv(rootEnv, 'block-source-writes.sh', patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch into .agent-runs');
+	assertWithEnv(rootEnv, 'block-source-writes.ts', patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch into .agent-runs');
 });
 
 test('block-source-writes should block a patch mixing a progress target with a source target when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	const mixed = patch('*** Begin Patch\n*** Add File: .agent-runs/a.md\n+content\n*** Update File: src/b.ts\n+content\n*** End Patch');
-	assertWithEnv(rootEnv, 'block-source-writes.sh', mixed, BLOCK, 'mixed patch');
+	assertWithEnv(rootEnv, 'block-source-writes.ts', mixed, BLOCK, 'mixed patch');
 });
 
 test('block-source-writes should treat progress paths alike for the repository root and a source root', () => {
 	for (const roots of [['./'], ['src/']]) {
 		const env = projectEnv(JSON.stringify({ code_roots: roots }));
 		const label = roots[0];
-		assertWithEnv(env, 'block-source-writes.sh', patch(patchHeader('.agent-runs/explorations/idea.md')), ALLOW, `${label}: patch into explorations`);
+		assertWithEnv(env, 'block-source-writes.ts', patch(patchHeader('.agent-runs/explorations/idea.md')), ALLOW, `${label}: patch into explorations`);
 	}
 });
 
 test('block-source-writes should treat a redirect into a progress subfolder alike for the repository root and a source root', () => {
 	for (const roots of [['./'], ['src/']]) {
 		const env = projectEnv(JSON.stringify({ code_roots: roots }));
-		assertWithEnv(env, 'block-source-writes.sh', bash('echo x > .agent-runs/design_x/index.md'), ALLOW, `${roots[0]}: redirect into design folder`);
+		assertWithEnv(env, 'block-source-writes.ts', bash('echo x > .agent-runs/design_x/index.md'), ALLOW, `${roots[0]}: redirect into design folder`);
 	}
 });
 
 test('block-source-writes should block progress paths that climb out of .agent-runs when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
-	assertWithEnv(rootEnv, 'block-source-writes.sh', patch(patchHeader('.agent-runs/../src/a.ts')), BLOCK, 'patch climbing out');
-	assertWithEnv(rootEnv, 'block-source-writes.sh', bash('echo x > .agent-runs/../src/a.ts'), BLOCK, 'redirect climbing out');
+	assertWithEnv(rootEnv, 'block-source-writes.ts', patch(patchHeader('.agent-runs/../src/a.ts')), BLOCK, 'patch climbing out');
+	assertWithEnv(rootEnv, 'block-source-writes.ts', bash('echo x > .agent-runs/../src/a.ts'), BLOCK, 'redirect climbing out');
 });
 
 test('block-source-writes should keep deciding from the generated binding in the Fluxput sandbox', () => {
-	assertExit('block-source-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
-	assertExit('block-source-writes.sh', bash('echo x > docs/foo.md'), ALLOW, 'redirect outside the code roots');
-	assertExit('block-source-writes.sh', bash('pnpm harness:build'), ALLOW, 'harness build');
+	assertExit('block-source-writes.ts', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
+	assertExit('block-source-writes.ts', bash('echo x > docs/foo.md'), ALLOW, 'redirect outside the code roots');
+	assertExit('block-source-writes.ts', bash('pnpm harness:build'), ALLOW, 'harness build');
 });
 
 test('block-source-writes should resolve the binding from the git top-level when CLAUDE_PROJECT_DIR is unset', () => {
@@ -1791,37 +1758,37 @@ test('block-source-writes should resolve the binding from the git top-level when
 	const env = { ...process.env };
 	delete env.CLAUDE_PROJECT_DIR;
 	const payload = { ...bash('echo x > services/a.ts'), cwd: root };
-	assertWithEnv(env, 'block-source-writes.sh', payload, BLOCK, 'fixture root through the git top-level');
-	assertWithEnv(env, 'block-source-writes.sh', { ...bash('echo x > apps/web/src/a.ts'), cwd: root }, ALLOW, 'Fluxput root is not a fixture root');
+	assertWithEnv(env, 'block-source-writes.ts', payload, BLOCK, 'fixture root through the git top-level');
+	assertWithEnv(env, 'block-source-writes.ts', { ...bash('echo x > apps/web/src/a.ts'), cwd: root }, ALLOW, 'Fluxput root is not a fixture root');
 });
 
 test('block-source-writes decisions are unchanged', () => {
-	assertExit('block-source-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
-	assertExit('block-source-writes.sh', bash('sed -i s/a/b/ packages/shared/src/x.ts'), BLOCK, 'sed source');
-	assertExit('block-source-writes.sh', bash('echo x > .agent-runs/report.md'), ALLOW, 'progress write');
-	assertExit('block-source-writes.sh', bash('git status'), ALLOW, 'git status');
-	assertExit('block-source-writes.sh', patch(patchHeader('apps/web/src/foo.ts')), BLOCK, 'patch source');
-	assertExit('block-source-writes.sh', patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch progress');
+	assertExit('block-source-writes.ts', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
+	assertExit('block-source-writes.ts', bash('sed -i s/a/b/ packages/shared/src/x.ts'), BLOCK, 'sed source');
+	assertExit('block-source-writes.ts', bash('echo x > .agent-runs/report.md'), ALLOW, 'progress write');
+	assertExit('block-source-writes.ts', bash('git status'), ALLOW, 'git status');
+	assertExit('block-source-writes.ts', patch(patchHeader('apps/web/src/foo.ts')), BLOCK, 'patch source');
+	assertExit('block-source-writes.ts', patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch progress');
 });
 
 test('block-source-writes blocks a orchestrator Bash write or move under a code root and allows a progress write', () => {
-	assertExit('block-source-writes.sh', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
-	assertExit('block-source-writes.sh', bash('mv apps/web/src/a.ts apps/web/src/b.ts'), BLOCK, 'mv source');
-	assertExit('block-source-writes.sh', bash('echo x > .agent-runs/report.md'), ALLOW, 'progress write');
-	assertExit('block-source-writes.sh', bash('git status'), ALLOW, 'git status');
+	assertExit('block-source-writes.ts', bash('echo x > apps/web/src/foo.ts'), BLOCK, 'source redirect');
+	assertExit('block-source-writes.ts', bash('mv apps/web/src/a.ts apps/web/src/b.ts'), BLOCK, 'mv source');
+	assertExit('block-source-writes.ts', bash('echo x > .agent-runs/report.md'), ALLOW, 'progress write');
+	assertExit('block-source-writes.ts', bash('git status'), ALLOW, 'git status');
 });
 
 test('block-source-writes allows a quoted-heredoc cat write into a progress file whatever the body names', () => {
 	const body = 'Read apps/backend/docs/architecture.md\nRead packages/shared/docs/conventions.md\nEOF';
 	assertExit(
-		'block-source-writes.sh',
+		'block-source-writes.ts',
 		bash(`cat > .agent-runs/digest_none_backend.md <<'EOF'\n${body}`),
 		ALLOW,
 		'heredoc overwrite naming code roots',
 	);
-	assertExit('block-source-writes.sh', bash(`cat >> .agent-runs/digest_none_backend.md <<'EOF'\n${body}`), ALLOW, 'heredoc append naming code roots');
+	assertExit('block-source-writes.ts', bash(`cat >> .agent-runs/digest_none_backend.md <<'EOF'\n${body}`), ALLOW, 'heredoc append naming code roots');
 	assertExit(
-		'block-source-writes.sh',
+		'block-source-writes.ts',
 		bash(`cat > .agent-runs/digest_none_web.md <<'EOF'\nRead apps/web/docs/conventions.md\nUse \`FormField\` > \`FormItem\`\nEOF`),
 		ALLOW,
 		'heredoc body with spaced angle bracket',
@@ -1830,7 +1797,7 @@ test('block-source-writes allows a quoted-heredoc cat write into a progress file
 
 test('block-source-writes blocks a printf append into a progress file when the text names a code root', () => {
 	assertExit(
-		'block-source-writes.sh',
+		'block-source-writes.ts',
 		bash("printf '%s\\n' 'apps/web/src/x.ts' >> .agent-runs/metrics_none.md"),
 		BLOCK,
 		'printf append naming a code root is not the heredoc exception',
@@ -1846,13 +1813,13 @@ test('block-source-writes blocks a heredoc write whose file name carries a shell
 		['pipe', 'a.md|bash'],
 	];
 	for (const [label, name] of names) {
-		assertExit('block-source-writes.sh', bash(`cat > .agent-runs/${name} ${tail}`), BLOCK, label);
+		assertExit('block-source-writes.ts', bash(`cat > .agent-runs/${name} ${tail}`), BLOCK, label);
 	}
 });
 
 test('block-source-writes allows a read-only command whose quoted argument holds an angle bracket', () => {
-	assertExit('block-source-writes.sh', bash("git log -S'Promise<void>' -- apps/backend/src"), ALLOW, 'git log pickaxe');
-	assertExit('block-source-writes.sh', bash("git grep -n 'Nullable<string>' -- apps/backend/src"), ALLOW, 'git grep');
+	assertExit('block-source-writes.ts', bash("git log -S'Promise<void>' -- apps/backend/src"), ALLOW, 'git log pickaxe');
+	assertExit('block-source-writes.ts', bash("git grep -n 'Nullable<string>' -- apps/backend/src"), ALLOW, 'git grep');
 });
 
 test('block-source-writes blocks a heredoc fed to a shell or any command that is not the progress cat write', () => {
@@ -1872,7 +1839,7 @@ test('block-source-writes blocks a heredoc fed to a shell or any command that is
 		['name with a parent segment', "cat > .agent-runs/../x.md <<'EOF'\nRead apps/web/docs/a.md\nUse A > B\nEOF"],
 	];
 	for (const [label, command] of cases) {
-		assertExit('block-source-writes.sh', bash(command), BLOCK, label);
+		assertExit('block-source-writes.ts', bash(command), BLOCK, label);
 	}
 });
 
@@ -1884,7 +1851,7 @@ test('block-source-writes still blocks a code-root-naming Bash command with a re
 		['redirect to tmp', 'pnpm --filter backend test apps/backend/tests/x.test.ts > /tmp/out.txt'],
 	];
 	for (const [label, command] of cases) {
-		assertExit('block-source-writes.sh', bash(command), BLOCK, label);
+		assertExit('block-source-writes.ts', bash(command), BLOCK, label);
 	}
 });
 
@@ -1897,13 +1864,13 @@ test('block-source-writes keeps blocking other writers and non-progress targets 
 		['progress append then code-root append', 'echo x >> .agent-runs/x.md && echo y >> packages/shared/src/x.ts'],
 	];
 	for (const [label, command] of cases) {
-		assertExit('block-source-writes.sh', bash(command), BLOCK, label);
+		assertExit('block-source-writes.ts', bash(command), BLOCK, label);
 	}
 });
 
 test('block-source-writes blocks progress redirections that are not the heredoc exception when the text names code roots', () => {
 	assertExit(
-		'block-source-writes.sh',
+		'block-source-writes.ts',
 		bash('echo apps/web/src/x.ts > .agent-runs/a.md && echo packages/shared/src/y.ts >> .agent-runs/b.md'),
 		BLOCK,
 		'progress redirections outside the heredoc exception',
@@ -1911,19 +1878,19 @@ test('block-source-writes blocks progress redirections that are not the heredoc 
 });
 
 test('block-source-writes allows a read-only command that names a code root without any redirection', () => {
-	assertExit('block-source-writes.sh', bash('grep -rn foo apps/web/src'), ALLOW, 'read-only command');
+	assertExit('block-source-writes.ts', bash('grep -rn foo apps/web/src'), ALLOW, 'read-only command');
 });
 
 test('block-source-writes blocks a redirection with no space after the operator next to a progress redirection', () => {
-	assertExit('block-source-writes.sh', bash('echo y >apps/web/src/x.ts && echo x > .agent-runs/a.md'), BLOCK, 'unspaced redirect');
-	assertExit('block-source-writes.sh', bash('echo y >>apps/web/src/x.ts && echo x > .agent-runs/a.md'), BLOCK, 'unspaced append');
+	assertExit('block-source-writes.ts', bash('echo y >apps/web/src/x.ts && echo x > .agent-runs/a.md'), BLOCK, 'unspaced redirect');
+	assertExit('block-source-writes.ts', bash('echo y >>apps/web/src/x.ts && echo x > .agent-runs/a.md'), BLOCK, 'unspaced append');
 });
 
 test('block-source-writes blocks a heredoc whose command line redirects to a code root', () => {
 	const body = 'Read apps/web/docs/conventions.md\nUse `FormField` > `FormItem`\nEOF';
-	assertExit('block-source-writes.sh', bash(`cat <<'EOF' > apps/web/src/x.ts\n${body}`), BLOCK, 'heredoc with code-root redirect on command line');
+	assertExit('block-source-writes.ts', bash(`cat <<'EOF' > apps/web/src/x.ts\n${body}`), BLOCK, 'heredoc with code-root redirect on command line');
 	assertExit(
-		'block-source-writes.sh',
+		'block-source-writes.ts',
 		bash(`cat <<'EOF' > .agent-runs/a.md\n${body}\necho y > apps/web/src/x.ts`),
 		BLOCK,
 		'redirect after the heredoc terminator',
@@ -1932,7 +1899,7 @@ test('block-source-writes blocks a heredoc whose command line redirects to a cod
 
 test('block-source-writes keeps the base rule for a spaced redirection that also duplicates a fd', () => {
 	assertExit(
-		'block-source-writes.sh',
+		'block-source-writes.ts',
 		bash('pnpm --filter backend test apps/backend/tests/x.test.ts > .agent-runs/out.md 2>&1'),
 		BLOCK,
 		'spaced redirect with fd duplication',
@@ -1941,7 +1908,7 @@ test('block-source-writes keeps the base rule for a spaced redirection that also
 
 test('block-source-writes allows a verify-runner final-run log redirecting stdout and stderr into .agent-runs/', () => {
 	assertExit(
-		'block-source-writes.sh',
+		'block-source-writes.ts',
 		bash(
 			'pnpm --dir apps/backend vitest run --config vitest.config.integration.mts --retry=0 tests/integration/foo/bar.integration.test.ts > .agent-runs/verify_none_final1_backend.log 2>&1',
 		),
@@ -1959,7 +1926,7 @@ test('block-source-writes still blocks a source-naming redirection whose target 
 		],
 	];
 	for (const [label, command] of cases) {
-		assertExit('block-source-writes.sh', bash(command), BLOCK, label);
+		assertExit('block-source-writes.ts', bash(command), BLOCK, label);
 	}
 });
 
@@ -1971,9 +1938,9 @@ test('block-non-progress-writes denies a Write or Edit tool call whose file_path
 		join(repoRoot, 'apps', 'web', 'src', 'x.ts'),
 	];
 	for (const filePath of outside) {
-		assertExit('block-non-progress-writes.sh', { tool_name: 'Write', tool_input: { file_path: filePath, content: 'x' } }, BLOCK, `Write ${filePath}`);
+		assertExit('block-non-progress-writes.ts', { tool_name: 'Write', tool_input: { file_path: filePath, content: 'x' } }, BLOCK, `Write ${filePath}`);
 		assertExit(
-			'block-non-progress-writes.sh',
+			'block-non-progress-writes.ts',
 			{ tool_name: 'Edit', tool_input: { file_path: filePath, old_string: 'a', new_string: 'b' } },
 			BLOCK,
 			`Edit ${filePath}`,
@@ -1983,16 +1950,16 @@ test('block-non-progress-writes denies a Write or Edit tool call whose file_path
 
 test('block-non-progress-writes allows a Write or Edit tool call whose file_path is a report under .agent-runs/', () => {
 	const filePath = '.agent-runs/review_x.md';
-	assertExit('block-non-progress-writes.sh', { tool_name: 'Write', tool_input: { file_path: filePath, content: 'x' } }, ALLOW, `Write ${filePath}`);
+	assertExit('block-non-progress-writes.ts', { tool_name: 'Write', tool_input: { file_path: filePath, content: 'x' } }, ALLOW, `Write ${filePath}`);
 	assertExit(
-		'block-non-progress-writes.sh',
+		'block-non-progress-writes.ts',
 		{ tool_name: 'Edit', tool_input: { file_path: filePath, old_string: 'a', new_string: 'b' } },
 		ALLOW,
 		`Edit ${filePath}`,
 	);
 });
 
-const REVERT_HOOK = 'block-non-progress-writes.sh';
+const REVERT_HOOK = 'block-non-progress-writes.ts';
 const REVERT_REPORT = '.agent-runs/revert_pr-rollback-assessment.md';
 
 test('block-non-progress-writes allows writes and patches of a progress report and the revert-planner read workflow', () => {
@@ -2007,7 +1974,7 @@ test('block-non-progress-writes allows writes and patches of a progress report a
 		['patch new report', patchBody(REVERT_REPORT)],
 		['patch existing report', patch(updatePatch(REVERT_REPORT))],
 		['dot-slash patch report', patchBody(`./${REVERT_REPORT}`)],
-		['absolute patch report', patchBody(join(repoRoot, REVERT_REPORT))],
+		['absolute patch report', patchBody(join(hookSandbox, REVERT_REPORT))],
 		['apply_patch heredoc report', applyPatchHeredoc(updatePatch(REVERT_REPORT))],
 		['rm report', `rm ${REVERT_REPORT}`],
 		['changed migrations', 'git diff --name-only --diff-filter=AM abc1234...HEAD -- apps/backend/prisma/migrations'],
@@ -2043,7 +2010,7 @@ test('block-non-progress-writes denies a patch whose target is outside .agent-ru
 });
 
 function runDispatch(agentType, payload) {
-	const result = spawnSync('bash', [join(hooksDir, 'codex-dispatch.sh')], {
+	const result = spawnSync(process.execPath, [join(hooksDir, 'codex-dispatch.ts')], {
 		input: JSON.stringify({ agent_type: agentType, ...payload }),
 		encoding: 'utf8',
 		cwd: repoRoot,
@@ -2075,7 +2042,7 @@ test('codex-dispatch revert-planner arm allows its report and blocks source writ
 	}
 });
 
-const DELIVERER_HOOKS = ['block-source-writes.sh', 'block-non-progress-writes.sh', 'block-verification.sh'];
+const DELIVERER_HOOKS = ['block-source-writes.ts', 'block-non-progress-writes.ts', 'block-verification.ts'];
 const DELIVERER_REPORT = '.agent-runs/deliver_flux-2764.md';
 
 test('codex-dispatch deliverer arm allows its report and blocks source writes, a learnings patch and verification', () => {
@@ -2176,10 +2143,7 @@ test('the claude build renders the deliverer agent on the light tier model with 
 	const agent = builtAgent(repoRoot, 'deliverer');
 	assert.match(agent, new RegExp(`^model: ${claudeTierModel('light')}$`, 'm'), 'deliverer model is the light tier model');
 	assert.match(agent, /^effort: medium$/m, 'deliverer effort is balanced');
-	assert.deepEqual(
-		frontmatterHookCommands(agent),
-		DELIVERER_HOOKS.map((hook) => `$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/${hook}`),
-	);
+	assert.deepEqual(frontmatterHookCommands(agent), DELIVERER_HOOKS.map(coreCommand));
 });
 
 test('should render the finding-verifier agent on the support tier model when the claude build runs', () => {
@@ -2198,16 +2162,9 @@ test('should render the verify-runner agent on the light tier model with the sou
 	const agent = builtAgent(repoRoot, 'verify-runner');
 	assert.match(agent, new RegExp(`^model: ${claudeTierModel('light')}$`, 'm'), 'verify-runner model is the light tier model');
 	const commands = frontmatterHookCommands(agent);
-	assert.ok(commands.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh'), `verify-runner hooks: ${commands.join(', ')}`);
-	assert.ok(
-		commands.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-non-progress-writes.sh'),
-		`verify-runner hooks: ${commands.join(', ')}`,
-	);
-	assert.equal(
-		commands.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-verification.sh'),
-		false,
-		`verify-runner hooks: ${commands.join(', ')}`,
-	);
+	assert.ok(commands.includes(coreCommand('block-source-writes')), `verify-runner hooks: ${commands.join(', ')}`);
+	assert.ok(commands.includes(coreCommand('block-non-progress-writes')), `verify-runner hooks: ${commands.join(', ')}`);
+	assert.equal(commands.includes(coreCommand('block-verification')), false, `verify-runner hooks: ${commands.join(', ')}`);
 });
 
 test('should let the verify-runner run verification and write its report, and block source writes and writes outside .agent-runs/, when codex-dispatch runs its arm', () => {
@@ -2258,14 +2215,14 @@ test('should give only the codex deliverer agent network access in its workspace
 	}
 });
 
-test('block-non-progress-writes denies a file-tool or patch target that leaves .agent-runs/ through a parent segment, .git or an absolute path outside the repository', () => {
+test('block-non-progress-writes denies a file-tool or patch target that leaves .agent-runs/ through a parent segment, .git or an absolute path outside the project', () => {
 	const escaping = [
 		['parent segment', '.agent-runs/../../apps/web/src/x.ts'],
 		['parent segment back into progress', '.agent-runs/../.agent-runs/x.md'],
 		['git directory under progress', '.agent-runs/.git/config'],
 		['nested git directory under progress', '.agent-runs/sub/.git/hooks/pre-commit'],
 		['absolute path outside the repository', '/etc/.agent-runs/x.md'],
-		['absolute temp path outside the repository', join(hookSandbox, '.agent-runs', 'x.md')],
+		['absolute temp path outside the project', join(repoRoot, '.agent-runs', 'x.md')],
 	];
 	for (const [label, target] of escaping) {
 		assertExit(REVERT_HOOK, { tool_name: 'Write', tool_input: { file_path: target, content: 'x' } }, BLOCK, `Write ${label}`);
@@ -2275,8 +2232,8 @@ test('block-non-progress-writes denies a file-tool or patch target that leaves .
 	}
 });
 
-test('block-non-progress-writes allows a file-tool or patch target given as an absolute path under the repository .agent-runs/', () => {
-	const target = join(realRepoRoot, '.agent-runs', 'review_x.md');
+test('block-non-progress-writes allows a file-tool or patch target given as an absolute path under the project .agent-runs/', () => {
+	const target = join(hookSandbox, '.agent-runs', 'review_x.md');
 	assertExit(REVERT_HOOK, { tool_name: 'Write', tool_input: { file_path: target, content: 'x' } }, ALLOW, 'Write absolute progress report');
 	assertExit(
 		REVERT_HOOK,
@@ -2300,7 +2257,7 @@ test('codex-dispatch passes the developer role to block-unscoped-runs so the dev
 	assert.match(unscoped.stderr, /^Blocked:/, 'developer: unscoped run is denied by a hook, not by a crash');
 });
 
-const SHELL_ONLY_AGENT_HOOKS = [DEVELOPER_RUNS, 'block-source-writes.sh', 'block-verification.sh'];
+const SHELL_ONLY_AGENT_HOOKS = [DEVELOPER_RUNS, 'block-source-writes.ts', 'block-verification.ts'];
 
 test('the shell-only agent hooks let a Write or Edit file-tool payload through silently now that the agent matcher sends them the file tools', () => {
 	const payloads = [
@@ -2317,21 +2274,6 @@ test('the shell-only agent hooks let a Write or Edit file-tool payload through s
 	}
 });
 
-test('block-non-progress-writes fails closed naming jq when jq is missing', () => {
-	const directory = pathWithout(['jq']);
-	try {
-		const result = spawnSync(join(directory, 'bash'), [join(hooksDir, REVERT_HOOK)], {
-			input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: '.agent-runs/review_x.md', content: 'x' } }),
-			encoding: 'utf8',
-			env: { PATH: directory },
-		});
-		assert.equal(result.status, BLOCK, 'missing jq exit');
-		assert.match(result.stderr, /^Blocked:.*jq/, 'missing jq names jq');
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
-});
-
 const PROGRESS_FENCED_CLAUDE_AGENTS = ['reviewer', 'proposal-reviewer', 'reviewer-security', 'design-reviewer', 'finding-verifier'];
 const PROGRESS_FENCED_CODEX_TYPES = [...PROGRESS_FENCED_CLAUDE_AGENTS, 'explore'];
 const NON_SOURCE_OUTSIDE_PROGRESS = 'docs/learnings/cursor.md';
@@ -2339,14 +2281,14 @@ const NON_SOURCE_OUTSIDE_PROGRESS = 'docs/learnings/cursor.md';
 test('the claude build wires block-non-progress-writes into the reviewer, the proposal reviewer, the security reviewer and the finding-verifier', () => {
 	for (const role of PROGRESS_FENCED_CLAUDE_AGENTS) {
 		assert.ok(
-			frontmatterHookCommands(builtAgent(repoRoot, role)).includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-non-progress-writes.sh'),
+			frontmatterHookCommands(builtAgent(repoRoot, role)).includes(coreCommand('block-non-progress-writes')),
 			`${role}: block-non-progress-writes is not among its hook commands`,
 		);
 	}
 });
 
 test('codex-dispatch runs block-non-progress-writes for the reviewer, the proposal reviewer, the security reviewer, the finding-verifier and explore', () => {
-	assertExit('block-source-writes.sh', patchBody(NON_SOURCE_OUTSIDE_PROGRESS), ALLOW, 'a non-source patch outside progress passes the source fence');
+	assertExit('block-source-writes.ts', patchBody(NON_SOURCE_OUTSIDE_PROGRESS), ALLOW, 'a non-source patch outside progress passes the source fence');
 	for (const agentType of PROGRESS_FENCED_CODEX_TYPES) {
 		const outside = runDispatch(agentType, patchBody(NON_SOURCE_OUTSIDE_PROGRESS));
 		assert.equal(outside.code, BLOCK, `${agentType}: patch ${NON_SOURCE_OUTSIDE_PROGRESS}`);
@@ -2357,12 +2299,12 @@ test('codex-dispatch runs block-non-progress-writes for the reviewer, the propos
 
 test('block-verification blocks the verification commands the revert-planner must never run', () => {
 	for (const command of ['pnpm --filter backend test', 'pnpm ts-check', 'pnpm test']) {
-		assertExit('block-verification.sh', bash(command), BLOCK, command);
+		assertExit('block-verification.ts', bash(command), BLOCK, command);
 	}
-	assertExit('block-verification.sh', bash('git merge-base origin/develop HEAD'), ALLOW, 'read workflow');
+	assertExit('block-verification.ts', bash('git merge-base origin/develop HEAD'), ALLOW, 'read workflow');
 });
 
-const GUARD_HOOK = 'danger-guard.sh';
+const GUARD_HOOK = 'danger-guard.ts';
 const guardTmp = realpathSync(mkdtempSync(join(tmpdir(), 'danger-guard-')));
 const guardHome = join(guardTmp, 'home', 'dev');
 const guardRepo = join(guardHome, 'code', 'fluxput-app');
@@ -2795,7 +2737,7 @@ const GUARD_CRASH_MESSAGE = /^danger-guard could not inspect the command: \S/;
 
 test('danger-guard fails closed with a message on malformed stdin', () => {
 	for (const extra of [{}, { HARNESS_PROVIDER: 'codex' }]) {
-		const result = spawnSync('bash', [join(hooksDir, GUARD_HOOK)], {
+		const result = spawnSync(process.execPath, [join(hooksDir, GUARD_HOOK)], {
 			input: 'not json',
 			encoding: 'utf8',
 			env: guardEnv(extra),
@@ -2804,33 +2746,6 @@ test('danger-guard fails closed with a message on malformed stdin', () => {
 		assert.equal(result.stdout, '', 'malformed stdin stdout');
 		assert.match(result.stderr, GUARD_CRASH_MESSAGE, `malformed stdin stderr ${JSON.stringify(extra)}`);
 	}
-});
-
-test('danger-guard fails closed with a message when node is missing from PATH', () => {
-	for (const extra of [{}, { HARNESS_PROVIDER: 'codex' }]) {
-		const result = spawnSync('/bin/bash', [join(hooksDir, GUARD_HOOK)], {
-			input: JSON.stringify(guardPayload('git reset --hard', guardRepo)),
-			encoding: 'utf8',
-			env: guardEnv({ PATH: '/nonexistent', ...extra }),
-		});
-		assert.equal(result.status, BLOCK, 'missing node exit');
-		assert.equal(result.stdout, '', 'missing node stdout');
-		assert.equal(result.stderr, 'Blocked: node is not available, so this hook cannot inspect the command. Install node.\n', 'missing node stderr');
-	}
-});
-
-test('danger-guard fails closed with a message when node exits with a status other than 0 or 2', () => {
-	const directory = mkdtempSync(join(guardTmp, 'failing-node-'));
-	writeFileSync(join(directory, 'node'), '#!/bin/sh\necho boom >&2\nexit 1\n');
-	chmodSync(join(directory, 'node'), 0o755);
-	const result = spawnSync('/bin/bash', [join(hooksDir, GUARD_HOOK)], {
-		input: JSON.stringify(guardPayload('git status', guardRepo)),
-		encoding: 'utf8',
-		env: guardEnv({ PATH: `${directory}:/usr/bin:/bin` }),
-	});
-	assert.equal(result.status, BLOCK, 'failing node exit');
-	assert.equal(result.stdout, '', 'failing node stdout');
-	assert.match(result.stderr, GUARD_CRASH_MESSAGE, 'failing node stderr');
 });
 
 const GUARD_BASE = 'develop';
@@ -3025,7 +2940,7 @@ test('danger-guard stays silent on a run-state verify call whose inner command i
 	}
 });
 
-const WRAPPER_HOOK = 'require-verify-wrapper.sh';
+const WRAPPER_HOOK = 'require-verify-wrapper.ts';
 const WRAPPER_RUN_STATE = 'node .agent-factory/bin/run-state.mjs';
 const WRAPPER_SHAPE_TEXT = `${WRAPPER_RUN_STATE} verify <gate|final> -- <command>`;
 
@@ -3363,16 +3278,9 @@ test('require-verify-wrapper names the scoped unit run shape when it refuses a c
 	assert.ok(result.stderr.includes('pnpm --filter <pkg> exec vitest run <file>'), result.stderr);
 });
 
-test('require-verify-wrapper fails closed when node is missing or the stdin is malformed', () => {
+test('require-verify-wrapper fails closed when the stdin is malformed', () => {
 	const directory = wrapperProject();
-	const missingNode = spawnSync('/bin/bash', [join(hooksDir, WRAPPER_HOOK)], {
-		input: JSON.stringify(bash('git status')),
-		encoding: 'utf8',
-		env: guardEnv({ CLAUDE_PROJECT_DIR: directory, PATH: '/nonexistent' }),
-	});
-	assert.equal(missingNode.status, BLOCK, 'missing node exit');
-	assert.match(missingNode.stderr, /^Blocked:/, 'missing node stderr');
-	const malformed = spawnSync('bash', [join(hooksDir, WRAPPER_HOOK)], {
+	const malformed = spawnSync(process.execPath, [join(hooksDir, WRAPPER_HOOK)], {
 		input: 'not json',
 		encoding: 'utf8',
 		env: guardEnv({ CLAUDE_PROJECT_DIR: directory }),
@@ -3383,10 +3291,7 @@ test('require-verify-wrapper fails closed when node is missing or the stdin is m
 
 test('require-verify-wrapper is wired into the verify-runner of the claude build and of codex-dispatch', () => {
 	const commands = frontmatterHookCommands(builtAgent(repoRoot, 'verify-runner'));
-	assert.ok(
-		commands.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-verify-wrapper.sh'),
-		`verify-runner hooks: ${commands.join(', ')}`,
-	);
+	assert.ok(commands.includes(coreCommand('require-verify-wrapper')), `verify-runner hooks: ${commands.join(', ')}`);
 	const dispatched = runDispatch('verify-runner', bash('pnpm test'));
 	assert.equal(dispatched.code, BLOCK, 'unwrapped pattern command through codex-dispatch');
 	assert.match(dispatched.stderr, /^Blocked:/);
@@ -3445,7 +3350,7 @@ const CONSOLIDATE_COMMANDS = [
 
 test('the orchestrator claude hooks allow the review-consolidate check and finalize commands', () => {
 	for (const command of CONSOLIDATE_COMMANDS) {
-		assertExit('block-source-writes.sh', bash(command), ALLOW, `block-source-writes: ${command}`);
+		assertExit('block-source-writes.ts', bash(command), ALLOW, `block-source-writes: ${command}`);
 		const guard = runGuard(command, repoRoot);
 		assert.equal(guard.code, ALLOW, `danger-guard: ${command}: exit 0`);
 		assert.equal(guard.stdout.trim(), '', `danger-guard: ${command}: no decision`);
@@ -3460,7 +3365,7 @@ test('codex-dispatch gives the orchestrator the review-consolidate check and fin
 });
 
 test('the orchestrator hooks allow the progress cleanup run at run start', () => {
-	assertExit('block-source-writes.sh', bash('pnpm progress:clean'), ALLOW, 'block-source-writes: pnpm progress:clean');
+	assertExit('block-source-writes.ts', bash('pnpm progress:clean'), ALLOW, 'block-source-writes: pnpm progress:clean');
 	assert.equal(runDispatch('orchestrator', bash('pnpm progress:clean')).code, ALLOW, 'orchestrator: pnpm progress:clean');
 	const guard = runGuard('pnpm progress:clean', repoRoot);
 	assert.equal(guard.code, ALLOW, 'danger-guard: pnpm progress:clean: exit 0');
@@ -3493,33 +3398,6 @@ test('the claude build throws when global_hooks names a hook with no script', ()
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
-});
-
-test('the build throws when global_hooks names a hook the codex dispatch does not run', () => {
-	const root = realpathSync(mkdtempSync(join(tmpdir(), 'global-hooks-codex-')));
-	try {
-		cpSync(join(repoRoot, 'harness'), join(root, 'harness'), { recursive: true });
-		cpSync(join(repoRoot, 'agent-factory'), join(root, 'agent-factory'), { recursive: true, filter: (source) => !source.includes('node_modules') });
-		cpSync(join(repoRoot, '.agents', 'skills'), join(root, '.agents', 'skills'), { recursive: true });
-		copyFileSync(join(repoRoot, '.gitattributes'), join(root, '.gitattributes'));
-		copyFileSync(join(repoRoot, '.gitignore'), join(root, '.gitignore'));
-		const dispatchPath = join(root, 'agent-factory', 'hooks', 'codex-dispatch.sh');
-		const dispatch = readFileSync(dispatchPath, 'utf8');
-		const guardLine = 'HARNESS_PROVIDER=codex run_hook danger-guard.sh\n';
-		assert.ok(dispatch.includes(guardLine), 'fixture dispatch wires the guard');
-		assert.doesNotThrow(() => buildManifest(root), 'the wired global hook builds');
-		writeFileSync(dispatchPath, dispatch.replace(guardLine, ''));
-		assert.throws(
-			() => buildManifest(root),
-			(error) => /danger-guard/.test(error.message) && /codex-dispatch/.test(error.message),
-		);
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-test('the danger-guard shim is executable', () => {
-	assert.notEqual(statSync(join(hooksDir, GUARD_HOOK)).mode & 0o111, 0);
 });
 
 const projectsTmp = realpathSync(mkdtempSync(join(tmpdir(), 'hook-projects-')));
@@ -3568,24 +3446,6 @@ function assertSilentExit(result, label) {
 	assert.equal(result.code, ALLOW, `${label}: exit 0`);
 	assert.equal(result.stdout, '', `${label}: no stdout`);
 	assert.equal(result.stderr, '', `${label}: no stderr`);
-}
-
-function runHookWithNodeStub(env, { hook = SESSION_HOOK, payload = toolPayload('git reset --hard', { cwd: hookSandbox }) } = {}) {
-	const directory = pathWithout([]);
-	const marker = join(directory, 'node-started');
-	writeFileSync(join(directory, 'node'), `#!/bin/sh\nprintf started > '${marker}'\nexit 0\n`);
-	chmodSync(join(directory, 'node'), 0o755);
-	try {
-		const result = spawnSync(join(directory, 'bash'), [join(hooksDir, hook)], {
-			input: JSON.stringify(payload),
-			encoding: 'utf8',
-			cwd: hookSandbox,
-			env: { PATH: directory, HOME: guardHome, ...env },
-		});
-		return { code: result.status, stdout: result.stdout, stderr: result.stderr, nodeStarted: existsSync(marker) };
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
 }
 
 function uniqueAskCommand() {
@@ -3681,11 +3541,11 @@ test('danger-guard takes the repository of a target check from the payload cwd, 
 
 test('danger-guard resolves its target-check root through the exported repositoryRoot and never through a fabricated projectRoot payload', () => {
 	const resolvesThroughRepositoryRoot = (source) =>
-		/import \{[^}]*\brepositoryRoot\b[^}]*\} from '\.\/project-root\.mjs';/.test(source) &&
+		/import \{[^}]*\brepositoryRoot\b[^}]*\} from '\.\/project-root\.ts';/.test(source) &&
 		source.includes('root = root ?? canonical(repositoryRoot(cwd));') &&
 		!source.includes('WITHOUT_PROJECT_DIR') &&
 		!/projectRoot\(\{ cwd \}/.test(source);
-	const guard = readFileSync(join(hooksDir, 'lib', 'danger-guard.mjs'), 'utf8');
+	const guard = readFileSync(join(hooksDir, 'lib', 'danger-context.ts'), 'utf8');
 	const previous = guard.replace('canonical(repositoryRoot(cwd))', 'canonical(projectRoot({ cwd }, WITHOUT_PROJECT_DIR))');
 
 	assert.equal(resolvesThroughRepositoryRoot(guard), true, 'danger-guard does not resolve its target-check root through repositoryRoot(cwd)');
@@ -3720,18 +3580,16 @@ function builtSettings(root) {
 test('the claude build renders global_post_hooks as one PostToolUse entry and keeps the PreToolUse list', () => {
 	const root = harnessFixture('global-post-hooks-');
 	try {
-		writeFileSync(join(root, 'agent-factory', 'hooks', 'post-hook-probe.sh'), '#!/bin/bash\nexit 0\n');
+		writeFileSync(join(root, 'agent-factory', 'hooks', 'post-hook-probe.ts'), 'process.exit(0);\n');
 		withPostHooks(root, 'global_post_hooks: [post-hook-probe]');
 		withSessionHooks(root, null);
 
 		const settings = builtSettings(root);
 
-		assert.deepEqual(settings.hooks.PostToolUse, [
-			{ matcher: 'Bash', hooks: [{ type: 'command', command: '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/post-hook-probe.sh' }] },
-		]);
+		assert.deepEqual(settings.hooks.PostToolUse, [{ matcher: 'Bash', hooks: [{ type: 'command', command: coreCommand('post-hook-probe') }] }]);
 		assert.deepEqual(
 			settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command),
-			['$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/danger-guard.sh'],
+			[coreCommand('danger-guard')],
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -3757,7 +3615,7 @@ test('the claude build renders no PostToolUse key when global_post_hooks and glo
 test('the claude build appends the global_session_hooks to the PostToolUse Bash entry after the global_post_hooks', () => {
 	const root = harnessFixture('global-post-session-hooks-');
 	try {
-		writeFileSync(join(root, 'agent-factory', 'hooks', 'post-hook-probe.sh'), '#!/bin/bash\nexit 0\n');
+		writeFileSync(join(root, 'agent-factory', 'hooks', 'post-hook-probe.ts'), 'process.exit(0);\n');
 		withPostHooks(root, 'global_post_hooks: [post-hook-probe]');
 		withSessionHooks(root, 'global_session_hooks: [record-agent-session]');
 
@@ -3765,7 +3623,7 @@ test('the claude build appends the global_session_hooks to the PostToolUse Bash 
 			{
 				matcher: 'Bash',
 				hooks: [
-					{ type: 'command', command: '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/post-hook-probe.sh' },
+					{ type: 'command', command: coreCommand('post-hook-probe') },
 					{ type: 'command', command: SESSION_HOOK_COMMAND },
 				],
 			},
@@ -3811,7 +3669,7 @@ test('the claude build throws when global_post_hooks names a hook with no script
 		withPostHooks(root, 'global_post_hooks: [no-such-hook]');
 		assert.throws(
 			() => buildClaudeManifest(root),
-			(error) => /no-such-hook/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-hook\.sh/.test(error.message),
+			(error) => /no-such-hook/.test(error.message) && /\.agent-factory\/bin\/hooks\/no-such-hook\.mjs/.test(error.message),
 		);
 
 		withPostHooks(root, 'global_post_hooks: post-hook-probe');
@@ -3855,7 +3713,7 @@ test('the claude build names a missing global post hook as a global post hook an
 test('the build does not require the codex dispatch to run a global post hook', () => {
 	const root = harnessFixture('global-post-hooks-codex-');
 	try {
-		writeFileSync(join(root, 'agent-factory', 'hooks', 'post-hook-probe.sh'), '#!/bin/bash\nexit 0\n');
+		writeFileSync(join(root, 'agent-factory', 'hooks', 'post-hook-probe.ts'), 'process.exit(0);\n');
 		withPostHooks(root, 'global_post_hooks: [post-hook-probe]');
 
 		assert.doesNotThrow(() => buildManifest(root));
@@ -3915,7 +3773,7 @@ test('the claude build keeps the PreToolUse and PostToolUse entries next to the 
 		assert.deepEqual(settings.hooks.PostToolUse, BASH_POST_TOOL_ENTRIES);
 		assert.deepEqual(
 			settings.hooks.PreToolUse[0].hooks.map((hook) => hook.command),
-			['$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/danger-guard.sh'],
+			[coreCommand('danger-guard')],
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -4021,7 +3879,7 @@ function builtAgent(root, role) {
 }
 
 function frontmatterHookCommands(agent) {
-	return [...agent.matchAll(/^ {10}command: "(.*)"$/gm)].map((match) => match[1]);
+	return [...agent.matchAll(/^ {10}command: (".*")$/gm)].map((match) => JSON.parse(match[1]));
 }
 
 test('the claude build renders a role hook entry with arguments as the script path followed by its arguments', () => {
@@ -4034,11 +3892,11 @@ test('the claude build renders a role hook entry with arguments as the script pa
 		writeFileSync(rolesPath, roles.replace(`hooks: [${developerHooks}]`, `hooks: [${developerHooks}, "block-verification  extra second"]`));
 
 		assert.deepEqual(frontmatterHookCommands(builtAgent(root, 'developer')), [
-			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-run-record.sh',
-			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-unscoped-runs.sh developer',
-			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-test-writes.sh',
-			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-convention-writes.sh',
-			'$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-verification.sh extra second',
+			coreCommand('require-run-record'),
+			coreCommand('block-unscoped-runs developer'),
+			coreCommand('block-test-writes'),
+			coreCommand('block-convention-writes'),
+			coreCommand('block-verification extra second'),
 		]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -4056,7 +3914,7 @@ test('the claude build throws naming the script when a role hook entry with argu
 
 		assert.throws(
 			() => buildClaudeManifest(root),
-			(error) => /"no-such-role-hook"/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-role-hook\.sh/.test(error.message),
+			(error) => /"no-such-role-hook"/.test(error.message) && /\.agent-factory\/bin\/hooks\/no-such-role-hook\.mjs/.test(error.message),
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -4168,7 +4026,7 @@ test('should read the tools line from the per-role tools key of claude.yaml when
 	}
 });
 
-const TEST_WRITES_HOOK_COMMAND_SUFFIX = '.agent-factory/core/hooks/block-test-writes.sh';
+const TEST_WRITES_HOOK_COMMAND_SUFFIX = '.agent-factory/bin/hooks/block-test-writes.mjs"';
 
 function fileToolPayload(tool, path) {
 	if (tool === 'NotebookEdit') return { tool_name: tool, tool_input: { notebook_path: path, new_source: 'x' } };
@@ -4223,10 +4081,7 @@ test('the claude build should generate a developer agent and no implementer or t
 
 test('the claude build should wire require-run-record into the developer frontmatter', () => {
 	const commands = frontmatterHookCommands(builtAgent(repoRoot, 'developer'));
-	assert.ok(
-		commands.some((command) => command.endsWith('.agent-factory/core/hooks/require-run-record.sh')),
-		`developer hook commands lack require-run-record.sh: ${commands.join(', ')}`,
-	);
+	assert.ok(commands.includes(coreCommand('require-run-record')), `developer hook commands lack require-run-record: ${commands.join(', ')}`);
 });
 
 const RUN_RECORD_BLOCK_MESSAGE =
@@ -4267,7 +4122,7 @@ function withRunRecordProject(options, check) {
 }
 
 function runRunRecord(project, payload) {
-	return runHook('require-run-record.sh', { cwd: project.root, ...payload }, { ...process.env, CLAUDE_PROJECT_DIR: project.root });
+	return runHook('require-run-record.ts', { cwd: project.root, ...payload }, { ...process.env, CLAUDE_PROJECT_DIR: project.root });
 }
 
 function runRecordWrites(root) {
@@ -4329,16 +4184,14 @@ test('require-run-record should block every write outside .agent-runs when the r
 
 function installedRunRecordProject({ record = 'none', branch = 'feature-x' } = {}) {
 	const project = runRecordProject({ record, branch });
-	const installedHooks = join(project.root, '.agent-factory', 'core', 'hooks');
+	const installedHooks = join(project.root, '.agent-factory', 'bin', 'hooks');
 	mkdirSync(installedHooks, { recursive: true });
-	for (const hook of ['require-run-record.sh', 'block-non-progress-writes.sh', 'block-source-writes.sh']) {
-		copyFileSync(join(hooksDir, hook), join(installedHooks, hook));
-	}
+	cpSync(join(dirname(bundledRunStatePath()), 'hooks'), installedHooks, { recursive: true });
 	return { ...project, installedHooks };
 }
 
 function runInstalledRunRecord(project, payload) {
-	const result = spawnSync('bash', [join(project.installedHooks, 'require-run-record.sh')], {
+	const result = spawnSync(process.execPath, [join(project.installedHooks, 'require-run-record.mjs')], {
 		input: JSON.stringify({ cwd: project.root, ...payload }),
 		encoding: 'utf8',
 		env: { ...process.env, CLAUDE_PROJECT_DIR: project.root },
@@ -4346,7 +4199,7 @@ function runInstalledRunRecord(project, payload) {
 	return { code: result.status, stderr: result.stderr };
 }
 
-test('require-run-record should allow an absolute write under .agent-runs and block an absolute write under apps when the hook is installed under .agent-factory/core/hooks and the project has no current run record', () => {
+test('require-run-record should allow an absolute write under .agent-runs and block an absolute write under apps when the hook is installed under .agent-factory/bin/hooks and the project has no current run record', () => {
 	for (const record of ['none', 'other']) {
 		const project = installedRunRecordProject({ record });
 		try {
@@ -4363,7 +4216,8 @@ test('require-run-record should allow an absolute write under .agent-runs and bl
 });
 
 function runRecordDispatch(project, agentType, payload) {
-	const result = spawnSync('bash', [join(hooksDir, 'codex-dispatch.sh')], {
+	cpSync(join(repoRoot, '.codex', 'hooks', 'dispatch.json'), join(project.root, '.codex', 'hooks', 'dispatch.json'), { recursive: true });
+	const result = spawnSync(process.execPath, [join(hooksDir, 'codex-dispatch.ts')], {
 		input: JSON.stringify({ agent_type: agentType, cwd: project.root, ...payload }),
 		encoding: 'utf8',
 		cwd: project.root,
@@ -4389,8 +4243,8 @@ test('codex-dispatch should run require-run-record for the developer', () => {
 	});
 });
 
-const CONVENTION_WRITES_HOOK = 'block-convention-writes.sh';
-const CONVENTION_WRITES_COMMAND_SUFFIX = '.agent-factory/core/hooks/block-convention-writes.sh';
+const CONVENTION_WRITES_HOOK = 'block-convention-writes.ts';
+const CONVENTION_WRITES_COMMAND_SUFFIX = '.agent-factory/bin/hooks/block-convention-writes.mjs"';
 const API_CONVENTIONS = 'apps/api/docs/conventions.md';
 const SKILL_FILE = '.agents/skills/x/SKILL.md';
 
@@ -4713,7 +4567,8 @@ test('should let the reply op of run-state.mjs through the hooks of each role wh
 			const hooks = frontmatterHookCommands(builtAgent(repoRoot, role));
 			assert.ok(hooks.length > 0, `${role} has no hook`);
 			for (const hook of hooks) {
-				const name = hook.split('/').at(-1);
+				const [, bundle, args] = /\/([^/"]+)\.mjs"(.*)$/.exec(hook);
+				const name = `${bundle}.ts${args}`;
 				const result = runHook(name, { cwd: project.root, tool_name: 'Bash', ...bash(command) }, env);
 				assert.equal(result.code, ALLOW, `${role}: ${name}: ${result.stderr}`);
 			}
@@ -4846,38 +4701,9 @@ test('block-test-writes should block a locked file when the payload reaches it t
 	}
 });
 
-test('block-test-writes should fail closed when node is missing or the payload cannot be read', () => {
-	const directory = pathWithout([]);
-	try {
-		const result = spawnSync(join(directory, 'bash'), [join(hooksDir, TEST_WRITES_HOOK)], {
-			input: JSON.stringify(fileToolPayload('Write', 'apps/web/src/features/x/Foo.tsx')),
-			encoding: 'utf8',
-			env: { PATH: directory },
-		});
-		assert.equal(result.status, BLOCK, 'missing node');
-		assert.match(result.stderr, /^Blocked:/, 'missing node is denied by the hook');
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
-	const unreadable = spawnSync('bash', [join(hooksDir, TEST_WRITES_HOOK)], { input: 'not json', encoding: 'utf8' });
+test('block-test-writes should fail closed when the payload cannot be read', () => {
+	const unreadable = spawnSync(process.execPath, [join(hooksDir, TEST_WRITES_HOOK)], { input: 'not json', encoding: 'utf8' });
 	assert.equal(unreadable.status, BLOCK, 'unreadable payload');
-});
-
-const FRONTMATTER_HOOK_SCRIPT = /^\$CLAUDE_PROJECT_DIR\/(\.agent-factory\/core\/hooks\/[^ ]+\.sh)(?: |$)/;
-
-test('every hook script a generated claude agent frontmatter runs directly should be executable', () => {
-	const agents = buildClaudeManifest(repoRoot).files.filter((entry) => entry.path.startsWith('.claude/agents/'));
-	const scripts = new Set(
-		agents.flatMap((entry) =>
-			frontmatterHookCommands(entry.content.toString('utf8')).flatMap((command) => {
-				const match = FRONTMATTER_HOOK_SCRIPT.exec(command);
-				return match ? [match[1]] : [];
-			}),
-		),
-	);
-	assert.ok(scripts.has(TEST_WRITES_HOOK_COMMAND_SUFFIX), `no agent frontmatter runs ${TEST_WRITES_HOOK_COMMAND_SUFFIX}`);
-	const notExecutable = [...scripts].filter((script) => (statSync(join(repoRoot, script)).mode & 0o111) === 0);
-	assert.deepEqual(notExecutable, []);
 });
 
 test('block-test-writes should run from the developer frontmatter command the way claude does and block a locked file', () => {
@@ -5204,10 +5030,7 @@ test('the claude build of the package sources allows editing harness and wires t
 			false,
 			'no Write rule is allowed',
 		);
-		assert.ok(
-			orchestratorHooks.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh orchestrator'),
-			`orchestrator hooks: ${orchestratorHooks.join(', ')}`,
-		);
+		assert.ok(orchestratorHooks.includes(coreCommand('block-source-writes orchestrator')), `orchestrator hooks: ${orchestratorHooks.join(', ')}`);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -5222,8 +5045,8 @@ test('the built claude settings allow exactly the progress cleanup command and h
 	assert.deepEqual(built.permissions.allow, SETTINGS_ALLOW);
 });
 
-const SESSION_HOOK = 'record-agent-session.sh';
-const SESSION_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/record-agent-session.sh';
+const SESSION_HOOK = 'record-agent-session.ts';
+const SESSION_HOOK_COMMAND = coreCommand('record-agent-session');
 
 function tokensFile(root) {
 	return join(root, '.agent-runs', 'tokens.md');
@@ -5279,7 +5102,7 @@ function assertSessionHookExists() {
 
 function runSessionHook(input, root) {
 	assertSessionHookExists();
-	const result = spawnSync('bash', [join(hooksDir, SESSION_HOOK)], {
+	const result = spawnSync(process.execPath, [join(hooksDir, SESSION_HOOK)], {
 		input: typeof input === 'string' ? input : JSON.stringify(input),
 		encoding: 'utf8',
 		env: guardEnv({ CLAUDE_PROJECT_DIR: root }),
@@ -5301,20 +5124,6 @@ test('record-agent-session exits 0 and creates no tokens log when the project ha
 
 		assert.equal(existsSync(tokensFile(root)), false, `progress ${progress}: no tokens log`);
 	}
-});
-
-test('record-agent-session exits before starting node when CLAUDE_PROJECT_DIR has no tokens log and starts it when it has one', () => {
-	assertSessionHookExists();
-	const withoutLog = disposableProject();
-	const withLog = tokensProject();
-
-	const skipped = runHookWithNodeStub({ CLAUDE_PROJECT_DIR: withoutLog }, { hook: SESSION_HOOK, payload: stopPayload('session-a', withoutLog) });
-	const started = runHookWithNodeStub({ CLAUDE_PROJECT_DIR: withLog }, { hook: SESSION_HOOK, payload: stopPayload('session-a', withLog) });
-
-	assertSilentExit(skipped, 'no tokens log');
-	assert.equal(skipped.nodeStarted, false, 'no tokens log: node is not started');
-	assertSilentExit(started, 'tokens log present');
-	assert.equal(started.nodeStarted, true, 'tokens log present: node is started');
 });
 
 test('record-agent-session records a Stop session once even when the payload is sent twice', () => {
@@ -5381,18 +5190,13 @@ test('record-agent-session exits 0 silently and writes nothing on malformed stdi
 	}
 });
 
-test('the record-agent-session shim is executable', () => {
-	assertSessionHookExists();
-	assert.notEqual(statSync(join(hooksDir, SESSION_HOOK)).mode & 0o111, 0);
-});
-
 const SESSION_HOOK_EVENTS = ['UserPromptSubmit', 'Stop', 'SubagentStart', 'SubagentStop'];
 
 const SESSION_HOOK_ENTRIES = [{ hooks: [{ type: 'command', command: SESSION_HOOK_COMMAND }] }];
 
 const BASH_POST_TOOL_ENTRIES = [{ matcher: 'Bash', hooks: [{ type: 'command', command: SESSION_HOOK_COMMAND }] }];
 
-const REQUIRE_REPORT_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-report.sh';
+const REQUIRE_REPORT_COMMAND = coreCommand('require-report');
 
 const REQUIRE_REPORT_ENTRIES = [{ matcher: 'SubagentHandback', hooks: [{ type: 'command', command: REQUIRE_REPORT_COMMAND }] }];
 
@@ -5404,7 +5208,7 @@ function assertHandbackEntry(settings, label) {
 
 const SESSION_ONLY_EVENTS = SESSION_HOOK_EVENTS.filter((event) => event !== 'SubagentStop' && event !== 'Stop');
 
-const REQUIRE_END_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-end.sh';
+const REQUIRE_END_COMMAND = coreCommand('require-end');
 
 const REQUIRE_END_ENTRY = { hooks: [{ type: 'command', command: REQUIRE_END_COMMAND }] };
 
@@ -5564,7 +5368,7 @@ test('the claude build throws when global_session_hooks names a hook with no scr
 		assert.throws(
 			() => buildClaudeManifest(root),
 			(error) =>
-				/lists global session hook "no-such-hook"/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-hook\.sh/.test(error.message),
+				/lists global session hook "no-such-hook"/.test(error.message) && /\.agent-factory\/bin\/hooks\/no-such-hook\.mjs/.test(error.message),
 		);
 
 		for (const line of ['global_session_hooks: record-agent-session', "global_session_hooks: ['']", 'global_session_hooks: [1]']) {
@@ -5603,7 +5407,7 @@ test('the claude build renders only the require-end Stop entry and no UserPrompt
 	}
 });
 
-const REQUIRE_END_CODEX_COMMAND = 'bash "$(git rev-parse --show-toplevel)/.agent-factory/core/hooks/require-end.sh"';
+const REQUIRE_END_CODEX_COMMAND = 'node "$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/require-end.mjs"';
 
 test('the claude build puts require-end before the project stop hooks in one Stop entry after the session entry', () => {
 	const root = harnessFixture('require-end-stop-order-');
@@ -5663,8 +5467,8 @@ test('the codex build carries no record-agent-session wiring and only the requir
 	}
 });
 
-const START_HOOK = 'start-otel-receiver.sh';
-const START_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/start-otel-receiver.sh';
+const START_HOOK = 'start-otel-receiver.ts';
+const START_HOOK_COMMAND = coreCommand('start-otel-receiver');
 const DOCKER_HOOK_COMMAND = '$CLAUDE_PROJECT_DIR/harness/hooks/start-docker.sh';
 const START_HOOK_ENTRIES = [{ hooks: [{ type: 'command', command: START_HOOK_COMMAND }] }];
 const ALL_START_HOOK_ENTRIES = [
@@ -5677,15 +5481,12 @@ const ALL_START_HOOK_ENTRIES = [
 ];
 const START_HOOKS_LINE = /^global_start_hooks:.*\n/m;
 const HARNESS_SCRIPTS = ['agent-factory', 'scripts'];
-const RECEIVER_EXPORT = 'export function createReceiver(';
 const RECEIVER_ID_LINE = /^\s+receiver_id:\s*(\S+)\s*$/m;
 const START_HOOK_RETURN_MS = 5000;
 const START_HOOK_KILL_MS = 15000;
 const RECEIVER_START_WAIT_MS = 5000;
 const NO_START_WINDOW_MS = 3000;
 const PROBE_GIVE_UP_MS = 5000;
-const FAKE_RECEIVER_LIFETIME_SECONDS = 30;
-const SIGHUP_MASK = 1n;
 
 function withStartHooks(root, line) {
 	const rolesPath = join(root, 'agent-factory', 'roles.yaml');
@@ -5738,7 +5539,7 @@ test('the claude build throws when global_start_hooks names a hook with no scrip
 		withStartHooks(root, 'global_start_hooks: [no-such-hook]');
 		assert.throws(
 			() => buildClaudeManifest(root),
-			(error) => /no-such-hook/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-hook\.sh/.test(error.message),
+			(error) => /no-such-hook/.test(error.message) && /\.agent-factory\/bin\/hooks\/no-such-hook\.mjs/.test(error.message),
 		);
 
 		withStartHooks(root, 'global_start_hooks: start-otel-receiver');
@@ -5813,16 +5614,15 @@ test('the claude build renders the binding session_start hooks after the global_
 	}
 });
 
-test('the start-otel-receiver hook is executable', () => {
-	assert.equal(existsSync(join(hooksDir, START_HOOK)), true, `harness/hooks/${START_HOOK} exists`);
-	assert.notEqual(statSync(join(hooksDir, START_HOOK)).mode & 0o111, 0);
-});
+const receiverScripts = new Map();
 
 function receiverProject({ git = false, scripts = true } = {}) {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), 'start-otel-receiver-')));
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	copyFileSync(join(repoRoot, 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
-	if (scripts) cpSync(join(repoRoot, ...HARNESS_SCRIPTS), join(root, ...HARNESS_SCRIPTS), { recursive: true });
+	if (scripts) {
+		receiverScripts.set(root, writeFakeReceiver(join(root, ...HARNESS_SCRIPTS), FAKE_RECEIVER_SOURCE));
+	}
 	if (git) spawnSync('git', ['init', '--quiet', root], { encoding: 'utf8' });
 	return root;
 }
@@ -5831,46 +5631,24 @@ function sessionStartPayload(cwd) {
 	return { session_id: 'session-a', transcript_path: join(cwd, 'session-a.jsonl'), cwd, hook_event_name: 'SessionStart', source: 'startup' };
 }
 
-function locatedTool(tool) {
-	return spawnSync('bash', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+function receiverRecordDirectory() {
+	return realpathSync(mkdtempSync(join(tmpdir(), 'start-hook-record-')));
 }
 
-function pathWithoutNode(excluded = []) {
-	const directory = realpathSync(mkdtempSync(join(tmpdir(), 'start-hook-path-')));
-	const linked = new Set();
-	for (const source of (process.env.PATH ?? '').split(':')) {
-		if (!source.startsWith('/') || !existsSync(source) || !statSync(source).isDirectory()) continue;
-		for (const name of readdirSync(source)) {
-			if (name === 'node' || excluded.includes(name) || linked.has(name)) continue;
-			linked.add(name);
-			symlinkSync(join(source, name), join(directory, name));
-		}
-	}
-	return directory;
+function linkGit(directory) {
+	const git = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+	symlinkSync(git, join(directory, 'git'));
 }
 
-function installFakeNode(directory, { probeAnswers = true, rootExit = null } = {}) {
-	const record = join(directory, 'receiver-started');
-	const script = [
-		'#!/bin/sh',
-		'case "$*" in',
-		...(rootExit === null ? [] : [`*receiver-health.mjs\\ root*) exit ${rootExit} ;;`]),
-		...(probeAnswers ? [] : ['*receiver-health.mjs\\ answers*) exit 1 ;;']),
-		`*receiver-health.mjs*) exec '${process.execPath}' "$@" ;;`,
-		'esac',
-		`printf '%s\\n' "$$" "$@" > '${record}.tmp'`,
-		`'${locatedTool('mv')}' '${record}.tmp' '${record}'`,
-		`exec '${locatedTool('sleep')}' ${FAKE_RECEIVER_LIFETIME_SECONDS}`,
-	];
-	writeFileSync(join(directory, 'node'), `${script.join('\n')}\n`);
-	chmodSync(join(directory, 'node'), 0o755);
-	return record;
+function receiverRecord(directory) {
+	return join(directory, 'receiver-started');
 }
 
-function runStartHook({ shell, env, payload, cwd, input = JSON.stringify(payload) }) {
+function runStartHook({ env, payload, cwd, input = JSON.stringify(payload) }) {
 	return new Promise((resolveRun) => {
 		const startedAt = Date.now();
-		const child = spawn(shell, [join(hooksDir, START_HOOK)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+		const recordEnv = { ...env, FAKE_RECEIVER_RECORD: receiverRecord(env.PATH) };
+		const child = spawn(process.execPath, [join(hooksDir, START_HOOK)], { cwd, env: recordEnv, stdio: ['pipe', 'pipe', 'pipe'] });
 		let stdout = '';
 		let stderr = '';
 		child.stdout.on('data', (chunk) => {
@@ -5889,40 +5667,6 @@ function runStartHook({ shell, env, payload, cwd, input = JSON.stringify(payload
 	});
 }
 
-function fileAppears(file, timeoutMs) {
-	return new Promise((resolveWait) => {
-		let settled = false;
-		const finish = (found) => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timer);
-			watcher.close();
-			resolveWait(found);
-		};
-		const watcher = watch(dirname(file), () => {
-			if (existsSync(file)) finish(true);
-		});
-		const timer = setTimeout(() => finish(existsSync(file)), timeoutMs);
-		if (existsSync(file)) finish(true);
-	});
-}
-
-function startedReceiver(record) {
-	const [pid, ...argv] = readFileSync(record, 'utf8')
-		.split('\n')
-		.filter((line) => line !== '');
-	return { pid: Number(pid), argv };
-}
-
-function stopFakeReceiver(record) {
-	if (!existsSync(record)) return;
-	try {
-		process.kill(startedReceiver(record).pid, 'SIGKILL');
-	} catch (error) {
-		if (error.code !== 'ESRCH') throw error;
-	}
-}
-
 function isAlive(pid) {
 	try {
 		process.kill(pid, 0);
@@ -5938,37 +5682,21 @@ function sessionOf(pid) {
 	return Number(session);
 }
 
-function ignoresHangup(pid) {
-	const ignored = readFileSync(`/proc/${pid}/status`, 'utf8')
-		.split('\n')
-		.find((line) => line.startsWith('SigIgn:'));
-	assert.ok(ignored, `/proc/${pid}/status lists SigIgn`);
-	return (BigInt(`0x${ignored.split(/\s+/)[1]}`) & SIGHUP_MASK) === SIGHUP_MASK;
-}
-
 function assertReceiverArgv(argv, root, port, label) {
 	const [script, ...options] = argv;
-	assert.equal(dirname(script ?? ''), join(root, ...HARNESS_SCRIPTS), `${label}: receiver script directory`);
-	assert.ok(
-		existsSync(script) && readFileSync(script, 'utf8').includes(RECEIVER_EXPORT),
-		`${label}: ${script} is not the receiver module of the project`,
-	);
+	assert.equal(script, receiverScripts.get(root), `${label}: receiver script of the project`);
 	assert.deepEqual(options, port === null ? [] : ['--port', String(port)], `${label}: receiver options`);
 }
 
 // biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
-async function assertReceiverStartedDetached(result, record, root, label, detachment, port) {
+async function assertReceiverStartedDetached(result, record, root, label, port) {
 	assertSilentExit(result, label);
 	assert.ok(result.elapsed < START_HOOK_RETURN_MS, `${label}: hook returned after ${result.elapsed}ms`);
 	assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, `${label}: receiver started`);
 	const receiver = startedReceiver(record);
 	assertReceiverArgv(receiver.argv, root, port, label);
 	assert.equal(isAlive(receiver.pid), true, `${label}: receiver outlives the hook`);
-	if (detachment === 'session') {
-		assert.equal(sessionOf(receiver.pid), receiver.pid, `${label}: receiver leads its own session`);
-	} else {
-		assert.equal(ignoresHangup(receiver.pid), true, `${label}: receiver ignores SIGHUP`);
-	}
+	assert.equal(sessionOf(receiver.pid), receiver.pid, `${label}: receiver leads its own session`);
 }
 
 async function assertNoReceiverStarted(result, record, label) {
@@ -6006,18 +5734,17 @@ function startHookEnv(directory, port, extra = {}) {
 
 test('start-otel-receiver starts node on the receiver of CLAUDE_PROJECT_DIR in its own session, returns promptly and prints nothing when no receiver answers', async () => {
 	const root = receiverProject();
-	const directory = pathWithoutNode();
-	const record = installFakeNode(directory);
+	const directory = receiverRecordDirectory();
+	const record = receiverRecord(directory);
 	const port = await freePort();
 	try {
 		const result = await runStartHook({
-			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, port, { CLAUDE_PROJECT_DIR: root }),
 			payload: sessionStartPayload(root),
 			cwd: root,
 		});
 
-		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR', 'session', port);
+		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR', port);
 	} finally {
 		stopFakeReceiver(record);
 		rmSync(directory, { recursive: true, force: true });
@@ -6030,46 +5757,22 @@ test('start-otel-receiver starts the receiver of the git top-level of the payloa
 	const subdirectory = join(root, 'apps', 'web');
 	mkdirSync(subdirectory, { recursive: true });
 	const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'start-hook-cwd-')));
-	const directory = pathWithoutNode();
-	const record = installFakeNode(directory);
+	const directory = receiverRecordDirectory();
+	const record = receiverRecord(directory);
 	const port = await freePort();
+	linkGit(directory);
 	try {
 		const result = await runStartHook({
-			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, port),
 			payload: sessionStartPayload(subdirectory),
 			cwd: elsewhere,
 		});
 
-		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR unset', 'session', port);
+		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR unset', port);
 	} finally {
 		stopFakeReceiver(record);
 		rmSync(directory, { recursive: true, force: true });
 		rmSync(elsewhere, { recursive: true, force: true });
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-test('start-otel-receiver exits 0 silently when node is missing', async () => {
-	assert.equal(existsSync(join(hooksDir, START_HOOK)), true, `harness/hooks/${START_HOOK} exists`);
-	const root = receiverProject();
-	const directory = pathWithout([]);
-	try {
-		for (const [label, shell, path] of [
-			['tools without node', join(directory, 'bash'), directory],
-			['empty PATH', '/bin/bash', '/nonexistent'],
-		]) {
-			const result = await runStartHook({
-				shell,
-				env: { PATH: path, HOME: guardHome, CLAUDE_PROJECT_DIR: root },
-				payload: sessionStartPayload(root),
-				cwd: root,
-			});
-
-			assertSilentExit(result, label);
-		}
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
 		rmSync(root, { recursive: true, force: true });
 	}
 });
@@ -6085,11 +5788,10 @@ function silentListener() {
 test('start-otel-receiver starts nothing and prints nothing when the receiver of the project already answers its health probe', async () => {
 	const root = receiverProject();
 	const receiver = await answeringReceiver(join(root, 'otel-events.jsonl'));
-	const directory = pathWithoutNode();
-	const record = installFakeNode(directory);
+	const directory = receiverRecordDirectory();
+	const record = receiverRecord(directory);
 	try {
 		const result = await runStartHook({
-			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, receiver.port, { CLAUDE_PROJECT_DIR: root }),
 			payload: sessionStartPayload(root),
 			cwd: root,
@@ -6106,41 +5808,16 @@ test('start-otel-receiver starts nothing and prints nothing when the receiver of
 
 test('start-otel-receiver starts nothing and prints nothing when the project has no otel receiver script', async () => {
 	const root = receiverProject({ scripts: false });
-	const directory = pathWithoutNode();
-	const record = installFakeNode(directory);
+	const directory = receiverRecordDirectory();
+	const record = receiverRecord(directory);
 	try {
 		const result = await runStartHook({
-			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, await freePort(), { CLAUDE_PROJECT_DIR: root }),
 			payload: sessionStartPayload(root),
 			cwd: root,
 		});
 
 		await assertNoReceiverStarted(result, record, 'no receiver script');
-	} finally {
-		stopFakeReceiver(record);
-		rmSync(directory, { recursive: true, force: true });
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-test('start-otel-receiver starts the receiver through nohup, ignoring SIGHUP, when setsid is not on PATH', async () => {
-	const root = receiverProject();
-	const directory = pathWithoutNode(['setsid']);
-	const record = installFakeNode(directory);
-	try {
-		assert.equal(existsSync(join(directory, 'setsid')), false, 'setsid is off PATH');
-		assert.equal(existsSync(join(directory, 'nohup')), true, 'nohup is on PATH');
-		const port = await freePort();
-
-		const result = await runStartHook({
-			shell: join(directory, 'bash'),
-			env: startHookEnv(directory, port, { CLAUDE_PROJECT_DIR: root }),
-			payload: sessionStartPayload(root),
-			cwd: root,
-		});
-
-		await assertReceiverStartedDetached(result, record, root, 'nohup fallback', 'hangup', port);
 	} finally {
 		stopFakeReceiver(record);
 		rmSync(directory, { recursive: true, force: true });
@@ -6156,18 +5833,17 @@ test('start-otel-receiver prints nothing, exits 0 and still starts the receiver 
 			['garbage stdin', 'not json'],
 			['empty stdin', ''],
 		]) {
-			const directory = pathWithoutNode();
-			const record = installFakeNode(directory);
+			const directory = receiverRecordDirectory();
+			const record = receiverRecord(directory);
 			const port = await freePort();
 			try {
 				const result = await runStartHook({
-					shell: join(directory, 'bash'),
 					env: startHookEnv(directory, port, { CLAUDE_PROJECT_DIR: root }),
 					input,
 					cwd: elsewhere,
 				});
 
-				await assertReceiverStartedDetached(result, record, root, label, 'session', port);
+				await assertReceiverStartedDetached(result, record, root, label, port);
 			} finally {
 				stopFakeReceiver(record);
 				rmSync(directory, { recursive: true, force: true });
@@ -6188,41 +5864,14 @@ test('start-otel-receiver starts the receiver of the git top-level of its proces
 			['garbage stdin', 'not json'],
 			['empty stdin', ''],
 		]) {
-			const directory = pathWithoutNode();
-			const record = installFakeNode(directory);
+			const directory = receiverRecordDirectory();
+			const record = receiverRecord(directory);
 			const port = await freePort();
+			linkGit(directory);
 			try {
-				const result = await runStartHook({ shell: join(directory, 'bash'), env: startHookEnv(directory, port), input, cwd: subdirectory });
+				const result = await runStartHook({ env: startHookEnv(directory, port), input, cwd: subdirectory });
 
-				await assertReceiverStartedDetached(result, record, root, label, 'session', port);
-			} finally {
-				stopFakeReceiver(record);
-				rmSync(directory, { recursive: true, force: true });
-			}
-		}
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-test('start-otel-receiver starts nothing, exits 0 and prints nothing when receiver-health root fails or prints no root, even with CLAUDE_PROJECT_DIR set', async () => {
-	const root = receiverProject();
-	try {
-		for (const [label, rootExit] of [
-			['root mode fails', 1],
-			['root mode prints nothing', 0],
-		]) {
-			const directory = pathWithoutNode();
-			const record = installFakeNode(directory, { rootExit });
-			try {
-				const result = await runStartHook({
-					shell: join(directory, 'bash'),
-					env: startHookEnv(directory, await freePort(), { CLAUDE_PROJECT_DIR: root }),
-					payload: sessionStartPayload(root),
-					cwd: root,
-				});
-
-				await assertNoReceiverStarted(result, record, label);
+				await assertReceiverStartedDetached(result, record, root, label, port);
 			} finally {
 				stopFakeReceiver(record);
 				rmSync(directory, { recursive: true, force: true });
@@ -6236,17 +5885,16 @@ test('start-otel-receiver starts nothing, exits 0 and prints nothing when receiv
 test('start-otel-receiver gives up on a listener that accepts and never answers, returns promptly and starts the receiver', async () => {
 	const root = receiverProject();
 	const listener = await silentListener();
-	const directory = pathWithoutNode();
-	const record = installFakeNode(directory);
+	const directory = receiverRecordDirectory();
+	const record = receiverRecord(directory);
 	try {
 		const result = await runStartHook({
-			shell: join(directory, 'bash'),
 			env: startHookEnv(directory, listener.port, { CLAUDE_PROJECT_DIR: root }),
 			payload: sessionStartPayload(root),
 			cwd: root,
 		});
 
-		await assertReceiverStartedDetached(result, record, root, 'silent listener', 'session', listener.port);
+		await assertReceiverStartedDetached(result, record, root, 'silent listener', listener.port);
 	} finally {
 		stopFakeReceiver(record);
 		await listener.close();
@@ -6257,11 +5905,12 @@ test('start-otel-receiver gives up on a listener that accepts and never answers,
 
 test('start-otel-receiver starts exactly the receiver script with no --port when HARNESS_OTEL_RECEIVER_PORT is unset or invalid', async () => {
 	const root = receiverProject();
+	withReceiverId(root, `start-hook-default-port-${randomUUID()}`);
 	try {
 		for (const value of [undefined, '', '0', '01', '-1', '1.5', 'abc', '65536']) {
 			const label = `port ${JSON.stringify(value)}`;
-			const directory = pathWithoutNode();
-			const record = installFakeNode(directory, { probeAnswers: false });
+			const directory = receiverRecordDirectory();
+			const record = receiverRecord(directory);
 			try {
 				const env = {
 					PATH: directory,
@@ -6270,9 +5919,9 @@ test('start-otel-receiver starts exactly the receiver script with no --port when
 					...(value === undefined ? {} : { [RECEIVER_PORT_VARIABLE]: value }),
 				};
 
-				const result = await runStartHook({ shell: join(directory, 'bash'), env, payload: sessionStartPayload(root), cwd: root });
+				const result = await runStartHook({ env, payload: sessionStartPayload(root), cwd: root });
 
-				await assertReceiverStartedDetached(result, record, root, label, 'session', null);
+				await assertReceiverStartedDetached(result, record, root, label, null);
 			} finally {
 				stopFakeReceiver(record);
 				rmSync(directory, { recursive: true, force: true });
@@ -6283,34 +5932,8 @@ test('start-otel-receiver starts exactly the receiver script with no --port when
 	}
 });
 
-test('receiver-health port prints a valid HARNESS_OTEL_RECEIVER_PORT exactly and prints nothing for an unset or invalid one', async () => {
-	for (const value of ['1', '8080', '65535']) {
-		assert.deepEqual(await runReceiverHealth(['port'], { env: guardEnv({ [RECEIVER_PORT_VARIABLE]: value }) }), { code: 0, stdout: value }, value);
-	}
-	for (const value of [undefined, '', '0', '01', '0080', '-1', '1.5', 'abc', '65536']) {
-		const env = guardEnv({ [RECEIVER_PORT_VARIABLE]: value });
-
-		assert.deepEqual(await runReceiverHealth(['port'], { env }), { code: 0, stdout: '' }, JSON.stringify(value));
-	}
-});
-
-const RECEIVER_HEALTH_LIB = join(hooksDir, 'lib', 'receiver-health.mjs');
-
-function runReceiverHealth(args, { env = guardEnv(), input = '', cwd } = {}) {
-	return new Promise((resolveRun) => {
-		const child = spawn(process.execPath, [RECEIVER_HEALTH_LIB, ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
-		let stdout = '';
-		child.stdout.on('data', (chunk) => {
-			stdout += chunk;
-		});
-		child.stdin.on('error', () => {});
-		child.stdin.end(input);
-		const killer = setTimeout(() => child.kill('SIGKILL'), START_HOOK_KILL_MS);
-		child.on('close', (code) => {
-			clearTimeout(killer);
-			resolveRun({ code, stdout });
-		});
-	});
+async function runReceiverHealth([, root], { env }) {
+	return { code: (await receiverAnswers(root, env)) ? 0 : 1 };
 }
 
 function withReceiverId(root, receiverId) {
@@ -6404,59 +6027,6 @@ test('receiver-health answers exits 1 within its probe timeout when a listener a
 	}
 });
 
-test('receiver-health root prints CLAUDE_PROJECT_DIR, and the git top-level of the payload cwd when it is unset', async () => {
-	const root = receiverProject({ git: true });
-	const subdirectory = join(root, 'apps', 'web');
-	mkdirSync(subdirectory, { recursive: true });
-	try {
-		const fromEnv = await runReceiverHealth(['root'], {
-			env: guardEnv({ CLAUDE_PROJECT_DIR: root }),
-			input: JSON.stringify(sessionStartPayload(subdirectory)),
-		});
-		const fromCwd = await runReceiverHealth(['root'], {
-			env: guardEnvWithoutProjectDir(),
-			input: JSON.stringify(sessionStartPayload(subdirectory)),
-		});
-
-		assert.deepEqual(fromEnv, { code: 0, stdout: root });
-		assert.deepEqual(fromCwd, { code: 0, stdout: root });
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-test('receiver-health exits 1 and prints nothing for an unknown mode', async () => {
-	for (const [label, args, input] of [
-		['unknown mode', ['probe'], ''],
-		['no mode', [], ''],
-	]) {
-		assert.deepEqual(await runReceiverHealth(args, { env: guardEnvWithoutProjectDir(), input }), { code: 1, stdout: '' }, label);
-	}
-});
-
-test('receiver-health root exits 0 on a malformed or empty payload, printing CLAUDE_PROJECT_DIR, and the git top-level of its process cwd when it is unset', async () => {
-	const root = receiverProject({ git: true });
-	const subdirectory = join(root, 'apps', 'web');
-	mkdirSync(subdirectory, { recursive: true });
-	const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'receiver-health-cwd-')));
-	try {
-		for (const [label, input] of [
-			['garbage payload', 'not json'],
-			['truncated payload', '{"cwd":'],
-			['empty payload', ''],
-		]) {
-			const fromEnv = await runReceiverHealth(['root'], { env: guardEnv({ CLAUDE_PROJECT_DIR: root }), input, cwd: elsewhere });
-			const fromCwd = await runReceiverHealth(['root'], { env: guardEnvWithoutProjectDir(), input, cwd: subdirectory });
-
-			assert.deepEqual(fromEnv, { code: 0, stdout: root }, `${label}: CLAUDE_PROJECT_DIR`);
-			assert.deepEqual(fromCwd, { code: 0, stdout: root }, `${label}: process cwd`);
-		}
-	} finally {
-		rmSync(elsewhere, { recursive: true, force: true });
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
 function writeReport(root, firstLine) {
 	const path = join(root, '.agent-runs', `report-${randomUUID()}.md`);
 	writeFileSync(path, `${firstLine}\n\n## Report\n`);
@@ -6479,7 +6049,7 @@ function handbackPayload(root, message, extra) {
 }
 
 function assertHandbackRejected(message, reasonText, label) {
-	const { code, stderr } = runHook('require-report.sh', handbackPayload(hookSandbox, message));
+	const { code, stderr } = runHook('require-report.ts', handbackPayload(hookSandbox, message));
 
 	assert.equal(code, BLOCK, `${label}: blocks`);
 	assert.ok(stderr.includes(REJECTION_TEXT), `${label}: stderr carries the rejection text, got ${stderr}`);
@@ -6513,18 +6083,18 @@ test('require-report accepts a hand-back of exactly 5 lines with a complete repo
 	const report = writeReport(hookSandbox, 'Status: done');
 	const message = [`done -> ${report}`, 'Files: None', 'Tests: not run', 'Problems: None', 'extra'].join('\n');
 
-	assertExit('require-report.sh', handbackPayload(hookSandbox, message), ALLOW, 'five lines');
+	assertExit('require-report.ts', handbackPayload(hookSandbox, message), ALLOW, 'five lines');
 });
 
 test('require-report should point at the Reply command of the launch file before the bare reply form when it rejects a hand-back', () => {
-	const { stderr } = runHook('require-report.sh', handbackPayload(hookSandbox, 'All finished'));
+	const { stderr } = runHook('require-report.ts', handbackPayload(hookSandbox, 'All finished'));
 
 	assert.match(stderr, /`Reply:`.*run-state\.mjs reply <informe> <palabra>/);
 });
 
 test('require-report lets an Explore agent hand back free text', () => {
 	assertExit(
-		'require-report.sh',
+		'require-report.ts',
 		handbackPayload(hookSandbox, 'Found three call sites of the helper', { agent_type: 'Explore' }),
 		ALLOW,
 		'Explore free text',
@@ -6532,7 +6102,7 @@ test('require-report lets an Explore agent hand back free text', () => {
 });
 
 test('require-report still rejects free text from a harness role agent and from a payload with no agent_type', () => {
-	const result = runHook('require-report.sh', handbackPayload(hookSandbox, 'Found three call sites of the helper', { agent_type: 'test-writer' }));
+	const result = runHook('require-report.ts', handbackPayload(hookSandbox, 'Found three call sites of the helper', { agent_type: 'test-writer' }));
 
 	assert.equal(result.code, BLOCK, 'test-writer free text blocks');
 	assert.ok(result.stderr.includes(REJECTION_TEXT), `stderr carries the rejection text, got ${result.stderr}`);
@@ -6543,13 +6113,13 @@ test('require-report counts blank lines toward the 5-line limit', () => {
 	const report = writeReport(hookSandbox, 'Status: done');
 
 	assertExit(
-		'require-report.sh',
+		'require-report.ts',
 		handbackPayload(hookSandbox, [`done -> ${report}`, 'Files: None', '', 'Tests: not run', 'Problems: None'].join('\n')),
 		ALLOW,
 		'five lines with a blank one',
 	);
 	assertExit(
-		'require-report.sh',
+		'require-report.ts',
 		handbackPayload(hookSandbox, `${[`done -> ${report}`, 'Files: None', 'Tests: not run', 'Problems: None', 'extra'].join('\n')}\n`),
 		ALLOW,
 		'five lines with trailing newline',
@@ -6587,19 +6157,19 @@ test('require-report accepts a hand-back naming a complete report, absolute or r
 	for (const word of HANDBACK_WORDS) {
 		const report = writeReport(hookSandbox, `Status: ${word}`);
 
-		assertExit('require-report.sh', handbackPayload(hookSandbox, `${word} -> ${report}\nFiles: None`), ALLOW, `${word} absolute`);
-		assertExit('require-report.sh', handbackPayload(hookSandbox, `${word} -> ${join('.agent-runs', basename(report))}`), ALLOW, `${word} relative`);
+		assertExit('require-report.ts', handbackPayload(hookSandbox, `${word} -> ${report}\nFiles: None`), ALLOW, `${word} absolute`);
+		assertExit('require-report.ts', handbackPayload(hookSandbox, `${word} -> ${join('.agent-runs', basename(report))}`), ALLOW, `${word} relative`);
 	}
 });
 
 test('require-report lets through a payload of another tool and a malformed input', () => {
 	const missing = join(hookSandbox, '.agent-runs', `missing-${randomUUID()}.md`);
 
-	assertExit('require-report.sh', handbackPayload(hookSandbox, `done -> ${missing}`, { tool_name: 'Write' }), ALLOW, 'other tool');
-	assertExit('require-report.sh', handbackPayload(hookSandbox, 'Status: done', { tool_name: 'Bash' }), ALLOW, 'other tool, pasted report');
+	assertExit('require-report.ts', handbackPayload(hookSandbox, `done -> ${missing}`, { tool_name: 'Write' }), ALLOW, 'other tool');
+	assertExit('require-report.ts', handbackPayload(hookSandbox, 'Status: done', { tool_name: 'Bash' }), ALLOW, 'other tool, pasted report');
 
 	for (const input of ['not json', '{"tool_name":', '']) {
-		const result = spawnSync('bash', [join(hooksDir, 'require-report.sh')], { input, encoding: 'utf8', env: process.env });
+		const result = spawnSync(process.execPath, [join(hooksDir, 'require-report.ts')], { input, encoding: 'utf8', env: process.env });
 		assert.equal(result.status, ALLOW, `malformed input ${JSON.stringify(input)}`);
 	}
 });
@@ -6637,7 +6207,7 @@ function requireEndProject({ metrics = REQUIRE_END_OPEN, transcript = REQUIRE_EN
 }
 
 function runRequireEnd(project, extra = {}) {
-	return runHook('require-end.sh', {
+	return runHook('require-end.ts', {
 		hook_event_name: 'Stop',
 		cwd: project.root,
 		transcript_path: project.transcriptPath,
@@ -6681,7 +6251,7 @@ test('require-end blocks when stop_hook_active is absent', () => {
 	withRequireEndProject({}, (project) => {
 		const payload = { hook_event_name: 'Stop', cwd: project.root, transcript_path: project.transcriptPath };
 
-		assert.equal(runHook('require-end.sh', payload).code, 2);
+		assert.equal(runHook('require-end.ts', payload).code, 2);
 	});
 });
 
@@ -6965,35 +6535,11 @@ test('require-end resolves the root from the git top-level when the payload has 
 	withRequireEndProject({}, (project) => {
 		const sub = initRequireEndRepository(project);
 		const payload = JSON.stringify({ hook_event_name: 'Stop', transcript_path: project.transcriptPath, stop_hook_active: false });
-		const result = spawnSync('bash', [join(hooksDir, 'require-end.sh')], { input: payload, encoding: 'utf8', cwd: sub });
+		const result = spawnSync(process.execPath, [join(hooksDir, 'require-end.ts')], { input: payload, encoding: 'utf8', cwd: sub });
 
 		assert.equal(result.status, 2);
 		assert.match(result.stderr, /\bred\b/);
 	});
-});
-
-test('require-end lets the stop through when jq is missing', () => {
-	const directory = pathWithout(['jq']);
-	try {
-		withRequireEndProject({}, (project) => {
-			const payload = JSON.stringify({
-				hook_event_name: 'Stop',
-				cwd: project.root,
-				transcript_path: project.transcriptPath,
-				stop_hook_active: false,
-			});
-			const result = spawnSync(join(directory, 'bash'), [join(hooksDir, 'require-end.sh')], {
-				input: payload,
-				encoding: 'utf8',
-				env: { PATH: directory },
-			});
-
-			assert.equal(result.status, 0);
-			assert.equal(result.stderr, '');
-		});
-	} finally {
-		rmSync(directory, { recursive: true, force: true });
-	}
 });
 
 const STOP_HOOKS_LINE = /^global_stop_hooks:.*\n/m;
@@ -7008,7 +6554,7 @@ test('the claude build throws when global_stop_hooks names a hook with no script
 
 		assert.throws(
 			() => buildClaudeManifest(root),
-			(error) => /lists stop hook "no-such-hook"/.test(error.message) && /\.agent-factory\/core\/hooks\/no-such-hook\.sh/.test(error.message),
+			(error) => /lists stop hook "no-such-hook"/.test(error.message) && /\.agent-factory\/bin\/hooks\/no-such-hook\.mjs/.test(error.message),
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -7039,7 +6585,7 @@ test('require-report refuses a hand-back whose launch record holds no reply, fro
 	const { root, subfolder, report } = launchedProject(['launch cycle 1']);
 	try {
 		for (const cwd of [root, subfolder]) {
-			const { code, stderr } = runHook('require-report.sh', handbackPayload(cwd, `done -> ${report}`));
+			const { code, stderr } = runHook('require-report.ts', handbackPayload(cwd, `done -> ${report}`));
 
 			assert.equal(code, BLOCK, `${cwd}: ${stderr}`);
 			assert.match(stderr, /holds no `reply /, cwd);
@@ -7054,7 +6600,7 @@ test('require-report accepts a hand-back with its recorded reply or with no laun
 		const { root, subfolder, report } = launchedProject(lines);
 		try {
 			for (const cwd of [root, subfolder]) {
-				const { code, stderr } = runHook('require-report.sh', handbackPayload(cwd, `done -> ${report}`));
+				const { code, stderr } = runHook('require-report.ts', handbackPayload(cwd, `done -> ${report}`));
 
 				assert.equal(code, ALLOW, `${cwd}: ${stderr}`);
 			}
@@ -7079,7 +6625,7 @@ test('block-source-writes should allow the entry heredoc of each kind when its t
 	for (const kind of ['decision', 'followup', 'doubt']) {
 		for (const quote of ["'", '"']) {
 			const command = `${ENTRY_COMMAND} ${kind} <<${quote}EOF${quote}\n${ENTRY_TEXT}\nEOF`;
-			assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), ALLOW, `${kind} ${quote}`);
+			assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), ALLOW, `${kind} ${quote}`);
 		}
 	}
 });
@@ -7092,6 +6638,6 @@ test('block-source-writes should block every other shape of the entry heredoc', 
 		['an earlier line equal to the word', `${ENTRY_COMMAND} followup <<'EOF'\nEOF\necho x > services/a.ts\nEOF`],
 		['a redirection on the first line', `${ENTRY_COMMAND} followup > services/a.ts <<'EOF'\n${ENTRY_TEXT}\nEOF`],
 	]) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.sh orchestrator', bash(command), BLOCK, label);
+		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, label);
 	}
 });

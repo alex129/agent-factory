@@ -11,11 +11,11 @@ hooks:
     - matcher: "Bash|Write|Edit|MultiEdit|NotebookEdit"
       hooks:
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-source-writes.sh"
+          command: "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/block-source-writes.mjs\""
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/block-non-progress-writes.sh"
+          command: "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/block-non-progress-writes.mjs\""
         - type: command
-          command: "$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/require-verify-wrapper.sh"
+          command: "node \"$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/require-verify-wrapper.mjs\""
 ---
 
 # Verify-Runner

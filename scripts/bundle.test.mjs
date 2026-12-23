@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -9,6 +9,22 @@ import { createPackageCopy, createTempDir, disposeFixtureProjects, PACKAGE_DIR }
 after(disposeFixtureProjects);
 
 const ENTRY_POINTS = ['ctx.mjs', 'run-metrics.mjs'];
+const HOOK_ENTRY_POINTS = [
+	'block-convention-writes',
+	'block-non-progress-writes',
+	'block-source-writes',
+	'block-test-writes',
+	'block-unscoped-runs',
+	'block-verification',
+	'codex-dispatch',
+	'danger-guard',
+	'record-agent-session',
+	'require-end',
+	'require-report',
+	'require-run-record',
+	'require-verify-wrapper',
+	'start-otel-receiver',
+];
 const MISSING_DEPENDENCY = /ERR_MODULE_NOT_FOUND|Cannot find (package|module)/;
 
 describe('bundleEntryPoints', () => {
@@ -21,6 +37,15 @@ describe('bundleEntryPoints', () => {
 	test('should write each entry point as a file of the output directory', async () => {
 		const outDir = bundle();
 		for (const entry of ENTRY_POINTS) assert.ok(existsSync(join(outDir, entry)), `${entry} was not bundled`);
+	});
+
+	test('should write each core hook and the licence of its libraries under hooks/', () => {
+		const outDir = bundle();
+		assert.deepEqual(readdirSync(join(outDir, 'hooks')).sort(), [...HOOK_ENTRY_POINTS.map((hook) => `${hook}.mjs`), 'LICENSE.rsc-harness'].sort());
+		assert.equal(
+			readFileSync(join(outDir, 'hooks', 'LICENSE.rsc-harness'), 'utf8'),
+			readFileSync(join(PACKAGE_DIR, 'hooks', 'lib', 'LICENSE.rsc-harness'), 'utf8'),
+		);
 	});
 
 	test('should inline yaml so no bundled entry point imports it', async () => {

@@ -44,10 +44,10 @@ const assistantLine = (...content) => JSON.stringify({ type: 'assistant', messag
 const textBlock = (text) => ({ type: 'text', text });
 const userLine = (text) => JSON.stringify({ type: 'user', message: { role: 'user', content: text } });
 
-const REQUIRE_END_HOOK = resolve(dirname(fileURLToPath(import.meta.url)), '../hooks/require-end.sh');
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BUNDLE_DIR = tempDir('eval-stop-bundle-');
 bundleEntryPoints({ coreDir: PACKAGE_DIR, outDir: BUNDLE_DIR });
+const REQUIRE_END_HOOK = join(BUNDLE_DIR, 'hooks', 'require-end.mjs');
 const RUN_STATE_SCRIPT = join(BUNDLE_DIR, 'run-state.mjs');
 const FINISHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'round 1 first end 2026-01-01T00:05:00Z', 'end approved'];
 const MISMATCHED = ['plan start 2026-01-01T00:00:00Z', 'plan end 2026-01-01T00:01:00Z', 'implement start 2026-01-01T00:02:00Z', 'end approved'];
@@ -76,7 +76,7 @@ function createSession({ metrics = FINISHED, runMetrics = STUB_RUN_METRICS, tran
 		git(repo, 'commit', '-q', '-m', 'feat(x): work — green 1 (EVAL-1)');
 	}
 	if (metrics !== null) write(repo, '.agent-runs/metrics_none.md', `${metrics.join('\n')}\n`);
-	write(repo, '.agent-factory/core/hooks/require-end.sh', readFileSync(REQUIRE_END_HOOK, 'utf8'));
+	write(repo, '.agent-factory/bin/hooks/require-end.mjs', readFileSync(REQUIRE_END_HOOK, 'utf8'));
 	write(repo, '.agent-factory/bin/run-state.mjs', readFileSync(RUN_STATE_SCRIPT, 'utf8'));
 	if (runMetrics !== null) write(repo, '.agent-factory/bin/run-metrics.mjs', runMetrics);
 	const lines = transcript ?? [userLine('start'), assistantLine(textBlock('All done'))];

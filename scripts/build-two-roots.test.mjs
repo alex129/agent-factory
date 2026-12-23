@@ -180,7 +180,10 @@ describe('build with the binding hooks section', () => {
 	test('should emit a core hook under the core hook path in the Claude settings', async () => {
 		const root = await buildWithHooks(HOOKS_YAML);
 		const settings = readText(root, '.claude/settings.json');
-		assert.ok(settings.includes('$CLAUDE_PROJECT_DIR/.agent-factory/core/hooks/danger-guard.sh'), settings);
+		const commands = Object.values(JSON.parse(settings).hooks).flatMap((entries) =>
+			entries.flatMap((entry) => entry.hooks.map((hook) => hook.command)),
+		);
+		assert.ok(commands.includes('node "$CLAUDE_PROJECT_DIR/.agent-factory/bin/hooks/danger-guard.mjs"'), settings);
 	});
 
 	test('should emit a per-role project hook in the frontmatter of that role', async () => {
@@ -190,10 +193,11 @@ describe('build with the binding hooks section', () => {
 
 	test('should dispatch a project global hook from the project hooks and core hooks from the core path in the Codex dispatch', async () => {
 		const root = await buildWithHooks(HOOKS_YAML);
-		const dispatch = readText(root, '.codex/hooks/dispatch.sh');
-		assert.ok(dispatch.includes('probe-global.sh'), 'dispatch runs the project global hook');
-		assert.ok(dispatch.includes('harness/hooks'), 'dispatch resolves project hooks under harness/hooks');
-		assert.ok(dispatch.includes('.agent-factory/core/hooks'), 'dispatch resolves core hooks under .agent-factory/core/hooks');
+		const dispatch = JSON.parse(readText(root, '.codex/hooks/dispatch.json'));
+		assert.deepEqual(dispatch.project_global, ['probe-global']);
+		assert.deepEqual(dispatch.global, ['danger-guard']);
+		const commands = readText(root, '.codex/hooks.json');
+		assert.ok(commands.includes('/.agent-factory/bin/hooks/codex-dispatch.mjs'), commands);
 	});
 
 	test('should fail the build when the hooks section has an unknown key', async () => {

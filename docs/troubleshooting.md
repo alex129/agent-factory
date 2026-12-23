@@ -5,7 +5,7 @@
 | Message | Cause | Fix |
 |---|---|---|
 | `harness:check found drift between harness/ source and generated files: - differs: <file>` | A generated file was edited by hand, or a source changed without a build | Move the change to its source (see the README's [Source vs generated](../README.md#source-vs-generated)), run `node .agent-factory/bin/build.mjs` and commit the regenerated files |
-| `harness:check found .agent-factory/core/ out of step with .agent-factory/core.sha256` | A file under `.agent-factory/core/` was edited, added or removed | Re-run `npx github:alex129/agent-factory update <tag>` with the installed tag; to change the core, contribute to this repository |
+| `harness:check found .agent-factory/ out of step with .agent-factory/core.sha256` | A file under `.agent-factory/core/` or `.agent-factory/bin/` was edited, added or removed | Re-run `npx github:alex129/agent-factory update <tag>` with the installed tag; to change the core, contribute to this repository |
 | `harness/project.yaml: <key> is missing` | A required binding key is absent | Add it; see [Configuration](configuration.md) |
 | `harness/project.yaml: <key> is not a known key` | A typo or an unknown key inside `tests` or an `environments[]` item, which are strict. A renamed or removed key names its replacement (`scoped_checks` is renamed to `checks`; `ui.evidence`, `tests.red` and `tests.close` are removed in favour of `tests.kinds`) | Fix or remove the key, or use the replacement the message names. The validator lists every problem at once, one per line |
 | `harness/project.yaml: <key> must be <type>` | A value of the wrong type | Use the type the [Configuration](configuration.md) tables give |
@@ -23,7 +23,8 @@
 
 | Message | Meaning |
 |---|---|
-| `Blocked: jq is not available…` / `node is not available…` | The hook needs that tool to inspect the call and refuses it rather than guess. Install it |
+| `Blocked: <hook> could not inspect the call: …` | The hook crashed or read a payload it could not parse and refuses the call rather than guess |
+| A hook error with exit code 127, and the call goes through | `node` is not on the provider's `PATH`, so no core hook can run and none blocks. Install it or fix the `PATH` |
 | `Blocked: this agent must not write to source directories. Delegate to developer.` | `block-source-writes`: an orchestrator or read-only role tried to write a code root (the orchestrator's fence applies only to the orchestrator's own calls, not to its sub-agents) |
 | `Blocked: this role may write only under .agent-runs/` | `block-non-progress-writes` |
 | `Blocked: verification commands belong to the verify-runner, not this agent.` | `block-verification` |
