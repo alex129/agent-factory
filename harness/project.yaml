@@ -40,6 +40,8 @@ environments:
       - pnpm-workspace.yaml
       - roles.yaml
       - .releaserc.json
+      - biome.json
+      - tsconfig.json
     docs:
       path: docs/
       read_in_full:
@@ -163,6 +165,7 @@ ci:
     - package.json
   lint_config:
     - biome.json
+    - tsconfig.json
 
 conventions:
   - |-
