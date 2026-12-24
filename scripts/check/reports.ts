@@ -44,15 +44,17 @@ export function checkSkillDescriptions(repoRoot: string, layout: CoreLayout, out
 
 export function checkGenericText(repoRoot: string, layout: CoreLayout, output: Output) {
 	const problems = findGenericTextProblems(repoRoot, loadProjectBinding(repoRoot));
-	const heading = `harness:check found project terms in generic text under ${layout.roles}/, the process skills and ${layout.providers}/, or toolchain terms under ${layout.roles}/:`;
+	const heading = `harness:check found project terms in generic text under ${layout.roles}/, the process skills and ${layout.providers}/, or toolchain terms under ${layout.roles}/, or the test kind term in any of them:`;
 
 	if (reportProblems(problems, heading, output)) {
-		output.error('Name each value with a `{{project:<key>}}` token resolved from harness/project.yaml.');
+		output.error(
+			"Name each project or toolchain value with a `{{project:<key>}}` token resolved from harness/project.yaml, and replace the test kind term with the project's test kinds (the `test-kinds` table).",
+		);
 		return false;
 	}
 
 	output.log(
-		`harness:check ok -> no generic text under ${layout.roles}/, the process skills or ${layout.providers}/ names a project term, and none under ${layout.roles}/ names a toolchain term`,
+		`harness:check ok -> no generic text under ${layout.roles}/, the process skills or ${layout.providers}/ names a project term, and none under ${layout.roles}/ names a toolchain term, and none of them names a test kind term`,
 	);
 	return true;
 }

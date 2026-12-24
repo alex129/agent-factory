@@ -239,7 +239,7 @@ var BINDING_RELATIVE_PATH = ".agent-factory/binding.json";
 var bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or unreadable, so this hook cannot read the project binding; run \`pnpm harness:build\` to generate it.`;
 function assertBindingShape(binding) {
   const { environments, tests, ci } = binding ?? {};
-  const valid = Array.isArray(environments) && Array.isArray(tests?.unit?.files) && typeof tests?.unit?.run_file === "string" && Array.isArray(tests?.kinds) && typeof tests?.verification?.package_typecheck === "string" && typeof ci?.lint_files === "string" && typeof ci?.format_files === "string";
+  const valid = Array.isArray(environments) && Array.isArray(tests?.kinds) && typeof tests?.verification?.package_typecheck === "string" && typeof ci?.lint_files === "string" && typeof ci?.format_files === "string";
   if (!valid) throw new Error(`${BINDING_RELATIVE_PATH} does not have the expected shape`);
 }
 function loadAgentFactoryBinding(root) {

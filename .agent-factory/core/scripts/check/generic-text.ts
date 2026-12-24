@@ -7,6 +7,7 @@ import { type CoreLayout, coreLayout, PATH_SEPARATOR } from './core-layout.ts';
 import { projectTermsOf, toolchainTermsOf } from './generic-terms.ts';
 
 const YAML_EXTENSION = '.yaml';
+const ASSUMED_TEST_KINDS = 'integration/e2e';
 
 function markdownFilesUnder(repoRoot: string, relativeDir: string) {
 	return markdownFilesIn(path.join(repoRoot, relativeDir)).map((entry) => path.posix.join(relativeDir, entry.path));
@@ -59,8 +60,10 @@ export function findGenericTextProblems(repoRoot: string, binding: ProjectBindin
 	const layout = coreLayout(repoRoot);
 	const projectMatchers = projectTermsOf(binding).map((term) => ({ kind: 'project', term, matches: termMatcher(term, binding.product.name) }));
 	const toolchainMatchers = toolchainTermsOf(binding).map((term) => ({ kind: 'toolchain', term, matches: wholeWordMatcher(term) }));
+	const testKindMatchers = [{ kind: 'test kind', term: ASSUMED_TEST_KINDS, matches: wholeWordMatcher(ASSUMED_TEST_KINDS) }];
+	const sharedMatchers = [...projectMatchers, ...testKindMatchers];
 	return genericTextFiles(repoRoot, layout).flatMap((file) => {
-		const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...projectMatchers, ...toolchainMatchers] : projectMatchers;
+		const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...sharedMatchers, ...toolchainMatchers] : sharedMatchers;
 		return termProblems(repoRoot, file, matchers);
 	});
 }

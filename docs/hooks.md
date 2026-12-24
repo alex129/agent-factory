@@ -67,7 +67,7 @@ Test, type-check and lint commands (`pnpm test`, `tsc`, `vitest`, `jest`, `playw
 
 ### `block-unscoped-runs <role>`
 
-For the developer, the same verification commands are allowed only in the scoped shapes the binding defines (one unit test file with `tests.unit.run_file`, one evidence title on one evidence file). Unscoped runs, directories or globs, extra flags, package selectors, the root type-check, package test scripts and integration or e2e suites are refused: scoped checks are feedback, and the block-level verification is the orchestrator's.
+For the developer, the same verification commands are allowed only in the scoped shapes the binding defines (one unit test file of an environment with the `run_file` of its `unit` entry, one evidence title on one evidence file). Unscoped runs, directories or globs, extra flags, package selectors, the root type-check, package test scripts and the suites of the test kinds are refused: scoped checks are feedback, and the block-level verification is the orchestrator's.
 
 ### `block-test-writes`
 

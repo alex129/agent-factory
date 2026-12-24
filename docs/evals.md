@@ -74,7 +74,7 @@ Process checks, from the run's metrics file and git log:
 | P2 | The run ended the expected way (`approved` unless the case says otherwise, e.g. `needs-decision`) |
 | P4 | At least one review round ran |
 | P5 | The red tests failed at each red commit the metrics record (`batch red <sha>` lines) and pass at the end (skipped when the case exempts the red phase) |
-| P7 | Every `test_commands` entry of the fixture passes at the end |
+| P7 | Every distinct gate command of the fixture's environments passes at the end; a fixture with none fails |
 
 Each rep ends in one of three states: `complete` (the `end` line of `metrics_none.md` exists), `incomplete` (commits pushed but no `end` line: its code is graded, but it never passes and stays out of the efficiency pillars) or `timeout` (the branch is missing or holds no commit after the eval base; it fails every check of its case). A rep passes only when it is `complete` and every grader passes; a case passes when all its reps pass. Quality is graded per check (each grader, trap and process check is a check, with partial credit). The hidden-test counts (passed/total tests of `hidden-tests`) are shown in the summary only; no pillar uses them. Per case, the summary lists the state of each rep and reports the result of each check, the failed process checks, the timed-out reps and the medians of tokens, time and review rounds.
 

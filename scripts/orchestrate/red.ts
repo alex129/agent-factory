@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { HARNESS_ENVIRONMENT_ID } from '../project-binding.ts';
+import { HARNESS_ENVIRONMENT_ID, unitTestOf } from '../project-binding.ts';
 import { hasAcceptedCycle } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { commitPaths, subject, withMutex } from './commits.ts';
@@ -38,11 +38,17 @@ function openEntry(run: Run, plan: Plan, env: string): Entry {
 	return entry;
 }
 
+function unitGlobs(run: Run, env: string) {
+	if (env === HARNESS_ENVIRONMENT_ID) return [HARNESS_TESTS];
+	const declared = run.binding.environments.find(({ id }) => id === env);
+	return (declared && unitTestOf(declared)?.files) ?? [];
+}
+
 function checkPaths(run: Run, env: string, paths: string[], tests: string[]) {
 	const owner = environment(run, env);
 	const outside = paths.filter((path) => path.startsWith('..') || !inPaths(owner, path));
 	if (outside.length > 0) throw new Refusal(`outside the paths of ${env}: ${outside.join(', ')}`);
-	const globs = [...run.binding.tests.unit.files, ...(env === HARNESS_ENVIRONMENT_ID ? [HARNESS_TESTS] : [])];
+	const globs = unitGlobs(run, env);
 	const wrong = tests.filter((path) => !globs.some((glob) => posix.matchesGlob(path, glob)));
 	if (wrong.length > 0) throw new Refusal(`${wrong.join(', ')}: no unit test file of the binding (${globs.join(', ')})`);
 }

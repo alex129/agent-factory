@@ -8,6 +8,8 @@ export type Schema = {
 	strict?: boolean;
 	optional?: boolean;
 	nonEmpty?: boolean;
+	uniqueIds?: boolean;
+	variant?: (value: Record<string, unknown>) => Record<string, Schema>;
 };
 
 export const STRING: Schema = { type: 'string' };

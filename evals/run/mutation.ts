@@ -4,6 +4,7 @@ import { readJsonFile } from './files.ts';
 import { git, MAX_BUFFER } from './git.ts';
 import { mutationRecord } from './mutation-report.ts';
 import type { Binding, CaseSpec, Mutate, MutationReport, MutationResult } from './types.ts';
+import { unitGlobs } from './red-commits.ts';
 
 const STRYKER_VERSION = '10.2.0';
 
@@ -65,7 +66,7 @@ export function gradeMutation({ workdir, initial, final, spec, binding, mutate }
 		initial,
 		final,
 		allowedPaths: spec.allowedPaths,
-		unitTestGlobs: binding?.tests?.unit?.files ?? [],
+		unitTestGlobs: unitGlobs(binding),
 	});
 	if (ranges.length === 0) return { score: null, killed: 0, total: 0, survivors: [] };
 	try {

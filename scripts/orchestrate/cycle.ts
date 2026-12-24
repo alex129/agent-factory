@@ -1,3 +1,4 @@
+import { testKinds } from '../project-binding.ts';
 import { RUNS } from '../run-state/record.ts';
 import { template } from './blocks.ts';
 import { acceptDeveloper, developers } from './developers.ts';
@@ -32,7 +33,7 @@ function closeTasks(env: EnvPlan, needsClose: boolean): string[] {
 }
 
 function needsClose({ run, env }: Cycle): boolean {
-	return (env.close ?? []).length > 0 || (run.binding.tests.kinds ?? []).some((kind) => kind.environment === env.env);
+	return (env.close ?? []).length > 0 || testKinds(run.binding).some((kind) => kind.environment === env.env);
 }
 
 function startOf({ run, env }: Cycle, { previous, owed }: SlotText) {

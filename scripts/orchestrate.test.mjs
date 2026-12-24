@@ -1142,6 +1142,21 @@ function installHook(run, body) {
 const committedIn = (run) => git(run.root, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort();
 
 describe('red', () => {
+	test('should refuse a red file that only the unit globs of another environment match', () => {
+		const ownGlobs = (binding) => {
+			const kind = (files) => [{ id: 'unit', files: [files], run_file: 'pnpm vitest run <file>' }];
+			binding.environments.find((entry) => entry.id === 'backend').tests = kind('apps/api/src/**/*.spec.ts');
+			binding.environments.find((entry) => entry.id === 'web').tests = kind('apps/*/src/**/*.test.ts');
+		};
+		const run = redRun({ binding: ownGlobs });
+
+		const result = red(run, ...RED_ARGS);
+
+		assert.equal(result.code, 1, result.stdout);
+		assert.match(result.stderr, /no unit test file of the binding \(apps\/api\/src\/\*\*\/\*\.spec\.ts\)/);
+		assert.equal(existsSync(join(run.root, LOCK)), false);
+	});
+
 	test('should refuse the red commit when the cycle of the only entry is already accepted', () => {
 		const run = redRun();
 		const accepted = runState(['accept:cycle'], { cwd: run.root, now: NOW });
@@ -1355,8 +1370,9 @@ describe('red after a rejected commit', () => {
 
 describe('an environment whose path is the repository root', () => {
 	const rooted = (binding) => {
-		binding.environments.find((entry) => entry.id === 'backend').paths = ['./'];
-		binding.tests.unit.files.push('src/**/*.test.ts');
+		const backend = binding.environments.find((entry) => entry.id === 'backend');
+		backend.paths = ['./'];
+		backend.tests = [{ id: 'unit', files: ['apps/api/src/**/*.test.ts', 'src/**/*.test.ts'], run: 'pnpm test', run_file: 'pnpm vitest run <file>' }];
 	};
 
 	test('should make the red commit when the paths lie anywhere in the repository', () => {
@@ -1500,18 +1516,22 @@ describe('owed items of a developer report', () => {
 	});
 });
 
+const onlyUnitKinds = (binding) => {
+	for (const entry of binding.environments) entry.tests = [entry.tests].flat().filter((kind) => kind?.id === 'unit');
+};
+
 const integration = (binding) => {
-	binding.tests.kinds = [
-		{
+	onlyUnitKinds(binding);
+	binding.environments
+		.find((entry) => entry.id === 'backend')
+		.tests.push({
 			id: 'integration',
-			environment: 'backend',
 			files: ['apps/api/integration/**/*.test.ts'],
 			skill: 'api-handlers',
-			run: 'pnpm vitest run <file>',
+			run_file: 'pnpm vitest run <file>',
 			captures: false,
 			in_session: false,
-		},
-	];
+		});
 };
 
 describe('a final run of a fix round', () => {
@@ -2239,10 +2259,10 @@ describe('next: a change requested after approval', () => {
 });
 
 describe('next: the final run line of the result file', () => {
-	const SKIPPED = /^Final run: skipped — no integration\/e2e files changed or impacted$/m;
-	const noKinds = (binding) => {
-		binding.tests.kinds = [];
-	};
+	const NO_KIND = /^Final run: skipped — no test kind declared$/m;
+	const UNAFFECTED = /^Final run: skipped — no test kind affected$/m;
+	const SKIPPED = /^Final run: skipped — /m;
+	const noKinds = onlyUnitKinds;
 
 	function relaunched(run, launch, turn) {
 		submit(run, launch, 'Status: done\n\n## Delivery\n');
@@ -2263,7 +2283,7 @@ describe('next: the final run line of the result file', () => {
 	test('should record the final run as skipped when the deliverer is first launched with no file to run', () => {
 		const { run } = delivering(reviewed([], { binding: noKinds }));
 
-		assert.match(read(run.root, RESULT_FILE), SKIPPED);
+		assert.match(read(run.root, RESULT_FILE), NO_KIND);
 	});
 
 	test('should record the final run as skipped when the deliverer of a block with no file to run is relaunched', () => {
@@ -2274,8 +2294,8 @@ describe('next: the final run line of the result file', () => {
 		relaunched(run, second, 2);
 		const afterThird = read(run.root, RESULT_FILE);
 
-		assert.match(afterSecond, SKIPPED);
-		assert.match(afterThird, SKIPPED);
+		assert.match(afterSecond, NO_KIND);
+		assert.match(afterThird, NO_KIND);
 	});
 
 	test('should record the final run as running when the deliverer is first launched with files to run', () => {
@@ -2309,15 +2329,15 @@ describe('next: the final run line of the result file', () => {
 
 		const result = okNext(run);
 
-		assert.match(before, SKIPPED);
-		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
-		assert.doesNotMatch(read(run.root, RESULT_FILE), SKIPPED);
+		assert.match(before, UNAFFECTED);
+		assert.deepEqual(launchNamesOf(result), ['deliver-r2', 'final1']);
+		assert.match(read(run.root, RESULT_FILE), /^Final run: running — \.agent-runs\/verify_none_final1\.md$/m);
 	});
 
 	test('should keep the skipped final run in the result file when the delivery is done with no answer', () => {
 		const { run } = delivered('done', { binding: noKinds });
 
-		assert.match(read(run.root, RESULT_FILE), SKIPPED);
+		assert.match(read(run.root, RESULT_FILE), NO_KIND);
 	});
 
 	test('should keep the running final run in the result file when the delivery is done with no answer', () => {

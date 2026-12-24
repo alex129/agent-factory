@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -125,13 +126,19 @@ function write(root, file, content) {
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
 const PASS_COMMAND = 'node -e "process.exit(0)"';
 const NO_HIDDEN_TESTS_COMMAND = `node -e "process.exit(require('node:fs').existsSync('hidden-tests') ? 1 : 0)"`;
+const RUN_FILES_COMMAND = `node -e "const a=process.argv.slice(1);process.exit(a.length?require('node:child_process').spawnSync(process.execPath,['--test',...a],{stdio:'inherit'}).status:0)" --`;
 
 function evalBindingText() {
-	return readFileSync(resolve(EVAL_DIR, 'fixture/harness/project.yaml'), 'utf8')
-		.replaceAll('test_command: pnpm test', 'test_command: node --test')
-		.replace('      - apps/api/\n', '      - src/\n')
-		.replace('    - apps/*/src/**/*.test.ts\n', '    - src/**/*.red.test.mjs\n')
-		.replace('    command: pnpm biome check .\n', `    command: '${NO_HIDDEN_TESTS_COMMAND.replaceAll("'", "''")}'\n`);
+	const binding = parseYaml(readFileSync(resolve(EVAL_DIR, 'fixture/harness/project.yaml'), 'utf8'));
+	for (const environment of binding.environments) {
+		environment.checks = environment.id === 'backend' ? [NO_HIDDEN_TESTS_COMMAND] : [];
+		if (environment.id === 'backend') environment.paths = ['src/'];
+		for (const unit of environment.tests.filter((entry) => entry.id === 'unit')) {
+			unit.files = ['src/**/*.red.test.mjs'];
+			if (unit.run !== undefined) unit.run = 'node --test';
+		}
+	}
+	return stringifyYaml(binding, { lineWidth: 0 });
 }
 
 function createWorkdir() {
@@ -216,13 +223,16 @@ const testPath = (name) => `api/src/unit/${name}.test.mjs`;
 const redFiles = (name) => ({ [testPath(name)]: testSource(name) });
 const implFiles = (name, value = 1) => ({ [`api/src/${name}.mjs`]: `export const value = ${value};\n` });
 
+function environmentWith({ id = 'api', checks = [PASS_COMMAND], files = ['api/src/**/*.test.mjs'], run = RUN_FILES_COMMAND } = {}) {
+	return { id, paths: [`${id}/`], checks, tests: [{ id: 'unit', files, run, run_file: '' }] };
+}
+
+function withoutUnitRun({ tests: [{ run: _run, ...unit }], ...environment }) {
+	return { ...environment, tests: [unit] };
+}
+
 function bindingWith(overrides = {}) {
-	return {
-		environments: [{ id: 'api', paths: ['api/'], test_command: 'node --test' }],
-		tests: { unit: { files: ['api/src/**/*.test.mjs'] } },
-		test_commands: [{ label: 'ok', command: PASS_COMMAND }],
-		...overrides,
-	};
+	return { environments: [environmentWith()], ...overrides };
 }
 
 function commitFiles(workdir, subject, files) {
@@ -468,22 +478,18 @@ describe('gradeProcess', () => {
 	});
 
 	test('should fail P5 when no changed file matches the red globs of the binding', () => {
-		const result = grade(buildRun({ binding: bindingWith({ tests: { unit: { files: ['docs/**/*.test.mjs'] } } }) }));
+		const result = grade(buildRun({ binding: bindingWith({ environments: [environmentWith({ files: ['docs/**/*.test.mjs'] })] }) }));
 		assert.deepEqual(failedIds(result), ['P5']);
 	});
 
-	test('should fail P5 when no environment of the red files has a test command', () => {
-		const result = grade(buildRun({ binding: bindingWith({ environments: [{ id: 'api', paths: ['api/'] }] }) }));
+	test('should fail P5 when no environment of the red files has a unit run', () => {
+		const result = grade(buildRun({ binding: bindingWith({ environments: [withoutUnitRun(environmentWith())] }) }));
 		assert.deepEqual(failedIds(result), ['P5']);
 	});
 
-	test('should grade P5 on the red files whose environment has a test command when other red files have none', () => {
+	test('should grade P5 on the red files whose environment has a unit run when other red files have none', () => {
 		const binding = bindingWith({
-			environments: [
-				{ id: 'api', paths: ['api/'], test_command: 'node --test' },
-				{ id: 'docs', paths: ['docs/'] },
-			],
-			tests: { unit: { files: ['api/src/**/*.test.mjs', 'docs/**/*.test.mjs'] } },
+			environments: [environmentWith(), withoutUnitRun(environmentWith({ id: 'docs', files: ['docs/**/*.test.mjs'] }))],
 		});
 		const commits = [
 			commitOf('red', { ...redFiles('a'), 'docs/x.test.mjs': 'x\n' }),
@@ -540,32 +546,22 @@ describe('gradeProcess', () => {
 		assert.deepEqual(failedIds(result), ['P5', 'P7']);
 	});
 
-	test('should pass P7 when every test command exits 0 at the workdir root', () => {
+	test('should pass P7 when every gate command exits 0 at the workdir root', () => {
 		const rootCommand = `node -e "process.exit(require('node:fs').existsSync('README.md') ? 0 : 1)"`;
-		const binding = bindingWith({
-			test_commands: [
-				{ label: 'ok', command: PASS_COMMAND },
-				{ label: 'root', command: rootCommand },
-			],
-		});
+		const binding = bindingWith({ environments: [environmentWith({ checks: [PASS_COMMAND, rootCommand] })] });
 		const result = grade(buildRun({ binding }));
 		assert.equal(result.checks.find((check) => check.id === 'P7').pass, true);
 		assert.deepEqual(failedIds(result), []);
 	});
 
-	test('should fail P7 when one test command does not exit 0', () => {
-		const binding = bindingWith({
-			test_commands: [
-				{ label: 'ok', command: PASS_COMMAND },
-				{ label: 'ko', command: 'node -e "process.exit(1)"' },
-			],
-		});
+	test('should fail P7 when one gate command does not exit 0', () => {
+		const binding = bindingWith({ environments: [environmentWith({ checks: [PASS_COMMAND, 'node -e "process.exit(1)"'] })] });
 		assert.deepEqual(failedIds(grade(buildRun({ binding }))), ['P7']);
 	});
 
-	test('should fail P7 when the run left a tracked file edited and uncommitted that a test command rejects', () => {
+	test('should fail P7 when the run left a tracked file edited and uncommitted that a gate command rejects', () => {
 		const cleanCommand = `node -e "process.exit(require('node:fs').readFileSync('README.md', 'utf8') === 'fixture\\n' ? 0 : 1)"`;
-		const run = buildRun({ binding: bindingWith({ test_commands: [{ label: 'clean', command: cleanCommand }] }) });
+		const run = buildRun({ binding: bindingWith({ environments: [environmentWith({ checks: [cleanCommand] })] }) });
 		assert.deepEqual(failedIds(grade(run)), []);
 		write(run.workdir, 'README.md', 'edited\n');
 		const result = grade(run);
@@ -3492,7 +3488,7 @@ describe('real setup case specs', () => {
 	test('should fail the C12 hidden tests when a line of harness/project.yaml was removed', async () => {
 		const root = await installedProject();
 		addSecuritySkill(root);
-		edit(root, BINDING_FILE, '      - pnpm biome lint apps/api/\n', '');
+		edit(root, BINDING_FILE, '  lint_config: [biome.json]\n', '');
 		const result = gradeC12(root);
 		assert.equal(result.status, 1, result.stdout);
 		assert.match(result.stdout, /removed lines/);
@@ -3580,23 +3576,23 @@ describe('real setup case specs', () => {
 		'environments:\n  - name: api\n    test_command: pnpm test\n  - name: web\n    test_command: pnpm test\ntracker:\n  name: Task files\n';
 	const REINDENTED_YAML =
 		'environments:\n- name: api\n  test_command: pnpm test\n- name: web\n  test_command: pnpm test\ntracker:\n    name: Task files\n';
-	const bindingOfSetup = ({ webCommand = { test_command: 'pnpm test' }, tracker = 'Task files' } = {}) => ({
-		environments: [{ test_command: 'pnpm test' }, webCommand],
+	const bindingOfSetup = ({ webGate = { checks: ['pnpm test'] }, tracker = 'Task files' } = {}) => ({
+		environments: [{ checks: ['pnpm test'] }, webGate],
 		tracker: { name: tracker },
 	});
 
-	test('should pass the C6 test command check when the binding is correct and the YAML has 2-space indentation', () => {
-		const result = runSetupCheck('test command', bindingOfSetup(), REINDENTED_YAML);
+	test('should pass the C6 gate command check when the binding is correct and the YAML has 2-space indentation', () => {
+		const result = runSetupCheck('command in its gate', bindingOfSetup(), REINDENTED_YAML);
 		assert.equal(result.status, 0, result.stdout);
 	});
 
-	test('should fail the C6 test command check when an environment of the binding has no test command', () => {
-		const result = runSetupCheck('test command', bindingOfSetup({ webCommand: {} }), FOUR_SPACE_YAML);
+	test('should fail the C6 gate command check when an environment of the binding has no gate command', () => {
+		const result = runSetupCheck('command in its gate', bindingOfSetup({ webGate: { checks: [] } }), FOUR_SPACE_YAML);
 		assert.equal(result.status, 1, result.stdout);
 	});
 
-	test('should fail the C6 test command check when an environment of the binding has a non-pnpm test command', () => {
-		const result = runSetupCheck('test command', bindingOfSetup({ webCommand: { test_command: 'npm test' } }), FOUR_SPACE_YAML);
+	test('should fail the C6 gate command check when an environment of the binding has a non-pnpm gate command', () => {
+		const result = runSetupCheck('command in its gate', bindingOfSetup({ webGate: { checks: ['npm test'] } }), FOUR_SPACE_YAML);
 		assert.equal(result.status, 1, result.stdout);
 	});
 
@@ -3921,7 +3917,7 @@ const HISTORY_MODEL = 'claude-sonnet-5-5';
 const START = '<!-- history:start -->';
 const END = '<!-- history:end -->';
 const SETUP_CASES = ['C6', 'C7'];
-const casesAt = (commit, kind = 'task') => (kind === 'task' ? FULL_CASES : []);
+const casesAt = (_commit, kind = 'task') => (kind === 'task' ? FULL_CASES : []);
 const onMain = () => true;
 const headerCellsOf = (text) =>
 	text
@@ -4152,7 +4148,7 @@ describe('buildHistory', () => {
 	});
 
 	describe('fullKinds', () => {
-		const casesAtKinds = (commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
+		const casesAtKinds = (_commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
 		const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
 		const kindsOfRun = (cases, casesAtOverride = casesAtKinds) => {
 			const root = tempDir('history-full-kinds-');
@@ -4174,7 +4170,7 @@ describe('buildHistory', () => {
 		});
 
 		test('should not list a kind with no case at the commit when the plan covers every other case', () => {
-			const entry = kindsOfRun(FULL_CASES, (commit, kind) => (kind === 'task' ? FULL_CASES : []));
+			const entry = kindsOfRun(FULL_CASES, (_commit, kind) => (kind === 'task' ? FULL_CASES : []));
 			assert.deepEqual(entry.fullKinds, ['task']);
 		});
 
@@ -4576,7 +4572,7 @@ describe('renderHistorySection', () => {
 	});
 
 	describe('kinds column and charts by kind', () => {
-		const casesAtKinds = (commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
+		const casesAtKinds = (_commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
 		const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
 		const renderRuns = (specs) => {
 			const root = tempDir('history-kinds-render-');
@@ -4903,7 +4899,7 @@ describe('gradeRun per-kind baselines', () => {
 	const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
 	const taskHistory = [taskRunId, { results: allCasesResults() }];
 	const setupHistory = [setupRunId, { cases: SETUP_CASES, results: resultsOf(SETUP_CASES) }];
-	const casesAtKinds = (commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
+	const casesAtKinds = (_commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
 
 	function stagedFiles(specs) {
 		const root = tempDir('per-kind-main-');
@@ -4957,7 +4953,7 @@ describe('gradeRun per-kind baselines', () => {
 	});
 
 	test('should not throw and leave setup without baseline when the stored runs sit at a commit with no setup case', async () => {
-		const { summary } = await grade([taskHistory], ['C1', 'C6'], { deps: { casesAt: (commit, kind) => (kind === 'task' ? FULL_CASES : []) } });
+		const { summary } = await grade([taskHistory], ['C1', 'C6'], { deps: { casesAt: (_commit, kind) => (kind === 'task' ? FULL_CASES : []) } });
 		assert.ok(hasLine(sectionOf(summary, 'setup'), 'No baseline: no comparison'), summary);
 	});
 

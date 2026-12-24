@@ -1,3 +1,4 @@
+import { gateCommands } from '../project-binding.ts';
 import { HARNESS_ENVIRONMENT_ID, harnessCommandWithoutTest } from '../project-binding.ts';
 import { hasVerifyAccept, RUNS, verificationMarks } from '../run-state/record.ts';
 import { halt, template } from './blocks.ts';
@@ -75,7 +76,7 @@ function harnessReplacement(run: Run, envs: string[]): string[] {
 	const { verification } = run.binding.tests;
 	const reduced = harnessCommandWithoutTest(verification);
 	const runElsewhere = run.binding.environments.some(
-		(environment) => envs.includes(environment.id) && environment.checks?.includes(verification.harness_test),
+		(environment) => envs.includes(environment.id) && gateCommands(environment).includes(verification.harness_test ?? ''),
 	);
 	return reduced !== undefined && runElsewhere ? [`Command replacement: run \`${reduced}\` instead of \`${verification.harness}\`.`] : [];
 }
@@ -87,7 +88,7 @@ function verificationLaunches(run: Run, envs: string[], number: number): Launch[
 			report: `${RUNS}/verify_none_run${number}_${id}.md`,
 			envs: [id],
 			extra: [
-				'Integration and e2e suites are not run by this runner.',
+				'The suites of the test kinds are not run by this runner.',
 				`Re-run: ${number > 1 ? 'yes' : 'no'}`,
 				...(id === HARNESS_ENVIRONMENT_ID ? harnessReplacement(run, envs) : []),
 			],

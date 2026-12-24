@@ -119,7 +119,7 @@ A defective row is a `Tests` finding citing the row and the test's `file:line`: 
 
 **Test smells**, judged against the testing rules of the digest: a collaborator mocked where the conventions require it real, hardcoded ids or data where object mothers and generated ids are required, a fixture built the way the testing conventions forbid, assertions on implementation detail, a missing edge case, `any` in mocks. Category `Smell`; a broken hard testing rule is CRITICAL.
 
-**Stability**, for each new or changed integration or e2e test file, against the developer's Test Stability Contract (`{{modes-dir}}/developer/stability.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
+**Stability**, for each new or changed test file of a test kind, against the developer's Test Stability Contract (`{{modes-dir}}/developer/stability.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
 
 - data the test reads or asserts on was created by this file with names that cannot collide across workers; no count, order or emptiness assertion over a shared listing;
 - created data removed in an after hook through the cleanup helpers; no cleanup or setup written as a test;

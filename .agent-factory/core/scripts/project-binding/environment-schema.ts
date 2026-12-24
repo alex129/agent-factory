@@ -1,4 +1,24 @@
-import { BOOLEAN, listOf, NUMBER, OBJECT, optional, RULE_APP_RANK, STRING, STRINGS, shape, strictShape } from './schema-types.ts';
+import { BOOLEAN, listOf, NUMBER, optional, RULE_APP_RANK, type Schema, STRING, STRINGS, shape, strictShape } from './schema-types.ts';
+import { UNIT_TEST_ID } from './test-declarations.ts';
+
+const UNIT_FIELDS = { id: STRING, files: STRINGS, run: optional(STRING), run_file: STRING, unit_projects: optional(STRINGS) };
+
+const KIND_FIELDS = {
+	id: STRING,
+	files: STRINGS,
+	skill: STRING,
+	run_file: STRING,
+	dir: optional(STRING),
+	before: optional(STRINGS),
+	checks: optional(STRINGS),
+	captures: BOOLEAN,
+	in_session: BOOLEAN,
+};
+
+const TEST_ENTRY_SCHEMA: Schema = {
+	...strictShape({ ...UNIT_FIELDS, ...KIND_FIELDS }),
+	variant: (entry) => (entry.id === UNIT_TEST_ID ? UNIT_FIELDS : KIND_FIELDS),
+};
 
 export const ENVIRONMENT_SCHEMA = strictShape({
 	id: STRING,
@@ -8,7 +28,6 @@ export const ENVIRONMENT_SCHEMA = strictShape({
 	paths: STRINGS,
 	docs: shape({ path: STRING, read_in_full: STRINGS, conventions: STRING }),
 	skills: listOf(shape({ topic: STRING, names: STRINGS })),
-	test_command: STRING,
 	checks: optional(STRINGS),
 	batch: shape({ green_batches: STRING, strategy: STRING, parallel: STRING }),
 	rules_app: RULE_APP_RANK,
@@ -16,7 +35,7 @@ export const ENVIRONMENT_SCHEMA = strictShape({
 	domain_design_paths: STRINGS,
 	domain_design_skills: STRINGS,
 	ui: optional(shape({ source: STRING })),
-	tests: OBJECT,
+	tests: { ...listOf(TEST_ENTRY_SCHEMA, 'id'), uniqueIds: true },
 });
 
 const VERIFICATION_SCHEMA = shape({
@@ -29,24 +48,9 @@ const VERIFICATION_SCHEMA = shape({
 	harness: optional(STRING),
 });
 
-const TEST_KIND_SCHEMA = shape({
-	id: STRING,
-	environment: STRING,
-	files: STRINGS,
-	skill: STRING,
-	run: STRING,
-	dir: optional(STRING),
-	before: optional(STRINGS),
-	checks: optional(STRINGS),
-	captures: BOOLEAN,
-	in_session: BOOLEAN,
-});
-
 export const TESTS_SCHEMA = strictShape({
-	unit: shape({ files: STRINGS, run_file: STRING }),
 	support: STRINGS,
 	ui_evidence_dir: STRING,
 	services_check: optional(STRING),
-	kinds: listOf(TEST_KIND_SCHEMA, 'id'),
 	verification: VERIFICATION_SCHEMA,
 });

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
+import { resolveBindingReferences } from '../scripts/project-binding.ts';
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE = join(CHECKOUT, 'evals', 'upgrade-fixture');
@@ -126,16 +127,41 @@ function assertSecondUpdateIsSilent(project, label) {
 	assert.equal(readFileSync(file, 'utf8'), before, `${label}: second update changed harness/project.yaml`);
 }
 
+const sorted = (commands) => [...new Set(commands)].sort();
+
+function gatesBefore(project) {
+	return resolveBindingReferences(readBinding(project)).environments.map(({ id, checks }) => [id, sorted(checks ?? [])]);
+}
+
+function assertConverted(project, gates, label) {
+	const written = JSON.parse(readFileSync(join(project, '.agent-factory', 'binding.json'), 'utf8'));
+	assert.deepEqual(
+		written.environments.map(({ id, checks }) => [id, sorted(checks ?? [])]),
+		gates,
+		`${label}: a gate changed`,
+	);
+	const binding = readBinding(project);
+	assert.equal(binding.test_commands, undefined, `${label}: test_commands is left`);
+	assert.equal(binding.tests.unit, undefined, `${label}: tests.unit is left`);
+	assert.equal(binding.tests.kinds, undefined, `${label}: tests.kinds is left`);
+	for (const environment of binding.environments) {
+		assert.equal(environment.test_command, undefined, `${label}: ${environment.id} keeps test_command`);
+		assert.ok(Array.isArray(environment.tests), `${label}: ${environment.id} has no list of tests`);
+	}
+}
+
 function upgrade(tag, mode, fixture = FIXTURE) {
 	const target = freshDir(`${mode}-${tag}`);
 	cpSync(oldInstall(tag, fixture), target, { recursive: true });
 	if (mode === 'update') setReadyToMerge(target);
+	const gates = mode === 'update' ? gatesBefore(target) : [];
 	cli(mode, tag, target, [CLI, mode, '--from', CHECKOUT]);
 	cli('build', tag, target, [CLI, 'build']);
 	cli('check', tag, target, [CLI, 'check']);
 	const setAside = existsSync(join(target, '.agent-factory', 'previous', 'harness'));
 	assert.equal(setAside, mode === 'init', `${mode} from ${tag} ${setAside ? 'set' : 'did not set'} the harness aside`);
 	if (mode === 'update') {
+		assertConverted(target, gates, `update from ${tag}`);
 		assertReportsMatchDefaults(target, `update from ${tag}`);
 		assertSecondUpdateIsSilent(target, `update from ${tag}`);
 	}

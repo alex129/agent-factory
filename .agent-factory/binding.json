@@ -48,14 +48,21 @@
 				"biome.json",
 				"tsconfig.json"
 			],
-			"unit_projects": [],
 			"checks": [
 				"pnpm harness:build",
 				"pnpm harness:check",
-				"pnpm test",
-				"pnpm fixture:build"
+				"pnpm fixture:build",
+				"pnpm test"
 			],
-			"test_command": "pnpm test"
+			"unit": {
+				"files": [
+					"bin/*.test.mjs",
+					"scripts/**/*.test.mjs",
+					"evals/*.test.mjs"
+				],
+				"run_file": "node --test <file>",
+				"unit_projects": []
+			}
 		}
 	],
 	"tracker": {
@@ -67,14 +74,6 @@
 		"pnpm harness:build && pnpm harness:check"
 	],
 	"tests": {
-		"unit": {
-			"files": [
-				"bin/*.test.mjs",
-				"scripts/**/*.test.mjs",
-				"evals/*.test.mjs"
-			],
-			"run_file": "node --test <file>"
-		},
 		"support": [
 			"scripts/fixture-project.mjs"
 		],

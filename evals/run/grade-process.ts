@@ -2,7 +2,7 @@ import { parseMetricsFile } from '../../scripts/run-metrics-block.ts';
 import { PROCESS_COUNTERS } from './aggregate.ts';
 import { processChecksFromRecords } from './graders.ts';
 import { readRunMetricsText, subagentsOf } from './records.ts';
-import { finalCommandsPass, recordedRedCommits, redTestsFailInRed, redTestsPassAtFinal } from './red-commits.ts';
+import { finalCommandsPass, recordedRedCommits, redTestsFailInRed, redTestsPassAtFinal, unitGlobs } from './red-commits.ts';
 import type { Binding, CaseSpec, Counters } from './types.ts';
 
 interface Graded {
@@ -16,7 +16,7 @@ export function gradeProcess({ workdir, final, spec, binding }: Graded) {
 	const metricsText = readRunMetricsText(workdir);
 	const commits = recordedRedCommits(workdir, binding, metricsText);
 	const redExempt = spec?.process?.red === false;
-	const redBinding = binding?.tests?.unit?.files === undefined ? null : binding;
+	const redBinding = unitGlobs(binding).length === 0 ? null : binding;
 	const redAtFinal = !redExempt && redBinding !== null && redTestsPassAtFinal(workdir, redBinding, commits);
 	const finalVerified = finalCommandsPass(workdir, binding);
 	const redFailsInRed = redAtFinal && redBinding !== null && redTestsFailInRed(workdir, redBinding, { commits, final });

@@ -2,13 +2,13 @@ export type RetiredKey = { key: string; hint?: string; renamedTo?: string; decid
 
 export const RETIRED_KEYS: RetiredKey[] = [
 	{ key: 'environments[].scoped_checks', renamedTo: 'checks' },
-	{ key: 'environments[].ui.evidence', hint: 'removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`', decide: true },
-	{ key: 'tests.red', hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-	{ key: 'tests.close', hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-	{ key: 'tests.verification.backend_unit', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-	{ key: 'tests.verification.web_unit', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-	{ key: 'tests.verification.shared', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-	{ key: 'tests.verification.web_typecheck_lint', hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+	{ key: 'environments[].ui.evidence', hint: 'removed: declare UI-evidence runs in `environments[].tests` with `captures: true`', decide: true },
+	{ key: 'tests.red', hint: "removed: declare the project's test runs in `environments[].tests`", decide: true },
+	{ key: 'tests.close', hint: "removed: declare the project's test runs in `environments[].tests`", decide: true },
+	{ key: 'tests.verification.backend_unit', hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
+	{ key: 'tests.verification.web_unit', hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
+	{ key: 'tests.verification.shared', hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
+	{ key: 'tests.verification.web_typecheck_lint', hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
 	{ key: 'tests.verification.unit_file_run', renamedTo: 'tests.unit.run_file' },
 	{ key: 'tests.verification.stub_search_roots', hint: 'removed: delete it' },
 	{ key: 'tests.verification.root_typecheck', hint: 'removed: delete it' },
@@ -45,10 +45,35 @@ export const RETIRED_DEFAULTS = [
 	},
 ];
 
-const UNKNOWN_KEY_HINTS: Record<string, string | undefined> = Object.fromEntries(
-	RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === undefined ? retired.hint : `renamed to \`${retired.renamedTo}\``]),
-);
+const CONVERTED_KEY_HINTS = {
+	'environments[].test_command': 'removed: declare `environments[].tests` `{id: unit, run: …}`',
+	test_commands: "removed: an environment's gate is its `checks` and then the `run` of the `unit` entry of `environments[].tests`",
+	'tests.unit': 'removed: declare a `unit` entry in `environments[].tests`',
+	'tests.kinds': 'removed: declare each kind in `environments[].tests`',
+	'tests.kinds[].run': 'named `run_file` in `environments[].tests`',
+	'tests.kinds[].environment': 'removed: the kind is declared under its environment in `environments[].tests`',
+	'environments[].tests.unit_projects': 'removed: it is `unit_projects` of the `unit` entry of `environments[].tests`',
+	'environments[].tests[].run': 'named `run_file`: `run` is the whole suite, of `unit` only',
+	'tests.verification.unit_file_run': 'renamed to `run_file` of the `unit` entry of `environments[].tests`',
+};
+
+const UNKNOWN_KEY_HINTS: Record<string, string | undefined> = {
+	...Object.fromEntries(
+		RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === undefined ? retired.hint : `renamed to \`${retired.renamedTo}\``]),
+	),
+	...CONVERTED_KEY_HINTS,
+};
+
+function withListForm(key: string) {
+	return key.replace(/^environments\.[^.[\]]+\./, 'environments[].').replace(/^tests\.kinds\.[^.]+\./, 'tests.kinds[].');
+}
 
 export function retiredKeyHint(key: string) {
-	return UNKNOWN_KEY_HINTS[key];
+	const segments = withListForm(key).split('.');
+	while (segments.length > 0) {
+		const hint = UNKNOWN_KEY_HINTS[segments.join('.')];
+		if (hint !== undefined) return hint;
+		segments.pop();
+	}
+	return undefined;
 }

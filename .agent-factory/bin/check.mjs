@@ -49,10 +49,10 @@ var require_identity = __commonJS({
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
     var isAlias = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
-    var isMap9 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
+    var isMap10 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
     var isScalar6 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
-    var isSeq5 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
+    var isSeq6 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
@@ -85,11 +85,11 @@ var require_identity = __commonJS({
     exports.isAlias = isAlias;
     exports.isCollection = isCollection;
     exports.isDocument = isDocument;
-    exports.isMap = isMap9;
+    exports.isMap = isMap10;
     exports.isNode = isNode2;
     exports.isPair = isPair;
     exports.isScalar = isScalar6;
-    exports.isSeq = isSeq5;
+    exports.isSeq = isSeq6;
   }
 });
 
@@ -101,7 +101,7 @@ var require_visit = __commonJS({
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove node");
-    function visit(node, visitor) {
+    function visit2(node, visitor) {
       const visitor_ = initVisitor(visitor);
       if (identity.isDocument(node)) {
         const cd = visit_(null, node.contents, visitor_, Object.freeze([node]));
@@ -110,9 +110,9 @@ var require_visit = __commonJS({
       } else
         visit_(null, node, visitor_, Object.freeze([]));
     }
-    visit.BREAK = BREAK;
-    visit.SKIP = SKIP;
-    visit.REMOVE = REMOVE;
+    visit2.BREAK = BREAK;
+    visit2.SKIP = SKIP;
+    visit2.REMOVE = REMOVE;
     function visit_(key, node, visitor, path28) {
       const ctrl = callVisitor(key, node, visitor, path28);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
@@ -246,7 +246,7 @@ var require_visit = __commonJS({
         throw new Error(`Cannot replace node with ${pt} parent`);
       }
     }
-    exports.visit = visit;
+    exports.visit = visit2;
     exports.visitAsync = visitAsync;
   }
 });
@@ -256,7 +256,7 @@ var require_directives = __commonJS({
   "node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/doc/directives.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var visit = require_visit();
+    var visit2 = require_visit();
     var escapeChars = {
       "!": "%21",
       ",": "%2C",
@@ -400,7 +400,7 @@ var require_directives = __commonJS({
         let tagNames;
         if (doc && tagEntries.length > 0 && identity.isNode(doc.contents)) {
           const tags = {};
-          visit.visit(doc.contents, (_key, node) => {
+          visit2.visit(doc.contents, (_key, node) => {
             if (identity.isNode(node) && node.tag)
               tags[node.tag] = true;
           });
@@ -427,7 +427,7 @@ var require_anchors = __commonJS({
   "node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/doc/anchors.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var visit = require_visit();
+    var visit2 = require_visit();
     function anchorIsValid(anchor) {
       if (/[\x00-\x19\s,[\]{}]/.test(anchor)) {
         const sa = JSON.stringify(anchor);
@@ -438,7 +438,7 @@ var require_anchors = __commonJS({
     }
     function anchorNames(root) {
       const anchors = /* @__PURE__ */ new Set();
-      visit.visit(root, {
+      visit2.visit(root, {
         Value(_key, node) {
           if (node.anchor)
             anchors.add(node.anchor);
@@ -618,7 +618,7 @@ var require_Alias = __commonJS({
   "node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/nodes/Alias.js"(exports) {
     "use strict";
     var anchors = require_anchors();
-    var visit = require_visit();
+    var visit2 = require_visit();
     var identity = require_identity();
     var Node = require_Node();
     var toJS = require_toJS();
@@ -644,7 +644,7 @@ var require_Alias = __commonJS({
           nodes = ctx.aliasResolveCache;
         } else {
           nodes = [];
-          visit.visit(doc, {
+          visit2.visit(doc, {
             Node: (_key, node) => {
               if (identity.isAlias(node) || identity.hasAnchor(node))
                 nodes.push(node);
@@ -4197,9 +4197,9 @@ var require_resolve_flow_collection = __commonJS({
     var blockMsg = "Block collections are not allowed within flow collections";
     var isBlock = (token) => token && (token.type === "block-map" || token.type === "block-seq");
     function resolveFlowCollection({ composeNode, composeEmptyNode }, ctx, fc, onError, tag) {
-      const isMap9 = fc.start.source === "{";
-      const fcName = isMap9 ? "flow map" : "flow sequence";
-      const NodeClass = tag?.nodeClass ?? (isMap9 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
+      const isMap10 = fc.start.source === "{";
+      const fcName = isMap10 ? "flow map" : "flow sequence";
+      const NodeClass = tag?.nodeClass ?? (isMap10 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
       const coll = new NodeClass(ctx.schema);
       coll.flow = true;
       const atRoot = ctx.atRoot;
@@ -4235,7 +4235,7 @@ var require_resolve_flow_collection = __commonJS({
             offset = props.end;
             continue;
           }
-          if (!isMap9 && ctx.options.strict && utilContainsNewline.containsNewline(key))
+          if (!isMap10 && ctx.options.strict && utilContainsNewline.containsNewline(key))
             onError(
               key,
               // checked by containsNewline()
@@ -4275,7 +4275,7 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap9 && !sep && !props.found) {
+        if (!isMap10 && !sep && !props.found) {
           const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
@@ -4298,7 +4298,7 @@ var require_resolve_flow_collection = __commonJS({
             startOnNewline: false
           });
           if (valueProps.found) {
-            if (!isMap9 && !props.found && ctx.options.strict) {
+            if (!isMap10 && !props.found && ctx.options.strict) {
               if (sep)
                 for (const st of sep) {
                   if (st === valueProps.found)
@@ -4330,7 +4330,7 @@ var require_resolve_flow_collection = __commonJS({
           const pair = new Pair.Pair(keyNode, valueNode);
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
-          if (isMap9) {
+          if (isMap10) {
             const map = coll;
             if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
               onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
@@ -4346,7 +4346,7 @@ var require_resolve_flow_collection = __commonJS({
           offset = valueNode ? valueNode.range[2] : valueProps.end;
         }
       }
-      const expectedEnd = isMap9 ? "}" : "]";
+      const expectedEnd = isMap10 ? "}" : "]";
       const [ce, ...ee] = fc.end;
       let cePos = offset;
       if (ce?.source === expectedEnd)
@@ -5566,15 +5566,15 @@ var require_cst_visit = __commonJS({
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove item");
-    function visit(cst, visitor) {
+    function visit2(cst, visitor) {
       if ("type" in cst && cst.type === "document")
         cst = { start: cst.start, value: cst.value };
       _visit(Object.freeze([]), cst, visitor);
     }
-    visit.BREAK = BREAK;
-    visit.SKIP = SKIP;
-    visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path28) => {
+    visit2.BREAK = BREAK;
+    visit2.SKIP = SKIP;
+    visit2.REMOVE = REMOVE;
+    visit2.itemAtPath = (cst, path28) => {
       let item = cst;
       for (const [field, index] of path28) {
         const tok = item?.[field];
@@ -5585,8 +5585,8 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path28) => {
-      const parent = visit.itemAtPath(cst, path28.slice(0, -1));
+    visit2.parentCollection = (cst, path28) => {
+      const parent = visit2.itemAtPath(cst, path28.slice(0, -1));
       const field = path28[path28.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
@@ -5617,7 +5617,7 @@ var require_cst_visit = __commonJS({
       }
       return typeof ctrl === "function" ? ctrl(item, path28) : ctrl;
     }
-    exports.visit = visit;
+    exports.visit = visit2;
   }
 });
 
@@ -7333,7 +7333,7 @@ var require_dist = __commonJS({
     var lineCounter = require_line_counter();
     var parser = require_parser();
     var publicApi = require_public_api();
-    var visit = require_visit();
+    var visit2 = require_visit();
     exports.Composer = composer.Composer;
     exports.Document = Document.Document;
     exports.Schema = Schema.Schema;
@@ -7361,8 +7361,8 @@ var require_dist = __commonJS({
     exports.parseAllDocuments = publicApi.parseAllDocuments;
     exports.parseDocument = publicApi.parseDocument;
     exports.stringify = publicApi.stringify;
-    exports.visit = visit.visit;
-    exports.visitAsync = visit.visitAsync;
+    exports.visit = visit2.visit;
+    exports.visitAsync = visit2.visitAsync;
   }
 });
 
@@ -7447,13 +7447,13 @@ function resolveProjectKey(binding, dottedKey) {
 // scripts/project-binding/retired-keys.ts
 var RETIRED_KEYS = [
   { key: "environments[].scoped_checks", renamedTo: "checks" },
-  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`", decide: true },
-  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs in `environments[].tests` with `captures: true`", decide: true },
+  { key: "tests.red", hint: "removed: declare the project's test runs in `environments[].tests`", decide: true },
+  { key: "tests.close", hint: "removed: declare the project's test runs in `environments[].tests`", decide: true },
+  { key: "tests.verification.backend_unit", hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
+  { key: "tests.verification.web_unit", hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
+  { key: "tests.verification.shared", hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
+  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
   { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
   { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
   { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
@@ -7488,18 +7488,63 @@ var RETIRED_DEFAULTS = [
     previous: ["**Level: none** \u2014 the fixture has no migrations\n\nRollback procedure: revert the commit."]
   }
 ];
-var UNKNOWN_KEY_HINTS = Object.fromEntries(
-  RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
-);
+var CONVERTED_KEY_HINTS = {
+  "environments[].test_command": "removed: declare `environments[].tests` `{id: unit, run: \u2026}`",
+  test_commands: "removed: an environment's gate is its `checks` and then the `run` of the `unit` entry of `environments[].tests`",
+  "tests.unit": "removed: declare a `unit` entry in `environments[].tests`",
+  "tests.kinds": "removed: declare each kind in `environments[].tests`",
+  "tests.kinds[].run": "named `run_file` in `environments[].tests`",
+  "tests.kinds[].environment": "removed: the kind is declared under its environment in `environments[].tests`",
+  "environments[].tests.unit_projects": "removed: it is `unit_projects` of the `unit` entry of `environments[].tests`",
+  "environments[].tests[].run": "named `run_file`: `run` is the whole suite, of `unit` only",
+  "tests.verification.unit_file_run": "renamed to `run_file` of the `unit` entry of `environments[].tests`"
+};
+var UNKNOWN_KEY_HINTS = {
+  ...Object.fromEntries(
+    RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
+  ),
+  ...CONVERTED_KEY_HINTS
+};
+function withListForm(key) {
+  return key.replace(/^environments\.[^.[\]]+\./, "environments[].").replace(/^tests\.kinds\.[^.]+\./, "tests.kinds[].");
+}
 function retiredKeyHint(key) {
-  return UNKNOWN_KEY_HINTS[key];
+  const segments = withListForm(key).split(".");
+  while (segments.length > 0) {
+    const hint = UNKNOWN_KEY_HINTS[segments.join(".")];
+    if (hint !== void 0) return hint;
+    segments.pop();
+  }
+  return void 0;
+}
+
+// scripts/project-binding/test-declarations.ts
+var UNIT_TEST_ID = "unit";
+function unitTestOf(environment) {
+  return environment.tests.find((test) => test.id === UNIT_TEST_ID);
+}
+function gateCommands(environment) {
+  const run = unitTestOf(environment)?.run;
+  return [...environment.checks ?? [], ...run === void 0 ? [] : [run]];
+}
+function unitTests(binding) {
+  return binding.environments.flatMap((environment) => {
+    const unit = unitTestOf(environment);
+    if (unit === void 0) return [];
+    const { id: _id, ...declared } = unit;
+    return [{ environment: environment.id, ...declared }];
+  });
+}
+function testKinds(binding) {
+  return binding.environments.flatMap(
+    (environment) => environment.tests.filter((test) => test.id !== UNIT_TEST_ID).map((test) => ({ ...test, environment: environment.id }))
+  );
 }
 
 // scripts/project-binding/schema-types.ts
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
 var BOOLEAN = { type: "boolean" };
-var OBJECT = { type: "object" };
 var STRINGS = { type: "list", of: STRING };
 var RULE_APP_RANK = { type: "rule-app-rank" };
 function shape(fields) {
@@ -7516,6 +7561,22 @@ function optional(schema) {
 }
 
 // scripts/project-binding/environment-schema.ts
+var UNIT_FIELDS = { id: STRING, files: STRINGS, run: optional(STRING), run_file: STRING, unit_projects: optional(STRINGS) };
+var KIND_FIELDS = {
+  id: STRING,
+  files: STRINGS,
+  skill: STRING,
+  run_file: STRING,
+  dir: optional(STRING),
+  before: optional(STRINGS),
+  checks: optional(STRINGS),
+  captures: BOOLEAN,
+  in_session: BOOLEAN
+};
+var TEST_ENTRY_SCHEMA = {
+  ...strictShape({ ...UNIT_FIELDS, ...KIND_FIELDS }),
+  variant: (entry) => entry.id === UNIT_TEST_ID ? UNIT_FIELDS : KIND_FIELDS
+};
 var ENVIRONMENT_SCHEMA = strictShape({
   id: STRING,
   label: STRING,
@@ -7524,7 +7585,6 @@ var ENVIRONMENT_SCHEMA = strictShape({
   paths: STRINGS,
   docs: shape({ path: STRING, read_in_full: STRINGS, conventions: STRING }),
   skills: listOf(shape({ topic: STRING, names: STRINGS })),
-  test_command: STRING,
   checks: optional(STRINGS),
   batch: shape({ green_batches: STRING, strategy: STRING, parallel: STRING }),
   rules_app: RULE_APP_RANK,
@@ -7532,7 +7592,7 @@ var ENVIRONMENT_SCHEMA = strictShape({
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
   ui: optional(shape({ source: STRING })),
-  tests: OBJECT
+  tests: { ...listOf(TEST_ENTRY_SCHEMA, "id"), uniqueIds: true }
 });
 var VERIFICATION_SCHEMA = shape({
   package_typecheck: STRING,
@@ -7543,30 +7603,19 @@ var VERIFICATION_SCHEMA = shape({
   harness_test: optional(STRING),
   harness: optional(STRING)
 });
-var TEST_KIND_SCHEMA = shape({
-  id: STRING,
-  environment: STRING,
-  files: STRINGS,
-  skill: STRING,
-  run: STRING,
-  dir: optional(STRING),
-  before: optional(STRINGS),
-  checks: optional(STRINGS),
-  captures: BOOLEAN,
-  in_session: BOOLEAN
-});
 var TESTS_SCHEMA = strictShape({
-  unit: shape({ files: STRINGS, run_file: STRING }),
   support: STRINGS,
   ui_evidence_dir: STRING,
   services_check: optional(STRING),
-  kinds: listOf(TEST_KIND_SCHEMA, "id"),
   verification: VERIFICATION_SCHEMA
 });
 
 // scripts/project-binding/key-paths.ts
 function bindingError(keyPath, problem) {
   return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
+}
+function hintedProblem(problem, hint) {
+  return hint === void 0 ? problem : `${problem} \u2014 ${hint}`;
 }
 function childPath(parent, key) {
   return parent === "" ? key : `${parent}.${key}`;
@@ -7606,7 +7655,6 @@ var BINDING_SCHEMA = shape({
   product: shape({ name: STRING, description: STRING, agents_title: STRING, per_developer_connectors: STRINGS }),
   toolchain: shape({ package_manager: STRING, unit_test_runner: STRING }),
   environments: listOf(ENVIRONMENT_SCHEMA, "id"),
-  test_commands: listOf(shape({ label: STRING, command: STRING })),
   tests: TESTS_SCHEMA,
   migrations: MIGRATIONS_SCHEMA,
   ci: shape({ forge: STRING, forge_connector: STRING }),
@@ -7717,19 +7765,23 @@ function unknownProjectKey({ file, tokenName }, dottedKey) {
   const hint = retiredKeyHint(dottedKey);
   return new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === void 0 ? "" : ` (${hint})`}`);
 }
+var DERIVED_KEYS = { test_kinds: testKinds };
 function projectKeyIsFilled(guard, dottedKey) {
+  const derived = DERIVED_KEYS[dottedKey];
+  if (derived !== void 0) return isNonEmpty(derived(guard.binding));
   let value = guard.binding;
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
     if (!step.found) {
-      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw unknownProjectKey(guard, dottedKey);
+      const retired = retiredKeyHint(dottedKey) !== void 0;
+      if (retired || !schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw unknownProjectKey(guard, dottedKey);
       return false;
     }
     value = step.child;
   }
   return value !== "none" && isNonEmpty(value);
 }
-function conditionalLine(line, binding, file) {
+function guardedLine(line, binding, file) {
   const conditional = line.match(PROJECT_IF_LINE);
   if (conditional !== null) {
     const [, indent, dottedKey, rest] = conditional;
@@ -7741,6 +7793,12 @@ function conditionalLine(line, binding, file) {
     return { kept: !projectKeyIsFilled({ binding, file, tokenName: "project-unless" }, dottedKey), indent, rest };
   }
   return null;
+}
+function conditionalLine(line, binding, file) {
+  const outer = guardedLine(line, binding, file);
+  if (outer === null || !outer.kept) return outer;
+  const inner = conditionalLine(outer.rest, binding, file);
+  return inner === null ? outer : { ...inner, indent: outer.indent };
 }
 function renderProjectBlocks(text, binding, blockRenderers, file) {
   return text.split("\n").flatMap((line) => {
@@ -7788,6 +7846,46 @@ var import_yaml2 = __toESM(require_dist(), 1);
 import fs2 from "node:fs";
 import path2 from "node:path";
 
+// scripts/project-binding/leftover-test-keys.ts
+function unknownKey(keyPath, hintKey) {
+  return bindingError(keyPath, hintedProblem("is not a known key", retiredKeyHint(hintKey))).message;
+}
+function environmentRecords(binding) {
+  const environments = Array.isArray(binding.environments) ? binding.environments : [];
+  return environments.map((environment, index) => ({
+    record: isPlainObject(environment) ? environment : {},
+    path: itemPath("environments", environment, index, "id")
+  }));
+}
+function mappedTestKeys(binding) {
+  return environmentRecords(binding).flatMap(
+    ({ record, path: path28 }) => Object.keys(isPlainObject(record.tests) ? record.tests : {}).map(
+      (key) => unknownKey(childPath(childPath(path28, "tests"), key), `environments[].tests.${key}`)
+    )
+  );
+}
+function kindProblems(kinds, environmentIds) {
+  if (!Array.isArray(kinds)) return [];
+  return kinds.flatMap((kind, index) => {
+    if (!isPlainObject(kind)) return [];
+    const path28 = itemPath("tests.kinds", kind, index, "id");
+    const problems = [];
+    if (kind.id === UNIT_TEST_ID) {
+      problems.push(bindingError(`${path28}.id`, `\`${UNIT_TEST_ID}\` is reserved for the tests written first: rename the kind`).message);
+    }
+    if (!environmentIds.includes(kind.environment)) {
+      problems.push(bindingError(`${path28}.environment`, `names "${kind.environment}", which no environment declares`).message);
+    }
+    return problems;
+  });
+}
+function leftoverTestKeyProblems(binding) {
+  const topLevel = Object.hasOwn(binding, "test_commands") ? [unknownKey("test_commands", "test_commands")] : [];
+  const tests = isPlainObject(binding.tests) ? binding.tests : {};
+  const environmentIds = environmentRecords(binding).map(({ record }) => record.id);
+  return [...topLevel, ...mappedTestKeys(binding), ...kindProblems(tests.kinds, environmentIds)];
+}
+
 // scripts/project-binding/validate.ts
 var TOML_BREAKING_SEQUENCE = "'''";
 var MISSING_KEY_HINTS = {
@@ -7816,9 +7914,6 @@ function valueProblem(value, schema) {
   if (schema.nonEmpty === true && String(value).trim() === "") return "must not be empty";
   return void 0;
 }
-function hintedProblem(problem, hint) {
-  return hint === void 0 ? problem : `${problem} \u2014 ${hint}`;
-}
 function genericPath(keyPath) {
   return keyPath.replace(/\[[^\]]*\]/g, "[]");
 }
@@ -7831,6 +7926,9 @@ function reportUnknownKeys(value, fields, keyPath, problems) {
 }
 function validateFields(value, fields, at, problems) {
   if (at.strict) reportUnknownKeys(value, fields, at.keyPath, problems);
+  validateDeclaredFields(value, fields, at, problems);
+}
+function validateDeclaredFields(value, fields, at, problems) {
   for (const [key, fieldSchema] of Object.entries(fields)) {
     const fieldPath = childPath(at.keyPath, key);
     if (key in value) validateAgainst(value[key], fieldSchema, { keyPath: fieldPath, strict: at.strict }, problems);
@@ -7849,6 +7947,12 @@ function validateItems(value, schema, at, problems) {
   value.forEach((item, index) => {
     validateAgainst(item, schema.of, { keyPath: itemPath(at.keyPath, item, index, schema.idKey), strict: at.strict }, problems);
   });
+  if (schema.uniqueIds === true) reportRepeatedIds(value, at.keyPath, problems);
+}
+function reportRepeatedIds(items, keyPath, problems) {
+  const ids = items.flatMap((item) => isPlainObject(item) ? [item.id] : []);
+  const repeated = new Set(ids.filter((id, index) => ids.indexOf(id) !== index));
+  for (const id of repeated) problems.push(bindingError(keyPath, `declares the id "${id}" twice`).message);
 }
 function validateAgainst(value, schema, at, problems) {
   const problem = valueProblem(value, schema);
@@ -7857,7 +7961,8 @@ function validateAgainst(value, schema, at, problems) {
     return;
   }
   const inside = { keyPath: at.keyPath, strict: at.strict || schema.strict === true };
-  if (schema.fields !== void 0) validateFields(value, schema.fields, inside, problems);
+  const fields = schema.variant?.(value) ?? schema.fields;
+  if (fields !== void 0) validateFields(value, fields, inside, problems);
   const { of } = schema;
   if (of !== void 0) validateItems(value, { ...schema, of }, inside, problems);
 }
@@ -7880,6 +7985,7 @@ function validateProjectBinding(binding) {
   if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
   const problems = [];
   validateAgainst(binding, BINDING_SCHEMA, { keyPath: "", strict: false }, problems);
+  problems.push(...leftoverTestKeyProblems(binding));
   const fixes = [];
   if (lacksHarnessDocs(binding)) {
     problems.push(bindingError("harness.docs", "is missing, required when tests.verification.harness is set").message);
@@ -7981,7 +8087,7 @@ function environmentsByTasksRank(binding) {
 }
 
 // scripts/project-binding/migrate.ts
-var import_yaml10 = __toESM(require_dist(), 1);
+var import_yaml11 = __toESM(require_dist(), 1);
 
 // scripts/project-binding/migrate-defaults.ts
 var import_yaml3 = __toESM(require_dist(), 1);
@@ -8004,6 +8110,9 @@ var import_yaml7 = __toESM(require_dist(), 1);
 // scripts/project-binding/migrate-roles.ts
 var import_yaml9 = __toESM(require_dist(), 1);
 
+// scripts/project-binding/migrate-tests.ts
+var import_yaml10 = __toESM(require_dist(), 1);
+
 // scripts/build/harness-environment.ts
 var HARNESS_ENVIRONMENT = {
   id: HARNESS_ENVIRONMENT_ID,
@@ -8020,6 +8129,7 @@ var HARNESS_ENVIRONMENT = {
   domain_design_skills: []
 };
 var LINT_FILES_PLACEHOLDER = "<file> <file> \u2026";
+var HARNESS_UNIT_FILES = ["**/*.test.mjs"];
 function harnessEnvironmentOf(binding) {
   if (binding.harness === void 0) return void 0;
   return { ...HARNESS_ENVIRONMENT, docs: binding.harness.docs };
@@ -8030,7 +8140,9 @@ function environmentsWithHarness(binding) {
   if (harness === void 0 || harnessEnvironment === void 0) return binding.environments;
   const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, "harness scripts");
   const checks = binding.ci.lint_files === "none" ? [harness] : [harness, lint];
-  return [...binding.environments, { ...harnessEnvironment, test_command: harness, checks }];
+  const runFile = binding.environments.map(unitTestOf).find((unit) => unit !== void 0)?.run_file ?? "";
+  const tests = [{ id: UNIT_TEST_ID, files: HARNESS_UNIT_FILES, run: harness, run_file: runFile }];
+  return [...binding.environments, { ...harnessEnvironment, tests, checks }];
 }
 
 // scripts/build/table-cells.ts
@@ -8043,14 +8155,17 @@ function codeList(values, separator = ", ") {
 function codeCell(values) {
   return values.length === 0 ? EMPTY_CELL : codeList(values, CELL_ITEM_SEPARATOR);
 }
+function gateOf(environment) {
+  return [...new Set(gateCommands(environment))];
+}
 function yesNo(value) {
   return value ? "yes" : "no";
 }
 
 // scripts/build/environment-blocks.ts
 var ENVIRONMENT_CONFIG_HEADER = [
-  "| Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Paths | Domain design (paths \u2192 skills) | Security lens |",
-  "|-----|-------------|-------------|--------------|--------------|-------|--------------|---------------|"
+  "| Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Unit files | Paths | Domain design (paths \u2192 skills) | Security lens |",
+  "|-----|-------------|-------------|--------------|--------------|------------|-------|--------------|---------------|"
 ];
 var BATCH_STRATEGIES_HEADER = [
   "The green batches of each environment are ordered steps of the entry's one `cycle` developer, after its contract and red tests and before its close work when a close task is left; `Parallel?` applies only across environments, never within one:",
@@ -8069,10 +8184,13 @@ function domainDesignCell(environment) {
 function securityLensCell(environment) {
   return environment.security_review ? SECURITY_LENS_ON : EMPTY_CELL;
 }
+function environmentConfigRow(environment) {
+  const unit = unitTestOf(environment);
+  const command = unit?.run === void 0 ? EMPTY_CELL : `\`${unit.run}\``;
+  return `| ${environment.id} | \`${environment.docs.path}\` |${environment.docs.read_in_full.join(", ")} | ${skillsCell(environment.skills)} | ${command} | ${codeCell(unit?.files ?? [])} | ${codeList(environment.paths)} | ${domainDesignCell(environment)} | ${securityLensCell(environment)} |`;
+}
 function renderEnvironmentConfigBlock(binding) {
-  const rows = environmentsWithHarness(binding).map(
-    (environment) => `| ${environment.id} | \`${environment.docs.path}\` | ${environment.docs.read_in_full.join(", ")} | ${skillsCell(environment.skills)} | \`${environment.test_command}\` | ${codeList(environment.paths)} | ${domainDesignCell(environment)} | ${securityLensCell(environment)} |`
-  );
+  const rows = environmentsWithHarness(binding).map(environmentConfigRow);
   return [...ENVIRONMENT_CONFIG_HEADER, ...rows].join("\n");
 }
 function bindingTextBlock(dottedKey) {
@@ -8097,13 +8215,23 @@ function renderBatchStrategiesBlock(binding) {
   const rows = environmentsWithHarness(binding).map(({ id, batch }) => `| ${id} | ${batch.green_batches} | ${batch.strategy} | ${batch.parallel} |`);
   return [...BATCH_STRATEGIES_HEADER, ...rows].join("\n");
 }
+function gateEnvironments(binding) {
+  const environmentsOf = /* @__PURE__ */ new Map();
+  for (const environment of environmentsWithHarness(binding)) {
+    for (const command of gateOf(environment)) environmentsOf.set(command, [...environmentsOf.get(command) ?? [], environment.id]);
+  }
+  return [...environmentsOf];
+}
 function renderTestCommandsBlock(binding) {
-  const rows = binding.test_commands.map(({ label, command }) => `| ${label} | \`${command}\` |`);
+  const rows = gateEnvironments(binding).map(([command, ids]) => `| ${ids.join(", ")} | \`${command}\` |`);
   return [...TEST_COMMANDS_HEADER, ...rows].join("\n");
 }
 
 // scripts/build/test-blocks.ts
-var ENVIRONMENT_CHECKS_HEADER = ["| Env | Unit projects | UI root | Checks |", "|-----|---------------|---------|--------|"];
+var ENVIRONMENT_CHECKS_HEADER = [
+  "| Env | Unit projects | Unit files | Unit file run | UI root | Checks |",
+  "|-----|---------------|------------|---------------|---------|--------|"
+];
 var TEST_KINDS_HEADER = [
   "| Kind | Environment | Files | Skill | Before | Checks | Run | Dir | In session | Captures | UI |",
   "|------|-------------|-------|-------|--------|--------|-----|-----|------------|----------|----|"
@@ -8111,19 +8239,21 @@ var TEST_KINDS_HEADER = [
 var NO_TEST_KIND = "No test kind is declared in this project.";
 function renderEnvironmentChecksBlock(binding) {
   const rows = environmentsWithHarness(binding).map((environment) => {
-    const unitProjects = environment.tests?.unit_projects ?? [];
+    const unit = unitTestOf(environment);
+    const unitProjects = unit?.unit_projects ?? [];
     const uiRoot = environment.ui?.source === void 0 ? EMPTY_CELL : `\`${environment.ui.source}\``;
-    return `| ${environment.id} | ${unitProjects.length === 0 ? EMPTY_CELL : unitProjects.join(", ")} | ${uiRoot} | ${codeCell(environment.checks ?? [])} |`;
+    const fileRun = unit?.run_file ? `\`${unit.run_file}\`` : EMPTY_CELL;
+    return `| ${environment.id} | ${unitProjects.length === 0 ? EMPTY_CELL : unitProjects.join(", ")} | ${codeCell(unit?.files ?? [])} | ${fileRun} | ${uiRoot} | ${codeCell(gateOf(environment))} |`;
   });
   return [...ENVIRONMENT_CHECKS_HEADER, ...rows].join("\n");
 }
 function testKindRow(binding, kind) {
   const dir = kind.dir === void 0 ? EMPTY_CELL : `\`${kind.dir}\``;
   const ui = binding.environments.find(({ id }) => id === kind.environment)?.ui?.source !== void 0;
-  return `| ${kind.id} | ${kind.environment} | ${codeCell(kind.files)} | ${kind.skill} | ${codeCell(kind.before ?? [])} | ${codeCell(kind.checks ?? [])} | \`${kind.run}\` | ${dir} | ${yesNo(kind.in_session)} | ${yesNo(kind.captures)} | ${yesNo(ui)} |`;
+  return `| ${kind.id} | ${kind.environment} | ${codeCell(kind.files)} | ${kind.skill} | ${codeCell(kind.before ?? [])} | ${codeCell(kind.checks ?? [])} | \`${kind.run_file}\` | ${dir} | ${yesNo(kind.in_session)} | ${yesNo(kind.captures)} | ${yesNo(ui)} |`;
 }
 function renderTestKindsBlock(binding) {
-  const { kinds } = binding.tests;
+  const kinds = testKinds(binding);
   if (kinds.length === 0) return NO_TEST_KIND;
   const rows = kinds.map((kind) => testKindRow(binding, kind));
   return [...TEST_KINDS_HEADER, ...rows].join("\n");
@@ -8349,21 +8479,30 @@ function declaredHarnessChecks(binding) {
   const reduced = harnessCommandWithoutTest(verification);
   return reduced === void 0 ? checks : [...checks, reduced];
 }
-function testsOutput({ tests }) {
+function testsOutput(binding) {
+  const { tests } = binding;
   return {
-    unit: { files: tests.unit.files, run_file: tests.unit.run_file },
     support: tests.support,
     ui_evidence_dir: tests.ui_evidence_dir,
-    kinds: tests.kinds.map((kind) => ({
+    kinds: testKinds(binding).map((kind) => ({
       id: kind.id,
       files: kind.files,
       dir: kind.dir,
-      run: kind.run,
+      run: kind.run_file,
       checks: kind.checks,
       in_session: kind.in_session,
       captures: kind.captures
     })),
     verification: { package_typecheck: tests.verification.package_typecheck }
+  };
+}
+function environmentOutput(environment) {
+  const unit = unitTestOf(environment);
+  return {
+    id: environment.id,
+    paths: environment.paths,
+    checks: gateOf(environment),
+    unit: unit && { files: unit.files, run_file: unit.run_file, unit_projects: unit.unit_projects }
   };
 }
 function buildAgentFactoryBinding(binding) {
@@ -8373,13 +8512,7 @@ function buildAgentFactoryBinding(binding) {
       generated: [...GENERATED_CONVENTION_PATHS, ...ruleAppsFromBinding(binding).map((app) => `apps/${app}/AGENTS.md`)]
     },
     code_roots: binding.code_roots,
-    environments: binding.environments.map((environment) => ({
-      id: environment.id,
-      paths: environment.paths,
-      unit_projects: environment.tests?.unit_projects,
-      checks: environment.checks,
-      test_command: environment.test_command
-    })),
+    environments: binding.environments.map(environmentOutput),
     tracker: { name: binding.tracker.name },
     harness_checks: declaredHarnessChecks(binding),
     tests: testsOutput(binding),
@@ -8395,7 +8528,7 @@ function buildAgentFactoryBinding(binding) {
 }
 
 // scripts/build/claude-manifest.ts
-var import_yaml13 = __toESM(require_dist(), 1);
+var import_yaml14 = __toESM(require_dist(), 1);
 import path17 from "node:path";
 
 // scripts/build/hooks.ts
@@ -8701,7 +8834,7 @@ var METRICS = `${RUNS}/metrics_none.md`;
 var readText2 = (file) => existsSync(file) ? readFileSync(file, "utf8") : "";
 
 // scripts/build/neutral-roles.ts
-var import_yaml11 = __toESM(require_dist(), 1);
+var import_yaml12 = __toESM(require_dist(), 1);
 import path13 from "node:path";
 
 // scripts/build/collisions.ts
@@ -8867,12 +9000,12 @@ function withProjectRoleSkills(neutral, binding, repoRoot) {
 // scripts/build/neutral-roles.ts
 function loadNeutralRoles(repoRoot, binding) {
   assertSourceRootsDisjoint(repoRoot);
-  const core = (0, import_yaml11.parse)(readText(path13.join(coreDirOf(repoRoot), "roles.yaml")));
+  const core = (0, import_yaml12.parse)(readText(path13.join(coreDirOf(repoRoot), "roles.yaml")));
   return withProjectHooks(withProjectRoleSkills(core, binding, repoRoot), binding);
 }
 
 // scripts/build/project-skills-section.ts
-var import_yaml12 = __toESM(require_dist(), 1);
+var import_yaml13 = __toESM(require_dist(), 1);
 import fs8 from "node:fs";
 var PROJECT_SKILLS_HEADING = "## Project skills (load on demand)";
 var PROJECT_SKILLS_INTRO = "Registered for your role in `.agent-factory/core/roles.yaml` and `harness/project.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.";
@@ -8885,7 +9018,7 @@ function parseFrontmatter(repoRoot, name, relPath) {
   const frontmatter = readText(skillFile).match(/^---\n([\s\S]*?)\n---\n/);
   if (!frontmatter) throw new Error(`${relPath} has no frontmatter block`);
   try {
-    return (0, import_yaml12.parse)(frontmatter[1]);
+    return (0, import_yaml13.parse)(frontmatter[1]);
   } catch (error) {
     throw new Error(`${relPath} has invalid YAML frontmatter: ${error.message}`);
   }
@@ -9009,7 +9142,7 @@ function claudeBuild(repoRoot, binding) {
   const coreDir = coreDirOf(repoRoot);
   const neutral = loadNeutralRoles(repoRoot, binding);
   const claude = {
-    ...(0, import_yaml13.parse)(readText(path17.join(coreDir, "providers", "claude.yaml"))),
+    ...(0, import_yaml14.parse)(readText(path17.join(coreDir, "providers", "claude.yaml"))),
     project_hooks: neutral.project_hooks
   };
   const batch = batchSkillsContext(neutral, repoRoot, CLAUDE_SKILLS_DIR);
@@ -9118,7 +9251,7 @@ function revertPlannerAppendix(binding) {
 
 // scripts/build/codex-developer-runs.ts
 function sessionKindRuns(binding) {
-  return binding.tests.kinds.filter((kind) => kind.in_session === true || kind.captures === true).map((kind) => kind.run);
+  return testKinds(binding).filter((kind) => kind.in_session === true || kind.captures === true).map((kind) => kind.run_file);
 }
 function developerHarnessRunsNote(binding) {
   const { harness_build: build, harness_check: check, harness_test: test } = binding.tests.verification;
@@ -9132,9 +9265,10 @@ function allowedRunsList(forms) {
   return forms.map((form) => `\`${form}\``).join(", ");
 }
 function developerAllowedRuns(binding) {
-  const { unit, verification } = binding.tests;
+  const { verification } = binding.tests;
+  const unitRuns = [...new Set(unitTests(binding).map((unit) => unit.run_file))];
   const lintRuns = [binding.ci.lint_files, binding.ci.format_files].filter((command) => command !== "none");
-  return allowedRunsList([unit.run_file, verification.package_typecheck, ...sessionKindRuns(binding), ...lintRuns]);
+  return allowedRunsList([...unitRuns, verification.package_typecheck, ...sessionKindRuns(binding), ...lintRuns]);
 }
 
 // scripts/build/codex-appendix-workers.ts
@@ -9219,7 +9353,7 @@ You are running on the main thread, which is the **orchestrator** role. Before d
 }
 
 // scripts/build/codex-manifest.ts
-var import_yaml14 = __toESM(require_dist(), 1);
+var import_yaml15 = __toESM(require_dist(), 1);
 import path18 from "node:path";
 
 // scripts/build/codex-roles.ts
@@ -9398,7 +9532,7 @@ function stripFrontmatter(text) {
 function codexContext(repoRoot, binding) {
   const coreDir = coreDirOf(repoRoot);
   const neutral = loadNeutralRoles(repoRoot, binding);
-  const codex = (0, import_yaml14.parse)(readText(path18.join(coreDir, "providers", "codex.yaml")));
+  const codex = (0, import_yaml15.parse)(readText(path18.join(coreDir, "providers", "codex.yaml")));
   const appendices = renderCodexRoleAppendices(binding);
   const batch = batchSkillsContext(neutral, repoRoot, CODEX_SKILLS_DIR);
   return { repoRoot, neutral, codex, appendices, rendering: { coreDir, binding, tokens: CODEX_ROLE_TOKENS, batch } };
@@ -9592,6 +9726,7 @@ function toolchainTermsOf(binding) {
 
 // scripts/check/generic-text.ts
 var YAML_EXTENSION = ".yaml";
+var ASSUMED_TEST_KINDS = "integration/e2e";
 function markdownFilesUnder(repoRoot, relativeDir) {
   return markdownFilesIn(path24.join(repoRoot, relativeDir)).map((entry) => path24.posix.join(relativeDir, entry.path));
 }
@@ -9627,8 +9762,10 @@ function findGenericTextProblems(repoRoot, binding) {
   const layout = coreLayout(repoRoot);
   const projectMatchers = projectTermsOf(binding).map((term) => ({ kind: "project", term, matches: termMatcher(term, binding.product.name) }));
   const toolchainMatchers = toolchainTermsOf(binding).map((term) => ({ kind: "toolchain", term, matches: wholeWordMatcher(term) }));
+  const testKindMatchers = [{ kind: "test kind", term: ASSUMED_TEST_KINDS, matches: wholeWordMatcher(ASSUMED_TEST_KINDS) }];
+  const sharedMatchers = [...projectMatchers, ...testKindMatchers];
   return genericTextFiles(repoRoot, layout).flatMap((file) => {
-    const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...projectMatchers, ...toolchainMatchers] : projectMatchers;
+    const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...sharedMatchers, ...toolchainMatchers] : sharedMatchers;
     return termProblems(repoRoot, file, matchers);
   });
 }
@@ -9725,13 +9862,15 @@ function checkSkillDescriptions(repoRoot, layout, output) {
 }
 function checkGenericText(repoRoot, layout, output) {
   const problems = findGenericTextProblems(repoRoot, loadProjectBinding(repoRoot));
-  const heading = `harness:check found project terms in generic text under ${layout.roles}/, the process skills and ${layout.providers}/, or toolchain terms under ${layout.roles}/:`;
+  const heading = `harness:check found project terms in generic text under ${layout.roles}/, the process skills and ${layout.providers}/, or toolchain terms under ${layout.roles}/, or the test kind term in any of them:`;
   if (reportProblems(problems, heading, output)) {
-    output.error("Name each value with a `{{project:<key>}}` token resolved from harness/project.yaml.");
+    output.error(
+      "Name each project or toolchain value with a `{{project:<key>}}` token resolved from harness/project.yaml, and replace the test kind term with the project's test kinds (the `test-kinds` table)."
+    );
     return false;
   }
   output.log(
-    `harness:check ok -> no generic text under ${layout.roles}/, the process skills or ${layout.providers}/ names a project term, and none under ${layout.roles}/ names a toolchain term`
+    `harness:check ok -> no generic text under ${layout.roles}/, the process skills or ${layout.providers}/ names a project term, and none under ${layout.roles}/ names a toolchain term, and none of them names a test kind term`
   );
   return true;
 }

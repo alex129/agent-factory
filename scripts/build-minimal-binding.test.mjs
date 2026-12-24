@@ -91,20 +91,17 @@ function fullBinding() {
 		harness_test: 'npm test',
 		harness: 'npm test',
 	};
-	binding.tests.kinds = [
-		{
-			id: 'e2e',
-			environment: 'app',
-			files: ['e2e/**/*.spec.ts'],
-			skill: 'e2e-testing',
-			run: 'npm run e2e -- <file>',
-			dir: 'e2e',
-			before: ['npm run seed'],
-			checks: ['npm run e2e:lint'],
-			captures: true,
-			in_session: true,
-		},
-	];
+	binding.environments[0].tests.push({
+		id: 'e2e',
+		files: ['e2e/**/*.spec.ts'],
+		skill: 'e2e-testing',
+		run_file: 'npm run e2e -- <file>',
+		dir: 'e2e',
+		before: ['npm run seed'],
+		checks: ['npm run e2e:lint'],
+		captures: true,
+		in_session: true,
+	});
 	binding.tracker = {
 		...binding.tracker,
 		project: 'my-project',
