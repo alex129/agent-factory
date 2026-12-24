@@ -9721,7 +9721,7 @@ var SKIPPED = "skipped \u2014 no integration/e2e files changed or impacted";
 var isAncestor = (run, commit, of = "HEAD") => git(run.cwd, ["merge-base", "--is-ancestor", commit, of]).status === 0;
 function mergeOrHalt(run, ref, options2 = []) {
   if (isAncestor(run, ref)) return;
-  const merged = git(run.cwd, ["merge", "--no-commit", "--no-edit", ...options2, ref]);
+  const merged = git(run.cwd, ["merge", "--no-commit", "--no-edit", "--no-ff", ...options2, ref]);
   if (merged.status === 0 && git(run.cwd, ["commit", "--no-edit"]).status === 0) return;
   halt(run, {
     id: "base-merge",

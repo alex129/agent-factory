@@ -2113,7 +2113,7 @@ const DELIVERER_COMMANDS = [
 	['remote head of the push target', 'git ls-remote origin feature/EVAL-2764-deliverer'],
 	['fetch the base', 'git fetch --no-tags origin develop'],
 	['base ancestor check', 'git merge-base --is-ancestor origin/develop HEAD'],
-	['base merge', 'git merge --no-commit --no-edit origin/develop'],
+	['base merge', 'git merge --no-commit --no-edit --no-ff origin/develop'],
 	['staged merge paths', 'git diff --name-only --cached'],
 	['client generation after a base merge', 'pnpm --filter backend prisma:generate'],
 	['diff stat of the block', 'git diff --stat origin/develop...HEAD'],

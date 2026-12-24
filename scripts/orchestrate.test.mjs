@@ -2592,7 +2592,7 @@ const SHARED_FILE = 'apps/api/src/orders/shared.ts';
 const UPPER_FILE = 'apps/api/src/orders/upper.ts';
 const sharedText = (value) => `export const shared = ${value};\n`;
 
-function stackedBranch({ merge = 'squash', later = false, before = {}, after = {}, base = 'main', binding } = {}) {
+function stackedBranch({ merge = 'squash', later = false, own = true, before = {}, after = {}, base = 'main', binding } = {}) {
 	const run = createRun({ baseFiles: { [SHARED_FILE]: sharedText(0) }, binding });
 	const { root } = run;
 	git(root, 'branch', '--force', base, 'HEAD');
@@ -2600,8 +2600,10 @@ function stackedBranch({ merge = 'squash', later = false, before = {}, after = {
 	commitFile(root, SHARED_FILE, sharedText(1));
 	const branched = commitFile(root, LOWER_FILE, 'export const lower = 1;\n');
 	git(root, 'checkout', '--quiet', '-B', 'eval-1');
-	commitFile(root, SHARED_FILE, sharedText(2));
-	commitFile(root, UPPER_FILE, 'export const upper = 1;\n');
+	if (own) {
+		commitFile(root, SHARED_FILE, sharedText(2));
+		commitFile(root, UPPER_FILE, 'export const upper = 1;\n');
+	}
 	const upper = git(root, 'rev-parse', 'HEAD');
 	git(root, 'checkout', '--quiet', 'blocker');
 	const blocker = later ? commitFile(root, LOWER_FILE, 'export const lower = 2;\n') : branched;
@@ -2661,6 +2663,24 @@ describe('unstack', () => {
 			const expected = [...(later ? [scene.blocker] : []), scene.previous, scene.merged, scene.tip];
 			assert.deepEqual(mergedParents(scene.run, scene.upper), expected);
 			assert.equal(git(scene.run.root, 'show', `HEAD:${LOWER_FILE}`), `export const lower = ${later ? 2 : 1};`);
+			assert.deepEqual(baseLines(scene.run), ['base blocker', 'base main']);
+		});
+	}
+
+	for (const [name, options] of [
+		['a merge commit', { merge: 'commit' }],
+		['a squash after later blocker commits', { later: true }],
+	]) {
+		test(`should write the project base when the branch has no commit of its own after ${name}`, () => {
+			const scene = stackedBranch({ own: false, ...options });
+
+			const result = unstack(scene);
+
+			assert.equal(result.code, 0, result.stderr);
+			assert.match(result.stdout, /^Step: unstacked — /m);
+			assert.equal(inHead(scene.run.root, scene.tip), true);
+			assert.equal(git(scene.run.root, 'diff', '--name-only', 'origin/main', 'HEAD'), '');
+			assert.equal(git(scene.run.root, 'status', '--short'), '');
 			assert.deepEqual(baseLines(scene.run), ['base blocker', 'base main']);
 		});
 	}

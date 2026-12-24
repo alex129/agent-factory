@@ -26,7 +26,7 @@ const isAncestor = (run: Run, commit: string, of = 'HEAD') => git(run.cwd, ['mer
 
 function mergeOrHalt(run: Run, ref: string, options: string[] = []) {
 	if (isAncestor(run, ref)) return;
-	const merged = git(run.cwd, ['merge', '--no-commit', '--no-edit', ...options, ref]);
+	const merged = git(run.cwd, ['merge', '--no-commit', '--no-edit', '--no-ff', ...options, ref]);
 	if (merged.status === 0 && git(run.cwd, ['commit', '--no-edit']).status === 0) return;
 	halt(run, {
 		id: 'base-merge',

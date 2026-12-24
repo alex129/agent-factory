@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { createProjectWithoutCore, disposeFixtureProjects } from './fixture-project.mjs';
@@ -16,15 +16,31 @@ function git(root, ...args) {
 	return result.stdout.trim();
 }
 
+function commitFile(root, path, text) {
+	writeFileSync(join(root, path), text);
+	git(root, 'add', '--', path);
+	git(root, 'commit', '--quiet', '-m', path);
+	return git(root, 'rev-parse', 'HEAD');
+}
+
 function repositoryWithoutRemote() {
 	const root = createProjectWithoutCore();
 	git(root, 'add', '-A');
 	git(root, 'commit', '--quiet', '--allow-empty', '-m', 'base');
 	git(root, 'branch', '--force', 'main', 'HEAD');
+	git(root, 'checkout', '--quiet', '-b', 'blocker');
+	const blocker = commitFile(root, 'shared.txt', 'lower\n');
 	git(root, 'checkout', '--quiet', '-b', 'upper');
-	const result = runState(['init', 'issue=EVAL-1', 'base=main'], { cwd: root, now: () => new Date() });
+	commitFile(root, 'shared.txt', 'upper\n');
+	commitFile(root, 'upper.txt', 'upper\n');
+	git(root, 'checkout', '--quiet', 'main');
+	git(root, 'merge', '--quiet', '--squash', 'blocker');
+	git(root, 'commit', '--quiet', '-m', 'squash');
+	const merged = git(root, 'rev-parse', 'HEAD');
+	git(root, 'checkout', '--quiet', 'upper');
+	const result = runState(['init', 'issue=EVAL-1', 'base=blocker'], { cwd: root, now: () => new Date() });
 	assert.equal(result.code, 0, result.stderr);
-	return root;
+	return { root, blocker, merged };
 }
 
 const unstack = (root, blocker, merged) =>
@@ -33,22 +49,24 @@ const unstack = (root, blocker, merged) =>
 const record = (root) => readFileSync(join(root, '.agent-runs', 'metrics_none.md'), 'utf8');
 
 describe('unstack in a repository with no remote', () => {
-	test('should sync against the local project base when the merged commit is on it', () => {
-		const root = repositoryWithoutRemote();
-		const merged = git(root, 'rev-parse', 'main');
+	test('should leave only the upper change against the local project base when the blocker was squashed into it', () => {
+		const { root, blocker, merged } = repositoryWithoutRemote();
 
-		const result = unstack(root, merged, merged);
+		const result = unstack(root, blocker, merged);
 
 		assert.equal(result.code, 0, result.stderr);
 		assert.match(result.stdout, /^Step: unstacked — .* over main$/m);
-		assert.match(record(root), /^base main\nbase main$|^base main$[\s\S]*^base main$/m);
+		assert.deepEqual(git(root, 'diff', '--name-only', 'main', 'HEAD').split('\n'), ['shared.txt', 'upper.txt']);
+		assert.equal(readFileSync(join(root, 'shared.txt'), 'utf8'), 'upper\n');
+		assert.equal(git(root, 'merge-base', 'main', 'HEAD'), merged);
+		assert.equal(record(root).trimEnd().split('\n').at(-1), 'base main');
 	});
 
 	test('should refuse and write nothing when the blocker head is not a known commit', () => {
-		const root = repositoryWithoutRemote();
+		const { root, merged } = repositoryWithoutRemote();
 		const before = record(root);
 
-		const result = unstack(root, '0123456789012345678901234567890123456789', git(root, 'rev-parse', 'main'));
+		const result = unstack(root, '0123456789012345678901234567890123456789', merged);
 
 		assert.equal(result.code, 1);
 		assert.match(result.stderr, /--blocker 0123456789012345678901234567890123456789 is not a known commit/);
