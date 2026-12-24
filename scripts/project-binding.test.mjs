@@ -1610,6 +1610,22 @@ describe('values derived from the binding', () => {
 		);
 	});
 
+	test('should register explore-implement as a process skill, name it in its source and ship it in both manifests when the flow runs end to end', () => {
+		const source = join(REPO_ROOT, 'agent-factory', 'skills', 'explore-implement', 'SKILL.md');
+		const manifests = [
+			[buildClaudeManifest(REPO_ROOT), '.claude'],
+			[buildCodexManifest(REPO_ROOT), '.codex'],
+		];
+		assert.deepEqual(
+			{
+				processSkill: PROCESS_SKILLS.includes('explore-implement'),
+				named: existsSync(source) && /^name: explore-implement$/m.test(readFileSync(source, 'utf8')),
+				shipped: manifests.map(([manifest, folder]) => manifest.files.some((entry) => entry.path === `${folder}/skills/explore-implement/SKILL.md`)),
+			},
+			{ processSkill: true, named: true, shipped: [true, true] },
+		);
+	});
+
 	test('should delete the archive and to-linear skill sources', () => {
 		assert.deepEqual(
 			['openspec-archive-change', 'openspec-to-linear', 'openspec-explore', 'openspec-audit-proposal'].filter((name) =>
