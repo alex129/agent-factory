@@ -1,4 +1,4 @@
-import { median as sortedMedian } from '../../scripts/run-metrics.mjs';
+import { median as sortedMedian } from '../../scripts/run-metrics/aggregate.ts';
 
 export function sumOf(values: (number | null | undefined)[]) {
 	return values.reduce<number>((sum, value) => sum + (value ?? 0), 0);

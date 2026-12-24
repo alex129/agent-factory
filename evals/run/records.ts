@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseMetricsFile } from '../../scripts/run-metrics-block.mjs';
-import { parseRunMetrics } from '../../scripts/run-metrics.mjs';
-import { bucketTotal } from '../../scripts/run-metrics-tokens.mjs';
+import { parseMetricsFile } from '../../scripts/run-metrics-block.ts';
+import { parseRunMetrics } from '../../scripts/run-metrics/parse-comment.ts';
+import { bucketTotal } from '../../scripts/run-metrics-tokens.ts';
 import { readIfExists } from './files.ts';
 
 const NON_SUBAGENT_ROLES = ['orchestrator', 'leader', 'auxiliary'];

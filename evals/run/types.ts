@@ -162,7 +162,7 @@ export interface MetricsBlock {
 	phases?: Record<string, { start?: string; end?: string }>;
 }
 
-export type Prices = Parameters<typeof import('../../scripts/run-metrics-tokens.mjs').priceOf>[1];
+export type Prices = Parameters<typeof import('../../scripts/run-metrics-tokens.ts').priceOf>[1];
 
 export interface HistoryEntry {
 	runId: string;

@@ -1,7 +1,7 @@
 import { cpSync, existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { sourceCollisions } from '../scripts/build.mjs';
-import { dropDeclaredHooks, PREVIOUS_DIR, PROJECT_BINDING_FILE, setAsidePath } from '../scripts/project-binding.mjs';
+import { sourceCollisions } from '../scripts/build/index.ts';
+import { dropDeclaredHooks, PREVIOUS_DIR, PROJECT_BINDING_FILE, setAsidePath } from '../scripts/project-binding.ts';
 import type { Reporter } from './reporter.ts';
 import { plural } from './summary.ts';
 

@@ -1,6 +1,6 @@
 import { cpSync, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { PROJECT_BINDING_FILE } from '../scripts/project-binding.mjs';
+import { PROJECT_BINDING_FILE } from '../scripts/project-binding.ts';
 import { cleanupOldHarness } from './harness-cleanup.ts';
 import { applyInitAnswers, askInitAnswers, createPrompter, type Prompter } from './init-answers.ts';
 import { defaultInitAnswers, type InitAnswers } from './init-values.ts';

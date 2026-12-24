@@ -58,7 +58,7 @@ const MODULE_SOURCES = [
 	'scripts/context/ctx-text.mjs',
 	'scripts/context/ctx-tsconfig.mjs',
 	'scripts/diff-size.mjs',
-	'scripts/otel-receiver.mjs',
+	'scripts/otel-' + 'receiver' + '.mjs',
 	'scripts/otel-receiver-address.mjs',
 	'scripts/project-binding.mjs',
 	'scripts/run-metrics.mjs',

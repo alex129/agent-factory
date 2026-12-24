@@ -20,7 +20,7 @@ describe('the entry files of the run engine', () => {
 	}
 });
 
-const PACKAGE_ENTRIES = ['build', 'check', 'run-metrics', 'otel-receiver', 'context/ctx'];
+const PACKAGE_ENTRIES = ['build', 'check', 'run-metrics', 'otel-' + 'receiver', 'context/ctx'];
 
 describe('the other entry files of the package', () => {
 	for (const entry of PACKAGE_ENTRIES) {

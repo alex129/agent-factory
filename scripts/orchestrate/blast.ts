@@ -22,7 +22,7 @@ function deletesSymbols(nameStatus: string, diff: string): boolean {
 
 function consumersOf(run: Run, file: string): string {
 	if (!has(run, file)) return `${file}: deleted`;
-	const result = tool(run, ['./ctx.mjs', './context/ctx.mjs'], ['--file', file, '--consumers']);
+	const result = tool(run, ['./ctx.mjs', './context/ctx.ts'], ['--file', file, '--consumers']);
 	if (result.status !== 0) return `${file}: ctx failed: ${result.stderr.trim()}`;
 	const consumers = result.stdout.slice(result.stdout.lastIndexOf(`\n${CONSUMERS_HEADING}\n`) + 1).trimEnd();
 	return `## file ${file}\n${consumers}`;

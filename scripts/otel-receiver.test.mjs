@@ -25,7 +25,7 @@ const PROJECT_ROOT = createBindingProject();
 const PROJECT_SCRIPTS = join(PROJECT_ROOT, 'agent-factory', 'scripts');
 
 const { pruneEventsLog, RECEIVER_HOST, RECEIVER_PORT, RECEIVER_PORT_VARIABLE, receiverPort } = await import(
-	pathToFileURL(join(PROJECT_SCRIPTS, 'otel-receiver.mjs')).href
+	pathToFileURL(join(PROJECT_SCRIPTS, 'otel-receiver.ts')).href
 );
 
 const RECEIVER_ID = FIXTURE_TELEMETRY.receiver_id;
@@ -84,7 +84,7 @@ function otlpBody(records) {
 
 async function loadReceiver() {
 	try {
-		return await import(pathToFileURL(join(PROJECT_SCRIPTS, 'otel-receiver.mjs')).href);
+		return await import(pathToFileURL(join(PROJECT_SCRIPTS, 'otel-receiver.ts')).href);
 	} catch (error) {
 		return { loadError: error };
 	}
@@ -449,8 +449,8 @@ async function freePort() {
 const REPOSITORY_ROOT = PROJECT_ROOT;
 
 async function runReceiverCli(args, { cwd, root = REPOSITORY_ROOT, exitDeadlineMs = CLI_EXIT_DEADLINE_MS, seedHome = () => {} } = {}) {
-	const script = join(root, 'agent-factory', 'scripts', 'otel-receiver.mjs');
-	const address = join(dirname(script), 'otel-receiver-address.mjs');
+	const script = join(root, 'agent-factory', 'scripts', 'otel-receiver.ts');
+	const address = join(dirname(script), 'otel-receiver-address.ts');
 	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(readFileSync(address, 'utf8'));
 	assert.notEqual(declared, null, `${address} no longer declares RECEIVER_PORT`);
 	const productionPort = Number(declared[1]);
@@ -607,7 +607,7 @@ test('the receiver CLI exits 1 naming telemetry on stderr when the project bindi
 });
 
 async function probeCopy(root, options) {
-	const receiver = await import(pathToFileURL(join(root, 'agent-factory', 'scripts', 'otel-receiver.mjs')).href);
+	const receiver = await import(pathToFileURL(join(root, 'agent-factory', 'scripts', 'otel-receiver.ts')).href);
 	const server = receiver.createReceiver(options);
 	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 	try {
@@ -858,31 +858,30 @@ const RECEIVER_CLI_GUARDRAIL =
 const GUARDRAIL_MARKER = '\ntest(RECEIVER_CLI_GUARDRAIL,';
 const RECEIVER_HELPER = 'runReceiverCli';
 const HELPER_FILE = 'otel-receiver.test.mjs';
-const RECEIVER_REFERENCE = /(?<![\w-])otel-receiver(?=['"`])|receiver\.mjs/g;
+const RECEIVER_REFERENCE = /(?<![\w-])otel-receiver(?=['"`])|receiver\.mjs|(?<![\w-])otel-receiver\.ts/g;
 const HELPER_DEFINITION = new RegExp(`\\bfunction ${RECEIVER_HELPER}\\(`, 'g');
 const CLOSING = { '(': ')', '{': '}', '[': ']' };
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+function closingQuoteIndex(source, openIndex) {
+	const quote = source[openIndex];
+	let index = openIndex + 1;
+	while (index < source.length && source[index] !== quote) {
+		if (source[index] === '\\') index += 1;
+		index += 1;
+	}
+	return index;
+}
+
 function closingIndex(source, openIndex) {
 	const open = source[openIndex];
 	const close = CLOSING[open];
 	let depth = 0;
 	for (let index = openIndex; index < source.length; index += 1) {
 		const char = source[index];
-		if (char === '\\') {
-			index += 1;
-			continue;
-		}
-		if (char === "'" || char === '"' || char === '`') {
-			index += 1;
-			while (index < source.length && source[index] !== char) {
-				if (source[index] === '\\') index += 1;
-				index += 1;
-			}
-			continue;
-		}
-		if (char === open) depth += 1;
-		if (char === close) {
+		if (char === '\\') index += 1;
+		else if (char === "'" || char === '"' || char === '`') index = closingQuoteIndex(source, index);
+		else if (char === open) depth += 1;
+		else if (char === close) {
 			depth -= 1;
 			if (depth === 0) return index;
 		}
@@ -946,9 +945,9 @@ function receiverScriptViolations(file, source, { holdsHelper, productionPort })
 }
 
 test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
-	const receiverSource = readFileSync(fileURLToPath(new URL('./otel-receiver-address.mjs', import.meta.url)), 'utf8');
+	const receiverSource = readFileSync(fileURLToPath(new URL('./otel-receiver-address.ts', import.meta.url)), 'utf8');
 	const declared = /\bconst RECEIVER_PORT = (\d+);/.exec(receiverSource);
-	assert.notEqual(declared, null, 'scripts/otel-receiver-address.mjs no longer declares RECEIVER_PORT');
+	assert.notEqual(declared, null, 'scripts/otel-receiver-address.ts no longer declares RECEIVER_PORT');
 	const port = declared[1];
 	const scan = (file, source, holdsHelper = false) => receiverScriptViolations(file, source, { holdsHelper, productionPort: port });
 	const outside = (file, lines) => lines.map((line) => `${file}:${line}: names the receiver script outside ${RECEIVER_HELPER}`);
@@ -1002,7 +1001,7 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 		),
 		outside(HELPER_FILE, [directLine]),
 	);
-	const helperScriptLine = lineOf(ownSource, ownSource.indexOf('otel-receiver.mjs', helper.start));
+	const helperScriptLine = lineOf(ownSource, ownSource.indexOf('otel-receiver.ts', helper.start));
 	assert.deepEqual(scan(HELPER_FILE, `${ownSource}\nasync function runReceiverCli() {}\n`, true), [
 		`${HELPER_FILE}: defines ${RECEIVER_HELPER} 2 times, not once`,
 		...outside(HELPER_FILE, [helperScriptLine]),

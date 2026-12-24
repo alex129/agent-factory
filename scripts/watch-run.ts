@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { COMMAND_MAX_BUFFER } from './diff-size.mjs';
-import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
+import { COMMAND_MAX_BUFFER } from './diff-size.ts';
+import { loadRepositoryBinding, resolveProjectKey } from './project-binding.ts';
 
 const TESTS_KIND = 'tests';
 const KINDS = [TESTS_KIND];

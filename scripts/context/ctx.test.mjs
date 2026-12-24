@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { devNull, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SCRIPT_PATH = join(HERE, 'ctx.mjs');
+const SCRIPT_PATH = join(HERE, 'ctx.ts');
 const FIXTURE_PROJECT_YAML = join(HERE, '..', '..', 'evals', 'fixture', 'harness', 'project.yaml');
 const HARNESS_DOCS_BINDING = '\nharness:\n  docs:\n    path: .agent-factory/core/\n    read_in_full: [README.md]\n';
 
@@ -247,6 +247,23 @@ describe('ctx component context', () => {
 			assert.equal(consumers[0], GRAPH_FALLBACK_LINE, result.stdout);
 			assert.ok(consumers.includes(JOB_ROW) && consumers.includes(JOB_CARD), result.stdout);
 		}
+	});
+});
+
+describe('ctx entry guard', () => {
+	test('should print the file section when the script is run through a symlinked directory', () => {
+		const result = withFixtureRepo(({ repo, graph }) => {
+			const link = join(repo, '..', 'context-link');
+			symlinkSync(HERE, link, 'dir');
+			return spawnSync(process.execPath, [join(link, 'ctx.ts'), '--file', COMPONENT], {
+				cwd: repo,
+				encoding: 'utf8',
+				env: { ...gitEnv, HARNESS_GRAPHIFY_BIN: graph },
+			});
+		});
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(headingsOf(result.stdout), [`## file ${COMPONENT}`], result.stdout);
 	});
 });
 

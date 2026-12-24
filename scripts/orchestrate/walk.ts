@@ -1,4 +1,4 @@
-import { loadProjectBinding } from '../project-binding.mjs';
+import { loadProjectBinding } from '../project-binding.ts';
 import { checkRun, METRICS } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { blastRadius } from './blast.ts';
