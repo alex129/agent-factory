@@ -75,7 +75,11 @@ export const red: Command = (args, context) => {
 	return commitRed(createRun(context, { modes: '' }), parsed);
 };
 
-const COMMANDS: Record<string, Command> = { next, red, panel };
+export const unstack: Command = () => {
+	throw new Error('not implemented: unstack');
+};
+
+const COMMANDS: Record<string, Command> = { next, red, panel, unstack };
 
 export function main(argv: string[], context: CommandContext) {
 	const [command, ...args] = argv;
