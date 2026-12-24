@@ -8796,7 +8796,6 @@ var ISO_TIME_START = 11;
 var ISO_TIME_END = 19;
 var UTC_SUFFIX = "Z";
 var LIST_SEPARATOR2 = ", ";
-var NO_PRICE2 = "sin precio";
 var LINE_BREAKS = /\s*[\r\n]+\s*/g;
 function timeCell(at) {
   const time = Date.parse(at ?? "");
@@ -8866,9 +8865,6 @@ function verdictLine(block) {
 function bulletLines(block) {
   return [harnessVersionLine(block), countersLine(block), diffLine(block), verdictLine(block)].join("\n");
 }
-function roleModelCostCell(dollars) {
-  return dollars === null || dollars === void 0 ? NO_PRICE2 : formatDollars(dollars);
-}
 function roleModelParts(tokens, costs) {
   if (!Array.isArray(tokens.byRoleModel) || tokens.byRoleModel.length === 0) return [];
   const rows = tokens.byRoleModel.map(
@@ -8879,7 +8875,7 @@ function roleModelParts(tokens, costs) {
       String(row.requests),
       String(bucketTotal(row)),
       String(row.peakContext),
-      roleModelCostCell(costs?.byRoleModel?.[index])
+      costCell(costs?.byRoleModel?.[index])
     ])
   );
   return [`${ROLE_MODEL_CAPTION}${BLOCK_SEPARATOR}${[...ROLE_MODEL_HEADER, ...rows].join("\n")}`];

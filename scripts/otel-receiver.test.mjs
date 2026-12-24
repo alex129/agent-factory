@@ -858,7 +858,7 @@ const RECEIVER_CLI_GUARDRAIL =
 const GUARDRAIL_MARKER = '\ntest(RECEIVER_CLI_GUARDRAIL,';
 const RECEIVER_HELPER = 'runReceiverCli';
 const HELPER_FILE = 'otel-receiver.test.mjs';
-const RECEIVER_REFERENCE = /(?<![\w-])otel-receiver(?=['"`])|receiver\.mjs|(?<![\w-])otel-receiver\.ts/g;
+const RECEIVER_REFERENCE = /(?<![\w-])otel-receiver(?=['"`])|receiver\.mjs|(?<!start-otel-)receiver\.ts/g;
 const HELPER_DEFINITION = new RegExp(`\\bfunction ${RECEIVER_HELPER}\\(`, 'g');
 const CLOSING = { '(': ')', '{': '}', '[': ']' };
 
@@ -1058,6 +1058,7 @@ test(RECEIVER_CLI_GUARDRAIL, { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
 			[2],
 		],
 		['f1-var-split.test.mjs', ["var script = 'scripts/otel-' + 'receiver.mjs';", "var other = 'scripts/' + 'otel-receiver' + '.mjs';"], [1, 2]],
+		['split.test.mjs', ["var script = 'scripts/otel-' + 'receiver.ts';"], [1]],
 		[
 			'f1-exec.test.mjs',
 			[

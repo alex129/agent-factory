@@ -8462,8 +8462,7 @@ ${lines.join("\n")}
 // scripts/build/claude-settings-values.ts
 function readSettingsEnv(claude) {
   const env = claude.env ?? {};
-  const isMapping = typeof env === "object" && env !== null && !Array.isArray(env);
-  if (!isMapping || Object.values(env).some((value) => typeof value !== "string")) {
+  if (!isPlainObject(env) || Object.values(env).some((value) => typeof value !== "string")) {
     throw new Error(".agent-factory/core/providers/claude.yaml `env` must be a mapping of variable names to string values");
   }
   return env;
@@ -8536,15 +8535,13 @@ function readSettingsHooks(neutral, repoRoot) {
 function hookEvents(neutral, repoRoot, claude) {
   const { globalHooks, postHooks, sessionHooks, handbackHooks, startHooks, stopHooks } = readSettingsHooks(neutral, repoRoot);
   const preToolHooks = [...globalHooks, ...neutral.roles[SETTINGS_MAIN_AGENT].session_hooks ?? []];
-  return () => {
-    const events = {
-      PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
-      ...postToolHookEvent([...postHooks, ...sessionHooks], claude),
-      ...sessionHookEvents(sessionHooks, claude),
-      ...startHookEvent(startHooks, claude)
-    };
-    return withStopHooks(events, stopHooks, claude);
+  const events = {
+    PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
+    ...postToolHookEvent([...postHooks, ...sessionHooks], claude),
+    ...sessionHookEvents(sessionHooks, claude),
+    ...startHookEvent(startHooks, claude)
   };
+  return withStopHooks(events, stopHooks, claude);
 }
 function buildSettings({ neutral, repoRoot, claude, binding }) {
   const events = hookEvents(neutral, repoRoot, claude);
@@ -8556,7 +8553,7 @@ function buildSettings({ neutral, repoRoot, claude, binding }) {
     agent: SETTINGS_MAIN_AGENT,
     ...Object.keys(env).length > 0 ? { env } : {},
     ...allow.length > 0 || deny.length > 0 ? { permissions: { ...allow.length > 0 ? { allow } : {}, ...deny.length > 0 ? { deny } : {} } } : {},
-    hooks: events()
+    hooks: events
   };
   return `${JSON.stringify(settings, null, "	")}
 `;

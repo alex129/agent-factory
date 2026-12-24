@@ -1,8 +1,8 @@
 import { renderRunMetricsComment } from './run-metrics-block.ts';
 import { bucketTotal } from './run-metrics/buckets.ts';
 import { PHASES } from './run-metrics/events.ts';
-import { EMPTY_CELL, formatDollars, MINUTE_MS, roundToOneDecimal } from './run-metrics/format.ts';
-import { renderTokensTable } from './run-metrics/tokens-table.ts';
+import { EMPTY_CELL, MINUTE_MS, roundToOneDecimal } from './run-metrics/format.ts';
+import { costCell, renderTokensTable } from './run-metrics/tokens-table.ts';
 import type { Round, RunCosts, RunMetricsBlock, Span, TokenSummary } from './run-metrics/types.ts';
 
 const SECTION_HEADING = '## Métricas';
@@ -19,7 +19,6 @@ const ISO_TIME_START = 11;
 const ISO_TIME_END = 19;
 const UTC_SUFFIX = 'Z';
 const LIST_SEPARATOR = ', ';
-const NO_PRICE = 'sin precio';
 const LINE_BREAKS = /\s*[\r\n]+\s*/g;
 
 function timeCell(at: string | null | undefined) {
@@ -106,10 +105,6 @@ function bulletLines(block: RunMetricsBlock) {
 	return [harnessVersionLine(block), countersLine(block), diffLine(block), verdictLine(block)].join('\n');
 }
 
-function roleModelCostCell(dollars: number | null | undefined) {
-	return dollars === null || dollars === undefined ? NO_PRICE : formatDollars(dollars);
-}
-
 function roleModelParts(tokens: TokenSummary, costs: RunCosts | null) {
 	if (!Array.isArray(tokens.byRoleModel) || tokens.byRoleModel.length === 0) return [];
 	const rows = tokens.byRoleModel.map((row, index) =>
@@ -120,7 +115,7 @@ function roleModelParts(tokens: TokenSummary, costs: RunCosts | null) {
 			String(row.requests),
 			String(bucketTotal(row)),
 			String(row.peakContext),
-			roleModelCostCell(costs?.byRoleModel?.[index]),
+			costCell(costs?.byRoleModel?.[index]),
 		]),
 	);
 	return [`${ROLE_MODEL_CAPTION}${BLOCK_SEPARATOR}${[...ROLE_MODEL_HEADER, ...rows].join('\n')}`];

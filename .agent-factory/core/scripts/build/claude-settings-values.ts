@@ -1,10 +1,10 @@
+import { isPlainObject } from '../plain-object.ts';
 import type { ProjectBinding } from '../project-binding.ts';
 import type { ClaudeProvider } from './types.ts';
 
 export function readSettingsEnv(claude: ClaudeProvider) {
 	const env = claude.env ?? {};
-	const isMapping = typeof env === 'object' && env !== null && !Array.isArray(env);
-	if (!isMapping || Object.values(env).some((value) => typeof value !== 'string')) {
+	if (!isPlainObject(env) || Object.values(env).some((value) => typeof value !== 'string')) {
 		throw new Error('.agent-factory/core/providers/claude.yaml `env` must be a mapping of variable names to string values');
 	}
 	return env;

@@ -71,15 +71,13 @@ function readSettingsHooks(neutral: NeutralRoles, repoRoot: string) {
 function hookEvents(neutral: NeutralRoles, repoRoot: string, claude: ClaudeProvider) {
 	const { globalHooks, postHooks, sessionHooks, handbackHooks, startHooks, stopHooks } = readSettingsHooks(neutral, repoRoot);
 	const preToolHooks = [...globalHooks, ...(neutral.roles[SETTINGS_MAIN_AGENT].session_hooks ?? [])];
-	return () => {
-		const events = {
-			PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
-			...postToolHookEvent([...postHooks, ...sessionHooks], claude),
-			...sessionHookEvents(sessionHooks, claude),
-			...startHookEvent(startHooks, claude),
-		};
-		return withStopHooks(events, stopHooks, claude);
+	const events = {
+		PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
+		...postToolHookEvent([...postHooks, ...sessionHooks], claude),
+		...sessionHookEvents(sessionHooks, claude),
+		...startHookEvent(startHooks, claude),
 	};
+	return withStopHooks(events, stopHooks, claude);
 }
 
 export type SettingsSource = { neutral: NeutralRoles; repoRoot: string; claude: ClaudeProvider; binding: ProjectBinding };
@@ -94,7 +92,7 @@ export function buildSettings({ neutral, repoRoot, claude, binding }: SettingsSo
 		agent: SETTINGS_MAIN_AGENT,
 		...(Object.keys(env).length > 0 ? { env } : {}),
 		...(allow.length > 0 || deny.length > 0 ? { permissions: { ...(allow.length > 0 ? { allow } : {}), ...(deny.length > 0 ? { deny } : {}) } } : {}),
-		hooks: events(),
+		hooks: events,
 	};
 	return `${JSON.stringify(settings, null, '\t')}\n`;
 }
