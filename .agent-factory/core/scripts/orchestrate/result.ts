@@ -69,7 +69,7 @@ function rejectedFindings(run: Run): string[] {
 
 function metricsSection(run: Run, start: string): string {
 	const events = run.binding.telemetry.events_log.replace(/^~/, homedir());
-	const section = tool(run, ['./run-metrics.mjs'], ['section', events, METRICS, '--base', start]);
+	const section = tool(run, ['./run-metrics.mjs', './run-metrics.ts'], ['section', events, METRICS, '--base', start]);
 	return section.status === 0 ? section.stdout.trim() : '## Metrics\nnot measured';
 }
 

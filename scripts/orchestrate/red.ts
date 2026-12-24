@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { HARNESS_ENVIRONMENT_ID } from '../project-binding.mjs';
+import { HARNESS_ENVIRONMENT_ID } from '../project-binding.ts';
 import { hasAcceptedCycle } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { commitPaths, subject, withMutex } from './commits.ts';

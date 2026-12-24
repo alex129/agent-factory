@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { estimateCost } from '../../scripts/run-metrics.mjs';
+import { estimateCost } from '../../scripts/run-metrics/aggregate.ts';
 import { casesAtCommit, kindsOfCases } from './cases.ts';
 import { checksTotals } from './checks.ts';
 import { byRunTime, runDate } from './history-rules.ts';

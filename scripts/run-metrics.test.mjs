@@ -5,12 +5,12 @@ import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { branchDiffSize, worktreeDiffSize } from './diff-size.mjs';
+import { branchDiffSize, worktreeDiffSize } from './diff-size.ts';
 import { createProjectWithoutCore, disposeFixtureProjects } from './fixture-project.mjs';
-import { loadRepositoryBinding, resolveProjectKey } from './project-binding.mjs';
-import { aggregate, estimateCost, main, parseRunMetrics, RunMetricsError } from './run-metrics.mjs';
-import * as blockModule from './run-metrics-block.mjs';
-import { renderMetricsSection, renderUnavailableSection } from './run-metrics-section.mjs';
+import { loadRepositoryBinding, resolveProjectKey } from './project-binding.ts';
+import { aggregate, estimateCost, main, parseRunMetrics, RunMetricsError } from './run-metrics.ts';
+import * as blockModule from './run-metrics-block.ts';
+import { renderMetricsSection, renderUnavailableSection } from './run-metrics-section.ts';
 import {
 	agentsOf,
 	collectRunEvents,
@@ -20,7 +20,7 @@ import {
 	roleModelGroupsOf,
 	summarizeCollectedRun,
 	summarizeTokens,
-} from './run-metrics-tokens.mjs';
+} from './run-metrics-tokens.ts';
 
 const { buildRunMetricsBlock, parseMetricsFile, renderRunMetricsComment } = blockModule;
 
@@ -325,7 +325,7 @@ describe('main', () => {
 				{ mode: 0o755 },
 			);
 
-			const result = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.mjs'), ...argv], {
+			const result = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.ts'), ...argv], {
 				encoding: 'utf8',
 				env: {
 					...process.env,
@@ -489,7 +489,7 @@ describe('main', () => {
 	});
 });
 
-const scriptPath = join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.mjs');
+const scriptPath = join(dirname(fileURLToPath(import.meta.url)), 'run-metrics.ts');
 
 const opus = 'claude-opus-5-5';
 
@@ -513,8 +513,7 @@ function sessionLogOf(sessions, agents = []) {
 		.join('');
 }
 
-// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
-function bucket(input, output, cacheRead, cacheCreation, cacheRatio) {
+function bucket(...[input, output, cacheRead, cacheCreation, cacheRatio]) {
 	return { input, output, cacheRead, cacheCreation, cacheRatio };
 }
 
@@ -772,9 +771,9 @@ describe('summarizeTokens', () => {
 
 test('should export the tokens and diff size functions from their own modules and no longer from run-metrics.mjs', async () => {
 	const [runMetricsModule, tokensModule, diffSizeModule] = await Promise.all([
-		import('./run-metrics.mjs'),
-		import('./run-metrics-tokens.mjs'),
-		import('./diff-size.mjs'),
+		import('./run-metrics.ts'),
+		import('./run-metrics-tokens.ts'),
+		import('./diff-size.ts'),
 	]);
 
 	for (const name of ['summarizeTokens', 'renderTokensTable', 'diffSize', 'branchDiffSize', 'worktreeDiffSize']) {
@@ -784,7 +783,7 @@ test('should export the tokens and diff size functions from their own modules an
 	assert.equal(typeof tokensModule.renderTokensTable, 'function');
 	assert.equal(typeof diffSizeModule.branchDiffSize, 'function');
 	assert.equal(typeof diffSizeModule.worktreeDiffSize, 'function');
-	assert.equal('diffSize' in diffSizeModule, false, 'diff-size.mjs still exports diffSize');
+	assert.equal('diffSize' in diffSizeModule, false, 'diff-size.ts still exports diffSize');
 });
 
 describe('renderTokensTable', () => {
@@ -3627,9 +3626,9 @@ describe('default price table and module boundaries', () => {
 	});
 
 	test('should keep run-metrics-block.mjs free of any import of run-metrics.mjs', () => {
-		const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'run-metrics-block.mjs'), 'utf8');
+		const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'run-metrics-block.ts'), 'utf8');
 
-		assert.equal(source.includes("from './run-metrics.mjs'"), false, 'run-metrics-block.mjs imports run-metrics.mjs again');
+		assert.equal(source.includes("from './run-metrics.ts'"), false, 'run-metrics-block.mjs imports run-metrics.mjs again');
 	});
 });
 

@@ -6,10 +6,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { buildManifest, PROCESS_SKILLS, writeManifest } from './build.mjs';
-import { findGenericTextProblems, findSkillDescriptionProblems, projectTermsOf, toolchainTermsOf } from './check/run-checks.mjs';
+import { buildManifest, PROCESS_SKILLS, writeManifest } from './build/index.ts';
+import { findGenericTextProblems, findSkillDescriptionProblems, projectTermsOf, toolchainTermsOf } from './check/run-checks.ts';
 import { configureSecurityReview, FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
-import { loadProjectBinding } from './project-binding.mjs';
+import { loadProjectBinding } from './project-binding.ts';
 
 const DESCRIPTION_ROWS = [
 	{ name: 'a plain description without a hash', block: 'description: Use when a hook rejects a run and nothing is lost', truncated: false },
@@ -60,7 +60,7 @@ describe('findSkillDescriptionProblems description shapes', () => {
 	}
 });
 
-const CHECK_SCRIPT = fileURLToPath(new URL('./check.mjs', import.meta.url));
+const CHECK_SCRIPT = fileURLToPath(new URL('./check.ts', import.meta.url));
 
 describe('check.mjs module', () => {
 	test('should print nothing and exit 0 when the module is only imported', () => {
@@ -102,7 +102,7 @@ function truncateDescription(root, name) {
 
 function runFixtureCheck(root) {
 	writeManifest(root, buildManifest(root));
-	return spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.mjs')], { encoding: 'utf8', cwd: root });
+	return spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.ts')], { encoding: 'utf8', cwd: root });
 }
 
 describe('harness:check command line', () => {
@@ -141,7 +141,7 @@ describe('harness:check command line', () => {
 			delete binding.ci.forge_cli;
 			writeFileSync(bindingFile, stringifyYaml(binding));
 
-			const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.mjs')], { encoding: 'utf8', cwd: root });
+			const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.ts')], { encoding: 'utf8', cwd: root });
 
 			assert.equal(result.status, 1, result.stdout);
 			assert.ok(result.stderr.includes('ci.forge_cli'), result.stderr);
@@ -318,7 +318,7 @@ describe('harness:check security review skill', () => {
 			writeManifest(root, buildManifest(root));
 			rmSync(skillDir, { recursive: true });
 
-			const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.mjs')], { encoding: 'utf8', cwd: root });
+			const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.ts')], { encoding: 'utf8', cwd: root });
 
 			assert.equal(result.status, 1, result.stdout);
 			assert.match(result.stderr, /drift/);

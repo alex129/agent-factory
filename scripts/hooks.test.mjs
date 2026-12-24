@@ -33,11 +33,12 @@ import {
 	buildManifest,
 	PROCESS_SKILLS,
 	PROJECT_BLOCK_RENDERERS,
-} from './build.mjs';
+} from './build/index.ts';
 import { bundleEntryPoints } from './bundle.ts';
 import {
 	createProjectWithoutCore,
 	FAKE_RECEIVER_SOURCE,
+	RECEIVER_SOURCE_NAME,
 	fileAppears,
 	FIXTURE_DIR,
 	PACKAGE_DIR,
@@ -45,7 +46,7 @@ import {
 	stopFakeReceiver,
 	writeFakeReceiver,
 } from './fixture-project.mjs';
-import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
+import { loadProjectBinding, loadRepositoryBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.ts';
 
 let bundledRunState;
 function bundledRunStatePath() {
@@ -208,7 +209,7 @@ function createSandboxProject() {
 		encoding: 'utf8',
 	});
 	if (updated.status !== 0) throw new Error(`sandbox project update failed: ${updated.stderr}`);
-	const built = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+	const built = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.ts')], { cwd: root, encoding: 'utf8' });
 	if (built.status !== 0) throw new Error(`sandbox project build failed: ${built.stderr}`);
 	return root;
 }
@@ -218,7 +219,7 @@ const hooksDir = join(repoRoot, 'agent-factory', 'hooks');
 const realRepoRoot = realpathSync(repoRoot);
 
 const { createReceiver, RECEIVER_HOST, RECEIVER_PORT_VARIABLE } = await import(
-	pathToFileURL(join(repoRoot, 'agent-factory', 'scripts', 'otel-receiver.mjs')).href
+	pathToFileURL(join(repoRoot, 'agent-factory', 'scripts', 'otel-receiver.ts')).href
 );
 
 const hookSandbox = realpathSync(mkdtempSync(join(tmpdir(), 'hook-sandbox-')));
@@ -1032,8 +1033,7 @@ const fixtureEnv = projectEnv(JSON.stringify(FIXTURE_BINDING));
 const missingBindingEnv = projectEnv(undefined);
 const unreadableBindingEnv = projectEnv('{ not json');
 
-// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
-function assertWithEnv(env, hook, payload, expected, label) {
+function assertWithEnv({ env, hook }, payload, expected, label) {
 	const { code, stderr } = runHook(hook, payload, env);
 	assert.equal(code, expected, `${hook}: ${label}, stderr: ${stderr}`);
 	if (expected === BLOCK) {
@@ -1058,7 +1058,7 @@ test('block-unscoped-runs should allow both roles the runs a fixture binding nam
 	];
 	for (const hook of UNIT_RUN_HOOKS) {
 		for (const [label, command] of allowed) {
-			assertWithEnv(fixtureEnv, hook, bash(command), ALLOW, `${hook} ${label}`);
+			assertWithEnv({ env: fixtureEnv, hook }, bash(command), ALLOW, `${hook} ${label}`);
 		}
 	}
 });
@@ -1081,7 +1081,7 @@ test('block-unscoped-runs should deny both roles every Fluxput form and every ne
 	];
 	for (const hook of UNIT_RUN_HOOKS) {
 		for (const [label, command] of blocked) {
-			assertWithEnv(fixtureEnv, hook, bash(command), BLOCK, `${hook} ${label}`);
+			assertWithEnv({ env: fixtureEnv, hook }, bash(command), BLOCK, `${hook} ${label}`);
 		}
 	}
 });
@@ -1092,9 +1092,9 @@ test('block-unscoped-runs should let the developer run the in-session kinds with
 		['lint files', 'npx eslint apps/api/src/a.spec.ts'],
 	];
 	for (const [label, command] of developerRuns) {
-		assertWithEnv(fixtureEnv, DEVELOPER_RUNS, bash(command), ALLOW, `developer ${label}`);
+		assertWithEnv({ env: fixtureEnv, hook: DEVELOPER_RUNS }, bash(command), ALLOW, `developer ${label}`);
 	}
-	assertWithEnv(fixtureEnv, DEVELOPER_RUNS, bash(`${FIXTURE_CHECKS_RUN} -g 'x y'`), BLOCK, 'title on a kind without captures');
+	assertWithEnv({ env: fixtureEnv, hook: DEVELOPER_RUNS }, bash(`${FIXTURE_CHECKS_RUN} -g 'x y'`), BLOCK, 'title on a kind without captures');
 });
 
 test('block-unscoped-runs should deny a chained, piped, redirected or wrapped run when the project is a fixture binding', () => {
@@ -1110,7 +1110,7 @@ test('block-unscoped-runs should deny a chained, piped, redirected or wrapped ru
 	];
 	for (const hook of UNIT_RUN_HOOKS) {
 		for (const [label, command] of blocked) {
-			assertWithEnv(fixtureEnv, hook, bash(command), BLOCK, `${hook} ${label}`);
+			assertWithEnv({ env: fixtureEnv, hook }, bash(command), BLOCK, `${hook} ${label}`);
 		}
 	}
 });
@@ -1215,11 +1215,11 @@ test('block-unscoped-runs should list the allowed forms rendered from the bindin
 test('block-unscoped-runs should let a project without kinds run only run_file and the file checks', () => {
 	const noKinds = { ...FIXTURE_BINDING, tests: { ...FIXTURE_BINDING.tests, kinds: [] } };
 	const env = projectEnv(JSON.stringify(noKinds));
-	assertWithEnv(env, DEVELOPER_RUNS, bash(FIXTURE_UNIT_RUN), ALLOW, 'run_file');
-	assertWithEnv(env, DEVELOPER_RUNS, bash('npx eslint apps/api/src/a.spec.ts'), ALLOW, 'lint files');
-	assertWithEnv(env, DEVELOPER_RUNS, bash('yarn workspace api ts-check'), ALLOW, 'typecheck');
-	assertWithEnv(env, DEVELOPER_RUNS, bash(FIXTURE_SHOTS_RUN), BLOCK, 'a kind of another binding');
-	assertWithEnv(env, DEVELOPER_RUNS, bash('npx playwright test checks/a.check.ts'), BLOCK, 'playwright');
+	assertWithEnv({ env, hook: DEVELOPER_RUNS }, bash(FIXTURE_UNIT_RUN), ALLOW, 'run_file');
+	assertWithEnv({ env, hook: DEVELOPER_RUNS }, bash('npx eslint apps/api/src/a.spec.ts'), ALLOW, 'lint files');
+	assertWithEnv({ env, hook: DEVELOPER_RUNS }, bash('yarn workspace api ts-check'), ALLOW, 'typecheck');
+	assertWithEnv({ env, hook: DEVELOPER_RUNS }, bash(FIXTURE_SHOTS_RUN), BLOCK, 'a kind of another binding');
+	assertWithEnv({ env, hook: DEVELOPER_RUNS }, bash('npx playwright test checks/a.check.ts'), BLOCK, 'playwright');
 });
 
 test('block-unscoped-runs should deny a verification-shaped command and name pnpm harness:build when the binding is missing or unreadable', () => {
@@ -1232,7 +1232,7 @@ test('block-unscoped-runs should deny a verification-shaped command and name pnp
 			assert.equal(code, BLOCK, `${hook}: ${label} binding`);
 			assert.match(stderr, /^Blocked:/, `${hook}: ${label} binding is denied by the hook`);
 			assert.match(stderr, /pnpm harness:build/, `${hook}: ${label} binding tells to build`);
-			assertWithEnv(env, hook, bash('git status'), ALLOW, `${hook} ${label} binding still allows a command that is not verification`);
+			assertWithEnv({ env, hook }, bash('git status'), ALLOW, `${hook} ${label} binding still allows a command that is not verification`);
 		}
 	}
 });
@@ -1322,9 +1322,9 @@ test('block-unscoped-runs should deny a unit run_file target that matches a kind
 	];
 	for (const hook of UNIT_RUN_HOOKS) {
 		for (const [label, command] of denied) {
-			assertWithEnv(env, hook, bash(command), BLOCK, `${hook} ${label}`);
+			assertWithEnv({ env, hook }, bash(command), BLOCK, `${hook} ${label}`);
 		}
-		assertWithEnv(env, hook, bash(`${unitPrefix} src/a.spec.ts`), ALLOW, `${hook} unit file next to the kind file`);
+		assertWithEnv({ env, hook }, bash(`${unitPrefix} src/a.spec.ts`), ALLOW, `${hook} unit file next to the kind file`);
 	}
 	assert.equal(decideScopedRun(OVERLAP_BINDING, 'developer', `${unitPrefix} src/a.int.spec.ts`).allowed, false);
 	assert.equal(decideScopedRun(OVERLAP_BINDING, 'developer', `${unitPrefix} src/a.spec.ts`).allowed, true);
@@ -1332,8 +1332,8 @@ test('block-unscoped-runs should deny a unit run_file target that matches a kind
 
 test('block-unscoped-runs should deny the space spelling of the unit project when the binding is a fixture', () => {
 	for (const hook of UNIT_RUN_HOOKS) {
-		assertWithEnv(fixtureEnv, hook, bash('npm --workspace api exec jest --project fast src/a.spec.ts'), BLOCK, `${hook} space spelling`);
-		assertWithEnv(fixtureEnv, hook, bash('npm --workspace api exec jest --project=fast src/a.spec.ts'), ALLOW, `${hook} equals spelling`);
+		assertWithEnv({ env: fixtureEnv, hook }, bash('npm --workspace api exec jest --project fast src/a.spec.ts'), BLOCK, `${hook} space spelling`);
+		assertWithEnv({ env: fixtureEnv, hook }, bash('npm --workspace api exec jest --project=fast src/a.spec.ts'), ALLOW, `${hook} equals spelling`);
 	}
 });
 
@@ -1385,7 +1385,7 @@ test('block-test-writes should block a Write, an Edit and a MultiEdit when the p
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	for (const path of LOCKED_FILES) {
 		for (const tool of ['Write', 'Edit', 'MultiEdit']) {
-			assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload(tool, path), BLOCK, `${tool} ${path}`);
+			assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload(tool, path), BLOCK, `${tool} ${path}`);
 		}
 	}
 });
@@ -1393,15 +1393,15 @@ test('block-test-writes should block a Write, an Edit and a MultiEdit when the p
 test('block-test-writes should block a write to a locked file when the payload gives its absolute path', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	const absolute = join(env.CLAUDE_PROJECT_DIR, LOCKED_FILES[0]);
-	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', absolute), BLOCK, 'Write absolute path');
-	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Edit', absolute), BLOCK, 'Edit absolute path');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', absolute), BLOCK, 'Write absolute path');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Edit', absolute), BLOCK, 'Edit absolute path');
 });
 
 test('block-test-writes should block a Bash write, rm and mv of a locked file when it is listed in a red lock file', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	for (const path of LOCKED_FILES) {
 		for (const [label, command] of lockedFileCommands(path)) {
-			assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, `${label} ${path}`);
+			assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(command), BLOCK, `${label} ${path}`);
 		}
 	}
 });
@@ -1419,19 +1419,19 @@ test('block-test-writes should block a command that may reach a locked file or a
 		'git rm scripts/locked.test.mjs',
 		'git mv scripts/locked.test.mjs scripts/x.mjs',
 	];
-	for (const command of commands) assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
+	for (const command of commands) assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(command), BLOCK, command);
 	for (const command of ['cp /tmp/a.txt scripts/', 'rm -r build', `git rm ${UNLOCKED_TEST_FILE}`, `cp /tmp/a.txt ${UNLOCKED_TEST_FILE}`]) {
-		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), ALLOW, command);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(command), ALLOW, command);
 	}
 });
 
 test('block-test-writes should block a literal locked path holding glob characters and a shell class that reaches a locked file', () => {
 	const bracketed = 'src/app/[id]/page.test.tsx';
 	const env = lockedProject({ 'red-lock_core.md': [bracketed, 'scripts/locked.test.mjs'] });
-	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Edit', bracketed), BLOCK, 'Edit a locked path with brackets');
-	assertWithEnv(env, TEST_WRITES_HOOK, bash('rm scripts/[!x]ocked.test.mjs'), BLOCK, 'rm with a negated class');
-	assertWithEnv(env, TEST_WRITES_HOOK, bash('rm scripts/[l]ocked.test.mjs'), BLOCK, 'rm with a class');
-	assertWithEnv(env, TEST_WRITES_HOOK, bash('rm scripts/[!l]ocked.test.mjs'), ALLOW, 'rm with a class that excludes the locked file');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Edit', bracketed), BLOCK, 'Edit a locked path with brackets');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash('rm scripts/[!x]ocked.test.mjs'), BLOCK, 'rm with a negated class');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash('rm scripts/[l]ocked.test.mjs'), BLOCK, 'rm with a class');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash('rm scripts/[!l]ocked.test.mjs'), ALLOW, 'rm with a class that excludes the locked file');
 });
 
 test('block-test-writes should block a recursive copy onto an existing ancestor directory and a git magic pathspec of a locked file', () => {
@@ -1439,9 +1439,14 @@ test('block-test-writes should block a recursive copy onto an existing ancestor 
 	mkdirSync(join(env.CLAUDE_PROJECT_DIR, 'scripts'), { recursive: true });
 	mkdirSync(join(env.CLAUDE_PROJECT_DIR, 'build'), { recursive: true });
 	for (const command of ['cp -rT /tmp/evil scripts', 'git checkout HEAD~1 -- :/scripts/locked.test.mjs']) {
-		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(command), BLOCK, command);
 	}
-	assertWithEnv(env, TEST_WRITES_HOOK, bash('cp -r /tmp/evil scripts'), ALLOW, 'a recursive copy into a directory checks the copied candidate');
+	assertWithEnv(
+		{ env, hook: TEST_WRITES_HOOK },
+		bash('cp -r /tmp/evil scripts'),
+		ALLOW,
+		'a recursive copy into a directory checks the copied candidate',
+	);
 	for (const command of [
 		"git checkout HEAD~1 -- '*.test.mjs'",
 		"git rm '*.test.mjs'",
@@ -1449,25 +1454,25 @@ test('block-test-writes should block a recursive copy onto an existing ancestor 
 		"git rm 'scripts/locked.test.mj\\s'",
 		"git checkout HEAD~1 -- 'scripts/locked.test.mj\\s'",
 	]) {
-		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(command), BLOCK, command);
 	}
-	assertWithEnv(env, TEST_WRITES_HOOK, bash('cp -r /tmp/evil build'), ALLOW, 'a recursive copy onto an unrelated directory');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash('cp -r /tmp/evil build'), ALLOW, 'a recursive copy onto an unrelated directory');
 });
 
 test('block-test-writes should read the git subcommand as the first non-option argument when a git word names a file or a message', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	for (const command of ['git grep -n rm scripts/', 'git log --grep mv', 'git -C . grep -n checkout scripts/']) {
-		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), ALLOW, command);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(command), ALLOW, command);
 	}
 	for (const command of ['git -C . rm scripts/locked.test.mjs', 'git -c core.x=1 checkout HEAD~1 -- scripts/locked.test.mjs']) {
-		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, command);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(command), BLOCK, command);
 	}
 });
 
 test('block-test-writes should block a patch that touches a locked file when its header names it', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
-	assertWithEnv(env, TEST_WRITES_HOOK, patch(updatePatch(LOCKED_FILES[0])), BLOCK, 'update patch');
-	assertWithEnv(env, TEST_WRITES_HOOK, patch(`*** Begin Patch\n*** Delete File: ${LOCKED_FILES[0]}\n*** End Patch`), BLOCK, 'delete patch');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, patch(updatePatch(LOCKED_FILES[0])), BLOCK, 'update patch');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, patch(`*** Begin Patch\n*** Delete File: ${LOCKED_FILES[0]}\n*** End Patch`), BLOCK, 'delete patch');
 });
 
 test('block-test-writes should read the locked paths from the lines of any red lock file when the lines carry bullets, backticks, comments or blanks', () => {
@@ -1476,10 +1481,10 @@ test('block-test-writes should read the locked paths from the lines of any red l
 		'red-lock_web.md': ['apps/web/src/Locked.test.tsx'],
 	});
 	for (const path of [...LOCKED_FILES, 'apps/web/src/Locked.test.tsx']) {
-		assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', path), BLOCK, `Write ${path}`);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', path), BLOCK, `Write ${path}`);
 	}
-	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', '# Red files of the entry'), ALLOW, 'the comment line is not a path');
-	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', UNLOCKED_PRODUCTION_FILE), ALLOW, 'a path that no lock lists');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', '# Red files of the entry'), ALLOW, 'the comment line is not a path');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', UNLOCKED_PRODUCTION_FILE), ALLOW, 'a path that no lock lists');
 });
 
 test('block-test-writes should ignore a file of the runs folder when its name is not a red lock file name', () => {
@@ -1490,7 +1495,7 @@ test('block-test-writes should ignore a file of the runs folder when its name is
 		'notes.md': [UNLOCKED_PRODUCTION_FILE],
 	});
 	for (const path of [...LOCKED_FILES, UNLOCKED_PRODUCTION_FILE, '.agent-runs/red-lock_.md', '.agent-runs/red-lock.md']) {
-		assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', path), ALLOW, `Write ${path}`);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', path), ALLOW, `Write ${path}`);
 	}
 });
 
@@ -1498,10 +1503,10 @@ test('block-test-writes should block every write to a red lock file when one exi
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES, 'red-lock_web.md': ['apps/web/src/a.test.tsx'] });
 	for (const lock of [LOCK_FILE, '.agent-runs/red-lock_web.md']) {
 		for (const tool of ['Write', 'Edit', 'MultiEdit']) {
-			assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload(tool, lock), BLOCK, `${tool} ${lock}`);
+			assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload(tool, lock), BLOCK, `${tool} ${lock}`);
 		}
 		for (const [label, command] of lockedFileCommands(lock)) {
-			assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, `${label} ${lock}`);
+			assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(command), BLOCK, `${label} ${lock}`);
 		}
 	}
 });
@@ -1510,30 +1515,30 @@ test('block-test-writes should allow a new test file, an unlocked test file, an 
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	for (const path of [NEW_TEST_FILE, UNLOCKED_TEST_FILE, UNLOCKED_PRODUCTION_FILE, NEW_SUPPORT_FILE, '.agent-runs/dev_none_green.md']) {
 		for (const tool of ['Write', 'Edit']) {
-			assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload(tool, path), ALLOW, `${tool} ${path}`);
+			assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload(tool, path), ALLOW, `${tool} ${path}`);
 		}
-		assertWithEnv(env, TEST_WRITES_HOOK, patchBody(path), ALLOW, `patch ${path}`);
-		assertWithEnv(env, TEST_WRITES_HOOK, bash(`echo x > ${path}`), ALLOW, `redirect ${path}`);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, patchBody(path), ALLOW, `patch ${path}`);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(`echo x > ${path}`), ALLOW, `redirect ${path}`);
 	}
-	assertWithEnv(env, TEST_WRITES_HOOK, bash(`cat ${LOCKED_FILES[0]}`), ALLOW, 'a read of a locked file');
-	assertWithEnv(env, TEST_WRITES_HOOK, bash(`git diff -- ${LOCKED_FILES[1]}`), ALLOW, 'a diff of a locked file');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(`cat ${LOCKED_FILES[0]}`), ALLOW, 'a read of a locked file');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(`git diff -- ${LOCKED_FILES[1]}`), ALLOW, 'a diff of a locked file');
 });
 
 test('block-test-writes should allow every write when no red lock file exists', () => {
 	const env = lockedProject({});
 	for (const path of [...LOCKED_FILES, NEW_TEST_FILE, NEW_SUPPORT_FILE, 'apps/web/src/features/x/Foo.test.tsx', 'ui-evidence/EVAL-1/web-01.png']) {
-		assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', path), ALLOW, `Write ${path}`);
-		assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Edit', path), ALLOW, `Edit ${path}`);
-		assertWithEnv(env, TEST_WRITES_HOOK, bash(`echo x > ${path}`), ALLOW, `redirect ${path}`);
-		assertWithEnv(env, TEST_WRITES_HOOK, bash(`rm ${path}`), ALLOW, `rm ${path}`);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', path), ALLOW, `Write ${path}`);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Edit', path), ALLOW, `Edit ${path}`);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(`echo x > ${path}`), ALLOW, `redirect ${path}`);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(`rm ${path}`), ALLOW, `rm ${path}`);
 	}
 });
 
 test('block-test-writes should allow a write again when the red lock file is deleted', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
-	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', LOCKED_FILES[0]), BLOCK, 'locked');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', LOCKED_FILES[0]), BLOCK, 'locked');
 	rmSync(join(env.CLAUDE_PROJECT_DIR, LOCK_FILE));
-	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', LOCKED_FILES[0]), ALLOW, 'lock deleted');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', LOCKED_FILES[0]), ALLOW, 'lock deleted');
 });
 
 test('block-source-writes with the orchestrator argument should act only on calls whose agent_type is the orchestrator or missing', () => {
@@ -1544,43 +1549,55 @@ test('block-source-writes with the orchestrator argument should act only on call
 	for (const [label, command] of commands) {
 		for (const agentType of ['developer']) {
 			assertWithEnv(
-				fixtureEnv,
-				'block-source-writes.ts orchestrator',
+				{ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' },
 				{ ...bash(command), agent_type: agentType },
 				ALLOW,
 				`${label}: agent_type ${agentType}`,
 			);
 		}
 		assertWithEnv(
-			fixtureEnv,
-			'block-source-writes.ts orchestrator',
+			{ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' },
 			{ ...bash(command), agent_type: 'orchestrator' },
 			BLOCK,
 			`${label}: agent_type orchestrator`,
 		);
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, `${label}: no agent_type`);
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', { ...bash(command), agent_type: '' }, BLOCK, `${label}: empty agent_type`);
+		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' }, bash(command), BLOCK, `${label}: no agent_type`);
+		assertWithEnv(
+			{ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' },
+			{ ...bash(command), agent_type: '' },
+			BLOCK,
+			`${label}: empty agent_type`,
+		);
 	}
 });
 
 test('block-source-writes with the orchestrator argument should apply the agent_type rule to an apply_patch payload into a code root', () => {
 	const payload = { tool_name: 'apply_patch', tool_input: { patch: updatePatch('services/a.ts') } };
-	assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', { ...payload, agent_type: 'orchestrator' }, BLOCK, 'agent_type orchestrator');
-	assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', { ...payload, agent_type: 'developer' }, ALLOW, 'agent_type developer');
+	assertWithEnv(
+		{ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' },
+		{ ...payload, agent_type: 'orchestrator' },
+		BLOCK,
+		'agent_type orchestrator',
+	);
+	assertWithEnv(
+		{ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' },
+		{ ...payload, agent_type: 'developer' },
+		ALLOW,
+		'agent_type developer',
+	);
 });
 
 test('block-source-writes without an argument should block whatever agent_type says', () => {
 	const command = 'echo x > services/a.ts';
 	for (const agentType of ['developer', 'orchestrator', '']) {
 		assertWithEnv(
-			fixtureEnv,
-			'block-source-writes.ts',
+			{ env: fixtureEnv, hook: 'block-source-writes.ts' },
 			{ ...bash(command), agent_type: agentType },
 			BLOCK,
 			`agent_type ${JSON.stringify(agentType)}`,
 		);
 	}
-	assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), BLOCK, 'no agent_type');
+	assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts' }, bash(command), BLOCK, 'no agent_type');
 });
 
 test('block-source-writes should take its code roots from the binding when the project is a fixture', () => {
@@ -1590,7 +1607,7 @@ test('block-source-writes should take its code roots from the binding when the p
 		['mv into a fixture root', 'mv a.ts services/a.ts'],
 	];
 	for (const [label, command] of blocked) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), BLOCK, label);
+		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts' }, bash(command), BLOCK, label);
 	}
 	const allowed = [
 		['redirect into a Fluxput root that is no fixture root', 'echo x > apps/web/src/a.ts'],
@@ -1599,10 +1616,10 @@ test('block-source-writes should take its code roots from the binding when the p
 		['git status', 'git status'],
 	];
 	for (const [label, command] of allowed) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), ALLOW, label);
+		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts' }, bash(command), ALLOW, label);
 	}
-	assertWithEnv(fixtureEnv, 'block-source-writes.ts', patch(patchHeader('services/a.ts')), BLOCK, 'patch into a fixture root');
-	assertWithEnv(fixtureEnv, 'block-source-writes.ts', patch(patchHeader('apps/web/src/a.ts')), ALLOW, 'patch into a Fluxput root');
+	assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts' }, patch(patchHeader('services/a.ts')), BLOCK, 'patch into a fixture root');
+	assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts' }, patch(patchHeader('apps/web/src/a.ts')), ALLOW, 'patch into a Fluxput root');
 });
 
 test('block-source-writes should deny only write-shaped commands when the binding is missing or unreadable', () => {
@@ -1610,24 +1627,23 @@ test('block-source-writes should deny only write-shaped commands when the bindin
 		['missing', missingBindingEnv],
 		['unreadable', unreadableBindingEnv],
 	]) {
-		assertWithEnv(env, 'block-source-writes.ts', bash('pnpm harness:build'), ALLOW, `${label}: harness build`);
-		assertWithEnv(env, 'block-source-writes.ts', bash('git status'), ALLOW, `${label}: git status`);
-		assertWithEnv(env, 'block-source-writes.ts', bash('cat apps/web/src/a.ts'), ALLOW, `${label}: read`);
-		assertWithEnv(env, 'block-source-writes.ts', bash('echo x > notes.md'), BLOCK, `${label}: redirect`);
-		assertWithEnv(env, 'block-source-writes.ts', bash('echo x > apps/web/src/a.ts'), BLOCK, `${label}: redirect into source`);
-		assertWithEnv(env, 'block-source-writes.ts', bash('sed -i s/a/b/ docs/a.md'), BLOCK, `${label}: sed -i`);
+		assertWithEnv({ env, hook: 'block-source-writes.ts' }, bash('pnpm harness:build'), ALLOW, `${label}: harness build`);
+		assertWithEnv({ env, hook: 'block-source-writes.ts' }, bash('git status'), ALLOW, `${label}: git status`);
+		assertWithEnv({ env, hook: 'block-source-writes.ts' }, bash('cat apps/web/src/a.ts'), ALLOW, `${label}: read`);
+		assertWithEnv({ env, hook: 'block-source-writes.ts' }, bash('echo x > notes.md'), BLOCK, `${label}: redirect`);
+		assertWithEnv({ env, hook: 'block-source-writes.ts' }, bash('echo x > apps/web/src/a.ts'), BLOCK, `${label}: redirect into source`);
+		assertWithEnv({ env, hook: 'block-source-writes.ts' }, bash('sed -i s/a/b/ docs/a.md'), BLOCK, `${label}: sed -i`);
 	}
 });
 
 test('block-source-writes should block writes anywhere when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
-	assertWithEnv(rootEnv, 'block-source-writes.ts', bash('echo x > apps/web/src/a.ts'), BLOCK, 'redirect into a nested path');
-	assertWithEnv(rootEnv, 'block-source-writes.ts', patch(patchHeader('apps/web/src/a.ts')), BLOCK, 'patch into a nested path');
-	assertWithEnv(rootEnv, 'block-source-writes.ts', bash('cat apps/web/src/a.ts'), ALLOW, 'read of a nested path');
-	assertWithEnv(rootEnv, 'block-source-writes.ts', bash('echo x > docs/a.md'), BLOCK, 'redirect into docs');
+	assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, bash('echo x > apps/web/src/a.ts'), BLOCK, 'redirect into a nested path');
+	assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, patch(patchHeader('apps/web/src/a.ts')), BLOCK, 'patch into a nested path');
+	assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, bash('cat apps/web/src/a.ts'), ALLOW, 'read of a nested path');
+	assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, bash('echo x > docs/a.md'), BLOCK, 'redirect into docs');
 	assertWithEnv(
-		rootEnv,
-		'block-source-writes.ts',
+		{ env: rootEnv, hook: 'block-source-writes.ts' },
 		bash('echo x > .agent-runs/a.md && echo y > src/b.ts'),
 		BLOCK,
 		'progress write chained with a source write',
@@ -1636,7 +1652,12 @@ test('block-source-writes should block writes anywhere when the binding code roo
 
 test('block-source-writes should allow progress writes when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
-	assertWithEnv(rootEnv, 'block-source-writes.ts', bash("printf '%s\\n' x >> .agent-runs/metrics_none.md"), ALLOW, 'shell append into .agent-runs');
+	assertWithEnv(
+		{ env: rootEnv, hook: 'block-source-writes.ts' },
+		bash("printf '%s\\n' x >> .agent-runs/metrics_none.md"),
+		ALLOW,
+		'shell append into .agent-runs',
+	);
 });
 
 test('block-source-writes should allow a write of one tasks file for the orchestrator under a source root', () => {
@@ -1646,27 +1667,26 @@ test('block-source-writes should allow a write of one tasks file for the orchest
 		['redirection', 'echo x > tasks/EVAL-1.md'],
 	]) {
 		assertWithEnv(
-			fixtureEnv,
-			'block-source-writes.ts orchestrator',
+			{ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' },
 			{ ...bash(command), agent_type: 'orchestrator' },
 			ALLOW,
 			`${label}: agent_type orchestrator`,
 		);
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), ALLOW, `${label}: no agent_type`);
+		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' }, bash(command), ALLOW, `${label}: no agent_type`);
 	}
 });
 
 test('block-source-writes should allow a write of one tasks file under a source root without an argument', () => {
-	assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash("cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF"), ALLOW, 'heredoc');
-	assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash('echo x > tasks/EVAL-1.md'), ALLOW, 'redirection');
+	assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts' }, bash("cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF"), ALLOW, 'heredoc');
+	assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts' }, bash('echo x > tasks/EVAL-1.md'), ALLOW, 'redirection');
 });
 
 test('block-source-writes should allow a write of one tasks file when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	const heredoc = "cat > tasks/EVAL-1.md <<'EOF'\nStatus: done\nEOF";
 	for (const script of ['block-source-writes.ts', 'block-source-writes.ts orchestrator']) {
-		assertWithEnv(rootEnv, script, bash(heredoc), ALLOW, `${script}: heredoc`);
-		assertWithEnv(rootEnv, script, bash('echo x > tasks/EVAL-1.md'), ALLOW, `${script}: redirection`);
+		assertWithEnv({ env: rootEnv, hook: script }, bash(heredoc), ALLOW, `${script}: heredoc`);
+		assertWithEnv({ env: rootEnv, hook: script }, bash('echo x > tasks/EVAL-1.md'), ALLOW, `${script}: redirection`);
 	}
 });
 
@@ -1675,72 +1695,81 @@ test('block-source-writes should allow a write of one tasks file whose command n
 		['heredoc', "cat > tasks/EVAL-1.md <<'EOF'\nTouch services/a.ts\nEOF"],
 		['redirection', 'echo services/a.ts > tasks/EVAL-1.md'],
 	]) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), ALLOW, `orchestrator: ${label}`);
+		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' }, bash(command), ALLOW, `orchestrator: ${label}`);
 		assertWithEnv(
-			fixtureEnv,
-			'block-source-writes.ts orchestrator',
+			{ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' },
 			{ ...bash(command), agent_type: 'orchestrator' },
 			ALLOW,
 			`orchestrator agent_type: ${label}`,
 		);
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), ALLOW, `no argument: ${label}`);
+		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts' }, bash(command), ALLOW, `no argument: ${label}`);
 	}
 });
 
 test('block-source-writes should block a tasks write that follows a change of directory into a source root', () => {
 	for (const command of ['cd services/sub && echo x > tasks/a.md', 'pushd services/sub; echo x > tasks/a.md']) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts', bash(command), BLOCK, command);
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, `orchestrator: ${command}`);
+		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts' }, bash(command), BLOCK, command);
+		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' }, bash(command), BLOCK, `orchestrator: ${command}`);
 	}
 });
 
 test('block-source-writes should keep blocking other code-root writes next to the tasks exception', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	for (const command of ['echo x > apps/web/src/a.ts', 'echo x > tasks/sub/EVAL-1.md', 'echo x > tasks/../x']) {
-		assertWithEnv(rootEnv, 'block-source-writes.ts', bash(command), BLOCK, `root: ${command}`);
-		assertWithEnv(rootEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, `root orchestrator: ${command}`);
+		assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, bash(command), BLOCK, `root: ${command}`);
+		assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts orchestrator' }, bash(command), BLOCK, `root orchestrator: ${command}`);
 	}
-	assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash('echo x > services/a.ts'), BLOCK, 'fixture root orchestrator');
+	assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' }, bash('echo x > services/a.ts'), BLOCK, 'fixture root orchestrator');
 });
 
 test('block-source-writes should block an append to a tasks subpath and a tasks write chained with a code write when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	for (const command of ['echo x >> tasks/a/b.md', 'echo x > tasks/EVAL-1.md && echo y > src/a.ts', 'echo x > tasks/EVAL-1.md; echo y >> src/a.ts']) {
-		assertWithEnv(rootEnv, 'block-source-writes.ts', bash(command), BLOCK, `root: ${command}`);
-		assertWithEnv(rootEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, `root orchestrator: ${command}`);
+		assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, bash(command), BLOCK, `root: ${command}`);
+		assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts orchestrator' }, bash(command), BLOCK, `root orchestrator: ${command}`);
 	}
 });
 
 test('block-source-writes should allow a patch into progress files when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
-	assertWithEnv(rootEnv, 'block-source-writes.ts', patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch into .agent-runs');
+	assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, patch(patchHeader('.agent-runs/report.md')), ALLOW, 'patch into .agent-runs');
 });
 
 test('block-source-writes should block a patch mixing a progress target with a source target when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
 	const mixed = patch('*** Begin Patch\n*** Add File: .agent-runs/a.md\n+content\n*** Update File: src/b.ts\n+content\n*** End Patch');
-	assertWithEnv(rootEnv, 'block-source-writes.ts', mixed, BLOCK, 'mixed patch');
+	assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, mixed, BLOCK, 'mixed patch');
 });
 
 test('block-source-writes should treat progress paths alike for the repository root and a source root', () => {
 	for (const roots of [['./'], ['src/']]) {
 		const env = projectEnv(JSON.stringify({ code_roots: roots }));
 		const label = roots[0];
-		assertWithEnv(env, 'block-source-writes.ts', patch(patchHeader('.agent-runs/explorations/idea.md')), ALLOW, `${label}: patch into explorations`);
+		assertWithEnv(
+			{ env, hook: 'block-source-writes.ts' },
+			patch(patchHeader('.agent-runs/explorations/idea.md')),
+			ALLOW,
+			`${label}: patch into explorations`,
+		);
 	}
 });
 
 test('block-source-writes should treat a redirect into a progress subfolder alike for the repository root and a source root', () => {
 	for (const roots of [['./'], ['src/']]) {
 		const env = projectEnv(JSON.stringify({ code_roots: roots }));
-		assertWithEnv(env, 'block-source-writes.ts', bash('echo x > .agent-runs/design_x/index.md'), ALLOW, `${roots[0]}: redirect into design folder`);
+		assertWithEnv(
+			{ env, hook: 'block-source-writes.ts' },
+			bash('echo x > .agent-runs/design_x/index.md'),
+			ALLOW,
+			`${roots[0]}: redirect into design folder`,
+		);
 	}
 });
 
 test('block-source-writes should block progress paths that climb out of .agent-runs when the binding code root is the repository root', () => {
 	const rootEnv = projectEnv(JSON.stringify({ code_roots: ['./'] }));
-	assertWithEnv(rootEnv, 'block-source-writes.ts', patch(patchHeader('.agent-runs/../src/a.ts')), BLOCK, 'patch climbing out');
-	assertWithEnv(rootEnv, 'block-source-writes.ts', bash('echo x > .agent-runs/../src/a.ts'), BLOCK, 'redirect climbing out');
+	assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, patch(patchHeader('.agent-runs/../src/a.ts')), BLOCK, 'patch climbing out');
+	assertWithEnv({ env: rootEnv, hook: 'block-source-writes.ts' }, bash('echo x > .agent-runs/../src/a.ts'), BLOCK, 'redirect climbing out');
 });
 
 test('block-source-writes should keep deciding from the generated binding in the Fluxput sandbox', () => {
@@ -1758,8 +1787,13 @@ test('block-source-writes should resolve the binding from the git top-level when
 	const env = { ...process.env };
 	delete env.CLAUDE_PROJECT_DIR;
 	const payload = { ...bash('echo x > services/a.ts'), cwd: root };
-	assertWithEnv(env, 'block-source-writes.ts', payload, BLOCK, 'fixture root through the git top-level');
-	assertWithEnv(env, 'block-source-writes.ts', { ...bash('echo x > apps/web/src/a.ts'), cwd: root }, ALLOW, 'Fluxput root is not a fixture root');
+	assertWithEnv({ env, hook: 'block-source-writes.ts' }, payload, BLOCK, 'fixture root through the git top-level');
+	assertWithEnv(
+		{ env, hook: 'block-source-writes.ts' },
+		{ ...bash('echo x > apps/web/src/a.ts'), cwd: root },
+		ALLOW,
+		'Fluxput root is not a fixture root',
+	);
 });
 
 test('block-source-writes decisions are unchanged', () => {
@@ -2564,7 +2598,33 @@ function markdownFiles(dir) {
 	return found;
 }
 
-// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+function backtickRunEnd(line, from) {
+	let end = from;
+	while (line[end] === '`') {
+		end += 1;
+	}
+	return end;
+}
+
+function closingRunStart(line, from, length) {
+	let cursor = from;
+	while (cursor < line.length) {
+		if (line[cursor] !== '`') {
+			cursor += 1;
+			continue;
+		}
+		const runEnd = backtickRunEnd(line, cursor);
+		if (runEnd - cursor === length) return cursor;
+		cursor = runEnd;
+	}
+	return -1;
+}
+
+function spanText(raw) {
+	const padded = raw.length > 2 && raw.startsWith(' ') && raw.endsWith(' ') && raw.trim() !== '';
+	return (padded ? raw.slice(1, -1) : raw).trim();
+}
+
 function inlineSpans(line) {
 	const spans = [];
 	let index = 0;
@@ -2573,37 +2633,14 @@ function inlineSpans(line) {
 			index += 1;
 			continue;
 		}
-		let end = index;
-		while (line[end] === '`') {
-			end += 1;
-		}
+		const end = backtickRunEnd(line, index);
 		const length = end - index;
-		let close = -1;
-		let cursor = end;
-		while (cursor < line.length) {
-			if (line[cursor] !== '`') {
-				cursor += 1;
-				continue;
-			}
-			let runEnd = cursor;
-			while (line[runEnd] === '`') {
-				runEnd += 1;
-			}
-			if (runEnd - cursor === length) {
-				close = cursor;
-				break;
-			}
-			cursor = runEnd;
-		}
+		const close = closingRunStart(line, end, length);
 		if (close === -1) {
 			index = end;
 			continue;
 		}
-		let content = line.slice(end, close);
-		if (content.length > 2 && content.startsWith(' ') && content.endsWith(' ') && content.trim() !== '') {
-			content = content.slice(1, -1);
-		}
-		spans.push(content.trim());
+		spans.push(spanText(line.slice(end, close)));
 		index = close + length;
 	}
 	return spans;
@@ -4610,8 +4647,9 @@ test('block-test-writes should block the red files and the lock after the red op
 
 	assert.equal(op.status, 0, op.stderr);
 	const env = { ...process.env, CLAUDE_PROJECT_DIR: root };
-	for (const path of [redFile, '.agent-runs/red-lock_backend.md']) assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', path), BLOCK, path);
-	assertWithEnv(env, TEST_WRITES_HOOK, fileToolPayload('Write', production), ALLOW, production);
+	for (const path of [redFile, '.agent-runs/red-lock_backend.md'])
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', path), BLOCK, path);
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Write', production), ALLOW, production);
 });
 
 test('the claude build should wire block-convention-writes into the developer and not into the orchestrator or the deliverer', () => {
@@ -4660,12 +4698,21 @@ test('block-test-writes should resolve a relative path against the payload cwd w
 	const root = env.CLAUDE_PROJECT_DIR;
 	mkdirSync(join(root, 'apps', 'backend'), { recursive: true });
 	const fromBackend = (payload) => ({ ...payload, cwd: join(root, 'apps', 'backend') });
-	assertWithEnv(env, TEST_WRITES_HOOK, fromBackend(fileToolPayload('Write', 'tests/mocks/x/FooMother.ts')), BLOCK, 'Write from apps/backend');
-	assertWithEnv(env, TEST_WRITES_HOOK, fromBackend(bash('echo x > tests/mocks/x/FooMother.ts')), BLOCK, 'redirect from apps/backend');
-	assertWithEnv(env, TEST_WRITES_HOOK, fromBackend(fileToolPayload('Write', 'tests/mocks/x/Other.ts')), ALLOW, 'another file from apps/backend');
 	assertWithEnv(
-		env,
-		TEST_WRITES_HOOK,
+		{ env, hook: TEST_WRITES_HOOK },
+		fromBackend(fileToolPayload('Write', 'tests/mocks/x/FooMother.ts')),
+		BLOCK,
+		'Write from apps/backend',
+	);
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fromBackend(bash('echo x > tests/mocks/x/FooMother.ts')), BLOCK, 'redirect from apps/backend');
+	assertWithEnv(
+		{ env, hook: TEST_WRITES_HOOK },
+		fromBackend(fileToolPayload('Write', 'tests/mocks/x/Other.ts')),
+		ALLOW,
+		'another file from apps/backend',
+	);
+	assertWithEnv(
+		{ env, hook: TEST_WRITES_HOOK },
 		{ ...fileToolPayload('Write', 'tests/mocks/x/FooMother.ts'), cwd: root },
 		ALLOW,
 		'same relative path from the root',
@@ -4675,9 +4722,9 @@ test('block-test-writes should resolve a relative path against the payload cwd w
 test('block-test-writes should block a locked file when a cd precedes its relative path', () => {
 	const env = lockedProject({ 'red-lock_core.md': ['apps/backend/tests/mocks/x/FooMother.ts'] });
 	const fromRoot = (command) => ({ ...bash(command), cwd: env.CLAUDE_PROJECT_DIR });
-	assertWithEnv(env, TEST_WRITES_HOOK, fromRoot('cd apps/backend && echo x > tests/mocks/x/FooMother.ts'), BLOCK, 'cd then redirect');
-	assertWithEnv(env, TEST_WRITES_HOOK, fromRoot('cd apps/backend && rm tests/mocks/x/FooMother.ts'), BLOCK, 'cd then rm');
-	assertWithEnv(env, TEST_WRITES_HOOK, fromRoot('cd apps/backend && echo x > tests/mocks/x/Other.ts'), ALLOW, 'cd then another file');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fromRoot('cd apps/backend && echo x > tests/mocks/x/FooMother.ts'), BLOCK, 'cd then redirect');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fromRoot('cd apps/backend && rm tests/mocks/x/FooMother.ts'), BLOCK, 'cd then rm');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fromRoot('cd apps/backend && echo x > tests/mocks/x/Other.ts'), ALLOW, 'cd then another file');
 });
 
 test('block-test-writes should block a locked file when the payload reaches it through a symlinked project directory', () => {
@@ -4687,11 +4734,15 @@ test('block-test-writes should block a locked file when the payload reaches it t
 	try {
 		symlinkSync(env.CLAUDE_PROJECT_DIR, link, 'dir');
 		const withCwd = (payload) => ({ ...payload, cwd: link });
-		assertWithEnv(env, TEST_WRITES_HOOK, withCwd(fileToolPayload('Write', join(link, LOCKED_FILES[0]))), BLOCK, 'absolute Write through the link');
-		assertWithEnv(env, TEST_WRITES_HOOK, withCwd(fileToolPayload('Write', LOCKED_FILES[0])), BLOCK, 'relative Write from the link');
 		assertWithEnv(
-			env,
-			TEST_WRITES_HOOK,
+			{ env, hook: TEST_WRITES_HOOK },
+			withCwd(fileToolPayload('Write', join(link, LOCKED_FILES[0]))),
+			BLOCK,
+			'absolute Write through the link',
+		);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, withCwd(fileToolPayload('Write', LOCKED_FILES[0])), BLOCK, 'relative Write from the link');
+		assertWithEnv(
+			{ env, hook: TEST_WRITES_HOOK },
 			withCwd(fileToolPayload('Write', join(link, UNLOCKED_PRODUCTION_FILE))),
 			ALLOW,
 			'unlocked Write through the link',
@@ -4742,15 +4793,20 @@ test('block-test-writes should block a locked file when a Bash write reaches it 
 		['apply_patch heredoc', applyPatchHeredoc(updatePatch(path))],
 	];
 	for (const [label, command] of blocked) {
-		assertWithEnv(env, TEST_WRITES_HOOK, bash(command), BLOCK, label);
+		assertWithEnv({ env, hook: TEST_WRITES_HOOK }, bash(command), BLOCK, label);
 	}
 });
 
 test('block-test-writes should block a patch that moves a locked file away and allow one that moves an unlocked file', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	const move = (from, to) => ['*** Begin Patch', `*** Update File: ${from}`, `*** Move to: ${to}`, '@@', '-a', '+b', '*** End Patch'].join('\n');
-	assertWithEnv(env, TEST_WRITES_HOOK, patch(move(LOCKED_FILES[0], 'apps/api/src/application/Moved.ts')), BLOCK, 'move of a locked file');
-	assertWithEnv(env, TEST_WRITES_HOOK, patch(move(UNLOCKED_PRODUCTION_FILE, 'apps/api/src/application/Moved.ts')), ALLOW, 'move of an unlocked file');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, patch(move(LOCKED_FILES[0], 'apps/api/src/application/Moved.ts')), BLOCK, 'move of a locked file');
+	assertWithEnv(
+		{ env, hook: TEST_WRITES_HOOK },
+		patch(move(UNLOCKED_PRODUCTION_FILE, 'apps/api/src/application/Moved.ts')),
+		ALLOW,
+		'move of an unlocked file',
+	);
 });
 
 test('block-test-writes should decide a locked relative write after 24 chained cds within a small time budget', () => {
@@ -4775,7 +4831,7 @@ test('block-test-writes should fail closed when a relative write target has more
 	const overBound = runHook(TEST_WRITES_HOOK, fromRoot(`${chainedCds(7)} && echo x > src/x.ts`), env);
 	assert.equal(overBound.code, BLOCK, `seven cds then a relative write, stderr: ${overBound.stderr}`);
 	assert.match(overBound.stderr, /^Blocked:/);
-	assertWithEnv(env, TEST_WRITES_HOOK, fromRoot(`${chainedCds(6)} && echo x > src/x.ts`), ALLOW, 'six cds then a relative unlocked write');
+	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fromRoot(`${chainedCds(6)} && echo x > src/x.ts`), ALLOW, 'six cds then a relative unlocked write');
 });
 
 test('the claude build renders permissions_allow of the provider file as permissions.allow of the settings', () => {
@@ -5621,7 +5677,7 @@ function receiverProject({ git = false, scripts = true } = {}) {
 	mkdirSync(join(root, 'harness'), { recursive: true });
 	copyFileSync(join(repoRoot, 'harness', 'project.yaml'), join(root, 'harness', 'project.yaml'));
 	if (scripts) {
-		receiverScripts.set(root, writeFakeReceiver(join(root, ...HARNESS_SCRIPTS), FAKE_RECEIVER_SOURCE));
+		receiverScripts.set(root, writeFakeReceiver(join(root, ...HARNESS_SCRIPTS), FAKE_RECEIVER_SOURCE, RECEIVER_SOURCE_NAME));
 	}
 	if (git) spawnSync('git', ['init', '--quiet', root], { encoding: 'utf8' });
 	return root;
@@ -5688,8 +5744,7 @@ function assertReceiverArgv(argv, root, port, label) {
 	assert.deepEqual(options, port === null ? [] : ['--port', String(port)], `${label}: receiver options`);
 }
 
-// biome-ignore lint/complexity/useMaxParams: pre-existing: removed by the refactor issue
-async function assertReceiverStartedDetached(result, record, root, label, port) {
+async function assertReceiverStartedDetached({ result, record, root }, label, port) {
 	assertSilentExit(result, label);
 	assert.ok(result.elapsed < START_HOOK_RETURN_MS, `${label}: hook returned after ${result.elapsed}ms`);
 	assert.equal(await fileAppears(record, RECEIVER_START_WAIT_MS), true, `${label}: receiver started`);
@@ -5744,7 +5799,7 @@ test('start-otel-receiver starts node on the receiver of CLAUDE_PROJECT_DIR in i
 			cwd: root,
 		});
 
-		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR', port);
+		await assertReceiverStartedDetached({ result, record, root }, 'CLAUDE_PROJECT_DIR', port);
 	} finally {
 		stopFakeReceiver(record);
 		rmSync(directory, { recursive: true, force: true });
@@ -5768,7 +5823,7 @@ test('start-otel-receiver starts the receiver of the git top-level of the payloa
 			cwd: elsewhere,
 		});
 
-		await assertReceiverStartedDetached(result, record, root, 'CLAUDE_PROJECT_DIR unset', port);
+		await assertReceiverStartedDetached({ result, record, root }, 'CLAUDE_PROJECT_DIR unset', port);
 	} finally {
 		stopFakeReceiver(record);
 		rmSync(directory, { recursive: true, force: true });
@@ -5843,7 +5898,7 @@ test('start-otel-receiver prints nothing, exits 0 and still starts the receiver 
 					cwd: elsewhere,
 				});
 
-				await assertReceiverStartedDetached(result, record, root, label, port);
+				await assertReceiverStartedDetached({ result, record, root }, label, port);
 			} finally {
 				stopFakeReceiver(record);
 				rmSync(directory, { recursive: true, force: true });
@@ -5871,7 +5926,7 @@ test('start-otel-receiver starts the receiver of the git top-level of its proces
 			try {
 				const result = await runStartHook({ env: startHookEnv(directory, port), input, cwd: subdirectory });
 
-				await assertReceiverStartedDetached(result, record, root, label, port);
+				await assertReceiverStartedDetached({ result, record, root }, label, port);
 			} finally {
 				stopFakeReceiver(record);
 				rmSync(directory, { recursive: true, force: true });
@@ -5894,7 +5949,7 @@ test('start-otel-receiver gives up on a listener that accepts and never answers,
 			cwd: root,
 		});
 
-		await assertReceiverStartedDetached(result, record, root, 'silent listener', listener.port);
+		await assertReceiverStartedDetached({ result, record, root }, 'silent listener', listener.port);
 	} finally {
 		stopFakeReceiver(record);
 		await listener.close();
@@ -5921,7 +5976,7 @@ test('start-otel-receiver starts exactly the receiver script with no --port when
 
 				const result = await runStartHook({ env, payload: sessionStartPayload(root), cwd: root });
 
-				await assertReceiverStartedDetached(result, record, root, label, null);
+				await assertReceiverStartedDetached({ result, record, root }, label, null);
 			} finally {
 				stopFakeReceiver(record);
 				rmSync(directory, { recursive: true, force: true });
@@ -6625,7 +6680,7 @@ test('block-source-writes should allow the entry heredoc of each kind when its t
 	for (const kind of ['decision', 'followup', 'doubt']) {
 		for (const quote of ["'", '"']) {
 			const command = `${ENTRY_COMMAND} ${kind} <<${quote}EOF${quote}\n${ENTRY_TEXT}\nEOF`;
-			assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), ALLOW, `${kind} ${quote}`);
+			assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' }, bash(command), ALLOW, `${kind} ${quote}`);
 		}
 	}
 });
@@ -6638,6 +6693,6 @@ test('block-source-writes should block every other shape of the entry heredoc', 
 		['an earlier line equal to the word', `${ENTRY_COMMAND} followup <<'EOF'\nEOF\necho x > services/a.ts\nEOF`],
 		['a redirection on the first line', `${ENTRY_COMMAND} followup > services/a.ts <<'EOF'\n${ENTRY_TEXT}\nEOF`],
 	]) {
-		assertWithEnv(fixtureEnv, 'block-source-writes.ts orchestrator', bash(command), BLOCK, label);
+		assertWithEnv({ env: fixtureEnv, hook: 'block-source-writes.ts orchestrator' }, bash(command), BLOCK, label);
 	}
 });

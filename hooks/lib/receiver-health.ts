@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mappingScalars, PROJECT_BINDING_FILE } from '../../scripts/binding-text-reader.mjs';
-import { HEALTH_ROUTE, RECEIVER_HOST, receiverPort } from '../../scripts/otel-receiver-address.mjs';
+import { mappingScalars, PROJECT_BINDING_FILE } from '../../scripts/binding-text-reader.ts';
+import { HEALTH_ROUTE, RECEIVER_HOST, receiverPort } from '../../scripts/otel-receiver-address.ts';
 
 const HEALTH_PROBE_TIMEOUT_MS = 1500;
 const TELEMETRY_KEY = 'telemetry';

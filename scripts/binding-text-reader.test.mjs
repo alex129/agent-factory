@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import * as bindingTextReader from './binding-text-reader.mjs';
+import * as bindingTextReader from './binding-text-reader.ts';
 
 describe('binding-text-reader exports', () => {
 	test('should export the readers the OTel receiver and the receiver health check still use', () => {

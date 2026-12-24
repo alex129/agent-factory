@@ -20,9 +20,9 @@ import {
 	resolveRoleIncludes,
 	roleIncludeReader,
 	writeManifest,
-} from './build.mjs';
+} from './build/index.ts';
 import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
-import { loadProjectBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.mjs';
+import { loadProjectBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.ts';
 
 const FIXTURE_ROOT = FIXTURE_DIR;
 const REVIEW_CORE_SOURCE = 'agent-factory/roles/review-core.md';
@@ -375,7 +375,21 @@ describe('generated role bodies', () => {
 		assert.ok(!codex.includes('{{include:'));
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function reviewCoreProblems([label, body, explore, agentsDir], core, rendered) {
+		return [
+			...(body.includes(rendered) ? [] : [`${label} lacks the rendered project tokens`]),
+			...(body.includes(renderCore(core, explore, agentsDir)) ? [] : [`${label} lacks the rendered review core text`]),
+			...(body.includes('{{project:') ? [`${label} keeps a project token`] : []),
+		];
+	}
+
+	function reviewBodies(role, claude, codex) {
+		return [
+			[`Claude ${role}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`), CLAUDE_EXPLORE, CLAUDE_AGENTS_DIR],
+			[`Codex ${role}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`), CODEX_EXPLORE, CODEX_AGENTS_DIR],
+		];
+	}
+
 	test('render the project tokens of the included review core in the reviewer and every lens on both providers', () => {
 		const root = createRepoCopy();
 		const source = readFileSync(join(root, REVIEW_CORE_SOURCE), 'utf8');
@@ -390,19 +404,11 @@ describe('generated role bodies', () => {
 		const core = readReviewCore(root);
 		const claude = buildClaudeManifest(root);
 		const codex = buildCodexManifest(root);
-		const problems = [];
-		for (const role of REVIEW_ROLES) {
-			const bodies = [
-				[`Claude ${role}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`), CLAUDE_EXPLORE, CLAUDE_AGENTS_DIR],
-				[`Codex ${role}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`), CODEX_EXPLORE, CODEX_AGENTS_DIR],
-			];
-			for (const [label, body, explore, agentsDir] of bodies) {
-				if (!body.includes(rendered)) problems.push(`${label} lacks the rendered project tokens`);
-				if (!body.includes(renderCore(core, explore, agentsDir))) problems.push(`${label} lacks the rendered review core text`);
-				if (body.includes('{{project:')) problems.push(`${label} keeps a project token`);
-			}
-		}
-		assert.deepEqual(problems, []);
+		const bodies = REVIEW_ROLES.flatMap((role) => reviewBodies(role, claude, codex));
+		assert.deepEqual(
+			bodies.flatMap((entry) => reviewCoreProblems(entry, core, rendered)),
+			[],
+		);
 	});
 
 	test('generate one developer agent with a description and no implementer or test-writer agent on both providers', () => {
@@ -563,30 +569,36 @@ describe('generated role bodies', () => {
 });
 
 describe('generated mode files', () => {
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function modeFileProblems([label, manifest, modesDir], { role, mode }) {
+		const path = `${modesDir}/${role}/${mode}.md`;
+		const file = manifest.files.find((entry) => entry.path === path);
+		if (file === undefined) return [`${label} manifest lacks ${path}`];
+		const text = file.content.toString('utf8');
+		if (text.trim() === '') return [`${label} ${path} is empty`];
+		return text.includes('{{') ? [`${label} ${path} keeps a token`] : [];
+	}
+
+	function nestedAgentProblems([label, manifest, agentsDir]) {
+		return manifest.files
+			.filter((entry) => entry.path.startsWith(`${agentsDir}/`) && entry.path.slice(agentsDir.length + 1).includes('/'))
+			.map((entry) => `${label} writes ${entry.path} inside the agents directory`);
+	}
+
 	test('should generate every mode file under each provider modes directory and none under the agents directory when the harness builds', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
-		const problems = [];
-		for (const { role, mode } of modeEntries()) {
-			for (const [label, manifest, modesDir] of [
-				['Claude', claude, CLAUDE_MODES_DIR],
-				['Codex', codex, CODEX_MODES_DIR],
-			]) {
-				const path = `${modesDir}/${role}/${mode}.md`;
-				const file = manifest.files.find((entry) => entry.path === path);
-				if (file === undefined) problems.push(`${label} manifest lacks ${path}`);
-				else if (file.content.toString('utf8').trim() === '') problems.push(`${label} ${path} is empty`);
-				else if (file.content.toString('utf8').includes('{{')) problems.push(`${label} ${path} keeps a token`);
-			}
-		}
-		for (const [label, manifest, agentsDir] of [
+		const modeDirs = [
+			['Claude', claude, CLAUDE_MODES_DIR],
+			['Codex', codex, CODEX_MODES_DIR],
+		];
+		const agentDirs = [
 			['Claude', claude, CLAUDE_AGENTS_DIR],
 			['Codex', codex, CODEX_AGENTS_DIR],
-		]) {
-			const nested = manifest.files.filter((entry) => entry.path.startsWith(`${agentsDir}/`) && entry.path.slice(agentsDir.length + 1).includes('/'));
-			for (const entry of nested) problems.push(`${label} writes ${entry.path} inside the agents directory`);
-		}
+		];
+		const problems = [
+			...modeEntries().flatMap((entry) => modeDirs.flatMap((provider) => modeFileProblems(provider, entry))),
+			...agentDirs.flatMap(nestedAgentProblems),
+		];
 		assert.deepEqual(problems, []);
 	});
 
@@ -675,25 +687,29 @@ describe('generated mode files', () => {
 		assert.deepEqual([...problems].sort(), [...edited.map((path) => `differs: ${path}`), `stale: ${stale}`].sort());
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function modeIndexProblems([label, body, modesDir], role, modes) {
+		const index = modesIndexOf(body);
+		const missing = modes
+			.filter((mode) => !index.includes(`${modesDir}/${role}/${mode}.md`))
+			.map((mode) => `${label} ## Modes does not name ${modesDir}/${role}/${mode}.md`);
+		return [...(index === '' ? [`${label} lacks a ## Modes index`] : []), ...missing];
+	}
+
+	function modeIndexBodies(bodyRole, claude, codex) {
+		return [
+			[`Claude ${bodyRole}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${bodyRole}.md`), CLAUDE_MODES_DIR],
+			[`Codex ${bodyRole}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${bodyRole}.toml`), CODEX_MODES_DIR],
+		];
+	}
+
 	test('should name every mode file of the role in the ## Modes index of each role body on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
-		const problems = [];
-		for (const [role, modes] of Object.entries(MODE_FILES)) {
-			for (const bodyRole of MODE_INDEX_BODIES[role] ?? []) {
-				for (const [label, body, modesDir] of [
-					[`Claude ${bodyRole}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${bodyRole}.md`), CLAUDE_MODES_DIR],
-					[`Codex ${bodyRole}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${bodyRole}.toml`), CODEX_MODES_DIR],
-				]) {
-					const index = modesIndexOf(body);
-					if (index === '') problems.push(`${label} lacks a ## Modes index`);
-					for (const mode of modes) {
-						if (!index.includes(`${modesDir}/${role}/${mode}.md`)) problems.push(`${label} ## Modes does not name ${modesDir}/${role}/${mode}.md`);
-					}
-				}
-			}
-		}
+		const problems = Object.entries(MODE_FILES).flatMap(([role, modes]) =>
+			(MODE_INDEX_BODIES[role] ?? [])
+				.flatMap((bodyRole) => modeIndexBodies(bodyRole, claude, codex))
+				.flatMap((entry) => modeIndexProblems(entry, role, modes)),
+		);
 		assert.deepEqual(problems, []);
 	});
 
@@ -735,25 +751,24 @@ describe('generated mode files', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function reviewIndexProblems([label, body]) {
+		const count = body.split('\n## Modes\n').length - 1;
+		const carried = count === 1 ? [] : [`${label} carries ${count} ## Modes indexes`];
+		const modes = body.indexOf('\n## Modes\n');
+		const coreRules = body.lastIndexOf('\n## Rules\n', modes);
+		if (coreRules === -1) return [...carried, `${label} places ## Modes before the review core`];
+		if (!body.slice(coreRules + 1, modes).includes('\n## ')) return carried;
+		return [...carried, `${label} places a section between the review core and ## Modes`];
+	}
+
 	test('should carry the review core mode index exactly once, right after the review core, in the reviewer and every lens on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
-		const problems = [];
-		for (const role of REVIEW_ROLES) {
-			for (const [label, body] of [
-				[`Claude ${role}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`)],
-				[`Codex ${role}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`)],
-			]) {
-				const count = body.split('\n## Modes\n').length - 1;
-				if (count !== 1) problems.push(`${label} carries ${count} ## Modes indexes`);
-				const modes = body.indexOf('\n## Modes\n');
-				const coreRules = body.lastIndexOf('\n## Rules\n', modes);
-				if (coreRules === -1) problems.push(`${label} places ## Modes before the review core`);
-				else if (body.slice(coreRules + 1, modes).includes('\n## ')) problems.push(`${label} places a section between the review core and ## Modes`);
-			}
-		}
-		assert.deepEqual(problems, []);
+		const bodies = REVIEW_ROLES.flatMap((role) => [
+			[`Claude ${role}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`)],
+			[`Codex ${role}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`)],
+		]);
+		assert.deepEqual(bodies.flatMap(reviewIndexProblems), []);
 	});
 
 	test('should point the Codex developer platform notes at the mode files rather than at sections of its body', () => {
@@ -838,119 +853,142 @@ describe('status block and verify-runner', () => {
 		return body.split('\n').find((line) => line.startsWith('- **Risk.**')) ?? '';
 	}
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function statusBodies(role, claude, codex) {
+		return [
+			[`Claude ${role}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`)],
+			[`Codex ${role}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`)],
+		];
+	}
+
+	function lacking(lines, [label, body]) {
+		return lines.filter((line) => !body.includes(line)).map((line) => `${label} lacks the status block line ${line}`);
+	}
+
+	function carrying(lines, [label, body]) {
+		return lines.filter((line) => body.includes(line)).map((line) => `${label} carries the status block line ${line}`);
+	}
+
 	test('should carry the status block lines in every replying sub-agent and not in the orchestrator when the harness builds on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
 		const lines = statusBlockLines();
-		const problems = [];
-		for (const role of STATUS_BLOCK_ROLES) {
-			for (const [label, body] of [
-				[`Claude ${role}`, fileOf(claude, `${CLAUDE_AGENTS_DIR}/${role}.md`)],
-				[`Codex ${role}`, fileOf(codex, `${CODEX_AGENTS_DIR}/${role}.toml`)],
-			]) {
-				for (const line of lines) if (!body.includes(line)) problems.push(`${label} lacks the status block line ${line}`);
-			}
-		}
-		for (const [label, body] of [
+		const orchestrators = [
 			['Claude orchestrator', fileOf(claude, `${CLAUDE_AGENTS_DIR}/orchestrator.md`)],
 			['Codex orchestrator', fileOf(codex, `${CODEX_AGENTS_DIR}/orchestrator.md`)],
-		]) {
-			for (const line of lines) if (body.includes(line)) problems.push(`${label} carries the status block line ${line}`);
-		}
+		];
+		const problems = [
+			...STATUS_BLOCK_ROLES.flatMap((role) => statusBodies(role, claude, codex)).flatMap((entry) => lacking(lines, entry)),
+			...orchestrators.flatMap((entry) => carrying(lines, entry)),
+		];
 		assert.deepEqual(problems, []);
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function carriedCommands(commands, [label, body]) {
+		return commands.filter((command) => body.includes(command)).map((command) => `${label} carries the verification command ${command}`);
+	}
+
+	function lackedTables(tables, [label, body]) {
+		return tables.filter((table) => !body.includes(table)).map((table) => `${label} lacks the rendered table ${table.split('\n')[0]}`);
+	}
+
 	test('should launch verify-runner with no environment check in the verify-runner launch template and carry the environment-checks and test-kinds tables in the verify-runner agent when the harness builds on both providers', () => {
 		const claude = buildClaudeManifest(REPO_ROOT);
 		const codex = buildCodexManifest(REPO_ROOT);
 		const commands = environmentCheckCommands();
 		const binding = loadProjectBinding(REPO_ROOT);
 		const tables = [renderEnvironmentChecksBlock(binding), renderTestKindsBlock(binding)];
-		const problems = [];
-		for (const [label, body] of [
+		const launches = [
 			['Claude verify-runner launch', fileOf(claude, `${CLAUDE_MODES_DIR}/orchestrator/launch/verify-runner.md`)],
 			['Codex verify-runner launch', fileOf(codex, `${CODEX_MODES_DIR}/orchestrator/launch/verify-runner.md`)],
-		]) {
-			for (const command of commands) if (body.includes(command)) problems.push(`${label} carries the verification command ${command}`);
-		}
-		for (const [label, body] of [
+		];
+		const agents = [
 			['Claude verify-runner', fileOf(claude, `${CLAUDE_AGENTS_DIR}/verify-runner.md`)],
 			['Codex verify-runner', fileOf(codex, `${CODEX_AGENTS_DIR}/verify-runner.toml`)],
-		]) {
-			for (const table of tables) if (!body.includes(table)) problems.push(`${label} lacks the rendered table ${table.split('\n')[0]}`);
-		}
+		];
+		const problems = [...launches.flatMap((entry) => carriedCommands(commands, entry)), ...agents.flatMap((entry) => lackedTables(tables, entry))];
 		assert.deepEqual(problems, []);
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	const flat = (body) => body.replace(/\s+/g, ' ');
+
+	const cells = (line) =>
+		line
+			.split('|')
+			.slice(1, -1)
+			.map((cell) => cell.trim());
+
+	function uiCellProblems(provider, deliver, uiExpected) {
+		const header = deliver.split('\n').find((line) => line.startsWith('| Kind |'));
+		const uiIndex = header === undefined ? -1 : cells(header).indexOf('UI');
+		if (uiIndex === -1) return [`${provider} deliver.md test-kinds table has no UI column`];
+		return Object.entries(uiExpected).flatMap(([id, expected]) => {
+			const row = deliver.split('\n').find((line) => line.startsWith(`| ${id} |`));
+			const actual = row === undefined ? undefined : cells(row)[uiIndex];
+			return actual === expected ? [] : [`${provider} deliver.md ${id} UI is ${actual}, expected ${expected}`];
+		});
+	}
+
+	function definesByOtherColumn(body) {
+		return (
+			/\bUI kinds? (is|are|means|=)\b[^.]{0,80}(\bIn session\b[^.]{0,20}\bno\b|environment[^.]{0,60}UI (root|source))/i.test(body) ||
+			/\bUI kinds? \((the kinds )?[^)]{0,80}(\bIn session\b[^)]{0,20}\bno\b|environment[^)]{0,60}UI (root|source))/i.test(body)
+		);
+	}
+
+	function uiModeProblems(provider, name, body) {
+		return [
+			...(name === 'steps/deliver.md' && !/UI kinds?/.test(body) ? [`${provider} ${name} does not mention the UI kind`] : []),
+			...(definesByOtherColumn(body) ? [`${provider} ${name} defines the UI kind by In session or by an environment UI root`] : []),
+			...(/UI root/i.test(body) ? [`${provider} ${name} still defines the UI kind by an environment UI root`] : []),
+		];
+	}
+
+	function uiProviderProblems([provider, manifest, modesDir], table, uiExpected) {
+		const deliver = fileOf(manifest, `${modesDir}/orchestrator/steps/deliver.md`);
+		const defined = /`UI` column[^.]{0,80}\byes\b|\bUI\b column[^.]{0,80}\byes\b/i.test(flat(deliver));
+		return [
+			...(deliver.includes(table) ? [] : [`${provider} deliver.md does not render the test-kinds table`]),
+			...uiCellProblems(provider, deliver, uiExpected),
+			...MODE_FILES['orchestrator/steps']
+				.map((step) => `steps/${step}.md`)
+				.flatMap((name) => uiModeProblems(provider, name, flat(fileOf(manifest, `${modesDir}/orchestrator/${name}`)))),
+			...(defined ? [] : [`${provider} deliver.md does not define the UI kind by its UI column being yes`]),
+		];
+	}
+
 	test('should render the test-kinds table with its UI column and define the UI kind by that column in every rendered orchestrator mode when the harness builds on both providers', () => {
 		const binding = loadProjectBinding(KINDS_ROOT);
 		const table = renderTestKindsBlock(binding);
-		const flat = (body) => body.replace(/\s+/g, ' ');
 		const uiExpected = {
 			'api-integration': 'no',
 			'web-e2e': 'yes',
 			'web-evidence': 'yes',
 			'mobile-e2e': 'yes',
 		};
-		const problems = [];
-		for (const [provider, manifest, modesDir] of [
+		const providers = [
 			['Claude', buildClaudeManifest(KINDS_ROOT), CLAUDE_MODES_DIR],
 			['Codex', buildCodexManifest(KINDS_ROOT), CODEX_MODES_DIR],
-		]) {
-			const deliver = fileOf(manifest, `${modesDir}/orchestrator/steps/deliver.md`);
-			if (!deliver.includes(table)) problems.push(`${provider} deliver.md does not render the test-kinds table`);
-			const header = deliver.split('\n').find((line) => line.startsWith('| Kind |'));
-			const cells = (line) =>
-				line
-					.split('|')
-					.slice(1, -1)
-					.map((cell) => cell.trim());
-			const uiIndex = header === undefined ? -1 : cells(header).indexOf('UI');
-			if (uiIndex === -1) problems.push(`${provider} deliver.md test-kinds table has no UI column`);
-			else
-				for (const [id, expected] of Object.entries(uiExpected)) {
-					const row = deliver.split('\n').find((line) => line.startsWith(`| ${id} |`));
-					const actual = row === undefined ? undefined : cells(row)[uiIndex];
-					if (actual !== expected) problems.push(`${provider} deliver.md ${id} UI is ${actual}, expected ${expected}`);
-				}
-			for (const name of MODE_FILES['orchestrator/steps'].map((step) => `steps/${step}.md`)) {
-				const body = flat(fileOf(manifest, `${modesDir}/orchestrator/${name}`));
-				if (name === 'steps/deliver.md' && !/UI kinds?/.test(body)) problems.push(`${provider} ${name} does not mention the UI kind`);
-				if (
-					/\bUI kinds? (is|are|means|=)\b[^.]{0,80}(\bIn session\b[^.]{0,20}\bno\b|environment[^.]{0,60}UI (root|source))/i.test(body) ||
-					/\bUI kinds? \((the kinds )?[^)]{0,80}(\bIn session\b[^)]{0,20}\bno\b|environment[^)]{0,60}UI (root|source))/i.test(body)
-				)
-					problems.push(`${provider} ${name} defines the UI kind by In session or by an environment UI root`);
-				if (/UI root/i.test(body)) problems.push(`${provider} ${name} still defines the UI kind by an environment UI root`);
-			}
-			const deliverFlat = flat(deliver);
-			if (!/`UI` column[^.]{0,80}\byes\b|\bUI\b column[^.]{0,80}\byes\b/i.test(deliverFlat))
-				problems.push(`${provider} deliver.md does not define the UI kind by its UI column being yes`);
-		}
-		assert.deepEqual(problems, []);
+		];
+		assert.deepEqual(
+			providers.flatMap((provider) => uiProviderProblems(provider, table, uiExpected)),
+			[],
+		);
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function riskRuleProblems([label, body]) {
+		const rule = riskRuleOf(body);
+		if (rule === '') return [`${label} has no Risk rule`];
+		const lacked = ['`risk: high`', 'database migration', 'shared or public contract'].filter((marker) => !rule.includes(marker));
+		const named = ['deletes code', 'refactor', 'simplification', 'domain design', 'domain rule'].filter((marker) => rule.includes(marker));
+		return [...lacked.map((marker) => `${label} Risk rule lacks ${marker}`), ...named.map((marker) => `${label} Risk rule still names ${marker}`)];
+	}
+
 	test('should mark only migrations and shared or public contracts as risk high in the orchestrator plan mode when the harness builds on both providers', () => {
-		const problems = [];
-		for (const [label, body] of [
+		const plans = [
 			['Claude orchestrator plan mode', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_MODES_DIR}/orchestrator/steps/plan.md`)],
 			['Codex orchestrator plan mode', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_MODES_DIR}/orchestrator/steps/plan.md`)],
-		]) {
-			const rule = riskRuleOf(body);
-			if (rule === '') {
-				problems.push(`${label} has no Risk rule`);
-				continue;
-			}
-			for (const marker of ['`risk: high`', 'database migration', 'shared or public contract'])
-				if (!rule.includes(marker)) problems.push(`${label} Risk rule lacks ${marker}`);
-			for (const marker of ['deletes code', 'refactor', 'simplification', 'domain design', 'domain rule'])
-				if (rule.includes(marker)) problems.push(`${label} Risk rule still names ${marker}`);
-		}
-		assert.deepEqual(problems, []);
+		];
+		assert.deepEqual(plans.flatMap(riskRuleProblems), []);
 	});
 });
 
@@ -994,25 +1032,24 @@ describe('environment-checks and test-kinds blocks', () => {
 		);
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function environmentRowProblems(block, environment) {
+		const row = rowOf(block, environment.id);
+		if (row === undefined) return [`no row for ${environment.id}`];
+		const expected = [
+			...(environment.tests?.unit_projects ?? []),
+			...(environment.ui?.source === undefined ? [] : [environment.ui.source]),
+			...(environment.checks ?? []),
+		];
+		return expected.filter((value) => !row.includes(value)).map((value) => `${environment.id} row lacks ${value}`);
+	}
+
 	test('should give each environment of the binding a row with its unit projects, its ui root and every check when the block renders the repository binding', () => {
 		const binding = loadProjectBinding(KINDS_ROOT);
 		const block = renderEnvironmentChecksBlock(binding);
-		const problems = [];
-		for (const environment of binding.environments) {
-			const row = rowOf(block, environment.id);
-			if (row === undefined) {
-				problems.push(`no row for ${environment.id}`);
-				continue;
-			}
-			const expected = [
-				...(environment.tests?.unit_projects ?? []),
-				...(environment.ui?.source === undefined ? [] : [environment.ui.source]),
-				...(environment.checks ?? []),
-			];
-			for (const value of expected) if (!row.includes(value)) problems.push(`${environment.id} row lacks ${value}`);
-		}
-		assert.deepEqual(problems, []);
+		assert.deepEqual(
+			binding.environments.flatMap((environment) => environmentRowProblems(block, environment)),
+			[],
+		);
 	});
 
 	test('should give the harness row the harness command and the explicit-file lint of harness scripts when the binding has tests.verification.harness', () => {
@@ -1073,7 +1110,21 @@ describe('environment-checks and test-kinds blocks', () => {
 		assert.equal(rowOf(block, 'harness'), undefined);
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function kindRowProblems(block, kind) {
+		const row = rowOf(block, kind.id);
+		if (row === undefined) return [`no row for ${kind.id}`];
+		const expected = [
+			kind.environment,
+			...kind.files,
+			kind.skill,
+			...(kind.before ?? []),
+			...(kind.checks ?? []),
+			kind.run,
+			...(kind.dir === undefined ? [] : [kind.dir]),
+		];
+		return expected.filter((value) => !row.includes(value)).map((value) => `${kind.id} row lacks ${value}`);
+	}
+
 	test('should render the Stockroom test kinds with their environment, files, skill, before, checks, run and dir when the block renders the repository binding', () => {
 		const binding = loadProjectBinding(KINDS_ROOT);
 		const block = renderTestKindsBlock(binding);
@@ -1081,25 +1132,10 @@ describe('environment-checks and test-kinds blocks', () => {
 			binding.tests.kinds.map((kind) => kind.id),
 			STOCKROOM_KIND_IDS,
 		);
-		const problems = [];
-		for (const kind of binding.tests.kinds) {
-			const row = rowOf(block, kind.id);
-			if (row === undefined) {
-				problems.push(`no row for ${kind.id}`);
-				continue;
-			}
-			const expected = [
-				kind.environment,
-				...kind.files,
-				kind.skill,
-				...(kind.before ?? []),
-				...(kind.checks ?? []),
-				kind.run,
-				...(kind.dir === undefined ? [] : [kind.dir]),
-			];
-			for (const value of expected) if (!row.includes(value)) problems.push(`${kind.id} row lacks ${value}`);
-		}
-		assert.deepEqual(problems, []);
+		assert.deepEqual(
+			binding.tests.kinds.flatMap((kind) => kindRowProblems(block, kind)),
+			[],
+		);
 	});
 
 	test('should mark in session and captures only on the evidence kind when the binding declares the Stockroom kinds', () => {
@@ -1212,23 +1248,29 @@ describe('continue-agent token', () => {
 		}
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	const AGENT_TOKENS = ['{{continue-agent}}', '{{reuse-agent}}', '{{foreground-launch}}'];
+
+	function keptTokens([label, body]) {
+		return AGENT_TOKENS.filter((token) => body.includes(token)).map((token) => `${label} orchestrator keeps the ${token} token`);
+	}
+
+	function agentProblems([label, body, foregroundLaunch]) {
+		const retired = ['implementer', 'test-writer'].filter((role) => body.includes(role));
+		const launch = `Do not end your turn to wait for a sub-agent: every launch is ${foregroundLaunch},`;
+		return [
+			...keptTokens([label, body]),
+			...(body.includes('developer') ? [] : [`${label} orchestrator does not name the developer`]),
+			...retired.map((role) => `${label} orchestrator still names the ${role}`),
+			...(body.includes(launch) ? [] : [`${label} orchestrator does not render its foreground launch`]),
+		];
+	}
+
 	test('should render the agent tokens and name the developer and no retired role when the generated orchestrator is built on both providers', () => {
 		const orchestrators = [
 			['Claude', fileOf(buildClaudeManifest(REPO_ROOT), `${CLAUDE_AGENTS_DIR}/orchestrator.md`), claudeForegroundLaunch],
 			['Codex', fileOf(buildCodexManifest(REPO_ROOT), `${CODEX_AGENTS_DIR}/orchestrator.md`), '`spawn_agent` followed by `wait_agent` on it'],
 		];
-		const problems = [];
-		for (const [label, body, foregroundLaunch] of orchestrators) {
-			for (const token of ['{{continue-agent}}', '{{reuse-agent}}', '{{foreground-launch}}'])
-				if (body.includes(token)) problems.push(`${label} orchestrator keeps the ${token} token`);
-			if (!body.includes('developer')) problems.push(`${label} orchestrator does not name the developer`);
-			for (const retired of ['implementer', 'test-writer'])
-				if (body.includes(retired)) problems.push(`${label} orchestrator still names the ${retired}`);
-			if (!body.includes(`Do not end your turn to wait for a sub-agent: every launch is ${foregroundLaunch},`))
-				problems.push(`${label} orchestrator does not render its foreground launch`);
-		}
-		assert.deepEqual(problems, []);
+		assert.deepEqual(orchestrators.flatMap(agentProblems), []);
 	});
 
 	test('should state the tracker tool resolution rule and the later-turn pull request sentence when the generated orchestrator is built on both providers', () => {
@@ -1250,7 +1292,23 @@ describe('continue-agent token', () => {
 		return [fileOf(manifest, `${agentsDir}/orchestrator.md`), ...steps.map((entry) => entry.content.toString('utf8'))].join('\n');
 	}
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function claudeReuseProblems(reuse) {
+		const fresh =
+			'launch a fresh agent of the same role and environment in the foreground with its template, the `Digest: <path>` line and a handover';
+		return [
+			...(reuse.startsWith(fresh) ? [] : [`Claude Agent reuse does not launch a fresh foreground agent with a handover: ${reuse}`]),
+			...(reuse.includes(claudeContinuation) || reuse.includes('`followup_task`') ? ['Claude Agent reuse still continues the agent'] : []),
+		];
+	}
+
+	function codexReuseProblems(reuse) {
+		const continued = 'continue it with `followup_task` addressed to that same agent and `wait_agent` for its reply';
+		return [
+			...(reuse.startsWith(continued) ? [] : [`Codex Agent reuse does not continue the agent and wait on it: ${reuse}`]),
+			...(reuse.includes('fresh agent') ? ['Codex Agent reuse launches a fresh agent'] : []),
+		];
+	}
+
 	test('should render Agent reuse as a fresh foreground agent on Claude and as a waited continuation on Codex when the orchestrator body and its steps are built', () => {
 		const modes = [
 			['Claude', orchestratorText(buildClaudeManifest(REPO_ROOT), CLAUDE_AGENTS_DIR, CLAUDE_MODES_DIR)],
@@ -1258,23 +1316,7 @@ describe('continue-agent token', () => {
 		];
 		const reuseOf = (body) => body.match(/To reuse it, (.*?)\. A new entry/)?.[1] ?? '';
 		const [[, claude], [, codex]] = modes;
-		const claudeReuse = reuseOf(claude);
-		const codexReuse = reuseOf(codex);
-		const problems = [];
-		for (const [label, body] of modes)
-			for (const token of ['{{continue-agent}}', '{{reuse-agent}}', '{{foreground-launch}}'])
-				if (body.includes(token)) problems.push(`${label} orchestrator keeps the ${token} token`);
-		if (
-			!claudeReuse.startsWith(
-				'launch a fresh agent of the same role and environment in the foreground with its template, the `Digest: <path>` line and a handover',
-			)
-		)
-			problems.push(`Claude Agent reuse does not launch a fresh foreground agent with a handover: ${claudeReuse}`);
-		if (claudeReuse.includes(claudeContinuation) || claudeReuse.includes('`followup_task`'))
-			problems.push('Claude Agent reuse still continues the agent');
-		if (!codexReuse.startsWith('continue it with `followup_task` addressed to that same agent and `wait_agent` for its reply'))
-			problems.push(`Codex Agent reuse does not continue the agent and wait on it: ${codexReuse}`);
-		if (codexReuse.includes('fresh agent')) problems.push('Codex Agent reuse launches a fresh agent');
+		const problems = [...modes.flatMap(keptTokens), ...claudeReuseProblems(reuseOf(claude)), ...codexReuseProblems(reuseOf(codex))];
 		assert.deepEqual(problems, []);
 	});
 
@@ -1290,7 +1332,17 @@ describe('continue-agent token', () => {
 		assert.deepEqual(problems, []);
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function launchReuseProblems([label, body, launch, reuse]) {
+		const launchMatch = body.match(/Launch with \[(.*)\] now\./);
+		const reuseMatch = body.match(/To reuse it, \[(.*)\] now\./);
+		const named = [launchMatch, reuseMatch].filter((match) => match && roleNames.test(match[1]));
+		return [
+			...(launchMatch?.[1] === launch ? [] : [`${label} renders another foreground launch: ${launchMatch?.[1]}`]),
+			...(reuseMatch && reuse.test(reuseMatch[1]) ? [] : [`${label} renders another agent reuse: ${reuseMatch?.[1]}`]),
+			...named.map((match) => `${label} rendered token names a role: ${match[1]}`),
+		];
+	}
+
 	test('should render the foreground launch and the agent reuse of each provider when any role body carries the tokens', () => {
 		const root = createRepoCopy();
 		writeHarnessRole(root, 'reviewer', 'Launch with [{{foreground-launch}}] now.\nTo reuse it, [{{reuse-agent}}] now.\n');
@@ -1308,16 +1360,7 @@ describe('continue-agent token', () => {
 				/^continue it with `followup_task` addressed to that same agent and `wait_agent` for its reply/,
 			],
 		];
-		const problems = [];
-		for (const [label, body, launch, reuse] of rendered) {
-			const launchMatch = body.match(/Launch with \[(.*)\] now\./);
-			const reuseMatch = body.match(/To reuse it, \[(.*)\] now\./);
-			if (launchMatch?.[1] !== launch) problems.push(`${label} renders another foreground launch: ${launchMatch?.[1]}`);
-			if (!reuseMatch || !reuse.test(reuseMatch[1])) problems.push(`${label} renders another agent reuse: ${reuseMatch?.[1]}`);
-			for (const match of [launchMatch, reuseMatch])
-				if (match && roleNames.test(match[1])) problems.push(`${label} rendered token names a role: ${match[1]}`);
-		}
-		assert.deepEqual(problems, []);
+		assert.deepEqual(rendered.flatMap(launchReuseProblems), []);
 	});
 
 	test('should leave no agent launch token unrendered in any generated file when the real harness is built on both providers', () => {
@@ -1348,45 +1391,57 @@ describe('explore-launch token', () => {
 		};
 	}
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function claudeExploreProblems(launch, body) {
+		return [
+			...(launch.includes(CLAUDE_EXPLORE) ? [] : [`Claude launch does not name ${CLAUDE_EXPLORE}: ${launch || body.slice(0, 200)}`]),
+			...(launch.includes('`Agent`') ? [] : [`Claude launch does not name the Agent call: ${launch}`]),
+			...(launch.includes('model: "haiku"') ? [] : [`Claude launch lacks model: "haiku": ${launch}`]),
+		];
+	}
+
+	function codexExploreProblems(launch, body) {
+		return [
+			...(launch.includes(CODEX_EXPLORE) ? [] : [`Codex launch does not name ${CODEX_EXPLORE}: ${launch || body.slice(0, 200)}`]),
+			...(/model\s*[:=]/.test(launch) ? [`Codex launch carries a model argument: ${launch}`] : []),
+		];
+	}
+
+	function keptExploreToken([label, body]) {
+		const kept = !body.startsWith('build threw:') && body.includes(exploreLaunchToken);
+		return kept ? [`${label} reviewer keeps the explore-launch token`] : [];
+	}
+
 	test('should render an Explore launch on the haiku model on Claude and the explore agent with no model argument on Codex when a role body carries the token', () => {
 		const { claude, codex } = renderedLaunches();
-		const claudeLaunch = launchOf(claude);
-		const codexLaunch = launchOf(codex);
-		const problems = [];
-		if (!claudeLaunch.includes(CLAUDE_EXPLORE))
-			problems.push(`Claude launch does not name ${CLAUDE_EXPLORE}: ${claudeLaunch || claude.slice(0, 200)}`);
-		if (!claudeLaunch.includes('`Agent`')) problems.push(`Claude launch does not name the Agent call: ${claudeLaunch}`);
-		if (!claudeLaunch.includes('model: "haiku"')) problems.push(`Claude launch lacks model: "haiku": ${claudeLaunch}`);
-		if (!codexLaunch.includes(CODEX_EXPLORE)) problems.push(`Codex launch does not name ${CODEX_EXPLORE}: ${codexLaunch || codex.slice(0, 200)}`);
-		if (/model\s*[:=]/.test(codexLaunch)) problems.push(`Codex launch carries a model argument: ${codexLaunch}`);
-		for (const [label, body] of [
-			['Claude', claude],
-			['Codex', codex],
-		])
-			if (!body.startsWith('build threw:') && body.includes(exploreLaunchToken)) problems.push(`${label} reviewer keeps the explore-launch token`);
+		const problems = [
+			...claudeExploreProblems(launchOf(claude), claude),
+			...codexExploreProblems(launchOf(codex), codex),
+			...[
+				['Claude', claude],
+				['Codex', codex],
+			].flatMap(keptExploreToken),
+		];
 		assert.deepEqual(problems, []);
 	});
 
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
+	function exploreStepProblems([label, launch, manifest, paths]) {
+		const missing =
+			launch === ''
+				? [`${label} renders no Explore launch for the token`]
+				: paths.filter((path) => !fileOf(manifest, path).includes(launch)).map((path) => `${label} ${path} lacks the rendered Explore launch`);
+		const kept = manifest.files
+			.filter((file) => file.content.toString('utf8').includes(exploreLaunchToken))
+			.map((file) => `${label} ${file.path} keeps ${exploreLaunchToken}`);
+		return [...missing, ...kept];
+	}
+
 	test('should carry the provider Explore launch in the orchestrator plan step and leave no explore-launch token unrendered when the real harness is built on both providers', () => {
 		const { claude, codex } = renderedLaunches();
-		const claudeLaunch = launchOf(claude);
-		const codexLaunch = launchOf(codex);
-		const claudeManifest = buildClaudeManifest(REPO_ROOT);
-		const codexManifest = buildCodexManifest(REPO_ROOT);
-		const problems = [];
-		for (const [label, launch, manifest, paths] of [
-			['Claude', claudeLaunch, claudeManifest, [`${CLAUDE_MODES_DIR}/orchestrator/steps/plan.md`]],
-			['Codex', codexLaunch, codexManifest, [`${CODEX_MODES_DIR}/orchestrator/steps/plan.md`]],
-		]) {
-			if (launch === '') problems.push(`${label} renders no Explore launch for the token`);
-			else
-				for (const path of paths) if (!fileOf(manifest, path).includes(launch)) problems.push(`${label} ${path} lacks the rendered Explore launch`);
-			for (const file of manifest.files)
-				if (file.content.toString('utf8').includes(exploreLaunchToken)) problems.push(`${label} ${file.path} keeps ${exploreLaunchToken}`);
-		}
-		assert.deepEqual(problems, []);
+		const providers = [
+			['Claude', launchOf(claude), buildClaudeManifest(REPO_ROOT), [`${CLAUDE_MODES_DIR}/orchestrator/steps/plan.md`]],
+			['Codex', launchOf(codex), buildCodexManifest(REPO_ROOT), [`${CODEX_MODES_DIR}/orchestrator/steps/plan.md`]],
+		];
+		assert.deepEqual(providers.flatMap(exploreStepProblems), []);
 	});
 });
 

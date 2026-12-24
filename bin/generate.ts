@@ -1,6 +1,6 @@
-import { buildManifest, checkBindingPlaceholders, writeManifest } from '../scripts/build.mjs';
-import { runChecks } from '../scripts/check/run-checks.mjs';
-import { loadProjectBinding } from '../scripts/project-binding.mjs';
+import { buildManifest, checkBindingPlaceholders, writeManifest } from '../scripts/build/index.ts';
+import { runChecks } from '../scripts/check/run-checks.ts';
+import { loadProjectBinding } from '../scripts/project-binding.ts';
 import { createReporter, type Reporter } from './reporter.ts';
 import { builtLine } from './summary.ts';
 

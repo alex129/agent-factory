@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { INSTALLED_CORE_DIR, writeCoreManifest } from '../scripts/build.mjs';
-import { migrateProjectBinding, migrateRenamedSlots, PROJECT_BINDING_FILE } from '../scripts/project-binding.mjs';
+import { INSTALLED_CORE_DIR, writeCoreManifest } from '../scripts/build/index.ts';
+import { migrateProjectBinding, migrateRenamedSlots, PROJECT_BINDING_FILE } from '../scripts/project-binding.ts';
 import { resolveVersion } from './arguments.ts';
 import { writeCore, writeScripts } from './core-copy.ts';
 import { PACKAGE_DIR, packageVersion } from './package-info.ts';

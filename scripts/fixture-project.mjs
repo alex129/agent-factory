@@ -35,9 +35,11 @@ export function gitInit(root) {
 
 const notDependencies = (source) => !source.includes('node_modules') && !source.includes(`${join('evals', 'results')}`);
 
-export function writeFakeReceiver(directory, source) {
+export const RECEIVER_SOURCE_NAME = 'otel-receiver.ts';
+
+export function writeFakeReceiver(directory, source, name = 'otel-receiver.mjs') {
 	mkdirSync(directory, { recursive: true });
-	const script = join(directory, 'otel-receiver.mjs');
+	const script = join(directory, name);
 	writeFileSync(script, source);
 	return script;
 }

@@ -36,10 +36,10 @@ import {
 	renderEnvironmentPathsBlock,
 	renderExploreEnvironmentsBlock,
 	ruleAppsFromBinding,
-} from './build.mjs';
-import * as buildModule from './build.mjs';
+} from './build/index.ts';
+import * as buildModule from './build/index.ts';
 import { createProject, createProjectWithoutCore, FIXTURE_DIR, PACKAGE_DIR, runCli } from './fixture-project.mjs';
-import * as projectBindingModule from './project-binding.mjs';
+import * as projectBindingModule from './project-binding.ts';
 import {
 	assertTokensResolved,
 	findUnresolvedTokens,
@@ -51,7 +51,7 @@ import {
 	renderProjectTokens,
 	resolveProjectKey,
 	validateProjectBinding,
-} from './project-binding.mjs';
+} from './project-binding.ts';
 
 const CLAUDE_ORCHESTRATOR = '.claude/agents/orchestrator.md';
 const CODEX_ORCHESTRATOR = '.codex/agents/orchestrator.md';
@@ -528,7 +528,7 @@ describe('binding validation', () => {
 		editBindingAt(root, (binding) => {
 			delete environmentsOf(binding)[0].paths;
 		});
-		const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.ts')], { cwd: root, encoding: 'utf8' });
 		assert.notEqual(result.status, 0, `build succeeded: ${result.stdout}`);
 		assert.ok(result.stderr.includes('paths'), result.stderr);
 		assert.deepEqual(
@@ -542,7 +542,7 @@ describe('binding validation', () => {
 		editBindingAt(root, (binding) => {
 			delete binding.tracker.backlog;
 		});
-		const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		const result = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.ts')], { cwd: root, encoding: 'utf8' });
 		assert.equal(result.status, 0, `build failed: ${result.stderr}`);
 		assert.equal(existsSync(join(root, '.claude', 'skills', 'proposer-routine-procedure')), false);
 		assert.equal(existsSync(join(root, '.codex', 'skills', 'proposer-routine-procedure')), false);
@@ -800,7 +800,7 @@ describe('declared tests and environment checks', () => {
 			Object.assign(binding, declaredBinding());
 			binding.tests.verification.burn_in_web = 'x';
 		});
-		const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.ts')], { cwd: root, encoding: 'utf8' });
 		assert.notEqual(build.status, 0, 'the build passed on an unknown tests key');
 		assert.ok(build.stderr.includes('harness/project.yaml: tests.verification.burn_in_web'), build.stderr);
 	});
@@ -1741,25 +1741,25 @@ describe('generated .gitattributes', () => {
 	});
 });
 
+function domainSkillProblems(environment, skills) {
+	const registered = environment.skills.flatMap(({ names }) => names);
+	return skills.flatMap((skill) => [
+		...(registered.includes(skill) ? [] : [`${environment.id}: ${skill} is not in its skills`]),
+		...(existsSync(join(REPO_ROOT, '.agents', 'skills', skill, 'SKILL.md')) ? [] : [`${environment.id}: ${skill} has no SKILL.md`]),
+	]);
+}
+
+function domainDesignProblems(environment) {
+	const paths = environment.domain_design_paths ?? [];
+	const skills = environment.domain_design_skills;
+	if (!Array.isArray(skills)) return [`${environment.id}: no domain_design_skills list`];
+	const unskilled = paths.length > 0 && skills.length === 0 ? [`${environment.id}: domain design paths without domain design skills`] : [];
+	return [...unskilled, ...domainSkillProblems(environment, skills)];
+}
+
 describe('domain design skills of the binding', () => {
-	// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: pre-existing: removed by the refactor issue
 	test('should give every environment with domain design paths registered domain design skills that exist', () => {
-		const problems = [];
-		for (const environment of environmentsOf(rawRealBinding())) {
-			const paths = environment.domain_design_paths ?? [];
-			const skills = environment.domain_design_skills;
-			if (!Array.isArray(skills)) {
-				problems.push(`${environment.id}: no domain_design_skills list`);
-				continue;
-			}
-			if (paths.length > 0 && skills.length === 0) problems.push(`${environment.id}: domain design paths without domain design skills`);
-			const registered = environment.skills.flatMap(({ names }) => names);
-			for (const skill of skills) {
-				if (!registered.includes(skill)) problems.push(`${environment.id}: ${skill} is not in its skills`);
-				if (!existsSync(join(REPO_ROOT, '.agents', 'skills', skill, 'SKILL.md'))) problems.push(`${environment.id}: ${skill} has no SKILL.md`);
-			}
-		}
-		assert.deepEqual(problems, []);
+		assert.deepEqual(environmentsOf(rawRealBinding()).flatMap(domainDesignProblems), []);
 	});
 });
 
@@ -2384,7 +2384,7 @@ describe('a project value changed once', () => {
 describe('binding change not regenerated', () => {
 	test('should report every output the binding change alters as differing when the binding is edited without regenerating', () => {
 		const root = createRunnableRepoCopy();
-		const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+		const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.ts')], { cwd: root, encoding: 'utf8' });
 		assert.equal(build.status, 0, `build failed: ${build.stderr}`);
 		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
 		const regeneratedBefore = manifestTexts(buildManifest(root));
@@ -2401,7 +2401,7 @@ describe('binding change not regenerated', () => {
 			[...checkManifest(root, buildManifest(root))].sort(),
 			altered.map((path) => `differs: ${path}`),
 		);
-		const check = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.mjs')], { cwd: root, encoding: 'utf8' });
+		const check = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'check.ts')], { cwd: root, encoding: 'utf8' });
 		const output = `${check.stdout}\n${check.stderr}`;
 		assert.notEqual(check.status, 0, `harness:check passed on a binding change that was not regenerated: ${output}`);
 		assert.deepEqual(
@@ -2567,7 +2567,7 @@ const DEPENDENCY_FREE_KEYS = [
 ];
 
 function runBuildAt(root) {
-	const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.mjs')], { cwd: root, encoding: 'utf8' });
+	const build = spawnSync(process.execPath, [join(root, 'agent-factory', 'scripts', 'build.ts')], { cwd: root, encoding: 'utf8' });
 	return { status: build.status, stderr: build.stderr };
 }
 

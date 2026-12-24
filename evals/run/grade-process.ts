@@ -1,4 +1,4 @@
-import { parseMetricsFile } from '../../scripts/run-metrics-block.mjs';
+import { parseMetricsFile } from '../../scripts/run-metrics-block.ts';
 import { PROCESS_COUNTERS } from './aggregate.ts';
 import { processChecksFromRecords } from './graders.ts';
 import { readRunMetricsText, subagentsOf } from './records.ts';

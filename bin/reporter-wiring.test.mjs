@@ -269,7 +269,7 @@ describe('grouped warnings', () => {
 
 	test('should warn the esbuild warnings after the scripts step when the bundle returns warnings', async () => {
 		const from = createPackageCopy();
-		appendFileSync(join(from, 'scripts', 'diff-size.mjs'), '\nexport const duplicated = { key: 1, key: 2 };\n');
+		appendFileSync(join(from, 'scripts', 'diff-size.ts'), '\nexport const duplicated = { key: 1, key: 2 };\n');
 		const root = createProjectWithoutCore();
 		const { reporter, events } = recordingReporter();
 		reporter.interactive = true;
@@ -286,7 +286,7 @@ describe('grouped warnings', () => {
 
 	test('should print the esbuild warnings on stderr and not on stdout when update runs in plain mode', () => {
 		const from = createPackageCopy();
-		appendFileSync(join(from, 'scripts', 'diff-size.mjs'), '\nexport const duplicated = { key: 1, key: 2 };\n');
+		appendFileSync(join(from, 'scripts', 'diff-size.ts'), '\nexport const duplicated = { key: 1, key: 2 };\n');
 		const root = createProjectWithoutCore();
 		const result = runCli(['update', '--from', from], root);
 		assert.equal(result.status, 0, result.stderr);
@@ -296,7 +296,7 @@ describe('grouped warnings', () => {
 
 	test('should print the esbuild error block on stderr when update runs in plain mode with a syntax error entry point', () => {
 		const from = createPackageCopy();
-		appendFileSync(join(from, 'scripts', 'diff-size.mjs'), '\nexport const = ;\n');
+		appendFileSync(join(from, 'scripts', 'diff-size.ts'), '\nexport const = ;\n');
 		const root = createProjectWithoutCore();
 		const result = runCli(['update', '--from', from], root);
 		assert.notEqual(result.status, 0);

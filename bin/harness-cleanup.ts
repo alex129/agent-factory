@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { gitGrep } from '../scripts/context/ctx-git.mjs';
+import { gitGrep } from '../scripts/context/ctx-git.ts';
 import {
 	editHarnessScripts,
 	globPattern,

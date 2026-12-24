@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { renderClaudeInstructionsAppendix } from './build.mjs';
+import { renderClaudeInstructionsAppendix } from './build/index.ts';
 
 const binding = {
 	product: { name: 'Acme', description: 'Acme builds anvils' },

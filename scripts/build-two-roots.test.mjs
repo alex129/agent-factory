@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { build } from '../bin/generate.ts';
-import { assertNoSourceCollision, readBatchSkills, renderBatchSkillsTokens, sourceCollisions } from './build.mjs';
+import { assertNoSourceCollision, readBatchSkills, renderBatchSkillsTokens, sourceCollisions } from './build/index.ts';
 import { createProject, disposeFixtureProjects } from './fixture-project.mjs';
 
 after(disposeFixtureProjects);

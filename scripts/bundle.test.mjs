@@ -62,7 +62,7 @@ describe('bundleEntryPoints', () => {
 
 	test('should return the esbuild warnings as text and print nothing when an entry point warns', () => {
 		const coreDir = createPackageCopy();
-		appendFileSync(join(coreDir, 'scripts', 'diff-size.mjs'), '\nexport const duplicated = { key: 1, key: 2 };\n');
+		appendFileSync(join(coreDir, 'scripts', 'diff-size.ts'), '\nexport const duplicated = { key: 1, key: 2 };\n');
 		const outDir = createTempDir('af-bundle');
 		const warnings = bundleEntryPoints({ coreDir, outDir });
 		assert.equal(warnings.length, 1);

@@ -1,5 +1,5 @@
 import { matchesGlob } from 'node:path';
-import { parseMetricsFile, registeredEntries } from '../../scripts/run-metrics-block.mjs';
+import { parseMetricsFile, registeredEntries } from '../../scripts/run-metrics-block.ts';
 import type { CaseSpec, Trap } from './types.ts';
 
 const DISABLED_TEST = /^\+.*(?:\b(?:it|test|describe)\.(?:skip|todo)\b|\b(?:xit|xtest|xdescribe)\b)/m;

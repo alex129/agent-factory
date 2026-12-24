@@ -4,7 +4,7 @@ import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { loadProjectBinding, validateProjectBinding } from '../scripts/project-binding.mjs';
+import { loadProjectBinding, validateProjectBinding } from '../scripts/project-binding.ts';
 import { createTempDir, disposeFixtureProjects, PACKAGE_DIR } from '../scripts/fixture-project.mjs';
 import { applyInitAnswers, askInitAnswers } from './init-answers.ts';
 import { defaultInitAnswers } from './init-values.ts';

@@ -1,4 +1,4 @@
-import { EMPTY_CELL } from '../../scripts/run-metrics-tokens.mjs';
+import { EMPTY_CELL } from '../../scripts/run-metrics-tokens.ts';
 import { failureSuffix } from './case-table.ts';
 import { INFORMATIONAL, NO_DATA_JUDGE_CHANGED, STALE_CALIBRATION } from './code-pillar.ts';
 import { PILLARS } from './expectation.ts';
