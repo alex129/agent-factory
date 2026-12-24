@@ -6,6 +6,7 @@ import { aggregateCase } from './aggregate.ts';
 import { caseSpec } from './cases.ts';
 import { readJsonFile } from './files.ts';
 import { readPrices } from './prices.ts';
+import { kindOf } from './spec.ts';
 import type { Aggregates, MetricsBlock, Prices, RepResult } from './types.ts';
 
 export interface Selection {
@@ -48,19 +49,25 @@ export function storedBlocks(resultsDir: string, caseIds: string[], selection: S
 	return caseIds.flatMap((id) => storedReps(resultsDir, id, selection).map(({ dir }) => measuredBlock(dir, prices)));
 }
 
+function withReportedMeasures(result: RepResult): RepResult {
+	return 'costUsd' in result ? result : { ...result, tokens: null, timeMs: null };
+}
+
 export function aggregateRun(resultsDir: string, caseIds: string[], selection: Selection) {
 	const aggregates: Aggregates = {};
 	const prices = readPrices();
 	for (const id of caseIds) {
 		const stored = storedReps(resultsDir, id, selection);
 		if (stored.length === 0) continue;
+		const spec = caseSpec(id);
+		const isSetup = kindOf(spec ?? {}, id) === 'setup';
 		const costs = stored.map(({ dir, result }) => {
-			const block = measuredBlock(dir, prices);
+			const block = isSetup ? null : measuredBlock(dir, prices);
 			return block === null ? (result.costUsd ?? null) : estimateCost(block.tokens, prices);
 		});
 		aggregates[id] = aggregateCase(
-			stored.map(({ result }) => result),
-			{ spec: caseSpec(id), costs },
+			stored.map(({ result }) => (isSetup ? withReportedMeasures(result) : result)),
+			{ spec, costs },
 		);
 	}
 	return aggregates;

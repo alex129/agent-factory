@@ -6514,11 +6514,11 @@ describe('setup efficiency pillars', () => {
 				: { tokens: null, timeMs: null, costUsd: null },
 		);
 
-	const aggregatesOf = (reps) => {
+	const aggregatesOf = (reps, caseId = 'C6') => {
 		const root = tempDir('eval-setup-pillars-');
 		const runId = '0123456789ab-20260101000500';
-		stageHistoryRun(root, runId, { cases: ['C6'], reps: reps.length, results: { C6: reps } });
-		return aggregateRun(join(root, 'results', runId), ['C6'], { reps: reps.length, model: HISTORY_MODEL });
+		stageHistoryRun(root, runId, { cases: [caseId], reps: reps.length, results: { [caseId]: reps } });
+		return aggregateRun(join(root, 'results', runId), [caseId], { reps: reps.length, model: HISTORY_MODEL });
 	};
 
 	const pillarsOf = (current, baseline) => compareRuns(aggregatesOf(current), aggregatesOf(baseline)).pillars;
@@ -6541,11 +6541,24 @@ describe('setup efficiency pillars', () => {
 		assert.deepEqual(aggregates.C6.repCosts, [1, 2]);
 	});
 
-	test('should keep the cost of the metrics block when a rep also stores a cost', () => {
+	test('should read no data for tokens, cost and time when the baseline setup reps were graded without the Claude Code report', () => {
 		const metrics = measuredMetrics([roleRow('orchestrator', HISTORY_MODEL, 1_000_000)]);
-		const [blockCost] = aggregatesOf([{ metrics }]).C6.repCosts;
+		const stored = repsOf(1, { costs: false }).map((rep) => ({ ...rep, metrics }));
+		const pillars = pillarsOf(repsOf(2), stored);
+		for (const name of ['tokens', 'cost', 'time']) assert.equal(pillars[name].verdict, 'no data', name);
+	});
+
+	test('should take the cost of a setup rep from its result when it also has a metrics block', () => {
+		const metrics = measuredMetrics([roleRow('orchestrator', HISTORY_MODEL, 1_000_000)]);
+		assert.deepEqual(aggregatesOf([{ metrics, costUsd: 1.25 }]).C6.repCosts, [1.25]);
+		assert.deepEqual(aggregatesOf([{ metrics, costUsd: null }]).C6.repCosts, []);
+	});
+
+	test('should keep the cost of the metrics block when a task rep also stores a cost', () => {
+		const metrics = measuredMetrics([roleRow('orchestrator', HISTORY_MODEL, 1_000_000)]);
+		const [blockCost] = aggregatesOf([{ metrics }], 'C1').C1.repCosts;
 		assert.ok(blockCost > 0);
-		assert.deepEqual(aggregatesOf([{ metrics, costUsd: blockCost + 9 }]).C6.repCosts, [blockCost]);
+		assert.deepEqual(aggregatesOf([{ metrics, costUsd: blockCost + 9 }], 'C1').C1.repCosts, [blockCost]);
 	});
 });
 
