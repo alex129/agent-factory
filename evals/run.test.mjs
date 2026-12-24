@@ -3917,7 +3917,7 @@ const HISTORY_MODEL = 'claude-sonnet-5-5';
 const START = '<!-- history:start -->';
 const END = '<!-- history:end -->';
 const SETUP_CASES = ['C6', 'C7'];
-const casesAt = (commit, kind = 'task') => (kind === 'task' ? FULL_CASES : []);
+const casesAt = (_commit, kind = 'task') => (kind === 'task' ? FULL_CASES : []);
 const onMain = () => true;
 const headerCellsOf = (text) =>
 	text
@@ -4148,7 +4148,7 @@ describe('buildHistory', () => {
 	});
 
 	describe('fullKinds', () => {
-		const casesAtKinds = (commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
+		const casesAtKinds = (_commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
 		const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
 		const kindsOfRun = (cases, casesAtOverride = casesAtKinds) => {
 			const root = tempDir('history-full-kinds-');
@@ -4170,7 +4170,7 @@ describe('buildHistory', () => {
 		});
 
 		test('should not list a kind with no case at the commit when the plan covers every other case', () => {
-			const entry = kindsOfRun(FULL_CASES, (commit, kind) => (kind === 'task' ? FULL_CASES : []));
+			const entry = kindsOfRun(FULL_CASES, (_commit, kind) => (kind === 'task' ? FULL_CASES : []));
 			assert.deepEqual(entry.fullKinds, ['task']);
 		});
 
@@ -4572,7 +4572,7 @@ describe('renderHistorySection', () => {
 	});
 
 	describe('kinds column and charts by kind', () => {
-		const casesAtKinds = (commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
+		const casesAtKinds = (_commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
 		const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
 		const renderRuns = (specs) => {
 			const root = tempDir('history-kinds-render-');
@@ -4899,7 +4899,7 @@ describe('gradeRun per-kind baselines', () => {
 	const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
 	const taskHistory = [taskRunId, { results: allCasesResults() }];
 	const setupHistory = [setupRunId, { cases: SETUP_CASES, results: resultsOf(SETUP_CASES) }];
-	const casesAtKinds = (commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
+	const casesAtKinds = (_commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
 
 	function stagedFiles(specs) {
 		const root = tempDir('per-kind-main-');
@@ -4953,7 +4953,7 @@ describe('gradeRun per-kind baselines', () => {
 	});
 
 	test('should not throw and leave setup without baseline when the stored runs sit at a commit with no setup case', async () => {
-		const { summary } = await grade([taskHistory], ['C1', 'C6'], { deps: { casesAt: (commit, kind) => (kind === 'task' ? FULL_CASES : []) } });
+		const { summary } = await grade([taskHistory], ['C1', 'C6'], { deps: { casesAt: (_commit, kind) => (kind === 'task' ? FULL_CASES : []) } });
 		assert.ok(hasLine(sectionOf(summary, 'setup'), 'No baseline: no comparison'), summary);
 	});
 

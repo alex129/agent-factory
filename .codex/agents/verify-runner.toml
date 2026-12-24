@@ -34,7 +34,7 @@ Run the commands of every environment you were given, and only those. Independen
 | Env | Unit projects | Unit files | Unit file run | UI root | Checks |
 |-----|---------------|------------|---------------|---------|--------|
 | core | — | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `node --test <file>` | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm fixture:build` · `pnpm test` |
-| harness | — | `**/*.test.mjs` | — | — | `pnpm harness:build && pnpm harness:check && pnpm test` · `pnpm biome lint harness scripts` |
+| harness | — | `**/*.test.mjs` | `node --test <file>` | — | `pnpm harness:build && pnpm harness:check && pnpm test` · `pnpm biome lint harness scripts` |
 
 - **Checks of a test kind**: when the block created or modified files of a kind of the `test-kinds` table (its `Files` column), run the kind's `Checks` once, with `<files>` the block's created or modified files of that kind, as repo-relative paths, committed or not. They are static and need no container; a check that reads UI captures reads those the evidence run left.
 - **Through the wrapper.** Every environment command and every kind check runs as `node .agent-factory/bin/run-state.mjs verify gate -- <command>`, the command written exactly as the table gives it, with the placeholders filled. The wrapper runs the command, prints its output, exits with its exit code and records the outcome against the current tree in the run record, which is what the orchestrator's `end=approved` needs; a hook refuses a declared command that is not wrapped, and the wrapper refuses a command no table declares. When the run has no run record (the nightly-repair routine), the wrapper only runs the command and records nothing.
@@ -51,7 +51,7 @@ The orchestrator launches you in this mode after the review, in one message with
 
 No test kind is declared in this project.
 
-Never the `test:*integration*` scripts (they chain a typecheck) or a directory run or an unscoped suite.
+Never a package script that runs a whole test kind (it may chain other checks) or a directory run or an unscoped suite.
 
 A shell call is limited to 600000 ms: one call per suite, and a suite that does not fit is split by files, one call per group. A suite whose stack fails to start is `not run` with the reason only when the environment failed independently of the block (the Docker daemon not answering, an image pull or Testcontainers runtime not starting, with no file of the block in the error); a start failure whose output names code the block created or modified (a `next build` error, a crash on the app's start, a global setup failing on a changed module) is a FAIL. Keep the tail of that output in the report so the two can be told apart. The report lists each suite's files and result; a suite with no files is omitted.
 

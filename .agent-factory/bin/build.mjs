@@ -101,7 +101,7 @@ var require_visit = __commonJS({
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove node");
-    function visit(node, visitor) {
+    function visit2(node, visitor) {
       const visitor_ = initVisitor(visitor);
       if (identity.isDocument(node)) {
         const cd = visit_(null, node.contents, visitor_, Object.freeze([node]));
@@ -110,9 +110,9 @@ var require_visit = __commonJS({
       } else
         visit_(null, node, visitor_, Object.freeze([]));
     }
-    visit.BREAK = BREAK;
-    visit.SKIP = SKIP;
-    visit.REMOVE = REMOVE;
+    visit2.BREAK = BREAK;
+    visit2.SKIP = SKIP;
+    visit2.REMOVE = REMOVE;
     function visit_(key, node, visitor, path18) {
       const ctrl = callVisitor(key, node, visitor, path18);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
@@ -246,7 +246,7 @@ var require_visit = __commonJS({
         throw new Error(`Cannot replace node with ${pt} parent`);
       }
     }
-    exports.visit = visit;
+    exports.visit = visit2;
     exports.visitAsync = visitAsync;
   }
 });
@@ -256,7 +256,7 @@ var require_directives = __commonJS({
   "node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/doc/directives.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var visit = require_visit();
+    var visit2 = require_visit();
     var escapeChars = {
       "!": "%21",
       ",": "%2C",
@@ -400,7 +400,7 @@ var require_directives = __commonJS({
         let tagNames;
         if (doc && tagEntries.length > 0 && identity.isNode(doc.contents)) {
           const tags = {};
-          visit.visit(doc.contents, (_key, node) => {
+          visit2.visit(doc.contents, (_key, node) => {
             if (identity.isNode(node) && node.tag)
               tags[node.tag] = true;
           });
@@ -427,7 +427,7 @@ var require_anchors = __commonJS({
   "node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/doc/anchors.js"(exports) {
     "use strict";
     var identity = require_identity();
-    var visit = require_visit();
+    var visit2 = require_visit();
     function anchorIsValid(anchor) {
       if (/[\x00-\x19\s,[\]{}]/.test(anchor)) {
         const sa = JSON.stringify(anchor);
@@ -438,7 +438,7 @@ var require_anchors = __commonJS({
     }
     function anchorNames(root) {
       const anchors = /* @__PURE__ */ new Set();
-      visit.visit(root, {
+      visit2.visit(root, {
         Value(_key, node) {
           if (node.anchor)
             anchors.add(node.anchor);
@@ -618,7 +618,7 @@ var require_Alias = __commonJS({
   "node_modules/.pnpm/yaml@2.9.1/node_modules/yaml/dist/nodes/Alias.js"(exports) {
     "use strict";
     var anchors = require_anchors();
-    var visit = require_visit();
+    var visit2 = require_visit();
     var identity = require_identity();
     var Node = require_Node();
     var toJS = require_toJS();
@@ -644,7 +644,7 @@ var require_Alias = __commonJS({
           nodes = ctx.aliasResolveCache;
         } else {
           nodes = [];
-          visit.visit(doc, {
+          visit2.visit(doc, {
             Node: (_key, node) => {
               if (identity.isAlias(node) || identity.hasAnchor(node))
                 nodes.push(node);
@@ -5566,15 +5566,15 @@ var require_cst_visit = __commonJS({
     var BREAK = /* @__PURE__ */ Symbol("break visit");
     var SKIP = /* @__PURE__ */ Symbol("skip children");
     var REMOVE = /* @__PURE__ */ Symbol("remove item");
-    function visit(cst, visitor) {
+    function visit2(cst, visitor) {
       if ("type" in cst && cst.type === "document")
         cst = { start: cst.start, value: cst.value };
       _visit(Object.freeze([]), cst, visitor);
     }
-    visit.BREAK = BREAK;
-    visit.SKIP = SKIP;
-    visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path18) => {
+    visit2.BREAK = BREAK;
+    visit2.SKIP = SKIP;
+    visit2.REMOVE = REMOVE;
+    visit2.itemAtPath = (cst, path18) => {
       let item = cst;
       for (const [field, index] of path18) {
         const tok = item?.[field];
@@ -5585,8 +5585,8 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path18) => {
-      const parent = visit.itemAtPath(cst, path18.slice(0, -1));
+    visit2.parentCollection = (cst, path18) => {
+      const parent = visit2.itemAtPath(cst, path18.slice(0, -1));
       const field = path18[path18.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
@@ -5617,7 +5617,7 @@ var require_cst_visit = __commonJS({
       }
       return typeof ctrl === "function" ? ctrl(item, path18) : ctrl;
     }
-    exports.visit = visit;
+    exports.visit = visit2;
   }
 });
 
@@ -7333,7 +7333,7 @@ var require_dist = __commonJS({
     var lineCounter = require_line_counter();
     var parser = require_parser();
     var publicApi = require_public_api();
-    var visit = require_visit();
+    var visit2 = require_visit();
     exports.Composer = composer.Composer;
     exports.Document = Document.Document;
     exports.Schema = Schema.Schema;
@@ -7361,8 +7361,8 @@ var require_dist = __commonJS({
     exports.parseAllDocuments = publicApi.parseAllDocuments;
     exports.parseDocument = publicApi.parseDocument;
     exports.stringify = publicApi.stringify;
-    exports.visit = visit.visit;
-    exports.visitAsync = visit.visitAsync;
+    exports.visit = visit2.visit;
+    exports.visitAsync = visit2.visitAsync;
   }
 });
 
@@ -7610,6 +7610,9 @@ var TESTS_SCHEMA = strictShape({
 function bindingError(keyPath, problem) {
   return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
 }
+function hintedProblem(problem, hint) {
+  return hint === void 0 ? problem : `${problem} \u2014 ${hint}`;
+}
 function childPath(parent, key) {
   return parent === "" ? key : `${parent}.${key}`;
 }
@@ -7766,14 +7769,15 @@ function projectKeyIsFilled(guard, dottedKey) {
   for (const segment of dottedKey.split(".")) {
     const step = childOf(value, segment);
     if (!step.found) {
-      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw unknownProjectKey(guard, dottedKey);
+      const retired = retiredKeyHint(dottedKey) !== void 0;
+      if (retired || !schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw unknownProjectKey(guard, dottedKey);
       return false;
     }
     value = step.child;
   }
   return value !== "none" && isNonEmpty(value);
 }
-function conditionalLine(line, binding, file) {
+function guardedLine(line, binding, file) {
   const conditional = line.match(PROJECT_IF_LINE);
   if (conditional !== null) {
     const [, indent, dottedKey, rest] = conditional;
@@ -7785,6 +7789,12 @@ function conditionalLine(line, binding, file) {
     return { kept: !projectKeyIsFilled({ binding, file, tokenName: "project-unless" }, dottedKey), indent, rest };
   }
   return null;
+}
+function conditionalLine(line, binding, file) {
+  const outer = guardedLine(line, binding, file);
+  if (outer === null || !outer.kept) return outer;
+  const inner = conditionalLine(outer.rest, binding, file);
+  return inner === null ? outer : { ...inner, indent: outer.indent };
 }
 function renderProjectBlocks(text, binding, blockRenderers, file) {
   return text.split("\n").flatMap((line) => {
@@ -7808,7 +7818,7 @@ import path2 from "node:path";
 
 // scripts/project-binding/leftover-test-keys.ts
 function unknownKey(keyPath, hintKey) {
-  return bindingError(keyPath, `is not a known key \u2014 ${retiredKeyHint(hintKey)}`).message;
+  return bindingError(keyPath, hintedProblem("is not a known key", retiredKeyHint(hintKey))).message;
 }
 function environmentRecords(binding) {
   const environments = Array.isArray(binding.environments) ? binding.environments : [];
@@ -7873,9 +7883,6 @@ function valueProblem(value, schema) {
   if (!hasType(value, schema.type)) return `must be ${TYPE_NAMES[schema.type]}`;
   if (schema.nonEmpty === true && String(value).trim() === "") return "must not be empty";
   return void 0;
-}
-function hintedProblem(problem, hint) {
-  return hint === void 0 ? problem : `${problem} \u2014 ${hint}`;
 }
 function genericPath(keyPath) {
   return keyPath.replace(/\[[^\]]*\]/g, "[]");
@@ -8109,7 +8116,8 @@ function environmentsWithHarness(binding) {
   if (harness === void 0 || harnessEnvironment === void 0) return binding.environments;
   const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, "harness scripts");
   const checks = binding.ci.lint_files === "none" ? [harness] : [harness, lint];
-  const tests = [{ id: "unit", files: HARNESS_UNIT_FILES, run: harness, run_file: "" }];
+  const runFile = binding.environments.map(unitTestOf).find((unit) => unit !== void 0)?.run_file ?? "";
+  const tests = [{ id: UNIT_TEST_ID, files: HARNESS_UNIT_FILES, run: harness, run_file: runFile }];
   return [...binding.environments, { ...harnessEnvironment, tests, checks }];
 }
 

@@ -1,7 +1,7 @@
-import { type Document, isMap, isSeq, type YAMLMap, type YAMLSeq } from 'yaml';
+import { type Document, isMap, isSeq, type Scalar, visit, type YAMLMap, type YAMLSeq } from 'yaml';
 import { isPlainObject } from '../plain-object.ts';
 import { kindProblems } from './leftover-test-keys.ts';
-import { resolveProjectKey } from './project-keys.ts';
+import { MissingProjectKeyError, resolveProjectKey } from './project-keys.ts';
 import { resolveBindingReferences } from './references.ts';
 import { type Replacement, rewriteReferences } from './rewrite-references.ts';
 import { UNIT_TEST_ID } from './test-declarations.ts';
@@ -33,7 +33,7 @@ function literalPrefix(glob: string) {
 
 function canMatchUnder(glob: string, path: string) {
 	const prefix = literalPrefix(glob);
-	const folder = path.replace(/^\.\//, '');
+	const folder = path.replace(/^\.(\/|$)/, '');
 	return prefix.startsWith(folder) || folder.startsWith(prefix);
 }
 
@@ -145,9 +145,18 @@ function kindReplacement(path: string[], environmentOfKind: Map<string, string>)
 function replacementOf(resolved: Fields, plans: EnvironmentPlan[]): Replacement {
 	const planOf = new Map(plans.map((plan) => [plan.id, plan]));
 	const environmentOfKind = new Map(
-		listOf(recordOf(resolved.tests).kinds).map((kind) => [String(recordOf(kind).id), String(recordOf(kind).environment)]),
+		listOf(recordOf(resolved.tests).kinds)
+			.map((kind): [string, string] => [String(recordOf(kind).id), String(recordOf(kind).environment)])
+			.reverse(),
 	);
-	const literal = (dottedKey: string) => resolveProjectKey(resolved, dottedKey);
+	const literal = (dottedKey: string) => {
+		try {
+			return resolveProjectKey(resolved, dottedKey);
+		} catch (error) {
+			if (error instanceof MissingProjectKeyError) return undefined;
+			throw error;
+		}
+	};
 	const testCommandKey = /^environments\.([^.]+)\.test_command$/;
 	const projectsKey = /^environments\.([^.]+)\.tests\.unit_projects$/;
 	const environmentReplacement = (dottedKey: string) => {
@@ -200,6 +209,37 @@ function convertible(resolved: Fields) {
 	return environmentIds.length > 0 && kindProblems(recordOf(resolved.tests).kinds, environmentIds).length === 0;
 }
 
+function inlineAliases(doc: Document) {
+	visit(doc, {
+		Alias(_, alias) {
+			const copy = (alias.resolve(doc) as Scalar).clone() as Scalar;
+			copy.anchor = undefined;
+			return copy;
+		},
+	});
+}
+
+type Moved = { plans: EnvironmentPlan[]; kinds: number };
+
+function moveTestSections(doc: Document, resolved: Fields, { plans, kinds }: Moved, changes: string[]) {
+	const tests = doc.get('tests', true);
+	if (!isMap(tests)) return;
+	const { files, run_file: runFile } = recordOf(recordOf(resolved.tests).unit);
+	const taken = new Set(plans.flatMap((plan) => plan.globs));
+	for (const glob of listOf<string>(files)) {
+		if (!taken.has(glob)) changes.push(`removed tests.unit.files "${glob}" (matches no environment)`);
+	}
+	if (taken.size === 0 && runFile !== undefined) changes.push(`removed tests.unit.run_file (no environment gets a unit entry): ${runFile}`);
+	for (const [key, moved] of [
+		['unit', taken.size],
+		['kinds', kinds],
+	] as const) {
+		if (!tests.has(key)) continue;
+		tests.delete(key);
+		changes.push(moved > 0 ? `moved tests.${key} -> environments[].tests` : `removed tests.${key}`);
+	}
+}
+
 export function convertTestDeclarations(doc: Document, changes: string[]): TestsConversion | undefined {
 	const binding = recordOf(doc.toJS());
 	if (!hasOldTests(binding) || !listOf(binding.environments).every(isPlainObject)) return undefined;
@@ -208,15 +248,11 @@ export function convertTestDeclarations(doc: Document, changes: string[]): Tests
 	const unitGlobs = listOf<string>(recordOf(recordOf(resolved.tests).unit).files);
 	const plans = listOf(resolved.environments).map((environment, index) => environmentPlan(recordOf(environment), index, unitGlobs));
 	const rewrite = replacementOf(resolved, plans);
+	inlineAliases(doc);
 	rewriteReferences(doc, rewrite, changes);
 	const kinds = kindNodes(doc, resolved);
 	for (const plan of plans) convertEnvironment(doc, plan, kinds, changes);
 	removeTestCommands(doc, resolved, plans, changes);
-	const tests = doc.get('tests', true);
-	for (const key of ['unit', 'kinds']) {
-		if (!isMap(tests) || !tests.has(key)) continue;
-		tests.delete(key);
-		changes.push(`moved tests.${key} -> environments[].tests`);
-	}
+	moveTestSections(doc, resolved, { plans, kinds: kinds.length }, changes);
 	return { rewrite };
 }
