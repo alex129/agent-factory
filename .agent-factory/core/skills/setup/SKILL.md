@@ -23,7 +23,6 @@ One answer per line:
 - `8: a` or `8.<env id>: a` turns the security review on (question 8 of step b1).
 - `7: all` or `7: none` answers the question of step g: add every proposed lint rule, or none. The list is not known in advance, so the line cannot name rules. It applies when the project has a linter or question 6 chose one.
 - A line for a question that does not apply is ignored.
-- On an installed harness (see Run again on an installed harness), `summary: yes` accepts the missing lines. An optional line is added only when its question has an answer that is not a no; with no line it is not added and is no `missing answer`. Line 7 applies there only when question 6 chose a linter in this run: a linter the project already had does not run step g, so it is no `missing answer: 7`.
 
 Nothing is guessed. The run stops, writes the reason to `.agent-runs/setup-result.md` and ends, when:
 
@@ -33,29 +32,7 @@ Nothing is guessed. The run stops, writes the reason to `.agent-runs/setup-resul
 
 ## Run again on an installed harness
 
-The harness is installed when `harness/instructions.md` differs from `.agent-factory/core/templates/project/harness/instructions.md`: `init` writes that file from the template and never edits it, and the first `/setup` rewrites it. When the two are equal, run the whole procedure from step a. When installed, this section replaces steps a to e, and what is already set stays as it is.
-
-**What is missing.** Run `node .agent-factory/bin/check.mjs`; each error or notice is a line of what is missing.
-
-- One `/setup` can write (a missing `security-review` skill or a registration of it, a binding key with no value, a value `check` names as wrong, the linter exclusion) carries what it will write.
-- Drift between `harness/` and the generated files is a line `/setup` fixes by running the build, with no developer.
-- Any other (for instance another registered skill with no file, or a core out of step) carries the fix `check` gives and is left to the user. Never draft a skill that has no source.
-
-**What is optional.** Read the binding and the project as step a does, never `CLAUDE.md`, `AGENTS.md` or `.agent-factory/previous/`. Add one line per question of step b1 whose result the project lacks, per environment where the question is per environment, except questions 1, 2 and 4, which would replace what is already set. A declined option is not stored: it is listed again on the next run.
-
-**One message.** Show both lists as one numbered plain-text message, what is missing first and the optional lines apart. Nothing is written before «yes».
-
-- With nothing in either list, say so and end, writing nothing.
-- «yes» (or «sí») writes the missing lines.
-- «yes, 3, 5» also adds those optional ones. Ask the question of step b1 only for the ones picked, one per message as step b1 says.
-- Any other reply prints the message again.
-- When the only missing lines are errors left to the user and no optional line is picked, show them and end without writing. The same holds when «yes» picks nothing `/setup` can write.
-
-**Write.** One developer launch, with the run record of step c, following steps c to e only for the accepted lines. Each edit is made in the file on disk, never a redraft of it: added lines, and new entries in an existing list or map whatever its form (an empty `[]` or `{}` becomes a block, an inline list gains an item, existing entries stay). The only values replaced are the `false` or `none` of an option the user picked, a value of a picked option that still equals the template binding (for instance `toolchain.unit_test_runner: my-test-runner`) and a value `check` names as wrong. A new file (a skill) is drafted and copied as step c says. A refused write leaves the full intended file as a draft, as step c says.
-
-Never write `harness/instructions.md`, `harness/rules/`, `harness/slots/`, an existing skill or a convention template.
-
-**Finish.** Go on with step f, where a developer fixes only errors caused by the accepted lines: an error left to the user is not sent to a developer, does not repeat the loop, and goes to the final message with the fix `check` gives. An error or notice `/setup` can write that first appears in step f is shown as a new numbered message (accepted by `summary: yes` in answers mode). Run step g only when this run installed a linter. Run step h without the cleanup record and without the `deterministify` advice, naming the optional things not added.
+The harness is installed when `harness/instructions.md` differs from `.agent-factory/core/templates/project/harness/instructions.md`: `init` writes that file from the template and never edits it, and the first `/setup` rewrites it. Compare them once, before anything else. Only when installed, read `run-again.md`, next to this file, and follow it. When the two are equal, ignore that file and run the whole procedure from step a to the end, even after this run has rewritten `harness/instructions.md`.
 
 ## a. Read the project
 
