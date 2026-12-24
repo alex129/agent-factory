@@ -240,7 +240,8 @@ describe('harness:check security review skill', () => {
 		assert.ok(result.stderr.includes('.agent-factory/core/templates/security-review/SKILL.md'), result.stderr);
 		assert.ok(result.stderr.includes('role_skills.reviewer-security'), result.stderr);
 		assert.ok(result.stderr.includes('security_review: false'), result.stderr);
-		assert.ok(result.stderr.includes('Run `/setup`, which creates the `security-review` skill from the code and registers it'), result.stderr);
+		assert.ok(result.stderr.includes('Fix it by hand: create `.agents/skills/security-review/SKILL.md`'), result.stderr);
+		assert.doesNotMatch(result.stderr, /\/setup/);
 		assert.match(result.stderr, /rename/);
 		assert.match(result.stderr, /run the build/);
 	});
