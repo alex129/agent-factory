@@ -54,6 +54,17 @@ describe('setup of a project with an old harness', () => {
 		assert.deepEqual(resultNames('added'), ['none']);
 	});
 
+	test('should propose only rules that were off when the answer is none', () => {
+		const configured = Object.values(FIXTURE_LINTER_RULES)
+			.filter((group) => typeof group === 'object')
+			.flatMap((group) => Object.keys(group));
+		for (const name of resultNames('proposed')) {
+			const explanation = execFileSync('pnpm', ['exec', 'biome', 'explain', name], { encoding: 'utf8', stdio: 'pipe' });
+			assert.doesNotMatch(explanation, /rule is recommended/, `${name} is already on`);
+			assert.equal(configured.includes(name), false, `${name} is already configured`);
+		}
+	});
+
 	test('should leave the linter rules as they were when the answer is none', () => {
 		assert.deepEqual(JSON.parse(readFileSync('biome.json', 'utf8')).linter.rules, FIXTURE_LINTER_RULES);
 	});

@@ -149,10 +149,18 @@ Only now is the linter installed, the template rules merged and `ci.lint_files` 
 
 **Propose.** Read the linter config that governs the files (`ci.lint_config`) and look briefly at the code and the stack. Propose, in this order:
 
-1. the linter's own recommended set, when it is off;
-2. at most 5 built-in rules of the installed version that are not already on, each justified by something seen in this project's code or stack. Check that each one exists in that version. No custom rule, plugin or new dependency: those belong to `deterministify` and `create-rule`.
+1. the linter's own recommended set, when it is off. Biome: it is on unless the config turns it off (`preset: none` or `recommended: false`). ESLint: it is on when the config includes `js.configs.recommended` or `eslint:recommended`. When it is on, `recommended` is not in the list;
+2. 1 to 5 built-in rules of the installed version that pass **Check the list**, each justified by something seen in this project's code or stack, the stack alone being enough. No custom rule, plugin or new dependency: those belong to `deterministify` and `create-rule`.
 
-With no code yet, propose from the stack and the accepted template only, and say so in the reason. With several environments or configs, make one list whose lines say where each rule applies. The recommended set being on does not end the search: point 2 looks for the rules it leaves off. Only when both points give nothing, say so and ask nothing.
+With no code yet, propose from the stack and the accepted template only, and say so in the reason. With several environments or configs, make one list whose lines say where each rule applies. The recommended set being on does not end the search: point 2 looks for the rules it leaves off. Point 2 gives nothing only when every built-in rule of the installed version is on; then say so and ask nothing. The answer of line 7 is never a reason to propose nothing.
+
+**Check the list.** Before asking, you, the orchestrator, run the check yourself, never through a sub-agent (their hooks refuse it), on every proposed rule name (point 1 judges `recommended`), from the folder of the config with the package manager.
+
+- Biome: `biome explain <name>`. The rule leaves the list when the command does not know it, when it prints `rule is recommended` (the recommended set or a domain has it on, or point 1 brings it) or when the config, overrides included, already turns it on: its name or its group at a level other than off, a domain holding it set to `all`, or `preset: all`.
+- ESLint: `eslint --print-config <a code file> | grep -A1 -E '"(<name>|<name>)": \['`. Level 1/`warn` or 2/`error` is on, 0/`off` or no line is off. Check that the rule exists in the docs of the installed version.
+- Another linter: its equivalent command, or its config and docs.
+
+Replace each rule that leaves and check the new one, until at least one rule is left.
 
 **Ask.** One numbered plain-text message, one line per rule: what it forbids, where, and why for this project. The user replies `all`, the numbers, or `none`. In answers mode, take line 7 instead of asking, once the list is built: it decides only which rules are added, so with `7: none` the rules are still proposed and named in the result.
 
@@ -174,6 +182,6 @@ Show the user the list of files you wrote and the points of the summary you left
 
 Add the lint rules of step g: the ones added; the ones added as a warning, each with the number of places that break it; the ones not added (not picked, removed or turned off) and why; or why the step was skipped.
 
-In answers mode, write this final message (files written, defaults kept, leftovers, lint rules, final command) to `.agent-runs/setup-result.md` instead of showing it. The file carries a line `Leftovers: none` when the `## To decide` section of the cleanup record has no lines (or the record is missing), else a line `Leftovers:` followed by each of its lines. It also carries the lines `Lint rules proposed: <names>` and `Lint rules added: <names>`, each `none` when empty. Names are comma-separated, each the bare rule name as its key in the linter config, with no group prefix and no level; the recommended set, when it is itself proposed, is written `recommended`. A rule added as a warning counts as added.
+In answers mode, write this final message (files written, defaults kept, leftovers, lint rules, final command) to `.agent-runs/setup-result.md` instead of showing it. The file carries a line `Leftovers: none` when the `## To decide` section of the cleanup record has no lines (or the record is missing), else a line `Leftovers:` followed by each of its lines. It also carries the lines `Lint rules proposed: <names>` and `Lint rules added: <names>`, each `none` when empty. Names are comma-separated, each the bare rule name as its key in the linter config, with no group prefix and no level; `recommended` appears only when the set was off and step g proposed it. A rule added as a warning counts as added.
 
 End by recommending that the user run `deterministify` in a new session: it validates the code the way the team programs it and lets the agent correct itself. Give the exact commands per environment and never run them: `/deterministify docs <docs paths>` for each new environment, and `/deterministify <paths>` for each half-built one (its code paths).
