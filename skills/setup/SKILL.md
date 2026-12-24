@@ -156,7 +156,7 @@ With no code yet, propose from the stack and the accepted template only, and say
 
 **Check the list.** Before asking, you, the orchestrator, run the check yourself, never through a sub-agent (their hooks refuse it), on every proposed rule name (point 1 judges `recommended`), from the folder of the config with the package manager.
 
-- Biome: `biome explain <name>`. The rule leaves the list when the command does not know it, when it prints `rule is recommended` (the recommended set or a domain has it on, or point 1 brings it) or when the config, overrides included, already names it at a level other than off.
+- Biome: `biome explain <name>`. The rule leaves the list when the command does not know it, when it prints `rule is recommended` (the recommended set or a domain has it on, or point 1 brings it) or when the config, overrides included, already turns it on: its name or its group at a level other than off, a domain holding it set to `all`, or `preset: all`.
 - ESLint: `eslint --print-config <a code file> | grep -A1 -E '"(<name>|<name>)": \['`. Level 1/`warn` or 2/`error` is on, 0/`off` or no line is off. Check that the rule exists in the docs of the installed version.
 - Another linter: its equivalent command, or its config and docs.
 
