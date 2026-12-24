@@ -705,6 +705,10 @@ var ALLOWED_WORD = `(?:${PLAIN_CHARACTERS}|'[^']*')+(?![^\\s>])`;
 var ALLOWED_REDIRECTION = `\\s*(?:2?>>?\\s*${PLAIN_CHARACTERS}+|2>&1)`;
 var ALLOWED_TEXT = new RegExp(`^(${ALLOWED_WORD}(?:\\s+(?!\\d+>)${ALLOWED_WORD})*)(?:${ALLOWED_REDIRECTION})*\\s*$`);
 
+// hooks/lib/scoped-runs.ts
+var BINDING_RELATIVE_PATH = ".agent-factory/binding.json";
+var bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or unreadable, so this hook cannot read the project binding; run \`pnpm harness:build\` to generate it.`;
+
 // hooks/lib/verify-wrapper.ts
 function verifiedCall(argv) {
   if (baseName(argv[0]) !== "node" || baseName(argv[1] ?? "") !== "run-state.mjs" || argv[2] !== "verify") return null;

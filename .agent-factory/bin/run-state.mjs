@@ -586,6 +586,10 @@ function commandMatchesTemplate(template, command) {
 }
 var matchesCommandTemplate = (command, templates) => templates.some((template) => commandMatchesTemplate(template, command));
 
+// hooks/lib/scoped-runs.ts
+var BINDING_RELATIVE_PATH = ".agent-factory/binding.json";
+var bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or unreadable, so this hook cannot read the project binding; run \`pnpm harness:build\` to generate it.`;
+
 // hooks/lib/verify-wrapper.ts
 var matchesTemplate = matchesCommandTemplate;
 function declaredTemplates(binding, kind) {

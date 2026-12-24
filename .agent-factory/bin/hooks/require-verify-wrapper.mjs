@@ -517,6 +517,15 @@ function isBiomeWrite(command) {
 }
 var isBlockedVerification = (text) => text.split("\n").some((line) => BLOCKED.test(line));
 
+// hooks/lib/scoped-runs.ts
+var BINDING_RELATIVE_PATH = ".agent-factory/binding.json";
+var bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or unreadable, so this hook cannot read the project binding; run \`pnpm harness:build\` to generate it.`;
+var hasUnit = (environment) => environment.unit !== void 0;
+function unitRunFiles(binding) {
+  const runs = (binding?.environments ?? []).filter(hasUnit).map((environment) => environment.unit.run_file);
+  return [...new Set(runs)].filter((run) => typeof run === "string");
+}
+
 // hooks/lib/verify-wrapper.ts
 var matchesTemplate = matchesCommandTemplate;
 function declaredTemplates(binding, kind) {
@@ -531,7 +540,7 @@ function declaredTemplates(binding, kind) {
   if (kind === "gate") return checks;
   return [...checks, ...runs];
 }
-var soloRunTemplates = (binding) => typeof binding?.tests?.unit?.run_file === "string" ? [binding.tests.unit.run_file] : [];
+var soloRunTemplates = (binding) => unitRunFiles(binding);
 function verifiedCall(argv) {
   if (baseName(argv[0]) !== "node" || baseName(argv[1] ?? "") !== "run-state.mjs" || argv[2] !== "verify") return null;
   const separator = argv.indexOf("--", 3);

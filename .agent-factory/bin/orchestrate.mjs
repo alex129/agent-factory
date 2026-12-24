@@ -49,10 +49,10 @@ var require_identity = __commonJS({
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
     var isAlias = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
-    var isMap9 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
+    var isMap10 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
     var isScalar6 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
-    var isSeq5 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
+    var isSeq6 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
@@ -85,11 +85,11 @@ var require_identity = __commonJS({
     exports.isAlias = isAlias;
     exports.isCollection = isCollection;
     exports.isDocument = isDocument;
-    exports.isMap = isMap9;
+    exports.isMap = isMap10;
     exports.isNode = isNode2;
     exports.isPair = isPair;
     exports.isScalar = isScalar6;
-    exports.isSeq = isSeq5;
+    exports.isSeq = isSeq6;
   }
 });
 
@@ -4197,9 +4197,9 @@ var require_resolve_flow_collection = __commonJS({
     var blockMsg = "Block collections are not allowed within flow collections";
     var isBlock = (token) => token && (token.type === "block-map" || token.type === "block-seq");
     function resolveFlowCollection({ composeNode, composeEmptyNode }, ctx, fc, onError, tag) {
-      const isMap9 = fc.start.source === "{";
-      const fcName = isMap9 ? "flow map" : "flow sequence";
-      const NodeClass = tag?.nodeClass ?? (isMap9 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
+      const isMap10 = fc.start.source === "{";
+      const fcName = isMap10 ? "flow map" : "flow sequence";
+      const NodeClass = tag?.nodeClass ?? (isMap10 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
       const coll = new NodeClass(ctx.schema);
       coll.flow = true;
       const atRoot = ctx.atRoot;
@@ -4235,7 +4235,7 @@ var require_resolve_flow_collection = __commonJS({
             offset = props.end;
             continue;
           }
-          if (!isMap9 && ctx.options.strict && utilContainsNewline.containsNewline(key))
+          if (!isMap10 && ctx.options.strict && utilContainsNewline.containsNewline(key))
             onError(
               key,
               // checked by containsNewline()
@@ -4275,7 +4275,7 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap9 && !sep2 && !props.found) {
+        if (!isMap10 && !sep2 && !props.found) {
           const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep2, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
@@ -4298,7 +4298,7 @@ var require_resolve_flow_collection = __commonJS({
             startOnNewline: false
           });
           if (valueProps.found) {
-            if (!isMap9 && !props.found && ctx.options.strict) {
+            if (!isMap10 && !props.found && ctx.options.strict) {
               if (sep2)
                 for (const st of sep2) {
                   if (st === valueProps.found)
@@ -4330,7 +4330,7 @@ var require_resolve_flow_collection = __commonJS({
           const pair = new Pair.Pair(keyNode, valueNode);
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
-          if (isMap9) {
+          if (isMap10) {
             const map = coll;
             if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
               onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
@@ -4346,7 +4346,7 @@ var require_resolve_flow_collection = __commonJS({
           offset = valueNode ? valueNode.range[2] : valueProps.end;
         }
       }
-      const expectedEnd = isMap9 ? "}" : "]";
+      const expectedEnd = isMap10 ? "}" : "]";
       const [ce, ...ee] = fc.end;
       let cePos = offset;
       if (ce?.source === expectedEnd)
@@ -7531,13 +7531,13 @@ function resolveProjectKey(binding, dottedKey) {
 // scripts/project-binding/retired-keys.ts
 var RETIRED_KEYS = [
   { key: "environments[].scoped_checks", renamedTo: "checks" },
-  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`", decide: true },
-  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs in `environments[].tests` with `captures: true`", decide: true },
+  { key: "tests.red", hint: "removed: declare the project's test runs in `environments[].tests`", decide: true },
+  { key: "tests.close", hint: "removed: declare the project's test runs in `environments[].tests`", decide: true },
+  { key: "tests.verification.backend_unit", hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
+  { key: "tests.verification.web_unit", hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
+  { key: "tests.verification.shared", hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
+  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in the environment's `tests` or `checks`", decide: true },
   { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
   { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
   { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
@@ -7572,18 +7572,55 @@ var RETIRED_DEFAULTS = [
     previous: ["**Level: none** \u2014 the fixture has no migrations\n\nRollback procedure: revert the commit."]
   }
 ];
-var UNKNOWN_KEY_HINTS = Object.fromEntries(
-  RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
-);
+var CONVERTED_KEY_HINTS = {
+  "environments[].test_command": "removed: declare `environments[].tests` `{id: unit, run: \u2026}`",
+  test_commands: "removed: an environment's gate is its `checks` and then the `run` of the `unit` entry of `environments[].tests`",
+  "tests.unit": "removed: declare a `unit` entry in `environments[].tests`",
+  "tests.kinds": "removed: declare each kind in `environments[].tests`",
+  "tests.kinds[].run": "named `run_file` in `environments[].tests`",
+  "tests.kinds[].environment": "removed: the kind is declared under its environment in `environments[].tests`",
+  "environments[].tests.unit_projects": "removed: it is `unit_projects` of the `unit` entry of `environments[].tests`",
+  "environments[].tests[].run": "named `run_file`: `run` is the whole suite, of `unit` only",
+  "tests.verification.unit_file_run": "renamed to `run_file` of the `unit` entry of `environments[].tests`"
+};
+var UNKNOWN_KEY_HINTS = {
+  ...Object.fromEntries(
+    RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
+  ),
+  ...CONVERTED_KEY_HINTS
+};
+function withListForm(key) {
+  return key.replace(/^environments\.[^.[\]]+\./, "environments[].").replace(/^tests\.kinds\.[^.]+\./, "tests.kinds[].");
+}
 function retiredKeyHint(key) {
-  return UNKNOWN_KEY_HINTS[key];
+  const segments2 = withListForm(key).split(".");
+  while (segments2.length > 0) {
+    const hint = UNKNOWN_KEY_HINTS[segments2.join(".")];
+    if (hint !== void 0) return hint;
+    segments2.pop();
+  }
+  return void 0;
+}
+
+// scripts/project-binding/test-declarations.ts
+var UNIT_TEST_ID = "unit";
+function unitTestOf(environment2) {
+  return environment2.tests.find((test) => test.id === UNIT_TEST_ID);
+}
+function gateCommands(environment2) {
+  const run = unitTestOf(environment2)?.run;
+  return [...environment2.checks ?? [], ...run === void 0 ? [] : [run]];
+}
+function testKinds(binding) {
+  return binding.environments.flatMap(
+    (environment2) => environment2.tests.filter((test) => test.id !== UNIT_TEST_ID).map((test) => ({ ...test, environment: environment2.id }))
+  );
 }
 
 // scripts/project-binding/schema-types.ts
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
 var BOOLEAN = { type: "boolean" };
-var OBJECT = { type: "object" };
 var STRINGS = { type: "list", of: STRING };
 var RULE_APP_RANK = { type: "rule-app-rank" };
 function shape(fields) {
@@ -7600,6 +7637,22 @@ function optional(schema) {
 }
 
 // scripts/project-binding/environment-schema.ts
+var UNIT_FIELDS = { id: STRING, files: STRINGS, run: optional(STRING), run_file: STRING, unit_projects: optional(STRINGS) };
+var KIND_FIELDS = {
+  id: STRING,
+  files: STRINGS,
+  skill: STRING,
+  run_file: STRING,
+  dir: optional(STRING),
+  before: optional(STRINGS),
+  checks: optional(STRINGS),
+  captures: BOOLEAN,
+  in_session: BOOLEAN
+};
+var TEST_ENTRY_SCHEMA = {
+  ...strictShape({ ...UNIT_FIELDS, ...KIND_FIELDS }),
+  variant: (entry2) => entry2.id === UNIT_TEST_ID ? UNIT_FIELDS : KIND_FIELDS
+};
 var ENVIRONMENT_SCHEMA = strictShape({
   id: STRING,
   label: STRING,
@@ -7608,7 +7661,6 @@ var ENVIRONMENT_SCHEMA = strictShape({
   paths: STRINGS,
   docs: shape({ path: STRING, read_in_full: STRINGS, conventions: STRING }),
   skills: listOf(shape({ topic: STRING, names: STRINGS })),
-  test_command: STRING,
   checks: optional(STRINGS),
   batch: shape({ green_batches: STRING, strategy: STRING, parallel: STRING }),
   rules_app: RULE_APP_RANK,
@@ -7616,7 +7668,7 @@ var ENVIRONMENT_SCHEMA = strictShape({
   domain_design_paths: STRINGS,
   domain_design_skills: STRINGS,
   ui: optional(shape({ source: STRING })),
-  tests: OBJECT
+  tests: { ...listOf(TEST_ENTRY_SCHEMA, "id"), uniqueIds: true }
 });
 var VERIFICATION_SCHEMA = shape({
   package_typecheck: STRING,
@@ -7627,24 +7679,10 @@ var VERIFICATION_SCHEMA = shape({
   harness_test: optional(STRING),
   harness: optional(STRING)
 });
-var TEST_KIND_SCHEMA = shape({
-  id: STRING,
-  environment: STRING,
-  files: STRINGS,
-  skill: STRING,
-  run: STRING,
-  dir: optional(STRING),
-  before: optional(STRINGS),
-  checks: optional(STRINGS),
-  captures: BOOLEAN,
-  in_session: BOOLEAN
-});
 var TESTS_SCHEMA = strictShape({
-  unit: shape({ files: STRINGS, run_file: STRING }),
   support: STRINGS,
   ui_evidence_dir: STRING,
   services_check: optional(STRING),
-  kinds: listOf(TEST_KIND_SCHEMA, "id"),
   verification: VERIFICATION_SCHEMA
 });
 
@@ -7690,7 +7728,6 @@ var BINDING_SCHEMA = shape({
   product: shape({ name: STRING, description: STRING, agents_title: STRING, per_developer_connectors: STRINGS }),
   toolchain: shape({ package_manager: STRING, unit_test_runner: STRING }),
   environments: listOf(ENVIRONMENT_SCHEMA, "id"),
-  test_commands: listOf(shape({ label: STRING, command: STRING })),
   tests: TESTS_SCHEMA,
   migrations: MIGRATIONS_SCHEMA,
   ci: shape({ forge: STRING, forge_connector: STRING }),
@@ -7729,6 +7766,46 @@ var import_yaml = __toESM(require_dist(), 1);
 var import_yaml2 = __toESM(require_dist(), 1);
 import fs from "node:fs";
 import path from "node:path";
+
+// scripts/project-binding/leftover-test-keys.ts
+function unknownKey(keyPath, hintKey) {
+  return bindingError(keyPath, `is not a known key \u2014 ${retiredKeyHint(hintKey)}`).message;
+}
+function environmentRecords(binding) {
+  const environments = Array.isArray(binding.environments) ? binding.environments : [];
+  return environments.map((environment2, index) => ({
+    record: isPlainObject(environment2) ? environment2 : {},
+    path: itemPath("environments", environment2, index, "id")
+  }));
+}
+function mappedTestKeys(binding) {
+  return environmentRecords(binding).flatMap(
+    ({ record: record2, path: path2 }) => Object.keys(isPlainObject(record2.tests) ? record2.tests : {}).map(
+      (key) => unknownKey(childPath(childPath(path2, "tests"), key), `environments[].tests.${key}`)
+    )
+  );
+}
+function kindProblems(kinds, environmentIds) {
+  if (!Array.isArray(kinds)) return [];
+  return kinds.flatMap((kind, index) => {
+    if (!isPlainObject(kind)) return [];
+    const path2 = itemPath("tests.kinds", kind, index, "id");
+    const problems = [];
+    if (kind.id === UNIT_TEST_ID) {
+      problems.push(bindingError(`${path2}.id`, `\`${UNIT_TEST_ID}\` is reserved for the tests written first: rename the kind`).message);
+    }
+    if (!environmentIds.includes(kind.environment)) {
+      problems.push(bindingError(`${path2}.environment`, `names "${kind.environment}", which no environment declares`).message);
+    }
+    return problems;
+  });
+}
+function leftoverTestKeyProblems(binding) {
+  const topLevel = Object.hasOwn(binding, "test_commands") ? [unknownKey("test_commands", "test_commands")] : [];
+  const tests = isPlainObject(binding.tests) ? binding.tests : {};
+  const environmentIds = environmentRecords(binding).map(({ record: record2 }) => record2.id);
+  return [...topLevel, ...mappedTestKeys(binding), ...kindProblems(tests.kinds, environmentIds)];
+}
 
 // scripts/project-binding/validate.ts
 var TOML_BREAKING_SEQUENCE = "'''";
@@ -7773,6 +7850,9 @@ function reportUnknownKeys(value, fields, keyPath, problems) {
 }
 function validateFields(value, fields, at, problems) {
   if (at.strict) reportUnknownKeys(value, fields, at.keyPath, problems);
+  validateDeclaredFields(value, fields, at, problems);
+}
+function validateDeclaredFields(value, fields, at, problems) {
   for (const [key, fieldSchema] of Object.entries(fields)) {
     const fieldPath = childPath(at.keyPath, key);
     if (key in value) validateAgainst(value[key], fieldSchema, { keyPath: fieldPath, strict: at.strict }, problems);
@@ -7791,6 +7871,12 @@ function validateItems(value, schema, at, problems) {
   value.forEach((item, index) => {
     validateAgainst(item, schema.of, { keyPath: itemPath(at.keyPath, item, index, schema.idKey), strict: at.strict }, problems);
   });
+  if (schema.uniqueIds === true) reportRepeatedIds(value, at.keyPath, problems);
+}
+function reportRepeatedIds(items, keyPath, problems) {
+  const ids = items.flatMap((item) => isPlainObject(item) ? [item.id] : []);
+  const repeated = new Set(ids.filter((id, index) => ids.indexOf(id) !== index));
+  for (const id of repeated) problems.push(bindingError(keyPath, `declares the id "${id}" twice`).message);
 }
 function validateAgainst(value, schema, at, problems) {
   const problem = valueProblem(value, schema);
@@ -7799,7 +7885,8 @@ function validateAgainst(value, schema, at, problems) {
     return;
   }
   const inside = { keyPath: at.keyPath, strict: at.strict || schema.strict === true };
-  if (schema.fields !== void 0) validateFields(value, schema.fields, inside, problems);
+  const fields = schema.variant?.(value) ?? schema.fields;
+  if (fields !== void 0) validateFields(value, fields, inside, problems);
   const { of } = schema;
   if (of !== void 0) validateItems(value, { ...schema, of }, inside, problems);
 }
@@ -7822,6 +7909,7 @@ function validateProjectBinding(binding) {
   if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
   const problems = [];
   validateAgainst(binding, BINDING_SCHEMA, { keyPath: "", strict: false }, problems);
+  problems.push(...leftoverTestKeyProblems(binding));
   const fixes = [];
   if (lacksHarnessDocs(binding)) {
     problems.push(bindingError("harness.docs", "is missing, required when tests.verification.harness is set").message);
@@ -7920,7 +8008,7 @@ function loadProjectBinding(repoRoot) {
 }
 
 // scripts/project-binding/migrate.ts
-var import_yaml10 = __toESM(require_dist(), 1);
+var import_yaml11 = __toESM(require_dist(), 1);
 
 // scripts/project-binding/migrate-defaults.ts
 var import_yaml3 = __toESM(require_dist(), 1);
@@ -7942,6 +8030,9 @@ var import_yaml7 = __toESM(require_dist(), 1);
 
 // scripts/project-binding/migrate-roles.ts
 var import_yaml9 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-tests.ts
+var import_yaml10 = __toESM(require_dist(), 1);
 
 // scripts/orchestrate/environments.ts
 var unique = (items) => [...new Set(items)];
@@ -8560,6 +8651,10 @@ function commandMatchesTemplate(template2, command) {
   });
 }
 var matchesCommandTemplate = (command, templates) => templates.some((template2) => commandMatchesTemplate(template2, command));
+
+// hooks/lib/scoped-runs.ts
+var BINDING_RELATIVE_PATH = ".agent-factory/binding.json";
+var bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or unreadable, so this hook cannot read the project binding; run \`pnpm harness:build\` to generate it.`;
 
 // hooks/lib/verify-wrapper.ts
 var matchesTemplate = matchesCommandTemplate;
@@ -9302,11 +9397,16 @@ function openEntry(run, plan, env) {
   if (entry2.envs.find((part) => part.env === env)?.exempt) throw new Refusal(`entry ${entry2.id} is exempt in ${env}: it has no red commit`);
   return entry2;
 }
+function unitGlobs(run, env) {
+  if (env === HARNESS_ENVIRONMENT_ID) return [HARNESS_TESTS];
+  const declared = run.binding.environments.find(({ id }) => id === env);
+  return (declared && unitTestOf(declared)?.files) ?? [];
+}
 function checkPaths(run, env, paths, tests) {
   const owner = environment(run, env);
   const outside = paths.filter((path2) => path2.startsWith("..") || !inPaths(owner, path2));
   if (outside.length > 0) throw new Refusal(`outside the paths of ${env}: ${outside.join(", ")}`);
-  const globs = [...run.binding.tests.unit.files, ...env === HARNESS_ENVIRONMENT_ID ? [HARNESS_TESTS] : []];
+  const globs = unitGlobs(run, env);
   const wrong = tests.filter((path2) => !globs.some((glob) => posix2.matchesGlob(path2, glob)));
   if (wrong.length > 0) throw new Refusal(`${wrong.join(", ")}: no unit test file of the binding (${globs.join(", ")})`);
 }
@@ -9508,7 +9608,7 @@ function closeTasks(env, needsClose2) {
   return env.close?.length ? env.close : ["no close task named"];
 }
 function needsClose({ run, env }) {
-  return (env.close ?? []).length > 0 || (run.binding.tests.kinds ?? []).some((kind) => kind.environment === env.env);
+  return (env.close ?? []).length > 0 || testKinds(run.binding).some((kind) => kind.environment === env.env);
 }
 function startOf({ run, env }, { previous, owed }) {
   const done = previous.flatMap((path2) => [...read(run, path2).matchAll(/^- (?:green )?step (\d+)\b/gim)].map((match) => Number(match[1])));
@@ -9653,7 +9753,7 @@ function harnessReplacement(run, envs) {
   const { verification } = run.binding.tests;
   const reduced = harnessCommandWithoutTest(verification);
   const runElsewhere = run.binding.environments.some(
-    (environment2) => envs.includes(environment2.id) && environment2.checks?.includes(verification.harness_test)
+    (environment2) => envs.includes(environment2.id) && gateCommands(environment2).includes(verification.harness_test ?? "")
   );
   return reduced !== void 0 && runElsewhere ? [`Command replacement: run \`${reduced}\` instead of \`${verification.harness}\`.`] : [];
 }
@@ -9664,7 +9764,7 @@ function verificationLaunches(run, envs, number) {
       report: `${RUNS}/verify_none_run${number}_${id}.md`,
       envs: [id],
       extra: [
-        "Integration and e2e suites are not run by this runner.",
+        "The suites of the test kinds are not run by this runner.",
         `Re-run: ${number > 1 ? "yes" : "no"}`,
         ...id === HARNESS_ENVIRONMENT_ID ? harnessReplacement(run, envs) : []
       ]
@@ -9734,12 +9834,18 @@ function verifyWithRetry(run, envs, label) {
 
 // scripts/orchestrate/final-run.ts
 function kindFiles(run, files) {
-  return (run.binding.tests.kinds ?? []).filter((kind) => kind.in_session === false).flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix3.matchesGlob(file, glob))));
+  return testKinds(run.binding).filter((kind) => kind.in_session === false).flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix3.matchesGlob(file, glob))));
 }
 function chosenFiles(run, answer) {
   return read(run, answer).split("\n").map((line) => line.replace(/^\s*-\s*/, "").trim()).filter((line) => line !== "" && line !== "None" && has(run, line));
 }
-var hasSessionlessKinds = (run) => (run.binding.tests.kinds ?? []).some((kind) => !kind.in_session);
+var hasSessionlessKinds = (run) => testKinds(run.binding).some((kind) => !kind.in_session);
+var SKIPPED_PREFIX = "skipped \u2014 ";
+var skippedFinalRun = (run) => `${SKIPPED_PREFIX}no test kind ${testKinds(run.binding).length === 0 ? "declared" : "affected"}`;
+function finalRunLine(run) {
+  if (run.finalRun) return run.finalRun;
+  return kindFiles(run, unique(run.files)).length === 0 ? skippedFinalRun(run) : "not run \u2014 the run ended without delivery";
+}
 function finalLaunch(run, { label, envs }, number, listed) {
   const name = `verify_${label}_final${number}`;
   const report = `${RUNS}/verify_none_${label.replace("fix", "r")}_final${number}.md`;
@@ -9769,7 +9875,7 @@ function finalRunOfRound(run, label) {
   const files = filesOfRound(run, label);
   if (files.length === 0) return;
   const round = { label, envs: environmentsTouched(run, files) };
-  launchMissing(run, { id: "fix-round-run", title: `integration and e2e run of ${label}` }, [finalLaunch(run, round, 1, files)]);
+  launchMissing(run, { id: "fix-round-run", title: `test kind run of ${label}` }, [finalLaunch(run, round, 1, files)]);
   const first = finalLaunch(run, round, 1, files).report;
   if (failedRows(read(run, first)).length === 0) return;
   fixFailedRun(run, round, first);
@@ -9947,7 +10053,7 @@ function writeResult(run, { stop, end }) {
     `- **Base**: ${baseBranch(run)}`,
     `- **Push target**: ${branch}`,
     `- Block verdict: ${verdictLabel(stop, end)}`,
-    ...run.finalRun ? [`Final run: ${run.finalRun}`] : [],
+    `Final run: ${finalRunLine(run)}`,
     "## Commits",
     run.afterApproval ? run.afterPanel.join("\n") || "None" : "None"
   ].join("\n\n");
@@ -10009,7 +10115,6 @@ function terminal(run, ending, fragments = []) {
 }
 
 // scripts/orchestrate/delivery.ts
-var SKIPPED = "skipped \u2014 no integration/e2e files changed or impacted";
 function updateBase(run) {
   const base = baseBranch(run);
   if (gitOut(run, "remote") === "") return;
@@ -10069,8 +10174,8 @@ function finalLaunch2(run, report, listed) {
 function deliverLaunches(run, name, turn) {
   const deliverer = delivererLaunch(run, name, turn);
   const listed = finalFiles(run);
-  if (listed.length === 0) run.finalRun = SKIPPED;
-  else if (run.finalRun === SKIPPED) run.finalRun = void 0;
+  if (listed.length === 0) run.finalRun = skippedFinalRun(run);
+  else if (run.finalRun?.startsWith(SKIPPED_PREFIX)) run.finalRun = void 0;
   if (listed.length === 0 || turn > 1) return { deliverer, launches: [deliverer] };
   const report = `${RUNS}/verify_none_final1.md`;
   run.finalRun = `running \u2014 ${report}`;

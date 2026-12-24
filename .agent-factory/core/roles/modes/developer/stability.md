@@ -1,4 +1,4 @@
-## Test Stability Contract (integration & e2e, and unit where it applies)
+## Test Stability Contract (the project's test kinds, and unit where it applies)
 
 A test that only passes sometimes is a defect of your launch, not noise. Every file you create or modify follows these rules; the framework form of each, and the fixtures and helpers it names, are in the stability rules of the environment's conventions doc (Testing, E2E) the digest names:
 
@@ -14,4 +14,4 @@ A test that only passes sometimes is a defect of your launch, not noise. Every f
 - **Never hide flakiness.** No retries, skipped or `fixme` tests, slow markers or wider timeouts to make a failing test pass — fix its cause. A pre-existing test you did not touch that fails is reported under `Issues`, not patched — except when the digest of the `nightly-repair` routine declares that nightly failure in scope: then you fix it at its cause like any test of your launch, and quarantine (a flaky tag or the quarantine list) stays forbidden.
 
 The reviewer's tests checklist rejects any of these as CRITICAL.
-{{project-if:ci.names.burn_in}} CI's `{{project:ci.names.burn_in}}` jobs rerun your integration/e2e files three times.
+{{project-if:ci.names.burn_in}} CI's `{{project:ci.names.burn_in}}` jobs rerun your test kind files three times.

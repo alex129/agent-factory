@@ -284,7 +284,7 @@ var GLOB_WILDCARD = /[*?]/;
 var bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or unreadable, so this hook cannot read the project binding; run \`pnpm harness:build\` to generate it.`;
 function assertBindingShape(binding) {
   const { environments, tests, ci } = binding ?? {};
-  const valid = Array.isArray(environments) && Array.isArray(tests?.unit?.files) && typeof tests?.unit?.run_file === "string" && Array.isArray(tests?.kinds) && typeof tests?.verification?.package_typecheck === "string" && typeof ci?.lint_files === "string" && typeof ci?.format_files === "string";
+  const valid = Array.isArray(environments) && Array.isArray(tests?.kinds) && typeof tests?.verification?.package_typecheck === "string" && typeof ci?.lint_files === "string" && typeof ci?.format_files === "string";
   if (!valid) throw new Error(`${BINDING_RELATIVE_PATH} does not have the expected shape`);
 }
 function loadAgentFactoryBinding(root) {
@@ -302,11 +302,20 @@ function isKindFile(binding, file) {
     })
   );
 }
-function unitFileAllowed(binding, captures, file) {
+function unitFileAllowed(binding, { paths, unit }, captures, file) {
   if (file.endsWith("/") || GLOB_WILDCARD.test(file) || !FILE_WITH_EXTENSION.test(posix.basename(file)) || isKindFile(binding, file)) return false;
-  return binding.environments.some(
-    (environment) => environment.paths.some((path) => matchesAny(posix.join(path, file), binding.tests.unit.files)) && (captures.unit === void 0 || environment.unit_projects.includes(captures.unit))
-  );
+  return paths.some((path) => matchesAny(posix.join(path, file), unit.files)) && (captures.unit === void 0 || (unit.unit_projects ?? []).includes(captures.unit));
+}
+var hasUnit = (environment) => environment.unit !== void 0;
+function unitRunFiles(binding) {
+  const runs = (binding?.environments ?? []).filter(hasUnit).map((environment) => environment.unit.run_file);
+  return [...new Set(runs)].filter((run) => typeof run === "string");
+}
+function unitRunAllowed(binding, argv) {
+  return binding.environments.filter(hasUnit).some((environment) => {
+    const matched = matchTemplate(environment.unit.run_file, argv);
+    return matched !== void 0 && matched.files.length > 0 && matched.files.every((file) => unitFileAllowed(binding, environment, matched, file));
+  });
 }
 function kindFilesAllowed(kind, files) {
   return files.every((file) => matchesAny(posix.join(kind.dir ?? "", file), kind.files));
@@ -316,7 +325,7 @@ function kindsFor(binding) {
 }
 function forms(binding) {
   return [
-    binding.tests.unit.run_file,
+    ...unitRunFiles(binding),
     binding.tests.verification.package_typecheck,
     ...kindsFor(binding).map((kind) => kind.run),
     binding.ci.lint_files,
@@ -328,8 +337,7 @@ function allowedFormsMessage(binding, role) {
 ${forms(binding).map((form) => `  ${form}`).join("\n")}`;
 }
 function isAllowed(binding, argv) {
-  const unit = matchTemplate(binding.tests.unit.run_file, argv);
-  if (unit !== void 0 && unit.files.length > 0 && unit.files.every((file) => unitFileAllowed(binding, unit, file))) return true;
+  if (unitRunAllowed(binding, argv)) return true;
   if (matchTemplate(binding.tests.verification.package_typecheck, argv)) return true;
   const kindAllowed = kindsFor(binding).some((kind) => {
     const matched = matchTemplate(kind.run, argv);
@@ -350,7 +358,7 @@ function decideScopedRun(binding, role, command) {
 
 Command rejected: ${command}
 
-Scoped checks are feedback, not the gate. The orchestrator runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, integration and e2e suites all belong to the orchestrator.`
+Scoped checks are feedback, not the gate. The orchestrator runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, the suites of the test kinds all belong to the orchestrator.`
   };
 }
 
