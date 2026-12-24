@@ -1500,22 +1500,23 @@ describe('owed items of a developer report', () => {
 	});
 });
 
+const integration = (binding) => {
+	binding.tests.kinds = [
+		{
+			id: 'integration',
+			environment: 'backend',
+			files: ['apps/api/integration/**/*.test.ts'],
+			skill: 'api-handlers',
+			run: 'pnpm vitest run <file>',
+			captures: false,
+			in_session: false,
+		},
+	];
+};
+
 describe('a final run of a fix round', () => {
 	const PASSING = 'apps/api/integration/list.test.ts';
 	const FAILING = 'apps/api/integration/total.test.ts';
-	const integration = (binding) => {
-		binding.tests.kinds = [
-			{
-				id: 'integration',
-				environment: 'backend',
-				files: ['apps/api/integration/**/*.test.ts'],
-				skill: 'api-handlers',
-				run: 'pnpm vitest run <file>',
-				captures: false,
-				in_session: false,
-			},
-		];
-	};
 
 	const REPORTED = {
 		command: `pnpm vitest run ${PASSING} ${FAILING}`,
@@ -2234,5 +2235,62 @@ describe('next: a change requested after approval', () => {
 		const result = okNext(run);
 
 		assert.deepEqual(launchNamesOf(result), ['deliver']);
+	});
+});
+
+describe('next: the final run line of the result file', () => {
+	const SKIPPED = /^Final run: skipped — no integration\/e2e files changed or impacted$/m;
+	const noKinds = (binding) => {
+		binding.tests.kinds = [];
+	};
+
+	function relaunched(run, launch, turn) {
+		submit(run, launch, 'Status: done\n\n## Delivery\n');
+		write(run.root, answerOfTurn(turn), 'Relaunch\n');
+		const result = okNext(run);
+		assert.deepEqual(launchNamesOf(result), [`deliver-r${turn + 1}`]);
+		return launchOf(result, 'deliverer');
+	}
+
+	function deliveringWithFiles() {
+		const { run } = reviewed([], { binding: integration });
+		writeSummary(run);
+		okNext(run);
+		write(run.root, '.agent-runs/answer_final.md', `${PRODUCTION}\n`);
+		return { run, result: okNext(run) };
+	}
+
+	test('should record the final run as skipped when the deliverer is first launched with no file to run', () => {
+		const { run } = delivering(reviewed([], { binding: noKinds }));
+
+		assert.match(read(run.root, RESULT_FILE), SKIPPED);
+	});
+
+	test('should record the final run as skipped when the deliverer of a block with no file to run is relaunched', () => {
+		const { run, launch } = delivering(reviewed([], { binding: noKinds }));
+
+		const second = relaunched(run, launch, 1);
+		const afterSecond = read(run.root, RESULT_FILE);
+		relaunched(run, second, 2);
+		const afterThird = read(run.root, RESULT_FILE);
+
+		assert.match(afterSecond, SKIPPED);
+		assert.match(afterThird, SKIPPED);
+	});
+
+	test('should record the final run as running when the deliverer is first launched with files to run', () => {
+		const { run, result } = deliveringWithFiles();
+
+		assert.deepEqual(rolesOf(result.stdout), ['deliverer', 'verify-runner']);
+		assert.match(read(run.root, RESULT_FILE), /^Final run: running — \.agent-runs\/verify_none_final1\.md$/m);
+	});
+
+	test('should not record the final run as skipped when the deliverer of a block with files to run is relaunched', () => {
+		const { run, result } = deliveringWithFiles();
+		submit(run, launchOf(result, 'verify-runner'), 'Status: done\n');
+
+		relaunched(run, launchOf(result, 'deliverer'), 1);
+
+		assert.doesNotMatch(read(run.root, RESULT_FILE), SKIPPED);
 	});
 });
