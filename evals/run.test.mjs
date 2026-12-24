@@ -3450,7 +3450,7 @@ describe('real setup case specs', () => {
 	const commitAll = (root, subject) => {
 		execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: root, stdio: 'pipe' });
 		git(root, 'add', '-A');
-		git(root, 'commit', '-q', '-m', subject);
+		git(root, 'commit', '-q', '--allow-empty', '-m', subject);
 	};
 
 	const installedProject = async () => {
@@ -3492,7 +3492,7 @@ describe('real setup case specs', () => {
 	test('should fail the C12 hidden tests when a line of harness/project.yaml was removed', async () => {
 		const root = await installedProject();
 		addSecuritySkill(root);
-		edit(root, BINDING_FILE, '  agents_title: Stockroom Monorepo\n', '');
+		edit(root, BINDING_FILE, '      - pnpm biome lint apps/api/\n', '');
 		const result = gradeC12(root);
 		assert.equal(result.status, 1, result.stdout);
 		assert.match(result.stdout, /removed lines/);

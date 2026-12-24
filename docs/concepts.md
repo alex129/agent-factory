@@ -67,7 +67,7 @@ A process skill is a procedure of the flow itself, kept in the core under [`skil
 | `task` | `/task`: reads the issue, detects the environment, creates the branch, hands over to the orchestrator |
 | `deliver-pr` | The delivery the `deliverer` runs |
 | `code-review-pr` | Reviewing an open pull request with the review panel |
-| `setup` | `/setup`, run once after `init` |
+| `setup` | `/setup`, after `init`; run again, it adds only what is missing |
 
 **Project skills** are the project's own recipes (how to write a repository, a component, a test), kept in `.agents/skills/<name>/SKILL.md` and registered per environment, per role (`role_skills`) or per batch type (`role_batch_skills`). Nothing is preloaded: each agent body lists its registry with one line per skill, and the orchestrator's digest names the skills each batch must read.
 

@@ -73,7 +73,9 @@ Then open Claude Code in the repository and run:
 /setup
 ```
 
-`/setup` reads the project, asks one guided question at a time for what it cannot read (tracker, test runners, linter, conventions), confirms a numbered summary of the defaults, writes the binding, the instructions and the rules, offers the convention templates, rebuilds and, with a linter, proposes a few base lint rules for you to pick. Commit the result. Your first run:
+`/setup` reads the project, asks one guided question at a time for what it cannot read (tracker, test runners, linter, conventions), confirms a numbered summary of the defaults, writes the binding, the instructions and the rules, offers the convention templates, rebuilds and, with a linter, proposes a few base lint rules for you to pick. Commit the result. Run `/setup` again on an installed harness and it shows what `check` reports as missing and, apart, the optional things the project lacks, and adds only what you accept, leaving what is already set.
+
+Your first run:
 
 ```text
 /explore add a CSV export to the orders list

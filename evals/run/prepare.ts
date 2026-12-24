@@ -25,7 +25,7 @@ export interface PrepareRequest {
 	now?: Date;
 	install?: (workdir: string) => void;
 	build?: (workdir: string) => void;
-	setup?: (workdir: string) => void;
+	setup?: (workdir: string, spec: CaseSpec) => void;
 }
 
 function runOptions({ argv, ...direct }: PrepareRequest) {
@@ -51,7 +51,7 @@ interface Publication {
 	repo: string;
 	install: PrepareRequest['install'];
 	build: PrepareRequest['build'];
-	setup: (workdir: string) => void;
+	setup: (workdir: string, spec: CaseSpec) => void;
 }
 
 function publishRun({ plan, specs, repo, install, build, setup }: Publication) {

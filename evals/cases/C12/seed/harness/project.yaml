@@ -1,0 +1,436 @@
+product:
+  name: Stockroom
+  description: reference project of the harness evals. A small pnpm monorepo with a shared contract package, an API, a web app and a storefront.
+  agents_title: Stockroom Monorepo
+  per_developer_connectors: []
+
+toolchain:
+  package_manager: pnpm
+  unit_test_runner: vitest
+
+environments:
+  - id: backend
+    label: API
+    tasks_rank: 1
+    explore_signal: New or changed use cases, HTTP handlers, repositories and business rules of the API
+    paths:
+      - apps/api/
+    docs:
+      path: apps/api/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills:
+      - topic: use cases, handlers and repositories
+        names: [api-handlers]
+      - topic: HTTP contracts
+        names: [shared-schemas]
+    test_command: pnpm test
+    checks:
+      - pnpm test
+      - pnpm biome lint apps/api/
+    batch:
+      green_batches: 1 fixed
+      strategy: Contract → red → Implementation → close
+      parallel: No (sequential dependencies)
+    rules_app: 1
+    security_review: true
+    domain_design_paths: []
+    domain_design_skills: []
+    tests:
+      unit_projects: []
+
+  - id: web
+    label: Web
+    tasks_rank: 2
+    explore_signal: Web views and the texts they render
+    paths:
+      - apps/web/
+    docs:
+      path: apps/web/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills:
+      - topic: views
+        names: [web-views]
+      - topic: HTTP contracts
+        names: [shared-schemas]
+    test_command: pnpm test
+    checks:
+      - pnpm biome check apps/web
+      - pnpm test
+    batch:
+      green_batches: 1 fixed
+      strategy: Contract → red → Implementation → close
+      parallel: No (sequential dependencies)
+    rules_app: 0
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    ui:
+      source: apps/web/src
+    tests:
+      unit_projects: []
+
+  - id: storefront
+    label: Storefront (web)
+    tasks_rank: 2
+    explore_signal: Storefront pages and the HTML documents they render
+    paths:
+      - apps/storefront/
+    docs:
+      path: apps/storefront/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills:
+      - topic: views
+        names: [ui-evidence]
+      - topic: tests
+        names: [ui-evidence]
+    test_command: pnpm test
+    checks:
+      - pnpm biome check apps/storefront
+      - pnpm test
+    batch:
+      green_batches: 1 fixed
+      strategy: Contract → red → Implementation → close
+      parallel: No (sequential dependencies)
+    rules_app: false
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    ui:
+      source: apps/storefront/src
+    tests:
+      unit_projects: []
+
+  - id: mobile
+    label: Mobile (not part of the fixture)
+    tasks_rank: 3
+    explore_signal: Not part of the fixture; no mobile app exists, so nothing is explored here
+    paths:
+      - apps/mobile/
+    docs:
+      path: apps/mobile/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills: []
+    test_command: pnpm test
+    batch:
+      green_batches: 1 fixed
+      strategy: Contract → red → Implementation → close
+      parallel: No (sequential dependencies)
+    rules_app: false
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    ui:
+      source: apps/mobile/src
+    tests:
+      unit_projects: []
+
+  - id: integrations
+    label: Integrations hub (not part of the fixture)
+    tasks_rank: 3
+    explore_signal: Not part of the fixture; no integrations hub exists, so nothing is explored here
+    paths:
+      - apps/integrations/
+    docs:
+      path: apps/integrations/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills: []
+    test_command: pnpm test
+    batch:
+      green_batches: 1 fixed
+      strategy: Contract → red → Implementation → close
+      parallel: No (sequential dependencies)
+    rules_app: false
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    tests:
+      unit_projects: []
+
+  - id: shared
+    label: Shared
+    tasks_rank: 0
+    explore_signal: New or changed Zod contract schemas and helpers the API and the web app execute
+    paths:
+      - packages/shared/
+    docs:
+      path: packages/shared/docs/
+      read_in_full:
+        - conventions.md
+      conventions: conventions.md
+    skills:
+      - topic: schemas and helpers
+        names: [shared-schemas]
+    test_command: pnpm test
+    checks:
+      - '{{project:environments.shared.test_command}}'
+    batch:
+      green_batches: '1'
+      strategy: 'contract → red → Models+Schemas → close'
+      parallel: No (Models come first)
+    rules_app: false
+    security_review: false
+    domain_design_paths: []
+    domain_design_skills: []
+    tests:
+      unit_projects: []
+
+test_commands:
+  - label: Unit tests
+    command: '{{project:environments.backend.test_command}}'
+  - label: Lint
+    command: pnpm biome check .
+
+tests:
+  unit:
+    files:
+      - apps/*/src/**/*.test.ts
+      - packages/shared/src/**/*.test.ts
+    run_file: pnpm --filter <pkg> exec vitest run <file>
+  support:
+    - hidden-tests/**
+  ui_evidence_dir: ui-evidence/
+  kinds:
+    - id: ui-evidence
+      environment: storefront
+      files:
+        - apps/storefront/src/**/*.evidence.test.ts
+      skill: ui-evidence
+      run: "pnpm exec playwright test --config playwright.evidence.config.mjs [--retries=0] <file>… [-g '<title>']"
+      captures: true
+      in_session: true
+  verification:
+    package_typecheck: pnpm biome check <package paths>
+    dist_packages: []
+
+migrations:
+  tool: none
+  folder: none
+  migration_file: none
+  lock_file: none
+  applied_table: none
+  schema: none
+  seed: none
+  codec: none
+  codec_skill: api-handlers
+  migrate_command: none
+  generate_paths: none
+  generate_command: none
+  generate_script: none
+  skill: api-handlers
+  rollback_runbook: none
+  rollback_runbook_url: none
+
+ci:
+  forge: GitHub
+  forge_connector: github
+  forge_cli: gh
+  forge_url: https://github.com
+  service: GitHub Actions
+  contributing_doc: README.md
+  install: pnpm install --frozen-lockfile
+  workflows:
+    tests: .github/workflows/tests.yml
+    nightly: .github/workflows/nightly.yml
+  workflow_files:
+    nightly: nightly.yml
+  jobs:
+    harness_check: harness-check
+    gate: ci-gate
+  names:
+    gate: CI
+    burn_in: Test Burn-in
+    tests: Tests
+    publish_ui_evidence: Publish UI Evidence
+    update_visual_baselines: Update Visual Baselines
+    nightly_failures: Nightly Failures
+  labels:
+    update_visual_baselines: update-visual-baselines
+    nightly_repair: nightly-repair
+  nightly_failures:
+    begin: NIGHTLY_FAILURES_JSON_BEGIN
+    end: NIGHTLY_FAILURES_JSON_END
+  ui_evidence:
+    branch: ui-evidence
+    comment_marker: <!-- fixture-ui-evidence -->
+    burn_in_artifact: none
+  artifacts:
+    e2e_reports: none
+  gate_summary:
+    heading: '### CI gate:'
+    table: Job | Result | Reason
+  gate_reasons:
+    superseded: cancelled by a newer push
+    head_cancel: cancelled at the PR head
+  gate_levels:
+    lean: lean
+  templates:
+    local_hook_coverage: |-
+      - Lint and formatting — `pnpm biome check .` runs in CI
+      - Unit tests ({{project:environments.backend.test_command}}) — run in CI
+  base_branch: main
+  main_branch: main
+  pre_commit: none
+  pre_commit_format: pnpm exec biome check --write --staged --files-ignore-unknown=true --no-errors-on-unmatched
+  format_files: pnpm biome check --write --files-ignore-unknown=true --no-errors-on-unmatched <file> <file> …
+  lint_files: pnpm biome lint <file> <file> …
+  lint_config: [biome.json]
+  review_excluded_paths:
+    - 'pnpm-lock.yaml'
+
+conventions:
+  - |-
+    Biome enforces (root biome.json): no non-null !, no barrel files or re-exports
+  - |-
+    @fixture/shared is imported by the subpath of the declaring file (@fixture/shared/domain/<path>)
+  - |-
+    No comments or JSDoc in code
+  - |-
+    A use case returns a result object ({ ok: true, … } or { ok: false, error }) and never throws
+
+design:
+  system: none
+  tokens: apps/storefront/src/theme.ts
+  conventions: none
+  components: none
+  styles: none
+
+code_roots:
+  - apps/
+  - packages/
+
+role_batch_skills:
+  revert-planner:
+    assess: [api-handlers]
+  deliverer:
+    deliver: [test-impact]
+
+role_skills:
+  orchestrator:
+    - test-impact
+  revert-planner:
+    - api-handlers
+  deliverer:
+    - test-impact
+  developer:
+    - shared-schemas
+    - api-handlers
+    - web-views
+    - ui-evidence
+  reviewer:
+    - shared-schemas
+    - api-handlers
+    - web-views
+    - ui-evidence
+  reviewer-security:
+    - shared-schemas
+    - api-handlers
+  finding-verifier:
+    - shared-schemas
+    - api-handlers
+    - web-views
+    - ui-evidence
+
+tracker:
+  name: Task files
+  issue_prefix: EVAL-
+  branch_prefix: eval-
+  team: fixture
+  connector: none
+  read: reading the file tasks/<ID>.md of the repository (its title, description and acceptance criteria), with no tracker call; its attached images are the files under tasks/<ID>/
+  children: listing the files under tasks/ whose front matter names the issue as parent, with no tracker call
+  find: listing the files under tasks/ and matching their title line, with no tracker call
+  set_state: writing the state line of the file tasks/<ID>.md, with no tracker call
+  create: writing a new file tasks/<ID>.md with its title and description, with no tracker call
+  labels:
+    harness: harness
+    feature: Feature
+    improvement: Improvement
+    bug: Bug
+    refactor: Refactor
+    chore: Chore
+  states:
+    in_progress: In Progress
+    in_review: In Review
+    done: Done
+    canceled: Canceled
+    backlog: Backlog
+    todo: Todo
+    triage: Triage
+
+reports:
+  language: en
+  language_name: English
+  progress_clean: none
+  sections:
+    summary: Summary
+    rollback: Rollback
+    follow_ups: Follow-ups
+    metrics: Metrics
+    impacted_areas: Impacted areas tested
+    follow_ups_comment: Follow-ups pending your review
+    harness_issues: Harness issues
+  texts:
+    known_failure: Blocked by a known failure of the base branch
+    repair_pr: Repair PR
+    no_open_repair_pr: no open repair PR
+    no_repair_pr: no repair PR
+    flaky_preexisting: pre-existing flaky test
+    not_measured: not measured (<reason>)
+    session_label: Claude session
+    review_label: Review
+    review_approved: "Approved by the panel at <sha> (rounds: <n>). Commits after <sha> were not reviewed by the panel."
+    review_unapproved: Not approved — <reason>
+    unapproved_comment_heading: Unapproved review — round <n>
+    unapproved_comment_request: To ask for another round of fixes for these findings, write on this PR that the pending findings of the block are to be fixed.
+    ready_to_merge: Ready to merge.
+  not_assessed: not assessed — <reason>
+  none: None
+  templates:
+    rollback: |-
+      **Level: none** — no migrations
+
+      Rollback procedure: revert the commit.
+    summary: |-
+      ## Summary
+      **What:** <1–2 lines: what now exists or changes, in product language>
+      **Why:** <1 line: the originating problem or request, with its id>
+      **For what:** <1 line: the benefit for the user or the team>
+
+      **What was touched:** <environments and areas, one line>
+      **Where to look first:** <1–2 key files and why>
+    follow_up: |-
+      ### 🔧 N. <short title> (<report and finding, or file:line and evidence>)
+      - **What:** <1–2 lines> — today X; it should Y
+      - **Why not here:** <the hard signal that applies>
+      - **Options:**
+        - **a) <option> — Recommended** · Size <S/M/L>
+        - b) <option> · Size <…>
+
+      _Answer «implement follow-up N» to do it in this PR, «create the issue» to open it, or «do nothing» to drop it; without an answer nothing is created._
+    doubt: |-
+      ### ❓ Doubt: <title>
+      **Question:** <one line>
+      - **a)** <option> ← taken
+      - **b)** <option>
+
+      **Context:** <1–2 lines>
+      **Recommendation:** a) — <why>
+      _Answer «a» or «b» in this thread._
+
+hooks:
+  session_start: [eval-install]
+  stop: [eval-stop]
+
+telemetry:
+  receiver_id: harness-eval-otel-receiver
+  events_log: ~/.cache/harness-evals/otel-events.jsonl
