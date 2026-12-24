@@ -21,7 +21,7 @@ export function formatDuration(ms: number | null | undefined) {
 	return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`;
 }
 
-export function failedChecksCell(checks: Checks | undefined) {
+export function failedChecksCell(checks: Checks | undefined, _baselineChecks?: Checks) {
 	const failed = Object.entries(checks ?? {})
 		.filter(([, { passed, total }]) => passed < total)
 		.map(([id, { passed, total }]) => `${id} ${total - passed}/${total}`);

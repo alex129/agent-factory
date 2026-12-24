@@ -37,6 +37,10 @@ function elapsedMs(phases: Record<string, { start?: string | null; end?: string 
 	return Number.isFinite(start) && ends.length > 0 ? Math.max(...ends) - start : null;
 }
 
+export function readUsage(_workdir: string): { tokens: number | null; timeMs: number | null; costUsd: number | null } {
+	throw new Error('not implemented: readUsage');
+}
+
 export function readRunRecords(workdir: string) {
 	const runsDir = join(workdir, '.agent-runs');
 	const metricsSection = readIfExists(join(runsDir, 'metrics.md'));
