@@ -408,7 +408,12 @@ describe('codex-dispatch', () => {
 
 	test('should run each core hook with its arguments when its entry has leading, trailing or repeated spaces', () => {
 		const root = dispatchProject(
-			{ global: [' danger-guard', 'core-role developer ', 'core-orchestrator  one   two'], project_global: [], roles: { orchestrator: [] }, project_roles: {} },
+			{
+				global: [' danger-guard', 'core-role developer ', 'core-orchestrator  one   two'],
+				project_global: [],
+				roles: { orchestrator: [] },
+				project_roles: {},
+			},
 			PROBES,
 		);
 

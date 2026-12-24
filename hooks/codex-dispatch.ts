@@ -32,12 +32,12 @@ function stepsFor(root: string, role: string): Step[] {
 	const dispatch: Dispatch = JSON.parse(readFileSync(join(root || '.', '.codex', 'hooks', 'dispatch.json'), 'utf8'));
 	const { directory, extension } = coreHooks(root);
 	const core = (entry: string): Step => {
-		const [name, ...args] = entry.split(' ');
+		const [name, ...args] = entry.trim().split(/\s+/);
 		const env = name === CODEX_GUARD ? { ...process.env, HARNESS_PROVIDER: 'codex' } : process.env;
 		return { program: process.execPath, script: join(directory, `${name}${extension}`), args, env };
 	};
 	const project = (entry: string): Step => {
-		const [name, ...args] = entry.split(' ');
+		const [name, ...args] = entry.trim().split(/\s+/);
 		return { program: 'bash', script: join(root || '.', 'harness', 'hooks', `${name}.sh`), args, env: process.env };
 	};
 	return [
