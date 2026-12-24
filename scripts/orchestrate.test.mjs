@@ -2293,4 +2293,40 @@ describe('next: the final run line of the result file', () => {
 
 		assert.doesNotMatch(read(run.root, RESULT_FILE), SKIPPED);
 	});
+
+	test('should drop the skipped final run when a fix after approval adds a file to run', () => {
+		const { run } = reviewed([], { binding: integration });
+		writeSummary(run);
+		okNext(run);
+		write(run.root, '.agent-runs/answer_final.md', 'None\n');
+		submit(run, launchOf(okNext(run), 'deliverer'), 'Status: done\n\n## Delivery\n');
+		const before = read(run.root, RESULT_FILE);
+		const { verification } = requestChange(run, 'apps/api/integration/list.test.ts');
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		okNext(run);
+		writeSummary(run);
+
+		const result = okNext(run);
+
+		assert.match(before, SKIPPED);
+		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
+		assert.doesNotMatch(read(run.root, RESULT_FILE), SKIPPED);
+	});
+
+	test('should keep the skipped final run in the result file when the delivery is done with no answer', () => {
+		const { run } = delivered('done', { binding: noKinds });
+
+		assert.match(read(run.root, RESULT_FILE), SKIPPED);
+	});
+
+	test('should keep the running final run in the result file when the delivery is done with no answer', () => {
+		const { run, result } = deliveringWithFiles();
+		submit(run, launchOf(result, 'verify-runner'), 'Status: done\n');
+		submit(run, launchOf(result, 'deliverer'), 'Status: done\n\n## Delivery\n');
+
+		okNext(run);
+
+		assert.match(read(run.root, RESULT_FILE), /^Final run: running — \.agent-runs\/verify_none_final1\.md$/m);
+	});
 });

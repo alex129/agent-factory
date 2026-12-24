@@ -12,12 +12,14 @@ import { requiredPlan } from './plan.ts';
 import { baseBranch } from './repository.ts';
 import { writeResult } from './result.ts';
 import { accept, accepted, once } from './run-record.ts';
-import { deliverName } from './end-run.ts';
+import { deliverName, isAnswered } from './end-run.ts';
 import { Stop } from './signals.ts';
 import { list } from './text.ts';
 import { terminal } from './terminal.ts';
 import type { Launch, Run, State } from './types.ts';
 import { environmentsTouched, presentFiles } from './verification.ts';
+
+const SKIPPED = 'skipped — no integration/e2e files changed or impacted';
 
 function updateBase(run: Run) {
 	const base = baseBranch(run);
@@ -85,7 +87,8 @@ function finalLaunch(run: Run, report: string, listed: string[]): Launch {
 function deliverLaunches(run: Run, name: string, turn: number) {
 	const deliverer = delivererLaunch(run, name, turn);
 	const listed = finalFiles(run);
-	if (listed.length === 0) run.finalRun = 'skipped — no integration/e2e files changed or impacted';
+	if (listed.length === 0) run.finalRun = SKIPPED;
+	else if (run.finalRun === SKIPPED) run.finalRun = undefined;
 	if (listed.length === 0 || turn > 1) return { deliverer, launches: [deliverer] };
 	const report = `${RUNS}/verify_none_final1.md`;
 	run.finalRun = `running — ${report}`;
@@ -101,10 +104,9 @@ function launchDelivery(run: Run, state: State, turn: number): { report: string;
 	const { deliverer, launches } = deliverLaunches(run, name, turn);
 	const delivered = status(run, deliverer.name, deliverer.report);
 	const [, final] = launches;
-	if (delivered === 'absent' || (final !== undefined && status(run, final.name, final.report) === 'absent')) {
-		if (run.finalRun) writeResult(run, { stop: state.stop, end: state.end as string });
+	if (!isAnswered(run, turn)) writeResult(run, { stop: state.stop, end: state.end as string });
+	if (delivered === 'absent' || (final !== undefined && status(run, final.name, final.report) === 'absent'))
 		launchMissing(run, { id: 'deliver', title: 'deliver the block' }, launches);
-	}
 	return { report: deliverer.report, delivered };
 }
 
