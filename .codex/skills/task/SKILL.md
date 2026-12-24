@@ -14,7 +14,7 @@ You are the `/task` skill. You bootstrap the pipeline: gather context from Linea
 
 ## Input
 
-Receive `TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., `FRE-450`, `FRE-450 --no-pr` or `FRE-450 --all`). `--all` matters only on an epic of independent subtasks (Step 1.5): it runs the whole epic in one block and one pull request instead of listing its subtasks; on any other issue it changes nothing. Without `--no-pr` the run delivers automatically after its final result (`.codex/agent-modes/orchestrator/steps/deliver.md`, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result: `/task --no-pr` is the user's order to commit locally at every commit point; no push, pull request or Linear In Review move. Both flags are the user's choice per call and are never persisted: a resumed run takes them from the call that resumes it.
+Receive `TASK_ID [--no-pr] [--all]` as arguments, the flags in any order (e.g., `FRE-450`, `FRE-450 --no-pr` or `FRE-450 --all`). `--all` matters only on an epic of independent subtasks (Step 1.5): it runs the whole epic in one block and one pull request instead of listing its subtasks; on any other issue it changes nothing. Without `--no-pr` the run delivers automatically after its final result (`.codex/agent-modes/orchestrator/steps/deliver.md`, skill `deliver-pr`): the `/task` call is the user's explicit order to commit, push and open the pull request. With `--no-pr` the run stops at the final result: `/task --no-pr` is the user's order to commit locally at every commit point; no push, pull request or Linear In Review move. Both flags are the user's choice per call and are never persisted: a resumed run takes them from the call that resumes it. A call may also carry the lines `Push target:`, `Session start:`, `Base:` and `Epic:`, which Step 3.5 and Step 5 read.
 
 ## Workflow
 
@@ -70,11 +70,11 @@ Launch each subtask with its own `/task <ID>` run (one pull request per subtask)
 1. **Delivery**: `automatic`, or `none (--no-pr)` when the call carries `--no-pr`.
 2. **Push target** — recorded now, before Step 4 creates the task branch: when the call carries a `Push target: <claude/* branch>` line (the `task-runner` routine), that branch; otherwise, when `CLAUDE_CODE_REMOTE=true`, the current branch (`git rev-parse --abbrev-ref HEAD`) matches `claude/*` and that branch is fresh — no commit beyond `origin/<base>` (`git rev-list --count origin/<base>..HEAD` prints `0`, `<base>` being item 4's base) and no open pull request from it on GitHub (`gh api` REST or the GitHub MCP tools) — that branch (the harness-wired branch the session started on); in every other case — a remote session on a `claude/*` branch that is not fresh (an earlier `/task` of the same session delivered on it), a remote session that started on any other branch, such as `main`, or a local run (`CLAUDE_CODE_REMOTE` unset) — the task branch Step 4 creates.
 3. **Session start** — the commit this session loaded its agents and hooks from, taken once per session: the first `/task` of a session records it — when the call carries a `Session start: <sha>` line (the `task-runner` routine), that sha; otherwise `git rev-parse HEAD`, taken before any fetch, merge or checkout of this bootstrap; every later `/task` of the same session reuses the `**Session start**:` its first bootstrap printed in this conversation, never a fresh HEAD. `plan.md` compares it with the tip of the base.
-4. **Base**: fetch the issue's "blocked by" relations in Linear (a blocker is unfinished unless Done or Canceled). When exactly one blocker is unfinished and it has an open pull request on GitHub (`gh api` REST or the GitHub MCP tools), fetch that pull request's head branch (`git fetch --no-tags origin <head>`); when `git merge-base --is-ancestor origin/<head> HEAD` holds, the base is that head branch, reported as `<head> (stacked on FRE-YYY PR #n)`. In every other case the base is `main`. A missing relation or PR state counts as no stacking.
+4. **Base**: when the call carries a `Base: <branch>` line (`explore-implement`), that branch is the base, reported as `<branch>`, followed by ` (stacked on FRE-YYY)` when it is a blocker's branch, and the rest of this item is skipped. Otherwise fetch the issue's "blocked by" relations in Linear (a blocker is unfinished unless Done or Canceled). When exactly one blocker is unfinished and it has an open pull request on GitHub (`gh api` REST or the GitHub MCP tools), fetch that pull request's head branch (`git fetch --no-tags origin <head>`); when `git merge-base --is-ancestor origin/<head> HEAD` holds, the base is that head branch, reported as `<head> (stacked on FRE-YYY PR #n)`. In every other case the base is `main`. A missing relation or PR state counts as no stacking.
 
 `/task` without `--no-pr` is the user's explicit order to create the task branch, commit, push it and open its PR against the base item 4 computes, also stacked on a blocker's branch, even when the session was opened on another branch or the environment's own rule says to push to no other branch without permission; never ask for it again. With `--no-pr` there is no push.
 
-The `task-runner` routine checks out `main`, or for a stacked issue the blocker's head branch, before this bootstrap, so the `**Base**:` line holds; its push target is the harness-wired `claude/*` branch it recorded before that checkout, which it passes into the `/task` call as the `Push target:` line above. The interactive orchestrator passes both lines.
+The `task-runner` routine checks out `main`, or for a stacked issue the blocker's head branch, before this bootstrap, so the `**Base**:` line holds; its push target is the harness-wired `claude/*` branch it recorded before that checkout, which it passes into the `/task` call as the `Push target:` line above. The interactive orchestrator passes both lines. `explore-implement` passes `Base:`, `Epic:` and `Session start:`, with the commit to start from already checked out.
 
 ### Step 4: Create Git Branch
 
@@ -88,7 +88,7 @@ The `task-runner` routine checks out `main`, or for a stacked issue the blocker'
 2. **Build the branch name**:
    - If from Linear: `{type}/fre-{number}-{kebab-title}` (e.g., `fix/fre-295-corregir-login-error`)
    - If NOT from Linear: `{type}/{kebab-description}` (e.g., `refactor/simplify-auth-flow`)
-3. Create the branch with the derived name from current HEAD — **NEVER switch to main or any other branch first**:
+3. Create the branch with the derived name from current HEAD — **NEVER switch to main or any other branch first** (with an `Epic:` line, when the task's branch already exists, locally or on origin, check it out instead of creating it):
 ```bash
 git checkout -b {branch-name}
 ```
@@ -105,6 +105,7 @@ Present the gathered context and suggest next steps:
 **Type**: {Epic | Task}
 **Epic run**: {`--all` (independent subtasks) | sibling blockers (legacy) | n/a}
 **Parent epic**: {FRE-YYY, status | none}
+**Epic**: {the id of the call's `Epic:` line | none}
 **Status**: In Progress pending (the orchestrator applies it)
 **Session start**: {sha}
 **Environment**: {ENV}
@@ -116,7 +117,7 @@ Present the gathered context and suggest next steps:
 **Convention changes**: {the paths of the issue's `Convention changes: <path>[, <path>]` line, or None}
 ```
 
-`.agent-factory/core/roles/orchestrator.md` › Run record passes the `**Convention changes**:` paths to `init` as `conventions=<paths>`: it is the only permission an implementation has to change a conventions doc, a linter config of `ci.lint_config` or a project skill.
+`.agent-factory/core/roles/orchestrator.md` › Run record passes `init` a `**Base**:` branch other than `main` as `base=<branch>` and the `**Epic**:` id as `epic=<id>`, and the `**Convention changes**:` paths as `conventions=<paths>`: it is the only permission an implementation has to change a conventions doc, a linter config of `ci.lint_config` or a project skill.
 
 `.codex/agent-modes/orchestrator/steps/plan.md` registers the `**Doubts**:` line's Doubts as `doubt` entries.
 

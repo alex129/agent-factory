@@ -8695,7 +8695,7 @@ function buildSettings({ neutral, repoRoot, claude, binding }) {
 // scripts/build/roles.ts
 var REVIEW_PANEL_ROLES = ["reviewer", "reviewer-security", "design-reviewer", "finding-verifier"];
 var AGENT_ROLES = ["orchestrator", "developer", ...REVIEW_PANEL_ROLES, "proposal-reviewer", "revert-planner", "deliverer", "verify-runner"];
-var PROCESS_SKILLS = ["task", "deliver-pr", "code-review-pr", "plan-audit", "explore", "create-issue", "setup"];
+var PROCESS_SKILLS = ["task", "deliver-pr", "code-review-pr", "plan-audit", "explore", "create-issue", "setup", "explore-implement"];
 
 // scripts/build/claude-tokens.ts
 var CLAUDE_MODEL_ALIAS = /^claude-([a-z]+)-/;

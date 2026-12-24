@@ -93,6 +93,14 @@ The `orchestrator` creates the task branch, plans the batches, runs the test-fir
 | `--no-pr` | Stop at the final result: commits locally at every commit point, no push or pull request |
 | `--all` | On an epic of independent sub-issues, implement the whole epic in one block and one pull request instead of listing the sub-issues |
 
+To run sections 5 and 6 as one command:
+
+```text
+/explore-implement add a CSV export to the orders list
+```
+
+It explores the same way, asks once whether to create the issues and implement them, and then asks nothing more. A large plan can be split into an epic with up to four ordered sub-issues, each with its own pull request, stacked on the one it depends on. `/explore-implement <EPIC-ID>` goes on with an epic from the next pending sub-issue, and `--no-pr` works as in `/task`.
+
 ## Running locally
 
 Run the agent in Claude Code's sandbox, so a command the hooks do not foresee is still confined. In your user settings (`~/.claude/settings.json`, never the repository's):

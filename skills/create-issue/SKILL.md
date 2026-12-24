@@ -87,7 +87,7 @@ otherwise.]
 `+++ Agent notes` block of the technical issue below, in place of `## Technical Notes`.]
 ```
 
-Several independent groups (`explore` › Gate Before Issue) create an epic with one subtask per group, each with its own plan. The issue's Gherkin, tasks and groups come from the exploration's `## Plan`. A design's base group (`explore` › Gate Before Issue › Design groups) is not a subtask: it is a standalone issue created first, outside the epic, and each screen group's subtask carries `blockedBy` set to it.
+Several independent groups (`explore` › Gate Before Issue) create an epic with one subtask per group, each with its own plan. The issue's Gherkin, tasks and groups come from the exploration's `## Plan`. A design's base group (`explore` › Gate Before Issue › Design groups) is not a subtask: it is a standalone issue created first, outside the epic, and each screen group's subtask carries `blockedBy` set to it. In a note with `groups: ordered` (`explore-implement`), each group with a `Depends on: <n>` line becomes a subtask with `blockedBy` set to the subtask of group `<n>`, created first.
 
 **Technical issue (non-product work).** Work that changes no product behaviour — the harness and agent flow, CI, infrastructure, tooling, a refactor, docs: its issue carries the plan, and `/task` implements it from there. Use this shape instead, with the plan from the exploration (`explore` › Gate Before Issue › 2) or from the user's context:
 
@@ -166,6 +166,8 @@ Before presenting, when the issue carries a `## Visual Reference`, check that th
 
 Check that an issue changing user-visible behaviour carries its `## Acceptance Criteria` section with at least one Gherkin scenario. When it is missing, write it from the context first, or flag what is missing.
 
+When `explore-implement` calls this skill, the user's yes to its question already covers the creation: run these checks, then go to Step 5 without presenting the issue or asking.
+
 Present the complete issue to the user:
 
 ```
@@ -189,7 +191,7 @@ Create this issue in {{project:tracker.name}}?
 
 ## Step 5: Create in {{project:tracker.name}}
 
-If the user approves (option 1):
+If the user approves (option 1), or `explore-implement` called this skill:
 - Create it by {{project:tracker.create}}, with:
 {{project-if:tracker.team}}   - `team`: "{{project:tracker.team}}"
   - `title`: the title (original or improved)
@@ -206,7 +208,9 @@ Want to start implementing it?
   - /task {{{project:tracker.issue_prefix}}XXX}
 ```
 
-Create subtasks only for independent groups (`explore` › Gate Before Issue): one sub-issue per group, with `parentId` the main issue ID and the group's scope label. Work whose parts depend on each other (a backend and the frontend that consumes it) stays one issue. The one dependency allowed is the base issue of an epic with several screen groups: create it first as a standalone issue (no `parentId`), then create each screen issue with `blockedBy` set to it. It counts within the maximum of 4 groups. A single-screen plan has no base issue: its shared component change or creation goes in its own batch of the same issue, before the screens.
+When `explore-implement` called this skill, leave out the question and its command.
+
+Create subtasks only for independent groups (`explore` › Gate Before Issue), or for the groups of a note with `groups: ordered`: one sub-issue per group, with `parentId` the main issue ID and the group's scope label. Outside such a note, work whose parts depend on each other (a backend and the frontend that consumes it) stays one issue, and the one dependency allowed is the base issue of an epic with several screen groups: create it first as a standalone issue (no `parentId`), then create each screen issue with `blockedBy` set to it. It counts within the maximum of 4 groups. A single-screen plan has no base issue: its shared component change or creation goes in its own batch of the same issue, before the screens.
 
 If the user wants edits (option 2):
 - Apply their requested changes
