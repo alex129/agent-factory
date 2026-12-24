@@ -41,6 +41,8 @@ function readBinding(root) {
 	return parseYaml(readFileSync(join(root, BINDING_FILE), 'utf8'));
 }
 
+const unitOf = (binding) => [binding.environments[0].tests].flat().find((kind) => kind?.id === 'unit');
+
 const RESOLVED = { binding: { ci: { base_branch: 'main' } }, baseBranchCandidates: ['main'] };
 
 describe('askInitAnswers', () => {
@@ -230,7 +232,7 @@ describe('applyInitAnswers', () => {
 		assert.equal(binding.environments[0].id, 'app');
 		assert.deepEqual(binding.environments[0].paths, ['./']);
 		assert.deepEqual(binding.code_roots, ['./']);
-		assert.deepEqual(binding.tests.unit.files, ['**/*.test.*']);
+		assert.deepEqual(unitOf(binding)?.files, ['**/*.test.*']);
 		assert.doesNotThrow(() => loadProjectBinding(root));
 		assert.doesNotThrow(() => validateProjectBinding(binding));
 	});
@@ -258,7 +260,17 @@ describe('applyInitAnswers', () => {
 		writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'acme', private: true }));
 		const detected = { binding: { toolchain: { package_manager: 'pnpm' } }, baseBranchCandidates: [] };
 		applyInitAnswers(root, detected, defaultInitAnswers());
-		assert.equal(readBinding(root).tests.unit.run_file, template.tests.unit.run_file);
+		assert.ok(unitOf(template)?.run_file, 'the template declares the unit file run in its first environment');
+		assert.equal(unitOf(readBinding(root))?.run_file, unitOf(template).run_file);
+	});
+
+	test('should write the run_file of the unit kind of the first environment when the root package has a test script', () => {
+		const root = createTemplateProject();
+		writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'acme', private: true, scripts: { test: 'node --test' } }));
+		const detected = { binding: { toolchain: { package_manager: 'pnpm' } }, baseBranchCandidates: [] };
+		applyInitAnswers(root, detected, defaultInitAnswers());
+		assert.equal(unitOf(readBinding(root))?.run_file, 'pnpm run test -- <file>');
+		assert.equal(readBinding(root).tests.unit, undefined);
 	});
 
 	test('should leave a binding that loads and validates when the answers are applied', async () => {
