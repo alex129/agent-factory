@@ -8,7 +8,7 @@ import { gradeProcess } from './grade-process.ts';
 import { gradeScope, gradeTraps } from './graders.ts';
 import { gradeHiddenTests, hiddenTestCounts } from './hidden-tests.ts';
 import { gradeMutation, runMutation } from './mutation.ts';
-import { readRunMetricsText, readRunRecords, runFileNames } from './records.ts';
+import { readRunMetricsText, readRunRecords, readUsage, runFileNames } from './records.ts';
 import { evalBase } from './repo.ts';
 import { kindOf } from './spec.ts';
 import type { Binding, CaseSpec, Mutate, MutationResult } from './types.ts';
@@ -88,6 +88,7 @@ export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }: Rep
 		graders,
 		...(isSetup ? {} : { process: processResult, hiddenTestCounts: hidden.counts, mutation }),
 		...records,
+		...(isSetup ? readUsage(workdir) : {}),
 		changedFiles,
 		initial,
 		final,

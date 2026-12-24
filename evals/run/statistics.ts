@@ -2,6 +2,8 @@ import { meanOf, sumOf } from './numbers.ts';
 
 export const NO_DATA = 'no data';
 export const TOO_FEW_REPS = 'inconclusive (too few reps)';
+export const SAME = 'same (within ±15%)';
+const SAME_MARGIN = 1.15;
 const T_95 = [
 	12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08,
 	2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045, 2.042,
@@ -32,7 +34,8 @@ function logSpread(candidateByCase: ByCase, baselineByCase: ByCase) {
 
 function intervalVerdict(low: number, high: number) {
 	if (high < 1) return 'better';
-	return low > 1 ? 'worse' : 'inconclusive';
+	if (low > 1) return 'worse';
+	return low >= 1 / SAME_MARGIN && high <= SAME_MARGIN ? SAME : 'inconclusive';
 }
 
 export function logRatioCi(candidateByCase: ByCase, baselineByCase: ByCase) {

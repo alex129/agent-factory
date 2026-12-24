@@ -56,7 +56,7 @@ function caseRow(id: string, data: Aggregate, diff: CaseDiff | undefined) {
 		checksCell(data.checks),
 		hiddenTestsCell(data.hiddenTestCounts),
 		mutationCell(data),
-		failedChecksCell(data.checks),
+		failedChecksCell(data.checks, diff?.checks),
 		failedChecksCell(judgeChecks(data.judges ?? [])),
 		measureCell(data, diff, 'tokens'),
 		measureCell(data, diff, 'timeMs'),

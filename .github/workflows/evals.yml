@@ -244,9 +244,27 @@ jobs:
           CASE: ${{ matrix.case }}
           PROMPT: ${{ fromJSON(needs.prepare.outputs.prompts)[matrix.kind] }}
           MODEL: ${{ needs.prepare.outputs.model }}
+          KIND: ${{ matrix.kind }}
         run: |
           n="${CASE#C}"
-          claude -p "${PROMPT//\{n\}/$n}" --model "$MODEL" --permission-mode bypassPermissions
+          args=(-p "${PROMPT//\{n\}/$n}" --model "$MODEL" --permission-mode bypassPermissions)
+          if [ "$KIND" = setup ]; then
+            claude "${args[@]}" --output-format json | tee "$RUNNER_TEMP/usage.json"
+          else
+            claude "${args[@]}"
+          fi
+
+      - name: Push setup usage
+        if: always() && matrix.kind == 'setup'
+        continue-on-error: true
+        env:
+          BRANCH: run/${{ needs.prepare.outputs.run }}/${{ matrix.case }}/rep-${{ matrix.rep }}
+        run: |
+          [ -f .agent-runs/result.txt ] || exit 0
+          cp "$RUNNER_TEMP/usage.json" .agent-runs/usage.json
+          git add .agent-runs/usage.json
+          git commit --no-verify -m "chore: setup usage" -- .agent-runs/usage.json
+          git push origin "HEAD:refs/heads/$BRANCH"
 
   judge:
     name: Judge ${{ matrix.case }} ${{ matrix.rep }}

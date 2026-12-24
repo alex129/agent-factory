@@ -50,6 +50,8 @@ export function aggregateCase(
 	const states = results.map(stateOf);
 	const completeIndexes = results.flatMap((result, index) => (isComplete(result) ? [index] : []));
 	const completed = results.filter(isComplete);
+	const repTokens = completed.map((result) => result.tokens).filter(isMeasure);
+	const repTimeMs = completed.map((result) => result.timeMs).filter(isMeasure);
 	return {
 		pass: results.every((result) => result.pass === true),
 		passing: results.filter((result) => result.pass === true).length,
@@ -57,13 +59,13 @@ export function aggregateCase(
 		hiddenTestCounts: sumHiddenTestCounts(results),
 		judges: results.flatMap((result) => (result.judge ? [result.judge] : [])),
 		judgeNull: results.filter((result) => result.judge === null).length,
-		repTokens: completed.map((result) => result.tokens).filter(isMeasure),
-		repTimeMs: completed.map((result) => result.timeMs).filter(isMeasure),
+		repTokens,
+		repTimeMs,
 		repCosts: completeIndexes.map((index) => costs[index]).filter(isMeasure),
 		graders,
 		...processSummary(processed),
-		tokens: medianOrNull(completed.map((result) => result.tokens)),
-		timeMs: medianOrNull(completed.map((result) => result.timeMs)),
+		tokens: medianOrNull(repTokens),
+		timeMs: medianOrNull(repTimeMs),
 		reviewRounds: medianOrNull(completed.map((result) => result.reviewRounds)),
 		reps: results.length,
 		timedOut: results.filter((result) => result.timedOut === true).length,
