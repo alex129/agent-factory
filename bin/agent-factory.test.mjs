@@ -1329,7 +1329,7 @@ describe('interactive console of init and update', () => {
 		const file = join(root, 'harness', 'project.yaml');
 		const binding = parseYaml(readFileSync(file, 'utf8'));
 		binding.tests.red = 'yarn red';
-		binding.tests.verification.unit_file_run = 'yarn test <file>';
+		binding.tests.close = 'yarn close';
 		writeFileSync(file, stringifyYaml(binding));
 		return root;
 	}

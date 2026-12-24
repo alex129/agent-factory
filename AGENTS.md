@@ -37,8 +37,12 @@ You are running on the main thread, which is the **orchestrator** role. Before d
 
 | Entorno | Comando |
 |---------|---------|
-| Package tests | `pnpm test` |
-| Fixture build | `pnpm fixture:build` |
+| core | `pnpm harness:build` |
+| core | `pnpm harness:check` |
+| core | `pnpm fixture:build` |
+| core | `pnpm test` |
+| harness | `pnpm harness:build && pnpm harness:check && pnpm test` |
+| harness | `pnpm biome lint harness scripts` |
 
 ## Exploration and planning
 

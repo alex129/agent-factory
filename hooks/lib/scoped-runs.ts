@@ -11,11 +11,13 @@ export const bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or
 
 type Kind = { run: string; files: string[]; dir?: string; captures?: unknown; in_session?: unknown; checks?: string[] };
 
-type Environment = { paths: string[]; unit_projects: string[]; checks?: string[] };
+type Unit = { files: string[]; run_file: string; unit_projects?: string[] };
+
+type Environment = { paths: string[]; unit?: Unit; checks?: string[] };
 
 export type Binding = {
 	environments: Environment[];
-	tests: { unit: { files: string[]; run_file: string }; kinds: Kind[]; verification: { package_typecheck: string } };
+	tests: { kinds: Kind[]; verification: { package_typecheck: string } };
 	ci: { lint_files: string; format_files: string; base_branch?: string; main_branch?: string };
 	harness_checks?: string[];
 	conventions?: { sources?: string[]; generated?: string[] };
@@ -25,8 +27,6 @@ function assertBindingShape(binding: Binding | null | undefined) {
 	const { environments, tests, ci } = binding ?? ({} as Binding);
 	const valid =
 		Array.isArray(environments) &&
-		Array.isArray(tests?.unit?.files) &&
-		typeof tests?.unit?.run_file === 'string' &&
 		Array.isArray(tests?.kinds) &&
 		typeof tests?.verification?.package_typecheck === 'string' &&
 		typeof ci?.lint_files === 'string' &&
@@ -52,13 +52,26 @@ function isKindFile(binding: Binding, file: string) {
 	);
 }
 
-function unitFileAllowed(binding: Binding, captures: Captures, file: string) {
+function unitFileAllowed(binding: Binding, { paths, unit }: Environment & { unit: Unit }, captures: Captures, file: string) {
 	if (file.endsWith('/') || GLOB_WILDCARD.test(file) || !FILE_WITH_EXTENSION.test(posix.basename(file)) || isKindFile(binding, file)) return false;
-	return binding.environments.some(
-		(environment) =>
-			environment.paths.some((path) => matchesAny(posix.join(path, file), binding.tests.unit.files)) &&
-			(captures.unit === undefined || environment.unit_projects.includes(captures.unit as string)),
+	return (
+		paths.some((path) => matchesAny(posix.join(path, file), unit.files)) &&
+		(captures.unit === undefined || (unit.unit_projects ?? []).includes(captures.unit as string))
 	);
+}
+
+const hasUnit = (environment: Environment): environment is Environment & { unit: Unit } => environment.unit !== undefined;
+
+export function unitRunFiles(binding: Partial<Binding> | undefined): string[] {
+	const runs = (binding?.environments ?? []).filter(hasUnit).map((environment) => environment.unit.run_file);
+	return [...new Set(runs)].filter((run) => typeof run === 'string');
+}
+
+function unitRunAllowed(binding: Binding, argv: string[]) {
+	return binding.environments.filter(hasUnit).some((environment) => {
+		const matched = matchTemplate(environment.unit.run_file, argv);
+		return matched !== undefined && matched.files.length > 0 && matched.files.every((file) => unitFileAllowed(binding, environment, matched, file));
+	});
 }
 
 function kindFilesAllowed(kind: Kind, files: string[]) {
@@ -71,7 +84,7 @@ function kindsFor(binding: Binding) {
 
 function forms(binding: Binding) {
 	return [
-		binding.tests.unit.run_file,
+		...unitRunFiles(binding),
 		binding.tests.verification.package_typecheck,
 		...kindsFor(binding).map((kind) => kind.run),
 		binding.ci.lint_files,
@@ -86,8 +99,7 @@ export function allowedFormsMessage(binding: Binding, role: string) {
 }
 
 function isAllowed(binding: Binding, argv: string[]) {
-	const unit = matchTemplate(binding.tests.unit.run_file, argv);
-	if (unit !== undefined && unit.files.length > 0 && unit.files.every((file) => unitFileAllowed(binding, unit, file))) return true;
+	if (unitRunAllowed(binding, argv)) return true;
 	if (matchTemplate(binding.tests.verification.package_typecheck, argv)) return true;
 	const kindAllowed = kindsFor(binding).some((kind) => {
 		const matched = matchTemplate(kind.run, argv);
@@ -105,6 +117,6 @@ export function decideScopedRun(binding: Binding, role: string, command: string)
 	if (argv !== undefined && isAllowed(binding, argv)) return { allowed: true };
 	return {
 		allowed: false,
-		message: `this is not a scoped run; ${allowedFormsMessage(binding, role)}\n\nCommand rejected: ${command}\n\nScoped checks are feedback, not the gate. The orchestrator runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, integration and e2e suites all belong to the orchestrator.`,
+		message: `this is not a scoped run; ${allowedFormsMessage(binding, role)}\n\nCommand rejected: ${command}\n\nScoped checks are feedback, not the gate. The orchestrator runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, the suites of the test kinds all belong to the orchestrator.`,
 	};
 }

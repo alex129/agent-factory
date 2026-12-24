@@ -1,9 +1,15 @@
-import { HARNESS_ENVIRONMENT_ID, HARNESS_ENVIRONMENT_PATHS, type ProjectBinding, type ProjectEnvironment } from '../project-binding.ts';
+import {
+	type EnvironmentTest,
+	HARNESS_ENVIRONMENT_ID,
+	HARNESS_ENVIRONMENT_PATHS,
+	type ProjectBinding,
+	type ProjectEnvironment,
+} from '../project-binding.ts';
 
 export type TableEnvironment = Pick<
 	ProjectEnvironment,
-	'id' | 'skills' | 'batch' | 'paths' | 'security_review' | 'domain_design_paths' | 'domain_design_skills' | 'test_command'
-> & { docs: { path: string; read_in_full: string[] }; checks?: string[]; ui?: { source: string }; tests?: { unit_projects?: string[] } };
+	'id' | 'skills' | 'batch' | 'paths' | 'security_review' | 'domain_design_paths' | 'domain_design_skills'
+> & { docs: { path: string; read_in_full: string[] }; checks?: string[]; ui?: { source: string }; tests: EnvironmentTest[] };
 
 export const HARNESS_ENVIRONMENT = {
 	id: HARNESS_ENVIRONMENT_ID,
@@ -22,6 +28,7 @@ export const HARNESS_ENVIRONMENT = {
 };
 
 const LINT_FILES_PLACEHOLDER = '<file> <file> …';
+const HARNESS_UNIT_FILES = ['**/*.test.mjs'];
 
 export function harnessEnvironmentOf(binding: Pick<ProjectBinding, 'harness'>) {
 	if (binding.harness === undefined) return undefined;
@@ -34,5 +41,6 @@ export function environmentsWithHarness(binding: ProjectBinding): TableEnvironme
 	if (harness === undefined || harnessEnvironment === undefined) return binding.environments;
 	const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, 'harness scripts');
 	const checks = binding.ci.lint_files === 'none' ? [harness] : [harness, lint];
-	return [...binding.environments, { ...harnessEnvironment, test_command: harness, checks }];
+	const tests = [{ id: 'unit', files: HARNESS_UNIT_FILES, run: harness, run_file: '' }];
+	return [...binding.environments, { ...harnessEnvironment, tests, checks }];
 }

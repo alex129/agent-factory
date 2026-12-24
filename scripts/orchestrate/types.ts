@@ -1,3 +1,5 @@
+import type { EnvironmentTest } from '../project-binding.ts';
+
 export type Environment = {
 	id: string;
 	paths: string[];
@@ -7,15 +9,11 @@ export type Environment = {
 	checks?: string[];
 };
 
-export type TestKind = { id: string; environment: string; files: string[]; in_session: boolean };
-
 export type Binding = {
 	ci: { base_branch?: string; review_excluded_paths?: string[] };
-	environments: Environment[];
+	environments: (Environment & { tests: EnvironmentTest[] })[];
 	harness?: unknown;
 	tests: {
-		kinds?: TestKind[];
-		unit: { files: string[] };
 		verification: { harness: string; harness_test: string };
 		ui_evidence_dir?: string;
 	};

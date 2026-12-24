@@ -22,7 +22,7 @@ import {
 	writeManifest,
 } from './build/index.ts';
 import { FIXTURE_DIR, PACKAGE_DIR } from './fixture-project.mjs';
-import { loadProjectBinding, renderProjectBlocks, renderProjectTokens } from './project-binding.ts';
+import { loadProjectBinding, renderProjectBlocks, renderProjectTokens, testKinds } from './project-binding.ts';
 
 const FIXTURE_ROOT = FIXTURE_DIR;
 const REVIEW_CORE_SOURCE = 'agent-factory/roles/review-core.md';
@@ -204,11 +204,18 @@ const STOCKROOM_KINDS = [
 ];
 const STOCKROOM_KIND_IDS = STOCKROOM_KINDS.map((kind) => kind.id);
 
+function declareKinds(binding, kinds) {
+	for (const environment of binding.environments) environment.tests = environment.tests.filter((entry) => entry.id === 'unit');
+	for (const { environment, run, ...kind } of kinds) {
+		binding.environments.find((entry) => entry.id === environment).tests.push({ ...kind, run_file: run });
+	}
+}
+
 function createRepoCopyWithKinds() {
 	const root = createRepoCopy();
 	const file = join(root, 'harness', 'project.yaml');
 	const binding = parseYaml(readFileSync(file, 'utf8'));
-	binding.tests.kinds = STOCKROOM_KINDS;
+	declareKinds(binding, STOCKROOM_KINDS);
 	writeFileSync(file, stringifyYaml(binding, { lineWidth: 0 }));
 	return root;
 }
@@ -1036,7 +1043,7 @@ describe('environment-checks and test-kinds blocks', () => {
 		const row = rowOf(block, environment.id);
 		if (row === undefined) return [`no row for ${environment.id}`];
 		const expected = [
-			...(environment.tests?.unit_projects ?? []),
+			...(environment.tests.find((entry) => entry.id === 'unit')?.unit_projects ?? []),
 			...(environment.ui?.source === undefined ? [] : [environment.ui.source]),
 			...(environment.checks ?? []),
 		];
@@ -1119,7 +1126,7 @@ describe('environment-checks and test-kinds blocks', () => {
 			kind.skill,
 			...(kind.before ?? []),
 			...(kind.checks ?? []),
-			kind.run,
+			kind.run_file,
 			...(kind.dir === undefined ? [] : [kind.dir]),
 		];
 		return expected.filter((value) => !row.includes(value)).map((value) => `${kind.id} row lacks ${value}`);
@@ -1129,11 +1136,11 @@ describe('environment-checks and test-kinds blocks', () => {
 		const binding = loadProjectBinding(KINDS_ROOT);
 		const block = renderTestKindsBlock(binding);
 		assert.deepEqual(
-			binding.tests.kinds.map((kind) => kind.id),
+			testKinds(binding).map((kind) => kind.id),
 			STOCKROOM_KIND_IDS,
 		);
 		assert.deepEqual(
-			binding.tests.kinds.flatMap((kind) => kindRowProblems(block, kind)),
+			testKinds(binding).flatMap((kind) => kindRowProblems(block, kind)),
 			[],
 		);
 	});
@@ -1141,7 +1148,9 @@ describe('environment-checks and test-kinds blocks', () => {
 	test('should mark in session and captures only on the evidence kind when the binding declares the Stockroom kinds', () => {
 		const binding = loadProjectBinding(KINDS_ROOT);
 		assert.deepEqual(
-			binding.tests.kinds.filter((kind) => kind.in_session === true || kind.captures === true).map((kind) => kind.id),
+			testKinds(binding)
+				.filter((kind) => kind.in_session === true || kind.captures === true)
+				.map((kind) => kind.id),
 			['web-evidence'],
 		);
 	});
@@ -1158,7 +1167,7 @@ describe('environment-checks and test-kinds blocks', () => {
 		const uiIndex = cells(lines[0]).indexOf('UI');
 		assert.notEqual(uiIndex, -1, 'the header has no UI column');
 		const problems = [];
-		for (const kind of binding.tests.kinds) {
+		for (const kind of testKinds(binding)) {
 			const environment = binding.environments.find((candidate) => candidate.id === kind.environment);
 			const expected = environment?.ui?.source === undefined ? 'no' : 'yes';
 			const row = rowOf(block, kind.id);
@@ -1192,7 +1201,7 @@ describe('environment-checks and test-kinds blocks', () => {
 
 	test('should state that there is no test kind when the binding declares kinds: []', () => {
 		const binding = structuredClone(loadProjectBinding(KINDS_ROOT));
-		binding.tests.kinds = [];
+		for (const environment of binding.environments) environment.tests = environment.tests.filter((entry) => entry.id === 'unit');
 		const block = renderTestKindsBlock(binding);
 		assert.match(block, /no test kind/i);
 		assert.equal(
@@ -1890,17 +1899,15 @@ describe('agent-factory binding', () => {
 		const written = JSON.parse(fileOf(manifest, BINDING_PATH));
 		assert.deepEqual(Object.keys(written).sort(), ['ci', 'code_roots', 'conventions', 'environments', 'harness_checks', 'tests', 'tracker']);
 		assert.deepEqual(Object.keys(written.tracker), ['name']);
-		assert.deepEqual(Object.keys(written.tests).sort(), ['kinds', 'support', 'ui_evidence_dir', 'unit', 'verification']);
-		assert.deepEqual(Object.keys(written.tests.unit).sort(), ['files', 'run_file']);
+		assert.deepEqual(Object.keys(written.tests).sort(), ['kinds', 'support', 'ui_evidence_dir', 'verification']);
 		assert.deepEqual(Object.keys(written.tests.verification), ['package_typecheck']);
 		assert.deepEqual(Object.keys(written.ci).sort(), ['base_branch', 'format_files', 'lint_files', 'main_branch']);
 		for (const environment of written.environments) {
 			assert.ok(
-				Object.keys(environment).every((key) => ['id', 'paths', 'unit_projects', 'checks', 'test_command'].includes(key)),
+				Object.keys(environment).every((key) => ['id', 'paths', 'unit', 'checks'].includes(key)),
 				`environment ${environment.id} keys ${Object.keys(environment)}`,
 			);
-			for (const key of ['id', 'paths', 'unit_projects', 'test_command'])
-				assert.ok(Object.hasOwn(environment, key), `environment ${environment.id} has ${key}`);
+			for (const key of ['id', 'paths', 'unit', 'checks']) assert.ok(Object.hasOwn(environment, key), `environment ${environment.id} has ${key}`);
 		}
 		for (const kind of written.tests.kinds) {
 			assert.ok(
@@ -1917,7 +1924,7 @@ describe('agent-factory binding', () => {
 		const yaml = projectYaml();
 		const written = JSON.parse(fileOf(buildManifest(fixtureRoot()), BINDING_PATH));
 		assert.deepEqual(written.code_roots, yaml.code_roots);
-		assert.deepEqual(written.tests.unit, { files: yaml.tests.unit.files, run_file: yaml.tests.unit.run_file });
+		const unitOf = (environment) => environment.tests.find((entry) => entry.id === 'unit');
 		assert.deepEqual(written.tests.support, yaml.tests.support);
 		assert.equal(written.tests.ui_evidence_dir, yaml.tests.ui_evidence_dir);
 		assert.equal(written.tests.verification.package_typecheck, yaml.tests.verification.package_typecheck);
@@ -1930,18 +1937,23 @@ describe('agent-factory binding', () => {
 			yaml.environments.map((environment) => ({
 				id: environment.id,
 				paths: environment.paths,
-				unit_projects: environment.tests.unit_projects,
-				test_command: environment.test_command,
+				unit: JSON.parse(
+					JSON.stringify({
+						files: unitOf(environment).files,
+						run_file: unitOf(environment).run_file,
+						unit_projects: unitOf(environment).unit_projects,
+					}),
+				),
 			})),
 		);
 		assert.deepEqual(written.tracker, { name: yaml.tracker.name });
 		assert.deepEqual(
-			written.environments.map((environment) => environment.checks !== undefined),
-			yaml.environments.map((environment) => environment.checks !== undefined),
+			written.environments.map((environment) => environment.checks),
+			yaml.environments.map((environment) => [...(environment.checks ?? []), ...[unitOf(environment).run ?? []].flat()]),
 		);
 		assert.deepEqual(
 			written.tests.kinds.map((kind) => [kind.id, kind.files, kind.dir, kind.run, kind.checks, kind.in_session, kind.captures]),
-			yaml.tests.kinds.map((kind) => [kind.id, kind.files, kind.dir, kind.run, kind.checks, kind.in_session, kind.captures]),
+			testKinds(yaml).map((kind) => [kind.id, kind.files, kind.dir, kind.run_file, kind.checks, kind.in_session, kind.captures]),
 		);
 	});
 
@@ -2046,15 +2058,15 @@ describe('agent-factory binding', () => {
 		assert.deepEqual(built, JSON.parse(fileOf(buildManifest(fixtureRoot()), BINDING_PATH)));
 	});
 
-	test('should carry each environment test command and only the tracker name when buildAgentFactoryBinding is given a project binding', () => {
+	test('should carry each environment gate and only the tracker name when buildAgentFactoryBinding is given a project binding', () => {
 		const binding = structuredClone(loadProjectBinding(fixtureRoot()));
-		for (const environment of binding.environments) environment.test_command = `zz-test ${environment.id}`;
+		for (const environment of binding.environments) environment.checks = [`zz-test ${environment.id}`];
 		binding.tracker.name = 'zz-tracker';
 
 		const built = asObject(buildAgentFactoryBinding(binding));
 
 		assert.deepEqual(
-			built.environments.map((environment) => environment.test_command),
+			built.environments.map((environment) => environment.checks[0]),
 			binding.environments.map((environment) => `zz-test ${environment.id}`),
 		);
 		assert.deepEqual(built.tracker, { name: 'zz-tracker' });
@@ -2079,11 +2091,11 @@ describe('agent-factory binding', () => {
 		const root = createRepoCopy();
 		const file = join(root, 'harness', 'project.yaml');
 		const yaml = parseYaml(readFileSync(file, 'utf8'));
-		yaml.tests.unit.run_file = 'zz-unit <pkg> <file>';
+		yaml.environments[0].tests[0].run_file = 'zz-unit <pkg> <file>';
 		yaml.code_roots = ['zz-root/'];
 		writeFileSync(file, stringifyYaml(yaml));
 		const written = JSON.parse(fileOf(buildManifest(root), BINDING_PATH));
-		assert.equal(written.tests.unit.run_file, 'zz-unit <pkg> <file>');
+		assert.equal(written.environments[0].unit.run_file, 'zz-unit <pkg> <file>');
 		assert.deepEqual(written.code_roots, ['zz-root/']);
 	});
 
@@ -2092,12 +2104,13 @@ describe('agent-factory binding', () => {
 
 		function fixtureProjectBinding() {
 			const binding = structuredClone(loadProjectBinding(REPO_ROOT));
-			binding.tests.unit.run_file = 'zz-unit <pkg> <file>';
 			binding.tests.verification.package_typecheck = 'zz-types <pkg>';
-			binding.tests.kinds = [
-				{ id: 'zz-shots', files: ['zz/shots/**'], run: 'zz-shots <file>…', in_session: true, captures: true },
-				{ id: 'zz-checks', files: ['zz/checks/**'], run: 'zz-checks <file>…', in_session: true, captures: false },
-				{ id: 'zz-never', files: ['zz/never/**'], run: 'zz-never <file>…', in_session: false, captures: false },
+			for (const environment of binding.environments) environment.tests = [];
+			binding.environments[0].tests = [
+				{ id: 'unit', files: ['zz/**/*.test.ts'], run_file: 'zz-unit <pkg> <file>' },
+				{ id: 'zz-shots', files: ['zz/shots/**'], run_file: 'zz-shots <file>…', in_session: true, captures: true },
+				{ id: 'zz-checks', files: ['zz/checks/**'], run_file: 'zz-checks <file>…', in_session: true, captures: false },
+				{ id: 'zz-never', files: ['zz/never/**'], run_file: 'zz-never <file>…', in_session: false, captures: false },
 			];
 			binding.ci.lint_files = 'zz-lint <file> <file> …';
 			binding.ci.format_files = 'zz-format <file> <file> …';
@@ -2127,7 +2140,7 @@ describe('agent-factory binding', () => {
 		test('should render the binding values in the note when the binding declares the Stockroom kinds', () => {
 			const binding = loadProjectBinding(KINDS_ROOT);
 			const notes = renderCodexRoleAppendices(binding);
-			assert.ok(notes.developer.includes(binding.tests.unit.run_file), 'developer note lists run_file');
+			assert.ok(notes.developer.includes(binding.environments[0].tests[0].run_file), 'developer note lists run_file');
 			assert.ok(notes.developer.includes(binding.tests.verification.package_typecheck), 'developer note lists the typecheck');
 			assert.ok(notes.developer.includes('pnpm e2e:evidence'), 'developer note lists the evidence run');
 			assert.ok(notes.developer.includes(binding.ci.lint_files));

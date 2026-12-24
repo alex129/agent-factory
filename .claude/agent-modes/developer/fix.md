@@ -5,8 +5,8 @@ Your prompt carries a review fix list by reference (the Fix Template: finding id
 **Fix round.** Fix every finding of the list, WARNINGs included, and only these. For each finding with a `Repro test` sketch (`input/state → action → expected`, under its finding id `F<n>`), **repro first**:
 
 - **Write the test first**, before any code changes: the sketch's input or state, through the entry point it names, asserting the expected outcome.
-- **Run it scoped** when it is a unit file, with the commands of `## Run what you wrote`; an integration or e2e Repro is not run locally.
-- **Report it per finding id** under `### Repro results` as `fails` or `passes` against the current code, or `not run — the round's verification runs it` for an integration or e2e Repro (the finding stays on your list and the repro stays in the diff as a pin the verify-runner runs in this round's verification).
+- **Run it scoped** when it is a unit file, with the commands of `## Run what you wrote`; a Repro of a test kind is not run locally.
+- **Report it per finding id** under `### Repro results` as `fails` or `passes` against the current code, or `not run — the round's verification runs it` for a Repro of a test kind (the finding stays on your list and the repro stays in the diff as a pin the verify-runner runs in this round's verification).
 - **Then fix the code** of a `fails` finding until its repro passes, and of a `not run` one from the finding's claim. A `passes` repro refutes its finding: change no code for it.
 - **Keep a passing repro** in the diff as a regression pin. Never weaken, loosen or rewrite a repro so that it fails: it must test exactly what the sketch states, and its result is reported as it is.
 - **Producer and consumer.** For each fix, pin both the producer (what writes a record, file or field) and the consumer (what reads it), so deleting either turns a test red.

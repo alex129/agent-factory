@@ -1,3 +1,5 @@
+export const UNIT_TEST_ID = 'unit';
+
 export type EnvironmentTest = {
 	id: string;
 	files: string[];
@@ -29,14 +31,28 @@ export type DeclaredTestKind = {
 	in_session: boolean;
 };
 
-export function gateCommands(_environment: Pick<TestedEnvironment, 'checks' | 'tests'>): string[] {
-	throw new Error('not implemented: gateCommands');
+export function unitTestOf(environment: Pick<TestedEnvironment, 'tests'>) {
+	return environment.tests.find((test) => test.id === UNIT_TEST_ID);
 }
 
-export function unitTests(_binding: { environments: TestedEnvironment[] }): UnitTests[] {
-	throw new Error('not implemented: unitTests');
+export function gateCommands(environment: Pick<TestedEnvironment, 'checks' | 'tests'>): string[] {
+	const run = unitTestOf(environment)?.run;
+	return [...(environment.checks ?? []), ...(run === undefined ? [] : [run])];
 }
 
-export function testKinds(_binding: { environments: TestedEnvironment[] }): DeclaredTestKind[] {
-	throw new Error('not implemented: testKinds');
+export function unitTests(binding: { environments: TestedEnvironment[] }): UnitTests[] {
+	return binding.environments.flatMap((environment) => {
+		const unit = unitTestOf(environment);
+		if (unit === undefined) return [];
+		const { id: _id, ...declared } = unit;
+		return [{ environment: environment.id, ...declared }];
+	});
+}
+
+export function testKinds(binding: { environments: TestedEnvironment[] }): DeclaredTestKind[] {
+	return binding.environments.flatMap((environment) =>
+		environment.tests
+			.filter((test) => test.id !== UNIT_TEST_ID)
+			.map((test) => ({ ...(test as Omit<DeclaredTestKind, 'environment'>), environment: environment.id })),
+	);
 }

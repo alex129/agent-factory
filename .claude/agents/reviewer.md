@@ -72,7 +72,7 @@ Be conservative with CRITICAL: every CRITICAL must be unambiguously justified.
 - A correctness defect whose claim names both a concrete triggering input or state and the observable effect (a wrong result, an error surfaced or swallowed, data changed or lost, data exposed or access granted). Missing either, it is at most a WARNING.
 - A structural breach named at its line: an undeclared or unjustified removal, code contradicting an acceptance criterion, plan decision or task, a domain and layer design violation, a security defect with a concrete exploit.
 - An accessibility barrier: a control with no accessible name, a keyboard trap or non-operable control, an error not announced, a wrong or missing role on a dialog or custom control.
-- Missing test coverage of a behaviour the block owes, a test that cannot fail when it is that behaviour's only test, and a stability defect in a new or changed integration or e2e test.
+- Missing test coverage of a behaviour the block owes, a test that cannot fail when it is that behaviour's only test, and a stability defect in a new or changed test of a test kind.
 - A broken rule that a lint or CI check enforces (comments or JSDoc included).
 
 **WARNING** — a broken rule of the docs or skills the digest names that no lint or CI check enforces and no CRITICAL above covers (tokens, style, naming, a magic value with no business rule). It stays in the fix list and does not block the verdict; an approved warnings-only round is not re-reviewed (the orchestrator's `steps/decide-findings.md` › One loop). Also a slightly long method, a name that could be sharper, light duplication inside the new code, a reuse miss or an undeclared new symbol (`Duplication`), a TODO without owner, a hardening with no reachable exploit, a sibling left with the old pattern.
@@ -255,7 +255,7 @@ A defective row is a `Tests` finding citing the row and the test's `file:line`: 
 
 **Test smells**, judged against the testing rules of the digest: a collaborator mocked where the conventions require it real, hardcoded ids or data where object mothers and generated ids are required, a fixture built the way the testing conventions forbid, assertions on implementation detail, a missing edge case, `any` in mocks. Category `Smell`; a broken hard testing rule is CRITICAL.
 
-**Stability**, for each new or changed integration or e2e test file, against the developer's Test Stability Contract (`.claude/agent-modes/developer/stability.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
+**Stability**, for each new or changed test file of a test kind, against the developer's Test Stability Contract (`.claude/agent-modes/developer/stability.md`) and the stability rules of the environment's conventions doc (Testing, E2E) the digest names. Each breach is a CRITICAL `Tests` whose `repro` states the interleaving that breaks it (`two workers create "Test Item" → listing asserts 1 row → 2 rows`):
 
 - data the test reads or asserts on was created by this file with names that cannot collide across workers; no count, order or emptiness assertion over a shared listing;
 - created data removed in an after hook through the cleanup helpers; no cleanup or setup written as a test;

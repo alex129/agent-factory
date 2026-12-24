@@ -50,6 +50,9 @@ import {
 	renderProjectBlocks,
 	renderProjectTokens,
 	resolveProjectKey,
+	gateCommands,
+	testKinds,
+	unitTestOf,
 	validateProjectBinding,
 } from './project-binding.ts';
 
@@ -62,7 +65,7 @@ const ISSUE_PREFIX = 'EVAL-';
 const NO_FAILURE = 'no failure';
 const NEW_ENVIRONMENT = 'desktop';
 const NEW_ENVIRONMENT_LABEL = 'Desktop';
-const PACKAGE_ROW = { label: '@packages/integration-contract', command: 'pnpm --filter @packages/integration-contract test' };
+const PACKAGE_COMMAND = 'pnpm --filter @packages/integration-contract test';
 const CODEX_APPENDIX_ROLES = [
 	'orchestrator',
 	'developer',
@@ -279,10 +282,6 @@ function committed(relativePath) {
 
 function rowIndex(lines, id) {
 	return lines.findIndex((line) => line.startsWith(`| ${id} |`));
-}
-
-function testCommandLineIndex(lines, row) {
-	return lines.findIndex((line) => line.startsWith('|') && line.includes(row.label) && line.includes(row.command));
 }
 
 let regeneratedManifest = null;
@@ -566,38 +565,43 @@ describe('binding validation', () => {
 	});
 });
 
+function declaredUnit() {
+	return {
+		id: 'unit',
+		files: ['apps/web/**/*.test.{ts,tsx}', 'scripts/*.test.mjs'],
+		run_file: 'pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>',
+	};
+}
+
+function declaredKinds() {
+	return {
+		web: {
+			id: 'web-evidence',
+			files: ['apps/web/e2e/**/*.evidence.test.ts'],
+			skill: 'web-e2e-tests',
+			run_file: "pnpm --filter web e2e:evidence [--retries=0] <file>… [-g '<title>']",
+			before: ['pnpm --filter @packages/shared build'],
+			checks: ['pnpm lint:e2e-stability --files <files>'],
+			captures: true,
+			in_session: true,
+		},
+		backend: {
+			id: 'backend-integration',
+			files: ['apps/backend/tests/integration/**/*.integration.test.ts'],
+			skill: 'backend-integration-tests',
+			run_file: 'pnpm --filter backend exec vitest run --config vitest.config.integration.mts --retry=0 <file>…',
+			dir: 'apps/backend',
+			captures: false,
+			in_session: false,
+		},
+	};
+}
+
 function declaredTests() {
 	return {
-		unit: {
-			files: ['apps/web/**/*.test.{ts,tsx}', 'scripts/*.test.mjs'],
-			run_file: 'pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>',
-		},
 		support: ['apps/web/e2e/setup/**'],
 		ui_evidence_dir: 'ui-evidence/',
 		services_check: 'docker info',
-		kinds: [
-			{
-				id: 'web-evidence',
-				environment: 'web',
-				files: ['apps/web/e2e/**/*.evidence.test.ts'],
-				skill: 'web-e2e-tests',
-				run: "pnpm --filter web e2e:evidence [--retries=0] <file>… [-g '<title>']",
-				before: ['pnpm --filter @packages/shared build'],
-				checks: ['pnpm lint:e2e-stability --files <files>'],
-				captures: true,
-				in_session: true,
-			},
-			{
-				id: 'backend-integration',
-				environment: 'backend',
-				files: ['apps/backend/tests/integration/**/*.integration.test.ts'],
-				skill: 'backend-integration-tests',
-				run: 'pnpm --filter backend exec vitest run --config vitest.config.integration.mts --retry=0 <file>…',
-				dir: 'apps/backend',
-				captures: false,
-				in_session: false,
-			},
-		],
 		verification: {
 			package_typecheck: 'pnpm --filter <pkg> ts-check',
 			dist_packages: ['packages/shared', 'packages/ui'],
@@ -613,18 +617,20 @@ function declaredTests() {
 function declaredBinding() {
 	const binding = structuredClone(rawRealBinding());
 	binding.tests = declaredTests();
+	const kinds = declaredKinds();
 	for (const environment of environmentsOf(binding)) {
 		delete environment.scoped_checks;
 		const source = environment.ui?.source;
 		if (source === undefined) delete environment.ui;
 		else environment.ui = { source };
 		environment.checks = ['pnpm lint:no-comments'];
+		environment.tests = [declaredUnit(), ...(kinds[environment.id] ? [kinds[environment.id]] : [])];
 	}
 	return binding;
 }
 
 describe('declared tests and environment checks', () => {
-	test('should accept a binding whose tests have the unit, support, kinds and verification shape', () => {
+	test('should accept a binding whose environments declare tests and whose tests hold support and verification', () => {
 		assert.deepEqual(
 			outcome(() => validateProjectBinding(declaredBinding())),
 			{ value: undefined },
@@ -633,14 +639,13 @@ describe('declared tests and environment checks', () => {
 
 	test('should accept a binding with no kind and with no optional test key', () => {
 		const binding = declaredBinding();
-		binding.tests.kinds = [];
+		for (const environment of environmentsOf(binding)) environment.tests = [];
 		delete binding.tests.services_check;
 		delete binding.tests.verification.dist_build;
 		delete binding.tests.verification.harness_build;
 		delete binding.tests.verification.harness_check;
 		delete binding.tests.verification.harness_test;
 		delete binding.tests.verification.harness;
-		for (const kind of declaredTests().kinds) delete kind.dir;
 		assert.deepEqual(
 			outcome(() => validateProjectBinding(binding)),
 			{ value: undefined },
@@ -668,9 +673,9 @@ describe('declared tests and environment checks', () => {
 
 	const UNKNOWN_KEYS = [
 		['tests', (binding) => (binding.tests.burn_in_workflow = 'x'), 'tests.burn_in_workflow'],
-		['tests.unit', (binding) => (binding.tests.unit.extra = 'x'), 'tests.unit.extra'],
+		['a unit entry', (binding) => (environmentById(binding, 'web').tests[0].extra = 'x'), 'environments[web].tests[unit].extra'],
 		['tests.verification', (binding) => (binding.tests.verification.burn_in_web = 'x'), 'tests.verification.burn_in_web'],
-		['a tests.kinds item', (binding) => (binding.tests.kinds[0].bogus = 'x'), '.bogus'],
+		['a test kind entry', (binding) => (environmentById(binding, 'web').tests[1].bogus = 'x'), 'environments[web].tests[web-evidence].bogus'],
 		['the old tests.red', (binding) => (binding.tests.red = ['x']), 'tests.red'],
 		['the old tests.close', (binding) => (binding.tests.close = ['x']), 'tests.close'],
 		['an environments item', (binding) => (environmentById(binding, 'backend').bogus_key = 'x'), 'environments[backend].bogus_key'],
@@ -856,10 +861,19 @@ describe('conditional project lines', () => {
 		);
 	});
 
+	for (const [title, tests, expected] of [
+		['should keep a test_kinds line when an environment declares a test kind', [{ id: 'unit' }, { id: 'e2e' }], 'Run.'],
+		['should drop a test_kinds line when the environments declare only unit tests', [{ id: 'unit' }], ''],
+	]) {
+		test(title, () => {
+			assert.equal(render('{{project-if:test_kinds}} Run.', { environments: [{ id: 'api', tests }] }), expected);
+		});
+	}
+
 	test('should validate the eval fixture binding with only the storefront ui-evidence kind and no none under tests', () => {
 		const binding = loadProjectBinding(join(REPO_ROOT, 'agent-factory', 'evals', 'fixture'));
 		assert.deepEqual(
-			binding.tests.kinds.map(({ id, environment, skill, captures, in_session }) => ({ id, environment, skill, captures, in_session })),
+			testKinds(binding).map(({ id, environment, skill, captures, in_session }) => ({ id, environment, skill, captures, in_session })),
 			[{ id: 'ui-evidence', environment: 'storefront', skill: 'ui-evidence', captures: true, in_session: true }],
 		);
 		assert.equal(JSON.stringify(binding.tests).includes('"none"'), false);
@@ -867,7 +881,7 @@ describe('conditional project lines', () => {
 
 	test('should accept --retries=0 before the file and -g after it in the run of the eval fixture ui-evidence kind', () => {
 		const binding = loadProjectBinding(join(REPO_ROOT, 'agent-factory', 'evals', 'fixture'));
-		const template = binding.tests.kinds[0]?.run ?? '';
+		const template = testKinds(binding)[0]?.run_file ?? '';
 		const file = 'apps/storefront/src/pages/home/renderHomePage.evidence.test.ts';
 		const command = ['pnpm', 'exec', 'playwright', 'test', '--config', 'playwright.evidence.config.mjs'];
 		assert.deepEqual(matchTemplate(template, [...command, file])?.files, [file]);
@@ -1386,13 +1400,13 @@ describe('generated roles, instructions and rules', () => {
 describe('environment and test-command blocks', () => {
 	test('should give the Environment Config table of the regenerated orchestrator one row per binding environment, then the harness row, with each value of the binding', () => {
 		const binding = loadProjectBinding(REPO_ROOT);
-		const harnessRow = { ...harnessEnvironmentOf(binding), test_command: binding.tests.verification.harness };
+		const harnessRow = { ...harnessEnvironmentOf(binding), tests: [{ id: 'unit', run: binding.tests.verification.harness }] };
 		const expected = [...environmentsOf(binding), harnessRow].map((environment) => ({
 			id: environment.id,
 			docsPath: backticked(environment.docs.path),
 			readInFull: environment.docs.read_in_full.join(', '),
 			missingSkillParts: [],
-			testCommand: backticked(environment.test_command),
+			testCommand: unitTestOf(environment)?.run === undefined ? EMPTY_CELL : backticked(unitTestOf(environment).run),
 			paths: environment.paths.map(backticked).join(', '),
 		}));
 		for (const orchestrator of [CLAUDE_ORCHESTRATOR, CODEX_ORCHESTRATOR]) {
@@ -1405,7 +1419,7 @@ describe('environment and test-command blocks', () => {
 					.flatMap(({ topic, names }) => [topic, ...names])
 					.filter((part) => !cells[3].includes(part)),
 				testCommand: cells[4],
-				paths: cells[5],
+				paths: cells[6],
 			}));
 			assert.deepEqual(rows, expected, `${orchestrator} Environment Config does not follow the binding`);
 		}
@@ -1445,8 +1459,21 @@ describe('environment and test-command blocks', () => {
 		);
 	});
 
-	test('should give the test-command table of the regenerated CLAUDE.md and AGENTS.md one row per binding test command in the binding order', () => {
-		const expected = loadProjectBinding(REPO_ROOT).test_commands.map(({ label, command }) => [label, backticked(command)]);
+	test('should give the test-command table of the regenerated CLAUDE.md and AGENTS.md one row per distinct gate command with its environments', () => {
+		const binding = loadProjectBinding(REPO_ROOT);
+		const harness = binding.tests.verification.harness;
+		const gates = [
+			...binding.environments.map((environment) => ({ id: environment.id, commands: gateCommands(environment) })),
+			{ id: 'harness', commands: [harness, binding.ci.lint_files.replace('<file> <file> …', 'harness scripts')] },
+		];
+		const commands = [...new Set(gates.flatMap((gate) => gate.commands))];
+		const expected = commands.map((command) => [
+			gates
+				.filter((gate) => gate.commands.includes(command))
+				.map((gate) => gate.id)
+				.join(', '),
+			backticked(command),
+		]);
 		for (const output of ['CLAUDE.md', 'AGENTS.md']) {
 			assert.deepEqual(generatedRows(regenerated(output), TEST_COMMANDS_HEADING), expected, `${output} test commands do not follow the binding`);
 		}
@@ -1472,26 +1499,18 @@ describe('environment and test-command blocks', () => {
 		}
 	});
 
-	test('should render a package test-command row at its place in the binding order in CLAUDE.md and AGENTS.md', () => {
+	test('should render a gate command shared by two environments once in CLAUDE.md and AGENTS.md', () => {
 		const root = createRepoCopy();
 		editBindingAt(root, (binding) => {
-			binding.test_commands.splice(binding.test_commands.length - 1, 0, PACKAGE_ROW);
+			for (const id of ['web', 'shared']) environmentById(binding, id).checks = [PACKAGE_COMMAND];
 		});
-		const loaded = loadProjectBinding(root).test_commands;
-		const position = loaded.findIndex((row) => row.label === PACKAGE_ROW.label);
-		assert.ok(position > 0 && position < loaded.length - 1, `the loaded binding does not hold ${PACKAGE_ROW.label} between two rows`);
-		const previous = loaded[position - 1];
-		const next = loaded[position + 1];
 		const outputs = [
 			['CLAUDE.md', fileOf(buildClaudeManifest(root), 'CLAUDE.md')],
 			['AGENTS.md', fileOf(buildCodexManifest(root), 'AGENTS.md')],
 		];
 		for (const [label, text] of outputs) {
-			const lines = text.split('\n');
-			const added = testCommandLineIndex(lines, PACKAGE_ROW);
-			assert.ok(added >= 0, `${label} has no row for ${PACKAGE_ROW.label}`);
-			assert.equal(testCommandLineIndex(lines, previous), added - 1, `${label} does not place the row right after ${previous.label}`);
-			assert.equal(testCommandLineIndex(lines, next), added + 1, `${label} does not place the row right before ${next.label}`);
+			const rows = text.split('\n').filter((line) => line.includes(PACKAGE_COMMAND) && line.startsWith('|'));
+			assert.deepEqual(rows, [`| web, shared | \`${PACKAGE_COMMAND}\` |`], label);
 		}
 	});
 });
@@ -2129,16 +2148,16 @@ describe('Environment Config columns', () => {
 	test('should keep Skills as cell 4 and append the Paths, Domain design and Security lens columns', () => {
 		const header = tableCells(configRows(loadProjectBinding(REPO_ROOT))[0]);
 		assert.deepEqual(
-			[header.length, header[3], header[5], header[6], header[7]],
-			[8, 'Skills (by topic, loaded on demand)', 'Paths', 'Domain design (paths → skills)', 'Security lens'],
+			[header.length, header[3], header[6], header[7], header[8]],
+			[9, 'Skills (by topic, loaded on demand)', 'Paths', 'Domain design (paths → skills)', 'Security lens'],
 		);
 	});
 
-	test('should give every Environment Config row eight cells', () => {
+	test('should give every Environment Config row nine cells', () => {
 		assert.deepEqual(
 			configRows(loadProjectBinding(REPO_ROOT))
 				.map(tableCells)
-				.filter((cells) => cells.length !== 8),
+				.filter((cells) => cells.length !== 9),
 			[],
 		);
 	});
@@ -2153,9 +2172,9 @@ describe('Environment Config columns', () => {
 		assert.deepEqual(
 			{
 				skills: backend.skills.flatMap(({ topic, names }) => [topic, ...names]).filter((part) => !cells[3].includes(part)),
-				paths: cells[5],
-				domainDesign: cells[6],
-				securityLens: cells[7],
+				paths: cells[6],
+				domainDesign: cells[7],
+				securityLens: cells[8],
 			},
 			{
 				skills: [],
@@ -2168,7 +2187,7 @@ describe('Environment Config columns', () => {
 
 	test('should render an empty domain design and security lens cell for an environment without them', () => {
 		const cells = configRow(loadProjectBinding(REPO_ROOT), 'web');
-		assert.deepEqual([cells[6], cells[7]], [EMPTY_CELL, EMPTY_CELL]);
+		assert.deepEqual([cells[7], cells[8]], [EMPTY_CELL, EMPTY_CELL]);
 	});
 
 	test('should turn the security lens and domain design cells on when the binding turns them on', () => {
@@ -2178,7 +2197,7 @@ describe('Environment Config columns', () => {
 		web.domain_design_paths = ['apps/web/src/domain/**'];
 		web.domain_design_skills = ['web-forms'];
 		const cells = configRow(binding, 'web');
-		assert.deepEqual([cells[6], cells[7]], ['`apps/web/src/domain/**` → web-forms', 'yes']);
+		assert.deepEqual([cells[7], cells[8]], ['`apps/web/src/domain/**` → web-forms', 'yes']);
 	});
 
 	test('should render the harness row with the harness sources as its paths and no domain design or security lens', () => {
@@ -2186,11 +2205,11 @@ describe('Environment Config columns', () => {
 		assert.deepEqual(
 			{
 				sources: ['harness/', 'agent-factory/', '.agent-factory/', '.agents/skills/', '.claude/routines/'].filter(
-					(path) => !cells[5].split(', ').includes(`\`${path}\``),
+					(path) => !cells[6].split(', ').includes(`\`${path}\``),
 				),
-				paths: cells[5],
-				domainDesign: cells[6],
-				securityLens: cells[7],
+				paths: cells[6],
+				domainDesign: cells[7],
+				securityLens: cells[8],
 			},
 			{
 				sources: [],
@@ -2353,15 +2372,15 @@ describe('a project value changed once', () => {
 	test('should show a changed environment test command in every generated output that showed it, with no role or skill source edited', () => {
 		const root = createRepoCopy();
 		editBindingAt(root, (binding) => {
-			environmentById(binding, 'backend').test_command = 'zzrun backend-suite --original';
+			environmentById(binding, 'backend').tests[0].run = 'zzrun backend-suite --original';
 		});
 		const sourcesBefore = SOURCE_DIRS.flatMap((dir) => snapshotFiles(root, dir));
 		const regeneratedBefore = manifestTexts(buildManifest(root));
 		let previous = '';
 		editBindingAt(root, (binding) => {
 			const backend = environmentById(binding, 'backend');
-			previous = backend.test_command;
-			backend.test_command = CHANGED_BACKEND_TEST_COMMAND;
+			previous = backend.tests[0].run;
+			backend.tests[0].run = CHANGED_BACKEND_TEST_COMMAND;
 		});
 		const regeneratedAfter = manifestTexts(buildManifest(root));
 		const showing = outputsShowingCommand(regeneratedBefore, previous);
@@ -2389,7 +2408,7 @@ describe('binding change not regenerated', () => {
 		assert.deepEqual(checkManifest(root, buildManifest(root)), []);
 		const regeneratedBefore = manifestTexts(buildManifest(root));
 		editBindingAt(root, (binding) => {
-			environmentById(binding, 'web').test_command = 'pnpm --filter web test:zz-drift';
+			environmentById(binding, 'web').tests[0].run = 'pnpm --filter web test:zz-drift';
 		});
 		const regeneratedAfter = manifestTexts(buildManifest(root));
 		const altered = [...regeneratedAfter.keys()].filter((path) => regeneratedAfter.get(path) !== regeneratedBefore.get(path)).sort();
@@ -3140,7 +3159,7 @@ describe('migrateBindingText', () => {
 		const { text, changes } = migrate(binding, 'reports: {}\n');
 		const parsed = parseYaml(text);
 		assert.equal(parsed.tests.verification?.unit_file_run, undefined);
-		assert.equal(parsed.environments[0].file_command, '{{project:tests.unit.run_file}} file');
+		assert.equal(parsed.environments[0].file_command, 'new run file');
 		assert.ok(
 			changes.some((line) => line.startsWith('rewrote') && line.includes('file_command')),
 			JSON.stringify(changes),
@@ -3270,7 +3289,7 @@ describe('migrateBindingText', () => {
 	test('should mark a removed decide key as to decide with its hint', () => {
 		const binding = ['tests:', '  red: yarn red', ''].join('\n');
 		const { changes } = migrate(binding, 'reports: {}\n');
-		assert.ok(changes.includes("removed tests.red — to decide: declare the project's test runs in `tests.kinds`"), JSON.stringify(changes));
+		assert.ok(changes.includes("removed tests.red — to decide: declare the project's test runs in `environments[].tests`"), JSON.stringify(changes));
 	});
 
 	test('should not mark a removed key as to decide when its retirement needs no decision', () => {
@@ -3309,7 +3328,7 @@ describe('migrateBindingText', () => {
 			'    unit_file_run: node --test',
 			'environments:',
 			'  - id: web',
-			'    test_command: "run {{project:tests.verification.web_typecheck_lint}} now"',
+			'    test_filter: "run {{project:tests.verification.web_typecheck_lint}} now"',
 			'    file_command: "{{project:tests.verification.unit_file_run}} file"',
 			'',
 		].join('\n');
@@ -3326,13 +3345,13 @@ describe('migrateBindingText', () => {
 		test('should inline the value of a deleted key when another value references it', () => {
 			const { text } = migrate(OLD_BINDING, 'reports: {}\n');
 			const web = parseYaml(text).environments[0];
-			assert.equal(web.test_command, 'run pnpm typecheck now');
+			assert.equal(web.test_filter, 'run pnpm typecheck now');
 		});
 
 		test('should point a reference to the new key when the referenced key was renamed', () => {
 			const { text } = migrate(OLD_BINDING, 'reports: {}\n');
 			const web = parseYaml(text).environments[0];
-			assert.equal(web.file_command, '{{project:tests.unit.run_file}} file');
+			assert.equal(web.file_command, 'node --test file');
 		});
 
 		test('should leave no reference to a retired key when the binding is migrated', () => {
@@ -3355,7 +3374,7 @@ describe('migrateBindingText', () => {
 				changes.some((line) => line.startsWith('renamed') && line.includes('unit_file_run')),
 				JSON.stringify(changes),
 			);
-			const testCommandLine = changes.filter((line) => line.includes('test_command') && line.includes('web_typecheck_lint'));
+			const testCommandLine = changes.filter((line) => line.includes('test_filter') && line.includes('web_typecheck_lint'));
 			assert.equal(testCommandLine.length, 1, JSON.stringify(changes));
 			const fileCommandLine = changes.filter((line) => line.includes('file_command') && line.includes('unit_file_run'));
 			assert.equal(fileCommandLine.length, 1, JSON.stringify(changes));
@@ -3456,7 +3475,7 @@ describe('migrateBindingText', () => {
 			assert.equal(parseYaml(result.text).note, 'run {{project:tests.verification.web_typecheck_lint}}');
 			assert.ok(
 				result.changes.includes(
-					"removed tests.verification.web_typecheck_lint — to decide: declare the run in `tests.kinds` or the environment's `checks`",
+					"removed tests.verification.web_typecheck_lint — to decide: declare the run in the environment's `tests` or `checks`",
 				),
 				JSON.stringify(result.changes),
 			);
@@ -3466,7 +3485,7 @@ describe('migrateBindingText', () => {
 		test('should add no extra change line when the binding has no reference to a retired key', () => {
 			const binding = ['tests:', '  red: yarn red', 'other: x', 'note: "{{project:other}}"', ''].join('\n');
 			const { changes } = migrate(binding, 'other: x\n');
-			assert.deepEqual(changes, ["removed tests.red — to decide: declare the project's test runs in `tests.kinds`"]);
+			assert.deepEqual(changes, ["removed tests.red — to decide: declare the project's test runs in `environments[].tests`"]);
 		});
 	});
 
@@ -3693,15 +3712,9 @@ describe('default bindings', () => {
 		assert.equal(typeof reports?.templates?.doubt, 'string');
 	});
 
-	test('should hold reports and tests keys in defaults.yaml', () => {
+	test('should hold only reports keys in defaults.yaml', () => {
 		const defaults = parseYaml(readFileSync(DEFAULTS_FILE, 'utf8'));
-		assert.deepEqual(Object.keys(defaults).sort(), ['reports', 'tests']);
-	});
-
-	test('should default tests.unit.files and tests.kinds to empty lists in defaults.yaml', () => {
-		const defaults = parseYaml(readFileSync(DEFAULTS_FILE, 'utf8'));
-		assert.deepEqual(defaults.tests.unit.files, []);
-		assert.deepEqual(defaults.tests.kinds, []);
+		assert.deepEqual(Object.keys(defaults).sort(), ['reports']);
 	});
 
 	test('should pass the validation when the template is migrated with defaults.yaml', () => {
@@ -3721,14 +3734,14 @@ describe('migration always leaves a valid binding', () => {
 		'renamed environments[web].scoped_checks -> checks',
 		'renamed environments[shared].scoped_checks -> checks',
 		...['backend', 'web', 'shared'].map(
-			(id) => `removed environments[${id}].ui.evidence — to decide: declare UI-evidence runs as a \`tests.kinds\` entry with \`captures: true\``,
+			(id) => `removed environments[${id}].ui.evidence — to decide: declare UI-evidence runs in \`environments[].tests\` with \`captures: true\``,
 		),
-		"removed tests.red — to decide: declare the project's test runs in `tests.kinds`",
-		"removed tests.close — to decide: declare the project's test runs in `tests.kinds`",
-		"removed tests.verification.backend_unit — to decide: declare the run in `tests.kinds` or the environment's `checks`",
-		"removed tests.verification.web_unit — to decide: declare the run in `tests.kinds` or the environment's `checks`",
-		"removed tests.verification.shared — to decide: declare the run in `tests.kinds` or the environment's `checks`",
-		"removed tests.verification.web_typecheck_lint — to decide: declare the run in `tests.kinds` or the environment's `checks`",
+		"removed tests.red — to decide: declare the project's test runs in `environments[].tests`",
+		"removed tests.close — to decide: declare the project's test runs in `environments[].tests`",
+		"removed tests.verification.backend_unit — to decide: declare the run in the environment's `tests` or `checks`",
+		"removed tests.verification.web_unit — to decide: declare the run in the environment's `tests` or `checks`",
+		"removed tests.verification.shared — to decide: declare the run in the environment's `tests` or `checks`",
+		"removed tests.verification.web_typecheck_lint — to decide: declare the run in the environment's `tests` or `checks`",
 		'removed tests.verification.stub_search_roots',
 		'removed tests.verification.root_typecheck',
 		'removed tests.verification.package_filter_aliases',
@@ -3739,8 +3752,12 @@ describe('migration always leaves a valid binding', () => {
 		'renamed tests.verification.unit_file_run -> tests.unit.run_file',
 		'removed environments[backend].ui',
 		'removed environments[shared].ui',
-		'added tests.unit.files',
-		'added tests.kinds',
+		'moved tests.unit -> environments[].tests',
+		'removed environments[backend].test_command',
+		'removed environments[shared].test_command',
+		'removed environments[web].test_command (no gate ran it): pnpm --filter web test && pnpm ts-check && pnpm biome lint apps/web',
+		'removed test_commands "Unit tests" (no gate runs it): pnpm test',
+		'removed test_commands',
 		'added reports.sections.impacted_areas',
 		'added reports.templates.doubt',
 	];
@@ -3758,6 +3775,7 @@ describe('migration always leaves a valid binding', () => {
 				scoped_checks: [`pnpm --filter ${id} test`],
 			};
 			delete item.checks;
+			delete item.tests;
 			if (ui !== undefined) item.ui = ui;
 			return item;
 		};
@@ -3811,13 +3829,15 @@ describe('migration always leaves a valid binding', () => {
 
 	const TAGGED = taggedTemplates();
 
-	test('should pass the validation with the unit files and the kinds filled when a sample binding is migrated', () => {
+	test('should pass the validation with no test declared when a sample binding with no test globs is migrated', () => {
 		const { text, changes } = migrateBindingTextOf(sampleBindingText());
 		assert.doesNotThrow(() => parseProjectBinding(text), JSON.stringify(changes));
 		const binding = parseYaml(text);
-		assert.deepEqual(binding.tests.unit.files, []);
-		assert.equal(binding.tests.unit.run_file, 'pnpm vitest run <file>');
-		assert.deepEqual(binding.tests.kinds, []);
+		assert.equal(binding.tests.unit, undefined);
+		assert.deepEqual(
+			binding.environments.map((environment) => environment.tests),
+			[[], [], []],
+		);
 	});
 
 	test('should report exactly the retired-key changes and added harness.docs when the sample binding is migrated', () => {

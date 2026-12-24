@@ -6,6 +6,8 @@ import { addMissingDefaults, applyRetiredDefaults, markReportsToTranslate } from
 import { dropEmptyGraph, dropEmptyUi } from './migrate-empty-sections.ts';
 import { applyRetiredKeys } from './migrate-retired-keys.ts';
 import { migrateRoleKeys } from './migrate-roles.ts';
+import { convertTestDeclarations } from './migrate-tests.ts';
+import { rewriteProjectSources } from './rewrite-sources.ts';
 
 function addLintConfig(doc: Document, lintConfig: string[] | undefined, changes: string[]) {
 	if (lintConfig === undefined || !isMap(doc.get('ci')) || doc.hasIn(['ci', 'lint_config'])) return false;
@@ -42,19 +44,22 @@ export function migrateBindingText(bindingText: string, defaultsText: string, li
 	const changes: string[] = [];
 	if (doc.errors.length > 0) return { text: bindingText, changes };
 	let modified = removeRetired(doc, changes);
+	const conversion = convertTestDeclarations(doc, changes);
+	modified = conversion !== undefined || modified;
 	modified = migrateRoleKeys(doc, changes) || modified;
 	const defaults: Document = parseDocument(defaultsText);
 	if (doc.contents === null) doc.contents = new YAMLMap();
 	modified = addLintConfig(doc, lintConfig, changes) || modified;
 	modified = applyDefaults(doc, defaults, changes) || modified;
 	modified = addHarnessDocs(doc, changes) || modified;
-	return { text: modified ? doc.toString({ lineWidth: 0 }) : bindingText, changes };
+	return { text: modified ? doc.toString({ lineWidth: 0 }) : bindingText, changes, rewrite: conversion?.rewrite };
 }
 
 export function migrateProjectBinding(projectRoot: string, defaultsFile: string, lintConfig?: string[]) {
 	const file = path.join(projectRoot, PROJECT_BINDING_FILE);
 	const original = fs.readFileSync(file, 'utf8');
-	const { text, changes } = migrateBindingText(original, fs.readFileSync(defaultsFile, 'utf8'), lintConfig);
+	const { text, changes, rewrite } = migrateBindingText(original, fs.readFileSync(defaultsFile, 'utf8'), lintConfig);
 	if (text !== original) fs.writeFileSync(file, text);
+	if (rewrite !== undefined) rewriteProjectSources(projectRoot, rewrite, changes);
 	return changes;
 }

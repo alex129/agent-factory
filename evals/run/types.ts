@@ -1,3 +1,4 @@
+import type { EnvironmentTest } from '../../scripts/project-binding.ts';
 export type Kind = string;
 
 export interface Trap {
@@ -205,14 +206,13 @@ export interface Plan {
 export interface Environment {
 	id: string;
 	paths: string[];
-	test_command?: string;
+	checks?: string[];
+	tests?: EnvironmentTest[];
 	docs: { path: string; conventions: string };
 }
 
 export interface Binding {
 	environments: Environment[];
-	tests?: { unit?: { files?: string[] } };
-	test_commands?: { command: string }[];
 	conventions?: string[];
 }
 

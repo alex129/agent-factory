@@ -2,6 +2,7 @@ import { isPlainObject } from '../plain-object.ts';
 import { PROJECT_TOKEN } from './constants.ts';
 import { childOf, MissingProjectKeyError, resolveProjectKey } from './project-keys.ts';
 import { retiredKeyHint } from './retired-keys.ts';
+import { type TestedEnvironment, testKinds } from './test-declarations.ts';
 import { BINDING_SCHEMA } from './schema.ts';
 import type { Schema } from './schema-types.ts';
 import { indentBlock, leadingWhitespace } from './tokens.ts';
@@ -41,7 +42,11 @@ function unknownProjectKey({ file, tokenName }: Guard, dottedKey: string) {
 	return new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === undefined ? '' : ` (${hint})`}`);
 }
 
+const DERIVED_KEYS: Record<string, (binding: { environments: TestedEnvironment[] }) => unknown> = { test_kinds: testKinds };
+
 function projectKeyIsFilled(guard: Guard, dottedKey: string) {
+	const derived = DERIVED_KEYS[dottedKey];
+	if (derived !== undefined) return isNonEmpty(derived(guard.binding as { environments: TestedEnvironment[] }));
 	let value = guard.binding;
 	for (const segment of dottedKey.split('.')) {
 		const step = childOf(value, segment);

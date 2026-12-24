@@ -21,9 +21,7 @@ environments:
         - conventions.md
       conventions: conventions.md
     skills: []
-    test_command: npm test
-    checks:
-      - npm test
+    checks: []
     batch:
       green_batches: 1 fixed
       strategy: Contract → red → Implementation → close
@@ -33,20 +31,16 @@ environments:
     domain_design_paths: []
     domain_design_skills: []
     tests:
-      unit_projects: []
-
-test_commands:
-  - label: Unit tests
-    command: '{{project:environments.app.test_command}}'
+      - id: unit
+        files:
+          - "**/*.test.*"
+        run: npm test
+        run_file: npm test -- <file>
+        unit_projects: []
 
 tests:
-  unit:
-    files:
-      - '**/*.test.*'
-    run_file: npm test -- <file>
   support: []
   ui_evidence_dir: ui-evidence/
-  kinds: []
   verification:
     package_typecheck: npm test
     dist_packages: []
@@ -114,7 +108,7 @@ ci:
     lean: lean
   templates:
     local_hook_coverage: |-
-      - Unit tests ({{project:environments.app.test_command}}) — run in CI
+      - Unit tests (npm test) — run in CI
   base_branch: main
   main_branch: main
   pre_commit: none

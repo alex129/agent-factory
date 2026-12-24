@@ -1,3 +1,4 @@
+import { finalRunLine } from './final-run.ts';
 import { homedir } from 'node:os';
 import { METRICS, RUNS } from '../run-state/record.ts';
 import { template } from './blocks.ts';
@@ -132,7 +133,7 @@ export function writeResult(run: Run, { stop, end }: Ending) {
 		`- **Base**: ${baseBranch(run)}`,
 		`- **Push target**: ${branch}`,
 		`- Block verdict: ${verdictLabel(stop, end)}`,
-		...(run.finalRun ? [`Final run: ${run.finalRun}`] : []),
+		`Final run: ${finalRunLine(run)}`,
 		'## Commits',
 		run.afterApproval ? run.afterPanel.join('\n') || 'None' : 'None',
 	].join('\n\n');

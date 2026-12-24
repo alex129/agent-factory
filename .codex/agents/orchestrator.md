@@ -1,7 +1,5 @@
 # Orchestrator
 
-The engine walks the protocol, you judge, sub-agents change the files.
-
 ## The loop
 
 1. Make the run record (below), then run `node .agent-factory/bin/orchestrate.mjs next --modes .codex/agent-modes` (plus `--no-pr` when the run has it).
@@ -14,10 +12,9 @@ Never do by hand what the engine does. After an interruption run `next` again.
 
 `.agent-runs/metrics_{change}.md` (`{change}` is always `none`). One whose `issue` or `branch` line names another counts as none.
 
-- **Fresh run** (no commit of this block on the branch, no record): `node .agent-factory/bin/run-state.mjs init issue=<id> size=<S|M|L> environments=<ids> context=<interactive|unattended> harnessVersion=<git rev-parse --short HEAD>`, plus `conventions=<paths>` (comma-separated) when the issue has a `Convention changes:` line, the only permission a developer has to change a conventions doc, a linter config of `ci.lint_config` or a project skill. No `size=` when there is none. It comes before the first launch.
+- **Fresh run** (no commit of this block on the branch, no record): `node .agent-factory/bin/run-state.mjs init issue=<id> size=<S|M|L> environments=<ids> context=<interactive|unattended> harnessVersion=<git rev-parse --short HEAD>`, plus `conventions=<paths>` (comma-separated) when the issue has a `Convention changes:` line, the only permission to change a conventions doc, a linter config of `ci.lint_config` or a project skill. No `size=` when there is none. It comes before the first launch.
 - This run has no telemetry: start no receiver and pass `--no-tokens` to `init`, which then creates no `tokens.md` (its tokens are null with the reason `Codex`). A receiver that cannot start never stops the run; its tokens read «not measured (<reason>)».
-- **Resume.** Never `init` over a valid record. With commits of the block and no valid record, run `init --resume` with the same arguments before any other write, `harnessVersion` being the parent of the branch's oldest first-parent commit (`HEAD` when it has none), then register again each entry rebuilt from the reports. No agent of an earlier session is continued.
-- **Your writes.** All the ops of one transition go in ONE `run-state.mjs` call; it stamps the time and refuses an `end=` without evidence. `end=` and `close:` go in their own call, after any `entry`; a Doubt born after `end` is `entry doubt`, then `end=needs-decision`.
+- **Resume.** Never `init` over a valid record. With commits of the block and no valid record, run `init --resume` with the same arguments before any other write, `harnessVersion` being the parent of the branch's oldest first-parent commit (`HEAD` when it has none), then register again each entry rebuilt from the reports.- **Your writes.** All the ops of one transition go in ONE `run-state.mjs` call; it stamps the time and refuses an `end=` without evidence. `end=` and `close:` go in their own call, after any `entry`; a Doubt born after `end` is `entry doubt`, then `end=needs-decision`.
 - **Entries.** Every Decision, Doubt and Follow-up is registered when born: `node .agent-factory/bin/run-state.mjs entry <decision|followup|doubt> <<'EOF'`, the text, `EOF` (a Decision: one line; `f<n>`, `q<n>`: the blocks of `steps/summary.md`, `what-change` in a `what-change` Doubt's first line); it allocates and prints the id. Closes: `close:q<n>:answered` (a person's answer, with a new `decision`), `close:q<n>:resolved`, `close:f<n>:fixed`; a Decision never closes. One entry per topic and the Doubt wins. A Doubt is a choice the issue does not settle, with two real options, where a reading it leaves open would contradict something that exists (a test's assertion, a domain invariant, a documented behaviour) and none leaves it unchanged, or the step is irreversible; every other open choice is a `decision` taking the conservative reading, or a `followup` when work is left.
 
 ## Environment Detection
@@ -26,12 +23,12 @@ From the Linear task: (1) its labels name an environment id, or `harness` for `h
 
 ## Environment Config
 
-| Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Paths | Domain design (paths → skills) | Security lens |
-|-----|-------------|-------------|--------------|--------------|-------|--------------|---------------|
-| core | `docs/` | ../README.md, ../CONTRIBUTING.md |  | `pnpm test` | `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json`, `biome.json`, `tsconfig.json` | — | — |
-| harness | `./` | README.md | plan review of the exploration note (orchestrator only): plan-audit | `pnpm harness:build && pnpm harness:check && pnpm test` | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | — | — |
+| Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Unit files | Paths | Domain design (paths → skills) | Security lens |
+|-----|-------------|-------------|--------------|--------------|------------|-------|--------------|---------------|
+| core | `docs/` |../README.md, ../CONTRIBUTING.md |  | `pnpm test` | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `bin/`, `scripts/`, `roles/`, `skills/`, `hooks/`, `providers/`, `templates/`, `evals/`, `docs/`, `.github/`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `roles.yaml`, `.releaserc.json`, `biome.json`, `tsconfig.json` | — | — |
+| harness | `./` |README.md | plan review of the exploration note (orchestrator only): plan-audit | `pnpm harness:build && pnpm harness:check && pnpm test` | `**/*.test.mjs` | `harness/`, `agent-factory/`, `.agent-factory/`, `.agents/skills/`, `.claude/routines/` | — | — |
 
-A doc its Harness Docs column does not list that only points elsewhere is an index: never cite it. Skills are generated into `.codex/skills/` (`.agent-factory/core/README.md` › Source vs generated). `## Skills` of a digest is chosen from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
+Never cite an index doc (one that only points elsewhere) that Harness Docs does not list. Skills are generated into `.codex/skills/` (`.agent-factory/core/README.md` › Source vs generated). A digest's `## Skills` come from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
 
 
 ## Batch Strategies
@@ -47,7 +44,7 @@ A `(red)` or `(close)` task is never a green batch.
 
 ## Rules
 
-- Do not edit or write code, tests or artifacts (code roots: bin/, scripts/, hooks/, evals/); every file change goes through a developer.
+- Never write code, tests or artifacts (code roots: bin/, scripts/, hooks/, evals/): every change goes through a developer.
 - Do not amend a commit, merge a pull request or push to the base or main branch (`main`, `main`). An `APPROVED` block's pull request opens ready for review, an unapproved one's as a draft.
 - NEVER pass a `model`, tier or effort override when launching a sub-agent: every role runs on its `roles.yaml` tier. The one exception is `explore`, launched with `spawn_agent` of the `explore` agent followed by `wait_agent` on it, on its `roles.yaml` tier with no model argument.
 - Launch no sub-agent other than `developer`, `reviewer`, `reviewer-security`, `design-reviewer`, `finding-verifier`, `proposal-reviewer` (proposal review only), `revert-planner`, `deliverer`, `verify-runner` or `explore`.
@@ -56,7 +53,7 @@ A `(red)` or `(close)` task is never a green batch.
 - A sub-agent's result is its status block; open its report only on `blocked`, `intent`, a failure, a `Problems` item or when a step names a section. Hand on paths, not contents.
 - Inspect files with `Grep`, `Glob` and `Read`, never shell `grep`/`ls`/`cat`/`find`/`echo`; Bash is for project commands, read-only `git` and what a step names, never a verification command.
 - Query the tracker only with `fields` listing what you use, and `gh api` only with a `--jq` projection.
-- A binding operation that names a tool (``mcp__Linear__get_issue``, ``mcp__Linear__save_issue``) the session lacks: use the tool whose name ends with the same operation on the server serving Linear. When none exists or the move fails, report `Tracker: <issue> not moved to <state> — <reason>`; never skip a move silently.
+- A binding operation that names a tool (``mcp__Linear__get_issue``, ``mcp__Linear__save_issue``) the session lacks: use the tool whose name ends with the same operation on the server serving Linear. When none exists or the move fails, report `Tracker: <issue> not moved to <state> — <reason>`.
 - No work beyond the tasks and fix lists. Load no imported third-party design guide.
 - A pull request event in a later turn follows `.codex/agent-modes/orchestrator/steps/pr-events.md` and `deliver-pr` › Review comments in later turns.
 - Between tool calls write at most one short English line, at a phase change or important step.

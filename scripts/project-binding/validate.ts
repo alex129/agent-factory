@@ -1,6 +1,7 @@
 import { isPlainObject } from '../plain-object.ts';
 import { PROJECT_TOKEN } from './constants.ts';
 import { bindingError, childPath, itemPath } from './key-paths.ts';
+import { leftoverTestKeyProblems } from './leftover-test-keys.ts';
 import { retiredKeyHint } from './retired-keys.ts';
 import { BINDING_SCHEMA } from './schema.ts';
 import type { Schema, SchemaType } from './schema-types.ts';
@@ -62,6 +63,10 @@ function reportUnknownKeys(value: object, fields: Record<string, Schema>, keyPat
 
 function validateFields(value: Record<string, unknown>, fields: Record<string, Schema>, at: Position, problems: string[]) {
 	if (at.strict) reportUnknownKeys(value, fields, at.keyPath, problems);
+	validateDeclaredFields(value, fields, at, problems);
+}
+
+function validateDeclaredFields(value: Record<string, unknown>, fields: Record<string, Schema>, at: Position, problems: string[]) {
 	for (const [key, fieldSchema] of Object.entries(fields)) {
 		const fieldPath = childPath(at.keyPath, key);
 		if (key in value) validateAgainst(value[key], fieldSchema, { keyPath: fieldPath, strict: at.strict }, problems);
@@ -81,6 +86,13 @@ function validateItems(value: unknown, schema: Schema & { of: Schema }, at: Posi
 	(value as unknown[]).forEach((item, index) => {
 		validateAgainst(item, schema.of, { keyPath: itemPath(at.keyPath, item, index, schema.idKey), strict: at.strict }, problems);
 	});
+	if (schema.uniqueIds === true) reportRepeatedIds(value as unknown[], at.keyPath, problems);
+}
+
+function reportRepeatedIds(items: unknown[], keyPath: string, problems: string[]) {
+	const ids = items.flatMap((item) => (isPlainObject(item) ? [item.id] : []));
+	const repeated = new Set(ids.filter((id, index) => ids.indexOf(id) !== index));
+	for (const id of repeated) problems.push(bindingError(keyPath, `declares the id "${id}" twice`).message);
 }
 
 function validateAgainst(value: unknown, schema: Schema, at: Position, problems: string[]) {
@@ -90,7 +102,8 @@ function validateAgainst(value: unknown, schema: Schema, at: Position, problems:
 		return;
 	}
 	const inside = { keyPath: at.keyPath, strict: at.strict || schema.strict === true };
-	if (schema.fields !== undefined) validateFields(value as Record<string, unknown>, schema.fields, inside, problems);
+	const fields = schema.variant?.(value as Record<string, unknown>) ?? schema.fields;
+	if (fields !== undefined) validateFields(value as Record<string, unknown>, fields, inside, problems);
 	const { of } = schema;
 	if (of !== undefined) validateItems(value, { ...schema, of }, inside, problems);
 }
@@ -117,6 +130,7 @@ export function validateProjectBinding(binding: unknown): asserts binding is Pro
 	if (!isPlainObject(binding)) throw bindingError('the binding', 'must be a mapping');
 	const problems: string[] = [];
 	validateAgainst(binding, BINDING_SCHEMA, { keyPath: '', strict: false }, problems);
+	problems.push(...leftoverTestKeyProblems(binding));
 	const fixes: string[] = [];
 	if (lacksHarnessDocs(binding)) {
 		problems.push(bindingError('harness.docs', 'is missing, required when tests.verification.harness is set').message);
