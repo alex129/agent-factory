@@ -5,6 +5,10 @@ export function bindingError(keyPath: string, problem: string) {
 	return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
 }
 
+export function hintedProblem(problem: string, hint: string | undefined) {
+	return hint === undefined ? problem : `${problem} — ${hint}`;
+}
+
 export function childPath(parent: string, key: string) {
 	return parent === '' ? key : `${parent}.${key}`;
 }

@@ -116,6 +116,13 @@ describe('the environment tables of the declared tests', () => {
 		assert.equal(rowOf(renderEnvironmentChecksBlock(binding), 'Env', 'harness')['Unit files'], '`**/*.test.mjs`');
 	});
 
+	test('should give the harness row the unit file run of the first environment that has one', () => {
+		const binding = bindingOf([environment('jobs'), environment('api', { tests: [unit('api')] })], { harness: 'verify-harness' });
+		binding.harness = { docs: { path: 'core/', read_in_full: [] } };
+
+		assert.equal(rowOf(renderEnvironmentChecksBlock(binding), 'Env', 'harness')['Unit file run'], '`one-api <file>`');
+	});
+
 	test('should list each kind but unit with its environment, run_file and UI mark', () => {
 		const block = renderTestKindsBlock(declared());
 		const rows = rowsOf(block);

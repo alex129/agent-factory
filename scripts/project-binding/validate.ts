@@ -1,6 +1,6 @@
 import { isPlainObject } from '../plain-object.ts';
 import { PROJECT_TOKEN } from './constants.ts';
-import { bindingError, childPath, itemPath } from './key-paths.ts';
+import { bindingError, childPath, hintedProblem, itemPath } from './key-paths.ts';
 import { leftoverTestKeyProblems } from './leftover-test-keys.ts';
 import { retiredKeyHint } from './retired-keys.ts';
 import { BINDING_SCHEMA } from './schema.ts';
@@ -41,10 +41,6 @@ function valueProblem(value: unknown, schema: Schema) {
 	if (!hasType(value, schema.type)) return `must be ${TYPE_NAMES[schema.type]}`;
 	if (schema.nonEmpty === true && String(value).trim() === '') return 'must not be empty';
 	return undefined;
-}
-
-function hintedProblem(problem: string, hint: string | undefined) {
-	return hint === undefined ? problem : `${problem} — ${hint}`;
 }
 
 function genericPath(keyPath: string) {

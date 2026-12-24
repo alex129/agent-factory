@@ -4,6 +4,8 @@ import {
 	HARNESS_ENVIRONMENT_PATHS,
 	type ProjectBinding,
 	type ProjectEnvironment,
+	UNIT_TEST_ID,
+	unitTestOf,
 } from '../project-binding.ts';
 
 export type TableEnvironment = Pick<
@@ -41,6 +43,7 @@ export function environmentsWithHarness(binding: ProjectBinding): TableEnvironme
 	if (harness === undefined || harnessEnvironment === undefined) return binding.environments;
 	const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, 'harness scripts');
 	const checks = binding.ci.lint_files === 'none' ? [harness] : [harness, lint];
-	const tests = [{ id: 'unit', files: HARNESS_UNIT_FILES, run: harness, run_file: '' }];
+	const runFile = binding.environments.map(unitTestOf).find((unit) => unit !== undefined)?.run_file ?? '';
+	const tests = [{ id: UNIT_TEST_ID, files: HARNESS_UNIT_FILES, run: harness, run_file: runFile }];
 	return [...binding.environments, { ...harnessEnvironment, tests, checks }];
 }

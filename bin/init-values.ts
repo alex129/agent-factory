@@ -1,4 +1,5 @@
 import { type Document, isNode } from 'yaml';
+import { UNIT_TEST_ID } from '../scripts/project-binding.ts';
 import { type Detected, deriveTelemetry } from './project-values.ts';
 
 const TRACKERS: Record<string, { name: string; connector: string }> = {
@@ -81,7 +82,7 @@ function trackerValues(answers: InitAnswers, current: { issue_prefix?: string })
 
 function setUnitRunFile(doc: Document, runFile: string) {
 	const tests = currentValue(doc, ['environments', 0, 'tests']);
-	const index = Array.isArray(tests) ? tests.findIndex((test) => test?.id === 'unit') : -1;
+	const index = Array.isArray(tests) ? tests.findIndex((test) => test?.id === UNIT_TEST_ID) : -1;
 	if (index >= 0) setValue(doc, ['environments', 0, 'tests', index, 'run_file'], runFile);
 }
 

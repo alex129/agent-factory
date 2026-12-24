@@ -191,6 +191,36 @@ describe('an old test key left in a binding', () => {
 		});
 	}
 
+	for (const directive of ['project-if', 'project-unless']) {
+		test(`should fail naming the unit entry when {{${directive}:environments.api.tests.unit_projects}} stays in a source`, () => {
+			const line = `{{${directive}:environments.api.tests.unit_projects}} text`;
+
+			const message = failureOf(() => renderProjectBlocks(line, current(), {}, 'harness/rules/api.md'));
+
+			assert.ok(message.includes('harness/rules/api.md'), message);
+			assert.ok(message.includes('environments.api.tests.unit_projects'), message);
+			assert.match(message.slice(message.indexOf('}}')), /`unit_projects` of the `unit` entry/);
+		});
+	}
+
+	test('should print no undefined when the old tests mapping holds a key with no hint', () => {
+		const binding = current();
+		binding.environments[0].tests = { coverage_floor: 80 };
+
+		const message = failureOf(() => parse(binding));
+
+		assert.match(message, /environments\[api\]\.tests\.coverage_floor is not a known key/);
+		assert.doesNotMatch(message, /undefined/);
+	});
+
+	test('should keep a stacked guarded line only when both keys are filled', () => {
+		const render = (line) => renderProjectBlocks(line, current(), {}, 'harness/rules/api.md');
+
+		assert.equal(render('{{project-if:product.name}} {{project-if:code_roots}} kept'), 'kept');
+		assert.equal(render('{{project-if:test_kinds}} {{project-if:product.name}} dropped'), '');
+		assert.equal(render('{{project-if:product.name}} {{project-if:test_kinds}} dropped'), '');
+	});
+
 	test('should map the id segment under environments and tests.kinds to its hint', () => {
 		assert.match(String(retiredKeyHint('environments.api.test_command')), /unit.*run/);
 		assert.match(String(retiredKeyHint('tests.kinds.e2e.run')), /run_file/);
@@ -520,6 +550,79 @@ describe('the conversion of an old binding', () => {
 
 		assert.deepEqual(second.changes, []);
 		assert.equal(second.text, first.text);
+	});
+
+	test('should leave a token of an undeclared kind as it is and rewrite every other source', () => {
+		const root = mkdtempSync(join(tmpdir(), 'convert-'));
+		roots.push(root);
+		const guarded = '{{project-if:tests.kinds.e2e.run}} Run {{project:tests.kinds.e2e.run}}';
+		const files = {
+			'harness/project.yaml': stringifyYaml(oldBinding()),
+			'harness/rules/api.md': `${guarded}\n`,
+			'harness/slots/extra.md': 'Run {{project:environments.api.test_command}}.\n',
+		};
+		for (const [file, text] of Object.entries(files)) {
+			mkdirSync(dirname(join(root, file)), { recursive: true });
+			writeFileSync(join(root, file), text);
+		}
+
+		migrateProjectBinding(root, DEFAULTS_FILE);
+
+		assert.equal(readFileSync(join(root, 'harness/rules/api.md'), 'utf8'), `${guarded}\n`);
+		assert.equal(readFileSync(join(root, 'harness/slots/extra.md'), 'utf8'), 'Run {{project:environments.api.tests.unit.run}}.\n');
+	});
+
+	test('should keep the unit tests of an environment whose path is the root', () => {
+		const binding = oldBinding({
+			environments: [oldEnvironment('api', { paths: ['.'] })],
+			tests: { unit: { files: ['src/**/*.test.ts'], run_file: 'run <file>' } },
+		});
+
+		const { converted } = convert(binding);
+
+		assert.deepEqual(testOf(converted, 'api', 'unit')?.files, ['src/**/*.test.ts']);
+		assert.equal(testOf(converted, 'api', 'unit')?.run, 'pnpm test');
+	});
+
+	test('should write the value of a test command shared through a YAML alias', () => {
+		const binding = oldBinding();
+		for (const entry of binding.environments) {
+			entry.test_command = 'SHARED';
+			entry.checks = ['SHARED'];
+		}
+		binding.test_commands = [];
+		const text = stringifyYaml(binding)
+			.replace('test_command: SHARED', 'test_command: &t pnpm test')
+			.replaceAll('test_command: SHARED', 'test_command: *t')
+			.replaceAll('- SHARED', '- *t');
+
+		const migrated = migrateBindingText(text, DEFAULTS).text;
+		const converted = parseYaml(migrated);
+
+		assert.equal(testOf(converted, 'api', 'unit')?.run, 'pnpm test');
+		assert.equal(testOf(converted, 'web', 'unit')?.run, 'pnpm test');
+		assert.doesNotThrow(() => parseProjectBinding(migrated));
+	});
+
+	test('should repoint a shared kind id to the environment it resolved to before', () => {
+		const binding = oldBinding({
+			tests: { kinds: [oldKind({ run: 'A <file>' }), oldKind({ environment: 'api', run: 'B <file>' })] },
+			note: '{{project:tests.kinds.e2e.run}}',
+		});
+
+		const { converted } = convert(binding);
+
+		assert.equal(converted.note, '{{project:environments.web.tests.e2e.run_file}}');
+	});
+
+	test('should print the unit glob and the run_file it drops and claim no move', () => {
+		const binding = oldBinding({ tests: { unit: { files: ['tools/**/*.test.ts'], run_file: 'x <file>' } } });
+
+		const { changes } = convert(binding);
+
+		assert.ok(printed(changes, 'removed', 'tools/**/*.test.ts'), JSON.stringify(changes));
+		assert.ok(printed(changes, 'removed', 'run_file', 'x <file>'), JSON.stringify(changes));
+		assert.ok(!changes.some((change) => change.startsWith('moved tests.unit')), JSON.stringify(changes));
 	});
 
 	test('should add no old key back to a converted binding from the defaults', () => {

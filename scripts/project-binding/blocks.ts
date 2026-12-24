@@ -51,7 +51,8 @@ function projectKeyIsFilled(guard: Guard, dottedKey: string) {
 	for (const segment of dottedKey.split('.')) {
 		const step = childOf(value, segment);
 		if (!step.found) {
-			if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split('.'))) throw unknownProjectKey(guard, dottedKey);
+			const retired = retiredKeyHint(dottedKey) !== undefined;
+			if (retired || !schemaAllowsPath(BINDING_SCHEMA, dottedKey.split('.'))) throw unknownProjectKey(guard, dottedKey);
 			return false;
 		}
 		value = step.child;
@@ -59,7 +60,9 @@ function projectKeyIsFilled(guard: Guard, dottedKey: string) {
 	return value !== 'none' && isNonEmpty(value);
 }
 
-function conditionalLine(line: string, binding: unknown, file: string) {
+type ConditionalLine = { kept: boolean; indent: string; rest: string };
+
+function guardedLine(line: string, binding: unknown, file: string): ConditionalLine | null {
 	const conditional = line.match(PROJECT_IF_LINE);
 	if (conditional !== null) {
 		const [, indent, dottedKey, rest] = conditional;
@@ -71,6 +74,13 @@ function conditionalLine(line: string, binding: unknown, file: string) {
 		return { kept: !projectKeyIsFilled({ binding, file, tokenName: 'project-unless' }, dottedKey), indent, rest };
 	}
 	return null;
+}
+
+function conditionalLine(line: string, binding: unknown, file: string): ConditionalLine | null {
+	const outer = guardedLine(line, binding, file);
+	if (outer === null || !outer.kept) return outer;
+	const inner = conditionalLine(outer.rest, binding, file);
+	return inner === null ? outer : { ...inner, indent: outer.indent };
 }
 
 export function renderProjectBlocks<T>(text: string, binding: T, blockRenderers: BlockRenderers<T>, file: string) {

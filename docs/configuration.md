@@ -156,7 +156,7 @@ These are not type-checked (except `reports.templates.doubt`, which is required 
 |---|---|
 | `{{project:<dotted.key>}}` | The value: a scalar, or a list of scalars joined with `, `; a segment after a list of entries with an `id` selects the entry (`environments.web.paths`). A value of `none` fails the build naming the file and the key: guard the line with `{{project-if:<dotted.key>}}` |
 | `{{project-block:<name>}}` on its own line | A generated block (`environment-config`, `batch-strategies`, `test-commands`, `test-kinds`, …) |
-| `{{project-if:<dotted.key>}} <text>` | Keeps `<text>` only when the key exists and is not empty; the string `none` counts as empty. `test_kinds` is filled when an environment declares a test kind |
+| `{{project-if:<dotted.key>}} <text>` | Keeps `<text>` only when the key exists and is not empty; the string `none` counts as empty. `test_kinds` is filled when an environment declares a test kind. Guards may be stacked at the start of a line; the line is kept only when every one holds |
 | `{{project-unless:<dotted.key>}} <text>` | Keeps `<text>` only when the key is missing or empty; the string `none` counts as empty |
 | `{{project-slot:<name>}}` | The content of `harness/slots/<name>.md`, or nothing |
 
@@ -173,6 +173,7 @@ These are not type-checked (except `reports.templates.doubt`, which is required 
 - each kind moves under its environment, with `run` renamed to `run_file`;
 - references to the old keys are repointed, or replaced by their value when there is no single new place, in the binding, `harness/instructions.md`, `harness/rules/` and `harness/slots/`. A key inside `{{project-if:…}}` or `{{project-unless:…}}` is not rewritten: the build fails naming the file, the key and its replacement;
 - a `test_commands` command that no gate runs, and any other key of the old `environments[].tests` mapping, is removed and printed;
+- a unit glob that matches no environment and, when no environment gets a `unit` entry, the old `run_file` are removed and printed;
 - with a kind whose environment is not declared, a kind called `unit` or a reference that does not resolve, the old keys stay and the validation names each problem.
 
 ## Minimal shape

@@ -2330,8 +2330,8 @@ describe('next: the final run line of the result file', () => {
 		const result = okNext(run);
 
 		assert.match(before, UNAFFECTED);
-		assert.deepEqual(launchNamesOf(result), ['deliver-r2']);
-		assert.doesNotMatch(read(run.root, RESULT_FILE), SKIPPED);
+		assert.deepEqual(launchNamesOf(result), ['deliver-r2', 'final1']);
+		assert.match(read(run.root, RESULT_FILE), /^Final run: running — \.agent-runs\/verify_none_final1\.md$/m);
 	});
 
 	test('should keep the skipped final run in the result file when the delivery is done with no answer', () => {

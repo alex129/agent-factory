@@ -454,6 +454,14 @@ describe('projectTermsOf with a root environment', () => {
 });
 
 describe('findGenericTextProblems', () => {
+	test('should report the words when a role text names two test kinds as every project has them', () => {
+		const problems = genericTextProblemsOf({
+			'agent-factory/roles/verifier.md': '# Verifier\n\nRun the integration/e2e files.\n',
+		});
+
+		assert.deepEqual(problems, ['agent-factory/roles/verifier.md:3: names test kind term "integration/e2e"']);
+	});
+
 	test('should report the role source line when a role body names the issue prefix', () => {
 		const problems = genericTextProblemsOf({
 			'agent-factory/roles/verifier.md': '# Verifier\n\nClose the issue ORB-12 after the run.\n',

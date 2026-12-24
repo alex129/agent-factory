@@ -1,10 +1,10 @@
 import { isPlainObject } from '../plain-object.ts';
-import { bindingError, childPath, itemPath } from './key-paths.ts';
+import { bindingError, childPath, hintedProblem, itemPath } from './key-paths.ts';
 import { retiredKeyHint } from './retired-keys.ts';
 import { UNIT_TEST_ID } from './test-declarations.ts';
 
 function unknownKey(keyPath: string, hintKey: string) {
-	return bindingError(keyPath, `is not a known key — ${retiredKeyHint(hintKey)}`).message;
+	return bindingError(keyPath, hintedProblem('is not a known key', retiredKeyHint(hintKey))).message;
 }
 
 function environmentRecords(binding: Record<string, unknown>) {

@@ -45,7 +45,7 @@ The orchestrator launches you in this mode after the review, in one message with
 
 {{project-block:test-kinds}}
 
-Never the `test:*integration*` scripts (they chain a typecheck) or a directory run or an unscoped suite.
+Never a package script that runs a whole test kind (it may chain other checks) or a directory run or an unscoped suite.
 {{project-if:tests.verification.dist_build}} Never `{{project:tests.verification.dist_build}}` either.
 
 A shell call is limited to 600000 ms: one call per suite, and a suite that does not fit is split by files, one call per group. A suite whose stack fails to start is `not run` with the reason only when the environment failed independently of the block (the Docker daemon not answering, an image pull or Testcontainers runtime not starting, with no file of the block in the error); a start failure whose output names code the block created or modified (a `next build` error, a crash on the app's start, a global setup failing on a changed module) is a FAIL. Keep the tail of that output in the report so the two can be told apart. The report lists each suite's files and result; a suite with no files is omitted.
