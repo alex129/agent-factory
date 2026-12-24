@@ -8594,7 +8594,7 @@ function buildSettings({ neutral, repoRoot, claude, binding }) {
 import path10 from "node:path";
 var REVIEW_PANEL_ROLES = ["reviewer", "reviewer-security", "design-reviewer", "finding-verifier"];
 var AGENT_ROLES = ["orchestrator", "developer", ...REVIEW_PANEL_ROLES, "proposal-reviewer", "revert-planner", "deliverer", "verify-runner"];
-var PROCESS_SKILLS = ["task", "deliver-pr", "code-review-pr", "plan-audit", "explore", "create-issue", "setup"];
+var PROCESS_SKILLS = ["task", "deliver-pr", "code-review-pr", "plan-audit", "explore", "create-issue", "setup", "explore-implement"];
 function coreTextDirectories(rolesDir, skillsDir, join = path10.join) {
   return [rolesDir, ...PROCESS_SKILLS.map((name) => join(skillsDir, name))];
 }

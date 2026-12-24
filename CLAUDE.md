@@ -41,6 +41,7 @@ One lane for all work: `/explore` writes the exploration note (`.agent-runs/expl
 | Command | Action |
 |---------|--------|
 | `/explore <topic>` | Explore an idea and plan it in an issue |
+| `/explore-implement <idea \| epic id> [--no-pr]` | The same, then implement the issue or every subtask of the epic, with one confirmation |
 
 ## Context reads
 
