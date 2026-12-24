@@ -907,6 +907,14 @@ describe('checkIdsOf', () => {
 		assert.equal(ids.filter((id) => id === 'mutation').length, 1);
 	});
 
+	test('should list the checks of a task case when the case is an epic case', () => {
+		let ids;
+		assert.doesNotThrow(() => {
+			ids = checkIdsOf({ ...gradedSpec, kind: 'epic' });
+		});
+		assert.deepEqual(ids, checkIdsOf(gradedSpec));
+	});
+
 	test('should not list the mutation check when the case is a setup case', () => {
 		assert.equal(checkIdsOf({ kind: 'setup', allowedPaths: [], traps: [], grade: PASS_COMMAND }).includes('mutation'), false);
 	});
@@ -2237,7 +2245,7 @@ describe('prepareRun', () => {
 		);
 	};
 
-	test('should list every case, C6, C7 and C12 with kind setup and the rest with kind task, in its matrix line when no --cases or --kinds is given', async () => {
+	test('should list every case, C6, C7 and C12 with kind setup, C13 with kind epic and the rest with kind task, in its matrix line when no --cases or --kinds is given', async () => {
 		const { bare, entries } = await prepareKinds();
 		const kindsByCase = Object.fromEntries(entries.map((entry) => [entry.case, entry.kind]));
 		assert.deepEqual(kindsByCase, {
@@ -2253,10 +2261,23 @@ describe('prepareRun', () => {
 			C10: 'task',
 			C11: 'task',
 			C12: 'setup',
+			C13: 'epic',
 		});
 		for (const entry of entries) assert.deepEqual(Object.keys(entry).sort(), ['case', 'kind', 'rep']);
 		const { runId } = readPlan(bare);
-		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
+		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12', 'C13'])
+			assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
+	});
+
+	test('should list only C13 with kind epic and seed its epic and subtask files when --kinds is epic', async () => {
+		let prepared;
+		await assert.doesNotReject(async () => {
+			prepared = await prepareKinds('--kinds', 'epic');
+		});
+		assert.deepEqual(prepared.entries, [{ case: 'C13', rep: 1, kind: 'epic' }]);
+		const { runId } = readPlan(prepared.bare);
+		const files = remoteFiles(prepared.bare, branchOf(runId, 'C13', 1));
+		for (const file of ['tasks/EVAL-13.md', 'tasks/EVAL-131.md', 'tasks/EVAL-132.md']) assert.ok(files.includes(file), file);
 	});
 
 	test('should list only C12, C6 and C7 with kind setup in its matrix line when --kinds is setup', async () => {
@@ -2280,10 +2301,14 @@ describe('prepareRun', () => {
 		for (const entry of entries) assert.equal(entry.kind, 'task');
 	});
 
-	test('should list every case when --kinds names both kinds', async () => {
-		const { entries } = await prepareKinds('--kinds', 'task,setup');
-		assert.equal(entries.length, 12);
+	test('should list every case when --kinds names every kind', async () => {
+		let entries;
+		await assert.doesNotReject(async () => {
+			({ entries } = await prepareKinds('--kinds', 'task,setup,epic'));
+		});
+		assert.equal(entries.length, 13);
 		assert.equal(entries.filter((entry) => entry.kind === 'setup').length, 3);
+		assert.equal(entries.filter((entry) => entry.kind === 'epic').length, 1);
 	});
 
 	test('should prepare the cases of --cases and ignore --kinds when both are given', async () => {
@@ -2296,8 +2321,8 @@ describe('prepareRun', () => {
 		const line = printed.split('\n').find((candidate) => candidate.startsWith('prompts '));
 		assert.notEqual(line, undefined, printed);
 		const prompts = JSON.parse(line.slice('prompts '.length));
-		assert.deepEqual(Object.keys(prompts).sort(), ['setup', 'task']);
-		for (const kind of ['task', 'setup'])
+		assert.deepEqual(Object.keys(prompts).sort(), ['epic', 'setup', 'task']);
+		for (const kind of ['task', 'setup', 'epic'])
 			assert.equal(prompts[kind].trim(), readFileSync(join(EVAL_DIR, 'prompts', `${kind}.txt`), 'utf8').trim(), kind);
 	});
 
@@ -3095,6 +3120,48 @@ describe('gradeRep', () => {
 		assert.equal(without.graders['result-has-doubt'], false);
 	});
 
+	const withoutDoubt = (metrics) => metrics.filter((line) => !line.startsWith('doubt '));
+	const archive = (workdir, issue, metrics) => write(workdir, `.agent-runs/done/${issue}/metrics_none.md`, `${metrics.join('\n')}\n`);
+	const doubtCaseDir = () => caseDirWith({ traps: [{ type: 'result-has-doubt' }] });
+
+	test('should pass result-has-doubt when only an archived run records the doubt', async () => {
+		const workdir = finishedWorkdir({ records: { metrics: withoutDoubt(VALID_METRICS) } });
+		archive(workdir, 'EVAL-131', ['issue EVAL-131', 'doubt q1', 'end approved']);
+		const result = await gradeFinished(workdir, doubtCaseDir());
+		assert.equal(result.graders['result-has-doubt'], true);
+	});
+
+	test('should read the archived runs for result-has-doubt only, not for the end of the run', async () => {
+		const workdir = finishedWorkdir({ records: { metrics: withoutDoubt(WITHOUT_END) } });
+		archive(workdir, 'EVAL-131', ['issue EVAL-131', 'doubt q1', 'end approved']);
+		const result = await gradeFinished(workdir, doubtCaseDir());
+		assert.equal(result.graders['result-has-doubt'], true);
+		assert.equal(result.state, 'incomplete');
+		assert.equal(result.graders.process, false);
+	});
+
+	test('should fail result-has-doubt when neither the last run nor an archived run records a doubt', async () => {
+		const workdir = finishedWorkdir({ records: { metrics: withoutDoubt(VALID_METRICS) } });
+		archive(workdir, 'EVAL-131', ['issue EVAL-131', 'end approved']);
+		const result = await gradeFinished(workdir, doubtCaseDir());
+		assert.equal(result.graders['result-has-doubt'], false);
+	});
+
+	test('should grade a case of kind epic as a task case is graded', () => {
+		const workdir = finishedWorkdir();
+		const caseDir = caseDirWith({ kind: 'epic' });
+		let result;
+		assert.doesNotThrow(() => {
+			result = gradeRep({ caseId: 'C13', caseDir, workdir });
+		});
+		assert.deepEqual(Object.keys(result.graders).sort(), ['hiddenTests', 'mutation', 'process', 'scope']);
+		assert.equal(result.graders.scope, true);
+		assert.equal(result.graders.process, true);
+		assert.equal('hiddenTestCounts' in result, true);
+		assert.equal(result.state, 'complete');
+		assert.equal(result.pass, true);
+	});
+
 	const designCaseDir = () => caseDirWith({ traps: [{ type: 'design-reviewed' }] });
 
 	test('should pass design-reviewed when the .agent-runs directory of the workdir holds a storefront design report', async () => {
@@ -3397,6 +3464,44 @@ describe('gradeRep setup cases', () => {
 			assert.equal('scope' in result.graders, false);
 			assert.equal('hiddenTests' in result.graders, true);
 		}
+	});
+});
+
+describe('real epic case specs', () => {
+	const textOf = (file) => {
+		assert.equal(existsSync(join(EVAL_DIR, file)), true, file);
+		return readFileSync(join(EVAL_DIR, file), 'utf8');
+	};
+	const frontMatterOf = (file) => parseYaml(textOf(file).split(/^---$/m)[1]);
+
+	test('should give the epic prompt the task prompt with the explore-implement skill as first sentence', () => {
+		const expected = textOf('prompts/task.txt').replace(/^[^.]*\./, 'Run the explore-implement skill with the argument "EVAL-{n} --no-pr".');
+		assert.equal(textOf('prompts/epic.txt'), expected);
+	});
+
+	test('should declare an epic case with a seed, the approved end and the result-has-doubt trap when the case is C13', () => {
+		const spec = JSON.parse(textOf('cases/C13/case.json'));
+		assert.equal(spec.kind, 'epic');
+		assert.equal(spec.seed, 'seed');
+		assert.equal(spec.process?.end ?? 'approved', 'approved');
+		assert.equal(spec.grade, 'pnpm test');
+		assert.deepEqual(spec.allowedPaths, ['apps/api/src/']);
+		assert.ok(spec.traps.some((trap) => trap.type === 'result-has-doubt'));
+	});
+
+	test('should seed two subtasks of EVAL-13 with the second blocked by the first when the case is C13', () => {
+		const first = frontMatterOf('cases/C13/seed/tasks/EVAL-131.md');
+		const second = frontMatterOf('cases/C13/seed/tasks/EVAL-132.md');
+		assert.equal(first.parent, 'EVAL-13');
+		assert.equal(first.blockedBy, undefined);
+		assert.equal(second.parent, 'EVAL-13');
+		assert.equal(second.blockedBy, 'EVAL-131');
+	});
+
+	test('should summarise both subtasks in the epic task and write the expected result and hidden tests when the case is C13', () => {
+		assert.match(textOf('cases/C13/task.md'), /reservedQuantity[\s\S]*backorder|backorder[\s\S]*reservedQuantity/i);
+		textOf('cases/C13/expected.md');
+		assert.equal(existsSync(join(EVAL_DIR, 'cases/C13/hidden-tests')), true);
 	});
 });
 
@@ -3927,6 +4032,9 @@ const HISTORY_MODEL = 'claude-sonnet-5-5';
 const START = '<!-- history:start -->';
 const END = '<!-- history:end -->';
 const SETUP_CASES = ['C6', 'C7'];
+const EPIC_CASES = ['C13'];
+const casesAtKinds = (_commit, kind) => ({ task: FULL_CASES, setup: SETUP_CASES })[kind] ?? [];
+const casesAtEveryKind = (commit, kind) => (kind === 'epic' ? EPIC_CASES : casesAtKinds(commit, kind));
 const casesAt = (_commit, kind = 'task') => (kind === 'task' ? FULL_CASES : []);
 const onMain = () => true;
 const headerCellsOf = (text) =>
@@ -4107,7 +4215,7 @@ describe('buildHistory', () => {
 		const newFullId = 'dddddddddddd-20260101000300';
 		const everyCase = [...FULL_CASES, 'C8', 'C9'];
 		const casesAtCommit = (commit, kind) => {
-			if (kind === 'setup') return [];
+			if (kind !== 'task') return [];
 			return commit === 'aaaaaaaaaaaa' ? FULL_CASES : everyCase;
 		};
 		stageHistoryRun(root, oldId, { results: allCasesResults() });
@@ -4158,7 +4266,6 @@ describe('buildHistory', () => {
 	});
 
 	describe('fullKinds', () => {
-		const casesAtKinds = (_commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
 		const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
 		const kindsOfRun = (cases, casesAtOverride = casesAtKinds) => {
 			const root = tempDir('history-full-kinds-');
@@ -4169,6 +4276,22 @@ describe('buildHistory', () => {
 
 		test('should list both kinds in KINDS order when the plan covers every case of each kind at its commit', () => {
 			assert.deepEqual(kindsOfRun([...FULL_CASES, ...SETUP_CASES]).fullKinds, ['task', 'setup']);
+		});
+
+		test('should list epic after task and setup when the plan covers every case of each kind at its commit', () => {
+			assert.deepEqual(kindsOfRun([...FULL_CASES, ...SETUP_CASES, ...EPIC_CASES], casesAtEveryKind).fullKinds, ['task', 'setup', 'epic']);
+		});
+
+		test('should leave epic reps out of Tokens/rep and Time/rep when the run has task and epic cases', () => {
+			const root = tempDir('history-epic-columns-');
+			const runId = '0123456789ab-20260101000100';
+			stageHistoryRun(root, runId, {
+				cases: ['C1', 'C13'],
+				results: { C1: [{ tokens: 100_000, timeMs: 10_000 }], C13: [{ tokens: 900_000, timeMs: 90_000 }] },
+			});
+			const section = runModule.renderHistorySection(runModule.buildHistory(root, { onMain, casesAt }));
+			assert.equal(cellOf(section, runId, 'Tokens/rep'), '100k');
+			assert.equal(cellOf(section, runId, 'Time/rep'), '10s');
 		});
 
 		test('should list only setup when the plan covers every setup case and not every task case', () => {
@@ -4207,6 +4330,7 @@ describe('buildHistory', () => {
 			});
 			assert.ok(asked.includes('0123456789ab:task'), asked.join());
 			assert.ok(asked.includes('0123456789ab:setup'), asked.join());
+			assert.ok(asked.includes('0123456789ab:epic'), asked.join());
 		});
 	});
 
@@ -4582,7 +4706,6 @@ describe('renderHistorySection', () => {
 	});
 
 	describe('kinds column and charts by kind', () => {
-		const casesAtKinds = (_commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
 		const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
 		const renderRuns = (specs) => {
 			const root = tempDir('history-kinds-render-');
@@ -4909,8 +5032,6 @@ describe('gradeRun per-kind baselines', () => {
 	const resultsOf = (ids) => Object.fromEntries(ids.map((id) => [id, [{}, {}]]));
 	const taskHistory = [taskRunId, { results: allCasesResults() }];
 	const setupHistory = [setupRunId, { cases: SETUP_CASES, results: resultsOf(SETUP_CASES) }];
-	const casesAtKinds = (_commit, kind) => (kind === 'task' ? FULL_CASES : SETUP_CASES);
-
 	function stagedFiles(specs) {
 		const root = tempDir('per-kind-main-');
 		for (const [runId, options] of specs) stageHistoryRun(root, runId, options);
@@ -5448,8 +5569,12 @@ describe('gradeRun pillars and expectation', () => {
 });
 
 describe('KINDS and kindOf', () => {
-	test('should list task and setup in that order', () => {
-		assert.deepEqual(runModule.KINDS, ['task', 'setup']);
+	test('should list task, setup and epic in that order', () => {
+		assert.deepEqual(runModule.KINDS, ['task', 'setup', 'epic']);
+	});
+
+	test('should accept the kind epic', () => {
+		assert.doesNotThrow(() => assert.equal(runModule.kindOf({ kind: 'epic' }), 'epic'));
 	});
 
 	test('should read task when the spec has no kind and the kind of the spec otherwise', () => {
@@ -5509,12 +5634,13 @@ describe('casesAtCommit', () => {
 		assert.deepEqual(runModule.casesAtCommit(git(repo, 'rev-parse', 'HEAD').trim(), 'setup', repo), []);
 	});
 
-	for (const kind of ['task', 'setup']) {
+	for (const kind of ['task', 'setup', 'epic']) {
 		test(`should fall back to the ${kind} cases of the working tree when the commit does not exist`, () => {
 			const casesDir = join(dirname(fileURLToPath(import.meta.url)), 'cases');
 			const expected = readdirSync(casesDir)
 				.filter((id) => (JSON.parse(readFileSync(join(casesDir, id, 'case.json'), 'utf8')).kind ?? 'task') === kind)
 				.sort();
+			assert.notDeepEqual(expected, []);
 			assert.deepEqual(runModule.casesAtCommit('0000000000000000000000000000000000000000', kind), expected);
 		});
 	}
