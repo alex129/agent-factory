@@ -1,4 +1,4 @@
-import { EMPTY_CELL } from '../../scripts/run-metrics-tokens.mjs';
+import { EMPTY_CELL } from '../../scripts/run-metrics-tokens.ts';
 import { judgeChecks } from './checks.ts';
 import { checksCell, failedChecksCell, formatDuration, formatTokens, ratioText } from './format.ts';
 import type { Aggregate, CaseDiff, Comparison, HiddenTestCounts } from './types.ts';

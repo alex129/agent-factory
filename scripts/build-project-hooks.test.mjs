@@ -10,9 +10,9 @@ import {
 	harnessEnvironmentOf,
 	renderCodexRoleAppendices,
 	renderEnvironmentChecksBlock,
-} from './build.mjs';
+} from './build/index.ts';
 import { createProject, disposeFixtureProjects } from './fixture-project.mjs';
-import { loadProjectBinding, parseProjectBinding } from './project-binding.mjs';
+import { loadProjectBinding, parseProjectBinding } from './project-binding.ts';
 
 after(disposeFixtureProjects);
 

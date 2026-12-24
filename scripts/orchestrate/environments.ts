@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { HARNESS_ENVIRONMENT_ID, HARNESS_ENVIRONMENT_PATHS } from '../project-binding.mjs';
+import { HARNESS_ENVIRONMENT_ID, HARNESS_ENVIRONMENT_PATHS } from '../project-binding.ts';
 import { RUNS } from '../run-state/record.ts';
 import type { Binding, Environment, Run } from './types.ts';
 

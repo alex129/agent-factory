@@ -10,9 +10,9 @@ import {
 	renderCodexAgentsAppendix,
 	renderCodexRoleAppendices,
 	renderEnvironmentChecksBlock,
-} from './build.mjs';
+} from './build/index.ts';
 import { createProject, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
-import { loadProjectBinding, optionalBindingKeys, validateProjectBinding } from './project-binding.mjs';
+import { loadProjectBinding, optionalBindingKeys, validateProjectBinding } from './project-binding.ts';
 
 after(disposeFixtureProjects);
 

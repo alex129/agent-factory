@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cancel, confirm, isCancel, select, text } from '@clack/prompts';
 import { parseDocument } from 'yaml';
-import { migrateBindingText, PROJECT_BINDING_FILE, parseProjectBinding } from '../scripts/project-binding.mjs';
+import { migrateBindingText, PROJECT_BINDING_FILE, parseProjectBinding } from '../scripts/project-binding.ts';
 import {
 	DEFAULT_LANGUAGE,
 	DEFAULT_LANGUAGE_NAME,

@@ -1,4 +1,4 @@
-import { bucketCost, bucketTotal, PHASES, priceOf } from '../../scripts/run-metrics-tokens.mjs';
+import { bucketCost, bucketTotal, PHASES, priceOf } from '../../scripts/run-metrics-tokens.ts';
 import { formatDuration, formatTokens } from './format.ts';
 import { median } from './numbers.ts';
 import { sumRoleModels } from './role-models.ts';

@@ -1874,7 +1874,7 @@ describe('prepareWorkdir', () => {
 
 	test('should extract the generic harness sources and scripts when the commit holds them', () => {
 		const { workdir } = prepare();
-		for (const file of ['agent-factory/roles.yaml', 'agent-factory/scripts/build.mjs', 'agent-factory/skills/task/SKILL.md']) {
+		for (const file of ['agent-factory/roles.yaml', 'agent-factory/scripts/build.ts', 'agent-factory/skills/task/SKILL.md']) {
 			assert.equal(existsSync(join(workdir, file)), true, file);
 		}
 	});

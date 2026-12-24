@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { LogLevel } from 'esbuild';
-import { INSTALLED_CORE_DIR } from '../scripts/build.mjs';
+import { INSTALLED_CORE_DIR } from '../scripts/build/index.ts';
 
 export const CORE_ENTRIES = ['roles', 'providers', 'skills', 'scripts', 'templates', 'roles.yaml', 'defaults.yaml'];
 const CORE_README = 'README.md';

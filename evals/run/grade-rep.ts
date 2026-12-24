@@ -1,6 +1,6 @@
 import { cpSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { loadProjectBinding, resolveBindingReferences } from '../../scripts/project-binding.mjs';
+import { loadProjectBinding, resolveBindingReferences } from '../../scripts/project-binding.ts';
 import { changedFilesIn, WITHOUT_OUTSIDE_CHANGES } from './diff.ts';
 import { readIfExists, readJsonFile } from './files.ts';
 import { git } from './git.ts';

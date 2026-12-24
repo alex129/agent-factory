@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { portFrom, RECEIVER_PORT_VARIABLE } from '../scripts/otel-receiver-address.mjs';
+import { portFrom, RECEIVER_PORT_VARIABLE } from '../scripts/otel-receiver-address.ts';
 import { isEntry, readInput } from './lib/hook-entry.ts';
 import { lenientPayload } from './lib/payload.ts';
 import { projectRoot } from './lib/project-root.ts';
@@ -9,7 +9,7 @@ import { receiverAnswers } from './lib/receiver-health.ts';
 
 const RECEIVER_SCRIPTS = [
 	['.agent-factory', 'bin', 'otel-receiver.mjs'],
-	['agent-factory', 'scripts', 'otel-receiver.mjs'],
+	['agent-factory', 'scripts', 'otel-receiver.ts'],
 ];
 
 async function startReceiver() {

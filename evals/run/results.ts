@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { estimateCost, parseRunMetrics, RunMetricsError } from '../../scripts/run-metrics.mjs';
+import { estimateCost } from '../../scripts/run-metrics/aggregate.ts';
+import { parseRunMetrics, RunMetricsError } from '../../scripts/run-metrics/parse-comment.ts';
 import { aggregateCase } from './aggregate.ts';
 import { caseSpec } from './cases.ts';
 import { readJsonFile } from './files.ts';
@@ -23,7 +24,7 @@ export function storedReps(resultsDir: string, caseId: string, { reps, model }: 
 
 function readBlock(file: string) {
 	try {
-		return parseRunMetrics(readFileSync(file, 'utf8'));
+		return parseRunMetrics(readFileSync(file, 'utf8')) as MetricsBlock | null;
 	} catch (error) {
 		if (error instanceof RunMetricsError) return null;
 		throw error;

@@ -4,14 +4,14 @@ import path from 'node:path';
 import type { BuildOptions, LogLevel } from 'esbuild';
 
 const ENTRY_POINTS = [
-	'build.mjs',
-	'check.mjs',
-	'context/ctx.mjs',
-	'run-metrics.mjs',
+	'build.ts',
+	'check.ts',
+	'context/ctx.ts',
+	'run-metrics.ts',
 	'watch-run.ts',
 	'review-consolidate.ts',
-	'otel-receiver.mjs',
-	'diff-size.mjs',
+	'otel-receiver.ts',
+	'diff-size.ts',
 	'run-state.ts',
 	'orchestrate.ts',
 ];

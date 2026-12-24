@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { parseProjectBinding } from '../../scripts/project-binding.mjs';
+import { parseProjectBinding } from '../../scripts/project-binding.ts';
 import { WITHOUT_OUTSIDE_CHANGES } from './diff.ts';
 import { git } from './git.ts';
 import { taskIdOf } from './spec.ts';

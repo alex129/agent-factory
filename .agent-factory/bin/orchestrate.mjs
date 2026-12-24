@@ -49,10 +49,10 @@ var require_identity = __commonJS({
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
     var isAlias = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
-    var isMap2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
+    var isMap9 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
-    var isScalar2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
-    var isSeq2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
+    var isScalar6 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
+    var isSeq5 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
@@ -62,7 +62,7 @@ var require_identity = __commonJS({
         }
       return false;
     }
-    function isNode(node) {
+    function isNode2(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
           case ALIAS:
@@ -73,7 +73,7 @@ var require_identity = __commonJS({
         }
       return false;
     }
-    var hasAnchor = (node) => (isScalar2(node) || isCollection(node)) && !!node.anchor;
+    var hasAnchor = (node) => (isScalar6(node) || isCollection(node)) && !!node.anchor;
     exports.ALIAS = ALIAS;
     exports.DOC = DOC;
     exports.MAP = MAP;
@@ -85,11 +85,11 @@ var require_identity = __commonJS({
     exports.isAlias = isAlias;
     exports.isCollection = isCollection;
     exports.isDocument = isDocument;
-    exports.isMap = isMap2;
-    exports.isNode = isNode;
+    exports.isMap = isMap9;
+    exports.isNode = isNode2;
     exports.isPair = isPair;
-    exports.isScalar = isScalar2;
-    exports.isSeq = isSeq2;
+    exports.isScalar = isScalar6;
+    exports.isSeq = isSeq5;
   }
 });
 
@@ -4197,9 +4197,9 @@ var require_resolve_flow_collection = __commonJS({
     var blockMsg = "Block collections are not allowed within flow collections";
     var isBlock = (token) => token && (token.type === "block-map" || token.type === "block-seq");
     function resolveFlowCollection({ composeNode, composeEmptyNode }, ctx, fc, onError, tag) {
-      const isMap2 = fc.start.source === "{";
-      const fcName = isMap2 ? "flow map" : "flow sequence";
-      const NodeClass = tag?.nodeClass ?? (isMap2 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
+      const isMap9 = fc.start.source === "{";
+      const fcName = isMap9 ? "flow map" : "flow sequence";
+      const NodeClass = tag?.nodeClass ?? (isMap9 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
       const coll = new NodeClass(ctx.schema);
       coll.flow = true;
       const atRoot = ctx.atRoot;
@@ -4235,7 +4235,7 @@ var require_resolve_flow_collection = __commonJS({
             offset = props.end;
             continue;
           }
-          if (!isMap2 && ctx.options.strict && utilContainsNewline.containsNewline(key))
+          if (!isMap9 && ctx.options.strict && utilContainsNewline.containsNewline(key))
             onError(
               key,
               // checked by containsNewline()
@@ -4275,7 +4275,7 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap2 && !sep2 && !props.found) {
+        if (!isMap9 && !sep2 && !props.found) {
           const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep2, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
@@ -4298,7 +4298,7 @@ var require_resolve_flow_collection = __commonJS({
             startOnNewline: false
           });
           if (valueProps.found) {
-            if (!isMap2 && !props.found && ctx.options.strict) {
+            if (!isMap9 && !props.found && ctx.options.strict) {
               if (sep2)
                 for (const st of sep2) {
                   if (st === valueProps.found)
@@ -4330,7 +4330,7 @@ var require_resolve_flow_collection = __commonJS({
           const pair = new Pair.Pair(keyNode, valueNode);
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
-          if (isMap2) {
+          if (isMap9) {
             const map = coll;
             if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
               onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
@@ -4346,7 +4346,7 @@ var require_resolve_flow_collection = __commonJS({
           offset = valueNode ? valueNode.range[2] : valueProps.end;
         }
       }
-      const expectedEnd = isMap2 ? "}" : "]";
+      const expectedEnd = isMap9 ? "}" : "]";
       const [ce, ...ee] = fc.end;
       let cePos = offset;
       if (ce?.source === expectedEnd)
@@ -5633,7 +5633,7 @@ var require_cst = __commonJS({
     var FLOW_END = "";
     var SCALAR = "";
     var isCollection = (token) => !!token && "items" in token;
-    var isScalar2 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
+    var isScalar6 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
     function prettyToken(token) {
       switch (token) {
         case BOM:
@@ -5717,7 +5717,7 @@ var require_cst = __commonJS({
     exports.FLOW_END = FLOW_END;
     exports.SCALAR = SCALAR;
     exports.isCollection = isCollection;
-    exports.isScalar = isScalar2;
+    exports.isScalar = isScalar6;
     exports.prettyToken = prettyToken;
     exports.tokenType = tokenType;
   }
@@ -7247,7 +7247,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument2(source, options2 = {}) {
+    function parseDocument3(source, options2 = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options2);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options2);
@@ -7273,7 +7273,7 @@ var require_public_api = __commonJS({
       } else if (options2 === void 0 && reviver && typeof reviver === "object") {
         options2 = reviver;
       }
-      const doc = parseDocument2(src, options2);
+      const doc = parseDocument3(src, options2);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7309,7 +7309,7 @@ var require_public_api = __commonJS({
     }
     exports.parse = parse;
     exports.parseAllDocuments = parseAllDocuments;
-    exports.parseDocument = parseDocument2;
+    exports.parseDocument = parseDocument3;
     exports.stringify = stringify;
   }
 });
@@ -7480,23 +7480,106 @@ import { resolve as resolve2 } from "node:path";
 // scripts/orchestrate/environments.ts
 import { posix } from "node:path";
 
-// scripts/project-binding.mjs
-var import_yaml = __toESM(require_dist(), 1);
-import fs from "node:fs";
-import path from "node:path";
-
-// scripts/binding-text-reader.mjs
+// scripts/binding-text-reader.ts
 var PROJECT_BINDING_FILE = "harness/project.yaml";
 
-// scripts/project-binding.mjs
+// scripts/plain-object.ts
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// scripts/project-binding/constants.ts
 var HARNESS_ENVIRONMENT_ID = "harness";
 var HARNESS_ENVIRONMENT_PATHS = ["harness/", "agent-factory/", ".agent-factory/", ".agents/skills/", ".claude/routines/"];
-var TOML_BREAKING_SEQUENCE = "'''";
 var PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
+
+// scripts/project-binding/project-keys.ts
 var LIST_SEPARATOR = ", ";
-var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
-var LITERAL_TELEMETRY_FIELDS = ["receiver_id", "events_log"];
-var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
+var MissingProjectKeyError = class extends Error {
+  key;
+  constructor(key) {
+    super(`unknown project key "${key}"`);
+    this.key = key;
+  }
+};
+function isScalar(value) {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+function isEntryList(value) {
+  return Array.isArray(value) && value.every((item) => isPlainObject(item) && typeof item.id === "string");
+}
+function childOf(value, segment) {
+  if (isPlainObject(value) && segment in value) return { found: true, child: value[segment] };
+  if (isEntryList(value)) {
+    const entry2 = value.find((item) => item.id === segment);
+    if (entry2 !== void 0) return { found: true, child: entry2 };
+  }
+  return { found: false };
+}
+function resolveProjectKey(binding, dottedKey) {
+  let value = binding;
+  for (const segment of dottedKey.split(".")) {
+    const step = childOf(value, segment);
+    if (!step.found) throw new MissingProjectKeyError(dottedKey);
+    value = step.child;
+  }
+  if (isScalar(value)) return String(value);
+  if (Array.isArray(value) && value.every(isScalar)) return value.map(String).join(LIST_SEPARATOR);
+  throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
+}
+
+// scripts/project-binding/retired-keys.ts
+var RETIRED_KEYS = [
+  { key: "environments[].scoped_checks", renamedTo: "checks" },
+  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`", decide: true },
+  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
+  { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
+  { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
+  { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
+  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
+  { key: "graph.unpack", renamedTo: "graph.setup" },
+  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
+];
+var RETIRED_DEFAULTS = [
+  {
+    key: "reports.texts.review_approved",
+    previous: ["Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel."]
+  },
+  {
+    key: "reports.templates.follow_up",
+    previous: [
+      [
+        "### N. <short title> (<report and finding, or file:line and evidence>)",
+        "What: 1\u20132 lines and a concrete example.",
+        "Why not here: <the hard signal that applies>.",
+        "Options (best first):",
+        "  a) <option> \u2014 Recommended. Size <S/M/L>.",
+        "  b) <option>. Size <\u2026>.",
+        'Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.'
+      ].join("\n")
+    ]
+  },
+  {
+    key: "reports.templates.rollback",
+    previous: ["**Level: none** \u2014 the fixture has no migrations\n\nRollback procedure: revert the commit."]
+  }
+];
+var UNKNOWN_KEY_HINTS = Object.fromEntries(
+  RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
+);
+function retiredKeyHint(key) {
+  return UNKNOWN_KEY_HINTS[key];
+}
+
+// scripts/project-binding/schema-types.ts
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
 var BOOLEAN = { type: "boolean" };
@@ -7515,6 +7598,8 @@ function strictShape(fields) {
 function optional(schema) {
   return { ...schema, optional: true };
 }
+
+// scripts/project-binding/environment-schema.ts
 var ENVIRONMENT_SCHEMA = strictShape({
   id: STRING,
   label: STRING,
@@ -7562,6 +7647,20 @@ var TESTS_SCHEMA = strictShape({
   kinds: listOf(TEST_KIND_SCHEMA, "id"),
   verification: VERIFICATION_SCHEMA
 });
+
+// scripts/project-binding/key-paths.ts
+function bindingError(keyPath, problem) {
+  return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
+}
+function childPath(parent, key) {
+  return parent === "" ? key : `${parent}.${key}`;
+}
+function itemPath(parent, item, index, idKey) {
+  const id = idKey !== void 0 && isPlainObject(item) && typeof item[idKey] === "string" ? item[idKey] : String(index);
+  return `${parent}[${id}]`;
+}
+
+// scripts/project-binding/schema.ts
 var MIGRATIONS_SCHEMA = shape({
   tool: STRING,
   folder: STRING,
@@ -7622,52 +7721,17 @@ var BINDING_SCHEMA = shape({
   reports: shape({ templates: shape({ doubt: STRING }) }),
   telemetry: shape({ receiver_id: STRING, events_log: STRING })
 });
-var RETIRED_KEYS = [
-  { key: "environments[].scoped_checks", renamedTo: "checks" },
-  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`", decide: true },
-  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
-  { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
-  { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
-  { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
-  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
-  { key: "graph.unpack", renamedTo: "graph.setup" },
-  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
-];
-var RETIRED_DEFAULTS = [
-  {
-    key: "reports.texts.review_approved",
-    previous: ["Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel."]
-  },
-  {
-    key: "reports.templates.follow_up",
-    previous: [
-      [
-        "### N. <short title> (<report and finding, or file:line and evidence>)",
-        "What: 1\u20132 lines and a concrete example.",
-        "Why not here: <the hard signal that applies>.",
-        "Options (best first):",
-        "  a) <option> \u2014 Recommended. Size <S/M/L>.",
-        "  b) <option>. Size <\u2026>.",
-        'Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.'
-      ].join("\n")
-    ]
-  },
-  {
-    key: "reports.templates.rollback",
-    previous: ["**Level: none** \u2014 the fixture has no migrations\n\nRollback procedure: revert the commit."]
-  }
-];
-var UNKNOWN_KEY_HINTS = Object.fromEntries(
-  RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
-);
+
+// scripts/project-binding/declared-hooks.ts
+var import_yaml = __toESM(require_dist(), 1);
+
+// scripts/project-binding/load.ts
+var import_yaml2 = __toESM(require_dist(), 1);
+import fs from "node:fs";
+import path from "node:path";
+
+// scripts/project-binding/validate.ts
+var TOML_BREAKING_SEQUENCE = "'''";
 var MISSING_KEY_HINTS = {
   "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
   "reports.templates.doubt": "add reports.templates.doubt; see the template project.yaml"
@@ -7682,92 +7746,84 @@ var TYPE_NAMES = {
   map: "a mapping",
   "rule-app-rank": "false or a non-negative integer (the rule-app rank)"
 };
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function hasType(value, type) {
   if (type === "list") return Array.isArray(value);
   if (type === "object" || type === "map") return isPlainObject(value);
   if (type === "number") return typeof value === "number" && Number.isFinite(value);
-  if (type === "rule-app-rank") return value === false || Number.isInteger(value) && value >= 0;
+  if (type === "rule-app-rank") return value === false || typeof value === "number" && Number.isInteger(value) && value >= 0;
   return typeof value === type;
 }
-function bindingError(keyPath, problem) {
-  return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
+function valueProblem(value, schema) {
+  if (!hasType(value, schema.type)) return `must be ${TYPE_NAMES[schema.type]}`;
+  if (schema.nonEmpty === true && String(value).trim() === "") return "must not be empty";
+  return void 0;
 }
-function childPath(parent, key) {
-  return parent === "" ? key : `${parent}.${key}`;
+function hintedProblem(problem, hint) {
+  return hint === void 0 ? problem : `${problem} \u2014 ${hint}`;
 }
-function itemPath(parent, item, index, idKey) {
-  const id = idKey !== void 0 && isPlainObject(item) && typeof item[idKey] === "string" ? item[idKey] : String(index);
-  return `${parent}[${id}]`;
+function genericPath(keyPath) {
+  return keyPath.replace(/\[[^\]]*\]/g, "[]");
 }
-function unknownKeyProblem(keyPath) {
-  const hint = UNKNOWN_KEY_HINTS[keyPath.replace(/\[[^\]]*\]/g, "[]")];
-  return hint === void 0 ? "is not a known key" : `is not a known key \u2014 ${hint}`;
-}
-function missingKeyProblem(keyPath) {
-  const hint = MISSING_KEY_HINTS[keyPath.replace(/\[[^\]]*\]/g, "[]")];
-  return hint === void 0 ? "is missing" : `is missing \u2014 ${hint}`;
-}
-function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
-  if (!hasType(value, schema.type)) {
-    problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
-    return;
+function reportUnknownKeys(value, fields, keyPath, problems) {
+  const unknownKeys = Object.keys(value).filter((key) => !Object.hasOwn(fields, key)).sort();
+  for (const key of unknownKeys) {
+    const unknownPath = childPath(keyPath, key);
+    problems.push(bindingError(unknownPath, hintedProblem("is not a known key", retiredKeyHint(genericPath(unknownPath)))).message);
   }
-  if (schema.nonEmpty === true && value.trim() === "") {
-    problems.push(bindingError(keyPath, "must not be empty").message);
-    return;
-  }
-  const strict = inheritedStrict || schema.strict === true;
-  if (schema.fields !== void 0) {
-    if (strict) {
-      const unknownKeys = Object.keys(value).filter((key) => !Object.hasOwn(schema.fields, key)).sort();
-      for (const key of unknownKeys) {
-        const unknownPath = childPath(keyPath, key);
-        problems.push(bindingError(unknownPath, unknownKeyProblem(unknownPath)).message);
-      }
-    }
-    for (const [key, fieldSchema] of Object.entries(schema.fields)) {
-      const fieldPath = childPath(keyPath, key);
-      if (!(key in value)) {
-        if (fieldSchema.optional !== true) problems.push(bindingError(fieldPath, missingKeyProblem(fieldPath)).message);
-        continue;
-      }
-      validateAgainst(value[key], fieldSchema, fieldPath, problems, strict);
+}
+function validateFields(value, fields, at, problems) {
+  if (at.strict) reportUnknownKeys(value, fields, at.keyPath, problems);
+  for (const [key, fieldSchema] of Object.entries(fields)) {
+    const fieldPath = childPath(at.keyPath, key);
+    if (key in value) validateAgainst(value[key], fieldSchema, { keyPath: fieldPath, strict: at.strict }, problems);
+    else if (fieldSchema.optional !== true) {
+      problems.push(bindingError(fieldPath, hintedProblem("is missing", MISSING_KEY_HINTS[genericPath(fieldPath)])).message);
     }
   }
-  if (schema.of !== void 0 && schema.type === "map") {
-    for (const [key, item] of Object.entries(value)) validateAgainst(item, schema.of, childPath(keyPath, key), problems, strict);
-  } else if (schema.of !== void 0) {
-    value.forEach((item, index) => {
-      validateAgainst(item, schema.of, itemPath(keyPath, item, index, schema.idKey), problems, strict);
-    });
+}
+function validateItems(value, schema, at, problems) {
+  if (schema.type === "map") {
+    for (const [key, item] of Object.entries(value)) {
+      validateAgainst(item, schema.of, { keyPath: childPath(at.keyPath, key), strict: at.strict }, problems);
+    }
+    return;
   }
+  value.forEach((item, index) => {
+    validateAgainst(item, schema.of, { keyPath: itemPath(at.keyPath, item, index, schema.idKey), strict: at.strict }, problems);
+  });
+}
+function validateAgainst(value, schema, at, problems) {
+  const problem = valueProblem(value, schema);
+  if (problem !== void 0) {
+    problems.push(bindingError(at.keyPath, problem).message);
+    return;
+  }
+  const inside = { keyPath: at.keyPath, strict: at.strict || schema.strict === true };
+  if (schema.fields !== void 0) validateFields(value, schema.fields, inside, problems);
+  const { of } = schema;
+  if (of !== void 0) validateItems(value, { ...schema, of }, inside, problems);
+}
+function childEntries(value, keyPath) {
+  if (Array.isArray(value)) return value.map((item, index) => [item, itemPath(keyPath, item, index, "id")]);
+  if (isPlainObject(value)) return Object.entries(value).map(([key, child]) => [child, childPath(keyPath, key)]);
+  return [];
 }
 function assertNoTomlBreakingValue(value, keyPath) {
-  if (typeof value === "string") {
-    if (value.includes(TOML_BREAKING_SEQUENCE)) {
-      throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
-    }
-    return;
+  if (typeof value === "string" && value.includes(TOML_BREAKING_SEQUENCE)) {
+    throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
   }
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => {
-      assertNoTomlBreakingValue(item, itemPath(keyPath, item, index, "id"));
-    });
-    return;
-  }
-  if (isPlainObject(value)) {
-    for (const [key, child] of Object.entries(value)) assertNoTomlBreakingValue(child, childPath(keyPath, key));
-  }
+  for (const [child, path2] of childEntries(value, keyPath)) assertNoTomlBreakingValue(child, path2);
+}
+function lacksHarnessDocs(binding) {
+  const partial = binding;
+  return partial.tests?.verification?.harness !== void 0 && partial.harness === void 0;
 }
 function validateProjectBinding(binding) {
   if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
   const problems = [];
-  validateAgainst(binding, BINDING_SCHEMA, "", problems);
+  validateAgainst(binding, BINDING_SCHEMA, { keyPath: "", strict: false }, problems);
   const fixes = [];
-  if (binding.tests?.verification?.harness !== void 0 && binding.harness === void 0) {
+  if (lacksHarnessDocs(binding)) {
     problems.push(bindingError("harness.docs", "is missing, required when tests.verification.harness is set").message);
     fixes.push(HARNESS_DOCS_FIX);
   }
@@ -7781,49 +7837,66 @@ function validateProjectBinding(binding) {
 function holdsReference(value) {
   return typeof value === "string" && new RegExp(PROJECT_TOKEN.source).test(value);
 }
-function assertLiteralValues(binding) {
-  const literalValues = [
-    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment2, index) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${itemPath("environments", environment2, index, "id")}.${field}`, environment2?.[field]])
+
+// scripts/project-binding/references.ts
+var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
+var LITERAL_TELEMETRY_FIELDS = ["receiver_id", "events_log"];
+var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
+function environmentsIn(binding) {
+  const environments = Array.isArray(binding.environments) ? binding.environments : [];
+  return environments.map((environment2, index) => ({
+    record: isPlainObject(environment2) ? environment2 : {},
+    path: itemPath("environments", environment2, index, "id")
+  }));
+}
+function literalValuesOf(binding) {
+  const environments = environmentsIn(binding);
+  const telemetry = isPlainObject(binding.telemetry) ? binding.telemetry : {};
+  return [
+    ...environments.flatMap(({ record: record2, path: path2 }) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${path2}.${field}`, record2[field]])),
+    ...environments.flatMap(
+      ({ record: record2, path: path2 }) => (Array.isArray(record2.paths) ? record2.paths : []).map((value, index) => [`${path2}.paths[${index}]`, value])
     ),
-    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment2, index) => (Array.isArray(environment2?.paths) ? environment2.paths : []).map((value, pathIndex) => [
-        `${itemPath("environments", environment2, index, "id")}.paths[${pathIndex}]`,
-        value
-      ])
-    ),
-    ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]])
+    ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, telemetry[field]])
   ];
-  for (const [keyPath, value] of literalValues) {
+}
+function assertLiteralValues(binding) {
+  for (const [keyPath, value] of literalValuesOf(binding)) {
     if (holdsReference(value)) throw bindingError(keyPath, LITERAL_ONLY_PROBLEM);
   }
 }
-function resolveBindingReferences(binding) {
-  const chain = [];
-  const resolveText = (text, keyPath) => text.replace(PROJECT_TOKEN, (token, dottedKey) => {
-    if (chain.includes(dottedKey)) throw bindingError(keyPath, `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`);
-    let target;
-    try {
-      target = resolveProjectKey(binding, dottedKey);
-    } catch (error) {
-      throw bindingError(keyPath, `cannot resolve ${token}: ${error.message}`);
-    }
-    chain.push(dottedKey);
-    const resolved = resolveText(target, dottedKey);
-    chain.pop();
-    return resolved;
-  });
-  const resolveValue = (value, keyPath) => {
-    if (typeof value === "string") return resolveText(value, keyPath);
-    if (Array.isArray(value)) return value.map((item, index) => resolveValue(item, itemPath(keyPath, item, index, "id")));
-    if (isPlainObject(value))
-      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolveValue(child, childPath(keyPath, key))]));
-    return value;
-  };
-  return resolveValue(binding, "");
+function referencedText(resolution, token, dottedKey, keyPath) {
+  const { binding, chain } = resolution;
+  if (chain.includes(dottedKey)) throw bindingError(keyPath, `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`);
+  let target;
+  try {
+    target = resolveProjectKey(binding, dottedKey);
+  } catch (error) {
+    throw bindingError(keyPath, `cannot resolve ${token}: ${error.message}`);
+  }
+  chain.push(dottedKey);
+  const resolved = resolveText(resolution, target, dottedKey);
+  chain.pop();
+  return resolved;
 }
+function resolveText(resolution, text, keyPath) {
+  return text.replace(PROJECT_TOKEN, (token, dottedKey) => referencedText(resolution, token, dottedKey, keyPath));
+}
+function resolveValue(resolution, value, keyPath) {
+  if (typeof value === "string") return resolveText(resolution, value, keyPath);
+  if (Array.isArray(value)) return value.map((item, index) => resolveValue(resolution, item, itemPath(keyPath, item, index, "id")));
+  if (isPlainObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolveValue(resolution, child, childPath(keyPath, key))]));
+  }
+  return value;
+}
+function resolveBindingReferences(binding) {
+  return resolveValue({ binding, chain: [] }, binding, "");
+}
+
+// scripts/project-binding/load.ts
 function parseProjectBinding(text) {
-  const raw = (0, import_yaml.parse)(text);
+  const raw = (0, import_yaml2.parse)(text);
   if (!isPlainObject(raw)) throw bindingError("the binding", "must be a mapping");
   assertLiteralValues(raw);
   const binding = resolveBindingReferences(raw);
@@ -7839,43 +7912,36 @@ function loadProjectBinding(repoRoot) {
   if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
   const text = fs.readFileSync(file, "utf8");
   try {
-    (0, import_yaml.parse)(text);
+    (0, import_yaml2.parse)(text);
   } catch (error) {
     throw new Error(`${PROJECT_BINDING_FILE}: ${error.message}`);
   }
   return parseProjectBinding(text);
 }
-function isScalar(value) {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-}
-function isEntryList(value) {
-  return Array.isArray(value) && value.every((item) => isPlainObject(item) && typeof item.id === "string");
-}
-function childOf(value, segment) {
-  if (isPlainObject(value) && segment in value) return { found: true, child: value[segment] };
-  if (isEntryList(value)) {
-    const entry2 = value.find((item) => item.id === segment);
-    if (entry2 !== void 0) return { found: true, child: entry2 };
-  }
-  return { found: false };
-}
-var MissingProjectKeyError = class extends Error {
-  constructor(key) {
-    super(`unknown project key "${key}"`);
-    this.key = key;
-  }
-};
-function resolveProjectKey(binding, dottedKey) {
-  let value = binding;
-  for (const segment of dottedKey.split(".")) {
-    const step = childOf(value, segment);
-    if (!step.found) throw new MissingProjectKeyError(dottedKey);
-    value = step.child;
-  }
-  if (isScalar(value)) return String(value);
-  if (Array.isArray(value) && value.every(isScalar)) return value.map(String).join(LIST_SEPARATOR);
-  throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
-}
+
+// scripts/project-binding/migrate.ts
+var import_yaml10 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-defaults.ts
+var import_yaml3 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-empty-sections.ts
+var import_yaml6 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/rewrite-references.ts
+var import_yaml5 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/yaml-nodes.ts
+var import_yaml4 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-retired-keys.ts
+var import_yaml8 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/find-retired-key.ts
+var import_yaml7 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-roles.ts
+var import_yaml9 = __toESM(require_dist(), 1);
 
 // scripts/orchestrate/environments.ts
 var unique = (items) => [...new Set(items)];
@@ -8880,7 +8946,7 @@ function latestVerifyReports(run) {
   return [...[...latest.values()].map((item) => item.path), ...runFiles(run, /^verify_none_r\d+_final\d+\.md$/)];
 }
 function entries(run, kind) {
-  const result = tool(run, ["./run-metrics.mjs"], ["entries", METRICS, kind]);
+  const result = tool(run, ["./run-metrics.mjs", "./run-metrics.ts"], ["entries", METRICS, kind]);
   return result.status === 0 ? result.stdout.trim() : `${kind}: unavailable (${result.stderr.trim()})`;
 }
 function specBlock(run, change) {
@@ -9279,7 +9345,7 @@ function deletesSymbols(nameStatus, diff) {
 }
 function consumersOf(run, file) {
   if (!has(run, file)) return `${file}: deleted`;
-  const result = tool(run, ["./ctx.mjs", "./context/ctx.mjs"], ["--file", file, "--consumers"]);
+  const result = tool(run, ["./ctx.mjs", "./context/ctx.ts"], ["--file", file, "--consumers"]);
   if (result.status !== 0) return `${file}: ctx failed: ${result.stderr.trim()}`;
   const consumers = result.stdout.slice(result.stdout.lastIndexOf(`
 ${CONSUMERS_HEADING}
@@ -9832,7 +9898,7 @@ function rejectedFindings(run) {
 }
 function metricsSection(run, start) {
   const events = run.binding.telemetry.events_log.replace(/^~/, homedir());
-  const section = tool(run, ["./run-metrics.mjs"], ["section", events, METRICS, "--base", start]);
+  const section = tool(run, ["./run-metrics.mjs", "./run-metrics.ts"], ["section", events, METRICS, "--base", start]);
   return section.status === 0 ? section.stdout.trim() : "## Metrics\nnot measured";
 }
 function rollbackSection(run) {

@@ -1,4 +1,4 @@
-import { bucketsBy, bucketTotal } from '../../scripts/run-metrics-tokens.mjs';
+import { bucketsBy, bucketTotal } from '../../scripts/run-metrics-tokens.ts';
 import type { MetricsBlock, TokenRow } from './types.ts';
 
 const MAIN_SESSION_ROLES = ['orchestrator', 'leader'];
@@ -7,7 +7,7 @@ export function sumRoleModels(blocks: (MetricsBlock | null)[]): TokenRow[] {
 	const rows = blocks.flatMap((block) => (block === null ? [] : block.tokens.byRoleModel));
 	return Object.entries(bucketsBy(rows, (row: TokenRow) => `${row.role}\u0000${row.model}`)).map(([key, bucket]) => {
 		const [role = '', model = ''] = key.split('\u0000');
-		return { ...(bucket as Record<string, number>), role, model };
+		return { ...(bucket as unknown as Record<string, number>), role, model };
 	});
 }
 

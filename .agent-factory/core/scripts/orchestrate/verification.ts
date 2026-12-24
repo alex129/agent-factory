@@ -1,4 +1,4 @@
-import { HARNESS_ENVIRONMENT_ID, harnessCommandWithoutTest } from '../project-binding.mjs';
+import { HARNESS_ENVIRONMENT_ID, harnessCommandWithoutTest } from '../project-binding.ts';
 import { hasVerifyAccept, RUNS, verificationMarks } from '../run-state/record.ts';
 import { halt, template } from './blocks.ts';
 import { acceptDeveloper, developers } from './developers.ts';
