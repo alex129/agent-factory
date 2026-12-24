@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { resolveBindingReferences } from '../scripts/project-binding.ts';
+import { gateCommands, resolveBindingReferences } from '../scripts/project-binding.ts';
 
 const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE = join(CHECKOUT, 'evals', 'upgrade-fixture');
@@ -130,7 +130,10 @@ function assertSecondUpdateIsSilent(project, label) {
 const sorted = (commands) => [...new Set(commands)].sort();
 
 function gatesBefore(project) {
-	return resolveBindingReferences(readBinding(project)).environments.map(({ id, checks }) => [id, sorted(checks ?? [])]);
+	return resolveBindingReferences(readBinding(project)).environments.map((environment) => [
+		environment.id,
+		sorted(Array.isArray(environment.tests) ? gateCommands(environment) : (environment.checks ?? [])),
+	]);
 }
 
 function assertConverted(project, gates, label) {
