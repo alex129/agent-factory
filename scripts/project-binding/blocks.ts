@@ -2,6 +2,7 @@ import { isPlainObject } from '../plain-object.ts';
 import { PROJECT_TOKEN } from './constants.ts';
 import { childOf, MissingProjectKeyError, resolveProjectKey } from './project-keys.ts';
 import { retiredKeyHint } from './retired-keys.ts';
+import { type TestedEnvironment, testKinds } from './test-declarations.ts';
 import { BINDING_SCHEMA } from './schema.ts';
 import type { Schema } from './schema-types.ts';
 import { indentBlock, leadingWhitespace } from './tokens.ts';
@@ -41,12 +42,17 @@ function unknownProjectKey({ file, tokenName }: Guard, dottedKey: string) {
 	return new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === undefined ? '' : ` (${hint})`}`);
 }
 
+const DERIVED_KEYS: Record<string, (binding: { environments: TestedEnvironment[] }) => unknown> = { test_kinds: testKinds };
+
 function projectKeyIsFilled(guard: Guard, dottedKey: string) {
+	const derived = DERIVED_KEYS[dottedKey];
+	if (derived !== undefined) return isNonEmpty(derived(guard.binding as { environments: TestedEnvironment[] }));
 	let value = guard.binding;
 	for (const segment of dottedKey.split('.')) {
 		const step = childOf(value, segment);
 		if (!step.found) {
-			if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split('.'))) throw unknownProjectKey(guard, dottedKey);
+			const retired = retiredKeyHint(dottedKey) !== undefined;
+			if (retired || !schemaAllowsPath(BINDING_SCHEMA, dottedKey.split('.'))) throw unknownProjectKey(guard, dottedKey);
 			return false;
 		}
 		value = step.child;
@@ -54,7 +60,9 @@ function projectKeyIsFilled(guard: Guard, dottedKey: string) {
 	return value !== 'none' && isNonEmpty(value);
 }
 
-function conditionalLine(line: string, binding: unknown, file: string) {
+type ConditionalLine = { kept: boolean; indent: string; rest: string };
+
+function guardedLine(line: string, binding: unknown, file: string): ConditionalLine | null {
 	const conditional = line.match(PROJECT_IF_LINE);
 	if (conditional !== null) {
 		const [, indent, dottedKey, rest] = conditional;
@@ -66,6 +74,13 @@ function conditionalLine(line: string, binding: unknown, file: string) {
 		return { kept: !projectKeyIsFilled({ binding, file, tokenName: 'project-unless' }, dottedKey), indent, rest };
 	}
 	return null;
+}
+
+function conditionalLine(line: string, binding: unknown, file: string): ConditionalLine | null {
+	const outer = guardedLine(line, binding, file);
+	if (outer === null || !outer.kept) return outer;
+	const inner = conditionalLine(outer.rest, binding, file);
+	return inner === null ? outer : { ...inner, indent: outer.indent };
 }
 
 export function renderProjectBlocks<T>(text: string, binding: T, blockRenderers: BlockRenderers<T>, file: string) {

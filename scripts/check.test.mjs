@@ -163,6 +163,25 @@ describe('harness:check command line', () => {
 				result.stdout,
 				/harness:check ok -> no generic text under agent-factory\/roles\/, the process skills or agent-factory\/providers\/ names a project term, and none under agent-factory\/roles\/ names a toolchain term/,
 			);
+			assert.match(result.stdout, /and none of them names a test kind term/);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	test('should name the test kind term in the heading and advise the test kinds of the project when a role body names them as fixed', () => {
+		const root = checkFixture();
+		try {
+			const role = join(root, 'agent-factory', 'roles', 'reviewer.md');
+			writeFileSync(role, `${readFileSync(role, 'utf8')}\nRun the integration/e2e files.\n`);
+
+			const result = runFixtureCheck(root);
+
+			assert.equal(result.status, 1, result.stdout);
+			assert.match(result.stderr, /harness:check found .*or the test kind term/);
+			assert.match(result.stderr, /names test kind term "integration\/e2e"/);
+			assert.match(result.stderr, /project or toolchain value with a `\{\{project:<key>\}\}` token/);
+			assert.match(result.stderr, /test kind term with the project's test kinds \(the `test-kinds` table\)/);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -454,6 +473,14 @@ describe('projectTermsOf with a root environment', () => {
 });
 
 describe('findGenericTextProblems', () => {
+	test('should report the words when a role text names two test kinds as every project has them', () => {
+		const problems = genericTextProblemsOf({
+			'agent-factory/roles/verifier.md': '# Verifier\n\nRun the integration/e2e files.\n',
+		});
+
+		assert.deepEqual(problems, ['agent-factory/roles/verifier.md:3: names test kind term "integration/e2e"']);
+	});
+
 	test('should report the role source line when a role body names the issue prefix', () => {
 		const problems = genericTextProblemsOf({
 			'agent-factory/roles/verifier.md': '# Verifier\n\nClose the issue ORB-12 after the run.\n',

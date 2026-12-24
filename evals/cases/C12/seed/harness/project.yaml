@@ -25,9 +25,7 @@ environments:
         names: [api-handlers]
       - topic: HTTP contracts
         names: [shared-schemas]
-    test_command: pnpm test
     checks:
-      - pnpm test
       - pnpm biome lint apps/api/
     batch:
       green_batches: 1 fixed
@@ -38,7 +36,12 @@ environments:
     domain_design_paths: []
     domain_design_skills: []
     tests:
-      unit_projects: []
+      - id: unit
+        files:
+          - apps/*/src/**/*.test.ts
+        run: pnpm test
+        run_file: pnpm --filter <pkg> exec vitest run <file>
+        unit_projects: []
 
   - id: web
     label: Web
@@ -56,10 +59,8 @@ environments:
         names: [web-views]
       - topic: HTTP contracts
         names: [shared-schemas]
-    test_command: pnpm test
     checks:
       - pnpm biome check apps/web
-      - pnpm test
     batch:
       green_batches: 1 fixed
       strategy: Contract → red → Implementation → close
@@ -71,7 +72,12 @@ environments:
     ui:
       source: apps/web/src
     tests:
-      unit_projects: []
+      - id: unit
+        files:
+          - apps/*/src/**/*.test.ts
+        run: pnpm test
+        run_file: pnpm --filter <pkg> exec vitest run <file>
+        unit_projects: []
 
   - id: storefront
     label: Storefront (web)
@@ -89,10 +95,8 @@ environments:
         names: [ui-evidence]
       - topic: tests
         names: [ui-evidence]
-    test_command: pnpm test
     checks:
       - pnpm biome check apps/storefront
-      - pnpm test
     batch:
       green_batches: 1 fixed
       strategy: Contract → red → Implementation → close
@@ -104,7 +108,19 @@ environments:
     ui:
       source: apps/storefront/src
     tests:
-      unit_projects: []
+      - id: unit
+        files:
+          - apps/*/src/**/*.test.ts
+        run: pnpm test
+        run_file: pnpm --filter <pkg> exec vitest run <file>
+        unit_projects: []
+      - id: ui-evidence
+        files:
+          - apps/storefront/src/**/*.evidence.test.ts
+        skill: ui-evidence
+        run_file: "pnpm exec playwright test --config playwright.evidence.config.mjs [--retries=0] <file>… [-g '<title>']"
+        captures: true
+        in_session: true
 
   - id: mobile
     label: Mobile (not part of the fixture)
@@ -118,7 +134,6 @@ environments:
         - conventions.md
       conventions: conventions.md
     skills: []
-    test_command: pnpm test
     batch:
       green_batches: 1 fixed
       strategy: Contract → red → Implementation → close
@@ -130,7 +145,11 @@ environments:
     ui:
       source: apps/mobile/src
     tests:
-      unit_projects: []
+      - id: unit
+        files:
+          - apps/*/src/**/*.test.ts
+        run_file: pnpm --filter <pkg> exec vitest run <file>
+        unit_projects: []
 
   - id: integrations
     label: Integrations hub (not part of the fixture)
@@ -144,7 +163,6 @@ environments:
         - conventions.md
       conventions: conventions.md
     skills: []
-    test_command: pnpm test
     batch:
       green_batches: 1 fixed
       strategy: Contract → red → Implementation → close
@@ -154,7 +172,11 @@ environments:
     domain_design_paths: []
     domain_design_skills: []
     tests:
-      unit_projects: []
+      - id: unit
+        files:
+          - apps/*/src/**/*.test.ts
+        run_file: pnpm --filter <pkg> exec vitest run <file>
+        unit_projects: []
 
   - id: shared
     label: Shared
@@ -170,9 +192,7 @@ environments:
     skills:
       - topic: schemas and helpers
         names: [shared-schemas]
-    test_command: pnpm test
-    checks:
-      - '{{project:environments.shared.test_command}}'
+    checks: []
     batch:
       green_batches: '1'
       strategy: 'contract → red → Models+Schemas → close'
@@ -182,32 +202,17 @@ environments:
     domain_design_paths: []
     domain_design_skills: []
     tests:
-      unit_projects: []
-
-test_commands:
-  - label: Unit tests
-    command: '{{project:environments.backend.test_command}}'
-  - label: Lint
-    command: pnpm biome check .
+      - id: unit
+        files:
+          - packages/shared/src/**/*.test.ts
+        run: pnpm test
+        run_file: pnpm --filter <pkg> exec vitest run <file>
+        unit_projects: []
 
 tests:
-  unit:
-    files:
-      - apps/*/src/**/*.test.ts
-      - packages/shared/src/**/*.test.ts
-    run_file: pnpm --filter <pkg> exec vitest run <file>
   support:
     - hidden-tests/**
   ui_evidence_dir: ui-evidence/
-  kinds:
-    - id: ui-evidence
-      environment: storefront
-      files:
-        - apps/storefront/src/**/*.evidence.test.ts
-      skill: ui-evidence
-      run: "pnpm exec playwright test --config playwright.evidence.config.mjs [--retries=0] <file>… [-g '<title>']"
-      captures: true
-      in_session: true
   verification:
     package_typecheck: pnpm biome check <package paths>
     dist_packages: []
@@ -276,7 +281,7 @@ ci:
   templates:
     local_hook_coverage: |-
       - Lint and formatting — `pnpm biome check .` runs in CI
-      - Unit tests ({{project:environments.backend.test_command}}) — run in CI
+      - Unit tests (pnpm test) — run in CI
   base_branch: main
   main_branch: main
   pre_commit: none

@@ -1,7 +1,9 @@
-import type { ProjectBinding } from '../project-binding.ts';
+import { type ProjectBinding, testKinds, unitTests } from '../project-binding.ts';
 
 function sessionKindRuns(binding: ProjectBinding) {
-	return binding.tests.kinds.filter((kind) => kind.in_session === true || kind.captures === true).map((kind) => kind.run);
+	return testKinds(binding)
+		.filter((kind) => kind.in_session === true || kind.captures === true)
+		.map((kind) => kind.run_file);
 }
 
 export function developerHarnessRunsNote(binding: ProjectBinding) {
@@ -19,7 +21,8 @@ function allowedRunsList(forms: string[]) {
 }
 
 export function developerAllowedRuns(binding: ProjectBinding) {
-	const { unit, verification } = binding.tests;
+	const { verification } = binding.tests;
+	const unitRuns = [...new Set(unitTests(binding).map((unit) => unit.run_file))];
 	const lintRuns = [binding.ci.lint_files, binding.ci.format_files].filter((command) => command !== 'none');
-	return allowedRunsList([unit.run_file, verification.package_typecheck, ...sessionKindRuns(binding), ...lintRuns]);
+	return allowedRunsList([...unitRuns, verification.package_typecheck, ...sessionKindRuns(binding), ...lintRuns]);
 }

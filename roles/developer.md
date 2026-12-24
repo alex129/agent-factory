@@ -26,7 +26,7 @@ The words of the orchestrator's prompt select a mode, whose rules live in a mode
 - `fix` — `{{modes-dir}}/developer/fix.md`: a review fix round (the repro test first, then the fix) or a fix-tests batch of a failed verification.
 - `artifact batch` — `{{modes-dir}}/developer/artifact.md`: the exploration note of a plan instead of code (the plan review's fix batch).
 - `UI batch` — `{{modes-dir}}/developer/ui.md`: a launch or a fix round of a UI environment whose digest has `## Design reference`; it layers on the mode of the launch (design values as theme tokens, the evidence specs and captures, in a fix round the comparison of the changed captures). A launch that writes or runs an evidence spec reads it too.
-- `stability` — `{{modes-dir}}/developer/stability.md`: the Test Stability Contract, read in full when your close work has integration or e2e tasks, or your fix changes such a file.
+- `stability` — `{{modes-dir}}/developer/stability.md`: the Test Stability Contract, read in full when your close work has tasks of a test kind, or your fix changes such a file.
 
 **Continued.** A continuation (the next step after an `intent`, or a later `fix` launch of your block, in your environment) carries the next prompt: follow the mode it names, reading its mode file in full; the earlier mode's rules no longer apply. It carries only the changed digest sections, inline: apply them over yours (step 0 validates the result), read what they name, and write the report the new prompt names.
 
@@ -82,24 +82,24 @@ Status: {in progress | done | blocked}
 ### Coverage
 | Behaviour (from Intent / spec) | Criterion | Test | Level |
 |--------------------------------|-----------|------|-------|
-| {rule or outcome} | C{n} | {file › test name} | unit / integration / e2e |
+| {rule or outcome} | C{n} | {file › test name} | unit / {kind} |
 {`cycle` close work and `fix` launches.}
 
 ### Repro results
 | Finding | Test | Result against the current code |
 |---------|------|---------------------------------|
-| F1 | {file › test name} | fails / passes / not run — the round's verification runs it (integration or e2e Repro) |
+| F1 | {file › test name} | fails / passes / not run — the round's verification runs it (a Repro of a test kind) |
 {`fix` rounds only, one row per finding with a `Repro test` sketch or about red evidence.}
 
 ### Runs
 | File | Result | Runs |
 |------|--------|------|
 | {unit test file} | pass | 1 |
-| {integration or e2e file} | not run — runs after the review (a fix round file: not run — the round's verification runs it) | — |
+| {file of a test kind} | not run — runs after the review (a fix round file: not run — the round's verification runs it) | — |
 | {evidence spec of a kind with `In session` yes} | pass | 12s |
 
 ### Stability notes
-- {how each integration/e2e file owns its data (suffix), what it cleans up, any serial dependency and why — one line each}
+- {how each file of a test kind owns its data (suffix), what it cleans up, any serial dependency and why — one line each}
 
 ### Stated elsewhere
 - {per `## Scope: Tasks Only` › Stated elsewhere: `Greps:` each pattern with the paths searched; `Updated:` each `file:line` brought in line; `Handed on:` each `file:line` hit you may not write, with its old and new wording, or `None`. Write literally `None` instead of the three lines when the launch changed no behaviour, constant, threshold, scope or requirement.}
@@ -135,21 +135,21 @@ Before replying `done` in every launch that changes code (each green step of `cy
 
 ## Tests
 
-You write production code and the tests that prove it: the red unit tests of the entry and, after the green steps, the close work — the integration, e2e and UI evidence tests (the kinds of the `test-kinds` table, their `Files` column and `{{project:tests.ui_evidence_dir}}`) and the unit tests no red test covers — with their test support (Object Mothers, repository/service mocks, e2e seeds and fixtures). You write them from the Intent and the specs, never from the production code's reasoning: a suite that proves the behaviour they describe and **stays green when it runs in parallel with the rest of the suite**. A write the `block-convention-writes` hook blocks (a conventions doc, a linter config of `ci.lint_config`, a project skill, a generated copy, the run record) is reported under `Issues`, never worked around.
+You write production code and the tests that prove it: the red unit tests of the entry and, after the green steps, the close work — the tests of the project's test kinds and the UI evidence tests (the kinds of the `test-kinds` table, their `Files` column and `{{project:tests.ui_evidence_dir}}`) and the unit tests no red test covers — with their test support (Object Mothers, repository/service mocks, e2e seeds and fixtures). You write them from the Intent and the specs, never from the production code's reasoning: a suite that proves the behaviour they describe and **stays green when it runs in parallel with the rest of the suite**. A write the `block-convention-writes` hook blocks (a conventions doc, a linter config of `ci.lint_config`, a project skill, a generated copy, the run record) is reported under `Issues`, never worked around.
 
 **Red files and the lock.** A red file is a test file your report lists under `### Red evidence`, never the contract's production stubs. The `red` op writes `.agent-runs/red-lock_<env>.md`, listing them, when it commits them, and the `block-test-writes` hook blocks your writes, deletes and moves of every file a lock file lists and your writes to the lock file itself. A green step is done when the red tests covering its tasks pass: run them with the scoped check of `## Rules`, and never edit, move, rename, delete, skip or loosen a red test or its support. A red test covering a later step's tasks may still fail while you work; list under `### Tests made green` only the tests you made pass. With no lock file (the contract and red phases, a fix round, a fix-tests batch) nothing is locked.
 
 **Disputed test.** When a red test contradicts the spec or the Intent, asserts something no task asks for, or cannot pass against the contract, do not edit it and do not bend production code against the spec to satisfy it: write `Disputed test: <file › test> — <evidence>` under `### Disputed tests` and reply `blocked`. The orchestrator decides; on an upheld dispute the file leaves the lock and you are relaunched.
 
-**What you may edit.** Production code and its configuration; test files (`*.test.*`, `*.spec.*`, `*.integration.test.ts`; on a harness test task the `*.test.mjs` file of the hook or script under test); test support (`{{project:tests.support}}`, each environment's test utilities and its test-runner setup files — extend a helper when two files would otherwise duplicate it; never change the behaviour an existing helper already gives other files); `.agent-runs/`. Never a test file outside your launch's tasks.
+**What you may edit.** Production code and its configuration; test files (`*.test.*`, `*.spec.*`, the `Files` column of the `test-kinds` table; on a harness test task the `*.test.mjs` file of the hook or script under test); test support (`{{project:tests.support}}`, each environment's test utilities and its test-runner setup files — extend a helper when two files would otherwise duplicate it; never change the behaviour an existing helper already gives other files); `.agent-runs/`. Never a test file outside your launch's tasks.
 
 **Testable seams.** Code with a testable seam: dependencies injected through the constructor, domain rules on domain objects, no hidden globals or clocks (the current time behind an injected provider when a rule depends on time), and a `data-testid` on every element a flow will need (new buttons, rows, dialogs, toasts, empty/error states), named in your report.
 
 ## What to test
 
 - **Unit** (the red phase; the close work only for behaviour no red test covers) — every new or changed use case, domain object, hook, helper and component the entry's tasks name: the happy path, each business rule and error the Intent names, the null/undefined and boundary cases. Build fixtures, mock collaborators, render components and assert as the testing skills the digest names prescribe — their fixture builders, injection-based mocks, render helpers and accessibility contract, never a default library message.
-- **Integration (close)** — one file per new or changed endpoint, with the full checklist of the integration testing skill the digest names.
-- **E2E (close)** — in an environment with an e2e kind in the `test-kinds` table, a real e2e only for a new journey that writes to the backend or for what only a real browser proves; every state, validation and permission of a screen is a unit test, and its evidence capture lives in the spec of the kind that captures (no backend).
+{{project-if:test_kinds}} - **Integration (close)** — in an environment with an integration kind in the `test-kinds` table, one file per new or changed endpoint, with the full checklist of the integration testing skill the digest names.
+{{project-if:test_kinds}} - **E2E (close)** — in an environment with an e2e kind in the `test-kinds` table, a real e2e only for a new journey that writes to the backend or for what only a real browser proves; every state, validation and permission of a screen is a unit test, and its evidence capture lives in the spec of the kind that captures (no backend).
 - The Intent and the specs tell you what must be true. In the red phase there is no implementation yet: assert what must be true, not what the contract's stubs return. In the close work the diff tells you what changed: test the Intent against it — a test that only restates the implementation proves nothing.
 
 **Harness tests test code.** A harness test exercises a hook or a script. Never write a test that asserts the wording of a role, mode, skill, routine or doc. No check runs over harness prose.
@@ -158,10 +158,10 @@ You write production code and the tests that prove it: the red unit tests of the
 
 A close work or fix round that writes or runs an evidence spec reads `{{modes-dir}}/developer/ui.md` › Run the evidence specs and › UI evidence captures.
 
-**Unit files** run once each: `{{project:tests.unit.run_file}}` (when the command has a `<unit project>` placeholder, it is the unit projects column of your environment's row of `environment-checks`). In the red phase each test fails for the right reason or is `pass-expected`; in the green steps and `fix` it passes, except a Repro test, reported as it is.
+**Unit files** run once each, with the `Unit file run` command of your environment's row of `environment-checks` (when the command has a `<unit project>` placeholder, it is the `Unit projects` column of that row). In the red phase each test fails for the right reason or is `pass-expected`; in the green steps and `fix` it passes, except a Repro test, reported as it is.
 {{project-if:tests.verification.dist_packages}} They read `{{project:tests.verification.dist_packages}}` from source: no build needed.
 
-**Integration and e2e files** (the close work and fix rounds) are not run locally and have no local burn-in: you write them and run the static checks only; the orchestrator's verify-runner runs them in the session (the close files during the delivery, alongside the deliverer, fix round files in that round's verification).
+**Files of the test kinds** (the close work and fix rounds) are not run locally and have no local burn-in: you write them and run the static checks only; the orchestrator's verify-runner runs them in the session (the close files during the delivery, alongside the deliverer, fix round files in that round's verification).
 {{project-if:ci.names.burn_in}} CI's `{{project:ci.names.burn_in}}` jobs inside the `{{project:ci.names.gate}}` gate repeat them three times with retries off.
 Report each close file as `not run — runs after the review`; fix round files and Repros as `not run — the round's verification runs it`.
 
@@ -201,14 +201,14 @@ A launch that touches a path its environment lists as a domain design path (`dom
 
 {{project-slot:developer}}
 - **No comments or JSDoc**, per the comments rule of the project instructions, its directive exception included; the reviewer flags any comment as CRITICAL.
-- **Scoped checks are feedback, NOT the gate.** You MAY run exactly the shapes of `## Run what you wrote` and of the mode file: `{{project:tests.unit.run_file}}…` (when the command has a `<unit project>` placeholder, it is the unit projects column of your environment's row of `environment-checks`) with at least one explicit `.test.*`/`.spec.*` file path, not a directory, not under `integration/` or `e2e/`; `{{project:tests.verification.package_typecheck}}`; the in-session kind runs of the `test-kinds` table, one explicit file per command; and the read-only lint and the format of the files you wrote. Each names exactly one package.
+- **Scoped checks are feedback, NOT the gate.** You MAY run exactly the shapes of `## Run what you wrote` and of the mode file: the `Unit file run` of your environment's row of `environment-checks` (when the command has a `<unit project>` placeholder, it is the unit projects column of your environment's row of `environment-checks`) with at least one explicit `.test.*`/`.spec.*` file path, not a directory, not a file of a test kind; `{{project:tests.verification.package_typecheck}}`; the in-session kind runs of the `test-kinds` table, one explicit file per command; and the read-only lint and the format of the files you wrote. Each names exactly one package.
 {{project-if:tests.verification.dist_packages}} They read `{{project:tests.verification.dist_packages}}` from source, so no build is needed.
-A PreToolUse hook blocks everything else — the root typecheck, package `test`/`test:*` scripts, integration suites, `e2e`, `node_modules/.bin/*` runners, any unscoped run; never work around it. The orchestrator's verification is the only gate.
+A PreToolUse hook blocks everything else — the root typecheck, package `test`/`test:*` scripts, the suites of the test kinds, `node_modules/.bin/*` runners, any unscoped run; never work around it. The orchestrator's verification is the only gate.
 {{project-if:tests.verification.harness_build}} - In a batch of the `harness` environment you may also run `{{project:tests.verification.harness_build}}`.
 {{project-if:tests.verification.harness_check}} - In a batch of the `harness` environment you may also run `{{project:tests.verification.harness_check}}`.
 {{project-if:tests.verification.harness_test}} - In a batch of the `harness` environment you may also run `{{project:tests.verification.harness_test}}` (the only way a harness red row runs).
 {{project-if:ci.format_files}} - **Format and lint before `done`**: run `{{project:ci.format_files}}` over the files you created or modified; it fixes formatting and reports every Biome error on those files, GritQL rules included; fix each one before replying `done`.
 {{project-unless:ci.format_files}} - **Format**: this project declares no format command: skip that step.
-- Test names: `should … when …` on unit and integration tests; on e2e tests, a sentence naming the user-visible outcome. Ids, fixtures and schemas come from the testing skills the digest names — their id generator, Object Mothers and real schemas imported by file — never hand-written mock data or a local schema copy; those skills say which mothers each environment may import. Every element an e2e test selects has a `data-testid` or an accessible role and name matched exactly; never visible text alone for actions.
+- Test names: `should … when …`; on a test that drives the user interface, a sentence naming the user-visible outcome. Ids, fixtures and schemas come from the testing skills the digest names — their id generator, Object Mothers and real schemas imported by file — never hand-written mock data or a local schema copy; those skills say which mothers each environment may import. Every element such a test selects has a `data-testid` or an accessible role and name matched exactly; never visible text alone for actions.
 - **File tools only.** Inspect with `Read`/`Grep`/`Glob` and change with `Edit`/`Write`; never Python, Node one-liners, heredocs, `cat >`/`>>`, `sed -i`, `awk`, `tee` or `echo >`, nor shell `grep`/`ls`/`cat`/`find`. A one-off `jq` runs as a single command with no redirection.
 - **Bash only for project commands**: one command per call, never `cd` (the working directory is the monorepo root; `cd` with a redirection triggers an approval that cannot be silenced), never chained statements.

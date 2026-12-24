@@ -1,4 +1,5 @@
 import { type Document, isNode } from 'yaml';
+import { UNIT_TEST_ID } from '../scripts/project-binding.ts';
 import { type Detected, deriveTelemetry } from './project-values.ts';
 
 const TRACKERS: Record<string, { name: string; connector: string }> = {
@@ -46,12 +47,12 @@ export function languageNameOf(code: string) {
 	}
 }
 
-function currentValue(doc: Document, keys: string[]) {
+function currentValue(doc: Document, keys: (string | number)[]) {
 	const node = doc.getIn(keys);
 	return isNode(node) ? node.toJSON() : node;
 }
 
-function setValue(doc: Document, keys: string[], value: unknown) {
+function setValue(doc: Document, keys: (string | number)[], value: unknown) {
 	if (value === undefined || value === '') return;
 	if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
 		for (const [key, child] of Object.entries(value)) setValue(doc, [...keys, key], child);
@@ -79,6 +80,12 @@ function trackerValues(answers: InitAnswers, current: { issue_prefix?: string })
 	};
 }
 
+function setUnitRunFile(doc: Document, runFile: string) {
+	const tests = currentValue(doc, ['environments', 0, 'tests']);
+	const index = Array.isArray(tests) ? tests.findIndex((test) => test?.id === UNIT_TEST_ID) : -1;
+	if (index >= 0) setValue(doc, ['environments', 0, 'tests', index, 'run_file'], runFile);
+}
+
 interface Choices {
 	detected: Detected;
 	answers: InitAnswers;
@@ -88,7 +95,7 @@ interface Choices {
 export function setInitValues(doc: Document, { detected, answers, hasTestScript }: Choices) {
 	setValue(doc, [], detected.binding);
 	const manager = detected.binding.toolchain?.package_manager;
-	if (manager !== undefined && hasTestScript) setValue(doc, ['tests', 'unit', 'run_file'], `${manager} run test -- <file>`);
+	if (manager !== undefined && hasTestScript) setUnitRunFile(doc, `${manager} run test -- <file>`);
 	setValue(doc, ['product'], { name: answers.name, description: answers.description });
 	setValue(doc, ['product', 'agents_title'], answers.name);
 	if (answers.name) setValue(doc, ['telemetry'], deriveTelemetry(answers.name));

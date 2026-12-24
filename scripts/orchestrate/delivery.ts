@@ -4,7 +4,7 @@ import { checkRun, METRICS, RUNS } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { block, halt, template } from './blocks.ts';
 import { unique } from './environments.ts';
-import { chosenFiles, hasSessionlessKinds, kindFiles } from './final-run.ts';
+import { chosenFiles, hasSessionlessKinds, kindFiles, SKIPPED_PREFIX, skippedFinalRun } from './final-run.ts';
 import { fixRound } from './fix.ts';
 import { gitOut, has, metrics, read, remove } from './io.ts';
 import { attempts, launchMissing, recordFailure, status } from './launches.ts';
@@ -19,8 +19,6 @@ import { list } from './text.ts';
 import { terminal } from './terminal.ts';
 import type { Launch, Run, State } from './types.ts';
 import { environmentsTouched, presentFiles } from './verification.ts';
-
-const SKIPPED = 'skipped — no integration/e2e files changed or impacted';
 
 const isAncestor = (run: Run, commit: string, of = 'HEAD') => git(run.cwd, ['merge-base', '--is-ancestor', commit, of]).status === 0;
 
@@ -118,9 +116,9 @@ function finalLaunch(run: Run, report: string, listed: string[]): Launch {
 function deliverLaunches(run: Run, name: string, turn: number) {
 	const deliverer = delivererLaunch(run, name, turn);
 	const listed = finalFiles(run);
-	if (listed.length === 0) run.finalRun = SKIPPED;
-	else if (run.finalRun === SKIPPED) run.finalRun = undefined;
-	if (listed.length === 0 || turn > 1) return { deliverer, launches: [deliverer] };
+	const skippedBefore = run.finalRun?.startsWith(SKIPPED_PREFIX) === true;
+	if (listed.length === 0) run.finalRun = skippedFinalRun(run);
+	if (listed.length === 0 || (turn > 1 && !skippedBefore)) return { deliverer, launches: [deliverer] };
 	const report = `${RUNS}/verify_none_final1.md`;
 	run.finalRun = `running — ${report}`;
 	return { deliverer, launches: [deliverer, finalLaunch(run, report, listed)] };

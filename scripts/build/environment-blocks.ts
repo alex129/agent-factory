@@ -1,10 +1,10 @@
-import { environmentsByTasksRank, type ProjectBinding, type ProjectEnvironment, resolveProjectKey } from '../project-binding.ts';
+import { environmentsByTasksRank, type ProjectBinding, type ProjectEnvironment, resolveProjectKey, unitTestOf } from '../project-binding.ts';
 import { environmentsWithHarness, type TableEnvironment } from './harness-environment.ts';
-import { codeList, EMPTY_CELL, SECURITY_LENS_ON, CELL_ITEM_SEPARATOR } from './table-cells.ts';
+import { CELL_ITEM_SEPARATOR, codeCell, codeList, EMPTY_CELL, gateOf, SECURITY_LENS_ON } from './table-cells.ts';
 
 const ENVIRONMENT_CONFIG_HEADER = [
-	'| Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Paths | Domain design (paths → skills) | Security lens |',
-	'|-----|-------------|-------------|--------------|--------------|-------|--------------|---------------|',
+	'| Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Unit files | Paths | Domain design (paths → skills) | Security lens |',
+	'|-----|-------------|-------------|--------------|--------------|------------|-------|--------------|---------------|',
 ];
 
 const BATCH_STRATEGIES_HEADER = [
@@ -29,11 +29,14 @@ function securityLensCell(environment: TableEnvironment) {
 	return environment.security_review ? SECURITY_LENS_ON : EMPTY_CELL;
 }
 
+function environmentConfigRow(environment: TableEnvironment) {
+	const unit = unitTestOf(environment);
+	const command = unit?.run === undefined ? EMPTY_CELL : `\`${unit.run}\``;
+	return `| ${environment.id} | \`${environment.docs.path}\` |${environment.docs.read_in_full.join(', ')} | ${skillsCell(environment.skills)} | ${command} | ${codeCell(unit?.files ?? [])} | ${codeList(environment.paths)} | ${domainDesignCell(environment)} | ${securityLensCell(environment)} |`;
+}
+
 export function renderEnvironmentConfigBlock(binding: ProjectBinding) {
-	const rows = environmentsWithHarness(binding).map(
-		(environment) =>
-			`| ${environment.id} | \`${environment.docs.path}\` | ${environment.docs.read_in_full.join(', ')} | ${skillsCell(environment.skills)} | \`${environment.test_command}\` | ${codeList(environment.paths)} | ${domainDesignCell(environment)} | ${securityLensCell(environment)} |`,
-	);
+	const rows = environmentsWithHarness(binding).map(environmentConfigRow);
 	return [...ENVIRONMENT_CONFIG_HEADER, ...rows].join('\n');
 }
 
@@ -65,7 +68,15 @@ export function renderBatchStrategiesBlock(binding: ProjectBinding) {
 	return [...BATCH_STRATEGIES_HEADER, ...rows].join('\n');
 }
 
+function gateEnvironments(binding: ProjectBinding) {
+	const environmentsOf = new Map<string, string[]>();
+	for (const environment of environmentsWithHarness(binding)) {
+		for (const command of gateOf(environment)) environmentsOf.set(command, [...(environmentsOf.get(command) ?? []), environment.id]);
+	}
+	return [...environmentsOf];
+}
+
 export function renderTestCommandsBlock(binding: ProjectBinding) {
-	const rows = binding.test_commands.map(({ label, command }) => `| ${label} | \`${command}\` |`);
+	const rows = gateEnvironments(binding).map(([command, ids]) => `| ${ids.join(', ')} | \`${command}\` |`);
 	return [...TEST_COMMANDS_HEADER, ...rows].join('\n');
 }

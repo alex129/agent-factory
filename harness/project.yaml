@@ -49,11 +49,9 @@ environments:
         - ../CONTRIBUTING.md
       conventions: ../CONTRIBUTING.md
     skills: []
-    test_command: pnpm test
     checks:
       - pnpm harness:build
       - pnpm harness:check
-      - pnpm test
       - pnpm fixture:build
     batch:
       green_batches: 1 dynamic
@@ -64,31 +62,25 @@ environments:
     domain_design_paths: []
     domain_design_skills: []
     tests:
-      unit_projects: []
-
-test_commands:
-  - label: Package tests
-    command: pnpm test
-  - label: Fixture build
-    command: pnpm fixture:build
+      - id: unit
+        files:
+          - bin/*.test.mjs
+          - scripts/**/*.test.mjs
+          - evals/*.test.mjs
+        run: pnpm test
+        run_file: node --test <file>
+        unit_projects: []
 
 tests:
-  unit:
-    files:
-      - bin/*.test.mjs
-      - scripts/**/*.test.mjs
-      - evals/*.test.mjs
-    run_file: node --test <file>
   support:
     - scripts/fixture-project.mjs
   ui_evidence_dir: ui-evidence/
-  kinds: []
   verification:
     package_typecheck: node --check <file>
     dist_packages: []
     harness_build: pnpm harness:build
     harness_check: pnpm harness:check
-    harness_test: pnpm test
+    harness_test: '{{project:environments.core.tests.unit.run}}'
     harness: '{{project:tests.verification.harness_build}} && {{project:tests.verification.harness_check}} && {{project:tests.verification.harness_test}}'
 
 migrations:

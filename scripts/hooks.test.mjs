@@ -141,18 +141,18 @@ const SANDBOX_TEST_KINDS = [
 		in_session: true,
 	},
 ];
+const SANDBOX_UNIT = {
+	files: [
+		'apps/backend/tests/{domain,application,infrastructure}/**',
+		'apps/web/**/*.test.{ts,tsx}',
+		'apps/mobile/**/*.test.{ts,tsx}',
+		'packages/shared/tests/**',
+		'apps/integrations/tests/unit/**',
+		'packages/integration-contract/tests/**',
+	],
+	run_file: 'pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>',
+};
 const SANDBOX_TESTS_OVERLAY = {
-	unit: {
-		files: [
-			'apps/backend/tests/{domain,application,infrastructure}/**',
-			'apps/web/**/*.test.{ts,tsx}',
-			'apps/mobile/**/*.test.{ts,tsx}',
-			'packages/shared/tests/**',
-			'apps/integrations/tests/unit/**',
-			'packages/integration-contract/tests/**',
-		],
-		run_file: 'pnpm --filter <pkg> exec vitest run [--project=<unit project>] <file>',
-	},
 	support: [
 		'packages/shared/tests/**',
 		'packages/integration-contract/tests/**',
@@ -171,7 +171,6 @@ const SANDBOX_TESTS_OVERLAY = {
 	],
 	ui_evidence_dir: 'ui-evidence/',
 	services_check: 'docker info',
-	kinds: SANDBOX_TEST_KINDS,
 };
 
 function overlaySandboxBinding(root) {
@@ -180,7 +179,14 @@ function overlaySandboxBinding(root) {
 	for (const environment of binding.environments) {
 		const overlay = SANDBOX_ENVIRONMENT_OVERLAY[environment.id];
 		environment.paths = overlay.paths;
-		environment.tests = { ...environment.tests, unit_projects: overlay.unit_projects };
+		const unit = environment.tests.find((entry) => entry.id === 'unit');
+		environment.tests = [
+			{ ...unit, id: 'unit', ...SANDBOX_UNIT, unit_projects: overlay.unit_projects },
+			...SANDBOX_TEST_KINDS.filter((kind) => kind.environment === environment.id).map(({ environment: _environment, run, ...kind }) => ({
+				...kind,
+				run_file: run,
+			})),
+		];
 	}
 	binding.tests = {
 		...binding.tests,
@@ -968,17 +974,18 @@ function applyPatchHeredoc(body) {
 	return `apply_patch <<'EOF'\n${body}\nEOF`;
 }
 
+const FIXTURE_UNIT = {
+	files: ['apps/api/src/**/*.spec.ts', 'apps/web/src/**/*.test.tsx'],
+	run_file: 'npm --workspace <pkg> exec jest [--project=<unit project>] <file>',
+};
+
 const FIXTURE_BINDING = {
 	code_roots: ['services/', 'lib/'],
 	environments: [
-		{ id: 'api', paths: ['apps/api/'], unit_projects: ['fast', 'slow'] },
-		{ id: 'client', paths: ['apps/web/'], unit_projects: [] },
+		{ id: 'api', paths: ['apps/api/'], unit: { ...FIXTURE_UNIT, unit_projects: ['fast', 'slow'] } },
+		{ id: 'client', paths: ['apps/web/'], unit: { ...FIXTURE_UNIT, unit_projects: [] } },
 	],
 	tests: {
-		unit: {
-			files: ['apps/api/src/**/*.spec.ts', 'apps/web/src/**/*.test.tsx'],
-			run_file: 'npm --workspace <pkg> exec jest [--project=<unit project>] <file>',
-		},
 		support: ['hidden-tests/**', 'apps/api/testkit/**'],
 		ui_evidence_dir: 'shots/',
 		kinds: [
@@ -1199,7 +1206,7 @@ test('block-unscoped-runs should list the allowed forms rendered from the bindin
 	const fixtureDenial = runHook(DEVELOPER_RUNS, bash('npm --workspace api exec jest src'), fixtureEnv);
 	assert.equal(fixtureDenial.code, BLOCK);
 	for (const form of [
-		FIXTURE_BINDING.tests.unit.run_file,
+		FIXTURE_UNIT.run_file,
 		FIXTURE_BINDING.tests.verification.package_typecheck,
 		FIXTURE_BINDING.tests.kinds[1].run,
 		FIXTURE_BINDING.tests.kinds[2].run,
@@ -1282,18 +1289,14 @@ test('block-unscoped-runs decideScopedRun should return the verdict and its mess
 	assert.equal(allowed.allowed, true);
 	const denied = decideScopedRun(FIXTURE_BINDING, 'developer', `${FIXTURE_UNIT_RUN} && ls`);
 	assert.equal(denied.allowed, false);
-	assert.ok(denied.message.includes(FIXTURE_BINDING.tests.unit.run_file), denied.message);
+	assert.ok(denied.message.includes(FIXTURE_UNIT.run_file), denied.message);
 	assert.equal(decideScopedRun(FIXTURE_BINDING, 'developer', FIXTURE_CHECKS_RUN).allowed, true);
 	assert.equal(decideScopedRun(FIXTURE_BINDING, 'developer', `${FIXTURE_CHECKS_RUN} -g 'x'`).allowed, false);
 });
 
 test('block-unscoped-runs allowedFormsMessage should render the forms the developer may run from the binding', () => {
 	const developer = allowedFormsMessage(FIXTURE_BINDING, 'developer');
-	for (const form of [
-		FIXTURE_BINDING.tests.unit.run_file,
-		FIXTURE_BINDING.tests.verification.package_typecheck,
-		FIXTURE_BINDING.tests.kinds[1].run,
-	]) {
+	for (const form of [FIXTURE_UNIT.run_file, FIXTURE_BINDING.tests.verification.package_typecheck, FIXTURE_BINDING.tests.kinds[1].run]) {
 		assert.ok(developer.includes(form), `developer lists ${form}`);
 	}
 	assert.ok(developer.includes(FIXTURE_BINDING.tests.kinds[2].run));
@@ -2994,13 +2997,12 @@ function wrapperProject(overrides = {}) {
 				{
 					id: 'core',
 					paths: ['scripts/'],
-					unit_projects: [],
+					unit: { ...generated.environments.find((environment) => environment.unit).unit, ...overrides.unit },
 					checks: ['node bin/agent-factory.mjs build', 'node bin/agent-factory.mjs check', 'pnpm test', 'pnpm fixture:build'],
 				},
 			],
 			tests: {
 				...generated.tests,
-				unit: { ...generated.tests.unit, ...overrides.unit },
 				kinds: overrides.kinds ?? [
 					{
 						id: 'web-e2e',
@@ -5064,7 +5066,7 @@ test('the agent factory binding exports the base and main branches, each environ
 
 		assert.equal(exported.ci.base_branch, 'develop');
 		assert.equal(exported.ci.main_branch, 'trunk');
-		assert.deepEqual(backend.checks, ['pnpm test', 'pnpm biome lint apps/api/']);
+		assert.deepEqual(backend.checks, ['pnpm biome lint apps/api/', 'pnpm test']);
 		assert.deepEqual(web.checks, ['pnpm biome check apps/web', 'pnpm test']);
 		assert.deepEqual(e2e.checks, ['pnpm lint:e2e-stability --files <files>']);
 		assert.equal(e2e.run, 'pnpm --filter web exec playwright test --retries=0 <file>…');

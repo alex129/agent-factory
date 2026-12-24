@@ -1,6 +1,6 @@
 import { matchesCommandTemplate, PLAIN_CHARACTERS, plainCommandText } from './command-template.ts';
 import { baseName } from './shell-words.ts';
-import type { Binding } from './scoped-runs.ts';
+import { type Binding, unitRunFiles } from './scoped-runs.ts';
 
 export const matchesTemplate = matchesCommandTemplate;
 
@@ -17,8 +17,7 @@ export function declaredTemplates(binding: Partial<Binding> | undefined, kind: s
 	return [...checks, ...runs];
 }
 
-export const soloRunTemplates = (binding: Partial<Binding> | undefined) =>
-	typeof binding?.tests?.unit?.run_file === 'string' ? [binding.tests.unit.run_file] : [];
+export const soloRunTemplates = (binding: Partial<Binding> | undefined) => unitRunFiles(binding);
 
 export function verifiedCall(argv: string[]): { command: string } | null {
 	if (baseName(argv[0]) !== 'node' || baseName(argv[1] ?? '') !== 'run-state.mjs' || argv[2] !== 'verify') return null;

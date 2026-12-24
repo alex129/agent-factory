@@ -1,8 +1,9 @@
 import path from 'node:path';
-import { harnessCommandWithoutTest, type ProjectBinding } from '../project-binding.ts';
+import { harnessCommandWithoutTest, type ProjectBinding, type ProjectEnvironment, testKinds, unitTestOf } from '../project-binding.ts';
 import { ruleAppsFromBinding } from './appendix.ts';
 import { environmentsWithHarness } from './harness-environment.ts';
 import { CLAUDE_SKILLS_DIR, CODEX_SKILLS_DIR } from './layout.ts';
+import { gateOf } from './table-cells.ts';
 
 const GENERATED_CONVENTION_PATHS = [
 	`${CLAUDE_SKILLS_DIR}/`,
@@ -34,21 +35,31 @@ function declaredHarnessChecks(binding: ProjectBinding) {
 	return reduced === undefined ? checks : [...checks, reduced];
 }
 
-function testsOutput({ tests }: ProjectBinding) {
+function testsOutput(binding: ProjectBinding) {
+	const { tests } = binding;
 	return {
-		unit: { files: tests.unit.files, run_file: tests.unit.run_file },
 		support: tests.support,
 		ui_evidence_dir: tests.ui_evidence_dir,
-		kinds: tests.kinds.map((kind) => ({
+		kinds: testKinds(binding).map((kind) => ({
 			id: kind.id,
 			files: kind.files,
 			dir: kind.dir,
-			run: kind.run,
+			run: kind.run_file,
 			checks: kind.checks,
 			in_session: kind.in_session,
 			captures: kind.captures,
 		})),
 		verification: { package_typecheck: tests.verification.package_typecheck },
+	};
+}
+
+function environmentOutput(environment: ProjectEnvironment) {
+	const unit = unitTestOf(environment);
+	return {
+		id: environment.id,
+		paths: environment.paths,
+		checks: gateOf(environment),
+		unit: unit && { files: unit.files, run_file: unit.run_file, unit_projects: unit.unit_projects },
 	};
 }
 
@@ -59,13 +70,7 @@ export function buildAgentFactoryBinding(binding: ProjectBinding) {
 			generated: [...GENERATED_CONVENTION_PATHS, ...ruleAppsFromBinding(binding).map((app) => `apps/${app}/AGENTS.md`)],
 		},
 		code_roots: binding.code_roots,
-		environments: binding.environments.map((environment) => ({
-			id: environment.id,
-			paths: environment.paths,
-			unit_projects: environment.tests?.unit_projects,
-			checks: environment.checks,
-			test_command: environment.test_command,
-		})),
+		environments: binding.environments.map(environmentOutput),
 		tracker: { name: binding.tracker.name },
 		harness_checks: declaredHarnessChecks(binding),
 		tests: testsOutput(binding),

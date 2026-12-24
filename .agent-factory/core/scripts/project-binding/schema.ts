@@ -33,7 +33,6 @@ export const BINDING_SCHEMA = shape({
 	product: shape({ name: STRING, description: STRING, agents_title: STRING, per_developer_connectors: STRINGS }),
 	toolchain: shape({ package_manager: STRING, unit_test_runner: STRING }),
 	environments: listOf(ENVIRONMENT_SCHEMA, 'id'),
-	test_commands: listOf(shape({ label: STRING, command: STRING })),
 	tests: TESTS_SCHEMA,
 	migrations: MIGRATIONS_SCHEMA,
 	ci: shape({ forge: STRING, forge_connector: STRING }),

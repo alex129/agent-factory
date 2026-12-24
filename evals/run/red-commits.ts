@@ -1,4 +1,5 @@
 import { matchesGlob } from 'node:path';
+import { gateCommands, resolveBindingReferences, unitTestOf } from '../../scripts/project-binding.ts';
 import { git } from './git.ts';
 import { gradeHiddenTests } from './hidden-tests.ts';
 import type { Binding, RedCommit } from './types.ts';
@@ -11,14 +12,19 @@ function commandsByEnvironment(binding: Binding, files: string[]) {
 	const groups = new Map<string, string[]>();
 	for (const file of files) {
 		const environment = binding.environments.find((candidate) => candidate.paths.some((path) => file.startsWith(path)));
-		if (environment?.test_command === undefined) continue;
-		groups.set(environment.test_command, [...(groups.get(environment.test_command) ?? []), file]);
+		const command = environment && unitTestOf({ tests: environment.tests ?? [] })?.run;
+		if (command === undefined) continue;
+		groups.set(command, [...(groups.get(command) ?? []), file]);
 	}
 	return [...groups].map(([command, groupFiles]) => `${command} ${groupFiles.join(' ')}`);
 }
 
+export function unitGlobs(binding: Binding | null) {
+	return (binding?.environments ?? []).flatMap((environment) => unitTestOf({ tests: environment.tests ?? [] })?.files ?? []);
+}
+
 export function recordedRedCommits(workdir: string, binding: Binding | null, metricsText: string): RedCommit[] {
-	const matchesRed = (file: string) => binding?.tests?.unit?.files?.some((glob) => matchesGlob(file, glob)) === true;
+	const matchesRed = (file: string) => unitGlobs(binding).some((glob) => matchesGlob(file, glob));
 	return [...metricsText.matchAll(/^batch (red|red-fix) ([0-9a-f]{7,40})\s*$/gm)].map(([, phase = '', sha = '']) => ({
 		phase,
 		sha,
@@ -50,6 +56,12 @@ export function redTestsFailInRed(workdir: string, binding: Binding, { commits, 
 	}
 }
 
+function distinctGateCommands(binding: Binding) {
+	const { environments } = resolveBindingReferences(binding);
+	return [...new Set(environments.flatMap(({ checks, tests }) => gateCommands({ checks, tests: tests ?? [] })))];
+}
+
 export function finalCommandsPass(workdir: string, binding: Binding | null) {
-	return binding?.test_commands?.every(({ command }) => runCommand(workdir, command)) === true;
+	const commands = binding === null ? [] : distinctGateCommands(binding);
+	return commands.length > 0 && commands.every((command) => runCommand(workdir, command));
 }

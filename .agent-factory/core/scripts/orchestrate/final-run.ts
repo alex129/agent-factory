@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { testKinds } from '../project-binding.ts';
 import { RUNS } from '../run-state/record.ts';
 import { halt } from './blocks.ts';
 import { acceptDeveloper, developers } from './developers.ts';
@@ -14,7 +15,7 @@ import type { Launch, Run } from './types.ts';
 import { environmentsTouched, verifyLaunch } from './verification.ts';
 
 export function kindFiles(run: Run, files: string[]): string[] {
-	return (run.binding.tests.kinds ?? [])
+	return testKinds(run.binding)
 		.filter((kind) => kind.in_session === false)
 		.flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix.matchesGlob(file, glob))));
 }
@@ -26,7 +27,16 @@ export function chosenFiles(run: Run, answer: string): string[] {
 		.filter((line) => line !== '' && line !== 'None' && has(run, line));
 }
 
-export const hasSessionlessKinds = (run: Run) => (run.binding.tests.kinds ?? []).some((kind) => !kind.in_session);
+export const hasSessionlessKinds = (run: Run) => testKinds(run.binding).some((kind) => !kind.in_session);
+
+export const SKIPPED_PREFIX = 'skipped — ';
+
+export const skippedFinalRun = (run: Run) => `${SKIPPED_PREFIX}no test kind ${testKinds(run.binding).length === 0 ? 'declared' : 'affected'}`;
+
+export function finalRunLine(run: Run): string {
+	if (run.finalRun) return run.finalRun;
+	return kindFiles(run, unique(run.files)).length === 0 ? skippedFinalRun(run) : 'not run — the run ended without delivery';
+}
 
 type FinalRun = { label: string; envs: string[] };
 
@@ -59,7 +69,7 @@ export function finalRunOfRound(run: Run, label: string) {
 	const files = filesOfRound(run, label);
 	if (files.length === 0) return;
 	const round = { label, envs: environmentsTouched(run, files) };
-	launchMissing(run, { id: 'fix-round-run', title: `integration and e2e run of ${label}` }, [finalLaunch(run, round, 1, files)]);
+	launchMissing(run, { id: 'fix-round-run', title: `test kind run of ${label}` }, [finalLaunch(run, round, 1, files)]);
 	const first = finalLaunch(run, round, 1, files).report;
 	if (failedRows(read(run, first)).length === 0) return;
 	fixFailedRun(run, round, first);

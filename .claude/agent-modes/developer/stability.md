@@ -1,4 +1,4 @@
-## Test Stability Contract (integration & e2e, and unit where it applies)
+## Test Stability Contract (the project's test kinds, and unit where it applies)
 
 A test that only passes sometimes is a defect of your launch, not noise. Every file you create or modify follows these rules; the framework form of each, and the fixtures and helpers it names, are in the stability rules of the environment's conventions doc (Testing, E2E) the digest names:
 
