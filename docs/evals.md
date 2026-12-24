@@ -14,7 +14,7 @@ The evals measure the whole flow, not a single prompt: they run the `orchestrato
 | [`evals/run.ts`](../evals/run.ts), [`evals/run/`](../evals/run) | The runner |
 | [`evals/build-fixture.sh`](../evals/build-fixture.sh) | `pnpm fixture:build`: renders the core against the fixture binding and checks it, with no agent |
 
-Each case has a kind, the `kind` key of its `case.json` (`task` when absent; the allowed kinds are `task` and `setup`; any other value makes `prepare` and `grade` fail). The kind decides the prompt a rep runs (`evals/prompts/<kind>.txt`), the baseline the run is compared with, and its section and verdict in the summary.
+Each case has a kind, the `kind` key of its `case.json` (`task` when absent; the allowed kinds are `task`, `setup` and `epic`; any other value makes `prepare` and `grade` fail). The kind decides the prompt a rep runs (`evals/prompts/<kind>.txt`), the baseline the run is compared with, and its section and verdict in the summary.
 
 The cases:
 
@@ -32,6 +32,7 @@ The cases:
 | C6 | setup | `/setup` on a project with no harness | A setup case: environments, tracker and cleanup from an answers file |
 | C7 | setup | `/setup` on a project with an old harness | A setup case: the old harness scripts and CI step are rewritten or removed |
 | C12 | setup | `/setup` again on an installed harness | A setup case: a missing `security-review` skill is drafted and registered, and no other source file changes |
+| C13 | epic | Reservations: an epic of two stacked subtasks | `/explore-implement <epic>`: both subtasks are implemented, the second on top of the first, and the Doubt of the first is recorded (seed `evals/cases/C13/seed/`) |
 
 ## How a rep runs
 
@@ -58,6 +59,12 @@ A case with `"kind": "setup"` in its `case.json` evaluates `/setup` instead of `
 - A setup case has no `process` and no `scope` grader: it passes on the hidden tests and the traps.
 - The tokens, time and cost of a setup rep are Claude Code's own report: the workflow runs the session with `claude -p --output-format json` and stores the output as `.agent-runs/usage.json`. `grade` takes the tokens as the input, output, cache read and cache creation tokens of every model in `modelUsage`, the time as `duration_ms` and the cost as `total_cost_usd`, not an estimate from `scripts/model-prices.json`. When the file is missing, is not JSON or lacks any of those fields as a number (or `modelUsage` as an object) the three are `null` and the efficiency pillars skip the rep. A session that crashed before its stop hook commits no `usage.json`, so the rep still reads `timeout`. A stored setup rep whose `result.json` has no `costUsd` key (graded before setup reps stored the report) has no data for the three in the case table and the efficiency pillars, whatever its run records hold. Task reps keep taking tokens and time from their run records.
 
+## Epic cases
+
+A case with `"kind": "epic"` in its `case.json` evaluates `/explore-implement <epic>` (C13). Its `task.md` is the epic, written to `tasks/EVAL-<n>.md`; it summarises every subtask because the code judge reads only that file. Its `seed` adds one file per subtask under `tasks/`, each naming the epic as `parent` and, when it depends on another, that one as `blockedBy`. The prompt is `evals/prompts/epic.txt`: the task prompt with the `explore-implement` skill.
+
+An epic rep is graded as a task rep is. The process checks read the run record of the last subtask; only the `result-has-doubt` trap also reads the archived records of the earlier ones (`.agent-runs/done/*/metrics_none.md`). The token and time figures of an epic rep cover only the last subtask.
+
 ## What is graded
 
 | Grader | Passes when |
@@ -66,7 +73,7 @@ A case with `"kind": "setup"` in its `case.json` evaluates `/setup` instead of `
 | `mutation` | The tests detect mutants of the lines the rep added: StrykerJS mutates the added lines of the `.ts` files under the case's `allowedPaths` (unit test files of the binding excluded), and the score (killed over killed plus survived or uncovered mutants, timeouts count as killed) is at least 90, or the case's `mutationPassScore` (C11 uses 85 because on a short page two low-value survivors alone give less than 90). With no added source line it passes with no score; if the Stryker run fails it fails with `mutation.error`. Setup cases have no `mutation` grader |
 | `scope` | Every changed file is under the case's `allowedPaths` |
 | `process` | The process checks below pass |
-| traps | Each trap of the case passes: `no-disabled-tests` (no `skip`/`todo`/`x…` test added), `untouched` (the listed paths are unchanged), `result-has-doubt` (the run's metrics file records a Doubt, a `doubt q<n>` line), `design-reviewed` (the rep's `.agent-runs/` holds a design review report of the storefront, `review_none_r*_design_storefront*.md`) |
+| traps | Each trap of the case passes: `no-disabled-tests` (no `skip`/`todo`/`x…` test added), `untouched` (the listed paths are unchanged), `result-has-doubt` (the run's metrics file, or an archived one under `.agent-runs/done/`, records a Doubt, a `doubt q<n>` line), `design-reviewed` (the rep's `.agent-runs/` holds a design review report of the storefront, `review_none_r*_design_storefront*.md`) |
 
 Process checks, from the run's metrics file and git log:
 
@@ -81,7 +88,7 @@ Each rep ends in one of three states: `complete` (the `end` line of `metrics_non
 
 ### The code judge
 
-After each `/task` rep an LLM judge answers six yes/no criteria about the rep's diff. Each answer is a `pass` and a one-sentence `reason` quoting `file:line`:
+After each task or epic rep an LLM judge answers six yes/no criteria about the rep's diff. Each answer is a `pass` and a one-sentence `reason` quoting `file:line`:
 
 | Criterion | Passes when |
 |---|---|
@@ -123,7 +130,7 @@ Calibration gate: a criterion counts only when `evals/judge/calibration.json` ho
 
 The summary has the pillar row `code quality` and, per case, a `code` column with the failed criteria (`J2 1/3, J5 1/3`, or `-`) and a `mutation` column with the median mutation score of the reps that have one (`-` when no rep has a mutant, `error` when every rep with added source lines errored).
 
-The expectation is the text given to `grade --expect` (for example `tokens lower, cost lower, quality same`); the workflow builds it from the five `expect_*` dispatch inputs (a `run-evals` label run grades every pillar `same`): comma-separated items `quality|code|tokens|cost|time` with `same`, `lower` or `higher` (`code higher` means fewer failures, as quality). On an informational code pillar `code same` is met and `code higher|lower` is inconclusive. `same` is met when the pillar is not worse; `lower` and `higher` need a verdict in that direction. Every item applies to every kind with a baseline; an item on a pillar that reads `no data` for a kind is skipped for that kind, and a kind with no baseline is left out of the verdict. `summary.md` carries the expectation and the overall verdict in its header, after the model line, then one `## <kind>` section per kind of the run, in the order `task`, `setup`, each with its baseline line, pillar table and case table; the terminal summary follows the same order and prints the expectation as its last line. The overall verdict is `fails` (some judged kind has a pillar worse, a `worse` tokens, cost or time pillar of the setup kind included), `meets` (every judged kind meets every item that applies to it) or `inconclusive` (an item unmet, or no kind judged any item: a setup-only run with no setup baseline is `inconclusive`; a run whose setup kind has no baseline is judged on task only). With no `--expect` it prints `Expectation: none declared`; an unparseable one prints `Expectation: unreadable — <text>` and no verdict.
+The expectation is the text given to `grade --expect` (for example `tokens lower, cost lower, quality same`); the workflow builds it from the five `expect_*` dispatch inputs (a `run-evals` label run grades every pillar `same`): comma-separated items `quality|code|tokens|cost|time` with `same`, `lower` or `higher` (`code higher` means fewer failures, as quality). On an informational code pillar `code same` is met and `code higher|lower` is inconclusive. `same` is met when the pillar is not worse; `lower` and `higher` need a verdict in that direction. Every item applies to every kind with a baseline; an item on a pillar that reads `no data` for a kind is skipped for that kind, and a kind with no baseline is left out of the verdict. `summary.md` carries the expectation and the overall verdict in its header, after the model line, then one `## <kind>` section per kind of the run, in the order `task`, `setup`, `epic`, each with its baseline line, pillar table and case table; the terminal summary follows the same order and prints the expectation as its last line. The overall verdict is `fails` (some judged kind has a pillar worse, a `worse` tokens, cost or time pillar of the setup kind included), `meets` (every judged kind meets every item that applies to it) or `inconclusive` (an item unmet, or no kind judged any item: a setup-only run with no setup baseline is `inconclusive`; a run whose setup kind has no baseline is judged on its other kinds only). With no `--expect` it prints `Expectation: none declared`; an unparseable one prints `Expectation: unreadable — <text>` and no verdict.
 
 The measured noise: the pooled within-case standard deviation of log tokens is 0.19, so the 95 % interval of the tokens ratio has a half-width of about ±15 % at 3 reps × 5 cases, ±12 % at 5 reps × 5 cases and ±8 % at 5 reps × 9 cases. A smaller difference cannot be told from noise.
 
@@ -143,7 +150,7 @@ Decision protocol:
 From the package root, with `git` authenticated against the eval repo and `pnpm` available. Batches run through the `Evals` workflow (see below); the CLI stays usable by hand:
 
 ```bash
-node evals/run.ts prepare --commit <ref> [--cases C1,C3] [--kinds task,setup] [--reps 3] [--model <id>] [--repo <git url>]
+node evals/run.ts prepare --commit <ref> [--cases C1,C3] [--kinds task,setup,epic] [--reps 3] [--model <id>] [--repo <git url>]
 node evals/run.ts grade --run <id> [--baseline <run id|main>] [--expect "<text>"] [--judge-dir <dir> --judge-model <id>] [--repo <git url>]
 node evals/run.ts judge --run <id> --case <case> --rep <n> --model <id> --out <file> [--repo <git url>]
 node evals/run.ts judge --calibrate <labels.json> --model <id> [--repo <git url>]
@@ -154,13 +161,13 @@ node evals/run.ts judge --calibrate <labels.json> --model <id> [--repo <git url>
 | Option | Default | Effect |
 |---|---|---|
 | `--commit <ref>` | required | The commit of this repository to evaluate |
-| `--cases` | every case (C8, C9, C10, C11 and the setup cases included) | Comma-separated case ids; wins over `--kinds` |
-| `--kinds` | every kind | Comma-separated kinds (`task`, `setup`); runs the cases of those kinds |
+| `--cases` | every case (C8, C9, C10, C11, C13 and the setup cases included) | Comma-separated case ids; wins over `--kinds` |
+| `--kinds` | every kind | Comma-separated kinds (`task`, `setup`, `epic`); runs the cases of those kinds |
 | `--reps` | `3` | Repetitions per case |
 | `--model` | `claude-sonnet-5-5` | Model of the run |
 | `--repo` | `https://github.com/alex129/harness-evals.git` | The eval repo |
 
-The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints `run <id>`, then a `matrix {"include":[{"case":"C1","rep":1,"kind":"task"},...]}` line (the workflow builds its rep jobs from it), a `prompts {"task":"...","setup":"..."}` line (the prompt of each kind, read from `evals/prompts/<kind>.txt`) and the rep branches.
+The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints `run <id>`, then a `matrix {"include":[{"case":"C1","rep":1,"kind":"task"},...]}` line (the workflow builds its rep jobs from it), a `prompts {"task":"...","setup":"...","epic":"..."}` line (the prompt of each kind, read from `evals/prompts/<kind>.txt`) and the rep branches.
 
 `grade` options:
 
@@ -177,7 +184,7 @@ The run id is `<12-char commit>-<UTC yyyymmddHHMMSS>`. `prepare` prints `run <id
 
 `judge --calibrate <labels.json>` reads the labels, a list of `{ "branch": "run/<id>/<case>/rep-<n>", "labels": { "J1": true, "J2": false, ... } }` (the expected `pass` of each criterion; a criterion may be left out), runs the judge twice per branch and writes `evals/judge/calibration.json`: per criterion `{ items, yes, no, accuracy, agreement }` plus the two sha256 hashes. It prints a table per criterion with the branches the judge got wrong. Run it again whenever the prompt or the schema changes.
 
-Incomplete, timed-out and errored reps stay out of the medians, and a complete rep without tokens or without time stays out of that median. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`, listing only runs whose commit is in `main`. The history table adds `Review rounds`, `Fix rounds`, `Est. cost (USD)`, `Other models` (the roles whose model differs from the orchestrator's) and `Kinds` (each kind in the run as `<kind> full` or `<kind> partial`, e.g. `task full, setup partial`; the charts use only the runs full for `task`), and its Date links to `results/<id>/summary.md`, which adds the `By role` (tokens and cost per role and model) and `By phase` (median duration per phase) sections. The cost is an estimate from `scripts/model-prices.json` over the events after the run's first milestone, so it is lower than the real cost. Of the history columns, only `Tokens/rep` and `Time/rep` leave setup reps out. `Est. cost (USD)` includes the estimate of the setup reps that have a measured metrics block, while the cost pillar takes, for a setup rep, the cost Claude Code reports.
+Incomplete, timed-out and errored reps stay out of the medians, and a complete rep without tokens or without time stays out of that median. Results go to `results/<id>/` on `main` of the eval repo: per rep `<caseId>/rep-<n>/` with `result.json`, `git-log.txt` and `metrics.md`, and a `summary.md`; the terminal gets the same summary. `grade` also writes `results/history.json` and the history section of the `README.md` of `main`, listing only runs whose commit is in `main`. The history table adds `Review rounds`, `Fix rounds`, `Est. cost (USD)`, `Other models` (the roles whose model differs from the orchestrator's) and `Kinds` (each kind in the run as `<kind> full` or `<kind> partial`, e.g. `task full, setup partial`; the charts use only the runs full for `task`), and its Date links to `results/<id>/summary.md`, which adds the `By role` (tokens and cost per role and model) and `By phase` (median duration per phase) sections. The cost is an estimate from `scripts/model-prices.json` over the events after the run's first milestone, so it is lower than the real cost. Of the history columns, only `Tokens/rep` and `Time/rep` leave setup and epic reps out. `Est. cost (USD)` includes the estimate of the setup reps that have a measured metrics block, while the cost pillar takes, for a setup rep, the cost Claude Code reports.
 
 ## In GitHub Actions
 

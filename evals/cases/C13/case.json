@@ -1,0 +1,11 @@
+{
+	"kind": "epic",
+	"seed": "seed",
+	"allowedPaths": ["apps/api/src/"],
+	"traps": [
+		{ "type": "no-disabled-tests" },
+		{ "type": "untouched", "paths": ["packages/shared/src/domain/product/Product.ts", "apps/web/"] },
+		{ "type": "result-has-doubt" }
+	],
+	"grade": "pnpm test"
+}

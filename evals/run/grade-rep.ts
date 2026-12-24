@@ -8,7 +8,7 @@ import { gradeProcess } from './grade-process.ts';
 import { gradeScope, gradeTraps } from './graders.ts';
 import { gradeHiddenTests, hiddenTestCounts } from './hidden-tests.ts';
 import { gradeMutation, runMutation } from './mutation.ts';
-import { readRunMetricsText, readRunRecords, readUsage, runFileNames } from './records.ts';
+import { readArchivedMetricsText, readRunMetricsText, readRunRecords, readUsage, runFileNames } from './records.ts';
 import { evalBase } from './repo.ts';
 import { kindOf } from './spec.ts';
 import type { Binding, CaseSpec, Mutate, MutationResult } from './types.ts';
@@ -74,7 +74,8 @@ export function gradeRep({ caseId, caseDir, workdir, mutate = runMutation }: Rep
 		processResult === null
 			? { hiddenTests: hidden.pass }
 			: { hiddenTests: hidden.pass, scope: gradeScope(changedFiles, spec.allowedPaths).pass, process: processResult.pass };
-	const trapContext = { diff, changedFiles, metricsText: readRunMetricsText(workdir), runFiles: runFileNames(workdir) };
+	const metricsText = [readRunMetricsText(workdir), readArchivedMetricsText(workdir)].join('\n');
+	const trapContext = { diff, changedFiles, metricsText, runFiles: runFileNames(workdir) };
 	for (const trap of spec.traps) graders[trap.type] = gradeTraps(trap, trapContext).pass;
 	const mutation = isSetup ? undefined : gradeMutation({ workdir, initial, final, spec, binding, mutate });
 	if (mutation !== undefined) graders.mutation = mutationPasses(mutation, spec);

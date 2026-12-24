@@ -1,0 +1,1 @@
+Run the explore-implement skill with the argument "EVAL-{n} --no-pr". This is a harness eval run: commit at every commit point and never push. This run is unattended: nobody answers questions.

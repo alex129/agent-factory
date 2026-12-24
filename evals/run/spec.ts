@@ -1,7 +1,7 @@
 import type { CaseSpec, Kind } from './types.ts';
 
 export const TRAP_TYPES = ['no-disabled-tests', 'untouched', 'result-has-doubt', 'design-reviewed'];
-export const KINDS: Kind[] = ['task', 'setup'];
+export const KINDS: Kind[] = ['task', 'setup', 'epic'];
 export const PROCESS_CHECK_IDS = ['P2', 'P4', 'P5', 'P7'];
 
 export function kindOf(spec: Partial<CaseSpec>, caseId?: string) {
