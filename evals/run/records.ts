@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isPlainObject } from '../../scripts/plain-object.ts';
 import { parseMetricsFile } from '../../scripts/run-metrics-block.ts';
 import { parseRunMetrics } from '../../scripts/run-metrics/parse-comment.ts';
 import { bucketTotal } from '../../scripts/run-metrics-tokens.ts';
@@ -38,12 +39,9 @@ function elapsedMs(phases: Record<string, { start?: string | null; end?: string 
 	return Number.isFinite(start) && ends.length > 0 ? Math.max(...ends) - start : null;
 }
 
-interface ModelUsage {
-	inputTokens: number;
-	outputTokens: number;
-	cacheReadInputTokens: number;
-	cacheCreationInputTokens: number;
-}
+const MODEL_TOKEN_FIELDS = ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens'] as const;
+
+type ModelUsage = Record<(typeof MODEL_TOKEN_FIELDS)[number], number>;
 
 interface Usage {
 	modelUsage: Record<string, ModelUsage>;
@@ -51,9 +49,24 @@ interface Usage {
 	total_cost_usd: number;
 }
 
+function isModelUsage(value: unknown) {
+	return isPlainObject(value) && MODEL_TOKEN_FIELDS.every((field) => Number.isFinite(value[field]));
+}
+
+function isUsage(value: unknown): value is Usage {
+	return (
+		isPlainObject(value) &&
+		Number.isFinite(value.duration_ms) &&
+		Number.isFinite(value.total_cost_usd) &&
+		isPlainObject(value.modelUsage) &&
+		Object.values(value.modelUsage).every(isModelUsage)
+	);
+}
+
 function parseUsage(text: string): Usage | null {
 	try {
-		return JSON.parse(text);
+		const usage: unknown = JSON.parse(text);
+		return isUsage(usage) ? usage : null;
 	} catch {
 		return null;
 	}

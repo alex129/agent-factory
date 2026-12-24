@@ -1787,6 +1787,15 @@ describe('timed-out reps in the aggregate', () => {
 		assert.equal(aggregate.incomplete, 0);
 	});
 
+	test('should leave a complete rep without tokens or time out of the medians when another rep has them', () => {
+		const aggregate = aggregateCase([
+			{ ...done, tokens: 900_000, timeMs: 600_000 },
+			{ ...done, tokens: null, timeMs: null },
+		]);
+		assert.equal(aggregate.tokens, 900_000);
+		assert.equal(aggregate.timeMs, 600_000);
+	});
+
 	test('should count a stored result without state as timeout when it has timedOut', () => {
 		assert.deepEqual(aggregateCase([done, killed]).states, ['complete', 'timeout']);
 	});
@@ -6467,6 +6476,23 @@ describe('gradeRep setup measures', () => {
 		assert.deepEqual(measuresOf(result), NO_MEASURES);
 		assert.equal(result.state, 'complete');
 	});
+
+	const [modelName, modelUsage] = Object.entries(USAGE.modelUsage)[0];
+	for (const [shape, usage] of [
+		['is JSON null', null],
+		['has no modelUsage', { ...USAGE, modelUsage: undefined }],
+		['has a null modelUsage', { ...USAGE, modelUsage: null }],
+		['has a null model entry', { ...USAGE, modelUsage: { [modelName]: null } }],
+		['lacks a token count', { ...USAGE, modelUsage: { [modelName]: { ...modelUsage, outputTokens: undefined } } }],
+		['has no duration', { ...USAGE, duration_ms: undefined }],
+		['has no cost', { ...USAGE, total_cost_usd: undefined }],
+	]) {
+		test(`should store null tokens, time and cost when usage.json ${shape}`, async () => {
+			const result = await gradeSetup(JSON.stringify(usage));
+			assert.deepEqual(measuresOf(result), NO_MEASURES);
+			assert.equal(result.state, 'complete');
+		});
+	}
 
 	test('should ignore usage.json when the rep is a task rep', async () => {
 		const workdir = createWorkdir();
