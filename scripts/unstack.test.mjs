@@ -10,8 +10,7 @@ import { main as runState } from './run-state.ts';
 after(() => disposeFixtureProjects());
 
 function git(root, ...args) {
-	const settings = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false'];
-	const result = spawnSync('git', [...settings, ...args], { cwd: root, encoding: 'utf8' });
+	const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
 	assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
 	return result.stdout.trim();
 }
@@ -25,6 +24,9 @@ function commitFile(root, path, text) {
 
 function repositoryWithoutRemote() {
 	const root = createProjectWithoutCore();
+	git(root, 'config', 'user.email', 'test@example.com');
+	git(root, 'config', 'user.name', 'Test');
+	git(root, 'config', 'commit.gpgsign', 'false');
 	git(root, 'add', '-A');
 	git(root, 'commit', '--quiet', '--allow-empty', '-m', 'base');
 	git(root, 'branch', '--force', 'main', 'HEAD');
