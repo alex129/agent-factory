@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { devNull } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { createProjectWithoutCore, disposeFixtureProjects } from './fixture-project.mjs';
 import { main as runEngine } from './orchestrate.ts';
 import { main as runState } from './run-state.ts';
+
+process.env.GIT_CONFIG_GLOBAL = devNull;
+process.env.GIT_CONFIG_SYSTEM = devNull;
 
 after(() => disposeFixtureProjects());
 
@@ -29,7 +33,7 @@ function repositoryWithoutRemote() {
 	git(root, 'config', 'commit.gpgsign', 'false');
 	git(root, 'add', '-A');
 	git(root, 'commit', '--quiet', '--allow-empty', '-m', 'base');
-	git(root, 'branch', '--force', 'main', 'HEAD');
+	git(root, 'checkout', '--quiet', '-B', 'main');
 	git(root, 'checkout', '--quiet', '-b', 'blocker');
 	const blocker = commitFile(root, 'shared.txt', 'lower\n');
 	git(root, 'checkout', '--quiet', '-b', 'upper');
