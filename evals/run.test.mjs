@@ -6585,4 +6585,14 @@ describe('buildHistory with setup cases', () => {
 		assert.equal(entry.tokensPerRep, null);
 		assert.equal(entry.timePerRep, null);
 	});
+
+	test('should include the setup reps in the estimated cost when they have a measured metrics block', () => {
+		const metrics = measuredMetrics([roleRow('orchestrator', HISTORY_MODEL, 1_000_000)]);
+		const measuredReps = [{ metrics }, { metrics }];
+		const taskOnly = historyOf({ C1: measuredReps });
+		const both = historyOf({ C1: measuredReps, C6: measuredReps });
+		assert.equal(both.measuredReps, 4);
+		assert.ok(taskOnly.costUsd > 0);
+		assert.ok(Math.abs(both.costUsd - 2 * taskOnly.costUsd) <= 0.01, `${both.costUsd} ${taskOnly.costUsd}`);
+	});
 });
