@@ -28,7 +28,7 @@ export function commitHarnessOnMain(mainDir: string, workdir: string, plan: Plan
 interface Seed {
 	mainDir: string;
 	spec: CaseSpec;
-	setup: (workdir: string) => void;
+	setup: (workdir: string, spec: CaseSpec) => void;
 }
 
 function seedWorkdir(workdir: string, { caseId, kind }: Branch, { spec, setup }: Seed) {
@@ -37,7 +37,7 @@ function seedWorkdir(workdir: string, { caseId, kind }: Branch, { spec, setup }:
 	writeTask(workdir, caseId, caseDir);
 	if (kind === 'setup') for (const path of spec.remove ?? []) rmSync(join(workdir, path), { recursive: true, force: true });
 	if (spec.seed !== undefined) cpSync(join(caseDir, spec.seed), workdir, { recursive: true });
-	if (kind === 'setup') setup(workdir);
+	if (kind === 'setup') setup(workdir, spec);
 }
 
 export function createRepBranch(entry: Branch, seed: Seed) {

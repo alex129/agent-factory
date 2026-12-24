@@ -49,6 +49,15 @@ It ends by recommending, for a new session, `deterministify` (it validates the c
 
 Review the result as you would any configuration change: every value of `harness/project.yaml` is described in [Configuration](configuration.md).
 
+### Run `/setup` again
+
+On an installed harness (`harness/instructions.md` differs from the template `init` wrote) `/setup` adds only what is missing and keeps what is already set. It shows one numbered message and writes nothing before your reply:
+
+- what `check` reports: what `/setup` can write comes with what it will write, and the rest with the fix `check` gives, left to you;
+- apart, the optional things the project lacks (for instance a test type, the code graph, a linter or a security review).
+
+Reply «yes» to write what is missing, or «yes, 3, 5» to also add those optional lines. A declined option is not stored, so the next run lists it again. With nothing missing and nothing optional, it says so and writes nothing. It never rewrites `harness/instructions.md`, the rules, the slots or an existing skill, and it adds no convention template and no app or package created after the first setup.
+
 ## 4. Commit
 
 Commit the sources and the generated outputs together:

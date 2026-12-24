@@ -15,11 +15,15 @@ export function buildHarness(workdir: string) {
 	execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: workdir });
 }
 
-export function setupHarness(workdir: string) {
+function initHarness(workdir: string) {
 	execFileSync('node', [CLI_FILE, 'init', '--from', join(workdir, CORE_DIR_PREFIX)], { cwd: workdir });
 	const hooksDir = join(workdir, 'harness/hooks');
 	mkdirSync(hooksDir, { recursive: true });
 	for (const hook of ['eval-install.sh', 'eval-stop.sh']) cpSync(join(FIXTURE_DIR, 'harness/hooks', hook), join(hooksDir, hook));
 	appendFileSync(join(workdir, 'harness/project.yaml'), '\nhooks:\n  session_start: [eval-install]\n  stop: [eval-stop]\n');
+}
+
+export function setupHarness(workdir: string, { init = true }: { init?: boolean | undefined } = {}) {
+	if (init) initHarness(workdir);
 	execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: workdir });
 }

@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up the agent harness of this project after `agent-factory init`: read the project, ask for what it cannot read, write the binding, the instructions and the rules, then build and check. Run it once, as `/setup`.
+description: Set up the agent harness of this project after `agent-factory init`: read the project, ask for what it cannot read, write the binding, the instructions and the rules, then build and check. Run it as `/setup`; run again on an installed harness, it adds only what is missing.
 disable-model-invocation: true
 ---
 
@@ -29,6 +29,10 @@ Nothing is guessed. The run stops, writes the reason to `.agent-runs/setup-resul
 - a question of step b1, or the one of step g, applies and has no line: `missing answer: <n>`;
 - step b2 has no line `summary: yes`: `missing answer: summary`;
 - a write is refused (step c): `stopped: refused write` plus the command of that step.
+
+## Run again on an installed harness
+
+The harness is installed when `harness/instructions.md` differs from `.agent-factory/core/templates/project/harness/instructions.md`: `init` writes that file from the template and never edits it, and the first `/setup` rewrites it. Compare them once, before anything else. Only when installed, read `run-again.md`, next to this file, and follow it. When the two are equal, ignore that file and run the whole procedure from step a to the end, even after this run has rewritten `harness/instructions.md`.
 
 ## a. Read the project
 
@@ -88,7 +92,7 @@ Nothing is written before «yes»: no drafts and no developer.
 
 ## c. Write the binding, the instructions and the rules
 
-You, the orchestrator, have no `Write` or `Edit`: you write the full content of each file below as a draft `.agent-runs/setup_<n>.md` (one draft per destination file) with a quoted-heredoc `cat > .agent-runs/setup_<n>.md <<'EOF'`. Steps c to e end in one `developer`, a `cycle` launch of an exempt entry (no contract, no red tests, no `red` op, no lock file), launched with an inline `--- CONTEXT DIGEST ---` (Intent, Conventions: None, Skills: None) whose tasks are the list `draft -> destination` and the copies of step d; it copies each draft to its destination and writes its report to `.agent-runs/setup_impl.md`. Never write a destination file yourself.
+You, the orchestrator, have no `Write` or `Edit`: you write the full content of each file below as a draft `.agent-runs/setup_<n>.md` (one draft per destination file) with a quoted-heredoc `cat > .agent-runs/setup_<n>.md <<'EOF'`. Steps c to e end in one `developer`, a `cycle` launch of an exempt entry (no contract, no red tests, no `red` op, no lock file), launched with an inline `--- CONTEXT DIGEST ---` (Intent, Conventions: None, Skills: None) whose tasks are the list `draft -> destination` and the copies of step d; it copies each draft to its destination and writes its report to `.agent-runs/setup_impl.md`. Never write a destination file yourself. On the first run the developer copies `harness/instructions.md` last, with the `base` template of step d already in its draft, and only after `harness/project.yaml` is written, also in the final command of a refused write: a setup left halfway is then never taken for installed.
 
 **Run record.** The developer writes no code without a run record of the current branch (hook `require-run-record`). Right before launching that developer, run `node .agent-factory/bin/run-state.mjs init issue=setup conventions=<paths>` (comma-separated, no spaces) with `.agents/skills/`, `harness/project.yaml` (the only generated path the developer writes in step c; only setup's record, the one with `issue=setup`, can grant a generated path), the docs destination of each template the user accepted in step b1 (the environment's docs path of step d), the paths of `ci.lint_config` and every linter config file the developer creates or merges: the developer writes them, and the user's «yes» to the templates is the permission the `block-convention-writes` hook asks for; as soon as it replies, before step f, run `node .agent-factory/bin/run-state.mjs end=early`: the refused-write ending can stop the session before the final build, and `end=early` is accepted because the record has no `implement start` line. Later launches (the fix batches of step f and the one of step g) still pass, since `check-run` ignores `end` lines.
 
