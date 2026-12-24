@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { restore } from './archive.ts';
 import { checkEnd } from './end-rule.ts';
 import { entry } from './entry.ts';
 import { appendRecordLines, metricsPath, readMetrics } from './files.ts';
@@ -47,6 +48,7 @@ const COMMANDS: Record<string, Command> = {
 	'verify-accept': verifyAccept,
 	entry,
 	reply,
+	restore,
 	verify,
 };
 

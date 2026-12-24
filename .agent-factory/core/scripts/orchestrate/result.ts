@@ -8,7 +8,7 @@ import { launchMissing } from './launches.ts';
 import { digestOf, PLAN, RESULT, SUMMARY } from './paths.ts';
 import { requiredPlan } from './plan.ts';
 import { sectionOf } from './reports.ts';
-import { baseBranch, blockStart, changedSince, currentBranchName } from './repository.ts';
+import { baseBranch, baseRef, blockStart, changedSince, currentBranchName } from './repository.ts';
 import { entries, latestVerifyReports } from './review-inputs.ts';
 import { register } from './run-record.ts';
 import { Stop } from './signals.ts';
@@ -39,7 +39,7 @@ function revertLaunch(run: Run, folders: string[]): Launch {
 		text: () =>
 			[
 				template(run, 'revert-planner', { report: REVERT, digest: digestOf(run.change, env) }).trimEnd(),
-				`Base: origin/${baseBranch(run)} (merge-base ${start})`,
+				`Base: ${baseRef(run)} (merge-base ${start})`,
 				...list('Migration folders', folders),
 			].join('\n'),
 	};

@@ -1615,7 +1615,7 @@ describe('a final run of a fix round', () => {
 
 describe('the bundled engine', () => {
 	const commands = [
-		['an unknown command', ['bogus'], 1, 'orchestrate: unknown command "bogus": next, red or panel\n'],
+		['an unknown command', ['bogus'], 1, 'orchestrate: unknown command "bogus": next, red, panel or unstack\n'],
 		['next', ['next', '--modes'], 0, ''],
 	];
 	for (const [name, args, code, stderr] of commands) {
@@ -2348,5 +2348,490 @@ describe('next: the final run line of the result file', () => {
 		okNext(run);
 
 		assert.match(read(run.root, RESULT_FILE), /^Final run: running — \.agent-runs\/verify_none_final1\.md$/m);
+	});
+});
+
+const LOWER_FILE = 'apps/api/src/orders/lower.ts';
+
+function commitFile(root, path, text, message = path) {
+	write(root, path, text);
+	git(root, 'add', '--', path);
+	git(root, 'commit', '--quiet', '-m', message);
+	return git(root, 'rev-parse', 'HEAD');
+}
+
+function stack(run, files = {}) {
+	git(run.root, 'branch', '--force', 'main', 'HEAD');
+	for (const [path, text] of Object.entries({ [LOWER_FILE]: 'export const lower = 1;\n', ...files })) commitFile(run.root, path, text);
+	git(run.root, 'branch', 'lower');
+	appendMetrics(run, 'base lower');
+	return git(run.root, 'rev-parse', 'HEAD');
+}
+
+function stackedVerification({ arrange = () => {}, files, ...options } = {}) {
+	const run = createRun(options);
+	const lower = stack(run, files);
+	arrange(run, lower);
+	const launch = launchOf(okNext(run), 'developer');
+	commitRed(run);
+	write(run.root, PRODUCTION, 'export const total = 1;\n');
+	submit(run, launch, cycleReport());
+	return { run, lower, result: okNext(run) };
+}
+
+function stackedReview(options) {
+	const { run, lower, result } = stackedVerification(options);
+	verifyReport(run, launchOf(result, 'verify-runner'), 'PASS');
+	return { run, lower, result: okNext(run) };
+}
+
+function stackedApproval(options) {
+	const { run, lower, result } = stackedReview(options);
+	submit(run, launchOf(result, 'reviewer'), reviewReport());
+	okNext(run);
+	return { run, lower };
+}
+
+const migrations = (binding) => {
+	binding.migrations.folder = 'apps/api/migrations/';
+};
+
+const LOWER_MIGRATION = { 'apps/api/migrations/0000_lower/up.sql': 'select 0;\n' };
+
+function addRemote(run, ...branches) {
+	const remote = createTempDir('af-remote');
+	git(remote, 'init', '--quiet', '--bare');
+	git(run.root, 'remote', 'add', 'origin', remote);
+	git(run.root, 'push', '--quiet', 'origin', ...branches);
+	return remote;
+}
+
+function advance(run, branch) {
+	const sha = git(run.root, 'commit-tree', '-p', branch, '-m', `later ${branch}`, `${branch}^{tree}`);
+	git(run.root, 'push', '--quiet', 'origin', `${sha}:refs/heads/${branch}`);
+	return sha;
+}
+
+const inHead = (root, sha) => spawnSync('git', ['merge-base', '--is-ancestor', sha, 'HEAD'], { cwd: root }).status === 0;
+
+describe('a run with a recorded base', () => {
+	test('should name the recorded base to the verify-runner', () => {
+		const { run, result } = stackedVerification();
+
+		assert.match(launchText(run, result, 'verify-runner'), /^Base branch: lower$/m);
+	});
+
+	test('should name the project base when the record has no base line', () => {
+		const { run, result } = cycleDone();
+
+		assert.match(launchText(run, result, 'verify-runner'), /^Base branch: main$/m);
+	});
+
+	test('should use the last base line of the record', () => {
+		const { run, result } = stackedVerification({ arrange: (arranged) => appendMetrics(arranged, 'base main', 'base lower') });
+
+		assert.match(launchText(run, result, 'verify-runner'), /^Base branch: lower$/m);
+	});
+
+	test('should diff the review from the local base branch when origin has none', () => {
+		const { run, lower, result } = stackedReview();
+
+		assert.match(launchText(run, result, 'reviewer'), new RegExp(`^Diff: git diff ${lower} --stat;`, 'm'));
+	});
+
+	test('should diff the review from origin of the base branch when it exists', () => {
+		const { run, lower, result } = stackedReview({
+			arrange: (arranged, sha) => {
+				git(arranged.root, 'update-ref', 'refs/remotes/origin/lower', sha);
+				git(arranged.root, 'branch', '--force', 'lower', 'main');
+			},
+		});
+
+		assert.match(launchText(run, result, 'reviewer'), new RegExp(`^Diff: git diff ${lower} --stat;`, 'm'));
+	});
+
+	test('should name the recorded base and list only the changed files of the block in the result file', () => {
+		const { run } = stackedReview();
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		writeSummary(run);
+
+		okNext(run);
+
+		const text = read(run.root, RESULT_FILE);
+		assert.match(text, /^- \*\*Base\*\*: lower$/m);
+		assert.match(text, /total\.ts/);
+		assert.doesNotMatch(text, /lower\.ts/);
+	});
+
+	for (const [ref, arrange] of [
+		['lower', () => {}],
+		['origin/lower', (run, sha) => git(run.root, 'update-ref', 'refs/remotes/origin/lower', sha)],
+	]) {
+		test(`should give the revert-planner ${ref} and only the migrations above it`, () => {
+			const { run, lower } = stackedApproval({ binding: migrations, files: LOWER_MIGRATION, arrange });
+			write(run.root, 'apps/api/migrations/0001_total/up.sql', 'select 1;\n');
+			writeSummary(run);
+
+			const result = okNext(run);
+
+			const text = launchText(run, result, 'revert-planner');
+			assert.match(text, new RegExp(`^Base: ${ref} \\(merge-base ${lower}\\)$`, 'm'));
+			assert.match(text, /0001_total/);
+			assert.doesNotMatch(text, /0000_lower/);
+		});
+	}
+
+	test('should merge the recorded base before delivery and leave the project base out', () => {
+		const { run } = stackedApproval();
+		addRemote(run, 'main', 'lower');
+		const lower = advance(run, 'lower');
+		const main = advance(run, 'main');
+
+		delivering({ run });
+
+		assert.equal(inHead(run.root, lower), true);
+		assert.equal(inHead(run.root, main), false);
+	});
+
+	test('should merge the local base branch before delivery when origin has none', () => {
+		const { run } = stackedApproval();
+		addRemote(run, 'main');
+		const lower = git(run.root, 'commit-tree', '-p', 'lower', '-m', 'later lower', 'lower^{tree}');
+		git(run.root, 'update-ref', 'refs/heads/lower', lower);
+		const main = advance(run, 'main');
+
+		delivering({ run });
+
+		assert.equal(inHead(run.root, lower), true);
+		assert.equal(inHead(run.root, main), false);
+	});
+
+	test('should merge the project base before delivery when the record has no base line', () => {
+		const { run } = reviewed([]);
+		git(run.root, 'branch', '--force', 'main', 'refs/remotes/origin/main');
+		addRemote(run, 'main');
+		const main = advance(run, 'main');
+
+		delivering({ run });
+
+		assert.equal(inHead(run.root, main), true);
+	});
+});
+
+describe('the Next line of a run of an epic', () => {
+	const NEXT = /^Next: \/explore-implement FRE-100$/m;
+	const NEXT_NO_PR = /^Next: \/explore-implement FRE-100 --no-pr$/m;
+	const epic = (run) => appendMetrics(run, 'epic FRE-100');
+
+	test('should print the command that continues the epic only on the done step of a delivered run', () => {
+		const { run } = reviewed([]);
+		epic(run);
+		writeSummary(run);
+		const delivery = okNext(run);
+		submit(run, launchOf(delivery, 'deliverer'), 'Status: done\n\n## Delivery\n');
+
+		const last = okNext(run);
+
+		assert.doesNotMatch(delivery.stdout, /^Next: /m);
+		assert.match(last.stdout, /^Step: done — /m);
+		assert.match(last.stdout, NEXT);
+	});
+
+	test('should print no Next line on the done step when the record has no epic', () => {
+		const { result } = delivered('done');
+
+		assert.doesNotMatch(result.stdout, /^Next: /m);
+	});
+
+	test('should add --no-pr to the command of a run that presents its result', () => {
+		const run = redRun();
+		run.flags = ['--no-pr'];
+		epic(run);
+		const launch = launchOf(okNext(run), 'developer');
+		assert.equal(red(run, ...RED_ARGS).code, 0);
+		write(run.root, PRODUCTION, 'export const total = 1;\n');
+		submit(run, launch, cycleReport());
+		verifyReport(run, launchOf(okNext(run), 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		okNext(run);
+		writeSummary(run);
+
+		const last = okNext(run);
+
+		assert.match(last.stdout, /^Step: done — /m);
+		assert.match(last.stdout, NEXT_NO_PR);
+	});
+
+	for (const [flags, expected] of [
+		[[], NEXT],
+		[['--no-pr'], NEXT_NO_PR],
+	]) {
+		test(`should print the command when the run stops before implementing ${flags.join(' ')}`, () => {
+			const run = createRun({ plan: null });
+			run.flags = flags;
+			epic(run);
+			writeSummary(run);
+
+			const last = okNext(run);
+
+			assert.match(last.stdout, /^Step: done — /m);
+			assert.match(last.stdout, expected);
+		});
+	}
+
+	test('should print the command when a run stopped later is presented with --no-pr', () => {
+		const { run } = changesRequested();
+		epic(run);
+		run.flags = ['--no-pr'];
+		write(run.root, FIX_LIST, '');
+		okNext(run);
+		writeSummary(run);
+
+		const last = okNext(run);
+
+		assert.match(last.stdout, /^Step: done — stopped/m);
+		assert.match(last.stdout, NEXT_NO_PR);
+	});
+
+	test('should print no Next line on the panel verdict and print it on the done step of the same record', () => {
+		const { run, base } = panelRun();
+		epic(run);
+		reportsFor(run, panel(run, 'none', 1, base).stdout);
+		const verdict = panel(run, 'none', 1, base);
+		writeSummary(run);
+
+		const last = okNext(run);
+
+		assert.match(verdict.stdout, /^Step: verdict — /m);
+		assert.doesNotMatch(verdict.stdout, /^Next: /m);
+		assert.match(last.stdout, NEXT);
+	});
+});
+
+const SHARED_FILE = 'apps/api/src/orders/shared.ts';
+const UPPER_FILE = 'apps/api/src/orders/upper.ts';
+const sharedText = (value) => `export const shared = ${value};\n`;
+
+function stackedBranch({ merge = 'squash', later = false, own = true, before = {}, after = {}, base = 'main', binding } = {}) {
+	const run = createRun({ baseFiles: { [SHARED_FILE]: sharedText(0) }, binding });
+	const { root } = run;
+	git(root, 'branch', '--force', base, 'HEAD');
+	git(root, 'checkout', '--quiet', '-b', 'blocker');
+	commitFile(root, SHARED_FILE, sharedText(1));
+	const branched = commitFile(root, LOWER_FILE, 'export const lower = 1;\n');
+	git(root, 'checkout', '--quiet', '-B', 'eval-1');
+	if (own) {
+		commitFile(root, SHARED_FILE, sharedText(2));
+		commitFile(root, UPPER_FILE, 'export const upper = 1;\n');
+	}
+	const upper = git(root, 'rev-parse', 'HEAD');
+	git(root, 'checkout', '--quiet', 'blocker');
+	const blocker = later ? commitFile(root, LOWER_FILE, 'export const lower = 2;\n') : branched;
+	git(root, 'checkout', '--quiet', base);
+	const initial = git(root, 'rev-parse', 'HEAD');
+	commitFile(root, 'apps/api/src/orders/earlier.ts', 'export const earlier = 1;\n');
+	for (const [path, text] of Object.entries(before)) commitFile(root, path, text);
+	const previous = git(root, 'rev-parse', 'HEAD');
+	if (merge === 'squash') {
+		git(root, 'merge', '--quiet', '--squash', 'blocker');
+		git(root, 'commit', '--quiet', '-m', 'squash');
+	} else git(root, 'merge', '--quiet', '--no-ff', '-m', 'merge commit', 'blocker');
+	const merged = git(root, 'rev-parse', 'HEAD');
+	commitFile(root, 'apps/api/src/orders/post.ts', 'export const post = 1;\n');
+	for (const [path, text] of Object.entries(after)) commitFile(root, path, text);
+	const tip = git(root, 'rev-parse', 'HEAD');
+	const remote = addRemote(run, base, 'blocker', 'eval-1');
+	git(root, 'reset', '--quiet', '--hard', initial);
+	git(root, 'checkout', '--quiet', 'eval-1');
+	appendMetrics(run, 'base blocker');
+	return { run, remote, upper, blocker, previous, merged, tip };
+}
+
+const unstackArgs = (run, blocker, merged) => ['unstack', '--blocker', blocker, '--merged', merged, '--modes', run.modes];
+
+const unstack = ({ run, blocker, merged }) => orchestrate(run, ...unstackArgs(run, blocker, merged));
+
+const mergedParents = (run, from) =>
+	git(run.root, 'log', '--first-parent', '--reverse', '--format=%P', `${from}..HEAD`)
+		.split('\n')
+		.filter((line) => line.includes(' '))
+		.map((line) => line.split(' ')[1]);
+
+const baseLines = (run) => metricsOf(run).filter((line) => line.startsWith('base '));
+
+function assertOnlyUpper(scene, base = 'main') {
+	const { run, upper, tip } = scene;
+	assert.equal(inHead(run.root, tip), true);
+	assert.equal(inHead(run.root, upper), true);
+	assert.deepEqual(git(run.root, 'diff', '--name-only', `origin/${base}`, 'HEAD').split('\n'), [SHARED_FILE, UPPER_FILE]);
+	assert.equal(read(run.root, SHARED_FILE), sharedText(2));
+	assert.equal(git(run.root, 'status', '--short'), '');
+}
+
+describe('unstack', () => {
+	for (const [name, later] of [
+		['with an edit on the same line', false],
+		['with later commits on the blocker', true],
+	]) {
+		test(`should leave only the upper change after a squash ${name}`, () => {
+			const scene = stackedBranch({ later });
+
+			const result = unstack(scene);
+
+			assert.equal(result.code, 0, result.stderr);
+			assertOnlyUpper(scene);
+			const expected = [...(later ? [scene.blocker] : []), scene.previous, scene.merged, scene.tip];
+			assert.deepEqual(mergedParents(scene.run, scene.upper), expected);
+			assert.equal(git(scene.run.root, 'show', `HEAD:${LOWER_FILE}`), `export const lower = ${later ? 2 : 1};`);
+			assert.deepEqual(baseLines(scene.run), ['base blocker', 'base main']);
+		});
+	}
+
+	for (const [name, options] of [
+		['a merge commit', { merge: 'commit' }],
+		['a squash after later blocker commits', { later: true }],
+	]) {
+		test(`should write the project base when the branch has no commit of its own after ${name}`, () => {
+			const scene = stackedBranch({ own: false, ...options });
+
+			const result = unstack(scene);
+
+			assert.equal(result.code, 0, result.stderr);
+			assert.match(result.stdout, /^Step: unstacked — /m);
+			assert.equal(inHead(scene.run.root, scene.tip), true);
+			assert.equal(git(scene.run.root, 'diff', '--name-only', 'origin/main', 'HEAD'), '');
+			assert.equal(git(scene.run.root, 'status', '--short'), '');
+			assert.deepEqual(baseLines(scene.run), ['base blocker', 'base main']);
+		});
+	}
+
+	test('should obtain a blocker head that only the remote holds', () => {
+		const scene = stackedBranch();
+		const clone = createTempDir('af-clone');
+		git(clone, 'clone', '--quiet', '--branch', 'blocker', scene.remote, '.');
+		git(clone, 'config', 'user.email', 'test@example.com');
+		git(clone, 'config', 'user.name', 'Test');
+		git(clone, 'config', 'commit.gpgsign', 'false');
+		const blocker = commitFile(clone, 'apps/api/src/orders/remote.ts', 'export const remote = 1;\n');
+		git(clone, 'push', '--quiet', 'origin', 'blocker');
+
+		const result = unstack({ ...scene, blocker });
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(inHead(scene.run.root, blocker), true);
+	});
+
+	test('should only merge the project base after a merge commit', () => {
+		const scene = stackedBranch({ merge: 'commit' });
+
+		const result = unstack(scene);
+
+		assert.equal(result.code, 0, result.stderr);
+		assertOnlyUpper(scene);
+		assert.deepEqual(mergedParents(scene.run, scene.upper), [scene.tip]);
+		assert.deepEqual(baseLines(scene.run), ['base blocker', 'base main']);
+	});
+
+	test('should sync against the base branch of the binding', () => {
+		const scene = stackedBranch({
+			base: 'trunk',
+			binding: (binding) => {
+				binding.ci.base_branch = 'trunk';
+			},
+		});
+
+		const result = unstack(scene);
+
+		assert.equal(result.code, 0, result.stderr);
+		assertOnlyUpper(scene, 'trunk');
+		assert.equal(baseLines(scene.run).at(-1), 'base trunk');
+	});
+
+	test('should print a last step with no push when it succeeds', () => {
+		const scene = stackedBranch();
+		appendMetrics(scene.run, 'epic FRE-100');
+		const pushed = git(scene.remote, 'rev-parse', 'eval-1');
+
+		const result = unstack(scene);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /^Step: /m);
+		assert.doesNotMatch(result.stdout, /^Then: /m);
+		assert.doesNotMatch(result.stdout, /^Next: /m);
+		assert.doesNotMatch(result.stdout, /git push/);
+		assert.equal(git(scene.remote, 'rev-parse', 'eval-1'), pushed);
+	});
+
+	test('should halt as base-merge with the conflicted paths and the same command, and leave the base unwritten', () => {
+		const scene = stackedBranch({ after: { [UPPER_FILE]: 'export const upper = 9;\n' } });
+
+		const result = unstack(scene);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /^Step: base-merge — /m);
+		assert.match(result.stdout, new RegExp(`^${UPPER_FILE}$`, 'm'));
+		const command = unstackArgs(scene.run, scene.blocker, scene.merged).join(' ');
+		assert.ok(result.stdout.split('\n').includes(`Then: node .agent-factory/bin/orchestrate.mjs ${command}`), result.stdout);
+		assert.deepEqual(baseLines(scene.run), ['base blocker']);
+	});
+
+	test('should skip the merges already in HEAD and finish when it runs again after the conflict is committed', () => {
+		const scene = stackedBranch({ before: { [UPPER_FILE]: 'export const upper = 9;\n' } });
+		const halted = unstack(scene);
+		assert.match(halted.stdout, /^Step: base-merge — /m, halted.all);
+		write(scene.run.root, UPPER_FILE, 'export const upper = 1;\n');
+		git(scene.run.root, 'add', '--', UPPER_FILE);
+		git(scene.run.root, 'commit', '--quiet', '--no-edit');
+
+		const result = unstack(scene);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.doesNotMatch(result.stdout, /^Step: base-merge/m);
+		assertOnlyUpper(scene);
+		assert.deepEqual(mergedParents(scene.run, scene.upper), [scene.previous, scene.merged, scene.tip]);
+		assert.deepEqual(baseLines(scene.run), ['base blocker', 'base main']);
+	});
+
+	function assertRefused(scene, argv, reason) {
+		const head = git(scene.run.root, 'rev-parse', 'HEAD');
+		const record = read(scene.run.root, '.agent-runs/metrics_none.md');
+
+		const result = orchestrate(scene.run, ...argv);
+
+		assert.equal(result.code, 1, result.all);
+		assert.doesNotMatch(result.stderr, /not implemented/);
+		assert.match(result.stderr, reason);
+		assert.equal(git(scene.run.root, 'rev-parse', 'HEAD'), head);
+		assert.equal(read(scene.run.root, '.agent-runs/metrics_none.md'), record);
+	}
+
+	test('should refuse a merged commit that is not in the project base', () => {
+		const scene = stackedBranch({ later: true });
+
+		assertRefused(scene, unstackArgs(scene.run, scene.blocker, scene.blocker), new RegExp(scene.blocker.slice(0, 7)));
+	});
+
+	for (const name of ['--blocker', '--merged', '--modes']) {
+		test(`should refuse when ${name} is missing`, () => {
+			const scene = stackedBranch();
+			const argv = unstackArgs(scene.run, scene.blocker, scene.merged);
+			argv.splice(argv.indexOf(name), 2);
+
+			assertRefused(scene, argv, new RegExp(name));
+		});
+	}
+
+	test('should refuse when there is no run record', () => {
+		const scene = stackedBranch();
+		rmSync(join(scene.run.root, '.agent-runs', 'metrics_none.md'));
+
+		assertRefused(scene, unstackArgs(scene.run, scene.blocker, scene.merged), /metrics_none|run record/);
+	});
+
+	test('should refuse when the run record belongs to another branch', () => {
+		const scene = stackedBranch();
+		git(scene.run.root, 'checkout', '--quiet', '-b', 'other');
+
+		assertRefused(scene, unstackArgs(scene.run, scene.blocker, scene.merged), /branch eval-1/);
 	});
 });
