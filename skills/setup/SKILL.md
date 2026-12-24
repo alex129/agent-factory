@@ -23,7 +23,7 @@ One answer per line:
 - `8: a` or `8.<env id>: a` turns the security review on (question 8 of step b1).
 - `7: all` or `7: none` answers the question of step g: add every proposed lint rule, or none. The list is not known in advance, so the line cannot name rules. It applies when the project has a linter or question 6 chose one.
 - A line for a question that does not apply is ignored.
-- On an installed harness (see Run again on an installed harness), `summary: yes` accepts the missing lines. An optional line is added only when its question has an answer that is not a no; with no line it is not added and is no `missing answer`.
+- On an installed harness (see Run again on an installed harness), `summary: yes` accepts the missing lines. An optional line is added only when its question has an answer that is not a no; with no line it is not added and is no `missing answer`. Line 7 applies there only when question 6 chose a linter in this run: a linter the project already had does not run step g, so it is no `missing answer: 7`.
 
 Nothing is guessed. The run stops, writes the reason to `.agent-runs/setup-result.md` and ends, when:
 
