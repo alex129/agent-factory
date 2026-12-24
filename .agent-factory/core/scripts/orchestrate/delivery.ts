@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { git } from '../run-state/git.ts';
-import { RUNS } from '../run-state/record.ts';
+import { checkRun, METRICS, RUNS } from '../run-state/record.ts';
+import { Refusal } from '../run-state/refusal.ts';
 import { block, halt, template } from './blocks.ts';
 import { unique } from './environments.ts';
 import { chosenFiles, hasSessionlessKinds, kindFiles } from './final-run.ts';
@@ -9,9 +10,9 @@ import { gitOut, has, metrics, read, remove } from './io.ts';
 import { attempts, launchMissing, recordFailure, status } from './launches.ts';
 import { answerFile, digestOf, RESULT, SUMMARY } from './paths.ts';
 import { requiredPlan } from './plan.ts';
-import { baseBranch } from './repository.ts';
+import { baseBranch, baseRef, branchRef, currentBranchName, projectBase } from './repository.ts';
 import { writeResult } from './result.ts';
-import { accept, accepted, once } from './run-record.ts';
+import { accept, accepted, once, ops } from './run-record.ts';
 import { deliverName, isAnswered } from './end-run.ts';
 import { Stop } from './signals.ts';
 import { list } from './text.ts';
@@ -21,19 +22,49 @@ import { environmentsTouched, presentFiles } from './verification.ts';
 
 const SKIPPED = 'skipped — no integration/e2e files changed or impacted';
 
-function updateBase(run: Run) {
-	const base = baseBranch(run);
-	if (gitOut(run, 'remote') === '') return;
-	git(run.cwd, ['fetch', '--no-tags', 'origin', base]);
-	if (git(run.cwd, ['merge-base', '--is-ancestor', `origin/${base}`, 'HEAD']).status === 0) return;
-	const merged = git(run.cwd, ['merge', '--no-commit', '--no-edit', `origin/${base}`]);
+const isAncestor = (run: Run, commit: string, of = 'HEAD') => git(run.cwd, ['merge-base', '--is-ancestor', commit, of]).status === 0;
+
+function mergeOrHalt(run: Run, ref: string, options: string[] = []) {
+	if (isAncestor(run, ref)) return;
+	const merged = git(run.cwd, ['merge', '--no-commit', '--no-edit', '--no-ff', ...options, ref]);
 	if (merged.status === 0 && git(run.cwd, ['commit', '--no-edit']).status === 0) return;
 	halt(run, {
 		id: 'base-merge',
-		title: `the merge of origin/${base} conflicts: resolve it through a fix round, then commit it`,
+		title: `the merge of ${ref} conflicts: resolve it through a fix round, then commit it`,
 		fragments: ['deliver'],
 		notes: [gitOut(run, 'diff', '--name-only', '--diff-filter=U')],
 	});
+}
+
+const fetchOrigin = (run: Run, ref: string) => git(run.cwd, ['fetch', '--no-tags', 'origin', ref]);
+
+function updateBase(run: Run) {
+	if (gitOut(run, 'remote') === '') return;
+	fetchOrigin(run, baseBranch(run));
+	mergeOrHalt(run, baseRef(run));
+}
+
+function requireRecord(run: Run) {
+	if (!has(run, METRICS)) throw new Refusal(`${METRICS} is missing: there is no run record to unstack`);
+	const wrongBranch = checkRun(metrics(run), currentBranchName(run) || null);
+	if (wrongBranch) throw new Refusal(wrongBranch);
+}
+
+export function unstackBranch(run: Run, blocker: string, merged: string): string {
+	requireRecord(run);
+	const base = projectBase(run);
+	if (gitOut(run, 'remote') !== '') for (const ref of [base, blocker]) fetchOrigin(run, ref);
+	const ref = branchRef(run, base);
+	if (!gitOut(run, 'rev-parse', '--verify', '--quiet', `${blocker}^{commit}`)) throw new Refusal(`--blocker ${blocker} is not a known commit`);
+	if (!isAncestor(run, merged, ref)) throw new Refusal(`--merged ${merged} is not in ${ref}`);
+	if (!isAncestor(run, blocker, merged)) {
+		mergeOrHalt(run, blocker);
+		mergeOrHalt(run, `${merged}^`);
+		mergeOrHalt(run, merged, ['-s', 'ours']);
+	}
+	mergeOrHalt(run, ref);
+	ops(run, `base=${base}`);
+	return ref;
 }
 
 function delivererLaunch(run: Run, name: string, turn: number): Launch {

@@ -99,6 +99,16 @@ export function lastEnd(text: string): string | undefined {
 
 export const recordedBranch = (text: string) => text.match(/^branch (.+)$/m)?.[1].trim();
 
+export const recordedIssue = (text: string) => text.match(/^issue (.*)$/m)?.[1].trim();
+
+export const recordedBase = (text: string) => [...text.matchAll(/^base (\S+)\s*$/gm)].at(-1)?.[1];
+
+export const recordedEpic = (text: string) => text.match(/^epic (\S+)\s*$/m)?.[1];
+
+export const isSingleWord = (value: string) => /^\S+$/.test(value);
+
+export const isSafeSegment = (value: string) => !['', '.', '..'].includes(value) && !/[/\\]/.test(value);
+
 export const recordedHarnessVersion = (text: string) => text.match(/^harnessVersion (\S+)\s*$/m)?.[1];
 
 export function checkRun(text: string, branch: string | null): string | null {

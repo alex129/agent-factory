@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { main } from './run-state.ts';
@@ -1088,7 +1100,8 @@ describe('entry files and init', () => {
 
 		assert.equal(existsSync(entryPath(root, 'd1')), false);
 		assert.equal(existsSync(entryPath(root, 'q1')), false);
-		assert.equal(existsSync(join(root, '.agent-runs', 'notes.md')), true);
+		assert.equal(existsSync(join(root, '.agent-runs', 'notes.md')), false);
+		assert.equal(readRun(root, 'done/FRE-1/notes.md'), 'keep\n');
 	});
 
 	test('should keep the entry files when init runs with --resume and allocate the id after them', () => {
@@ -1921,4 +1934,266 @@ describe('a start from a subfolder', () => {
 		assert.equal(readFileSync(entryPath(root, 'd1'), 'utf8'), 'from stdin\n');
 		assert.equal(existsSync(join(subfolder, '.agent-runs')), false);
 	});
+});
+
+function writeRun(root, path, text) {
+	mkdirSync(dirname(join(root, '.agent-runs', path)), { recursive: true });
+	writeFileSync(join(root, '.agent-runs', path), text);
+}
+
+function readRun(root, path) {
+	const file = join(root, '.agent-runs', path);
+	return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+}
+
+function runFiles(root) {
+	const directory = join(root, '.agent-runs');
+	const entries = readdirSync(directory, { recursive: true, withFileTypes: true }).filter((item) => item.isFile());
+	const paths = entries.map((item) => relative(directory, join(item.parentPath, item.name))).sort();
+	return Object.fromEntries(paths.map((path) => [path, readFileSync(join(directory, path), 'utf8')]));
+}
+
+const topOfRuns = (root) => readdirSync(join(root, '.agent-runs')).sort();
+
+const UNSAFE_IDS = ['../x', 'a/b', 'a\\b', '.', '..', ''];
+
+describe('the base and epic of a run', () => {
+	test('should write the base and epic lines when init gets base=<branch> and epic=<id>', () => {
+		const root = project();
+
+		const result = run(root, 'init', ...IDENTITY_ARGS, 'base=lower', 'epic=FRE-100');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.ok(linesOf(root).includes('base lower'), linesOf(root).join('\n'));
+		assert.ok(linesOf(root).includes('epic FRE-100'), linesOf(root).join('\n'));
+	});
+
+	test('should append a base line each time the base op runs', () => {
+		const root = project(['issue FRE-58']);
+
+		const first = run(root, 'base=lower');
+		const second = run(root, 'base=main');
+
+		assert.equal(first.code, 0, first.stderr);
+		assert.equal(second.code, 0, second.stderr);
+		assert.deepEqual(linesOf(root), ['issue FRE-58', 'base lower', 'base main']);
+	});
+
+	for (const [name, value] of [
+		['empty', ''],
+		['with a space', 'a b'],
+		['with a newline', 'a\nb'],
+	]) {
+		test(`should refuse a base or epic value ${name} and write nothing`, () => {
+			for (const argv of [[`base=${value}`], ['init', ...IDENTITY_ARGS, `base=${value}`], ['init', ...IDENTITY_ARGS, `epic=${value}`]]) {
+				const root = project(['issue FRE-1']);
+				writeRun(root, 'notes.md', 'keep\n');
+				const before = runFiles(root);
+
+				const result = run(root, ...argv);
+
+				assert.equal(result.code, 1, argv.join(' '));
+				assert.doesNotMatch(result.stderr, /unknown/, argv.join(' '));
+				assert.deepEqual(runFiles(root), before, argv.join(' '));
+			}
+		});
+	}
+});
+
+describe('the archive of a fresh init', () => {
+	function earlierRun(lines = ['issue FRE-1', 'plan start 2020-01-01T00:00:00Z']) {
+		const root = project(lines);
+		writeRun(root, 'notes.md', 'notes\n');
+		writeRun(root, 'entry_d1.md', 'entry\n');
+		writeRun(root, 'red-lock_core.md', 'a.test.mjs\n');
+		writeRun(root, '.hidden', 'hidden\n');
+		writeRun(root, 'design_none/index.md', 'index\n');
+		writeRun(root, 'explorations/idea.md', 'idea\n');
+		writeRun(root, 'done/FRE-0/kept.md', 'kept\n');
+		return root;
+	}
+
+	test('should move every entry but explorations and done to the archive of the earlier issue when a fresh init runs', () => {
+		const root = earlierRun();
+		const record = readRun(root, 'metrics_none.md');
+
+		const result = run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(topOfRuns(root), ['done', 'explorations', 'metrics_none.md', 'tokens.md']);
+		assert.equal(readRun(root, 'done/FRE-1/metrics_none.md'), record);
+		assert.equal(readRun(root, 'done/FRE-1/notes.md'), 'notes\n');
+		assert.equal(readRun(root, 'done/FRE-1/entry_d1.md'), 'entry\n');
+		assert.equal(readRun(root, 'done/FRE-1/red-lock_core.md'), 'a.test.mjs\n');
+		assert.equal(readRun(root, 'done/FRE-1/.hidden'), 'hidden\n');
+		assert.equal(readRun(root, 'done/FRE-1/design_none/index.md'), 'index\n');
+		assert.equal(readRun(root, 'explorations/idea.md'), 'idea\n');
+		assert.equal(readRun(root, 'done/FRE-0/kept.md'), 'kept\n');
+		assert.equal(linesOf(root)[0], 'issue FRE-58');
+	});
+
+	test('should replace an older archive of the same issue when a fresh init runs', () => {
+		const root = earlierRun();
+		writeRun(root, 'done/FRE-1/old.md', 'old\n');
+
+		run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.equal(readRun(root, 'done/FRE-1/old.md'), undefined);
+		assert.equal(readRun(root, 'done/FRE-1/notes.md'), 'notes\n');
+	});
+
+	test('should archive a record with no issue line as none', () => {
+		const root = earlierRun(['plan start 2020-01-01T00:00:00Z']);
+
+		const result = run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(readRun(root, 'done/none/notes.md'), 'notes\n');
+	});
+
+	test('should move nothing when there is no earlier record', () => {
+		const root = project();
+		writeRun(root, 'notes.md', 'notes\n');
+
+		const result = run(root, 'init', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(readRun(root, 'notes.md'), 'notes\n');
+		assert.equal(existsSync(join(root, '.agent-runs', 'done')), false);
+	});
+
+	test('should move nothing when init gets --resume', () => {
+		const root = earlierRun();
+
+		const result = run(root, 'init', '--resume', ...IDENTITY_ARGS);
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(readRun(root, 'notes.md'), 'notes\n');
+		assert.equal(readRun(root, 'done/FRE-1/notes.md'), undefined);
+	});
+
+	for (const id of UNSAFE_IDS) {
+		test(`should refuse and move nothing when the earlier record names the issue "${id}"`, () => {
+			const root = earlierRun([`issue ${id}`]);
+			const before = runFiles(root);
+
+			const result = run(root, 'init', ...IDENTITY_ARGS);
+
+			assert.equal(result.code, 1);
+			assert.deepEqual(runFiles(root), before);
+		});
+
+		test(`should refuse and write nothing when init gets the issue "${id}"`, () => {
+			const root = earlierRun();
+			const before = runFiles(root);
+
+			const result = run(root, 'init', `issue=${id}`);
+
+			assert.equal(result.code, 1);
+			assert.deepEqual(runFiles(root), before);
+		});
+	}
+
+	test('should move and write nothing when init gets an unknown argument', () => {
+		const root = earlierRun();
+		const before = runFiles(root);
+
+		const result = run(root, 'init', ...IDENTITY_ARGS, 'bogus=1');
+
+		assert.equal(result.code, 1);
+		assert.deepEqual(runFiles(root), before);
+	});
+});
+
+describe('restore', () => {
+	function archived(lines = ['issue FRE-2']) {
+		const root = project(lines);
+		writeRun(root, 'other.md', 'current\n');
+		writeRun(root, 'explorations/idea.md', 'idea\n');
+		writeRun(root, 'done/FRE-1/metrics_none.md', 'issue FRE-1\n');
+		writeRun(root, 'done/FRE-1/notes.md', 'notes\n');
+		writeRun(root, 'done/FRE-1/.hidden', 'hidden\n');
+		return root;
+	}
+
+	test('should archive the current record and bring the files of the issue back', () => {
+		const root = archived();
+
+		const result = run(root, 'restore', 'FRE-1');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(runFiles(root), {
+			'.hidden': 'hidden\n',
+			'done/FRE-2/metrics_none.md': 'issue FRE-2\n',
+			'done/FRE-2/other.md': 'current\n',
+			'explorations/idea.md': 'idea\n',
+			'metrics_none.md': 'issue FRE-1\n',
+			'notes.md': 'notes\n',
+		});
+		assert.equal(existsSync(join(root, '.agent-runs', 'done', 'FRE-1')), false);
+	});
+
+	test('should bring the files of the issue back when there is no current record', () => {
+		const root = project();
+		writeRun(root, 'done/FRE-1/metrics_none.md', 'issue FRE-1\n');
+
+		const result = run(root, 'restore', 'FRE-1');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(linesOf(root), ['issue FRE-1']);
+		assert.equal(existsSync(join(root, '.agent-runs', 'done', 'FRE-1')), false);
+	});
+
+	test('should archive a current record with no issue line as none', () => {
+		const root = archived(['size M']);
+
+		const result = run(root, 'restore', 'FRE-1');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(readRun(root, 'done/none/metrics_none.md'), 'size M\n');
+	});
+
+	test('should exit 1 and move nothing when the issue has no archive', () => {
+		const root = archived();
+		const before = runFiles(root);
+
+		const result = run(root, 'restore', 'FRE-9');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /FRE-9/);
+		assert.deepEqual(runFiles(root), before);
+	});
+
+	test('should exit 1 and move nothing when the current record already is that issue', () => {
+		const root = archived(['issue FRE-1']);
+		const before = runFiles(root);
+
+		const result = run(root, 'restore', 'FRE-1');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /FRE-1/);
+		assert.deepEqual(runFiles(root), before);
+	});
+
+	for (const id of UNSAFE_IDS) {
+		test(`should exit 1 and move nothing when restore gets the issue "${id}"`, () => {
+			const root = archived();
+			const before = runFiles(root);
+
+			const result = run(root, 'restore', id);
+
+			assert.equal(result.code, 1);
+			assert.deepEqual(runFiles(root), before);
+		});
+
+		test(`should exit 1 and move nothing when the current record names the issue "${id}"`, () => {
+			const root = archived([`issue ${id}`]);
+			const before = runFiles(root);
+
+			const result = run(root, 'restore', 'FRE-1');
+
+			assert.equal(result.code, 1);
+			assert.deepEqual(runFiles(root), before);
+		});
+	}
 });

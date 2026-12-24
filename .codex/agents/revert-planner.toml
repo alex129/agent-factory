@@ -19,7 +19,7 @@ When your prompt is the one line `Prompt: <path>`, read that launch file in full
 The orchestrator's prompt carries:
 
 - The `Digest: <path>` line: the context digest file, opening with `## Intent`.
-- The base ref of the pull request (`origin/<base>`; for a stacked pull request, the blocker's branch) and its merge-base with `HEAD`.
+- The base ref of the pull request (`origin/<base>`, or the local branch `<base>` when origin lacks a recorded base; for a stacked pull request, the blocker's branch) and its merge-base with `HEAD`.
 - The list of **added** migration folders.
 - The list of folders flagged **modified after merge**: folders that already exist at the merge-base and that the branch edits, deletes or renames away.
 - Your report path: `.agent-runs/revert_{change}.md`.

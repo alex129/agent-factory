@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { recordedEpic } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { unique } from './environments.ts';
+import { metrics } from './io.ts';
 import { ENGINE } from './paths.ts';
 import { Halt } from './signals.ts';
 import type { Run, Step } from './types.ts';
@@ -21,6 +23,11 @@ export function template(run: Run, name: string, values: Record<string, string>)
 
 const thenLine = (run: Run) => `Then: ${ENGINE} next --modes ${run.modes}${run.noPr ? ' --no-pr' : ''}`;
 
+function nextLines(run: Run, id: string): string[] {
+	const epic = id === 'done' ? recordedEpic(metrics(run)) : undefined;
+	return epic === undefined ? [] : [`Next: /explore-implement ${epic}${run.noPr ? ' --no-pr' : ''}`];
+}
+
 export function block(run: Run, { id, title, fragments = [], notes = [], launches = [], commands = [], last = false }: Step): string {
 	return [
 		`Step: ${id} — ${title}`,
@@ -28,6 +35,7 @@ export function block(run: Run, { id, title, fragments = [], notes = [], launche
 		...notes,
 		...launches.map((launch) => `Launch: ${launch.role} ${launch.file}   (all in one message; the agent's prompt is \`Prompt: ${launch.file}\`)`),
 		...unique([...run.pushes, ...commands]).map((command) => `Run: ${command}`),
+		...nextLines(run, id),
 		...(last ? [] : [run.follow ?? thenLine(run)]),
 	].join('\n');
 }
