@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join as join2 } from "node:path";
 
-// scripts/otel-receiver-address.mjs
+// scripts/otel-receiver-address.ts
 var RECEIVER_HOST = "localhost";
 var RECEIVER_PORT = 4318;
 var RECEIVER_PORT_VARIABLE = "HARNESS_OTEL_RECEIVER_PORT";
@@ -70,7 +70,7 @@ function projectRoot(payload, env) {
 import { readFileSync as readFileSync2 } from "node:fs";
 import { join } from "node:path";
 
-// scripts/binding-text-reader.mjs
+// scripts/binding-text-reader.ts
 var PROJECT_BINDING_FILE = "harness/project.yaml";
 var BYTE_ORDER_MARK = "\uFEFF";
 var INDENTATION = /^\s*/;
@@ -85,7 +85,7 @@ function bindingLines(text) {
   return text.replace(BYTE_ORDER_MARK, "").split(/\r?\n/);
 }
 function indentationOf(line) {
-  return line.match(INDENTATION)[0].length;
+  return line.length - line.replace(INDENTATION, "").length;
 }
 function isSkippedLine(line) {
   const trimmed = line.trim();
@@ -167,7 +167,7 @@ async function receiverAnswers(root, env) {
 // hooks/start-otel-receiver.ts
 var RECEIVER_SCRIPTS = [
   [".agent-factory", "bin", "otel-receiver.mjs"],
-  ["agent-factory", "scripts", "otel-receiver.mjs"]
+  ["agent-factory", "scripts", "otel-receiver.ts"]
 ];
 async function startReceiver() {
   const root = projectRoot(lenientPayload(readInput()), process.env);

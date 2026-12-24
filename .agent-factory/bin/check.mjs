@@ -49,10 +49,10 @@ var require_identity = __commonJS({
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
     var isAlias = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
-    var isMap2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
+    var isMap9 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
-    var isScalar2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
-    var isSeq2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
+    var isScalar6 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
+    var isSeq5 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
@@ -62,7 +62,7 @@ var require_identity = __commonJS({
         }
       return false;
     }
-    function isNode(node) {
+    function isNode2(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
           case ALIAS:
@@ -73,7 +73,7 @@ var require_identity = __commonJS({
         }
       return false;
     }
-    var hasAnchor = (node) => (isScalar2(node) || isCollection(node)) && !!node.anchor;
+    var hasAnchor = (node) => (isScalar6(node) || isCollection(node)) && !!node.anchor;
     exports.ALIAS = ALIAS;
     exports.DOC = DOC;
     exports.MAP = MAP;
@@ -85,11 +85,11 @@ var require_identity = __commonJS({
     exports.isAlias = isAlias;
     exports.isCollection = isCollection;
     exports.isDocument = isDocument;
-    exports.isMap = isMap2;
-    exports.isNode = isNode;
+    exports.isMap = isMap9;
+    exports.isNode = isNode2;
     exports.isPair = isPair;
-    exports.isScalar = isScalar2;
-    exports.isSeq = isSeq2;
+    exports.isScalar = isScalar6;
+    exports.isSeq = isSeq5;
   }
 });
 
@@ -113,17 +113,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path6) {
-      const ctrl = callVisitor(key, node, visitor, path6);
+    function visit_(key, node, visitor, path28) {
+      const ctrl = callVisitor(key, node, visitor, path28);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path6, ctrl);
-        return visit_(key, ctrl, visitor, path6);
+        replaceNode(key, path28, ctrl);
+        return visit_(key, ctrl, visitor, path28);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path6 = Object.freeze(path6.concat(node));
+          path28 = Object.freeze(path28.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path6);
+            const ci = visit_(i, node.items[i], visitor, path28);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -134,13 +134,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path6 = Object.freeze(path6.concat(node));
-          const ck = visit_("key", node.key, visitor, path6);
+          path28 = Object.freeze(path28.concat(node));
+          const ck = visit_("key", node.key, visitor, path28);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path6);
+          const cv = visit_("value", node.value, visitor, path28);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -161,17 +161,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path6) {
-      const ctrl = await callVisitor(key, node, visitor, path6);
+    async function visitAsync_(key, node, visitor, path28) {
+      const ctrl = await callVisitor(key, node, visitor, path28);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path6, ctrl);
-        return visitAsync_(key, ctrl, visitor, path6);
+        replaceNode(key, path28, ctrl);
+        return visitAsync_(key, ctrl, visitor, path28);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path6 = Object.freeze(path6.concat(node));
+          path28 = Object.freeze(path28.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path6);
+            const ci = await visitAsync_(i, node.items[i], visitor, path28);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -182,13 +182,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path6 = Object.freeze(path6.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path6);
+          path28 = Object.freeze(path28.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path28);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path6);
+          const cv = await visitAsync_("value", node.value, visitor, path28);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -215,23 +215,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path6) {
+    function callVisitor(key, node, visitor, path28) {
       if (typeof visitor === "function")
-        return visitor(key, node, path6);
+        return visitor(key, node, path28);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path6);
+        return visitor.Map?.(key, node, path28);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path6);
+        return visitor.Seq?.(key, node, path28);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path6);
+        return visitor.Pair?.(key, node, path28);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path6);
+        return visitor.Scalar?.(key, node, path28);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path6);
+        return visitor.Alias?.(key, node, path28);
       return void 0;
     }
-    function replaceNode(key, path6, node) {
-      const parent = path6[path6.length - 1];
+    function replaceNode(key, path28, node) {
+      const parent = path28[path28.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -843,10 +843,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path6, value) {
+    function collectionFromPath(schema, path28, value) {
       let v = value;
-      for (let i = path6.length - 1; i >= 0; --i) {
-        const k = path6[i];
+      for (let i = path28.length - 1; i >= 0; --i) {
+        const k = path28[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -865,7 +865,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path6) => path6 == null || typeof path6 === "object" && !!path6[Symbol.iterator]().next().done;
+    var isEmptyPath = (path28) => path28 == null || typeof path28 === "object" && !!path28[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -895,11 +895,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path6, value) {
-        if (isEmptyPath(path6))
+      addIn(path28, value) {
+        if (isEmptyPath(path28))
           this.add(value);
         else {
-          const [key, ...rest] = path6;
+          const [key, ...rest] = path28;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -913,8 +913,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path6) {
-        const [key, ...rest] = path6;
+      deleteIn(path28) {
+        const [key, ...rest] = path28;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -928,8 +928,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path6, keepScalar) {
-        const [key, ...rest] = path6;
+      getIn(path28, keepScalar) {
+        const [key, ...rest] = path28;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -947,8 +947,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path6) {
-        const [key, ...rest] = path6;
+      hasIn(path28) {
+        const [key, ...rest] = path28;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -958,8 +958,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path6, value) {
-        const [key, ...rest] = path6;
+      setIn(path28, value) {
+        const [key, ...rest] = path28;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -3474,9 +3474,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path6, value) {
+      addIn(path28, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path6, value);
+          this.contents.addIn(path28, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3551,14 +3551,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path6) {
-        if (Collection.isEmptyPath(path6)) {
+      deleteIn(path28) {
+        if (Collection.isEmptyPath(path28)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path6) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path28) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3573,10 +3573,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path6, keepScalar) {
-        if (Collection.isEmptyPath(path6))
+      getIn(path28, keepScalar) {
+        if (Collection.isEmptyPath(path28))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path6, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path28, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3587,10 +3587,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path6) {
-        if (Collection.isEmptyPath(path6))
+      hasIn(path28) {
+        if (Collection.isEmptyPath(path28))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path6) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path28) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3607,13 +3607,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path6, value) {
-        if (Collection.isEmptyPath(path6)) {
+      setIn(path28, value) {
+        if (Collection.isEmptyPath(path28)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path6), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path28), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path6, value);
+          this.contents.setIn(path28, value);
         }
       }
       /**
@@ -4197,9 +4197,9 @@ var require_resolve_flow_collection = __commonJS({
     var blockMsg = "Block collections are not allowed within flow collections";
     var isBlock = (token) => token && (token.type === "block-map" || token.type === "block-seq");
     function resolveFlowCollection({ composeNode, composeEmptyNode }, ctx, fc, onError, tag) {
-      const isMap2 = fc.start.source === "{";
-      const fcName = isMap2 ? "flow map" : "flow sequence";
-      const NodeClass = tag?.nodeClass ?? (isMap2 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
+      const isMap9 = fc.start.source === "{";
+      const fcName = isMap9 ? "flow map" : "flow sequence";
+      const NodeClass = tag?.nodeClass ?? (isMap9 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
       const coll = new NodeClass(ctx.schema);
       coll.flow = true;
       const atRoot = ctx.atRoot;
@@ -4235,7 +4235,7 @@ var require_resolve_flow_collection = __commonJS({
             offset = props.end;
             continue;
           }
-          if (!isMap2 && ctx.options.strict && utilContainsNewline.containsNewline(key))
+          if (!isMap9 && ctx.options.strict && utilContainsNewline.containsNewline(key))
             onError(
               key,
               // checked by containsNewline()
@@ -4275,7 +4275,7 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap2 && !sep && !props.found) {
+        if (!isMap9 && !sep && !props.found) {
           const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
@@ -4298,7 +4298,7 @@ var require_resolve_flow_collection = __commonJS({
             startOnNewline: false
           });
           if (valueProps.found) {
-            if (!isMap2 && !props.found && ctx.options.strict) {
+            if (!isMap9 && !props.found && ctx.options.strict) {
               if (sep)
                 for (const st of sep) {
                   if (st === valueProps.found)
@@ -4330,7 +4330,7 @@ var require_resolve_flow_collection = __commonJS({
           const pair = new Pair.Pair(keyNode, valueNode);
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
-          if (isMap2) {
+          if (isMap9) {
             const map = coll;
             if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
               onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
@@ -4346,7 +4346,7 @@ var require_resolve_flow_collection = __commonJS({
           offset = valueNode ? valueNode.range[2] : valueProps.end;
         }
       }
-      const expectedEnd = isMap2 ? "}" : "]";
+      const expectedEnd = isMap9 ? "}" : "]";
       const [ce, ...ee] = fc.end;
       let cePos = offset;
       if (ce?.source === expectedEnd)
@@ -5574,9 +5574,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path6) => {
+    visit.itemAtPath = (cst, path28) => {
       let item = cst;
-      for (const [field, index] of path6) {
+      for (const [field, index] of path28) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5585,23 +5585,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path6) => {
-      const parent = visit.itemAtPath(cst, path6.slice(0, -1));
-      const field = path6[path6.length - 1][0];
+    visit.parentCollection = (cst, path28) => {
+      const parent = visit.itemAtPath(cst, path28.slice(0, -1));
+      const field = path28[path28.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path6, item, visitor) {
-      let ctrl = visitor(item, path6);
+    function _visit(path28, item, visitor) {
+      let ctrl = visitor(item, path28);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path6.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path28.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5612,10 +5612,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path6);
+            ctrl = ctrl(item, path28);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path6) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path28) : ctrl;
     }
     exports.visit = visit;
   }
@@ -5633,7 +5633,7 @@ var require_cst = __commonJS({
     var FLOW_END = "";
     var SCALAR = "";
     var isCollection = (token) => !!token && "items" in token;
-    var isScalar2 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
+    var isScalar6 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
     function prettyToken(token) {
       switch (token) {
         case BOM:
@@ -5717,7 +5717,7 @@ var require_cst = __commonJS({
     exports.FLOW_END = FLOW_END;
     exports.SCALAR = SCALAR;
     exports.isCollection = isCollection;
-    exports.isScalar = isScalar2;
+    exports.isScalar = isScalar6;
     exports.prettyToken = prettyToken;
     exports.tokenType = tokenType;
   }
@@ -6917,14 +6917,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs6 = this.flowScalar(this.type);
+              const fs18 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs6, sep: [] });
+                map.items.push({ start, key: fs18, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs6);
+                this.stack.push(fs18);
               } else {
-                Object.assign(it, { key: fs6, sep: [] });
+                Object.assign(it, { key: fs18, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7052,13 +7052,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs6 = this.flowScalar(this.type);
+              const fs18 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs6, sep: [] });
+                fc.items.push({ start: [], key: fs18, sep: [] });
               else if (it.sep)
-                this.stack.push(fs6);
+                this.stack.push(fs18);
               else
-                Object.assign(it, { key: fs6, sep: [] });
+                Object.assign(it, { key: fs18, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7247,7 +7247,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument2(source, options = {}) {
+    function parseDocument3(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7273,7 +7273,7 @@ var require_public_api = __commonJS({
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument2(src, options);
+      const doc = parseDocument3(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7309,7 +7309,7 @@ var require_public_api = __commonJS({
     }
     exports.parse = parse;
     exports.parseAllDocuments = parseAllDocuments;
-    exports.parseDocument = parseDocument2;
+    exports.parseDocument = parseDocument3;
     exports.stringify = stringify;
   }
 });
@@ -7366,8 +7366,8 @@ var require_dist = __commonJS({
   }
 });
 
-// scripts/check.mjs
-import { pathToFileURL as pathToFileURL2 } from "node:url";
+// scripts/check.ts
+import { pathToFileURL } from "node:url";
 
 // hooks/lib/project-root.ts
 import { execFileSync } from "node:child_process";
@@ -7388,40 +7388,114 @@ function repositoryRoot(cwd) {
   return gitTopLevel(directory) || directory;
 }
 
-// scripts/check/run-checks.mjs
-import fs5 from "node:fs";
-import path5 from "node:path";
+// scripts/escape-regexp.ts
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
-// scripts/build.mjs
-var import_yaml2 = __toESM(require_dist(), 1);
-import { createHash } from "node:crypto";
-import fs3 from "node:fs";
-import path3 from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+// scripts/build/project-text.ts
+import path4 from "node:path";
 
-// scripts/project-binding.mjs
-var import_yaml = __toESM(require_dist(), 1);
-import fs from "node:fs";
-import path from "node:path";
-
-// scripts/binding-text-reader.mjs
+// scripts/binding-text-reader.ts
 var PROJECT_BINDING_FILE = "harness/project.yaml";
 
-// scripts/project-binding.mjs
+// scripts/plain-object.ts
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// scripts/project-binding/constants.ts
 var HARNESS_ENVIRONMENT_ID = "harness";
 var HARNESS_ENVIRONMENT_PATHS = ["harness/", "agent-factory/", ".agent-factory/", ".agents/skills/", ".claude/routines/"];
-var TOML_BREAKING_SEQUENCE = "'''";
 var PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
-var PROJECT_BLOCK_LINE = /^\{\{project-block:(.*)\}\}$/;
-var PROJECT_IF_LINE = /^(\s*)\{\{project-if:([^}]*)\}\} (.*)$/;
-var PROJECT_UNLESS_LINE = /^(\s*)\{\{project-unless:([^}]*)\}\} (.*)$/;
-var PROJECT_SLOT_TOKEN = /\{\{project-slot:([a-z0-9-]+)\}\}/g;
-var PROJECT_SLOT_LINE = /^\s*\{\{project-slot:([a-z0-9-]+)\}\}\s*$/;
-var ANY_TOKEN = /\{\{[^{}]*\}\}/g;
+
+// scripts/project-binding/project-keys.ts
 var LIST_SEPARATOR = ", ";
-var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
-var LITERAL_TELEMETRY_FIELDS = ["receiver_id", "events_log"];
-var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
+var MissingProjectKeyError = class extends Error {
+  key;
+  constructor(key) {
+    super(`unknown project key "${key}"`);
+    this.key = key;
+  }
+};
+function isScalar(value) {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+function isEntryList(value) {
+  return Array.isArray(value) && value.every((item) => isPlainObject(item) && typeof item.id === "string");
+}
+function childOf(value, segment) {
+  if (isPlainObject(value) && segment in value) return { found: true, child: value[segment] };
+  if (isEntryList(value)) {
+    const entry = value.find((item) => item.id === segment);
+    if (entry !== void 0) return { found: true, child: entry };
+  }
+  return { found: false };
+}
+function resolveProjectKey(binding, dottedKey) {
+  let value = binding;
+  for (const segment of dottedKey.split(".")) {
+    const step = childOf(value, segment);
+    if (!step.found) throw new MissingProjectKeyError(dottedKey);
+    value = step.child;
+  }
+  if (isScalar(value)) return String(value);
+  if (Array.isArray(value) && value.every(isScalar)) return value.map(String).join(LIST_SEPARATOR);
+  throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
+}
+
+// scripts/project-binding/retired-keys.ts
+var RETIRED_KEYS = [
+  { key: "environments[].scoped_checks", renamedTo: "checks" },
+  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`", decide: true },
+  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
+  { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
+  { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
+  { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
+  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
+  { key: "graph.unpack", renamedTo: "graph.setup" },
+  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
+];
+var RETIRED_DEFAULTS = [
+  {
+    key: "reports.texts.review_approved",
+    previous: ["Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel."]
+  },
+  {
+    key: "reports.templates.follow_up",
+    previous: [
+      [
+        "### N. <short title> (<report and finding, or file:line and evidence>)",
+        "What: 1\u20132 lines and a concrete example.",
+        "Why not here: <the hard signal that applies>.",
+        "Options (best first):",
+        "  a) <option> \u2014 Recommended. Size <S/M/L>.",
+        "  b) <option>. Size <\u2026>.",
+        'Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.'
+      ].join("\n")
+    ]
+  },
+  {
+    key: "reports.templates.rollback",
+    previous: ["**Level: none** \u2014 the fixture has no migrations\n\nRollback procedure: revert the commit."]
+  }
+];
+var UNKNOWN_KEY_HINTS = Object.fromEntries(
+  RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
+);
+function retiredKeyHint(key) {
+  return UNKNOWN_KEY_HINTS[key];
+}
+
+// scripts/project-binding/schema-types.ts
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
 var BOOLEAN = { type: "boolean" };
@@ -7440,6 +7514,8 @@ function strictShape(fields) {
 function optional(schema) {
   return { ...schema, optional: true };
 }
+
+// scripts/project-binding/environment-schema.ts
 var ENVIRONMENT_SCHEMA = strictShape({
   id: STRING,
   label: STRING,
@@ -7487,6 +7563,20 @@ var TESTS_SCHEMA = strictShape({
   kinds: listOf(TEST_KIND_SCHEMA, "id"),
   verification: VERIFICATION_SCHEMA
 });
+
+// scripts/project-binding/key-paths.ts
+function bindingError(keyPath, problem) {
+  return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
+}
+function childPath(parent, key) {
+  return parent === "" ? key : `${parent}.${key}`;
+}
+function itemPath(parent, item, index, idKey) {
+  const id = idKey !== void 0 && isPlainObject(item) && typeof item[idKey] === "string" ? item[idKey] : String(index);
+  return `${parent}[${id}]`;
+}
+
+// scripts/project-binding/schema.ts
 var MIGRATIONS_SCHEMA = shape({
   tool: STRING,
   folder: STRING,
@@ -7547,266 +7637,13 @@ var BINDING_SCHEMA = shape({
   reports: shape({ templates: shape({ doubt: STRING }) }),
   telemetry: shape({ receiver_id: STRING, events_log: STRING })
 });
-var RETIRED_KEYS = [
-  { key: "environments[].scoped_checks", renamedTo: "checks" },
-  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`", decide: true },
-  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
-  { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
-  { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
-  { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
-  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
-  { key: "graph.unpack", renamedTo: "graph.setup" },
-  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
-];
-var RETIRED_DEFAULTS = [
-  {
-    key: "reports.texts.review_approved",
-    previous: ["Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel."]
-  },
-  {
-    key: "reports.templates.follow_up",
-    previous: [
-      [
-        "### N. <short title> (<report and finding, or file:line and evidence>)",
-        "What: 1\u20132 lines and a concrete example.",
-        "Why not here: <the hard signal that applies>.",
-        "Options (best first):",
-        "  a) <option> \u2014 Recommended. Size <S/M/L>.",
-        "  b) <option>. Size <\u2026>.",
-        'Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.'
-      ].join("\n")
-    ]
-  },
-  {
-    key: "reports.templates.rollback",
-    previous: ["**Level: none** \u2014 the fixture has no migrations\n\nRollback procedure: revert the commit."]
-  }
-];
-var UNKNOWN_KEY_HINTS = Object.fromEntries(
-  RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
-);
-function retiredKeyHint(key) {
-  return UNKNOWN_KEY_HINTS[key];
-}
-var MISSING_KEY_HINTS = {
-  "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
-  "reports.templates.doubt": "add reports.templates.doubt; see the template project.yaml"
-};
-var HARNESS_DOCS_FIX = "add harness.docs (path: .agent-factory/core/, read_in_full: [README.md]) to harness/project.yaml; `agent-factory update` adds it when the harness section is missing";
-var TYPE_NAMES = {
-  string: "a string",
-  number: "a number",
-  boolean: "a boolean",
-  object: "a mapping",
-  list: "a list",
-  map: "a mapping",
-  "rule-app-rank": "false or a non-negative integer (the rule-app rank)"
-};
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function hasType(value, type) {
-  if (type === "list") return Array.isArray(value);
-  if (type === "object" || type === "map") return isPlainObject(value);
-  if (type === "number") return typeof value === "number" && Number.isFinite(value);
-  if (type === "rule-app-rank") return value === false || Number.isInteger(value) && value >= 0;
-  return typeof value === type;
-}
-function bindingError(keyPath, problem) {
-  return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
-}
-function childPath(parent, key) {
-  return parent === "" ? key : `${parent}.${key}`;
-}
-function itemPath(parent, item, index, idKey) {
-  const id = idKey !== void 0 && isPlainObject(item) && typeof item[idKey] === "string" ? item[idKey] : String(index);
-  return `${parent}[${id}]`;
-}
-function unknownKeyProblem(keyPath) {
-  const hint = UNKNOWN_KEY_HINTS[keyPath.replace(/\[[^\]]*\]/g, "[]")];
-  return hint === void 0 ? "is not a known key" : `is not a known key \u2014 ${hint}`;
-}
-function missingKeyProblem(keyPath) {
-  const hint = MISSING_KEY_HINTS[keyPath.replace(/\[[^\]]*\]/g, "[]")];
-  return hint === void 0 ? "is missing" : `is missing \u2014 ${hint}`;
-}
-function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
-  if (!hasType(value, schema.type)) {
-    problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
-    return;
-  }
-  if (schema.nonEmpty === true && value.trim() === "") {
-    problems.push(bindingError(keyPath, "must not be empty").message);
-    return;
-  }
-  const strict = inheritedStrict || schema.strict === true;
-  if (schema.fields !== void 0) {
-    if (strict) {
-      const unknownKeys = Object.keys(value).filter((key) => !Object.hasOwn(schema.fields, key)).sort();
-      for (const key of unknownKeys) {
-        const unknownPath = childPath(keyPath, key);
-        problems.push(bindingError(unknownPath, unknownKeyProblem(unknownPath)).message);
-      }
-    }
-    for (const [key, fieldSchema] of Object.entries(schema.fields)) {
-      const fieldPath = childPath(keyPath, key);
-      if (!(key in value)) {
-        if (fieldSchema.optional !== true) problems.push(bindingError(fieldPath, missingKeyProblem(fieldPath)).message);
-        continue;
-      }
-      validateAgainst(value[key], fieldSchema, fieldPath, problems, strict);
-    }
-  }
-  if (schema.of !== void 0 && schema.type === "map") {
-    for (const [key, item] of Object.entries(value)) validateAgainst(item, schema.of, childPath(keyPath, key), problems, strict);
-  } else if (schema.of !== void 0) {
-    value.forEach((item, index) => {
-      validateAgainst(item, schema.of, itemPath(keyPath, item, index, schema.idKey), problems, strict);
-    });
-  }
-}
-function assertNoTomlBreakingValue(value, keyPath) {
-  if (typeof value === "string") {
-    if (value.includes(TOML_BREAKING_SEQUENCE)) {
-      throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
-    }
-    return;
-  }
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => {
-      assertNoTomlBreakingValue(item, itemPath(keyPath, item, index, "id"));
-    });
-    return;
-  }
-  if (isPlainObject(value)) {
-    for (const [key, child] of Object.entries(value)) assertNoTomlBreakingValue(child, childPath(keyPath, key));
-  }
-}
-function validateProjectBinding(binding) {
-  if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
-  const problems = [];
-  validateAgainst(binding, BINDING_SCHEMA, "", problems);
-  const fixes = [];
-  if (binding.tests?.verification?.harness !== void 0 && binding.harness === void 0) {
-    problems.push(bindingError("harness.docs", "is missing, required when tests.verification.harness is set").message);
-    fixes.push(HARNESS_DOCS_FIX);
-  }
-  if (problems.length > 0) {
-    const error = new Error(problems.join("\n"));
-    if (fixes.length > 0) error.fix = fixes.join("\n");
-    throw error;
-  }
-  assertNoTomlBreakingValue(binding, "");
-}
-function holdsReference(value) {
-  return typeof value === "string" && new RegExp(PROJECT_TOKEN.source).test(value);
-}
-function assertLiteralValues(binding) {
-  const literalValues = [
-    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment, index) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${itemPath("environments", environment, index, "id")}.${field}`, environment?.[field]])
-    ),
-    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment, index) => (Array.isArray(environment?.paths) ? environment.paths : []).map((value, pathIndex) => [
-        `${itemPath("environments", environment, index, "id")}.paths[${pathIndex}]`,
-        value
-      ])
-    ),
-    ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]])
-  ];
-  for (const [keyPath, value] of literalValues) {
-    if (holdsReference(value)) throw bindingError(keyPath, LITERAL_ONLY_PROBLEM);
-  }
-}
-function resolveBindingReferences(binding) {
-  const chain = [];
-  const resolveText = (text, keyPath) => text.replace(PROJECT_TOKEN, (token, dottedKey) => {
-    if (chain.includes(dottedKey)) throw bindingError(keyPath, `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`);
-    let target;
-    try {
-      target = resolveProjectKey(binding, dottedKey);
-    } catch (error) {
-      throw bindingError(keyPath, `cannot resolve ${token}: ${error.message}`);
-    }
-    chain.push(dottedKey);
-    const resolved = resolveText(target, dottedKey);
-    chain.pop();
-    return resolved;
-  });
-  const resolveValue = (value, keyPath) => {
-    if (typeof value === "string") return resolveText(value, keyPath);
-    if (Array.isArray(value)) return value.map((item, index) => resolveValue(item, itemPath(keyPath, item, index, "id")));
-    if (isPlainObject(value))
-      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolveValue(child, childPath(keyPath, key))]));
-    return value;
-  };
-  return resolveValue(binding, "");
-}
-function parseProjectBinding(text) {
-  const raw = (0, import_yaml.parse)(text);
-  if (!isPlainObject(raw)) throw bindingError("the binding", "must be a mapping");
-  assertLiteralValues(raw);
-  const binding = resolveBindingReferences(raw);
-  validateProjectBinding(binding);
-  return binding;
-}
-function harnessCommandWithoutTest({ harness, harness_test: test }) {
-  const suffix = ` && ${test}`;
-  return test !== void 0 && harness?.endsWith(suffix) ? harness.slice(0, -suffix.length) : void 0;
-}
-function loadProjectBinding(repoRoot) {
-  const file = path.join(repoRoot, PROJECT_BINDING_FILE);
-  if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
-  const text = fs.readFileSync(file, "utf8");
-  try {
-    (0, import_yaml.parse)(text);
-  } catch (error) {
-    throw new Error(`${PROJECT_BINDING_FILE}: ${error.message}`);
-  }
-  return parseProjectBinding(text);
-}
-function environmentsByTasksRank(binding) {
-  return [...binding.environments].sort((first, second) => first.tasks_rank - second.tasks_rank);
-}
-function isScalar(value) {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-}
-function isEntryList(value) {
-  return Array.isArray(value) && value.every((item) => isPlainObject(item) && typeof item.id === "string");
-}
-function childOf(value, segment) {
-  if (isPlainObject(value) && segment in value) return { found: true, child: value[segment] };
-  if (isEntryList(value)) {
-    const entry = value.find((item) => item.id === segment);
-    if (entry !== void 0) return { found: true, child: entry };
-  }
-  return { found: false };
-}
-var MissingProjectKeyError = class extends Error {
-  constructor(key) {
-    super(`unknown project key "${key}"`);
-    this.key = key;
-  }
-};
-function resolveProjectKey(binding, dottedKey) {
-  let value = binding;
-  for (const segment of dottedKey.split(".")) {
-    const step = childOf(value, segment);
-    if (!step.found) throw new MissingProjectKeyError(dottedKey);
-    value = step.child;
-  }
-  if (isScalar(value)) return String(value);
-  if (Array.isArray(value) && value.every(isScalar)) return value.map(String).join(LIST_SEPARATOR);
-  throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
-}
+
+// scripts/project-binding/tokens.ts
+import fs from "node:fs";
+import path from "node:path";
+var PROJECT_SLOT_TOKEN = /\{\{project-slot:([a-z0-9-]+)\}\}/g;
+var PROJECT_SLOT_LINE = /^\s*\{\{project-slot:([a-z0-9-]+)\}\}\s*$/;
+var ANY_TOKEN = /\{\{[^{}]*\}\}/g;
 function renderProjectTokens(text, binding, file) {
   return text.replace(PROJECT_TOKEN, (token, dottedKey) => {
     let resolved;
@@ -7825,84 +7662,6 @@ function leadingWhitespace(line) {
 function indentBlock(block, indent) {
   if (indent === "") return block;
   return block.split("\n").map((line) => line === "" ? "" : `${indent}${line}`).join("\n");
-}
-function schemaAllowsPath(schema, segments) {
-  return segments.every((segment) => {
-    if (schema.fields !== void 0) {
-      if (!Object.hasOwn(schema.fields, segment)) return false;
-      schema = schema.fields[segment];
-      return true;
-    }
-    if (schema.of !== void 0) {
-      schema = schema.of;
-      return true;
-    }
-    return schema.type === "object";
-  });
-}
-function isNonEmpty(value) {
-  if (typeof value === "string" || Array.isArray(value)) return value.length > 0;
-  if (isPlainObject(value)) return Object.keys(value).length > 0;
-  return true;
-}
-function projectKeyIsFilled(binding, dottedKey, file, tokenName) {
-  let value = binding;
-  for (const segment of dottedKey.split(".")) {
-    const step = childOf(value, segment);
-    if (!step.found) {
-      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) {
-        const hint = retiredKeyHint(dottedKey);
-        throw new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === void 0 ? "" : ` (${hint})`}`);
-      }
-      return false;
-    }
-    value = step.child;
-  }
-  return value !== "none" && isNonEmpty(value);
-}
-function renderProjectBlocks(text, binding, blockRenderers, file) {
-  return text.split("\n").flatMap((line) => {
-    const conditional = line.match(PROJECT_IF_LINE);
-    if (conditional !== null) {
-      const [, indent, dottedKey, rest] = conditional;
-      return projectKeyIsFilled(binding, dottedKey, file, "project-if") ? [`${indent}${rest}`] : [];
-    }
-    const negated = line.match(PROJECT_UNLESS_LINE);
-    if (negated !== null) {
-      const [, indent, dottedKey, rest] = negated;
-      return projectKeyIsFilled(binding, dottedKey, file, "project-unless") ? [] : [`${indent}${rest}`];
-    }
-    const match = line.trim().match(PROJECT_BLOCK_LINE);
-    if (match === null) return [line];
-    const name = match[1];
-    if (!Object.hasOwn(blockRenderers, name)) throw new Error(`${file}: unknown project block {{project-block:${name}}}`);
-    return [indentBlock(blockRenderers[name](binding), leadingWhitespace(line))];
-  }).join("\n");
-}
-function missingKeyOf(read, token, file) {
-  try {
-    read();
-    return [];
-  } catch (error) {
-    if (error instanceof MissingProjectKeyError) return [error.key];
-    throw new Error(`${file}: cannot resolve ${token}: ${error.message}`);
-  }
-}
-function findMissingProjectKeys(text, binding, file, blockRenderers = {}) {
-  const lines = text.split("\n").flatMap((line) => {
-    const conditional = line.match(PROJECT_IF_LINE);
-    if (conditional !== null) return projectKeyIsFilled(binding, conditional[2], file, "project-if") ? [conditional[3]] : [];
-    const negated = line.match(PROJECT_UNLESS_LINE);
-    if (negated !== null) return projectKeyIsFilled(binding, negated[2], file, "project-unless") ? [] : [negated[3]];
-    return [line];
-  });
-  const tokenKeys = lines.flatMap((line) => [...line.matchAll(PROJECT_TOKEN)].map((match) => match[1]));
-  const blockKeys = lines.flatMap((line) => {
-    const name = line.trim().match(PROJECT_BLOCK_LINE)?.[1];
-    return name !== void 0 && Object.hasOwn(blockRenderers, name) ? missingKeyOf(() => blockRenderers[name](binding), `{{project-block:${name}}}`, file) : [];
-  });
-  const keys = [...tokenKeys.flatMap((key) => missingKeyOf(() => resolveProjectKey(binding, key), `{{project:${key}}}`, file)), ...blockKeys];
-  return [...new Set(keys)].map((key) => ({ file, key }));
 }
 function findUnresolvedTokens(text) {
   return text.match(ANY_TOKEN) ?? [];
@@ -7930,409 +7689,322 @@ function renderProjectSlots(text, slotsDir, renderSlot = (slot) => slot) {
   }).join("\n");
 }
 
-// scripts/check/security-skill.mjs
-import fs2 from "node:fs";
-import path2 from "node:path";
-var SECURITY_SKILL = "security-review";
-var SECURITY_SKILL_FILE = `.agents/skills/${SECURITY_SKILL}/SKILL.md`;
-var SECURITY_ROLE = "reviewer-security";
-function isMissingSkillLeftToCheck(name, binding) {
-  return name === SECURITY_SKILL && binding.environments.some((environment) => environment.security_review);
-}
-function missingPlaceOf({ inRoleSkills, inEnvironmentSkills }) {
-  if (!inRoleSkills) return `role_skills.${SECURITY_ROLE}`;
-  if (!inEnvironmentSkills) return "the environment's `skills`";
-  return void 0;
-}
-function findingOf(environment, { inRoleSkills, hasSkillFile }) {
-  const inEnvironmentSkills = environment.skills.some(({ names }) => names.includes(SECURITY_SKILL));
-  const review = `${environment.id}: security_review is true but`;
-  if (!inRoleSkills && !inEnvironmentSkills) return { problem: `${review} no ${SECURITY_SKILL} skill is registered` };
-  if (!hasSkillFile) return { problem: `${review} ${SECURITY_SKILL_FILE} does not exist` };
-  const missingPlace = missingPlaceOf({ inRoleSkills, inEnvironmentSkills });
-  if (missingPlace === void 0) return {};
-  return { notice: `harness:check notice -> ${environment.id}: ${SECURITY_SKILL} is not listed in ${missingPlace}; list it there too` };
-}
-function findSecuritySkillFindings(projectRoot, binding) {
-  const registration = {
-    inRoleSkills: binding.role_skills?.[SECURITY_ROLE]?.includes(SECURITY_SKILL) === true,
-    hasSkillFile: fs2.existsSync(path2.join(projectRoot, SECURITY_SKILL_FILE))
-  };
-  const findings = binding.environments.filter((environment) => environment.security_review).map((environment) => findingOf(environment, registration));
-  return {
-    problems: findings.flatMap(({ problem }) => problem ?? []),
-    notices: findings.flatMap(({ notice }) => notice ?? [])
-  };
-}
-
-// scripts/build.mjs
-var SCRIPT_DIR = path3.dirname(fileURLToPath(import.meta.url));
-var CORE_DIR_NAME = "agent-factory";
-var INSTALLED_DIR = ".agent-factory";
-var INSTALLED_CORE_DIR = ".agent-factory/core";
-var MANIFEST_DIRS = ["bin", "core"];
-var CORE_MANIFEST_FILE = ".agent-factory/core.sha256";
-var PROJECT_HOOKS_DIR = path3.join("harness", "hooks");
-var PROJECT_SKILLS_DIR = path3.join(".agents", "skills");
-var PROJECT_SLOTS_DIR = path3.join("harness", "slots");
-var PROJECT_HOOK_PATH = "$CLAUDE_PROJECT_DIR/harness/hooks";
-var PROJECT_HOOKS_ORIGIN = "harness/project.yaml \u203A hooks";
-var PROJECT_HOOK_EXTENSION = ".sh";
-var CORE_HOOK_EXTENSION = ".mjs";
-var SOURCE_HOOK_EXTENSION = ".ts";
-var INSTALLED_HOOKS_DIR = ".agent-factory/bin/hooks";
-function coreDirOf(repoRoot) {
-  const installed = path3.join(repoRoot, INSTALLED_CORE_DIR);
-  return fs3.existsSync(installed) ? installed : path3.join(repoRoot, CORE_DIR_NAME);
-}
-function markdownFilesIn(dir) {
-  return fs3.existsSync(dir) ? readDirFiles(dir, "").filter((entry) => entry.path.endsWith(".md")) : [];
-}
-function coreTextDirectories(rolesDir, skillsDir, join = path3.join) {
-  return [rolesDir, ...PROCESS_SKILLS.map((name) => join(skillsDir, name))];
-}
-function placeholderSources(repoRoot) {
-  const coreDir = coreDirOf(repoRoot);
-  const directories = [
-    ...coreTextDirectories(path3.join(coreDir, "roles"), path3.join(coreDir, "skills")),
-    path3.join(repoRoot, "harness", "rules"),
-    path3.join(repoRoot, PROJECT_SLOTS_DIR)
-  ];
-  const instructions = path3.join(repoRoot, "harness", "instructions.md");
-  const files = [
-    ...directories.flatMap((dir) => markdownFilesIn(dir).map((entry) => path3.join(dir, entry.path))),
-    ...fs3.existsSync(instructions) ? [instructions] : []
-  ];
-  return files.map((file) => ({ file: path3.relative(repoRoot, file).split(path3.sep).join("/"), text: fs3.readFileSync(file, "utf8") }));
-}
-function checkBindingPlaceholders(repoRoot, binding) {
-  return placeholderSources(repoRoot).flatMap(({ file, text }) => findMissingProjectKeys(text, binding, file, PROJECT_BLOCK_RENDERERS)).map(
-    ({ file, key }) => retiredKeyHint(key) === void 0 ? `${file}: cannot resolve {{project:${key}}}: add \`${key}\` to harness/project.yaml, or guard the line with {{project-if:${key}}}` : `${file}: cannot resolve {{project:${key}}}: \`${key}\` is ${retiredKeyHint(key)}`
-  );
-}
-function collisionError(kind, names) {
-  return new Error(`${kind} name collision: ${names.join(", ")} exists in both the core and the project
-Fix: rename the project ${kind}`);
-}
-function coreHooksOf(repoRoot) {
-  const installed = path3.join(repoRoot, INSTALLED_HOOKS_DIR);
-  return fs3.existsSync(installed) ? { dir: installed, extension: CORE_HOOK_EXTENSION } : { dir: path3.join(coreDirOf(repoRoot), "hooks"), extension: SOURCE_HOOK_EXTENSION };
-}
-function hookNamesIn(dir, extension = PROJECT_HOOK_EXTENSION) {
-  if (!fs3.existsSync(dir)) return [];
-  return fs3.readdirSync(dir).filter((file) => file.endsWith(extension)).map((file) => file.slice(0, -extension.length));
-}
-function skillNamesIn(dir) {
-  if (!fs3.existsSync(dir)) return [];
-  return fs3.readdirSync(dir).filter((name) => fs3.existsSync(path3.join(dir, name, "SKILL.md")));
-}
-function sourceCollisions(repoRoot) {
-  const coreDir = coreDirOf(repoRoot);
-  const coreHooks = coreHooksOf(repoRoot);
-  const kinds = [
-    { kind: "skill", coreNames: skillNamesIn(path3.join(coreDir, "skills")), projectDir: PROJECT_SKILLS_DIR, namesIn: skillNamesIn, suffix: "" },
-    {
-      kind: "hook",
-      coreNames: hookNamesIn(coreHooks.dir, coreHooks.extension),
-      projectDir: PROJECT_HOOKS_DIR,
-      namesIn: hookNamesIn,
-      suffix: PROJECT_HOOK_EXTENSION
+// scripts/project-binding/blocks.ts
+var PROJECT_BLOCK_LINE = /^\{\{project-block:(.*)\}\}$/;
+var PROJECT_IF_LINE = /^(\s*)\{\{project-if:([^}]*)\}\} (.*)$/;
+var PROJECT_UNLESS_LINE = /^(\s*)\{\{project-unless:([^}]*)\}\} (.*)$/;
+function schemaAllowsPath(schema, segments) {
+  let current = schema;
+  return segments.every((segment) => {
+    if (current?.fields !== void 0) {
+      if (!Object.hasOwn(current.fields, segment)) return false;
+      current = current.fields[segment];
+      return true;
     }
-  ];
-  return kinds.flatMap(
-    ({ kind, coreNames, projectDir, namesIn, suffix }) => namesIn(path3.join(repoRoot, projectDir)).filter((name) => coreNames.includes(name)).map((name) => ({ kind, name, path: path3.join(projectDir, `${name}${suffix}`) }))
-  );
+    if (current?.of !== void 0) {
+      current = current.of;
+      return true;
+    }
+    return current?.type === "object";
+  });
 }
-function assertSourceRootsDisjoint(repoRoot) {
-  const collisions = sourceCollisions(repoRoot);
-  if (collisions.length === 0) return;
-  const { kind } = collisions[0];
-  throw collisionError(
-    kind,
-    collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name)
-  );
+function isNonEmpty(value) {
+  if (typeof value === "string" || Array.isArray(value)) return value.length > 0;
+  if (isPlainObject(value)) return Object.keys(value).length > 0;
+  return true;
 }
-function readInstalledHashes(projectRoot) {
-  const installed = path3.join(projectRoot, INSTALLED_DIR);
-  const entries = MANIFEST_DIRS.filter((dir) => fs3.existsSync(path3.join(installed, dir))).flatMap((dir) => readDirFiles(path3.join(installed, dir), dir)).map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
-  return new Map(entries);
+function unknownProjectKey({ file, tokenName }, dottedKey) {
+  const hint = retiredKeyHint(dottedKey);
+  return new Error(`${file}: unknown project key {{${tokenName}:${dottedKey}}}${hint === void 0 ? "" : ` (${hint})`}`);
 }
-function skillRoots(repoRoot) {
-  return [path3.join(coreDirOf(repoRoot), "skills"), path3.join(repoRoot, PROJECT_SKILLS_DIR)];
-}
-function findSkillDir(roots, name) {
-  return [roots].flat().find((root) => fs3.existsSync(path3.join(root, name, "SKILL.md")));
-}
-function findSkillFile(repoRoot, name) {
-  const root = findSkillDir(skillRoots(repoRoot), name);
-  return root === void 0 ? path3.join(repoRoot, PROJECT_SKILLS_DIR, name, "SKILL.md") : path3.join(root, name, "SKILL.md");
-}
-function hookNameOf(hook) {
-  return hook.trim().split(/\s+/)[0];
-}
-function hookFileOf(repoRoot, projectHooks, name) {
-  const { dir, extension } = projectHooks.has(name) ? { dir: path3.join(repoRoot, PROJECT_HOOKS_DIR), extension: PROJECT_HOOK_EXTENSION } : coreHooksOf(repoRoot);
-  const file = path3.join(dir, `${name}${extension}`);
-  return fs3.existsSync(file) ? file : void 0;
-}
-function hookOrigin(projectHooks, name) {
-  return projectHooks.has(name) ? PROJECT_HOOKS_ORIGIN : ".agent-factory/core/roles.yaml";
-}
-function hookFileLabel(projectHooks, name) {
-  return projectHooks.has(name) ? `harness/hooks/${name}${PROJECT_HOOK_EXTENSION}` : `${INSTALLED_HOOKS_DIR}/${name}${CORE_HOOK_EXTENSION}`;
-}
-function hookCommand(name, claude) {
-  return claude.project_hooks?.has(name) ? `${PROJECT_HOOK_PATH}/${name}${PROJECT_HOOK_EXTENSION}` : `node "${claude.hook_path}/${name}${CORE_HOOK_EXTENSION}"`;
-}
-function mergeHookList(core, project) {
-  return core === void 0 || Array.isArray(core) ? [...core ?? [], ...project ?? []] : core;
-}
-function withProjectHooks(neutral, binding) {
-  const declared = binding.hooks ?? {};
-  const roleHooks = declared.roles ?? {};
-  for (const role of Object.keys(roleHooks)) {
-    if (neutral.roles[role] === void 0) throw new Error(`${PROJECT_HOOKS_ORIGIN} \u203A roles names role "${role}", which roles.yaml does not declare`);
+function projectKeyIsFilled(guard, dottedKey) {
+  let value = guard.binding;
+  for (const segment of dottedKey.split(".")) {
+    const step = childOf(value, segment);
+    if (!step.found) {
+      if (!schemaAllowsPath(BINDING_SCHEMA, dottedKey.split("."))) throw unknownProjectKey(guard, dottedKey);
+      return false;
+    }
+    value = step.child;
   }
-  const projectHooks = new Set(
-    [...declared.global ?? [], ...declared.session_start ?? [], ...declared.stop ?? [], ...Object.values(roleHooks).flat()].map(hookNameOf)
-  );
-  const roles = Object.fromEntries(
-    Object.entries(neutral.roles).map(([role, config]) => [role, { ...config, hooks: [...config.hooks ?? [], ...roleHooks[role] ?? []] }])
-  );
-  return {
-    ...neutral,
-    roles,
-    global_hooks: mergeHookList(neutral.global_hooks, declared.global),
-    global_start_hooks: mergeHookList(neutral.global_start_hooks, declared.session_start),
-    project_stop_hooks: mergeHookList(neutral.global_stop_hooks, declared.stop),
-    project_global_hooks: declared.global ?? [],
-    project_role_hooks: roleHooks,
-    core_role_hooks: Object.fromEntries(Object.entries(neutral.roles).map(([role, config]) => [role, config.hooks ?? []])),
-    project_hooks: projectHooks
-  };
+  return value !== "none" && isNonEmpty(value);
 }
-var REVIEW_PANEL_ROLES = ["reviewer", "reviewer-security", "design-reviewer", "finding-verifier"];
-var AGENT_ROLES = ["orchestrator", "developer", ...REVIEW_PANEL_ROLES, "proposal-reviewer", "revert-planner", "deliverer", "verify-runner"];
-var CLAUDE_SKILLS_DIR = ".claude/skills";
-var CODEX_SKILLS_DIR = ".codex/skills";
-var CLAUDE_MODES_DIR = ".claude/agent-modes";
-var CODEX_MODES_DIR = ".codex/agent-modes";
-var MODE_SOURCES_DIR = "modes";
-var CLAUDE_MODEL_ALIAS = /^claude-([a-z]+)-/;
-var CLAUDE_EXPLORE = "Explore";
-var LAUNCHED_ROLES = [...AGENT_ROLES.filter((role) => role !== "orchestrator"), "explore"];
-function claudeModelAlias(neutral, claude, role) {
-  const slug = claude.tiers[neutral.roles[role].tier];
-  const alias = slug?.match(CLAUDE_MODEL_ALIAS)?.[1];
-  if (alias === void 0)
-    throw new Error(`.agent-factory/core/providers/claude.yaml maps the ${role} tier to "${slug}", which names no Agent model alias`);
-  return alias;
-}
-function claudeLaunchModels(neutral, claude) {
-  return Object.fromEntries(LAUNCHED_ROLES.map((role) => [role, claudeModelAlias(neutral, claude, role)]));
-}
-var claudeExploreLaunch = (exploreModel) => `an \`Agent\` call to the built-in \`${CLAUDE_EXPLORE}\` with \`model: "${exploreModel}"\` and \`run_in_background: false\`; that model is the explore role's \`roles.yaml\` tier (the built-in agent has no agent file and so no tier of its own: without that model it runs on the session model)`;
-function claudeLaunchModelRule(launchModels) {
-  const lines = LAUNCHED_ROLES.map((role) => `  - \`${role === "explore" ? CLAUDE_EXPLORE : role}\`: \`model: "${launchModels[role]}"\``);
-  const rule = `ALWAYS pass the \`Agent\` tool's \`model\` on every sub-agent launch, set to the launched role's alias below (its \`roles.yaml\` tier mapped through \`.agent-factory/core/providers/claude.yaml\` \u203A \`tiers\`), and NEVER pass an effort override. \`${CLAUDE_EXPLORE}\` is launched with ${claudeExploreLaunch(launchModels.explore)}.`;
-  return [rule, ...lines].join("\n");
-}
-var claudeRoleTokens = (launchModels) => ({
-  "{{launch-model-rule}}": claudeLaunchModelRule(launchModels),
-  "{{explore}}": CLAUDE_EXPLORE,
-  "{{explore-launch}}": claudeExploreLaunch(launchModels.explore),
-  "{{agents-dir}}": ".claude/agents",
-  "{{skills-dir}}": CLAUDE_SKILLS_DIR,
-  "{{modes-dir}}": CLAUDE_MODES_DIR,
-  "{{continue-agent}}": "`SendMessage` addressed to that agent's id (the id returned when you launched it)",
-  "{{foreground-launch}}": "an `Agent` call with its role's `model` (your role body \u203A Rules) and `run_in_background: false`",
-  "{{reuse-agent}}": "launch a fresh agent of the same role and environment in the foreground with its template, the `Digest: <path>` line and a handover (the report paths of the batches done, the files they changed, the Decisions that bear on its work), never a continuation: a `SendMessage` returns at once and its reply arrives only after you end your turn",
-  "{{token-log}}": "Run `node .agent-factory/bin/hooks/start-otel-receiver.mjs </dev/null` as a foreground command, never with the shell tool's background option; it starts nothing when this project's receiver answers. Never pass `--no-tokens` to `init`.",
-  "{{explicit-model}}": "For every sub-agent, pass its role's alias as the orchestrator's Rules list it (`.claude/agents/orchestrator.md` \u203A Rules) as the Agent tool's `model`, never the frontmatter `model` of its agent file (a full model ID, which the Agent tool does not take). State in the run output the model of each role."
-});
-var CODEX_EXPLORE_LAUNCH = "`spawn_agent` of the `explore` agent followed by `wait_agent` on it, on its `roles.yaml` tier with no model argument";
-var CODEX_ROLE_TOKENS = {
-  "{{launch-model-rule}}": `NEVER pass a \`model\`, tier or effort override when launching a sub-agent: every role runs on its \`roles.yaml\` tier. The one exception is \`explore\`, launched with ${CODEX_EXPLORE_LAUNCH}.`,
-  "{{explore}}": "explore",
-  "{{explore-launch}}": CODEX_EXPLORE_LAUNCH,
-  "{{agents-dir}}": ".codex/agents",
-  "{{skills-dir}}": CODEX_SKILLS_DIR,
-  "{{modes-dir}}": CODEX_MODES_DIR,
-  "{{continue-agent}}": "`followup_task` addressed to that same agent",
-  "{{foreground-launch}}": "`spawn_agent` followed by `wait_agent` on it",
-  "{{reuse-agent}}": "continue it with `followup_task` addressed to that same agent and `wait_agent` for its reply, sending the next template's prompt and only the digest sections that changed, never the whole digest",
-  "{{token-log}}": "This run has no telemetry: start no receiver and pass `--no-tokens` to `init`, which then creates no `tokens.md` (its tokens are null with the reason `Codex`).",
-  "{{explicit-model}}": "For every sub-agent, read `.claude/agents/<role>.md` from the working tree and pass its frontmatter `model` as the Agent tool's `model` (definitions registered at session start may be stale). State in the run output the model of each role."
-};
-function renderRoleBody(body, tokens) {
-  let rendered = body;
-  for (const [token, value] of Object.entries(tokens)) {
-    rendered = rendered.split(token).join(value);
+function conditionalLine(line, binding, file) {
+  const conditional = line.match(PROJECT_IF_LINE);
+  if (conditional !== null) {
+    const [, indent, dottedKey, rest] = conditional;
+    return { kept: projectKeyIsFilled({ binding, file, tokenName: "project-if" }, dottedKey), indent, rest };
   }
-  return rendered;
+  const negated = line.match(PROJECT_UNLESS_LINE);
+  if (negated !== null) {
+    const [, indent, dottedKey, rest] = negated;
+    return { kept: !projectKeyIsFilled({ binding, file, tokenName: "project-unless" }, dottedKey), indent, rest };
+  }
+  return null;
 }
-var INCLUDE_LINE = /^\{\{include:(.*)\}\}$/;
-var INCLUDE_NAME = /^[a-z0-9-]+$/;
-function includeNameOf(line) {
-  const match = line.trim().match(INCLUDE_LINE);
-  return match ? match[1] : null;
-}
-function hasIncludeLine(text) {
-  return text.split("\n").some((line) => includeNameOf(line) !== null);
-}
-function resolveRoleIncludes(body, readInclude) {
-  return body.split("\n").map((line) => {
-    const name = includeNameOf(line);
-    if (name === null) return line;
-    if (!INCLUDE_NAME.test(name)) throw new Error(`invalid role include name "${name}"`);
-    const included = readInclude(name);
-    if (hasIncludeLine(included)) throw new Error(`nested include: .agent-factory/core/roles/${name}.md contains an include line`);
-    return included.replace(/^\n+/, "").replace(/\s+$/, "");
+function renderProjectBlocks(text, binding, blockRenderers, file) {
+  return text.split("\n").flatMap((line) => {
+    const conditional = conditionalLine(line, binding, file);
+    if (conditional !== null) return conditional.kept ? [`${conditional.indent}${conditional.rest}`] : [];
+    const match = line.trim().match(PROJECT_BLOCK_LINE);
+    if (match === null) return [line];
+    const name = match[1];
+    if (!Object.hasOwn(blockRenderers, name)) throw new Error(`${file}: unknown project block {{project-block:${name}}}`);
+    return [indentBlock(blockRenderers[name](binding), leadingWhitespace(line))];
   }).join("\n");
 }
-function roleIncludeReader(rolesDir) {
-  return (name) => {
-    const file = path3.join(rolesDir, `${name}.md`);
-    if (!fs3.existsSync(file)) throw new Error(`unknown include "${name}": .agent-factory/core/roles/${name}.md does not exist`);
-    return fs3.readFileSync(file, "utf8");
-  };
+function missingKeyOf(read, token, file) {
+  try {
+    read();
+    return [];
+  } catch (error) {
+    if (error instanceof MissingProjectKeyError) return [error.key];
+    throw new Error(`${file}: cannot resolve ${token}: ${error.message}`);
+  }
 }
-function readRoleBody(coreDir, role) {
-  const rolesDir = path3.join(coreDir, "roles");
-  return resolveRoleIncludes(fs3.readFileSync(path3.join(rolesDir, `${role}.md`), "utf8"), roleIncludeReader(rolesDir));
+function keptLines(text, binding, file) {
+  return text.split("\n").flatMap((line) => {
+    const conditional = conditionalLine(line, binding, file);
+    if (conditional === null) return [line];
+    return conditional.kept ? [conditional.rest] : [];
+  });
 }
-function renderProjectText(text, binding, file, slotsDir) {
-  const renderSlot = (slot, name) => renderProjectText(slot, binding, `harness/slots/${name}.md`);
-  const withSlots = slotsDir === void 0 ? text : renderProjectSlots(text, slotsDir, renderSlot);
-  return renderProjectTokens(renderProjectBlocks(withSlots, binding, PROJECT_BLOCK_RENDERERS, file), binding, file);
+function findMissingProjectKeys(text, binding, file, blockRenderers = {}) {
+  const lines = keptLines(text, binding, file);
+  const tokenKeys = lines.flatMap((line) => [...line.matchAll(PROJECT_TOKEN)].map((match) => match[1]));
+  const blockKeys = lines.flatMap((line) => {
+    const name = line.trim().match(PROJECT_BLOCK_LINE)?.[1];
+    return name !== void 0 && Object.hasOwn(blockRenderers, name) ? missingKeyOf(() => blockRenderers[name](binding), `{{project-block:${name}}}`, file) : [];
+  });
+  const keys = [...tokenKeys.flatMap((key) => missingKeyOf(() => resolveProjectKey(binding, key), `{{project:${key}}}`, file)), ...blockKeys];
+  return [...new Set(keys)].map((key) => ({ file, key }));
 }
-var INLINE_INCLUDE_TOKEN = /\{\{include:[a-z0-9-]+\}\}/g;
-function renderRole(coreDir, role, binding, providerTokens, batch) {
-  const file = `.agent-factory/core/roles/${role}.md`;
-  const rendered = renderBatchText(
-    renderRoleBody(renderProjectText(readRoleBody(coreDir, role), binding, file, batch.slotsDir), providerTokens),
-    batch
-  );
-  assertTokensResolved(rendered.replace(INLINE_INCLUDE_TOKEN, ""), file);
-  return rendered;
+
+// scripts/project-binding/declared-hooks.ts
+var import_yaml = __toESM(require_dist(), 1);
+
+// scripts/project-binding/load.ts
+var import_yaml2 = __toESM(require_dist(), 1);
+import fs2 from "node:fs";
+import path2 from "node:path";
+
+// scripts/project-binding/validate.ts
+var TOML_BREAKING_SEQUENCE = "'''";
+var MISSING_KEY_HINTS = {
+  "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
+  "reports.templates.doubt": "add reports.templates.doubt; see the template project.yaml"
+};
+var HARNESS_DOCS_FIX = "add harness.docs (path: .agent-factory/core/, read_in_full: [README.md]) to harness/project.yaml; `agent-factory update` adds it when the harness section is missing";
+var TYPE_NAMES = {
+  string: "a string",
+  number: "a number",
+  boolean: "a boolean",
+  object: "a mapping",
+  list: "a list",
+  map: "a mapping",
+  "rule-app-rank": "false or a non-negative integer (the rule-app rank)"
+};
+function hasType(value, type) {
+  if (type === "list") return Array.isArray(value);
+  if (type === "object" || type === "map") return isPlainObject(value);
+  if (type === "number") return typeof value === "number" && Number.isFinite(value);
+  if (type === "rule-app-rank") return value === false || typeof value === "number" && Number.isInteger(value) && value >= 0;
+  return typeof value === type;
 }
-function buildModeFiles(coreDir, binding, providerTokens, modesDir, batch) {
-  const sourcesDir = path3.join(coreDir, "roles", MODE_SOURCES_DIR);
-  if (!fs3.existsSync(sourcesDir)) return [];
-  return readDirFiles(sourcesDir, MODE_SOURCES_DIR).filter((entry) => entry.path.endsWith(".md")).map((entry) => ({
-    path: `${modesDir}${entry.path.slice(MODE_SOURCES_DIR.length)}`,
-    content: Buffer.from(renderRole(coreDir, entry.path.slice(0, -".md".length), binding, providerTokens, batch), "utf8")
+function valueProblem(value, schema) {
+  if (!hasType(value, schema.type)) return `must be ${TYPE_NAMES[schema.type]}`;
+  if (schema.nonEmpty === true && String(value).trim() === "") return "must not be empty";
+  return void 0;
+}
+function hintedProblem(problem, hint) {
+  return hint === void 0 ? problem : `${problem} \u2014 ${hint}`;
+}
+function genericPath(keyPath) {
+  return keyPath.replace(/\[[^\]]*\]/g, "[]");
+}
+function reportUnknownKeys(value, fields, keyPath, problems) {
+  const unknownKeys = Object.keys(value).filter((key) => !Object.hasOwn(fields, key)).sort();
+  for (const key of unknownKeys) {
+    const unknownPath = childPath(keyPath, key);
+    problems.push(bindingError(unknownPath, hintedProblem("is not a known key", retiredKeyHint(genericPath(unknownPath)))).message);
+  }
+}
+function validateFields(value, fields, at, problems) {
+  if (at.strict) reportUnknownKeys(value, fields, at.keyPath, problems);
+  for (const [key, fieldSchema] of Object.entries(fields)) {
+    const fieldPath = childPath(at.keyPath, key);
+    if (key in value) validateAgainst(value[key], fieldSchema, { keyPath: fieldPath, strict: at.strict }, problems);
+    else if (fieldSchema.optional !== true) {
+      problems.push(bindingError(fieldPath, hintedProblem("is missing", MISSING_KEY_HINTS[genericPath(fieldPath)])).message);
+    }
+  }
+}
+function validateItems(value, schema, at, problems) {
+  if (schema.type === "map") {
+    for (const [key, item] of Object.entries(value)) {
+      validateAgainst(item, schema.of, { keyPath: childPath(at.keyPath, key), strict: at.strict }, problems);
+    }
+    return;
+  }
+  value.forEach((item, index) => {
+    validateAgainst(item, schema.of, { keyPath: itemPath(at.keyPath, item, index, schema.idKey), strict: at.strict }, problems);
+  });
+}
+function validateAgainst(value, schema, at, problems) {
+  const problem = valueProblem(value, schema);
+  if (problem !== void 0) {
+    problems.push(bindingError(at.keyPath, problem).message);
+    return;
+  }
+  const inside = { keyPath: at.keyPath, strict: at.strict || schema.strict === true };
+  if (schema.fields !== void 0) validateFields(value, schema.fields, inside, problems);
+  const { of } = schema;
+  if (of !== void 0) validateItems(value, { ...schema, of }, inside, problems);
+}
+function childEntries(value, keyPath) {
+  if (Array.isArray(value)) return value.map((item, index) => [item, itemPath(keyPath, item, index, "id")]);
+  if (isPlainObject(value)) return Object.entries(value).map(([key, child]) => [child, childPath(keyPath, key)]);
+  return [];
+}
+function assertNoTomlBreakingValue(value, keyPath) {
+  if (typeof value === "string" && value.includes(TOML_BREAKING_SEQUENCE)) {
+    throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
+  }
+  for (const [child, path28] of childEntries(value, keyPath)) assertNoTomlBreakingValue(child, path28);
+}
+function lacksHarnessDocs(binding) {
+  const partial = binding;
+  return partial.tests?.verification?.harness !== void 0 && partial.harness === void 0;
+}
+function validateProjectBinding(binding) {
+  if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
+  const problems = [];
+  validateAgainst(binding, BINDING_SCHEMA, { keyPath: "", strict: false }, problems);
+  const fixes = [];
+  if (lacksHarnessDocs(binding)) {
+    problems.push(bindingError("harness.docs", "is missing, required when tests.verification.harness is set").message);
+    fixes.push(HARNESS_DOCS_FIX);
+  }
+  if (problems.length > 0) {
+    const error = new Error(problems.join("\n"));
+    if (fixes.length > 0) error.fix = fixes.join("\n");
+    throw error;
+  }
+  assertNoTomlBreakingValue(binding, "");
+}
+function holdsReference(value) {
+  return typeof value === "string" && new RegExp(PROJECT_TOKEN.source).test(value);
+}
+
+// scripts/project-binding/references.ts
+var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
+var LITERAL_TELEMETRY_FIELDS = ["receiver_id", "events_log"];
+var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
+function environmentsIn(binding) {
+  const environments = Array.isArray(binding.environments) ? binding.environments : [];
+  return environments.map((environment, index) => ({
+    record: isPlainObject(environment) ? environment : {},
+    path: itemPath("environments", environment, index, "id")
   }));
 }
-function skillTokens(provider, roleTokens) {
-  const skill = {
-    "{{attribution}}": provider.attribution,
-    "{{agent_name}}": provider.agent_name
-  };
-  return { skill, process: { ...roleTokens, ...skill } };
-}
-function renderSkillText(entry, name, tokens, binding, batch) {
-  const text = entry.content.toString("utf8");
-  if (!PROCESS_SKILLS.includes(name)) return renderRoleBody(text, tokens.skill);
-  const rendered = renderBatchText(renderRoleBody(renderProjectText(text, binding, entry.path, batch.slotsDir), tokens.process), batch);
-  assertTokensResolved(rendered, entry.path);
-  return rendered;
-}
-function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
-  const sourceDir = `.agents/skills/${name}`;
-  const skillsRoot = findSkillDir(skillsRoots, name);
-  return readDirFiles(path3.join(skillsRoot, name), sourceDir).map((entry) => ({
-    path: `${outputDir}/${name}${entry.path.slice(sourceDir.length)}`,
-    content: Buffer.from(renderSkillText(entry, name, tokens, binding, batch), "utf8")
-  }));
-}
-function listGeneratedSkills(skillsRoots) {
-  return [...new Set(skillsRoots.flatMap(skillNamesIn))].sort();
-}
-function renderInstructions(harnessDir, binding) {
-  return renderProjectText(readText(path3.join(harnessDir, "instructions.md")), binding, "harness/instructions.md");
-}
-function renderRule(harnessDir, app, binding) {
-  return renderProjectText(readText(path3.join(harnessDir, "rules", `${app}.md`)), binding, `harness/rules/${app}.md`);
-}
-var SETTINGS_PLANS_DIRECTORY = ".claude/plans";
-var SETTINGS_MAIN_AGENT = "orchestrator";
-function productLine(binding) {
-  return `${binding.product.name}: ${binding.product.description}`;
-}
-function renderClaudeInstructionsAppendix(binding) {
-  return `# CLAUDE.md
-
-${productLine(binding)}
-
-## Mandatory role: orchestrator
-
-In this repository you always act as the \`orchestrator\` agent.
-
-`;
-}
-function ruleAppsFromBinding(binding) {
-  return binding.environments.filter((environment) => environment.rules_app !== false).sort((first, second) => first.rules_app - second.rules_app).map((environment) => environment.id);
-}
-var ROLES_ORIGIN = ".agent-factory/core/roles.yaml";
-var PROJECT_SKILLS_ORIGIN = "harness/project.yaml \u203A role_skills";
-var PROJECT_BATCH_SKILLS_ORIGIN = "harness/project.yaml \u203A role_batch_skills";
-function unionOf(...lists) {
-  return [...new Set(lists.flat())];
-}
-function mergeRoleSkills(rolesYamlRole, binding, role) {
-  const skills = unionOf(rolesYamlRole.skills ?? [], binding.role_skills?.[role] ?? []);
-  const batchSkills = {};
-  const sources = [
-    [ROLES_ORIGIN, rolesYamlRole.batch_skills ?? {}],
-    [PROJECT_BATCH_SKILLS_ORIGIN, binding.role_batch_skills?.[role] ?? {}]
+function literalValuesOf(binding) {
+  const environments = environmentsIn(binding);
+  const telemetry = isPlainObject(binding.telemetry) ? binding.telemetry : {};
+  return [
+    ...environments.flatMap(({ record, path: path28 }) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${path28}.${field}`, record[field]])),
+    ...environments.flatMap(
+      ({ record, path: path28 }) => (Array.isArray(record.paths) ? record.paths : []).map((value, index) => [`${path28}.paths[${index}]`, value])
+    ),
+    ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, telemetry[field]])
   ];
-  for (const [origin, declared] of sources) {
-    for (const [batch, names] of Object.entries(declared)) {
-      for (const name of names) {
-        if (!skills.includes(name)) {
-          throw new Error(`${origin} role "${role}" batch "${batch}" names skill "${name}", which is not in the role's skills`);
-        }
-      }
-      batchSkills[batch] = unionOf(batchSkills[batch] ?? [], names);
-    }
-  }
-  return { skills, batchSkills };
 }
-function findSkillsLeftToCheck(binding, repoRoot) {
-  const leftToCheck = /* @__PURE__ */ new Set();
-  for (const [role, names] of Object.entries(binding.role_skills ?? {})) {
-    for (const name of names) {
-      if (findSkillDir(skillRoots(repoRoot), name) !== void 0) continue;
-      if (!isMissingSkillLeftToCheck(name, binding)) {
-        throw new Error(`${PROJECT_SKILLS_ORIGIN} role "${role}" registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
-      }
-      leftToCheck.add(name);
-    }
+function assertLiteralValues(binding) {
+  for (const [keyPath, value] of literalValuesOf(binding)) {
+    if (holdsReference(value)) throw bindingError(keyPath, LITERAL_ONLY_PROBLEM);
   }
-  return leftToCheck;
 }
-function withProjectRoleSkills(neutral, binding, repoRoot) {
-  for (const [origin, declared] of [
-    [PROJECT_SKILLS_ORIGIN, binding.role_skills],
-    [PROJECT_BATCH_SKILLS_ORIGIN, binding.role_batch_skills]
-  ]) {
-    for (const role of Object.keys(declared ?? {})) {
-      if (neutral.roles[role] === void 0) throw new Error(`${origin} names role "${role}", which .agent-factory/core/roles.yaml does not declare`);
-    }
+function referencedText(resolution, token, dottedKey, keyPath) {
+  const { binding, chain } = resolution;
+  if (chain.includes(dottedKey)) throw bindingError(keyPath, `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`);
+  let target;
+  try {
+    target = resolveProjectKey(binding, dottedKey);
+  } catch (error) {
+    throw bindingError(keyPath, `cannot resolve ${token}: ${error.message}`);
   }
-  const leftToCheck = findSkillsLeftToCheck(binding, repoRoot);
-  const present = (names) => names.filter((name) => !leftToCheck.has(name));
-  const roles = Object.fromEntries(
-    Object.entries(neutral.roles).map(([role, config]) => {
-      const { skills, batchSkills } = mergeRoleSkills(config, binding, role);
-      const presentBatchSkills = Object.fromEntries(Object.entries(batchSkills).map(([batch, names]) => [batch, present(names)]));
-      return [role, { ...config, skills: present(skills), batch_skills: presentBatchSkills }];
-    })
-  );
-  return { ...neutral, roles };
+  chain.push(dottedKey);
+  const resolved = resolveText(resolution, target, dottedKey);
+  chain.pop();
+  return resolved;
 }
-var PROCESS_SKILLS = ["task", "deliver-pr", "code-review-pr", "plan-audit", "explore", "create-issue", "setup"];
+function resolveText(resolution, text, keyPath) {
+  return text.replace(PROJECT_TOKEN, (token, dottedKey) => referencedText(resolution, token, dottedKey, keyPath));
+}
+function resolveValue(resolution, value, keyPath) {
+  if (typeof value === "string") return resolveText(resolution, value, keyPath);
+  if (Array.isArray(value)) return value.map((item, index) => resolveValue(resolution, item, itemPath(keyPath, item, index, "id")));
+  if (isPlainObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolveValue(resolution, child, childPath(keyPath, key))]));
+  }
+  return value;
+}
+function resolveBindingReferences(binding) {
+  return resolveValue({ binding, chain: [] }, binding, "");
+}
+
+// scripts/project-binding/load.ts
+function parseProjectBinding(text) {
+  const raw = (0, import_yaml2.parse)(text);
+  if (!isPlainObject(raw)) throw bindingError("the binding", "must be a mapping");
+  assertLiteralValues(raw);
+  const binding = resolveBindingReferences(raw);
+  validateProjectBinding(binding);
+  return binding;
+}
+function harnessCommandWithoutTest({ harness, harness_test: test }) {
+  const suffix = ` && ${test}`;
+  return test !== void 0 && harness?.endsWith(suffix) ? harness.slice(0, -suffix.length) : void 0;
+}
+function loadProjectBinding(repoRoot) {
+  const file = path2.join(repoRoot, PROJECT_BINDING_FILE);
+  if (!fs2.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
+  const text = fs2.readFileSync(file, "utf8");
+  try {
+    (0, import_yaml2.parse)(text);
+  } catch (error) {
+    throw new Error(`${PROJECT_BINDING_FILE}: ${error.message}`);
+  }
+  return parseProjectBinding(text);
+}
+function environmentsByTasksRank(binding) {
+  return [...binding.environments].sort((first, second) => first.tasks_rank - second.tasks_rank);
+}
+
+// scripts/project-binding/migrate.ts
+var import_yaml10 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-defaults.ts
+var import_yaml3 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-empty-sections.ts
+var import_yaml6 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/rewrite-references.ts
+var import_yaml5 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/yaml-nodes.ts
+var import_yaml4 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-retired-keys.ts
+var import_yaml8 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/find-retired-key.ts
+var import_yaml7 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-roles.ts
+var import_yaml9 = __toESM(require_dist(), 1);
+
+// scripts/build/harness-environment.ts
 var HARNESS_ENVIRONMENT = {
   id: HARNESS_ENVIRONMENT_ID,
   label: "Harness",
@@ -8347,20 +8019,6 @@ var HARNESS_ENVIRONMENT = {
   domain_design_paths: [],
   domain_design_skills: []
 };
-var ENVIRONMENT_CONFIG_HEADER = [
-  "| Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Paths | Domain design (paths \u2192 skills) | Security lens |",
-  "|-----|-------------|-------------|--------------|--------------|-------|--------------|---------------|"
-];
-var EMPTY_CELL = "\u2014";
-var SECURITY_LENS_ON = "yes";
-var BATCH_STRATEGIES_HEADER = [
-  "The green batches of each environment are ordered steps of the entry's one `cycle` developer, after its contract and red tests and before its close work when a close task is left; `Parallel?` applies only across environments, never within one:",
-  "",
-  "| Env | Green batches | Strategy | Parallel? |",
-  "|-----|---------|----------|-----------|"
-];
-var TEST_COMMANDS_HEADER = ["| Entorno | Comando |", "|---------|---------|"];
-var CELL_ITEM_SEPARATOR = " \xB7 ";
 var LINT_FILES_PLACEHOLDER = "<file> <file> \u2026";
 function harnessEnvironmentOf(binding) {
   if (binding.harness === void 0) return void 0;
@@ -8368,17 +8026,41 @@ function harnessEnvironmentOf(binding) {
 }
 function environmentsWithHarness(binding) {
   const { harness } = binding.tests.verification;
-  if (harness === void 0) return binding.environments;
-  const environment = harnessEnvironmentOf(binding);
+  const harnessEnvironment = harness === void 0 ? void 0 : harnessEnvironmentOf(binding);
+  if (harness === void 0 || harnessEnvironment === void 0) return binding.environments;
   const lint = binding.ci.lint_files.replace(LINT_FILES_PLACEHOLDER, "harness scripts");
   const checks = binding.ci.lint_files === "none" ? [harness] : [harness, lint];
-  return [...binding.environments, { ...environment, test_command: harness, checks }];
+  return [...binding.environments, { ...harnessEnvironment, test_command: harness, checks }];
 }
-function skillsCell(skills) {
-  return skills.map(({ topic, names }) => `${topic}: ${names.join(", ")}`).join(CELL_ITEM_SEPARATOR);
-}
+
+// scripts/build/table-cells.ts
+var EMPTY_CELL = "\u2014";
+var SECURITY_LENS_ON = "yes";
+var CELL_ITEM_SEPARATOR = " \xB7 ";
 function codeList(values, separator = ", ") {
   return values.map((value) => `\`${value}\``).join(separator);
+}
+function codeCell(values) {
+  return values.length === 0 ? EMPTY_CELL : codeList(values, CELL_ITEM_SEPARATOR);
+}
+function yesNo(value) {
+  return value ? "yes" : "no";
+}
+
+// scripts/build/environment-blocks.ts
+var ENVIRONMENT_CONFIG_HEADER = [
+  "| Env | Harness Path | Harness Docs (read in full) | Skills (by topic, loaded on demand) | Test Command | Paths | Domain design (paths \u2192 skills) | Security lens |",
+  "|-----|-------------|-------------|--------------|--------------|-------|--------------|---------------|"
+];
+var BATCH_STRATEGIES_HEADER = [
+  "The green batches of each environment are ordered steps of the entry's one `cycle` developer, after its contract and red tests and before its close work when a close task is left; `Parallel?` applies only across environments, never within one:",
+  "",
+  "| Env | Green batches | Strategy | Parallel? |",
+  "|-----|---------|----------|-----------|"
+];
+var TEST_COMMANDS_HEADER = ["| Entorno | Comando |", "|---------|---------|"];
+function skillsCell(skills) {
+  return skills.map(({ topic, names }) => `${topic}: ${names.join(", ")}`).join(CELL_ITEM_SEPARATOR);
 }
 function domainDesignCell(environment) {
   if (environment.domain_design_paths.length === 0) return EMPTY_CELL;
@@ -8419,18 +8101,14 @@ function renderTestCommandsBlock(binding) {
   const rows = binding.test_commands.map(({ label, command }) => `| ${label} | \`${command}\` |`);
   return [...TEST_COMMANDS_HEADER, ...rows].join("\n");
 }
+
+// scripts/build/test-blocks.ts
 var ENVIRONMENT_CHECKS_HEADER = ["| Env | Unit projects | UI root | Checks |", "|-----|---------------|---------|--------|"];
 var TEST_KINDS_HEADER = [
   "| Kind | Environment | Files | Skill | Before | Checks | Run | Dir | In session | Captures | UI |",
   "|------|-------------|-------|-------|--------|--------|-----|-----|------------|----------|----|"
 ];
 var NO_TEST_KIND = "No test kind is declared in this project.";
-function codeCell(values) {
-  return values.length === 0 ? EMPTY_CELL : codeList(values, CELL_ITEM_SEPARATOR);
-}
-function yesNo(value) {
-  return value ? "yes" : "no";
-}
 function renderEnvironmentChecksBlock(binding) {
   const rows = environmentsWithHarness(binding).map((environment) => {
     const unitProjects = environment.tests?.unit_projects ?? [];
@@ -8439,14 +8117,19 @@ function renderEnvironmentChecksBlock(binding) {
   });
   return [...ENVIRONMENT_CHECKS_HEADER, ...rows].join("\n");
 }
+function testKindRow(binding, kind) {
+  const dir = kind.dir === void 0 ? EMPTY_CELL : `\`${kind.dir}\``;
+  const ui = binding.environments.find(({ id }) => id === kind.environment)?.ui?.source !== void 0;
+  return `| ${kind.id} | ${kind.environment} | ${codeCell(kind.files)} | ${kind.skill} | ${codeCell(kind.before ?? [])} | ${codeCell(kind.checks ?? [])} | \`${kind.run}\` | ${dir} | ${yesNo(kind.in_session)} | ${yesNo(kind.captures)} | ${yesNo(ui)} |`;
+}
 function renderTestKindsBlock(binding) {
   const { kinds } = binding.tests;
   if (kinds.length === 0) return NO_TEST_KIND;
-  const rows = kinds.map(
-    (kind) => `| ${kind.id} | ${kind.environment} | ${codeCell(kind.files)} | ${kind.skill} | ${codeCell(kind.before ?? [])} | ${codeCell(kind.checks ?? [])} | \`${kind.run}\` | ${kind.dir === void 0 ? EMPTY_CELL : `\`${kind.dir}\``} | ${yesNo(kind.in_session)} | ${yesNo(kind.captures)} | ${yesNo(binding.environments.find(({ id }) => id === kind.environment)?.ui?.source !== void 0)} |`
-  );
+  const rows = kinds.map((kind) => testKindRow(binding, kind));
   return [...TEST_KINDS_HEADER, ...rows].join("\n");
 }
+
+// scripts/build/block-renderers.ts
 var PROJECT_BLOCK_RENDERERS = {
   "environment-checks": renderEnvironmentChecksBlock,
   "test-kinds": renderTestKindsBlock,
@@ -8460,6 +8143,500 @@ var PROJECT_BLOCK_RENDERERS = {
   "environment-paths": renderEnvironmentPathsBlock,
   "ci-local-hook-coverage": bindingTextBlock("ci.templates.local_hook_coverage")
 };
+
+// scripts/build/files.ts
+import fs3 from "node:fs";
+import path3 from "node:path";
+function readText(absPath) {
+  return fs3.readFileSync(absPath, "utf8");
+}
+function readDirFiles(absDir, relBase) {
+  const entries = [];
+  for (const name of fs3.readdirSync(absDir).sort()) {
+    const abs = path3.join(absDir, name);
+    const rel = path3.posix.join(relBase, name);
+    if (fs3.statSync(abs).isDirectory()) {
+      entries.push(...readDirFiles(abs, rel));
+    } else {
+      entries.push({ path: rel, content: fs3.readFileSync(abs) });
+    }
+  }
+  return entries;
+}
+function markdownFilesIn(dir) {
+  return fs3.existsSync(dir) ? readDirFiles(dir, "").filter((entry) => entry.path.endsWith(".md")) : [];
+}
+function textFile(path28, text) {
+  return { path: path28, content: Buffer.from(text, "utf8") };
+}
+
+// scripts/build/project-text.ts
+function renderRoleBody(body, tokens) {
+  let rendered = body;
+  for (const [token, value] of Object.entries(tokens)) {
+    rendered = rendered.split(token).join(value);
+  }
+  return rendered;
+}
+function renderProjectText(text, binding, file, slotsDir) {
+  const renderSlot = (slot, name) => renderProjectText(slot, binding, `harness/slots/${name}.md`);
+  const withSlots = slotsDir === void 0 ? text : renderProjectSlots(text, slotsDir, renderSlot);
+  return renderProjectTokens(renderProjectBlocks(withSlots, binding, PROJECT_BLOCK_RENDERERS, file), binding, file);
+}
+function renderInstructions(harnessDir, binding) {
+  return renderProjectText(readText(path4.join(harnessDir, "instructions.md")), binding, "harness/instructions.md");
+}
+function renderRule(harnessDir, app, binding) {
+  return renderProjectText(readText(path4.join(harnessDir, "rules", `${app}.md`)), binding, `harness/rules/${app}.md`);
+}
+function productLine(binding) {
+  return `${binding.product.name}: ${binding.product.description}`;
+}
+
+// scripts/build/appendix.ts
+function renderClaudeInstructionsAppendix(binding) {
+  return `# CLAUDE.md
+
+${productLine(binding)}
+
+## Mandatory role: orchestrator
+
+In this repository you always act as the \`orchestrator\` agent.
+
+`;
+}
+function ruleAppsFromBinding(binding) {
+  return binding.environments.filter((environment) => environment.rules_app !== false).sort((first, second) => Number(first.rules_app) - Number(second.rules_app)).map((environment) => environment.id);
+}
+
+// scripts/build/batch-skills.ts
+import path7 from "node:path";
+
+// scripts/build/layout.ts
+import fs4 from "node:fs";
+import path5 from "node:path";
+var CORE_DIR_NAME = "agent-factory";
+var INSTALLED_DIR = ".agent-factory";
+var INSTALLED_CORE_DIR = ".agent-factory/core";
+var MANIFEST_DIRS = ["bin", "core"];
+var CORE_MANIFEST_FILE = ".agent-factory/core.sha256";
+var PROJECT_HOOKS_DIR = path5.join("harness", "hooks");
+var PROJECT_SKILLS_DIR = path5.join(".agents", "skills");
+var PROJECT_SLOTS_DIR = path5.join("harness", "slots");
+var PROJECT_HOOK_PATH = "$CLAUDE_PROJECT_DIR/harness/hooks";
+var PROJECT_HOOKS_ORIGIN = "harness/project.yaml \u203A hooks";
+var PROJECT_HOOK_EXTENSION = ".sh";
+var CORE_HOOK_EXTENSION = ".mjs";
+var SOURCE_HOOK_EXTENSION = ".ts";
+var INSTALLED_HOOKS_DIR = ".agent-factory/bin/hooks";
+var CLAUDE_SKILLS_DIR = ".claude/skills";
+var CODEX_SKILLS_DIR = ".codex/skills";
+var CLAUDE_MODES_DIR = ".claude/agent-modes";
+var CODEX_MODES_DIR = ".codex/agent-modes";
+function coreDirOf(repoRoot) {
+  const installed = path5.join(repoRoot, INSTALLED_CORE_DIR);
+  return fs4.existsSync(installed) ? installed : path5.join(repoRoot, CORE_DIR_NAME);
+}
+
+// scripts/build/skill-dirs.ts
+import fs5 from "node:fs";
+import path6 from "node:path";
+function skillNamesIn(dir) {
+  if (!fs5.existsSync(dir)) return [];
+  return fs5.readdirSync(dir).filter((name) => fs5.existsSync(path6.join(dir, name, "SKILL.md")));
+}
+function skillRoots(repoRoot) {
+  return [path6.join(coreDirOf(repoRoot), "skills"), path6.join(repoRoot, PROJECT_SKILLS_DIR)];
+}
+function findSkillDir(roots, name) {
+  return [roots].flat().find((root) => fs5.existsSync(path6.join(root, name, "SKILL.md")));
+}
+function findSkillFile(repoRoot, name) {
+  const root = findSkillDir(skillRoots(repoRoot), name);
+  return root === void 0 ? path6.join(repoRoot, PROJECT_SKILLS_DIR, name, "SKILL.md") : path6.join(root, name, "SKILL.md");
+}
+function listGeneratedSkills(skillsRoots) {
+  return [...new Set(skillsRoots.flatMap(skillNamesIn))].sort();
+}
+
+// scripts/build/batch-skills.ts
+var NO_BATCH_SKILLS = "None";
+var BATCH_SKILLS_TOKEN = /\{\{batch-skills:([^.{}]*)\.([^{}]*)\}\}/g;
+var ROLES_FILE = ".agent-factory/core/roles.yaml";
+function isSkillList(skills) {
+  return Array.isArray(skills) && skills.every((name) => typeof name === "string" && name.trim() !== "");
+}
+function assertUsableSkill(name, { role, batch, registered, skillsSourceDirs }) {
+  const owner = `${ROLES_FILE} role "${role}" batch_skills "${batch}" names skill "${name}"`;
+  if (!registered.includes(name)) throw new Error(`${owner}, which is not in the role's \`skills:\``);
+  if (findSkillDir(skillsSourceDirs, name) === void 0) throw new Error(`${owner} but .agents/skills/${name}/SKILL.md does not exist`);
+}
+function readRoleBatchSkills(role, roleConfig, skillsSourceDirs) {
+  const declared = roleConfig.batch_skills ?? {};
+  if (!isPlainObject(declared)) throw new Error(`${ROLES_FILE} role "${role}" \`batch_skills\` must map each batch to a list of skill names`);
+  const registered = roleConfig.skills ?? [];
+  const batches = {};
+  for (const [batch, skills] of Object.entries(declared)) {
+    if (!isSkillList(skills)) throw new Error(`${ROLES_FILE} role "${role}" batch_skills "${batch}" must be a list of skill names`);
+    for (const name of skills) assertUsableSkill(name, { role, batch, registered, skillsSourceDirs });
+    batches[batch] = [...skills];
+  }
+  return batches;
+}
+function readBatchSkills(neutral, skillsSourceDirs) {
+  return Object.fromEntries(
+    Object.entries(neutral.roles).map(([role, roleConfig]) => [role, readRoleBatchSkills(role, roleConfig, skillsSourceDirs)])
+  );
+}
+function lineIndentBefore(text, offset) {
+  const linePrefix = text.slice(text.lastIndexOf("\n", offset - 1) + 1, offset);
+  return /^[ \t]*$/.test(linePrefix) ? linePrefix : "";
+}
+function renderBatchSkillsTokens(text, batchSkills, skillsDir, referencedBatches) {
+  return text.replace(BATCH_SKILLS_TOKEN, (token, role, batch, offset) => {
+    if (!Object.hasOwn(batchSkills, role)) throw new Error(`${token} names role "${role}", which ${ROLES_FILE} does not declare`);
+    if (!Object.hasOwn(batchSkills[role], batch)) {
+      throw new Error(`${token} names batch "${batch}", which role "${role}" does not declare in its batch_skills`);
+    }
+    referencedBatches.add(`${role}.${batch}`);
+    const names = batchSkills[role][batch];
+    if (names.length === 0) return NO_BATCH_SKILLS;
+    return names.map((name) => `\`${skillsDir}/${name}/SKILL.md\``).join(`
+${lineIndentBefore(text, offset)}`);
+  });
+}
+function assertRoleBatchesReferenced(role, batches, referencedBatches) {
+  const unused = batches.find((batch) => !referencedBatches.has(`${role}.${batch}`));
+  if (unused === void 0) return;
+  throw new Error(`${ROLES_FILE} role "${role}" declares batch_skills "${unused}" but no source references {{batch-skills:${role}.${unused}}}`);
+}
+function assertBatchesReferenced(batchSkills, referencedBatches) {
+  for (const [role, batches] of Object.entries(batchSkills)) assertRoleBatchesReferenced(role, Object.keys(batches), referencedBatches);
+}
+function batchSkillsContext(neutral, repoRoot, skillsDir) {
+  return {
+    skills: readBatchSkills(neutral, skillRoots(repoRoot)),
+    skillsDir,
+    referenced: /* @__PURE__ */ new Set(),
+    slotsDir: path7.join(repoRoot, PROJECT_SLOTS_DIR)
+  };
+}
+function renderBatchText(text, batch) {
+  return renderBatchSkillsTokens(text, batch.skills, batch.skillsDir, batch.referenced);
+}
+
+// scripts/build/binding-output.ts
+import path8 from "node:path";
+var GENERATED_CONVENTION_PATHS = [
+  `${CLAUDE_SKILLS_DIR}/`,
+  `${CODEX_SKILLS_DIR}/`,
+  ".claude/rules/",
+  "CLAUDE.md",
+  "AGENTS.md",
+  "harness/project.yaml"
+];
+function conventionSources(binding) {
+  const docs = binding.environments.filter((environment) => environment.docs.conventions !== "none").map((environment) => path8.posix.join(environment.docs.path, environment.docs.conventions));
+  const designConventions = binding.design?.conventions;
+  const design = designConventions === void 0 || designConventions === "none" ? [] : [path8.posix.normalize(designConventions)];
+  const linters = [binding.ci.lint_config ?? "none"].flat().filter((file) => file !== "none").map((file) => path8.posix.normalize(file));
+  return [...docs, ...design, ...linters, ".agents/skills/"];
+}
+function declaredHarnessChecks(binding) {
+  const { verification } = binding.tests;
+  if (verification.harness === void 0) return [];
+  const checks = environmentsWithHarness(binding).at(-1)?.checks ?? [];
+  const reduced = harnessCommandWithoutTest(verification);
+  return reduced === void 0 ? checks : [...checks, reduced];
+}
+function testsOutput({ tests }) {
+  return {
+    unit: { files: tests.unit.files, run_file: tests.unit.run_file },
+    support: tests.support,
+    ui_evidence_dir: tests.ui_evidence_dir,
+    kinds: tests.kinds.map((kind) => ({
+      id: kind.id,
+      files: kind.files,
+      dir: kind.dir,
+      run: kind.run,
+      checks: kind.checks,
+      in_session: kind.in_session,
+      captures: kind.captures
+    })),
+    verification: { package_typecheck: tests.verification.package_typecheck }
+  };
+}
+function buildAgentFactoryBinding(binding) {
+  const output = {
+    conventions: {
+      sources: conventionSources(binding),
+      generated: [...GENERATED_CONVENTION_PATHS, ...ruleAppsFromBinding(binding).map((app) => `apps/${app}/AGENTS.md`)]
+    },
+    code_roots: binding.code_roots,
+    environments: binding.environments.map((environment) => ({
+      id: environment.id,
+      paths: environment.paths,
+      unit_projects: environment.tests?.unit_projects,
+      checks: environment.checks,
+      test_command: environment.test_command
+    })),
+    tracker: { name: binding.tracker.name },
+    harness_checks: declaredHarnessChecks(binding),
+    tests: testsOutput(binding),
+    ci: {
+      base_branch: binding.ci.base_branch,
+      main_branch: binding.ci.main_branch,
+      lint_files: binding.ci.lint_files,
+      format_files: binding.ci.format_files
+    }
+  };
+  return `${JSON.stringify(output, null, "	")}
+`;
+}
+
+// scripts/build/claude-manifest.ts
+var import_yaml13 = __toESM(require_dist(), 1);
+import path17 from "node:path";
+
+// scripts/build/hooks.ts
+import fs6 from "node:fs";
+import path9 from "node:path";
+function coreHooksOf(repoRoot) {
+  const installed = path9.join(repoRoot, INSTALLED_HOOKS_DIR);
+  return fs6.existsSync(installed) ? { dir: installed, extension: CORE_HOOK_EXTENSION } : { dir: path9.join(coreDirOf(repoRoot), "hooks"), extension: SOURCE_HOOK_EXTENSION };
+}
+function hookNamesIn(dir, extension = PROJECT_HOOK_EXTENSION) {
+  if (!fs6.existsSync(dir)) return [];
+  return fs6.readdirSync(dir).filter((file) => file.endsWith(extension)).map((file) => file.slice(0, -extension.length));
+}
+function hookNameOf(hook) {
+  return hook.trim().split(/\s+/)[0];
+}
+function hookFileOf(repoRoot, projectHooks, name) {
+  const { dir, extension } = projectHooks.has(name) ? { dir: path9.join(repoRoot, PROJECT_HOOKS_DIR), extension: PROJECT_HOOK_EXTENSION } : coreHooksOf(repoRoot);
+  const file = path9.join(dir, `${name}${extension}`);
+  return fs6.existsSync(file) ? file : void 0;
+}
+function hookOrigin(projectHooks, name) {
+  return projectHooks.has(name) ? PROJECT_HOOKS_ORIGIN : ".agent-factory/core/roles.yaml";
+}
+function hookFileLabel(projectHooks, name) {
+  return projectHooks.has(name) ? `harness/hooks/${name}${PROJECT_HOOK_EXTENSION}` : `${INSTALLED_HOOKS_DIR}/${name}${CORE_HOOK_EXTENSION}`;
+}
+function hookCommand(name, claude) {
+  return claude.project_hooks?.has(name) ? `${PROJECT_HOOK_PATH}/${name}${PROJECT_HOOK_EXTENSION}` : `node "${claude.hook_path}/${name}${CORE_HOOK_EXTENSION}"`;
+}
+function readHookList(neutral, repoRoot, key, label) {
+  const hooks = neutral[key] ?? [];
+  if (!Array.isArray(hooks) || hooks.some((name) => typeof name !== "string" || name.trim() === "")) {
+    throw new Error(`.agent-factory/core/roles.yaml \`${key}\` must be a list of hook names`);
+  }
+  for (const name of hooks) {
+    if (hookFileOf(repoRoot, neutral.project_hooks, name) === void 0) {
+      throw new Error(
+        `${hookOrigin(neutral.project_hooks, name)} lists ${label} "${name}" but ${hookFileLabel(neutral.project_hooks, name)} does not exist`
+      );
+    }
+  }
+  return hooks;
+}
+var readGlobalHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_hooks", "global hook");
+var readGlobalPostHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_post_hooks", "global post hook");
+var readGlobalSessionHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_session_hooks", "global session hook");
+var readGlobalStartHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_start_hooks", "global start hook");
+var readProjectStopHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "project_stop_hooks", "stop hook");
+var readGlobalHandbackHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_handback_hooks", "global handback hook");
+
+// scripts/build/claude-agents.ts
+function roleHookCommand(hook, claude, repoRoot) {
+  const [name, ...args] = hook.trim().split(/\s+/);
+  if (hookFileOf(repoRoot, claude.project_hooks, name) === void 0) {
+    throw new Error(
+      `${hookOrigin(claude.project_hooks, name)} lists role hook "${name}" but ${hookFileLabel(claude.project_hooks, name)} does not exist`
+    );
+  }
+  return [hookCommand(name, claude), ...args].join(" ");
+}
+function roleFields(role, neutral, claude) {
+  const roleConfig = claude.roles[role];
+  const effortValue = claude.effort[neutral.effort];
+  return [
+    `name: ${role}`,
+    `description: ${roleConfig.description}`,
+    `model: ${claude.tiers[neutral.tier]}`,
+    `color: ${roleConfig.color}`,
+    ...roleConfig.permission_mode ? [`permissionMode: ${roleConfig.permission_mode}`] : [],
+    `maxTurns: ${roleConfig.max_turns}`,
+    ...effortValue !== void 0 ? [`effort: ${effortValue}`] : [],
+    ...roleConfig.tools ? [`tools: ${roleConfig.tools}`] : [],
+    ...roleConfig.disallowed_tools ? [`disallowedTools: ${roleConfig.disallowed_tools}`] : []
+  ];
+}
+function buildAgentFrontmatter(role, neutral, claude, repoRoot) {
+  const lines = [
+    ...roleFields(role, neutral, claude),
+    "hooks:",
+    "  PreToolUse:",
+    `    - matcher: "${claude.hook_matchers.join("|")}"`,
+    "      hooks:",
+    ...(neutral.hooks ?? []).flatMap((hook) => [
+      "        - type: command",
+      `          command: ${JSON.stringify(roleHookCommand(hook, claude, repoRoot))}`
+    ])
+  ];
+  return `---
+${lines.join("\n")}
+---
+`;
+}
+
+// scripts/build/claude-settings-values.ts
+function readSettingsEnv(claude) {
+  const env = claude.env ?? {};
+  const isMapping = typeof env === "object" && env !== null && !Array.isArray(env);
+  if (!isMapping || Object.values(env).some((value) => typeof value !== "string")) {
+    throw new Error(".agent-factory/core/providers/claude.yaml `env` must be a mapping of variable names to string values");
+  }
+  return env;
+}
+function readSettingsPermissionsAllow(claude) {
+  const allow = claude.permissions_allow ?? [];
+  if (!Array.isArray(allow) || allow.some((rule) => typeof rule !== "string" || rule.trim() === "")) {
+    throw new Error(".agent-factory/core/providers/claude.yaml `permissions_allow` must be a list of permission rules");
+  }
+  return allow;
+}
+function readSettingsPermissionsDeny(claude) {
+  const deny = claude.permissions_deny ?? [];
+  if (!Array.isArray(deny) || deny.some((rule) => typeof rule !== "string" || rule.trim() === "")) {
+    throw new Error(".agent-factory/core/providers/claude.yaml `permissions_deny` must be a list of permission rules");
+  }
+  return deny;
+}
+function settingsPermissionsDeny(claude, binding) {
+  const forgeRule = binding.ci.forge.toLowerCase() === "github" ? [`mcp__${binding.ci.forge_connector}__merge_pull_request`] : [];
+  return [...readSettingsPermissionsDeny(claude), ...binding.permissions?.deny ?? [], ...forgeRule];
+}
+
+// scripts/build/claude-settings.ts
+var SETTINGS_PLANS_DIRECTORY = ".claude/plans";
+var SETTINGS_MAIN_AGENT = "orchestrator";
+var SETTINGS_HANDBACK_MATCHER = "SubagentHandback";
+var SETTINGS_SESSION_EVENTS = ["UserPromptSubmit", "Stop", "SubagentStart", "SubagentStop"];
+var SETTINGS_START_EVENT = "SessionStart";
+var SETTINGS_STOP_EVENT = "Stop";
+function commandHooks(hookNames, claude) {
+  return hookNames.map((hook) => ({
+    type: "command",
+    command: hookCommand(hook, claude)
+  }));
+}
+function settingsHookEntry(hookNames, claude) {
+  return { matcher: claude.hook_matchers[0], hooks: commandHooks(hookNames, claude) };
+}
+function sessionHookEvents(sessionHooks, claude) {
+  if (sessionHooks.length === 0) return {};
+  return Object.fromEntries(SETTINGS_SESSION_EVENTS.map((event) => [event, [{ hooks: commandHooks(sessionHooks, claude) }]]));
+}
+function handbackHookEntries(handbackHooks, claude) {
+  if (handbackHooks.length === 0) return [];
+  return [{ matcher: SETTINGS_HANDBACK_MATCHER, hooks: commandHooks(handbackHooks, claude) }];
+}
+function startHookEvent(startHooks, claude) {
+  if (startHooks.length === 0) return {};
+  return { [SETTINGS_START_EVENT]: [{ hooks: commandHooks(startHooks, claude) }] };
+}
+function postToolHookEvent(postToolHooks, claude) {
+  if (postToolHooks.length === 0) return {};
+  return { PostToolUse: [settingsHookEntry(postToolHooks, claude)] };
+}
+function withStopHooks(events, stopHooks, claude) {
+  if (stopHooks.length === 0) return events;
+  return { ...events, [SETTINGS_STOP_EVENT]: [...events[SETTINGS_STOP_EVENT] ?? [], { hooks: commandHooks(stopHooks, claude) }] };
+}
+function readSettingsHooks(neutral, repoRoot) {
+  return {
+    globalHooks: readGlobalHooks(neutral, repoRoot),
+    postHooks: readGlobalPostHooks(neutral, repoRoot),
+    sessionHooks: readGlobalSessionHooks(neutral, repoRoot),
+    handbackHooks: readGlobalHandbackHooks(neutral, repoRoot),
+    startHooks: readGlobalStartHooks(neutral, repoRoot),
+    stopHooks: readProjectStopHooks(neutral, repoRoot)
+  };
+}
+function hookEvents(neutral, repoRoot, claude) {
+  const { globalHooks, postHooks, sessionHooks, handbackHooks, startHooks, stopHooks } = readSettingsHooks(neutral, repoRoot);
+  const preToolHooks = [...globalHooks, ...neutral.roles[SETTINGS_MAIN_AGENT].session_hooks ?? []];
+  return () => {
+    const events = {
+      PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
+      ...postToolHookEvent([...postHooks, ...sessionHooks], claude),
+      ...sessionHookEvents(sessionHooks, claude),
+      ...startHookEvent(startHooks, claude)
+    };
+    return withStopHooks(events, stopHooks, claude);
+  };
+}
+function buildSettings({ neutral, repoRoot, claude, binding }) {
+  const events = hookEvents(neutral, repoRoot, claude);
+  const env = readSettingsEnv(claude);
+  const allow = readSettingsPermissionsAllow(claude);
+  const deny = settingsPermissionsDeny(claude, binding);
+  const settings = {
+    plansDirectory: SETTINGS_PLANS_DIRECTORY,
+    agent: SETTINGS_MAIN_AGENT,
+    ...Object.keys(env).length > 0 ? { env } : {},
+    ...allow.length > 0 || deny.length > 0 ? { permissions: { ...allow.length > 0 ? { allow } : {}, ...deny.length > 0 ? { deny } : {} } } : {},
+    hooks: events()
+  };
+  return `${JSON.stringify(settings, null, "	")}
+`;
+}
+
+// scripts/build/roles.ts
+import path10 from "node:path";
+var REVIEW_PANEL_ROLES = ["reviewer", "reviewer-security", "design-reviewer", "finding-verifier"];
+var AGENT_ROLES = ["orchestrator", "developer", ...REVIEW_PANEL_ROLES, "proposal-reviewer", "revert-planner", "deliverer", "verify-runner"];
+var PROCESS_SKILLS = ["task", "deliver-pr", "code-review-pr", "plan-audit", "explore", "create-issue", "setup"];
+function coreTextDirectories(rolesDir, skillsDir, join = path10.join) {
+  return [rolesDir, ...PROCESS_SKILLS.map((name) => join(skillsDir, name))];
+}
+
+// scripts/build/claude-tokens.ts
+var CLAUDE_MODEL_ALIAS = /^claude-([a-z]+)-/;
+var CLAUDE_EXPLORE = "Explore";
+var LAUNCHED_ROLES = [...AGENT_ROLES.filter((role) => role !== "orchestrator"), "explore"];
+function claudeModelAlias(neutral, claude, role) {
+  const slug = claude.tiers[neutral.roles[role].tier];
+  const alias = slug?.match(CLAUDE_MODEL_ALIAS)?.[1];
+  if (alias === void 0)
+    throw new Error(`.agent-factory/core/providers/claude.yaml maps the ${role} tier to "${slug}", which names no Agent model alias`);
+  return alias;
+}
+function claudeLaunchModels(neutral, claude) {
+  return Object.fromEntries(LAUNCHED_ROLES.map((role) => [role, claudeModelAlias(neutral, claude, role)]));
+}
+var claudeExploreLaunch = (exploreModel) => `an \`Agent\` call to the built-in \`${CLAUDE_EXPLORE}\` with \`model: "${exploreModel}"\` and \`run_in_background: false\`; that model is the explore role's \`roles.yaml\` tier (the built-in agent has no agent file and so no tier of its own: without that model it runs on the session model)`;
+function claudeLaunchModelRule(launchModels) {
+  const lines = LAUNCHED_ROLES.map((role) => `  - \`${role === "explore" ? CLAUDE_EXPLORE : role}\`: \`model: "${launchModels[role]}"\``);
+  const rule = `ALWAYS pass the \`Agent\` tool's \`model\` on every sub-agent launch, set to the launched role's alias below (its \`roles.yaml\` tier mapped through \`.agent-factory/core/providers/claude.yaml\` \u203A \`tiers\`), and NEVER pass an effort override. \`${CLAUDE_EXPLORE}\` is launched with ${claudeExploreLaunch(launchModels.explore)}.`;
+  return [rule, ...lines].join("\n");
+}
+var claudeRoleTokens = (launchModels) => ({
+  "{{launch-model-rule}}": claudeLaunchModelRule(launchModels),
+  "{{explore}}": CLAUDE_EXPLORE,
+  "{{explore-launch}}": claudeExploreLaunch(launchModels.explore),
+  "{{agents-dir}}": ".claude/agents",
+  "{{skills-dir}}": CLAUDE_SKILLS_DIR,
+  "{{modes-dir}}": CLAUDE_MODES_DIR,
+  "{{continue-agent}}": "`SendMessage` addressed to that agent's id (the id returned when you launched it)",
+  "{{foreground-launch}}": "an `Agent` call with its role's `model` (your role body \u203A Rules) and `run_in_background: false`",
+  "{{reuse-agent}}": "launch a fresh agent of the same role and environment in the foreground with its template, the `Digest: <path>` line and a handover (the report paths of the batches done, the files they changed, the Decisions that bear on its work), never a continuation: a `SendMessage` returns at once and its reply arrives only after you end your turn",
+  "{{token-log}}": "Run `node .agent-factory/bin/hooks/start-otel-receiver.mjs </dev/null` as a foreground command, never with the shell tool's background option; it starts nothing when this project's receiver answers. Never pass `--no-tokens` to `init`.",
+  "{{explicit-model}}": "For every sub-agent, pass its role's alias as the orchestrator's Rules list it (`.claude/agents/orchestrator.md` \u203A Rules) as the Agent tool's `model`, never the frontmatter `model` of its agent file (a full model ID, which the Agent tool does not take). State in the run output the model of each role."
+});
+
+// scripts/build/git-files.ts
 var GITATTRIBUTES_BEGIN = "# BEGIN harness-generated (managed by .agent-factory/bin/build.mjs)";
 var GITATTRIBUTES_END = "# END harness-generated";
 function gitattributesEntries(ruleApps) {
@@ -8497,294 +8674,6 @@ var GITIGNORE_ENTRIES = [
   ".codex/*.log",
   ".codex/trust.json"
 ];
-function readText(absPath) {
-  return fs3.readFileSync(absPath, "utf8");
-}
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function readDirFiles(absDir, relBase) {
-  const entries = [];
-  for (const name of fs3.readdirSync(absDir).sort()) {
-    const abs = path3.join(absDir, name);
-    const rel = path3.posix.join(relBase, name);
-    if (fs3.statSync(abs).isDirectory()) {
-      entries.push(...readDirFiles(abs, rel));
-    } else {
-      entries.push({ path: rel, content: fs3.readFileSync(abs) });
-    }
-  }
-  return entries;
-}
-function roleHookCommand(hook, claude, repoRoot) {
-  const [name, ...args] = hook.trim().split(/\s+/);
-  if (hookFileOf(repoRoot, claude.project_hooks, name) === void 0) {
-    throw new Error(
-      `${hookOrigin(claude.project_hooks, name)} lists role hook "${name}" but ${hookFileLabel(claude.project_hooks, name)} does not exist`
-    );
-  }
-  return [hookCommand(name, claude), ...args].join(" ");
-}
-function buildAgentFrontmatter(role, neutral, claude, repoRoot) {
-  const roleConfig = claude.roles[role];
-  const model = claude.tiers[neutral.tier];
-  const effortValue = claude.effort[neutral.effort];
-  const lines = [];
-  lines.push(`name: ${role}`);
-  lines.push(`description: ${roleConfig.description}`);
-  lines.push(`model: ${model}`);
-  lines.push(`color: ${roleConfig.color}`);
-  if (roleConfig.permission_mode) lines.push(`permissionMode: ${roleConfig.permission_mode}`);
-  lines.push(`maxTurns: ${roleConfig.max_turns}`);
-  if (effortValue !== void 0) lines.push(`effort: ${effortValue}`);
-  if (roleConfig.tools) lines.push(`tools: ${roleConfig.tools}`);
-  if (roleConfig.disallowed_tools) lines.push(`disallowedTools: ${roleConfig.disallowed_tools}`);
-  lines.push("hooks:");
-  lines.push("  PreToolUse:");
-  lines.push(`    - matcher: "${claude.hook_matchers.join("|")}"`);
-  lines.push("      hooks:");
-  for (const hook of neutral.hooks) {
-    lines.push("        - type: command");
-    lines.push(`          command: ${JSON.stringify(roleHookCommand(hook, claude, repoRoot))}`);
-  }
-  return `---
-${lines.join("\n")}
----
-`;
-}
-var PROJECT_SKILLS_HEADING = "## Project skills (load on demand)";
-var PROJECT_SKILLS_INTRO = "Registered for your role in `.agent-factory/core/roles.yaml` and `harness/project.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.";
-var PROJECT_SKILLS_NONE = "None registered for this role in `.agent-factory/core/roles.yaml` or `harness/project.yaml`.";
-function readSkillDescription(repoRoot, name, binding) {
-  const skillFile = findSkillFile(repoRoot, name);
-  if (!fs3.existsSync(skillFile)) {
-    throw new Error(`.agent-factory/core/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
-  }
-  const relPath = `.agents/skills/${name}/SKILL.md`;
-  const frontmatter = readText(skillFile).match(/^---\n([\s\S]*?)\n---\n/);
-  if (!frontmatter) throw new Error(`${relPath} has no frontmatter block`);
-  let metadata;
-  try {
-    metadata = (0, import_yaml2.parse)(frontmatter[1]);
-  } catch (error) {
-    throw new Error(`${relPath} has invalid YAML frontmatter: ${error.message}`);
-  }
-  for (const field of ["name", "description"]) {
-    const value = metadata?.[field];
-    if (typeof value !== "string" || value.trim() === "") {
-      throw new Error(`${relPath} frontmatter needs a non-empty \`${field}\``);
-    }
-  }
-  const description = PROCESS_SKILLS.includes(name) ? renderProjectTokens(metadata.description, binding, relPath) : metadata.description;
-  return description.replace(/\s+/g, " ").trim();
-}
-function renderProjectSkillsSection(repoRoot, skills, skillsDir, binding) {
-  if (skills.length === 0) return `${PROJECT_SKILLS_HEADING}
-
-${PROJECT_SKILLS_NONE}
-`;
-  const lines = skills.map((name) => `- \`${name}\` \u2014 ${readSkillDescription(repoRoot, name, binding)} \u2014 \`${skillsDir}/${name}/SKILL.md\``);
-  return `${PROJECT_SKILLS_HEADING}
-
-${PROJECT_SKILLS_INTRO}
-
-${lines.join("\n")}
-`;
-}
-var NO_BATCH_SKILLS = "None";
-var BATCH_SKILLS_TOKEN = /\{\{batch-skills:([^.{}]*)\.([^{}]*)\}\}/g;
-function isPlainMapping(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function readRoleBatchSkills(role, roleConfig, skillsSourceDirs) {
-  const declared = roleConfig.batch_skills ?? {};
-  if (!isPlainMapping(declared))
-    throw new Error(`.agent-factory/core/roles.yaml role "${role}" \`batch_skills\` must map each batch to a list of skill names`);
-  const registered = roleConfig.skills ?? [];
-  const batches = {};
-  for (const [batch, skills] of Object.entries(declared)) {
-    if (!Array.isArray(skills) || skills.some((name) => typeof name !== "string" || name.trim() === "")) {
-      throw new Error(`.agent-factory/core/roles.yaml role "${role}" batch_skills "${batch}" must be a list of skill names`);
-    }
-    for (const name of skills) {
-      if (!registered.includes(name)) {
-        throw new Error(
-          `.agent-factory/core/roles.yaml role "${role}" batch_skills "${batch}" names skill "${name}", which is not in the role's \`skills:\``
-        );
-      }
-      if (findSkillDir(skillsSourceDirs, name) === void 0) {
-        throw new Error(
-          `.agent-factory/core/roles.yaml role "${role}" batch_skills "${batch}" names skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`
-        );
-      }
-    }
-    batches[batch] = [...skills];
-  }
-  return batches;
-}
-function readBatchSkills(neutral, skillsSourceDirs) {
-  return Object.fromEntries(
-    Object.entries(neutral.roles).map(([role, roleConfig]) => [role, readRoleBatchSkills(role, roleConfig, skillsSourceDirs)])
-  );
-}
-function lineIndentBefore(text, offset) {
-  const linePrefix = text.slice(text.lastIndexOf("\n", offset - 1) + 1, offset);
-  return /^[ \t]*$/.test(linePrefix) ? linePrefix : "";
-}
-function renderBatchSkillsTokens(text, batchSkills, skillsDir, referencedBatches) {
-  return text.replace(BATCH_SKILLS_TOKEN, (token, role, batch, offset) => {
-    if (!Object.hasOwn(batchSkills, role)) throw new Error(`${token} names role "${role}", which .agent-factory/core/roles.yaml does not declare`);
-    if (!Object.hasOwn(batchSkills[role], batch)) {
-      throw new Error(`${token} names batch "${batch}", which role "${role}" does not declare in its batch_skills`);
-    }
-    referencedBatches.add(`${role}.${batch}`);
-    const names = batchSkills[role][batch];
-    if (names.length === 0) return NO_BATCH_SKILLS;
-    return names.map((name) => `\`${skillsDir}/${name}/SKILL.md\``).join(`
-${lineIndentBefore(text, offset)}`);
-  });
-}
-function assertBatchesReferenced(batchSkills, referencedBatches) {
-  for (const [role, batches] of Object.entries(batchSkills)) {
-    for (const batch of Object.keys(batches)) {
-      if (!referencedBatches.has(`${role}.${batch}`)) {
-        throw new Error(
-          `.agent-factory/core/roles.yaml role "${role}" declares batch_skills "${batch}" but no source references {{batch-skills:${role}.${batch}}}`
-        );
-      }
-    }
-  }
-}
-function batchSkillsContext(neutral, repoRoot, skillsDir) {
-  return {
-    skills: readBatchSkills(neutral, skillRoots(repoRoot)),
-    skillsDir,
-    referenced: /* @__PURE__ */ new Set(),
-    slotsDir: path3.join(repoRoot, PROJECT_SLOTS_DIR)
-  };
-}
-function renderBatchText(text, batch) {
-  return renderBatchSkillsTokens(text, batch.skills, batch.skillsDir, batch.referenced);
-}
-function appendProjectSkills(body, section) {
-  return `${body.replace(/\s+$/, "")}
-
-${section}`;
-}
-function readHookList(neutral, repoRoot, key, label) {
-  const hooks = neutral[key] ?? [];
-  if (!Array.isArray(hooks) || hooks.some((name) => typeof name !== "string" || name.trim() === "")) {
-    throw new Error(`.agent-factory/core/roles.yaml \`${key}\` must be a list of hook names`);
-  }
-  for (const name of hooks) {
-    if (hookFileOf(repoRoot, neutral.project_hooks, name) === void 0) {
-      throw new Error(
-        `${hookOrigin(neutral.project_hooks, name)} lists ${label} "${name}" but ${hookFileLabel(neutral.project_hooks, name)} does not exist`
-      );
-    }
-  }
-  return hooks;
-}
-var readGlobalHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_hooks", "global hook");
-var readGlobalPostHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_post_hooks", "global post hook");
-var CODEX_MAIN_ROLE = "orchestrator";
-function renderCodexDispatch(globalHooks, neutral) {
-  const roles = Object.fromEntries(
-    Object.entries(neutral.core_role_hooks).map(([role, hooks]) => [role, role === CODEX_MAIN_ROLE ? hooks.map(hookNameOf) : hooks])
-  );
-  const dispatch = {
-    global: globalHooks.filter((name) => !neutral.project_hooks.has(name)),
-    project_global: neutral.project_global_hooks,
-    roles,
-    project_roles: neutral.project_role_hooks
-  };
-  return `${JSON.stringify(dispatch, null, "	")}
-`;
-}
-var readGlobalSessionHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_session_hooks", "global session hook");
-var readGlobalStartHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_start_hooks", "global start hook");
-var readProjectStopHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "project_stop_hooks", "stop hook");
-var readGlobalHandbackHooks = (neutral, repoRoot) => readHookList(neutral, repoRoot, "global_handback_hooks", "global handback hook");
-var SETTINGS_HANDBACK_MATCHER = "SubagentHandback";
-var SETTINGS_SESSION_EVENTS = ["UserPromptSubmit", "Stop", "SubagentStart", "SubagentStop"];
-var SETTINGS_START_EVENT = "SessionStart";
-var SETTINGS_STOP_EVENT = "Stop";
-function commandHooks(hookNames, claude) {
-  return hookNames.map((hook) => ({
-    type: "command",
-    command: hookCommand(hook, claude)
-  }));
-}
-function settingsHookEntry(hookNames, claude) {
-  return { matcher: claude.hook_matchers[0], hooks: commandHooks(hookNames, claude) };
-}
-function sessionHookEvents(sessionHooks, claude) {
-  if (sessionHooks.length === 0) return {};
-  return Object.fromEntries(SETTINGS_SESSION_EVENTS.map((event) => [event, [{ hooks: commandHooks(sessionHooks, claude) }]]));
-}
-function handbackHookEntries(handbackHooks, claude) {
-  if (handbackHooks.length === 0) return [];
-  return [{ matcher: SETTINGS_HANDBACK_MATCHER, hooks: commandHooks(handbackHooks, claude) }];
-}
-function startHookEvent(startHooks, claude) {
-  if (startHooks.length === 0) return {};
-  return { [SETTINGS_START_EVENT]: [{ hooks: commandHooks(startHooks, claude) }] };
-}
-function postToolHookEvent(postToolHooks, claude) {
-  if (postToolHooks.length === 0) return {};
-  return { PostToolUse: [settingsHookEntry(postToolHooks, claude)] };
-}
-function readSettingsEnv(claude) {
-  const env = claude.env ?? {};
-  const isMapping = typeof env === "object" && env !== null && !Array.isArray(env);
-  if (!isMapping || Object.values(env).some((value) => typeof value !== "string")) {
-    throw new Error(".agent-factory/core/providers/claude.yaml `env` must be a mapping of variable names to string values");
-  }
-  return env;
-}
-function readSettingsPermissionsAllow(claude) {
-  const allow = claude.permissions_allow ?? [];
-  if (!Array.isArray(allow) || allow.some((rule) => typeof rule !== "string" || rule.trim() === "")) {
-    throw new Error(".agent-factory/core/providers/claude.yaml `permissions_allow` must be a list of permission rules");
-  }
-  return allow;
-}
-function readSettingsPermissionsDeny(claude) {
-  const deny = claude.permissions_deny ?? [];
-  if (!Array.isArray(deny) || deny.some((rule) => typeof rule !== "string" || rule.trim() === "")) {
-    throw new Error(".agent-factory/core/providers/claude.yaml `permissions_deny` must be a list of permission rules");
-  }
-  return deny;
-}
-function settingsPermissionsDeny(claude, binding) {
-  const forgeRule = binding.ci.forge.toLowerCase() === "github" ? [`mcp__${binding.ci.forge_connector}__merge_pull_request`] : [];
-  return [...readSettingsPermissionsDeny(claude), ...binding.permissions?.deny ?? [], ...forgeRule];
-}
-function withStopHooks(events, stopHooks, claude) {
-  if (stopHooks.length === 0) return events;
-  return { ...events, [SETTINGS_STOP_EVENT]: [...events[SETTINGS_STOP_EVENT] ?? [], { hooks: commandHooks(stopHooks, claude) }] };
-}
-function buildSettings(neutralRoles, { globalHooks, postHooks, sessionHooks, handbackHooks = [], startHooks, stopHooks = [] }, claude, binding) {
-  const preToolHooks = [...globalHooks, ...neutralRoles[SETTINGS_MAIN_AGENT].session_hooks ?? []];
-  const env = readSettingsEnv(claude);
-  const allow = readSettingsPermissionsAllow(claude);
-  const deny = settingsPermissionsDeny(claude, binding);
-  const events = {
-    PreToolUse: [settingsHookEntry(preToolHooks, claude), ...handbackHookEntries(handbackHooks, claude)],
-    ...postToolHookEvent([...postHooks, ...sessionHooks], claude),
-    ...sessionHookEvents(sessionHooks, claude),
-    ...startHookEvent(startHooks, claude)
-  };
-  const settings = {
-    plansDirectory: SETTINGS_PLANS_DIRECTORY,
-    agent: SETTINGS_MAIN_AGENT,
-    ...Object.keys(env).length > 0 ? { env } : {},
-    ...allow.length > 0 || deny.length > 0 ? { permissions: { ...allow.length > 0 ? { allow } : {}, ...deny.length > 0 ? { deny } : {} } } : {},
-    hooks: withStopHooks(events, stopHooks, claude)
-  };
-  return `${JSON.stringify(settings, null, "	")}
-`;
-}
 function applyGitattributes(current, ruleApps) {
   const marker = new RegExp(`\\n?${escapeRegExp(GITATTRIBUTES_BEGIN)}[\\s\\S]*?${escapeRegExp(GITATTRIBUTES_END)}\\n?`);
   let base = current.replace(marker, "");
@@ -8803,28 +8692,376 @@ function applyGitignore(current) {
   return `${base}
 ${block}`;
 }
-var CODEX_AGENT_ROLES = ["developer", ...REVIEW_PANEL_ROLES, "proposal-reviewer", "revert-planner", "deliverer", "explore", "verify-runner"];
-var CODEX_MAIN_AGENT = "orchestrator";
-var CODEX_SANDBOX_MODE = "workspace-write";
-var CODEX_READ_ONLY_SANDBOX_MODE = "read-only";
-var CODEX_READ_ONLY_ROLES = ["explore"];
-var CODEX_NETWORK_ROLES = ["deliverer"];
-var CODEX_AGENTS_MAX_DEPTH = 1;
-var CODEX_DISPATCH_COMMAND = 'node "$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/codex-dispatch.mjs"';
-var CODEX_DISPATCH_TIMEOUT = 30;
-var CODEX_ROLE_DESCRIPTIONS = {
-  orchestrator: "Orchestrator. Reads the task, detects the environment, plans batches, delegates to developer and reviewer, and never writes code directly.",
-  developer: "Develops one queue entry in one environment from the orchestrator's context digest in one cycle launch (the contract, then the red unit tests it commits, then every green batch in order without editing the red files, then the close work); also does review fix rounds, and reports to .agent-runs/.",
-  reviewer: "Reviews one environment's diff of a block or pull request with three checklists: correctness and requirements; conventions, accessibility, domain and reuse; tests and stability; never edits code, never runs verification.",
-  "proposal-reviewer": "Reviews the plan of one exploration note before any issue or code depends on it; never edits the note or code, never runs verification.",
-  "reviewer-security": "Security reviewer of the review panel: reviews every block that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification.",
-  "design-reviewer": "Design reviewer of the review panel: compares each close capture with its design artboard at every width of the design index and records the differences a user notices as CRITICAL Design findings, minor ones as WARNING, and every missing capture as CRITICAL; never edits code, never runs verification.",
-  "finding-verifier": "Read-only verifier of one review round: takes every finding the consolidation lists for verification, assumes each is false, traces the code and records CONFIRMED, REFUTED or UNPROVEN with a file:line reason; never edits code, never runs anything.",
-  "revert-planner": "Assesses how reversible the database migrations a block or pull request adds or modifies are (\u{1F7E2}/\u{1F7E1}/\u{1F534}) and writes the Rollback section, in the report language of the project, the orchestrator copies into its final result and the PR body. Launched by the orchestrator only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks.",
-  deliverer: "Delivers a block the orchestrator has finished: runs deliver-pr from the commits to a watched pull request from the orchestrator's result file, and hands back every failure that needs a code change. Writes only .agent-runs/; never edits code, tests or artifacts, never runs verification.",
-  explore: "Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.",
-  "verify-runner": "Runs the verification commands of the environments the orchestrator names for one block and writes per command its PASS/FAIL and output tail to .agent-runs/; replies with the report path and a short PASS/FAIL block with the first failures. Never edits code, tests or artifacts, never fixes a failure, never asks."
-};
+
+// scripts/run-state/files.ts
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+
+// scripts/run-state/record.ts
+var RUNS = ".agent-runs";
+var METRICS = `${RUNS}/metrics_none.md`;
+
+// scripts/run-state/files.ts
+var readText2 = (file) => existsSync(file) ? readFileSync(file, "utf8") : "";
+
+// scripts/build/neutral-roles.ts
+var import_yaml11 = __toESM(require_dist(), 1);
+import path13 from "node:path";
+
+// scripts/build/collisions.ts
+import path11 from "node:path";
+function collisionError(kind, names) {
+  return new Error(`${kind} name collision: ${names.join(", ")} exists in both the core and the project
+Fix: rename the project ${kind}`);
+}
+function sourceCollisions(repoRoot) {
+  const coreDir = coreDirOf(repoRoot);
+  const coreHooks = coreHooksOf(repoRoot);
+  const kinds = [
+    { kind: "skill", coreNames: skillNamesIn(path11.join(coreDir, "skills")), projectDir: PROJECT_SKILLS_DIR, namesIn: skillNamesIn, suffix: "" },
+    {
+      kind: "hook",
+      coreNames: hookNamesIn(coreHooks.dir, coreHooks.extension),
+      projectDir: PROJECT_HOOKS_DIR,
+      namesIn: hookNamesIn,
+      suffix: PROJECT_HOOK_EXTENSION
+    }
+  ];
+  return kinds.flatMap(
+    ({ kind, coreNames, projectDir, namesIn, suffix }) => namesIn(path11.join(repoRoot, projectDir)).filter((name) => coreNames.includes(name)).map((name) => ({ kind, name, path: path11.join(projectDir, `${name}${suffix}`) }))
+  );
+}
+function assertSourceRootsDisjoint(repoRoot) {
+  const collisions = sourceCollisions(repoRoot);
+  if (collisions.length === 0) return;
+  const { kind } = collisions[0];
+  throw collisionError(
+    kind,
+    collisions.filter((collision) => collision.kind === kind).map((collision) => collision.name)
+  );
+}
+
+// scripts/build/project-hooks.ts
+function mergeHookList(core, project) {
+  return core === void 0 || Array.isArray(core) ? [...core ?? [], ...project ?? []] : core;
+}
+function withProjectHooks(neutral, binding) {
+  const declared = binding.hooks ?? {};
+  const roleHooks = declared.roles ?? {};
+  for (const role of Object.keys(roleHooks)) {
+    if (neutral.roles[role] === void 0) throw new Error(`${PROJECT_HOOKS_ORIGIN} \u203A roles names role "${role}", which roles.yaml does not declare`);
+  }
+  const projectHooks = new Set(
+    [...declared.global ?? [], ...declared.session_start ?? [], ...declared.stop ?? [], ...Object.values(roleHooks).flat()].map(hookNameOf)
+  );
+  const roles = Object.fromEntries(
+    Object.entries(neutral.roles).map(([role, config]) => [role, { ...config, hooks: [...config.hooks ?? [], ...roleHooks[role] ?? []] }])
+  );
+  return {
+    ...neutral,
+    roles,
+    global_hooks: mergeHookList(neutral.global_hooks, declared.global),
+    global_start_hooks: mergeHookList(neutral.global_start_hooks, declared.session_start),
+    project_stop_hooks: mergeHookList(neutral.global_stop_hooks, declared.stop),
+    project_global_hooks: declared.global ?? [],
+    project_role_hooks: roleHooks,
+    core_role_hooks: Object.fromEntries(Object.entries(neutral.roles).map(([role, config]) => [role, config.hooks ?? []])),
+    project_hooks: projectHooks
+  };
+}
+
+// scripts/check/security-skill.ts
+import fs7 from "node:fs";
+import path12 from "node:path";
+var SECURITY_SKILL = "security-review";
+var SECURITY_SKILL_FILE = `.agents/skills/${SECURITY_SKILL}/SKILL.md`;
+var SECURITY_ROLE = "reviewer-security";
+function isMissingSkillLeftToCheck(name, binding) {
+  return name === SECURITY_SKILL && binding.environments.some((environment) => environment.security_review);
+}
+function missingPlaceOf({ inRoleSkills, inEnvironmentSkills }) {
+  if (!inRoleSkills) return `role_skills.${SECURITY_ROLE}`;
+  if (!inEnvironmentSkills) return "the environment's `skills`";
+  return void 0;
+}
+function findingOf(environment, { inRoleSkills, hasSkillFile }) {
+  const inEnvironmentSkills = environment.skills.some(({ names }) => names.includes(SECURITY_SKILL));
+  const review = `${environment.id}: security_review is true but`;
+  if (!inRoleSkills && !inEnvironmentSkills) return { problem: `${review} no ${SECURITY_SKILL} skill is registered` };
+  if (!hasSkillFile) return { problem: `${review} ${SECURITY_SKILL_FILE} does not exist` };
+  const missingPlace = missingPlaceOf({ inRoleSkills, inEnvironmentSkills });
+  if (missingPlace === void 0) return {};
+  return { notice: `harness:check notice -> ${environment.id}: ${SECURITY_SKILL} is not listed in ${missingPlace}; list it there too` };
+}
+function findSecuritySkillFindings(projectRoot, binding) {
+  const registration = {
+    inRoleSkills: binding.role_skills?.[SECURITY_ROLE]?.includes(SECURITY_SKILL) === true,
+    hasSkillFile: fs7.existsSync(path12.join(projectRoot, SECURITY_SKILL_FILE))
+  };
+  const findings = binding.environments.filter((environment) => environment.security_review).map((environment) => findingOf(environment, registration));
+  return {
+    problems: findings.flatMap(({ problem }) => problem ?? []),
+    notices: findings.flatMap(({ notice }) => notice ?? [])
+  };
+}
+
+// scripts/build/role-skills.ts
+var ROLES_ORIGIN = ".agent-factory/core/roles.yaml";
+var PROJECT_SKILLS_ORIGIN = "harness/project.yaml \u203A role_skills";
+var PROJECT_BATCH_SKILLS_ORIGIN = "harness/project.yaml \u203A role_batch_skills";
+function unionOf(...lists) {
+  return [...new Set(lists.flat())];
+}
+function assertRoleHasSkills(names, skills, origin) {
+  const unknown = [...names].find((name) => !skills.includes(name));
+  if (unknown !== void 0) throw new Error(`${origin} names skill "${unknown}", which is not in the role's skills`);
+}
+function mergeRoleSkills(rolesYamlRole, binding, role) {
+  const skills = unionOf(rolesYamlRole.skills ?? [], binding.role_skills?.[role] ?? []);
+  const batchSkills = {};
+  const sources = [
+    [ROLES_ORIGIN, rolesYamlRole.batch_skills ?? {}],
+    [PROJECT_BATCH_SKILLS_ORIGIN, binding.role_batch_skills?.[role] ?? {}]
+  ];
+  for (const [origin, declared] of sources) {
+    for (const [batch, names] of Object.entries(declared)) {
+      assertRoleHasSkills(names, skills, `${origin} role "${role}" batch "${batch}"`);
+      batchSkills[batch] = unionOf(batchSkills[batch] ?? [], names);
+    }
+  }
+  return { skills, batchSkills };
+}
+function findSkillsLeftToCheck(binding, repoRoot) {
+  const leftToCheck = /* @__PURE__ */ new Set();
+  for (const [role, names] of Object.entries(binding.role_skills ?? {})) {
+    for (const name of names) {
+      if (findSkillDir(skillRoots(repoRoot), name) !== void 0) continue;
+      if (!isMissingSkillLeftToCheck(name, binding)) {
+        throw new Error(`${PROJECT_SKILLS_ORIGIN} role "${role}" registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
+      }
+      leftToCheck.add(name);
+    }
+  }
+  return leftToCheck;
+}
+function assertDeclaredRoles(neutral, binding) {
+  for (const [origin, declared] of [
+    [PROJECT_SKILLS_ORIGIN, binding.role_skills],
+    [PROJECT_BATCH_SKILLS_ORIGIN, binding.role_batch_skills]
+  ]) {
+    for (const role of Object.keys(declared ?? {})) {
+      if (neutral.roles[role] === void 0) throw new Error(`${origin} names role "${role}", which .agent-factory/core/roles.yaml does not declare`);
+    }
+  }
+}
+function withProjectRoleSkills(neutral, binding, repoRoot) {
+  assertDeclaredRoles(neutral, binding);
+  const leftToCheck = findSkillsLeftToCheck(binding, repoRoot);
+  const present = (names) => names.filter((name) => !leftToCheck.has(name));
+  const roles = Object.fromEntries(
+    Object.entries(neutral.roles).map(([role, config]) => {
+      const { skills, batchSkills } = mergeRoleSkills(config, binding, role);
+      const presentBatchSkills = Object.fromEntries(Object.entries(batchSkills).map(([batch, names]) => [batch, present(names)]));
+      return [role, { ...config, skills: present(skills), batch_skills: presentBatchSkills }];
+    })
+  );
+  return { ...neutral, roles };
+}
+
+// scripts/build/neutral-roles.ts
+function loadNeutralRoles(repoRoot, binding) {
+  assertSourceRootsDisjoint(repoRoot);
+  const core = (0, import_yaml11.parse)(readText(path13.join(coreDirOf(repoRoot), "roles.yaml")));
+  return withProjectHooks(withProjectRoleSkills(core, binding, repoRoot), binding);
+}
+
+// scripts/build/project-skills-section.ts
+var import_yaml12 = __toESM(require_dist(), 1);
+import fs8 from "node:fs";
+var PROJECT_SKILLS_HEADING = "## Project skills (load on demand)";
+var PROJECT_SKILLS_INTRO = "Registered for your role in `.agent-factory/core/roles.yaml` and `harness/project.yaml`; none is preloaded. Read a `SKILL.md` in full when the `## Skills` section of your context digest lists it or your protocol above tells you to; do not load the others.";
+var PROJECT_SKILLS_NONE = "None registered for this role in `.agent-factory/core/roles.yaml` or `harness/project.yaml`.";
+function parseFrontmatter(repoRoot, name, relPath) {
+  const skillFile = findSkillFile(repoRoot, name);
+  if (!fs8.existsSync(skillFile)) {
+    throw new Error(`.agent-factory/core/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
+  }
+  const frontmatter = readText(skillFile).match(/^---\n([\s\S]*?)\n---\n/);
+  if (!frontmatter) throw new Error(`${relPath} has no frontmatter block`);
+  try {
+    return (0, import_yaml12.parse)(frontmatter[1]);
+  } catch (error) {
+    throw new Error(`${relPath} has invalid YAML frontmatter: ${error.message}`);
+  }
+}
+function assertSkillMetadata(metadata, relPath) {
+  for (const field of ["name", "description"]) {
+    const value = metadata?.[field];
+    if (typeof value !== "string" || value.trim() === "") {
+      throw new Error(`${relPath} frontmatter needs a non-empty \`${field}\``);
+    }
+  }
+}
+function readSkillDescription(repoRoot, name, binding) {
+  const relPath = `.agents/skills/${name}/SKILL.md`;
+  const metadata = parseFrontmatter(repoRoot, name, relPath);
+  assertSkillMetadata(metadata, relPath);
+  const description = PROCESS_SKILLS.includes(name) ? renderProjectTokens(metadata.description, binding, relPath) : metadata.description;
+  return description.replace(/\s+/g, " ").trim();
+}
+function renderProjectSkillsSection({ repoRoot, skillsDir, binding }, skills) {
+  if (skills.length === 0) return `${PROJECT_SKILLS_HEADING}
+
+${PROJECT_SKILLS_NONE}
+`;
+  const lines = skills.map((name) => `- \`${name}\` \u2014 ${readSkillDescription(repoRoot, name, binding)} \u2014 \`${skillsDir}/${name}/SKILL.md\``);
+  return `${PROJECT_SKILLS_HEADING}
+
+${PROJECT_SKILLS_INTRO}
+
+${lines.join("\n")}
+`;
+}
+function appendProjectSkills(body, section) {
+  return `${body.replace(/\s+$/, "")}
+
+${section}`;
+}
+
+// scripts/build/render-role.ts
+import fs10 from "node:fs";
+import path15 from "node:path";
+
+// scripts/build/includes.ts
+import fs9 from "node:fs";
+import path14 from "node:path";
+var INCLUDE_LINE = /^\{\{include:(.*)\}\}$/;
+var INCLUDE_NAME = /^[a-z0-9-]+$/;
+function includeNameOf(line) {
+  const match = line.trim().match(INCLUDE_LINE);
+  return match ? match[1] : null;
+}
+function hasIncludeLine(text) {
+  return text.split("\n").some((line) => includeNameOf(line) !== null);
+}
+function resolveRoleIncludes(body, readInclude) {
+  return body.split("\n").map((line) => {
+    const name = includeNameOf(line);
+    if (name === null) return line;
+    if (!INCLUDE_NAME.test(name)) throw new Error(`invalid role include name "${name}"`);
+    const included = readInclude(name);
+    if (hasIncludeLine(included)) throw new Error(`nested include: .agent-factory/core/roles/${name}.md contains an include line`);
+    return included.replace(/^\n+/, "").replace(/\s+$/, "");
+  }).join("\n");
+}
+function roleIncludeReader(rolesDir) {
+  return (name) => {
+    const file = path14.join(rolesDir, `${name}.md`);
+    if (!fs9.existsSync(file)) throw new Error(`unknown include "${name}": .agent-factory/core/roles/${name}.md does not exist`);
+    return fs9.readFileSync(file, "utf8");
+  };
+}
+function readRoleBody(coreDir, role) {
+  const rolesDir = path14.join(coreDir, "roles");
+  return resolveRoleIncludes(fs9.readFileSync(path14.join(rolesDir, `${role}.md`), "utf8"), roleIncludeReader(rolesDir));
+}
+
+// scripts/build/render-role.ts
+var MODE_SOURCES_DIR = "modes";
+var INLINE_INCLUDE_TOKEN = /\{\{include:[a-z0-9-]+\}\}/g;
+function renderRole({ coreDir, binding, tokens, batch }, role) {
+  const file = `.agent-factory/core/roles/${role}.md`;
+  const rendered = renderBatchText(renderRoleBody(renderProjectText(readRoleBody(coreDir, role), binding, file, batch.slotsDir), tokens), batch);
+  assertTokensResolved(rendered.replace(INLINE_INCLUDE_TOKEN, ""), file);
+  return rendered;
+}
+function buildModeFiles(rendering, modesDir) {
+  const sourcesDir = path15.join(rendering.coreDir, "roles", MODE_SOURCES_DIR);
+  if (!fs10.existsSync(sourcesDir)) return [];
+  return readDirFiles(sourcesDir, MODE_SOURCES_DIR).filter((entry) => entry.path.endsWith(".md")).map((entry) => textFile(`${modesDir}${entry.path.slice(MODE_SOURCES_DIR.length)}`, renderRole(rendering, entry.path.slice(0, -".md".length))));
+}
+
+// scripts/build/skill-files.ts
+import path16 from "node:path";
+function skillTokens(provider, roleTokens) {
+  const skill = {
+    "{{attribution}}": provider.attribution,
+    "{{agent_name}}": provider.agent_name
+  };
+  return { skill, process: { ...roleTokens, ...skill } };
+}
+function renderSkillText(entry, name, { tokens, binding, batch }) {
+  const text = entry.content.toString("utf8");
+  if (!PROCESS_SKILLS.includes(name)) return renderRoleBody(text, tokens.skill);
+  const rendered = renderBatchText(renderRoleBody(renderProjectText(text, binding, entry.path, batch.slotsDir), tokens.process), batch);
+  assertTokensResolved(rendered, entry.path);
+  return rendered;
+}
+function buildSkillFiles(name, rendering) {
+  const sourceDir = `.agents/skills/${name}`;
+  const skillsRoot = findSkillDir(rendering.skillsRoots, name);
+  return readDirFiles(path16.join(skillsRoot, name), sourceDir).map(
+    (entry) => textFile(`${rendering.outputDir}/${name}${entry.path.slice(sourceDir.length)}`, renderSkillText(entry, name, rendering))
+  );
+}
+function buildAllSkillFiles(rendering) {
+  return listGeneratedSkills(rendering.skillsRoots).flatMap((name) => buildSkillFiles(name, rendering));
+}
+
+// scripts/build/claude-manifest.ts
+function claudeBuild(repoRoot, binding) {
+  const coreDir = coreDirOf(repoRoot);
+  const neutral = loadNeutralRoles(repoRoot, binding);
+  const claude = {
+    ...(0, import_yaml13.parse)(readText(path17.join(coreDir, "providers", "claude.yaml"))),
+    project_hooks: neutral.project_hooks
+  };
+  const batch = batchSkillsContext(neutral, repoRoot, CLAUDE_SKILLS_DIR);
+  const tokens = claudeRoleTokens(claudeLaunchModels(neutral, claude));
+  return { repoRoot, neutral, claude, rendering: { coreDir, binding, tokens, batch } };
+}
+function agentFiles({ repoRoot, neutral, claude, rendering }) {
+  const builtinRoles = claude.builtin_roles ?? [];
+  const section = { repoRoot, skillsDir: CLAUDE_SKILLS_DIR, binding: rendering.binding };
+  return AGENT_ROLES.filter((role) => !builtinRoles.includes(role)).map((role) => {
+    const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude, repoRoot);
+    const body = renderRole(rendering, role);
+    const skillsSection = renderProjectSkillsSection(section, neutral.roles[role].skills ?? []);
+    return textFile(`.claude/agents/${role}.md`, frontmatter + appendProjectSkills(body, skillsSection));
+  });
+}
+function skillAndModeFiles({ repoRoot, claude, rendering }) {
+  const { binding, tokens, batch } = rendering;
+  const modes = buildModeFiles(rendering, CLAUDE_MODES_DIR);
+  const skills = buildAllSkillFiles({
+    skillsRoots: skillRoots(repoRoot),
+    outputDir: CLAUDE_SKILLS_DIR,
+    tokens: skillTokens(claude, tokens),
+    binding,
+    batch
+  });
+  assertBatchesReferenced(batch.skills, batch.referenced);
+  return [...modes, ...skills];
+}
+function projectFiles({ repoRoot, neutral, claude, rendering }) {
+  const { binding } = rendering;
+  const harnessDir = path17.join(repoRoot, "harness");
+  const ruleApps = ruleAppsFromBinding(binding);
+  const rules = ruleApps.map((app) => textFile(`.claude/rules/${app}.md`, renderRule(harnessDir, app, binding)));
+  const settings = textFile(".claude/settings.json", buildSettings({ neutral, repoRoot, claude, binding }));
+  const instructions = textFile("CLAUDE.md", renderClaudeInstructionsAppendix(binding) + renderInstructions(harnessDir, binding));
+  const attributes = applyGitattributes(readText2(path17.join(repoRoot, ".gitattributes")), ruleApps);
+  return [...rules, settings, instructions, textFile(".gitattributes", attributes)];
+}
+function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
+  const build = claudeBuild(repoRoot, binding);
+  return {
+    files: [...agentFiles(build), ...skillAndModeFiles(build), ...projectFiles(build)],
+    deletions: [".claude/commands", ".claude/hooks"],
+    managedDirs: [".claude/agents", CLAUDE_MODES_DIR, ".claude/skills", ".claude/rules"]
+  };
+}
+
+// scripts/build/codex-facts.ts
 function sourceRootsList(binding) {
   return binding.code_roots.map((root) => `\`${root}\``).join(", ");
 }
@@ -8846,6 +9083,8 @@ function connectorsNote(binding) {
   const trackerIds = hasTracker ? `\`mcp__${tracker.connector}__\u2026\`, ` : "";
   return `Connect your own MCP connectors (${connectors}) in Codex \u2014 the harness declares none. Name ${trackerNaming}the ${ci.forge} connector \`${ci.forge_connector}\` so their tool ids match the skills (${trackerIds}\`mcp__${ci.forge_connector}__\u2026\`)${perDeveloperClause(binding)}.`;
 }
+
+// scripts/build/codex-appendix-reviewers.ts
 function reviewPanelLensAppendix(role, binding) {
   return `## Platform notes (Codex)
 
@@ -8854,6 +9093,33 @@ function reviewPanelLensAppendix(role, binding) {
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`;
 }
+function proposalReviewerAppendix(binding) {
+  return `## Platform notes (Codex)
+
+- You are spawned with \`agent_type = "proposal-reviewer"\`. You never edit code or artifacts and never run verification: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and verification commands. You may write only to \`.agent-runs/\`.
+- You review the plan of an exploration note (a \`--- PROPOSAL REVIEW ---\` block in your prompt); every verification command stays forbidden.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`;
+}
+function findingVerifierAppendix(binding) {
+  return `## Platform notes (Codex)
+
+- You are spawned by the orchestrator with \`agent_type = "finding-verifier"\`, once per review round, for every finding to verify. You never edit code and never run verification or anything else that executes the code: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and verification commands. You may write only your report under \`.agent-runs/\`.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`;
+}
+function revertPlannerAppendix(binding) {
+  return `## Platform notes (Codex)
+
+- You are spawned by the orchestrator with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders${binding.migrations.folder === "none" ? "" : ` under \`${binding.migrations.folder}\``}. Write with \`apply_patch\` only your report \`.agent-runs/revert_<change>.md\`: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and every verification command, \`pnpm harness:build\` included.
+- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`show\`/\`ls-tree\`/\`merge-base\` are fine.
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
+- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`;
+}
+
+// scripts/build/codex-developer-runs.ts
 function sessionKindRuns(binding) {
   return binding.tests.kinds.filter((kind) => kind.in_session === true || kind.captures === true).map((kind) => kind.run);
 }
@@ -8865,12 +9131,18 @@ function developerHarnessRunsNote(binding) {
   const redRows = test === void 0 ? "" : `: a harness red row runs only through \`${test}\`, so that is how a harness green batch runs its red rows`;
   return ` In a batch of the \`harness\` environment you may also run ${list}${redRows}.`;
 }
-function allowedRunsList(runFile, packageTypecheck, kindRuns, extra = []) {
-  return [runFile, packageTypecheck, ...kindRuns, ...extra].map((form) => `\`${form}\``).join(", ");
+function allowedRunsList(forms) {
+  return forms.map((form) => `\`${form}\``).join(", ");
 }
-function renderCodexRoleAppendices(binding) {
-  return {
-    orchestrator: `## Platform notes (Codex)
+function developerAllowedRuns(binding) {
+  const { unit, verification } = binding.tests;
+  const lintRuns = [binding.ci.lint_files, binding.ci.format_files].filter((command) => command !== "none");
+  return allowedRunsList([unit.run_file, verification.package_typecheck, ...sessionKindRuns(binding), ...lintRuns]);
+}
+
+// scripts/build/codex-appendix-workers.ts
+function orchestratorAppendix(binding) {
+  return `## Platform notes (Codex)
 
 - You run on the main thread as the orchestrator. Delegate with the \`spawn_agent\` tool, ALWAYS passing \`agent_type\` \u2208 {\`"developer"\`, \`"reviewer"\`, \`"reviewer-security"\`, \`"design-reviewer"\`, \`"finding-verifier"\`, \`"proposal-reviewer"\`, \`"revert-planner"\`, \`"deliverer"\`, \`"verify-runner"\`, \`"explore"\`} \u2014 never role-less. Use \`"reviewer"\` (one per touched environment) and \`"reviewer-security"\` for the review panel, \`"finding-verifier"\` for its one verifier per round, and \`"proposal-reviewer"\` for the proposal audit. Use \`"developer"\` once per entry and environment for its \`cycle\` launch (the contract, the red unit tests, every green batch in order, then the close work), and use it for fix-round batches. Use \`"verify-runner"\` for the verification, one per touched environment. The orchestrator body's loop names each launch. Use \`"explore"\` for the read-only broad-exploration step before planning (the equivalent of a built-in explorer): it reads across the repo and returns findings with \`file:line\`, never writing source or running verification. Use \`"revert-planner"\` when the block adds or modifies migration folders and a pull request will be opened, and \`"deliverer"\` for the delivery: when it replies \`blocked\`, run its handback and spawn a new deliverer. A sub-agent spawned without a role runs unrestricted, and the PreToolUse dispatcher treats a missing role as the orchestrator (the most write-restricted policy). Wait with \`wait_agent\` and read the status block each sub-agent replies with, opening its report only when your role body \u203A Rules says, never any other inline chat text.
 - When a high-risk developer replies \`intent -> <path>\`, it has stopped and is waiting: after judging the intent report, continue that **same** agent with \`followup_task\`, sending \`OK\` or your correction, then \`wait_agent\` again for its \`done\`/\`blocked\` reply. Never spawn a new developer to continue a pending intent.
@@ -8878,60 +9150,57 @@ function renderCodexRoleAppendices(binding) {
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
 - Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly when the protocol calls for one. The pipeline is invoked as \`$task\`.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Editing goes through \`apply_patch\`, and the source-write and verification hooks apply exactly as on Claude.
-- ${connectorsNote(binding)}`,
-    developer: `## Platform notes (Codex)
+- ${connectorsNote(binding)}`;
+}
+function developerAppendix(binding) {
+  return `## Platform notes (Codex)
 
-- You are spawned by the orchestrator with \`agent_type = "developer"\`, once per queue entry and environment, and continued with \`followup_task\` for the next launch. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${allowedRunsList(
-      binding.tests.unit.run_file,
-      binding.tests.verification.package_typecheck,
-      sessionKindRuns(binding),
-      [binding.ci.lint_files, binding.ci.format_files].filter((command) => command !== "none")
-    )}. Whole suites, directories, shards and package test/e2e scripts are blocked. Scoped checks are feedback for you; the orchestrator runs the full verification gate.${developerHarnessRunsNote(binding)}
+- You are spawned by the orchestrator with \`agent_type = "developer"\`, once per queue entry and environment, and continued with \`followup_task\` for the next launch. Write files with \`apply_patch\`. A PreToolUse hook allows only these scoped runs, each one simple command with no chaining: ${developerAllowedRuns(binding)}. Whole suites, directories, shards and package test/e2e scripts are blocked. Scoped checks are feedback for you; the orchestrator runs the full verification gate.${developerHarnessRunsNote(binding)}
 - In a \`cycle\` launch (the launch file's first line is \`cycle\`), follow the cycle mode file \`${CODEX_MODES_DIR}/developer/cycle.md\`: the contract (stubs throwing \`new Error('not implemented: <Symbol>')\`), the red unit tests committed with the \`red\` op, every green batch in order with the red files never edited (a PreToolUse hook blocks the files listed in the red lock file), then the close work when a close task is left.
 - On a high-risk batch you reply \`intent -> <path>\` and stop; the orchestrator continues you with \`followup_task\` carrying \`OK\` or a correction, and you then proceed and reply \`done\` or \`blocked\`.
 - In an artifact batch (the orchestrator's prompt says \`artifact batch\`), follow the artifact mode file \`${CODEX_MODES_DIR}/developer/artifact.md\`: write with \`apply_patch\` only the exploration note \`.agent-runs/explorations/<slug>.md\` and your report under \`.agent-runs/\`, never code, tests or any other path.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. \`apply_patch\` is the edit tool.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
-    reviewer: reviewPanelLensAppendix("reviewer", binding),
-    "proposal-reviewer": `## Platform notes (Codex)
-
-- You are spawned with \`agent_type = "proposal-reviewer"\`. You never edit code or artifacts and never run verification: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and verification commands. You may write only to \`.agent-runs/\`.
-- You review the plan of an exploration note (a \`--- PROPOSAL REVIEW ---\` block in your prompt); every verification command stays forbidden.
-- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
-- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
-    "reviewer-security": reviewPanelLensAppendix("reviewer-security", binding),
-    "design-reviewer": reviewPanelLensAppendix("design-reviewer", binding),
-    "finding-verifier": `## Platform notes (Codex)
-
-- You are spawned by the orchestrator with \`agent_type = "finding-verifier"\`, once per review round, for every finding to verify. You never edit code and never run verification or anything else that executes the code: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and verification commands. You may write only your report under \`.agent-runs/\`.
-- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`log\`/\`show\` are fine.
-- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`,
-    "revert-planner": `## Platform notes (Codex)
-
-- You are spawned by the orchestrator with \`agent_type = "revert-planner"\`, only when the block or pull request adds or modifies migration folders${binding.migrations.folder === "none" ? "" : ` under \`${binding.migrations.folder}\``}. Write with \`apply_patch\` only your report \`.agent-runs/revert_<change>.md\`: PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source (${sourceRootsList(binding)}) and every verification command, \`pnpm harness:build\` included.
-- File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here. Read-only \`git diff\`/\`show\`/\`ls-tree\`/\`merge-base\` are fine.
-- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read directly the \`SKILL.md\` of each skill your digest's \`## Skills\` section names \u2014 {{role-skills}}.`,
-    deliverer: `## Platform notes (Codex)
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`;
+}
+function delivererAppendix(binding) {
+  return `## Platform notes (Codex)
 
 - You are spawned by the orchestrator with \`agent_type = "deliverer"\` to deliver a finished block. Write with \`apply_patch\` only under \`.agent-runs/\`: PreToolUse hooks block \`apply_patch\` writes outside it, shell writes to source (${sourceRootsList(binding)}) and every verification command; \`git add\`, \`git commit\` and \`git push\` pass.
 - Run the watcher in the foreground in chunks, as your role body states: no shell command outlives your turn.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here.
 - The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.
-- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`,
-    explore: `## Platform notes (Codex)
+- Skills live under \`.codex/skills/\`; read the \`SKILL.md\` file directly. MCP tool ids match the skills when you name your own connectors ${namedConnectors(binding)}.`;
+}
+function exploreAppendix() {
+  return `## Platform notes (Codex)
 
 - You are spawned by the orchestrator with \`agent_type = "explore"\` for a read-only broad-exploration step. Read with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines; never write source and never run verification (tests, typecheck, linters, builds) \u2014 PreToolUse hooks block \`apply_patch\` writes outside \`.agent-runs/\`, shell writes to source and every verification command. Return your findings as conclusions with \`file:line\`, and state the breadth you searched.
-- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`,
-    "verify-runner": `## Platform notes (Codex)
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`;
+}
+function verifyRunnerAppendix(binding) {
+  return `## Platform notes (Codex)
 
 - You are spawned by the orchestrator with \`agent_type = "verify-runner"\` to run the verification of one block. Write with \`apply_patch\` only your report under \`.agent-runs/\`: PreToolUse hooks block \`apply_patch\` writes outside it and shell writes to source (${sourceRootsList(binding)}); verification commands pass.
 - Run every command in the foreground: no shell command outlives your turn.
 - File inspection with \`rg\`, \`cat\`, \`ls\`, \`find\` and shell pipelines is acceptable on Codex; the Claude-only prohibition on shell \`grep\`/\`cat\`/\`ls\` does not apply here.
-- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`
+- The repository root is \`$(git rev-parse --show-toplevel)\`; \`$CLAUDE_PROJECT_DIR\` does not exist on Codex.`;
+}
+
+// scripts/build/codex-appendices.ts
+function renderCodexRoleAppendices(binding) {
+  return {
+    orchestrator: orchestratorAppendix(binding),
+    developer: developerAppendix(binding),
+    reviewer: reviewPanelLensAppendix("reviewer", binding),
+    "proposal-reviewer": proposalReviewerAppendix(binding),
+    "reviewer-security": reviewPanelLensAppendix("reviewer-security", binding),
+    "design-reviewer": reviewPanelLensAppendix("design-reviewer", binding),
+    "finding-verifier": findingVerifierAppendix(binding),
+    "revert-planner": revertPlannerAppendix(binding),
+    deliverer: delivererAppendix(binding),
+    explore: exploreAppendix(),
+    "verify-runner": verifyRunnerAppendix(binding)
   };
 }
 function renderCodexAgentsAppendix(binding) {
@@ -8951,52 +9220,34 @@ You are running on the main thread, which is the **orchestrator** role. Before d
 
 `;
 }
-var CODEX_REQUIRE_END_COMMAND = 'node "$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/require-end.mjs"';
-var CODEX_HOOKS_JSON = `{
-	"hooks": {
-		"PreToolUse": [
-			{
-				"matcher": "Bash",
-				"hooks": [
-					{
-						"type": "command",
-						"command": ${JSON.stringify(CODEX_DISPATCH_COMMAND)},
-						"timeout": ${CODEX_DISPATCH_TIMEOUT},
-						"statusMessage": "Evaluating Bash command against harness policy"
-					}
-				]
-			},
-			{
-				"matcher": "apply_patch",
-				"hooks": [
-					{
-						"type": "command",
-						"command": ${JSON.stringify(CODEX_DISPATCH_COMMAND)},
-						"timeout": ${CODEX_DISPATCH_TIMEOUT},
-						"statusMessage": "Evaluating apply_patch target against harness policy"
-					}
-				]
-			}
-		],
-		"Stop": [
-			{
-				"hooks": [
-					{
-						"type": "command",
-						"command": ${JSON.stringify(CODEX_REQUIRE_END_COMMAND)}
-					}
-				]
-			}
-		]
-	}
-}
-`;
-function stripFrontmatter(text) {
-  if (!text.startsWith("---\n")) return text;
-  const end = text.indexOf("\n---\n", 4);
-  if (end === -1) return text;
-  return text.slice(end + 5).replace(/^\n+/, "");
-}
+
+// scripts/build/codex-manifest.ts
+var import_yaml14 = __toESM(require_dist(), 1);
+import path18 from "node:path";
+
+// scripts/build/codex-roles.ts
+var CODEX_AGENT_ROLES = ["developer", ...REVIEW_PANEL_ROLES, "proposal-reviewer", "revert-planner", "deliverer", "explore", "verify-runner"];
+var CODEX_MAIN_AGENT = "orchestrator";
+var CODEX_SANDBOX_MODE = "workspace-write";
+var CODEX_READ_ONLY_SANDBOX_MODE = "read-only";
+var CODEX_READ_ONLY_ROLES = ["explore"];
+var CODEX_NETWORK_ROLES = ["deliverer"];
+var CODEX_AGENTS_MAX_DEPTH = 1;
+var CODEX_ROLE_DESCRIPTIONS = {
+  orchestrator: "Orchestrator. Reads the task, detects the environment, plans batches, delegates to developer and reviewer, and never writes code directly.",
+  developer: "Develops one queue entry in one environment from the orchestrator's context digest in one cycle launch (the contract, then the red unit tests it commits, then every green batch in order without editing the red files, then the close work); also does review fix rounds, and reports to .agent-runs/.",
+  reviewer: "Reviews one environment's diff of a block or pull request with three checklists: correctness and requirements; conventions, accessibility, domain and reuse; tests and stability; never edits code, never runs verification.",
+  "proposal-reviewer": "Reviews the plan of one exploration note before any issue or code depends on it; never edits the note or code, never runs verification.",
+  "reviewer-security": "Security reviewer of the review panel: reviews every block that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data; never edits code, never runs verification.",
+  "design-reviewer": "Design reviewer of the review panel: compares each close capture with its design artboard at every width of the design index and records the differences a user notices as CRITICAL Design findings, minor ones as WARNING, and every missing capture as CRITICAL; never edits code, never runs verification.",
+  "finding-verifier": "Read-only verifier of one review round: takes every finding the consolidation lists for verification, assumes each is false, traces the code and records CONFIRMED, REFUTED or UNPROVEN with a file:line reason; never edits code, never runs anything.",
+  "revert-planner": "Assesses how reversible the database migrations a block or pull request adds or modifies are (\u{1F7E2}/\u{1F7E1}/\u{1F534}) and writes the Rollback section, in the report language of the project, the orchestrator copies into its final result and the PR body. Launched by the orchestrator only when migration folders are added or modified. Writes only .agent-runs/revert_<change>.md; NEVER edits code or migrations, NEVER asks questions, NEVER runs verification, NEVER blocks.",
+  deliverer: "Delivers a block the orchestrator has finished: runs deliver-pr from the commits to a watched pull request from the orchestrator's result file, and hands back every failure that needs a code change. Writes only .agent-runs/; never edits code, tests or artifacts, never runs verification.",
+  explore: "Read-only broad exploration. Answers a focused question at a stated breadth with file:line citations; never writes source, never runs verification.",
+  "verify-runner": "Runs the verification commands of the environments the orchestrator names for one block and writes per command its PASS/FAIL and output tail to .agent-runs/; replies with the report path and a short PASS/FAIL block with the first failures. Never edits code, tests or artifacts, never fixes a failure, never asks."
+};
+
+// scripts/build/codex-agents.ts
 function composeRoleInstructions(body, appendix) {
   return `${body.replace(/^\n+/, "").replace(/\s+$/, "")}
 
@@ -9037,22 +9288,25 @@ function renderCodexAppendix(role, neutral, appendices) {
   const skills = neutral.roles[role].skills ?? [];
   return renderRoleBody(appendices[role], { "{{role-skills}}": listSkillsAsAlternatives(skills) });
 }
-function buildCodexRoleBody(role, neutral, repoRoot, binding, batch) {
-  const body = renderRole(coreDirOf(repoRoot), role, binding, CODEX_ROLE_TOKENS, batch);
-  const skills = neutral.roles[role].skills ?? [];
-  return appendProjectSkills(body, renderProjectSkillsSection(repoRoot, skills, CODEX_SKILLS_DIR, binding));
+function buildCodexRoleBody(role, { repoRoot, neutral, rendering }) {
+  const body = renderRole(rendering, role);
+  const section = { repoRoot, skillsDir: CODEX_SKILLS_DIR, binding: rendering.binding };
+  return appendProjectSkills(body, renderProjectSkillsSection(section, neutral.roles[role].skills ?? []));
 }
-function buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices, batch) {
-  const model = codex.tiers[neutral.roles[role].tier];
-  const effort = codex.effort[neutral.roles[role].effort];
-  const lines = [];
+function orchestratorInstructions(build) {
+  return composeRoleInstructions(buildCodexRoleBody(CODEX_MAIN_AGENT, build), build.appendices.orchestrator);
+}
+function buildCodexAgentToml(role, build) {
+  const { neutral, codex, appendices } = build;
   const sandboxMode = CODEX_READ_ONLY_ROLES.includes(role) ? CODEX_READ_ONLY_SANDBOX_MODE : CODEX_SANDBOX_MODE;
-  lines.push(`description = ${tomlString(CODEX_ROLE_DESCRIPTIONS[role])}`);
-  lines.push(`model = ${tomlString(model)}`);
-  lines.push(`model_reasoning_effort = ${tomlString(effort)}`);
-  lines.push(`sandbox_mode = ${tomlString(sandboxMode)}`);
+  const lines = [
+    `description = ${tomlString(CODEX_ROLE_DESCRIPTIONS[role])}`,
+    `model = ${tomlString(codex.tiers[neutral.roles[role].tier])}`,
+    `model_reasoning_effort = ${tomlString(codex.effort[neutral.roles[role].effort])}`,
+    `sandbox_mode = ${tomlString(sandboxMode)}`
+  ];
   if (role !== CODEX_MAIN_AGENT) {
-    const body = buildCodexRoleBody(role, neutral, repoRoot, binding, batch);
+    const body = buildCodexRoleBody(role, build);
     const instructions = composeRoleInstructions(body, renderCodexAppendix(role, neutral, appendices));
     lines.push(`developer_instructions = ${tomlMultiline(instructions)}`);
   }
@@ -9062,284 +9316,340 @@ function buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices
   return `${lines.join("\n")}
 `;
 }
-function readTextOrEmpty(absPath) {
-  return fs3.existsSync(absPath) ? readText(absPath) : "";
+
+// scripts/build/codex-hooks.ts
+var CODEX_MAIN_ROLE = "orchestrator";
+function renderCodexDispatch(globalHooks, neutral) {
+  const roles = Object.fromEntries(
+    Object.entries(neutral.core_role_hooks).map(([role, hooks]) => [role, role === CODEX_MAIN_ROLE ? hooks.map(hookNameOf) : hooks])
+  );
+  const dispatch = {
+    global: globalHooks.filter((name) => !neutral.project_hooks.has(name)),
+    project_global: neutral.project_global_hooks,
+    roles,
+    project_roles: neutral.project_role_hooks
+  };
+  return `${JSON.stringify(dispatch, null, "	")}
+`;
 }
-function loadNeutralRoles(repoRoot, binding) {
-  assertSourceRootsDisjoint(repoRoot);
-  const core = (0, import_yaml2.parse)(readText(path3.join(coreDirOf(repoRoot), "roles.yaml")));
-  return withProjectHooks(withProjectRoleSkills(core, binding, repoRoot), binding);
+var CODEX_DISPATCH_COMMAND = 'node "$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/codex-dispatch.mjs"';
+var CODEX_DISPATCH_TIMEOUT = 30;
+var CODEX_REQUIRE_END_COMMAND = 'node "$(git rev-parse --show-toplevel)/.agent-factory/bin/hooks/require-end.mjs"';
+var CODEX_HOOKS_JSON = `{
+	"hooks": {
+		"PreToolUse": [
+			{
+				"matcher": "Bash",
+				"hooks": [
+					{
+						"type": "command",
+						"command": ${JSON.stringify(CODEX_DISPATCH_COMMAND)},
+						"timeout": ${CODEX_DISPATCH_TIMEOUT},
+						"statusMessage": "Evaluating Bash command against harness policy"
+					}
+				]
+			},
+			{
+				"matcher": "apply_patch",
+				"hooks": [
+					{
+						"type": "command",
+						"command": ${JSON.stringify(CODEX_DISPATCH_COMMAND)},
+						"timeout": ${CODEX_DISPATCH_TIMEOUT},
+						"statusMessage": "Evaluating apply_patch target against harness policy"
+					}
+				]
+			}
+		],
+		"Stop": [
+			{
+				"hooks": [
+					{
+						"type": "command",
+						"command": ${JSON.stringify(CODEX_REQUIRE_END_COMMAND)}
+					}
+				]
+			}
+		]
+	}
 }
-function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
-  const harnessDir = path3.join(repoRoot, "harness");
+`;
+
+// scripts/build/codex-tokens.ts
+var CODEX_EXPLORE_LAUNCH = "`spawn_agent` of the `explore` agent followed by `wait_agent` on it, on its `roles.yaml` tier with no model argument";
+var CODEX_ROLE_TOKENS = {
+  "{{launch-model-rule}}": `NEVER pass a \`model\`, tier or effort override when launching a sub-agent: every role runs on its \`roles.yaml\` tier. The one exception is \`explore\`, launched with ${CODEX_EXPLORE_LAUNCH}.`,
+  "{{explore}}": "explore",
+  "{{explore-launch}}": CODEX_EXPLORE_LAUNCH,
+  "{{agents-dir}}": ".codex/agents",
+  "{{skills-dir}}": CODEX_SKILLS_DIR,
+  "{{modes-dir}}": CODEX_MODES_DIR,
+  "{{continue-agent}}": "`followup_task` addressed to that same agent",
+  "{{foreground-launch}}": "`spawn_agent` followed by `wait_agent` on it",
+  "{{reuse-agent}}": "continue it with `followup_task` addressed to that same agent and `wait_agent` for its reply, sending the next template's prompt and only the digest sections that changed, never the whole digest",
+  "{{token-log}}": "This run has no telemetry: start no receiver and pass `--no-tokens` to `init`, which then creates no `tokens.md` (its tokens are null with the reason `Codex`).",
+  "{{explicit-model}}": "For every sub-agent, read `.claude/agents/<role>.md` from the working tree and pass its frontmatter `model` as the Agent tool's `model` (definitions registered at session start may be stale). State in the run output the model of each role."
+};
+
+// scripts/build/codex-manifest.ts
+function stripFrontmatter(text) {
+  if (!text.startsWith("---\n")) return text;
+  const end = text.indexOf("\n---\n", 4);
+  if (end === -1) return text;
+  return text.slice(end + 5).replace(/^\n+/, "");
+}
+function codexContext(repoRoot, binding) {
   const coreDir = coreDirOf(repoRoot);
   const neutral = loadNeutralRoles(repoRoot, binding);
-  const codex = (0, import_yaml2.parse)(readText(path3.join(coreDir, "providers", "codex.yaml")));
+  const codex = (0, import_yaml14.parse)(readText(path18.join(coreDir, "providers", "codex.yaml")));
   const appendices = renderCodexRoleAppendices(binding);
   const batch = batchSkillsContext(neutral, repoRoot, CODEX_SKILLS_DIR);
-  const files = [];
-  files.push({
-    path: ".codex/config.toml",
-    content: Buffer.from(buildCodexConfig(neutral, codex), "utf8")
+  return { repoRoot, neutral, codex, appendices, rendering: { coreDir, binding, tokens: CODEX_ROLE_TOKENS, batch } };
+}
+function agentFiles2(build) {
+  const config = textFile(".codex/config.toml", buildCodexConfig(build.neutral, build.codex));
+  const agents = CODEX_AGENT_ROLES.map((role) => textFile(`.codex/agents/${role}.toml`, buildCodexAgentToml(role, build)));
+  return [config, ...agents, textFile(".codex/agents/orchestrator.md", orchestratorInstructions(build))];
+}
+function hookFiles({ repoRoot, neutral }) {
+  return [
+    textFile(".codex/hooks.json", CODEX_HOOKS_JSON),
+    textFile(".codex/hooks/dispatch.json", renderCodexDispatch(readGlobalHooks(neutral, repoRoot), neutral))
+  ];
+}
+function skillFiles({ repoRoot, codex, rendering }) {
+  const { binding, tokens, batch } = rendering;
+  const skills = buildAllSkillFiles({
+    skillsRoots: skillRoots(repoRoot),
+    outputDir: CODEX_SKILLS_DIR,
+    tokens: skillTokens(codex, tokens),
+    binding,
+    batch
   });
-  for (const role of CODEX_AGENT_ROLES) {
-    files.push({
-      path: `.codex/agents/${role}.toml`,
-      content: Buffer.from(buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices, batch), "utf8")
-    });
-  }
-  const orchestratorBody = buildCodexRoleBody(CODEX_MAIN_AGENT, neutral, repoRoot, binding, batch);
-  files.push({
-    path: ".codex/agents/orchestrator.md",
-    content: Buffer.from(composeRoleInstructions(orchestratorBody, appendices.orchestrator), "utf8")
-  });
-  files.push(...buildModeFiles(coreDir, binding, CODEX_ROLE_TOKENS, CODEX_MODES_DIR, batch));
-  files.push({
-    path: ".codex/hooks.json",
-    content: Buffer.from(CODEX_HOOKS_JSON, "utf8")
-  });
-  files.push({
-    path: ".codex/hooks/dispatch.json",
-    content: Buffer.from(renderCodexDispatch(readGlobalHooks(neutral, repoRoot), neutral), "utf8")
-  });
-  const skillsRoots = skillRoots(repoRoot);
-  const codexSkillTokens = skillTokens(codex, CODEX_ROLE_TOKENS);
-  for (const name of listGeneratedSkills(skillsRoots)) {
-    files.push(...buildSkillFiles(skillsRoots, name, CODEX_SKILLS_DIR, codexSkillTokens, binding, batch));
-  }
   assertBatchesReferenced(batch.skills, batch.referenced);
-  files.push({
-    path: "AGENTS.md",
-    content: Buffer.from(renderCodexAgentsAppendix(binding) + renderInstructions(harnessDir, binding), "utf8")
-  });
-  for (const app of ruleAppsFromBinding(binding)) {
-    files.push({
-      path: `apps/${app}/AGENTS.md`,
-      content: Buffer.from(stripFrontmatter(renderRule(harnessDir, app, binding)), "utf8")
-    });
-  }
-  files.push({
-    path: ".gitignore",
-    content: Buffer.from(applyGitignore(readTextOrEmpty(path3.join(repoRoot, ".gitignore"))), "utf8")
-  });
+  return skills;
+}
+function projectFiles2({ repoRoot, rendering: { binding } }) {
+  const harnessDir = path18.join(repoRoot, "harness");
+  const instructions = textFile("AGENTS.md", renderCodexAgentsAppendix(binding) + renderInstructions(harnessDir, binding));
+  const rules = ruleAppsFromBinding(binding).map((app) => textFile(`apps/${app}/AGENTS.md`, stripFrontmatter(renderRule(harnessDir, app, binding))));
+  const gitignore = textFile(".gitignore", applyGitignore(readText2(path18.join(repoRoot, ".gitignore"))));
+  return [instructions, ...rules, gitignore];
+}
+function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
+  const build = codexContext(repoRoot, binding);
+  const files = [
+    ...agentFiles2(build),
+    ...buildModeFiles(build.rendering, CODEX_MODES_DIR),
+    ...hookFiles(build),
+    ...skillFiles(build),
+    ...projectFiles2(build)
+  ];
   return {
     files,
     deletions: [],
     managedDirs: [".codex/agents", CODEX_MODES_DIR, ".codex/hooks", ".codex/skills"]
   };
 }
-function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
-  const harnessDir = path3.join(repoRoot, "harness");
-  const coreDir = coreDirOf(repoRoot);
-  const neutral = loadNeutralRoles(repoRoot, binding);
-  const claude = {
-    ...(0, import_yaml2.parse)(readText(path3.join(coreDir, "providers", "claude.yaml"))),
-    project_hooks: neutral.project_hooks
-  };
-  const ruleApps = ruleAppsFromBinding(binding);
-  const batch = batchSkillsContext(neutral, repoRoot, CLAUDE_SKILLS_DIR);
-  const files = [];
-  const roleTokens = claudeRoleTokens(claudeLaunchModels(neutral, claude));
-  const builtinRoles = claude.builtin_roles ?? [];
-  for (const role of AGENT_ROLES) {
-    if (builtinRoles.includes(role)) continue;
-    const frontmatter = buildAgentFrontmatter(role, neutral.roles[role], claude, repoRoot);
-    const body = renderRole(coreDir, role, binding, roleTokens, batch);
-    const skillsSection = renderProjectSkillsSection(repoRoot, neutral.roles[role].skills ?? [], CLAUDE_SKILLS_DIR, binding);
-    files.push({
-      path: `.claude/agents/${role}.md`,
-      content: Buffer.from(frontmatter + appendProjectSkills(body, skillsSection), "utf8")
-    });
-  }
-  files.push(...buildModeFiles(coreDir, binding, roleTokens, CLAUDE_MODES_DIR, batch));
-  const skillsRoots = skillRoots(repoRoot);
-  const claudeSkillTokens = skillTokens(claude, roleTokens);
-  for (const name of listGeneratedSkills(skillsRoots)) {
-    files.push(...buildSkillFiles(skillsRoots, name, CLAUDE_SKILLS_DIR, claudeSkillTokens, binding, batch));
-  }
-  assertBatchesReferenced(batch.skills, batch.referenced);
-  for (const app of ruleApps) {
-    files.push({
-      path: `.claude/rules/${app}.md`,
-      content: Buffer.from(renderRule(harnessDir, app, binding), "utf8")
-    });
-  }
-  files.push({
-    path: ".claude/settings.json",
-    content: Buffer.from(
-      buildSettings(
-        neutral.roles,
-        {
-          globalHooks: readGlobalHooks(neutral, repoRoot),
-          postHooks: readGlobalPostHooks(neutral, repoRoot),
-          sessionHooks: readGlobalSessionHooks(neutral, repoRoot),
-          handbackHooks: readGlobalHandbackHooks(neutral, repoRoot),
-          startHooks: readGlobalStartHooks(neutral, repoRoot),
-          stopHooks: readProjectStopHooks(neutral, repoRoot)
-        },
-        claude,
-        binding
-      ),
-      "utf8"
-    )
-  });
-  files.push({
-    path: "CLAUDE.md",
-    content: Buffer.from(renderClaudeInstructionsAppendix(binding) + renderInstructions(harnessDir, binding), "utf8")
-  });
-  files.push({
-    path: ".gitattributes",
-    content: Buffer.from(applyGitattributes(readTextOrEmpty(path3.join(repoRoot, ".gitattributes")), ruleApps), "utf8")
-  });
-  return {
-    files,
-    deletions: [".claude/commands", ".claude/hooks"],
-    managedDirs: [".claude/agents", CLAUDE_MODES_DIR, ".claude/skills", ".claude/rules"]
-  };
+
+// scripts/build/core-manifest.ts
+import { createHash } from "node:crypto";
+import fs11 from "node:fs";
+import path19 from "node:path";
+function readInstalledHashes(projectRoot) {
+  const installed = path19.join(projectRoot, INSTALLED_DIR);
+  const entries = MANIFEST_DIRS.filter((dir) => fs11.existsSync(path19.join(installed, dir))).flatMap((dir) => readDirFiles(path19.join(installed, dir), dir)).map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
+  return new Map(entries);
 }
-var GENERATED_CONVENTION_PATHS = [
-  `${CLAUDE_SKILLS_DIR}/`,
-  `${CODEX_SKILLS_DIR}/`,
-  ".claude/rules/",
-  "CLAUDE.md",
-  "AGENTS.md",
-  "harness/project.yaml"
-];
-function conventionSources(binding) {
-  const docs = binding.environments.filter((environment) => environment.docs.conventions !== "none").map((environment) => path3.posix.join(environment.docs.path, environment.docs.conventions));
-  const designConventions = binding.design?.conventions;
-  const design = designConventions === void 0 || designConventions === "none" ? [] : [path3.posix.normalize(designConventions)];
-  const linters = [binding.ci.lint_config ?? "none"].flat().filter((file) => file !== "none").map((file) => path3.posix.normalize(file));
-  return [...docs, ...design, ...linters, ".agents/skills/"];
-}
-function declaredHarnessChecks(binding) {
-  const { verification } = binding.tests;
-  if (verification.harness === void 0) return [];
-  const { checks } = environmentsWithHarness(binding).at(-1);
-  const reduced = harnessCommandWithoutTest(verification);
-  return reduced === void 0 ? checks : [...checks, reduced];
-}
-function buildAgentFactoryBinding(binding) {
-  const output = {
-    conventions: {
-      sources: conventionSources(binding),
-      generated: [...GENERATED_CONVENTION_PATHS, ...ruleAppsFromBinding(binding).map((app) => `apps/${app}/AGENTS.md`)]
-    },
-    code_roots: binding.code_roots,
-    environments: binding.environments.map((environment) => ({
-      id: environment.id,
-      paths: environment.paths,
-      unit_projects: environment.tests.unit_projects,
-      checks: environment.checks,
-      test_command: environment.test_command
-    })),
-    tracker: { name: binding.tracker.name },
-    harness_checks: declaredHarnessChecks(binding),
-    tests: {
-      unit: { files: binding.tests.unit.files, run_file: binding.tests.unit.run_file },
-      support: binding.tests.support,
-      ui_evidence_dir: binding.tests.ui_evidence_dir,
-      kinds: binding.tests.kinds.map((kind) => ({
-        id: kind.id,
-        files: kind.files,
-        dir: kind.dir,
-        run: kind.run,
-        checks: kind.checks,
-        in_session: kind.in_session,
-        captures: kind.captures
-      })),
-      verification: { package_typecheck: binding.tests.verification.package_typecheck }
-    },
-    ci: {
-      base_branch: binding.ci.base_branch,
-      main_branch: binding.ci.main_branch,
-      lint_files: binding.ci.lint_files,
-      format_files: binding.ci.format_files
-    }
-  };
-  return `${JSON.stringify(output, null, "	")}
-`;
-}
+
+// scripts/build/manifest.ts
+import fs12 from "node:fs";
+import path20 from "node:path";
 function buildManifest(repoRoot) {
   const binding = loadProjectBinding(repoRoot);
   const claude = buildClaudeManifest(repoRoot, binding);
   const codex = buildCodexManifest(repoRoot, binding);
   return {
-    files: [
-      ...claude.files,
-      ...codex.files,
-      { path: ".agent-factory/binding.json", content: Buffer.from(buildAgentFactoryBinding(binding), "utf8") }
-    ],
+    files: [...claude.files, ...codex.files, textFile(".agent-factory/binding.json", buildAgentFactoryBinding(binding))],
     deletions: [...claude.deletions, ...codex.deletions],
     managedDirs: [...claude.managedDirs, ...codex.managedDirs]
   };
 }
-function writeManifest(repoRoot, manifest) {
-  for (const relDir of [...manifest.deletions, ...manifest.managedDirs]) {
-    fs3.rmSync(path3.join(repoRoot, relDir), { recursive: true, force: true });
-  }
-  for (const file of manifest.files) {
-    const abs = path3.join(repoRoot, file.path);
-    fs3.mkdirSync(path3.dirname(abs), { recursive: true });
-    fs3.writeFileSync(abs, file.content);
-    if (file.mode !== void 0) fs3.chmodSync(abs, file.mode);
-  }
+function fileProblems(repoRoot, file) {
+  const abs = path20.join(repoRoot, file.path);
+  if (!fs12.existsSync(abs)) return [`missing: ${file.path}`];
+  return fs12.readFileSync(abs).equals(file.content) ? [] : [`differs: ${file.path}`];
+}
+function staleProblems(repoRoot, relDir, expected) {
+  const absDir = path20.join(repoRoot, relDir);
+  if (!fs12.existsSync(absDir)) return [];
+  return readDirFiles(absDir, relDir).filter((entry) => !expected.has(entry.path)).map((entry) => `stale: ${entry.path}`);
 }
 function checkManifest(repoRoot, manifest) {
-  const problems = [];
-  for (const file of manifest.files) {
-    const abs = path3.join(repoRoot, file.path);
-    if (!fs3.existsSync(abs)) {
-      problems.push(`missing: ${file.path}`);
-      continue;
-    }
-    if (!fs3.readFileSync(abs).equals(file.content)) {
-      problems.push(`differs: ${file.path}`);
-    }
-  }
-  for (const relDir of manifest.deletions) {
-    if (fs3.existsSync(path3.join(repoRoot, relDir))) {
-      problems.push(`not retired: ${relDir}`);
-    }
-  }
   const expected = new Set(manifest.files.map((file) => file.path));
-  for (const relDir of manifest.managedDirs) {
-    const absDir = path3.join(repoRoot, relDir);
-    if (!fs3.existsSync(absDir)) continue;
-    for (const entry of readDirFiles(absDir, relDir)) {
-      if (!expected.has(entry.path)) problems.push(`stale: ${entry.path}`);
-    }
-  }
-  return problems;
-}
-var ENTRY_FILE_NAME = "build.mjs";
-function isMain() {
-  return process.argv[1] !== void 0 && import.meta.url === pathToFileURL(process.argv[1]).href && path3.basename(process.argv[1]) === ENTRY_FILE_NAME;
-}
-if (isMain()) {
-  const repoRoot = repositoryRoot(process.cwd());
-  const manifest = buildManifest(repoRoot);
-  writeManifest(repoRoot, manifest);
-  console.log(`harness:build -> ${manifest.files.length} files written, retired ${manifest.deletions.join(", ")}`);
+  return [
+    ...manifest.files.flatMap((file) => fileProblems(repoRoot, file)),
+    ...manifest.deletions.filter((relDir) => fs12.existsSync(path20.join(repoRoot, relDir))).map((relDir) => `not retired: ${relDir}`),
+    ...manifest.managedDirs.flatMap((relDir) => staleProblems(repoRoot, relDir, expected))
+  ];
 }
 
-// scripts/check/linter-exclusion.mjs
-import fs4 from "node:fs";
-import path4 from "node:path";
+// scripts/build/placeholders.ts
+import fs13 from "node:fs";
+import path21 from "node:path";
+function placeholderSources(repoRoot) {
+  const coreDir = coreDirOf(repoRoot);
+  const directories = [
+    ...coreTextDirectories(path21.join(coreDir, "roles"), path21.join(coreDir, "skills")),
+    path21.join(repoRoot, "harness", "rules"),
+    path21.join(repoRoot, PROJECT_SLOTS_DIR)
+  ];
+  const instructions = path21.join(repoRoot, "harness", "instructions.md");
+  const files = [
+    ...directories.flatMap((dir) => markdownFilesIn(dir).map((entry) => path21.join(dir, entry.path))),
+    ...fs13.existsSync(instructions) ? [instructions] : []
+  ];
+  return files.map((file) => ({ file: path21.relative(repoRoot, file).split(path21.sep).join("/"), text: fs13.readFileSync(file, "utf8") }));
+}
+function checkBindingPlaceholders(repoRoot, binding) {
+  return placeholderSources(repoRoot).flatMap(({ file, text }) => findMissingProjectKeys(text, binding, file, PROJECT_BLOCK_RENDERERS)).map(
+    ({ file, key }) => retiredKeyHint(key) === void 0 ? `${file}: cannot resolve {{project:${key}}}: add \`${key}\` to harness/project.yaml, or guard the line with {{project-if:${key}}}` : `${file}: cannot resolve {{project:${key}}}: \`${key}\` is ${retiredKeyHint(key)}`
+  );
+}
+
+// scripts/check/core-layout.ts
+import path22 from "node:path";
+var PATH_SEPARATOR = "/";
+function coreLayout(repoRoot) {
+  const coreDir = path22.relative(repoRoot, coreDirOf(repoRoot)).split(path22.sep).join(PATH_SEPARATOR);
+  return {
+    skills: path22.posix.join(coreDir, "skills"),
+    roles: path22.posix.join(coreDir, "roles"),
+    providers: path22.posix.join(coreDir, "providers")
+  };
+}
+
+// scripts/check/core-manifest.ts
+import fs14 from "node:fs";
+import path23 from "node:path";
+var MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
+function readManifestHashes(manifestFile) {
+  return new Map(
+    fs14.readFileSync(manifestFile, "utf8").split("\n").map((line) => line.match(MANIFEST_LINE)).filter((match) => match !== null).map((match) => [match[2], match[1]])
+  );
+}
+function listedProblem(file, hash, actual) {
+  if (!actual.has(file)) return [`${INSTALLED_DIR}/${file} is missing but ${CORE_MANIFEST_FILE} lists it`];
+  return actual.get(file) === hash ? [] : [`${INSTALLED_DIR}/${file} differs from ${CORE_MANIFEST_FILE}`];
+}
+function checkCoreManifest(projectRoot) {
+  const installedDir = path23.join(projectRoot, INSTALLED_CORE_DIR);
+  if (!fs14.existsSync(installedDir)) return [];
+  const manifestFile = path23.join(projectRoot, CORE_MANIFEST_FILE);
+  if (!fs14.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
+  const expected = readManifestHashes(manifestFile);
+  const actual = readInstalledHashes(projectRoot);
+  const unlisted = [...actual.keys()].filter((file) => !expected.has(file));
+  return [
+    ...[...expected].flatMap(([file, hash]) => listedProblem(file, hash, actual)),
+    ...unlisted.map((file) => `${INSTALLED_DIR}/${file} is not listed in ${CORE_MANIFEST_FILE}`)
+  ];
+}
+
+// scripts/check/reports.ts
+import path27 from "node:path";
+
+// scripts/check/generic-text.ts
+import fs15 from "node:fs";
+import path24 from "node:path";
+
+// scripts/check/generic-terms.ts
+var CORE_LAYOUT_PATHS = /* @__PURE__ */ new Set([
+  "roles/",
+  "skills/",
+  "hooks/",
+  "scripts/",
+  "providers/",
+  "templates/",
+  "bin/",
+  "docs/",
+  "roles.yaml",
+  "README.md",
+  "package.json",
+  "biome.json",
+  "tsconfig.json"
+]);
+function isCoreLayoutPath(term) {
+  return CORE_LAYOUT_PATHS.has(term.startsWith("./") ? term.slice(2) : term);
+}
+function isRootPath(term) {
+  return term === "." || term === "./";
+}
+function projectTermsOf(binding) {
+  const environmentTerms = binding.environments.flatMap((environment) => [...environment.paths, environment.docs.path]).filter((term) => !isCoreLayoutPath(term) && !isRootPath(term));
+  return [.../* @__PURE__ */ new Set([binding.product.name, binding.tracker.issue_prefix, binding.tracker.name, ...environmentTerms])];
+}
+function toolchainTermsOf(binding) {
+  return [binding.toolchain.package_manager, binding.toolchain.unit_test_runner];
+}
+
+// scripts/check/generic-text.ts
+var YAML_EXTENSION = ".yaml";
+function markdownFilesUnder(repoRoot, relativeDir) {
+  return markdownFilesIn(path24.join(repoRoot, relativeDir)).map((entry) => path24.posix.join(relativeDir, entry.path));
+}
+function providerFiles(repoRoot, providersDir) {
+  const dir = path24.join(repoRoot, providersDir);
+  if (!fs15.existsSync(dir)) return [];
+  return fs15.readdirSync(dir).filter((entry) => entry.endsWith(YAML_EXTENSION)).sort().map((entry) => path24.posix.join(providersDir, entry));
+}
+function genericTextFiles(repoRoot, layout) {
+  const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path24.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
+  return [...markdownFiles, ...providerFiles(repoRoot, layout.providers)];
+}
+function pathTermMatcher(term) {
+  const pathPattern = new RegExp(`${escapeRegExp(term.slice(0, -PATH_SEPARATOR.length))}(?![\\w-])`);
+  return (line) => pathPattern.test(line);
+}
+function termMatcher(term, productName) {
+  if (term.endsWith(PATH_SEPARATOR)) return pathTermMatcher(term);
+  if (term !== productName) return (line) => line.includes(term);
+  const lowerCaseTerm = term.toLowerCase();
+  return (line) => line.toLowerCase().includes(lowerCaseTerm);
+}
+function wholeWordMatcher(term) {
+  const wordPattern = new RegExp(`(?<!\\w)${escapeRegExp(term)}(?!\\w)`);
+  return (line) => wordPattern.test(line);
+}
+function termProblems(repoRoot, file, matchers) {
+  return fs15.readFileSync(path24.join(repoRoot, file), "utf8").split(/\r?\n/).flatMap(
+    (line, index) => matchers.filter(({ matches }) => matches(line)).map(({ kind, term }) => `${file}:${index + 1}: names ${kind} term "${term}"`)
+  );
+}
+function findGenericTextProblems(repoRoot, binding) {
+  const layout = coreLayout(repoRoot);
+  const projectMatchers = projectTermsOf(binding).map((term) => ({ kind: "project", term, matches: termMatcher(term, binding.product.name) }));
+  const toolchainMatchers = toolchainTermsOf(binding).map((term) => ({ kind: "toolchain", term, matches: wholeWordMatcher(term) }));
+  return genericTextFiles(repoRoot, layout).flatMap((file) => {
+    const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...projectMatchers, ...toolchainMatchers] : projectMatchers;
+    return termProblems(repoRoot, file, matchers);
+  });
+}
+
+// scripts/check/linter-exclusion.ts
+import fs16 from "node:fs";
+import path25 from "node:path";
 var ROOT_BIOME_CONFIGS = ["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 var EXCLUSION_ENTRY = /"!!?(?:\*\*\/)?\.agent-factory(?:\/\*\*)?"/;
 function linterExclusionNotice(projectRoot) {
-  const configFile = ROOT_BIOME_CONFIGS.find((file) => fs4.existsSync(path4.join(projectRoot, file)));
-  if (configFile === void 0 || EXCLUSION_ENTRY.test(fs4.readFileSync(path4.join(projectRoot, configFile), "utf8"))) return void 0;
+  const configFile = ROOT_BIOME_CONFIGS.find((file) => fs16.existsSync(path25.join(projectRoot, file)));
+  if (configFile === void 0 || EXCLUSION_ENTRY.test(fs16.readFileSync(path25.join(projectRoot, configFile), "utf8"))) return void 0;
   return `harness:check notice -> ${configFile} does not exclude .agent-factory, and Biome 2.x stops on the templates in it: add "!.agent-factory" as the last entry of files.includes (with no files.includes: "files": { "includes": ["**", "!.agent-factory"] })`;
 }
 
-// scripts/check/run-checks.mjs
-var SKILLS_DIR = ".agents/skills";
-var SECURITY_SKILL_FIX = "Fix it by hand: create `.agents/skills/security-review/SKILL.md` from `.agent-factory/core/templates/security-review/SKILL.md` (or rename your security skill to `security-review` when it has another name), list it in `role_skills.reviewer-security` and in the environment's `skills`, or set `security_review: false`; then run the build.";
-var YAML_EXTENSION = ".yaml";
-var MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
-var PATH_SEPARATOR = "/";
+// scripts/check/skill-descriptions.ts
+import fs17 from "node:fs";
+import path26 from "node:path";
 var SKILL_FILE = "SKILL.md";
 var FRONTMATTER_BLOCK = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 var DESCRIPTION_KEY_LINE = /^description:/;
@@ -9348,28 +9658,6 @@ var INLINE_COMMENT_MARKER = /[ \t]#/;
 var COMMENT_INDICATOR = "#";
 var LEADING_NODE_PROPERTIES = /^(?:[!&]\S*[ \t]+)+/;
 var DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE = 'description is an unquoted plain scalar containing " #"; YAML drops the rest as a comment \u2014 quote it or use a ">" block scalar';
-function readManifestHashes(manifestFile) {
-  return new Map(
-    fs5.readFileSync(manifestFile, "utf8").split("\n").map((line) => line.match(MANIFEST_LINE)).filter((match) => match !== null).map((match) => [match[2], match[1]])
-  );
-}
-function checkCoreManifest(projectRoot) {
-  const installedDir = path5.join(projectRoot, INSTALLED_CORE_DIR);
-  if (!fs5.existsSync(installedDir)) return [];
-  const manifestFile = path5.join(projectRoot, CORE_MANIFEST_FILE);
-  if (!fs5.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
-  const expected = readManifestHashes(manifestFile);
-  const actual = readInstalledHashes(projectRoot);
-  const problems = [];
-  for (const [file, hash] of expected) {
-    if (!actual.has(file)) problems.push(`${INSTALLED_DIR}/${file} is missing but ${CORE_MANIFEST_FILE} lists it`);
-    else if (actual.get(file) !== hash) problems.push(`${INSTALLED_DIR}/${file} differs from ${CORE_MANIFEST_FILE}`);
-  }
-  for (const file of actual.keys()) {
-    if (!expected.has(file)) problems.push(`${INSTALLED_DIR}/${file} is not listed in ${CORE_MANIFEST_FILE}`);
-  }
-  return problems;
-}
 function isIndentedOrBlank(line) {
   return line.trim() === "" || /^[ \t]/.test(line);
 }
@@ -9401,157 +9689,85 @@ function isDescriptionTruncatedByComment(frontmatterBlock) {
   return fragments.some((fragment) => INLINE_COMMENT_MARKER.test(fragment));
 }
 function skillFileOf(skillsDir, name) {
-  return path5.join(skillsDir, name, SKILL_FILE);
+  return path26.join(skillsDir, name, SKILL_FILE);
 }
 function hasTruncatedDescription(skillFile) {
-  const frontmatter = fs5.readFileSync(skillFile, "utf8").match(FRONTMATTER_BLOCK);
+  const frontmatter = fs17.readFileSync(skillFile, "utf8").match(FRONTMATTER_BLOCK);
   return frontmatter !== null && isDescriptionTruncatedByComment(frontmatter[1]);
 }
 function findSkillDescriptionProblems(skillsDir) {
-  if (!fs5.existsSync(skillsDir)) return [];
-  return fs5.readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort().filter((name) => fs5.existsSync(skillFileOf(skillsDir, name)) && hasTruncatedDescription(skillFileOf(skillsDir, name))).map((name) => `${name}/${SKILL_FILE}: ${DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE}`);
+  if (!fs17.existsSync(skillsDir)) return [];
+  return fs17.readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort().filter((name) => fs17.existsSync(skillFileOf(skillsDir, name)) && hasTruncatedDescription(skillFileOf(skillsDir, name))).map((name) => `${name}/${SKILL_FILE}: ${DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE}`);
 }
-var CORE_LAYOUT_PATHS = /* @__PURE__ */ new Set([
-  "roles/",
-  "skills/",
-  "hooks/",
-  "scripts/",
-  "providers/",
-  "templates/",
-  "bin/",
-  "docs/",
-  "roles.yaml",
-  "README.md",
-  "package.json",
-  "biome.json",
-  "tsconfig.json"
-]);
-function isCoreLayoutPath(term) {
-  return CORE_LAYOUT_PATHS.has(term.startsWith("./") ? term.slice(2) : term);
-}
-function isRootPath(term) {
-  return term === "." || term === "./";
-}
-function projectTermsOf(binding) {
-  const environmentTerms = binding.environments.flatMap((environment) => [...environment.paths, environment.docs.path]).filter((term) => !isCoreLayoutPath(term) && !isRootPath(term));
-  return [.../* @__PURE__ */ new Set([binding.product.name, binding.tracker.issue_prefix, binding.tracker.name, ...environmentTerms])];
-}
-function toolchainTermsOf(binding) {
-  return [binding.toolchain.package_manager, binding.toolchain.unit_test_runner];
-}
-function markdownFilesUnder(repoRoot, relativeDir) {
-  return markdownFilesIn(path5.join(repoRoot, relativeDir)).map((entry) => path5.posix.join(relativeDir, entry.path));
-}
-function coreLayout(repoRoot) {
-  const coreDir = path5.relative(repoRoot, coreDirOf(repoRoot)).split(path5.sep).join(PATH_SEPARATOR);
-  return {
-    skills: path5.posix.join(coreDir, "skills"),
-    roles: path5.posix.join(coreDir, "roles"),
-    providers: path5.posix.join(coreDir, "providers")
-  };
-}
-function providerFiles(repoRoot, providersDir) {
-  const dir = path5.join(repoRoot, providersDir);
-  if (!fs5.existsSync(dir)) return [];
-  return fs5.readdirSync(dir).filter((entry) => entry.endsWith(YAML_EXTENSION)).sort().map((entry) => path5.posix.join(providersDir, entry));
-}
-function genericTextFiles(repoRoot, layout) {
-  const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path5.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
-  return [...markdownFiles, ...providerFiles(repoRoot, layout.providers)];
-}
-function escapeRegExp2(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-function pathTermMatcher(term) {
-  const pathPattern = new RegExp(`${escapeRegExp2(term.slice(0, -PATH_SEPARATOR.length))}(?![\\w-])`);
-  return (line) => pathPattern.test(line);
-}
-function termMatcher(term, productName) {
-  if (term.endsWith(PATH_SEPARATOR)) return pathTermMatcher(term);
-  if (term !== productName) return (line) => line.includes(term);
-  const lowerCaseTerm = term.toLowerCase();
-  return (line) => line.toLowerCase().includes(lowerCaseTerm);
-}
-function wholeWordMatcher(term) {
-  const wordPattern = new RegExp(`(?<!\\w)${escapeRegExp2(term)}(?!\\w)`);
-  return (line) => wordPattern.test(line);
-}
-function findGenericTextProblems(repoRoot, binding) {
-  const layout = coreLayout(repoRoot);
-  const projectMatchers = projectTermsOf(binding).map((term) => ({ kind: "project", term, matches: termMatcher(term, binding.product.name) }));
-  const toolchainMatchers = toolchainTermsOf(binding).map((term) => ({ kind: "toolchain", term, matches: wholeWordMatcher(term) }));
-  return genericTextFiles(repoRoot, layout).flatMap((file) => {
-    const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...projectMatchers, ...toolchainMatchers] : projectMatchers;
-    return fs5.readFileSync(path5.join(repoRoot, file), "utf8").split(/\r?\n/).flatMap(
-      (line, index) => matchers.filter(({ matches }) => matches(line)).map(({ kind, term }) => `${file}:${index + 1}: names ${kind} term "${term}"`)
-    );
-  });
-}
-function runChecks(repoRoot, { log = console.log, error = console.error } = {}) {
-  const layout = coreLayout(repoRoot);
-  const coreProblems = checkCoreManifest(repoRoot);
-  if (coreProblems.length > 0) {
-    error(`harness:check found ${INSTALLED_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`);
-    for (const problem of coreProblems) error(`  - ${problem}`);
-    error("Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core and the scripts.");
-    return false;
-  }
-  const unresolved = checkBindingPlaceholders(repoRoot, loadProjectBinding(repoRoot));
-  if (unresolved.length > 0) {
-    error("harness:check found project keys the core text uses that harness/project.yaml lacks:");
-    for (const problem of unresolved) error(`  - ${problem}`);
-    return false;
-  }
-  const manifest = buildManifest(repoRoot);
-  const problems = checkManifest(repoRoot, manifest);
-  if (problems.length > 0) {
-    error("harness:check found drift between harness/ source and generated files:");
-    for (const problem of problems) error(`  - ${problem}`);
-    error("Run `pnpm harness:build` and commit the regenerated files.");
-    reportSecuritySkillProblems(findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot)).problems, error);
-    return false;
-  }
-  log(`harness:check ok -> ${manifest.files.length} generated files match harness/ source`);
-  const descriptionProblems = [layout.skills, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path5.join(repoRoot, dir)));
-  if (descriptionProblems.length > 0) {
-    error(`harness:check found skill descriptions YAML truncates under ${SKILLS_DIR}/:`);
-    for (const problem of descriptionProblems) error(`  - ${problem}`);
-    return false;
-  }
-  log(`harness:check ok -> no skill description under ${SKILLS_DIR}/ is truncated by " #"`);
-  if (!checkGenericText(repoRoot, layout, { log, error })) return false;
-  return checkSecuritySkill(repoRoot, { log, error });
-}
-function reportSecuritySkillProblems(problems, error) {
+
+// scripts/check/reports.ts
+var SKILLS_DIR = ".agents/skills";
+var SECURITY_SKILL_FIX = "Fix it by hand: create `.agents/skills/security-review/SKILL.md` from `.agent-factory/core/templates/security-review/SKILL.md` (or rename your security skill to `security-review` when it has another name), list it in `role_skills.reviewer-security` and in the environment's `skills`, or set `security_review: false`; then run the build.";
+function reportProblems(problems, heading, { error }) {
   if (problems.length === 0) return false;
-  error("harness:check found environments whose security review lacks its skill:");
+  error(heading);
   for (const problem of problems) error(`  - ${problem}`);
-  error(SECURITY_SKILL_FIX);
   return true;
 }
-function checkSecuritySkill(repoRoot, { log, error }) {
+function reportSecuritySkillProblems(problems, output) {
+  if (!reportProblems(problems, "harness:check found environments whose security review lacks its skill:", output)) return false;
+  output.error(SECURITY_SKILL_FIX);
+  return true;
+}
+function checkSecuritySkill(repoRoot, output) {
   const { problems, notices } = findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot));
-  if (reportSecuritySkillProblems(problems, error)) return false;
-  for (const notice of [linterExclusionNotice(repoRoot), ...notices].filter((line) => line !== void 0)) log(notice);
+  if (reportSecuritySkillProblems(problems, output)) return false;
+  for (const notice of [linterExclusionNotice(repoRoot), ...notices].filter((line) => line !== void 0)) output.log(notice);
   return true;
 }
-function checkGenericText(repoRoot, layout, { log, error }) {
-  const genericTextProblems = findGenericTextProblems(repoRoot, loadProjectBinding(repoRoot));
-  if (genericTextProblems.length > 0) {
-    error(
-      `harness:check found project terms in generic text under ${layout.roles}/, the process skills and ${layout.providers}/, or toolchain terms under ${layout.roles}/:`
-    );
-    for (const problem of genericTextProblems) error(`  - ${problem}`);
-    error("Name each value with a `{{project:<key>}}` token resolved from harness/project.yaml.");
+function checkSkillDescriptions(repoRoot, layout, output) {
+  const problems = [layout.skills, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path27.join(repoRoot, dir)));
+  if (reportProblems(problems, `harness:check found skill descriptions YAML truncates under ${SKILLS_DIR}/:`, output)) return false;
+  output.log(`harness:check ok -> no skill description under ${SKILLS_DIR}/ is truncated by " #"`);
+  return true;
+}
+function checkGenericText(repoRoot, layout, output) {
+  const problems = findGenericTextProblems(repoRoot, loadProjectBinding(repoRoot));
+  const heading = `harness:check found project terms in generic text under ${layout.roles}/, the process skills and ${layout.providers}/, or toolchain terms under ${layout.roles}/:`;
+  if (reportProblems(problems, heading, output)) {
+    output.error("Name each value with a `{{project:<key>}}` token resolved from harness/project.yaml.");
     return false;
   }
-  log(
+  output.log(
     `harness:check ok -> no generic text under ${layout.roles}/, the process skills or ${layout.providers}/ names a project term, and none under ${layout.roles}/ names a toolchain term`
   );
   return true;
 }
 
-// scripts/check.mjs
-if (process.argv[1] && import.meta.url === pathToFileURL2(process.argv[1]).href) {
+// scripts/check/run-checks.ts
+function checkInstalledCore(repoRoot, output) {
+  const heading = `harness:check found ${INSTALLED_DIR}/ out of step with ${CORE_MANIFEST_FILE}:`;
+  if (!reportProblems(checkCoreManifest(repoRoot), heading, output)) return true;
+  output.error("Run `npx github:alex129/agent-factory update <the tag in .agent-factory/version>` to restore the core and the scripts.");
+  return false;
+}
+function checkPlaceholders(repoRoot, output) {
+  const unresolved = checkBindingPlaceholders(repoRoot, loadProjectBinding(repoRoot));
+  return !reportProblems(unresolved, "harness:check found project keys the core text uses that harness/project.yaml lacks:", output);
+}
+function checkGeneratedFiles(repoRoot, output) {
+  const manifest = buildManifest(repoRoot);
+  const problems = checkManifest(repoRoot, manifest);
+  if (reportProblems(problems, "harness:check found drift between harness/ source and generated files:", output)) {
+    output.error("Run `pnpm harness:build` and commit the regenerated files.");
+    reportSecuritySkillProblems(findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot)).problems, output);
+    return false;
+  }
+  output.log(`harness:check ok -> ${manifest.files.length} generated files match harness/ source`);
+  return true;
+}
+function runChecks(repoRoot, { log = console.log, error = console.error } = {}) {
+  const layout = coreLayout(repoRoot);
+  const output = { log, error };
+  return checkInstalledCore(repoRoot, output) && checkPlaceholders(repoRoot, output) && checkGeneratedFiles(repoRoot, output) && checkSkillDescriptions(repoRoot, layout, output) && checkGenericText(repoRoot, layout, output) && checkSecuritySkill(repoRoot, output);
+}
+
+// scripts/check.ts
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!runChecks(repositoryRoot(process.cwd()))) process.exit(1);
 }

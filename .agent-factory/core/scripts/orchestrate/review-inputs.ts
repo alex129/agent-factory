@@ -17,7 +17,7 @@ export function latestVerifyReports(run: Run): string[] {
 }
 
 export function entries(run: Run, kind: string): string {
-	const result = tool(run, ['./run-metrics.mjs'], ['entries', METRICS, kind]);
+	const result = tool(run, ['./run-metrics.mjs', './run-metrics.ts'], ['entries', METRICS, kind]);
 	return result.status === 0 ? result.stdout.trim() : `${kind}: unavailable (${result.stderr.trim()})`;
 }
 

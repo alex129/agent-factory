@@ -1,0 +1,7 @@
+import { pathToFileURL } from 'node:url';
+import { repositoryRoot } from '../hooks/lib/project-root.ts';
+import { runChecks } from './check/run-checks.ts';
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	if (!runChecks(repositoryRoot(process.cwd()))) process.exit(1);
+}

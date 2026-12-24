@@ -49,10 +49,10 @@ var require_identity = __commonJS({
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
     var isAlias = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === ALIAS;
     var isDocument = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === DOC;
-    var isMap2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
+    var isMap9 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === MAP;
     var isPair = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === PAIR;
-    var isScalar2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
-    var isSeq2 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
+    var isScalar6 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SCALAR;
+    var isSeq5 = (node) => !!node && typeof node === "object" && node[NODE_TYPE] === SEQ;
     function isCollection(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
@@ -62,7 +62,7 @@ var require_identity = __commonJS({
         }
       return false;
     }
-    function isNode(node) {
+    function isNode2(node) {
       if (node && typeof node === "object")
         switch (node[NODE_TYPE]) {
           case ALIAS:
@@ -73,7 +73,7 @@ var require_identity = __commonJS({
         }
       return false;
     }
-    var hasAnchor = (node) => (isScalar2(node) || isCollection(node)) && !!node.anchor;
+    var hasAnchor = (node) => (isScalar6(node) || isCollection(node)) && !!node.anchor;
     exports.ALIAS = ALIAS;
     exports.DOC = DOC;
     exports.MAP = MAP;
@@ -85,11 +85,11 @@ var require_identity = __commonJS({
     exports.isAlias = isAlias;
     exports.isCollection = isCollection;
     exports.isDocument = isDocument;
-    exports.isMap = isMap2;
-    exports.isNode = isNode;
+    exports.isMap = isMap9;
+    exports.isNode = isNode2;
     exports.isPair = isPair;
-    exports.isScalar = isScalar2;
-    exports.isSeq = isSeq2;
+    exports.isScalar = isScalar6;
+    exports.isSeq = isSeq5;
   }
 });
 
@@ -4197,9 +4197,9 @@ var require_resolve_flow_collection = __commonJS({
     var blockMsg = "Block collections are not allowed within flow collections";
     var isBlock = (token) => token && (token.type === "block-map" || token.type === "block-seq");
     function resolveFlowCollection({ composeNode, composeEmptyNode }, ctx, fc, onError, tag) {
-      const isMap2 = fc.start.source === "{";
-      const fcName = isMap2 ? "flow map" : "flow sequence";
-      const NodeClass = tag?.nodeClass ?? (isMap2 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
+      const isMap9 = fc.start.source === "{";
+      const fcName = isMap9 ? "flow map" : "flow sequence";
+      const NodeClass = tag?.nodeClass ?? (isMap9 ? YAMLMap2.YAMLMap : YAMLSeq.YAMLSeq);
       const coll = new NodeClass(ctx.schema);
       coll.flow = true;
       const atRoot = ctx.atRoot;
@@ -4235,7 +4235,7 @@ var require_resolve_flow_collection = __commonJS({
             offset = props.end;
             continue;
           }
-          if (!isMap2 && ctx.options.strict && utilContainsNewline.containsNewline(key))
+          if (!isMap9 && ctx.options.strict && utilContainsNewline.containsNewline(key))
             onError(
               key,
               // checked by containsNewline()
@@ -4275,7 +4275,7 @@ var require_resolve_flow_collection = __commonJS({
             }
           }
         }
-        if (!isMap2 && !sep && !props.found) {
+        if (!isMap9 && !sep && !props.found) {
           const valueNode = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, sep, null, props, onError);
           coll.items.push(valueNode);
           offset = valueNode.range[2];
@@ -4298,7 +4298,7 @@ var require_resolve_flow_collection = __commonJS({
             startOnNewline: false
           });
           if (valueProps.found) {
-            if (!isMap2 && !props.found && ctx.options.strict) {
+            if (!isMap9 && !props.found && ctx.options.strict) {
               if (sep)
                 for (const st of sep) {
                   if (st === valueProps.found)
@@ -4330,7 +4330,7 @@ var require_resolve_flow_collection = __commonJS({
           const pair = new Pair.Pair(keyNode, valueNode);
           if (ctx.options.keepSourceTokens)
             pair.srcToken = collItem;
-          if (isMap2) {
+          if (isMap9) {
             const map = coll;
             if (utilMapIncludes.mapIncludes(ctx, map.items, keyNode))
               onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
@@ -4346,7 +4346,7 @@ var require_resolve_flow_collection = __commonJS({
           offset = valueNode ? valueNode.range[2] : valueProps.end;
         }
       }
-      const expectedEnd = isMap2 ? "}" : "]";
+      const expectedEnd = isMap9 ? "}" : "]";
       const [ce, ...ee] = fc.end;
       let cePos = offset;
       if (ce?.source === expectedEnd)
@@ -5633,7 +5633,7 @@ var require_cst = __commonJS({
     var FLOW_END = "";
     var SCALAR = "";
     var isCollection = (token) => !!token && "items" in token;
-    var isScalar2 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
+    var isScalar6 = (token) => !!token && (token.type === "scalar" || token.type === "single-quoted-scalar" || token.type === "double-quoted-scalar" || token.type === "block-scalar");
     function prettyToken(token) {
       switch (token) {
         case BOM:
@@ -5717,7 +5717,7 @@ var require_cst = __commonJS({
     exports.FLOW_END = FLOW_END;
     exports.SCALAR = SCALAR;
     exports.isCollection = isCollection;
-    exports.isScalar = isScalar2;
+    exports.isScalar = isScalar6;
     exports.prettyToken = prettyToken;
     exports.tokenType = tokenType;
   }
@@ -7247,7 +7247,7 @@ var require_public_api = __commonJS({
         return docs;
       return Object.assign([], { empty: true }, composer$1.streamInfo());
     }
-    function parseDocument2(source, options = {}) {
+    function parseDocument3(source, options = {}) {
       const { lineCounter: lineCounter2, prettyErrors } = parseOptions(options);
       const parser$1 = new parser.Parser(lineCounter2?.addNewLine);
       const composer$1 = new composer.Composer(options);
@@ -7273,7 +7273,7 @@ var require_public_api = __commonJS({
       } else if (options === void 0 && reviver && typeof reviver === "object") {
         options = reviver;
       }
-      const doc = parseDocument2(src, options);
+      const doc = parseDocument3(src, options);
       if (!doc)
         return null;
       doc.warnings.forEach((warning) => log.warn(doc.options.logLevel, warning));
@@ -7309,7 +7309,7 @@ var require_public_api = __commonJS({
     }
     exports.parse = parse;
     exports.parseAllDocuments = parseAllDocuments;
-    exports.parseDocument = parseDocument2;
+    exports.parseDocument = parseDocument3;
     exports.stringify = stringify;
   }
 });
@@ -7366,11 +7366,62 @@ var require_dist = __commonJS({
   }
 });
 
-// scripts/run-metrics.mjs
-import { execFileSync as execFileSync3 } from "node:child_process";
-import { readFileSync as readFileSync2 } from "node:fs";
-import { dirname, join as join2 } from "node:path";
+// scripts/run-metrics.ts
+import { dirname as dirname3, join as join4 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+// scripts/run-metrics/format.ts
+var EMPTY_CELL = "\u2014";
+var MINUTE_MS = 6e4;
+var ONE_DECIMAL_FACTOR = 10;
+var PERCENT = 100;
+function numberOrZero(value) {
+  return Number.isFinite(value) ? value : 0;
+}
+function roundToOneDecimal(value) {
+  return Math.round(value * ONE_DECIMAL_FACTOR) / ONE_DECIMAL_FACTOR;
+}
+function formatCachePercent(ratio) {
+  return ratio === null ? EMPTY_CELL : `${(ratio * PERCENT).toFixed(1)}%`;
+}
+function formatDollars(dollars) {
+  return dollars === null ? EMPTY_CELL : `$${dollars.toFixed(2)}`;
+}
+
+// scripts/run-metrics/buckets.ts
+var TOKEN_FIELDS = ["input", "output", "cacheRead", "cacheCreation"];
+var CACHE_RATIO_FACTOR = 1e3;
+function isTokenBucket(value) {
+  return value !== null && typeof value === "object";
+}
+function contextSize(event) {
+  return numberOrZero(event.input) + numberOrZero(event.cacheRead) + numberOrZero(event.cacheCreation);
+}
+function bucketTotal(bucket) {
+  const counts = bucket;
+  return TOKEN_FIELDS.reduce((sum, field) => sum + numberOrZero(counts[field]), 0);
+}
+function cacheRatio({ input, cacheRead, cacheCreation }) {
+  const denominator = input + cacheRead + cacheCreation;
+  return denominator === 0 ? null : Math.round(cacheRead / denominator * CACHE_RATIO_FACTOR) / CACHE_RATIO_FACTOR;
+}
+function bucketOf(events) {
+  const sums = Object.fromEntries(
+    TOKEN_FIELDS.map((field) => [field, events.reduce((sum, event) => sum + numberOrZero(event[field]), 0)])
+  );
+  return { ...sums, cacheRatio: cacheRatio(sums) };
+}
+function groupsBy(items, labelOf) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    const label = labelOf(item);
+    groups.set(label, [...groups.get(label) ?? [], item]);
+  }
+  return groups;
+}
+function bucketsBy(events, labelOf) {
+  return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, bucketOf(group)]));
+}
 
 // hooks/lib/json-lines.ts
 function parseJsonLines(text) {
@@ -7408,9 +7459,271 @@ var SESSION_EVENT = "session";
 var AGENT_EVENT = "agent";
 var USAGE_LOG_NAME = "tokens.md";
 
-// scripts/diff-size.mjs
+// scripts/run-metrics/events.ts
+var PHASES = ["plan", "implement", "verify", "review", "deliver"];
+var MILESTONE_START = "start";
+var ORCHESTRATOR_ROLE = "orchestrator";
+var AUXILIARY_ROLE = "auxiliary";
+var UNKNOWN_LABEL = "desconocido";
+var MODEL_ALIASES = ["opus", "sonnet", "haiku"];
+var AUXILIARY_QUERY_SOURCE = "auxiliary";
+var MILESTONE_LINE = /^\S+ (?:start|end) (\S+)$/;
+var PHASE_MILESTONE_LINE = new RegExp(`^(${PHASES.join("|")}) (start|end) (\\S+)$`);
+function milestoneTime(line) {
+  const match = MILESTONE_LINE.exec(line.trim());
+  const time = match === null ? Number.NaN : Date.parse(match[1]);
+  return Number.isFinite(time) ? time : null;
+}
+function firstMilestoneOf(metricsText) {
+  const times = (metricsText ?? "").split("\n").map(milestoneTime).filter((time) => time !== null);
+  return times.length === 0 ? null : Math.min(...times);
+}
+function parseMilestoneLine(line) {
+  const match = PHASE_MILESTONE_LINE.exec(line.trim());
+  const time = match === null ? Number.NaN : Date.parse(match[3]);
+  if (match === null || !Number.isFinite(time)) return null;
+  const [, phase, edge, at] = match;
+  return { phase, edge, at, time };
+}
+function timeOf(event) {
+  return Date.parse(event.timestamp);
+}
+function chronological(events) {
+  return [...events].sort((left, right) => {
+    const [leftTime, rightTime] = [timeOf(left), timeOf(right)];
+    if (leftTime < rightTime) return -1;
+    return leftTime > rightTime ? 1 : 0;
+  });
+}
+function agentKey(session, agentId) {
+  return JSON.stringify([session, agentId]);
+}
+function agentTypesOf(records) {
+  return new Map(
+    records.filter((record) => record.event === AGENT_EVENT).map((record) => [agentKey(record.session, record.agentId), record.agentType])
+  );
+}
+function hasAgentId(event) {
+  return typeof event.agentId === "string" && event.agentId !== "";
+}
+function isAuxiliaryQuery(event) {
+  return event.querySource === AUXILIARY_QUERY_SOURCE;
+}
+function roleOf(event, agentTypes) {
+  if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
+  if (!hasAgentId(event)) return ORCHESTRATOR_ROLE;
+  return agentTypes.get(agentKey(event.sessionId, event.agentId)) ?? UNKNOWN_LABEL;
+}
+function modelOf(event) {
+  return typeof event.model === "string" && event.model !== "" ? event.model : UNKNOWN_LABEL;
+}
+function modelAliasOf(model) {
+  return MODEL_ALIASES.find((alias) => String(model).includes(alias)) ?? UNKNOWN_LABEL;
+}
+function agentsOf(events, agentTypes) {
+  const agents = events.filter((event) => hasAgentId(event) && roleOf(event, agentTypes) !== AUXILIARY_ROLE);
+  return new Set(agents.map((event) => agentKey(event.sessionId, event.agentId))).size;
+}
+function roleModelGroupsOf(runEvents, agentTypes) {
+  const groups = groupsBy(chronological(runEvents), (event) => JSON.stringify([roleOf(event, agentTypes), modelAliasOf(modelOf(event))]));
+  return [...groups].map(([key, events]) => {
+    const [role, model] = JSON.parse(key);
+    return { role, model, events };
+  });
+}
+
+// scripts/run-metrics/pricing.ts
+var TOKENS_PER_PRICE_UNIT = 1e6;
+var COST_PRICE_FIELDS = { input: "input", output: "output", cacheRead: "cacheRead", cacheCreation: "cacheWrite" };
+function hasEveryRate(rates) {
+  return Object.values(COST_PRICE_FIELDS).every((field) => Number.isFinite(rates?.[field]));
+}
+function priceOf(model, prices) {
+  const [prefix] = Object.keys(prices?.models ?? {}).filter((candidate) => model.startsWith(candidate)).sort((left, right) => right.length - left.length);
+  if (prefix === void 0) return null;
+  const price = prices?.models?.[prefix];
+  return price !== void 0 && hasEveryRate(price) ? price : null;
+}
+function isLongContextTier(tier) {
+  return hasEveryRate(tier) && Number.isFinite(tier?.threshold);
+}
+function requestRates(event, price) {
+  const tier = price.longContext;
+  return isLongContextTier(tier) && contextSize(event) > tier.threshold ? tier : price;
+}
+function bucketCost(bucket, price) {
+  const counts = bucket;
+  return Object.entries(COST_PRICE_FIELDS).reduce(
+    (sum, [tokenField, priceField]) => sum + numberOrZero(counts[tokenField]) * price[priceField] / TOKENS_PER_PRICE_UNIT,
+    0
+  );
+}
+function requestsCost(events, price) {
+  return events.reduce((sum, event) => sum + bucketCost(event, requestRates(event, price)), 0);
+}
+function pricedModelsOf(events, prices) {
+  return [...groupsBy(events, modelOf)].map(([model, modelEvents]) => ({ events: modelEvents, price: priceOf(model, prices) }));
+}
+function isPriced(model) {
+  return model.price !== null;
+}
+function dollarsOf(pricedModels) {
+  return pricedModels.reduce((sum, { events, price }) => sum + requestsCost(events, price), 0);
+}
+function rowCost(events, prices) {
+  const models = pricedModelsOf(events, prices);
+  return models.every(isPriced) ? dollarsOf(models) : null;
+}
+function totalCost(events, prices) {
+  const models = pricedModelsOf(events, prices);
+  const priced = models.filter(isPriced);
+  return { dollars: priced.length === 0 ? null : dollarsOf(priced), partial: priced.length < models.length };
+}
+function rowCostsBy(events, labelOf, prices) {
+  return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, rowCost(group, prices)]));
+}
+function costsOfRun(run, prices) {
+  if (run.unmeasuredReason !== null) return null;
+  const { runEvents, agentTypes } = run;
+  return {
+    byRole: rowCostsBy(runEvents, (event) => roleOf(event, agentTypes), prices),
+    byRoleModel: roleModelGroupsOf(runEvents, agentTypes).map(({ events }) => rowCost(events, prices)),
+    total: totalCost(runEvents, prices)
+  };
+}
+
+// scripts/run-metrics/aggregate.ts
+var TOKENS_SCHEMA_VERSIONS = [3, 4, 5];
+var UNKNOWN_SIZE = "unknown";
+var TWO_DECIMALS_FACTOR = 100;
+var P90_NUMERATOR = 9;
+var P90_DENOMINATOR = 10;
+function sortedAscending(values) {
+  return [...values].sort((left, right) => left - right);
+}
+function median(sorted) {
+  const middle = Math.floor(sorted.length / 2);
+  const upper = sorted[middle];
+  return sorted.length % 2 === 1 ? upper : (sorted[middle - 1] + upper) / 2;
+}
+function medianOrNull(values) {
+  return values.length === 0 ? null : median(sortedAscending(values));
+}
+function nearestRankP90(sorted) {
+  return sorted[Math.ceil(P90_NUMERATOR * sorted.length / P90_DENOMINATOR) - 1];
+}
+function medianAndP90(values) {
+  if (values.length === 0) return { median: null, p90: null };
+  const sorted = sortedAscending(values);
+  return { median: median(sorted), p90: nearestRankP90(sorted) };
+}
+function changedLines(run) {
+  return numberOrZero(run.diff?.added) + numberOrZero(run.diff?.removed);
+}
+function isMeasuredRun(run) {
+  return isTokenBucket(run.tokens?.total);
+}
+function tokenStats(tokenRuns) {
+  const measured = tokenRuns.filter(isMeasuredRun);
+  const { median: middle, p90 } = medianAndP90(measured.map((run) => bucketTotal(run.tokens.total)));
+  const ratios = measured.map((run) => run.tokens.total.cacheRatio).filter((ratio) => Number.isFinite(ratio));
+  const perLine = measured.filter((run) => changedLines(run) > 0).map((run) => bucketTotal(run.tokens.total) / changedLines(run));
+  return {
+    measured: measured.length,
+    unmeasured: tokenRuns.length - measured.length,
+    total: { median: middle, p90 },
+    cacheRatio: { median: medianOrNull(ratios) },
+    perChangedLine: { median: medianOrNull(perLine) }
+  };
+}
+function summarize(runs) {
+  return {
+    runs: runs.length,
+    tokens: tokenStats(runs.filter((run) => TOKENS_SCHEMA_VERSIONS.includes(run.v)))
+  };
+}
+function summarizeBy(runs, keyOf) {
+  return Object.fromEntries([...groupsBy(runs, keyOf)].map(([key, group]) => [key, summarize(group)]));
+}
+function aggregate(runs) {
+  return {
+    total: summarize(runs),
+    byLane: summarizeBy(runs, (run) => run.lane),
+    bySize: summarizeBy(runs, (run) => run.size ?? UNKNOWN_SIZE)
+  };
+}
+function estimateCost(tokens, prices) {
+  const { total, byModel } = tokens ?? {};
+  if (!isTokenBucket(total) || !isTokenBucket(byModel)) return null;
+  const priced = Object.entries(byModel).map(([model, bucket]) => ({ bucket, price: priceOf(model, prices) }));
+  let dollars = 0;
+  for (const { bucket, price } of priced) {
+    if (price === null) return null;
+    dollars += bucketCost(bucket, price);
+  }
+  return Math.round(dollars * TWO_DECIMALS_FACTOR) / TWO_DECIMALS_FACTOR;
+}
+
+// scripts/run-metrics/cli.ts
+import { readFileSync } from "node:fs";
+var BASE_FLAG = "--base";
+var WORKTREE_FLAG = "--worktree";
+var CODEX_FLAG = "--codex";
+var TABLE_FLAG = "--table";
+var FLAG_PREFIX = "--";
+var TOKENS_COMMAND = "tokens";
+var BLOCK_COMMAND = "block";
+var SECTION_COMMAND = "section";
+var ENTRIES_COMMAND = "entries";
+var DIFF_COMMAND = "diff";
+var CONTEXT_COMMAND = "context";
+var THRESHOLD_FLAG = "--threshold";
+var PRICES_FLAG = "--prices";
+var JSON_FLAG = "--json";
+var EXIT_OK = 0;
+var EXIT_FAILURE = 1;
+var EXIT_USAGE = 2;
+var USAGE = [
+  "usage: node .agent-factory/bin/run-metrics.mjs [--json] [--prices <file>]",
+  "       node .agent-factory/bin/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]",
+  "       node .agent-factory/bin/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
+  "       node .agent-factory/bin/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
+  "       node .agent-factory/bin/run-metrics.mjs entries <metrics file> <doubts|decisions|follow-ups>",
+  "       node .agent-factory/bin/run-metrics.mjs diff --base <ref> | --worktree",
+  "       node .agent-factory/bin/run-metrics.mjs context <events log> <agent id> [--threshold <n>]"
+].join("\n");
+function errorDetail(error) {
+  const failure = error;
+  return failure?.stderr ? String(failure.stderr).trim() : String(failure?.message ?? error);
+}
+function readOptionalText(file) {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+function readEventsLog(file) {
+  const text = readOptionalText(file);
+  return text === null ? null : parseJsonLines(text);
+}
+function isFlagValue(value) {
+  return typeof value === "string" && !value.startsWith(FLAG_PREFIX);
+}
+function readPriceTable(file) {
+  try {
+    return { prices: JSON.parse(readFileSync(file, "utf8")), error: null };
+  } catch (error) {
+    return { prices: null, error: errorDetail(error) };
+  }
+}
+
+// scripts/run-metrics/github.ts
+import { execFileSync as execFileSync3 } from "node:child_process";
+
+// scripts/diff-size.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync as readFileSync2, statSync } from "node:fs";
 import { join } from "node:path";
 var NUMSTAT_BINARY = "-";
 var NUMSTAT_SEPARATOR = "	";
@@ -7438,7 +7751,7 @@ function lineCount(content) {
 }
 function readableFileContent(path2) {
   try {
-    return statSync(path2).isFile() ? readFileSync(path2) : null;
+    return statSync(path2).isFile() ? readFileSync2(path2) : null;
   } catch {
     return null;
   }
@@ -7457,21 +7770,104 @@ function worktreeDiffSize({ cwd }) {
   return addSizes(numstatSize(runGit(cwd, ["diff", "--numstat", "HEAD"])), untrackedSize(cwd));
 }
 
-// scripts/project-binding.mjs
-var import_yaml = __toESM(require_dist(), 1);
-import fs from "node:fs";
-import path from "node:path";
-
-// scripts/binding-text-reader.mjs
+// scripts/binding-text-reader.ts
 var PROJECT_BINDING_FILE = "harness/project.yaml";
 
-// scripts/project-binding.mjs
-var TOML_BREAKING_SEQUENCE = "'''";
+// scripts/plain-object.ts
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// scripts/project-binding/constants.ts
 var PROJECT_TOKEN = /\{\{project:([^}]*)\}\}/g;
+
+// scripts/project-binding/project-keys.ts
 var LIST_SEPARATOR = ", ";
-var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
-var LITERAL_TELEMETRY_FIELDS = ["receiver_id", "events_log"];
-var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
+var MissingProjectKeyError = class extends Error {
+  key;
+  constructor(key) {
+    super(`unknown project key "${key}"`);
+    this.key = key;
+  }
+};
+function isScalar(value) {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+function isEntryList(value) {
+  return Array.isArray(value) && value.every((item) => isPlainObject(item) && typeof item.id === "string");
+}
+function childOf(value, segment) {
+  if (isPlainObject(value) && segment in value) return { found: true, child: value[segment] };
+  if (isEntryList(value)) {
+    const entry = value.find((item) => item.id === segment);
+    if (entry !== void 0) return { found: true, child: entry };
+  }
+  return { found: false };
+}
+function resolveProjectKey(binding, dottedKey) {
+  let value = binding;
+  for (const segment of dottedKey.split(".")) {
+    const step = childOf(value, segment);
+    if (!step.found) throw new MissingProjectKeyError(dottedKey);
+    value = step.child;
+  }
+  if (isScalar(value)) return String(value);
+  if (Array.isArray(value) && value.every(isScalar)) return value.map(String).join(LIST_SEPARATOR);
+  throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
+}
+
+// scripts/project-binding/retired-keys.ts
+var RETIRED_KEYS = [
+  { key: "environments[].scoped_checks", renamedTo: "checks" },
+  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`", decide: true },
+  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
+  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
+  { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
+  { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
+  { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
+  { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
+  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
+  { key: "graph.unpack", renamedTo: "graph.setup" },
+  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
+  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
+];
+var RETIRED_DEFAULTS = [
+  {
+    key: "reports.texts.review_approved",
+    previous: ["Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel."]
+  },
+  {
+    key: "reports.templates.follow_up",
+    previous: [
+      [
+        "### N. <short title> (<report and finding, or file:line and evidence>)",
+        "What: 1\u20132 lines and a concrete example.",
+        "Why not here: <the hard signal that applies>.",
+        "Options (best first):",
+        "  a) <option> \u2014 Recommended. Size <S/M/L>.",
+        "  b) <option>. Size <\u2026>.",
+        'Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.'
+      ].join("\n")
+    ]
+  },
+  {
+    key: "reports.templates.rollback",
+    previous: ["**Level: none** \u2014 the fixture has no migrations\n\nRollback procedure: revert the commit."]
+  }
+];
+var UNKNOWN_KEY_HINTS = Object.fromEntries(
+  RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
+);
+function retiredKeyHint(key) {
+  return UNKNOWN_KEY_HINTS[key];
+}
+
+// scripts/project-binding/schema-types.ts
 var STRING = { type: "string" };
 var NUMBER = { type: "number" };
 var BOOLEAN = { type: "boolean" };
@@ -7490,6 +7886,8 @@ function strictShape(fields) {
 function optional(schema) {
   return { ...schema, optional: true };
 }
+
+// scripts/project-binding/environment-schema.ts
 var ENVIRONMENT_SCHEMA = strictShape({
   id: STRING,
   label: STRING,
@@ -7537,6 +7935,20 @@ var TESTS_SCHEMA = strictShape({
   kinds: listOf(TEST_KIND_SCHEMA, "id"),
   verification: VERIFICATION_SCHEMA
 });
+
+// scripts/project-binding/key-paths.ts
+function bindingError(keyPath, problem) {
+  return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
+}
+function childPath(parent, key) {
+  return parent === "" ? key : `${parent}.${key}`;
+}
+function itemPath(parent, item, index, idKey) {
+  const id = idKey !== void 0 && isPlainObject(item) && typeof item[idKey] === "string" ? item[idKey] : String(index);
+  return `${parent}[${id}]`;
+}
+
+// scripts/project-binding/schema.ts
 var MIGRATIONS_SCHEMA = shape({
   tool: STRING,
   folder: STRING,
@@ -7597,52 +8009,17 @@ var BINDING_SCHEMA = shape({
   reports: shape({ templates: shape({ doubt: STRING }) }),
   telemetry: shape({ receiver_id: STRING, events_log: STRING })
 });
-var RETIRED_KEYS = [
-  { key: "environments[].scoped_checks", renamedTo: "checks" },
-  { key: "environments[].ui.evidence", hint: "removed: declare UI-evidence runs as a `tests.kinds` entry with `captures: true`", decide: true },
-  { key: "tests.red", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.close", hint: "removed: declare the project's test runs in `tests.kinds`", decide: true },
-  { key: "tests.verification.backend_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_unit", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.shared", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.web_typecheck_lint", hint: "removed: declare the run in `tests.kinds` or the environment's `checks`", decide: true },
-  { key: "tests.verification.unit_file_run", renamedTo: "tests.unit.run_file" },
-  { key: "tests.verification.stub_search_roots", hint: "removed: delete it" },
-  { key: "tests.verification.root_typecheck", hint: "removed: delete it" },
-  { key: "tests.verification.package_filter_aliases", hint: "removed: delete it" },
-  { key: "tests.verification.unit_project_alias", hint: "removed: delete it" },
-  { key: "graph.unpack", renamedTo: "graph.setup" },
-  { key: "graph.branch", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "graph.local", hint: "removed: `graph.setup` says how to obtain the graph" },
-  { key: "ci.watch_runner", hint: "removed: the core runs its own watcher" }
-];
-var RETIRED_DEFAULTS = [
-  {
-    key: "reports.texts.review_approved",
-    previous: ["Approved by the panel at <sha> (<n> rounds). Commits after <sha> were not reviewed by the panel."]
-  },
-  {
-    key: "reports.templates.follow_up",
-    previous: [
-      [
-        "### N. <short title> (<report and finding, or file:line and evidence>)",
-        "What: 1\u20132 lines and a concrete example.",
-        "Why not here: <the hard signal that applies>.",
-        "Options (best first):",
-        "  a) <option> \u2014 Recommended. Size <S/M/L>.",
-        "  b) <option>. Size <\u2026>.",
-        'Decide: answer "implement follow-up N" to do it in this PR, "create the issue" to open it or "do nothing" to drop it; without an answer nothing is created.'
-      ].join("\n")
-    ]
-  },
-  {
-    key: "reports.templates.rollback",
-    previous: ["**Level: none** \u2014 the fixture has no migrations\n\nRollback procedure: revert the commit."]
-  }
-];
-var UNKNOWN_KEY_HINTS = Object.fromEntries(
-  RETIRED_KEYS.map((retired) => [retired.key, retired.renamedTo === void 0 ? retired.hint : `renamed to \`${retired.renamedTo}\``])
-);
+
+// scripts/project-binding/declared-hooks.ts
+var import_yaml = __toESM(require_dist(), 1);
+
+// scripts/project-binding/load.ts
+var import_yaml2 = __toESM(require_dist(), 1);
+import fs from "node:fs";
+import path from "node:path";
+
+// scripts/project-binding/validate.ts
+var TOML_BREAKING_SEQUENCE = "'''";
 var MISSING_KEY_HINTS = {
   "environments[].ui.source": "the environment's UI source folder, e.g. `apps/web/src`; an environment with no UI drops `ui`",
   "reports.templates.doubt": "add reports.templates.doubt; see the template project.yaml"
@@ -7657,92 +8034,84 @@ var TYPE_NAMES = {
   map: "a mapping",
   "rule-app-rank": "false or a non-negative integer (the rule-app rank)"
 };
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function hasType(value, type) {
   if (type === "list") return Array.isArray(value);
   if (type === "object" || type === "map") return isPlainObject(value);
   if (type === "number") return typeof value === "number" && Number.isFinite(value);
-  if (type === "rule-app-rank") return value === false || Number.isInteger(value) && value >= 0;
+  if (type === "rule-app-rank") return value === false || typeof value === "number" && Number.isInteger(value) && value >= 0;
   return typeof value === type;
 }
-function bindingError(keyPath, problem) {
-  return new Error(`${PROJECT_BINDING_FILE}: ${keyPath} ${problem}`);
+function valueProblem(value, schema) {
+  if (!hasType(value, schema.type)) return `must be ${TYPE_NAMES[schema.type]}`;
+  if (schema.nonEmpty === true && String(value).trim() === "") return "must not be empty";
+  return void 0;
 }
-function childPath(parent, key) {
-  return parent === "" ? key : `${parent}.${key}`;
+function hintedProblem(problem, hint) {
+  return hint === void 0 ? problem : `${problem} \u2014 ${hint}`;
 }
-function itemPath(parent, item, index, idKey) {
-  const id = idKey !== void 0 && isPlainObject(item) && typeof item[idKey] === "string" ? item[idKey] : String(index);
-  return `${parent}[${id}]`;
+function genericPath(keyPath) {
+  return keyPath.replace(/\[[^\]]*\]/g, "[]");
 }
-function unknownKeyProblem(keyPath) {
-  const hint = UNKNOWN_KEY_HINTS[keyPath.replace(/\[[^\]]*\]/g, "[]")];
-  return hint === void 0 ? "is not a known key" : `is not a known key \u2014 ${hint}`;
-}
-function missingKeyProblem(keyPath) {
-  const hint = MISSING_KEY_HINTS[keyPath.replace(/\[[^\]]*\]/g, "[]")];
-  return hint === void 0 ? "is missing" : `is missing \u2014 ${hint}`;
-}
-function validateAgainst(value, schema, keyPath, problems, inheritedStrict = false) {
-  if (!hasType(value, schema.type)) {
-    problems.push(bindingError(keyPath, `must be ${TYPE_NAMES[schema.type]}`).message);
-    return;
+function reportUnknownKeys(value, fields, keyPath, problems) {
+  const unknownKeys = Object.keys(value).filter((key) => !Object.hasOwn(fields, key)).sort();
+  for (const key of unknownKeys) {
+    const unknownPath = childPath(keyPath, key);
+    problems.push(bindingError(unknownPath, hintedProblem("is not a known key", retiredKeyHint(genericPath(unknownPath)))).message);
   }
-  if (schema.nonEmpty === true && value.trim() === "") {
-    problems.push(bindingError(keyPath, "must not be empty").message);
-    return;
-  }
-  const strict = inheritedStrict || schema.strict === true;
-  if (schema.fields !== void 0) {
-    if (strict) {
-      const unknownKeys = Object.keys(value).filter((key) => !Object.hasOwn(schema.fields, key)).sort();
-      for (const key of unknownKeys) {
-        const unknownPath = childPath(keyPath, key);
-        problems.push(bindingError(unknownPath, unknownKeyProblem(unknownPath)).message);
-      }
-    }
-    for (const [key, fieldSchema] of Object.entries(schema.fields)) {
-      const fieldPath = childPath(keyPath, key);
-      if (!(key in value)) {
-        if (fieldSchema.optional !== true) problems.push(bindingError(fieldPath, missingKeyProblem(fieldPath)).message);
-        continue;
-      }
-      validateAgainst(value[key], fieldSchema, fieldPath, problems, strict);
+}
+function validateFields(value, fields, at, problems) {
+  if (at.strict) reportUnknownKeys(value, fields, at.keyPath, problems);
+  for (const [key, fieldSchema] of Object.entries(fields)) {
+    const fieldPath = childPath(at.keyPath, key);
+    if (key in value) validateAgainst(value[key], fieldSchema, { keyPath: fieldPath, strict: at.strict }, problems);
+    else if (fieldSchema.optional !== true) {
+      problems.push(bindingError(fieldPath, hintedProblem("is missing", MISSING_KEY_HINTS[genericPath(fieldPath)])).message);
     }
   }
-  if (schema.of !== void 0 && schema.type === "map") {
-    for (const [key, item] of Object.entries(value)) validateAgainst(item, schema.of, childPath(keyPath, key), problems, strict);
-  } else if (schema.of !== void 0) {
-    value.forEach((item, index) => {
-      validateAgainst(item, schema.of, itemPath(keyPath, item, index, schema.idKey), problems, strict);
-    });
+}
+function validateItems(value, schema, at, problems) {
+  if (schema.type === "map") {
+    for (const [key, item] of Object.entries(value)) {
+      validateAgainst(item, schema.of, { keyPath: childPath(at.keyPath, key), strict: at.strict }, problems);
+    }
+    return;
   }
+  value.forEach((item, index) => {
+    validateAgainst(item, schema.of, { keyPath: itemPath(at.keyPath, item, index, schema.idKey), strict: at.strict }, problems);
+  });
+}
+function validateAgainst(value, schema, at, problems) {
+  const problem = valueProblem(value, schema);
+  if (problem !== void 0) {
+    problems.push(bindingError(at.keyPath, problem).message);
+    return;
+  }
+  const inside = { keyPath: at.keyPath, strict: at.strict || schema.strict === true };
+  if (schema.fields !== void 0) validateFields(value, schema.fields, inside, problems);
+  const { of } = schema;
+  if (of !== void 0) validateItems(value, { ...schema, of }, inside, problems);
+}
+function childEntries(value, keyPath) {
+  if (Array.isArray(value)) return value.map((item, index) => [item, itemPath(keyPath, item, index, "id")]);
+  if (isPlainObject(value)) return Object.entries(value).map(([key, child]) => [child, childPath(keyPath, key)]);
+  return [];
 }
 function assertNoTomlBreakingValue(value, keyPath) {
-  if (typeof value === "string") {
-    if (value.includes(TOML_BREAKING_SEQUENCE)) {
-      throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
-    }
-    return;
+  if (typeof value === "string" && value.includes(TOML_BREAKING_SEQUENCE)) {
+    throw bindingError(keyPath, `contains ${TOML_BREAKING_SEQUENCE}, which would break a Codex TOML output`);
   }
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => {
-      assertNoTomlBreakingValue(item, itemPath(keyPath, item, index, "id"));
-    });
-    return;
-  }
-  if (isPlainObject(value)) {
-    for (const [key, child] of Object.entries(value)) assertNoTomlBreakingValue(child, childPath(keyPath, key));
-  }
+  for (const [child, path2] of childEntries(value, keyPath)) assertNoTomlBreakingValue(child, path2);
+}
+function lacksHarnessDocs(binding) {
+  const partial = binding;
+  return partial.tests?.verification?.harness !== void 0 && partial.harness === void 0;
 }
 function validateProjectBinding(binding) {
   if (!isPlainObject(binding)) throw bindingError("the binding", "must be a mapping");
   const problems = [];
-  validateAgainst(binding, BINDING_SCHEMA, "", problems);
+  validateAgainst(binding, BINDING_SCHEMA, { keyPath: "", strict: false }, problems);
   const fixes = [];
-  if (binding.tests?.verification?.harness !== void 0 && binding.harness === void 0) {
+  if (lacksHarnessDocs(binding)) {
     problems.push(bindingError("harness.docs", "is missing, required when tests.verification.harness is set").message);
     fixes.push(HARNESS_DOCS_FIX);
   }
@@ -7756,49 +8125,66 @@ function validateProjectBinding(binding) {
 function holdsReference(value) {
   return typeof value === "string" && new RegExp(PROJECT_TOKEN.source).test(value);
 }
-function assertLiteralValues(binding) {
-  const literalValues = [
-    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment, index) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${itemPath("environments", environment, index, "id")}.${field}`, environment?.[field]])
+
+// scripts/project-binding/references.ts
+var LITERAL_ENVIRONMENT_FIELDS = ["id", "label", "tasks_rank"];
+var LITERAL_TELEMETRY_FIELDS = ["receiver_id", "events_log"];
+var LITERAL_ONLY_PROBLEM = "must be a literal value, not a {{project:\u2026}} reference: a dependency-free reader reads it";
+function environmentsIn(binding) {
+  const environments = Array.isArray(binding.environments) ? binding.environments : [];
+  return environments.map((environment, index) => ({
+    record: isPlainObject(environment) ? environment : {},
+    path: itemPath("environments", environment, index, "id")
+  }));
+}
+function literalValuesOf(binding) {
+  const environments = environmentsIn(binding);
+  const telemetry = isPlainObject(binding.telemetry) ? binding.telemetry : {};
+  return [
+    ...environments.flatMap(({ record, path: path2 }) => LITERAL_ENVIRONMENT_FIELDS.map((field) => [`${path2}.${field}`, record[field]])),
+    ...environments.flatMap(
+      ({ record, path: path2 }) => (Array.isArray(record.paths) ? record.paths : []).map((value, index) => [`${path2}.paths[${index}]`, value])
     ),
-    ...(Array.isArray(binding?.environments) ? binding.environments : []).flatMap(
-      (environment, index) => (Array.isArray(environment?.paths) ? environment.paths : []).map((value, pathIndex) => [
-        `${itemPath("environments", environment, index, "id")}.paths[${pathIndex}]`,
-        value
-      ])
-    ),
-    ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, binding?.telemetry?.[field]])
+    ...LITERAL_TELEMETRY_FIELDS.map((field) => [`telemetry.${field}`, telemetry[field]])
   ];
-  for (const [keyPath, value] of literalValues) {
+}
+function assertLiteralValues(binding) {
+  for (const [keyPath, value] of literalValuesOf(binding)) {
     if (holdsReference(value)) throw bindingError(keyPath, LITERAL_ONLY_PROBLEM);
   }
 }
-function resolveBindingReferences(binding) {
-  const chain = [];
-  const resolveText = (text, keyPath) => text.replace(PROJECT_TOKEN, (token, dottedKey) => {
-    if (chain.includes(dottedKey)) throw bindingError(keyPath, `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`);
-    let target;
-    try {
-      target = resolveProjectKey(binding, dottedKey);
-    } catch (error) {
-      throw bindingError(keyPath, `cannot resolve ${token}: ${error.message}`);
-    }
-    chain.push(dottedKey);
-    const resolved = resolveText(target, dottedKey);
-    chain.pop();
-    return resolved;
-  });
-  const resolveValue = (value, keyPath) => {
-    if (typeof value === "string") return resolveText(value, keyPath);
-    if (Array.isArray(value)) return value.map((item, index) => resolveValue(item, itemPath(keyPath, item, index, "id")));
-    if (isPlainObject(value))
-      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolveValue(child, childPath(keyPath, key))]));
-    return value;
-  };
-  return resolveValue(binding, "");
+function referencedText(resolution, token, dottedKey, keyPath) {
+  const { binding, chain } = resolution;
+  if (chain.includes(dottedKey)) throw bindingError(keyPath, `references ${token} in a cycle: ${[...chain, dottedKey].join(" \u2192 ")}`);
+  let target;
+  try {
+    target = resolveProjectKey(binding, dottedKey);
+  } catch (error) {
+    throw bindingError(keyPath, `cannot resolve ${token}: ${error.message}`);
+  }
+  chain.push(dottedKey);
+  const resolved = resolveText(resolution, target, dottedKey);
+  chain.pop();
+  return resolved;
 }
+function resolveText(resolution, text, keyPath) {
+  return text.replace(PROJECT_TOKEN, (token, dottedKey) => referencedText(resolution, token, dottedKey, keyPath));
+}
+function resolveValue(resolution, value, keyPath) {
+  if (typeof value === "string") return resolveText(resolution, value, keyPath);
+  if (Array.isArray(value)) return value.map((item, index) => resolveValue(resolution, item, itemPath(keyPath, item, index, "id")));
+  if (isPlainObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, resolveValue(resolution, child, childPath(keyPath, key))]));
+  }
+  return value;
+}
+function resolveBindingReferences(binding) {
+  return resolveValue({ binding, chain: [] }, binding, "");
+}
+
+// scripts/project-binding/load.ts
 function parseProjectBinding(text) {
-  const raw = (0, import_yaml.parse)(text);
+  const raw = (0, import_yaml2.parse)(text);
   if (!isPlainObject(raw)) throw bindingError("the binding", "must be a mapping");
   assertLiteralValues(raw);
   const binding = resolveBindingReferences(raw);
@@ -7810,7 +8196,7 @@ function loadProjectBinding(repoRoot) {
   if (!fs.existsSync(file)) throw new Error(`${PROJECT_BINDING_FILE} does not exist under ${repoRoot}`);
   const text = fs.readFileSync(file, "utf8");
   try {
-    (0, import_yaml.parse)(text);
+    (0, import_yaml2.parse)(text);
   } catch (error) {
     throw new Error(`${PROJECT_BINDING_FILE}: ${error.message}`);
   }
@@ -7819,167 +8205,292 @@ function loadProjectBinding(repoRoot) {
 var repositoryBindingCache = /* @__PURE__ */ new Map();
 function loadRepositoryBinding() {
   const root = repositoryRoot(process.cwd());
-  if (!repositoryBindingCache.has(root)) repositoryBindingCache.set(root, loadProjectBinding(root));
-  return repositoryBindingCache.get(root);
-}
-function isScalar(value) {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-}
-function isEntryList(value) {
-  return Array.isArray(value) && value.every((item) => isPlainObject(item) && typeof item.id === "string");
-}
-function childOf(value, segment) {
-  if (isPlainObject(value) && segment in value) return { found: true, child: value[segment] };
-  if (isEntryList(value)) {
-    const entry = value.find((item) => item.id === segment);
-    if (entry !== void 0) return { found: true, child: entry };
-  }
-  return { found: false };
-}
-var MissingProjectKeyError = class extends Error {
-  constructor(key) {
-    super(`unknown project key "${key}"`);
-    this.key = key;
-  }
-};
-function resolveProjectKey(binding, dottedKey) {
-  let value = binding;
-  for (const segment of dottedKey.split(".")) {
-    const step = childOf(value, segment);
-    if (!step.found) throw new MissingProjectKeyError(dottedKey);
-    value = step.child;
-  }
-  if (isScalar(value)) return String(value);
-  if (Array.isArray(value) && value.every(isScalar)) return value.map(String).join(LIST_SEPARATOR);
-  throw new Error(`project key "${dottedKey}" is not a scalar or a list of scalars`);
+  const binding = repositoryBindingCache.get(root) ?? loadProjectBinding(root);
+  repositoryBindingCache.set(root, binding);
+  return binding;
 }
 
-// scripts/run-metrics-tokens.mjs
-var PHASES = ["plan", "implement", "verify", "review", "deliver"];
-var EMPTY_CELL = "\u2014";
-var MINUTE_MS = 6e4;
-var ONE_DECIMAL_FACTOR = 10;
-var TOKEN_FIELDS = ["input", "output", "cacheRead", "cacheCreation"];
-var ORCHESTRATOR_ROLE = "orchestrator";
-var AUXILIARY_ROLE = "auxiliary";
-var UNKNOWN_LABEL = "desconocido";
-var MODEL_ALIASES = ["opus", "sonnet", "haiku"];
-var AUXILIARY_QUERY_SOURCE = "auxiliary";
+// scripts/project-binding/migrate.ts
+var import_yaml10 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-defaults.ts
+var import_yaml3 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-empty-sections.ts
+var import_yaml6 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/rewrite-references.ts
+var import_yaml5 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/yaml-nodes.ts
+var import_yaml4 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-retired-keys.ts
+var import_yaml8 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/find-retired-key.ts
+var import_yaml7 = __toESM(require_dist(), 1);
+
+// scripts/project-binding/migrate-roles.ts
+var import_yaml9 = __toESM(require_dist(), 1);
+
+// scripts/run-metrics/github.ts
+var REPORTED_WORKFLOWS = [{ label: "CI", nameKey: "ci.names.tests" }];
+var PULLS_PER_PAGE = 100;
+var FIRST_PAGE = 1;
+var PULLS_ENDPOINT = `repos/{owner}/{repo}/pulls?state=all&per_page=${PULLS_PER_PAGE}`;
+var PULL_FIELDS = ".[] | {number, body, head: .head.ref}";
+var WORKFLOW_RUNS_ENDPOINT = "repos/{owner}/{repo}/actions/runs";
+var WORKFLOW_RUN_FIELDS = ".workflow_runs[] | {id, name, createdAt: .created_at, updatedAt: .updated_at}";
+var FIRST_JOB_START_FIELDS = "{startedAt: ([.jobs[].started_at | select(. != null)] | min)}";
+function ghJsonLines(endpoint, jqFilter) {
+  const output = execFileSync3("gh", ["api", endpoint, "--jq", jqFilter], {
+    encoding: "utf8",
+    maxBuffer: COMMAND_MAX_BUFFER,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  return output.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line));
+}
+function reportedWorkflows() {
+  const binding = loadRepositoryBinding();
+  return REPORTED_WORKFLOWS.map(({ label, nameKey }) => ({ label, name: resolveProjectKey(binding, nameKey) }));
+}
+function firstJobStartOf(runId) {
+  const [jobStart] = ghJsonLines(
+    `${WORKFLOW_RUNS_ENDPOINT}/${runId}/jobs?per_page=${PULLS_PER_PAGE}`,
+    FIRST_JOB_START_FIELDS
+  );
+  return typeof jobStart?.startedAt === "string" ? jobStart.startedAt : null;
+}
+function fetchWorkflowRunsFromGitHub({ head }) {
+  if (typeof head !== "string" || head === "") return [];
+  const names = reportedWorkflows().map(({ name }) => name);
+  const endpoint = `${WORKFLOW_RUNS_ENDPOINT}?branch=${encodeURIComponent(head)}&per_page=${PULLS_PER_PAGE}`;
+  return ghJsonLines(endpoint, WORKFLOW_RUN_FIELDS).filter((run) => names.includes(run.name)).map(({ id, name, createdAt, updatedAt }) => ({ name, createdAt, firstJobStartedAt: firstJobStartOf(id), updatedAt }));
+}
+function fetchPullRequestsFromGitHub() {
+  const pullRequests = [];
+  for (let page = FIRST_PAGE; ; page++) {
+    const rows = ghJsonLines(`${PULLS_ENDPOINT}&page=${page}`, PULL_FIELDS);
+    pullRequests.push(...rows);
+    if (rows.length < PULLS_PER_PAGE) return pullRequests;
+  }
+}
+
+// scripts/run-metrics/parse-comment.ts
+var SCHEMA_VERSIONS = [1, 2, 3, 4, 5];
+var RUN_METRICS_COMMENT = /<!-- run-metrics (.*) -->/g;
+var RunMetricsError = class extends Error {
+};
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new RunMetricsError(`run-metrics JSON does not parse: ${error.message}`);
+  }
+}
+function parseRunMetrics(body) {
+  const match = typeof body === "string" ? [...body.matchAll(RUN_METRICS_COMMENT)].at(-1) ?? null : null;
+  if (match === null) return null;
+  const run = parseJson(match[1]);
+  if (!SCHEMA_VERSIONS.includes(run?.v)) {
+    throw new RunMetricsError(`unknown run-metrics schema version ${JSON.stringify(run?.v)}`);
+  }
+  return run;
+}
+
+// scripts/run-metrics/report.ts
+function durationBetween(start, end) {
+  if (!start || !end) return null;
+  const duration = Date.parse(end) - Date.parse(start);
+  return Number.isFinite(duration) && duration >= 0 ? duration : null;
+}
+function formatDuration(milliseconds) {
+  return milliseconds === null ? EMPTY_CELL : `${(milliseconds / MINUTE_MS).toFixed(1)} min`;
+}
+function formatNumber(value) {
+  return value === null ? EMPTY_CELL : String(roundToOneDecimal(value));
+}
+function tokenAggregateTable(group) {
+  const { measured, unmeasured, total, cacheRatio: ratio, perChangedLine } = group.tokens;
+  const cells = [
+    measured,
+    unmeasured,
+    formatNumber(total.median),
+    formatNumber(total.p90),
+    formatCachePercent(ratio.median),
+    formatNumber(perChangedLine.median)
+  ];
+  return [
+    "| tokens measured | unmeasured | median tokens | p90 tokens | median % cach\xE9 | median tokens per changed line |",
+    "|---|---|---|---|---|---|",
+    `| ${cells.join(" | ")} |`
+  ].join("\n");
+}
+function groupTable(title, group) {
+  return `## ${title} \u2014 ${group.runs} runs
+${tokenAggregateTable(group)}`;
+}
+function totalTokensOf(run) {
+  const total = run.tokens?.total;
+  return TOKENS_SCHEMA_VERSIONS.includes(run.v) && isTokenBucket(total) ? bucketTotal(total) : null;
+}
+function costOf(run, prices) {
+  return TOKENS_SCHEMA_VERSIONS.includes(run.v) ? estimateCost(run.tokens, prices) : null;
+}
+function cellOrEmpty(value) {
+  return typeof value === "string" && value !== "" ? value : EMPTY_CELL;
+}
+function perRunTable(measured, prices) {
+  const rows = measured.map(({ pullRequest, run }) => {
+    const tokens = totalTokensOf(run);
+    const cells = [
+      `#${pullRequest.number}`,
+      cellOrEmpty(run.issue),
+      cellOrEmpty(run.lane),
+      cellOrEmpty(run.size),
+      cellOrEmpty(run.verdict),
+      tokens === null ? EMPTY_CELL : String(tokens),
+      formatDollars(costOf(run, prices))
+    ];
+    return `| ${cells.join(" | ")} |`;
+  });
+  return ["## runs", "| PR | issue | lane | size | verdict | tokens | estimated $ |", "|---|---|---|---|---|---|---|", ...rows].join("\n");
+}
+function presentValues(values) {
+  return values.filter((value) => value !== null);
+}
+function workflowTable(workflowRuns, workflows) {
+  const rows = workflows.map(({ label, name }) => {
+    const ofWorkflow = workflowRuns.filter((run) => run?.name === name);
+    const queue = presentValues(ofWorkflow.map((run) => durationBetween(run.createdAt, run.firstJobStartedAt)));
+    const running = presentValues(ofWorkflow.map((run) => durationBetween(run.firstJobStartedAt, run.updatedAt)));
+    return `| ${label} | ${ofWorkflow.length} | ${formatDuration(medianOrNull(queue))} | ${formatDuration(medianOrNull(running))} |`;
+  });
+  return ["## workflow runs", "| workflow | runs | median queue | median run |", "|---|---|---|---|", ...rows].join("\n");
+}
+function formatTables(measured, { prices, workflowRuns, workflows }) {
+  const summary = aggregate(measured.map(({ run }) => run));
+  const sections = [
+    groupTable("total", summary.total),
+    ...Object.entries(summary.byLane).map(([lane, group]) => groupTable(`lane ${lane}`, group)),
+    ...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group)),
+    perRunTable(measured, prices),
+    workflowTable(workflowRuns, workflows)
+  ];
+  return `${sections.join("\n\n")}
+`;
+}
+
+// scripts/run-metrics/aggregator-command.ts
+function collectRuns(pullRequests, stderr) {
+  const measured = [];
+  for (const pullRequest of pullRequests) {
+    try {
+      const run = parseRunMetrics(pullRequest.body);
+      if (run) measured.push({ pullRequest, run });
+    } catch (error) {
+      if (!(error instanceof RunMetricsError)) throw error;
+      stderr.write(`run-metrics: skipped PR #${pullRequest.number}: ${error.message}
+`);
+    }
+  }
+  return measured;
+}
+function collectWorkflowRuns(measured, fetchWorkflowRuns, stderr) {
+  return measured.flatMap(({ pullRequest }) => {
+    try {
+      const runs = fetchWorkflowRuns(pullRequest);
+      return Array.isArray(runs) ? runs : [];
+    } catch (error) {
+      stderr.write(`run-metrics: could not read the workflow runs of PR #${pullRequest.number}: ${errorDetail(error)}
+`);
+      return [];
+    }
+  });
+}
+function parseAggregatorArgs(argv, pricesFile) {
+  const options = { json: false, pricesFile, error: null };
+  for (let index = 0; index < argv.length; index++) {
+    const argument = argv[index];
+    if (argument === JSON_FLAG) options.json = true;
+    else if (argument === PRICES_FLAG) {
+      const value = argv[index + 1];
+      if (!isFlagValue(value)) return { ...options, error: `${PRICES_FLAG} takes a file` };
+      options.pricesFile = value;
+      index++;
+    } else return { ...options, error: `unknown argument ${argument}` };
+  }
+  return options;
+}
+function readPullRequests(fetchPullRequests) {
+  try {
+    return { pullRequests: fetchPullRequests(), error: null };
+  } catch (error) {
+    return { pullRequests: null, error: errorDetail(error) };
+  }
+}
+function readSources(options, context) {
+  const priceTable = options.json ? { prices: null, error: null } : readPriceTable(options.pricesFile);
+  if (priceTable.error !== null) return { failure: `could not read the price table: ${priceTable.error}` };
+  const read = readPullRequests(context.fetchPullRequests);
+  if (read.pullRequests === null) return { failure: `could not read the pull requests: ${read.error}` };
+  return { failure: null, prices: priceTable.prices, pullRequests: read.pullRequests };
+}
+function runAggregate(argv, context) {
+  const { fetchWorkflowRuns, stdout, stderr } = context;
+  const options = parseAggregatorArgs(argv, context.pricesFile);
+  if (options.error !== null) {
+    stderr.write(`run-metrics: ${options.error}
+${USAGE}
+`);
+    return EXIT_USAGE;
+  }
+  const sources = readSources(options, context);
+  if (sources.failure !== null) {
+    stderr.write(`run-metrics: ${sources.failure}
+`);
+    return EXIT_FAILURE;
+  }
+  const measured = collectRuns(sources.pullRequests, stderr);
+  if (options.json) {
+    stdout.write(`${JSON.stringify(aggregate(measured.map(({ run }) => run)), null, 2)}
+`);
+    return EXIT_OK;
+  }
+  const workflowRuns = collectWorkflowRuns(measured, fetchWorkflowRuns, stderr);
+  stdout.write(formatTables(measured, { prices: sources.prices, workflowRuns, workflows: reportedWorkflows() }));
+  return EXIT_OK;
+}
+
+// scripts/run-metrics/block-commands.ts
+import { dirname, join as join2 } from "node:path";
+
+// scripts/run-metrics/collect.ts
 var NOT_MEASURED_CODEX = "Codex";
 var NOT_MEASURED_NO_RECEIVER = "receptor no disponible";
 var NOT_MEASURED_NO_SESSIONS = "sin sesiones";
 var NOT_MEASURED_TELEMETRY_OFF = "telemetr\xEDa no activada";
-var CACHE_RATIO_FACTOR = 1e3;
-var PERCENT = 100;
-var MILESTONE_LINE = /^\S+ (?:start|end) (\S+)$/;
-var PHASE_MILESTONE_LINE = new RegExp(`^(${PHASES.join("|")}) (start|end) (\\S+)$`);
-var MILESTONE_START = "start";
-var TOKEN_TABLE_COLUMNS = ["agentes", "entrada", "salida", "lectura cach\xE9", "escritura cach\xE9", "% cach\xE9", "total", "coste"];
-var TOKEN_TABLE_HEADER_RULE = "|---|---|---|---|---|---|---|---|---|";
-var ROLE_TABLE = { caption: "**Tokens por rol**", label: "rol" };
-var TOTAL_LABEL = "total";
-var NO_PRICE = "sin precio";
-var PARTIAL_COST_SUFFIX = " (parcial)";
-var BLANK_LINE_BREAK = "\n\n";
-var TOKENS_PER_PRICE_UNIT = 1e6;
-var COST_PRICE_FIELDS = { input: "input", output: "output", cacheRead: "cacheRead", cacheCreation: "cacheWrite" };
-function numberOrZero(value) {
-  return Number.isFinite(value) ? value : 0;
-}
-function roundToOneDecimal(value) {
-  return Math.round(value * ONE_DECIMAL_FACTOR) / ONE_DECIMAL_FACTOR;
-}
-function isTokenBucket(value) {
-  return value !== null && typeof value === "object";
-}
-function contextSize(event) {
-  return numberOrZero(event.input) + numberOrZero(event.cacheRead) + numberOrZero(event.cacheCreation);
-}
-function bucketTotal(bucket) {
-  return TOKEN_FIELDS.reduce((sum, field) => sum + numberOrZero(bucket[field]), 0);
-}
-function formatCachePercent(ratio) {
-  return ratio === null ? EMPTY_CELL : `${(ratio * PERCENT).toFixed(1)}%`;
-}
 function unmeasuredTokens(reason) {
   return { total: null, byRole: null, byModel: null, unmeasuredReason: reason };
-}
-function cacheRatio({ input, cacheRead, cacheCreation }) {
-  const denominator = input + cacheRead + cacheCreation;
-  return denominator === 0 ? null : Math.round(cacheRead / denominator * CACHE_RATIO_FACTOR) / CACHE_RATIO_FACTOR;
-}
-function bucketOf(events) {
-  const sums = Object.fromEntries(TOKEN_FIELDS.map((field) => [field, events.reduce((sum, event) => sum + numberOrZero(event[field]), 0)]));
-  return { ...sums, cacheRatio: cacheRatio(sums) };
-}
-function groupsBy(events, labelOf) {
-  const groups = /* @__PURE__ */ new Map();
-  for (const event of events) {
-    const label = labelOf(event);
-    groups.set(label, [...groups.get(label) ?? [], event]);
-  }
-  return groups;
-}
-function bucketsBy(events, labelOf) {
-  return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, bucketOf(group)]));
-}
-function milestoneTime(line) {
-  const match = MILESTONE_LINE.exec(line.trim());
-  const time = match === null ? Number.NaN : Date.parse(match[1]);
-  return Number.isFinite(time) ? time : null;
-}
-function firstMilestoneOf(metricsText) {
-  const times = (metricsText ?? "").split("\n").map(milestoneTime).filter((time) => time !== null);
-  return times.length === 0 ? null : Math.min(...times);
 }
 function isBeforeFirstMilestone(event, firstMilestone) {
   return firstMilestone !== null && Date.parse(event.timestamp) < firstMilestone;
 }
-function parseMilestoneLine(line) {
-  const match = PHASE_MILESTONE_LINE.exec(line.trim());
-  const time = match === null ? Number.NaN : Date.parse(match[3]);
-  if (!Number.isFinite(time)) return null;
-  const [, phase, edge, at] = match;
-  return { phase, edge, at, time };
-}
-function timeOf(event) {
-  return Date.parse(event.timestamp);
-}
-function chronological(events) {
-  return [...events].sort((left, right) => {
-    const [leftTime, rightTime] = [timeOf(left), timeOf(right)];
-    if (leftTime < rightTime) return -1;
-    return leftTime > rightTime ? 1 : 0;
-  });
-}
-function agentKey(session, agentId) {
-  return JSON.stringify([session, agentId]);
-}
-function agentTypesOf(records) {
-  return new Map(
-    records.filter((record) => record.event === AGENT_EVENT).map((record) => [agentKey(record.session, record.agentId), record.agentType])
+function eventsOfSessions(events, sessions, firstMilestone) {
+  return events.filter(
+    (event) => event !== null && typeof event === "object" && sessions.has(event.sessionId) && !isBeforeFirstMilestone(event, firstMilestone)
   );
 }
-function hasAgentId(event) {
-  return typeof event.agentId === "string" && event.agentId !== "";
-}
-function isAuxiliaryQuery(event) {
-  return event.querySource === AUXILIARY_QUERY_SOURCE;
-}
-function roleOf(event, agentTypes) {
-  if (isAuxiliaryQuery(event)) return AUXILIARY_ROLE;
-  if (!hasAgentId(event)) return ORCHESTRATOR_ROLE;
-  return agentTypes.get(agentKey(event.sessionId, event.agentId)) ?? UNKNOWN_LABEL;
-}
-function modelOf(event) {
-  return typeof event.model === "string" && event.model !== "" ? event.model : UNKNOWN_LABEL;
-}
-function modelAliasOf(model) {
-  return MODEL_ALIASES.find((alias) => String(model).includes(alias)) ?? UNKNOWN_LABEL;
-}
-function agentsOf(events, agentTypes) {
-  const agents = events.filter((event) => hasAgentId(event) && roleOf(event, agentTypes) !== AUXILIARY_ROLE);
-  return new Set(agents.map((event) => agentKey(event.sessionId, event.agentId))).size;
+function collectRunEvents({ events, sessionLog, metricsText, codex }) {
+  if (codex === true) return { unmeasuredReason: NOT_MEASURED_CODEX };
+  if (!Array.isArray(events)) return { unmeasuredReason: NOT_MEASURED_NO_RECEIVER };
+  const records = parseJsonLines(sessionLog ?? "");
+  const sessions = new Set(records.filter((record) => record.event === SESSION_EVENT).map((record) => record.session));
+  if (sessions.size === 0) return { unmeasuredReason: NOT_MEASURED_NO_SESSIONS };
+  const runEvents = eventsOfSessions(events, sessions, firstMilestoneOf(metricsText));
+  if (runEvents.length === 0) return { unmeasuredReason: NOT_MEASURED_TELEMETRY_OFF };
+  return { unmeasuredReason: null, runEvents, agentTypes: agentTypesOf(records) };
 }
 function roleBucketsOf(events, agentTypes) {
   return Object.fromEntries(
@@ -7989,131 +8500,17 @@ function roleBucketsOf(events, agentTypes) {
     ])
   );
 }
-function roleModelGroupsOf(runEvents, agentTypes) {
-  const groups = /* @__PURE__ */ new Map();
-  for (const event of chronological(runEvents)) {
-    const role = roleOf(event, agentTypes);
-    const model = modelAliasOf(modelOf(event));
-    const key = JSON.stringify([role, model]);
-    const group = groups.get(key) ?? { role, model, events: [] };
-    group.events.push(event);
-    groups.set(key, group);
-  }
-  return [...groups.values()];
-}
-function collectRunEvents({ events, sessionLog, metricsText, codex }) {
-  if (codex === true) return { unmeasuredReason: NOT_MEASURED_CODEX };
-  if (!Array.isArray(events)) return { unmeasuredReason: NOT_MEASURED_NO_RECEIVER };
-  const records = parseJsonLines(sessionLog ?? "");
-  const sessions = new Set(records.filter((record) => record.event === SESSION_EVENT).map((record) => record.session));
-  if (sessions.size === 0) return { unmeasuredReason: NOT_MEASURED_NO_SESSIONS };
-  const firstMilestone = firstMilestoneOf(metricsText);
-  const runEvents = events.filter(
-    (event) => event !== null && typeof event === "object" && sessions.has(event.sessionId) && !isBeforeFirstMilestone(event, firstMilestone)
-  );
-  if (runEvents.length === 0) return { unmeasuredReason: NOT_MEASURED_TELEMETRY_OFF };
-  return { unmeasuredReason: null, runEvents, agentTypes: agentTypesOf(records) };
-}
-function summarizeCollectedRun({ unmeasuredReason, runEvents, agentTypes }) {
-  if (unmeasuredReason !== null) return unmeasuredTokens(unmeasuredReason);
+function summarizeCollectedRun(run) {
+  if (run.unmeasuredReason !== null) return unmeasuredTokens(run.unmeasuredReason);
   return {
-    total: bucketOf(runEvents),
-    byRole: roleBucketsOf(runEvents, agentTypes),
-    byModel: bucketsBy(runEvents, modelOf),
+    total: bucketOf(run.runEvents),
+    byRole: roleBucketsOf(run.runEvents, run.agentTypes),
+    byModel: bucketsBy(run.runEvents, modelOf),
     unmeasuredReason: null
   };
 }
-function priceOf(model, prices) {
-  const [prefix] = Object.keys(prices?.models ?? {}).filter((candidate) => model.startsWith(candidate)).sort((left, right) => right.length - left.length);
-  if (prefix === void 0) return null;
-  const price = prices.models[prefix];
-  return hasEveryRate(price) ? price : null;
-}
-function hasEveryRate(rates) {
-  return Object.values(COST_PRICE_FIELDS).every((field) => Number.isFinite(rates?.[field]));
-}
-function isLongContextTier(tier) {
-  return hasEveryRate(tier) && Number.isFinite(tier.threshold);
-}
-function requestRates(event, price) {
-  const tier = price.longContext;
-  return isLongContextTier(tier) && contextSize(event) > tier.threshold ? tier : price;
-}
-function requestsCost(events, price) {
-  return events.reduce((sum, event) => sum + bucketCost(event, requestRates(event, price)), 0);
-}
-function bucketCost(bucket, price) {
-  return Object.entries(COST_PRICE_FIELDS).reduce(
-    (sum, [tokenField, priceField]) => sum + numberOrZero(bucket[tokenField]) * price[priceField] / TOKENS_PER_PRICE_UNIT,
-    0
-  );
-}
-function formatDollars(dollars) {
-  return dollars === null ? EMPTY_CELL : `$${dollars.toFixed(2)}`;
-}
-function pricedModelsOf(events, prices) {
-  return [...groupsBy(events, modelOf)].map(([model, modelEvents]) => ({ events: modelEvents, price: priceOf(model, prices) }));
-}
-function dollarsOf(pricedModels) {
-  return pricedModels.reduce((sum, { events, price }) => sum + requestsCost(events, price), 0);
-}
-function isPriced({ price }) {
-  return price !== null;
-}
-function rowCost(events, prices) {
-  const models = pricedModelsOf(events, prices);
-  return models.every(isPriced) ? dollarsOf(models) : null;
-}
-function totalCost(events, prices) {
-  const models = pricedModelsOf(events, prices);
-  const priced = models.filter(isPriced);
-  return { dollars: priced.length === 0 ? null : dollarsOf(priced), partial: priced.length < models.length };
-}
-function rowCostsBy(events, labelOf, prices) {
-  return Object.fromEntries([...groupsBy(events, labelOf)].map(([label, group]) => [label, rowCost(group, prices)]));
-}
-function costsOfRun(run, prices) {
-  if (run.unmeasuredReason !== null) return null;
-  const { runEvents, agentTypes } = run;
-  return {
-    byRole: rowCostsBy(runEvents, (event) => roleOf(event, agentTypes), prices),
-    byRoleModel: roleModelGroupsOf(runEvents, agentTypes).map(({ events }) => rowCost(events, prices)),
-    total: totalCost(runEvents, prices)
-  };
-}
-function costCell(dollars) {
-  return dollars === null || dollars === void 0 ? NO_PRICE : formatDollars(dollars);
-}
-function totalCostCell(total) {
-  if (total === null || total === void 0 || total.dollars === null) return NO_PRICE;
-  return total.partial ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
-}
-function tokenRow(label, bucket, cost) {
-  const cells = [
-    label,
-    Number.isFinite(bucket.agents) ? String(bucket.agents) : EMPTY_CELL,
-    ...TOKEN_FIELDS.map((field) => String(bucket[field])),
-    formatCachePercent(bucket.cacheRatio),
-    String(bucketTotal(bucket)),
-    cost
-  ];
-  return `| ${cells.join(" | ")} |`;
-}
-function captionedTable({ caption, label }, rows) {
-  const header = `| ${[label, ...TOKEN_TABLE_COLUMNS].join(" | ")} |`;
-  return `${caption}${BLANK_LINE_BREAK}${[header, TOKEN_TABLE_HEADER_RULE, ...rows].join("\n")}`;
-}
-function renderTokensTable(tokens, costs = null) {
-  if (!isTokenBucket(tokens?.total)) return `Tokens: no medido (${tokens?.unmeasuredReason ?? NOT_MEASURED_TELEMETRY_OFF})
-`;
-  const totalRow = tokenRow(TOTAL_LABEL, tokens.total, totalCostCell(costs?.total));
-  const roleRows = Object.entries(tokens.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket, costCell(costs?.byRole?.[role])));
-  return `${captionedTable(ROLE_TABLE, [...roleRows, totalRow])}
-`;
-}
 
-// scripts/run-metrics-block.mjs
-var SCHEMA_VERSION = 5;
+// scripts/run-metrics/metrics-file.ts
 var IDENTITY_KEYS = ["issue", "change", "lane", "size", "context", "harnessVersion"];
 var ENVIRONMENTS_KEY = "environments";
 var COUNT_KEYS = ["fixRounds", "verificationFailures"];
@@ -8128,6 +8525,108 @@ var ENVIRONMENT_SEPARATOR = /[\s,]+/;
 var ROUND_EDGE_LINE = /^round (\d+) (\S+) (start|end) (\S+)$/;
 var ROUND_FINDINGS_LINE = /^round (\d+) findings critical=(\d+) warning=(\d+) confirmed=(\d+) refuted=(\d+)$/;
 var ROUND_LENS_LINE = /^round (\d+) lens (\S+) critical=(\d+) warning=(\d+)$/;
+var METRICS_LINE_READERS = [readMilestoneLine, readRoundLine, readKeyValueLine];
+function emptyMetrics() {
+  return {
+    ...Object.fromEntries(IDENTITY_KEYS.map((key) => [key, null])),
+    environments: null,
+    verdict: null,
+    endReason: null,
+    phases: Object.fromEntries(PHASES.map((phase) => [phase, { start: null, end: null }])),
+    counts: Object.fromEntries([...COUNT_KEYS, ...DERIVED_COUNT_KEYS].map((key) => [key, 0])),
+    rounds: /* @__PURE__ */ new Map()
+  };
+}
+function readMilestoneLine(metrics, line) {
+  const milestone = parseMilestoneLine(line);
+  if (milestone === null) return false;
+  const { phase, edge, at } = milestone;
+  const span = metrics.phases[phase];
+  if (span === void 0) return false;
+  if (edge !== MILESTONE_START) span.end = at;
+  else if (span.start === null) span.start = at;
+  return true;
+}
+function roundEntry(metrics, number) {
+  const n = Number(number);
+  const known = metrics.rounds.get(n);
+  if (known !== void 0) return known;
+  const round = { n, kind: null, start: null, end: null, critical: 0, warning: 0, confirmedCritical: 0, refuted: 0, byLens: {} };
+  metrics.rounds.set(n, round);
+  return round;
+}
+function readFindingsLine(metrics, line) {
+  const findings = ROUND_FINDINGS_LINE.exec(line);
+  if (findings === null) return false;
+  const [, number, critical, warning, confirmed, refuted] = findings;
+  Object.assign(roundEntry(metrics, number), {
+    critical: Number(critical),
+    warning: Number(warning),
+    confirmedCritical: Number(confirmed),
+    refuted: Number(refuted)
+  });
+  return true;
+}
+function readLensLine(metrics, line) {
+  const lens = ROUND_LENS_LINE.exec(line);
+  if (lens === null) return false;
+  const [, number, name, critical, warning] = lens;
+  roundEntry(metrics, number).byLens[name] = { critical: Number(critical), warning: Number(warning) };
+  return true;
+}
+function readEdgeLine(metrics, line) {
+  const edge = ROUND_EDGE_LINE.exec(line);
+  if (edge === null) return false;
+  const [, number, kind, side, at] = edge;
+  const round = roundEntry(metrics, number);
+  round.kind = kind;
+  if (side !== MILESTONE_START) round.end = at;
+  else if (round.start === null) round.start = at;
+  return true;
+}
+function readRoundLine(metrics, line) {
+  return readFindingsLine(metrics, line) || readLensLine(metrics, line) || readEdgeLine(metrics, line);
+}
+function isIdentityKey(key) {
+  return IDENTITY_KEYS.includes(key);
+}
+function environmentsOf(value) {
+  return value.split(ENVIRONMENT_SEPARATOR).filter((environment) => environment !== "");
+}
+function readKeyValueLine(metrics, line) {
+  const match = KEY_VALUE_LINE.exec(line);
+  if (match === null) return false;
+  const [, key, value] = match;
+  if (COUNT_KEYS.includes(key) && INTEGER_TEXT.test(value)) metrics.counts[key] = Number(value);
+  else if (key === VERDICT_KEY) metrics.verdict = value;
+  else if (key === END_REASON_KEY) metrics.endReason = value;
+  else if (key === ENVIRONMENTS_KEY) metrics.environments = environmentsOf(value);
+  else if (isIdentityKey(key)) metrics[key] = value;
+  return true;
+}
+function registeredEntries(text) {
+  const lines = (text ?? "").split("\n").map((line) => line.trim());
+  const closed = new Set(lines.map((line) => CLOSE_LINE.exec(line)?.[1]).filter(Boolean));
+  return lines.map((line) => ENTRY_LINE.exec(line)).filter((match) => match !== null).map((match) => {
+    const [, kind, id] = match;
+    return { kind, id, closed: closed.has(id) };
+  });
+}
+function parseMetricsFile(text) {
+  const metrics = emptyMetrics();
+  const lines = (text ?? "").split("\n").map((line) => line.trim());
+  for (const line of lines) METRICS_LINE_READERS.some((read) => read(metrics, line));
+  const entries = registeredEntries(text);
+  const rounds = [...metrics.rounds.values()];
+  metrics.counts.reviewRounds = rounds.filter((round) => round.end !== null).length;
+  metrics.counts.decisions = entries.filter(({ kind }) => kind === "decision").length;
+  metrics.counts.doubts = entries.filter(({ kind, closed }) => kind === "doubt" && !closed).length;
+  metrics.counts.followUps = entries.filter(({ kind, closed }) => kind === "followup" && !closed).length;
+  return { ...metrics, rounds: rounds.sort((left, right) => left.n - right.n) };
+}
+
+// scripts/run-metrics-block.ts
+var SCHEMA_VERSION = 5;
 var IDLE_GAP_MS = 10 * MINUTE_MS;
 var COMMENT_CLOSE_CHARACTER = ">";
 var ESCAPED_COMMENT_CLOSE_CHARACTER = "\\u003e";
@@ -8147,96 +8646,16 @@ var NULL_FIELD_REASONS = {
   verdict: "sin veredicto",
   endReason: NOT_RECORDED_REASON
 };
-var METRICS_LINE_READERS = [readMilestoneLine, readRoundLine, readKeyValueLine];
-function emptyMetrics() {
-  return {
-    ...Object.fromEntries(IDENTITY_KEYS.map((key) => [key, null])),
-    environments: null,
-    verdict: null,
-    endReason: null,
-    phases: Object.fromEntries(PHASES.map((phase) => [phase, { start: null, end: null }])),
-    counts: Object.fromEntries([...COUNT_KEYS, ...DERIVED_COUNT_KEYS].map((key) => [key, 0])),
-    rounds: /* @__PURE__ */ new Map()
-  };
-}
-function readMilestoneLine(metrics, line) {
-  const milestone = parseMilestoneLine(line);
-  if (milestone === null) return false;
-  const { phase, edge, at } = milestone;
-  const span = metrics.phases[phase];
-  if (edge !== MILESTONE_START) span.end = at;
-  else if (span.start === null) span.start = at;
-  return true;
-}
-function roundEntry(metrics, number) {
-  const n = Number(number);
-  if (!metrics.rounds.has(n)) {
-    metrics.rounds.set(n, { n, kind: null, start: null, end: null, critical: 0, warning: 0, confirmedCritical: 0, refuted: 0, byLens: {} });
-  }
-  return metrics.rounds.get(n);
-}
-function readRoundLine(metrics, line) {
-  const findings = ROUND_FINDINGS_LINE.exec(line);
-  if (findings !== null) {
-    const [, number2, critical, warning, confirmed, refuted] = findings;
-    Object.assign(roundEntry(metrics, number2), {
-      critical: Number(critical),
-      warning: Number(warning),
-      confirmedCritical: Number(confirmed),
-      refuted: Number(refuted)
-    });
-    return true;
-  }
-  const lens = ROUND_LENS_LINE.exec(line);
-  if (lens !== null) {
-    const [, number2, name, critical, warning] = lens;
-    roundEntry(metrics, number2).byLens[name] = { critical: Number(critical), warning: Number(warning) };
-    return true;
-  }
-  const edge = ROUND_EDGE_LINE.exec(line);
-  if (edge === null) return false;
-  const [, number, kind, side, at] = edge;
-  const round = roundEntry(metrics, number);
-  round.kind = kind;
-  if (side !== MILESTONE_START) round.end = at;
-  else if (round.start === null) round.start = at;
-  return true;
-}
-function readKeyValueLine(metrics, line) {
-  const match = KEY_VALUE_LINE.exec(line);
-  if (match === null) return false;
-  const [, key, value] = match;
-  if (COUNT_KEYS.includes(key) && INTEGER_TEXT.test(value)) metrics.counts[key] = Number(value);
-  else if (key === VERDICT_KEY) metrics.verdict = value;
-  else if (key === END_REASON_KEY) metrics.endReason = value;
-  else if (key === ENVIRONMENTS_KEY) metrics.environments = value.split(ENVIRONMENT_SEPARATOR).filter((environment) => environment !== "");
-  else if (IDENTITY_KEYS.includes(key)) metrics[key] = value;
-  return true;
-}
-function registeredEntries(text) {
-  const lines = (text ?? "").split("\n").map((line) => line.trim());
-  const closed = new Set(lines.map((line) => CLOSE_LINE.exec(line)?.[1]).filter(Boolean));
-  return lines.map((line) => ENTRY_LINE.exec(line)).filter((match) => match !== null).map(([, kind, id]) => ({ kind, id, closed: closed.has(id) }));
-}
-function parseMetricsFile(text) {
-  const metrics = emptyMetrics();
-  const lines = (text ?? "").split("\n").map((line) => line.trim());
-  for (const line of lines) METRICS_LINE_READERS.some((read) => read(metrics, line));
-  const entries = registeredEntries(text);
-  metrics.counts.reviewRounds = [...metrics.rounds.values()].filter((round) => round.end !== null).length;
-  metrics.counts.decisions = entries.filter(({ kind }) => kind === "decision").length;
-  metrics.counts.doubts = entries.filter(({ kind, closed }) => kind === "doubt" && !closed).length;
-  metrics.counts.followUps = entries.filter(({ kind, closed }) => kind === "followup" && !closed).length;
-  return { ...metrics, rounds: [...metrics.rounds.values()].sort((left, right) => left.n - right.n) };
-}
 function unmeasuredAgentContext(agentId, threshold, reason) {
   return { agentId, requests: 0, lastContext: null, peakContext: null, threshold, overThreshold: null, reason };
 }
 function agentContextUsage({ events, agentId, threshold }) {
   if (events === null) return unmeasuredAgentContext(agentId, threshold, UNREADABLE_EVENTS_LOG_REASON);
-  const requests = chronological(events.filter((event) => event?.agentId === agentId && !isAuxiliaryQuery(event)));
-  if (requests.length === 0) return unmeasuredAgentContext(agentId, threshold, NO_AGENT_REQUEST_REASON);
-  const lastContext = contextSize(requests.at(-1));
+  const ofAgent = events.filter((event) => event?.agentId === agentId && !isAuxiliaryQuery(event));
+  const requests = chronological(ofAgent);
+  const last = requests.at(-1);
+  if (last === void 0) return unmeasuredAgentContext(agentId, threshold, NO_AGENT_REQUEST_REASON);
+  const lastContext = contextSize(last);
   return {
     agentId,
     requests: requests.length,
@@ -8247,8 +8666,8 @@ function agentContextUsage({ events, agentId, threshold }) {
   };
 }
 function idleMinutesOf(span, runEvents) {
-  const start = Date.parse(span.start);
-  const end = Date.parse(span.end);
+  const start = Date.parse(span.start ?? "");
+  const end = Date.parse(span.end ?? "");
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
   const times = runEvents.map(timeOf).filter((time) => time >= start && time < end).sort((left, right) => left - right);
   const edges = [start, ...times, end];
@@ -8260,10 +8679,10 @@ function idleMinutesOf(span, runEvents) {
 }
 function phasesWithIdle(phases, run) {
   return Object.fromEntries(
-    PHASES.map((phase) => [
-      phase,
-      { ...phases[phase], idleMinutes: run.unmeasuredReason === null ? idleMinutesOf(phases[phase], run.runEvents) : null }
-    ])
+    PHASES.map((phase) => {
+      const span = phases[phase];
+      return [phase, { ...span, idleMinutes: run.unmeasuredReason === null ? idleMinutesOf(span, run.runEvents) : null }];
+    })
   );
 }
 function roleModelRowOf({ role, model, events }, agentTypes) {
@@ -8323,7 +8742,46 @@ function renderRunMetricsComment(block) {
   return `<!-- run-metrics ${JSON.stringify(block).replaceAll(COMMENT_CLOSE_CHARACTER, ESCAPED_COMMENT_CLOSE_CHARACTER)} -->`;
 }
 
-// scripts/run-metrics-section.mjs
+// scripts/run-metrics/tokens-table.ts
+var TOKEN_TABLE_COLUMNS = ["agentes", "entrada", "salida", "lectura cach\xE9", "escritura cach\xE9", "% cach\xE9", "total", "coste"];
+var TOKEN_TABLE_HEADER_RULE = "|---|---|---|---|---|---|---|---|---|";
+var ROLE_TABLE = { caption: "**Tokens por rol**", label: "rol" };
+var TOTAL_LABEL = "total";
+var NO_PRICE = "sin precio";
+var PARTIAL_COST_SUFFIX = " (parcial)";
+var BLANK_LINE_BREAK = "\n\n";
+function costCell(dollars) {
+  return dollars === null || dollars === void 0 ? NO_PRICE : formatDollars(dollars);
+}
+function totalCostCell(total) {
+  if (total === null || total === void 0 || total.dollars === null) return NO_PRICE;
+  return total.partial ? `${formatDollars(total.dollars)}${PARTIAL_COST_SUFFIX}` : formatDollars(total.dollars);
+}
+function tokenRow(label, bucket, cost) {
+  const cells = [
+    label,
+    Number.isFinite(bucket.agents) ? String(bucket.agents) : EMPTY_CELL,
+    ...TOKEN_FIELDS.map((field) => String(bucket[field])),
+    formatCachePercent(bucket.cacheRatio),
+    String(bucketTotal(bucket)),
+    cost
+  ];
+  return `| ${cells.join(" | ")} |`;
+}
+function captionedTable({ caption, label }, rows) {
+  const header = `| ${[label, ...TOKEN_TABLE_COLUMNS].join(" | ")} |`;
+  return `${caption}${BLANK_LINE_BREAK}${[header, TOKEN_TABLE_HEADER_RULE, ...rows].join("\n")}`;
+}
+function renderTokensTable(tokens, costs = null) {
+  if (!isTokenBucket(tokens?.total)) return `Tokens: no medido (${tokens?.unmeasuredReason ?? NOT_MEASURED_TELEMETRY_OFF})
+`;
+  const totalRow = tokenRow(TOTAL_LABEL, tokens?.total, totalCostCell(costs?.total));
+  const roleRows = Object.entries(tokens?.byRole ?? {}).map(([role, bucket]) => tokenRow(role, bucket, costCell(costs?.byRole?.[role])));
+  return `${captionedTable(ROLE_TABLE, [...roleRows, totalRow])}
+`;
+}
+
+// scripts/run-metrics-section.ts
 var SECTION_HEADING = "## M\xE9tricas";
 var BLOCK_SEPARATOR = "\n\n";
 var TRAILING_NEWLINE = /\n$/;
@@ -8444,294 +8902,19 @@ function renderMetricsSection(block, costs = null) {
 `;
 }
 
-// scripts/run-metrics.mjs
-var SCHEMA_VERSIONS = [1, 2, 3, 4, 5];
-var TOKENS_SCHEMA_VERSIONS = [3, 4, 5];
+// scripts/run-metrics/block-commands.ts
 var MISSING_METRICS_REASON = "sin fichero de m\xE9tricas";
 var EMPTY_METRICS_REASON = "fichero de m\xE9tricas vac\xEDo";
-var TWO_DECIMALS_FACTOR = 100;
-var DEFAULT_PRICES_FILE = join2(dirname(fileURLToPath(import.meta.url)), "model-prices.json");
-var REPORTED_WORKFLOWS = [{ label: "CI", nameKey: "ci.names.tests" }];
-var BLOCK_COMMAND = "block";
-var SECTION_COMMAND = "section";
-var ENTRIES_COMMAND = "entries";
-var ENTRIES_OPERANDS = 2;
-var PRICES_FLAG = "--prices";
-var UNKNOWN_SIZE = "unknown";
-var RUN_METRICS_COMMENT = /<!-- run-metrics (.*) -->/g;
-var P90_NUMERATOR = 9;
-var P90_DENOMINATOR = 10;
-var JSON_FLAG = "--json";
-var EXIT_OK = 0;
-var EXIT_FAILURE = 1;
-var EXIT_USAGE = 2;
-var TOKENS_COMMAND = "tokens";
-var DIFF_COMMAND = "diff";
-var CODEX_FLAG = "--codex";
-var TABLE_FLAG = "--table";
-var BASE_FLAG = "--base";
-var WORKTREE_FLAG = "--worktree";
 var TOKENS_FLAGS = [CODEX_FLAG, TABLE_FLAG];
-var FLAG_PREFIX = "--";
 var TOKENS_OPERANDS = 2;
 var BLOCK_OPERANDS = 2;
-var CONTEXT_COMMAND = "context";
-var CONTEXT_OPERANDS = 2;
-var THRESHOLD_FLAG = "--threshold";
-var DEFAULT_CONTEXT_THRESHOLD = 35e4;
-var INTEGER_ARGUMENT = /^\d+$/;
-var USAGE = [
-  "usage: node .agent-factory/bin/run-metrics.mjs [--json] [--prices <file>]",
-  "       node .agent-factory/bin/run-metrics.mjs tokens <events log> <metrics file> [--codex] [--table]",
-  "       node .agent-factory/bin/run-metrics.mjs block <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
-  "       node .agent-factory/bin/run-metrics.mjs section <events log> <metrics file> [--codex] [--base <ref> | --worktree]",
-  "       node .agent-factory/bin/run-metrics.mjs entries <metrics file> <doubts|decisions|follow-ups>",
-  "       node .agent-factory/bin/run-metrics.mjs diff --base <ref> | --worktree",
-  "       node .agent-factory/bin/run-metrics.mjs context <events log> <agent id> [--threshold <n>]"
-].join("\n");
-var PULLS_PER_PAGE = 100;
-var FIRST_PAGE = 1;
-var PULLS_ENDPOINT = `repos/{owner}/{repo}/pulls?state=all&per_page=${PULLS_PER_PAGE}`;
-var PULL_FIELDS = ".[] | {number, body, head: .head.ref}";
-var WORKFLOW_RUNS_ENDPOINT = "repos/{owner}/{repo}/actions/runs";
-var WORKFLOW_RUN_FIELDS = ".workflow_runs[] | {id, name, createdAt: .created_at, updatedAt: .updated_at}";
-var FIRST_JOB_START_FIELDS = "{startedAt: ([.jobs[].started_at | select(. != null)] | min)}";
-var RunMetricsError = class extends Error {
-};
-function parseRunMetrics(body) {
-  const match = typeof body === "string" ? [...body.matchAll(RUN_METRICS_COMMENT)].at(-1) ?? null : null;
-  if (match === null) return null;
-  const run = parseJson(match[1]);
-  if (!SCHEMA_VERSIONS.includes(run?.v)) {
-    throw new RunMetricsError(`unknown run-metrics schema version ${JSON.stringify(run?.v)}`);
-  }
-  return run;
+function sessionLogBeside(metricsFile) {
+  return readOptionalText(join2(dirname(metricsFile), USAGE_LOG_NAME));
 }
-function parseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new RunMetricsError(`run-metrics JSON does not parse: ${error.message}`);
-  }
+function defaultPrices(pricesFile) {
+  return readPriceTable(pricesFile).prices;
 }
-function aggregate(runs) {
-  return {
-    total: summarize(runs),
-    byLane: summarizeBy(runs, (run) => run.lane),
-    bySize: summarizeBy(runs, (run) => run.size ?? UNKNOWN_SIZE)
-  };
-}
-function groupBy(runs, keyOf) {
-  const groups = /* @__PURE__ */ new Map();
-  for (const run of runs) {
-    const key = keyOf(run);
-    groups.set(key, [...groups.get(key) ?? [], run]);
-  }
-  return groups;
-}
-function summarizeBy(runs, keyOf) {
-  return Object.fromEntries([...groupBy(runs, keyOf)].map(([key, group]) => [key, summarize(group)]));
-}
-function summarize(runs) {
-  return {
-    runs: runs.length,
-    tokens: tokenStats(runs.filter((run) => TOKENS_SCHEMA_VERSIONS.includes(run.v)))
-  };
-}
-function changedLines(run) {
-  return numberOrZero(run.diff?.added) + numberOrZero(run.diff?.removed);
-}
-function tokenStats(tokenRuns) {
-  const measured = tokenRuns.filter((run) => isTokenBucket(run.tokens?.total));
-  const { median: middle, p90 } = medianAndP90(measured.map((run) => bucketTotal(run.tokens.total)));
-  return {
-    measured: measured.length,
-    unmeasured: tokenRuns.length - measured.length,
-    total: { median: middle, p90 },
-    cacheRatio: { median: medianOrNull(measured.map((run) => run.tokens.total.cacheRatio).filter(Number.isFinite)) },
-    perChangedLine: {
-      median: medianOrNull(measured.filter((run) => changedLines(run) > 0).map((run) => bucketTotal(run.tokens.total) / changedLines(run)))
-    }
-  };
-}
-function medianOrNull(values) {
-  return values.length === 0 ? null : median(sortedAscending(values));
-}
-function estimateCost(tokens, prices) {
-  if (!isTokenBucket(tokens?.total) || !isTokenBucket(tokens?.byModel)) return null;
-  const priced = Object.entries(tokens.byModel).map(([model, bucket]) => ({ bucket, price: priceOf(model, prices) }));
-  if (priced.some(({ price }) => price === null)) return null;
-  const dollars = priced.reduce((sum, { bucket, price }) => sum + bucketCost(bucket, price), 0);
-  return Math.round(dollars * TWO_DECIMALS_FACTOR) / TWO_DECIMALS_FACTOR;
-}
-function medianAndP90(values) {
-  if (values.length === 0) return { median: null, p90: null };
-  const sorted = sortedAscending(values);
-  return { median: median(sorted), p90: nearestRankP90(sorted) };
-}
-function sortedAscending(values) {
-  return [...values].sort((left, right) => left - right);
-}
-function median(sorted) {
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-}
-function nearestRankP90(sorted) {
-  return sorted[Math.ceil(P90_NUMERATOR * sorted.length / P90_DENOMINATOR) - 1];
-}
-function ghJsonLines(endpoint, jqFilter) {
-  const output = execFileSync3("gh", ["api", endpoint, "--jq", jqFilter], {
-    encoding: "utf8",
-    maxBuffer: COMMAND_MAX_BUFFER,
-    stdio: ["ignore", "pipe", "pipe"]
-  });
-  return output.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line));
-}
-function fetchPullRequestPage(page) {
-  return ghJsonLines(`${PULLS_ENDPOINT}&page=${page}`, PULL_FIELDS);
-}
-function reportedWorkflows() {
-  const binding = loadRepositoryBinding();
-  return REPORTED_WORKFLOWS.map(({ label, nameKey }) => ({ label, name: resolveProjectKey(binding, nameKey) }));
-}
-function firstJobStartOf(runId) {
-  const [jobStart] = ghJsonLines(`${WORKFLOW_RUNS_ENDPOINT}/${runId}/jobs?per_page=${PULLS_PER_PAGE}`, FIRST_JOB_START_FIELDS);
-  return typeof jobStart?.startedAt === "string" ? jobStart.startedAt : null;
-}
-function fetchWorkflowRunsFromGitHub({ head }) {
-  if (typeof head !== "string" || head === "") return [];
-  const names = reportedWorkflows().map(({ name }) => name);
-  return ghJsonLines(`${WORKFLOW_RUNS_ENDPOINT}?branch=${encodeURIComponent(head)}&per_page=${PULLS_PER_PAGE}`, WORKFLOW_RUN_FIELDS).filter((run) => names.includes(run.name)).map(({ id, name, createdAt, updatedAt }) => ({ name, createdAt, firstJobStartedAt: firstJobStartOf(id), updatedAt }));
-}
-function fetchPullRequestsFromGitHub() {
-  const pullRequests = [];
-  for (let page = FIRST_PAGE; ; page++) {
-    const rows = fetchPullRequestPage(page);
-    pullRequests.push(...rows);
-    if (rows.length < PULLS_PER_PAGE) return pullRequests;
-  }
-}
-function collectRuns(pullRequests, stderr) {
-  const measured = [];
-  for (const pullRequest of pullRequests) {
-    try {
-      const run = parseRunMetrics(pullRequest.body);
-      if (run) measured.push({ pullRequest, run });
-    } catch (error) {
-      if (!(error instanceof RunMetricsError)) throw error;
-      stderr.write(`run-metrics: skipped PR #${pullRequest.number}: ${error.message}
-`);
-    }
-  }
-  return measured;
-}
-function errorDetail(error) {
-  return error?.stderr ? String(error.stderr).trim() : String(error?.message ?? error);
-}
-function collectWorkflowRuns(measured, fetchWorkflowRuns, stderr) {
-  return measured.flatMap(({ pullRequest }) => {
-    try {
-      const runs = fetchWorkflowRuns(pullRequest);
-      return Array.isArray(runs) ? runs : [];
-    } catch (error) {
-      stderr.write(`run-metrics: could not read the workflow runs of PR #${pullRequest.number}: ${errorDetail(error)}
-`);
-      return [];
-    }
-  });
-}
-function durationBetween(start, end) {
-  if (!start || !end) return null;
-  const duration = Date.parse(end) - Date.parse(start);
-  return Number.isFinite(duration) && duration >= 0 ? duration : null;
-}
-function formatDuration(milliseconds) {
-  return milliseconds === null ? EMPTY_CELL : `${(milliseconds / MINUTE_MS).toFixed(1)} min`;
-}
-function formatNumber(value) {
-  return value === null ? EMPTY_CELL : String(roundToOneDecimal(value));
-}
-function tokenAggregateTable(group) {
-  const { measured, unmeasured, total, cacheRatio: ratio, perChangedLine } = group.tokens;
-  const cells = [
-    measured,
-    unmeasured,
-    formatNumber(total.median),
-    formatNumber(total.p90),
-    formatCachePercent(ratio.median),
-    formatNumber(perChangedLine.median)
-  ];
-  return [
-    "| tokens measured | unmeasured | median tokens | p90 tokens | median % cach\xE9 | median tokens per changed line |",
-    "|---|---|---|---|---|---|",
-    `| ${cells.join(" | ")} |`
-  ].join("\n");
-}
-function groupTable(title, group) {
-  return `## ${title} \u2014 ${group.runs} runs
-${tokenAggregateTable(group)}`;
-}
-function totalTokensOf(run) {
-  return TOKENS_SCHEMA_VERSIONS.includes(run.v) && isTokenBucket(run.tokens?.total) ? bucketTotal(run.tokens.total) : null;
-}
-function costOf(run, prices) {
-  return TOKENS_SCHEMA_VERSIONS.includes(run.v) ? estimateCost(run.tokens, prices) : null;
-}
-function cellOrEmpty(value) {
-  return typeof value === "string" && value !== "" ? value : EMPTY_CELL;
-}
-function perRunTable(measured, prices) {
-  const rows = measured.map(({ pullRequest, run }) => {
-    const tokens = totalTokensOf(run);
-    const cells = [
-      `#${pullRequest.number}`,
-      cellOrEmpty(run.issue),
-      cellOrEmpty(run.lane),
-      cellOrEmpty(run.size),
-      cellOrEmpty(run.verdict),
-      tokens === null ? EMPTY_CELL : String(tokens),
-      formatDollars(costOf(run, prices))
-    ];
-    return `| ${cells.join(" | ")} |`;
-  });
-  return ["## runs", "| PR | issue | lane | size | verdict | tokens | estimated $ |", "|---|---|---|---|---|---|---|", ...rows].join("\n");
-}
-function presentValues(values) {
-  return values.filter((value) => value !== null);
-}
-function workflowTable(workflowRuns) {
-  const rows = reportedWorkflows().map(({ label, name }) => {
-    const ofWorkflow = workflowRuns.filter((run) => run?.name === name);
-    const queue = presentValues(ofWorkflow.map((run) => durationBetween(run.createdAt, run.firstJobStartedAt)));
-    const running = presentValues(ofWorkflow.map((run) => durationBetween(run.firstJobStartedAt, run.updatedAt)));
-    return `| ${label} | ${ofWorkflow.length} | ${formatDuration(medianOrNull(queue))} | ${formatDuration(medianOrNull(running))} |`;
-  });
-  return ["## workflow runs", "| workflow | runs | median queue | median run |", "|---|---|---|---|", ...rows].join("\n");
-}
-function formatTables(measured, { prices, workflowRuns }) {
-  const summary = aggregate(measured.map(({ run }) => run));
-  const sections = [
-    groupTable("total", summary.total),
-    ...Object.entries(summary.byLane).map(([lane, group]) => groupTable(`lane ${lane}`, group)),
-    ...Object.entries(summary.bySize).map(([size, group]) => groupTable(`size ${size}`, group)),
-    perRunTable(measured, prices),
-    workflowTable(workflowRuns)
-  ];
-  return `${sections.join("\n\n")}
-`;
-}
-function readOptionalText(file) {
-  try {
-    return readFileSync2(file, "utf8");
-  } catch {
-    return null;
-  }
-}
-function readEventsLog(file) {
-  const text = readOptionalText(file);
-  return text === null ? null : parseJsonLines(text);
-}
-function runTokens(args, { stdout, stderr }) {
+function runTokens(args, { stdout, stderr, pricesFile }) {
   const operands = args.filter((argument) => !TOKENS_FLAGS.includes(argument));
   if (operands.length !== TOKENS_OPERANDS) {
     stderr.write(`run-metrics: ${TOKENS_COMMAND} takes an events log and a metrics file
@@ -8742,24 +8925,19 @@ ${USAGE}
   const [log, metricsFile] = operands;
   const run = collectRunEvents({
     events: args.includes(CODEX_FLAG) ? null : readEventsLog(log),
-    sessionLog: readOptionalText(join2(dirname(metricsFile), USAGE_LOG_NAME)),
+    sessionLog: sessionLogBeside(metricsFile),
     metricsText: readOptionalText(metricsFile) ?? "",
     codex: args.includes(CODEX_FLAG)
   });
   const tokens = summarizeCollectedRun(run);
-  stdout.write(args.includes(TABLE_FLAG) ? renderTokensTable(tokens, costsOfRun(run, defaultPrices())) : `${JSON.stringify(tokens)}
+  stdout.write(args.includes(TABLE_FLAG) ? renderTokensTable(tokens, costsOfRun(run, defaultPrices(pricesFile))) : `${JSON.stringify(tokens)}
 `);
   return EXIT_OK;
 }
-function defaultPrices() {
-  return readPriceTable(DEFAULT_PRICES_FILE).prices;
-}
-function isFlagValue(value) {
-  return typeof value === "string" && !value.startsWith(FLAG_PREFIX);
-}
 function diffMeasurement(args) {
-  if (args.length === 1 && args[0] === WORKTREE_FLAG) return (cwd) => worktreeDiffSize({ cwd });
-  if (args.length === 2 && args[0] === BASE_FLAG && isFlagValue(args[1])) return (cwd) => branchDiffSize({ cwd, base: args[1] });
+  const [flag, base] = args;
+  if (args.length === 1 && flag === WORKTREE_FLAG) return (cwd) => worktreeDiffSize({ cwd });
+  if (args.length === 2 && flag === BASE_FLAG && isFlagValue(base)) return (cwd) => branchDiffSize({ cwd, base });
   return null;
 }
 function runDiff(args, { stdout, stderr }) {
@@ -8780,6 +8958,83 @@ ${USAGE}
     return EXIT_FAILURE;
   }
 }
+function readBlockArgument(args, index, parsed) {
+  const argument = args[index];
+  if (argument === CODEX_FLAG) parsed.codex = true;
+  else if (argument === WORKTREE_FLAG) parsed.diffArgs.push(argument);
+  else if (argument === BASE_FLAG) {
+    const base = args[index + 1];
+    if (!isFlagValue(base)) return null;
+    parsed.diffArgs.push(argument, base);
+    return index + 1;
+  } else if (argument.startsWith(FLAG_PREFIX)) return null;
+  else parsed.operands.push(argument);
+  return index;
+}
+function parseBlockArgs(args) {
+  const parsed = { operands: [], diffArgs: [], codex: false };
+  for (let index = 0; index < args.length; index++) {
+    const consumed = readBlockArgument(args, index, parsed);
+    if (consumed === null) return null;
+    index = consumed;
+  }
+  if (parsed.operands.length !== BLOCK_OPERANDS) return null;
+  if (parsed.diffArgs.length > 0 && diffMeasurement(parsed.diffArgs) === null) return null;
+  return parsed;
+}
+function measuredDiff(diffArgs) {
+  const measure = diffMeasurement(diffArgs);
+  if (measure === null) return { diff: null, diffError: null };
+  try {
+    return { diff: measure(process.cwd()), diffError: null };
+  } catch (error) {
+    return { diff: null, diffError: `error: ${errorDetail(error)}` };
+  }
+}
+function runInputsOf({ operands, codex }) {
+  const [log, metricsFile] = operands;
+  return {
+    metricsText: readOptionalText(metricsFile),
+    events: codex ? null : readEventsLog(log),
+    sessionLog: sessionLogBeside(metricsFile),
+    codex
+  };
+}
+function unavailableReasonOf(metricsText) {
+  if (metricsText === null) return MISSING_METRICS_REASON;
+  return metricsText.trim() === "" ? EMPTY_METRICS_REASON : null;
+}
+function runWithBlock(command, render) {
+  return (args, { stdout, stderr, pricesFile }) => {
+    const parsed = parseBlockArgs(args);
+    if (parsed === null) {
+      stderr.write(
+        `run-metrics: ${command} takes an events log, a metrics file and optionally ${CODEX_FLAG} and ${BASE_FLAG} <ref> or ${WORKTREE_FLAG}
+${USAGE}
+`
+      );
+      return EXIT_USAGE;
+    }
+    const inputs = runInputsOf(parsed);
+    stdout.write(render(buildRunMetricsBlock({ ...inputs, ...measuredDiff(parsed.diffArgs) }), inputs, pricesFile));
+    return EXIT_OK;
+  };
+}
+function renderSectionOfRun(block, inputs, pricesFile) {
+  const reason = unavailableReasonOf(inputs.metricsText);
+  if (reason !== null) return renderUnavailableSection(reason);
+  return renderMetricsSection(block, costsOfRun(collectRunEvents(inputs), defaultPrices(pricesFile)));
+}
+var runBlock = runWithBlock(BLOCK_COMMAND, (block) => `${renderRunMetricsComment(block)}
+`);
+var runSection = runWithBlock(SECTION_COMMAND, renderSectionOfRun);
+
+// scripts/run-metrics/entry-commands.ts
+import { dirname as dirname2, join as join3 } from "node:path";
+var ENTRIES_OPERANDS = 2;
+var CONTEXT_OPERANDS = 2;
+var DEFAULT_CONTEXT_THRESHOLD = 35e4;
+var INTEGER_ARGUMENT = /^\d+$/;
 function parseContextArgs(args) {
   const operands = [];
   let threshold = DEFAULT_CONTEXT_THRESHOLD;
@@ -8807,75 +9062,26 @@ ${USAGE}
 `);
   return EXIT_OK;
 }
-function parseBlockArgs(args) {
-  const operands = [];
-  const diffArgs = [];
-  let codex = false;
-  for (let index = 0; index < args.length; index++) {
-    const argument = args[index];
-    if (argument === CODEX_FLAG) codex = true;
-    else if (argument === WORKTREE_FLAG) diffArgs.push(argument);
-    else if (argument === BASE_FLAG) {
-      if (!isFlagValue(args[index + 1])) return null;
-      diffArgs.push(argument, args[++index]);
-    } else if (argument.startsWith(FLAG_PREFIX)) return null;
-    else operands.push(argument);
-  }
-  if (operands.length !== BLOCK_OPERANDS) return null;
-  if (diffArgs.length > 0 && diffMeasurement(diffArgs) === null) return null;
-  return { operands, diffArgs, codex };
-}
-function measuredDiff(diffArgs) {
-  if (diffArgs.length === 0) return { diff: null, diffError: null };
-  try {
-    return { diff: diffMeasurement(diffArgs)(process.cwd()), diffError: null };
-  } catch (error) {
-    return { diff: null, diffError: `error: ${errorDetail(error)}` };
-  }
-}
-function runInputsOf({ operands, codex }) {
-  const [log, metricsFile] = operands;
-  return {
-    metricsText: readOptionalText(metricsFile),
-    events: codex ? null : readEventsLog(log),
-    sessionLog: readOptionalText(join2(dirname(metricsFile), USAGE_LOG_NAME)),
-    codex
-  };
-}
-function unavailableReasonOf(metricsText) {
-  if (metricsText === null) return MISSING_METRICS_REASON;
-  return metricsText.trim() === "" ? EMPTY_METRICS_REASON : null;
-}
-function runWithBlock(command, render) {
-  return (args, { stdout, stderr }) => {
-    const parsed = parseBlockArgs(args);
-    if (parsed === null) {
-      stderr.write(
-        `run-metrics: ${command} takes an events log, a metrics file and optionally ${CODEX_FLAG} and ${BASE_FLAG} <ref> or ${WORKTREE_FLAG}
-${USAGE}
-`
-      );
-      return EXIT_USAGE;
-    }
-    const inputs = runInputsOf(parsed);
-    stdout.write(render(buildRunMetricsBlock({ ...inputs, ...measuredDiff(parsed.diffArgs) }), inputs));
-    return EXIT_OK;
-  };
-}
-function renderSectionOfRun(block, inputs) {
-  const reason = unavailableReasonOf(inputs.metricsText);
-  if (reason !== null) return renderUnavailableSection(reason);
-  return renderMetricsSection(block, costsOfRun(collectRunEvents(inputs), defaultPrices()));
-}
-var runBlock = runWithBlock(BLOCK_COMMAND, (block) => `${renderRunMetricsComment(block)}
-`);
-var runSection = runWithBlock(SECTION_COMMAND, renderSectionOfRun);
 function entriesHeadings(binding) {
   return {
     doubts: { heading: "## Doubts", kind: "doubt" },
     decisions: { heading: "## Decisions", kind: "decision" },
     "follow-ups": { heading: `## ${resolveProjectKey(binding, "reports.sections.follow_ups")}`, kind: "followup" }
   };
+}
+function entryBodies(metricsFile, metricsText, kind, stderr) {
+  const open = registeredEntries(metricsText).filter((entry) => entry.kind === kind && (kind === "decision" || !entry.closed));
+  const bodies = [];
+  for (const { id } of open) {
+    const text = readOptionalText(join3(dirname2(metricsFile), `entry_${id}.md`));
+    if (text === null) {
+      stderr.write(`run-metrics: missing entry file entry_${id}.md next to ${metricsFile}
+`);
+      return null;
+    }
+    bodies.push({ text: text.trimEnd(), whatChange: kind === "doubt" && text.split("\n")[0].includes("what-change") });
+  }
+  return [...bodies.filter(({ whatChange }) => whatChange), ...bodies.filter(({ whatChange }) => !whatChange)];
 }
 function runEntries(args, { stdout, stderr }) {
   if (args.length !== ENTRIES_OPERANDS) {
@@ -8899,18 +9105,8 @@ ${USAGE}
     return EXIT_FAILURE;
   }
   const { heading, kind } = headings[operand];
-  const open = registeredEntries(metricsText).filter((entry) => entry.kind === kind && (kind === "decision" || !entry.closed));
-  const bodies = [];
-  for (const { id } of open) {
-    const text = readOptionalText(join2(dirname(metricsFile), `entry_${id}.md`));
-    if (text === null) {
-      stderr.write(`run-metrics: missing entry file entry_${id}.md next to ${metricsFile}
-`);
-      return EXIT_FAILURE;
-    }
-    bodies.push({ text: text.trimEnd(), whatChange: kind === "doubt" && text.split("\n")[0].includes("what-change") });
-  }
-  const ordered = [...bodies.filter(({ whatChange }) => whatChange), ...bodies.filter(({ whatChange }) => !whatChange)];
+  const ordered = entryBodies(metricsFile, metricsText, kind, stderr);
+  if (ordered === null) return EXIT_FAILURE;
   const body = ordered.length === 0 ? resolveProjectKey(binding, "reports.none") : ordered.map(({ text }) => text).join("\n\n");
   stdout.write(`${heading}
 
@@ -8918,75 +9114,27 @@ ${body}
 `);
   return EXIT_OK;
 }
-function parseAggregatorArgs(argv) {
-  const options = { json: false, pricesFile: DEFAULT_PRICES_FILE, error: null };
-  for (let index = 0; index < argv.length; index++) {
-    const argument = argv[index];
-    if (argument === JSON_FLAG) options.json = true;
-    else if (argument === PRICES_FLAG) {
-      if (!isFlagValue(argv[index + 1])) return { ...options, error: `${PRICES_FLAG} takes a file` };
-      options.pricesFile = argv[++index];
-    } else return { ...options, error: `unknown argument ${argument}` };
-  }
-  return options;
-}
-function readPriceTable(file) {
-  try {
-    return { prices: JSON.parse(readFileSync2(file, "utf8")), error: null };
-  } catch (error) {
-    return { prices: null, error: errorDetail(error) };
-  }
-}
-function readPullRequests(fetchPullRequests) {
-  try {
-    return { pullRequests: fetchPullRequests(), error: null };
-  } catch (error) {
-    return { pullRequests: null, error: errorDetail(error) };
-  }
-}
-function runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, stdout, stderr }) {
-  const options = parseAggregatorArgs(argv);
-  if (options.error !== null) {
-    stderr.write(`run-metrics: ${options.error}
-${USAGE}
-`);
-    return EXIT_USAGE;
-  }
-  const priceTable = options.json ? { prices: null, error: null } : readPriceTable(options.pricesFile);
-  if (priceTable.error !== null) {
-    stderr.write(`run-metrics: could not read the price table: ${priceTable.error}
-`);
-    return EXIT_FAILURE;
-  }
-  const read = readPullRequests(fetchPullRequests);
-  if (read.error !== null) {
-    stderr.write(`run-metrics: could not read the pull requests: ${read.error}
-`);
-    return EXIT_FAILURE;
-  }
-  const measured = collectRuns(read.pullRequests, stderr);
-  if (options.json) {
-    stdout.write(`${JSON.stringify(aggregate(measured.map(({ run }) => run)), null, 2)}
-`);
-    return EXIT_OK;
-  }
-  const workflowRuns = collectWorkflowRuns(measured, fetchWorkflowRuns, stderr);
-  stdout.write(formatTables(measured, { prices: priceTable.prices, workflowRuns }));
-  return EXIT_OK;
-}
+
+// scripts/run-metrics.ts
+var DEFAULT_PRICES_FILE = join4(dirname3(fileURLToPath(import.meta.url)), "model-prices.json");
+var COMMANDS = {
+  [TOKENS_COMMAND]: runTokens,
+  [BLOCK_COMMAND]: runBlock,
+  [SECTION_COMMAND]: runSection,
+  [ENTRIES_COMMAND]: runEntries,
+  [DIFF_COMMAND]: runDiff,
+  [CONTEXT_COMMAND]: runContext
+};
 function main(argv, {
   fetchPullRequests = fetchPullRequestsFromGitHub,
   fetchWorkflowRuns = fetchWorkflowRunsFromGitHub,
   stdout = process.stdout,
   stderr = process.stderr
 } = {}) {
-  if (argv[0] === TOKENS_COMMAND) return runTokens(argv.slice(1), { stdout, stderr });
-  if (argv[0] === BLOCK_COMMAND) return runBlock(argv.slice(1), { stdout, stderr });
-  if (argv[0] === SECTION_COMMAND) return runSection(argv.slice(1), { stdout, stderr });
-  if (argv[0] === ENTRIES_COMMAND) return runEntries(argv.slice(1), { stdout, stderr });
-  if (argv[0] === DIFF_COMMAND) return runDiff(argv.slice(1), { stdout, stderr });
-  if (argv[0] === CONTEXT_COMMAND) return runContext(argv.slice(1), { stdout, stderr });
-  return runAggregate(argv, { fetchPullRequests, fetchWorkflowRuns, stdout, stderr });
+  const [command = ""] = argv;
+  const output = { stdout, stderr, pricesFile: DEFAULT_PRICES_FILE };
+  if (Object.hasOwn(COMMANDS, command)) return COMMANDS[command](argv.slice(1), output);
+  return runAggregate(argv, { ...output, fetchPullRequests, fetchWorkflowRuns });
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.exitCode = main(process.argv.slice(2));
