@@ -85,6 +85,7 @@ function finalLaunch(run: Run, report: string, listed: string[]): Launch {
 function deliverLaunches(run: Run, name: string, turn: number) {
 	const deliverer = delivererLaunch(run, name, turn);
 	const listed = finalFiles(run);
+	if (listed.length === 0) run.finalRun = 'skipped — no integration/e2e files changed or impacted';
 	if (listed.length === 0 || turn > 1) return { deliverer, launches: [deliverer] };
 	const report = `${RUNS}/verify_none_final1.md`;
 	run.finalRun = `running — ${report}`;

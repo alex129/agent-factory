@@ -10068,6 +10068,7 @@ function finalLaunch2(run, report, listed) {
 function deliverLaunches(run, name, turn) {
   const deliverer = delivererLaunch(run, name, turn);
   const listed = finalFiles(run);
+  if (listed.length === 0) run.finalRun = "skipped \u2014 no integration/e2e files changed or impacted";
   if (listed.length === 0 || turn > 1) return { deliverer, launches: [deliverer] };
   const report = `${RUNS}/verify_none_final1.md`;
   run.finalRun = `running \u2014 ${report}`;
