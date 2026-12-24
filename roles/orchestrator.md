@@ -15,7 +15,7 @@ Never do by hand what the engine does. After an interruption run `next` again.
 
 `.agent-runs/metrics_{change}.md` (`{change}` is always `none`). One whose `issue` or `branch` line names another counts as none.
 
-- **Fresh run** (no commit of this block on the branch, no record): `node .agent-factory/bin/run-state.mjs init issue=<id> size=<S|M|L> environments=<ids> context=<interactive|unattended> harnessVersion=<git rev-parse --short HEAD>`, plus `conventions=<paths>` (comma-separated) when the issue has a `Convention changes:` line, the only permission a developer has to change a conventions doc, a linter config of `ci.lint_config` or a project skill, plus `base=<branch>` when the bootstrap's `**Base**:` branch is not `{{project:ci.base_branch}}` and `epic=<id>` when its `**Epic**:` line names one. No `size=` when there is none. It comes before the first launch.
+- **Fresh run** (no commit of this block on the branch, no record): `node .agent-factory/bin/run-state.mjs init issue=<id> size=<S|M|L> environments=<ids> context=<interactive|unattended> harnessVersion=<git rev-parse --short HEAD>`, plus `conventions=<paths>` (comma-separated) when the issue has a `Convention changes:` line, a developer's only permission to change a conventions doc, a `ci.lint_config` linter config or a project skill, plus `base=<branch>` for a `**Base**:` other than `{{project:ci.base_branch}}` and `epic=<id>` for an `**Epic**:`. No `size=` without one. It precedes the first launch.
 {{project-if:reports.progress_clean}} - Before that first write, run exactly `{{project:reports.progress_clean}}`, never an `rm`.
 - {{token-log}} A receiver that cannot start never stops the run; its tokens read «{{project:reports.texts.not_measured}}».
 - **Resume.** Never `init` over a valid record. With commits of the block and no valid record, run `init --resume` with the same arguments before any other write, `harnessVersion` being the parent of the branch's oldest first-parent commit (`HEAD` when it has none), then register again each entry rebuilt from the reports. No agent of an earlier session is continued.
@@ -30,7 +30,7 @@ From the {{project:tracker.name}} task: (1) its labels name an environment id, o
 
 {{project-block:environment-config}}
 
-A doc its Harness Docs column does not list that only points elsewhere is an index: never cite it. Skills are generated into `{{skills-dir}}/` (`.agent-factory/core/README.md` › Source vs generated). `## Skills` of a digest is chosen from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
+A doc its Harness Docs column does not list that only points elsewhere is an index: never cite it. A digest's `## Skills` names `{{skills-dir}}/` files, chosen from the Skills column and the batch skills (`.agent-factory/core/roles.yaml`, `harness/project.yaml`); a new skill is registered only when the user asks.
 
 {{project-slot:orchestrator}}
 
