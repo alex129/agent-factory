@@ -10009,6 +10009,7 @@ function terminal(run, ending, fragments = []) {
 }
 
 // scripts/orchestrate/delivery.ts
+var SKIPPED = "skipped \u2014 no integration/e2e files changed or impacted";
 function updateBase(run) {
   const base = baseBranch(run);
   if (gitOut(run, "remote") === "") return;
@@ -10068,6 +10069,8 @@ function finalLaunch2(run, report, listed) {
 function deliverLaunches(run, name, turn) {
   const deliverer = delivererLaunch(run, name, turn);
   const listed = finalFiles(run);
+  if (listed.length === 0) run.finalRun = SKIPPED;
+  else if (run.finalRun === SKIPPED) run.finalRun = void 0;
   if (listed.length === 0 || turn > 1) return { deliverer, launches: [deliverer] };
   const report = `${RUNS}/verify_none_final1.md`;
   run.finalRun = `running \u2014 ${report}`;
@@ -10082,10 +10085,9 @@ function launchDelivery(run, state, turn) {
   const { deliverer, launches } = deliverLaunches(run, name, turn);
   const delivered = status(run, deliverer.name, deliverer.report);
   const [, final] = launches;
-  if (delivered === "absent" || final !== void 0 && status(run, final.name, final.report) === "absent") {
-    if (run.finalRun) writeResult(run, { stop: state.stop, end: state.end });
+  if (!isAnswered(run, turn)) writeResult(run, { stop: state.stop, end: state.end });
+  if (delivered === "absent" || final !== void 0 && status(run, final.name, final.report) === "absent")
     launchMissing(run, { id: "deliver", title: "deliver the block" }, launches);
-  }
   return { report: deliverer.report, delivered };
 }
 function requireAnswer(run, turn, { report, delivered }) {
