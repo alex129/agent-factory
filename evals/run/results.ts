@@ -54,9 +54,9 @@ export function aggregateRun(resultsDir: string, caseIds: string[], selection: S
 	for (const id of caseIds) {
 		const stored = storedReps(resultsDir, id, selection);
 		if (stored.length === 0) continue;
-		const costs = stored.map(({ dir }) => {
+		const costs = stored.map(({ dir, result }) => {
 			const block = measuredBlock(dir, prices);
-			return block === null ? null : estimateCost(block.tokens, prices);
+			return block === null ? (result.costUsd ?? null) : estimateCost(block.tokens, prices);
 		});
 		aggregates[id] = aggregateCase(
 			stored.map(({ result }) => result),

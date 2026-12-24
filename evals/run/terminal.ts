@@ -3,7 +3,7 @@ import { failureSuffix } from './case-table.ts';
 import { INFORMATIONAL, NO_DATA_JUDGE_CHANGED, STALE_CALIBRATION } from './code-pillar.ts';
 import { PILLARS } from './expectation.ts';
 import { formatDuration, formatTokens, pillarText } from './format.ts';
-import { NO_DATA, TOO_FEW_REPS } from './statistics.ts';
+import { NO_DATA, SAME, TOO_FEW_REPS } from './statistics.ts';
 import { kindsInOrder } from './summary.ts';
 import type { Aggregate, Kind, Pillar, PillarName, Pillars } from './types.ts';
 
@@ -39,6 +39,7 @@ const TERMINAL_VERDICTS: [english: string, spanish: string][] = [
 	[INFORMATIONAL, 'informativo'],
 	[NO_DATA_JUDGE_CHANGED, 'sin datos (juez cambiado)'],
 	['no change detected', 'sin cambios detectados'],
+	[SAME, 'igual (±15 %)'],
 	['inconclusive', 'inconcluso'],
 	['better', 'mejor'],
 	['worse', 'peor'],

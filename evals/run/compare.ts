@@ -37,6 +37,7 @@ function caseDiff(current: Aggregate, baseline: Aggregate | undefined): CaseDiff
 		baseline: true,
 		tokensRatio: ratioOf(current.repTokens, baseline.repTokens),
 		timeRatio: ratioOf(current.repTimeMs, baseline.repTimeMs),
+		checks: baseline.checks,
 	};
 }
 

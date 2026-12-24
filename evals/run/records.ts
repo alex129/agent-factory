@@ -4,6 +4,7 @@ import { parseMetricsFile } from '../../scripts/run-metrics-block.ts';
 import { parseRunMetrics } from '../../scripts/run-metrics/parse-comment.ts';
 import { bucketTotal } from '../../scripts/run-metrics-tokens.ts';
 import { readIfExists } from './files.ts';
+import { sumOf } from './numbers.ts';
 
 const NON_SUBAGENT_ROLES = ['orchestrator', 'leader', 'auxiliary'];
 
@@ -37,8 +38,35 @@ function elapsedMs(phases: Record<string, { start?: string | null; end?: string 
 	return Number.isFinite(start) && ends.length > 0 ? Math.max(...ends) - start : null;
 }
 
-export function readUsage(_workdir: string): { tokens: number | null; timeMs: number | null; costUsd: number | null } {
-	throw new Error('not implemented: readUsage');
+interface ModelUsage {
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadInputTokens: number;
+	cacheCreationInputTokens: number;
+}
+
+interface Usage {
+	modelUsage: Record<string, ModelUsage>;
+	duration_ms: number;
+	total_cost_usd: number;
+}
+
+function parseUsage(text: string): Usage | null {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return null;
+	}
+}
+
+function modelTokens({ inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens }: ModelUsage) {
+	return bucketTotal({ input: inputTokens, output: outputTokens, cacheRead: cacheReadInputTokens, cacheCreation: cacheCreationInputTokens });
+}
+
+export function readUsage(workdir: string) {
+	const usage = parseUsage(readIfExists(join(workdir, '.agent-runs', 'usage.json')) ?? '');
+	if (usage === null) return { tokens: null, timeMs: null, costUsd: null };
+	return { tokens: sumOf(Object.values(usage.modelUsage).map(modelTokens)), timeMs: usage.duration_ms, costUsd: usage.total_cost_usd };
 }
 
 export function readRunRecords(workdir: string) {
