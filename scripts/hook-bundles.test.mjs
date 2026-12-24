@@ -406,6 +406,40 @@ describe('codex-dispatch', () => {
 		});
 	}
 
+	test('should run each core hook with its arguments when its entry has leading, trailing or repeated spaces', () => {
+		const root = dispatchProject(
+			{
+				global: [' danger-guard', 'core-role developer ', 'core-orchestrator  one   two'],
+				project_global: [],
+				roles: { orchestrator: [] },
+				project_roles: {},
+			},
+			PROBES,
+		);
+
+		const result = dispatch(root, {});
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(result.ran, ['danger-guard codex', 'core-role developer -', 'core-orchestrator one two -']);
+	});
+
+	test('should run each project hook with its arguments when its entry has leading, trailing or repeated spaces', () => {
+		const root = dispatchProject(
+			{
+				global: [],
+				project_global: [' project-global one', 'project-global two ', 'project-global  three   four'],
+				roles: { orchestrator: [] },
+				project_roles: {},
+			},
+			{},
+		);
+
+		const result = dispatch(root, {});
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.deepEqual(result.ran, ['project-global one -', 'project-global two -', 'project-global three four -']);
+	});
+
 	test('should exit 2 when dispatch.json is missing', () => {
 		const root = installedProject({ hooks: ['codex-dispatch'] });
 
