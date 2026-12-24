@@ -46,6 +46,8 @@ function historyEntry({ runId, plan, runDir, aggregates, casesAt }: Run): Histor
 	const passing = Object.fromEntries(Object.keys(aggregates).map((id) => [id, stored[id]?.filter((result) => result.pass === true).length ?? 0]));
 	const allStored = Object.values(stored).flat();
 	const checks = checksTotals(Object.values(aggregates));
+	const kinds = kindsOfCases(cases);
+	const taskAggregates = Object.entries(aggregates).flatMap(([id, aggregate]) => (kinds[id] === 'task' ? [aggregate] : []));
 	const { costUsd, measuredReps, otherModels } = measuredFields(runDir, cases, { reps, model });
 	return {
 		runId,
@@ -56,8 +58,8 @@ function historyEntry({ runId, plan, runDir, aggregates, casesAt }: Run): Histor
 		reps,
 		passing,
 		passingTotal: Object.values(passing).reduce((sum, count) => sum + count, 0),
-		tokensPerRep: geometricMean(Object.values(aggregates).flatMap((aggregate) => aggregate.repTokens)),
-		timePerRep: geometricMean(Object.values(aggregates).flatMap((aggregate) => aggregate.repTimeMs)),
+		tokensPerRep: geometricMean(taskAggregates.flatMap((aggregate) => aggregate.repTokens)),
+		timePerRep: geometricMean(taskAggregates.flatMap((aggregate) => aggregate.repTimeMs)),
 		checksPassed: checks.passed,
 		checksTotal: checks.total,
 		fullKinds: KINDS.filter((kind) => {

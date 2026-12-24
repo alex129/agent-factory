@@ -1,9 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isPlainObject } from '../../scripts/plain-object.ts';
 import { parseMetricsFile } from '../../scripts/run-metrics-block.ts';
 import { parseRunMetrics } from '../../scripts/run-metrics/parse-comment.ts';
 import { bucketTotal } from '../../scripts/run-metrics-tokens.ts';
 import { readIfExists } from './files.ts';
+import { sumOf } from './numbers.ts';
 
 const NON_SUBAGENT_ROLES = ['orchestrator', 'leader', 'auxiliary'];
 
@@ -35,6 +37,49 @@ function elapsedMs(phases: Record<string, { start?: string | null; end?: string 
 		.map((span) => Date.parse(span.end ?? ''))
 		.filter(Number.isFinite);
 	return Number.isFinite(start) && ends.length > 0 ? Math.max(...ends) - start : null;
+}
+
+const MODEL_TOKEN_FIELDS = ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens'] as const;
+
+type ModelUsage = Record<(typeof MODEL_TOKEN_FIELDS)[number], number>;
+
+interface Usage {
+	modelUsage: Record<string, ModelUsage>;
+	duration_ms: number;
+	total_cost_usd: number;
+}
+
+function isModelUsage(value: unknown) {
+	return isPlainObject(value) && MODEL_TOKEN_FIELDS.every((field) => Number.isFinite(value[field]));
+}
+
+function isUsage(value: unknown): value is Usage {
+	return (
+		isPlainObject(value) &&
+		Number.isFinite(value.duration_ms) &&
+		Number.isFinite(value.total_cost_usd) &&
+		isPlainObject(value.modelUsage) &&
+		Object.values(value.modelUsage).every(isModelUsage)
+	);
+}
+
+function parseUsage(text: string): Usage | null {
+	try {
+		const usage: unknown = JSON.parse(text);
+		return isUsage(usage) ? usage : null;
+	} catch {
+		return null;
+	}
+}
+
+function modelTokens({ inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens }: ModelUsage) {
+	return bucketTotal({ input: inputTokens, output: outputTokens, cacheRead: cacheReadInputTokens, cacheCreation: cacheCreationInputTokens });
+}
+
+export function readUsage(workdir: string) {
+	const usage = parseUsage(readIfExists(join(workdir, '.agent-runs', 'usage.json')) ?? '');
+	if (usage === null) return { tokens: null, timeMs: null, costUsd: null };
+	return { tokens: sumOf(Object.values(usage.modelUsage).map(modelTokens)), timeMs: usage.duration_ms, costUsd: usage.total_cost_usd };
 }
 
 export function readRunRecords(workdir: string) {

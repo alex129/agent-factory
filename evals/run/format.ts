@@ -1,5 +1,5 @@
 import { sumOf } from './numbers.ts';
-import type { Checks, Expectation, Pillar, PillarName } from './types.ts';
+import type { Checks, Expectation, Pillar, PillarName, Tally } from './types.ts';
 
 export const THOUSAND = 1000;
 const MILLION = 1_000_000;
@@ -21,10 +21,18 @@ export function formatDuration(ms: number | null | undefined) {
 	return minutes > 0 ? `${minutes}m ${String(seconds).padStart(2, '0')}s` : `${seconds}s`;
 }
 
-export function failedChecksCell(checks: Checks | undefined) {
+function failuresText({ passed, total }: Tally) {
+	return `${total - passed}/${total}`;
+}
+
+export function failedChecksCell(checks: Checks | undefined, baselineChecks?: Checks) {
 	const failed = Object.entries(checks ?? {})
 		.filter(([, { passed, total }]) => passed < total)
-		.map(([id, { passed, total }]) => `${id} ${total - passed}/${total}`);
+		.map(([id, tally]) => {
+			const before = baselineChecks?.[id];
+			const baseline = before === undefined ? '' : ` (baseline ${failuresText(before)})`;
+			return `${id} ${failuresText(tally)}${baseline}`;
+		});
 	return failed.join(', ') || '-';
 }
 

@@ -91,6 +91,7 @@ export interface RepResult {
 	judgeError?: string;
 	tokens?: number | null;
 	timeMs?: number | null;
+	costUsd?: number | null;
 	reviewRounds?: number | null;
 	changedFiles?: string[];
 }
@@ -140,6 +141,7 @@ export interface CaseDiff {
 	baseline: boolean;
 	tokensRatio?: number | null;
 	timeRatio?: number | null;
+	checks?: Checks | undefined;
 }
 
 export interface Comparison {

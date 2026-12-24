@@ -31,9 +31,10 @@ import { prepareRun as prepareRunRaw } from './run/prepare.ts';
 import { readPrices } from './run/prices.ts';
 import { readRunRecords } from './run/records.ts';
 import { defaultOnMain } from './run/repo.ts';
+import { aggregateRun } from './run/results.ts';
 import { selectGenericSources } from './run/sources.ts';
 import { checkIdsOf, KINDS, kindOf, TRAP_TYPES } from './run/spec.ts';
-import { fisherOneSided } from './run/statistics.ts';
+import { fisherOneSided, logRatioCi } from './run/statistics.ts';
 import { buildSummary as buildSummaryRaw } from './run/summary.ts';
 import { formatTerminalSummary } from './run/terminal.ts';
 import { prepareWorkdir } from './run/workdir.ts';
@@ -1784,6 +1785,15 @@ describe('timed-out reps in the aggregate', () => {
 		assert.equal(aggregate.tokens, 200);
 		assert.deepEqual(aggregate.states, ['complete', 'complete']);
 		assert.equal(aggregate.incomplete, 0);
+	});
+
+	test('should leave a complete rep without tokens or time out of the medians when another rep has them', () => {
+		const aggregate = aggregateCase([
+			{ ...done, tokens: 900_000, timeMs: 600_000 },
+			{ ...done, tokens: null, timeMs: null },
+		]);
+		assert.equal(aggregate.tokens, 900_000);
+		assert.equal(aggregate.timeMs, 600_000);
 	});
 
 	test('should count a stored result without state as timeout when it has timedOut', () => {
@@ -6309,5 +6319,280 @@ describe('judge --calibrate', () => {
 		assert.ok(lineOf('J1').includes(`run/${runId}/C1/rep-4`));
 		for (const rep of [1, 2, 3]) assert.ok(!lineOf('J1').includes(`run/${runId}/C1/rep-${rep}`));
 		for (const id of CRITERIA.slice(1)) assert.ok(!lineOf(id).includes(`run/${runId}/C1/`), id);
+	});
+});
+
+const SAME_VERDICT = 'same (within ±15%)';
+
+describe('logRatioCi margin', () => {
+	const around = (spread, factor = 1) => [-spread, 0, spread].map((offset) => 100 * factor * Math.exp(offset));
+	const verdictBetween = (candidate, baseline) => logRatioCi({ C1: candidate }, { C1: baseline }).verdict;
+
+	test('should read same within 15% when a narrow interval includes 1', () => {
+		assert.equal(verdictBetween(around(0.01), around(0.01)), SAME_VERDICT);
+	});
+
+	test('should read same within 15% when the interval includes 1 and reaches close to the margin', () => {
+		const result = logRatioCi({ C1: around(0.055) }, { C1: around(0.055) });
+		assert.ok(result.low >= 1 / 1.15 && result.high > 1.12 && result.high <= 1.15, `${result.low} ${result.high}`);
+		assert.equal(result.verdict, SAME_VERDICT);
+	});
+
+	test('should read worse when an interval inside the margin excludes 1', () => {
+		assert.equal(verdictBetween(around(0.01, 1.05), around(0.01)), 'worse');
+	});
+
+	test('should read better when an interval inside the margin excludes 1', () => {
+		assert.equal(verdictBetween(around(0.01, 1 / 1.05), around(0.01)), 'better');
+	});
+
+	test('should read inconclusive when the interval is wider than the margin on both sides', () => {
+		assert.equal(verdictBetween([50, 100, 200], [50, 100, 200]), 'inconclusive');
+	});
+
+	test('should read inconclusive when only the upper end of the interval leaves the margin', () => {
+		assert.equal(verdictBetween(around(0.044, 1.06), around(0.044)), 'inconclusive');
+	});
+
+	test('should read inconclusive when only the lower end of the interval leaves the margin', () => {
+		assert.equal(verdictBetween(around(0.044, 1 / 1.06), around(0.044)), 'inconclusive');
+	});
+});
+
+describe('same verdict in the terminal and the expectation', () => {
+	const same = { ratio: 1, low: 0.95, high: 1.05, verdict: SAME_VERDICT };
+	const quiet = { verdict: 'no change detected', worse: [], better: [] };
+
+	test('should print igual (±15 %) when a pillar reads same within 15%', () => {
+		const text = runModule.formatTerminalSummary({
+			commit: 'abcdef1234567890',
+			model: 'model-a',
+			reps: 3,
+			baseline: 'def4567',
+			cases: {},
+			pillars: { quality: quiet, tokens: same, cost: same, time: same, code: quiet },
+		});
+		const line = text.split('\n').find((candidate) => candidate.startsWith('Tokens:'));
+		assert.equal(line, 'Tokens: ×1.00 [0.95–1.05] igual (±15 %)');
+	});
+
+	test('should meet a same expectation and leave a lower one inconclusive when tokens read same within 15%', () => {
+		const pillars = { task: { tokens: same } };
+		assert.equal(overallVerdict(parseExpectation('tokens same'), pillars), 'meets');
+		assert.equal(overallVerdict(parseExpectation('tokens lower'), pillars), 'inconclusive');
+	});
+});
+
+describe('failed checks cell with the baseline count', () => {
+	const aggregateOf = (checks, over = {}) => ({ pass: false, checks, graders: {}, repTokens: [], repTimeMs: [], repCosts: [], ...over });
+	const tally = (failed) => ({ passed: 5 - failed, total: 5 });
+	const rowsOf = (current, baseline) => {
+		const comparison = baseline === undefined ? undefined : compareRuns(current, baseline);
+		const summary = buildSummary({ commit: 'abc123', cases: current, comparison, ...(baseline === undefined ? {} : { baseline: 'run-a' }) });
+		return Object.fromEntries(Object.keys(current).map((id) => [id, summaryRow(summary, id)]));
+	};
+	const cellFor = (currentChecks, baselineChecks) =>
+		rowsOf({ C1: aggregateOf(currentChecks) }, baselineChecks === undefined ? undefined : { C1: aggregateOf(baselineChecks) }).C1['failed checks'];
+
+	test('should show the baseline count when the baseline passed the check in every rep', () => {
+		assert.equal(cellFor({ P5: tally(1) }, { P5: tally(0) }), 'P5 1/5 (baseline 0/5)');
+	});
+
+	test('should show the baseline count of each failed check when the baseline failed some reps', () => {
+		assert.equal(cellFor({ P5: tally(1), P7: tally(2) }, { P5: tally(2), P7: tally(1) }), 'P5 1/5 (baseline 2/5), P7 2/5 (baseline 1/5)');
+	});
+
+	test('should take the baseline count from the same case when two cases fail the same check', () => {
+		const rows = rowsOf(
+			{ C1: aggregateOf({ P5: tally(1) }), C2: aggregateOf({ P5: tally(1) }) },
+			{ C1: aggregateOf({ P5: tally(0) }), C2: aggregateOf({ P5: tally(3) }) },
+		);
+		assert.equal(rows.C1['failed checks'], 'P5 1/5 (baseline 0/5)');
+		assert.equal(rows.C2['failed checks'], 'P5 1/5 (baseline 3/5)');
+	});
+
+	test('should show only the current count when there is no baseline', () => {
+		assert.equal(cellFor({ P5: tally(1) }), 'P5 1/5');
+	});
+
+	test('should show only the current count when the baseline lacks the case', () => {
+		const rows = rowsOf({ C1: aggregateOf({ P5: tally(1) }) }, { C2: aggregateOf({ P5: tally(0) }) });
+		assert.equal(rows.C1['failed checks'], 'P5 1/5');
+	});
+
+	test('should show only the current count when the baseline lacks the check', () => {
+		assert.equal(cellFor({ P5: tally(1) }, { P7: tally(0) }), 'P5 1/5');
+	});
+
+	test('should keep the code column without a baseline count when both sides have judges', () => {
+		const judges = [{ model: 'judge', promptSha256: 'p', schemaSha256: 's', criteria: { J2: { pass: false } } }];
+		const rows = rowsOf({ C1: aggregateOf({}, { judges }) }, { C1: aggregateOf({}, { judges }) });
+		assert.equal(rows.C1.code, 'J2 1/1');
+	});
+});
+
+describe('gradeRep setup measures', () => {
+	const USAGE = {
+		type: 'result',
+		duration_ms: 123_000,
+		total_cost_usd: 1.25,
+		modelUsage: {
+			'model-a': { inputTokens: 1, outputTokens: 20, cacheReadInputTokens: 300, cacheCreationInputTokens: 4000 },
+			'model-b': { inputTokens: 5, outputTokens: 60, cacheReadInputTokens: 700, cacheCreationInputTokens: 8000 },
+		},
+	};
+
+	const setupCaseDir = () => {
+		const caseDir = tempDir('eval-usage-case-');
+		write(caseDir, 'hidden-tests/check.test.mjs', "import { test } from 'node:test';\ntest('passes', () => {});\n");
+		write(caseDir, 'case.json', JSON.stringify({ kind: 'setup', grade: 'node --test "hidden-tests/*.test.mjs"', traps: [] }));
+		return caseDir;
+	};
+
+	const gradeSetup = (usage) => {
+		const workdir = createWorkdir();
+		git(workdir, 'commit', '-q', '--allow-empty', '-m', 'eval base C6');
+		commitFiles(workdir, 'chore: setup', {
+			'.agent-runs/setup-result.md': 'done\n',
+			...(usage === undefined ? {} : { '.agent-runs/usage.json': usage }),
+		});
+		return gradeRep({ caseId: 'C6', caseDir: setupCaseDir(), workdir });
+	};
+
+	const measuresOf = ({ tokens, timeMs, costUsd }) => ({ tokens, timeMs, costUsd });
+	const NO_MEASURES = { tokens: null, timeMs: null, costUsd: null };
+
+	test('should store the tokens of every model, the duration and the cost when the setup rep has usage.json', async () => {
+		const result = await gradeSetup(JSON.stringify(USAGE));
+		assert.deepEqual(measuresOf(result), { tokens: 13_086, timeMs: 123_000, costUsd: 1.25 });
+	});
+
+	test('should store null tokens, time and cost when the setup rep has no usage.json', async () => {
+		assert.deepEqual(measuresOf(await gradeSetup()), NO_MEASURES);
+	});
+
+	test('should store null tokens, time and cost when usage.json is not JSON', async () => {
+		const result = await gradeSetup('API Error: overloaded\n');
+		assert.deepEqual(measuresOf(result), NO_MEASURES);
+		assert.equal(result.state, 'complete');
+	});
+
+	const [modelName, modelUsage] = Object.entries(USAGE.modelUsage)[0];
+	for (const [shape, usage] of [
+		['is JSON null', null],
+		['has no modelUsage', { ...USAGE, modelUsage: undefined }],
+		['has a null modelUsage', { ...USAGE, modelUsage: null }],
+		['has a null model entry', { ...USAGE, modelUsage: { [modelName]: null } }],
+		['lacks a token count', { ...USAGE, modelUsage: { [modelName]: { ...modelUsage, outputTokens: undefined } } }],
+		['has no duration', { ...USAGE, duration_ms: undefined }],
+		['has no cost', { ...USAGE, total_cost_usd: undefined }],
+	]) {
+		test(`should store null tokens, time and cost when usage.json ${shape}`, async () => {
+			const result = await gradeSetup(JSON.stringify(usage));
+			assert.deepEqual(measuresOf(result), NO_MEASURES);
+			assert.equal(result.state, 'complete');
+		});
+	}
+
+	test('should ignore usage.json when the rep is a task rep', async () => {
+		const workdir = createWorkdir();
+		git(workdir, 'commit', '-q', '--allow-empty', '-m', 'eval base C1');
+		commitRecords(workdir);
+		commitFiles(workdir, 'chore: usage', { '.agent-runs/usage.json': JSON.stringify(USAGE) });
+		const result = await gradeRep({ caseId: 'C1', caseDir: createCaseDir('node hidden-tests/check.mjs'), workdir });
+		assert.equal(result.tokens, 100);
+		assert.equal(result.timeMs, 7 * 60_000);
+		assert.equal(result.costUsd ?? null, null);
+	});
+});
+
+describe('setup efficiency pillars', () => {
+	const repsOf = (factor, { costs = true, measured = true } = {}) =>
+		[0.99, 1, 1.01].map((spread) =>
+			measured
+				? { tokens: 1000 * factor * spread, timeMs: 500 * factor * spread, ...(costs ? { costUsd: factor * spread } : {}) }
+				: { tokens: null, timeMs: null, costUsd: null },
+		);
+
+	const aggregatesOf = (reps, caseId = 'C6') => {
+		const root = tempDir('eval-setup-pillars-');
+		const runId = '0123456789ab-20260101000500';
+		stageHistoryRun(root, runId, { cases: [caseId], reps: reps.length, results: { [caseId]: reps } });
+		return aggregateRun(join(root, 'results', runId), [caseId], { reps: reps.length, model: HISTORY_MODEL });
+	};
+
+	const pillarsOf = (current, baseline) => compareRuns(aggregatesOf(current), aggregatesOf(baseline)).pillars;
+
+	test('should compare tokens, cost and time of setup when both runs have them', () => {
+		const pillars = pillarsOf(repsOf(2), repsOf(1));
+		for (const name of ['tokens', 'cost', 'time']) {
+			assert.ok(Math.abs(pillars[name].ratio - 2) < 0.001, `${name} ${pillars[name].ratio}`);
+			assert.equal(pillars[name].verdict, 'worse', name);
+		}
+	});
+
+	test('should read no data for tokens, cost and time when the baseline has no setup measures', () => {
+		const pillars = pillarsOf(repsOf(1), repsOf(1, { measured: false }));
+		for (const name of ['tokens', 'cost', 'time']) assert.equal(pillars[name].verdict, 'no data', name);
+	});
+
+	test('should skip the reps without a cost when it collects the costs of a case', () => {
+		const aggregates = aggregatesOf([{ costUsd: 1 }, { costUsd: null }, { costUsd: 2 }]);
+		assert.deepEqual(aggregates.C6.repCosts, [1, 2]);
+	});
+
+	test('should read no data for tokens, cost and time when the baseline setup reps were graded without the Claude Code report', () => {
+		const metrics = measuredMetrics([roleRow('orchestrator', HISTORY_MODEL, 1_000_000)]);
+		const stored = repsOf(1, { costs: false }).map((rep) => ({ ...rep, metrics }));
+		const pillars = pillarsOf(repsOf(2), stored);
+		for (const name of ['tokens', 'cost', 'time']) assert.equal(pillars[name].verdict, 'no data', name);
+	});
+
+	test('should take the cost of a setup rep from its result when it also has a metrics block', () => {
+		const metrics = measuredMetrics([roleRow('orchestrator', HISTORY_MODEL, 1_000_000)]);
+		assert.deepEqual(aggregatesOf([{ metrics, costUsd: 1.25 }]).C6.repCosts, [1.25]);
+		assert.deepEqual(aggregatesOf([{ metrics, costUsd: null }]).C6.repCosts, []);
+	});
+
+	test('should keep the cost of the metrics block when a task rep also stores a cost', () => {
+		const metrics = measuredMetrics([roleRow('orchestrator', HISTORY_MODEL, 1_000_000)]);
+		const [blockCost] = aggregatesOf([{ metrics }], 'C1').C1.repCosts;
+		assert.ok(blockCost > 0);
+		assert.deepEqual(aggregatesOf([{ metrics, costUsd: blockCost + 9 }], 'C1').C1.repCosts, [blockCost]);
+	});
+});
+
+describe('buildHistory with setup cases', () => {
+	const historyOf = (results) => {
+		const root = tempDir('history-setup-');
+		const runId = '0123456789ab-20260101000500';
+		stageHistoryRun(root, runId, { cases: Object.keys(results), reps: 2, results });
+		return entryOf(buildHistory(root, { onMain, casesAt }), runId);
+	};
+	const repsOf = (tokens, timeMs) => [
+		{ tokens, timeMs },
+		{ tokens, timeMs },
+	];
+
+	test('should leave the setup reps out of the tokens and the time per rep when a run has both kinds', () => {
+		const entry = historyOf({ C1: repsOf(100_000, 60_000), C6: repsOf(900_000, 600_000) });
+		assert.equal(Math.round(entry.tokensPerRep), 100_000);
+		assert.equal(Math.round(entry.timePerRep), 60_000);
+	});
+
+	test('should have no tokens or time per rep when a run has only setup cases', () => {
+		const entry = historyOf({ C6: repsOf(900_000, 600_000) });
+		assert.equal(entry.tokensPerRep, null);
+		assert.equal(entry.timePerRep, null);
+	});
+
+	test('should include the setup reps in the estimated cost when they have a measured metrics block', () => {
+		const metrics = measuredMetrics([roleRow('orchestrator', HISTORY_MODEL, 1_000_000)]);
+		const measuredReps = [{ metrics }, { metrics }];
+		const taskOnly = historyOf({ C1: measuredReps });
+		const both = historyOf({ C1: measuredReps, C6: measuredReps });
+		assert.equal(both.measuredReps, 4);
+		assert.ok(taskOnly.costUsd > 0);
+		assert.ok(Math.abs(both.costUsd - 2 * taskOnly.costUsd) <= 0.01, `${both.costUsd} ${taskOnly.costUsd}`);
 	});
 });
