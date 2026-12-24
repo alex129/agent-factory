@@ -6,7 +6,7 @@ import { devNull, tmpdir } from 'node:os';
 import { delimiter, dirname, join, matchesGlob, resolve } from 'node:path';
 import { after, describe, mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { filesUnder } from '../scripts/fixture-project.mjs';
+import { configureSecurityReview, createProject, disposeFixtureProjects, filesUnder } from '../scripts/fixture-project.mjs';
 import { main as mainRaw } from './run.ts';
 import { aggregateCase } from './run/aggregate.ts';
 import { casesAtCommit, kindsOfCases } from './run/cases.ts';
@@ -104,6 +104,7 @@ const main = (...args) => withoutNodeTestContext(() => mainRaw(...args));
 
 after(() => {
 	for (const root of roots) rmSync(root, { recursive: true, force: true });
+	disposeFixtureProjects();
 });
 
 function tempDir(prefix) {
@@ -3432,10 +3433,7 @@ describe('real setup case specs', () => {
 		assert.equal(excluded(`${page}.test.ts`), false);
 	});
 
-	const runSetupCheck = (pattern, binding, yaml) => {
-		const root = tempDir('eval-setup-check-');
-		write(root, '.agent-factory/binding.json', JSON.stringify(binding));
-		if (yaml) write(root, 'harness/project.yaml', yaml);
+	const runSetupTest = (root, pattern) => {
 		write(root, 'hidden-tests/setup.test.mjs', readFileSync(join(EVAL_DIR, 'cases/C6/hidden-tests/setup.test.mjs'), 'utf8'));
 		return withoutNodeTestContext(() =>
 			spawnSync('node', ['--test', `--test-name-pattern=${pattern}`, 'hidden-tests/setup.test.mjs'], {
@@ -3444,6 +3442,38 @@ describe('real setup case specs', () => {
 			}),
 		);
 	};
+
+	const runSetupCheck = (pattern, binding, yaml) => {
+		const root = tempDir('eval-setup-check-');
+		write(root, '.agent-factory/binding.json', JSON.stringify(binding));
+		if (yaml) write(root, 'harness/project.yaml', yaml);
+		return runSetupTest(root, pattern);
+	};
+
+	const builtSetupProject = async ({ reviewOn }) => {
+		const root = await createProject();
+		configureSecurityReview(root, { review: reviewOn, inRoleSkills: true, inEnvironmentSkills: true });
+		write(
+			root,
+			'.agents/skills/security-review/SKILL.md',
+			readFileSync(join(root, '.agent-factory/core/templates/security-review/SKILL.md'), 'utf8'),
+		);
+		execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: root, stdio: 'pipe' });
+		return root;
+	};
+
+	test('should pass the C6 security review check when the build has the review on in an environment', async () => {
+		const root = await builtSetupProject({ reviewOn: true });
+		const result = runSetupTest(root, 'security review');
+		assert.equal(result.status, 0, result.stdout);
+	});
+
+	test('should fail the C6 security review check when the build has the review on in no environment', async () => {
+		const root = await builtSetupProject({ reviewOn: false });
+		const result = runSetupTest(root, 'security review');
+		assert.equal(result.status, 1, result.stdout);
+		assert.match(result.stdout, /false !== true/);
+	});
 
 	const coverageOfSetup = (paths) => runSetupCheck('cover every app and package', { environments: paths.map((path) => ({ paths: [path] })) });
 

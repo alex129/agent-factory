@@ -113,17 +113,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path5) {
-      const ctrl = callVisitor(key, node, visitor, path5);
+    function visit_(key, node, visitor, path6) {
+      const ctrl = callVisitor(key, node, visitor, path6);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path5, ctrl);
-        return visit_(key, ctrl, visitor, path5);
+        replaceNode(key, path6, ctrl);
+        return visit_(key, ctrl, visitor, path6);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path5 = Object.freeze(path5.concat(node));
+          path6 = Object.freeze(path6.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path5);
+            const ci = visit_(i, node.items[i], visitor, path6);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -134,13 +134,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path5 = Object.freeze(path5.concat(node));
-          const ck = visit_("key", node.key, visitor, path5);
+          path6 = Object.freeze(path6.concat(node));
+          const ck = visit_("key", node.key, visitor, path6);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path5);
+          const cv = visit_("value", node.value, visitor, path6);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -161,17 +161,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path5) {
-      const ctrl = await callVisitor(key, node, visitor, path5);
+    async function visitAsync_(key, node, visitor, path6) {
+      const ctrl = await callVisitor(key, node, visitor, path6);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path5, ctrl);
-        return visitAsync_(key, ctrl, visitor, path5);
+        replaceNode(key, path6, ctrl);
+        return visitAsync_(key, ctrl, visitor, path6);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path5 = Object.freeze(path5.concat(node));
+          path6 = Object.freeze(path6.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path5);
+            const ci = await visitAsync_(i, node.items[i], visitor, path6);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -182,13 +182,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity.isPair(node)) {
-          path5 = Object.freeze(path5.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path5);
+          path6 = Object.freeze(path6.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path6);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path5);
+          const cv = await visitAsync_("value", node.value, visitor, path6);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -215,23 +215,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path5) {
+    function callVisitor(key, node, visitor, path6) {
       if (typeof visitor === "function")
-        return visitor(key, node, path5);
+        return visitor(key, node, path6);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path5);
+        return visitor.Map?.(key, node, path6);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path5);
+        return visitor.Seq?.(key, node, path6);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path5);
+        return visitor.Pair?.(key, node, path6);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path5);
+        return visitor.Scalar?.(key, node, path6);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path5);
+        return visitor.Alias?.(key, node, path6);
       return void 0;
     }
-    function replaceNode(key, path5, node) {
-      const parent = path5[path5.length - 1];
+    function replaceNode(key, path6, node) {
+      const parent = path6[path6.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -843,10 +843,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path5, value) {
+    function collectionFromPath(schema, path6, value) {
       let v = value;
-      for (let i = path5.length - 1; i >= 0; --i) {
-        const k = path5[i];
+      for (let i = path6.length - 1; i >= 0; --i) {
+        const k = path6[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -865,7 +865,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path5) => path5 == null || typeof path5 === "object" && !!path5[Symbol.iterator]().next().done;
+    var isEmptyPath = (path6) => path6 == null || typeof path6 === "object" && !!path6[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -895,11 +895,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path5, value) {
-        if (isEmptyPath(path5))
+      addIn(path6, value) {
+        if (isEmptyPath(path6))
           this.add(value);
         else {
-          const [key, ...rest] = path5;
+          const [key, ...rest] = path6;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -913,8 +913,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path5) {
-        const [key, ...rest] = path5;
+      deleteIn(path6) {
+        const [key, ...rest] = path6;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -928,8 +928,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path5, keepScalar) {
-        const [key, ...rest] = path5;
+      getIn(path6, keepScalar) {
+        const [key, ...rest] = path6;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -947,8 +947,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path5) {
-        const [key, ...rest] = path5;
+      hasIn(path6) {
+        const [key, ...rest] = path6;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -958,8 +958,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path5, value) {
-        const [key, ...rest] = path5;
+      setIn(path6, value) {
+        const [key, ...rest] = path6;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -3474,9 +3474,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path5, value) {
+      addIn(path6, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path5, value);
+          this.contents.addIn(path6, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -3551,14 +3551,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path5) {
-        if (Collection.isEmptyPath(path5)) {
+      deleteIn(path6) {
+        if (Collection.isEmptyPath(path6)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path5) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path6) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -3573,10 +3573,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path5, keepScalar) {
-        if (Collection.isEmptyPath(path5))
+      getIn(path6, keepScalar) {
+        if (Collection.isEmptyPath(path6))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path5, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path6, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -3587,10 +3587,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path5) {
-        if (Collection.isEmptyPath(path5))
+      hasIn(path6) {
+        if (Collection.isEmptyPath(path6))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path5) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path6) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -3607,13 +3607,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path5, value) {
-        if (Collection.isEmptyPath(path5)) {
+      setIn(path6, value) {
+        if (Collection.isEmptyPath(path6)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path5), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path6), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path5, value);
+          this.contents.setIn(path6, value);
         }
       }
       /**
@@ -5574,9 +5574,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path5) => {
+    visit.itemAtPath = (cst, path6) => {
       let item = cst;
-      for (const [field, index] of path5) {
+      for (const [field, index] of path6) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -5585,23 +5585,23 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path5) => {
-      const parent = visit.itemAtPath(cst, path5.slice(0, -1));
-      const field = path5[path5.length - 1][0];
+    visit.parentCollection = (cst, path6) => {
+      const parent = visit.itemAtPath(cst, path6.slice(0, -1));
+      const field = path6[path6.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path5, item, visitor) {
-      let ctrl = visitor(item, path5);
+    function _visit(path6, item, visitor) {
+      let ctrl = visitor(item, path6);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path5.concat([[field, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path6.concat([[field, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -5612,10 +5612,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path5);
+            ctrl = ctrl(item, path6);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path5) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path6) : ctrl;
     }
     exports.visit = visit;
   }
@@ -6917,14 +6917,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs5 = this.flowScalar(this.type);
+              const fs6 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs5, sep: [] });
+                map.items.push({ start, key: fs6, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs5);
+                this.stack.push(fs6);
               } else {
-                Object.assign(it, { key: fs5, sep: [] });
+                Object.assign(it, { key: fs6, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -7052,13 +7052,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs5 = this.flowScalar(this.type);
+              const fs6 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs5, sep: [] });
+                fc.items.push({ start: [], key: fs6, sep: [] });
               else if (it.sep)
-                this.stack.push(fs5);
+                this.stack.push(fs6);
               else
-                Object.assign(it, { key: fs5, sep: [] });
+                Object.assign(it, { key: fs6, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -7389,14 +7389,14 @@ function repositoryRoot(cwd) {
 }
 
 // scripts/check/run-checks.mjs
-import fs4 from "node:fs";
-import path4 from "node:path";
+import fs5 from "node:fs";
+import path5 from "node:path";
 
 // scripts/build.mjs
 var import_yaml2 = __toESM(require_dist(), 1);
 import { createHash } from "node:crypto";
-import fs2 from "node:fs";
-import path2 from "node:path";
+import fs3 from "node:fs";
+import path3 from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // scripts/project-binding.mjs
@@ -7930,16 +7930,51 @@ function renderProjectSlots(text, slotsDir, renderSlot = (slot) => slot) {
   }).join("\n");
 }
 
+// scripts/check/security-skill.mjs
+import fs2 from "node:fs";
+import path2 from "node:path";
+var SECURITY_SKILL = "security-review";
+var SECURITY_SKILL_FILE = `.agents/skills/${SECURITY_SKILL}/SKILL.md`;
+var SECURITY_ROLE = "reviewer-security";
+function isMissingSkillLeftToCheck(name, binding) {
+  return name === SECURITY_SKILL && binding.environments.some((environment) => environment.security_review);
+}
+function missingPlaceOf({ inRoleSkills, inEnvironmentSkills }) {
+  if (!inRoleSkills) return `role_skills.${SECURITY_ROLE}`;
+  if (!inEnvironmentSkills) return "the environment's `skills`";
+  return void 0;
+}
+function findingOf(environment, { inRoleSkills, hasSkillFile }) {
+  const inEnvironmentSkills = environment.skills.some(({ names }) => names.includes(SECURITY_SKILL));
+  const review = `${environment.id}: security_review is true but`;
+  if (!inRoleSkills && !inEnvironmentSkills) return { problem: `${review} no ${SECURITY_SKILL} skill is registered` };
+  if (!hasSkillFile) return { problem: `${review} ${SECURITY_SKILL_FILE} does not exist` };
+  const missingPlace = missingPlaceOf({ inRoleSkills, inEnvironmentSkills });
+  if (missingPlace === void 0) return {};
+  return { notice: `harness:check notice -> ${environment.id}: ${SECURITY_SKILL} is not listed in ${missingPlace}; list it there too` };
+}
+function findSecuritySkillFindings(projectRoot, binding) {
+  const registration = {
+    inRoleSkills: binding.role_skills?.[SECURITY_ROLE]?.includes(SECURITY_SKILL) === true,
+    hasSkillFile: fs2.existsSync(path2.join(projectRoot, SECURITY_SKILL_FILE))
+  };
+  const findings = binding.environments.filter((environment) => environment.security_review).map((environment) => findingOf(environment, registration));
+  return {
+    problems: findings.flatMap(({ problem }) => problem ?? []),
+    notices: findings.flatMap(({ notice }) => notice ?? [])
+  };
+}
+
 // scripts/build.mjs
-var SCRIPT_DIR = path2.dirname(fileURLToPath(import.meta.url));
+var SCRIPT_DIR = path3.dirname(fileURLToPath(import.meta.url));
 var CORE_DIR_NAME = "agent-factory";
 var INSTALLED_DIR = ".agent-factory";
 var INSTALLED_CORE_DIR = ".agent-factory/core";
 var MANIFEST_DIRS = ["bin", "core"];
 var CORE_MANIFEST_FILE = ".agent-factory/core.sha256";
-var PROJECT_HOOKS_DIR = path2.join("harness", "hooks");
-var PROJECT_SKILLS_DIR = path2.join(".agents", "skills");
-var PROJECT_SLOTS_DIR = path2.join("harness", "slots");
+var PROJECT_HOOKS_DIR = path3.join("harness", "hooks");
+var PROJECT_SKILLS_DIR = path3.join(".agents", "skills");
+var PROJECT_SLOTS_DIR = path3.join("harness", "slots");
 var PROJECT_HOOK_PATH = "$CLAUDE_PROJECT_DIR/harness/hooks";
 var PROJECT_HOOKS_ORIGIN = "harness/project.yaml \u203A hooks";
 var PROJECT_HOOK_EXTENSION = ".sh";
@@ -7947,28 +7982,28 @@ var CORE_HOOK_EXTENSION = ".mjs";
 var SOURCE_HOOK_EXTENSION = ".ts";
 var INSTALLED_HOOKS_DIR = ".agent-factory/bin/hooks";
 function coreDirOf(repoRoot) {
-  const installed = path2.join(repoRoot, INSTALLED_CORE_DIR);
-  return fs2.existsSync(installed) ? installed : path2.join(repoRoot, CORE_DIR_NAME);
+  const installed = path3.join(repoRoot, INSTALLED_CORE_DIR);
+  return fs3.existsSync(installed) ? installed : path3.join(repoRoot, CORE_DIR_NAME);
 }
 function markdownFilesIn(dir) {
-  return fs2.existsSync(dir) ? readDirFiles(dir, "").filter((entry) => entry.path.endsWith(".md")) : [];
+  return fs3.existsSync(dir) ? readDirFiles(dir, "").filter((entry) => entry.path.endsWith(".md")) : [];
 }
-function coreTextDirectories(rolesDir, skillsDir, join = path2.join) {
+function coreTextDirectories(rolesDir, skillsDir, join = path3.join) {
   return [rolesDir, ...PROCESS_SKILLS.map((name) => join(skillsDir, name))];
 }
 function placeholderSources(repoRoot) {
   const coreDir = coreDirOf(repoRoot);
   const directories = [
-    ...coreTextDirectories(path2.join(coreDir, "roles"), path2.join(coreDir, "skills")),
-    path2.join(repoRoot, "harness", "rules"),
-    path2.join(repoRoot, PROJECT_SLOTS_DIR)
+    ...coreTextDirectories(path3.join(coreDir, "roles"), path3.join(coreDir, "skills")),
+    path3.join(repoRoot, "harness", "rules"),
+    path3.join(repoRoot, PROJECT_SLOTS_DIR)
   ];
-  const instructions = path2.join(repoRoot, "harness", "instructions.md");
+  const instructions = path3.join(repoRoot, "harness", "instructions.md");
   const files = [
-    ...directories.flatMap((dir) => markdownFilesIn(dir).map((entry) => path2.join(dir, entry.path))),
-    ...fs2.existsSync(instructions) ? [instructions] : []
+    ...directories.flatMap((dir) => markdownFilesIn(dir).map((entry) => path3.join(dir, entry.path))),
+    ...fs3.existsSync(instructions) ? [instructions] : []
   ];
-  return files.map((file) => ({ file: path2.relative(repoRoot, file).split(path2.sep).join("/"), text: fs2.readFileSync(file, "utf8") }));
+  return files.map((file) => ({ file: path3.relative(repoRoot, file).split(path3.sep).join("/"), text: fs3.readFileSync(file, "utf8") }));
 }
 function checkBindingPlaceholders(repoRoot, binding) {
   return placeholderSources(repoRoot).flatMap(({ file, text }) => findMissingProjectKeys(text, binding, file, PROJECT_BLOCK_RENDERERS)).map(
@@ -7980,22 +8015,22 @@ function collisionError(kind, names) {
 Fix: rename the project ${kind}`);
 }
 function coreHooksOf(repoRoot) {
-  const installed = path2.join(repoRoot, INSTALLED_HOOKS_DIR);
-  return fs2.existsSync(installed) ? { dir: installed, extension: CORE_HOOK_EXTENSION } : { dir: path2.join(coreDirOf(repoRoot), "hooks"), extension: SOURCE_HOOK_EXTENSION };
+  const installed = path3.join(repoRoot, INSTALLED_HOOKS_DIR);
+  return fs3.existsSync(installed) ? { dir: installed, extension: CORE_HOOK_EXTENSION } : { dir: path3.join(coreDirOf(repoRoot), "hooks"), extension: SOURCE_HOOK_EXTENSION };
 }
 function hookNamesIn(dir, extension = PROJECT_HOOK_EXTENSION) {
-  if (!fs2.existsSync(dir)) return [];
-  return fs2.readdirSync(dir).filter((file) => file.endsWith(extension)).map((file) => file.slice(0, -extension.length));
+  if (!fs3.existsSync(dir)) return [];
+  return fs3.readdirSync(dir).filter((file) => file.endsWith(extension)).map((file) => file.slice(0, -extension.length));
 }
 function skillNamesIn(dir) {
-  if (!fs2.existsSync(dir)) return [];
-  return fs2.readdirSync(dir).filter((name) => fs2.existsSync(path2.join(dir, name, "SKILL.md")));
+  if (!fs3.existsSync(dir)) return [];
+  return fs3.readdirSync(dir).filter((name) => fs3.existsSync(path3.join(dir, name, "SKILL.md")));
 }
 function sourceCollisions(repoRoot) {
   const coreDir = coreDirOf(repoRoot);
   const coreHooks = coreHooksOf(repoRoot);
   const kinds = [
-    { kind: "skill", coreNames: skillNamesIn(path2.join(coreDir, "skills")), projectDir: PROJECT_SKILLS_DIR, namesIn: skillNamesIn, suffix: "" },
+    { kind: "skill", coreNames: skillNamesIn(path3.join(coreDir, "skills")), projectDir: PROJECT_SKILLS_DIR, namesIn: skillNamesIn, suffix: "" },
     {
       kind: "hook",
       coreNames: hookNamesIn(coreHooks.dir, coreHooks.extension),
@@ -8005,7 +8040,7 @@ function sourceCollisions(repoRoot) {
     }
   ];
   return kinds.flatMap(
-    ({ kind, coreNames, projectDir, namesIn, suffix }) => namesIn(path2.join(repoRoot, projectDir)).filter((name) => coreNames.includes(name)).map((name) => ({ kind, name, path: path2.join(projectDir, `${name}${suffix}`) }))
+    ({ kind, coreNames, projectDir, namesIn, suffix }) => namesIn(path3.join(repoRoot, projectDir)).filter((name) => coreNames.includes(name)).map((name) => ({ kind, name, path: path3.join(projectDir, `${name}${suffix}`) }))
   );
 }
 function assertSourceRootsDisjoint(repoRoot) {
@@ -8018,27 +8053,27 @@ function assertSourceRootsDisjoint(repoRoot) {
   );
 }
 function readInstalledHashes(projectRoot) {
-  const installed = path2.join(projectRoot, INSTALLED_DIR);
-  const entries = MANIFEST_DIRS.filter((dir) => fs2.existsSync(path2.join(installed, dir))).flatMap((dir) => readDirFiles(path2.join(installed, dir), dir)).map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
+  const installed = path3.join(projectRoot, INSTALLED_DIR);
+  const entries = MANIFEST_DIRS.filter((dir) => fs3.existsSync(path3.join(installed, dir))).flatMap((dir) => readDirFiles(path3.join(installed, dir), dir)).map((entry) => [entry.path, createHash("sha256").update(entry.content).digest("hex")]).sort(([first], [second]) => first < second ? -1 : 1);
   return new Map(entries);
 }
 function skillRoots(repoRoot) {
-  return [path2.join(coreDirOf(repoRoot), "skills"), path2.join(repoRoot, PROJECT_SKILLS_DIR)];
+  return [path3.join(coreDirOf(repoRoot), "skills"), path3.join(repoRoot, PROJECT_SKILLS_DIR)];
 }
 function findSkillDir(roots, name) {
-  return [roots].flat().find((root) => fs2.existsSync(path2.join(root, name, "SKILL.md")));
+  return [roots].flat().find((root) => fs3.existsSync(path3.join(root, name, "SKILL.md")));
 }
 function findSkillFile(repoRoot, name) {
   const root = findSkillDir(skillRoots(repoRoot), name);
-  return root === void 0 ? path2.join(repoRoot, PROJECT_SKILLS_DIR, name, "SKILL.md") : path2.join(root, name, "SKILL.md");
+  return root === void 0 ? path3.join(repoRoot, PROJECT_SKILLS_DIR, name, "SKILL.md") : path3.join(root, name, "SKILL.md");
 }
 function hookNameOf(hook) {
   return hook.trim().split(/\s+/)[0];
 }
 function hookFileOf(repoRoot, projectHooks, name) {
-  const { dir, extension } = projectHooks.has(name) ? { dir: path2.join(repoRoot, PROJECT_HOOKS_DIR), extension: PROJECT_HOOK_EXTENSION } : coreHooksOf(repoRoot);
-  const file = path2.join(dir, `${name}${extension}`);
-  return fs2.existsSync(file) ? file : void 0;
+  const { dir, extension } = projectHooks.has(name) ? { dir: path3.join(repoRoot, PROJECT_HOOKS_DIR), extension: PROJECT_HOOK_EXTENSION } : coreHooksOf(repoRoot);
+  const file = path3.join(dir, `${name}${extension}`);
+  return fs3.existsSync(file) ? file : void 0;
 }
 function hookOrigin(projectHooks, name) {
   return projectHooks.has(name) ? PROJECT_HOOKS_ORIGIN : ".agent-factory/core/roles.yaml";
@@ -8157,14 +8192,14 @@ function resolveRoleIncludes(body, readInclude) {
 }
 function roleIncludeReader(rolesDir) {
   return (name) => {
-    const file = path2.join(rolesDir, `${name}.md`);
-    if (!fs2.existsSync(file)) throw new Error(`unknown include "${name}": .agent-factory/core/roles/${name}.md does not exist`);
-    return fs2.readFileSync(file, "utf8");
+    const file = path3.join(rolesDir, `${name}.md`);
+    if (!fs3.existsSync(file)) throw new Error(`unknown include "${name}": .agent-factory/core/roles/${name}.md does not exist`);
+    return fs3.readFileSync(file, "utf8");
   };
 }
 function readRoleBody(coreDir, role) {
-  const rolesDir = path2.join(coreDir, "roles");
-  return resolveRoleIncludes(fs2.readFileSync(path2.join(rolesDir, `${role}.md`), "utf8"), roleIncludeReader(rolesDir));
+  const rolesDir = path3.join(coreDir, "roles");
+  return resolveRoleIncludes(fs3.readFileSync(path3.join(rolesDir, `${role}.md`), "utf8"), roleIncludeReader(rolesDir));
 }
 function renderProjectText(text, binding, file, slotsDir) {
   const renderSlot = (slot, name) => renderProjectText(slot, binding, `harness/slots/${name}.md`);
@@ -8182,8 +8217,8 @@ function renderRole(coreDir, role, binding, providerTokens, batch) {
   return rendered;
 }
 function buildModeFiles(coreDir, binding, providerTokens, modesDir, batch) {
-  const sourcesDir = path2.join(coreDir, "roles", MODE_SOURCES_DIR);
-  if (!fs2.existsSync(sourcesDir)) return [];
+  const sourcesDir = path3.join(coreDir, "roles", MODE_SOURCES_DIR);
+  if (!fs3.existsSync(sourcesDir)) return [];
   return readDirFiles(sourcesDir, MODE_SOURCES_DIR).filter((entry) => entry.path.endsWith(".md")).map((entry) => ({
     path: `${modesDir}${entry.path.slice(MODE_SOURCES_DIR.length)}`,
     content: Buffer.from(renderRole(coreDir, entry.path.slice(0, -".md".length), binding, providerTokens, batch), "utf8")
@@ -8206,7 +8241,7 @@ function renderSkillText(entry, name, tokens, binding, batch) {
 function buildSkillFiles(skillsRoots, name, outputDir, tokens, binding, batch) {
   const sourceDir = `.agents/skills/${name}`;
   const skillsRoot = findSkillDir(skillsRoots, name);
-  return readDirFiles(path2.join(skillsRoot, name), sourceDir).map((entry) => ({
+  return readDirFiles(path3.join(skillsRoot, name), sourceDir).map((entry) => ({
     path: `${outputDir}/${name}${entry.path.slice(sourceDir.length)}`,
     content: Buffer.from(renderSkillText(entry, name, tokens, binding, batch), "utf8")
   }));
@@ -8215,10 +8250,10 @@ function listGeneratedSkills(skillsRoots) {
   return [...new Set(skillsRoots.flatMap(skillNamesIn))].sort();
 }
 function renderInstructions(harnessDir, binding) {
-  return renderProjectText(readText(path2.join(harnessDir, "instructions.md")), binding, "harness/instructions.md");
+  return renderProjectText(readText(path3.join(harnessDir, "instructions.md")), binding, "harness/instructions.md");
 }
 function renderRule(harnessDir, app, binding) {
-  return renderProjectText(readText(path2.join(harnessDir, "rules", `${app}.md`)), binding, `harness/rules/${app}.md`);
+  return renderProjectText(readText(path3.join(harnessDir, "rules", `${app}.md`)), binding, `harness/rules/${app}.md`);
 }
 var SETTINGS_PLANS_DIRECTORY = ".claude/plans";
 var SETTINGS_MAIN_AGENT = "orchestrator";
@@ -8264,6 +8299,19 @@ function mergeRoleSkills(rolesYamlRole, binding, role) {
   }
   return { skills, batchSkills };
 }
+function findSkillsLeftToCheck(binding, repoRoot) {
+  const leftToCheck = /* @__PURE__ */ new Set();
+  for (const [role, names] of Object.entries(binding.role_skills ?? {})) {
+    for (const name of names) {
+      if (findSkillDir(skillRoots(repoRoot), name) !== void 0) continue;
+      if (!isMissingSkillLeftToCheck(name, binding)) {
+        throw new Error(`${PROJECT_SKILLS_ORIGIN} role "${role}" registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
+      }
+      leftToCheck.add(name);
+    }
+  }
+  return leftToCheck;
+}
 function withProjectRoleSkills(neutral, binding, repoRoot) {
   for (const [origin, declared] of [
     [PROJECT_SKILLS_ORIGIN, binding.role_skills],
@@ -8273,17 +8321,13 @@ function withProjectRoleSkills(neutral, binding, repoRoot) {
       if (neutral.roles[role] === void 0) throw new Error(`${origin} names role "${role}", which .agent-factory/core/roles.yaml does not declare`);
     }
   }
-  for (const [role, names] of Object.entries(binding.role_skills ?? {})) {
-    for (const name of names) {
-      if (findSkillDir(skillRoots(repoRoot), name) === void 0) {
-        throw new Error(`${PROJECT_SKILLS_ORIGIN} role "${role}" registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
-      }
-    }
-  }
+  const leftToCheck = findSkillsLeftToCheck(binding, repoRoot);
+  const present = (names) => names.filter((name) => !leftToCheck.has(name));
   const roles = Object.fromEntries(
     Object.entries(neutral.roles).map(([role, config]) => {
       const { skills, batchSkills } = mergeRoleSkills(config, binding, role);
-      return [role, { ...config, skills, batch_skills: batchSkills }];
+      const presentBatchSkills = Object.fromEntries(Object.entries(batchSkills).map(([batch, names]) => [batch, present(names)]));
+      return [role, { ...config, skills: present(skills), batch_skills: presentBatchSkills }];
     })
   );
   return { ...neutral, roles };
@@ -8454,20 +8498,20 @@ var GITIGNORE_ENTRIES = [
   ".codex/trust.json"
 ];
 function readText(absPath) {
-  return fs2.readFileSync(absPath, "utf8");
+  return fs3.readFileSync(absPath, "utf8");
 }
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function readDirFiles(absDir, relBase) {
   const entries = [];
-  for (const name of fs2.readdirSync(absDir).sort()) {
-    const abs = path2.join(absDir, name);
-    const rel = path2.posix.join(relBase, name);
-    if (fs2.statSync(abs).isDirectory()) {
+  for (const name of fs3.readdirSync(absDir).sort()) {
+    const abs = path3.join(absDir, name);
+    const rel = path3.posix.join(relBase, name);
+    if (fs3.statSync(abs).isDirectory()) {
       entries.push(...readDirFiles(abs, rel));
     } else {
-      entries.push({ path: rel, content: fs2.readFileSync(abs) });
+      entries.push({ path: rel, content: fs3.readFileSync(abs) });
     }
   }
   return entries;
@@ -8513,7 +8557,7 @@ var PROJECT_SKILLS_INTRO = "Registered for your role in `.agent-factory/core/rol
 var PROJECT_SKILLS_NONE = "None registered for this role in `.agent-factory/core/roles.yaml` or `harness/project.yaml`.";
 function readSkillDescription(repoRoot, name, binding) {
   const skillFile = findSkillFile(repoRoot, name);
-  if (!fs2.existsSync(skillFile)) {
+  if (!fs3.existsSync(skillFile)) {
     throw new Error(`.agent-factory/core/roles.yaml registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
   }
   const relPath = `.agents/skills/${name}/SKILL.md`;
@@ -8616,7 +8660,7 @@ function batchSkillsContext(neutral, repoRoot, skillsDir) {
     skills: readBatchSkills(neutral, skillRoots(repoRoot)),
     skillsDir,
     referenced: /* @__PURE__ */ new Set(),
-    slotsDir: path2.join(repoRoot, PROJECT_SLOTS_DIR)
+    slotsDir: path3.join(repoRoot, PROJECT_SLOTS_DIR)
   };
 }
 function renderBatchText(text, batch) {
@@ -9019,18 +9063,18 @@ function buildCodexAgentToml(role, neutral, codex, repoRoot, binding, appendices
 `;
 }
 function readTextOrEmpty(absPath) {
-  return fs2.existsSync(absPath) ? readText(absPath) : "";
+  return fs3.existsSync(absPath) ? readText(absPath) : "";
 }
 function loadNeutralRoles(repoRoot, binding) {
   assertSourceRootsDisjoint(repoRoot);
-  const core = (0, import_yaml2.parse)(readText(path2.join(coreDirOf(repoRoot), "roles.yaml")));
+  const core = (0, import_yaml2.parse)(readText(path3.join(coreDirOf(repoRoot), "roles.yaml")));
   return withProjectHooks(withProjectRoleSkills(core, binding, repoRoot), binding);
 }
 function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
-  const harnessDir = path2.join(repoRoot, "harness");
+  const harnessDir = path3.join(repoRoot, "harness");
   const coreDir = coreDirOf(repoRoot);
   const neutral = loadNeutralRoles(repoRoot, binding);
-  const codex = (0, import_yaml2.parse)(readText(path2.join(coreDir, "providers", "codex.yaml")));
+  const codex = (0, import_yaml2.parse)(readText(path3.join(coreDir, "providers", "codex.yaml")));
   const appendices = renderCodexRoleAppendices(binding);
   const batch = batchSkillsContext(neutral, repoRoot, CODEX_SKILLS_DIR);
   const files = [];
@@ -9076,7 +9120,7 @@ function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
   }
   files.push({
     path: ".gitignore",
-    content: Buffer.from(applyGitignore(readTextOrEmpty(path2.join(repoRoot, ".gitignore"))), "utf8")
+    content: Buffer.from(applyGitignore(readTextOrEmpty(path3.join(repoRoot, ".gitignore"))), "utf8")
   });
   return {
     files,
@@ -9085,11 +9129,11 @@ function buildCodexManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
   };
 }
 function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
-  const harnessDir = path2.join(repoRoot, "harness");
+  const harnessDir = path3.join(repoRoot, "harness");
   const coreDir = coreDirOf(repoRoot);
   const neutral = loadNeutralRoles(repoRoot, binding);
   const claude = {
-    ...(0, import_yaml2.parse)(readText(path2.join(coreDir, "providers", "claude.yaml"))),
+    ...(0, import_yaml2.parse)(readText(path3.join(coreDir, "providers", "claude.yaml"))),
     project_hooks: neutral.project_hooks
   };
   const ruleApps = ruleAppsFromBinding(binding);
@@ -9145,7 +9189,7 @@ function buildClaudeManifest(repoRoot, binding = loadProjectBinding(repoRoot)) {
   });
   files.push({
     path: ".gitattributes",
-    content: Buffer.from(applyGitattributes(readTextOrEmpty(path2.join(repoRoot, ".gitattributes")), ruleApps), "utf8")
+    content: Buffer.from(applyGitattributes(readTextOrEmpty(path3.join(repoRoot, ".gitattributes")), ruleApps), "utf8")
   });
   return {
     files,
@@ -9162,10 +9206,10 @@ var GENERATED_CONVENTION_PATHS = [
   "harness/project.yaml"
 ];
 function conventionSources(binding) {
-  const docs = binding.environments.filter((environment) => environment.docs.conventions !== "none").map((environment) => path2.posix.join(environment.docs.path, environment.docs.conventions));
+  const docs = binding.environments.filter((environment) => environment.docs.conventions !== "none").map((environment) => path3.posix.join(environment.docs.path, environment.docs.conventions));
   const designConventions = binding.design?.conventions;
-  const design = designConventions === void 0 || designConventions === "none" ? [] : [path2.posix.normalize(designConventions)];
-  const linters = [binding.ci.lint_config ?? "none"].flat().filter((file) => file !== "none").map((file) => path2.posix.normalize(file));
+  const design = designConventions === void 0 || designConventions === "none" ? [] : [path3.posix.normalize(designConventions)];
+  const linters = [binding.ci.lint_config ?? "none"].flat().filter((file) => file !== "none").map((file) => path3.posix.normalize(file));
   return [...docs, ...design, ...linters, ".agents/skills/"];
 }
 function declaredHarnessChecks(binding) {
@@ -9232,36 +9276,36 @@ function buildManifest(repoRoot) {
 }
 function writeManifest(repoRoot, manifest) {
   for (const relDir of [...manifest.deletions, ...manifest.managedDirs]) {
-    fs2.rmSync(path2.join(repoRoot, relDir), { recursive: true, force: true });
+    fs3.rmSync(path3.join(repoRoot, relDir), { recursive: true, force: true });
   }
   for (const file of manifest.files) {
-    const abs = path2.join(repoRoot, file.path);
-    fs2.mkdirSync(path2.dirname(abs), { recursive: true });
-    fs2.writeFileSync(abs, file.content);
-    if (file.mode !== void 0) fs2.chmodSync(abs, file.mode);
+    const abs = path3.join(repoRoot, file.path);
+    fs3.mkdirSync(path3.dirname(abs), { recursive: true });
+    fs3.writeFileSync(abs, file.content);
+    if (file.mode !== void 0) fs3.chmodSync(abs, file.mode);
   }
 }
 function checkManifest(repoRoot, manifest) {
   const problems = [];
   for (const file of manifest.files) {
-    const abs = path2.join(repoRoot, file.path);
-    if (!fs2.existsSync(abs)) {
+    const abs = path3.join(repoRoot, file.path);
+    if (!fs3.existsSync(abs)) {
       problems.push(`missing: ${file.path}`);
       continue;
     }
-    if (!fs2.readFileSync(abs).equals(file.content)) {
+    if (!fs3.readFileSync(abs).equals(file.content)) {
       problems.push(`differs: ${file.path}`);
     }
   }
   for (const relDir of manifest.deletions) {
-    if (fs2.existsSync(path2.join(repoRoot, relDir))) {
+    if (fs3.existsSync(path3.join(repoRoot, relDir))) {
       problems.push(`not retired: ${relDir}`);
     }
   }
   const expected = new Set(manifest.files.map((file) => file.path));
   for (const relDir of manifest.managedDirs) {
-    const absDir = path2.join(repoRoot, relDir);
-    if (!fs2.existsSync(absDir)) continue;
+    const absDir = path3.join(repoRoot, relDir);
+    if (!fs3.existsSync(absDir)) continue;
     for (const entry of readDirFiles(absDir, relDir)) {
       if (!expected.has(entry.path)) problems.push(`stale: ${entry.path}`);
     }
@@ -9270,7 +9314,7 @@ function checkManifest(repoRoot, manifest) {
 }
 var ENTRY_FILE_NAME = "build.mjs";
 function isMain() {
-  return process.argv[1] !== void 0 && import.meta.url === pathToFileURL(process.argv[1]).href && path2.basename(process.argv[1]) === ENTRY_FILE_NAME;
+  return process.argv[1] !== void 0 && import.meta.url === pathToFileURL(process.argv[1]).href && path3.basename(process.argv[1]) === ENTRY_FILE_NAME;
 }
 if (isMain()) {
   const repoRoot = repositoryRoot(process.cwd());
@@ -9280,18 +9324,19 @@ if (isMain()) {
 }
 
 // scripts/check/linter-exclusion.mjs
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs4 from "node:fs";
+import path4 from "node:path";
 var ROOT_BIOME_CONFIGS = ["biome.json", "biome.jsonc", ".biome.json", ".biome.jsonc"];
 var EXCLUSION_ENTRY = /"!!?(?:\*\*\/)?\.agent-factory(?:\/\*\*)?"/;
 function linterExclusionNotice(projectRoot) {
-  const configFile = ROOT_BIOME_CONFIGS.find((file) => fs3.existsSync(path3.join(projectRoot, file)));
-  if (configFile === void 0 || EXCLUSION_ENTRY.test(fs3.readFileSync(path3.join(projectRoot, configFile), "utf8"))) return void 0;
+  const configFile = ROOT_BIOME_CONFIGS.find((file) => fs4.existsSync(path4.join(projectRoot, file)));
+  if (configFile === void 0 || EXCLUSION_ENTRY.test(fs4.readFileSync(path4.join(projectRoot, configFile), "utf8"))) return void 0;
   return `harness:check notice -> ${configFile} does not exclude .agent-factory, and Biome 2.x stops on the templates in it: add "!.agent-factory" as the last entry of files.includes (with no files.includes: "files": { "includes": ["**", "!.agent-factory"] })`;
 }
 
 // scripts/check/run-checks.mjs
 var SKILLS_DIR = ".agents/skills";
+var SECURITY_SKILL_FIX = "Fix it by hand: create `.agents/skills/security-review/SKILL.md` from `.agent-factory/core/templates/security-review/SKILL.md` (or rename your security skill to `security-review` when it has another name), list it in `role_skills.reviewer-security` and in the environment's `skills`, or set `security_review: false`; then run the build.";
 var YAML_EXTENSION = ".yaml";
 var MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
 var PATH_SEPARATOR = "/";
@@ -9305,14 +9350,14 @@ var LEADING_NODE_PROPERTIES = /^(?:[!&]\S*[ \t]+)+/;
 var DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE = 'description is an unquoted plain scalar containing " #"; YAML drops the rest as a comment \u2014 quote it or use a ">" block scalar';
 function readManifestHashes(manifestFile) {
   return new Map(
-    fs4.readFileSync(manifestFile, "utf8").split("\n").map((line) => line.match(MANIFEST_LINE)).filter((match) => match !== null).map((match) => [match[2], match[1]])
+    fs5.readFileSync(manifestFile, "utf8").split("\n").map((line) => line.match(MANIFEST_LINE)).filter((match) => match !== null).map((match) => [match[2], match[1]])
   );
 }
 function checkCoreManifest(projectRoot) {
-  const installedDir = path4.join(projectRoot, INSTALLED_CORE_DIR);
-  if (!fs4.existsSync(installedDir)) return [];
-  const manifestFile = path4.join(projectRoot, CORE_MANIFEST_FILE);
-  if (!fs4.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
+  const installedDir = path5.join(projectRoot, INSTALLED_CORE_DIR);
+  if (!fs5.existsSync(installedDir)) return [];
+  const manifestFile = path5.join(projectRoot, CORE_MANIFEST_FILE);
+  if (!fs5.existsSync(manifestFile)) return [`${CORE_MANIFEST_FILE} is missing`];
   const expected = readManifestHashes(manifestFile);
   const actual = readInstalledHashes(projectRoot);
   const problems = [];
@@ -9356,15 +9401,15 @@ function isDescriptionTruncatedByComment(frontmatterBlock) {
   return fragments.some((fragment) => INLINE_COMMENT_MARKER.test(fragment));
 }
 function skillFileOf(skillsDir, name) {
-  return path4.join(skillsDir, name, SKILL_FILE);
+  return path5.join(skillsDir, name, SKILL_FILE);
 }
 function hasTruncatedDescription(skillFile) {
-  const frontmatter = fs4.readFileSync(skillFile, "utf8").match(FRONTMATTER_BLOCK);
+  const frontmatter = fs5.readFileSync(skillFile, "utf8").match(FRONTMATTER_BLOCK);
   return frontmatter !== null && isDescriptionTruncatedByComment(frontmatter[1]);
 }
 function findSkillDescriptionProblems(skillsDir) {
-  if (!fs4.existsSync(skillsDir)) return [];
-  return fs4.readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort().filter((name) => fs4.existsSync(skillFileOf(skillsDir, name)) && hasTruncatedDescription(skillFileOf(skillsDir, name))).map((name) => `${name}/${SKILL_FILE}: ${DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE}`);
+  if (!fs5.existsSync(skillsDir)) return [];
+  return fs5.readdirSync(skillsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort().filter((name) => fs5.existsSync(skillFileOf(skillsDir, name)) && hasTruncatedDescription(skillFileOf(skillsDir, name))).map((name) => `${name}/${SKILL_FILE}: ${DESCRIPTION_TRUNCATED_BY_COMMENT_MESSAGE}`);
 }
 var CORE_LAYOUT_PATHS = /* @__PURE__ */ new Set([
   "roles/",
@@ -9395,23 +9440,23 @@ function toolchainTermsOf(binding) {
   return [binding.toolchain.package_manager, binding.toolchain.unit_test_runner];
 }
 function markdownFilesUnder(repoRoot, relativeDir) {
-  return markdownFilesIn(path4.join(repoRoot, relativeDir)).map((entry) => path4.posix.join(relativeDir, entry.path));
+  return markdownFilesIn(path5.join(repoRoot, relativeDir)).map((entry) => path5.posix.join(relativeDir, entry.path));
 }
 function coreLayout(repoRoot) {
-  const coreDir = path4.relative(repoRoot, coreDirOf(repoRoot)).split(path4.sep).join(PATH_SEPARATOR);
+  const coreDir = path5.relative(repoRoot, coreDirOf(repoRoot)).split(path5.sep).join(PATH_SEPARATOR);
   return {
-    skills: path4.posix.join(coreDir, "skills"),
-    roles: path4.posix.join(coreDir, "roles"),
-    providers: path4.posix.join(coreDir, "providers")
+    skills: path5.posix.join(coreDir, "skills"),
+    roles: path5.posix.join(coreDir, "roles"),
+    providers: path5.posix.join(coreDir, "providers")
   };
 }
 function providerFiles(repoRoot, providersDir) {
-  const dir = path4.join(repoRoot, providersDir);
-  if (!fs4.existsSync(dir)) return [];
-  return fs4.readdirSync(dir).filter((entry) => entry.endsWith(YAML_EXTENSION)).sort().map((entry) => path4.posix.join(providersDir, entry));
+  const dir = path5.join(repoRoot, providersDir);
+  if (!fs5.existsSync(dir)) return [];
+  return fs5.readdirSync(dir).filter((entry) => entry.endsWith(YAML_EXTENSION)).sort().map((entry) => path5.posix.join(providersDir, entry));
 }
 function genericTextFiles(repoRoot, layout) {
-  const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path4.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
+  const markdownFiles = coreTextDirectories(layout.roles, layout.skills, path5.posix.join).flatMap((dir) => markdownFilesUnder(repoRoot, dir));
   return [...markdownFiles, ...providerFiles(repoRoot, layout.providers)];
 }
 function escapeRegExp2(text) {
@@ -9437,7 +9482,7 @@ function findGenericTextProblems(repoRoot, binding) {
   const toolchainMatchers = toolchainTermsOf(binding).map((term) => ({ kind: "toolchain", term, matches: wholeWordMatcher(term) }));
   return genericTextFiles(repoRoot, layout).flatMap((file) => {
     const matchers = file.startsWith(`${layout.roles}${PATH_SEPARATOR}`) ? [...projectMatchers, ...toolchainMatchers] : projectMatchers;
-    return fs4.readFileSync(path4.join(repoRoot, file), "utf8").split(/\r?\n/).flatMap(
+    return fs5.readFileSync(path5.join(repoRoot, file), "utf8").split(/\r?\n/).flatMap(
       (line, index) => matchers.filter(({ matches }) => matches(line)).map(({ kind, term }) => `${file}:${index + 1}: names ${kind} term "${term}"`)
     );
   });
@@ -9463,10 +9508,11 @@ function runChecks(repoRoot, { log = console.log, error = console.error } = {}) 
     error("harness:check found drift between harness/ source and generated files:");
     for (const problem of problems) error(`  - ${problem}`);
     error("Run `pnpm harness:build` and commit the regenerated files.");
+    reportSecuritySkillProblems(findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot)).problems, error);
     return false;
   }
   log(`harness:check ok -> ${manifest.files.length} generated files match harness/ source`);
-  const descriptionProblems = [layout.skills, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path4.join(repoRoot, dir)));
+  const descriptionProblems = [layout.skills, SKILLS_DIR].flatMap((dir) => findSkillDescriptionProblems(path5.join(repoRoot, dir)));
   if (descriptionProblems.length > 0) {
     error(`harness:check found skill descriptions YAML truncates under ${SKILLS_DIR}/:`);
     for (const problem of descriptionProblems) error(`  - ${problem}`);
@@ -9474,8 +9520,19 @@ function runChecks(repoRoot, { log = console.log, error = console.error } = {}) 
   }
   log(`harness:check ok -> no skill description under ${SKILLS_DIR}/ is truncated by " #"`);
   if (!checkGenericText(repoRoot, layout, { log, error })) return false;
-  const notice = linterExclusionNotice(repoRoot);
-  if (notice !== void 0) log(notice);
+  return checkSecuritySkill(repoRoot, { log, error });
+}
+function reportSecuritySkillProblems(problems, error) {
+  if (problems.length === 0) return false;
+  error("harness:check found environments whose security review lacks its skill:");
+  for (const problem of problems) error(`  - ${problem}`);
+  error(SECURITY_SKILL_FIX);
+  return true;
+}
+function checkSecuritySkill(repoRoot, { log, error }) {
+  const { problems, notices } = findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot));
+  if (reportSecuritySkillProblems(problems, error)) return false;
+  for (const notice of [linterExclusionNotice(repoRoot), ...notices].filter((line) => line !== void 0)) log(notice);
   return true;
 }
 function checkGenericText(repoRoot, layout, { log, error }) {

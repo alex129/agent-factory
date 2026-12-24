@@ -122,7 +122,7 @@ When your prompt is the one line `Prompt: <path>`, read that launch file in full
 
 ## Protocol
 
-1. Read the inputs as the core says, and read in full the security skill the `## Skills` of your prompt lists: it defines each category below for this project. When it lists none, reply `blocked -> <report path>` naming it.
+1. Read the inputs as the core says, and read in full the `security-review` skill the `## Skills` of your prompt lists: it defines each category below for this project. When it does not list it, reply `blocked -> <report path>` naming it.
 2. **Get the diff.**
    - **Gather the diff's context in one call** before you read files one by one: `node .agent-factory/bin/ctx.mjs --diff <base> --siblings --rules`, with `<base>` the base of the diff command below (the `<start>` SHA the orchestrator names, or the PR's base SHA). It prints the changed files, the other files that share a class string the diff adds, and the conventions lines whose backticked tokens the added lines mention. Put independent reads in one turn, and read a line range instead of a whole file when the range is enough. The output is a starting point, not evidence: every finding still needs the evidence the Evidence Standard requires, and the docs and skills the digest names stay mandatory.
    - `git status --short` first, and read every untracked file.

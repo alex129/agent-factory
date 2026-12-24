@@ -14,8 +14,11 @@ import {
 } from '../build.mjs';
 import { loadProjectBinding } from '../project-binding.mjs';
 import { linterExclusionNotice } from './linter-exclusion.mjs';
+import { findSecuritySkillFindings } from './security-skill.mjs';
 
 const SKILLS_DIR = '.agents/skills';
+const SECURITY_SKILL_FIX =
+	"Fix it by hand: create `.agents/skills/security-review/SKILL.md` from `.agent-factory/core/templates/security-review/SKILL.md` (or rename your security skill to `security-review` when it has another name), list it in `role_skills.reviewer-security` and in the environment's `skills`, or set `security_review: false`; then run the build.";
 const YAML_EXTENSION = '.yaml';
 const MANIFEST_LINE = /^([0-9a-f]{64}) {2}(.+)$/;
 const PATH_SEPARATOR = '/';
@@ -240,6 +243,7 @@ export function runChecks(repoRoot, { log = console.log, error = console.error }
 		error('harness:check found drift between harness/ source and generated files:');
 		for (const problem of problems) error(`  - ${problem}`);
 		error('Run `pnpm harness:build` and commit the regenerated files.');
+		reportSecuritySkillProblems(findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot)).problems, error);
 		return false;
 	}
 
@@ -257,8 +261,23 @@ export function runChecks(repoRoot, { log = console.log, error = console.error }
 
 	if (!checkGenericText(repoRoot, layout, { log, error })) return false;
 
-	const notice = linterExclusionNotice(repoRoot);
-	if (notice !== undefined) log(notice);
+	return checkSecuritySkill(repoRoot, { log, error });
+}
+
+function reportSecuritySkillProblems(problems, error) {
+	if (problems.length === 0) return false;
+	error('harness:check found environments whose security review lacks its skill:');
+	for (const problem of problems) error(`  - ${problem}`);
+	error(SECURITY_SKILL_FIX);
+	return true;
+}
+
+function checkSecuritySkill(repoRoot, { log, error }) {
+	const { problems, notices } = findSecuritySkillFindings(repoRoot, loadProjectBinding(repoRoot));
+
+	if (reportSecuritySkillProblems(problems, error)) return false;
+
+	for (const notice of [linterExclusionNotice(repoRoot), ...notices].filter((line) => line !== undefined)) log(notice);
 	return true;
 }
 

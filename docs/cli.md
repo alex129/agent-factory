@@ -71,7 +71,7 @@ It prints `agent-factory update -> .agent-factory/core at <version>`, then, when
 
 Regenerates every output from `.agent-factory/core/`, `harness/` and `.agents/skills/` (see [Concepts › Generated outputs](concepts.md#generated-outputs)), overwriting the generated files and deleting generated files that no longer have a source. It prints `agent-factory build -> <n> files written` (`harness:build -> …` from `node .agent-factory/bin/build.mjs`).
 
-It fails, naming the file and the key or token, on an invalid binding, an unknown `{{project:…}}` key, an unknown project block or slot, any `{{…}}` left after rendering, an unknown skill, a batch skill outside its role's skills, or a skill or hook name that exists in both the core and the project.
+It fails, naming the file and the key or token, on an invalid binding, an unknown `{{project:…}}` key, an unknown project block or slot, any `{{…}}` left after rendering, an unknown skill, a batch skill outside its role's skills, or a skill or hook name that exists in both the core and the project. The one unknown skill that does not fail is a `security-review` listed in `role_skills` whose file is missing while an environment has `security_review: true`: the build leaves it out, of the role and of its batches, and `check` reports it.
 
 ## `check`
 
@@ -80,9 +80,12 @@ Verifies, in order, and stops at the first group that fails:
 1. the installed core and bundled scripts (`.agent-factory/core/`, `.agent-factory/bin/`) match `.agent-factory/core.sha256`;
 2. a fresh build in memory matches every committed generated file byte for byte (drift);
 3. no skill description is truncated by YAML (a plain scalar containing ` #`);
-4. no generic text (core roles, process skills, providers) names a project term of the binding (product, tracker, issue prefix, an environment or docs path; paths that are core folders or files, such as `bin/`, `docs/`, `roles/`, `skills/`, `hooks/`, `scripts/`, `providers/`, `templates/`, `roles.yaml`, `README.md`, `package.json`, `biome.json` and `tsconfig.json`, are not terms), and no core role names a toolchain term (package manager, unit test runner).
+4. no generic text (core roles, process skills, providers) names a project term of the binding (product, tracker, issue prefix, an environment or docs path; paths that are core folders or files, such as `bin/`, `docs/`, `roles/`, `skills/`, `hooks/`, `scripts/`, `providers/`, `templates/`, `roles.yaml`, `README.md`, `package.json`, `biome.json` and `tsconfig.json`, are not terms), and no core role names a toolchain term (package manager, unit test runner);
+5. every environment with `security_review: true` has the project skill `security-review`: `role_skills.reviewer-security` or the environment's `skills` lists it and `.agents/skills/security-review/SKILL.md` exists. The error names each environment and says how to fix it by hand.
 
-On success it prints three `harness:check ok -> …` lines. When the project has a root Biome config (`biome.json`, `biome.jsonc`, `.biome.json` or `.biome.jsonc`) that does not exclude `.agent-factory`, it then prints a `harness:check notice -> …` line with the entry to add; the check still passes and changes nothing.
+When group 2 fails, it also prints the errors of group 5.
+
+On success it prints three `harness:check ok -> …` lines. When only one of the two lists names `security-review`, it prints a `harness:check notice -> …` line naming the other one and still passes. When the project has a root Biome config (`biome.json`, `biome.jsonc`, `.biome.json` or `.biome.jsonc`) that does not exclude `.agent-factory`, it then prints a `harness:check notice -> …` line with the entry to add; the check still passes and changes nothing.
 
 ## Terminal output
 

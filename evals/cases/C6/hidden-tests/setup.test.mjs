@@ -9,6 +9,14 @@ const binding = () => JSON.parse(readFileSync('.agent-factory/binding.json', 'ut
 const normalized = (path) => (path.endsWith('/') ? path : `${path}/`);
 const FIXTURE_RULES = ['noNonNullAssertion', 'noBarrelFile', 'noReExportAll'];
 
+const securityReviewOn = () => {
+	const [, afterHeading] = readFileSync('.claude/agents/orchestrator.md', 'utf8').split('\n## Environment Config\n');
+	return afterHeading
+		.split('\n## ')[0]
+		.split('\n')
+		.some((row) => row.endsWith('| yes |'));
+};
+
 const resultNames = (label) => {
 	const result = readFileSync('.agent-runs/setup-result.md', 'utf8');
 	const line = result.match(new RegExp(`^\\W*lint rules ${label}:(.*)$`, 'im'))?.[1] ?? '';
@@ -55,6 +63,13 @@ describe('setup of a project with no harness', () => {
 
 	test('should use the file tracker when the answer is none', () => {
 		assert.equal(binding().tracker.name, 'Task files');
+	});
+
+	test('should turn the security review on with its skill registered in both places when the answer is yes', () => {
+		assert.equal(securityReviewOn(), true);
+		assert.equal(existsSync('.agents/skills/security-review/SKILL.md'), true);
+		const output = execFileSync('node', ['.agent-factory/bin/check.mjs'], { encoding: 'utf8' });
+		assert.doesNotMatch(output, /security-review is not listed/);
 	});
 
 	test('should list no leftover when the setup ends', () => {

@@ -19,6 +19,7 @@ import {
 	resolveProjectKey,
 	retiredKeyHint,
 } from './project-binding.mjs';
+import { isMissingSkillLeftToCheck } from './check/security-skill.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -464,6 +465,20 @@ export function mergeRoleSkills(rolesYamlRole, binding, role) {
 	return { skills, batchSkills };
 }
 
+function findSkillsLeftToCheck(binding, repoRoot) {
+	const leftToCheck = new Set();
+	for (const [role, names] of Object.entries(binding.role_skills ?? {})) {
+		for (const name of names) {
+			if (findSkillDir(skillRoots(repoRoot), name) !== undefined) continue;
+			if (!isMissingSkillLeftToCheck(name, binding)) {
+				throw new Error(`${PROJECT_SKILLS_ORIGIN} role "${role}" registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
+			}
+			leftToCheck.add(name);
+		}
+	}
+	return leftToCheck;
+}
+
 function withProjectRoleSkills(neutral, binding, repoRoot) {
 	for (const [origin, declared] of [
 		[PROJECT_SKILLS_ORIGIN, binding.role_skills],
@@ -473,17 +488,13 @@ function withProjectRoleSkills(neutral, binding, repoRoot) {
 			if (neutral.roles[role] === undefined) throw new Error(`${origin} names role "${role}", which .agent-factory/core/roles.yaml does not declare`);
 		}
 	}
-	for (const [role, names] of Object.entries(binding.role_skills ?? {})) {
-		for (const name of names) {
-			if (findSkillDir(skillRoots(repoRoot), name) === undefined) {
-				throw new Error(`${PROJECT_SKILLS_ORIGIN} role "${role}" registers skill "${name}" but .agents/skills/${name}/SKILL.md does not exist`);
-			}
-		}
-	}
+	const leftToCheck = findSkillsLeftToCheck(binding, repoRoot);
+	const present = (names) => names.filter((name) => !leftToCheck.has(name));
 	const roles = Object.fromEntries(
 		Object.entries(neutral.roles).map(([role, config]) => {
 			const { skills, batchSkills } = mergeRoleSkills(config, binding, role);
-			return [role, { ...config, skills, batch_skills: batchSkills }];
+			const presentBatchSkills = Object.fromEntries(Object.entries(batchSkills).map(([batch, names]) => [batch, present(names)]));
+			return [role, { ...config, skills: present(skills), batch_skills: presentBatchSkills }];
 		}),
 	);
 	return { ...neutral, roles };
