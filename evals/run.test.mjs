@@ -2231,7 +2231,7 @@ describe('prepareRun', () => {
 		);
 	};
 
-	test('should list every case, C6 and C7 with kind setup and the rest with kind task, in its matrix line when no --cases or --kinds is given', async () => {
+	test('should list every case, C6, C7 and C12 with kind setup and the rest with kind task, in its matrix line when no --cases or --kinds is given', async () => {
 		const { bare, entries } = await prepareKinds();
 		const kindsByCase = Object.fromEntries(entries.map((entry) => [entry.case, entry.kind]));
 		assert.deepEqual(kindsByCase, {
@@ -2246,20 +2246,22 @@ describe('prepareRun', () => {
 			C9: 'task',
 			C10: 'task',
 			C11: 'task',
+			C12: 'setup',
 		});
 		for (const entry of entries) assert.deepEqual(Object.keys(entry).sort(), ['case', 'kind', 'rep']);
 		const { runId } = readPlan(bare);
-		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10', 'C11']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
+		for (const caseId of ['C6', 'C7', 'C8', 'C9', 'C10', 'C11', 'C12']) assert.equal(hasRemoteBranch(bare, branchOf(runId, caseId, 1)), true, caseId);
 	});
 
-	test('should list only C6 and C7 with kind setup in its matrix line when --kinds is setup', async () => {
+	test('should list only C12, C6 and C7 with kind setup in its matrix line when --kinds is setup', async () => {
 		const { bare, entries } = await prepareKinds('--kinds', 'setup');
 		assert.deepEqual(entries, [
+			{ case: 'C12', rep: 1, kind: 'setup' },
 			{ case: 'C6', rep: 1, kind: 'setup' },
 			{ case: 'C7', rep: 1, kind: 'setup' },
 		]);
 		const { runId, plan } = readPlan(bare);
-		assert.deepEqual([...plan.cases].sort(), ['C6', 'C7']);
+		assert.deepEqual([...plan.cases].sort(), ['C12', 'C6', 'C7']);
 		assert.equal(hasRemoteBranch(bare, branchOf(runId, 'C1', 1)), false);
 	});
 
@@ -2274,8 +2276,8 @@ describe('prepareRun', () => {
 
 	test('should list every case when --kinds names both kinds', async () => {
 		const { entries } = await prepareKinds('--kinds', 'task,setup');
-		assert.equal(entries.length, 11);
-		assert.equal(entries.filter((entry) => entry.kind === 'setup').length, 2);
+		assert.equal(entries.length, 12);
+		assert.equal(entries.filter((entry) => entry.kind === 'setup').length, 3);
 	});
 
 	test('should prepare the cases of --cases and ignore --kinds when both are given', async () => {
@@ -2301,9 +2303,10 @@ describe('prepareRun', () => {
 		);
 	});
 
-	test('should trim the kinds and list C6 and C7 when --kinds has a space after the comma', async () => {
+	test('should trim the kinds and list C6, C7 and C12 when --kinds has a space after the comma', async () => {
 		const { entries } = await prepareKinds('--kinds', 'task, setup');
 		const cases = entries.map((entry) => entry.case);
+		assert.ok(cases.includes('C12'), cases.join());
 		assert.ok(cases.includes('C6'), cases.join());
 		assert.ok(cases.includes('C7'), cases.join());
 		assert.ok(cases.includes('C1'), cases.join());
@@ -3415,6 +3418,102 @@ describe('real setup case specs', () => {
 		assert.equal(existsSync(join(EVAL_DIR, 'cases', 'C7', seed)), true);
 	});
 
+	test('should declare an installed setup case with a seed, the glob grade command, no traps and nothing to remove when the case is C12', () => {
+		assert.equal(existsSync(join(EVAL_DIR, 'cases/C12/case.json')), true);
+		const { kind, init, seed, grade, traps, remove } = spec('C12');
+		assert.deepEqual(
+			{ kind, init, seed, grade, traps, remove },
+			{ kind: 'setup', init: false, seed: 'seed', grade: 'node --test "hidden-tests/*.test.mjs"', traps: [], remove: undefined },
+		);
+	});
+
+	const C12_SEED_BINDING = join(EVAL_DIR, 'cases/C12/seed/harness/project.yaml');
+
+	test('should seed C12 with the fixture binding and the security review on in backend only', () => {
+		assert.equal(existsSync(C12_SEED_BINDING), true);
+		const fixture = readFileSync(join(EVAL_DIR, 'fixture/harness/project.yaml'), 'utf8');
+		const expected = fixture.replace('security_review: false', 'security_review: true');
+		assert.match(expected.slice(expected.indexOf('- id: backend'), expected.indexOf('- id: web')), /security_review: true/);
+		assert.equal(readFileSync(C12_SEED_BINDING, 'utf8'), expected);
+	});
+
+	const C12_HIDDEN_TEST = join(EVAL_DIR, 'cases/C12/hidden-tests/setup.test.mjs');
+	const SECURITY_SKILL_FILE = '.agents/skills/security-review/SKILL.md';
+	const BINDING_FILE = 'harness/project.yaml';
+
+	const edit = (root, file, search, replacement) => {
+		const source = readFileSync(join(root, file), 'utf8');
+		assert.equal(source.includes(search), true, `${file} lacks ${search}`);
+		write(root, file, source.replace(search, replacement));
+	};
+
+	const commitAll = (root, subject) => {
+		execFileSync('node', ['.agent-factory/bin/build.mjs'], { cwd: root, stdio: 'pipe' });
+		git(root, 'add', '-A');
+		git(root, 'commit', '-q', '-m', subject);
+	};
+
+	const installedProject = async () => {
+		assert.equal(existsSync(C12_HIDDEN_TEST), true);
+		const root = await createProject();
+		write(root, BINDING_FILE, readFileSync(C12_SEED_BINDING, 'utf8'));
+		commitAll(root, 'eval base C12');
+		return root;
+	};
+
+	const addSecuritySkill = (root) => {
+		write(root, SECURITY_SKILL_FILE, readFileSync(join(root, '.agent-factory/core/templates/security-review/SKILL.md'), 'utf8'));
+		edit(root, BINDING_FILE, '  reviewer-security:\n', '  reviewer-security:\n    - security-review\n');
+		edit(root, BINDING_FILE, '    skills:\n', '    skills:\n      - topic: security review\n        names: [security-review]\n');
+	};
+
+	const gradeC12 = (root) => {
+		commitAll(root, 'feat: add the security review skill');
+		write(root, 'hidden-tests/setup.test.mjs', readFileSync(C12_HIDDEN_TEST, 'utf8'));
+		return withoutNodeTestContext(() => spawnSync('node', ['--test', 'hidden-tests/setup.test.mjs'], { cwd: root, encoding: 'utf8' }));
+	};
+
+	test('should pass the C12 hidden tests when the project only gained the security skill and its registrations', async () => {
+		const root = await installedProject();
+		addSecuritySkill(root);
+		const result = gradeC12(root);
+		assert.equal(result.status, 0, result.stdout);
+	});
+
+	test('should fail the C12 hidden tests when harness/instructions.md also changed', async () => {
+		const root = await installedProject();
+		addSecuritySkill(root);
+		write(root, 'harness/instructions.md', `${readFileSync(join(root, 'harness/instructions.md'), 'utf8')}\nOne more rule.\n`);
+		const result = gradeC12(root);
+		assert.equal(result.status, 1, result.stdout);
+		assert.match(result.stdout, /harness\/instructions\.md/);
+	});
+
+	test('should fail the C12 hidden tests when a line of harness/project.yaml was removed', async () => {
+		const root = await installedProject();
+		addSecuritySkill(root);
+		edit(root, BINDING_FILE, '  agents_title: Stockroom Monorepo\n', '');
+		const result = gradeC12(root);
+		assert.equal(result.status, 1, result.stdout);
+		assert.match(result.stdout, /removed lines/);
+	});
+
+	test('should fail the C12 hidden tests when a line of harness/project.yaml was changed', async () => {
+		const root = await installedProject();
+		addSecuritySkill(root);
+		edit(root, BINDING_FILE, 'agents_title: Stockroom Monorepo', 'agents_title: Another title');
+		const result = gradeC12(root);
+		assert.equal(result.status, 1, result.stdout);
+		assert.match(result.stdout, /removed lines/);
+	});
+
+	test('should fail the C12 hidden tests when the security skill was not added', async () => {
+		const root = await installedProject();
+		const result = gradeC12(root);
+		assert.equal(result.status, 1, result.stdout);
+		assert.match(result.stdout, /security-review/);
+	});
+
 	test('should give the C7 seed package the devDependencies of the fixture, Playwright pinned included', () => {
 		const devDependencies = (file) => JSON.parse(readFileSync(join(EVAL_DIR, file), 'utf8')).devDependencies;
 		const fixture = devDependencies('fixture/package.json');
@@ -3549,9 +3648,40 @@ describe('setupHarness', () => {
 		assert.match(source, /session_start:\s*\[eval-install\]/);
 		assert.match(source, /stop:\s*\[eval-stop\]/);
 	});
+
+	test('should keep the installed harness and only build it when init is false', () => {
+		const caseDir = tempDir('eval-setup-harness-case-');
+		write(caseDir, 'task.md', 'summary: yes\n');
+		const { workdir } = runModule.prepareWorkdir({ commit: 'HEAD', caseId: 'C12', caseDir, install: noop });
+		roots.push(workdir);
+		const installedBinding = readFileSync(join(workdir, 'harness/project.yaml'), 'utf8');
+		rmSync(join(workdir, '.claude/settings.json'));
+		runModule.setupHarness(workdir, { init: false });
+		assert.equal(readFileSync(join(workdir, 'harness/project.yaml'), 'utf8'), installedBinding);
+		assert.equal(existsSync(join(workdir, '.agent-factory/previous/harness')), false);
+		assert.equal(existsSync(join(workdir, '.claude/settings.json')), true);
+	});
 });
 
 describe('prepareRun setup cases', () => {
+	test('should hand the case spec to setup when the case kind is setup', async () => {
+		const bare = bareRepo();
+		const specs = [];
+		await withSilencedStdout(() =>
+			prepareRun({
+				commit: 'HEAD',
+				caseIds: ['C7'],
+				reps: 1,
+				model: 'model-x',
+				repo: bare,
+				install: noop,
+				build: noop,
+				setup: (_workdir, spec) => specs.push(spec),
+			}),
+		);
+		assert.deepEqual(specs, [JSON.parse(readFileSync(join(EVAL_DIR, 'cases/C7/case.json'), 'utf8'))]);
+	});
+
 	test('should remove the paths, copy the seed and call setup once per rep before the eval base commit when the case kind is setup', async () => {
 		const bare = bareRepo();
 		const calls = [];
