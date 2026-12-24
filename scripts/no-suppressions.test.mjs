@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { PACKAGE_DIR } from './fixture-project.mjs';
 
-const FOLDERS = ['bin', 'evals', 'hooks'];
+const FOLDERS = ['bin', 'evals', 'hooks', 'scripts'];
 
 const ENGINE_PATHS = [
 	'scripts/orchestrate.ts',
@@ -39,6 +39,32 @@ const REPLACED_SOURCES = [
 	'hooks/start-otel-receiver.sh',
 	'hooks/lib/*.mjs',
 	'hooks/lib/verification-patterns.sh',
+];
+
+const MODULE_SOURCES = [
+	'scripts/binding-text-reader.mjs',
+	'scripts/build.mjs',
+	'scripts/check.mjs',
+	'scripts/check/linter-exclusion.mjs',
+	'scripts/check/run-checks.mjs',
+	'scripts/check/security-skill.mjs',
+	'scripts/context/ctx.mjs',
+	'scripts/context/ctx-consumers.mjs',
+	'scripts/context/ctx-conventions.mjs',
+	'scripts/context/ctx-diff.mjs',
+	'scripts/context/ctx-file.mjs',
+	'scripts/context/ctx-git.mjs',
+	'scripts/context/ctx-options.mjs',
+	'scripts/context/ctx-text.mjs',
+	'scripts/context/ctx-tsconfig.mjs',
+	'scripts/diff-size.mjs',
+	'scripts/otel-receiver.mjs',
+	'scripts/otel-receiver-address.mjs',
+	'scripts/project-binding.mjs',
+	'scripts/run-metrics.mjs',
+	'scripts/run-metrics-block.mjs',
+	'scripts/run-metrics-section.mjs',
+	'scripts/run-metrics-tokens.mjs',
 ];
 
 const RULES = [
@@ -118,5 +144,11 @@ describe('suppressions in the run engine', () => {
 
 	test('should find no suppression in the git-tracked files of the engine', () => {
 		assert.deepEqual(suppressionsUnder(ENGINE_PATHS), []);
+	});
+});
+
+describe('the sources of the build, the binding, the checks, the metrics, the receiver and the context command', () => {
+	test('should leave no replaced source when they are converted to TypeScript', () => {
+		assert.deepEqual(trackedFiles(MODULE_SOURCES), []);
 	});
 });
