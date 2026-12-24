@@ -1,10 +1,20 @@
 import { currentBranch } from '../run-state/git.ts';
-import { recordedHarnessVersion } from '../run-state/record.ts';
+import { recordedBase, recordedHarnessVersion } from '../run-state/record.ts';
 import { gitOut, metrics } from './io.ts';
 import { outsideRuns } from './environments.ts';
 import type { Run } from './types.ts';
 
-export const baseBranch = (run: Run) => run.binding.ci.base_branch ?? 'main';
+export const projectBase = (run: Run) => run.binding.ci.base_branch ?? 'main';
+
+export const baseBranch = (run: Run) => recordedBase(metrics(run)) ?? projectBase(run);
+
+export const branchRef = (run: Run, branch: string) =>
+	gitOut(run, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`) ? `origin/${branch}` : branch;
+
+export function baseRef(run: Run): string {
+	const recorded = recordedBase(metrics(run));
+	return recorded === undefined ? `origin/${projectBase(run)}` : branchRef(run, recorded);
+}
 
 export const range = (run: Run, base: string) => (run.head ? `${base} ${run.head}` : base);
 
@@ -19,8 +29,6 @@ export function changedSince(run: Run, base: string): string[] {
 
 export function blockStart(run: Run): string {
 	return (
-		gitOut(run, 'merge-base', `origin/${baseBranch(run)}`, 'HEAD') ||
-		recordedHarnessVersion(metrics(run)) ||
-		gitOut(run, 'rev-list', '--max-parents=0', 'HEAD')
+		gitOut(run, 'merge-base', baseRef(run), 'HEAD') || recordedHarnessVersion(metrics(run)) || gitOut(run, 'rev-list', '--max-parents=0', 'HEAD')
 	);
 }

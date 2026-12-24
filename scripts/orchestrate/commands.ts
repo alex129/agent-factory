@@ -1,6 +1,7 @@
 import { RUNS } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { block } from './blocks.ts';
+import { unstackBranch } from './delivery.ts';
 import { has } from './io.ts';
 import { recordFailure } from './launches.ts';
 import { panelRound } from './panel.ts';
@@ -75,8 +76,19 @@ export const red: Command = (args, context) => {
 	return commitRed(createRun(context, { modes: '' }), parsed);
 };
 
-export const unstack: Command = () => {
-	throw new Error('not implemented: unstack');
+export const unstack: Command = (args, context) => {
+	const values = options(args, { '--blocker': 'value', '--merged': 'value', '--modes': 'value' });
+	const { blocker, merged, modes } = values as Record<string, string | undefined>;
+	if (!blocker || !merged || !modes) throw new Refusal('unstack needs --blocker <sha> --merged <sha> --modes <dir>');
+	const run = createRun(context, { modes });
+	run.follow = `Then: ${ENGINE} unstack --blocker ${blocker} --merged ${merged} --modes ${modes}`;
+	try {
+		const base = unstackBranch(run, blocker, merged);
+		return block(run, { id: 'unstacked', title: `the branch holds only its own changes over ${base}`, last: true });
+	} catch (error) {
+		if (error instanceof Halt) return error.block;
+		throw error;
+	}
 };
 
 const COMMANDS: Record<string, Command> = { next, red, panel, unstack };
@@ -84,7 +96,7 @@ const COMMANDS: Record<string, Command> = { next, red, panel, unstack };
 export function main(argv: string[], context: CommandContext) {
 	const [command, ...args] = argv;
 	try {
-		if (!Object.hasOwn(COMMANDS, command ?? '')) throw new Refusal(`unknown command "${command ?? ''}": next, red or panel`);
+		if (!Object.hasOwn(COMMANDS, command ?? '')) throw new Refusal(`unknown command "${command ?? ''}": next, red, panel or unstack`);
 		return { code: 0, stdout: `${COMMANDS[command](args, context)}\n`, stderr: '' };
 	} catch (error) {
 		return { code: 1, stdout: '', stderr: `orchestrate: ${(error as Error).message}\n` };

@@ -1,6 +1,18 @@
 import { endRule, verificationRule } from './end-rule.ts';
 import { headSha } from './git.ts';
-import { acceptLine, closedIds, closeLine, endLine, failedLine, latestCounter, launchLine, registeredIds, stamp, withNewline } from './record.ts';
+import {
+	acceptLine,
+	closedIds,
+	closeLine,
+	endLine,
+	failedLine,
+	isSingleWord,
+	latestCounter,
+	launchLine,
+	registeredIds,
+	stamp,
+	withNewline,
+} from './record.ts';
 import { Refusal } from './refusal.ts';
 import { worktreeTree } from './tree.ts';
 import type { Clock } from './types.ts';
@@ -51,7 +63,13 @@ function endOp(value: string, { text, cwd }: OpContext) {
 	return endLine(value);
 }
 
+function baseOp(value: string, op: string) {
+	if (!isSingleWord(value)) throw new Refusal(`base value in op "${op}" needs a value with no whitespace`);
+	return `base ${value}`;
+}
+
 function assignmentOp([key, value]: string[], context: OpContext) {
+	if (key === 'base') return baseOp(value, context.op);
 	if (COUNTERS.includes(key)) {
 		if (!/^\d+$/.test(value)) throw new Refusal(`counter value "${value}" in op "${context.op}" is not an integer`);
 		return `${key} ${Number(value)}`;
@@ -69,7 +87,7 @@ const RULES: Rule[] = [
 	[/^(\w+):(start|end)$/, phaseOp],
 	[/^round:(\d+):(\w+):start$/, roundOp],
 	[/^(\w+)\+1$/, incrementOp],
-	[/^(\w+)=(.*)$/, assignmentOp],
+	[/^(\w+)=([\s\S]*)$/, assignmentOp],
 ];
 
 function opLine(context: OpContext): string {
