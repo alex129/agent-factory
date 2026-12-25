@@ -12,7 +12,7 @@ harness:
   docs:
     path: ./
     read_in_full:
-      - README.md
+      - docs/reference.md
 
 environments:
   - id: core
@@ -45,7 +45,7 @@ environments:
     docs:
       path: docs/
       read_in_full:
-        - ../README.md
+        - reference.md
         - ../CONTRIBUTING.md
       conventions: ../CONTRIBUTING.md
     skills: []
