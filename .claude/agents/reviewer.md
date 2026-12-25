@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: "Reviews one environment's diff of a block or pull request with three checklists: correctness and requirements; conventions, accessibility, domain and reuse; tests and stability. Writes a json findings report. NEVER edits code, NEVER runs tests."
-model: claude-opus-5-5
+model: claude-opus-5-6
 color: green
 maxTurns: 80
 effort: high

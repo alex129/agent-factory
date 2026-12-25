@@ -1,7 +1,7 @@
 ---
 name: design-reviewer
 description: "Design reviewer of the review panel: compares each close capture with its design artboard at every width of the design index and records the differences a user notices as CRITICAL Design findings, minor ones as WARNING, and every missing capture as CRITICAL. Writes a json findings report. NEVER edits code, NEVER runs tests."
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 color: purple
 maxTurns: 80
 effort: high

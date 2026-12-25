@@ -24,10 +24,10 @@ env:
   CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
   TESTCONTAINERS_RYUK_DISABLED: "true"
 tiers:
-  prime: claude-opus-5-5
-  orchestrator: claude-opus-5-5
-  builder: claude-sonnet-5-5
-  support: claude-sonnet-5-5
+  prime: claude-opus-5-6
+  orchestrator: claude-opus-5-6
+  builder: claude-sonnet-5-6
+  support: claude-sonnet-5-6
   light: claude-haiku-5-5
 effort:
   swift: low

@@ -1,7 +1,7 @@
 ---
 name: orchestrator
 description: "Orchestrator. Reads the task, detects environment, decomposes work, and delegates to developer/reviewer sub-agents. NEVER writes code directly."
-model: claude-opus-5-5
+model: claude-opus-5-6
 color: purple
 maxTurns: 120
 effort: high

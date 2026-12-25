@@ -12,7 +12,7 @@ import { KINDS, parseKinds } from './spec.ts';
 import type { CaseSpec, Plan } from './types.ts';
 import { prepareWorkdir } from './workdir.ts';
 
-const DEFAULT_MODEL = 'claude-sonnet-5-5';
+const DEFAULT_MODEL = 'claude-sonnet-5-6';
 const DEFAULT_REPS = 3;
 
 export interface PrepareRequest {
