@@ -47,6 +47,16 @@ describe('update --from', () => {
 		assert.ok(!existsSync(join(root, '.agent-factory', 'core', 'hooks')));
 	});
 
+	test('should write no core README when the source has no docs/reference.md', async () => {
+		const from = createPackageCopy();
+		rmSync(join(from, 'docs', 'reference.md'));
+		const root = createTempDir('af-update-noreference');
+		gitInit(root);
+		await update({ projectRoot: root, from });
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
+		assert.ok(!existsSync(join(root, '.agent-factory', 'core', 'README.md')));
+	});
+
 	test('should write the bundled entry points into .agent-factory/bin', async () => {
 		const root = createTempDir('af-update-bin');
 		gitInit(root);
