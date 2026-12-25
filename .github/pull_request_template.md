@@ -16,7 +16,7 @@
 - [ ] `pnpm test` passes
 - [ ] `pnpm fixture:build` passes
 - [ ] The core stays generic (no project names, paths or toolchain commands in roles, process skills or providers)
-- [ ] Docs updated (README, `docs/`) when behaviour or configuration changed; README section titles cited by the core are unchanged
+- [ ] Docs updated (README, `docs/`) when behaviour or configuration changed; `docs/reference.md` section titles cited by the core are unchanged
 
 ## How it was verified
 

@@ -39,6 +39,7 @@
 		"templates/",
 		"roles.yaml",
 		"defaults.yaml",
+		"docs/reference.md",
 		"dist/"
 	],
 	"scripts": {

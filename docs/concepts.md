@@ -14,23 +14,23 @@ flowchart LR
 
 A role is one agent with one job, defined in [`roles/<role>.md`](../roles) and configured in [`roles.yaml`](../roles.yaml): its model tier, its effort, its process skills and its hooks.
 
-| Role | Job |
-|---|---|
-| `orchestrator` | Orchestrates a `/task` run from plan to delivery; never edits files |
-| `developer` | Develops one queue entry in one environment: the contract and the red unit tests, then the green batches and the close tests, and the fix rounds |
-| `verify-runner` | Runs the verification commands of the touched environments |
-| `reviewer` | Reviews one environment's diff with three checklists |
-| `reviewer-security` | Reviews the security of a diff that touches a security-reviewed environment |
-| `design-reviewer` | Compares UI captures with the design artboards |
-| `finding-verifier` | Assumes each finding false and traces the code to confirm or refute it |
-| `proposal-reviewer` | Reviews the plan of an exploration note |
-| `revert-planner` | Rates the reversibility of database migrations |
-| `deliverer` | Delivers the block: commits, pull request, CI loop, tracker |
-| `explore` | The read-only search agent the orchestrator uses for broad searches (on Claude Code, the built-in `Explore` agent; on Codex, a generated agent) |
+| Role | Tier | Job |
+|---|---|---|
+| `orchestrator` | orchestrator | Orchestrates a `/task` run from plan to delivery; never edits files |
+| `developer` | builder | Develops one queue entry in one environment: the contract and the red unit tests, then the green batches and the close tests, and the fix rounds |
+| `verify-runner` | light | Runs the verification commands of the touched environments |
+| `reviewer` | prime | Reviews one environment's diff with three checklists |
+| `reviewer-security` | prime | Reviews the security of a diff that touches a security-reviewed environment |
+| `design-reviewer` | support | Compares UI captures with the design artboards |
+| `finding-verifier` | support | Assumes each finding false and traces the code to confirm or refute it |
+| `proposal-reviewer` | prime | Reviews the plan of an exploration note |
+| `revert-planner` | light | Rates the reversibility of database migrations |
+| `deliverer` | light | Delivers the block: commits, pull request, CI loop, tracker |
+| `explore` | light | The read-only search agent the orchestrator uses for broad searches (on Claude Code, the built-in `Explore` agent; on Codex, a generated agent) |
 
 Agents never talk freely. Each sub-agent writes a report under `.agent-runs/`, declares its reply word with `run-state.mjs reply <report path> <word>` (the `Reply:` line of its launch file adds the record the engine reads) and replies with a short status block whose first line is `<word> -> <report path>` (for instance `done -> .agent-runs/dev_none_red.md`); the `require-report` hook rejects any other reply.
 
-**Tiers and effort.** A role names a tier (`prime`, `orchestrator`, `builder`, `support`, `light`) and an effort (`swift`, `balanced`, `rigorous`). [`providers/claude.yaml`](../providers/claude.yaml) and [`providers/codex.yaml`](../providers/codex.yaml) map them to concrete models and effort values. Roles that share a tier move together when the mapping changes.
+**Tiers and effort.** A role names a tier (`prime`, `orchestrator`, `builder`, `support`, `light`) and an effort (`swift`, `balanced`, `rigorous`). [`providers/claude.yaml`](../providers/claude.yaml) and [`providers/codex.yaml`](../providers/codex.yaml) map them to concrete models and effort values (on Claude Code, `prime` and `orchestrator` are Opus, `builder` and `support` Sonnet, and `light` Haiku; on Codex, the GPT models `codex.yaml` names). Roles that share a tier move together when the mapping changes.
 
 ## Modes
 
@@ -49,7 +49,7 @@ Per queue entry and environment the orchestrator launches one `developer` in one
 
 1. **Contract and red.** The developer writes the contract (stubs, DI, routes, empty components), then the red unit tests, each failing for the right reason, and runs `orchestrate.mjs red`, which commits them as `red` and writes `.agent-runs/red-lock_<env>.md`, listing the red files, one path per line. A `--no-pr` run commits locally at every commit point, with no push or pull request.
 2. **Green and close.** The same developer makes every green batch of the entry pass in order, without editing, deleting or moving a red file, then writes the close tests (those of the test kinds the project declares, and UI evidence) when there is close work. The engine deletes the lock file and commits the launch as `green`. A red test the developer disputes comes back as `blocked`; when the orchestrator upholds it, the file leaves the lock and the developer is relaunched.
-3. **Fix rounds** are `fix` launches: the repro test first, then the fix. No lock file exists then.
+3. **Fix rounds** are `fix` launches: the repro test first, then the fix. No lock file exists then. They follow the verification and the review panel, and repeat until the panel approves, stalls or needs a decision.
 
 The lock file is the guard: the `block-test-writes` hook blocks the developer's writes, deletes and moves of every file a `.agent-runs/red-lock_*.md` lists and its writes to the lock files themselves; with no lock file the hook blocks nothing. An entry exempt from the red phase has no lock file and starts at its first green step, its commit named `contract`.
 

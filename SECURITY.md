@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release receives security fixes. Update with `npx github:alex129/agent-factory#<latest tag> update`.
+Only the latest release receives security fixes. Update with `npx github:alex129/agent-factory update <tag>`.
 
 ## Reporting a vulnerability
 

@@ -24,7 +24,7 @@ pnpm install --frozen-lockfile
 | `templates/` | The convention templates `/setup` offers; `templates/security-review`, the skill skeleton `/setup` fills on question 8; and `templates/project/harness`, the neutral binding `init` writes (never offered by `/setup`) |
 | `bin/` | The `agent-factory` CLI |
 | `evals/` | The reference project, the cases and the eval runner |
-| `docs/` | The user guides |
+| `docs/` | The user guides, and `reference.md`, the technical reference installed in every project |
 | `harness/` | This repository's own binding: the package consumes itself |
 | `.agent-factory/`, `.claude/`, `.codex/`, `CLAUDE.md`, `AGENTS.md` | Generated from the two rows above; never edit them by hand |
 
@@ -54,7 +54,7 @@ pnpm install --frozen-lockfile
 
 A new binding key that has a default goes in `defaults.yaml` (not in the template binding), so `update` adds it to the projects that lack it. A key a release stops using goes in `RETIRED_KEYS` in `scripts/project-binding/retired-keys.ts` (`{ key, hint }` to remove it, `{ key, renamedTo }` to rename it), so `update` removes or renames it and the validator hints at it. A change that renames or removes a binding key, or changes a `defaults.yaml` value, adds its `RETIRED_KEYS` or `RETIRED_DEFAULTS` entry, or `evals/upgrade.test.mjs` fails. A new key with no default is a project fact: it goes in the template binding and the change is breaking. A key that becomes required needs a `defaults.yaml` value or a `RETIRED_KEYS` rename, so `update` migrates it (`init` always sets an existing harness aside and writes the template), and it is enforced for the first release and the 10 latest by the `update` cases of `evals/upgrade.test.mjs`. The tracker never has a default: `none` is the file tracker on `tasks/<ID>.md`.
 
-The README is copied into every project as `.agent-factory/core/README.md`, and core text cites some of its sections by title (`README.md` › Source vs generated, Design sources, What a project provides, Project binding). Keep those titles when you edit it, and search for `README` in `roles/`, `skills/`, `scripts/` and `hooks/` before renaming any section.
+`docs/reference.md` is copied into every project as `.agent-factory/core/README.md`, and core text cites some of its sections by title (`README.md` › Source vs generated, Design sources, What a project provides, Project binding). Keep those titles when you edit it, and search for `README` in `roles/`, `skills/`, `scripts/` and `hooks/` before renaming any section.
 
 ## Code structure
 
