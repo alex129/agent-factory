@@ -9,7 +9,7 @@
 
 - **Plan before code.** An idea becomes a plan that a separate agent reviews, then a tracker issue.
 - **Tests first.** For new behaviour, failing tests are committed before the implementation, which cannot edit them.
-- **Independent review.** A panel of reviewers checks the change, and each finding is verified before it counts.
+- **Independent review.** A panel of reviewers checks the change, and a separate agent tries to refute their blocking code findings.
 - **Guard rails.** Hooks limit what each agent can write and run, and deny or confirm destructive commands.
 - **One source, two agents.** The same setup is generated for Claude Code and Codex.
 - **Yours to adapt.** Your project's facts live in your repository, and the core updates like a dependency.

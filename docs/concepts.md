@@ -19,8 +19,8 @@ A role is one agent with one job, defined in [`roles/<role>.md`](../roles) and c
 | `orchestrator` | orchestrator | Orchestrates a `/task` run from plan to delivery; never edits files |
 | `developer` | builder | Develops one queue entry in one environment: the contract and the red unit tests, then the green batches and the close tests, and the fix rounds |
 | `verify-runner` | light | Runs the verification commands of the touched environments |
-| `reviewer` | prime | Reviews one environment's diff with three checklists |
-| `reviewer-security` | prime | Reviews the security of a diff that touches a security-reviewed environment |
+| `reviewer` | prime | Reviews one environment's diff with three checklists: correctness, conventions and tests |
+| `reviewer-security` | prime | Reviews the security of a diff that touches a security-reviewed environment, including tenant isolation, authorization, injection and secrets |
 | `design-reviewer` | support | Compares UI captures with the design artboards |
 | `finding-verifier` | support | Assumes each finding false and traces the code to confirm or refute it |
 | `proposal-reviewer` | prime | Reviews the plan of an exploration note |
