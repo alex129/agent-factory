@@ -99,7 +99,7 @@ To run sections 5 and 6 as one command:
 /explore-implement add a CSV export to the orders list
 ```
 
-It explores the same way, asks once whether to create the issues and implement them, and then asks nothing more. A large plan can be split into an epic with up to four ordered sub-issues, each with its own pull request, stacked on the one it depends on. `/explore-implement <EPIC-ID>` goes on with an epic from the next pending sub-issue, and `--no-pr` works as in `/task`.
+It explores the same way, asks once whether to create the issues and implement them, and then asks nothing more. A large plan can be split into an epic with up to four ordered sub-issues, each with its own pull request, stacked on the one it depends on. A sub-issue left in doubt is delivered as a draft and the run goes on; one that ends early leaves out only those that depend on it. `/explore-implement <EPIC-ID>` goes on with an epic from the next pending sub-issue, and `--no-pr` works as in `/task`.
 
 ## Running locally
 

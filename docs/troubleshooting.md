@@ -4,7 +4,7 @@
 
 | Message | Cause | Fix |
 |---|---|---|
-| `harness:check found drift between harness/ source and generated files: - differs: <file>` | A generated file was edited by hand, or a source changed without a build | Move the change to its source (see the README's [Source vs generated](../README.md#source-vs-generated)), run `node .agent-factory/bin/build.mjs` and commit the regenerated files |
+| `harness:check found drift between harness/ source and generated files: - differs: <file>` | A generated file was edited by hand, or a source changed without a build | Move the change to its source (see the reference's [Source vs generated](reference.md#source-vs-generated)), run `node .agent-factory/bin/build.mjs` and commit the regenerated files |
 | `harness:check found .agent-factory/ out of step with .agent-factory/core.sha256` | A file under `.agent-factory/core/` or `.agent-factory/bin/` was edited, added or removed | Re-run `npx github:alex129/agent-factory update <tag>` with the installed tag; to change the core, contribute to this repository |
 | `harness/project.yaml: <key> is missing` | A required binding key is absent | Add it; see [Configuration](configuration.md) |
 | `harness/project.yaml: <key> is not a known key` | A typo or an unknown key inside `tests` or an `environments[]` item, which are strict. A renamed or removed key names its replacement (`scoped_checks` is renamed to `checks`; `ui.evidence`, `tests.red` and `tests.close` are removed in favour of `environments[].tests`) | Fix or remove the key, or use the replacement the message names. The validator lists every problem at once, one per line |

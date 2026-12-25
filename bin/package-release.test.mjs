@@ -127,6 +127,10 @@ describe('release build and packed install', () => {
 		}
 	});
 
+	test('should pack the reference doc that update installs as the core README', () => {
+		assert.ok(packed.includes('docs/reference.md'), 'docs/reference.md is missing from the package');
+	});
+
 	test('should print only the CLI usage when the packed CLI runs with no argument and no dependency installed', () => {
 		assert.ok(!existsSync(join(installed, 'node_modules')));
 		const result = spawnSync(process.execPath, [join(installed, 'bin', 'launcher.mjs')], {
