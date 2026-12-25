@@ -1,4 +1,4 @@
-import { byId, CRITICAL, DESIGN_SOURCE_PREFIX, oneLine, type RoundFinding, type SourcedFinding } from './model.ts';
+import { byId, CRITICAL, DESIGN_SOURCE_PREFIX, DOUBT_CLAIM_PREFIX, oneLine, type RoundFinding, type SourcedFinding } from './model.ts';
 
 const MAX_LINE_DISTANCE = 3;
 const MIN_CLAIM_SIMILARITY = 0.2;
@@ -16,6 +16,7 @@ function claimSimilarity(left: string, right: string): number {
 
 function isDuplicate(left: SourcedFinding, right: SourcedFinding): boolean {
 	if (left.prior !== null || right.prior !== null) return left.prior === right.prior;
+	if (left.claim.startsWith(DOUBT_CLAIM_PREFIX) !== right.claim.startsWith(DOUBT_CLAIM_PREFIX)) return false;
 	if (left.source.startsWith(DESIGN_SOURCE_PREFIX) && right.source.startsWith(DESIGN_SOURCE_PREFIX)) return false;
 	if (oneLine(left.evidence.toLowerCase()) === oneLine(right.evidence.toLowerCase())) return true;
 	return (

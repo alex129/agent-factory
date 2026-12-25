@@ -38,6 +38,7 @@ var CHANGES_REQUESTED = "CHANGES_REQUESTED";
 var FINDINGS_BLOCK = "json findings";
 var VERDICTS_BLOCK = "json verdicts";
 var DESIGN_SOURCE_PREFIX = "design_";
+var DOUBT_CLAIM_PREFIX = "should be a Doubt";
 function fail(message) {
   throw new Error(message);
 }
@@ -59,7 +60,7 @@ function ensureLinkedIds(reports, key, known, target) {
 }
 function needingVerification(findings) {
   return findings.filter(
-    (finding) => finding.prior === null && (finding.severity === CRITICAL || finding.rule === null) && !finding.sources.every((source) => source.startsWith(DESIGN_SOURCE_PREFIX))
+    (finding) => finding.prior === null && (finding.severity === CRITICAL || finding.rule === null) && !finding.claim.startsWith(DOUBT_CLAIM_PREFIX) && !finding.sources.every((source) => source.startsWith(DESIGN_SOURCE_PREFIX))
   );
 }
 function parseOutcomes(entries, ids, round, where) {
@@ -124,6 +125,7 @@ function claimSimilarity(left, right) {
 }
 function isDuplicate(left, right) {
   if (left.prior !== null || right.prior !== null) return left.prior === right.prior;
+  if (left.claim.startsWith(DOUBT_CLAIM_PREFIX) !== right.claim.startsWith(DOUBT_CLAIM_PREFIX)) return false;
   if (left.source.startsWith(DESIGN_SOURCE_PREFIX) && right.source.startsWith(DESIGN_SOURCE_PREFIX)) return false;
   if (oneLine(left.evidence.toLowerCase()) === oneLine(right.evidence.toLowerCase())) return true;
   return left.file === right.file && Math.abs(left.line - right.line) <= MAX_LINE_DISTANCE && claimSimilarity(left.claim, right.claim) >= MIN_CLAIM_SIMILARITY;

@@ -284,6 +284,32 @@ describe('check --change --round', () => {
 		});
 	}
 
+	test('should leave a WARNING with no cited rule out of the verification list when its claim starts should be a Doubt', () => {
+		const root = createEnv();
+		writeProgress(root, reviewerName(1), report([finding({ claim: 'should be a Doubt: the clamp drops the owed units', rule: null })]));
+
+		const result = succeed(run(root, roundArgs('check', 1)));
+
+		assert.equal(lines(result.stdout).at(-1), 'Needs verification: none');
+	});
+
+	test('should keep two findings when only one of two nearby claims on the same evidence starts should be a Doubt', () => {
+		const root = createEnv();
+		const near = { file: 'src/near.ts', line: 10, evidence: 'src/near.ts:10 clamps the stock at 0' };
+		writeProgress(
+			root,
+			reviewerName(1),
+			report([
+				finding({ ...near, claim: 'the clamp drops the owed units' }),
+				finding({ ...near, claim: 'should be a Doubt: the clamp drops the owed units' }),
+			]),
+		);
+
+		succeed(run(root, roundArgs('check', 1)));
+
+		assert.equal(roundFindings(root, 1).length, 2);
+	});
+
 	test('should list every new CRITICAL and every new WARNING with no cited rule as the last line when the round needs verification', () => {
 		const root = createEnv();
 		writeProgress(
@@ -395,6 +421,29 @@ describe('a re-review round', () => {
 		const { kept } = playTwoRounds(root);
 
 		assert.deepEqual(Object.fromEntries(roundFindings(root, 2).map((entry) => [entry.file, entry.id])), { 'src/kept.ts': kept, 'src/new.ts': 'F3' });
+	});
+
+	test('should keep one finding when two entries keep the same prior one open and only one claim starts should be a Doubt', () => {
+		const root = createEnv();
+		writeProgress(root, reviewerName(1), report([finding({ file: 'src/kept.ts' })]));
+		succeed(run(root, roundArgs('check', 1)));
+		succeed(run(root, roundArgs('finalize', 1)));
+		const prior = idOf(root, 1, 'src/kept.ts');
+		writeProgress(
+			root,
+			reviewerName(2),
+			report([
+				finding({ file: 'src/kept.ts', claim: 'the clamp drops the owed units', prior }),
+				finding({ file: 'src/kept.ts', claim: 'should be a Doubt: the clamp drops the owed units', prior }),
+			]),
+		);
+
+		succeed(run(root, roundArgs('check', 2)));
+
+		assert.deepEqual(
+			roundFindings(root, 2).map((entry) => entry.id),
+			[prior],
+		);
 	});
 
 	test('should leave a re-emitted prior CRITICAL out of the verification list when the round has a new WARNING with no rule', () => {

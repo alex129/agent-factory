@@ -4,6 +4,7 @@ import {
 	CONFIRMED,
 	CRITICAL,
 	DESIGN_SOURCE_PREFIX,
+	DOUBT_CLAIM_PREFIX,
 	FINDINGS_BLOCK,
 	fail,
 	idNumber,
@@ -39,6 +40,7 @@ export function needingVerification(findings: RoundFinding[]): RoundFinding[] {
 		(finding) =>
 			finding.prior === null &&
 			(finding.severity === CRITICAL || finding.rule === null) &&
+			!finding.claim.startsWith(DOUBT_CLAIM_PREFIX) &&
 			!finding.sources.every((source) => source.startsWith(DESIGN_SOURCE_PREFIX)),
 	);
 }

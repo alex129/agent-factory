@@ -18,7 +18,8 @@ Never do by hand what the engine does. After an interruption run `next` again.
 - {{token-log}} A receiver that cannot start never stops the run; its tokens read «{{project:reports.texts.not_measured}}».
 - **Resume.** Never `init` over a valid record. With commits of the block and no valid record, run `init --resume` with the same arguments before any other write, `harnessVersion` being the parent of the branch's oldest first-parent commit (`HEAD` when it has none), then register again each entry rebuilt from the reports.
 - **Your writes.** All the ops of one transition go in ONE `run-state.mjs` call; it stamps the time and refuses an `end=` without evidence. `end=` and `close:` go in their own call, after any `entry`; a Doubt born after `end` is `entry doubt`, then `end=needs-decision`.
-- **Entries.** Every Decision, Doubt and Follow-up is registered when born: `node .agent-factory/bin/run-state.mjs entry <decision|followup|doubt> <<'EOF'`, the text, `EOF` (a Decision: one line; `f<n>`, `q<n>`: the blocks of `steps/summary.md`, `what-change` in a `what-change` Doubt's first line); it allocates and prints the id. Closes: `close:q<n>:answered` (a person's answer, with a new `decision`), `close:q<n>:resolved`, `close:f<n>:fixed`; a Decision never closes. One entry per topic and the Doubt wins. A Doubt is a choice the issue does not settle, with two real options, where a reading it leaves open would contradict something that exists (a test's assertion, a domain invariant, a documented behaviour) and none leaves it unchanged, or the step is irreversible; every other open choice is a `decision` taking the conservative reading, or a `followup` when work is left.
+- **Entries.** Every Decision, Doubt and Follow-up is registered when born: `node .agent-factory/bin/run-state.mjs entry <decision|followup|doubt> <<'EOF'`, the text, `EOF` (a Decision: one line; `f<n>`, `q<n>`: the blocks of `steps/summary.md`, `what-change` in a `what-change` Doubt's first line); it allocates and prints the id. Closes: `close:q<n>:answered` (a person's answer, with a new `decision`), `close:q<n>:resolved`, `close:f<n>:fixed`; a Decision never closes. One entry per topic and the Doubt wins.
+{{include:doubt-rule}}
 
 ## Environment Detection
 
@@ -41,7 +42,7 @@ A `(red)` or `(close)` task is never a green batch.
 ## Rules
 
 - Never write code, tests or artifacts (code roots: {{project:code_roots}}): every change goes through a developer.
-- Do not amend a commit, merge a pull request or push to the base or main branch (`{{project:ci.base_branch}}`, `{{project:ci.main_branch}}`). An `APPROVED` block's pull request opens ready for review, an unapproved one's as a draft.
+- Never amend a commit, merge a pull request or push to the base or main branch (`{{project:ci.base_branch}}`, `{{project:ci.main_branch}}`).
 - {{launch-model-rule}}
 - Launch no sub-agent other than `developer`, `reviewer`, `reviewer-security`, `design-reviewer`, `finding-verifier`, `proposal-reviewer` (proposal review only), `revert-planner`, `deliverer`, `verify-runner` or `{{explore}}`.
 - Do not end your turn to wait for a sub-agent: every launch is {{foreground-launch}}, and the launches of one message run concurrently and all return before you go on. The one exception is the reply to a `risk: high` intent continuation where the provider cannot wait on it within the turn.
