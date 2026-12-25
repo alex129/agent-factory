@@ -3499,9 +3499,15 @@ describe('real epic case specs', () => {
 	});
 
 	test('should summarise both subtasks in the epic task and write the expected result and hidden tests when the case is C13', () => {
-		assert.match(textOf('cases/C13/task.md'), /reservedQuantity[\s\S]*backorder|backorder[\s\S]*reservedQuantity/i);
+		const [, first = '', second = ''] = textOf('cases/C13/task.md').split(/^## /m);
+		assert.match(first, /reservedQuantity/);
+		assert.match(first, /backorder/i);
+		assert.match(second, /reservationMessage\(result: ReserveStockResult\): string/);
+		assert.match(second, /Reserved <reservedQuantity> x <product name>/);
+		assert.match(second, /Reservation failed: <error>/);
 		textOf('cases/C13/expected.md');
-		assert.equal(existsSync(join(EVAL_DIR, 'cases/C13/hidden-tests')), true);
+		assert.match(textOf('cases/C13/hidden-tests/reserveStock.test.ts'), /reservedQuantity: 3/);
+		assert.match(textOf('cases/C13/hidden-tests/reservationMessage.test.ts'), /reservationMessage\(reserveStock\(/);
 	});
 });
 
