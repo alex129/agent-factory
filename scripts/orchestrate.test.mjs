@@ -55,6 +55,7 @@ const PRODUCTION = 'apps/api/src/orders/total.ts';
 const RED_FILE = 'apps/api/src/orders/total.test.ts';
 const OTHER_RED_FILE = 'apps/api/src/orders/tax.test.ts';
 const LOCK = '.agent-runs/red-lock_backend.md';
+const OUT_OF_HAND = 'Out: F1 issue EVAL-2\n';
 
 after(() => disposeFixtureProjects());
 
@@ -888,13 +889,164 @@ describe('next: panel verdict and result', () => {
 		assert.ok(metricsOf(run).includes('fixRounds 1'), metricsOf(run).join('\n'));
 	});
 
-	test('should stop when the fix list of a round that requests changes is empty', () => {
+	test('should stop when every finding of a round that requests changes is out of hand', () => {
 		const { run } = changesRequested();
-		write(run.root, '.agent-runs/fixlist_r1.md', '');
+		write(run.root, '.agent-runs/fixlist_r1.md', OUT_OF_HAND);
 
 		const result = next(run);
 
 		assert.match(result.all, /empty fix list/i);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+});
+
+describe('next: every finding of a round is accounted for', () => {
+	const LIST = '.agent-runs/fixlist_r1.md';
+
+	function confirmed(findings) {
+		const { run, result } = reviewed(findings);
+		const verifier = launchOf(result, 'finding-verifier');
+		const verdicts = findings.map((_, index) => ({ id: `F${index + 1}`, verdict: 'CONFIRMED', reason: 'reproduced' }));
+		submit(run, verifier, `Status: done\n\n\`\`\`json verdicts\n${JSON.stringify(verdicts)}\n\`\`\`\n`);
+		okNext(run);
+		return run;
+	}
+
+	const twoFindings = () =>
+		confirmed([
+			finding('CRITICAL'),
+			finding('CRITICAL', { line: 60, claim: 'any caller reads another discount', evidence: 'total.ts checks no owner' }),
+		]);
+
+	const approvedWithFinding = () => confirmed([finding('WARNING')]);
+
+	function nextWith(run, text) {
+		write(run.root, LIST, text);
+		return next(run);
+	}
+
+	function assertHaltedNaming(result, missing, accounted = []) {
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /^Step: decide-findings — /m);
+		assert.deepEqual(rolesOf(result.stdout), []);
+		const named = result.stdout.split('\n').find((line) => /^Not accounted for:/.test(line)) ?? '';
+		assert.deepEqual(named.match(/F\d+/g), missing, `named "${named}", not ${missing}, accounted ${accounted}`);
+	}
+
+	test('should ask for one line per finding, on the list or out of it, when the verdict requests changes', () => {
+		const { result } = changesRequested();
+
+		const title = result.stdout.split('\n').find((line) => line.startsWith('Step: decide-findings')) ?? '';
+
+		assert.match(title, /one line per finding/);
+		assert.match(title, /- F<n>/);
+		assert.match(title, /Out: F<n>/);
+		assert.doesNotMatch(title, /empty when nothing is fixable/);
+	});
+
+	test('should halt and name every finding when the list is empty', () => {
+		const run = twoFindings();
+
+		const result = nextWith(run, '');
+
+		assertHaltedNaming(result, ['F1', 'F2']);
+	});
+
+	test('should halt and name only the missing finding when the list leaves one out', () => {
+		const run = twoFindings();
+
+		const result = nextWith(run, '- F1 apply the tax\n');
+
+		assertHaltedNaming(result, ['F2'], ['F1']);
+	});
+
+	test('should halt an approved round and name the finding when it is left with no line', () => {
+		const run = approvedWithFinding();
+
+		const result = nextWith(run, '');
+
+		assertHaltedNaming(result, ['F1']);
+	});
+
+	test('should end as approved when the finding of an approved round is out of the list', () => {
+		const run = approvedWithFinding();
+
+		const result = nextWith(run, OUT_OF_HAND);
+
+		assert.match(result.stdout, /^FRAGMENT summary$/m);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+
+	test('should halt again until the list accounts for the missing finding', () => {
+		const run = twoFindings();
+		const halted = nextWith(run, '- F1 apply the tax\n');
+
+		const result = nextWith(run, '- F1 apply the tax\nOut: F2 issue EVAL-2\n');
+
+		assertHaltedNaming(halted, ['F2'], ['F1']);
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+	});
+
+	test('should fix only the findings on the list when the others are out of it', () => {
+		const run = twoFindings();
+
+		const result = nextWith(run, '- F1 apply the tax\nOut: F2 issue EVAL-2\n');
+
+		const launch = launchText(run, result);
+		assert.match(launch, /^- F1 CRITICAL/m);
+		assert.doesNotMatch(launch, /^- F2 /m);
+	});
+
+	for (const [kind, id] of [
+		['followup', 'f9'],
+		['doubt', 'q9'],
+	]) {
+		test(`should halt and name the finding when the ${kind} of its Out line is not registered`, () => {
+			const { run } = changesRequested();
+
+			const result = nextWith(run, `Out: F1 ${id}\n`);
+
+			assertHaltedNaming(result, ['F1']);
+		});
+	}
+
+	test('should halt and name the finding when its Out line names a registered decision', () => {
+		const { run } = changesRequested();
+		appendMetrics(run, 'decision d1');
+
+		const result = nextWith(run, 'Out: F1 d1\n');
+
+		assertHaltedNaming(result, ['F1']);
+	});
+
+	test('should stop with nothing to fix when the finding goes to a registered follow-up', () => {
+		const { run } = changesRequested();
+		appendMetrics(run, 'followup f1');
+
+		const result = nextWith(run, 'Out: F1 f1\n');
+
+		assert.match(result.all, /empty fix list/i);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	});
+
+	test('should count a registered follow-up that was closed later', () => {
+		const { run } = changesRequested();
+		appendMetrics(run, 'followup f1', 'close f1 done');
+
+		const result = nextWith(run, 'Out: F1 f1\n');
+
+		assert.match(result.all, /empty fix list/i);
+	});
+
+	test('should end needing a decision when the finding goes to a registered doubt', () => {
+		const { run } = changesRequested();
+		write(run.root, '.agent-runs/entry_q1.md', '### Doubt: the tax\n');
+		appendMetrics(run, 'doubt q1');
+
+		const result = nextWith(run, 'Out: F1 q1\n');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /^FRAGMENT summary$/m);
 		assert.deepEqual(rolesOf(result.stdout), []);
 	});
 });
@@ -1346,6 +1498,97 @@ describe('design pack', () => {
 			assert.deepEqual(rolesOf(result.stdout), []);
 		});
 	}
+
+	const DESIGN_SECTION = '## Intent\nweb\n\n## Design reference\n`.agent-runs/design_none/`\n';
+	const writeDigest = (run, env, text) => write(run.root, `.agent-runs/digest_none_${env}.md`, text);
+	const uiEntry = (ui) => backendEntry({ env: 'web', ui });
+
+	function assertRefusedForTheSection(result) {
+		assert.equal(result.code, 1, result.all);
+		assert.match(result.stderr, /\.agent-runs\/digest_none_web\.md/);
+		assert.match(result.stderr, /steps\/design\.md/);
+		assert.match(result.stderr, /remove/i);
+		assert.deepEqual(rolesOf(result.stdout), []);
+	}
+
+	for (const [label, ui, index] of [
+		['the plan says there is no design and the pack names a board', false, '- orders.png\n'],
+		['the plan says there is no design and there is no pack', false, null],
+		['the plan says there is a design and there is no pack', true, null],
+		['the plan says there is a design and the pack names no board', true, 'Boards pending.\n'],
+	]) {
+		test(`should refuse the plan when the digest has a design section and ${label}`, () => {
+			const run = webRun(ui);
+			writeDigest(run, 'web', DESIGN_SECTION);
+			if (index !== null) writeIndex(run, index);
+
+			const result = next(run);
+
+			assertRefusedForTheSection(result);
+		});
+	}
+
+	test('should refuse the plan when only an entry of a non-UI environment says there is a design', () => {
+		const run = createRun({
+			plan: planOf({ envs: [backendEntry({ ui: true }), uiEntry(false)] }),
+			environments: ['backend', 'web'],
+		});
+		writeDigest(run, 'web', DESIGN_SECTION);
+		writeIndex(run, '- orders.png\n');
+
+		const result = next(run);
+
+		assertRefusedForTheSection(result);
+	});
+
+	test('should launch the developer with a UI batch when the digest has a design section and the plan and pack agree', () => {
+		const run = webRun(true);
+		writeDigest(run, 'web', DESIGN_SECTION);
+		writeIndex(run, '- orders.png\n');
+
+		const result = okNext(run);
+
+		assert.match(launchText(run, result), /^UI batch$/m);
+	});
+
+	test('should not take a mention of the design heading inside a line as the section', () => {
+		const run = webRun(false);
+		writeDigest(run, 'web', '## Intent\nOmit `## Design reference` with no design.\n### Design reference\n');
+
+		const result = okNext(run);
+
+		assert.doesNotMatch(launchText(run, result), /^UI batch$/m);
+	});
+
+	test('should launch the developer when the design section is in the digest of a non-UI environment', () => {
+		const run = createRun();
+		writeDigest(run, 'backend', DESIGN_SECTION);
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+	});
+
+	test('should launch the developer when one of two entries of the UI environment has the design', () => {
+		const plan = planOf({ envs: [uiEntry(false)] });
+		plan.entries.push({ ...plan.entries[0], id: 'EVAL-2', envs: [uiEntry(true)] });
+		const run = createRun({ plan, environments: ['web'] });
+		writeDigest(run, 'web', DESIGN_SECTION);
+		writeIndex(run, '- orders.png\n');
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+	});
+
+	test('should launch the developer when the UI environment has no digest yet', () => {
+		const run = webRun(false);
+		rmSync(join(run.root, '.agent-runs/digest_none_web.md'));
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), ['developer']);
+	});
 });
 
 describe('red after a rejected commit', () => {
@@ -1959,7 +2202,7 @@ const FIX_LIST = '.agent-runs/fixlist_r1.md';
 
 function deliveredStopped(word = 'done') {
 	const { run } = changesRequested();
-	write(run.root, FIX_LIST, '');
+	write(run.root, FIX_LIST, OUT_OF_HAND);
 	okNext(run);
 	const { launch } = delivering({ run });
 	submit(run, launch, `Status: ${word}\n\n## Delivery\n`);
@@ -2094,7 +2337,7 @@ describe('next: a change requested after approval', () => {
 
 	test('should stop with no launch when the deliverer of a stopped block leaves no report twice', () => {
 		const { run } = changesRequested();
-		write(run.root, FIX_LIST, '');
+		write(run.root, FIX_LIST, OUT_OF_HAND);
 		okNext(run);
 		const { launch } = delivering({ run });
 		submit(run, launch, 'Status: in progress\n');
@@ -2248,7 +2491,7 @@ describe('next: a change requested after approval', () => {
 
 	test('should deliver the stopped block when the review does not converge', () => {
 		const { run } = changesRequested();
-		write(run.root, '.agent-runs/fixlist_r1.md', '');
+		write(run.root, '.agent-runs/fixlist_r1.md', OUT_OF_HAND);
 		okNext(run);
 		writeSummary(run);
 
@@ -2583,7 +2826,7 @@ describe('the Next line of a run of an epic', () => {
 		const { run } = changesRequested();
 		epic(run);
 		run.flags = ['--no-pr'];
-		write(run.root, FIX_LIST, '');
+		write(run.root, FIX_LIST, OUT_OF_HAND);
 		okNext(run);
 		writeSummary(run);
 
