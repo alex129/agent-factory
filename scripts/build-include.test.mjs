@@ -1527,8 +1527,8 @@ describe('launch models', () => {
 		const root = createRepoCopy();
 		const providerPath = join(root, 'agent-factory', 'providers', 'claude.yaml');
 		const provider = readFileSync(providerPath, 'utf8');
-		assert.match(provider, /^ {2}builder: claude-sonnet-5-5$/m, 'fixture claude.yaml maps builder to sonnet');
-		writeFileSync(providerPath, provider.replace(/^ {2}builder: claude-sonnet-5-5$/m, '  builder: claude-haiku-5-5'));
+		assert.match(provider, /^ {2}builder: claude-sonnet-5-6$/m, 'fixture claude.yaml maps builder to sonnet');
+		writeFileSync(providerPath, provider.replace(/^ {2}builder: claude-sonnet-5-6$/m, '  builder: claude-haiku-5-5'));
 		const orchestrator = contentOrError(() => fileOf(buildClaudeManifest(root), claudeOrchestratorPath));
 		const aliases = expectedAliases(root);
 		assert.equal(aliases.developer, 'haiku');
@@ -1540,8 +1540,8 @@ describe('launch models', () => {
 		const root = createRepoCopy();
 		const providerPath = join(root, 'agent-factory', 'providers', 'claude.yaml');
 		const provider = readFileSync(providerPath, 'utf8');
-		assert.match(provider, /^ {2}builder: claude-sonnet-5-5$/m, 'fixture claude.yaml maps builder to sonnet');
-		writeFileSync(providerPath, provider.replace(/^ {2}builder: claude-sonnet-5-5$/m, '  builder: gpt-5-codex'));
+		assert.match(provider, /^ {2}builder: claude-sonnet-5-6$/m, 'fixture claude.yaml maps builder to sonnet');
+		writeFileSync(providerPath, provider.replace(/^ {2}builder: claude-sonnet-5-6$/m, '  builder: gpt-5-codex'));
 		assert.throws(() => buildClaudeManifest(root), /developer tier to "gpt-5-codex", which names no Agent model alias/);
 	});
 
