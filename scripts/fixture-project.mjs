@@ -89,10 +89,10 @@ export function stopFakeReceiver(record) {
 	}
 }
 
-export function createPackageCopy(readme = '# Agent factory package README\n') {
+export function createPackageCopy(reference = '# Agent factory package reference\n') {
 	const root = createTempDir('af-package');
 	cpSync(PACKAGE_DIR, root, { recursive: true, filter: notDependencies });
-	writeFileSync(join(root, 'README.md'), readme);
+	writeFileSync(join(root, 'docs', 'reference.md'), reference);
 	return root;
 }
 

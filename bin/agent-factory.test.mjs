@@ -29,22 +29,32 @@ import { update } from './update.ts';
 
 after(disposeFixtureProjects);
 
-const README_TEXT = '# README copied from the package\n\nUnique marker 7f3a.\n';
+const REFERENCE_TEXT = '# Reference copied from the package\n\nUnique marker 7f3a.\n';
 
 function readText(root, relativePath) {
 	return readFileSync(join(root, relativePath), 'utf8');
 }
 
 describe('update --from', () => {
-	test('should write the core with the package README into .agent-factory/core', async () => {
-		const from = createPackageCopy(README_TEXT);
+	test('should write the core with the package docs/reference.md as .agent-factory/core/README.md', async () => {
+		const from = createPackageCopy(REFERENCE_TEXT);
 		const root = createTempDir('af-update');
 		gitInit(root);
 		await update({ projectRoot: root, from });
 		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
-		assert.equal(readText(root, '.agent-factory/core/README.md'), README_TEXT);
+		assert.equal(readText(root, '.agent-factory/core/README.md'), REFERENCE_TEXT);
 		assert.ok(existsSync(join(root, '.agent-factory', 'bin', 'hooks', 'danger-guard.mjs')));
 		assert.ok(!existsSync(join(root, '.agent-factory', 'core', 'hooks')));
+	});
+
+	test('should write no core README when the source has no docs/reference.md', async () => {
+		const from = createPackageCopy();
+		rmSync(join(from, 'docs', 'reference.md'));
+		const root = createTempDir('af-update-noreference');
+		gitInit(root);
+		await update({ projectRoot: root, from });
+		assert.ok(existsSync(join(root, '.agent-factory', 'core', 'roles.yaml')));
+		assert.ok(!existsSync(join(root, '.agent-factory', 'core', 'README.md')));
 	});
 
 	test('should write the bundled entry points into .agent-factory/bin', async () => {

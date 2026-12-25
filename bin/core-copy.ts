@@ -5,6 +5,7 @@ import { INSTALLED_CORE_DIR } from '../scripts/build/index.ts';
 
 export const CORE_ENTRIES = ['roles', 'providers', 'skills', 'scripts', 'templates', 'roles.yaml', 'defaults.yaml'];
 const CORE_README = 'README.md';
+const REFERENCE_DOC = path.join('docs', 'reference.md');
 const PREBUILT_DIR = path.join('dist', 'bin');
 const NOT_CORE_FILES = ['bundle.ts', 'bundle-release.ts', 'fixture-project.mjs', 'node_modules'];
 const TEST_FILE_SUFFIX = '.test.mjs';
@@ -24,7 +25,7 @@ export function writeCore(source: string, projectRoot: string) {
 			filter: isCoreSource,
 		});
 	}
-	if (existsSync(path.join(source, CORE_README))) cpSync(path.join(source, CORE_README), path.join(coreDir, CORE_README));
+	if (existsSync(path.join(source, REFERENCE_DOC))) cpSync(path.join(source, REFERENCE_DOC), path.join(coreDir, CORE_README));
 }
 
 interface Scripts {
