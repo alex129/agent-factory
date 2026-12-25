@@ -19,6 +19,12 @@ export function readRunMetricsText(workdir: string) {
 	return metricsFile === undefined ? '' : readFileSync(join(workdir, '.agent-runs', metricsFile), 'utf8');
 }
 
+export function readArchivedMetricsText(workdir: string) {
+	const doneDir = join(workdir, '.agent-runs', 'done');
+	const issues = existsSync(doneDir) ? readdirSync(doneDir) : [];
+	return issues.map((issue) => readIfExists(join(doneDir, issue, 'metrics_none.md'))).join('\n');
+}
+
 export function subagentsOf(workdir: string) {
 	const byRole = parseRunMetrics(readIfExists(join(workdir, '.agent-runs', 'metrics.md')))?.tokens?.byRole;
 	if (byRole === null || typeof byRole !== 'object') return null;
