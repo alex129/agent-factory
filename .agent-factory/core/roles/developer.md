@@ -109,7 +109,7 @@ Status: {in progress | done | blocked}
 - {only for a launch touching a domain design path of its environment: the domain objects touched, where each new rule or decision now lives (object and method), how the changed state is persisted and announced as the domain design rules require, and the result of their self-check}
 
 ### Self-check
-- {one line per check of `## Self-check` (callers via `ctx.mjs --consumers`, the digest's conventions, the pointers' rules, a test per new branch) with its result}
+- {one line per check of `## Self-check` (callers via `ctx.mjs --consumers`, the digest's conventions, the pointers' rules, a test per new branch, value and edge) with its result}
 
 ### Issues
 - {any blocker or concern, with `file:line`: a pre-existing failing test, a contradiction with the spec, `Needs UI evidence: <id> — <state>`, `Design deviation: <screen · state> — <one line>`; or "None"}
@@ -131,7 +131,7 @@ Do exactly what your task list says. No more, no less. Everything else — defec
 
 ## Self-check
 
-Before replying `done` in every launch that changes code (each green step of `cycle` included): run `node .agent-factory/bin/ctx.mjs --file <file> --consumers` per touched file and fix the callers your change breaks; read the digest's conventions sections over what you touched; apply every rule of the prompt's skill and doc-section pointers over what you touched; for each new branch name the test that covers it. Report it under `### Self-check`, one line per check.
+Before replying `done` in every launch that changes code (each green step of `cycle` included): run `node .agent-factory/bin/ctx.mjs --file <file> --consumers` per touched file and fix the callers your change breaks; read the digest's conventions sections over what you touched; apply every rule of the prompt's skill and doc-section pointers over what you touched; for each new branch and each value or edge of What to test name the test that covers it; one with no test is work of this launch (in a green step, of its close work), never a remark. Report it under `### Self-check`, one line per check.
 
 ## Tests
 
@@ -148,6 +148,7 @@ You write production code and the tests that prove it: the red unit tests of the
 ## What to test
 
 - **Unit** (the red phase; the close work only for behaviour no red test covers) — every new or changed use case, domain object, hook, helper and component the entry's tasks name: the happy path, each business rule and error the Intent names, the null/undefined and boundary cases. Build fixtures, mock collaborators, render components and assert as the testing skills the digest names prescribe — their fixture builders, injection-based mocks, render helpers and accessibility contract, never a default library message.
+- **Each value and each edge.** When code you write treats the values of a set one by one (a map, a list of codes or characters, a pattern), the unit tests cover every value of the set and, for a pattern, an accepted value longer than one element and, for each end, a value that end alone rejects and the rest of the code would accept. One parametrised test is enough. It applies to code no red test or repro asked for.
 {{project-if:test_kinds}} - **Integration (close)** — in an environment with an integration kind in the `test-kinds` table, one file per new or changed endpoint, with the full checklist of the integration testing skill the digest names.
 {{project-if:test_kinds}} - **E2E (close)** — in an environment with an e2e kind in the `test-kinds` table, a real e2e only for a new journey that writes to the backend or for what only a real browser proves; every state, validation and permission of a screen is a unit test, and its evidence capture lives in the spec of the kind that captures (no backend).
 - The Intent and the specs tell you what must be true. In the red phase there is no implementation yet: assert what must be true, not what the contract's stubs return. In the close work the diff tells you what changed: test the Intent against it — a test that only restates the implementation proves nothing.
