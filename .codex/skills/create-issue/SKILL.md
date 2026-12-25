@@ -47,7 +47,7 @@ Bullet list of user interactions and system responses:
 - On success, user sees confirmation
 
 ## Acceptance Criteria
-[Gherkin. Mandatory when the issue changes user-visible behaviour; optional otherwise. A decision with an observable effect (billing, permissions, state, limit) is also a scenario.]
+[Gherkin, as Rules for writing says.]
 Scenario: <short name of the behaviour>
   Given <starting state>
   When <user action or event>
@@ -130,7 +130,7 @@ When a design was approved in `explore`, a technical issue also carries a `## Vi
 
 The `Convention changes:` line is the issue's permission for the run to edit those paths (a listed directory covers every path under it): `/task` passes it to the run record and the `block-convention-writes` hook blocks any other change to a conventions doc, a linter config of `ci.lint_config` or a project skill. Write it whenever a plan task edits one of them, and show it in the Issue Readiness summary of `explore`; an issue with no such task has no line.
 
-The business-language rule below does not apply to a technical issue, and it needs no Gherkin.
+The business-language rule below does not apply to a technical issue.
 
 **Rules for writing:**
 - Write in **business language**, NOT technical (no file names, no hook names, no component names)

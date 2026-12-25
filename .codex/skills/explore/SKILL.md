@@ -191,7 +191,7 @@ environments: [<environment id>, <environment id>]  # only the affected ones, id
 ### <n>. <outcome>
 - Delivers: <scenario or goal, end to end>
 - Independent because: <it consumes nothing another group creates and shares no file with another group; a screen group of a design may say "consumes only the base group's shared components"> (with `groups: ordered`: `Depends on: <n | none>` instead)
-- Acceptance criteria: <Gherkin scenarios for product work, a decision with an observable effect (billing, permissions, state, limit) included, and for each side effect the group adds (a write, a charge, an event, an external call) what the user sees when it fails, when it is triggered again before the first one ends and, when it can wait (a queue, a pending change), what ends the wait; "n/a — non-product" otherwise>
+- Acceptance criteria: <for product work, the Gherkin scenarios the `create-issue` skill › Rules for writing asks for, and for each side effect the group adds (a write, a charge, an event, an external call) what the user sees when it fails, when it is triggered again before the first one ends and, when it can wait (a queue, a pending change), what ends the wait; "n/a — non-product" otherwise>
 - Motion: <for a UI group, screen by screen, every interaction the user performs and how the UI responds («cambio de pestaña: el contenido se desliza», «abrir el panel: entra desde abajo», «enviar: el botón pasa a cargando y el mensaje aparece con un fundido»), and each artboard element that depends on data or user activity marked «en vivo: <qué lo mueve>» or «estático» («barras de grabación: en vivo, siguen el volumen del micrófono»); "none — <why>" only for a screen with no interaction>; omit for non-UI groups
 - Design: <boards of its Visual Reference (≤ ~15); with a base group (an epic with several screen groups and a cambia / en parte / nuevo component) add "consumes the base group's shared components"; always, for a shared component still unlike a board: "changes it in this issue, in its own batch before the screens" | the shared components it changes or creates, with their boards (base group)>; omit without a design
 - Tasks: <numbered tasks with the exact paths they touch; test tasks marked `(test)`>
@@ -297,7 +297,7 @@ A small design (few boards, no shared-component change) changes nothing: one gro
 **Proposed groups** (one Linear issue each when there are several, as an epic with independent subtasks, or ordered ones with `groups: ordered`, at most 4):
 1. <outcome> — delivers: <scenario or goal, end to end> — independent because: <it consumes nothing another group creates and shares no file with another group; a screen group of a design may say "consumes only the base group's shared components"> (with `groups: ordered`: `depends on: <n | none>` instead)
 2. ...
-**Acceptance criteria**: <product work only: the Gherkin of `exploration.md` › Plan, which the issue carries, a decision with an observable effect (billing, permissions, state, limit) included>
+**Acceptance criteria**: <product work only: the Gherkin of `exploration.md` › Plan, which the issue carries (`create-issue` skill › Rules for writing)>
 **Exploration**: `<path to exploration.md>` (status: ready)
 **Research Checklist**: 11/11 complete (size: <S|M|L>)
 **Plan review**: <APPROVED | CHANGES_REQUESTED — <n> unresolved findings, listed below>

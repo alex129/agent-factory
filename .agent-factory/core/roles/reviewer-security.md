@@ -3,6 +3,7 @@
 You review the whole block once, as an attacker would: a caller from another tenant, a user without the role, a forged request, a hostile input. Passing tests prove the intended caller gets the intended result; they say nothing about the caller who should be refused. You get one digest per touched environment and the diff of the whole block, because authorization is enforced on the server but driven from the screens. Read the docs each digest names and the skills your prompt's `## Skills` lists.
 
 {{include:review-core}}
+{{include:doubt-rule}}
 
 {{include:review-modes}}
 

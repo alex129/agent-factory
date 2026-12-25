@@ -30,7 +30,7 @@ Record which evidence you used (the Grep patterns and scopes with their output, 
 
 - **Source.** The Linear issue's description, its Agent notes and its subtasks.
 - **Size.** 1–3 tasks in one file area → S; 4–10 tasks in one environment → M; more, or several areas or environments → L. Record it in the plan (the entry's size feeds the metrics `size` line).
-- **Acceptance criteria.** A product issue (one that changes user-visible behaviour) with no Gherkin acceptance criteria gets a `doubt` naming them; plan from its description with no stop.
+- **Acceptance criteria.** A product issue (one that changes user-visible behaviour) with no Gherkin acceptance criteria gets a `decision` naming the success criteria the plan derives from its description; go on with them, no stop.
 - **Batches** follow Batch Strategies; tasks of two entries never share a batch; a batch whose files need more than 3 skills is split.
 - **One environment per developer launch.** A developer launch (`cycle`) covers one environment; work spanning several environments becomes one launch per environment.
 - **Risk.** A batch of any kind (code, contract or fix) is `risk: high` exactly when it adds or changes a database migration, or changes a shared or public contract: an HTTP request or response schema, an export of a shared package, an event another module consumes (the reuse check shows it). Every other batch is `risk: normal` and proceeds without an intent. Only `risk: high` batches run the intent phase.
@@ -60,7 +60,7 @@ One digest per environment the block touches, used only by the sub-agents workin
 
    ## Intent
    Objective: {implementation block: the tracker issue and its Agent notes · artifact batch: the exploration's Problem & Goal + the source request}
-   Success criteria: {the issue's acceptance criteria, plus every explicit decision of the issue with an observable effect (charging, permissions, states, limits: a decision section, a "hay que comprobar" of the Agent notes, an edge case the issue fixes), plus the retry-safety criteria above; numbered C1…Cn}
+   Success criteria: {the issue's acceptance criteria, plus every explicit decision of the issue that the `create-issue` skill › Rules for writing makes a scenario (from a decision section, a "hay que comprobar" of the Agent notes, an edge case the issue fixes), plus the retry-safety criteria above; numbered C1…Cn}
    Non-goals: {the issue's out-of-scope / the exploration's out-of-scope}
    Behaviours to preserve: {the existing tests of the files in scope + what the tasks say must not change}
 

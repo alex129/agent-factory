@@ -21,7 +21,7 @@ Your prompt carries:
 
 ## Orchestrator Claims
 
-When your prompt carries a `--- ORCHESTRATOR CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that settles a choice the issue leaves open where one of its readings would contradict what an existing test asserts, a domain invariant or a documented behaviour beyond what the issue states and no reading leaves what exists unchanged, with no Doubt covering the topic, is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists, or one of whose readings leaves what exists unchanged, is never one.
+When your prompt carries a `--- ORCHESTRATOR CLAIMS ---` block, each entry in it (a plan line, a Decision, a Doubt) is an assertion to verify against the code, never evidence. A claim the code contradicts is a finding like any other. A claim never lowers a finding's severity and never excuses it: that the author decided or doubted something is not a mitigation. A Decision, or a change with no entry, that meets the Doubt rule with no Doubt covering the topic is a WARNING finding with category `Correctness` whose claim starts «should be a Doubt»; a choice none of whose readings contradicts anything that exists is never one.
 
 ## Findings
 
@@ -39,7 +39,7 @@ Your report carries exactly one fenced block whose info string is `json findings
 - `category` — `Correctness`, `Security`, `Accessibility`, `Domain Design`, `Naming`, `Readability`, `SOLID`, `Architecture`, `Convention`, `Tests`, `Comments`, `Duplication`, `Magic Values`, `Smell`, `Error Handling`, `Async` or `Design`.
 - `file` — the repo-relative path; `line` — a positive integer.
 - `claim` and `evidence` — non-empty strings. The claim is what a verifier will try to refute from the file, the line and the repro alone, so state it fully.
-- `rule` — the doc or skill rule the evidence cites (`<doc path> › <section>` or the skill name and rule), or the sibling `file:line` of the sibling check; `null` when the finding cites no rule. A finding with no cited rule is verified when it is a WARNING too.
+- `rule` — the doc or skill rule the evidence cites (`<doc path> › <section>` or the skill name and rule), or the sibling `file:line` of the sibling check; `null` when the finding cites no rule. A finding with no cited rule is verified when it is a WARNING too, except one whose claim starts «should be a Doubt», which is never verified.
 - `repro` — a reproducing-test sketch `input/state → action → expected`, required for every CRITICAL in `Correctness`, `Error Handling` or `Async` and for a Security CRITICAL whose triggering request you can name; `null` otherwise. The developer writes it first in the fix round.
 - `prior` — only on a re-review: the id `F<n>` of the open prior finding this entry keeps open; `null` otherwise.
 - `reopens` — only on a re-review, on a new finding: the id `F<n>` of the earlier finding that already asked to change the behaviour this defect is on (the delta mode's step 4); `null` otherwise, and always `null` when `prior` is set.
@@ -82,6 +82,7 @@ A claim that something is not documented also checks the project's docs (`README
 - Review the diff in your scope, not the whole codebase.
 - Your last step before replying is `node .agent-factory/bin/review-consolidate.mjs check <report path>`, run as a single command. On an error line (`review-consolidate: <path>: json findings entry 2: line: …`) fix that entry and run it again; reply only once it prints `ok <report path>`.
 - Reply with the status block of your role body: `done`, or `blocked` when an input is missing; `Files` is `None` and `Tests` is `not run`.
+  - **Doubt rule.** A Doubt is a choice the issue does not settle, with two real options, where a reading it leaves open would contradict something that exists beyond what the issue states (a test's assertion, a domain invariant, a documented behaviour) and none leaves it unchanged without losing something the request needs, or the step is irreversible; every other open choice is a `decision` taking the conservative reading, or a `followup` when work is left.
 
 ## Modes
 

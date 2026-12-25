@@ -8,6 +8,7 @@ export const CHANGES_REQUESTED = 'CHANGES_REQUESTED';
 export const FINDINGS_BLOCK = 'json findings';
 export const VERDICTS_BLOCK = 'json verdicts';
 export const DESIGN_SOURCE_PREFIX = 'design_';
+export const DOUBT_CLAIM_PREFIX = 'should be a Doubt';
 
 export type Finding = {
 	severity: string;
