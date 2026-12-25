@@ -533,7 +533,7 @@ const roleModelCaption = '**Tokens por rol y modelo**';
 
 const roleModelHeader = '| rol | modelo | agentes | peticiones | tokens | contexto pico | coste |';
 
-const fullModelIds = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
+const fullModelIds = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 
 function fullModelIdsIn(text) {
 	return fullModelIds.filter((id) => text.includes(id));
@@ -3415,20 +3415,21 @@ describe('schema version 5', () => {
 		assert.equal(costOf('sonnet'), 14.6);
 		assert.ok(costOf('haiku') !== null && costOf('haiku') > 0);
 		for (const [alias, model] of [
-			['opus', 'claude-opus-5-5'],
-			['sonnet', 'claude-sonnet-5-5'],
+			['opus', 'claude-opus-5-6'],
+			['sonnet', 'claude-sonnet-5-6'],
 			['haiku', 'claude-haiku-5-5'],
 		]) {
 			assert.equal(costOf(alias), costOf(model), alias);
 		}
 	});
 
-	test('should ship the alias keys opus, sonnet and haiku in the default price table with the base rates of claude-opus-5-5, claude-sonnet-5-5 and claude-haiku-5-5', () => {
+	test('should ship the alias keys opus, sonnet and haiku in the default price table with the base rates of claude-opus-5-6, claude-sonnet-5-6 and claude-haiku-5-5', () => {
 		for (const [alias, model] of [
-			['opus', 'claude-opus-5-5'],
-			['sonnet', 'claude-sonnet-5-5'],
+			['opus', 'claude-opus-5-6'],
+			['sonnet', 'claude-sonnet-5-6'],
 			['haiku', 'claude-haiku-5-5'],
 		]) {
+			assert.ok(defaultPrices.models[model], `${model} has no price`);
 			const { input, output, cacheRead, cacheWrite } = defaultPrices.models[model];
 			const aliasRates = defaultPrices.models[alias];
 			assert.ok(aliasRates, `${alias} has no price`);
@@ -3595,21 +3596,25 @@ describe('default price table and module boundaries', () => {
 
 		const costs = Object.fromEntries(
 			[
+				'claude-opus-5-6',
 				'claude-opus-5-5',
 				'claude-opus-4-1-20250805',
 				'claude-opus-4-20250514',
 				'claude-opus-4-8',
 				'claude-3-5-haiku-20241022',
+				'claude-sonnet-5-6',
 				'claude-sonnet-5-5',
 			].map((model) => [model, estimateCost({ total: million, byModel: { [model]: million } }, prices)]),
 		);
 
 		assert.deepEqual(costs, {
+			'claude-opus-5-6': 29.2,
 			'claude-opus-5-5': 29.2,
 			'claude-opus-4-1-20250805': 110.25,
 			'claude-opus-4-20250514': 110.25,
 			'claude-opus-4-8': 36.75,
 			'claude-3-5-haiku-20241022': 5.88,
+			'claude-sonnet-5-6': 14.6,
 			'claude-sonnet-5-5': 14.6,
 		});
 	});

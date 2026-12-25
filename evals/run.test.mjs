@@ -2368,11 +2368,11 @@ describe('prepareRun', () => {
 		assert.equal(hasRemoteBranch(bare, branchOf(runId, 'C1', 1)), true);
 	});
 
-	test('should default to 3 reps and the claude-sonnet-5-5 model when --reps and --model are missing', async () => {
+	test('should default to 3 reps and the claude-sonnet-5-6 model when --reps and --model are missing', async () => {
 		const bare = bareRepo();
 		await withSilencedStdout(() => main(prepareArgs(bare, '--cases', 'C1'), { install: noop, build: noop }));
 		const { runId, plan } = readPlan(bare);
-		assert.equal(plan.model, 'claude-sonnet-5-5');
+		assert.equal(plan.model, 'claude-sonnet-5-6');
 		assert.equal(plan.reps, 3);
 		assert.equal(planEntries(plan).length, 3);
 		assert.equal(hasRemoteBranch(bare, branchOf(runId, 'C1', 3)), true);

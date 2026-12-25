@@ -30,7 +30,7 @@ Record which evidence you used (the Grep patterns and scopes with their output, 
 
 - **Source.** The Linear issue's description, its Agent notes and its subtasks.
 - **Size.** 1–3 tasks in one file area → S; 4–10 tasks in one environment → M; more, or several areas or environments → L. Record it in the plan (the entry's size feeds the metrics `size` line).
-- **Acceptance criteria.** A product issue (one that changes user-visible behaviour) with no Gherkin acceptance criteria gets a `doubt` naming them; plan from its description with no stop.
+- **Acceptance criteria.** A product issue (one that changes user-visible behaviour) with no Gherkin acceptance criteria gets a `decision` naming the success criteria the plan derives from its description; go on with them, no stop.
 - **Batches** follow Batch Strategies; tasks of two entries never share a batch; a batch whose files need more than 3 skills is split.
 - **One environment per developer launch.** A developer launch (`cycle`) covers one environment; work spanning several environments becomes one launch per environment.
 - **Risk.** A batch of any kind (code, contract or fix) is `risk: high` exactly when it adds or changes a database migration, or changes a shared or public contract: an HTTP request or response schema, an export of a shared package, an event another module consumes (the reuse check shows it). Every other batch is `risk: normal` and proceeds without an intent. Only `risk: high` batches run the intent phase.

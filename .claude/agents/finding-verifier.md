@@ -1,7 +1,7 @@
 ---
 name: finding-verifier
 description: "Read-only verifier of one review round: takes every finding the consolidation lists for verification, assumes each is false, traces the code and records CONFIRMED, REFUTED or UNPROVEN with a file:line reason. NEVER edits code, NEVER runs anything."
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 color: orange
 maxTurns: 40
 effort: high

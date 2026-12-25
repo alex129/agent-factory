@@ -1,7 +1,7 @@
 ---
 name: developer
 description: "Develops one queue entry in one environment in one cycle launch: the contract (stubs, DI, routes and empty components), the red unit tests it commits, each failing for the right reason, every green batch in order, making the red tests pass without touching them, then the close work. Also does review fix rounds (the repro test first, then the fix). Invoked by the orchestrator with a context digest. May run scoped checks on the files it touches; the orchestrator runs the full verification gate."
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 color: blue
 permissionMode: acceptEdits
 maxTurns: 150

@@ -27,7 +27,7 @@ on:
       model:
         description: Model the orchestrator runs on
         required: false
-        default: claude-sonnet-5-5
+        default: claude-sonnet-5-6
         type: string
       baseline:
         description: Baseline run id (empty compares with the latest same-model run on main)
@@ -74,9 +74,9 @@ permissions:
   pull-requests: write
 
 env:
-  EVAL_MODEL: claude-sonnet-5-5
-  JUDGE_MODEL: claude-opus-5-5
-  CLAUDE_CODE_VERSION: 2.1.352
+  EVAL_MODEL: claude-sonnet-5-6
+  JUDGE_MODEL: claude-opus-5-6
+  CLAUDE_CODE_VERSION: 2.1.357
 
 jobs:
   prepare:

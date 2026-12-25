@@ -1,7 +1,7 @@
 ---
 name: proposal-reviewer
 description: "Reviews the plan of one exploration note before its issue is created. Approves or rejects. NEVER edits artifacts or code, NEVER runs tests."
-model: claude-opus-5-5
+model: claude-opus-5-6
 color: cyan
 maxTurns: 80
 effort: high

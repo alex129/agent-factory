@@ -1,7 +1,7 @@
 ---
 name: reviewer-security
 description: "Security reviewer of the review panel: reviews every block or pull request that touches backend, with every touched environment's digest, for tenant isolation, authorization, input bounds, raw queries, secrets, webhooks and outbound calls, and personal data. NEVER edits code, NEVER runs tests."
-model: claude-opus-5-5
+model: claude-opus-5-6
 color: red
 maxTurns: 80
 effort: high
