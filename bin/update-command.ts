@@ -4,6 +4,8 @@ import { reportMoves, reportRemovedHooks, reportSetAside, setAsideCoreCollisions
 import { closingDetails, updateNextStep } from './summary.ts';
 import { type Installation, update } from './update.ts';
 
+const SETUP_HINT = 'agent-factory update -> open Claude and run /setup';
+
 export async function runUpdate(installation: Installation & { reporter: Reporter }) {
 	const { projectRoot, reporter } = installation;
 	const started = Date.now();
@@ -17,5 +19,5 @@ export async function runUpdate(installation: Installation & { reporter: Reporte
 	reportRemovedHooks(reporter, collisions.removed);
 	const manifest = await buildStep(projectRoot, reporter);
 	await checkStep(projectRoot, reporter);
-	reporter.outro(reporter.interactive ? updateNextStep(changes) : undefined, closingDetails(manifest, started, Date.now()));
+	reporter.outro(reporter.interactive ? updateNextStep(changes) : SETUP_HINT, closingDetails(manifest, started, Date.now()));
 }

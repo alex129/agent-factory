@@ -14,7 +14,7 @@ import { reviewRounds } from './review.ts';
 import { Stop } from './signals.ts';
 import { terminal } from './terminal.ts';
 import type { Binding, CommandContext, Run, State } from './types.ts';
-import { environmentsTouched, verifyWithRetry } from './verification.ts';
+import { verificationEnvironments, verifyWithRetry } from './verification.ts';
 
 type RunOptions = { modes: string; noPr?: boolean; change?: string };
 
@@ -67,8 +67,8 @@ function reviewIfDue(run: Run, state: State) {
 
 function advance(run: Run, state: State): string {
 	implement(run);
-	verifyWithRetry(run, environmentsTouched(run, []));
 	blastRadius(run);
+	verifyWithRetry(run, verificationEnvironments(run, []));
 	state.base = blockStart(run);
 	for (;;) {
 		reviewIfDue(run, state);

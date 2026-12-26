@@ -25,8 +25,8 @@ function repositoryRoot(cwd) {
 }
 
 // scripts/run-state/main.ts
-import { existsSync as existsSync6, mkdirSync as mkdirSync4 } from "node:fs";
-import { join as join8 } from "node:path";
+import { existsSync as existsSync8, mkdirSync as mkdirSync4 } from "node:fs";
+import { join as join10 } from "node:path";
 
 // scripts/run-state/archive.ts
 import { existsSync as existsSync2, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync } from "node:fs";
@@ -163,6 +163,7 @@ function restore([issue = ""], { cwd }) {
 var END_REASONS = ["approved", "stalled", "needs-decision", "early"];
 var EARLY_FAILURES_MIN = 2;
 var ROUND_END = /^round \d+ (first|fix) end /m;
+var END_RUN = /^accept end_run\d+$/;
 function reviewedEndRule(text, reason) {
   const doubts = openDoubts(text).length;
   if (reason === "approved" && doubts > 0) return `end approved with ${doubts} open Doubts: write end=needs-decision`;
@@ -180,8 +181,12 @@ function checkEnd(text) {
   const reason = lastEnd(text);
   return reason === void 0 ? null : endRule(text, reason);
 }
+function sinceLastEndRun(text) {
+  const lines = text.split("\n");
+  return lines.slice(lines.findLastIndex((line) => END_RUN.test(line)) + 1).join("\n");
+}
 function verificationRule(text, tree) {
-  const states = gateStates(text, tree);
+  const states = gateStates(sinceLastEndRun(text), tree);
   if (states.size === 0)
     return "end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate";
   const red = [...states].find(([, status]) => status === "FAIL");
@@ -423,8 +428,8 @@ function checkReply(args, { cwd }) {
 
 // scripts/run-state/verification.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { existsSync as existsSync5, readFileSync as readFileSync3, realpathSync } from "node:fs";
-import { isAbsolute, join as join7 } from "node:path";
+import { existsSync as existsSync7, readFileSync as readFileSync3, realpathSync } from "node:fs";
+import { isAbsolute, join as join9 } from "node:path";
 
 // hooks/lib/shell-words.ts
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -649,9 +654,54 @@ function commandMatchesTemplate(template, command) {
 }
 var matchesCommandTemplate = (command, templates) => templates.some((template) => commandMatchesTemplate(template, command));
 
+// hooks/lib/unit-dir.ts
+import { existsSync as existsSync5 } from "node:fs";
+import { join as join7, posix } from "node:path";
+var matchesAny = (path, globs) => globs.some((glob) => posix.matchesGlob(path, glob));
+var hasUnit = (environment) => environment.unit !== void 0;
+function pathUnderDir(root, dir, file) {
+  if (existsSync5(join7(root, dir, file))) return file;
+  const prefix = `${posix.join(dir, "/")}`;
+  return file.startsWith(prefix) && existsSync5(join7(root, file)) ? file.slice(prefix.length) : void 0;
+}
+function isUnitTestUnderDir(root, { dir = "", files }, file) {
+  const kept = pathUnderDir(root, dir, file);
+  return kept !== void 0 && matchesAny(posix.join(dir, kept), files);
+}
+function candidatesOf(binding, argv) {
+  return (binding.environments ?? []).filter(hasUnit).flatMap((environment) => {
+    const files = matchTemplate(environment.unit.run_file, argv)?.files ?? [];
+    return files.length === 0 ? [] : [{ environment, files }];
+  });
+}
+function chosenAmong(root, command, candidates) {
+  const owners = candidates.filter(({ environment }) => matchesCommandTemplate(command, environment.checks ?? []));
+  if (owners.length === 1) return owners;
+  const declaring = owners.length === 0 ? candidates : owners;
+  const holding = declaring.filter(
+    ({ environment, files }) => environment.unit.dir !== void 0 && files.some((file) => isUnitTestUnderDir(root, environment.unit, file))
+  );
+  if (holding.length > 0) return holding;
+  return declaring.some(({ environment }) => environment.unit.dir === void 0) ? [] : declaring;
+}
+function unitRunWithDir(root, binding, command) {
+  const argv = singleSimpleCommand(command);
+  if (argv === void 0) return void 0;
+  const chosen = chosenAmong(root, command, candidatesOf(binding, argv));
+  const environments = chosen.map(({ environment }) => environment);
+  if (environments.length === 0 || environments.some(({ unit }) => unit.dir === void 0)) return void 0;
+  const holds = ({ environment, files }) => files.some((file) => isUnitTestUnderDir(root, environment.unit, file));
+  return { argv, files: chosen[0].files, environments, ambiguous: chosen.filter(holds).length > 1 };
+}
+var dirsOf = ({ environments }) => environments.map(({ unit }) => unit.dir).join(", ");
+
 // hooks/lib/scoped-runs.ts
 var BINDING_RELATIVE_PATH = ".agent-factory/binding.json";
 var bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or unreadable, so this hook cannot read the project binding; run \`pnpm harness:build\` to generate it.`;
+function unitRunFiles(binding) {
+  const runs = (binding?.environments ?? []).filter(hasUnit).map((environment) => environment.unit.run_file);
+  return [...new Set(runs)].filter((run) => typeof run === "string");
+}
 
 // hooks/lib/verify-wrapper.ts
 var matchesTemplate = matchesCommandTemplate;
@@ -664,15 +714,66 @@ function declaredTemplates(binding, kind) {
     ...kinds.flatMap((item) => item.checks ?? [])
   ];
   if (kind === "final") return runs;
-  if (kind === "gate") return checks;
+  if (kind === "gate") return [...checks, ...unitRunFiles(binding)];
   return [...checks, ...runs];
 }
 var WRAPPED_SEGMENT = new RegExp(`^\\s*node\\s+${PLAIN_CHARACTERS}*run-state\\.mjs\\s+verify\\s+(?:gate|final)\\s+--\\s+([\\s\\S]*)$`);
 
+// scripts/run-state/unit-paths.ts
+import { existsSync as existsSync6 } from "node:fs";
+import { join as join8 } from "node:path";
+var NOT_RUN = "not run \u2014 no unit test file";
+function hasUnitTestOnDisk(root, { files }) {
+  const listed = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).stdout.split("\0");
+  return listed.some((file) => file !== "" && matchesAny(file, files) && existsSync6(join8(root, file)));
+}
+function wholeRun(root, binding, command) {
+  const environments = (binding.environments ?? []).filter(hasUnit);
+  const isRun = ({ unit }) => unit.run !== void 0 && matchesCommandTemplate(command, [unit.run]);
+  const suites = environments.filter(isRun);
+  if (suites.length === 0) return void 0;
+  const elsewhere = (binding.environments ?? []).some(
+    (environment) => environment.checks?.includes(command) && !(hasUnit(environment) && isRun(environment))
+  );
+  const skipped = !elsewhere && !suites.some(({ unit }) => hasUnitTestOnDisk(root, unit));
+  return { command: skipped ? void 0 : command, notes: [] };
+}
+function keptPath(root, run, file) {
+  for (const { unit } of run.environments) {
+    const path = pathUnderDir(root, unit.dir, file);
+    if (path !== void 0) return { unit, path };
+  }
+  if (existsSync6(join8(root, file))) return void 0;
+  throw new Refusal(
+    `${file} does not exist, neither under ${dirsOf(run)} nor at the root of the repository: correct the path and run the command once more`
+  );
+}
+function fileRun(root, run) {
+  const resolved = run.files.map((file) => ({ file, kept: keptPath(root, run, file) }));
+  const dropped = resolved.filter(({ kept: kept2 }) => kept2 === void 0).map(({ file }) => file);
+  const notes = dropped.length === 0 ? [] : [`dropped, outside ${dirsOf(run)}: ${dropped.join(", ")}`];
+  const kept = resolved.flatMap((item) => item.kept === void 0 ? [] : [item.kept]);
+  const isTest = ({ unit, path }) => matchesAny(join8(unit.dir, path), unit.files);
+  if (!kept.some(isTest)) return { command: void 0, notes };
+  const start = run.argv.findLastIndex((_, index) => run.files.every((file, offset) => run.argv[index + offset] === file));
+  const argv = [...run.argv.slice(0, start), ...kept.map(({ path }) => path), ...run.argv.slice(start + run.files.length)];
+  return { command: joinArgv(argv), notes };
+}
+function unitCommand(root, binding, command) {
+  const whole = wholeRun(root, binding, command);
+  if (whole !== void 0) return whole;
+  const run = unitRunWithDir(root, binding, command);
+  if (run === void 0) return { command, notes: [] };
+  if (run.ambiguous) {
+    throw new Refusal(`"${command}" is ambiguous: unit test files under ${dirsOf(run)}; pass the files of one environment`);
+  }
+  return fileRun(root, run);
+}
+
 // scripts/run-state/verification.ts
 function readBinding(cwd) {
   try {
-    return JSON.parse(readFileSync3(join7(cwd, ".agent-factory", "binding.json"), "utf8"));
+    return JSON.parse(readFileSync3(join9(cwd, ".agent-factory", "binding.json"), "utf8"));
   } catch {
     return {};
   }
@@ -683,14 +784,19 @@ function verify(args, { cwd }) {
   if (kind !== "gate" && kind !== "final" || separator !== 1 || separator === args.length - 1) {
     throw new Refusal("verify needs <gate|final> -- <command>");
   }
-  const command = joinArgv(args.slice(separator + 1));
-  if (!matchesTemplate(command, declaredTemplates(readBinding(cwd), kind))) {
-    throw new Refusal(`"${command}" matches no ${kind === "final" ? "test kind run" : "environment or test kind check"} the project declares`);
+  const given = joinArgv(args.slice(separator + 1));
+  const binding = readBinding(cwd);
+  if (!matchesTemplate(given, declaredTemplates(binding, kind))) {
+    throw new Refusal(`"${given}" matches no ${kind === "final" ? "test kind run" : "environment or test kind check"} the project declares`);
   }
+  const { command, notes } = kind === "gate" ? unitCommand(cwd, binding, given) : { command: given, notes: [] };
+  const printed = (lines) => lines.map((line) => `${line}
+`).join("");
+  if (command === void 0) return { code: 0, stdout: printed([...notes, NOT_RUN]), stderr: "" };
   const ran = spawnSync2("bash", ["-c", command], { cwd, stdio: "inherit" });
   const code = ran.status ?? 1;
-  if (existsSync5(metricsPath(cwd))) appendRecordLines(metricsPath(cwd), [verifyLine(kind, code === 0, worktreeTree(cwd), command)]);
-  return { code, stdout: "", stderr: "" };
+  if (existsSync7(metricsPath(cwd))) appendRecordLines(metricsPath(cwd), [verifyLine(kind, code === 0, worktreeTree(cwd), command)]);
+  return { code, stdout: printed(notes), stderr: "" };
 }
 function changedSinceHarnessVersion(cwd, version) {
   const diff = git(cwd, ["diff", "--name-only", version]);
@@ -709,14 +815,15 @@ function acceptedTarget(cwd, file) {
 function verifyAccept(args, { cwd }) {
   const [command, file] = args;
   if (args.length !== 2 || command === "" || file === "") throw new Refusal('verify-accept needs "<command>" <file>');
-  if (!existsSync5(metricsPath(cwd))) throw new Refusal(`${METRICS} is missing: run init first`);
+  if (!existsSync7(metricsPath(cwd))) throw new Refusal(`${METRICS} is missing: run init first`);
   const version = recordedHarnessVersion(readMetrics(cwd));
   if (version === void 0) throw new Refusal("the metrics file has no harnessVersion line: cannot tell whether the file belongs to the block");
   const target = acceptedTarget(cwd, file);
   if (changedSinceHarnessVersion(cwd, version).includes(target)) {
     throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
   }
-  appendRecordLines(metricsPath(cwd), [verifyAcceptLine(worktreeTree(cwd), command, file)]);
+  const recorded = unitCommand(cwd, readBinding(cwd), command).command ?? command;
+  appendRecordLines(metricsPath(cwd), [verifyAcceptLine(worktreeTree(cwd), recorded, file)]);
   return { code: 0, stdout: "", stderr: "" };
 }
 
@@ -729,7 +836,7 @@ function initCommand(args, context) {
 ` };
 }
 function checkRunCommand(_args, { cwd }) {
-  if (!existsSync6(metricsPath(cwd))) return outcome(2, `${METRICS} is missing`);
+  if (!existsSync8(metricsPath(cwd))) return outcome(2, `${METRICS} is missing`);
   const reason = checkRun(readMetrics(cwd), currentBranch(cwd));
   return reason ? outcome(2, reason) : outcome(0);
 }
@@ -739,7 +846,7 @@ function checkEndCommand(_args, { cwd }) {
 }
 function recordOps(ops, { cwd, now }) {
   const added = applyOps(readMetrics(cwd), ops, { now, cwd });
-  mkdirSync4(join8(cwd, RUNS), { recursive: true });
+  mkdirSync4(join10(cwd, RUNS), { recursive: true });
   appendRecordLines(metricsPath(cwd), added);
   return outcome(0);
 }

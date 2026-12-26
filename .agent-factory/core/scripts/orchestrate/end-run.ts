@@ -4,7 +4,7 @@ import { attempts } from './launches.ts';
 import { answerFile } from './paths.ts';
 import { accept, accepted } from './run-record.ts';
 import type { Run } from './types.ts';
-import { environmentsTouched, verifyWithRetry } from './verification.ts';
+import { verificationEnvironments, verifyWithRetry } from './verification.ts';
 
 export const deliverName = (turn: number) => (turn === 1 ? 'deliver' : `deliver-r${turn}`);
 
@@ -12,7 +12,7 @@ const nextEndRun = (run: Run) => `end_run${run.verifyRuns + 1}`;
 
 export function endRun(run: Run) {
 	accept(run, nextEndRun(run));
-	verifyWithRetry(run, environmentsTouched(run, run.files));
+	verifyWithRetry(run, verificationEnvironments(run, run.files));
 }
 
 export function isEndRun(run: Run, turn: number): boolean {

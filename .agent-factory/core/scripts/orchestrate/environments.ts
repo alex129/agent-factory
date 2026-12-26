@@ -35,7 +35,7 @@ const overlap = (left: string, right: string) => {
 export const pathsOverlap = (first: Environment, second: Environment) =>
 	first.paths.some((left) => second.paths.some((right) => overlap(left, right)));
 
-export function environmentOfFile(run: Run, file: string): string | undefined {
+export function environmentOfFile(run: Pick<Run, 'binding'>, file: string): string | undefined {
 	const all = environmentsOf(run.binding);
 	const narrower = all.find((entry) => claims(entry, file));
 	return (narrower ?? all.find((entry) => inPaths(entry, file)))?.id;

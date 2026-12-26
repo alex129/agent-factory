@@ -10,6 +10,7 @@ import { METRICS, RUNS, recordedHarnessVersion, verifyAcceptLine, verifyLine } f
 import { Refusal } from './refusal.ts';
 import { worktreeTree } from './tree.ts';
 import type { CommandContext, CommandResult } from './types.ts';
+import { NOT_RUN, unitCommand } from './unit-paths.ts';
 
 function readBinding(cwd: string): Partial<Binding> {
 	try {
@@ -25,14 +26,27 @@ export function verify(args: string[], { cwd }: CommandContext): CommandResult {
 	if ((kind !== 'gate' && kind !== 'final') || separator !== 1 || separator === args.length - 1) {
 		throw new Refusal('verify needs <gate|final> -- <command>');
 	}
-	const command = joinArgv(args.slice(separator + 1));
-	if (!matchesTemplate(command, declaredTemplates(readBinding(cwd), kind))) {
-		throw new Refusal(`"${command}" matches no ${kind === 'final' ? 'test kind run' : 'environment or test kind check'} the project declares`);
+	const given = joinArgv(args.slice(separator + 1));
+	const binding = readBinding(cwd);
+	if (!matchesTemplate(given, declaredTemplates(binding, kind))) {
+		throw new Refusal(`"${given}" matches no ${kind === 'final' ? 'test kind run' : 'environment or test kind check'} the project declares`);
 	}
+	const { command, notes } = kind === 'gate' ? unitCommand(cwd, binding, given) : { command: given, notes: [] };
+	const printed = (lines: string[]) => lines.map((line) => `${line}\n`).join('');
+	if (command === undefined) return { code: 0, stdout: printed([...notes, NOT_RUN]), stderr: '' };
 	const ran = spawnSync('bash', ['-c', command], { cwd, stdio: 'inherit' });
 	const code = ran.status ?? 1;
 	if (existsSync(metricsPath(cwd))) appendRecordLines(metricsPath(cwd), [verifyLine(kind, code === 0, worktreeTree(cwd), command)]);
-	return { code, stdout: '', stderr: '' };
+	return { code, stdout: printed(notes), stderr: '' };
+}
+
+export function acceptedCommand(cwd: string, command: string): string {
+	try {
+		return unitCommand(cwd, readBinding(cwd), command).command ?? command;
+	} catch (error) {
+		if (!(error instanceof Refusal)) throw error;
+		return command;
+	}
 }
 
 function changedSinceHarnessVersion(cwd: string, version: string): string[] {
@@ -61,6 +75,7 @@ export function verifyAccept(args: string[], { cwd }: CommandContext): CommandRe
 	if (changedSinceHarnessVersion(cwd, version).includes(target)) {
 		throw new Refusal(`${file} changed since harnessVersion ${version}, so it belongs to the block: fix the failure instead of accepting it`);
 	}
-	appendRecordLines(metricsPath(cwd), [verifyAcceptLine(worktreeTree(cwd), command, file)]);
+	const recorded = unitCommand(cwd, readBinding(cwd), command).command ?? command;
+	appendRecordLines(metricsPath(cwd), [verifyAcceptLine(worktreeTree(cwd), recorded, file)]);
 	return { code: 0, stdout: '', stderr: '' };
 }

@@ -57,7 +57,7 @@ On Codex, type `$` instead of `/`, for example `$task <ISSUE-ID>`. [Getting star
 | `/task <issue>` | Implements the issue and opens a pull request |
 | `/explore-implement <idea \| epic id>` | Both steps with one confirmation, or the pending subtasks of an epic |
 | `/code-review-pr [number]` | Reviews an open pull request with the review panel |
-| `/setup` | Configures a new install; run again, it adds only what is missing |
+| `/setup` | Configures a new install; run again, it adds what is missing and corrects the test commands that fail |
 
 Add `--no-pr` to `/task` or `/explore-implement` to stop at local commits, with no push or pull request.
 
@@ -124,7 +124,9 @@ npx github:alex129/agent-factory update          # latest release
 npx github:alex129/agent-factory update <tag>    # a given release
 ```
 
-`update` replaces the core, migrates `harness/project.yaml`, then runs `build` and `check`. Review the diff and commit it. A release that requires changes from your project is a major version; read the [release notes](https://github.com/alex129/agent-factory/releases) first.
+`update` replaces the core, migrates `harness/project.yaml`, then runs `build` and `check`; it runs no test and no command of your project. Then run `/setup` in Claude Code, which proves your test commands and corrects those that fail, review the diff and commit it. The generated `.gitignore` block re-includes `.agent-factory/core/` and `.agent-factory/bin/`, so a project that ignores `build/` or `bin/` now sees core files it never committed: commit them too.
+
+Verification changes with it: before the first run the orchestrator writes down the test files the block can affect, that run verifies their environments and fails when a listed file was not run, and `tests.verification.dist_build`, when declared, runs before every verification run. A release that requires changes from your project is a major version; read the [release notes](https://github.com/alex129/agent-factory/releases) first.
 
 ## Documentation
 

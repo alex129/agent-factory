@@ -7913,7 +7913,7 @@ function optional(schema) {
 }
 
 // scripts/project-binding/environment-schema.ts
-var UNIT_FIELDS = { id: STRING, files: STRINGS, run: optional(STRING), run_file: STRING, unit_projects: optional(STRINGS) };
+var UNIT_FIELDS = { id: STRING, files: STRINGS, run: optional(STRING), run_file: STRING, unit_projects: optional(STRINGS), dir: optional(STRING) };
 var KIND_FIELDS = {
   id: STRING,
   files: STRINGS,

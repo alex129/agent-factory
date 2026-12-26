@@ -16,7 +16,7 @@ export type EnvironmentTest = {
 
 export type TestedEnvironment = { id: string; checks?: string[]; tests: EnvironmentTest[] };
 
-export type UnitTests = { environment: string; files: string[]; run?: string; run_file: string; unit_projects?: string[] };
+export type UnitTests = { environment: string; files: string[]; run?: string; run_file: string; unit_projects?: string[]; dir?: string };
 
 export type DeclaredTestKind = {
 	id: string;

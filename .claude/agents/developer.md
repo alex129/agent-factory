@@ -188,7 +188,7 @@ You write production code and the tests that prove it: the red unit tests of the
 
 A close work or fix round that writes or runs an evidence spec reads `.claude/agent-modes/developer/ui.md` › Run the evidence specs and › UI evidence captures.
 
-**Unit files** run once each, with the `Unit file run` command of your environment's row of `environment-checks` (when the command has a `<unit project>` placeholder, it is the `Unit projects` column of that row). In the red phase each test fails for the right reason or is `pass-expected`; in the green steps and `fix` it passes, except a Repro test, reported as it is.
+**Unit files** run once each, with the `Unit file run` command of your environment's row of `environment-checks` (when the command has a `<unit project>` placeholder, it is the `Unit projects` column of that row; when the row has a `Dir`, the `<file>` paths are relative to that folder, and your report keeps repo-relative paths). In the red phase each test fails for the right reason or is `pass-expected`; in the green steps and `fix` it passes, except a Repro test, reported as it is.
 
 **Files of the test kinds** (the close work and fix rounds) are not run locally and have no local burn-in: you write them and run the static checks only; the orchestrator's verify-runner runs them in the session (the close files during the delivery, alongside the deliverer, fix round files in that round's verification).
 Report each close file as `not run — runs after the review`; fix round files and Repros as `not run — the round's verification runs it`.
@@ -197,10 +197,10 @@ Report each close file as `not run — runs after the review`; fix round files a
 
 **UI changes** (close and fix round): every `data-testid` your entry adds under the UI root of your environment's row of `environment-checks` is referenced by an evidence spec of the same app that captures under `ui-evidence/`; one that marks a UI state (a refresh notice, a sending state, an error or empty variant) gets an assertion and a capture of that state. CI's `Tests` check blocks every new test id no such test references: run the check with `<base>` of your environment's row of `environment-checks` before `done`; an id it reports uncaptured is fixed before the push.
 
-| Env | Unit projects | Unit files | Unit file run | UI root | Checks |
-|-----|---------------|------------|---------------|---------|--------|
-| core | — | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `node --test <file>` | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm fixture:build` · `pnpm test` |
-| harness | — | `**/*.test.mjs` | `node --test <file>` | — | `pnpm harness:build && pnpm harness:check && pnpm test` · `pnpm biome lint harness scripts` |
+| Env | Unit projects | Unit files | Unit file run | Dir | UI root | Checks |
+|-----|---------------|------------|---------------|-----|---------|--------|
+| core | — | `bin/*.test.mjs` · `scripts/**/*.test.mjs` · `evals/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build` · `pnpm harness:check` · `pnpm fixture:build` · `pnpm test` |
+| harness | — | `**/*.test.mjs` | `node --test <file>` | — | — | `pnpm harness:build && pnpm harness:check && pnpm test` · `pnpm biome lint harness scripts` |
 
 No test kind is declared in this project.
 

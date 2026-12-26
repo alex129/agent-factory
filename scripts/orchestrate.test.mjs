@@ -466,14 +466,16 @@ describe('next: plan and first launch', () => {
 
 describe('next: developer replies', () => {
 	test('should delete the lock, commit the reported files as green and launch the verify-runner when the cycle is done', () => {
-		const { run, result } = cycleDone();
+		const { run, result: halted } = cycleDone({ manualBlast: true });
+		write(run.root, ANSWER_BLAST, NO_AFFECTED_TEST);
+		const result = okNext(run);
 
 		assert.equal(existsSync(join(run.root, LOCK)), false);
 		assert.equal(git(run.root, 'log', '-1', '--format=%s'), 'feat(orders): order total — green (EVAL-1)');
 		assert.equal(git(run.root, 'show', '--name-only', '--format=', 'HEAD'), PRODUCTION);
 		assert.ok(metricsOf(run).includes(`batch green ${git(run.root, 'rev-parse', 'HEAD')}`), metricsOf(run).join('\n'));
 		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
-		assert.match(result.stdout, /^Run: git push /m);
+		assert.match(halted.stdout, /^Run: git push /m);
 	});
 
 	test('should commit an exempt entry as contract when its cycle is done', () => {

@@ -26,8 +26,8 @@ function guard(name, decide) {
 }
 
 // hooks/lib/require-verify-wrapper.ts
-import { readFileSync as readFileSync2 } from "node:fs";
-import { join } from "node:path";
+import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
+import { join as join2, posix as posix2 } from "node:path";
 
 // hooks/lib/shell-words.ts
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -460,6 +460,47 @@ function expandAt(command, depth) {
 }
 var expand = (command) => expandAt(command, 0);
 
+// hooks/lib/unit-dir.ts
+import { existsSync } from "node:fs";
+import { join, posix } from "node:path";
+var matchesAny = (path, globs) => globs.some((glob) => posix.matchesGlob(path, glob));
+var hasUnit = (environment) => environment.unit !== void 0;
+function pathUnderDir(root, dir, file) {
+  if (existsSync(join(root, dir, file))) return file;
+  const prefix = `${posix.join(dir, "/")}`;
+  return file.startsWith(prefix) && existsSync(join(root, file)) ? file.slice(prefix.length) : void 0;
+}
+function isUnitTestUnderDir(root, { dir = "", files }, file) {
+  const kept = pathUnderDir(root, dir, file);
+  return kept !== void 0 && matchesAny(posix.join(dir, kept), files);
+}
+function candidatesOf(binding, argv) {
+  return (binding.environments ?? []).filter(hasUnit).flatMap((environment) => {
+    const files = matchTemplate(environment.unit.run_file, argv)?.files ?? [];
+    return files.length === 0 ? [] : [{ environment, files }];
+  });
+}
+function chosenAmong(root, command, candidates) {
+  const owners = candidates.filter(({ environment }) => matchesCommandTemplate(command, environment.checks ?? []));
+  if (owners.length === 1) return owners;
+  const declaring = owners.length === 0 ? candidates : owners;
+  const holding = declaring.filter(
+    ({ environment, files }) => environment.unit.dir !== void 0 && files.some((file) => isUnitTestUnderDir(root, environment.unit, file))
+  );
+  if (holding.length > 0) return holding;
+  return declaring.some(({ environment }) => environment.unit.dir === void 0) ? [] : declaring;
+}
+function unitRunWithDir(root, binding, command) {
+  const argv = singleSimpleCommand(command);
+  if (argv === void 0) return void 0;
+  const chosen = chosenAmong(root, command, candidatesOf(binding, argv));
+  const environments = chosen.map(({ environment }) => environment);
+  if (environments.length === 0 || environments.some(({ unit }) => unit.dir === void 0)) return void 0;
+  const holds = ({ environment, files }) => files.some((file) => isUnitTestUnderDir(root, environment.unit, file));
+  return { argv, files: chosen[0].files, environments, ambiguous: chosen.filter(holds).length > 1 };
+}
+var dirsOf = ({ environments }) => environments.map(({ unit }) => unit.dir).join(", ");
+
 // hooks/lib/verification-patterns.ts
 var SPACE = "[ \\t\\n\\v\\f\\r]";
 var WORD = "[^ \\t\\n\\v\\f\\r]";
@@ -520,7 +561,6 @@ var isBlockedVerification = (text) => text.split("\n").some((line) => BLOCKED.te
 // hooks/lib/scoped-runs.ts
 var BINDING_RELATIVE_PATH = ".agent-factory/binding.json";
 var bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or unreadable, so this hook cannot read the project binding; run \`pnpm harness:build\` to generate it.`;
-var hasUnit = (environment) => environment.unit !== void 0;
 function unitRunFiles(binding) {
   const runs = (binding?.environments ?? []).filter(hasUnit).map((environment) => environment.unit.run_file);
   return [...new Set(runs)].filter((run) => typeof run === "string");
@@ -537,7 +577,7 @@ function declaredTemplates(binding, kind) {
     ...kinds.flatMap((item) => item.checks ?? [])
   ];
   if (kind === "final") return runs;
-  if (kind === "gate") return checks;
+  if (kind === "gate") return [...checks, ...unitRunFiles(binding)];
   return [...checks, ...runs];
 }
 var soloRunTemplates = (binding) => unitRunFiles(binding);
@@ -560,7 +600,7 @@ var wrappedCommandText = (segment) => {
 var WRAPPER_SHAPE = "node .agent-factory/bin/run-state.mjs verify <gate|final> -- <command>";
 function readBinding(root) {
   try {
-    return JSON.parse(readFileSync2(join(root, ".agent-factory", "binding.json"), "utf8"));
+    return JSON.parse(readFileSync2(join2(root, ".agent-factory", "binding.json"), "utf8"));
   } catch {
     return {};
   }
@@ -581,31 +621,39 @@ function hiddenCommandRefusal(text) {
 }
 function wrappedRefusal(segment, command, templates) {
   const plain = wrappedCommandText(segment);
-  if (plain !== null && matchesTemplate(plain, templates.declared)) return null;
+  if (plain !== null && matchesTemplate(plain, [...templates.declared, ...templates.solo])) return null;
   return `Blocked: "${command ?? segment.trim()}" matches no check or test kind run the project declares, so run-state records nothing for it. Run the exact declared command through the wrapper: ${WRAPPER_SHAPE}`;
 }
-function bareRefusal(segment, { declared, solo }) {
+function soloPathRefusal(command, { root, binding }) {
+  const run = unitRunWithDir(root, binding, command);
+  if (run === void 0) return null;
+  const runsThere = (file) => run.environments.some(({ unit: { dir = "", files } }) => existsSync2(join2(root, dir, file)) && matchesAny(posix2.join(dir, file), files));
+  if (!run.ambiguous && run.files.every(runsThere)) return null;
+  return `Blocked: "${command}" names a file that is no unit test file under ${dirsOf(run)}: the paths of a solo re-run are relative to that folder and name the files of one environment`;
+}
+function bareRefusal(segment, { declared, solo }, project) {
   const candidates = [words(segment), ...expand(segment)].map(joinArgv);
   const isDeclared = candidates.some((candidate) => matchesTemplate(candidate, declared));
   if (!isDeclared && matchesTemplate(candidates[0], solo)) {
     const plain = plainCommandText(segment);
-    if (plain !== null && matchesTemplate(plain, solo)) return null;
+    if (plain !== null && matchesTemplate(plain, solo)) return soloPathRefusal(plain, project);
     return `Blocked: "${segment.trim()}" holds an expansion or a shell operator the scoped run does not declare, so it is not the declared command: ${solo.join(" | ")}`;
   }
   if (!isDeclared && !candidates.some(matchesVerificationPattern)) return null;
   return `Blocked: "${segment.trim()}" is a verification command, so it runs through the wrapper that records its result for the run: ${WRAPPER_SHAPE}${soloHint(candidates[0], solo)}`;
 }
-function segmentRefusal(segment, templates) {
+function segmentRefusal(segment, templates, project) {
   const call = verifiedCall(words(segment));
   if (call !== null || mentionsVerifyCall(segment)) return wrappedRefusal(segment, call?.command, templates);
-  return bareRefusal(segment, templates);
+  return bareRefusal(segment, templates, project);
 }
-function refusal(text, binding) {
+function refusal(text, project) {
+  const { binding } = project;
   const hidden = hiddenCommandRefusal(text);
   if (hidden !== null) return hidden;
   const templates = { declared: declaredTemplates(binding, "any"), solo: soloRunTemplates(binding) };
   for (const segment of segments(text)) {
-    const reason = segmentRefusal(segment, templates);
+    const reason = segmentRefusal(segment, templates, project);
     if (reason !== null) return reason;
   }
   return null;
@@ -613,7 +661,8 @@ function refusal(text, binding) {
 function decideVerifyWrapper(payload, env) {
   const command = payload?.tool_input?.command;
   if (typeof command !== "string" || command.trim() === "") return void 0;
-  return refusal(command, readBinding(projectRoot(payload, env))) ?? void 0;
+  const root = projectRoot(payload, env);
+  return refusal(command, { root, binding: readBinding(root) }) ?? void 0;
 }
 
 // hooks/require-verify-wrapper.ts

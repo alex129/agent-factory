@@ -3,6 +3,7 @@ import { gateStates, lastEnd, latestCounter, openDoubts } from './record.ts';
 const END_REASONS = ['approved', 'stalled', 'needs-decision', 'early'];
 const EARLY_FAILURES_MIN = 2;
 const ROUND_END = /^round \d+ (first|fix) end /m;
+const END_RUN = /^accept end_run\d+$/;
 
 function reviewedEndRule(text: string, reason: string): string | null {
 	const doubts = openDoubts(text).length;
@@ -24,8 +25,13 @@ export function checkEnd(text: string): string | null {
 	return reason === undefined ? null : endRule(text, reason);
 }
 
+function sinceLastEndRun(text: string): string {
+	const lines = text.split('\n');
+	return lines.slice(lines.findLastIndex((line) => END_RUN.test(line)) + 1).join('\n');
+}
+
 export function verificationRule(text: string, tree: string): string | null {
-	const states = gateStates(text, tree);
+	const states = gateStates(sinceLastEndRun(text), tree);
 	if (states.size === 0)
 		return 'end approved needs a verified green: no gate verification ran on the current code, run step 7.5 through run-state verify gate';
 	const red = [...states].find(([, status]) => status === 'FAIL');

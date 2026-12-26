@@ -14,6 +14,7 @@ const ENTRY_POINTS = [
 	'diff-size.ts',
 	'run-state.ts',
 	'orchestrate.ts',
+	'probe-tests.ts',
 ];
 const HOOK_ENTRY_POINTS = [
 	'block-convention-writes.ts',

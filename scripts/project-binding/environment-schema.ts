@@ -1,7 +1,7 @@
 import { BOOLEAN, listOf, NUMBER, optional, RULE_APP_RANK, type Schema, STRING, STRINGS, shape, strictShape } from './schema-types.ts';
 import { UNIT_TEST_ID } from './test-declarations.ts';
 
-const UNIT_FIELDS = { id: STRING, files: STRINGS, run: optional(STRING), run_file: STRING, unit_projects: optional(STRINGS) };
+const UNIT_FIELDS = { id: STRING, files: STRINGS, run: optional(STRING), run_file: STRING, unit_projects: optional(STRINGS), dir: optional(STRING) };
 
 const KIND_FIELDS = {
 	id: STRING,

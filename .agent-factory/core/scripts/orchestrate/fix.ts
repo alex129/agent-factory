@@ -9,7 +9,7 @@ import { lastEntry, planEnvs, requiredPlan } from './plan.ts';
 import { accept, accepted, ops } from './run-record.ts';
 import { list, owedList, pointers } from './text.ts';
 import type { Run, Slot, SlotText } from './types.ts';
-import { environmentsTouched, verifyWithRetry } from './verification.ts';
+import { environmentsTouched, verificationEnvironments, verifyWithRetry } from './verification.ts';
 
 export type Fix = { label: string; batch: string; source: string; listPath: string; findings: RoundFinding[] };
 
@@ -103,6 +103,6 @@ export function fixRound(run: Run, fix: Fix): { files: string[]; snapshot: strin
 	const files = developers(run, { id: 'fix', title: `fix round ${label}` }, fixSlots(run, fix), (result) =>
 		acceptDeveloper(run, result, { entry: lastEntry(run), batch, phase: 'fix' }),
 	);
-	verifyWithRetry(run, environmentsTouched(run, files), label);
+	verifyWithRetry(run, verificationEnvironments(run, files), label);
 	return { files, snapshot: snapshotOf(run, listPath) };
 }

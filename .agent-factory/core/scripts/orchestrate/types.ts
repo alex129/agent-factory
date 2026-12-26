@@ -14,7 +14,7 @@ export type Binding = {
 	environments: (Environment & { tests: EnvironmentTest[] })[];
 	harness?: unknown;
 	tests: {
-		verification: { harness: string; harness_test: string };
+		verification: { harness: string; harness_test: string; dist_build?: string };
 		ui_evidence_dir?: string;
 	};
 	telemetry: { events_log: string };

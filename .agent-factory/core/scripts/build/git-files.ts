@@ -32,6 +32,10 @@ const GITIGNORE_BEGIN = '# BEGIN harness-generated (managed by .agent-factory/bi
 const GITIGNORE_END = '# END harness-generated';
 const GITIGNORE_ENTRIES = [
 	'.agent-factory/previous/',
+	'!.agent-factory/core/',
+	'!.agent-factory/core/**',
+	'!.agent-factory/bin/',
+	'!.agent-factory/bin/**',
 	'.codex/sessions/',
 	'.codex/history/',
 	'.codex/history.jsonl',

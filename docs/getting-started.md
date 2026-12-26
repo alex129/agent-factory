@@ -42,7 +42,7 @@ Open Claude Code in the repository and run `/setup`. It runs only when you call 
 3. **Write** `harness/project.yaml`, `harness/instructions.md` and `harness/rules/<env>.md` with the facts it found.
 4. **Offer the convention templates** (see [Templates](templates.md)) and copy only what you accept. Whatever you accept, it also excludes `.agent-factory/` in the ignore setting of your linter and formatter.
 5. **Register** skills, hooks and slots. For an accepted security review it drafts the `security-review` skill from your code and registers it; the closing message asks you to review it.
-6. **Build and check**.
+6. **Build and check**, then **prove the test commands**: it installs the missing dependencies and runs each environment's unit test command against a test file and a copy of it broken on purpose (after `tests.verification.dist_build`, when declared), correcting what fails until it passes.
 7. **Propose base lint rules**, when the linter has a command that takes files: each with what it forbids, where and why; reply `all`, the numbers or `none`. A rule the code already breaks goes in as a warning (left out or turned off when warnings fail the lint command or CI) and the closing message says how many places break it. No product code is changed.
 
 It ends by recommending, for a new session, `deterministify` (it validates the code the way your team programs it and lets the agent self-correct) with the exact commands per environment; `/setup` never runs it.
@@ -51,9 +51,10 @@ Review the result as you would any configuration change: every value of `harness
 
 ### Run `/setup` again
 
-On an installed harness (`harness/instructions.md` differs from the template `init` wrote) `/setup` adds only what is missing and keeps what is already set. It shows one numbered message and writes nothing before your reply:
+On an installed harness (`harness/instructions.md` differs from the template `init` wrote) `/setup` adds what is missing and keeps what is already set, but for the test commands that fail. Before its message it installs the missing dependencies and runs each unit test command, as in step 6. It shows one numbered message and writes no versioned file before your reply:
 
 - what `check` reports: what `/setup` can write comes with what it will write, and the rest with the fix `check` gives, left to you;
+- the test commands that fail, each with the value it will write: it may replace a `dir`, `run_file` or unit check shown failing;
 - apart, the optional things the project lacks (for instance a test type, the code graph, a linter or a security review).
 
 Reply «yes» to write what is missing, or «yes, 3, 5» to also add those optional lines. A declined option is not stored, so the next run lists it again. With nothing missing and nothing optional, it says so and writes nothing. It never rewrites `harness/instructions.md`, the rules, the slots or an existing skill, and it adds no convention template and no app or package created after the first setup.

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { type Captures, matchTemplate, singleSimpleCommand } from './command-template.ts';
+import { hasUnit, isUnitTestUnderDir, matchesAny } from './unit-dir.ts';
 
 export const BINDING_RELATIVE_PATH = '.agent-factory/binding.json';
 
@@ -11,7 +12,7 @@ export const bindingUnavailableMessage = `${BINDING_RELATIVE_PATH} is missing or
 
 type Kind = { run: string; files: string[]; dir?: string; captures?: unknown; in_session?: unknown; checks?: string[] };
 
-type Unit = { files: string[]; run_file: string; unit_projects?: string[] };
+export type Unit = { files: string[]; run_file: string; unit_projects?: string[]; dir?: string; run?: string };
 
 type Environment = { paths: string[]; unit?: Unit; checks?: string[] };
 
@@ -40,8 +41,6 @@ export function loadAgentFactoryBinding(root: string): Binding {
 	return binding;
 }
 
-const matchesAny = (path: string, globs: string[]) => globs.some((glob) => posix.matchesGlob(path, glob));
-
 function isKindFile(binding: Binding, file: string) {
 	const bases = ['', ...binding.environments.flatMap((environment) => environment.paths)];
 	return binding.tests.kinds.some((kind) =>
@@ -52,26 +51,41 @@ function isKindFile(binding: Binding, file: string) {
 	);
 }
 
-function unitFileAllowed(binding: Binding, { paths, unit }: Environment & { unit: Unit }, captures: Captures, file: string) {
-	if (file.endsWith('/') || GLOB_WILDCARD.test(file) || !FILE_WITH_EXTENSION.test(posix.basename(file)) || isKindFile(binding, file)) return false;
-	return (
-		paths.some((path) => matchesAny(posix.join(path, file), unit.files)) &&
-		(captures.unit === undefined || (unit.unit_projects ?? []).includes(captures.unit as string))
-	);
+type Target = { root: string; environment: Environment & { unit: Unit }; captures: Captures };
+
+function unitFileExists({ root, environment: { paths, unit } }: Target, file: string) {
+	if (unit.dir === undefined) return paths.some((path) => matchesAny(posix.join(path, file), unit.files));
+	return !file.startsWith(posix.join(unit.dir, '/')) && isUnitTestUnderDir(root, unit, file);
 }
 
-const hasUnit = (environment: Environment): environment is Environment & { unit: Unit } => environment.unit !== undefined;
+function unitFileAllowed(binding: Binding, target: Target, file: string) {
+	if (file.endsWith('/') || GLOB_WILDCARD.test(file) || !FILE_WITH_EXTENSION.test(posix.basename(file))) return false;
+	const { unit } = target.environment;
+	if (isKindFile(binding, file) || (unit.dir !== undefined && isKindFile(binding, posix.join(unit.dir, file)))) return false;
+	const project = target.captures.unit as string | undefined;
+	return unitFileExists(target, file) && (project === undefined || (unit.unit_projects ?? []).includes(project));
+}
 
 export function unitRunFiles(binding: Partial<Binding> | undefined): string[] {
 	const runs = (binding?.environments ?? []).filter(hasUnit).map((environment) => environment.unit.run_file);
 	return [...new Set(runs)].filter((run) => typeof run === 'string');
 }
 
-function unitRunAllowed(binding: Binding, argv: string[]) {
+function unitRunAllowed(binding: Binding, argv: string[], root: string) {
 	return binding.environments.filter(hasUnit).some((environment) => {
-		const matched = matchTemplate(environment.unit.run_file, argv);
-		return matched !== undefined && matched.files.length > 0 && matched.files.every((file) => unitFileAllowed(binding, environment, matched, file));
+		const captures = matchTemplate(environment.unit.run_file, argv);
+		if (captures === undefined || captures.files.length === 0) return false;
+		return captures.files.every((file) => unitFileAllowed(binding, { root, environment, captures }, file));
 	});
+}
+
+function relativeHint(binding: Binding, argv: string[]) {
+	const dirs = binding.environments
+		.filter(hasUnit)
+		.filter(({ unit }) => unit.dir !== undefined && matchTemplate(unit.run_file, argv) !== undefined)
+		.map(({ unit }) => `\`${unit.dir}\``);
+	if (dirs.length === 0) return '';
+	return `\n\nThe files of a unit run are relative to ${[...new Set(dirs)].join(' or ')} and must be unit test files that exist there.`;
 }
 
 function kindFilesAllowed(kind: Kind, files: string[]) {
@@ -98,8 +112,8 @@ export function allowedFormsMessage(binding: Binding, role: string) {
 		.join('\n')}`;
 }
 
-function isAllowed(binding: Binding, argv: string[]) {
-	if (unitRunAllowed(binding, argv)) return true;
+function isAllowed(binding: Binding, argv: string[], root: string) {
+	if (unitRunAllowed(binding, argv, root)) return true;
 	if (matchTemplate(binding.tests.verification.package_typecheck, argv)) return true;
 	const kindAllowed = kindsFor(binding).some((kind) => {
 		const matched = matchTemplate(kind.run, argv);
@@ -112,11 +126,12 @@ function isAllowed(binding: Binding, argv: string[]) {
 	});
 }
 
-export function decideScopedRun(binding: Binding, role: string, command: string): { allowed: boolean; message?: string } {
+export function decideScopedRun(binding: Binding, role: string, command: string, root = process.cwd()): { allowed: boolean; message?: string } {
 	const argv = singleSimpleCommand(command);
-	if (argv !== undefined && isAllowed(binding, argv)) return { allowed: true };
+	if (argv !== undefined && isAllowed(binding, argv, root)) return { allowed: true };
+	const hint = argv === undefined ? '' : relativeHint(binding, argv);
 	return {
 		allowed: false,
-		message: `this is not a scoped run; ${allowedFormsMessage(binding, role)}\n\nCommand rejected: ${command}\n\nScoped checks are feedback, not the gate. The orchestrator runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, the suites of the test kinds all belong to the orchestrator.`,
+		message: `this is not a scoped run; ${allowedFormsMessage(binding, role)}\n\nCommand rejected: ${command}\n\nScoped checks are feedback, not the gate. The orchestrator runs the full block-level verification once for the whole block. Unscoped runs, directory or glob paths, extra flags, package selectors, the root type check, package test scripts, the suites of the test kinds all belong to the orchestrator.${hint}`,
 	};
 }

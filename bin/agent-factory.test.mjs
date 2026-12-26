@@ -1693,11 +1693,13 @@ describe('init cleaning up the old harness', () => {
 });
 
 describe('update in a project that ignores build and bin folders', () => {
-	test('should leave no core file ignored by git when the project ignores build/ and bin/', async () => {
+	test('should leave no core file ignored by git when the project ignores build/ and bin/', () => {
 		const root = createProjectWithoutCore();
 		writeFileSync(join(root, '.gitignore'), 'build/\nbin/\n');
 
-		await update({ projectRoot: root, from: PACKAGE_DIR });
+		const result = runCli(['update', '--from', PACKAGE_DIR], root);
+
+		assert.equal(result.status, 0, result.stderr);
 
 		const ignored = execFileSync('git', ['ls-files', '--others', '--ignored', '--exclude-standard', '.agent-factory'], {
 			cwd: root,

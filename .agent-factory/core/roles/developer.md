@@ -159,7 +159,7 @@ You write production code and the tests that prove it: the red unit tests of the
 
 A close work or fix round that writes or runs an evidence spec reads `{{modes-dir}}/developer/ui.md` › Run the evidence specs and › UI evidence captures.
 
-**Unit files** run once each, with the `Unit file run` command of your environment's row of `environment-checks` (when the command has a `<unit project>` placeholder, it is the `Unit projects` column of that row). In the red phase each test fails for the right reason or is `pass-expected`; in the green steps and `fix` it passes, except a Repro test, reported as it is.
+**Unit files** run once each, with the `Unit file run` command of your environment's row of `environment-checks` (when the command has a `<unit project>` placeholder, it is the `Unit projects` column of that row; when the row has a `Dir`, the `<file>` paths are relative to that folder, and your report keeps repo-relative paths). In the red phase each test fails for the right reason or is `pass-expected`; in the green steps and `fix` it passes, except a Repro test, reported as it is.
 {{project-if:tests.verification.dist_packages}} They read `{{project:tests.verification.dist_packages}}` from source: no build needed.
 
 **Files of the test kinds** (the close work and fix rounds) are not run locally and have no local burn-in: you write them and run the static checks only; the orchestrator's verify-runner runs them in the session (the close files during the delivery, alongside the deliverer, fix round files in that round's verification).
