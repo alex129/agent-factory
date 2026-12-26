@@ -3256,6 +3256,28 @@ describe('next: the affected tests of the blast radius', () => {
 		assert.deepEqual(launchNamesOf(check), ['verify_run2_backend', 'verify_run2_mobile']);
 	});
 
+	test('should record no end approved while an end run leaves a listed test unrun and add nothing when next is repeated', () => {
+		const { run, result } = listedRun();
+		runnerReports(run, result, COVERED);
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		write(run.root, PRODUCTION, 'export const total = 3;\n');
+		writeSummary(run);
+		const uncovered = { verify_run2_backend: BACKEND_PASS, verify_run2_mobile: [] };
+		runnerReports(run, okNext(run), uncovered);
+
+		const again = okNext(run);
+
+		assert.deepEqual(launchNamesOf(again), ['verify_run3_backend', 'verify_run3_mobile']);
+		assert.equal(metricsOf(run).includes('end approved'), false, metricsOf(run).join('\n'));
+		runnerReports(run, again, { verify_run3_backend: BACKEND_PASS, verify_run3_mobile: [] });
+		next(run);
+		const record = metricsOf(run);
+		next(run);
+		assert.deepEqual(metricsOf(run), record);
+		assert.equal(record.filter((line) => line === 'end early').length, 1, record.join('\n'));
+		assert.equal(record.includes('end approved'), false, record.join('\n'));
+	});
+
 	for (const [name, commands] of [
 		['nothing names it', []],
 		['only a lint command names it', [['PASS', `pnpm biome lint ${MOBILE_TEST}`]]],

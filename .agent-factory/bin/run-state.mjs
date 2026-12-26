@@ -668,14 +668,16 @@ function isUnitTestUnderDir(root, { dir = "", files }, file) {
   const kept = pathUnderDir(root, dir, file);
   return kept !== void 0 && matchesAny(posix.join(dir, kept), files);
 }
+var runFilesOf = ({ run_file }, argv) => matchTemplate(run_file, argv)?.files ?? [];
 function candidatesOf(binding, argv) {
   return (binding.environments ?? []).filter(hasUnit).flatMap((environment) => {
-    const files = matchTemplate(environment.unit.run_file, argv)?.files ?? [];
+    const files = runFilesOf(environment.unit, argv);
     return files.length === 0 ? [] : [{ environment, files }];
   });
 }
+var isCheckOf = (command, { checks = [] }) => matchesCommandTemplate(command, checks);
 function chosenAmong(root, command, candidates) {
-  const owners = candidates.filter(({ environment }) => matchesCommandTemplate(command, environment.checks ?? []));
+  const owners = candidates.filter(({ environment }) => isCheckOf(command, environment));
   if (owners.length === 1) return owners;
   const declaring = owners.length === 0 ? candidates : owners;
   const holding = declaring.filter(

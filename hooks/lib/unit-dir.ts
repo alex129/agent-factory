@@ -24,15 +24,26 @@ export function isUnitTestUnderDir(root: string, { dir = '', files }: Unit, file
 	return kept !== undefined && matchesAny(posix.join(dir, kept), files);
 }
 
+const runFilesOf = ({ run_file }: Unit, argv: string[]) => matchTemplate(run_file, argv)?.files ?? [];
+
 function candidatesOf(binding: Partial<Binding>, argv: string[]): Candidate[] {
 	return (binding.environments ?? []).filter(hasUnit).flatMap((environment) => {
-		const files = matchTemplate(environment.unit.run_file, argv)?.files ?? [];
+		const files = runFilesOf(environment.unit, argv);
 		return files.length === 0 ? [] : [{ environment, files }];
 	});
 }
 
+const isCheckOf = (command: string, { checks = [] }: { checks?: string[] }) => matchesCommandTemplate(command, checks);
+
+export function soleCheckOwner<T extends { checks?: string[]; unit: Unit }>(command: string, environments: T[]): T | undefined {
+	const argv = singleSimpleCommand(command);
+	if (argv === undefined) return undefined;
+	const owners = environments.filter((environment) => runFilesOf(environment.unit, argv).length > 0 && isCheckOf(command, environment));
+	return owners.length === 1 ? owners[0] : undefined;
+}
+
 function chosenAmong(root: string, command: string, candidates: Candidate[]): Candidate[] {
-	const owners = candidates.filter(({ environment }) => matchesCommandTemplate(command, environment.checks ?? []));
+	const owners = candidates.filter(({ environment }) => isCheckOf(command, environment));
 	if (owners.length === 1) return owners;
 	const declaring = owners.length === 0 ? candidates : owners;
 	const holding = declaring.filter(

@@ -19,6 +19,12 @@ export function unitOf(run: Run, id: string) {
 	return environment && unitTestOf(environment);
 }
 
+export const testedUnits = (run: Run) =>
+	testedEnvironments(run).flatMap((environment) => {
+		const unit = unitTestOf(environment);
+		return unit ? [{ id: environment.id, checks: environment.checks, unit }] : [];
+	});
+
 export function envOfTest(run: Run, file: string): string | undefined {
 	const matching = testedEnvironments(run)
 		.filter((environment) => unitTestOf(environment)?.files.some((glob) => posix.matchesGlob(file, glob)))

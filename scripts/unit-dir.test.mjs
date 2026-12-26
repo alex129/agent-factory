@@ -35,6 +35,47 @@ function coveredRun(command) {
 	return { cwd: root, change: 'none', now: () => new Date(0), binding: { environments: [environment], tests: { verification: {} } } };
 }
 
+const sharedRunFile = (id, checkedBy) => ({
+	id,
+	paths: [`packages/${id}/`],
+	checks: [`pnpm --filter @x/${checkedBy} exec vitest run <file>`],
+	tests: [{ id: 'unit', files: [`packages/${id}/**/*.test.ts`], run_file: 'pnpm --filter <pkg> exec vitest run <file>', dir: `packages/${id}` }],
+});
+
+function sharedRunFileRun(command, checkedBy = (id) => id) {
+	const root = mkdtempSync(join(tmpdir(), 'coverage-'));
+	roots.push(root);
+	execFileSync('git', ['init', '-q'], { cwd: root });
+	write(root, '.gitignore', '.agent-runs/\n');
+	for (const id of ['a', 'b']) write(root, `packages/${id}/src/index.test.ts`, 'export const a = 1;\n');
+	write(root, '.agent-runs/answer_blast.md', '## Tests\n\n- `packages/a/src/index.test.ts`\n');
+	write(root, '.agent-runs/metrics_none.md', `issue EVAL-1\nverify gate PASS ${worktreeTree(root)} ${command}\n`);
+	const binding = { environments: ['a', 'b'].map((id) => sharedRunFile(id, checkedBy(id))), tests: { verification: {} } };
+	return { cwd: root, change: 'none', now: () => new Date(0), binding };
+}
+
+describe('the coverage of a listed test when two environments share a run_file', () => {
+	test('should not count it as run when the recorded command is the check of the other environment', () => {
+		const run = sharedRunFileRun('pnpm --filter @x/b exec vitest run src/index.test.ts');
+
+		assert.deepEqual(uncoveredTests(run, 1, false), ['packages/a/src/index.test.ts']);
+	});
+
+	test('should count it as run when the recorded command is the check of its environment', () => {
+		const run = sharedRunFileRun('pnpm --filter @x/a exec vitest run src/index.test.ts');
+
+		assert.deepEqual(uncoveredTests(run, 1, false), []);
+	});
+});
+
+describe('the coverage of a listed test when two environments share a check', () => {
+	test('should count it as run when the recorded command is the check of both environments', () => {
+		const run = sharedRunFileRun('pnpm --filter @x/a exec vitest run src/index.test.ts', () => 'a');
+
+		assert.deepEqual(uncoveredTests(run, 1, false), []);
+	});
+});
+
 describe('the coverage of a listed test with dir', () => {
 	test('should count it as run when the recorded path is relative to dir', () => {
 		assert.deepEqual(uncoveredTests(coveredRun('runner src/a.test.js'), 1, false), []);

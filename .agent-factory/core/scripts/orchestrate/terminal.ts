@@ -46,13 +46,14 @@ function throwRecordedStop(run: Run, delivery: number) {
 }
 
 function closeRun(run: Run, { end, delivery }: Ending) {
-	let refusal = recordEnd(run, end);
 	const approving = end === 'approved' && Boolean(run.plan);
+	const replayed = approving && isEndRun(run, delivery);
+	if (replayed) replayEndRuns(run, delivery);
+	let refusal = recordEnd(run, end);
 	const isRed = () => approving && Boolean(refusal?.includes('verified green'));
-	let ran = false;
-	while (approving && (isEndRun(run, delivery) || (!ran && isRed()))) {
+	if (!replayed && isRed()) {
 		endRun(run);
-		ran = true;
+		replayEndRuns(run, delivery);
 		refusal = recordEnd(run, end);
 	}
 	if (isRed()) stopRedRecord(run, delivery, refusal as string);

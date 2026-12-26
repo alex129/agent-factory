@@ -1,10 +1,11 @@
 import { posix } from 'node:path';
 import { matchTemplate, singleSimpleCommand } from '../../hooks/lib/command-template.ts';
+import { soleCheckOwner } from '../../hooks/lib/unit-dir.ts';
 import { HARNESS_ENVIRONMENT_ID } from '../project-binding.ts';
 import { RUNS } from '../run-state/record.ts';
 import { worktreeTree } from '../run-state/tree.ts';
 import { metrics, read, write } from './io.ts';
-import { envOfTest, listedTests, unitOf } from './listed-tests.ts';
+import { envOfTest, listedTests, testedUnits, unitOf } from './listed-tests.ts';
 import { accept, accepted } from './run-record.ts';
 import type { Run } from './types.ts';
 
@@ -20,6 +21,8 @@ function isCovered(run: Run, file: string, commands: string[], harnessTestReplac
 	if (unit.run !== undefined && commands.includes(unit.run)) return true;
 	if (env === HARNESS_ENVIRONMENT_ID && harnessTestReplaces && commands.includes(run.binding.tests.verification.harness_test)) return true;
 	return commands.some((command) => {
+		const owner = soleCheckOwner(command, testedUnits(run));
+		if (owner !== undefined && owner.id !== env) return false;
 		const argv = singleSimpleCommand(command);
 		const files = argv && matchTemplate(unit.run_file, argv)?.files;
 		return files?.some((given) => posix.join(unit.dir ?? '', given) === file) === true;

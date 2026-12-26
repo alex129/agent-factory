@@ -8750,14 +8750,22 @@ function isUnitTestUnderDir(root, { dir = "", files }, file) {
   const kept = pathUnderDir(root, dir, file);
   return kept !== void 0 && matchesAny(posix2.join(dir, kept), files);
 }
+var runFilesOf = ({ run_file }, argv) => matchTemplate(run_file, argv)?.files ?? [];
 function candidatesOf(binding, argv) {
   return (binding.environments ?? []).filter(hasUnit).flatMap((environment2) => {
-    const files = matchTemplate(environment2.unit.run_file, argv)?.files ?? [];
+    const files = runFilesOf(environment2.unit, argv);
     return files.length === 0 ? [] : [{ environment: environment2, files }];
   });
 }
+var isCheckOf = (command, { checks = [] }) => matchesCommandTemplate(command, checks);
+function soleCheckOwner(command, environments) {
+  const argv = singleSimpleCommand(command);
+  if (argv === void 0) return void 0;
+  const owners = environments.filter((environment2) => runFilesOf(environment2.unit, argv).length > 0 && isCheckOf(command, environment2));
+  return owners.length === 1 ? owners[0] : void 0;
+}
 function chosenAmong(root, command, candidates) {
-  const owners = candidates.filter(({ environment: environment2 }) => matchesCommandTemplate(command, environment2.checks ?? []));
+  const owners = candidates.filter(({ environment: environment2 }) => isCheckOf(command, environment2));
   if (owners.length === 1) return owners;
   const declaring = owners.length === 0 ? candidates : owners;
   const holding = declaring.filter(
@@ -9436,6 +9444,10 @@ function unitOf(run, id) {
   const environment2 = testedEnvironments(run).find((entry2) => entry2.id === id);
   return environment2 && unitTestOf(environment2);
 }
+var testedUnits = (run) => testedEnvironments(run).flatMap((environment2) => {
+  const unit = unitTestOf(environment2);
+  return unit ? [{ id: environment2.id, checks: environment2.checks, unit }] : [];
+});
 function envOfTest(run, file) {
   const matching = testedEnvironments(run).filter((environment2) => unitTestOf(environment2)?.files.some((glob) => posix3.matchesGlob(file, glob))).map((environment2) => environment2.id);
   const own = environmentOfFile(run, file);
@@ -9477,6 +9489,8 @@ function isCovered(run, file, commands, harnessTestReplaces) {
   if (unit.run !== void 0 && commands.includes(unit.run)) return true;
   if (env === HARNESS_ENVIRONMENT_ID && harnessTestReplaces && commands.includes(run.binding.tests.verification.harness_test)) return true;
   return commands.some((command) => {
+    const owner = soleCheckOwner(command, testedUnits(run));
+    if (owner !== void 0 && owner.id !== env) return false;
     const argv = singleSimpleCommand(command);
     const files = argv && matchTemplate(unit.run_file, argv)?.files;
     return files?.some((given) => posix4.join(unit.dir ?? "", given) === file) === true;
@@ -10102,13 +10116,14 @@ function throwRecordedStop(run, delivery) {
   throw stoppedRun(read(run, STOPPED).trim());
 }
 function closeRun(run, { end, delivery }) {
-  let refusal = recordEnd(run, end);
   const approving = end === "approved" && Boolean(run.plan);
+  const replayed = approving && isEndRun(run, delivery);
+  if (replayed) replayEndRuns(run, delivery);
+  let refusal = recordEnd(run, end);
   const isRed = () => approving && Boolean(refusal?.includes("verified green"));
-  let ran = false;
-  while (approving && (isEndRun(run, delivery) || !ran && isRed())) {
+  if (!replayed && isRed()) {
     endRun(run);
-    ran = true;
+    replayEndRuns(run, delivery);
     refusal = recordEnd(run, end);
   }
   if (isRed()) stopRedRecord(run, delivery, refusal);

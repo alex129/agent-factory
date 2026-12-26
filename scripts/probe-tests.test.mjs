@@ -143,11 +143,11 @@ describe('probe-tests', () => {
 
 	test('should run dist_build before the commands it probes', () => {
 		const root = single({ run_file: 'test -f built.flag && node tools/run.mjs . <file>' }, { verification: { dist_build: 'touch built.flag' } });
-		write(root, 'tools/built.mjs', "import { existsSync } from 'node:fs';\nif (!existsSync('built.flag')) process.exit(3);\n");
 
-		probe(root);
+		const result = probe(root);
 
-		assert.equal(existsSync(join(root, 'built.flag')), true);
+		assert.equal(result.code, 0, result.stdout);
+		assert.match(result.stdout, /^a: ok\b/m);
 	});
 
 	test('should report no test file yet without failing when the environment has none', () => {
