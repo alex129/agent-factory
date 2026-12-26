@@ -8176,7 +8176,9 @@ var OPTIONAL_GROUP = /\s*\[[^\]]*\]/g;
 var TEST_NAME = /\.(test|spec)\./;
 function testFileOf(environment, files, ownerOf) {
   const globs = unitTestOf(environment)?.files ?? [];
-  const matching = files.filter((file) => globs.some((glob) => posix2.matchesGlob(file, glob))).sort();
+  const otherGlobs = environment.tests.filter((test) => test !== unitTestOf(environment)).flatMap((test) => test.files);
+  const under = (file, list) => list.some((glob) => posix2.matchesGlob(file, glob));
+  const matching = files.filter((file) => under(file, globs) && !under(file, otherGlobs)).sort();
   const owned = matching.filter((file) => ownerOf(file) === environment.id);
   const candidates = owned.length > 0 ? owned : matching.filter((file) => ownerOf(file) === void 0);
   return candidates.find((file) => TEST_NAME.test(file)) ?? candidates[0];

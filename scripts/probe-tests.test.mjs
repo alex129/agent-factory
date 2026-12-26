@@ -168,6 +168,46 @@ describe('probe-tests', () => {
 		assert.doesNotMatch(probed(root), /aaa-support/);
 	});
 
+	const withEvidence = (files) =>
+		project({
+			environments: (template) => [
+				environment(template, 'a', runFile('.'), {
+					tests: [
+						{ id: 'unit', files: ['pkg/a/**/*.js'], ...runFile('.') },
+						{
+							id: 'ui-evidence',
+							files: ['pkg/a/**/*.evidence.test.js'],
+							skill: 'ui-evidence',
+							run_file: 'node tools/noop.mjs <file>',
+							captures: false,
+							in_session: false,
+						},
+					],
+				}),
+			],
+			files,
+		});
+
+	test('should probe the unit test when a file of another test kind sorts first under the unit globs', () => {
+		const root = withEvidence({ 'pkg/a/src/a.evidence.test.js': PASSING, 'pkg/a/src/z.test.js': PASSING });
+
+		const result = probe(root);
+
+		assert.equal(result.code, 0, result.stdout);
+		assert.match(result.stdout, /^a: ok\b.*pkg\/a\/src\/z\.test\.js/m);
+		assert.doesNotMatch(probed(root), /evidence/);
+	});
+
+	test('should report no test file yet when the only file under the unit globs belongs to another test kind', () => {
+		const root = withEvidence({ 'pkg/a/src/a.evidence.test.js': PASSING });
+
+		const result = probe(root);
+
+		assert.equal(result.code, 0, result.stdout);
+		assert.match(result.stdout, /^a: no test file yet\b/m);
+		assert.equal(probed(root), '');
+	});
+
 	test('should probe for an environment only a matching file that no other environment owns when it owns none', () => {
 		const shared = ['pkg/**/*.test.js'];
 		const root = project({
