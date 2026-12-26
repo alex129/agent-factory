@@ -131,12 +131,16 @@ function clearCaptures(run: Run, name: string, listed: string[]) {
 
 const HANDED_BACK_FINAL_RUN = /^\s*-\s*\W*(?:kind:\s*)?final-run\b/m;
 
+function tookOverFinalRun(run: Run, turn: number): boolean {
+	const report = delivererReport(turn);
+	return status(run, deliverName(turn), report) === 'done' || HANDED_BACK_FINAL_RUN.test(sectionOf(read(run, report), 'Handback'));
+}
+
 function unresolvedFirstReport(run: Run, turn: number): string[] {
 	const first = finalReport('final1');
 	if (!run.finalRun?.includes(first)) return [];
-	const previous = delivererReport(turn - 1);
-	const resolved = status(run, deliverName(turn - 1), previous) === 'done';
-	return resolved || HANDED_BACK_FINAL_RUN.test(sectionOf(read(run, previous), 'Handback')) ? [] : [first];
+	const earlier = Array.from({ length: turn - 1 }, (_, index) => index + 1);
+	return earlier.some((previous) => tookOverFinalRun(run, previous)) ? [] : [first];
 }
 
 function deliverLaunches(run: Run, state: State, name: string) {

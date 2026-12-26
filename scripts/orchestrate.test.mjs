@@ -4138,43 +4138,75 @@ describe('next: the captures of a delivery', () => {
 
 	const FIRST_REPORT = '.agent-runs/verify_none_final1.md';
 
-	function handedBackAfterDelivery(binding, ...kinds) {
-		const { run } = approved(binding);
-		let result = okNext(run);
-		if (rolesOf(result.stdout).length === 0) {
-			write(run.root, '.agent-runs/answer_final.md', `${IMPACTED}\n`);
-			result = okNext(run);
-		}
-		const lines = [];
-		for (const [index, kind] of kinds.entries()) {
-			const items = `- ${kind} — the run failed — CI loop`;
-			for (const launch of launchesOf(result.stdout))
-				submit(run, launch, launch.role === 'deliverer' ? `Status: blocked\n\n## Delivery\n\n### Handback\n${items}\n` : 'Status: done\n');
-			okNext(run);
-			result = changedAfterDelivery(run, index + 1);
-			lines.push({ line: finalRunOfResult(run), report: reportOf(run, launchOf(result, 'verify-runner')) });
-		}
-		return lines;
+	const IMPACTED = 'apps/api/integration/total.test.ts';
+
+	function firstDelivery() {
+		const { run } = approved(capturesAndSessionless);
+		okNext(run);
+		write(run.root, '.agent-runs/answer_final.md', `${IMPACTED}\n`);
+		return { run, result: okNext(run) };
 	}
 
-	const IMPACTED = 'apps/api/integration/total.test.ts';
-	const impacted = {
-		binding: (binding) => capturesAndSessionless(binding),
-	};
+	function handBack(run, result, kind) {
+		const items = `- ${kind} — the run failed — CI loop`;
+		for (const launch of launchesOf(result.stdout))
+			submit(run, launch, launch.role === 'deliverer' ? `Status: blocked\n\n## Delivery\n\n### Handback\n${items}\n` : 'Status: done\n');
+		okNext(run);
+	}
+
+	function finalRunAfterFix(run, turn) {
+		const result = changedAfterDelivery(run, turn);
+		return { result, line: finalRunOfResult(run), report: reportOf(run, launchOf(result, 'verify-runner')) };
+	}
+
+	function handedBackAfterDelivery(...kinds) {
+		let { run, result } = firstDelivery();
+		return kinds.map((kind, index) => {
+			handBack(run, result, kind);
+			const fixed = finalRunAfterFix(run, index + 1);
+			result = fixed.result;
+			return fixed;
+		});
+	}
 
 	test('should keep the first final report named beside the capture report when the deliverer stops before resolving it', () => {
-		const [second, third] = handedBackAfterDelivery(impacted.binding, 'ci', 'ci');
+		const [second, third] = handedBackAfterDelivery('ci', 'ci');
 
 		assert.equal(second.line, `running — ${FIRST_REPORT}, ${second.report}`);
 		assert.equal(third.line, `running — ${FIRST_REPORT}, ${third.report}`);
 	});
 
 	test('should name only the capture report when the deliverer handed the first one back as final-run', () => {
-		const [second, third] = handedBackAfterDelivery(impacted.binding, 'final-run', 'ci');
+		const [second, third] = handedBackAfterDelivery('final-run', 'ci');
 
 		assert.equal(second.line, `running — ${second.report}`);
 		assert.equal(third.line, `running — ${third.report}`);
 	});
+
+	test('should name only the capture report when an earlier turn than the previous one handed the first one back', () => {
+		const { run, result } = firstDelivery();
+		handBack(run, result, 'final-run');
+		write(run.root, DELIVER_ANSWER, 'Relaunch\n');
+		handBack(run, okNext(run), 'ci');
+
+		const third = finalRunAfterFix(run, 2);
+
+		assert.equal(third.line, `running — ${third.report}`);
+	});
+
+	for (const item of ['kind: final-run', '**final-run**'])
+		test(`should name only the capture report when the handback item reads ${item}`, () => {
+			const [second] = handedBackAfterDelivery(item);
+
+			assert.equal(second.line, `running — ${second.report}`);
+		});
+
+	for (const item of ['ci — see job - final-run', 'final-runner'])
+		test(`should keep the first final report named when the handback item reads ${item}`, () => {
+			const [second] = handedBackAfterDelivery(item);
+
+			assert.equal(second.line, `running — ${FIRST_REPORT}, ${second.report}`);
+		});
 
 	test('should launch no capture run when the answer is Relaunch with no change', () => {
 		const { run, result } = deliveredCaptures();
