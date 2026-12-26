@@ -4,8 +4,10 @@ import { copyFileSync, statSync, utimesSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createTempDir } from '../fixture-project.mjs';
 import { main as runState } from '../run-state.ts';
-import { appendMetrics, createRun, git, launchOf, NOW, okNext, PRODUCTION, read, write } from './project.mjs';
+import { appendMetrics, createRun, git, launchOf, metricsOf, NOW, okNext, PRODUCTION, read, write, writeSummary } from './project.mjs';
 
+export const FIX_LIST = '.agent-runs/fixlist_r1.md';
+export const OUT_OF_HAND = 'Out: F1 issue EVAL-2\n';
 export const RED_FILE = 'apps/api/src/orders/total.test.ts';
 export const LOCK = '.agent-runs/red-lock_backend.md';
 export const DELIVER_ANSWER = '.agent-runs/answer_deliver.md';
@@ -118,4 +120,61 @@ export function requestChange(run, file = PRODUCTION, turn = 1) {
 	write(run.root, file, `export const total = ${turn + 1};\n`);
 	submit(run, launch, fixReport());
 	return { launch, verification: okNext(run) };
+}
+
+export const failedLines = (run) => metricsOf(run).filter((line) => line.startsWith('failed '));
+
+export const launchesRecorded = (run, pattern) => metricsOf(run).filter((line) => pattern.test(line));
+
+export function verified(outcome, options) {
+	const { run, result } = cycleDone(options);
+	const launch = launchOf(result, 'verify-runner');
+	verifyReport(run, launch, outcome);
+	return { run, result: okNext(run) };
+}
+
+export function finding(severity, overrides = {}) {
+	return {
+		severity,
+		category: 'Correctness',
+		file: PRODUCTION,
+		line: 1,
+		claim: 'the total ignores the tax of the order',
+		evidence: 'total.ts returns a constant',
+		rule: null,
+		repro: null,
+		prior: null,
+		reopens: null,
+		...overrides,
+	};
+}
+
+export function reviewed(findings, options) {
+	const { run, result } = verified('PASS', options);
+	const launch = launchOf(result, 'reviewer');
+	submit(run, launch, reviewReport(findings));
+	return { run, result: okNext(run) };
+}
+
+export function changesRequested(options) {
+	const { run, result } = reviewed([finding('CRITICAL')], options);
+	const verifier = launchOf(result, 'finding-verifier');
+	submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
+	return { run, result: okNext(run) };
+}
+
+export function delivering({ run }) {
+	writeSummary(run);
+	return { run, launch: launchOf(okNext(run), 'deliverer') };
+}
+
+export function delivered(word = 'done', options) {
+	const { run, launch } = delivering(reviewed([], options));
+	submit(run, launch, `Status: ${word}\n\n## Delivery\n`);
+	return { run, result: okNext(run) };
+}
+
+export function assertApprovedResult(run) {
+	assert.equal(launchesRecorded(run, /^end /).at(-1), 'end approved');
+	assert.match(read(run.root, RESULT_FILE), /^Verdict: APPROVED$/m);
 }

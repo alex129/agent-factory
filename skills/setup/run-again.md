@@ -14,7 +14,7 @@ Then prove the test commands as «Prove the test commands» of step f says, befo
 
 ## What is optional
 
-Read the binding and the project as step a does, never `CLAUDE.md`, `AGENTS.md` or `.agent-factory/previous/`. Add one line per question of step b1 whose result the project lacks, per environment where the question is per environment, except questions 1, 2 and 4, which would replace what is already set. A declined option is not stored: it is listed again on the next run. Question 9 is the exception: an environment it applies to is undecided, its line says that a «yes» which does not pick it records the no (`ui.captures: false`), and a recorded no is never listed again.
+Read the binding and the project as step a does, never `CLAUDE.md`, `AGENTS.md` or `.agent-factory/previous/`. Add one line per question of step b1 whose result the project lacks, per environment where the question is per environment, except questions 1, 2 and 4, which would replace what is already set. A declined option is not stored: it is listed again on the next run. Question 9 is the exception: an environment it applies to is undecided, its line says that a «yes» which does not pick it records the no (`ui.captures: false`), and a recorded no is never listed again. A captures method that step a finds for an environment and the binding lacks gets an optional line of its own, and once accepted its kind is written as step c writes a found one; an environment with `ui.captures: false` gets no such line.
 
 ## One message
 
