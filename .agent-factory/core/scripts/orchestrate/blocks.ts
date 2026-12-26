@@ -29,7 +29,7 @@ function nextLines(run: Run, id: string): string[] {
 }
 
 export function block(run: Run, { id, title, fragments = [], notes = [], launches = [], commands = [], last = false }: Step): string {
-	if (id === 'done') remove(run, PROTECTED_LOCK);
+	if (id === 'done' || id === 'stopped') remove(run, PROTECTED_LOCK);
 	return [
 		`Step: ${id} — ${title}`,
 		...fragments.map((name) => fragment(run, name)),

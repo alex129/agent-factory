@@ -8181,7 +8181,7 @@ function nextLines(run, id) {
   return epic === void 0 ? [] : [`Next: /explore-implement ${epic}${run.noPr ? " --no-pr" : ""}`];
 }
 function block(run, { id, title, fragments = [], notes = [], launches = [], commands = [], last = false }) {
-  if (id === "done") remove(run, PROTECTED_LOCK);
+  if (id === "done" || id === "stopped") remove(run, PROTECTED_LOCK);
   return [
     `Step: ${id} \u2014 ${title}`,
     ...fragments.map((name) => fragment(run, name)),
@@ -9285,7 +9285,7 @@ function turnsOf(run, slots) {
 }
 function sharedWorktreeLine(run, others) {
   const named = others.map((other) => `${other.env} (${environment(run, other.env).paths.join(", ")})`).join("; ");
-  return `Developers of ${named} work at the same time in this worktree: never create or edit a file there that is outside your own paths; when you need a file of theirs that does not exist yet, finish what does not depend on it and report \`blocked\` naming the file.`;
+  return `Developers of ${named} work at the same time in this worktree: a file belongs to the environment whose path is the narrowest that contains it; never create or edit a file that belongs to one of those environments; when you need a file of theirs that does not exist yet, finish what does not depend on it and report \`blocked\` naming the file.`;
 }
 function toldOfOthers(run, slot, turn) {
   const others = turn.filter((other) => other.env !== slot.env);
@@ -10611,11 +10611,11 @@ function removesCode(run, base, changed) {
 function isOutsideUse(run, file) {
   return has(run, file) && environmentOfFile(run, file) !== void 0 && envOfTest(run, file) === void 0;
 }
-function needsAnswer(run, base, consumers) {
+function needsAnswer(run, base, changedFiles, consumers) {
   const changed = consumers.map((consumer) => consumer.file);
   if (!changed.some((file) => environmentOfFile(run, file) !== void 0)) return false;
   if (run.binding.graph !== void 0 || consumers.some((consumer) => consumer.failed)) return true;
-  const outside = consumers.flatMap((consumer) => consumer.files).filter((file) => !changed.includes(file));
+  const outside = consumers.flatMap((consumer) => consumer.files).filter((file) => !changedFiles.includes(file));
   return outside.some((file) => isOutsideUse(run, file)) || removesCode(run, base, changed);
 }
 function blastRadius(run) {
@@ -10623,11 +10623,12 @@ function blastRadius(run) {
   const undecided = !accepted(run, UNASKED) && !has(run, answerFile("blast")) && !inReview(run);
   if (digests.length === 0 && !undecided) return;
   const base = blockStart(run);
-  const consumers = withoutGenerated(run, changedSince(run, base)).map((file) => consumersOf(run, file));
+  const changedFiles = changedSince(run, base);
+  const consumers = withoutGenerated(run, changedFiles).map((file) => consumersOf(run, file));
   writeConsumerTests(run, consumers);
   appendConsumers(run, digests, consumers);
   if (!undecided) return;
-  if (!needsAnswer(run, base, consumers)) return accept(run, UNASKED);
+  if (!needsAnswer(run, base, changedFiles, consumers)) return accept(run, UNASKED);
   halt(run, {
     id: "blast-radius",
     title: `complete the blast radius in every digest, then write ${answerFile("blast")} with its ## Tests section`,

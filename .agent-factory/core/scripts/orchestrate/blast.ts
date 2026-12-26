@@ -62,11 +62,11 @@ function isOutsideUse(run: Run, file: string): boolean {
 	return has(run, file) && environmentOfFile(run, file) !== undefined && envOfTest(run, file) === undefined;
 }
 
-function needsAnswer(run: Run, base: string, consumers: Consumers[]): boolean {
+function needsAnswer(run: Run, base: string, changedFiles: string[], consumers: Consumers[]): boolean {
 	const changed = consumers.map((consumer) => consumer.file);
 	if (!changed.some((file) => environmentOfFile(run, file) !== undefined)) return false;
 	if (run.binding.graph !== undefined || consumers.some((consumer) => consumer.failed)) return true;
-	const outside = consumers.flatMap((consumer) => consumer.files).filter((file) => !changed.includes(file));
+	const outside = consumers.flatMap((consumer) => consumer.files).filter((file) => !changedFiles.includes(file));
 	return outside.some((file) => isOutsideUse(run, file)) || removesCode(run, base, changed);
 }
 
@@ -75,11 +75,12 @@ export function blastRadius(run: Run) {
 	const undecided = !accepted(run, UNASKED) && !has(run, answerFile('blast')) && !inReview(run);
 	if (digests.length === 0 && !undecided) return;
 	const base = blockStart(run);
-	const consumers = withoutGenerated(run, changedSince(run, base)).map((file) => consumersOf(run, file));
+	const changedFiles = changedSince(run, base);
+	const consumers = withoutGenerated(run, changedFiles).map((file) => consumersOf(run, file));
 	writeConsumerTests(run, consumers);
 	appendConsumers(run, digests, consumers);
 	if (!undecided) return;
-	if (!needsAnswer(run, base, consumers)) return accept(run, UNASKED);
+	if (!needsAnswer(run, base, changedFiles, consumers)) return accept(run, UNASKED);
 	halt(run, {
 		id: 'blast-radius',
 		title: `complete the blast radius in every digest, then write ${answerFile('blast')} with its ## Tests section`,

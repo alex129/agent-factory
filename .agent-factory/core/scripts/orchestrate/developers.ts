@@ -90,7 +90,7 @@ function turnsOf(run: Run, slots: Slot[]): Slot[][] {
 
 function sharedWorktreeLine(run: Run, others: Slot[]): string {
 	const named = others.map((other) => `${other.env} (${environment(run, other.env).paths.join(', ')})`).join('; ');
-	return `Developers of ${named} work at the same time in this worktree: never create or edit a file there that is outside your own paths; when you need a file of theirs that does not exist yet, finish what does not depend on it and report \`blocked\` naming the file.`;
+	return `Developers of ${named} work at the same time in this worktree: a file belongs to the environment whose path is the narrowest that contains it; never create or edit a file that belongs to one of those environments; when you need a file of theirs that does not exist yet, finish what does not depend on it and report \`blocked\` naming the file.`;
 }
 
 function toldOfOthers(run: Run, slot: Slot, turn: Slot[]): Slot {

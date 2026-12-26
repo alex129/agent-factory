@@ -343,8 +343,8 @@ function reviewed(findings, options) {
 	return { run, result: okNext(run) };
 }
 
-function changesRequested() {
-	const { run, result } = reviewed([finding('CRITICAL')]);
+function changesRequested(options) {
+	const { run, result } = reviewed([finding('CRITICAL')], options);
 	const verifier = launchOf(result, 'finding-verifier');
 	submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
 	return { run, result: okNext(run) };
@@ -665,6 +665,26 @@ describe('next: verification and blast radius', () => {
 		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
 		assert.match(blastSectionOf(run), /^apps\/api\/src\/orders\/invoice\.ts$/m);
 		assert.ok(metricsOf(run).includes('accept blast_unasked'), metricsOf(run).join('\n'));
+	});
+
+	test('should not halt when the only consumer of a changed file is a generated file the block also wrote', () => {
+		const directory = dirname(PRODUCTION);
+		const generated = `${directory}/generated.ts`;
+		const attributes = `${directory}/.gitattributes`;
+
+		const { run, result } = cycleDone({
+			manualBlast: true,
+			created: [generated, attributes],
+			arrange: (run) => {
+				write(run.root, attributes, 'generated.ts linguist-generated\n');
+				write(run.root, generated, "import { total } from './total';\n\nexport const built = total;\n");
+			},
+		});
+
+		assert.deepEqual(rolesOf(result.stdout), ['verify-runner']);
+		assert.doesNotMatch(result.stdout, /^FRAGMENT blast-radius$/m);
+		assert.ok(metricsOf(run).includes('accept blast_unasked'), metricsOf(run).join('\n'));
+		assert.ok(!blastSectionOf(run).includes(`## file ${generated}`), blastSectionOf(run));
 	});
 
 	test('should not halt and should run the tests when the only unchanged consumers are unit tests', () => {
@@ -3663,8 +3683,29 @@ describe('next: developers of several environments at once', () => {
 		assert.match(backend[0], /web \(apps\/web\/\)/);
 		assert.doesNotMatch(backend[0], /apps\/api/);
 		assert.match(web[0], /backend \(apps\/api\/\)/);
-		assert.match(web[0], /never create or edit a file there/);
+		assert.match(web[0], /never create or edit a file that belongs to one of those environments/);
 		assert.match(web[0], /report `blocked` naming the file/);
+	});
+
+	test('should give each file to the narrowest path in both launches when one environment is the repository root', () => {
+		const rootBackend = (binding) => {
+			binding.environments.find((entry) => entry.id === 'backend').paths = ['./'];
+		};
+		const run = createRun({
+			plan: planOf({ envs: [backendEntry(), webEntry()] }),
+			binding: rootBackend,
+			environments: ['backend', 'web'],
+		});
+
+		const [backend, web] = launchesOf(okNext(run).stdout).map((launch) => sharedLine(read(run.root, launch.file)));
+
+		assert.match(backend[0], /^Developers of web \(apps\/web\/\) work/);
+		assert.match(web[0], /^Developers of backend \(\.\/\) work/);
+		for (const line of [backend[0], web[0]]) {
+			assert.match(line, /a file belongs to the environment whose path is the narrowest that contains it/);
+			assert.match(line, /never create or edit a file that belongs to one of those environments/);
+			assert.doesNotMatch(line, /outside your own paths/);
+		}
 	});
 
 	test('should keep the line when one developer of the turn is relaunched', () => {
@@ -3813,6 +3854,25 @@ describe('next: protected tests', () => {
 
 		assert.match(last.stdout, /^Step: done — /m);
 		assert.equal(existsSync(join(run.root, PROTECTED_LOCK)), false);
+	});
+
+	test('should remove the lock when the run stops because the deliverer leaves no report twice', () => {
+		const { run } = changesRequested({
+			plan: planOf({ envs: [protectedEntry()] }),
+			baseFiles: { [PROTECTED]: 'export const rule = 1;\n' },
+		});
+		write(run.root, FIX_LIST, OUT_OF_HAND);
+		okNext(run);
+		const { launch } = delivering({ run });
+		assert.deepEqual(lockedTests(run), [PROTECTED]);
+		submit(run, launch, 'Status: in progress\n');
+		okNext(run);
+		submit(run, launch, 'Status: in progress\n');
+
+		for (const result of [okNext(run), okNext(run)]) {
+			assert.match(result.stdout, /^Step: stopped — sub-agent failed again/m);
+			assert.equal(existsSync(join(run.root, PROTECTED_LOCK)), false);
+		}
 	});
 
 	test('should remove the lock another run left when the plan protects nothing', () => {
