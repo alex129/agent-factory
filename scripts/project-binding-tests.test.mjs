@@ -634,3 +634,20 @@ describe('the conversion of an old binding', () => {
 		assert.equal(converted.tests.kinds, undefined);
 	});
 });
+
+describe('the dir of the unit tests', () => {
+	test('should accept a dir on the unit entry and list it with the unit tests', () => {
+		const binding = bindingOf([environment('api', { tests: [unit('api', { dir: 'apps/api' })] })]);
+
+		const parsed = parse(binding);
+
+		assert.equal(unitTests(parsed)[0].dir, 'apps/api');
+	});
+
+	test('should refuse a dir that is not a string on the unit entry', () => {
+		const message = failureOf(() => parse(bindingOf([environment('api', { tests: [unit('api', { dir: ['apps/api'] })] })])));
+
+		assert.match(message, /tests\[unit\]\.dir/);
+		assert.match(message, /string/);
+	});
+});

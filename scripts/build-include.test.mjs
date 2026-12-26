@@ -2315,3 +2315,21 @@ describe('the red evidence rule', () => {
 		assert.deepEqual([statesStubThrowAsValid(reviewer), developer.some(statesStubThrowAsValid)], [true, true]);
 	});
 });
+
+describe('the dir of the unit tests in the built harness', () => {
+	test('should carry the dir of a unit entry into binding.json and the environment-checks block', () => {
+		const root = createRepoCopy();
+		const file = join(root, 'harness', 'project.yaml');
+		const yaml = parseYaml(readFileSync(file, 'utf8'));
+		yaml.environments.find((entry) => entry.id === 'shared').tests.find((entry) => entry.id === 'unit').dir = 'packages/shared';
+		writeFileSync(file, stringifyYaml(yaml));
+
+		const written = JSON.parse(fileOf(buildManifest(root), '.agent-factory/binding.json'));
+		const block = renderEnvironmentChecksBlock(loadProjectBinding(root));
+
+		assert.equal(written.environments.find((entry) => entry.id === 'shared').unit.dir, 'packages/shared');
+		assert.equal(written.environments.find((entry) => entry.id === 'backend').unit.dir, undefined);
+		assert.match(block, /^\| Env \|.*\| Dir \|/);
+		assert.match(block, /^\| shared \|.*`packages\/shared`.*\|$/m);
+	});
+});

@@ -2197,3 +2197,243 @@ describe('restore', () => {
 		});
 	}
 });
+
+const SHARED_TEST = 'packages/shared/src/a.test.ts';
+const SHARED_SOURCE = 'packages/shared/src/b.ts';
+const API_TEST = 'apps/api/src/c.test.ts';
+
+function unitEnvironment(id, path, overrides = {}) {
+	const { dir, run: suite, checks = [], runFile = 'echo <pkg> <file>' } = overrides;
+	return {
+		id,
+		paths: [`${path}/`],
+		checks: [...checks, ...(suite === undefined ? [] : [suite])],
+		unit: { files: [`${path}/src/**/*.test.ts`], run_file: runFile, dir, run: dir === undefined ? undefined : suite },
+	};
+}
+
+function sharedEnvironments({ dir = 'packages/shared', run: suite, runFile } = {}) {
+	return [
+		unitEnvironment('shared', 'packages/shared', { dir, run: suite, runFile, checks: ['echo shared <file>', 'true lint <file>'] }),
+		unitEnvironment('backend', 'apps/api', { runFile, checks: ['echo backend <file>'] }),
+	];
+}
+
+function unitProject(environments, files = [SHARED_TEST, SHARED_SOURCE, API_TEST]) {
+	const root = gitProject('feature-x', ['issue FRE-58']);
+	mkdirSync(join(root, '.agent-factory'), { recursive: true });
+	writeFileSync(join(root, '.agent-factory', 'binding.json'), JSON.stringify({ environments, tests: { kinds: [] } }));
+	for (const file of files) {
+		mkdirSync(dirname(join(root, file)), { recursive: true });
+		writeFileSync(join(root, file), 'export const value = 1;\n');
+	}
+	return root;
+}
+
+const gate = (root, ...command) => run(root, 'verify', 'gate', '--', ...command);
+
+const recordedCommands = (root) => verifyLines(root).map((line) => line.split(' ').slice(4).join(' '));
+
+function assertRecorded(root, result, command) {
+	assert.equal(result.code, 0, result.stderr);
+	assert.deepEqual(recordedCommands(root), [command]);
+}
+
+function assertNotRun(root, result) {
+	assert.equal(result.code, 0, result.stderr);
+	assert.match(result.stdout, /not run — no unit test file/);
+	assert.deepEqual(verifyLines(root), []);
+}
+
+describe('verify gate with the dir of the unit tests', () => {
+	test('should keep a file as given when it exists under dir', () => {
+		const root = unitProject(sharedEnvironments());
+
+		const result = gate(root, 'echo', 'shared', 'src/a.test.ts');
+
+		assertRecorded(root, result, 'echo shared src/a.test.ts');
+	});
+
+	test('should run and record a root-relative file relative to dir when it lies under dir', () => {
+		const root = unitProject(sharedEnvironments());
+
+		const result = gate(root, 'echo', 'shared', SHARED_TEST);
+
+		assertRecorded(root, result, 'echo shared src/a.test.ts');
+	});
+
+	test('should drop and print a file outside dir when another kept file is a unit test file', () => {
+		const root = unitProject(sharedEnvironments());
+
+		const result = gate(root, 'echo', 'shared', 'src/a.test.ts', API_TEST);
+
+		assertRecorded(root, result, 'echo shared src/a.test.ts');
+		assert.ok(result.stdout.includes(API_TEST), result.stdout);
+	});
+
+	test('should refuse the command and record nothing when a file exists nowhere', () => {
+		const root = unitProject(sharedEnvironments());
+
+		const result = gate(root, 'echo', 'shared', 'src/a.test.ts', 'src/missing.test.ts');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /src\/missing\.test\.ts/);
+		assert.deepEqual(verifyLines(root), []);
+	});
+
+	test('should report not run and record nothing when no kept file is a unit test file', () => {
+		const root = unitProject(sharedEnvironments());
+
+		const result = gate(root, 'echo', 'shared', 'src/b.ts');
+
+		assertNotRun(root, result);
+	});
+
+	test('should report not run when the check of one environment holds only files of another', () => {
+		const root = unitProject(sharedEnvironments());
+
+		const result = gate(root, 'echo', 'shared', API_TEST);
+
+		assertNotRun(root, result);
+	});
+
+	test('should report the whole unit run as not run when no file on disk matches the unit globs', () => {
+		const root = unitProject(sharedEnvironments({ run: 'echo suite-shared' }), [SHARED_SOURCE, API_TEST]);
+
+		const result = gate(root, 'echo', 'suite-shared');
+
+		assertNotRun(root, result);
+	});
+
+	test('should run the whole unit run when a file on disk matches the unit globs', () => {
+		const root = unitProject(sharedEnvironments({ run: 'echo suite-shared' }));
+
+		const result = gate(root, 'echo', 'suite-shared');
+
+		assertRecorded(root, result, 'echo suite-shared');
+	});
+
+	test('should leave a check that is no unit run as it is', () => {
+		const root = unitProject(sharedEnvironments());
+
+		const result = gate(root, 'true', 'lint', API_TEST, 'missing.ts');
+
+		assertRecorded(root, result, `true lint ${API_TEST} missing.ts`);
+	});
+
+	test('should rewrite no command and check no path when no dir is declared', () => {
+		const root = unitProject([unitEnvironment('shared', 'packages/shared', { checks: ['echo shared <file>'] })]);
+
+		const result = gate(root, 'echo', 'shared', 'src/missing.test.ts');
+
+		assertRecorded(root, result, 'echo shared src/missing.test.ts');
+	});
+
+	test('should accept the unit run_file of an environment as a gate command and record it relative to dir', () => {
+		const root = unitProject(sharedEnvironments({ runFile: 'echo unit <pkg> <file>' }));
+
+		const result = gate(root, 'echo', 'unit', 'shared', SHARED_TEST);
+
+		assertRecorded(root, result, 'echo unit shared src/a.test.ts');
+	});
+});
+
+describe('verify gate with one command text in several environments', () => {
+	const withDir = (id) => unitEnvironment(id, `packages/${id}`, { dir: `packages/${id}`, checks: ['echo both <file>'] });
+	const environments = () => [withDir('one'), withDir('two'), unitEnvironment('backend', 'apps/api', { checks: ['echo both <file>'] })];
+	const files = ['packages/one/src/only.test.ts', 'packages/one/src/same.test.ts', 'packages/two/src/same.test.ts', API_TEST];
+
+	test('should run it in the one environment whose dir holds a unit test file', () => {
+		const root = unitProject(environments(), files);
+
+		const result = gate(root, 'echo', 'both', 'packages/one/src/only.test.ts');
+
+		assertRecorded(root, result, 'echo both src/only.test.ts');
+	});
+
+	test('should run it as given when no dir holds a unit test file and an environment without dir declares it', () => {
+		const root = unitProject(environments(), files);
+
+		const result = gate(root, 'echo', 'both', API_TEST);
+
+		assertRecorded(root, result, `echo both ${API_TEST}`);
+	});
+
+	test('should refuse it as ambiguous when more than one dir holds a unit test file', () => {
+		const root = unitProject(environments(), files);
+
+		const result = gate(root, 'echo', 'both', 'src/same.test.ts');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /ambiguous/i);
+		assert.deepEqual(verifyLines(root), []);
+	});
+});
+
+describe('verify-accept with the dir of the unit tests', () => {
+	test('should clear the recorded command when the accepted command names the file from the root', () => {
+		const environments = [
+			unitEnvironment('shared', 'packages/shared', { dir: 'packages/shared', runFile: 'false <file>', checks: ['false <file>'] }),
+		];
+		const root = unitProject(environments);
+		writeFileSync(join(root, 'foreign.txt'), 'foreign\n');
+		gitOut(root, 'add', 'foreign.txt', 'packages');
+		gitOut(root, 'commit', '-q', '-m', 'base');
+		writeFileSync(
+			metricsPath(root),
+			`issue FRE-58\nimplement start ${STAMP}\nround 1 first end ${STAMP}\nharnessVersion ${gitOut(root, 'rev-parse', 'HEAD')}\n`,
+		);
+		assert.equal(gate(root, 'false', SHARED_TEST).code, 1);
+
+		const accepted = run(root, 'verify-accept', `false ${SHARED_TEST}`, 'foreign.txt');
+		const ended = run(root, 'end=approved');
+
+		assert.equal(accepted.code, 0, accepted.stderr);
+		assert.equal(linesOf(root).at(-2), `verify accept ${expectedTree(root)} false src/a.test.ts foreign.txt`);
+		assert.equal(ended.code, 0, ended.stderr);
+	});
+});
+
+describe('end=approved after an end run', () => {
+	const RECORD = ['issue FRE-58', `plan start ${STAMP}`, `implement start ${STAMP}`, `round 1 first end ${STAMP}`];
+
+	function withFailThenEndRun() {
+		const root = verified(RECORD);
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+		run(root, 'accept:end_run2');
+		return root;
+	}
+
+	test('should approve when the only FAIL comes before the last end run and a passing run follows it', () => {
+		const root = withFailThenEndRun();
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(result.code, 0, result.stderr);
+		assert.equal(linesOf(root).at(-1), 'end approved');
+	});
+
+	test('should refuse when a FAIL follows the last end run', () => {
+		const root = withFailThenEndRun();
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+		run(root, 'verify', 'gate', '--', 'exit', '5');
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /exit 5/);
+	});
+
+	test('should count every gate line when there is no end run', () => {
+		const root = verified(RECORD);
+		run(root, 'verify', 'gate', '--', 'exit', '3');
+		run(root, 'accept:end_stopped1');
+		run(root, 'verify', 'gate', '--', 'exit', '0');
+
+		const result = run(root, 'end=approved');
+
+		assert.equal(result.code, 1);
+		assert.match(result.stderr, /exit 3/);
+	});
+});

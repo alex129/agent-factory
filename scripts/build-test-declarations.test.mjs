@@ -180,3 +180,20 @@ describe('binding.json of the declared tests', () => {
 		assert.deepEqual(tests.kinds, [{ id: 'e2e', files: ['apps/web/e2e/**/*.spec.ts'], run: 'e2e-web <file>', in_session: true, captures: false }]);
 	});
 });
+
+describe('the dir of the unit tests in the generated outputs', () => {
+	const withDir = () => bindingOf([environment('api', { tests: [unit('api', { dir: 'apps/api' })] }), environment('jobs')]);
+
+	test('should write the dir and the whole run of the unit block when the unit kind declares dir', () => {
+		const [api] = JSON.parse(buildAgentFactoryBinding(withDir())).environments;
+
+		assert.deepEqual(api.unit, { files: ['apps/api/src/**/*.test.ts'], run_file: 'one-api <file>', dir: 'apps/api', run: 'test-api' });
+	});
+
+	test('should show the dir of each environment in the Dir column of the environment checks', () => {
+		const block = renderEnvironmentChecksBlock(withDir());
+
+		assert.equal(rowOf(block, 'Env', 'api').Dir, '`apps/api`');
+		assert.equal(rowOf(block, 'Env', 'jobs').Dir, '—');
+	});
+});
