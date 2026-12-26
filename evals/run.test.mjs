@@ -675,27 +675,50 @@ describe('processChecksFromRecords fixed runs', () => {
 	});
 });
 
+const PUBLISHED = ['bin/', 'roles/', 'skills/', 'scripts/', 'roles.yaml', 'docs/reference.md'];
+
 describe('selectGenericSources', () => {
 	test('should keep generic harness sources when the list also holds project files', () => {
-		const selected = selectGenericSources([
-			'roles/orchestrator.md',
-			'roles/modes/orchestrator/steps/plan.md',
-			'skills/task/SKILL.md',
-			'harness/project.yaml',
-			'evals/fixture/package.json',
-			'.agent-factory/core/README.md',
-			'.claude/settings.json',
-			'CLAUDE.md',
-		]);
+		const selected = selectGenericSources(
+			[
+				'roles/orchestrator.md',
+				'roles/modes/orchestrator/steps/plan.md',
+				'skills/task/SKILL.md',
+				'harness/project.yaml',
+				'evals/fixture/package.json',
+				'.agent-factory/core/README.md',
+				'.claude/settings.json',
+				'CLAUDE.md',
+			],
+			PUBLISHED,
+		);
 		assert.deepEqual([...selected].sort(), ['roles/modes/orchestrator/steps/plan.md', 'roles/orchestrator.md', 'skills/task/SKILL.md']);
 	});
 
 	test('should leave out the repository own agent skills when the list holds them', () => {
-		assert.deepEqual(selectGenericSources(['.agents/skills/harness-eval/SKILL.md', 'skills/task/SKILL.md']), ['skills/task/SKILL.md']);
+		assert.deepEqual(selectGenericSources(['.agents/skills/harness-eval/SKILL.md', 'skills/task/SKILL.md'], PUBLISHED), ['skills/task/SKILL.md']);
 	});
 
 	test('should return an empty list when no source is generic', () => {
-		assert.deepEqual(selectGenericSources(['harness/project.yaml', '.codex/config.toml', 'AGENTS.md']), []);
+		assert.deepEqual(selectGenericSources(['harness/project.yaml', '.codex/config.toml', 'AGENTS.md'], PUBLISHED), []);
+	});
+
+	test('should keep only the published paths and package.json when the list holds package tests and other docs', () => {
+		const selected = selectGenericSources(
+			[
+				'package.json',
+				'roles.yaml',
+				'roles.yaml.bak',
+				'bin/build.ts',
+				'bin/build.test.mjs',
+				'docs/reference.md',
+				'docs/evals.md',
+				'README.md',
+				'tsconfig.json',
+			],
+			PUBLISHED,
+		);
+		assert.deepEqual([...selected].sort(), ['bin/build.ts', 'docs/reference.md', 'package.json', 'roles.yaml']);
 	});
 });
 
@@ -1736,12 +1759,12 @@ describe('formatTerminalSummary', () => {
 
 describe('selectGenericSources project sources', () => {
 	test('should exclude the package binding and instructions when the list holds them', () => {
-		const selected = selectGenericSources(['harness/instructions.md', 'harness/project.yaml', 'roles/orchestrator.md']);
+		const selected = selectGenericSources(['harness/instructions.md', 'harness/project.yaml', 'roles/orchestrator.md'], PUBLISHED);
 		assert.deepEqual(selected, ['roles/orchestrator.md']);
 	});
 
 	test('should take the package sources except evals when the list holds both', () => {
-		const selected = selectGenericSources(['scripts/build.mjs', 'scripts/context/ctx.mjs', 'evals/run.mjs', 'evals/run.test.mjs']);
+		const selected = selectGenericSources(['scripts/build.mjs', 'scripts/context/ctx.mjs', 'evals/run.mjs', 'evals/run.test.mjs'], PUBLISHED);
 		assert.deepEqual([...selected].sort(), ['scripts/build.mjs', 'scripts/context/ctx.mjs']);
 	});
 });
@@ -1903,6 +1926,41 @@ describe('prepareWorkdir', () => {
 		assert.equal(existsSync(join(workdir, 'agent-factory/skills/explore/SKILL.md')), true);
 		assert.equal(existsSync(join(workdir, 'agent-factory/harness')), false);
 		assert.equal(existsSync(join(workdir, 'agent-factory/.agent-factory')), false);
+	});
+
+	const workdirFiles = (workdir) =>
+		filesUnder(workdir)
+			.map((path) => path.slice(workdir.length + 1))
+			.filter((path) => !path.startsWith('.git/'));
+
+	const caseTitles = () =>
+		readdirSync(join(EVAL_DIR, 'cases')).flatMap((caseId) => {
+			const [, title] = readFileSync(join(EVAL_DIR, 'cases', caseId, 'task.md'), 'utf8').match(/^# (.+)$/m) ?? [];
+			return title ? [title] : [];
+		});
+
+	test('should hold no case task title outside tasks/ when the workdir is prepared', () => {
+		const { workdir } = prepare();
+		const titles = caseTitles();
+		const holders = workdirFiles(workdir)
+			.filter((path) => !path.startsWith('tasks/'))
+			.filter((path) => {
+				const text = readFileSync(join(workdir, path), 'utf8');
+				return titles.some((title) => text.includes(title));
+			});
+		assert.ok(titles.length > 0);
+		assert.deepEqual(holders, []);
+	});
+
+	test('should hold only reference.md in agent-factory/docs when the workdir is prepared', () => {
+		const { workdir } = prepare();
+		assert.deepEqual(readdirSync(join(workdir, 'agent-factory/docs')), ['reference.md']);
+	});
+
+	test('should hold no package test under agent-factory when the workdir is prepared', () => {
+		const { workdir } = prepare();
+		const tests = workdirFiles(workdir).filter((path) => path.startsWith('agent-factory/') && path.endsWith('.test.mjs'));
+		assert.deepEqual(tests, []);
 	});
 
 	test('should write the case task to tasks/EVAL-<n>.md when the case id has a number', () => {
