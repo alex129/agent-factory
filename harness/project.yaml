@@ -107,7 +107,7 @@ ci:
   forge_cli: gh
   forge_url: https://github.com
   service: GitHub Actions
-  contributing_doc: README.md
+  contributing_doc: CONTRIBUTING.md
   install: pnpm install
   workflows:
     tests: .github/workflows/tests.yml
