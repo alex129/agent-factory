@@ -23,7 +23,7 @@ export function kindFiles(run: Run, files: string[], selected = sessionless): st
 		.flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix.matchesGlob(file, glob))));
 }
 
-const publishesCaptures =(run: Run) => configured(run.binding.ci.ui_evidence?.branch) !== undefined;
+const publishesCaptures = (run: Run) => configured(run.binding.ci.ui_evidence?.branch) !== undefined;
 
 export function captureFiles(run: Run, files: string[]): string[] {
 	if (!publishesCaptures(run)) return [];
