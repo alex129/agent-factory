@@ -84,7 +84,7 @@ The `task-runner` routine checks out `main`, or for a stacked issue the blocker'
    - `refactor/` for refactoring
    - `docs/` for documentation
    - `chore/` for maintenance
-   - Other types as defined in `README.md`
+   - Other types as defined in `CONTRIBUTING.md`
 2. **Build the branch name**:
    - If from Linear: `{type}/fre-{number}-{kebab-title}` (e.g., `fix/fre-295-corregir-login-error`)
    - If NOT from Linear: `{type}/{kebab-description}` (e.g., `refactor/simplify-auth-flow`)
