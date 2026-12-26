@@ -7,7 +7,7 @@ export const CORE_ENTRIES = ['roles', 'providers', 'skills', 'scripts', 'templat
 const CORE_README = 'README.md';
 const REFERENCE_DOC = path.join('docs', 'reference.md');
 const PREBUILT_DIR = path.join('dist', 'bin');
-const NOT_CORE_FILES = ['bundle.ts', 'bundle-release.ts', 'fixture-project.mjs', 'node_modules'];
+const NOT_CORE_FILES = ['bundle.ts', 'bundle-release.ts', 'fixture-project.mjs', 'fixture-run', 'node_modules'];
 const TEST_FILE_SUFFIX = '.test.mjs';
 
 function isCoreSource(source: string) {

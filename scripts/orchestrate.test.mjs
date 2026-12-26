@@ -1,264 +1,67 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import {
-	chmodSync,
-	copyFileSync,
-	cpSync,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	symlinkSync,
-	utimesSync,
-	writeFileSync,
-} from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { repositoryRoot } from '../hooks/lib/project-root.ts';
 import { bundleEntryPoints } from './bundle.ts';
-import { createProjectWithoutCore, createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
-import { main as runEngine } from './orchestrate.ts';
+import { createTempDir, disposeFixtureProjects, PACKAGE_DIR } from './fixture-project.mjs';
+import {
+	ANSWER_BLAST,
+	appendMetrics,
+	backendEntry,
+	createRun,
+	EXISTING,
+	git,
+	integration,
+	launchesOf,
+	launchNamesOf,
+	launchOf,
+	launchText,
+	metricsOf,
+	NO_AFFECTED_TEST,
+	NOW,
+	next,
+	okNext,
+	onlyUnitKinds,
+	orchestrate,
+	PRODUCTION,
+	planOf,
+	read,
+	rolesOf,
+	write,
+	writeSummary,
+} from './fixture-run/project.mjs';
+import {
+	answerOfTurn,
+	commitRed,
+	cycleDone,
+	cycleReport,
+	DELIVER_ANSWER,
+	fixReport,
+	LOCK,
+	RED_FILE,
+	RESULT_FILE,
+	reportOf,
+	requestChange,
+	reviewReport,
+	startCycle,
+	submit,
+	verifyReport,
+	worktreeTree,
+	writeReport,
+} from './fixture-run/turns.mjs';
 import { main as runState } from './run-state.ts';
 
 const SCRIPT = join(PACKAGE_DIR, 'scripts', 'orchestrate.ts');
-const NOW = () => new Date('2026-03-04T05:06:07Z');
-const STEP_FRAGMENTS = [
-	'plan',
-	'decide-developer',
-	'verify-fail',
-	'decide-findings',
-	'blast-radius',
-	'summary',
-	'deliver',
-	'design',
-	'migrations',
-	'epic',
-	'pr-events',
-];
-const LAUNCH_TEMPLATES = [
-	'cycle',
-	'fix',
-	'fix-tests',
-	'verify-runner',
-	'reviewer',
-	'reviewer-security',
-	'design-reviewer',
-	'finding-verifier',
-	'revert-planner',
-	'deliverer',
-	'final-run',
-];
-const EXISTING = 'apps/api/src/orders/legacy.ts';
-const PRODUCTION = 'apps/api/src/orders/total.ts';
-const RED_FILE = 'apps/api/src/orders/total.test.ts';
 const OTHER_RED_FILE = 'apps/api/src/orders/tax.test.ts';
-const LOCK = '.agent-runs/red-lock_backend.md';
 const OUT_OF_HAND = 'Out: F1 issue EVAL-2\n';
 
 after(() => disposeFixtureProjects());
 
-function write(root, path, text) {
-	mkdirSync(dirname(join(root, path)), { recursive: true });
-	writeFileSync(join(root, path), text);
-}
-
-function read(root, path) {
-	return existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '';
-}
-
-function git(root, ...args) {
-	const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
-	assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
-	return result.stdout.trim();
-}
-
-function createModes() {
-	const modes = createTempDir('af-modes');
-	for (const name of STEP_FRAGMENTS) write(modes, `orchestrator/steps/${name}.md`, `FRAGMENT ${name}\n`);
-	for (const name of LAUNCH_TEMPLATES) {
-		const start = name === 'cycle' ? 'Start: <<start>>\n' : '';
-		write(modes, `orchestrator/launch/${name}.md`, `TEMPLATE ${name}\nReport: <<report>>\nDigest: <<digest>>\n${start}`);
-	}
-	return modes;
-}
-
-function editBinding(root, edit) {
-	const file = join(root, 'harness', 'project.yaml');
-	const binding = parseYaml(readFileSync(file, 'utf8'));
-	edit(binding);
-	writeFileSync(file, stringifyYaml(binding, { lineWidth: 0 }));
-}
-
-function backendEntry(overrides = {}) {
-	return {
-		env: 'backend',
-		exempt: false,
-		red: ['total test'],
-		green: [{ tasks: ['total'], risk: 'normal' }],
-		close: [],
-		ui: false,
-		skills: [],
-		docSections: [],
-		...overrides,
-	};
-}
-
-function planOf({ envs = [backendEntry()], environments } = {}) {
-	return {
-		issue: 'EVAL-1',
-		size: 'S',
-		environments: environments ?? envs.map((entry) => entry.env),
-		entries: [{ id: 'EVAL-1', title: 'Order total', type: 'feat', scope: 'orders', summary: 'order total', envs }],
-	};
-}
-
-function writePlan(root, plan) {
-	const text = typeof plan === 'string' ? plan : JSON.stringify(plan, null, 2);
-	write(root, '.agent-runs/plan_none.md', `# Plan\n\n\`\`\`json plan\n${text}\n\`\`\`\n`);
-}
-
-function createRun({ plan = planOf(), binding, environments = ['backend'], script, baseFiles = {}, manualBlast = false } = {}) {
-	const root = createProjectWithoutCore();
-	if (binding) editBinding(root, binding);
-	git(root, 'config', 'user.email', 'test@example.com');
-	git(root, 'config', 'user.name', 'Test');
-	git(root, 'config', 'commit.gpgsign', 'false');
-	write(root, '.gitignore', `${read(root, '.gitignore')}\n.agent-runs/\n`);
-	write(root, EXISTING, 'export function legacyTotal() {\n\treturn 0;\n}\n');
-	for (const [path, text] of Object.entries(baseFiles)) write(root, path, text);
-	git(root, 'add', '-A');
-	git(root, 'commit', '--quiet', '-m', 'base');
-	git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-	git(root, 'checkout', '--quiet', '-b', 'eval-1');
-	const result = runState(
-		[
-			'init',
-			'issue=EVAL-1',
-			'size=S',
-			`environments=${environments.join(',')}`,
-			'context=unattended',
-			`harnessVersion=${git(root, 'rev-parse', '--short', 'HEAD')}`,
-		],
-		{ cwd: root, now: NOW },
-	);
-	assert.equal(result.code, 0, result.stderr);
-	for (const environment of environments) write(root, `.agent-runs/digest_none_${environment}.md`, `## Intent\n${environment}\n`);
-	if (plan !== null) writePlan(root, plan);
-	return { root, modes: createModes(), script, manualBlast };
-}
-
-function spawnEngine(script, cwd, args) {
-	const { status, stdout, stderr } = spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8' });
-	return { code: status, stdout, stderr };
-}
-
-function orchestrate(run, ...args) {
-	const cwd = run.cwd ?? run.root;
-	const result = run.script ? spawnEngine(run.script, cwd, args) : runEngine(args, { cwd: repositoryRoot(cwd), now: () => new Date() });
-	return { ...result, all: `${result.stdout}\n${result.stderr}` };
-}
-
-const ANSWER_BLAST = '.agent-runs/answer_blast.md';
-const NO_AFFECTED_TEST = '## Tests\n\nNone — the block affects no test\n';
-const engineNext = (run) => orchestrate(run, 'next', '--modes', run.modes, ...(run.flags ?? []));
-
-function next(run) {
-	const result = engineNext(run);
-	const halted = /^Step: blast-radius /m.test(result.stdout) && !existsSync(join(run.root, ANSWER_BLAST));
-	if (run.manualBlast || !halted) return result;
-	write(run.root, ANSWER_BLAST, NO_AFFECTED_TEST);
-	return engineNext(run);
-}
-
 const panel = (run, change, round, base) =>
 	orchestrate(run, 'panel', '--change', change, '--round', String(round), '--base', base, '--modes', run.modes);
 
-function okNext(run) {
-	const result = next(run);
-	assert.equal(result.code, 0, result.stderr);
-	return result;
-}
-
-function launchesOf(stdout) {
-	return [...stdout.matchAll(/^Launch: (\S+) (\S+)/gm)].map(([, role, file]) => ({
-		role,
-		file,
-		name: file.replace(/^.*launch_(.*)\.md$/, '$1'),
-	}));
-}
-
-const rolesOf = (stdout) => launchesOf(stdout).map((launch) => launch.role);
-
-function launchOf(result, role) {
-	const launch = launchesOf(result.stdout).find((entry) => entry.role === role);
-	assert.ok(launch, `no Launch line for ${role}: ${result.all}`);
-	return launch;
-}
-
-function reportOf(run, launch) {
-	const path = read(run.root, launch.file).match(/^Report: (\S+)/m)?.[1];
-	assert.ok(path, `${launch.file} names no report`);
-	return path;
-}
-
-function declare(run, launch, word) {
-	const report = reportOf(run, launch);
-	const record = read(run.root, launch.file).match(/^Reply: .* reply \S+ <word> --record (\S+)$/m)?.[1];
-	assert.ok(record, `${launch.file} has no Reply: line`);
-	const result = runState(['reply', report, word, '--record', record], { cwd: run.root, now: NOW });
-	assert.equal(result.code, 0, result.stderr);
-}
-
-function writeReport(run, launch, text) {
-	const report = reportOf(run, launch);
-	const launched = statSync(join(run.root, launch.file)).mtimeMs;
-	do write(run.root, report, text);
-	while (statSync(join(run.root, report)).mtimeMs <= launched);
-}
-
-function submit(run, launch, text) {
-	writeReport(run, launch, text);
-	const word = text.match(/^Status: (\S+)$/m)?.[1];
-	if (word) declare(run, launch, word);
-}
-
 const failedLines = (run) => metricsOf(run).filter((line) => line.startsWith('failed '));
-
-const metricsOf = (run) => read(run.root, '.agent-runs/metrics_none.md').split('\n').filter(Boolean);
-
-function appendMetrics(run, ...lines) {
-	const file = join(run.root, '.agent-runs', 'metrics_none.md');
-	writeFileSync(file, `${readFileSync(file, 'utf8').replace(/\n*$/, '')}\n${lines.join('\n')}\n`);
-}
-
-function cycleReport({ status = 'done', created = [PRODUCTION], disputed = 'None', issues = 'None' } = {}) {
-	return [
-		`Status: ${status}`,
-		'',
-		'## Report: none cycle EVAL-1',
-		'',
-		'### Files',
-		`- Created: ${created.join(', ')}`,
-		'- Modified: None',
-		'',
-		'### Disputed tests',
-		disputed,
-		'',
-		'### Issues',
-		issues,
-		'',
-	].join('\n');
-}
-
-function commitRed(run, files = [RED_FILE]) {
-	for (const file of files) write(run.root, file, 'export const red = 1;\n');
-	git(run.root, 'add', '--', ...files);
-	git(run.root, 'commit', '--quiet', '-m', 'test(orders): order total — red (EVAL-1)', '-m', 'Agent-Environment: backend');
-	appendMetrics(run, `batch red ${git(run.root, 'rev-parse', 'HEAD')}`);
-	write(run.root, LOCK, `${files.join('\n')}\n`);
-}
 
 function overlappingWeb(binding) {
 	binding.environments.find((environment) => environment.id === 'web').paths.push('apps/api/src/orders/');
@@ -268,45 +71,6 @@ function resume(run) {
 	const identity = metricsOf(run).filter((line) => /^(issue|size|environments|context|harnessVersion) /.test(line));
 	const result = runState(['init', '--resume', ...identity.map((line) => line.replace(' ', '='))], { cwd: run.root, now: NOW });
 	assert.equal(result.code, 0, result.stderr);
-}
-
-function startCycle(options) {
-	const run = createRun(options);
-	const launch = launchOf(okNext(run), 'developer');
-	return { run, launch };
-}
-
-function cycleDone({ arrange = () => {}, created = [], ...options } = {}) {
-	const { run, launch } = startCycle(options);
-	commitRed(run);
-	write(run.root, PRODUCTION, 'export const total = 1;\n');
-	arrange(run);
-	submit(run, launch, cycleReport({ created: [PRODUCTION, ...created] }));
-	return { run, result: okNext(run) };
-}
-
-function worktreeTree(run) {
-	const directory = createTempDir('af-index');
-	const index = join(directory, 'index');
-	const source = resolve(run.root, git(run.root, 'rev-parse', '--git-path', 'index'));
-	const seconds = Number(statSync(source, { bigint: true }).mtimeMs / 1000n);
-	copyFileSync(source, index);
-	utimesSync(index, seconds, seconds);
-	const env = { ...process.env, GIT_INDEX_FILE: index };
-	const withIndex = (...args) => spawnSync('git', args, { cwd: run.root, env, encoding: 'utf8' }).stdout.trim();
-	withIndex('add', '-A');
-	withIndex('rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.agent-runs');
-	return withIndex('write-tree');
-}
-
-function verifyReport(run, launch, outcome) {
-	const tests = outcome === 'PASS' ? '' : '\n```text\nFAIL apps/api/src/orders/total.test.ts > should total\n```\n';
-	submit(
-		run,
-		launch,
-		`Status: done\n\n## Verify-Runner Report: none run 1\n\n### Commands\n| Command | Result | Output tail |\n|---|---|---|\n| \`pnpm test\` | ${outcome} | see below |\n${tests}`,
-	);
-	appendMetrics(run, `verify gate ${outcome} ${worktreeTree(run)} pnpm test`);
 }
 
 function verified(outcome, options) {
@@ -330,10 +94,6 @@ function finding(severity, overrides = {}) {
 		reopens: null,
 		...overrides,
 	};
-}
-
-function reviewReport(findings = []) {
-	return `Status: done\n\n## Review\n\n\`\`\`json findings\n${JSON.stringify(findings)}\n\`\`\`\n`;
 }
 
 function reviewed(findings, options) {
@@ -1555,12 +1315,6 @@ describe('red', () => {
 
 const webEntry = () => backendEntry({ env: 'web' });
 const stagedIn = (run) => git(run.root, 'diff', '--cached', '--name-only');
-const fixReport = (issues = 'None') => cycleReport({ created: ['None'], issues }).replace('- Modified: None', `- Modified: ${PRODUCTION}`);
-
-function launchText(run, result, role = 'developer') {
-	return read(run.root, launchOf(result, role).file);
-}
-
 function finishCycle(run, launch, overrides = {}) {
 	commitRed(run);
 	write(run.root, PRODUCTION, 'export const total = 1;\n');
@@ -1895,24 +1649,6 @@ describe('owed items of a developer report', () => {
 		assert.match(launchText(run, result), /Needs UI evidence: order-total — empty/);
 	});
 });
-
-const onlyUnitKinds = (binding) => {
-	for (const entry of binding.environments) entry.tests = [entry.tests].flat().filter((kind) => kind?.id === 'unit');
-};
-
-const integration = (binding) => {
-	onlyUnitKinds(binding);
-	binding.environments
-		.find((entry) => entry.id === 'backend')
-		.tests.push({
-			id: 'integration',
-			files: ['apps/api/integration/**/*.test.ts'],
-			skill: 'api-handlers',
-			run_file: 'pnpm vitest run <file>',
-			captures: false,
-			in_session: false,
-		});
-};
 
 describe('a final run of a fix round', () => {
 	const PASSING = 'apps/api/integration/list.test.ts';
@@ -2290,13 +2026,6 @@ describe('next: what a later step reads', () => {
 	});
 });
 
-const SUMMARY_FILE = '.agent-runs/summary_none.md';
-const DELIVER_ANSWER = '.agent-runs/answer_deliver.md';
-
-const writeSummary = (run) => write(run.root, SUMMARY_FILE, '## Summary\n**What:** order total\n');
-
-const launchNamesOf = (result) => launchesOf(result.stdout).map((launch) => launch.name);
-
 const launchesRecorded = (run, pattern) => metricsOf(run).filter((line) => pattern.test(line));
 
 function delivering({ run }) {
@@ -2308,16 +2037,6 @@ function delivered(word = 'done', options) {
 	const { run, launch } = delivering(reviewed([], options));
 	submit(run, launch, `Status: ${word}\n\n## Delivery\n`);
 	return { run, result: okNext(run) };
-}
-
-const answerOfTurn = (turn) => (turn === 1 ? DELIVER_ANSWER : `.agent-runs/answer_deliver-r${turn}.md`);
-
-function requestChange(run, file = PRODUCTION, turn = 1) {
-	write(run.root, answerOfTurn(turn), '- apply the tax\n');
-	const launch = launchOf(okNext(run), 'developer');
-	write(run.root, file, `export const total = ${turn + 1};\n`);
-	submit(run, launch, fixReport());
-	return { launch, verification: okNext(run) };
 }
 
 function assertRoundToTheEnd(run, turn = 1) {
@@ -2346,7 +2065,6 @@ function assertRoundToTheEnd(run, turn = 1) {
 	assert.equal(launchesRecorded(run, /^launch verify_run/).length, turn + 1);
 }
 
-const RESULT_FILE = '.agent-runs/result_none.md';
 const FIX_LIST = '.agent-runs/fixlist_r1.md';
 
 function deliveredStopped(word = 'done') {
@@ -3959,273 +3677,5 @@ describe('next: protected tests', () => {
 		okNext(run);
 
 		assert.equal(existsSync(join(run.root, PROTECTED_LOCK)), false);
-	});
-});
-
-describe('next: the captures of a delivery', () => {
-	const CAPTURE_TEST = 'apps/api/evidence/total.test.ts';
-	const IGNORED = 'apps/api/ui-evidence/EVAL-1/01-total.png';
-	const OTHER_ISSUE = 'apps/api/ui-evidence/EVAL-2/01-total.png';
-	const TRACKED = 'apps/api/ui-evidence/EVAL-1/00-kept.png';
-	const UNIGNORED = 'shots/ui-evidence/EVAL-1/02-loose.png';
-
-	const evidenceKind = (binding) => {
-		binding.environments
-			.find((entry) => entry.id === 'backend')
-			.tests.push({
-				id: 'evidence',
-				files: ['apps/api/evidence/**/*.test.ts'],
-				skill: 'api-handlers',
-				run_file: 'pnpm playwright test <file>',
-				captures: true,
-				in_session: true,
-			});
-	};
-	const captures = (binding) => {
-		onlyUnitKinds(binding);
-		evidenceKind(binding);
-	};
-	const capturesAndSessionless = (binding) => {
-		integration(binding);
-		evidenceKind(binding);
-	};
-	const unpublished = (binding) => {
-		captures(binding);
-		binding.ci.ui_evidence.branch = 'none';
-	};
-
-	const present = (run, file) => existsSync(join(run.root, file));
-
-	function takeCaptures(run) {
-		for (const file of [IGNORED, OTHER_ISSUE]) write(run.root, file, 'png');
-	}
-
-	function approved(binding = captures, flags) {
-		const { run, result } = cycleDone({
-			binding,
-			baseFiles: { 'apps/api/.gitignore': 'ui-evidence/\n' },
-			created: [CAPTURE_TEST],
-			arrange: (started) => {
-				write(started.root, CAPTURE_TEST, 'export const evidence = 1;\n');
-				write(started.root, TRACKED, 'png');
-				git(started.root, 'add', '--force', '--', TRACKED);
-				git(started.root, 'commit', '--quiet', '-m', 'keep a capture');
-				write(started.root, UNIGNORED, 'png');
-			},
-		});
-		verifyReport(run, launchOf(result, 'verify-runner'), 'PASS');
-		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
-		okNext(run);
-		writeSummary(run);
-		takeCaptures(run);
-		run.flags = flags;
-		return { run };
-	}
-
-	function deliveredCaptures(binding) {
-		const { run } = approved(binding);
-		return { run, result: okNext(run) };
-	}
-
-	const listedFiles = (run, result) =>
-		launchText(run, result, 'verify-runner')
-			.split('\nFiles:\n')[1]
-			.split('\n')
-			.filter((line) => line.startsWith('- '));
-
-	const finalRunOfResult = (run) => read(run.root, RESULT_FILE).match(/^Final run: (.+)$/m)?.[1];
-
-	function finishDelivery(run, result) {
-		for (const launch of launchesOf(result.stdout))
-			submit(run, launch, launch.role === 'deliverer' ? 'Status: done\n\n## Delivery\n' : 'Status: done\n');
-		okNext(run);
-	}
-
-	function changedAfterDelivery(run, turn) {
-		const { verification } = requestChange(run, PRODUCTION, turn);
-		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
-		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
-		okNext(run);
-		writeSummary(run);
-		takeCaptures(run);
-		return okNext(run);
-	}
-
-	function relaunchedAfterFix(binding) {
-		const { run, result } = deliveredCaptures(binding);
-		finishDelivery(run, result);
-		return { run, first: result, second: changedAfterDelivery(run, 1) };
-	}
-
-	test('should list the files of a capture kind in the final run, asking for no impacted list, when every kind runs in session', () => {
-		const { run, result } = deliveredCaptures();
-
-		assert.deepEqual(rolesOf(result.stdout), ['deliverer', 'verify-runner']);
-		assert.deepEqual(listedFiles(run, result), [`- ${CAPTURE_TEST}`]);
-		assert.match(finalRunOfResult(run), /^running — /);
-		assert.equal(present(run, '.agent-runs/answer_final.md'), false);
-	});
-
-	test('should add the capture files to the impacted files when a kind does not run in session', () => {
-		const { run } = approved(capturesAndSessionless);
-		const asked = okNext(run);
-		write(run.root, '.agent-runs/answer_final.md', 'None\n');
-
-		const result = okNext(run);
-
-		assert.match(asked.stdout, /answer_final\.md/);
-		assert.deepEqual(listedFiles(run, result), [`- ${CAPTURE_TEST}`]);
-	});
-
-	test('should launch no final run and delete no capture when the evidence branch is none', () => {
-		const { run, result } = deliveredCaptures(unpublished);
-
-		assert.deepEqual(rolesOf(result.stdout), ['deliverer']);
-		assert.equal(present(run, IGNORED), true);
-	});
-
-	test('should launch no capture run and delete no capture when the run has no pull request', () => {
-		const { run } = approved(captures, ['--no-pr']);
-
-		const result = okNext(run);
-
-		assert.deepEqual(rolesOf(result.stdout), []);
-		assert.equal(present(run, IGNORED), true);
-	});
-
-	test('should delete only the ignored captures of the issue folders when the capture run is first launched', () => {
-		const { run } = deliveredCaptures();
-
-		assert.deepEqual(
-			[IGNORED, OTHER_ISSUE, TRACKED, UNIGNORED].map((file) => present(run, file)),
-			[false, true, true, true],
-		);
-	});
-
-	test('should keep the captures the run takes when the engine replays the walk', () => {
-		const { run } = deliveredCaptures();
-		const deletedFirst = !present(run, IGNORED);
-		takeCaptures(run);
-
-		okNext(run);
-
-		assert.equal(deletedFirst, true);
-		assert.equal(present(run, IGNORED), true);
-	});
-
-	test('should launch the capture files again with a report of their own when the relaunch follows a fix', () => {
-		const { run, first, second } = relaunchedAfterFix();
-
-		assert.deepEqual(rolesOf(second.stdout), ['deliverer', 'verify-runner']);
-		const report = reportOf(run, launchOf(second, 'verify-runner'));
-		assert.notEqual(report, reportOf(run, launchOf(first, 'verify-runner')));
-		assert.deepEqual(listedFiles(run, second), [`- ${CAPTURE_TEST}`]);
-		assert.equal(finalRunOfResult(run), `running — ${report}`);
-		assert.equal(present(run, IGNORED), false);
-	});
-
-	test('should give the capture run of a second fix another report when it follows the second delivery', () => {
-		const { run, first, second } = relaunchedAfterFix();
-		const reports = [first, second].map((result) => reportOf(run, launchOf(result, 'verify-runner')));
-		finishDelivery(run, second);
-
-		const third = changedAfterDelivery(run, 2);
-
-		assert.deepEqual(rolesOf(third.stdout), ['deliverer', 'verify-runner']);
-		assert.equal(reports.includes(reportOf(run, launchOf(third, 'verify-runner'))), false);
-		assert.equal(present(run, IGNORED), false);
-	});
-
-	const FIRST_REPORT = '.agent-runs/verify_none_final1.md';
-
-	const IMPACTED = 'apps/api/integration/total.test.ts';
-
-	function firstDelivery() {
-		const { run } = approved(capturesAndSessionless);
-		okNext(run);
-		write(run.root, '.agent-runs/answer_final.md', `${IMPACTED}\n`);
-		return { run, result: okNext(run) };
-	}
-
-	function handBack(run, result, kind) {
-		const items = `- ${kind} — the run failed — CI loop`;
-		for (const launch of launchesOf(result.stdout))
-			submit(run, launch, launch.role === 'deliverer' ? `Status: blocked\n\n## Delivery\n\n### Handback\n${items}\n` : 'Status: done\n');
-		okNext(run);
-	}
-
-	function finalRunAfterFix(run, turn) {
-		const result = changedAfterDelivery(run, turn);
-		return { result, line: finalRunOfResult(run), report: reportOf(run, launchOf(result, 'verify-runner')) };
-	}
-
-	function handedBackAfterDelivery(...kinds) {
-		let { run, result } = firstDelivery();
-		return kinds.map((kind, index) => {
-			handBack(run, result, kind);
-			const fixed = finalRunAfterFix(run, index + 1);
-			result = fixed.result;
-			return fixed;
-		});
-	}
-
-	test('should keep the first final report named beside the capture report when the deliverer stops before resolving it', () => {
-		const [second, third] = handedBackAfterDelivery('ci', 'ci');
-
-		assert.equal(second.line, `running — ${FIRST_REPORT}, ${second.report}`);
-		assert.equal(third.line, `running — ${FIRST_REPORT}, ${third.report}`);
-	});
-
-	test('should name only the capture report when the deliverer handed the first one back as final-run', () => {
-		const [second, third] = handedBackAfterDelivery('final-run', 'ci');
-
-		assert.equal(second.line, `running — ${second.report}`);
-		assert.equal(third.line, `running — ${third.report}`);
-	});
-
-	test('should name only the capture report when an earlier turn than the previous one handed the first one back', () => {
-		const { run, result } = firstDelivery();
-		handBack(run, result, 'final-run');
-		write(run.root, DELIVER_ANSWER, 'Relaunch\n');
-		handBack(run, okNext(run), 'ci');
-
-		const third = finalRunAfterFix(run, 2);
-
-		assert.equal(third.line, `running — ${third.report}`);
-	});
-
-	for (const item of ['kind: final-run', '**final-run**'])
-		test(`should name only the capture report when the handback item reads ${item}`, () => {
-			const [second] = handedBackAfterDelivery(item);
-
-			assert.equal(second.line, `running — ${second.report}`);
-		});
-
-	for (const item of ['ci — see job - final-run', 'final-runner'])
-		test(`should keep the first final report named when the handback item reads ${item}`, () => {
-			const [second] = handedBackAfterDelivery(item);
-
-			assert.equal(second.line, `running — ${FIRST_REPORT}, ${second.report}`);
-		});
-
-	test('should launch no capture run when the answer is Relaunch with no change', () => {
-		const { run, result } = deliveredCaptures();
-		const report = reportOf(run, launchOf(result, 'verify-runner'));
-		finishDelivery(run, result);
-		write(run.root, DELIVER_ANSWER, 'Relaunch\n');
-		takeCaptures(run);
-
-		const relaunch = okNext(run);
-
-		assert.deepEqual(launchNamesOf(relaunch), ['deliver-r2']);
-		assert.equal(finalRunOfResult(run), `running — ${report}`);
-		assert.equal(present(run, IGNORED), true);
-	});
-
-	test('should launch only the deliverer after a fix when the evidence branch is none', () => {
-		const { run, second } = relaunchedAfterFix(unpublished);
-
-		assert.deepEqual(launchNamesOf(second), ['deliver-r2']);
-		assert.equal(present(run, IGNORED), true);
 	});
 });
