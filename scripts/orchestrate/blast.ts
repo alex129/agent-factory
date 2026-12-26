@@ -1,7 +1,7 @@
 import { halt } from './blocks.ts';
 import { environmentOfFile, outsideRuns, unique } from './environments.ts';
 import { append, gitOut, has, read, runFiles, tool, write } from './io.ts';
-import { BLAST_TESTS, envOfTest, inReview } from './listed-tests.ts';
+import { BLAST_TESTS, envOfTest, inReview, isKindFile } from './listed-tests.ts';
 import { answerFile } from './paths.ts';
 import { blockStart, changedSince } from './repository.ts';
 import { accept, accepted } from './run-record.ts';
@@ -59,7 +59,7 @@ function removesCode(run: Run, base: string, changed: string[]): boolean {
 }
 
 function isOutsideUse(run: Run, file: string): boolean {
-	return has(run, file) && environmentOfFile(run, file) !== undefined && envOfTest(run, file) === undefined;
+	return has(run, file) && environmentOfFile(run, file) !== undefined && envOfTest(run, file) === undefined && !isKindFile(run, file);
 }
 
 function needsAnswer(run: Run, base: string, changedFiles: string[], consumers: Consumers[]): boolean {

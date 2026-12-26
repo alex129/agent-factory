@@ -7369,7 +7369,7 @@ var require_dist = __commonJS({
 // scripts/probe-tests.ts
 import { spawnSync as spawnSync2 } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
-import { join, posix as posix3 } from "node:path";
+import { join, posix as posix4 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // hooks/lib/project-root.ts
@@ -7392,7 +7392,7 @@ function repositoryRoot(cwd) {
 }
 
 // scripts/orchestrate/environments.ts
-import { posix } from "node:path";
+import { posix as posix2 } from "node:path";
 
 // scripts/binding-text-reader.ts
 var PROJECT_BINDING_FILE = "harness/project.yaml";
@@ -7517,9 +7517,13 @@ function retiredKeyHint(key) {
 }
 
 // scripts/project-binding/test-declarations.ts
+import { posix } from "node:path";
 var UNIT_TEST_ID = "unit";
 function unitTestOf(environment) {
   return environment.tests.find((test) => test.id === UNIT_TEST_ID);
+}
+function underKindGlobs(environment, file) {
+  return environment.tests.some((test) => test.id !== UNIT_TEST_ID && test.files.some((glob) => posix.matchesGlob(file, glob)));
 }
 
 // scripts/project-binding/schema-types.ts
@@ -7944,7 +7948,7 @@ function environmentsOf(binding) {
   const harness = binding.harness === void 0 ? [] : [{ id: HARNESS_ENVIRONMENT_ID, paths: HARNESS_ENVIRONMENT_PATHS }];
   return [...binding.environments, ...harness];
 }
-var isRoot = (path2) => [".", "./"].includes(posix.normalize(path2));
+var isRoot = (path2) => [".", "./"].includes(posix2.normalize(path2));
 var isUnder = (path2, file) => file === path2 || file.startsWith(path2.endsWith("/") ? path2 : `${path2}/`);
 var isInRepository = (file) => !file.startsWith("/") && !file.startsWith("../");
 var inPaths = (entry, file) => entry.paths.some((path2) => isRoot(path2) ? isInRepository(file) : isUnder(path2, file));
@@ -7956,7 +7960,7 @@ function environmentOfFile(run, file) {
 }
 
 // scripts/probe-tests/command.ts
-import { posix as posix2 } from "node:path";
+import { posix as posix3 } from "node:path";
 
 // hooks/lib/shell-words.ts
 var HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)/g;
@@ -8176,9 +8180,8 @@ var OPTIONAL_GROUP = /\s*\[[^\]]*\]/g;
 var TEST_NAME = /\.(test|spec)\./;
 function testFileOf(environment, files, ownerOf) {
   const globs = unitTestOf(environment)?.files ?? [];
-  const otherGlobs = environment.tests.filter((test) => test !== unitTestOf(environment)).flatMap((test) => test.files);
-  const under = (file, list) => list.some((glob) => posix2.matchesGlob(file, glob));
-  const matching = files.filter((file) => under(file, globs) && !under(file, otherGlobs)).sort();
+  const isUnit = (file) => globs.some((glob) => posix3.matchesGlob(file, glob)) && !underKindGlobs(environment, file);
+  const matching = files.filter(isUnit).sort();
   const owned = matching.filter((file) => ownerOf(file) === environment.id);
   const candidates = owned.length > 0 ? owned : matching.filter((file) => ownerOf(file) === void 0);
   return candidates.find((file) => TEST_NAME.test(file)) ?? candidates[0];
@@ -8223,7 +8226,7 @@ var brokenCopyOf = (file) => {
   const marked = file.replace(/\.(test|spec)\./, ".probe-broken.$1.");
   return marked === file ? file.replace(/(\.[^./]*)?$/, ".probe-broken$1") : marked;
 };
-var folderOf = (path2) => posix3.normalize(path2).replace(/\/$/, "");
+var folderOf = (path2) => posix4.normalize(path2).replace(/\/$/, "");
 function formsOf(environment, file) {
   const declared = unitTestOf(environment)?.dir ?? ".";
   const forms = [declared, ".", ...environment.paths].map(folderOf);

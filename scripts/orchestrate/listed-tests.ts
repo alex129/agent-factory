@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { environmentsWithHarness } from '../build/harness-environment.ts';
-import { type ProjectBinding, unitTestOf } from '../project-binding.ts';
+import { type ProjectBinding, underKindGlobs, unitTestOf } from '../project-binding.ts';
 import { RUNS } from '../run-state/record.ts';
 import { Refusal } from '../run-state/refusal.ts';
 import { environmentOfFile, unique } from './environments.ts';
@@ -25,7 +25,10 @@ export const testedUnits = (run: Run) =>
 		return unit ? [{ id: environment.id, checks: environment.checks, unit }] : [];
 	});
 
+export const isKindFile = (run: Run, file: string) => testedEnvironments(run).some((environment) => underKindGlobs(environment, file));
+
 export function envOfTest(run: Run, file: string): string | undefined {
+	if (isKindFile(run, file)) return undefined;
 	const matching = testedEnvironments(run)
 		.filter((environment) => unitTestOf(environment)?.files.some((glob) => posix.matchesGlob(file, glob)))
 		.map((environment) => environment.id);
@@ -50,7 +53,7 @@ function refuse(cause: string): never {
 
 function checkListed(run: Run, file: string) {
 	if (!has(run, file)) refuse(`${file} does not exist`);
-	if (envOfTest(run, file) === undefined) refuse(`${file} matches no unit test glob of any environment`);
+	if (envOfTest(run, file) === undefined) refuse(`${file} is a file of a test kind or matches no unit test glob of any environment`);
 }
 
 function answeredTests(run: Run): string[] {

@@ -3287,6 +3287,46 @@ describe('next: the affected tests of the blast radius', () => {
 		assert.match(read(run.root, '.agent-runs/blast_tests.md'), /apps\/api\/src\/orders\/invoice\.test\.ts/);
 	});
 
+	const kindFiles = [
+		['that the unit globs also match', 'apps/mobile/src/total.evidence.test.ts'],
+		['that only the globs of the kind match', 'apps/mobile/src/total.e2e.ts'],
+	];
+	const withMobileKind = (binding) =>
+		binding.environments
+			.find((environment) => environment.id === 'mobile')
+			.tests.push({
+				id: 'ui-evidence',
+				files: ['apps/mobile/src/**/*.evidence.test.ts', 'apps/mobile/src/**/*.e2e.ts'],
+				skill: 'ui-evidence',
+				run_file: 'pnpm --filter mobile exec playwright test <file>…',
+				captures: false,
+				in_session: false,
+			});
+
+	for (const [name, file] of kindFiles) {
+		test(`should neither list nor halt for a consumer of a test kind ${name}`, () => {
+			const { run, result } = cycleDone({ manualBlast: true, binding: withMobileKind, baseFiles: { [file]: CONSUMER_TEST } });
+
+			assert.equal(read(run.root, '.agent-runs/blast_tests.md'), '');
+			assert.deepEqual(launchNamesOf(result), ['verify_run1_backend']);
+		});
+
+		test(`should refuse a file of a test kind ${name} in the Tests section of the blast answer`, () => {
+			const { run } = cycleDone({
+				manualBlast: true,
+				binding: withMobileKind,
+				baseFiles: { ...OUTSIDE_CONSUMER, [file]: CONSUMER_TEST },
+			});
+			answerTests(run, file);
+
+			const result = next(run);
+
+			assert.equal(result.code, 1, result.stdout);
+			assert.ok(result.stderr.includes(file), result.stderr);
+			assert.deepEqual(launchesRecorded(run, /^launch verify_run/), []);
+		});
+	}
+
 	test('should leave out and not refuse a consumer test of the engine list that does not exist', () => {
 		const { run } = cycleDone({ manualBlast: true, baseFiles: OUTSIDE_CONSUMER });
 		write(run.root, ANSWER_BLAST, NO_AFFECTED_TEST);
@@ -3800,6 +3840,31 @@ describe('next: protected tests', () => {
 			assert.deepEqual(launchesRecorded(run, /^launch /), []);
 		});
 	}
+
+	test('should refuse the plan and launch nothing when protectedTests names a file of a test kind', () => {
+		const kindFile = 'apps/api/src/orders/rule.evidence.test.ts';
+		const run = protectedRun({
+			plan: planOf({ envs: [protectedEntry([kindFile])] }),
+			baseFiles: { [kindFile]: 'export const rule = 1;\n' },
+			binding: (binding) =>
+				binding.environments
+					.find((environment) => environment.id === 'backend')
+					.tests.push({
+						id: 'ui-evidence',
+						files: ['apps/api/src/**/*.evidence.test.ts'],
+						skill: 'ui-evidence',
+						run_file: 'pnpm exec playwright test <file>…',
+						captures: false,
+						in_session: false,
+					}),
+		});
+
+		const result = next(run);
+
+		assert.equal(result.code, 1, result.stdout);
+		assert.match(result.stderr, /rule\.evidence\.test\.ts is a file of a test kind/);
+		assert.deepEqual(launchesRecorded(run, /^launch /), []);
+	});
 
 	test('should lock the protected files from the first developer launch and across a replay', () => {
 		const run = protectedRun();

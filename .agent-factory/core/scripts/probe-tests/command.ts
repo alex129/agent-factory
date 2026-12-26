@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { joinArgv, matchTemplate, singleSimpleCommand } from '../../hooks/lib/command-template.ts';
-import { type ProjectEnvironment, unitTestOf } from '../project-binding.ts';
+import { type ProjectEnvironment, underKindGlobs, unitTestOf } from '../project-binding.ts';
 
 const FILE_PLACEHOLDERS = /<file> <file> …|<file>…|<file>/g;
 const OPTIONAL_GROUP = /\s*\[[^\]]*\]/g;
@@ -10,9 +10,8 @@ export type Probe = { environment: ProjectEnvironment; file: string };
 
 export function testFileOf(environment: ProjectEnvironment, files: string[], ownerOf: (file: string) => string | undefined): string | undefined {
 	const globs = unitTestOf(environment)?.files ?? [];
-	const otherGlobs = environment.tests.filter((test) => test !== unitTestOf(environment)).flatMap((test) => test.files);
-	const under = (file: string, list: string[]) => list.some((glob) => posix.matchesGlob(file, glob));
-	const matching = files.filter((file) => under(file, globs) && !under(file, otherGlobs)).sort();
+	const isUnit = (file: string) => globs.some((glob) => posix.matchesGlob(file, glob)) && !underKindGlobs(environment, file);
+	const matching = files.filter(isUnit).sort();
 	const owned = matching.filter((file) => ownerOf(file) === environment.id);
 	const candidates = owned.length > 0 ? owned : matching.filter((file) => ownerOf(file) === undefined);
 	return candidates.find((file) => TEST_NAME.test(file)) ?? candidates[0];

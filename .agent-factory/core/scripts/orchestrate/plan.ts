@@ -45,7 +45,7 @@ function checkProtectedTests(run: Run, entry: Entry, { protectedTests = [] }: En
 	if (!Array.isArray(protectedTests)) refuse(`${where} is not a list of files`);
 	for (const file of protectedTests) {
 		if (!isRepositoryFile(run, file)) refuse(`${where}: ${file} is not an existing repo-relative file`);
-		if (envOfTest(run, file) === undefined) refuse(`${where}: ${file} matches no unit test glob of any environment`);
+		if (envOfTest(run, file) === undefined) refuse(`${where}: ${file} is a file of a test kind or matches no unit test glob of any environment`);
 	}
 }
 

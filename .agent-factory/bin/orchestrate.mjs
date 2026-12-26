@@ -7483,7 +7483,7 @@ import { existsSync as existsSync3, readFileSync as readFileSync2 } from "node:f
 import { resolve as resolve3 } from "node:path";
 
 // scripts/orchestrate/environments.ts
-import { posix } from "node:path";
+import { posix as posix2 } from "node:path";
 
 // scripts/binding-text-reader.ts
 var PROJECT_BINDING_FILE = "harness/project.yaml";
@@ -7608,9 +7608,13 @@ function retiredKeyHint(key) {
 }
 
 // scripts/project-binding/test-declarations.ts
+import { posix } from "node:path";
 var UNIT_TEST_ID = "unit";
 function unitTestOf(environment2) {
   return environment2.tests.find((test) => test.id === UNIT_TEST_ID);
+}
+function underKindGlobs(environment2, file) {
+  return environment2.tests.some((test) => test.id !== UNIT_TEST_ID && test.files.some((glob) => posix.matchesGlob(file, glob)));
 }
 function gateCommands(environment2) {
   const run = unitTestOf(environment2)?.run;
@@ -8046,7 +8050,7 @@ function environmentsOf(binding) {
   return [...binding.environments, ...harness];
 }
 var environment = (run, id) => environmentsOf(run.binding).find((entry2) => entry2.id === id);
-var isRoot = (path2) => [".", "./"].includes(posix.normalize(path2));
+var isRoot = (path2) => [".", "./"].includes(posix2.normalize(path2));
 var isUnder = (path2, file) => file === path2 || file.startsWith(path2.endsWith("/") ? path2 : `${path2}/`);
 var isInRepository = (file) => !file.startsWith("/") && !file.startsWith("../");
 var inPaths = (entry2, file) => entry2.paths.some((path2) => isRoot(path2) ? isInRepository(file) : isUnder(path2, file));
@@ -8197,10 +8201,10 @@ function halt(run, step) {
 }
 
 // scripts/orchestrate/delivery.ts
-import { posix as posix7 } from "node:path";
+import { posix as posix8 } from "node:path";
 
 // scripts/orchestrate/final-run.ts
-import { posix as posix6 } from "node:path";
+import { posix as posix7 } from "node:path";
 
 // scripts/orchestrate/commits.ts
 import { mkdirSync as mkdirSync7, rmSync as rmSync5 } from "node:fs";
@@ -8743,17 +8747,17 @@ var matchesCommandTemplate = (command, templates) => templates.some((template2) 
 
 // hooks/lib/unit-dir.ts
 import { existsSync as existsSync7 } from "node:fs";
-import { join as join8, posix as posix2 } from "node:path";
-var matchesAny = (path2, globs) => globs.some((glob) => posix2.matchesGlob(path2, glob));
+import { join as join8, posix as posix3 } from "node:path";
+var matchesAny = (path2, globs) => globs.some((glob) => posix3.matchesGlob(path2, glob));
 var hasUnit = (environment2) => environment2.unit !== void 0;
 function pathUnderDir(root, dir, file) {
   if (existsSync7(join8(root, dir, file))) return file;
-  const prefix = `${posix2.join(dir, "/")}`;
+  const prefix = `${posix3.join(dir, "/")}`;
   return file.startsWith(prefix) && existsSync7(join8(root, file)) ? file.slice(prefix.length) : void 0;
 }
 function isUnitTestUnderDir(root, { dir = "", files }, file) {
   const kept = pathUnderDir(root, dir, file);
-  return kept !== void 0 && matchesAny(posix2.join(dir, kept), files);
+  return kept !== void 0 && matchesAny(posix3.join(dir, kept), files);
 }
 var runFilesOf = ({ run_file }, argv) => matchTemplate(run_file, argv)?.files ?? [];
 function candidatesOf(binding, argv) {
@@ -9332,10 +9336,10 @@ function acceptDeveloper(run, result, acceptance) {
 }
 
 // scripts/orchestrate/plan.ts
-import { posix as posix4 } from "node:path";
+import { posix as posix5 } from "node:path";
 
 // scripts/orchestrate/listed-tests.ts
-import { posix as posix3 } from "node:path";
+import { posix as posix4 } from "node:path";
 
 // scripts/build/harness-environment.ts
 var HARNESS_ENVIRONMENT = {
@@ -9381,8 +9385,10 @@ var testedUnits = (run) => testedEnvironments(run).flatMap((environment2) => {
   const unit = unitTestOf(environment2);
   return unit ? [{ id: environment2.id, checks: environment2.checks, unit }] : [];
 });
+var isKindFile = (run, file) => testedEnvironments(run).some((environment2) => underKindGlobs(environment2, file));
 function envOfTest(run, file) {
-  const matching = testedEnvironments(run).filter((environment2) => unitTestOf(environment2)?.files.some((glob) => posix3.matchesGlob(file, glob))).map((environment2) => environment2.id);
+  if (isKindFile(run, file)) return void 0;
+  const matching = testedEnvironments(run).filter((environment2) => unitTestOf(environment2)?.files.some((glob) => posix4.matchesGlob(file, glob))).map((environment2) => environment2.id);
   const own = environmentOfFile(run, file);
   return own !== void 0 && matching.includes(own) ? own : matching[0];
 }
@@ -9394,7 +9400,7 @@ function refuse(cause) {
 }
 function checkListed(run, file) {
   if (!has(run, file)) refuse(`${file} does not exist`);
-  if (envOfTest(run, file) === void 0) refuse(`${file} matches no unit test glob of any environment`);
+  if (envOfTest(run, file) === void 0) refuse(`${file} is a file of a test kind or matches no unit test glob of any environment`);
 }
 function answeredTests(run) {
   const answer = answerFile("blast");
@@ -9403,7 +9409,7 @@ function answeredTests(run) {
   const items = itemsOf(section ?? "");
   if (items.length === 0) return inReview(run) ? [] : refuse('it has no ## Tests section naming the affected test files or "None \u2014 <reason>"');
   if (/^None\b/.test(items[0])) return /^None\s*[—–:-]+\s*\S/.test(items[0]) ? [] : refuse('None needs a reason: "None \u2014 <reason>"');
-  const files = items.map((file) => posix3.normalize(file));
+  const files = items.map((file) => posix4.normalize(file));
   for (const file of files) checkListed(run, file);
   return files;
 }
@@ -9435,13 +9441,13 @@ function checkEnvPlan(entry2, env, known) {
     if (!RISKS.includes(batch.risk)) refuse2(`risk "${batch.risk}" of entry ${entry2.id} is not one of ${RISKS.join("|")}`);
   }
 }
-var isRepositoryFile = (run, file) => typeof file === "string" && !posix4.isAbsolute(file) && !file.startsWith("../") && posix4.normalize(file) === file && has(run, file);
+var isRepositoryFile = (run, file) => typeof file === "string" && !posix5.isAbsolute(file) && !file.startsWith("../") && posix5.normalize(file) === file && has(run, file);
 function checkProtectedTests(run, entry2, { protectedTests = [] }) {
   const where = `protectedTests of entry ${entry2.id}`;
   if (!Array.isArray(protectedTests)) refuse2(`${where} is not a list of files`);
   for (const file of protectedTests) {
     if (!isRepositoryFile(run, file)) refuse2(`${where}: ${file} is not an existing repo-relative file`);
-    if (envOfTest(run, file) === void 0) refuse2(`${where}: ${file} matches no unit test glob of any environment`);
+    if (envOfTest(run, file) === void 0) refuse2(`${where}: ${file} is a file of a test kind or matches no unit test glob of any environment`);
   }
 }
 function checkEntry(entry2, known) {
@@ -9503,7 +9509,7 @@ function testFailureSlot(run, { name, stem, env, runNumber, reports }) {
 }
 
 // scripts/orchestrate/coverage.ts
-import { posix as posix5 } from "node:path";
+import { posix as posix6 } from "node:path";
 function gateCommandsRun(run) {
   const lines = new RegExp(`^verify gate (?:PASS|FAIL) ${worktreeTree(run.cwd)} (.+)$`, "gm");
   return [...metrics(run).matchAll(lines)].map((match) => match[1]);
@@ -9519,7 +9525,7 @@ function isCovered(run, file, commands, harnessTestReplaces) {
     if (owner !== void 0 && owner.id !== env && (owner.unit.dir ?? unit.dir) !== void 0) return false;
     const argv = singleSimpleCommand(command);
     const files = argv && matchTemplate(unit.run_file, argv)?.files;
-    return files?.some((given) => posix5.join(unit.dir ?? "", given) === file) === true;
+    return files?.some((given) => posix6.join(unit.dir ?? "", given) === file) === true;
   });
 }
 var isChecked = (run, number) => accepted(run, `tests_run${number}_ok`) || accepted(run, `tests_run${number}_missing`);
@@ -9722,7 +9728,7 @@ function verifyWithRetry(run, envs, label) {
 
 // scripts/orchestrate/final-run.ts
 function kindFiles(run, files) {
-  return testKinds(run.binding).filter((kind) => kind.in_session === false).flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix6.matchesGlob(file, glob))));
+  return testKinds(run.binding).filter((kind) => kind.in_session === false).flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix7.matchesGlob(file, glob))));
 }
 function chosenFiles(run, answer) {
   return read(run, answer).split("\n").map((line) => line.replace(/^\s*-\s*/, "").trim()).filter((line) => line !== "" && line !== "None" && has(run, line));
@@ -10297,7 +10303,7 @@ function deliver(run, state) {
   const fix = { label: `handback${turn}`, batch: `fix after approval ${turn}`, source: launched.report, listPath: answer, findings: [] };
   const done = fixRound(run, fix);
   const excluded = run.binding.ci.review_excluded_paths ?? [];
-  const reviewable = done.files.filter((file) => !excluded.some((glob) => posix7.matchesGlob(file, glob)));
+  const reviewable = done.files.filter((file) => !excluded.some((glob) => posix8.matchesGlob(file, glob)));
   if (state.end !== "approved" || reviewable.length === 0) return;
   if (!accepted(run, `${fix.label}_summary`)) {
     remove(run, SUMMARY);
@@ -10504,7 +10510,7 @@ function panelRound(run, change, round, base) {
 }
 
 // scripts/orchestrate/red.ts
-import { posix as posix8 } from "node:path";
+import { posix as posix9 } from "node:path";
 var HARNESS_TESTS = "**/*.test.mjs";
 function redArguments(args) {
   const [env, ...rest] = args;
@@ -10513,7 +10519,7 @@ function redArguments(args) {
   for (const arg of rest) {
     if (Object.hasOwn(paths, arg)) current = paths[arg];
     else if (current === void 0) throw new Refusal(`unknown argument "${arg}"`);
-    else current.push(posix8.normalize(arg));
+    else current.push(posix9.normalize(arg));
   }
   if (!env || paths["--red"].length === 0) throw new Refusal("red needs <env> --contract <file>\u2026 --red <file>\u2026");
   return { env, contract: paths["--contract"], tests: paths["--red"] };
@@ -10538,7 +10544,7 @@ function checkPaths(run, env, paths, tests) {
   const outside = paths.filter((path2) => path2.startsWith("..") || !inPaths(owner, path2));
   if (outside.length > 0) throw new Refusal(`outside the paths of ${env}: ${outside.join(", ")}`);
   const globs = unitGlobs(run, env);
-  const wrong = tests.filter((path2) => !globs.some((glob) => posix8.matchesGlob(path2, glob)));
+  const wrong = tests.filter((path2) => !globs.some((glob) => posix9.matchesGlob(path2, glob)));
   if (wrong.length > 0) throw new Refusal(`${wrong.join(", ")}: no unit test file of the binding (${globs.join(", ")})`);
 }
 function commitRed(run, { env, contract, tests }) {
@@ -10609,7 +10615,7 @@ function removesCode(run, base, changed) {
   return signatures.some((match) => match[1] === "-" && !added.has(match[2]));
 }
 function isOutsideUse(run, file) {
-  return has(run, file) && environmentOfFile(run, file) !== void 0 && envOfTest(run, file) === void 0;
+  return has(run, file) && environmentOfFile(run, file) !== void 0 && envOfTest(run, file) === void 0 && !isKindFile(run, file);
 }
 function needsAnswer(run, base, changedFiles, consumers) {
   const changed = consumers.map((consumer) => consumer.file);
