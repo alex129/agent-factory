@@ -973,6 +973,7 @@ describe('next: every finding of a round is accounted for', () => {
 
 		const result = nextWith(run, OUT_OF_HAND);
 
+		assert.match(result.stdout, /^Step: summary — write /m);
 		assert.match(result.stdout, /^FRAGMENT summary$/m);
 		assert.deepEqual(rolesOf(result.stdout), []);
 	});
@@ -1046,6 +1047,7 @@ describe('next: every finding of a round is accounted for', () => {
 		const result = nextWith(run, 'Out: F1 q1\n');
 
 		assert.equal(result.code, 0, result.stderr);
+		assert.match(result.stdout, /^Step: summary — stopped: falta una decisión; write /m);
 		assert.match(result.stdout, /^FRAGMENT summary$/m);
 		assert.deepEqual(rolesOf(result.stdout), []);
 	});
