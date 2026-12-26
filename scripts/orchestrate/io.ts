@@ -45,7 +45,7 @@ export function tool(run: Run, names: string[], args: string[]) {
 	return spawnSync(process.execPath, [script, ...args], { cwd: run.cwd, encoding: 'utf8', maxBuffer: OUTPUT_MAX_BUFFER });
 }
 
-export const designReference = (run: Run, env: string) => read(run, `${RUNS}/digest_none_${env}.md`).includes('## Design reference');
+export const designReference = (run: Run, env: string) => /^## Design reference\r?$/m.test(read(run, `${RUNS}/digest_none_${env}.md`));
 
 export const digested = (run: Run, ids: (string | undefined)[]) =>
 	ids.filter((id): id is string => Boolean(id) && has(run, digestOf(run.change, id as string)));
