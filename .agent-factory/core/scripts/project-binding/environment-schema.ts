@@ -34,7 +34,7 @@ export const ENVIRONMENT_SCHEMA = strictShape({
 	security_review: BOOLEAN,
 	domain_design_paths: STRINGS,
 	domain_design_skills: STRINGS,
-	ui: optional(shape({ source: STRING })),
+	ui: optional(shape({ source: STRING, captures: optional(BOOLEAN) })),
 	tests: { ...listOf(TEST_ENTRY_SCHEMA, 'id'), uniqueIds: true },
 });
 

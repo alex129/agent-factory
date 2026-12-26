@@ -14,21 +14,21 @@ Then prove the test commands as «Prove the test commands» of step f says, befo
 
 ## What is optional
 
-Read the binding and the project as step a does, never `CLAUDE.md`, `AGENTS.md` or `.agent-factory/previous/`. Add one line per question of step b1 whose result the project lacks, per environment where the question is per environment, except questions 1, 2 and 4, which would replace what is already set. A declined option is not stored: it is listed again on the next run.
+Read the binding and the project as step a does, never `CLAUDE.md`, `AGENTS.md` or `.agent-factory/previous/`. Add one line per question of step b1 whose result the project lacks, per environment where the question is per environment, except questions 1, 2 and 4, which would replace what is already set. A declined option is not stored: it is listed again on the next run. Question 9 is the exception: an environment it applies to is undecided, its line says that a «yes» which does not pick it records the no (`ui.captures: false`), and a recorded no is never listed again.
 
 ## One message
 
 Show both lists as one numbered plain-text message, what is missing first and the optional lines apart. Nothing is written before «yes».
 
 - With nothing in either list, say so and end, writing nothing.
-- «yes» (or «sí») writes the missing lines.
+- «yes» (or «sí») writes the missing lines, and the no of each UI evidence line left unpicked.
 - «yes, 3, 5» also adds those optional ones. Ask the question of step b1 only for the ones picked, one per message as step b1 says.
 - Any other reply prints the message again.
-- When the only missing lines are errors left to the user and no optional line is picked, show them and end without writing. The same holds when «yes» picks nothing `/setup` can write.
+- When the only missing lines are errors left to the user and no optional line is picked, show them and end without writing. The same holds when «yes» picks nothing `/setup` can write and there is no no of question 9 to record.
 
 ## Answers mode
 
-`summary: yes` accepts the missing lines. An optional line is added only when its question has an answer that is not a no; with no line it is not added and is no `missing answer`. Line 7 applies only when question 6 chose a linter in this run: a linter the project already had does not run step g, so it is no `missing answer: 7`.
+`summary: yes` accepts the missing lines. An optional line is added only when its question has an answer that is not a no; with no line it is not added and is no `missing answer`. The no of question 9 is recorded only with a `9` or `9.<env id>` line that says no: with no line, nothing is written for it. Line 7 applies only when question 6 chose a linter in this run: a linter the project already had does not run step g, so it is no `missing answer: 7`.
 
 ## Write
 

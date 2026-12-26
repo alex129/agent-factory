@@ -14,7 +14,7 @@ export type ProjectEnvironment = {
 	security_review: boolean;
 	domain_design_paths: string[];
 	domain_design_skills: string[];
-	ui?: { source: string };
+	ui?: { source: string; captures?: boolean };
 	tests: EnvironmentTest[];
 };
 
@@ -44,6 +44,8 @@ export type ProjectBinding = {
 	ci: {
 		forge: string;
 		forge_connector: string;
+		forge_url?: string;
+		ui_evidence?: { branch?: string; comment_marker?: string };
 		lint_files: string;
 		format_files: string;
 		base_branch?: string;

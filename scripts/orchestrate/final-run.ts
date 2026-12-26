@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
-import { testKinds } from '../project-binding.ts';
+import { configured } from '../captures.ts';
+import { type DeclaredTestKind, testKinds } from '../project-binding.ts';
 import { RUNS } from '../run-state/record.ts';
 import { halt } from './blocks.ts';
 import { acceptDeveloper, developers } from './developers.ts';
@@ -14,10 +15,19 @@ import { list } from './text.ts';
 import type { Launch, Run } from './types.ts';
 import { environmentsTouched, verifyLaunch } from './verification.ts';
 
-export function kindFiles(run: Run, files: string[]): string[] {
+const sessionless = (kind: DeclaredTestKind) => kind.in_session === false;
+
+export function kindFiles(run: Run, files: string[], selected = sessionless): string[] {
 	return testKinds(run.binding)
-		.filter((kind) => kind.in_session === false)
+		.filter(selected)
 		.flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix.matchesGlob(file, glob))));
+}
+
+const publishesCaptures =(run: Run) => configured(run.binding.ci.ui_evidence?.branch) !== undefined;
+
+export function captureFiles(run: Run, files: string[]): string[] {
+	if (!publishesCaptures(run)) return [];
+	return unique(kindFiles(run, files, (kind) => kind.captures === true));
 }
 
 export function chosenFiles(run: Run, answer: string): string[] {

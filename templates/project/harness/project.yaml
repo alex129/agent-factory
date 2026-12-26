@@ -83,7 +83,6 @@ ci:
     gate: CI
     burn_in: Test Burn-in
     tests: Tests
-    publish_ui_evidence: Publish UI Evidence
     update_visual_baselines: Update Visual Baselines
     nightly_failures: Nightly Failures
   labels:
@@ -95,7 +94,6 @@ ci:
   ui_evidence:
     branch: ui-evidence
     comment_marker: <!-- ui-evidence -->
-    burn_in_artifact: none
   artifacts:
     e2e_reports: none
   gate_summary:
