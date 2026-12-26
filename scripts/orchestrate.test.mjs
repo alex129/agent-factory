@@ -1931,8 +1931,9 @@ describe('a final run of a fix round', () => {
 		);
 	}
 
-	function rerunOfFinalRun(files, reported) {
-		const { run } = reviewed([finding('CRITICAL')], { binding: integration });
+	function rerunOfFinalRun(files, reported, { arrange = () => {}, ...options } = {}) {
+		const { run } = reviewed([finding('CRITICAL')], { binding: integration, ...options });
+		arrange(run);
 		const verifier = launchOf({ stdout: okNext(run).stdout, all: '' }, 'finding-verifier');
 		submit(run, verifier, 'Status: done\n\n```json verdicts\n[{"id":"F1","verdict":"CONFIRMED","reason":"reproduced"}]\n```\n');
 		okNext(run);
@@ -1957,6 +1958,17 @@ describe('a final run of a fix round', () => {
 				.filter((line) => line.startsWith('- ')),
 		};
 	}
+
+	test('should delete no capture before the run of a review round or its failed-only re-run when the evidence branch is set', () => {
+		const capture = 'apps/api/ui-evidence/EVAL-1/01-total.png';
+
+		const { run } = rerunOfFinalRun([PASSING, FAILING], REPORTED, {
+			baseFiles: { 'apps/api/.gitignore': 'ui-evidence/\n' },
+			arrange: (started) => write(started.root, capture, 'png'),
+		});
+
+		assert.equal(existsSync(join(run.root, capture)), true);
+	});
 
 	test('should re-run only the failed files and hand the still red run to the re-review', () => {
 		const { run, rerun, listed } = rerunOfFinalRun([PASSING, FAILING], REPORTED);
@@ -3947,5 +3959,201 @@ describe('next: protected tests', () => {
 		okNext(run);
 
 		assert.equal(existsSync(join(run.root, PROTECTED_LOCK)), false);
+	});
+});
+
+describe('next: the captures of a delivery', () => {
+	const CAPTURE_TEST = 'apps/api/evidence/total.test.ts';
+	const IGNORED = 'apps/api/ui-evidence/EVAL-1/01-total.png';
+	const OTHER_ISSUE = 'apps/api/ui-evidence/EVAL-2/01-total.png';
+	const TRACKED = 'apps/api/ui-evidence/EVAL-1/00-kept.png';
+	const UNIGNORED = 'shots/ui-evidence/EVAL-1/02-loose.png';
+
+	const evidenceKind = (binding) => {
+		binding.environments
+			.find((entry) => entry.id === 'backend')
+			.tests.push({
+				id: 'evidence',
+				files: ['apps/api/evidence/**/*.test.ts'],
+				skill: 'api-handlers',
+				run_file: 'pnpm playwright test <file>',
+				captures: true,
+				in_session: true,
+			});
+	};
+	const captures = (binding) => {
+		onlyUnitKinds(binding);
+		evidenceKind(binding);
+	};
+	const capturesAndSessionless = (binding) => {
+		integration(binding);
+		evidenceKind(binding);
+	};
+	const unpublished = (binding) => {
+		captures(binding);
+		binding.ci.ui_evidence.branch = 'none';
+	};
+
+	const present = (run, file) => existsSync(join(run.root, file));
+
+	function takeCaptures(run) {
+		for (const file of [IGNORED, OTHER_ISSUE]) write(run.root, file, 'png');
+	}
+
+	function approved(binding = captures, flags) {
+		const { run, result } = cycleDone({
+			binding,
+			baseFiles: { 'apps/api/.gitignore': 'ui-evidence/\n' },
+			created: [CAPTURE_TEST],
+			arrange: (started) => {
+				write(started.root, CAPTURE_TEST, 'export const evidence = 1;\n');
+				write(started.root, TRACKED, 'png');
+				git(started.root, 'add', '--force', '--', TRACKED);
+				git(started.root, 'commit', '--quiet', '-m', 'keep a capture');
+				write(started.root, UNIGNORED, 'png');
+			},
+		});
+		verifyReport(run, launchOf(result, 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		okNext(run);
+		writeSummary(run);
+		takeCaptures(run);
+		run.flags = flags;
+		return { run };
+	}
+
+	function deliveredCaptures(binding) {
+		const { run } = approved(binding);
+		return { run, result: okNext(run) };
+	}
+
+	const listedFiles = (run, result) =>
+		launchText(run, result, 'verify-runner')
+			.split('\nFiles:\n')[1]
+			.split('\n')
+			.filter((line) => line.startsWith('- '));
+
+	const finalRunOfResult = (run) => read(run.root, RESULT_FILE).match(/^Final run: (.+)$/m)?.[1];
+
+	function finishDelivery(run, result) {
+		for (const launch of launchesOf(result.stdout))
+			submit(run, launch, launch.role === 'deliverer' ? 'Status: done\n\n## Delivery\n' : 'Status: done\n');
+		okNext(run);
+	}
+
+	function changedAfterDelivery(run, turn) {
+		const { verification } = requestChange(run, PRODUCTION, turn);
+		verifyReport(run, launchOf(verification, 'verify-runner'), 'PASS');
+		submit(run, launchOf(okNext(run), 'reviewer'), reviewReport());
+		okNext(run);
+		writeSummary(run);
+		takeCaptures(run);
+		return okNext(run);
+	}
+
+	function relaunchedAfterFix(binding) {
+		const { run, result } = deliveredCaptures(binding);
+		finishDelivery(run, result);
+		return { run, first: result, second: changedAfterDelivery(run, 1) };
+	}
+
+	test('should list the files of a capture kind in the final run, asking for no impacted list, when every kind runs in session', () => {
+		const { run, result } = deliveredCaptures();
+
+		assert.deepEqual(rolesOf(result.stdout), ['deliverer', 'verify-runner']);
+		assert.deepEqual(listedFiles(run, result), [`- ${CAPTURE_TEST}`]);
+		assert.match(finalRunOfResult(run), /^running — /);
+		assert.equal(present(run, '.agent-runs/answer_final.md'), false);
+	});
+
+	test('should add the capture files to the impacted files when a kind does not run in session', () => {
+		const { run } = approved(capturesAndSessionless);
+		const asked = okNext(run);
+		write(run.root, '.agent-runs/answer_final.md', 'None\n');
+
+		const result = okNext(run);
+
+		assert.match(asked.stdout, /answer_final\.md/);
+		assert.deepEqual(listedFiles(run, result), [`- ${CAPTURE_TEST}`]);
+	});
+
+	test('should launch no final run and delete no capture when the evidence branch is none', () => {
+		const { run, result } = deliveredCaptures(unpublished);
+
+		assert.deepEqual(rolesOf(result.stdout), ['deliverer']);
+		assert.equal(present(run, IGNORED), true);
+	});
+
+	test('should launch no capture run and delete no capture when the run has no pull request', () => {
+		const { run } = approved(captures, ['--no-pr']);
+
+		const result = okNext(run);
+
+		assert.deepEqual(rolesOf(result.stdout), []);
+		assert.equal(present(run, IGNORED), true);
+	});
+
+	test('should delete only the ignored captures of the issue folders when the capture run is first launched', () => {
+		const { run } = deliveredCaptures();
+
+		assert.deepEqual(
+			[IGNORED, OTHER_ISSUE, TRACKED, UNIGNORED].map((file) => present(run, file)),
+			[false, true, true, true],
+		);
+	});
+
+	test('should keep the captures the run takes when the engine replays the walk', () => {
+		const { run } = deliveredCaptures();
+		const deletedFirst = !present(run, IGNORED);
+		takeCaptures(run);
+
+		okNext(run);
+
+		assert.equal(deletedFirst, true);
+		assert.equal(present(run, IGNORED), true);
+	});
+
+	test('should launch the capture files again with a report of their own when the relaunch follows a fix', () => {
+		const { run, first, second } = relaunchedAfterFix();
+
+		assert.deepEqual(rolesOf(second.stdout), ['deliverer', 'verify-runner']);
+		const report = reportOf(run, launchOf(second, 'verify-runner'));
+		assert.notEqual(report, reportOf(run, launchOf(first, 'verify-runner')));
+		assert.deepEqual(listedFiles(run, second), [`- ${CAPTURE_TEST}`]);
+		assert.equal(finalRunOfResult(run), `running — ${report}`);
+		assert.equal(present(run, IGNORED), false);
+	});
+
+	test('should give the capture run of a second fix another report when it follows the second delivery', () => {
+		const { run, first, second } = relaunchedAfterFix();
+		const reports = [first, second].map((result) => reportOf(run, launchOf(result, 'verify-runner')));
+		finishDelivery(run, second);
+
+		const third = changedAfterDelivery(run, 2);
+
+		assert.deepEqual(rolesOf(third.stdout), ['deliverer', 'verify-runner']);
+		assert.equal(reports.includes(reportOf(run, launchOf(third, 'verify-runner'))), false);
+		assert.equal(present(run, IGNORED), false);
+	});
+
+	test('should launch no capture run when the answer is Relaunch with no change', () => {
+		const { run, result } = deliveredCaptures();
+		const report = reportOf(run, launchOf(result, 'verify-runner'));
+		finishDelivery(run, result);
+		write(run.root, DELIVER_ANSWER, 'Relaunch\n');
+		takeCaptures(run);
+
+		const relaunch = okNext(run);
+
+		assert.deepEqual(launchNamesOf(relaunch), ['deliver-r2']);
+		assert.equal(finalRunOfResult(run), `running — ${report}`);
+		assert.equal(present(run, IGNORED), true);
+	});
+
+	test('should launch only the deliverer after a fix when the evidence branch is none', () => {
+		const { run, second } = relaunchedAfterFix(unpublished);
+
+		assert.deepEqual(launchNamesOf(second), ['deliver-r2']);
+		assert.equal(present(run, IGNORED), true);
 	});
 });
