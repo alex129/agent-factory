@@ -38,7 +38,7 @@ The cases:
 
 `node evals/run.ts prepare`:
 
-1. once per run, copies the fixture into a temporary folder, extracts the package sources of the commit under test into `agent-factory/` (without `evals/`, `.agents/`), installs dependencies and builds the harness (one install and one build per `prepare`);
+1. once per run, copies the fixture into a temporary folder, extracts into `agent-factory/`, from the commit under test, only what the package publishes (the `files` of its `package.json` at that commit, plus `package.json`) without the `*.test.mjs` files, installs dependencies and builds the harness (one install and one build per `prepare`);
 2. commits that tree as `fixture with harness` on top of `main` of the eval repo (`alex129/harness-evals`, created when empty; `runs/` and `results/` are kept) together with `runs/<id>/plan.json` (run id, commit, model, cases, reps and one `{ caseId, rep, branch }` entry per rep), and pushes `main`;
 3. for each case and repetition, branches from that commit, adds the task file and the case seed, commits `eval base <caseId>` (with the trailer `Eval-Branch: <branch>`) and pushes it as the branch `run/<id>/<caseId>/rep-<n>`; hidden tests are never in it.
 
