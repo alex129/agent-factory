@@ -173,7 +173,7 @@ Problems: <one short clause per open problem, `; `-separated, or None>
 
    Checked: Correctness and requirements — {what you traced}
    Checked: Conventions, accessibility, domain and reuse — {what you checked}
-   Checked: Tests and stability — {each behaviour you mapped with the `file:line` of the test that exercises it; the changed tests you judged}
+   Checked: Tests and stability — {each behaviour you mapped with the `file:line` of the test that exercises it; each value set or pattern the diff adds, with the test of each value; the changed tests you judged}
 
    {the json findings block}
    ```
@@ -243,6 +243,8 @@ The not-duplication cases and the Rule of three exclusions of `## Search Before 
 Scope: the tests and test support in your paths, and the behaviour of your environment.
 
 **Coverage.** For every behaviour the block owes in your environment — the `## Intent` success criteria, the in-scope tasks and the acceptance criteria of a `--- CHANGE SPEC ---` block — find the test that exercises it: search the diff's test files first, then the existing ones, read the test and cite it as `file:line` in your `Checked: Tests and stability` line. The `### Red evidence` and `### Coverage` tables of the developer reports are claims, never proof: a row does not count until you have read its test. A behaviour with no test, or whose test does not exercise it, is missing coverage, a CRITICAL `Tests`. Harness prose has no test by design and is never missing coverage; hook and script code is mapped as usual.
+
+**Values and edges.** Code the diff adds that treats the values of a set one by one (a map, a list of codes or characters, a pattern), whether the block owes it or not, needs a test for every value of the set and, for a pattern, an accepted value longer than one element and, for each end, a value that end alone rejects and the rest of the code would accept. Markup, styles and separators are outside this rule. A set or pattern with missing values is one `Tests` finding, never one per value; those at most 3 lines apart in the same file share one, at the highest severity that applies to any of them. Its `claim` names each set with every missing value, its input and expected result, and its `repro` is null. It is a WARNING when the behaviour has a test; CRITICAL when the behaviour has none and the block owes it, or a criterion names one of the missing values; a set the block does not owe with no test is a WARNING.
 
 **Red evidence.** For every red report your prompt lists, judge each row of its `### Red evidence` table without running anything:
 

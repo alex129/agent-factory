@@ -22,7 +22,8 @@ function extractCore(commit: string, workdir: string) {
 	const files = git(PACKAGE_ROOT, ['ls-tree', '-r', '--name-only', commit])
 		.split('\n')
 		.filter((file) => file !== '');
-	const selected = selectGenericSources(files);
+	const { files: published } = JSON.parse(git(PACKAGE_ROOT, ['show', `${commit}:package.json`]));
+	const selected = selectGenericSources(files, published);
 	const archive = execFileSync('git', ['archive', '--format=tar', `--prefix=${CORE_DIR_PREFIX}`, commit, '--', ...selected], {
 		cwd: PACKAGE_ROOT,
 		maxBuffer: MAX_BUFFER,
