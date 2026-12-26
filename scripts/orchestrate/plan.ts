@@ -1,7 +1,7 @@
 import { Refusal } from '../run-state/refusal.ts';
 import { environment, environmentsOf } from './environments.ts';
-import { read } from './io.ts';
-import { designIndex, PLAN } from './paths.ts';
+import { designReference, read } from './io.ts';
+import { designIndex, digestOf, PLAN } from './paths.ts';
 import type { Entry, EnvPlan, Plan, Run } from './types.ts';
 
 const RISKS = ['normal', 'high'];
@@ -41,10 +41,22 @@ function checkEntry(entry: Entry, known: string[]) {
 	for (const env of entry.envs) checkEnvPlan(entry, env, known);
 }
 
+function checkDesignSections(run: Run, envs: EnvPlan[]) {
+	const packed = boardCount(run, run.change) > 0;
+	const unbacked = environmentsOf(run.binding)
+		.filter((entry) => entry.ui !== undefined && designReference(run, entry.id))
+		.find((entry) => !(packed && envs.some((env) => env.env === entry.id && env.ui === true)));
+	if (unbacked)
+		throw new Refusal(
+			`${digestOf('none', unbacked.id)}: it has a ## Design reference section, but no entry of that environment has "ui": true with a .png in ${designIndex(run.change)}: follow steps/design.md, or remove the section when the issue has no design`,
+		);
+}
+
 function checkDesign(run: Run, plan: Plan) {
 	const envs = plan.entries.flatMap((entry) => entry.envs);
 	const unsaid = envs.find((env) => environment(run, env.env)?.ui !== undefined && typeof env.ui !== 'boolean');
 	if (unsaid) refuse(`ui of environment "${unsaid.env}" is not true or false`);
+	checkDesignSections(run, envs);
 	if (envs.some((env) => env.ui === true) && boardCount(run, run.change) === 0)
 		throw new Refusal(
 			`${PLAN}: it says there is a design, but ${designIndex(run.change)} names no .png: build the design pack as steps/design.md says`,

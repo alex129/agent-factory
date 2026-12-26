@@ -1,9 +1,9 @@
 import type { RoundFinding } from '../review-consolidate/model.ts';
-import { RUNS } from '../run-state/record.ts';
+import { RUNS, registeredIds } from '../run-state/record.ts';
 import { template } from './blocks.ts';
 import { acceptDeveloper, developers } from './developers.ts';
 import { environmentOfFile, unique } from './environments.ts';
-import { append, designReference, digested, gitOut, read } from './io.ts';
+import { append, designReference, digested, gitOut, metrics, read } from './io.ts';
 import { digestOf } from './paths.ts';
 import { lastEntry, planEnvs, requiredPlan } from './plan.ts';
 import { accept, accepted, ops } from './run-record.ts';
@@ -17,6 +17,14 @@ type FixList = { env: string; several: boolean; items: RoundFinding[] };
 
 export function fixListIds(run: Run, path: string): string[] {
 	return unique([...read(run, path).matchAll(/^\s*-\s*(F\d+)\b/gm)].map((match) => match[1]));
+}
+
+export function accountedIds(run: Run, path: string): string[] {
+	const registered = registeredIds(metrics(run));
+	const out = [...read(run, path).matchAll(/^[ \t]*Out:[ \t]*(F\d+)[ \t]+(?:([fq]\d+)\b|issue[ \t]+\S+)/gm)]
+		.filter(([, , entry]) => entry === undefined || registered.includes(entry))
+		.map((match) => match[1]);
+	return [...fixListIds(run, path), ...out];
 }
 
 function snapshotOf(run: Run, path: string): string {

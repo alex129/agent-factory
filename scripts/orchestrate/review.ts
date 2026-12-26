@@ -2,7 +2,7 @@ import type { RoundFinding } from '../review-consolidate/model.ts';
 import { openDoubts, RUNS } from '../run-state/record.ts';
 import { halt } from './blocks.ts';
 import { finalRunOfRound } from './final-run.ts';
-import { type Fix, fixListIds, fixRound } from './fix.ts';
+import { accountedIds, type Fix, fixListIds, fixRound } from './fix.ts';
 import { has, metrics } from './io.ts';
 import { panelRound } from './panel.ts';
 import { roundFindings } from './panel-scope.ts';
@@ -36,13 +36,16 @@ function stopWhenStalled(run: Run, { round, verdict, findings, listPath }: Revie
 	throw new Stop('no converge: two re-reviews did not lower the open CRITICALs', 'stalled');
 }
 
-function requireFixList(run: Run, { round, listPath }: Reviewed) {
-	if (has(run, listPath)) return;
+function requireFixList(run: Run, { round, findings, listPath }: Reviewed) {
+	const written = has(run, listPath);
+	const accounted = accountedIds(run, listPath);
+	const missing = findings.map((item) => item.id).filter((id) => !accounted.includes(id));
+	if (written && missing.length === 0) return;
 	halt(run, {
 		id: 'decide-findings',
-		title: `classify every finding of round ${round} and write ${listPath} (empty when nothing is fixable)`,
+		title: `classify every finding of round ${round} and write ${listPath}, one line per finding: \`- F<n> <note>\` or \`Out: F<n> <f<n>|q<n>|issue <id>>\``,
 		fragments: ['decide-findings'],
-		notes: describeVerdict(run, 'none', round),
+		notes: [...describeVerdict(run, 'none', round), ...(written ? [`Not accounted for: ${missing.join(', ')}`] : [])],
 	});
 }
 

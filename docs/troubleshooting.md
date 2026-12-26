@@ -20,6 +20,12 @@
 | `harness:check notice -> <config file> does not exclude .agent-factory`, or Biome's «Found a nested root configuration» | The root Biome config includes `.agent-factory/`, and Biome 2.x stops on the templates in it. The notice never fails the check | Add `"!.agent-factory"` as the last entry of `files.includes`; with no `files.includes`, add `"files": { "includes": ["**", "!.agent-factory"] }` |
 | `agent-factory: unknown command <x>` | A command other than `init`, `update`, `build`, `check` | See [CLI](cli.md) |
 
+## Run engine refusals
+
+| Message | Meaning | Fix |
+|---|---|---|
+| `.agent-runs/digest_none_<env>.md: it has a ## Design reference section, but no entry of that environment has "ui": true with a .png in …` | The digest of a UI environment says there is a design, but no plan entry of that environment has `"ui": true`, or the design pack index names no `.png` | Build the design pack and set `"ui": true` as `steps/design.md` says, or remove the section from the digest when the issue has no design |
+
 ## Hook messages
 
 | Message | Meaning |

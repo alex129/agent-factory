@@ -8136,7 +8136,7 @@ function tool(run, names, args) {
   if (script === void 0) return { status: 1, stdout: "", stderr: `${names[0]} not found` };
   return spawnSync2(process.execPath, [script, ...args], { cwd: run.cwd, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
 }
-var designReference = (run, env) => read(run, `${RUNS}/digest_none_${env}.md`).includes("## Design reference");
+var designReference = (run, env) => /^## Design reference\r?$/m.test(read(run, `${RUNS}/digest_none_${env}.md`));
 var digested = (run, ids) => ids.filter((id) => Boolean(id) && has(run, digestOf(run.change, id)));
 
 // scripts/orchestrate/signals.ts
@@ -9222,10 +9222,19 @@ function checkEntry(entry2, known) {
   if (!Array.isArray(entry2.envs) || entry2.envs.length === 0) refuse(`entry ${entry2.id} has no env`);
   for (const env of entry2.envs) checkEnvPlan(entry2, env, known);
 }
+function checkDesignSections(run, envs) {
+  const packed = boardCount(run, run.change) > 0;
+  const unbacked = environmentsOf(run.binding).filter((entry2) => entry2.ui !== void 0 && designReference(run, entry2.id)).find((entry2) => !(packed && envs.some((env) => env.env === entry2.id && env.ui === true)));
+  if (unbacked)
+    throw new Refusal(
+      `${digestOf("none", unbacked.id)}: it has a ## Design reference section, but no entry of that environment has "ui": true with a .png in ${designIndex(run.change)}: follow steps/design.md, or remove the section when the issue has no design`
+    );
+}
 function checkDesign(run, plan) {
   const envs = plan.entries.flatMap((entry2) => entry2.envs);
   const unsaid = envs.find((env) => environment(run, env.env)?.ui !== void 0 && typeof env.ui !== "boolean");
   if (unsaid) refuse(`ui of environment "${unsaid.env}" is not true or false`);
+  checkDesignSections(run, envs);
   if (envs.some((env) => env.ui === true) && boardCount(run, run.change) === 0)
     throw new Refusal(
       `${PLAN}: it says there is a design, but ${designIndex(run.change)} names no .png: build the design pack as steps/design.md says`
@@ -9451,6 +9460,11 @@ function finalRunOfRound(run, label) {
 // scripts/orchestrate/fix.ts
 function fixListIds(run, path2) {
   return unique([...read(run, path2).matchAll(/^\s*-\s*(F\d+)\b/gm)].map((match) => match[1]));
+}
+function accountedIds(run, path2) {
+  const registered = registeredIds(metrics(run));
+  const out = [...read(run, path2).matchAll(/^[ \t]*Out:[ \t]*(F\d+)[ \t]+(?:([fq]\d+)\b|issue[ \t]+\S+)/gm)].filter(([, , entry2]) => entry2 === void 0 || registered.includes(entry2)).map((match) => match[1]);
+  return [...fixListIds(run, path2), ...out];
 }
 function snapshotOf(run, path2) {
   const recorded = read(run, path2).match(/^Snapshot: (\S+)/m)?.[1];
@@ -10367,13 +10381,16 @@ function stopWhenStalled(run, { round, verdict, findings, listPath }) {
   for (const item of findings) register(run, "decision", `Not fixed (stalled): ${item.file}:${item.line} \u2014 ${item.claim}`);
   throw new Stop("no converge: two re-reviews did not lower the open CRITICALs", "stalled");
 }
-function requireFixList(run, { round, listPath }) {
-  if (has(run, listPath)) return;
+function requireFixList(run, { round, findings, listPath }) {
+  const written = has(run, listPath);
+  const accounted = accountedIds(run, listPath);
+  const missing = findings.map((item) => item.id).filter((id) => !accounted.includes(id));
+  if (written && missing.length === 0) return;
   halt(run, {
     id: "decide-findings",
-    title: `classify every finding of round ${round} and write ${listPath} (empty when nothing is fixable)`,
+    title: `classify every finding of round ${round} and write ${listPath}, one line per finding: \`- F<n> <note>\` or \`Out: F<n> <f<n>|q<n>|issue <id>>\``,
     fragments: ["decide-findings"],
-    notes: describeVerdict(run, "none", round)
+    notes: [...describeVerdict(run, "none", round), ...written ? [`Not accounted for: ${missing.join(", ")}`] : []]
   });
 }
 function nothingToFix(waits, verdict) {
