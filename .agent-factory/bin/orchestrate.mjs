@@ -8101,11 +8101,15 @@ function gitText(cwd, args) {
 var headSha = (cwd) => gitText(cwd, ["rev-parse", "HEAD"]) || null;
 var currentBranch = (cwd) => gitText(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]) || null;
 
+// hooks/lib/protected-lock.ts
+var PROTECTED_LOCK_NAME = "red-lock_protected_tests.md";
+
 // scripts/orchestrate/paths.ts
 var PLAN = `${RUNS}/plan_none.md`;
 var SUMMARY = `${RUNS}/summary_none.md`;
 var RESULT = `${RUNS}/result_none.md`;
 var STOPPED = `${RUNS}/end_stopped.md`;
+var PROTECTED_LOCK = `${RUNS}/${PROTECTED_LOCK_NAME}`;
 var ENGINE = "node .agent-factory/bin/orchestrate.mjs";
 var launchFile = (name) => `${RUNS}/launch_${name}.md`;
 var answerFile = (name) => `${RUNS}/answer_${name}.md`;
@@ -8177,6 +8181,7 @@ function nextLines(run, id) {
   return epic === void 0 ? [] : [`Next: /explore-implement ${epic}${run.noPr ? " --no-pr" : ""}`];
 }
 function block(run, { id, title, fragments = [], notes = [], launches = [], commands = [], last = false }) {
+  if (id === "done") remove(run, PROTECTED_LOCK);
   return [
     `Step: ${id} \u2014 ${title}`,
     ...fragments.map((name) => fragment(run, name)),
@@ -8192,10 +8197,10 @@ function halt(run, step) {
 }
 
 // scripts/orchestrate/delivery.ts
-import { posix as posix6 } from "node:path";
+import { posix as posix7 } from "node:path";
 
 // scripts/orchestrate/final-run.ts
-import { posix as posix5 } from "node:path";
+import { posix as posix6 } from "node:path";
 
 // scripts/orchestrate/commits.ts
 import { mkdirSync as mkdirSync7, rmSync as rmSync5 } from "node:fs";
@@ -9278,8 +9283,18 @@ function turnsOf(run, slots) {
   }
   return turns;
 }
+function sharedWorktreeLine(run, others) {
+  const named = others.map((other) => `${other.env} (${environment(run, other.env).paths.join(", ")})`).join("; ");
+  return `Developers of ${named} work at the same time in this worktree: never create or edit a file there that is outside your own paths; when you need a file of theirs that does not exist yet, finish what does not depend on it and report \`blocked\` naming the file.`;
+}
+function toldOfOthers(run, slot, turn) {
+  const others = turn.filter((other) => other.env !== slot.env);
+  if (others.length === 0) return slot;
+  return { ...slot, text: (input) => `${slot.text(input)}
+${sharedWorktreeLine(run, others)}` };
+}
 function launchTogether(run, step, slots) {
-  const results = slots.map((slot) => developer(run, slot));
+  const results = slots.map((slot) => developer(run, toldOfOthers(run, slot, slots)));
   const waiting = results.flatMap((result) => result.launch ?? []);
   if (waiting.length > 0) launchMissing(run, step, waiting);
   return results;
@@ -9317,88 +9332,6 @@ function acceptDeveloper(run, result, acceptance) {
 }
 
 // scripts/orchestrate/plan.ts
-var RISKS = ["normal", "high"];
-var PLAN_BLOCK = /^```json plan\n([\s\S]*?)\n```/m;
-function boardCount(run, change) {
-  return read(run, designIndex(change)).split("\n").filter((line) => /\.png\b/.test(line)).length;
-}
-function refuse(cause) {
-  throw new Refusal(`${PLAN}: ${cause}; fix the json plan block of that file`);
-}
-function parsedPlan(text) {
-  const block2 = text.replace(/\r/g, "").match(PLAN_BLOCK)?.[1];
-  if (block2 === void 0) refuse("no ```json plan block");
-  try {
-    return JSON.parse(block2);
-  } catch (error) {
-    return refuse(`the plan block is not valid JSON (${error.message})`);
-  }
-}
-function checkEnvPlan(entry2, env, known) {
-  if (!known.includes(env.env)) refuse(`unknown environment "${env.env}" in entry ${entry2.id}`);
-  for (const batch of env.green ?? []) {
-    if (!Array.isArray(batch.tasks) || batch.tasks.length === 0) refuse(`a green batch of entry ${entry2.id} has no task`);
-    if (!RISKS.includes(batch.risk)) refuse(`risk "${batch.risk}" of entry ${entry2.id} is not one of ${RISKS.join("|")}`);
-  }
-}
-function checkEntry(entry2, known) {
-  for (const key of ["id", "type", "scope", "summary"]) if (!entry2[key]) refuse(`an entry has no ${key}`);
-  if (!Array.isArray(entry2.envs) || entry2.envs.length === 0) refuse(`entry ${entry2.id} has no env`);
-  for (const env of entry2.envs) checkEnvPlan(entry2, env, known);
-}
-function checkDesignSections(run, envs) {
-  const packed = boardCount(run, run.change) > 0;
-  const unbacked = environmentsOf(run.binding).filter((entry2) => entry2.ui !== void 0 && designReference(run, entry2.id)).find((entry2) => !(packed && envs.some((env) => env.env === entry2.id && env.ui === true)));
-  if (unbacked)
-    throw new Refusal(
-      `${digestOf("none", unbacked.id)}: it has a ## Design reference section, but no entry of that environment has "ui": true with a .png in ${designIndex(run.change)}: follow steps/design.md, or remove the section when the issue has no design`
-    );
-}
-function checkDesign(run, plan) {
-  const envs = plan.entries.flatMap((entry2) => entry2.envs);
-  const unsaid = envs.find((env) => environment(run, env.env)?.ui !== void 0 && typeof env.ui !== "boolean");
-  if (unsaid) refuse(`ui of environment "${unsaid.env}" is not true or false`);
-  checkDesignSections(run, envs);
-  if (envs.some((env) => env.ui === true) && boardCount(run, run.change) === 0)
-    throw new Refusal(
-      `${PLAN}: it says there is a design, but ${designIndex(run.change)} names no .png: build the design pack as steps/design.md says`
-    );
-}
-function readPlan(run) {
-  const plan = parsedPlan(read(run, PLAN));
-  const known = environmentsOf(run.binding).map((entry2) => entry2.id);
-  if (!Array.isArray(plan?.entries) || plan.entries.length === 0) refuse("the plan has no entry");
-  for (const id of plan.environments ?? []) if (!known.includes(id)) refuse(`unknown environment "${id}"`);
-  for (const entry2 of plan.entries) checkEntry(entry2, known);
-  checkDesign(run, plan);
-  return plan;
-}
-var planEnvs = (run, id) => (run.plan?.entries ?? []).flatMap((entry2) => entry2.envs.filter((env) => env.env === id));
-var requiredPlan = (run) => run.plan;
-var lastEntry = (run) => requiredPlan(run).entries.at(-1);
-
-// scripts/orchestrate/test-failure.ts
-function testFailureSlot(run, { name, stem, env, runNumber, reports }) {
-  return {
-    name,
-    stem,
-    env,
-    intents: [],
-    text: ({ report, answers, owed }) => [
-      template(run, "fix-tests", { report, digest: digestOf(run.change, env) }).trimEnd(),
-      ...owedList(owed),
-      `Environment: ${env}`,
-      "--- TEST FAILURE ---",
-      `Verification run ${runNumber}`,
-      ...reports.flatMap((path2) => [`Verify report: ${path2}`, ...failedRows(read(run, path2)).map((command) => `FAIL ${command}`)]),
-      "--- END TEST FAILURE ---",
-      ...list("Decisions of the orchestrator", answers),
-      ...pointers(planEnvs(run, env))
-    ].join("\n")
-  };
-}
-
-// scripts/orchestrate/coverage.ts
 import { posix as posix4 } from "node:path";
 
 // scripts/orchestrate/listed-tests.ts
@@ -9456,20 +9389,20 @@ function envOfTest(run, file) {
 var itemsOf = (text) => text.split("\n").map(
   (line) => line.replace(/^\s*-\s+/, "").replaceAll("`", "").trim()
 ).filter(Boolean);
-function refuse2(cause) {
+function refuse(cause) {
   throw new Refusal(`${answerFile("blast")}: ${cause}; fix its ## Tests section`);
 }
 function checkListed(run, file) {
-  if (!has(run, file)) refuse2(`${file} does not exist`);
-  if (envOfTest(run, file) === void 0) refuse2(`${file} matches no unit test glob of any environment`);
+  if (!has(run, file)) refuse(`${file} does not exist`);
+  if (envOfTest(run, file) === void 0) refuse(`${file} matches no unit test glob of any environment`);
 }
 function answeredTests(run) {
   const answer = answerFile("blast");
   if (!has(run, answer)) return [];
   const section = read(run, answer).split(/^## Tests[ \t]*$/m)[1]?.split(/^## /m)[0];
   const items = itemsOf(section ?? "");
-  if (items.length === 0) return inReview(run) ? [] : refuse2('it has no ## Tests section naming the affected test files or "None \u2014 <reason>"');
-  if (/^None\b/.test(items[0])) return /^None\s*[—–:-]+\s*\S/.test(items[0]) ? [] : refuse2('None needs a reason: "None \u2014 <reason>"');
+  if (items.length === 0) return inReview(run) ? [] : refuse('it has no ## Tests section naming the affected test files or "None \u2014 <reason>"');
+  if (/^None\b/.test(items[0])) return /^None\s*[—–:-]+\s*\S/.test(items[0]) ? [] : refuse('None needs a reason: "None \u2014 <reason>"');
   const files = items.map((file) => posix3.normalize(file));
   for (const file of files) checkListed(run, file);
   return files;
@@ -9477,7 +9410,100 @@ function answeredTests(run) {
 var engineTests = (run) => itemsOf(read(run, BLAST_TESTS)).filter((file) => has(run, file) && envOfTest(run, file) !== void 0);
 var listedTests = (run) => unique([...answeredTests(run), ...engineTests(run)]);
 
+// scripts/orchestrate/plan.ts
+var RISKS = ["normal", "high"];
+var PLAN_BLOCK = /^```json plan\n([\s\S]*?)\n```/m;
+function boardCount(run, change) {
+  return read(run, designIndex(change)).split("\n").filter((line) => /\.png\b/.test(line)).length;
+}
+function refuse2(cause) {
+  throw new Refusal(`${PLAN}: ${cause}; fix the json plan block of that file`);
+}
+function parsedPlan(text) {
+  const block2 = text.replace(/\r/g, "").match(PLAN_BLOCK)?.[1];
+  if (block2 === void 0) refuse2("no ```json plan block");
+  try {
+    return JSON.parse(block2);
+  } catch (error) {
+    return refuse2(`the plan block is not valid JSON (${error.message})`);
+  }
+}
+function checkEnvPlan(entry2, env, known) {
+  if (!known.includes(env.env)) refuse2(`unknown environment "${env.env}" in entry ${entry2.id}`);
+  for (const batch of env.green ?? []) {
+    if (!Array.isArray(batch.tasks) || batch.tasks.length === 0) refuse2(`a green batch of entry ${entry2.id} has no task`);
+    if (!RISKS.includes(batch.risk)) refuse2(`risk "${batch.risk}" of entry ${entry2.id} is not one of ${RISKS.join("|")}`);
+  }
+}
+var isRepositoryFile = (run, file) => typeof file === "string" && !posix4.isAbsolute(file) && !file.startsWith("../") && posix4.normalize(file) === file && has(run, file);
+function checkProtectedTests(run, entry2, { protectedTests = [] }) {
+  const where = `protectedTests of entry ${entry2.id}`;
+  if (!Array.isArray(protectedTests)) refuse2(`${where} is not a list of files`);
+  for (const file of protectedTests) {
+    if (!isRepositoryFile(run, file)) refuse2(`${where}: ${file} is not an existing repo-relative file`);
+    if (envOfTest(run, file) === void 0) refuse2(`${where}: ${file} matches no unit test glob of any environment`);
+  }
+}
+function checkEntry(entry2, known) {
+  for (const key of ["id", "type", "scope", "summary"]) if (!entry2[key]) refuse2(`an entry has no ${key}`);
+  if (!Array.isArray(entry2.envs) || entry2.envs.length === 0) refuse2(`entry ${entry2.id} has no env`);
+  for (const env of entry2.envs) checkEnvPlan(entry2, env, known);
+}
+function checkDesignSections(run, envs) {
+  const packed = boardCount(run, run.change) > 0;
+  const unbacked = environmentsOf(run.binding).filter((entry2) => entry2.ui !== void 0 && designReference(run, entry2.id)).find((entry2) => !(packed && envs.some((env) => env.env === entry2.id && env.ui === true)));
+  if (unbacked)
+    throw new Refusal(
+      `${digestOf("none", unbacked.id)}: it has a ## Design reference section, but no entry of that environment has "ui": true with a .png in ${designIndex(run.change)}: follow steps/design.md, or remove the section when the issue has no design`
+    );
+}
+function checkDesign(run, plan) {
+  const envs = plan.entries.flatMap((entry2) => entry2.envs);
+  const unsaid = envs.find((env) => environment(run, env.env)?.ui !== void 0 && typeof env.ui !== "boolean");
+  if (unsaid) refuse2(`ui of environment "${unsaid.env}" is not true or false`);
+  checkDesignSections(run, envs);
+  if (envs.some((env) => env.ui === true) && boardCount(run, run.change) === 0)
+    throw new Refusal(
+      `${PLAN}: it says there is a design, but ${designIndex(run.change)} names no .png: build the design pack as steps/design.md says`
+    );
+}
+function readPlan(run) {
+  const plan = parsedPlan(read(run, PLAN));
+  const known = environmentsOf(run.binding).map((entry2) => entry2.id);
+  if (!Array.isArray(plan?.entries) || plan.entries.length === 0) refuse2("the plan has no entry");
+  for (const id of plan.environments ?? []) if (!known.includes(id)) refuse2(`unknown environment "${id}"`);
+  for (const entry2 of plan.entries) checkEntry(entry2, known);
+  for (const entry2 of plan.entries) for (const env of entry2.envs) checkProtectedTests(run, entry2, env);
+  checkDesign(run, plan);
+  return plan;
+}
+var planEnvs = (run, id) => (run.plan?.entries ?? []).flatMap((entry2) => entry2.envs.filter((env) => env.env === id));
+var requiredPlan = (run) => run.plan;
+var lastEntry = (run) => requiredPlan(run).entries.at(-1);
+
+// scripts/orchestrate/test-failure.ts
+function testFailureSlot(run, { name, stem, env, runNumber, reports }) {
+  return {
+    name,
+    stem,
+    env,
+    intents: [],
+    text: ({ report, answers, owed }) => [
+      template(run, "fix-tests", { report, digest: digestOf(run.change, env) }).trimEnd(),
+      ...owedList(owed),
+      `Environment: ${env}`,
+      "--- TEST FAILURE ---",
+      `Verification run ${runNumber}`,
+      ...reports.flatMap((path2) => [`Verify report: ${path2}`, ...failedRows(read(run, path2)).map((command) => `FAIL ${command}`)]),
+      "--- END TEST FAILURE ---",
+      ...list("Decisions of the orchestrator", answers),
+      ...pointers(planEnvs(run, env))
+    ].join("\n")
+  };
+}
+
 // scripts/orchestrate/coverage.ts
+import { posix as posix5 } from "node:path";
 function gateCommandsRun(run) {
   const lines = new RegExp(`^verify gate (?:PASS|FAIL) ${worktreeTree(run.cwd)} (.+)$`, "gm");
   return [...metrics(run).matchAll(lines)].map((match) => match[1]);
@@ -9493,7 +9519,7 @@ function isCovered(run, file, commands, harnessTestReplaces) {
     if (owner !== void 0 && owner.id !== env && (owner.unit.dir ?? unit.dir) !== void 0) return false;
     const argv = singleSimpleCommand(command);
     const files = argv && matchTemplate(unit.run_file, argv)?.files;
-    return files?.some((given) => posix4.join(unit.dir ?? "", given) === file) === true;
+    return files?.some((given) => posix5.join(unit.dir ?? "", given) === file) === true;
   });
 }
 var isChecked = (run, number) => accepted(run, `tests_run${number}_ok`) || accepted(run, `tests_run${number}_missing`);
@@ -9696,7 +9722,7 @@ function verifyWithRetry(run, envs, label) {
 
 // scripts/orchestrate/final-run.ts
 function kindFiles(run, files) {
-  return testKinds(run.binding).filter((kind) => kind.in_session === false).flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix5.matchesGlob(file, glob))));
+  return testKinds(run.binding).filter((kind) => kind.in_session === false).flatMap((kind) => files.filter((file) => has(run, file) && kind.files.some((glob) => posix6.matchesGlob(file, glob))));
 }
 function chosenFiles(run, answer) {
   return read(run, answer).split("\n").map((line) => line.replace(/^\s*-\s*/, "").trim()).filter((line) => line !== "" && line !== "None" && has(run, line));
@@ -10271,7 +10297,7 @@ function deliver(run, state) {
   const fix = { label: `handback${turn}`, batch: `fix after approval ${turn}`, source: launched.report, listPath: answer, findings: [] };
   const done = fixRound(run, fix);
   const excluded = run.binding.ci.review_excluded_paths ?? [];
-  const reviewable = done.files.filter((file) => !excluded.some((glob) => posix6.matchesGlob(file, glob)));
+  const reviewable = done.files.filter((file) => !excluded.some((glob) => posix7.matchesGlob(file, glob)));
   if (state.end !== "approved" || reviewable.length === 0) return;
   if (!accepted(run, `${fix.label}_summary`)) {
     remove(run, SUMMARY);
@@ -10478,7 +10504,7 @@ function panelRound(run, change, round, base) {
 }
 
 // scripts/orchestrate/red.ts
-import { posix as posix7 } from "node:path";
+import { posix as posix8 } from "node:path";
 var HARNESS_TESTS = "**/*.test.mjs";
 function redArguments(args) {
   const [env, ...rest] = args;
@@ -10487,7 +10513,7 @@ function redArguments(args) {
   for (const arg of rest) {
     if (Object.hasOwn(paths, arg)) current = paths[arg];
     else if (current === void 0) throw new Refusal(`unknown argument "${arg}"`);
-    else current.push(posix7.normalize(arg));
+    else current.push(posix8.normalize(arg));
   }
   if (!env || paths["--red"].length === 0) throw new Refusal("red needs <env> --contract <file>\u2026 --red <file>\u2026");
   return { env, contract: paths["--contract"], tests: paths["--red"] };
@@ -10512,7 +10538,7 @@ function checkPaths(run, env, paths, tests) {
   const outside = paths.filter((path2) => path2.startsWith("..") || !inPaths(owner, path2));
   if (outside.length > 0) throw new Refusal(`outside the paths of ${env}: ${outside.join(", ")}`);
   const globs = unitGlobs(run, env);
-  const wrong = tests.filter((path2) => !globs.some((glob) => posix7.matchesGlob(path2, glob)));
+  const wrong = tests.filter((path2) => !globs.some((glob) => posix8.matchesGlob(path2, glob)));
   if (wrong.length > 0) throw new Refusal(`${wrong.join(", ")}: no unit test file of the binding (${globs.join(", ")})`);
 }
 function commitRed(run, { env, contract, tests }) {
@@ -10537,15 +10563,17 @@ locked ${tests.join(", ")} in ${lock}`;
 // scripts/orchestrate/blast.ts
 var BLAST_HEADING = "## Location knowledge (step 7.8)";
 var CONSUMERS_HEADING = "## consumers";
+var UNASKED = "blast_unasked";
+var SIGNATURE = /^([+-])\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([\w$]+)/;
 function consumersOf(run, file) {
-  if (!has(run, file)) return `${file}: deleted`;
+  if (!has(run, file)) return { file, text: `${file}: deleted`, failed: false, files: [] };
   const result = tool(run, ["./ctx.mjs", "./context/ctx.ts"], ["--file", file, "--consumers"]);
-  if (result.status !== 0) return `${file}: ctx failed: ${result.stderr.trim()}`;
+  if (result.status !== 0) return { file, text: `${file}: ctx failed: ${result.stderr.trim()}`, failed: true, files: [] };
   const consumers = result.stdout.slice(result.stdout.lastIndexOf(`
 ${CONSUMERS_HEADING}
 `) + 1).trimEnd();
-  return `## file ${file}
-${consumers}`;
+  return { file, text: `## file ${file}
+${consumers}`, failed: false, files: consumers.split("\n").slice(1) };
 }
 function withoutGenerated(run, files) {
   const fields = gitOut(run, "check-attr", "-z", "linguist-generated", "--", ...files).split("\0");
@@ -10554,38 +10582,57 @@ function withoutGenerated(run, files) {
 }
 function writeConsumerTests(run, consumers) {
   if (has(run, BLAST_TESTS)) return;
-  const lines = consumers.flatMap((text) => text.split(`
-${CONSUMERS_HEADING}
-`)[1]?.split("\n") ?? []);
-  const tests = unique(lines).filter((file) => envOfTest(run, file) !== void 0 && has(run, file));
+  const files = unique(consumers.flatMap((consumer) => consumer.files));
+  const tests = files.filter((file) => envOfTest(run, file) !== void 0 && has(run, file));
   write(run, BLAST_TESTS, tests.map((file) => `${file}
 `).join(""));
 }
-function appendConsumers(run, files) {
-  const digests = runFiles(run, /^digest_none_[a-z0-9-]+\.md$/);
-  const missing = digests.filter((digest) => !read(run, digest).includes(BLAST_HEADING));
-  if (missing.length === 0) return;
-  const consumers = files.map((file) => consumersOf(run, file));
-  writeConsumerTests(run, consumers);
+function appendConsumers(run, digests, consumers) {
+  if (digests.length === 0) return;
   const body = [
     BLAST_HEADING,
     "Blast radius (step 7.8): the consumers describe the code before this block, so a dependent it lists may already be changed by the diff.",
-    ...consumers.length === 0 ? ["N/A \u2014 the block changes no code"] : consumers
+    ...consumers.length === 0 ? ["N/A \u2014 the block changes no code"] : consumers.map((consumer) => consumer.text)
   ].join("\n");
-  for (const digest of missing) append(run, digest, `
+  for (const digest of digests) append(run, digest, `
 ${body}
 `);
 }
+function removesCode(run, base, changed) {
+  const deleted = outsideRuns(gitOut(run, "diff", "--name-only", "--no-renames", "--diff-filter=D", base).split("\n"));
+  if (deleted.length > 0 && withoutGenerated(run, deleted).length > 0) return true;
+  const signatures = gitOut(run, "diff", base, "--", ...changed).split("\n").flatMap((line) => {
+    const match = line.match(SIGNATURE);
+    return match === null ? [] : [match];
+  });
+  const added = new Set(signatures.filter((match) => match[1] === "+").map((match) => match[2]));
+  return signatures.some((match) => match[1] === "-" && !added.has(match[2]));
+}
+function isOutsideUse(run, file) {
+  return has(run, file) && environmentOfFile(run, file) !== void 0 && envOfTest(run, file) === void 0;
+}
+function needsAnswer(run, base, consumers) {
+  const changed = consumers.map((consumer) => consumer.file);
+  if (!changed.some((file) => environmentOfFile(run, file) !== void 0)) return false;
+  if (run.binding.graph !== void 0 || consumers.some((consumer) => consumer.failed)) return true;
+  const outside = consumers.flatMap((consumer) => consumer.files).filter((file) => !changed.includes(file));
+  return outside.some((file) => isOutsideUse(run, file)) || removesCode(run, base, changed);
+}
 function blastRadius(run) {
-  const changed = withoutGenerated(run, changedSince(run, blockStart(run)));
-  appendConsumers(run, changed);
-  const codeChanged = changed.some((file) => environmentOfFile(run, file) !== void 0);
-  if (codeChanged && !has(run, answerFile("blast")) && !inReview(run))
-    halt(run, {
-      id: "blast-radius",
-      title: `complete the blast radius in every digest, then write ${answerFile("blast")} with its ## Tests section`,
-      fragments: ["blast-radius"]
-    });
+  const digests = runFiles(run, /^digest_none_[a-z0-9-]+\.md$/).filter((digest) => !read(run, digest).includes(BLAST_HEADING));
+  const undecided = !accepted(run, UNASKED) && !has(run, answerFile("blast")) && !inReview(run);
+  if (digests.length === 0 && !undecided) return;
+  const base = blockStart(run);
+  const consumers = withoutGenerated(run, changedSince(run, base)).map((file) => consumersOf(run, file));
+  writeConsumerTests(run, consumers);
+  appendConsumers(run, digests, consumers);
+  if (!undecided) return;
+  if (!needsAnswer(run, base, consumers)) return accept(run, UNASKED);
+  halt(run, {
+    id: "blast-radius",
+    title: `complete the blast radius in every digest, then write ${answerFile("blast")} with its ## Tests section`,
+    fragments: ["blast-radius"]
+  });
 }
 
 // scripts/orchestrate/cycle.ts
@@ -10668,6 +10715,14 @@ function implementEntry(run, entry2, index) {
 function implement(run) {
   for (const [index, entry2] of requiredPlan(run).entries.entries()) implementEntry(run, entry2, index);
   once(run, /^implement end /m, "implement:end", "verify:start");
+}
+
+// scripts/orchestrate/protected-tests.ts
+function lockProtectedTests(run) {
+  const files = unique(requiredPlan(run).entries.flatMap((entry2) => entry2.envs.flatMap((env) => env.protectedTests ?? [])));
+  if (files.length === 0) return remove(run, PROTECTED_LOCK);
+  write(run, PROTECTED_LOCK, files.map((file) => `${file}
+`).join(""));
 }
 
 // scripts/orchestrate/review.ts
@@ -10808,6 +10863,7 @@ function advance(run, state) {
 function walk(run) {
   if (!has(run, PLAN)) return stopBeforeImplementing(run);
   loadRunPlan(run);
+  lockProtectedTests(run);
   const state = { round: 1, base: "", delivery: 1, review: true, end: null, stop: null };
   try {
     return advance(run, state);

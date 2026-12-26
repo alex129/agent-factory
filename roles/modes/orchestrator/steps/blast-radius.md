@@ -1,8 +1,11 @@
 # Step 7.8: blast radius before the verification
 
+This step comes only when the block changed code and one of these holds: the block deletes or renames a file or an exported symbol; `ctx.mjs` failed on a changed file; or a changed file is used by an unchanged file of an environment that is not a unit test. Otherwise the engine verifies at once with the tests it found among the consumers. The accepted limit: an import the search cannot resolve, or code that is not JavaScript or TypeScript, does not trigger the step.
+{{project-if:graph}} This project has a code graph, so the step comes whenever the block changed code.
+
 The engine appended to every environment's digest, as its `## Location knowledge (step 7.8)` section, the path and the consumers (`ctx.mjs --consumers`, without the content) of every changed file git does not mark `linguist-generated`; a deleted one is listed as deleted and one `ctx.mjs` fails on with its error. Name the changed files from `git diff <start> --name-status` plus the untracked files of `git status --short`, and in them the symbols the block changed, deleted or renamed. Then add what follows to each digest and write `.agent-runs/answer_blast.md`, then run `next`.
 
-The answer carries a `## Tests` section: one line `- <repo-relative path>` per unit test file the block can affect and the verification must run, or one line `None — <reason>`. The engine refuses a file that does not exist or matches no unit test glob, and already adds the tests among the digest's consumers. Those stay inside their own package: search for the importers of the changed code in the other packages and list their tests.
+The answer carries a `## Tests` section: one line `- <repo-relative path>` per unit test file the block can affect and the verification must run, or one line `None — <reason>`. The engine refuses a file that does not exist or matches no unit test glob, and already adds the tests among the digest's consumers. The search finds the files that import a changed file directly, in any package, so what it misses is an indirect dependent (the test of a consumer) and an import through a package's entry file: search for those and list their tests.
 
 {{project-if:graph}} - **Graph set-up** as in `steps/plan.md` (the pinned install). When the install fails, say so once and answer the same questions by `{{explore}}` with its breadth stated, labelled as exploration results.
 {{project-if:graph.setup}} - **Graph restore.** Restore the graph with `{{project:graph.setup}}` before the first query.

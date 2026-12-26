@@ -99,7 +99,7 @@ Any other id is one of the project's test kinds:
 
 | Key | Type | Required | Holds |
 |---|---|---|---|
-| `support` | list of string | yes | Test support paths (mothers, mocks, fixtures) the developer writes with the tests; a file the red-lock file lists is the only one locked |
+| `support` | list of string | yes | Test support paths (mothers, mocks, fixtures) the developer writes with the tests; only the files a red-lock file lists are locked: an entry's red tests and the plan's `protectedTests` |
 | `ui_evidence_dir` | string | yes | Where UI evidence captures go |
 | `services_check` | string | no | Command that checks the services the test kinds need |
 | `verification` | mapping | yes | See below |

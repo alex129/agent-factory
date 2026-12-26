@@ -1,9 +1,11 @@
+import { PROTECTED_LOCK_NAME } from '../../hooks/lib/protected-lock.ts';
 import { RUNS } from '../run-state/record.ts';
 
 export const PLAN = `${RUNS}/plan_none.md`;
 export const SUMMARY = `${RUNS}/summary_none.md`;
 export const RESULT = `${RUNS}/result_none.md`;
 export const STOPPED = `${RUNS}/end_stopped.md`;
+export const PROTECTED_LOCK = `${RUNS}/${PROTECTED_LOCK_NAME}`;
 export const ENGINE = 'node .agent-factory/bin/orchestrate.mjs';
 
 export const launchFile = (name: string) => `${RUNS}/launch_${name}.md`;

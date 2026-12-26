@@ -1400,6 +1400,20 @@ test('block-test-writes should block a write to a locked file when the payload g
 	assertWithEnv({ env, hook: TEST_WRITES_HOOK }, fileToolPayload('Edit', absolute), BLOCK, 'Edit absolute path');
 });
 
+test('block-test-writes should say the issue gives the test as the rule when the file is in the protected lock', () => {
+	const env = lockedProject({ 'red-lock_protected_tests.md': [LOCKED_FILES[1]], 'red-lock_core.md': [LOCKED_FILES[0]] });
+	const reasonOf = (path) => runHook(TEST_WRITES_HOOK, fileToolPayload('Edit', path), env).stderr;
+
+	const protectedRefusal = reasonOf(LOCKED_FILES[1]);
+	const redRefusal = reasonOf(LOCKED_FILES[0]);
+
+	assert.match(protectedRefusal, /the issue gives (it|this test) as the rule/);
+	assert.match(protectedRefusal, /another test file/);
+	assert.doesNotMatch(protectedRefusal, /Disputed tests/);
+	assert.match(redRefusal, /Disputed tests/);
+	assert.doesNotMatch(redRefusal, /as the rule/);
+});
+
 test('block-test-writes should block a Bash write, rm and mv of a locked file when it is listed in a red lock file', () => {
 	const env = lockedProject({ 'red-lock_core.md': LOCKED_FILES });
 	for (const path of LOCKED_FILES) {

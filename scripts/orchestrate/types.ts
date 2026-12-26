@@ -34,6 +34,7 @@ export type EnvPlan = {
 	ui?: boolean;
 	skills?: string[];
 	docSections?: string[];
+	protectedTests?: string[];
 };
 
 export type Entry = { id: string; type: string; scope: string; summary: string; title?: string; envs: EnvPlan[] };

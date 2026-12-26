@@ -6,6 +6,7 @@ import { block, halt } from './blocks.ts';
 import { implement } from './cycle.ts';
 import { deliver, deliverStopped } from './delivery.ts';
 import { has, metrics } from './io.ts';
+import { lockProtectedTests } from './protected-tests.ts';
 import { recordFailure } from './launches.ts';
 import { PLAN, RESULT, SUMMARY } from './paths.ts';
 import { readPlan } from './plan.ts';
@@ -81,6 +82,7 @@ function advance(run: Run, state: State): string {
 export function walk(run: Run): string {
 	if (!has(run, PLAN)) return stopBeforeImplementing(run);
 	loadRunPlan(run);
+	lockProtectedTests(run);
 	const state: State = { round: 1, base: '', delivery: 1, review: true, end: null, stop: null };
 	try {
 		return advance(run, state);
